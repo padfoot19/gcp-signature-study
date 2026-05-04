@@ -1,0 +1,398 @@
+# Phase 1: Data Acquisition Module Specification
+
+**Status:** Specification — implementation not yet started
+**Version:** 0.2 (file format and cleaning rules now grounded in actual GCP documentation and a sample data file)
+**Phase:** 1 of 6 (per `docs/proposal_v2.pdf` §5.1)
+**Milestone gate:** Reproduce GCP's published Stouffer Z = 7.31 on cleaned data
+**Module location:** `src/gcpsig/acquisition/`
+
+---
+
+## 1. Purpose
+
+Phase 1 builds the foundation for everything downstream: a clean, parquet-backed copy of the GCP archive together with a parsed event registry, plus a validation step that confirms the data and pipeline are correct by reproducing the GCP's own headline number.
+
+Until the validation step passes, no other phase may begin. This is non-negotiable per the pre-registration's gating rule.
+
+## 2. Milestone gate (the success criterion)
+
+The Phase 1 deliverable is considered complete **only** when the function
+
+```python
+gcpsig.acquisition.validate.reproduce_stouffer_z()
+```
+
+returns a value within rounding tolerance of the published Z = 7.31 when run on the cleaned archive against the formal event registry as specified by GCP.
+
+Tolerance: `|Z_reproduced − 7.31| < 0.05`.
+
+If the function does not return the expected value, the implementer must:
+1. Diagnose where the discrepancy arises (data cleaning? event parsing? Stouffer combination? variance-bias correction?).
+2. Document the diagnosis in `docs/phase1_diagnostics.md`.
+3. Fix the root cause without changing the pre-registered downstream protocol.
+4. Re-run validation.
+
+Phase 2 begins only after this returns success.
+
+### 2.1 Intermediate sanity checks
+
+Two intermediate values are useful waypoints during debugging, both from `https://global-mind.org/gcpdata.html`:
+
+- Through Sept 8, 2004: **Z ≈ 4.02** across 170 accepted events out of 183 total.
+- Through Dec 31, 2015: **Z ≈ 7.31** (the headline figure).
+
+If the 2004 number reproduces but the 2015 number does not, the issue lies in events added after 2004 — likely registry parsing for newer event categories rather than data cleaning.
+
+## 3. Module structure
+
+```
+src/gcpsig/acquisition/
+├── __init__.py            # public API re-exports
+├── download.py            # fetching raw archive from Princeton
+├── parse.py               # raw CSV → structured DataFrame
+├── clean.py               # GCP cleaning rules (out-of-bound, rotten eggs, bad days)
+├── registry.py            # Hypothesis Registry parsing
+├── validate.py            # Stouffer Z reproduction
+└── _gcp_format.py         # private constants describing the GCP file format
+```
+
+Tests mirror this layout under `tests/acquisition/`.
+
+## 4. The GCP raw file format (now concrete)
+
+Reference: `https://global-mind.org/gcpdata.html` and `https://global-mind.org/basket_CSV_v2.html`. Confirmed against sample file `basketdata-1998-08-21.csv`.
+
+### 4.1 Filename
+
+Daily files are named `basketdata-YYYY-MM-DD.csv`. One file per UTC day.
+
+### 4.2 Record types
+
+Each line begins with a record-type code:
+
+| Code | Meaning | Notes |
+|------|---------|-------|
+| `10` | Format metadata | One line per metadata field; fields 1–4 below |
+| `11` | Day metadata | One line per metadata field; fields 1–4 below |
+| `12` | Egg ID header | A single line listing the IDs of eggs reporting on this day |
+| `13` | Trial sum data | One line per second of the day |
+
+Record-type 10 fields, in order: `Samples per record`, `Seconds per record`, `Records per packet`, `Trial size` (always 200 — the number of bits XOR'd into each trial sum).
+
+Record-type 11 fields, in order: `Eggs reporting` (count), `Start time` (Unix epoch + UTC string), `End time` (Unix epoch + UTC string), `Seconds of data`.
+
+Record-type 12: the line lists the egg IDs in the same column order they appear in record-13 lines. Format:
+
+```
+12,"gmtime",,1,28,37,1003
+```
+
+The `"gmtime"` token in column 2 is a literal placeholder; columns 4 onward are the egg IDs (here: 1, 28, 37, 1003 — four eggs).
+
+Record-type 13: trial sums per second.
+
+```
+13,903657600,,100,95,102,94
+```
+
+Fields:
+- Column 1: `13` (record type).
+- Column 2: Unix epoch seconds (UTC).
+- Column 3: human-readable date/time (older files leave this empty; newer files include `YYYY-MM-DD HH:MM:SS`).
+- Columns 4 onward: trial sums for each egg, in the order specified by the preceding type-12 line. **Empty fields denote null trials.**
+
+### 4.3 Day length and missing data
+
+A complete day has 86,400 type-13 lines (one per second) plus 9 header lines = 86,409 lines total. The sample file conforms to this exactly.
+
+Empty trial-sum fields are common — in the 1998-08-21 sample, 25,860 of 86,400 seconds (≈30%) had at least one null among the four eggs. Early-network days routinely have high null rates as eggs come online and offline; this is normal and is not in itself a quality problem.
+
+## 5. Public API
+
+The module surface — these are the only functions other phases may call:
+
+```python
+# Download
+def download_archive(
+    start_date: date,
+    end_date: date,
+    output_dir: Path = Path("data/raw"),
+    *,
+    resume: bool = True,
+    pseudorandom: bool = False,
+) -> DownloadReport:
+    """Download GCP raw daily files for the given date range.
+
+    Resumes interrupted downloads when `resume=True` (default).
+    Set `pseudorandom=True` to fetch the algorithmic control dataset
+    instead of the real archive.
+    """
+
+def download_event_registry(
+    output_path: Path = Path("data/raw/registry.json"),
+) -> Path:
+    """Download and persist the GCP Hypothesis Registry as JSON."""
+
+
+# Parse
+def load_raw_day(path: Path) -> RawDayData:
+    """Parse one daily GCP CSV into a structured representation.
+
+    Returns a RawDayData object with per-second trial sums per egg,
+    plus metadata (active eggs, missing-trial count, day type — full /
+    short / removed). Empty trial fields become NaN; the type-12 line
+    determines column-to-egg-id mapping.
+    """
+
+
+# Clean
+def clean_archive(
+    raw_dir: Path = Path("data/raw"),
+    out_dir: Path = Path("data/processed"),
+    *,
+    rotten_egg_spec: Path | None = None,
+    bad_days_spec: Path | None = None,
+) -> CleanReport:
+    """Apply the GCP cleaning pipeline to the raw archive.
+
+    Writes one parquet file per year to `out_dir`. The output schema
+    is documented in §7.
+    """
+
+
+# Registry
+def load_event_registry(
+    path: Path = Path("data/raw/registry.json"),
+) -> EventRegistry:
+    """Parse the Hypothesis Registry into a structured EventRegistry.
+
+    Each event carries: id, start_utc, end_utc, description,
+    analysis_recipe, attributor, category, accepted (bool).
+    """
+
+
+# Validate
+def reproduce_stouffer_z(
+    processed_dir: Path = Path("data/processed"),
+    registry: EventRegistry | None = None,
+    *,
+    through_date: date | None = None,
+) -> StoufferReport:
+    """Reproduce GCP's cumulative Stouffer Z on the cleaned data.
+
+    Defaults to the full archive (through 2015-12-31, target Z ≈ 7.31).
+    Pass `through_date=date(2004, 9, 8)` to compute the 2004-cutoff
+    intermediate (target Z ≈ 4.02).
+
+    Returns a StoufferReport with:
+      - z_value: float
+      - n_events: int
+      - per_event_z: dict[event_id, float]
+      - tolerance_passed: bool
+    """
+```
+
+All four reports (`DownloadReport`, `CleanReport`, `EventRegistry`, `StoufferReport`) are dataclasses defined in their respective modules and re-exported from `__init__.py`.
+
+## 6. Cleaning rules (locked, derived from GCP procedure)
+
+The cleaning pipeline implements three rules from the GCP's published procedures, plus explicit handling of documented bad days. **These are pre-registered**: per `docs/pre_registration.md` §4.2, deviations require an amendment.
+
+### 6.1 Out-of-bound trial removal
+
+Per the GCP documentation: trial sums that **deviate by 45 or more from the theoretical mean of 100** are removed and replaced by null in the GCP's own pipeline. Equivalently:
+
+```
+out_of_bound  ⟺  trial_sum ≥ 145  or  trial_sum ≤ 55
+```
+
+Note the non-strict inequality. This slightly tightens the strict-inequality boundary (`> 145 or < 55`) used loosely in the proposal text; the present spec uses the GCP procedure's exact rule. This narrowing is logged in `docs/amendments.md` if and only if the pre-registration is amended to match.
+
+In the parquet output, both:
+- The `trial_sum` column retains the original out-of-bound value.
+- A boolean `out_of_bound` column flags it.
+
+The Stouffer Z reproduction (§9) sets out-of-bound trials to null when computing Z, matching the GCP procedure. Other downstream analyses choose via configuration.
+
+The dual-storage approach lets us reproduce the GCP exactly *and* run sensitivity analyses with out-of-bound retained, both from the same parquet.
+
+### 6.2 Rotten-egg masking
+
+Egg-period combinations identified as rotten by the GCP are masked: their trial sums are set to NaN and a `rotten` boolean column is set to True.
+
+The list of rotten egg-periods is supplied as a JSON file at `configs/rotten_eggs.json`, with format:
+
+```json
+[
+  { "egg_id": 100, "start_utc": "2003-04-12T00:00:00", "end_utc": "2003-05-15T00:00:00",
+    "reason": "instability documented in GCP notes" },
+  ...
+]
+```
+
+The exact rotten-egg list is one of the open questions in §11. The GCP source (Roger Nelson's records or shared GCP code) is the canonical reference; the implementer must obtain and document it.
+
+### 6.3 Null-trial handling
+
+Null trials (empty CSV fields) become NaN in the parquet output. They are distinct from zero. Downstream code must consistently handle NaN as missing, not zero.
+
+### 6.4 Bad days (documented)
+
+Per `https://global-mind.org/gcpdata.html`:
+
+- **Removed entirely** (mostly nulls): 1998-08-05, 1998-08-06, 1998-08-07, 1998-08-08.
+- **Retained but short** (less than 86400 seconds of data): 1998-08-11, 1998-08-25, 1998-08-31, 1998-09-06.
+
+The cleaning module skips removed days entirely (no parquet rows). Short days are retained with their actual length; downstream analyses must handle days shorter than 86400 seconds.
+
+The bad-days list is hard-coded in `_gcp_format.py` constants but exposed via `bad_days_spec` for override during testing. Errata published later by the GCP may extend this list; check `https://global-mind.org/errors.html` at implementation time.
+
+### 6.5 What the cleaning does NOT do
+
+The cleaning module **does not** Z-score the data. Z-score normalisation is a Phase 2 concern (path construction). The cleaning produces *raw cleaned trial sums* in the parquet; Z-scoring uses these as input.
+
+This separation matters because GCP analyses use **empirical per-egg variance** (estimated on long quiet stretches) for Z-scoring, not the theoretical variance of 50. The empirical variance corrects a small (~1 in 10⁴) device-variance bias documented by GCP. Phase 2 must implement empirical-variance Z-scoring; the Phase 1 reproduction in §9 also uses it.
+
+## 7. Output schema
+
+`data/processed/{YYYY}.parquet` has one row per (timestamp, egg_id) pair:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `timestamp` | datetime64[ns, UTC] | Second-resolution UTC timestamp |
+| `egg_id` | int32 | GCP egg identifier from the type-12 header |
+| `trial_sum` | float32 | Sum of 200 XOR-processed bits, NaN if missing or rotten |
+| `out_of_bound` | bool | True iff trial_sum ≥ 145 or ≤ 55 (raw value retained) |
+| `rotten` | bool | True iff (egg_id, timestamp) is in the rotten-egg mask |
+
+Indexed (sorted) on `(timestamp, egg_id)` for fast event-window slicing.
+
+The cleaning module records summary metadata per year in a sidecar file `data/processed/{YYYY}.metadata.json`:
+
+```json
+{
+  "year": 1998,
+  "days_processed": 152,
+  "days_removed": 4,
+  "days_short": 4,
+  "total_seconds": 13046400,
+  "total_egg_seconds": 47823600,
+  "null_trials": 1234567,
+  "out_of_bound_trials": 89,
+  "rotten_egg_seconds": 0,
+  "active_eggs": [1, 28, 37, 100, 101, 1003]
+}
+```
+
+## 8. Configuration (read from `configs/registered.yaml`)
+
+```yaml
+data:
+  raw_dir: "data/raw"
+  processed_dir: "data/processed"
+  rotten_egg_spec: "configs/rotten_eggs.json"
+  bad_days_spec: "configs/bad_days.json"
+  exclude_out_of_bound: true        # GCP procedure: true; sensitivity analysis runs with false
+
+archive:
+  start_date: "1998-08-01"
+  end_date: "2015-12-31"
+  pseudorandom: false               # set true to use algorithmic control
+
+validation:
+  stouffer_z_target: 7.31
+  stouffer_z_tolerance: 0.05
+  intermediate_2004_target: 4.02    # sanity check waypoint
+  intermediate_2004_tolerance: 0.10
+```
+
+Note `exclude_out_of_bound: true` is now the default to match GCP's pipeline; the pre-registration sensitivity analysis runs with `false`.
+
+## 9. The Stouffer Z reproduction (§9 algorithm)
+
+For each event in the registry where `accepted == True` and `start_utc / end_utc / analysis_recipe` are present:
+
+1. Slice the cleaned archive to the event's time window.
+2. Apply the event's `analysis_recipe`. Most events use the standard recipe ("network variance" / Stouffer Z²), but some use chi-square or other variants. The recipe field must drive computation, not be ignored.
+3. For the standard recipe:
+   - For each second in the window, for each active egg with a non-null trial:
+     - Compute z_i(t) = (trial_sum − 100) / σ_i, where σ_i is the **empirical per-egg standard deviation** (computed on a holdout calibration period, e.g. all quiet non-event time in the year of that event). Use σ_i = √50 only as a fallback for eggs without sufficient calibration data.
+   - Network Z(t) = (1/√N(t)) Σ_i z_i(t), where N(t) is the number of non-null active eggs at second t.
+   - Per-event statistic: Stouffer Z_event = (Σ_t Z(t)) / √(seconds_in_window).
+4. Cumulate across all events: Z_cumulative = (Σ_event Z_event) / √n_events.
+5. Compare Z_cumulative to the target.
+
+The empirical-variance step is the main place where naïve implementations diverge from GCP and produce Z values that are close but not equal to 7.31. Get it right or expect to debug.
+
+## 10. Testing strategy
+
+### 10.1 Unit tests
+
+Per `pyproject.toml`'s pytest markers:
+
+- `test_download.py` — small-scale tests against a recorded HTTP fixture. Marker: none (fast).
+- `test_parse.py` — tests on captured sample CSV strings. Includes the sample `basketdata-1998-08-21.csv` as a fixture. Marker: none (fast).
+- `test_clean.py` — tests on synthetic raw-day data with known violations of each cleaning rule. Marker: none (fast).
+- `test_registry.py` — tests on a captured sample registry JSON. Marker: none (fast).
+
+### 10.2 Integration tests
+
+- `test_acquisition_pipeline.py` — full pipeline on one captured day of data (the 1998-08-21 sample is committed under `tests/fixtures/basketdata-1998-08-21.csv`). Marker: `integration`.
+
+### 10.3 The validation tests
+
+- `test_reproduce_stouffer_z_2004.py` — runs `reproduce_stouffer_z(through_date=date(2004,9,8))` against the cleaned archive. Target Z ≈ 4.02. Markers: `integration`, `slow`.
+- `test_reproduce_stouffer_z_full.py` — runs the full reproduction. Target Z ≈ 7.31. Markers: `integration`, `slow`.
+
+These tests are **expected to fail** until the implementation passes the milestone gate. They serve as the executable definition of "Phase 1 done."
+
+### 10.4 Network-dependent tests
+
+Any test requiring `noosphere.princeton.edu` is marked `@pytest.mark.network` and skipped by default; run explicitly with `pytest -m network`. CI does not run network tests.
+
+## 11. Open questions remaining (substantially reduced)
+
+These items still require discovery during implementation and must be documented in `docs/phase1_diagnostics.md`:
+
+1. **Definitive event registry.** The 2004-cutoff has 170 accepted events out of 183. The 2015-cutoff is "500+" but the exact count and the event-by-event breakdown require the latest published registry. The implementer must locate the canonical registry (likely the Hypothesis Registry as it stood at GCP's formal closure of analysis in 2015) and pin to a specific snapshot.
+2. **Rotten-egg specification.** The list is referenced throughout the GCP literature but the canonical machine-readable form must be located or constructed from primary sources (Roger Nelson's records, eggshell tooling at `https://www.fourmilab.ch/eggtools/eggshell/`, or directly from the GCP code base).
+3. **Per-egg empirical variance.** The σ_i values used for Z-scoring need a defined calibration period and methodology. The simplest defensible choice is "all non-event seconds in the same calendar year, after rotten-egg masking and out-of-bound removal." Document the chosen procedure.
+4. **Analysis-recipe vocabulary.** The registry's `analysis_recipe` field has a finite set of values (e.g., `Z_squared_network_variance`, `chi_square_devvar`, `directional_Z`, etc.); enumerate them and implement each.
+5. **Time-zone of registry events.** Almost certainly UTC (matches the data files), but verify with at least one well-documented event (September 11, 2001 — start time is well-known) by reproducing its per-event Z.
+
+## 12. Reference material the implementer should consult
+
+- **`https://global-mind.org/gcpdata.html`** — primary documentation of the data, cleaning, normalisation, and known issues.
+- **`https://global-mind.org/basket_CSV_v2.html`** — detailed format specification (referenced from gcpdata.html).
+- **`https://global-mind.org/errors.html`** — published errata and known data issues; check at implementation time for any updates.
+- **Bancel & Nelson (2008)** — primary methodological reference for the Stouffer combination procedure and the network-variance statistic.
+- **Nelson (2015)** — September 11 event analysis; useful as a single-event sanity check.
+
+## 13. Anti-patterns (do not do)
+
+- **Do not** modify the cleaning rules to make Stouffer Z come out closer to 7.31. The cleaning is pre-registered; if reproduction fails, the diagnosis goes elsewhere (event parsing, time-zone handling, recipe application, empirical-variance estimation).
+- **Do not** silently drop events that fail to reproduce their per-event Z. Report all events; failures are diagnostic.
+- **Do not** use the theoretical variance σ² = 50 in Z-scoring without first verifying that empirical-variance Z-scoring doesn't change the answer. The GCP documentation is explicit that variance bias correction matters.
+- **Do not** introduce caching or memoisation in the validation function. Every run should be a clean computation from parquet to Z.
+- **Do not** parallelise the validation. It runs once per Phase 1 attempt; correctness matters more than speed.
+- **Do not** use `print()` for diagnostic output. Use `logging` (configured in `gcpsig.config`).
+- **Do not** treat empty CSV fields as zero. They are nulls; zero is a valid trial value (a trial sum of 0 means all 200 bits were 0 after XOR — possible, just rare).
+
+## 14. Phase 1 deliverables checklist
+
+Phase 1 is complete when **all** of the following are true:
+
+- [ ] `data/raw/` contains the full archive (or pseudorandom equivalent) for 1998-08-01 through 2015-12-31.
+- [ ] `data/processed/` contains one parquet file per year, schema-conformant per §7.
+- [ ] `data/raw/registry.json` is the parsed event registry, pinned to a documented snapshot date.
+- [ ] `configs/rotten_eggs.json` and `configs/bad_days.json` are committed.
+- [ ] All unit tests in `tests/acquisition/` pass.
+- [ ] All integration tests pass.
+- [ ] `reproduce_stouffer_z(through_date=date(2004,9,8))` returns a value within 0.10 of 4.02.
+- [ ] `reproduce_stouffer_z()` (full archive) returns a value within 0.05 of 7.31.
+- [ ] `docs/phase1_diagnostics.md` documents resolved open questions from §11.
+- [ ] Coverage on `src/gcpsig/acquisition/` is ≥ 80% per `pyproject.toml`.
+- [ ] `mypy --strict` passes on `src/gcpsig/acquisition/`.
+- [ ] `ruff check` and `ruff format --check` pass.
+
+When all items are checked, the Phase 2 (path construction) work may begin.
