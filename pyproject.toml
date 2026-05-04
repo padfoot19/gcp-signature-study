@@ -21,6 +21,9 @@
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.uv.extra-build-dependencies]
+iisignature = ["numpy", "setuptools"]
+
 # ──────────────────────────────────────────────────────────────────────
 # Project metadata
 # ──────────────────────────────────────────────────────────────────────
@@ -30,7 +33,7 @@ name = "gcpsig"
 version = "0.1.0"
 description = "Signature-based reanalysis of the Global Consciousness Project data archive (1998–2015)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 authors = [
     { name = "Your Name", email = "your.email@u.nus.edu" },
@@ -116,17 +119,26 @@ dev = [
 #
 # Note: pySigLib and KSig may require installation from source (GitHub)
 # rather than PyPI. Consult upstream documentation if installing these.
-supplementary = [
-    "torch >= 2.0",              # backend required by sigkernel
-    "sigkernel",                 # PDE-based untruncated signature kernel
+# supplementary = [
+    # "torch >= 2.0",              # backend required by sigkernel
+    # "sigkernel",                 # PDE-based untruncated signature kernel
     # "pysiglib",                # install from github.com/issaz/pySigLib
     # "ksig",                    # install from github.com/tgcsaba/KSig
+# ]
+# Supplementary methods (PDE-kernel) are NOT part of the locked protocol.
+# These libraries are research code, often installed from GitHub rather
+# than PyPI, and are intentionally excluded from the lockfile. If a
+# future supplementary analysis is added, install manually per the
+# notes in docs/supplementary_setup.md (to be created if needed).
+
+all = [
+    "gcpsig[dev]",
 ]
 
 # Convenience: install everything
-all = [
-    "gcpsig[dev,supplementary]",
-]
+# all = [
+#     "gcpsig[dev,supplementary]",
+# ]
 
 # ──────────────────────────────────────────────────────────────────────
 # Project URLs and entry points
