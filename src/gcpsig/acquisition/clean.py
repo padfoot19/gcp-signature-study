@@ -1,0 +1,438 @@
+"""Apply the GCP cleaning pipeline to raw daily files.
+
+The cleaning module turns a directory of ``basketdata-YYYY-MM-DD.csv`` files
+into a parquet-backed copy of the archive, plus per-year sidecar metadata. It
+implements the three published GCP cleaning rules — out-of-bound trial flagging
+(``trial_sum >= 145`` or ``trial_sum <= 55``, non-strict), rotten-egg masking,
+and bad-day handling (removed days dropped, short days retained at their actual
+length) — and preserves null trials as ``NaN``. **No Z-scoring happens here**;
+that is a Phase 2 concern.
+
+References
+----------
+- https://global-mind.org/gcpdata.html (data documentation)
+- ``docs/phase1_acquisition_spec.md`` §6 (cleaning rules), §7 (output schema).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Final
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from gcpsig.acquisition._gcp_format import (
+    BAD_DAYS_REMOVED,
+    OUT_OF_BOUND_HIGH,
+    OUT_OF_BOUND_LOW,
+    SECONDS_PER_DAY,
+)
+from gcpsig.acquisition.parse import RawDayData, load_raw_day
+
+#: PyArrow schema for the per-year parquet output (Phase 1 spec §7).
+PARQUET_SCHEMA: Final[pa.Schema] = pa.schema(
+    [
+        ("timestamp", pa.timestamp("ns", tz="UTC")),
+        ("egg_id", pa.int32()),
+        ("trial_sum", pa.float32()),
+        ("out_of_bound", pa.bool_()),
+        ("rotten", pa.bool_()),
+    ]
+)
+
+_FILENAME_RE: Final[re.Pattern[str]] = re.compile(r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv$")
+
+
+@dataclass(frozen=True)
+class RottenEggPeriod:
+    """One ``(egg_id, [start_utc, end_utc))`` entry from the rotten-egg JSON spec.
+
+    Parameters
+    ----------
+    egg_id
+        GCP egg identifier the period applies to.
+    start_utc
+        Inclusive UTC start of the rotten window.
+    end_utc
+        Exclusive UTC end of the rotten window.
+    reason
+        Free-text justification preserved for audit; not used by the masker.
+    """
+
+    egg_id: int
+    start_utc: datetime
+    end_utc: datetime
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class YearSummary:
+    """Per-year summary recorded alongside ``{YYYY}.parquet``.
+
+    Mirrors the JSON written to ``{YYYY}.metadata.json`` (Phase 1 spec §7).
+    """
+
+    year: int
+    days_processed: int
+    days_removed: int
+    days_short: int
+    total_seconds: int
+    total_egg_seconds: int
+    null_trials: int
+    out_of_bound_trials: int
+    rotten_egg_seconds: int
+    active_eggs: tuple[int, ...]
+    parquet_path: Path
+    metadata_path: Path
+
+    def to_metadata_dict(self) -> dict[str, object]:
+        """Render the summary as the dict serialised to the sidecar JSON file."""
+        return {
+            "year": self.year,
+            "days_processed": self.days_processed,
+            "days_removed": self.days_removed,
+            "days_short": self.days_short,
+            "total_seconds": self.total_seconds,
+            "total_egg_seconds": self.total_egg_seconds,
+            "null_trials": self.null_trials,
+            "out_of_bound_trials": self.out_of_bound_trials,
+            "rotten_egg_seconds": self.rotten_egg_seconds,
+            "active_eggs": list(self.active_eggs),
+        }
+
+
+@dataclass(frozen=True)
+class CleanReport:
+    """Aggregated result of one ``clean_archive`` invocation."""
+
+    out_dir: Path
+    years: tuple[YearSummary, ...]
+    days_processed: int
+    days_removed: int
+    days_short: int
+    total_seconds: int
+    total_egg_seconds: int
+    null_trials: int
+    out_of_bound_trials: int
+    rotten_egg_seconds: int
+
+
+def clean_archive(
+    raw_dir: Path | str = Path("data/raw"),
+    out_dir: Path | str = Path("data/processed"),
+    *,
+    rotten_egg_spec: Path | str | None = None,
+    bad_days_spec: Path | str | None = None,
+) -> CleanReport:
+    """Apply the GCP cleaning pipeline to ``raw_dir`` and write parquet to ``out_dir``.
+
+    Parameters
+    ----------
+    raw_dir
+        Directory of ``basketdata-YYYY-MM-DD.csv`` files. Subdirectories are
+        not searched.
+    out_dir
+        Destination directory; created if missing. One ``{YYYY}.parquet`` and
+        one ``{YYYY}.metadata.json`` is written per year that has at least one
+        retained day.
+    rotten_egg_spec
+        Optional path to a JSON file listing rotten ``(egg_id, period)``
+        entries (Phase 1 spec §6.2). If ``None``, no rotten-egg masking is
+        performed — the canonical list is an open downstream item documented
+        in ``docs/phase1_diagnostics.md``.
+    bad_days_spec
+        Optional path to a JSON file overriding the default bad-day lists.
+        Format: ``{"removed": ["YYYY-MM-DD", ...], "short": ["YYYY-MM-DD",
+        ...]}``. The ``short`` list is informational; behavioural detection
+        uses ``seconds_of_data < 86400`` regardless. The ``removed`` list, if
+        present, replaces ``BAD_DAYS_REMOVED`` for this invocation.
+
+    Returns
+    -------
+    CleanReport
+        Aggregated counters across all written years.
+
+    Notes
+    -----
+    The cleaning rules implemented here are pre-registered (`docs/pre_registration.md`
+    §4.2). Out-of-bound trials are *flagged* in the ``out_of_bound`` column but
+    the original trial value is retained in ``trial_sum``; setting them to null
+    for downstream computation is a configuration choice (Phase 1 spec §6.1).
+    Rotten-egg masking *does* set ``trial_sum`` to ``NaN`` and flips
+    ``rotten = True``. Where a trial is both out-of-bound and rotten, the
+    rotten mask wins (``trial_sum = NaN``) but ``out_of_bound`` retains its
+    boolean computed from the original raw value — this conflict resolution is
+    documented in ``docs/phase1_diagnostics.md``.
+
+    See Also
+    --------
+    gcpsig.acquisition.parse.load_raw_day :
+        Format-level parser invoked once per raw daily file.
+    """
+    raw_path = Path(raw_dir)
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    rotten_periods = _load_rotten_egg_spec(rotten_egg_spec)
+    removed_days = _load_bad_days_removed(bad_days_spec)
+
+    files_by_year: dict[int, list[tuple[date, Path]]] = {}
+    for csv_path in sorted(raw_path.glob("basketdata-*.csv")):
+        match = _FILENAME_RE.match(csv_path.name)
+        if match is None:
+            continue
+        year, month, day = (int(g) for g in match.groups())
+        d = date(year, month, day)
+        files_by_year.setdefault(year, []).append((d, csv_path))
+
+    year_summaries: list[YearSummary] = []
+    for year in sorted(files_by_year):
+        days = sorted(files_by_year[year])
+        summary = _process_year(
+            year=year,
+            day_files=days,
+            out_dir=out_path,
+            rotten_periods=rotten_periods,
+            removed_days=removed_days,
+        )
+        year_summaries.append(summary)
+
+    return _aggregate_report(out_path, year_summaries)
+
+
+# ---------------------------------------------------------------------------
+# Spec loaders
+# ---------------------------------------------------------------------------
+
+
+def _load_rotten_egg_spec(spec: Path | str | None) -> list[RottenEggPeriod]:
+    """Read the rotten-egg JSON file at ``spec`` and return parsed periods.
+
+    A ``None`` argument yields an empty list — the canonical rotten-egg list
+    is unresolved (Phase 1 spec §11 #2 and ``docs/phase1_diagnostics.md``);
+    until it is located, the cleaning module runs without rotten masking.
+    """
+    if spec is None:
+        return []
+    spec_path = Path(spec)
+    raw = json.loads(spec_path.read_text())
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"{spec_path}: rotten-egg spec must be a JSON array, got {type(raw).__name__}"
+        )
+    periods: list[RottenEggPeriod] = []
+    for idx, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{spec_path}: entry {idx} is not a JSON object")
+        try:
+            egg_id = int(entry["egg_id"])
+            start_utc = _parse_iso_utc(entry["start_utc"])
+            end_utc = _parse_iso_utc(entry["end_utc"])
+        except KeyError as exc:
+            raise ValueError(f"{spec_path}: entry {idx} missing required field {exc}") from exc
+        if end_utc <= start_utc:
+            raise ValueError(
+                f"{spec_path}: entry {idx} has end_utc <= start_utc "
+                f"({entry['end_utc']!r} <= {entry['start_utc']!r})"
+            )
+        reason = str(entry.get("reason", ""))
+        periods.append(
+            RottenEggPeriod(egg_id=egg_id, start_utc=start_utc, end_utc=end_utc, reason=reason)
+        )
+    return periods
+
+
+def _load_bad_days_removed(spec: Path | str | None) -> frozenset[date]:
+    """Return the effective set of removed days, honouring an optional override.
+
+    With ``spec=None`` the default ``BAD_DAYS_REMOVED`` is returned. Otherwise
+    the JSON file is parsed and its ``"removed"`` list (if present) replaces
+    the default; the ``"short"`` list, if present, is accepted but unused —
+    short-day detection is data-driven (``seconds_of_data < 86400``).
+    """
+    if spec is None:
+        return BAD_DAYS_REMOVED
+    spec_path = Path(spec)
+    raw = json.loads(spec_path.read_text())
+    if not isinstance(raw, dict):
+        raise ValueError(
+            f"{spec_path}: bad-days spec must be a JSON object, got {type(raw).__name__}"
+        )
+    removed_raw = raw.get("removed", [])
+    if not isinstance(removed_raw, list):
+        raise ValueError(f"{spec_path}: 'removed' must be a list of YYYY-MM-DD strings")
+    removed: set[date] = set()
+    for item in removed_raw:
+        if not isinstance(item, str):
+            raise ValueError(f"{spec_path}: 'removed' entry {item!r} is not a string")
+        removed.add(date.fromisoformat(item))
+    return frozenset(removed)
+
+
+def _parse_iso_utc(value: object) -> datetime:
+    """Parse ``value`` as an ISO-8601 timestamp and force UTC.
+
+    Naive timestamps are assumed UTC (the GCP archive is UTC throughout); a
+    non-UTC tz-aware timestamp is converted to UTC.
+    """
+    if not isinstance(value, str):
+        raise ValueError(f"expected ISO-8601 string, got {type(value).__name__}")
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Per-year processing
+# ---------------------------------------------------------------------------
+
+
+def _process_year(
+    *,
+    year: int,
+    day_files: list[tuple[date, Path]],
+    out_dir: Path,
+    rotten_periods: list[RottenEggPeriod],
+    removed_days: frozenset[date],
+) -> YearSummary:
+    """Stream one year of daily files into a single parquet + sidecar JSON."""
+    parquet_path = out_dir / f"{year}.parquet"
+    metadata_path = out_dir / f"{year}.metadata.json"
+
+    days_processed = 0
+    days_removed = 0
+    days_short = 0
+    total_seconds = 0
+    total_egg_seconds = 0
+    null_trials = 0
+    out_of_bound_trials = 0
+    rotten_egg_seconds = 0
+    active_eggs: set[int] = set()
+
+    writer: pq.ParquetWriter | None = None
+    try:
+        for d, csv_path in day_files:
+            if d in removed_days:
+                days_removed += 1
+                continue
+
+            raw = load_raw_day(csv_path)
+            if raw.seconds_of_data < SECONDS_PER_DAY:
+                days_short += 1
+            days_processed += 1
+            total_seconds += raw.seconds_of_data
+
+            day_table, day_counts = _build_day_table(raw, rotten_periods)
+            total_egg_seconds += day_counts["egg_seconds"]
+            null_trials += day_counts["null_trials"]
+            out_of_bound_trials += day_counts["out_of_bound"]
+            rotten_egg_seconds += day_counts["rotten"]
+            active_eggs.update(raw.egg_ids)
+
+            if writer is None:
+                writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)  # type: ignore[no-untyped-call]
+            writer.write_table(day_table)  # type: ignore[no-untyped-call]
+    finally:
+        if writer is not None:
+            writer.close()  # type: ignore[no-untyped-call]
+
+    summary = YearSummary(
+        year=year,
+        days_processed=days_processed,
+        days_removed=days_removed,
+        days_short=days_short,
+        total_seconds=total_seconds,
+        total_egg_seconds=total_egg_seconds,
+        null_trials=null_trials,
+        out_of_bound_trials=out_of_bound_trials,
+        rotten_egg_seconds=rotten_egg_seconds,
+        active_eggs=tuple(sorted(active_eggs)),
+        parquet_path=parquet_path,
+        metadata_path=metadata_path,
+    )
+    if days_processed > 0:
+        metadata_path.write_text(json.dumps(summary.to_metadata_dict(), indent=2) + "\n")
+    return summary
+
+
+def _build_day_table(
+    raw: RawDayData,
+    rotten_periods: list[RottenEggPeriod],
+) -> tuple[pa.Table, dict[str, int]]:
+    """Materialise one day's rows as a ``pa.Table`` matching ``PARQUET_SCHEMA``.
+
+    The day's egg columns are reordered ascending by ``egg_id`` so that the
+    flattened ``(timestamp, egg_id)`` rows are naturally sorted within the day.
+    Days are processed in calendar order, so the resulting parquet is sorted
+    lexicographically on ``(timestamp, egg_id)`` overall.
+    """
+    timestamps = raw.timestamps
+    trial_sums = raw.trial_sums
+
+    n_seconds, n_eggs = trial_sums.shape
+    egg_arr = np.asarray(raw.egg_ids, dtype=np.int32)
+    order = np.argsort(egg_arr, kind="stable")
+    egg_sorted = egg_arr[order]
+    sums_sorted = trial_sums[:, order]
+
+    ts_repeat = np.repeat(timestamps, n_eggs).astype(np.int64, copy=False)
+    egg_repeat = np.tile(egg_sorted, n_seconds)
+    sums_flat = np.ascontiguousarray(sums_sorted).reshape(-1).astype(np.float32, copy=False)
+
+    finite = ~np.isnan(sums_flat)
+    oob = np.zeros_like(sums_flat, dtype=bool)
+    oob[finite] = (sums_flat[finite] >= OUT_OF_BOUND_HIGH) | (sums_flat[finite] <= OUT_OF_BOUND_LOW)
+
+    rotten = np.zeros_like(sums_flat, dtype=bool)
+    for period in rotten_periods:
+        if period.egg_id not in egg_sorted:
+            continue
+        start_unix = int(period.start_utc.timestamp())
+        end_unix = int(period.end_utc.timestamp())
+        mask = (egg_repeat == period.egg_id) & (ts_repeat >= start_unix) & (ts_repeat < end_unix)
+        rotten |= mask
+
+    masked_sums = sums_flat.copy()
+    masked_sums[rotten] = np.nan
+
+    df = pd.DataFrame(
+        {
+            "timestamp": pd.to_datetime(ts_repeat, unit="s", utc=True),
+            "egg_id": egg_repeat.astype(np.int32),
+            "trial_sum": masked_sums,
+            "out_of_bound": oob,
+            "rotten": rotten,
+        }
+    )
+    table = pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False)
+
+    counts = {
+        "egg_seconds": int(sums_flat.size),
+        "null_trials": int(np.isnan(masked_sums).sum()),
+        "out_of_bound": int(oob.sum()),
+        "rotten": int(rotten.sum()),
+    }
+    return table, counts
+
+
+def _aggregate_report(out_dir: Path, years: list[YearSummary]) -> CleanReport:
+    return CleanReport(
+        out_dir=out_dir,
+        years=tuple(years),
+        days_processed=sum(y.days_processed for y in years),
+        days_removed=sum(y.days_removed for y in years),
+        days_short=sum(y.days_short for y in years),
+        total_seconds=sum(y.total_seconds for y in years),
+        total_egg_seconds=sum(y.total_egg_seconds for y in years),
+        null_trials=sum(y.null_trials for y in years),
+        out_of_bound_trials=sum(y.out_of_bound_trials for y in years),
+        rotten_egg_seconds=sum(y.rotten_egg_seconds for y in years),
+    )

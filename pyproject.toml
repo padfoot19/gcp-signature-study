@@ -245,6 +245,7 @@ module = [
     "matplotlib.*",
     "scipy.*",
     "sklearn.*",
+    "pandas.*",
     "pyarrow.*",
     "tqdm.*",
 ]

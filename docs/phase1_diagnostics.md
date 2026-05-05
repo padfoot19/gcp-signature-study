@@ -77,3 +77,65 @@ These are unchanged from the Phase 1 spec and remain open:
   per-event Z (validate.py).
 
 None of the parser decisions above bear on these.
+
+## 2026-05-05 — Cleaning module (`clean.py`)
+
+### Decisions made on under-specified points
+
+1. **Canonical rotten-egg list is still unresolved (spec §11 #2).** `clean.py`
+   reads `configs/rotten_eggs.json` if a path is supplied, but
+   `clean_archive(rotten_egg_spec=None)` is the supported default and produces
+   no rotten masking — every row's `rotten` flag is `False`. The pipeline must
+   work correctly with an empty list, and the integration test against the
+   1998-08-21 fixture confirms `rotten_egg_seconds == 0` end-to-end. Locating
+   the canonical list (Roger Nelson's records, eggshell tooling, or shared GCP
+   code) remains a downstream task; it must be obtained and pinned before any
+   real-archive Stouffer-Z reproduction is attempted.
+
+2. **Out-of-bound + rotten conflict resolution.** A trial that is both
+   out-of-bound (raw value ≤55 or ≥145) and inside a rotten window has
+   `trial_sum = NaN` and `rotten = True`, but `out_of_bound = True` is still
+   set from the *original raw value* before masking. Spec §6.1 requires the
+   raw out-of-bound value be retained in `trial_sum` while §6.2 requires
+   rotten trials be set to NaN; these conflict directly when both apply.
+   Rationale for letting rotten win on `trial_sum`: rotten masking exists
+   precisely to remove untrustworthy hardware periods, and downstream code
+   already treats NaN as missing. Rationale for keeping `out_of_bound = True`:
+   the flag is diagnostic — losing it under masking would silently understate
+   out-of-bound counts in the sidecar.
+
+3. **NaN trials are not flagged out-of-bound.** Per spec §6.1, the comparison
+   uses non-strict inequalities (`≥145 or ≤55`). NumPy returns `False` for
+   NaN comparisons, but to make this an enforced invariant rather than a NaN
+   side-effect, `_build_day_table` explicitly restricts the OOB comparison to
+   finite values via a mask. This is the intent expressed in spec §6.3 (nulls
+   are missing, not zero, and not values to be tested).
+
+4. **Bad-days override scope.** `bad_days_spec` accepts both `"removed"` and
+   `"short"` keys but only `"removed"` is behavioural — short-day detection is
+   data-driven from `seconds_of_data < 86400`. The `"short"` list is parsed
+   for forward compatibility (so a future spec extension can be honoured
+   without schema churn) but currently has no effect on cleaning output.
+
+5. **Year with all days removed produces no parquet.** If every file for a
+   given year is in the removed-days set (default or override), no
+   `{YYYY}.parquet` and no `{YYYY}.metadata.json` are written. The
+   `CleanReport`, however, still aggregates the `days_removed` count for that
+   year — so the report is consistent with what was *seen* on disk, even when
+   nothing was *written*.
+
+6. **Egg-id ordering inside the parquet is numeric, not type-12 column
+   order.** The raw type-12 line preserves recording order (e.g. egg 1003
+   before egg 1 in the 1998-08-21 fixture). The cleaning module sorts eggs
+   ascending so that the flattened `(timestamp, egg_id)` rows are naturally
+   sorted within each day, which together with calendar-ordered day
+   processing yields a parquet that is sorted on `(timestamp, egg_id)`
+   without an explicit final-sort pass. This satisfies the spec §7
+   "Indexed (sorted) on (timestamp, egg_id)" requirement at write time.
+
+### Items still owed (no change after this commit)
+
+The Phase 1 spec §11 list above is unchanged. Specifically, item #2
+(rotten-egg specification) is now wired through the cleaning code, but the
+*content* of that specification — the actual list of rotten egg-periods —
+remains an open downstream task.
