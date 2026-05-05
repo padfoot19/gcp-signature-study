@@ -1,0 +1,355 @@
+"""Tests for ``gcpsig.acquisition.parse``."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from gcpsig.acquisition import RawDayData, load_raw_day
+from gcpsig.acquisition._gcp_format import (
+    BAD_DAYS_REMOVED,
+    SECONDS_PER_DAY,
+)
+
+# ---------------------------------------------------------------------------
+# Tests against the committed 1998-08-21 fixture
+# ---------------------------------------------------------------------------
+
+
+def test_parse_sample_basic_metadata(sample_day_csv: Path) -> None:
+    """Header fields parse to the values stamped in the fixture."""
+    raw = load_raw_day(sample_day_csv)
+    assert isinstance(raw, RawDayData)
+    assert raw.day == date(1998, 8, 21)
+    assert raw.start_unix == 903_657_600
+    assert raw.end_unix == 903_743_999
+    assert raw.seconds_of_data == SECONDS_PER_DAY
+    assert raw.day_type == "full"
+
+
+def test_parse_sample_egg_ids_preserve_column_order(sample_day_csv: Path) -> None:
+    """Egg-ID tuple matches the type-12 line column order, not numerical sort."""
+    raw = load_raw_day(sample_day_csv)
+    assert raw.egg_ids == (1, 28, 37, 1003)
+    assert raw.n_eggs == 4
+
+
+def test_parse_sample_array_shapes_and_dtypes(sample_day_csv: Path) -> None:
+    """timestamps is int64 and trial_sums is float32 with the declared shape."""
+    raw = load_raw_day(sample_day_csv)
+    assert raw.timestamps.dtype == np.int64
+    assert raw.trial_sums.dtype == np.float32
+    assert raw.timestamps.shape == (SECONDS_PER_DAY,)
+    assert raw.trial_sums.shape == (SECONDS_PER_DAY, raw.n_eggs)
+    assert raw.n_seconds == SECONDS_PER_DAY
+
+
+def test_parse_sample_first_and_last_seconds(sample_day_csv: Path) -> None:
+    """First and last type-13 records reproduce verbatim."""
+    raw = load_raw_day(sample_day_csv)
+    assert int(raw.timestamps[0]) == 903_657_600
+    assert int(raw.timestamps[-1]) == 903_743_999
+    np.testing.assert_array_equal(raw.trial_sums[0], np.array([100, 95, 102, 94], dtype=np.float32))
+    # Last second of the fixture: egg 1003 reports null (trailing empty field).
+    last_row = raw.trial_sums[-1]
+    np.testing.assert_array_equal(last_row[:3], np.array([104, 101, 101], dtype=np.float32))
+    assert np.isnan(last_row[3])
+
+
+def test_parse_sample_timestamps_are_monotonic_one_per_second(sample_day_csv: Path) -> None:
+    """Timestamps step exactly one second at every record."""
+    raw = load_raw_day(sample_day_csv)
+    diffs = np.diff(raw.timestamps)
+    assert int(diffs.min()) == 1
+    assert int(diffs.max()) == 1
+
+
+def test_parse_sample_null_field_count_matches_documented(sample_day_csv: Path) -> None:
+    """null_count counts every empty trial field (28,650 in the fixture).
+
+    The Phase 1 spec quotes the 25,860 figure for *seconds with at least one
+    null among the four eggs*; this test additionally verifies that derived
+    statistic on the parsed array.
+    """
+    raw = load_raw_day(sample_day_csv)
+    assert raw.null_count == 28_650
+    seconds_with_any_null = int(np.isnan(raw.trial_sums).any(axis=1).sum())
+    assert seconds_with_any_null == 25_860
+
+
+def test_parse_sample_zero_is_not_null(sample_day_csv: Path) -> None:
+    """Trial sums of 0 (if any) survive parsing as 0.0, not NaN."""
+    raw = load_raw_day(sample_day_csv)
+    # The fixture itself may not contain any 0s; the invariant under test is
+    # that NaN flags only empty fields. We verify by counting NaN against an
+    # equivalent text-level scan.
+    n_nan = int(np.isnan(raw.trial_sums).sum())
+    n_empty_text = sum(
+        1
+        for line in sample_day_csv.read_text().splitlines()
+        if line.startswith("13,")
+        for cell in line.split(",")[3:7]
+        if cell.strip() == ""
+    )
+    assert n_nan == n_empty_text
+
+
+# ---------------------------------------------------------------------------
+# Synthetic-input tests for behaviour we cannot exercise via the 1998-08-21 fixture
+# ---------------------------------------------------------------------------
+
+
+def _write_synthetic_day(
+    path: Path,
+    *,
+    day: date,
+    start_unix: int,
+    egg_ids: tuple[int, ...],
+    rows: list[list[str]],
+    trial_size: int = 200,
+    include_human_ts: bool = False,
+) -> Path:
+    """Construct a minimal valid GCP daily CSV.
+
+    ``rows`` provides per-second trial-sum cells for each egg, in the same
+    order as ``egg_ids``. Empty strings represent null trials.
+    ``trial_size`` controls the value emitted for the type-10 field 4 line
+    (defaults to the spec-required 200; override for negative tests).
+    ``include_human_ts`` switches the type-13 lines from the older
+    ``13,<epoch>,,<cells>`` form to the newer ``13,<epoch>,"<ts>",<cells>``
+    form with a UTC human-readable timestamp populated from the epoch.
+    """
+    n_seconds = len(rows)
+    end_unix = start_unix + n_seconds - 1
+    lines: list[str] = [
+        '10,1,10,"Samples per record"',
+        '10,2,10,"Seconds per record"',
+        '10,3,6,"Records per packet"',
+        f'10,4,{trial_size},"Trial size"',
+        f'11,1,{len(egg_ids)},"Eggs reporting"',
+        f'11,2,{start_unix},"Start time"',
+        f'11,3,{end_unix},"End time"',
+        f'11,4,{n_seconds},"Seconds of data"',
+        '12,"gmtime",,' + ",".join(str(e) for e in egg_ids),
+    ]
+    for offset, cells in enumerate(rows):
+        epoch = start_unix + offset
+        if include_human_ts:
+            human = datetime.fromtimestamp(epoch, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            lines.append(f'13,{epoch},"{human}",' + ",".join(cells))
+        else:
+            lines.append(f"13,{epoch},," + ",".join(cells))
+    text = "\n".join(lines) + "\n"
+    target = path / f"basketdata-{day.isoformat()}.csv"
+    target.write_text(text)
+    return target
+
+
+def test_parse_synthetic_short_day_is_flagged(tmp_path: Path) -> None:
+    day = date(1998, 8, 11)  # documented-short day
+    path = _write_synthetic_day(
+        tmp_path,
+        day=day,
+        start_unix=900_000_000,
+        egg_ids=(1, 28),
+        rows=[["100", "97"], ["", "103"], ["88", "112"]],
+    )
+    raw = load_raw_day(path)
+    assert raw.seconds_of_data == 3
+    assert raw.day_type == "short"
+    assert raw.null_count == 1
+    assert np.isnan(raw.trial_sums[1, 0])
+    assert raw.trial_sums[1, 1] == 103.0
+
+
+def test_parse_synthetic_removed_day_classified_as_removed(tmp_path: Path) -> None:
+    day = next(iter(BAD_DAYS_REMOVED))
+    path = _write_synthetic_day(
+        tmp_path,
+        day=day,
+        start_unix=902_000_000,
+        egg_ids=(1,),
+        rows=[["100"], ["99"]],
+    )
+    raw = load_raw_day(path)
+    assert raw.day == day
+    assert raw.day_type == "removed"
+
+
+def test_parse_synthetic_zero_is_kept_distinct_from_null(tmp_path: Path) -> None:
+    day = date(2001, 1, 1)
+    path = _write_synthetic_day(
+        tmp_path,
+        day=day,
+        start_unix=978_307_200,
+        egg_ids=(1,),
+        rows=[["0"], [""]],
+    )
+    raw = load_raw_day(path)
+    assert raw.trial_sums[0, 0] == 0.0
+    assert np.isnan(raw.trial_sums[1, 0])
+    assert raw.null_count == 1
+
+
+def test_parse_invalid_filename_raises(tmp_path: Path) -> None:
+    bad = tmp_path / "not-a-basketdata-file.csv"
+    bad.write_text("13,0,,100\n")
+    with pytest.raises(ValueError, match="basketdata"):
+        load_raw_day(bad)
+
+
+def test_parse_missing_type12_raises(tmp_path: Path) -> None:
+    path = tmp_path / "basketdata-2001-01-02.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,978393600,"Start time"',
+                '11,3,978393600,"End time"',
+                '11,4,1,"Seconds of data"',
+                "13,978393600,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="type-12"):
+        load_raw_day(path)
+
+
+def test_parse_eggs_reporting_mismatch_raises(tmp_path: Path) -> None:
+    path = tmp_path / "basketdata-2001-01-03.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,3,"Eggs reporting"',  # claims 3
+                '11,2,978480000,"Start time"',
+                '11,3,978480000,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1,28',  # but only 2 listed
+                "13,978480000,,100,99",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="eggs reporting"):
+        load_raw_day(path)
+
+
+def test_parse_inconsistent_seconds_of_data_raises(tmp_path: Path) -> None:
+    path = tmp_path / "basketdata-2001-01-04.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,978566400,"Start time"',
+                '11,3,978566401,"End time"',
+                '11,4,5,"Seconds of data"',  # claims 5 but only 2 records follow
+                '12,"gmtime",,1',
+                "13,978566400,,100",
+                "13,978566401,,98",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="seconds of data"):
+        load_raw_day(path)
+
+
+def test_parse_unexpected_trial_size_raises(tmp_path: Path) -> None:
+    """A type-10 ``Trial size`` other than 200 is rejected and names the file."""
+    path = _write_synthetic_day(
+        tmp_path,
+        day=date(2001, 1, 6),
+        start_unix=978_739_200,
+        egg_ids=(1,),
+        rows=[["100"]],
+        trial_size=199,
+    )
+    with pytest.raises(ValueError, match="trial size is 199") as excinfo:
+        load_raw_day(path)
+    assert str(path) in str(excinfo.value)
+
+
+def test_parse_human_readable_timestamp_matches_epoch(tmp_path: Path) -> None:
+    """Newer-format type-13 lines parse cleanly when column 3 agrees with column 2."""
+    path = _write_synthetic_day(
+        tmp_path,
+        day=date(2009, 2, 13),
+        start_unix=1_234_567_890,
+        egg_ids=(1, 28),
+        rows=[["100", "97"], ["99", "103"]],
+        include_human_ts=True,
+    )
+    raw = load_raw_day(path)
+    assert raw.n_seconds == 2
+    assert int(raw.timestamps[0]) == 1_234_567_890
+    assert raw.trial_sums[1, 1] == 103.0
+
+
+def test_parse_human_readable_timestamp_mismatch_raises(tmp_path: Path) -> None:
+    """A type-13 column-3 timestamp that disagrees with the epoch is rejected."""
+    path = tmp_path / "basketdata-2009-02-14.csv"
+    # Epoch 1_234_567_890 is "2009-02-13 23:31:30" UTC; column 3 here is one
+    # hour ahead, well beyond the one-second tolerance.
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,1234567890,"Start time"',
+                '11,3,1234567890,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                '13,1234567890,"2009-02-14 00:31:30",100',
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="disagrees with epoch"):
+        load_raw_day(path)
+
+
+def test_parse_human_readable_timestamp_malformed_raises(tmp_path: Path) -> None:
+    """A non-empty column 3 that cannot be parsed as ``YYYY-MM-DD HH:MM:SS`` is rejected."""
+    path = tmp_path / "basketdata-2009-02-15.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,1234567890,"Start time"',
+                '11,3,1234567890,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                '13,1234567890,"not a timestamp",100',
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="does not match"):
+        load_raw_day(path)
+
+
+def test_parse_non_integer_trial_sum_raises(tmp_path: Path) -> None:
+    path = tmp_path / "basketdata-2001-01-05.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '11,1,1,"Eggs reporting"',
+                '11,2,978652800,"Start time"',
+                '11,3,978652800,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,978652800,,abc",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="non-integer trial sum"):
+        load_raw_day(path)

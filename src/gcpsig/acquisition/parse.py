@@ -1,0 +1,338 @@
+"""Parse a single GCP daily CSV into a structured ``RawDayData`` object.
+
+This module implements the public entry point ``load_raw_day``. It is purely
+format-level: it does not apply cleaning rules (those live in ``clean``) and
+does not consult the event registry. Empty trial fields become ``NaN`` in the
+returned ``trial_sums`` array; the type-12 line determines column-to-egg-ID
+mapping.
+
+References
+----------
+- https://global-mind.org/basket_CSV_v2.html
+- ``docs/phase1_acquisition_spec.md`` §4-§5 and §13 (anti-patterns).
+"""
+
+from __future__ import annotations
+
+import csv
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Final, Literal
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.acquisition._gcp_format import (
+    BAD_DAYS_REMOVED,
+    GMTIME_PLACEHOLDER,
+    RECORD_DAY_META,
+    RECORD_EGG_HEADER,
+    RECORD_FORMAT_META,
+    RECORD_TRIAL,
+    SECONDS_PER_DAY,
+    TRIAL_SIZE,
+)
+
+#: Field number within type-10 records that carries the trial size.
+_TYPE10_FIELD_TRIAL_SIZE: Final[int] = 4
+
+#: ``strptime`` format for the optional human-readable timestamp in type-13
+#: column 3 (post-≈2003 files; empty in older files).
+_TYPE13_HUMAN_TS_FORMAT: Final[str] = "%Y-%m-%d %H:%M:%S"
+
+DayType = Literal["full", "short", "removed"]
+
+_FILENAME_RE: Final[re.Pattern[str]] = re.compile(r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv$")
+
+
+@dataclass(frozen=True)
+class RawDayData:
+    """Structured representation of one parsed GCP daily file.
+
+    Parameters
+    ----------
+    day
+        UTC calendar date the file describes (parsed from the filename).
+    start_unix
+        Unix epoch second of the first type-13 record (from type-11 field 2).
+    end_unix
+        Unix epoch second of the last type-13 record (from type-11 field 3).
+    seconds_of_data
+        Number of type-13 records the file declares (from type-11 field 4).
+        Equals the length of ``timestamps`` and the row count of ``trial_sums``.
+    egg_ids
+        Egg identifiers in the column order used by every type-13 line, taken
+        from the type-12 header.
+    timestamps
+        Per-second Unix epoch values, ``int64``, shape ``(n_seconds,)``.
+    trial_sums
+        Per-second per-egg trial sums, ``float32``, shape
+        ``(n_seconds, n_eggs)``. Empty CSV fields become ``NaN``; a stored
+        ``0.0`` is a legitimate trial value, not a null.
+    day_type
+        ``"full"`` for a complete 86,400-second day, ``"short"`` for fewer
+        seconds, ``"removed"`` if the date is in ``BAD_DAYS_REMOVED`` (the
+        cleaning module is responsible for skipping removed days).
+    null_count
+        Total number of ``NaN`` entries in ``trial_sums`` (sum across all
+        eggs and seconds).
+    """
+
+    day: date
+    start_unix: int
+    end_unix: int
+    seconds_of_data: int
+    egg_ids: tuple[int, ...]
+    timestamps: npt.NDArray[np.int64]
+    trial_sums: npt.NDArray[np.float32]
+    day_type: DayType
+    null_count: int
+
+    @property
+    def n_eggs(self) -> int:
+        """Number of eggs reporting on this day."""
+        return len(self.egg_ids)
+
+    @property
+    def n_seconds(self) -> int:
+        """Number of type-13 records present (== ``seconds_of_data``)."""
+        return int(self.timestamps.shape[0])
+
+
+def load_raw_day(path: Path | str) -> RawDayData:
+    """Parse one GCP daily CSV at ``path`` into a ``RawDayData`` object.
+
+    Parameters
+    ----------
+    path
+        Path to a ``basketdata-YYYY-MM-DD.csv`` file.
+
+    Returns
+    -------
+    RawDayData
+        Structured representation of the file's contents.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    ValueError
+        If the filename does not match the GCP basketdata pattern, if a
+        required record (type-11 fields 1-4 or the type-12 header) is missing,
+        if record-type or numeric fields cannot be parsed, if the egg count
+        declared in type-11 disagrees with the type-12 header, if the
+        timestamps and ``seconds_of_data`` are mutually inconsistent, if the
+        type-10 ``Trial size`` field is not 200, or if a type-13 record's
+        optional human-readable timestamp disagrees with its Unix epoch by
+        more than one second.
+
+    Notes
+    -----
+    The parser is strict about format-level invariants but does not apply
+    cleaning rules: out-of-bound trial values, rotten-egg masks, and bad-day
+    skipping all happen in ``gcpsig.acquisition.clean``. Callers receive raw
+    trial sums with ``NaN`` only where the source CSV had an empty field.
+    """
+    path = Path(path)
+    day = _parse_date_from_filename(path)
+
+    type11_values: dict[int, str] = {}
+    egg_ids: tuple[int, ...] | None = None
+    timestamps: list[int] = []
+    trial_rows: list[list[float]] = []
+
+    with path.open(newline="") as fh:
+        reader = csv.reader(fh)
+        for line_no, row in enumerate(reader, start=1):
+            if not row:
+                continue
+            try:
+                rec_type = int(row[0])
+            except ValueError as exc:
+                raise ValueError(f"{path}:{line_no}: invalid record-type code {row[0]!r}") from exc
+
+            if rec_type == RECORD_FORMAT_META:
+                _check_format_meta(row, path, line_no)
+                continue
+            if rec_type == RECORD_DAY_META:
+                _consume_day_meta(row, type11_values, path, line_no)
+            elif rec_type == RECORD_EGG_HEADER:
+                if egg_ids is not None:
+                    raise ValueError(f"{path}:{line_no}: multiple type-12 records found")
+                egg_ids = _parse_egg_header(row, path, line_no)
+            elif rec_type == RECORD_TRIAL:
+                if egg_ids is None:
+                    raise ValueError(f"{path}:{line_no}: type-13 record before type-12 header")
+                ts, values = _parse_trial_row(row, len(egg_ids), path, line_no)
+                timestamps.append(ts)
+                trial_rows.append(values)
+            else:
+                raise ValueError(f"{path}:{line_no}: unknown record-type code {rec_type}")
+
+    if egg_ids is None:
+        raise ValueError(f"{path}: no type-12 egg-header record found")
+    for required_field in (1, 2, 3, 4):
+        if required_field not in type11_values:
+            raise ValueError(f"{path}: missing type-11 field {required_field}")
+    if not timestamps:
+        raise ValueError(f"{path}: no type-13 trial records found")
+
+    eggs_reporting = _to_int(type11_values[1], path, "type-11 field 1 (eggs reporting)")
+    start_unix = _to_int(type11_values[2], path, "type-11 field 2 (start time)")
+    end_unix = _to_int(type11_values[3], path, "type-11 field 3 (end time)")
+    seconds_of_data = _to_int(type11_values[4], path, "type-11 field 4 (seconds of data)")
+
+    if eggs_reporting != len(egg_ids):
+        raise ValueError(
+            f"{path}: type-11 declares {eggs_reporting} eggs reporting but "
+            f"type-12 lists {len(egg_ids)}"
+        )
+    if timestamps[0] != start_unix:
+        raise ValueError(
+            f"{path}: first type-13 timestamp {timestamps[0]} disagrees with "
+            f"type-11 start_unix {start_unix}"
+        )
+    if timestamps[-1] != end_unix:
+        raise ValueError(
+            f"{path}: last type-13 timestamp {timestamps[-1]} disagrees with "
+            f"type-11 end_unix {end_unix}"
+        )
+    if len(timestamps) != seconds_of_data:
+        raise ValueError(
+            f"{path}: type-11 declares {seconds_of_data} seconds of data but "
+            f"{len(timestamps)} type-13 records were found"
+        )
+
+    ts_array: npt.NDArray[np.int64] = np.asarray(timestamps, dtype=np.int64)
+    sums_array: npt.NDArray[np.float32] = np.asarray(trial_rows, dtype=np.float32)
+    null_count = int(np.isnan(sums_array).sum())
+
+    if day in BAD_DAYS_REMOVED:
+        day_type: DayType = "removed"
+    elif seconds_of_data < SECONDS_PER_DAY:
+        day_type = "short"
+    else:
+        day_type = "full"
+
+    return RawDayData(
+        day=day,
+        start_unix=start_unix,
+        end_unix=end_unix,
+        seconds_of_data=seconds_of_data,
+        egg_ids=egg_ids,
+        timestamps=ts_array,
+        trial_sums=sums_array,
+        day_type=day_type,
+        null_count=null_count,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+
+def _parse_date_from_filename(path: Path) -> date:
+    match = _FILENAME_RE.match(path.name)
+    if match is None:
+        raise ValueError(f"filename does not match GCP basketdata pattern: {path.name!r}")
+    year, month, day = (int(g) for g in match.groups())
+    return date(year, month, day)
+
+
+def _consume_day_meta(row: list[str], dest: dict[int, str], path: Path, line_no: int) -> None:
+    if len(row) < 3:
+        raise ValueError(f"{path}:{line_no}: type-11 record has fewer than 3 columns")
+    field_no = _to_int(row[1], path, f"line {line_no} type-11 field-number")
+    dest[field_no] = row[2]
+
+
+def _parse_egg_header(row: list[str], path: Path, line_no: int) -> tuple[int, ...]:
+    if len(row) < 4:
+        raise ValueError(f"{path}:{line_no}: type-12 record has fewer than 4 columns")
+    placeholder = row[1].strip().strip('"')
+    if placeholder != GMTIME_PLACEHOLDER:
+        raise ValueError(
+            f"{path}:{line_no}: expected {GMTIME_PLACEHOLDER!r} placeholder in "
+            f"column 2 of type-12 line, got {row[1]!r}"
+        )
+    raw_ids = [cell.strip() for cell in row[3:]]
+    egg_id_strs = [cell for cell in raw_ids if cell != ""]
+    if not egg_id_strs:
+        raise ValueError(f"{path}:{line_no}: type-12 record lists no egg IDs")
+    try:
+        return tuple(int(s) for s in egg_id_strs)
+    except ValueError as exc:
+        raise ValueError(f"{path}:{line_no}: type-12 record contains non-integer egg ID") from exc
+
+
+def _check_format_meta(row: list[str], path: Path, line_no: int) -> None:
+    """Validate the type-10 ``Trial size`` field if present.
+
+    The GCP basket format documents four type-10 fields, of which only field 4
+    (``Trial size``) carries a constant the downstream normalisation depends
+    on (theoretical mean 100, variance 50 are derived from a 200-bit XOR
+    fold). Other type-10 fields are accepted-and-ignored.
+    """
+    if len(row) < 3:
+        return
+    try:
+        field_no = int(row[1])
+    except ValueError:
+        return
+    if field_no != _TYPE10_FIELD_TRIAL_SIZE:
+        return
+    trial_size = _to_int(row[2], path, f"line {line_no} type-10 trial size")
+    if trial_size != TRIAL_SIZE:
+        raise ValueError(
+            f"{path}:{line_no}: type-10 trial size is {trial_size}, expected {TRIAL_SIZE}"
+        )
+
+
+def _parse_trial_row(
+    row: list[str], n_eggs: int, path: Path, line_no: int
+) -> tuple[int, list[float]]:
+    if len(row) < 3:
+        raise ValueError(f"{path}:{line_no}: type-13 record has fewer than 3 columns")
+    timestamp = _to_int(row[1], path, f"line {line_no} type-13 epoch")
+    human_ts = row[2].strip().strip('"')
+    if human_ts:
+        try:
+            parsed_dt = datetime.strptime(human_ts, _TYPE13_HUMAN_TS_FORMAT).replace(
+                tzinfo=timezone.utc
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{path}:{line_no}: type-13 human-readable timestamp {human_ts!r} "
+                f"does not match {_TYPE13_HUMAN_TS_FORMAT!r}"
+            ) from exc
+        delta = abs(int(parsed_dt.timestamp()) - timestamp)
+        if delta > 1:
+            raise ValueError(
+                f"{path}:{line_no}: type-13 human-readable timestamp {human_ts!r} "
+                f"disagrees with epoch {timestamp} by {delta}s"
+            )
+    raw_values = row[3 : 3 + n_eggs]
+    if len(raw_values) < n_eggs:
+        raw_values = raw_values + [""] * (n_eggs - len(raw_values))
+    parsed: list[float] = []
+    for cell in raw_values:
+        s = cell.strip()
+        if s == "":
+            parsed.append(float("nan"))
+            continue
+        try:
+            parsed.append(float(int(s)))
+        except ValueError as exc:
+            raise ValueError(f"{path}:{line_no}: non-integer trial sum {cell!r}") from exc
+    return timestamp, parsed
+
+
+def _to_int(value: str, path: Path, what: str) -> int:
+    s = value.strip()
+    try:
+        return int(s)
+    except ValueError as exc:
+        raise ValueError(f"{path}: cannot parse {what} as integer: {value!r}") from exc
