@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. Each entry replaces or supplements the corresponding parser output. The matching ParseError is removed from EventRegistry.parse_errors. See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion.",
+  "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05)",
+  "overrides": [
+    {
+      "id": 25,
+      "asterisk": false,
+      "description": "Pray for Peace",
+      "windows": [
+        ["1999-04-03T20:00:00+00:00", "1999-05-03T19:01:59+00:00"]
+      ],
+      "resolution": "1-sec (orig 1-min?)",
+      "recipe": "Concat 2-min Z(s) 31 days",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted_with_note",
+      "include_note": "Indp Part",
+      "rationale": "Single ~31-day continuous window matching the recipe ('Concat 2-min Z(s) 31 days') and the End column timestamp 1999-05-03 19:01:59 UTC. The Begin column carries three sub-tokens — '1999-04-03 20:00:00', '1999-04-04 19:00:00', '(DST)' — but End has only one, making any multi-window interpretation structurally inconsistent. The intermediate '1999-04-04 19:00:00' falls during the European DST transition (1999-04-04 was the EU spring-forward date) and the trailing '(DST)' annotation is best read as a flag that the analysis spans that transition, not as a window boundary. Outermost-extent reading is the most defensible interpretation. Documented as residually ambiguous: Phase 1 diagnostics (2026-05-05) #25.",
+      "ambiguity": "Possible alternative interpretations: (a) two windows split at the DST transition with the analysis ignoring the missing hour; (b) sub-daily windows of varying length spanning DST. Without access to Roger Nelson's original analysis script we cannot disambiguate. The single-window outermost-extent reading reproduces the registry's End timestamp exactly and matches the recipe's 31-day claim."
+    },
+    {
+      "id": 351,
+      "asterisk": false,
+      "description": "New Reality, 11 days",
+      "windows": [
+        ["2010-11-12T04:00:00+00:00", "2010-11-12T04:59:59+00:00"],
+        ["2010-11-13T04:00:00+00:00", "2010-11-13T04:59:59+00:00"],
+        ["2010-11-14T04:00:00+00:00", "2010-11-14T04:59:59+00:00"],
+        ["2010-11-15T04:00:00+00:00", "2010-11-15T04:59:59+00:00"],
+        ["2010-11-16T04:00:00+00:00", "2010-11-16T04:59:59+00:00"],
+        ["2010-11-17T04:00:00+00:00", "2010-11-17T04:59:59+00:00"],
+        ["2010-11-18T04:00:00+00:00", "2010-11-18T04:59:59+00:00"],
+        ["2010-11-19T04:00:00+00:00", "2010-11-19T04:59:59+00:00"],
+        ["2010-11-20T04:00:00+00:00", "2010-11-20T04:59:59+00:00"],
+        ["2010-11-21T04:00:00+00:00", "2010-11-21T04:59:59+00:00"],
+        ["2010-11-22T04:00:00+00:00", "2010-11-22T04:59:59+00:00"]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Concatenate 11 Hrs Stouffer Z",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "rationale": "Eleven daily 1-hour windows at 04:00–04:59 UTC, one per day from 2010-11-12 through 2010-11-22 inclusive. All three signals corroborate this reading: (a) Description = 'New Reality, 11 days'; (b) Recipe = 'Concatenate 11 Hrs Stouffer Z' — exactly 11 hour-long windows; (c) the cell text 'through 2010-11-22' identifies the inclusive end date, and the explicit window 04:00:00 / 04:59:59 in the same row gives the daily start/end times. Confident, no residual ambiguity.",
+      "ambiguity": null
+    }
+  ]
+}

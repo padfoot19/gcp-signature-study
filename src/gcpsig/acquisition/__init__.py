@@ -1,8 +1,9 @@
 """Phase 1 acquisition module — raw GCP archive parsing, cleaning, and validation.
 
-The format-level parser and the cleaning pipeline are implemented at this
-stage; ``registry``, ``download``, and ``validate`` will follow in later
-commits per ``docs/phase1_acquisition_spec.md`` §3.
+The format-level parser, the cleaning pipeline, and the registry parser are
+implemented at this stage; ``validate`` (Stouffer Z reproduction) and the
+archive-side ``download_archive`` entry point will follow in later commits per
+``docs/phase1_acquisition_spec.md`` §3.
 """
 
 from gcpsig.acquisition.clean import (
@@ -11,13 +12,39 @@ from gcpsig.acquisition.clean import (
     YearSummary,
     clean_archive,
 )
+from gcpsig.acquisition.download import download_event_registry
 from gcpsig.acquisition.parse import RawDayData, load_raw_day
+from gcpsig.acquisition.registry import (
+    EventRecord,
+    EventRegistry,
+    IncludeStatus,
+    ParseError,
+    WindowOverride,
+    apply_window_overrides,
+    load_event_registry,
+    load_window_overrides,
+    parse_registry_html,
+    parse_registry_text,
+    registry_to_json,
+)
 
 __all__ = [
     "CleanReport",
+    "EventRecord",
+    "EventRegistry",
+    "IncludeStatus",
+    "ParseError",
     "RawDayData",
     "RottenEggPeriod",
+    "WindowOverride",
     "YearSummary",
+    "apply_window_overrides",
     "clean_archive",
+    "download_event_registry",
+    "load_event_registry",
     "load_raw_day",
+    "load_window_overrides",
+    "parse_registry_html",
+    "parse_registry_text",
+    "registry_to_json",
 ]

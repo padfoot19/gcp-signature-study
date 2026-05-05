@@ -1,0 +1,862 @@
+"""Parse the GCP Hypothesis Registry from the live HTML page.
+
+The canonical source is the HTML table at
+``https://global-mind.org/pred_formal.html`` (8 columns:
+``Num | Description | Begin | End | Resolution | Recipe | Statistic | Include``).
+``parse_registry_html`` is the primary entry point. The pipe-delimited
+parser (``parse_registry_text``) remains as a documented fallback in case
+the CGI endpoint at ``cgi-bin/pred_HTML_to_text-CGI.pl`` (currently HTTP 404
+as of 2026-05-05) is ever restored — both produce the same in-memory schema.
+
+Multi-window events are resolved by splitting the Begin/End cells into
+sub-tokens (``<br>`` boundaries in HTML, ``;`` in pipe-delimited text). The
+first sub-token must be an absolute ``YYYY-MM-DD HH:MM:SS`` anchor;
+subsequent sub-tokens may be:
+
+- another absolute datetime,
+- a date-only ``YYYY-MM-DD`` token (which inherits the anchor's time
+  component),
+- a wall-clock time-of-day ``HH:MM:SS`` or ``+HH:MM:SS`` token (the
+  leading ``+`` is a visual continuation marker only; both forms place
+  the time on the anchor's date).
+
+Begin and End cells must produce the same number of resolved tokens; the
+windows are then ``zip``-ed. Example — event #48 "World Earth Healing Day"
+has three 20-minute epochs at 04:00, 12:00, and 19:00 UTC on 2000-05-04,
+rendered as ``2000-05-04 04:00:00<br/>+12:00:00<br/>+19:00:00`` in the
+Begin cell of the HTML table.
+
+Recipe, Statistic, and Resolution are stored verbatim — recipe vocabulary
+enumeration and resolution-to-seconds mapping are Phase 1 spec §11 #4
+open items, documented in ``docs/phase1_diagnostics.md``.
+
+References
+----------
+- ``docs/phase1_acquisition_spec.md`` §5 (public API), §11 #1 #4 (open items).
+- ``docs/phase1_diagnostics.md`` (recipe vocabulary, source-of-truth notes).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Final, Literal, cast
+
+from bs4 import BeautifulSoup, Tag
+
+#: Field separator in the legacy pipe-delimited CGI dump (one event per line,
+#: eight pipe-delimited cells).
+FIELD_SEPARATOR: Final[str] = "|"
+
+#: Within-cell separator used by the pipe-delimited fallback parser. The
+#: HTML table uses ``<br/>`` between sub-tokens; that path runs through
+#: ``parse_registry_html`` and ignores this constant.
+DEFAULT_WITHIN_CELL_SEPARATOR: Final[str] = ";"
+
+#: URL of the live HTML page — the primary source of truth.
+REGISTRY_HTML_URL: Final[str] = "https://global-mind.org/pred_formal.html"
+
+#: URL of the CGI endpoint that produces the pipe-delimited dump.
+#: As of 2026-05-05 this returns HTTP 404; kept here so the fallback path
+#: can be exercised once it is restored.
+REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_text-CGI.pl"
+
+IncludeStatus = Literal["accepted", "rejected", "accepted_with_note"]
+_INCLUDE_VALUES: Final[frozenset[str]] = frozenset({"accepted", "rejected", "accepted_with_note"})
+
+
+@dataclass(frozen=True)
+class EventRecord:
+    """One event from the GCP Hypothesis Registry.
+
+    Parameters
+    ----------
+    id
+        Numeric event identifier from the ``Num`` column. Asterisks are
+        stripped and captured in ``asterisk``.
+    asterisk
+        ``True`` iff the source row carried a trailing ``*`` on the ``Num``
+        cell *or* the ``Description`` cell. The semantics of this marker
+        vary in GCP literature (commonly "informally specified" or
+        "post-hoc") and are deliberately not interpreted here — see Phase 1
+        diagnostics.
+    description
+        Free-text event description with any trailing ``*`` removed.
+    windows
+        One or more ``(start_utc, end_utc)`` windows, both timezone-aware
+        UTC. Always at least one window; multi-window events (e.g. #48
+        World Earth Healing Day) carry multiple.
+    resolution
+        Verbatim ``Resolution`` cell (e.g. ``"1-sec"``, ``"15-min"``).
+        Parsing into a numeric resolution-in-seconds is deferred — see
+        Phase 1 diagnostics.
+    recipe
+        Verbatim ``Recipe`` cell (e.g. ``"Stouffer Z Meanshift"``). The
+        recipe-to-computation mapping is deferred to the validation phase.
+    statistic
+        Verbatim ``Statistic`` cell (e.g. ``"Chisquare 600 df weight"``).
+    include_status
+        Derived from the ``Include`` cell: ``"accepted"`` for a bare
+        ``Yes``, ``"rejected"`` for any ``No``-prefixed value, and
+        ``"accepted_with_note"`` for a ``Yes`` carrying a trailing comment.
+    include_note
+        The trailing free-text annotation if present (e.g.
+        ``"Bad data period"``, ``"Indp Part"``, ``"Noted as post hoc"``);
+        ``None`` when ``include_status == "accepted"``.
+    is_excluded
+        Convenience boolean equal to ``include_status == "rejected"``.
+    """
+
+    id: int
+    asterisk: bool
+    description: str
+    windows: tuple[tuple[datetime, datetime], ...]
+    resolution: str
+    recipe: str
+    statistic: str
+    include_status: IncludeStatus
+    include_note: str | None
+    is_excluded: bool
+
+
+@dataclass(frozen=True)
+class ParseError:
+    """A registry row that could not be parsed.
+
+    Attributes
+    ----------
+    row_index
+        1-based row index in the source table (HTML ``<tbody><tr>`` order
+        or pipe-delimited line number).
+    raw_num
+        The raw ``Num`` cell text, used as a stable identifier even when
+        parsing fails on a different cell. Empty string if the Num cell
+        itself was unreadable.
+    message
+        Human-readable description of why parsing failed.
+    """
+
+    row_index: int
+    raw_num: str
+    message: str
+
+
+@dataclass(frozen=True)
+class EventRegistry:
+    """A parsed GCP Hypothesis Registry.
+
+    Parameters
+    ----------
+    events
+        Successfully parsed records.
+    source
+        Path the registry was loaded from, when known.
+    parse_errors
+        Rows that were skipped because parsing failed. Empty for the
+        synthetic-fixture path; populated by ``parse_registry_html`` when
+        encountering events whose Begin/End cells contain bespoke
+        free-text annotations the parser does not understand. The Phase 1
+        diagnostics file enumerates the live-HTML rows that hit this path.
+    """
+
+    events: tuple[EventRecord, ...]
+    source: Path | None = None
+    parse_errors: tuple[ParseError, ...] = field(default_factory=tuple)
+
+    def __iter__(self) -> Iterator[EventRecord]:
+        """Iterate over events in source order."""
+        return iter(self.events)
+
+    def __len__(self) -> int:
+        """Return the number of parsed events."""
+        return len(self.events)
+
+    def by_id(self, event_id: int) -> EventRecord | None:
+        """Return the first record matching ``event_id``, or ``None``."""
+        for event in self.events:
+            if event.id == event_id:
+                return event
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+
+def parse_registry_html(html: str, *, strict: bool = False) -> EventRegistry:
+    """Parse the live HTML page (primary source) into an ``EventRegistry``.
+
+    The page must contain a ``<table id="registry">`` with a ``<tbody>``
+    of eight-column rows. Within Begin/End cells, ``<br>`` tags separate
+    multi-window sub-tokens; for all other cells, ``<br>`` becomes a space
+    and surrounding whitespace is collapsed.
+
+    Parameters
+    ----------
+    html
+        Full HTML document text.
+    strict
+        If ``True``, the first row that fails to parse raises ``ValueError``.
+        If ``False`` (default — the production path), failed rows are
+        skipped and surfaced via ``EventRegistry.parse_errors``. Bespoke
+        per-event Begin/End annotations (e.g. ``"to 23:00:59"``,
+        ``"10-min begins"``, ``"(DST)"``) trigger the lenient path; see
+        ``docs/phase1_diagnostics.md`` for the enumerated set.
+
+    Raises
+    ------
+    ValueError
+        If the HTML does not contain the expected ``<table id="registry">``
+        and ``<tbody>``, or — only in ``strict=True`` — if any single row
+        cannot be parsed.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.find("table", id="registry")
+    if not isinstance(table, Tag):
+        raise ValueError("HTML does not contain <table id='registry'>")
+    body = table.find("tbody")
+    if not isinstance(body, Tag):
+        raise ValueError("registry <table> has no <tbody>")
+
+    events: list[EventRecord] = []
+    errors: list[ParseError] = []
+    for row_idx, tr in enumerate(body.find_all("tr"), start=1):
+        cells: list[Tag] = list(tr.find_all("td"))
+        raw_num = _flatten_cell_text(cells[0]) if cells else ""
+        if len(cells) != 8:
+            err = ParseError(
+                row_index=row_idx,
+                raw_num=raw_num,
+                message=f"expected 8 <td> cells, got {len(cells)}",
+            )
+            if strict:
+                raise ValueError(f"row {row_idx}: {err.message}")
+            errors.append(err)
+            continue
+        try:
+            event = _parse_event_from_parts(
+                num_text=_flatten_cell_text(cells[0]),
+                description_text=_flatten_cell_text(cells[1]),
+                begin_tokens=_cell_subtokens(cells[2]),
+                end_tokens=_cell_subtokens(cells[3]),
+                resolution_text=_flatten_cell_text(cells[4]),
+                recipe_text=_flatten_cell_text(cells[5]),
+                statistic_text=_flatten_cell_text(cells[6]),
+                include_text=_flatten_cell_text(cells[7]),
+                line_no=row_idx,
+            )
+        except ValueError as exc:
+            if strict:
+                raise
+            errors.append(ParseError(row_index=row_idx, raw_num=raw_num, message=str(exc)))
+            continue
+        events.append(event)
+    return EventRegistry(events=tuple(events), parse_errors=tuple(errors))
+
+
+def parse_registry_text(
+    text: str,
+    *,
+    within_cell_separator: str = DEFAULT_WITHIN_CELL_SEPARATOR,
+) -> EventRegistry:
+    """Parse the legacy pipe-delimited CGI dump into an ``EventRegistry``.
+
+    This path is **secondary** — the canonical source is HTML, parsed via
+    :func:`parse_registry_html`. The pipe-delimited fallback exists in case
+    the GCP CGI endpoint at ``cgi-bin/pred_HTML_to_text-CGI.pl`` (HTTP 404
+    as of 2026-05-05) is restored. Both parsers produce the identical
+    in-memory schema.
+
+    Parameters
+    ----------
+    text
+        Full file contents. Comment lines (starting with ``#``) and blank
+        lines are ignored; every other line must contain exactly eight
+        pipe-separated cells.
+    within_cell_separator
+        Sub-token separator for multi-window cells. Defaults to ``";"``.
+
+    Raises
+    ------
+    ValueError
+        If a line has the wrong field count, if a Num cell cannot be parsed,
+        if Begin/End sub-tokens cannot be resolved, or if Begin/End yield
+        different window counts. (No lenient mode — pipe-delimited input is
+        synthetic-fixture territory.)
+    """
+    events: list[EventRecord] = []
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        line = raw.rstrip("\r")
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        cells = [cell.strip() for cell in line.split(FIELD_SEPARATOR)]
+        if len(cells) != 8:
+            raise ValueError(f"line {line_no}: expected 8 pipe-separated fields, got {len(cells)}")
+        events.append(
+            _parse_event_from_parts(
+                num_text=cells[0],
+                description_text=cells[1],
+                begin_tokens=_split_cell_tokens(cells[2], within_cell_separator),
+                end_tokens=_split_cell_tokens(cells[3], within_cell_separator),
+                resolution_text=cells[4],
+                recipe_text=cells[5],
+                statistic_text=cells[6],
+                include_text=cells[7],
+                line_no=line_no,
+            )
+        )
+    return EventRegistry(events=tuple(events))
+
+
+#: Default location of the manual per-event window-override file.
+DEFAULT_WINDOW_OVERRIDES_PATH: Final[Path] = Path("configs/event_window_overrides.json")
+
+
+def load_event_registry(
+    path: Path | str = Path("data/raw/registry.json"),
+    *,
+    overrides_path: Path | str | None = DEFAULT_WINDOW_OVERRIDES_PATH,
+) -> EventRegistry:
+    """Load a parsed ``EventRegistry`` from JSON, HTML, or pipe-delimited text.
+
+    Dispatch is by file extension:
+
+    - ``.json`` reads the structured sidecar written by
+      :func:`download_event_registry`.
+    - ``.html`` / ``.htm`` reads the live HTML page and parses on the fly
+      via :func:`parse_registry_html` (lenient mode).
+    - ``.txt`` reads the legacy pipe-delimited dump via
+      :func:`parse_registry_text`.
+
+    Parameters
+    ----------
+    path
+        Source file. Extension-dispatched as described above.
+    overrides_path
+        Path to a manual window-override JSON file. The file lists per-event
+        replacements for events whose Begin/End cells use bespoke
+        annotations the parser cannot resolve from the registry alone (see
+        ``configs/event_window_overrides.json`` and Phase 1 diagnostics).
+        Defaults to :data:`DEFAULT_WINDOW_OVERRIDES_PATH`. A missing file is
+        treated as "no overrides" — *not* an error. Pass ``None`` to opt
+        out of overrides entirely.
+    """
+    p = Path(path)
+    suffix = p.suffix.lower()
+    if suffix == ".json":
+        registry = _registry_from_json(json.loads(p.read_text()))
+    elif suffix in {".html", ".htm"}:
+        registry = parse_registry_html(p.read_text())
+    elif suffix == ".txt":
+        registry = parse_registry_text(p.read_text())
+    else:
+        raise ValueError(f"{p}: unsupported registry file extension {suffix!r}")
+    registry = EventRegistry(
+        events=registry.events,
+        source=p,
+        parse_errors=registry.parse_errors,
+    )
+    if overrides_path is not None:
+        overrides = load_window_overrides(overrides_path)
+        if overrides:
+            registry = apply_window_overrides(registry, overrides)
+    return registry
+
+
+def registry_to_json(registry: EventRegistry) -> dict[str, object]:
+    """Render an ``EventRegistry`` as the dict written to the JSON sidecar."""
+    return {
+        "schema_version": 2,
+        "events": [_event_to_json(e) for e in registry.events],
+        "parse_errors": [
+            {"row_index": e.row_index, "raw_num": e.raw_num, "message": e.message}
+            for e in registry.parse_errors
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Manual per-event window overrides
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WindowOverride:
+    """A manually-resolved window list for an event the parser could not handle.
+
+    An override always supplies the windows. The remaining ``EventRecord``
+    fields are optional: when overriding an event the HTML parser produced,
+    they default to "keep the parsed value"; when supplementing an event
+    that the parser failed on entirely (the #25 / #351 case), every field
+    must be present.
+    """
+
+    id: int
+    windows: tuple[tuple[datetime, datetime], ...]
+    asterisk: bool | None = None
+    description: str | None = None
+    resolution: str | None = None
+    recipe: str | None = None
+    statistic: str | None = None
+    include_status: IncludeStatus | None = None
+    include_note: str | None = None
+    rationale: str = ""
+
+
+def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
+    """Read manual window overrides from a JSON file.
+
+    The JSON document must be an object with an ``overrides`` array of
+    per-event dicts; ``"id"`` and ``"windows"`` are required, every other
+    ``EventRecord`` field is optional. A missing file returns an empty
+    dict — callers (notably :func:`load_event_registry`) treat that as
+    "no overrides", not an error.
+    """
+    p = Path(path)
+    if not p.exists():
+        return {}
+    raw = json.loads(p.read_text())
+    if not isinstance(raw, dict):
+        raise ValueError(f"{p}: window-override file must be a JSON object")
+    entries = raw.get("overrides", [])
+    if not isinstance(entries, list):
+        raise ValueError(f"{p}: 'overrides' must be a list of per-event objects")
+    overrides: dict[int, WindowOverride] = {}
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"{p}: overrides[{index}] is not an object")
+        override = _window_override_from_json(entry, source=p, index=index)
+        if override.id in overrides:
+            raise ValueError(f"{p}: duplicate override entry for event id {override.id}")
+        overrides[override.id] = override
+    return overrides
+
+
+def apply_window_overrides(
+    registry: EventRegistry, overrides: dict[int, WindowOverride]
+) -> EventRegistry:
+    """Return a copy of ``registry`` with ``overrides`` applied.
+
+    Behavioural rules:
+
+    1. If an event with the override's id is already in ``registry.events``,
+       the override replaces its ``windows`` (and any other field the
+       override explicitly supplies).
+    2. If no such event exists, the override must carry every required
+       ``EventRecord`` field, and a new record is injected.
+    3. Any ``ParseError`` whose ``raw_num`` parses to an overridden id is
+       removed — the override has resolved the failure.
+
+    The returned ``EventRegistry`` keeps the original ``source`` reference.
+    """
+    if not overrides:
+        return registry
+
+    updated_events: list[EventRecord] = []
+    seen_ids: set[int] = set()
+    for event in registry.events:
+        if event.id in overrides:
+            updated_events.append(_merge_override(event, overrides[event.id]))
+        else:
+            updated_events.append(event)
+        seen_ids.add(event.id)
+
+    for event_id, override in overrides.items():
+        if event_id in seen_ids:
+            continue
+        updated_events.append(_event_from_override(override))
+
+    overridden_ids = set(overrides.keys())
+    filtered_errors = tuple(
+        err for err in registry.parse_errors if _maybe_int(err.raw_num) not in overridden_ids
+    )
+
+    updated_events.sort(key=lambda e: e.id)
+    return EventRegistry(
+        events=tuple(updated_events),
+        source=registry.source,
+        parse_errors=filtered_errors,
+    )
+
+
+def _merge_override(event: EventRecord, override: WindowOverride) -> EventRecord:
+    """Merge an override into an already-parsed event (windows always replaced)."""
+    status: IncludeStatus = (
+        override.include_status if override.include_status is not None else event.include_status
+    )
+    note = (
+        override.include_note
+        if override.include_status is not None or override.include_note is not None
+        else event.include_note
+    )
+    return EventRecord(
+        id=event.id,
+        asterisk=override.asterisk if override.asterisk is not None else event.asterisk,
+        description=(
+            override.description if override.description is not None else event.description
+        ),
+        windows=override.windows,
+        resolution=override.resolution if override.resolution is not None else event.resolution,
+        recipe=override.recipe if override.recipe is not None else event.recipe,
+        statistic=override.statistic if override.statistic is not None else event.statistic,
+        include_status=status,
+        include_note=note,
+        is_excluded=(status == "rejected"),
+    )
+
+
+def _event_from_override(override: WindowOverride) -> EventRecord:
+    """Promote an override to a full ``EventRecord`` (used when no parsed event exists)."""
+    missing = [
+        name
+        for name in (
+            "description",
+            "resolution",
+            "recipe",
+            "statistic",
+            "include_status",
+        )
+        if getattr(override, name) is None
+    ]
+    if missing:
+        raise ValueError(
+            f"override for event id {override.id} has no parsed counterpart and is "
+            f"missing required field(s): {', '.join(missing)}"
+        )
+    assert override.description is not None
+    assert override.resolution is not None
+    assert override.recipe is not None
+    assert override.statistic is not None
+    assert override.include_status is not None
+    return EventRecord(
+        id=override.id,
+        asterisk=bool(override.asterisk),
+        description=override.description,
+        windows=override.windows,
+        resolution=override.resolution,
+        recipe=override.recipe,
+        statistic=override.statistic,
+        include_status=override.include_status,
+        include_note=override.include_note,
+        is_excluded=(override.include_status == "rejected"),
+    )
+
+
+def _window_override_from_json(
+    entry: dict[str, object], source: Path, index: int
+) -> WindowOverride:
+    if "id" not in entry or "windows" not in entry:
+        raise ValueError(f"{source}: overrides[{index}] missing required 'id' or 'windows' field")
+    windows_raw = entry["windows"]
+    if not isinstance(windows_raw, list) or not windows_raw:
+        raise ValueError(f"{source}: overrides[{index}] 'windows' must be a non-empty list")
+    windows: list[tuple[datetime, datetime]] = []
+    for pair in windows_raw:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError(
+                f"{source}: overrides[{index}] window entry {pair!r} must be [start, end]"
+            )
+        windows.append((datetime.fromisoformat(str(pair[0])), datetime.fromisoformat(str(pair[1]))))
+    status_raw = entry.get("include_status")
+    if status_raw is not None and (
+        not isinstance(status_raw, str) or status_raw not in _INCLUDE_VALUES
+    ):
+        raise ValueError(f"{source}: overrides[{index}] has invalid include_status {status_raw!r}")
+    include_status = cast(IncludeStatus, status_raw) if status_raw is not None else None
+    note_raw = entry.get("include_note")
+    note = None if note_raw is None else str(note_raw)
+    asterisk_raw = entry.get("asterisk")
+    return WindowOverride(
+        id=int(cast(int, entry["id"])),
+        windows=tuple(windows),
+        asterisk=None if asterisk_raw is None else bool(asterisk_raw),
+        description=_optional_str(entry, "description"),
+        resolution=_optional_str(entry, "resolution"),
+        recipe=_optional_str(entry, "recipe"),
+        statistic=_optional_str(entry, "statistic"),
+        include_status=include_status,
+        include_note=note,
+        rationale=str(entry.get("rationale", "")),
+    )
+
+
+def _optional_str(entry: dict[str, object], key: str) -> str | None:
+    value = entry.get(key)
+    return None if value is None else str(value)
+
+
+def _maybe_int(text: str) -> int | None:
+    """Parse a Num cell text (e.g. ``'25'``, ``'25*'``) as an int, or ``None``."""
+    stripped = text.strip().rstrip("*")
+    try:
+        return int(stripped)
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+
+_NUM_CELL_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<id>\d+)(?P<star>\*+)?$")
+_TRAILING_ASTERISK_RE: Final[re.Pattern[str]] = re.compile(r"\*+\s*$")
+_DATETIME_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?P<year>\d{4})-(?P<mon>\d{2})-(?P<day>\d{2})\s+"
+    r"(?P<h>\d{1,2}):(?P<m>\d{2}):(?P<s>\d{2})$"
+)
+_DATE_ONLY_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?P<year>\d{4})-(?P<mon>\d{2})-(?P<day>\d{2})$"
+)
+_TIME_OF_DAY_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\+?(?P<h>\d{1,2}):(?P<m>\d{2}):(?P<s>\d{2})$"
+)
+_INCLUDE_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<verdict>Yes\??|No)[\s,;:.]*(?P<note>.+)?$")
+
+
+def _parse_event_from_parts(
+    *,
+    num_text: str,
+    description_text: str,
+    begin_tokens: list[str],
+    end_tokens: list[str],
+    resolution_text: str,
+    recipe_text: str,
+    statistic_text: str,
+    include_text: str,
+    line_no: int,
+) -> EventRecord:
+    """Build an ``EventRecord`` from already-tokenised cell content.
+
+    Both the HTML and the pipe-delimited parsers funnel through this
+    helper, so the schema and error semantics stay identical between paths.
+    """
+    event_id, num_asterisk = _parse_num_cell(num_text, line_no)
+    description, desc_asterisk = _strip_trailing_asterisk(description_text)
+    asterisk = num_asterisk or desc_asterisk
+
+    windows = tuple(_resolve_windows(begin_tokens, end_tokens, line_no))
+
+    include_status, include_note = _parse_include(include_text, line_no)
+
+    return EventRecord(
+        id=event_id,
+        asterisk=asterisk,
+        description=description,
+        windows=windows,
+        resolution=resolution_text.strip(),
+        recipe=recipe_text.strip(),
+        statistic=statistic_text.strip(),
+        include_status=include_status,
+        include_note=include_note,
+        is_excluded=(include_status == "rejected"),
+    )
+
+
+def _parse_num_cell(cell: str, line_no: int) -> tuple[int, bool]:
+    match = _NUM_CELL_RE.match(cell.strip())
+    if match is None:
+        raise ValueError(f"line {line_no}: cannot parse Num cell {cell!r}")
+    return int(match.group("id")), match.group("star") is not None
+
+
+def _strip_trailing_asterisk(text: str) -> tuple[str, bool]:
+    if _TRAILING_ASTERISK_RE.search(text):
+        return _TRAILING_ASTERISK_RE.sub("", text).strip(), True
+    return text.strip(), False
+
+
+def _resolve_windows(
+    begin_tokens: list[str], end_tokens: list[str], line_no: int
+) -> list[tuple[datetime, datetime]]:
+    if not begin_tokens or not end_tokens:
+        raise ValueError(f"line {line_no}: Begin/End cells must be non-empty")
+    if len(begin_tokens) != len(end_tokens):
+        raise ValueError(
+            f"line {line_no}: Begin/End sub-token count mismatch "
+            f"(begin={len(begin_tokens)}, end={len(end_tokens)})"
+        )
+    begin_resolved = _resolve_token_chain(begin_tokens, line_no, "Begin")
+    end_resolved = _resolve_token_chain(end_tokens, line_no, "End")
+    return list(zip(begin_resolved, end_resolved, strict=True))
+
+
+def _split_cell_tokens(cell: str, sep: str) -> list[str]:
+    return [tok.strip() for tok in cell.split(sep) if tok.strip()]
+
+
+def _resolve_token_chain(tokens: list[str], line_no: int, label: str) -> list[datetime]:
+    anchor_match = _DATETIME_RE.match(tokens[0])
+    if anchor_match is None:
+        raise ValueError(
+            f"line {line_no}: {label} sub-token 1 must be 'YYYY-MM-DD HH:MM:SS', got {tokens[0]!r}"
+        )
+    anchor = _datetime_from_match(anchor_match)
+    resolved: list[datetime] = [anchor]
+    for tok in tokens[1:]:
+        resolved.append(_resolve_token(tok, anchor, line_no, label))
+    return resolved
+
+
+def _resolve_token(tok: str, anchor: datetime, line_no: int, label: str) -> datetime:
+    if (m := _DATETIME_RE.match(tok)) is not None:
+        return _datetime_from_match(m)
+    if (m := _DATE_ONLY_RE.match(tok)) is not None:
+        return datetime(
+            year=int(m.group("year")),
+            month=int(m.group("mon")),
+            day=int(m.group("day")),
+            hour=anchor.hour,
+            minute=anchor.minute,
+            second=anchor.second,
+            tzinfo=timezone.utc,
+        )
+    if (m := _TIME_OF_DAY_RE.match(tok)) is not None:
+        hour = int(m.group("h"))
+        if hour > 23:
+            raise ValueError(f"line {line_no}: {label} sub-token {tok!r} has out-of-range hour")
+        return anchor.replace(hour=hour, minute=int(m.group("m")), second=int(m.group("s")))
+    raise ValueError(
+        f"line {line_no}: cannot resolve {label} sub-token {tok!r} "
+        f"(expected absolute datetime, date-only, or '[+]HH:MM:SS' time-of-day)"
+    )
+
+
+def _flatten_cell_text(cell: Tag) -> str:
+    """Render a cell's text with ``<br>`` collapsed to a single space.
+
+    Used for single-value cells (Num, Description, Resolution, Recipe,
+    Statistic, Include). Whitespace runs are normalised so that
+    indentation inside the source HTML does not leak into the data.
+    """
+    for br in cell.find_all("br"):
+        br.replace_with(" ")
+    return " ".join(cell.get_text().split())
+
+
+def _cell_subtokens(cell: Tag) -> list[str]:
+    """Render a Begin/End cell as the list of its non-empty ``<br>``-delimited sub-tokens.
+
+    ``<br>`` is the structural separator between sub-tokens; everything
+    else is whitespace. Empty / whitespace-only sub-tokens (introduced by
+    the HTML's source indentation) are dropped.
+    """
+    for br in cell.find_all("br"):
+        br.replace_with("\n")
+    raw = cell.get_text()
+    return [tok.strip() for tok in raw.split("\n") if tok.strip()]
+
+
+def _datetime_from_match(match: re.Match[str]) -> datetime:
+    return datetime(
+        year=int(match.group("year")),
+        month=int(match.group("mon")),
+        day=int(match.group("day")),
+        hour=int(match.group("h")),
+        minute=int(match.group("m")),
+        second=int(match.group("s")),
+        tzinfo=timezone.utc,
+    )
+
+
+def _parse_include(cell: str, line_no: int) -> tuple[IncludeStatus, str | None]:
+    s = cell.strip()
+    match = _INCLUDE_RE.match(s)
+    if match is None:
+        raise ValueError(f"line {line_no}: cannot parse Include cell {cell!r}")
+    verdict = match.group("verdict")
+    note_raw = match.group("note")
+    note = note_raw.strip() if note_raw is not None else None
+    if note == "":
+        note = None
+    if verdict.startswith("No"):
+        return ("rejected", note)
+    if note is None:
+        return ("accepted", None)
+    return ("accepted_with_note", note)
+
+
+# ---------------------------------------------------------------------------
+# JSON round-trip
+# ---------------------------------------------------------------------------
+
+
+def _event_to_json(event: EventRecord) -> dict[str, object]:
+    return {
+        "id": event.id,
+        "asterisk": event.asterisk,
+        "description": event.description,
+        "windows": [[start.isoformat(), end.isoformat()] for start, end in event.windows],
+        "resolution": event.resolution,
+        "recipe": event.recipe,
+        "statistic": event.statistic,
+        "include_status": event.include_status,
+        "include_note": event.include_note,
+        "is_excluded": event.is_excluded,
+    }
+
+
+def _registry_from_json(data: object) -> EventRegistry:
+    if not isinstance(data, dict) or "events" not in data:
+        raise ValueError("registry JSON must be an object with an 'events' array")
+    events_raw = data["events"]
+    if not isinstance(events_raw, list):
+        raise ValueError("registry 'events' must be a list")
+    events = tuple(_event_from_json(item) for item in events_raw)
+    errors_raw = data.get("parse_errors", [])
+    if not isinstance(errors_raw, list):
+        raise ValueError("registry 'parse_errors' must be a list")
+    parse_errors = tuple(_parse_error_from_json(item) for item in errors_raw)
+    return EventRegistry(events=events, parse_errors=parse_errors)
+
+
+def _parse_error_from_json(data: object) -> ParseError:
+    if not isinstance(data, dict):
+        raise ValueError("parse_errors entry must be a JSON object")
+    return ParseError(
+        row_index=int(data["row_index"]),
+        raw_num=str(data["raw_num"]),
+        message=str(data["message"]),
+    )
+
+
+def _event_from_json(data: object) -> EventRecord:
+    if not isinstance(data, dict):
+        raise ValueError("registry event entry must be a JSON object")
+    status_raw = data["include_status"]
+    if not isinstance(status_raw, str) or status_raw not in _INCLUDE_VALUES:
+        raise ValueError(f"invalid include_status value: {status_raw!r}")
+    include_status = cast(IncludeStatus, status_raw)
+    windows_raw = data["windows"]
+    if not isinstance(windows_raw, list):
+        raise ValueError("event 'windows' must be a list of [start, end] pairs")
+    windows: list[tuple[datetime, datetime]] = []
+    for pair in windows_raw:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError(f"event 'windows' entries must be 2-element lists, got {pair!r}")
+        windows.append(
+            (
+                datetime.fromisoformat(str(pair[0])),
+                datetime.fromisoformat(str(pair[1])),
+            )
+        )
+    note_raw = data.get("include_note")
+    note: str | None = None if note_raw is None else str(note_raw)
+    return EventRecord(
+        id=int(data["id"]),
+        asterisk=bool(data["asterisk"]),
+        description=str(data["description"]),
+        windows=tuple(windows),
+        resolution=str(data["resolution"]),
+        recipe=str(data["recipe"]),
+        statistic=str(data["statistic"]),
+        include_status=include_status,
+        include_note=note,
+        is_excluded=bool(data["is_excluded"]),
+    )

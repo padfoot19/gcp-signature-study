@@ -1,0 +1,213 @@
+{
+  "schema_version": 2,
+  "events": [
+    {
+      "id": 1,
+      "asterisk": false,
+      "description": "Embassy",
+      "windows": [
+        [
+          "1998-08-07T07:15:00+00:00",
+          "1998-08-07T10:14:59+00:00"
+        ]
+      ],
+      "resolution": "15-min",
+      "recipe": "Sum Variance (Sum block Z\u00b2)",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "is_excluded": false
+    },
+    {
+      "id": 2,
+      "asterisk": true,
+      "description": "Omagh",
+      "windows": [
+        [
+          "1998-08-15T14:30:00+00:00",
+          "1998-08-15T17:29:59+00:00"
+        ]
+      ],
+      "resolution": "15-min",
+      "recipe": "Sum Variance (Sum block Z\u00b2)",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "rejected",
+      "include_note": "Bad data period",
+      "is_excluded": true
+    },
+    {
+      "id": 10,
+      "asterisk": true,
+      "description": "11th Hour Iraq",
+      "windows": [
+        [
+          "1998-11-26T19:00:00+00:00",
+          "1998-11-26T21:59:59+00:00"
+        ]
+      ],
+      "resolution": "15-min",
+      "recipe": "Sum Variance (Sum block Z\u00b2)",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "rejected",
+      "include_note": "Not Prespec",
+      "is_excluded": true
+    },
+    {
+      "id": 17,
+      "asterisk": false,
+      "description": "New Year Mean 1998-1999",
+      "windows": [
+        [
+          "1998-12-31T09:30:00+00:00",
+          "1999-01-01T12:29:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Sig Avg 37 10 min epochs",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted_with_note",
+      "include_note": "Post Facto Analysis",
+      "is_excluded": false
+    },
+    {
+      "id": 18,
+      "asterisk": true,
+      "description": "New Year 1999 Times Sq",
+      "windows": [
+        [
+          "1999-01-01T04:55:00+00:00",
+          "1999-01-01T05:04:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "rejected",
+      "include_note": "Redundant",
+      "is_excluded": true
+    },
+    {
+      "id": 48,
+      "asterisk": false,
+      "description": "World Earth Healing Day",
+      "windows": [
+        [
+          "2000-05-04T04:00:00+00:00",
+          "2000-05-04T04:19:59+00:00"
+        ],
+        [
+          "2000-05-04T12:00:00+00:00",
+          "2000-05-04T12:19:59+00:00"
+        ],
+        [
+          "2000-05-04T19:00:00+00:00",
+          "2000-05-04T19:19:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Sig Avg 3 20-min Epochs",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "is_excluded": false
+    },
+    {
+      "id": 51,
+      "asterisk": false,
+      "description": "Kursk, 10 days",
+      "windows": [
+        [
+          "2000-08-12T07:28:00+00:00",
+          "2000-08-21T14:29:59+00:00"
+        ]
+      ],
+      "resolution": "1-min",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted_with_note",
+      "include_note": "Indp Part",
+      "is_excluded": false
+    },
+    {
+      "id": 149,
+      "asterisk": false,
+      "description": "Mars and Yang Spiral",
+      "windows": [
+        [
+          "2003-08-27T23:00:00+00:00",
+          "2003-08-28T00:47:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted_with_note",
+      "include_note": "DB rank",
+      "is_excluded": false
+    },
+    {
+      "id": 210,
+      "asterisk": false,
+      "description": "New Year Dev-Net Var",
+      "windows": [
+        [
+          "2005-12-31T23:53:00+00:00",
+          "2006-01-01T00:00:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Devar-Netvar 13 Epochs Cumdev",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted_with_note",
+      "include_note": "Confirm 7-yr Pred",
+      "is_excluded": false
+    },
+    {
+      "id": 251,
+      "asterisk": false,
+      "description": "Gore wins Nobel",
+      "windows": [
+        [
+          "2007-10-12T16:00:00+00:00",
+          "2007-10-12T23:59:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "is_excluded": false
+    },
+    {
+      "id": 340,
+      "asterisk": false,
+      "description": "Pakistani Flooding",
+      "windows": [
+        [
+          "2010-07-21T00:00:00+00:00",
+          "2010-07-21T23:59:59+00:00"
+        ],
+        [
+          "2010-07-22T00:00:00+00:00",
+          "2010-07-22T23:59:59+00:00"
+        ],
+        [
+          "2010-07-31T00:00:00+00:00",
+          "2010-07-31T23:59:59+00:00"
+        ],
+        [
+          "2010-08-01T00:00:00+00:00",
+          "2010-08-01T23:59:59+00:00"
+        ]
+      ],
+      "resolution": "1-sec",
+      "recipe": "Stouffer Z Meanshift",
+      "statistic": "Chisquare 600 df weight",
+      "include_status": "accepted",
+      "include_note": null,
+      "is_excluded": false
+    }
+  ],
+  "parse_errors": []
+}

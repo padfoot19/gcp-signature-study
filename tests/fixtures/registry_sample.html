@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>GCP Hypothesis Registry — fixture subset</title></head>
+<body>
+<!-- Real rows scraped from https://global-mind.org/pred_formal.html on 2026-05-05.
+     The full table has ~512 rows; this fixture is a hand-picked subset that
+     covers the parser edge cases listed in tests/acquisition/test_registry.py. -->
+<table id="registry">
+  <thead><tr><th>Num</th><th>Description</th><th>Begin Date/Time</th><th>End Date/Time</th><th>Resolution</th><th>Recipe</th><th>Statistic</th><th>Include</th></tr></thead>
+  <tbody>
+    <tr>
+<td>1
+          </td><td>Embassy
+          </td><td>1998-08-07 07:15:00
+          </td><td>1998-08-07 10:14:59
+          </td><td>15-min
+          </td><td>Sum Variance
+            <br/>(Sum block Z²)
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes
+          </td>
+</tr>
+    <tr>
+<td>2
+          </td><td>Omagh*
+          </td><td>1998-08-15 14:30:00
+          </td><td>1998-08-15 17:29:59
+          </td><td>15-min
+          </td><td>Sum Variance
+            <br/>(Sum block Z²)
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>No, Bad data period
+          </td>
+</tr>
+    <tr>
+<td>10
+          </td><td>11th Hour Iraq*
+          </td><td>1998-11-26 19:00:00
+          </td><td>1998-11-26 21:59:59
+          </td><td>15-min
+          </td><td>Sum Variance
+            <br/>(Sum block Z²)
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>No, Not Prespec
+          </td>
+</tr>
+    <tr>
+<td>17
+          </td><td>New Year Mean 1998-1999
+          </td><td>1998-12-31 09:30:00
+          </td><td>1999-01-01 12:29:59
+          </td><td>1-sec
+          </td><td>Stouffer Z
+            <br/>Sig Avg
+            <br/>37 10 min epochs
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes? Post Facto Analysis
+          </td>
+</tr>
+    <tr>
+<td>18
+          </td><td>New Year 1999 Times Sq*
+          </td><td>1999-01-01 04:55:00
+          </td><td>1999-01-01 05:04:59
+          </td><td>1-sec
+          </td><td>Stouffer Z Meanshift
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>No, Redundant
+          </td>
+</tr>
+    <tr>
+<td>48
+          </td><td>World Earth Healing Day
+          </td><td>2000-05-04 04:00:00
+            <br/>+12:00:00
+            <br/>+19:00:00
+          </td><td>2000-05-04 04:19:59
+            <br/>+12:19:59
+            <br/>+19:19:59
+          </td><td>1-sec
+          </td><td>Stouffer Z
+            <br/>Sig Avg
+            <br/>3 20-min Epochs
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes
+          </td>
+</tr>
+    <tr>
+<td>51
+          </td><td>Kursk, 10 days
+          </td><td>2000-08-12 07:28:00
+          </td><td>2000-08-21 14:29:59
+          </td><td>1-min
+          </td><td>Stouffer Z Meanshift
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes, Indp Part
+          </td>
+</tr>
+    <tr>
+<td>149
+          </td><td>Mars and Yang Spiral
+          </td><td>2003-08-27 23:00:00
+          </td><td>2003-08-28 00:47:59
+          </td><td>1-sec
+          </td><td>Stouffer Z Meanshift
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes, DB rank
+          </td>
+</tr>
+    <tr>
+<td>210
+          </td><td>New Year Dev-Net Var
+          </td><td>2005-12-31 23:53:00
+          </td><td>2006-01-01 00:00:59
+          </td><td>1-sec
+          </td><td>Devar-Netvar
+            <br/>13 Epochs Cumdev
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes Confirm 7-yr Pred
+          </td>
+</tr>
+    <tr>
+<td>251
+          </td><td>Gore wins Nobel
+          </td><td>2007-10-12 16:00:00
+          </td><td>2007-10-12 23:59:59
+          </td><td>1-sec
+          </td><td>Stouffer Z
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes
+          </td>
+</tr>
+    <tr>
+<td>340
+          </td><td>Pakistani Flooding
+          </td><td>2010-07-21 00:00:00
+            <br/>2010-07-22
+            <br/>2010-07-31
+            <br/>2010-08-01
+          </td><td>2010-07-21 23:59:59
+            <br/>2010-07-22
+            <br/>2010-07-31
+            <br/>2010-08-01
+          </td><td>1-sec
+          </td><td>Stouffer Z Meanshift
+          </td><td>Chisquare
+            <br/>600 df weight
+          </td><td>Yes
+          </td>
+</tr>
+  </tbody>
+</table>
+</body></html>
