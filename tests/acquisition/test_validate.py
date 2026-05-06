@@ -1,0 +1,596 @@
+"""Tests for ``gcpsig.acquisition.validate``.
+
+The recipe implementations are pure functions on numpy arrays; unit tests
+exercise them directly against hand-computed values. The full
+``reproduce_stouffer_z`` integration tests are committed under
+``@pytest.mark.integration`` and ``@pytest.mark.xfail`` because the GCP
+archive is currently under repair (no parquet to reproduce against —
+``docs/phase1_diagnostics.md``).
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from scipy import stats
+
+from gcpsig.acquisition import (
+    EventRecord,
+    EventRegistry,
+    RecipeKind,
+    StoufferReport,
+    chi2_to_equivalent_chi2_600,
+    composite_z,
+    evaluate_event,
+    reproduce_stouffer_z,
+    route_recipe,
+)
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.validate import (
+    RECIPE_2_BLOCK_SECONDS,
+    THEORETICAL_MEAN,
+    THEORETICAL_STD,
+    _recipe_1_chi2,
+    _recipe_2_chi2,
+)
+
+# ---------------------------------------------------------------------------
+# Hand-computed Recipe #1 chi² on a tiny known-input array
+# ---------------------------------------------------------------------------
+
+
+def _z(trial: float) -> float:
+    return (trial - THEORETICAL_MEAN) / THEORETICAL_STD
+
+
+def test_recipe_1_chi2_hand_computed_two_eggs_ten_seconds() -> None:
+    """Recipe #1 chi² matches a closed-form computation on a hand-crafted array.
+
+    Construction: 10 seconds × 2 eggs. All trials present, no NaN.
+    Per-second Stouffer Z = (z₁ + z₂) / sqrt(2). chi² = sum Z².
+    """
+    rows: list[list[float]] = []
+    expected_z_sec: list[float] = []
+    for i in range(10):
+        a = 100.0 + (i + 1)  # diverges from the mean so chi² isn't trivially zero
+        b = 100.0 - 0.5 * (i + 1)
+        rows.append([a, b])
+        expected_z_sec.append((_z(a) + _z(b)) / math.sqrt(2.0))
+    arr = np.array(rows, dtype=np.float64)
+
+    chi2, df = _recipe_1_chi2(arr)
+    expected_chi2 = sum(z * z for z in expected_z_sec)
+
+    assert df == 10
+    assert chi2 == pytest.approx(expected_chi2, rel=1e-12)
+
+
+def test_recipe_1_chi2_drops_seconds_with_no_valid_eggs() -> None:
+    """Seconds where every egg is NaN contribute neither to chi² nor df."""
+    arr = np.array(
+        [
+            [105.0, 95.0],
+            [np.nan, np.nan],  # all-NaN second — must be skipped
+            [100.0, np.nan],
+            [110.0, 90.0],
+        ],
+        dtype=np.float64,
+    )
+    chi2, df = _recipe_1_chi2(arr)
+    # Manually compute on the three live seconds.
+    z1 = (_z(105.0) + _z(95.0)) / math.sqrt(2.0)
+    # Second 2 has only egg 0 reporting -> Stouffer Z over N=1 -> z(100.0)/sqrt(1) = 0.
+    z3 = (_z(100.0) + 0.0) / math.sqrt(1.0)  # z(100) is exactly 0
+    z4 = (_z(110.0) + _z(90.0)) / math.sqrt(2.0)
+    expected = z1 * z1 + z3 * z3 + z4 * z4
+
+    assert df == 3
+    assert chi2 == pytest.approx(expected, rel=1e-12)
+
+
+def test_recipe_1_chi2_zero_under_perfect_null() -> None:
+    """Trial sums all equal to the theoretical mean produce chi² = 0."""
+    arr = np.full((50, 4), THEORETICAL_MEAN, dtype=np.float64)
+    chi2, df = _recipe_1_chi2(arr)
+    assert chi2 == pytest.approx(0.0)
+    assert df == 50
+
+
+# ---------------------------------------------------------------------------
+# Recipe #1.5 — sign invariance (chi² unchanged under per-window sign flip)
+# ---------------------------------------------------------------------------
+
+
+def test_recipe_1_5_uniform_negative_sign_gives_identical_chi2() -> None:
+    """All-negative sign flip doesn't change chi² because Z² = (-Z)²."""
+    rng = np.random.default_rng(42)
+    arr = 100.0 + 10.0 * rng.standard_normal((100, 5))
+    chi2_pos, df_pos = _recipe_1_chi2(arr)
+    sign_neg = -np.ones(arr.shape[0], dtype=np.float64)
+    chi2_neg, df_neg = _recipe_1_chi2(arr, sign_per_second=sign_neg)
+    assert df_pos == df_neg
+    assert chi2_pos == pytest.approx(chi2_neg, rel=1e-12)
+
+
+def test_recipe_1_5_mixed_per_window_signs_give_identical_chi2() -> None:
+    """Mixed-sign predictions across two concatenated windows: chi² is invariant.
+
+    Recipe step 6 sums Z² over seconds; uniform per-window sign flips
+    leave each second's Z² unchanged. The implementation honours the
+    sign array but the test verifies the documented invariant.
+    """
+    rng = np.random.default_rng(7)
+    window_a = 100.0 + 10.0 * rng.standard_normal((30, 4))
+    window_b = 100.0 + 10.0 * rng.standard_normal((30, 4))
+    arr = np.concatenate([window_a, window_b], axis=0)
+    sign = np.concatenate([np.ones(30), -np.ones(30)]).astype(np.float64)
+    chi2_no_flip, _ = _recipe_1_chi2(arr)
+    chi2_with_flip, _ = _recipe_1_chi2(arr, sign_per_second=sign)
+    assert chi2_no_flip == pytest.approx(chi2_with_flip, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Multi-window concatenation under Recipe #1
+# ---------------------------------------------------------------------------
+
+
+def test_recipe_1_concatenation_matches_per_window_then_concat() -> None:
+    """Concatenating per-window arrays first, then applying Recipe #1, agrees
+    with the alternative of summing per-second Z² across windows.
+
+    This is the algebraic identity behind recipe step 2 ("If more than
+    one time period is specified, concatenate for each reg.").
+    """
+    rng = np.random.default_rng(3)
+    w1 = 100.0 + 10.0 * rng.standard_normal((20, 3))
+    w2 = 100.0 + 10.0 * rng.standard_normal((40, 3))
+    w3 = 100.0 + 10.0 * rng.standard_normal((10, 3))
+    chi2_w1, df1 = _recipe_1_chi2(w1)
+    chi2_w2, df2 = _recipe_1_chi2(w2)
+    chi2_w3, df3 = _recipe_1_chi2(w3)
+    chi2_concat, df_concat = _recipe_1_chi2(np.concatenate([w1, w2, w3], axis=0))
+    assert df_concat == df1 + df2 + df3
+    assert chi2_concat == pytest.approx(chi2_w1 + chi2_w2 + chi2_w3, rel=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# Recipe #2 — 15-minute block aggregation
+# ---------------------------------------------------------------------------
+
+
+def test_recipe_2_chi2_two_blocks_three_eggs_hand_computed() -> None:
+    """Recipe #2 chi² on 1800 seconds × 3 eggs = 2 blocks × 3 eggs (df = 6).
+
+    The data is contrived so each (block, egg) cell sums to a value we
+    can compute by hand: every trial in block ``b``, egg ``e`` is
+    100 + (b * 3 + e + 1).
+    """
+    n_seconds = 2 * RECIPE_2_BLOCK_SECONDS
+    n_eggs = 3
+    arr = np.zeros((n_seconds, n_eggs), dtype=np.float64)
+    for b in range(2):
+        offset = b * RECIPE_2_BLOCK_SECONDS
+        for e in range(n_eggs):
+            arr[offset : offset + RECIPE_2_BLOCK_SECONDS, e] = 100.0 + (b * 3 + e + 1)
+
+    chi2, df = _recipe_2_chi2(arr)
+
+    # Hand-compute: per (block, egg) the z-score is constant inside the block.
+    expected_chi2 = 0.0
+    for b in range(2):
+        for e in range(n_eggs):
+            const_z = (b * 3 + e + 1) / THEORETICAL_STD
+            w = const_z * RECIPE_2_BLOCK_SECONDS / math.sqrt(RECIPE_2_BLOCK_SECONDS)
+            expected_chi2 += w * w
+    assert df == 6
+    assert chi2 == pytest.approx(expected_chi2, rel=1e-12)
+
+
+def test_recipe_2_chi2_drops_partial_trailing_block() -> None:
+    """Trailing seconds that don't fill 900 are silently dropped."""
+    n_seconds = RECIPE_2_BLOCK_SECONDS + 100  # 1 full block + 100 extra seconds
+    arr = np.full((n_seconds, 2), 100.0, dtype=np.float64)
+    chi2, df = _recipe_2_chi2(arr)
+    assert chi2 == pytest.approx(0.0)
+    assert df == 1 * 2  # only the full block counts
+
+
+def test_recipe_2_chi2_short_window_under_block_size_yields_empty() -> None:
+    arr = np.full((100, 4), 100.0, dtype=np.float64)
+    chi2, df = _recipe_2_chi2(arr)
+    assert chi2 == 0.0
+    assert df == 0
+
+
+# ---------------------------------------------------------------------------
+# chi² composition / equivalent chi² on 600 df
+# ---------------------------------------------------------------------------
+
+
+def test_chi2_to_equivalent_chi2_600_preserves_p_value() -> None:
+    """Round-trip: an arbitrary (chi², df) and its 600-equivalent share a p-value."""
+    chi2_raw, df_raw = 1234.0, 1000
+    chi2_600 = chi2_to_equivalent_chi2_600(chi2_raw, df_raw)
+    p_raw = stats.chi2.sf(chi2_raw, df_raw)
+    p_600 = stats.chi2.sf(chi2_600, 600)
+    assert p_raw == pytest.approx(p_600, rel=1e-9)
+
+
+def test_composite_z_matches_direct_chi2_sf_isf_on_two_events() -> None:
+    """``composite_z`` returns ``norm.isf(chi2.sf(sum, 600 * N))``."""
+    chi2_600s = [620.0, 555.0]
+    z = composite_z(chi2_600s)
+    expected_p = stats.chi2.sf(sum(chi2_600s), 600 * 2)
+    expected_z = stats.norm.isf(expected_p)
+    assert z == pytest.approx(expected_z, rel=1e-12)
+
+
+def test_composite_z_empty_input_returns_nan() -> None:
+    assert math.isnan(composite_z([]))
+
+
+def test_composite_z_under_strong_null_yields_z_below_one() -> None:
+    """If every event sits at the median of chi²(600), composite Z is small."""
+    median_chi2_600 = float(stats.chi2.ppf(0.5, 600))
+    z = composite_z([median_chi2_600] * 50)
+    assert abs(z) < 1.0
+
+
+def test_composite_z_under_strong_signal_yields_large_z() -> None:
+    """Composite chi² well above the null produces a large positive Z."""
+    above_median = float(stats.chi2.ppf(0.95, 600))
+    z = composite_z([above_median] * 100)
+    assert z > 5.0
+
+
+# ---------------------------------------------------------------------------
+# Recipe routing — surface strings observed in the live HTML
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("recipe", "expected"),
+    [
+        ("Stouffer Z Meanshift", RecipeKind.RECIPE_1),
+        ("Stouffer Z", RecipeKind.RECIPE_1),
+        ("Stouffer Z Sig Avg 37 10 min epochs", RecipeKind.RECIPE_1),
+        ("Stouffer Z Sig Avg 3 20-min Epochs", RecipeKind.RECIPE_1),
+        ("Stouffer Z Sig Avg 24 15 min epochs", RecipeKind.RECIPE_1),
+        ("Sig Avg Stouffer Z Meanshift", RecipeKind.RECIPE_1),
+        ("Stouffer Z Meanshift concatenation", RecipeKind.RECIPE_1),
+        ("Serial Concatenation Stouffer Z", RecipeKind.RECIPE_1),
+        ("Concatenate 11 Hrs Stouffer Z", RecipeKind.RECIPE_1),
+        ("Concatenate 3x3hrs Stouffer Z", RecipeKind.RECIPE_1),
+        ("Composite of 3 Stouffer Z Chisquares", RecipeKind.RECIPE_1),
+        ("Composite of 5 Stouffer Z Chisquares", RecipeKind.RECIPE_1),
+        ("Negative Stouffer Z", RecipeKind.RECIPE_1_5),
+        ("Sum Variance (Sum block Z²)", RecipeKind.RECIPE_2),
+        ("Sum Variance", RecipeKind.RECIPE_2),
+        # Unsupported — Recipe #3 family and bespoke recipes.
+        ("Variance Sig Avg 10 min epochs", RecipeKind.UNSUPPORTED),
+        ("Cum Dev Var from Mean Var", RecipeKind.UNSUPPORTED),
+        ("Devar-Netvar 13 Epochs Cumdev", RecipeKind.UNSUPPORTED),
+        ("Covar, 13 Epoch 4-Min Smooth Dev*Prox", RecipeKind.UNSUPPORTED),
+        ("Diff of Sum Variance", RecipeKind.UNSUPPORTED),
+        ("Diff of Sig Avg of Var 10 min epochs", RecipeKind.UNSUPPORTED),
+        ("Stf Z Diff Meanshift", RecipeKind.UNSUPPORTED),
+        ("Concat 2-min Z(s) 31 days", RecipeKind.UNSUPPORTED),
+        ("12:30-13:30, 22:30-23:30 on 7 Saturdays", RecipeKind.UNSUPPORTED),
+        ("15:45-16:25 on 7 days", RecipeKind.UNSUPPORTED),
+        ("", RecipeKind.UNSUPPORTED),
+    ],
+)
+def test_route_recipe_table(recipe: str, expected: RecipeKind) -> None:
+    """Every surface string the live HTML uses lands on the documented kind."""
+    assert route_recipe(recipe) is expected
+
+
+def test_route_recipe_normalises_whitespace() -> None:
+    """Internal multi-space sequences and trailing whitespace don't change routing."""
+    assert route_recipe("  Stouffer Z   Meanshift   ") is RecipeKind.RECIPE_1
+    assert route_recipe("Stouffer Z\tSig Avg\t3 20-min Epochs") is RecipeKind.RECIPE_1
+
+
+# ---------------------------------------------------------------------------
+# evaluate_event against a synthetic parquet
+# ---------------------------------------------------------------------------
+
+
+def _write_synthetic_year_parquet(
+    out_dir: Path,
+    year: int,
+    rows: list[dict[str, object]],
+) -> Path:
+    """Write a ``{year}.parquet`` matching ``PARQUET_SCHEMA``."""
+    df = pd.DataFrame(rows)
+    df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+    df["egg_id"] = df["egg_id"].astype("int32")
+    df["trial_sum"] = df["trial_sum"].astype("float32")
+    df["out_of_bound"] = df["out_of_bound"].astype("bool")
+    df["rotten"] = df["rotten"].astype("bool")
+    table = pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False)
+    target = out_dir / f"{year}.parquet"
+    pq.write_table(table, target)
+    return target
+
+
+def _make_event(
+    event_id: int,
+    *,
+    recipe: str,
+    windows: list[tuple[datetime, datetime]],
+) -> EventRecord:
+    return EventRecord(
+        id=event_id,
+        asterisk=False,
+        description=f"synthetic-{event_id}",
+        windows=tuple(windows),
+        resolution="1-sec",
+        recipe=recipe,
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        is_excluded=False,
+    )
+
+
+def test_evaluate_event_recipe_1_against_synthetic_parquet(tmp_path: Path) -> None:
+    """``evaluate_event`` reads the parquet, dispatches to Recipe #1, and matches by hand."""
+    rows: list[dict[str, object]] = []
+    base = datetime(2010, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    expected_arr: list[list[float]] = []
+    for second in range(5):
+        ts = base + pd.Timedelta(seconds=second)
+        a = 100.0 + (second + 1)
+        b = 100.0 - (second + 1)
+        rows.extend(
+            [
+                {
+                    "timestamp": ts,
+                    "egg_id": 1,
+                    "trial_sum": a,
+                    "out_of_bound": False,
+                    "rotten": False,
+                },
+                {
+                    "timestamp": ts,
+                    "egg_id": 28,
+                    "trial_sum": b,
+                    "out_of_bound": False,
+                    "rotten": False,
+                },
+            ]
+        )
+        expected_arr.append([a, b])
+    _write_synthetic_year_parquet(tmp_path, 2010, rows)
+
+    event = _make_event(
+        1, recipe="Stouffer Z Meanshift", windows=[(base, base + pd.Timedelta(seconds=4))]
+    )
+    evaluation = evaluate_event(event, tmp_path)
+    expected_chi2, expected_df = _recipe_1_chi2(np.array(expected_arr))
+
+    assert evaluation.kind is RecipeKind.RECIPE_1
+    assert evaluation.df_raw == expected_df == 5
+    assert evaluation.chi2_raw is not None
+    assert evaluation.chi2_raw == pytest.approx(expected_chi2, rel=1e-7)
+    assert evaluation.chi2_600_equivalent is not None
+    assert evaluation.excluded_reason is None
+
+
+def test_evaluate_event_excludes_out_of_bound_by_default(tmp_path: Path) -> None:
+    """Out-of-bound trials are NaN'd before the chi² computation when the flag is set."""
+    base = datetime(2010, 6, 1, 0, 0, 0, tzinfo=timezone.utc)
+    rows: list[dict[str, object]] = []
+    for second in range(3):
+        ts = base + pd.Timedelta(seconds=second)
+        rows.append(
+            {
+                "timestamp": ts,
+                "egg_id": 1,
+                # Second 1 is out-of-bound — the flag must NaN it out.
+                "trial_sum": 200.0 if second == 1 else 100.0 + (second + 1),
+                "out_of_bound": second == 1,
+                "rotten": False,
+            }
+        )
+    _write_synthetic_year_parquet(tmp_path, 2010, rows)
+    event = _make_event(
+        1, recipe="Stouffer Z Meanshift", windows=[(base, base + pd.Timedelta(seconds=2))]
+    )
+    eval_excluded = evaluate_event(event, tmp_path, exclude_out_of_bound=True)
+    eval_included = evaluate_event(event, tmp_path, exclude_out_of_bound=False)
+    assert eval_excluded.df_raw == 2  # second 1 dropped
+    assert eval_included.df_raw == 3
+    assert eval_included.chi2_raw is not None
+    assert eval_excluded.chi2_raw is not None
+    assert eval_excluded.chi2_raw < eval_included.chi2_raw
+
+
+def test_evaluate_event_unsupported_recipe_returns_kind_unsupported(tmp_path: Path) -> None:
+    base = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    event = _make_event(
+        99,
+        recipe="Variance Sig Avg 10 min epochs",
+        windows=[(base, base + pd.Timedelta(seconds=1))],
+    )
+    evaluation = evaluate_event(event, tmp_path)
+    assert evaluation.kind is RecipeKind.UNSUPPORTED
+    assert evaluation.chi2_raw is None
+    assert evaluation.df_raw is None
+
+
+def test_evaluate_event_no_data_records_excluded_reason(tmp_path: Path) -> None:
+    """A supported recipe with no parquet rows returns an exclusion reason rather than chi²."""
+    base = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    event = _make_event(
+        1, recipe="Stouffer Z Meanshift", windows=[(base, base + pd.Timedelta(seconds=10))]
+    )
+    evaluation = evaluate_event(event, tmp_path)
+    assert evaluation.kind is RecipeKind.RECIPE_1
+    assert evaluation.chi2_raw is None
+    assert evaluation.excluded_reason is not None
+    assert "no parquet rows" in evaluation.excluded_reason
+
+
+# ---------------------------------------------------------------------------
+# reproduce_stouffer_z end-to-end on a synthetic registry + parquet
+# ---------------------------------------------------------------------------
+
+
+def test_reproduce_stouffer_z_on_synthetic_registry_returns_consistent_report(
+    tmp_path: Path,
+) -> None:
+    """One Recipe #1 event with hand-crafted data; the report's z and counters all line up."""
+    base = datetime(2012, 5, 5, 12, 0, 0, tzinfo=timezone.utc)
+    rows: list[dict[str, object]] = []
+    for second in range(20):
+        ts = base + pd.Timedelta(seconds=second)
+        for egg in (1, 28, 37):
+            rows.append(
+                {
+                    "timestamp": ts,
+                    "egg_id": egg,
+                    "trial_sum": 100.0 + 5.0 * math.sin(0.1 * second + egg),
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+            )
+    _write_synthetic_year_parquet(tmp_path, 2012, rows)
+
+    event = _make_event(
+        7, recipe="Stouffer Z Meanshift", windows=[(base, base + pd.Timedelta(seconds=19))]
+    )
+    excluded_event = _make_event(
+        99,
+        recipe="Variance Sig Avg 10 min epochs",
+        windows=[(base, base + pd.Timedelta(seconds=1))],
+    )
+    registry = EventRegistry(events=(event, excluded_event))
+
+    report = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+
+    assert isinstance(report, StoufferReport)
+    assert report.n_events_total == 2
+    assert report.n_events_supported == 1
+    assert report.n_events_excluded == 1
+    assert report.unsupported_recipe_events == [99]
+    assert report.excluded_events == []
+    assert report.per_event_recipe == {7: "RECIPE_1", 99: "UNSUPPORTED"}
+    assert 7 in report.per_event_chi2
+    assert math.isfinite(report.z_value)
+
+
+def test_reproduce_stouffer_z_through_date_filters_late_events(tmp_path: Path) -> None:
+    """``through_date`` excludes events whose last window ends after the cutoff."""
+    rows: list[dict[str, object]] = []
+    for year, month in [(2003, 6), (2008, 9)]:
+        base = datetime(year, month, 1, 12, 0, 0, tzinfo=timezone.utc)
+        for second in range(5):
+            ts = base + pd.Timedelta(seconds=second)
+            for egg in (1, 28):
+                rows.append(
+                    {
+                        "timestamp": ts,
+                        "egg_id": egg,
+                        "trial_sum": 100.0 + (egg % 5),
+                        "out_of_bound": False,
+                        "rotten": False,
+                    }
+                )
+    # Split rows by year for the parquet writer.
+    df_all = pd.DataFrame(rows)
+    df_all["timestamp"] = pd.to_datetime(df_all["timestamp"], utc=True)
+    for year, group in df_all.groupby(df_all["timestamp"].dt.year):
+        _write_synthetic_year_parquet(tmp_path, int(year), group.to_dict("records"))
+
+    pre = _make_event(
+        1,
+        recipe="Stouffer Z Meanshift",
+        windows=[
+            (
+                datetime(2003, 6, 1, 12, 0, 0, tzinfo=timezone.utc),
+                datetime(2003, 6, 1, 12, 0, 4, tzinfo=timezone.utc),
+            )
+        ],
+    )
+    post = _make_event(
+        2,
+        recipe="Stouffer Z Meanshift",
+        windows=[
+            (
+                datetime(2008, 9, 1, 12, 0, 0, tzinfo=timezone.utc),
+                datetime(2008, 9, 1, 12, 0, 4, tzinfo=timezone.utc),
+            )
+        ],
+    )
+    registry = EventRegistry(events=(pre, post))
+
+    report = reproduce_stouffer_z(
+        processed_dir=tmp_path,
+        registry=registry,
+        through_date=date(2004, 9, 8),
+    )
+    assert report.through_date == date(2004, 9, 8)
+    assert 1 in report.per_event_recipe
+    assert 2 not in report.per_event_recipe  # filtered out by through_date
+
+
+def test_reproduce_stouffer_z_skips_registry_excluded_events(tmp_path: Path) -> None:
+    """Events flagged ``is_excluded=True`` (rejected) are not even considered."""
+    base = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    excluded_event = EventRecord(
+        id=42,
+        asterisk=False,
+        description="rejected",
+        windows=((base, base + pd.Timedelta(seconds=10)),),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="rejected",
+        include_note="Bad data period",
+        is_excluded=True,
+    )
+    registry = EventRegistry(events=(excluded_event,))
+    report = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+    assert report.n_events_total == 0
+    assert math.isnan(report.z_value)
+    assert report.tolerance_passed is False
+
+
+# ---------------------------------------------------------------------------
+# Live integration tests — currently xfailed (archive under repair)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+@pytest.mark.xfail(
+    reason="GCP archive under repair as of 2026-05-05; pending bulk download.",
+    strict=False,
+)
+def test_reproduce_stouffer_z_full_archive_target_7_31() -> None:
+    """Full-archive reproduction. Target Z ≈ 7.31 ± 0.05."""
+    report = reproduce_stouffer_z(target_z=7.31, tolerance=0.05)
+    assert report.tolerance_passed, report
+
+
+@pytest.mark.integration
+@pytest.mark.xfail(
+    reason="GCP archive under repair as of 2026-05-05; pending bulk download.",
+    strict=False,
+)
+def test_reproduce_stouffer_z_2004_cutoff_target_4_02() -> None:
+    """2004-09-08 intermediate cutoff. Target Z ≈ 4.02 ± 0.10."""
+    report = reproduce_stouffer_z(
+        through_date=date(2004, 9, 8),
+        target_z=4.02,
+        tolerance=0.10,
+    )
+    assert report.tolerance_passed, report

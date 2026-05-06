@@ -600,3 +600,223 @@ is to be removed in a separate commit at that point.
 - A live download report once the archive is restored — confirming
   end-to-end behaviour against multiple consecutive days at the
   documented rate.
+
+## 2026-05-06 — Validation (`validate.py`) and recipe routing
+
+### Resolved: theoretical variance σ² = 50 is the locked choice
+
+`https://global-mind.org/recipe.html` step 3 is explicit: "Convert the N
+reg data sets to z-scores using mean = 100 and var = 50." The empirical-
+variance procedure I had earlier (per-egg σᵢ from quiet-period
+calibration) was extrapolated from a different GCP page about a
+different concern and does **not** apply to the standard analysis.
+``validate.THEORETICAL_MEAN = 100.0`` and
+``validate.THEORETICAL_STD = math.sqrt(50.0)`` are the locked constants.
+The Phase 1 spec §11 #3 line about "per-egg empirical-variance
+calibration" is now retired for the headline reproduction; it may yet
+matter for a future supplementary "device-variance correction" run, but
+that's a separate pipeline.
+
+### Recipes implemented
+
+`validate.py` covers Recipe #1, Recipe #1.5, and Recipe #2 verbatim per
+the recipe page; Recipe #3 (Device Variance) is deferred.
+
+| Recipe | Algorithm summary | Typical registry coverage |
+|--------|-------------------|---------------------------|
+| **#1 Standard** | per-second Stouffer Z = Σz/√N(t); chi² = ΣZ²(t); df = #seconds with ≥1 valid egg | ~90% of non-excluded events |
+| **#1.5 Negative-going** | Recipe #1 with optional per-second sign flip (chi² invariant — see below) | 0.2% (one event today) |
+| **#2 15-min blocks** | per-egg per-block W = Σz/√900; chi² = ΣW²; df = blocks × eggs | ~5.6% |
+| **UNSUPPORTED** | Recipe #3 family + bespoke entries | ~4.2% |
+
+### Recipe-routing table (live HTML 2026-05-05; 498 non-excluded events)
+
+Empirical results from running `route_recipe` over every non-excluded
+event in the live registry (after applying
+`configs/event_window_overrides.json`):
+
+| Recipe-kind | Count | % | Surface strings (representative) |
+|-------------|------:|----:|----------------------------------|
+| `RECIPE_1` | 448 | 90.0% | `Stouffer Z Meanshift`, `Stouffer Z`, `Stouffer Z Sig Avg N M-min Epochs`, `Sig Avg Stouffer Z Meanshift`, `Stouffer Z Meanshift concatenation`, `Serial Concatenation Stouffer Z`, `Concatenate N Hrs Stouffer Z`, `Concatenate NxMhrs Stouffer Z`, `Composite of N Stouffer Z Chisquares` |
+| `RECIPE_2` | 28 | 5.6% | `Sum Variance (Sum block Z²)`, `Sum Variance` |
+| `RECIPE_1_5` | 1 | 0.2% | `Negative Stouffer Z` |
+| `UNSUPPORTED` | 21 | 4.2% | `Variance Sig Avg 10 min epochs` (15), plus `Concat 2-min Z(s) 31 days`, `Sum Var 1st 2hrs Sum -1*Var 2nd 2hrs`, `Devar-Netvar 13 Epochs Cumdev`, `Covar, 13 Epoch 4-Min Smooth Dev*Prox`, `12:30-13:30, 22:30-23:30 on 7 Saturdays`, `15:45-16:25 on 7 days` (1 each) |
+
+Combined R1+R1.5+R2 coverage: **95.8%** of non-excluded events. Of the
+~4.2% unsupported, roughly 17 are Recipe #3 family ("Variance Sig Avg",
+"Devar-Netvar", "Covar 4-Min Smooth Dev*Prox") and ~4 are bespoke per-
+event recipes that don't map to any reusable family.
+
+The mapping uses an exact lookup table for the major families and a
+small list of regex patterns for parameterised variants
+(`Stouffer Z Sig Avg N M-min Epochs`, `Concatenate N Hrs Stouffer Z`,
+`Composite of N Stouffer Z Chisquares`, etc.). Whitespace is
+normalised; everything else is matched literally. Unknown strings
+route to `UNSUPPORTED` rather than guessed at — the affected events
+surface in `StoufferReport.unsupported_recipe_events` so the
+reproduction is auditable.
+
+### Recipe #1.5 — chi² is mathematically identical to Recipe #1
+
+The recipe page distinguishes Recipe #1 from Recipe #1.5 by an added
+"sign flip per negative-going period" step. But the next two steps
+sum `Z²(t)` over seconds, and `Z² = (−Z)²` — uniform per-window sign
+flips are invariant under squaring. So **Recipe #1.5 chi² ≡ Recipe #1
+chi²** for any uniform per-window sign assignment.
+
+The implementation honours the sign array (`_recipe_1_chi2` accepts a
+`sign_per_second` parameter) so a future signed-Z statistic could
+re-use the same code path, but the chi² return value is unchanged. Two
+unit tests pin this invariant — one with a uniform negative flip and
+one with mixed-sign per-window flips.
+
+### Composite chi² → cumulative Z
+
+Each supported event is normalised to a 600-df-equivalent chi² (recipe
+step 6: "equivalent chi² on 600df, p-values are identical"). Across N
+supported events the composite is plain chi² additivity:
+
+```
+total_chi2 = sum(per_event_chi2_600)
+total_df   = 600 * N
+p          = chi2.sf(total_chi2, total_df)
+z          = norm.isf(p)
+```
+
+This matches the user-supplied protocol ("Each event produces a chi²
+on 600 df. Across N events, combine using the standard chi²
+composition.") and uses scipy's survival-function form so we can run
+deep into the tail without overflow on direct chi² values. The 600-df
+choice gives every event equal weight regardless of its raw window
+length.
+
+### Recipe-#2 nulls
+
+The recipe page is silent on null-trial handling inside a 15-minute
+block. We treat NaN (rotten or, by config, out-of-bound) as `z = 0`
+inside the block sum, which is equivalent to assuming the egg sat at
+the theoretical mean for the missing seconds. This is the most
+conservative choice — it can only attenuate a positive signal, never
+inflate it. Documented as a deliberate choice; revisit if it ever
+becomes load-bearing for a published result.
+
+### Out-of-bound handling at validation time
+
+The Stouffer-Z reproduction defaults to `exclude_out_of_bound=True`
+(matching ``configs/registered.yaml``: "GCP procedure: true"). Out-of-
+bound trials are NaN'd before the chi² computation; the cleaning
+parquet still retains the raw value plus the boolean flag, so a
+sensitivity-analysis run with `exclude_out_of_bound=False` is one
+parameter flip away.
+
+### `StoufferReport` schema
+
+```python
+@dataclass(frozen=True)
+class StoufferReport:
+    z_value: float
+    n_events_total: int                       # after through_date filter
+    n_events_supported: int                   # contributed to composite
+    n_events_excluded: int                    # = unsupported + excluded
+    per_event_chi2: dict[int, float]          # 600-df-equivalent
+    per_event_recipe: dict[int, str]          # kind name per event id
+    unsupported_recipe_events: list[int]
+    excluded_events: list[tuple[int, str]]    # (event_id, reason)
+    tolerance_passed: bool
+    target_z: float
+    tolerance: float
+    through_date: date | None
+```
+
+### Two intermediate-validation entry points
+
+Spec §9 names two reproduction targets:
+
+```python
+reproduce_stouffer_z(target_z=7.31, tolerance=0.05)   # full archive
+reproduce_stouffer_z(through_date=date(2004, 9, 8),
+                     target_z=4.02, tolerance=0.10)   # 2004-09-08 cutoff
+```
+
+Both are committed as ``@pytest.mark.integration`` and
+``@pytest.mark.xfail`` because the GCP archive is currently under
+repair and the parquet directory is empty. They will switch from xfail
+to xpass once the archive is restored and `clean_archive` has run; the
+xfail markers are removed in a separate commit at that point.
+
+### Resolved diagnostics items
+
+- ✅ "Per-egg empirical-variance calibration period" — the recipe page
+  is explicit on theoretical var=50; empirical-variance machinery is
+  not on the critical path.
+- ✅ "Recipe vocabulary enumeration with computation mapping" (spec §11
+  #4) — the routing table above plus `validate.route_recipe` covers
+  ~96% of non-excluded events. The remaining 4% (Recipe #3 family +
+  bespoke entries) is documented and tracked.
+
+### Items still owed
+
+- Recipe #3 implementation (Device Variance), covering the ~17 events
+  whose recipe routes to UNSUPPORTED today. Requires per-event
+  permutation testing (recipe step 6: "10,000 random permutations").
+  Heavier infrastructure; not on the critical path for the headline Z.
+- The handful of bespoke per-event recipes (#25 "Pray for Peace" with
+  `Concat 2-min Z(s) 31 days`, the "Sum Var 1st 2hrs / Sum -1*Var 2nd
+  2hrs" event #38, and the `12:30-13:30, 22:30-23:30 on 7 Saturdays`
+  / `15:45-16:25 on 7 days` entries). These either need bespoke
+  implementations or per-event window-overrides extending the
+  ``configs/event_window_overrides.json`` mechanism with a
+  recipe-override field too.
+- A live reproduction run once the archive is restored, comparing the
+  produced Z to 7.31 ± 0.05 and 4.02 ± 0.10. Until then, the integration
+  tests stay xfailed.
+
+### End-to-end per-event validation: deferred until at least one event-day download
+
+The recipe implementations are exercised by 48 unit tests against
+synthetic numpy arrays and a small synthetic parquet, but no per-event
+validation against real GCP data has happened yet — the archive is
+under repair and the parquet directory is empty. Once the archive is
+restored and `download_archive` is run for at least one
+event-containing day, two specific targets are the natural first
+checks:
+
+1. **2001-09-11 — September 11, 2001 ("Terrorist Disaster, Sept 11").**
+   Registry event #80, Recipe #1 (`Stouffer Z Meanshift`), single
+   window 12:35:00–16:44:59 UTC (~4 h 10 min). The obvious choice for
+   a per-event sanity check: extensively analysed in the literature
+   (Nelson 2015 and earlier publications give the per-event Z to
+   several digits and discuss it at length), and time-zone unambiguous
+   since the event start is well-defined in UTC. If our per-event Z
+   matches the published number for #80, we have very high confidence
+   in the Recipe #1 implementation. Note that the same UTC day also
+   carries event #81 ("Terror, Sept 11 Variance"), which uses the
+   `Cum Dev Var from Mean Var` recipe — currently in the
+   Recipe #3 / UNSUPPORTED bucket. So one downloaded day exercises
+   both the supported R1 path and the unsupported-routing audit path
+   on the same data.
+
+2. **1998-09-03 — Swissair 111 Crash.**
+   Registry event #4, Recipe #2 (`Sum Variance (Sum block Z²)`),
+   single window 01:00:00–03:59:59 UTC (3 h = 12 fifteen-minute
+   blocks). The cleanest available Recipe #2 candidate: a single-day
+   single-window event with no DST or bespoke-annotation quirks.
+   **Caveat**: I had originally hoped for a *post-2002* Recipe #2
+   target so the R2 implementation could be checked against a different
+   era's archive layout, but **all 28 Recipe #2 events in the registry
+   are from 1998–1999** (see `route_recipe` over the live HTML —
+   Recipe #2 was an early-era convention that fell out of use after
+   the standard analysis settled on per-second resolution). So the
+   post-2002 framing isn't achievable; the earliest-era choice is what
+   the registry actually offers, and #4 is the most defensible single-
+   day single-window pick.
+
+These two days together exercise Recipe #1 (single window, well-
+documented per-event Z), Recipe #2 (multi-block aggregation), and the
+UNSUPPORTED routing path. They are not yet wired into the test suite —
+the integration tests at the file's footer use the cumulative-Z
+targets, not per-event values. Once the archive is back, a
+per-event-validation test against published Z values for #80 (and a
+spot-check on #4 against any published number we can find) is the
+right first acceptance step before the cumulative Z 7.31 reproduction
+is attempted in earnest.

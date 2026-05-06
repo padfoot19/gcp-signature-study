@@ -200,6 +200,8 @@ ignore = [
     "D203",   # conflicts with D211
     "D213",   # conflicts with D212
     "E501",   # line length is enforced by the formatter
+    "RUF002", # ambiguous unicode in docstrings — chi², ×, −, σ are deliberate
+    "RUF003", # ambiguous unicode in comments — same rationale
 ]
 
 [tool.ruff.lint.pydocstyle]

@@ -1,0 +1,600 @@
+"""Phase 1 validation — reproduce GCP's cumulative Stouffer Z.
+
+Implements the analysis recipes documented at
+``https://global-mind.org/recipe.html``:
+
+- **Recipe #1** ("Standard Analysis", ~388 registry events under
+  *Stouffer Z Meanshift*) — z-score using **theoretical** mean=100 and
+  variance=50, per-second Stouffer Z, ``chi² = sum Z²`` over seconds.
+- **Recipe #1.5** — Recipe #1 with an additional sign-flip step for
+  windows carrying a negative-going prediction. Because chi² is computed
+  from ``Z²``, and a uniform per-window sign flip is invariant under
+  squaring, **Recipe #1.5 chi² is mathematically identical to Recipe #1
+  chi²**. The implementation honours the documented step (the sign array
+  is applied) so a future signed-Z statistic could re-use the same code
+  path. Documented in ``docs/phase1_diagnostics.md``.
+- **Recipe #2** ("15-minute resolution", ~34 events under *Sum Variance
+  (Sum block Z²)*) — per-egg, per-15-min block ``W = Sum[z]/Sqrt[900]``,
+  ``chi² = Sum[W²]`` with ``df = (number of blocks) × (number of regs)``.
+
+Recipe #3 (Device Variance, ~20 events) is deferred — it requires
+permutation testing per event and is not on the critical path for the
+headline cumulative Z. Affected events are recorded under
+``StoufferReport.unsupported_recipe_events``.
+
+References
+----------
+- ``docs/phase1_acquisition_spec.md`` §9.
+- ``https://global-mind.org/recipe.html`` — recipes #1, #1.5, #2, #3.
+- ``docs/phase1_diagnostics.md`` (recipe routing table, theoretical-var
+  confirmation, Recipe #1.5 sign-invariance note).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
+from enum import Enum
+from pathlib import Path
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+import pyarrow.parquet as pq
+from scipy import stats
+
+from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
+
+logger = logging.getLogger(__name__)
+
+#: Per-event composite degrees-of-freedom target — recipe step 6's
+#: "equivalent chi² on 600 df" gives every event equal weight regardless
+#: of its raw window length.
+COMPOSITE_DF_PER_EVENT: Final[int] = 600
+
+#: Recipe #2 block size — 15 minutes = 900 seconds (per recipe page).
+RECIPE_2_BLOCK_SECONDS: Final[int] = 900
+
+#: Theoretical mean and standard deviation of a 200-bit XOR-folded trial
+#: sum, per recipe page step 3 ("mean = 100 and var = 50"). Locked.
+THEORETICAL_MEAN: Final[float] = 100.0
+THEORETICAL_STD: Final[float] = math.sqrt(50.0)
+
+
+class RecipeKind(Enum):
+    """The implementation kind a registry recipe string routes to."""
+
+    RECIPE_1 = "RECIPE_1"
+    RECIPE_1_5 = "RECIPE_1_5"
+    RECIPE_2 = "RECIPE_2"
+    UNSUPPORTED = "UNSUPPORTED"
+
+
+# ---------------------------------------------------------------------------
+# Recipe routing — see docs/phase1_diagnostics.md for the full table.
+# ---------------------------------------------------------------------------
+
+
+_EXACT_RECIPE_ROUTE: Final[dict[str, RecipeKind]] = {
+    "Stouffer Z Meanshift": RecipeKind.RECIPE_1,
+    "Stouffer Z": RecipeKind.RECIPE_1,
+    "Sig Avg Stouffer Z Meanshift": RecipeKind.RECIPE_1,
+    "Stouffer Z Meanshift concatenation": RecipeKind.RECIPE_1,
+    "Serial Concatenation Stouffer Z": RecipeKind.RECIPE_1,
+    "Negative Stouffer Z": RecipeKind.RECIPE_1_5,
+    "Sum Variance (Sum block Z²)": RecipeKind.RECIPE_2,
+    "Sum Variance": RecipeKind.RECIPE_2,
+}
+
+_PATTERN_RECIPE_ROUTE: Final[list[tuple[re.Pattern[str], RecipeKind]]] = [
+    # "Stouffer Z Sig Avg <N> <M>-min Epochs" / "Stouffer Z Sig Avg <N> <M> min epochs"
+    (
+        re.compile(r"^Stouffer Z\s+Sig Avg\s+\d+\s+\d+[\s-]min Epochs?$", re.IGNORECASE),
+        RecipeKind.RECIPE_1,
+    ),
+    # "Concatenate <N> Hrs Stouffer Z" / "Concatenate <N>x<M>hrs Stouffer Z"
+    (
+        re.compile(r"^Concatenate\s+\d+\s+Hrs?\s+Stouffer Z$", re.IGNORECASE),
+        RecipeKind.RECIPE_1,
+    ),
+    (
+        re.compile(r"^Concatenate\s+\d+x\d+\s*hrs\s+Stouffer Z$", re.IGNORECASE),
+        RecipeKind.RECIPE_1,
+    ),
+    # "Composite of <N> Stouffer Z Chisquares"
+    (
+        re.compile(r"^Composite of \d+ Stouffer Z Chisquares?$", re.IGNORECASE),
+        RecipeKind.RECIPE_1,
+    ),
+]
+
+
+def route_recipe(recipe: str) -> RecipeKind:
+    """Map a registry ``recipe`` string to a :class:`RecipeKind`.
+
+    The match is whitespace-normalised but otherwise exact for the major
+    families, with a small set of regex patterns covering parameterised
+    aggregation variants (``Stouffer Z Sig Avg N M-min Epochs`` and
+    similar). Unknown strings route to ``UNSUPPORTED`` — the affected
+    events surface in ``StoufferReport.unsupported_recipe_events`` rather
+    than being silently dropped (CLAUDE.md anti-pattern: "Do not silently
+    drop events").
+    """
+    normalised = re.sub(r"\s+", " ", recipe.strip())
+    if not normalised:
+        return RecipeKind.UNSUPPORTED
+    if normalised in _EXACT_RECIPE_ROUTE:
+        return _EXACT_RECIPE_ROUTE[normalised]
+    for pattern, kind in _PATTERN_RECIPE_ROUTE:
+        if pattern.match(normalised):
+            return kind
+    return RecipeKind.UNSUPPORTED
+
+
+# ---------------------------------------------------------------------------
+# StoufferReport
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StoufferReport:
+    """Summary of one ``reproduce_stouffer_z`` invocation.
+
+    Attributes
+    ----------
+    z_value
+        Cumulative Z derived from the chi²-based composition across all
+        supported events. ``NaN`` if no event was supported.
+    n_events_total
+        Number of registry events the run *considered* (after the
+        ``through_date`` filter, before exclusions). Excludes any
+        ``is_excluded`` registry rows.
+    n_events_supported
+        Number of events that produced a usable chi² and contribute to
+        the composite Z.
+    n_events_excluded
+        ``unsupported`` + ``excluded`` count.
+    per_event_chi2
+        Per-event 600-df-equivalent chi². Keyed by event id.
+    per_event_recipe
+        Per-event recipe-kind name. Includes events that were
+        unsupported or excluded so callers can audit routing.
+    unsupported_recipe_events
+        Event ids whose recipe routed to ``RecipeKind.UNSUPPORTED``.
+    excluded_events
+        ``(event_id, reason)`` pairs for events that routed to a known
+        recipe but produced no usable statistic (e.g. all-null window,
+        no parquet rows in the event window). ``reason`` is human-
+        readable.
+    tolerance_passed
+        ``abs(z_value − target_z) < tolerance``.
+    target_z
+        The target Z value the run is checked against (default 7.31 for
+        the full archive, 4.02 for the 2004-09-08 cutoff per spec §9).
+    tolerance
+        Allowable absolute difference between ``z_value`` and ``target_z``.
+    through_date
+        The cutoff date passed in (or ``None`` for the full archive).
+    """
+
+    z_value: float
+    n_events_total: int
+    n_events_supported: int
+    n_events_excluded: int
+    per_event_chi2: dict[int, float]
+    per_event_recipe: dict[int, str]
+    unsupported_recipe_events: list[int]
+    excluded_events: list[tuple[int, str]]
+    tolerance_passed: bool
+    target_z: float
+    tolerance: float
+    through_date: date | None
+
+
+# ---------------------------------------------------------------------------
+# Recipe implementations — pure functions on numpy arrays for testability
+# ---------------------------------------------------------------------------
+
+
+def _recipe_1_chi2(
+    trial_sums: npt.NDArray[np.floating],
+    sign_per_second: npt.NDArray[np.floating] | None = None,
+) -> tuple[float, int]:
+    """Recipe #1 (and #1.5) chi² on raw df.
+
+    Parameters
+    ----------
+    trial_sums
+        Shape ``(n_seconds, n_eggs)``. ``NaN`` marks missing or excluded
+        trials (rotten or — when ``exclude_out_of_bound`` is on — out-of-
+        bound). The per-second Stouffer Z divides by the count of valid
+        eggs at that second; seconds with zero valid eggs contribute
+        nothing to chi² *and* are not counted in the df.
+    sign_per_second
+        Optional shape ``(n_seconds,)`` array of ``+1`` / ``−1`` for
+        Recipe #1.5's sign-flip step. ``None`` is equivalent to all
+        ``+1``. **Note**: chi² is invariant under uniform per-window
+        (or per-second) sign flips because ``Z² = (−Z)²``; the parameter
+        is honoured for completeness and to keep the call site uniform
+        with future signed-Z statistics, but does not change the
+        returned chi² value when applied at second granularity.
+
+    Returns
+    -------
+    (chi², df) — chi² is the sum of ``Z(t)²`` over seconds with at least
+    one valid egg; df is the count of those seconds.
+    """
+    z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
+    if sign_per_second is not None:
+        z = z * sign_per_second.astype(np.float64).reshape(-1, 1)
+    valid = ~np.isnan(z)
+    n_per_sec = valid.sum(axis=1)
+    z_filled = np.where(valid, z, 0.0)
+    sum_z = z_filled.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z_sec = np.where(
+            n_per_sec > 0,
+            sum_z / np.sqrt(n_per_sec.astype(np.float64)),
+            0.0,
+        )
+    chi2 = float((z_sec * z_sec).sum())
+    df = int((n_per_sec > 0).sum())
+    return chi2, df
+
+
+def _recipe_2_chi2(trial_sums: npt.NDArray[np.floating]) -> tuple[float, int]:
+    """Recipe #2 chi² using 15-minute (900-second) per-egg blocks.
+
+    Parameters
+    ----------
+    trial_sums
+        Shape ``(n_seconds, n_eggs)``. ``NaN`` is treated as a zero
+        z-score in the block sum (i.e. ``trial = mean``); this is the
+        most conservative null-handling choice the recipe page leaves
+        unspecified — see ``docs/phase1_diagnostics.md``.
+
+    Returns
+    -------
+    (chi², df) where chi² ``= Sum[W²]`` over (block × egg) cells and
+    df ``= n_blocks × n_eggs``. Trailing seconds that don't fill a full
+    900-second block are dropped (recipe is silent on partial blocks).
+    """
+    z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
+    n_seconds, n_eggs = z.shape
+    n_blocks = n_seconds // RECIPE_2_BLOCK_SECONDS
+    if n_blocks == 0 or n_eggs == 0:
+        return 0.0, 0
+    z_block = z[: n_blocks * RECIPE_2_BLOCK_SECONDS].reshape(
+        n_blocks, RECIPE_2_BLOCK_SECONDS, n_eggs
+    )
+    z_filled = np.nan_to_num(z_block, nan=0.0)
+    w = z_filled.sum(axis=1) / math.sqrt(float(RECIPE_2_BLOCK_SECONDS))
+    chi2 = float((w * w).sum())
+    df = int(n_blocks * n_eggs)
+    return chi2, df
+
+
+def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
+    """Convert a (chi², df) to its p-value-preserving chi² on 600 df.
+
+    Recipe step 6: "equivalent chi² on 600df (p-values are identical)".
+    Used to compose events with disparate window lengths into a single
+    chi² distribution for the cumulative Z.
+
+    Numerical stability: at extreme tails (``p < ~1e-300``) we fall back
+    on the log-survival path so the conversion does not collapse to
+    infinity.
+    """
+    if df <= 0:
+        return 0.0
+    p = float(stats.chi2.sf(chi2, df))
+    if p > 0:
+        return float(stats.chi2.isf(p, COMPOSITE_DF_PER_EVENT))
+    log_p = float(stats.chi2.logsf(chi2, df))
+    # ``stats.chi2.isf`` accepts a probability, so we rebuild p from the
+    # finite-precision log-tail. Past the float minimum we saturate at the
+    # smallest representable positive p, which gives a finite (but very
+    # large) equivalent chi² rather than +inf.
+    p_floor = max(math.exp(log_p), 5e-324)
+    return float(stats.chi2.isf(p_floor, COMPOSITE_DF_PER_EVENT))
+
+
+def composite_z(chi2_600_values: list[float]) -> float:
+    """Compose 600-df-equivalent chi² values into a single equivalent Z.
+
+    Per the user-facing protocol: every supported event contributes
+    ``(chi²_600, df=600)``; the composition is plain chi² additivity.
+    The cumulative Z is the survival-function-derived normal score:
+    ``Z = norm.isf(chi2.sf(sum_chi2_600, 600 * N))``. ``NaN`` if no
+    events.
+    """
+    n = len(chi2_600_values)
+    if n == 0:
+        return float("nan")
+    total_chi2 = float(sum(chi2_600_values))
+    total_df = COMPOSITE_DF_PER_EVENT * n
+    p = float(stats.chi2.sf(total_chi2, total_df))
+    if p <= 0:
+        return float("inf")
+    if p >= 1:
+        return float("-inf")
+    return float(stats.norm.isf(p))
+
+
+# ---------------------------------------------------------------------------
+# Event evaluation — load parquet, dispatch on recipe kind
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EventEvaluation:
+    """Internal: result of running one event through a recipe."""
+
+    kind: RecipeKind
+    chi2_raw: float | None
+    df_raw: int | None
+    chi2_600_equivalent: float | None
+    excluded_reason: str | None = None
+
+
+def evaluate_event(
+    event: EventRecord,
+    processed_dir: Path | str,
+    *,
+    exclude_out_of_bound: bool = True,
+) -> EventEvaluation:
+    """Run one registry event through its routed recipe.
+
+    Returns an :class:`EventEvaluation`; if the event's recipe is
+    unsupported, ``chi2_raw`` and ``df_raw`` are ``None`` and the kind
+    is ``UNSUPPORTED``. If the recipe is supported but the event window
+    has no valid data, ``excluded_reason`` is set (and the chi² fields
+    are ``None``).
+    """
+    kind = route_recipe(event.recipe)
+    if kind is RecipeKind.UNSUPPORTED:
+        return EventEvaluation(kind=kind, chi2_raw=None, df_raw=None, chi2_600_equivalent=None)
+
+    arr = _load_event_arrays(
+        Path(processed_dir),
+        event,
+        exclude_out_of_bound=exclude_out_of_bound,
+    )
+    if arr.size == 0 or arr.shape[1] == 0:
+        return EventEvaluation(
+            kind=kind,
+            chi2_raw=None,
+            df_raw=None,
+            chi2_600_equivalent=None,
+            excluded_reason="no parquet rows in event window(s)",
+        )
+
+    if kind in {RecipeKind.RECIPE_1, RecipeKind.RECIPE_1_5}:
+        chi2, df = _recipe_1_chi2(arr)
+    elif kind is RecipeKind.RECIPE_2:
+        chi2, df = _recipe_2_chi2(arr)
+    else:  # pragma: no cover - exhaustive above
+        raise AssertionError(f"unhandled supported RecipeKind {kind!r}")
+
+    if df == 0:
+        return EventEvaluation(
+            kind=kind,
+            chi2_raw=None,
+            df_raw=None,
+            chi2_600_equivalent=None,
+            excluded_reason="no valid seconds in event window(s)",
+        )
+
+    chi2_600 = chi2_to_equivalent_chi2_600(chi2, df)
+    return EventEvaluation(kind=kind, chi2_raw=chi2, df_raw=df, chi2_600_equivalent=chi2_600)
+
+
+# ---------------------------------------------------------------------------
+# Parquet → numpy event-window loader
+# ---------------------------------------------------------------------------
+
+
+def _load_event_arrays(
+    processed_dir: Path,
+    event: EventRecord,
+    *,
+    exclude_out_of_bound: bool,
+) -> npt.NDArray[np.float64]:
+    """Concatenate per-window arrays into a single ``(n_total_seconds, n_eggs)`` array.
+
+    Per Recipe step 2: "If more than one time period is specified,
+    concatenate for each reg." We union the egg-id column space across
+    windows and pad missing eggs with ``NaN``.
+    """
+    per_window: list[tuple[npt.NDArray[np.float64], list[int]]] = []
+    for start, end in event.windows:
+        arr, eggs = _load_window_array(
+            processed_dir, start, end, exclude_out_of_bound=exclude_out_of_bound
+        )
+        per_window.append((arr, eggs))
+    non_empty = [(arr, eggs) for arr, eggs in per_window if arr.size > 0]
+    if not non_empty:
+        return np.empty((0, 0), dtype=np.float64)
+    all_eggs = sorted({egg for _, eggs in non_empty for egg in eggs})
+    egg_to_col = {egg: idx for idx, egg in enumerate(all_eggs)}
+    aligned: list[npt.NDArray[np.float64]] = []
+    for arr, eggs in non_empty:
+        block = np.full((arr.shape[0], len(all_eggs)), np.nan, dtype=np.float64)
+        for src_col, egg in enumerate(eggs):
+            block[:, egg_to_col[egg]] = arr[:, src_col]
+        aligned.append(block)
+    return np.concatenate(aligned, axis=0)
+
+
+def _load_window_array(
+    processed_dir: Path,
+    start: datetime,
+    end: datetime,
+    *,
+    exclude_out_of_bound: bool,
+) -> tuple[npt.NDArray[np.float64], list[int]]:
+    """Slice the processed parquet to ``[start, end]`` and pivot to ``(n_seconds, n_eggs)``.
+
+    ``rotten`` rows already have ``trial_sum = NaN`` from cleaning;
+    ``out_of_bound`` rows retain their raw value and are NaN'd here when
+    ``exclude_out_of_bound`` is on (the §9 default per
+    ``configs/registered.yaml``).
+    """
+    start_ts = _ensure_utc_timestamp(start)
+    end_ts = _ensure_utc_timestamp(end)
+    frames: list[pd.DataFrame] = []
+    for year in range(start_ts.year, end_ts.year + 1):
+        path = processed_dir / f"{year}.parquet"
+        if not path.exists():
+            continue
+        table = pq.read_table(path)  # type: ignore[no-untyped-call]
+        df = table.to_pandas()
+        in_window = (df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)
+        frames.append(df.loc[in_window])
+    if not frames:
+        return np.empty((0, 0), dtype=np.float64), []
+    df = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    if df.empty:
+        return np.empty((0, 0), dtype=np.float64), []
+    if exclude_out_of_bound and "out_of_bound" in df.columns:
+        df = df.copy()
+        df.loc[df["out_of_bound"].astype(bool), "trial_sum"] = np.nan
+    pivot = df.pivot_table(
+        index="timestamp",
+        columns="egg_id",
+        values="trial_sum",
+        aggfunc="first",
+    ).sort_index()
+    eggs = [int(e) for e in pivot.columns]
+    return pivot.to_numpy(dtype=np.float64), eggs
+
+
+def _ensure_utc_timestamp(dt: datetime) -> pd.Timestamp:
+    if dt.tzinfo is None:
+        return pd.Timestamp(dt, tz="UTC")
+    return pd.Timestamp(dt).tz_convert("UTC")
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
+
+
+def reproduce_stouffer_z(
+    processed_dir: Path | str = Path("data/processed"),
+    registry: EventRegistry | None = None,
+    *,
+    through_date: date | None = None,
+    target_z: float = 7.31,
+    tolerance: float = 0.05,
+    exclude_out_of_bound: bool = True,
+    registry_path: Path | str = Path("data/raw/registry.json"),
+) -> StoufferReport:
+    """Reproduce GCP's cumulative Stouffer Z on the cleaned archive.
+
+    Parameters
+    ----------
+    processed_dir
+        Directory of ``{YYYY}.parquet`` files written by
+        :func:`gcpsig.acquisition.clean_archive`.
+    registry
+        Pre-loaded :class:`EventRegistry`. If ``None``, loaded from
+        ``registry_path``.
+    through_date
+        Inclusive cutoff. Events whose last window ends after this date
+        are excluded. ``None`` (default) means the full archive.
+    target_z
+        Target cumulative Z to compare against (defaults to 7.31, the
+        spec §9 full-archive headline). Pass 4.02 for the 2004-09-08
+        intermediate.
+    tolerance
+        Pass criterion: ``abs(z − target) < tolerance``.
+    exclude_out_of_bound
+        Whether out-of-bound trials (raw values ``≤55`` or ``≥145``)
+        are NaN'd before computation. ``True`` is the GCP §9 default
+        (per ``configs/registered.yaml``).
+    registry_path
+        Used only when ``registry`` is ``None``.
+
+    Returns
+    -------
+    StoufferReport
+        Summary including the cumulative Z, per-event chi², and the
+        unsupported / excluded event lists.
+
+    Notes
+    -----
+    Recipe-level decisions are documented in
+    ``docs/phase1_diagnostics.md`` (theoretical-variance lock-in,
+    routing table, Recipe #1.5 sign-invariance, partial-block handling
+    in Recipe #2). The function does *not* parallelise the validation
+    (CLAUDE.md anti-pattern: "Do not parallelise the validation"); a
+    single Phase 1 reproduction run takes seconds-to-minutes on a laptop.
+    """
+    proc_dir = Path(processed_dir)
+    reg: EventRegistry
+    if registry is None:
+        reg = load_event_registry(registry_path)
+    else:
+        reg = registry
+
+    candidates = [event for event in reg.events if not event.is_excluded]
+    if through_date is not None:
+        candidates = [
+            event
+            for event in candidates
+            if max(end.date() for _, end in event.windows) <= through_date
+        ]
+
+    per_event_chi2: dict[int, float] = {}
+    per_event_recipe: dict[int, str] = {}
+    unsupported: list[int] = []
+    excluded: list[tuple[int, str]] = []
+    chi2_600_values: list[float] = []
+
+    for event in candidates:
+        evaluation = evaluate_event(event, proc_dir, exclude_out_of_bound=exclude_out_of_bound)
+        per_event_recipe[event.id] = evaluation.kind.value
+        if evaluation.kind is RecipeKind.UNSUPPORTED:
+            unsupported.append(event.id)
+            continue
+        if evaluation.excluded_reason is not None:
+            excluded.append((event.id, evaluation.excluded_reason))
+            continue
+        assert evaluation.chi2_600_equivalent is not None
+        per_event_chi2[event.id] = evaluation.chi2_600_equivalent
+        chi2_600_values.append(evaluation.chi2_600_equivalent)
+
+    z_value = composite_z(chi2_600_values)
+    tolerance_passed = not math.isnan(z_value) and abs(z_value - target_z) < tolerance
+
+    report = StoufferReport(
+        z_value=z_value,
+        n_events_total=len(candidates),
+        n_events_supported=len(chi2_600_values),
+        n_events_excluded=len(unsupported) + len(excluded),
+        per_event_chi2=per_event_chi2,
+        per_event_recipe=per_event_recipe,
+        unsupported_recipe_events=unsupported,
+        excluded_events=excluded,
+        tolerance_passed=tolerance_passed,
+        target_z=target_z,
+        tolerance=tolerance,
+        through_date=through_date,
+    )
+    logger.info(
+        "reproduce_stouffer_z: z=%.4f n_supported=%d n_unsupported=%d n_excluded=%d "
+        "target=%.4f tolerance=%.4f passed=%s",
+        z_value,
+        report.n_events_supported,
+        len(unsupported),
+        len(excluded),
+        target_z,
+        tolerance,
+        tolerance_passed,
+    )
+    return report

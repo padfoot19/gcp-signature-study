@@ -31,6 +31,15 @@ from gcpsig.acquisition.registry import (
     parse_registry_text,
     registry_to_json,
 )
+from gcpsig.acquisition.validate import (
+    RecipeKind,
+    StoufferReport,
+    chi2_to_equivalent_chi2_600,
+    composite_z,
+    evaluate_event,
+    reproduce_stouffer_z,
+    route_recipe,
+)
 
 __all__ = [
     "CleanReport",
@@ -40,17 +49,24 @@ __all__ = [
     "IncludeStatus",
     "ParseError",
     "RawDayData",
+    "RecipeKind",
     "RottenEggPeriod",
+    "StoufferReport",
     "WindowOverride",
     "YearSummary",
     "apply_window_overrides",
+    "chi2_to_equivalent_chi2_600",
     "clean_archive",
+    "composite_z",
     "download_archive",
     "download_event_registry",
+    "evaluate_event",
     "load_event_registry",
     "load_raw_day",
     "load_window_overrides",
     "parse_registry_html",
     "parse_registry_text",
     "registry_to_json",
+    "reproduce_stouffer_z",
+    "route_recipe",
 ]
