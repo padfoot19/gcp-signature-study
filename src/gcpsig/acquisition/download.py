@@ -1,25 +1,45 @@
 """Network fetchers for the GCP raw archive and Hypothesis Registry.
 
-Only :func:`download_event_registry` is implemented at this stage. The
-``download_archive`` entry point in Phase 1 spec §5 is deferred to a later
-commit, since it needs a resume strategy and a separate pseudorandom-control
-URL plan that has not yet been pinned.
+Two public entry points:
+
+* :func:`download_event_registry` — fetches the live HTML page at
+  ``pred_formal.html`` (primary source, see ``registry.py``).
+* :func:`download_archive` — bulk download of daily ``basketdata-*.csv.gz``
+  files following the protocol GCP documents at
+  ``https://global-mind.org/wget.html``. Iteration is driven by the
+  per-year ``wget{YYYY}.html`` manifest pages, links resolved via
+  :func:`urllib.parse.urljoin`. Rate-limited to 125 KB/s by default
+  (GCP's documented polite rate). Files are kept gzipped on disk;
+  ``gcpsig.acquisition.parse.load_raw_day`` accepts both ``.csv`` and
+  ``.csv.gz`` paths transparently.
+
+Status (2026-05-06): the GCP archive is currently under repair — the
+daily files and the manifest pages all return HTTP 404. The library is
+implemented to GCP's documented conventions; a network integration test
+is committed under the ``network`` and ``xfail`` markers and will switch
+to xpass once the archive is restored. See ``docs/phase1_diagnostics.md``.
 
 References
 ----------
 - ``docs/phase1_acquisition_spec.md`` §5 (public API).
-- ``https://global-mind.org/pred_formal.html`` — primary source: live HTML.
-- ``https://global-mind.org/cgi-bin/pred_HTML_to_text-CGI.pl`` — secondary
-  pipe-delimited dump endpoint; HTTP 404 as of 2026-05-05, kept reachable
-  in the codebase via :func:`gcpsig.acquisition.parse_registry_text`.
+- ``https://global-mind.org/wget.html`` — bulk-download protocol.
+- ``https://global-mind.org/pred_formal.html`` — registry HTML page.
 """
 
 from __future__ import annotations
 
 import json
-import urllib.error
-import urllib.request
+import logging
+import re
+import time
+import urllib.parse
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
+from typing import Final
+
+import requests
+from bs4 import BeautifulSoup, Tag
 
 from gcpsig.acquisition.registry import (
     REGISTRY_HTML_URL,
@@ -28,25 +48,116 @@ from gcpsig.acquisition.registry import (
     registry_to_json,
 )
 
-#: Maximum bytes accepted from the registry endpoint. The full HTML page is
-#: ~190 KB; this cap is an early sanity check, not a security boundary.
-_MAX_REGISTRY_BYTES = 50 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants — see https://global-mind.org/wget.html
+# ---------------------------------------------------------------------------
+
+#: Template for a single day's compressed CSV.
+DAILY_URL_TEMPLATE: Final[str] = (
+    "https://global-mind.org/data/eggsummary/{year:04d}/"
+    "basketdata-{year:04d}-{month:02d}-{day:02d}.csv.gz"
+)
+
+#: Template for the per-year manifest page (HTML with relative links to
+#: every daily file in that year).
+YEAR_MANIFEST_URL_TEMPLATE: Final[str] = (
+    "https://global-mind.org/data/eggsummary/wget/wget{year:04d}.html"
+)
+
+#: GCP's documented polite rate (``--limit-rate=125k`` in their wget
+#: example), in bytes per second. 125 KB/s = 128 000 B/s.
+DEFAULT_RATE_LIMIT_BPS: Final[int] = 125 * 1024
+
+#: Streaming chunk size for ``Response.iter_content``. 8 KB gives
+#: roughly 64 ms per chunk at the documented rate (8192 / 128000),
+#: which is small enough to keep memory bounded and large enough to
+#: avoid per-chunk-sleep overhead dominating the wall clock.
+DEFAULT_CHUNK_SIZE: Final[int] = 8192
+
+#: Per-request timeout in seconds.
+DEFAULT_TIMEOUT_SECONDS: Final[float] = 30.0
+
+#: Maximum number of retries on a transient failure (HTTP 5xx, network
+#: error). Retries use exponential backoff.
+DEFAULT_MAX_RETRIES: Final[int] = 3
+
+#: Initial backoff delay in seconds; doubled after each retry.
+DEFAULT_BACKOFF_SECONDS: Final[float] = 1.0
+
+#: Resume threshold. A file already on disk with at least this many
+#: bytes is considered complete and is skipped. The smallest legitimate
+#: ``basketdata-*.csv.gz`` files in the archive are several MB; 1 KB is
+#: a generous lower bound that excludes only truncated / aborted
+#: downloads.
+DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
+
+#: Default User-Agent identifying the project. CLAUDE.md anti-pattern
+#: list calls out polite-client behaviour; this string follows GCP's
+#: documented expectation that bulk users be identifiable. Override via
+#: the ``user_agent`` keyword if the project's contact email changes.
+DEFAULT_USER_AGENT: Final[str] = (
+    "gcpsig-reanalysis/0.1 (research; https://github.com/gcpsig/gcp-signature-reanalysis)"
+)
+
+_REGISTRY_MAX_BYTES: Final[int] = 50 * 1024 * 1024
+_DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"basketdata-(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})\.csv\.gz$"
+)
+
+
+# ---------------------------------------------------------------------------
+# Reports
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DownloadReport:
+    """Summary of one ``download_archive`` invocation."""
+
+    start_date: date
+    end_date: date
+    n_requested: int
+    n_downloaded: int
+    n_skipped: int
+    n_failed: int
+    failed_dates: tuple[date, ...]
+    total_bytes: int
+    elapsed_seconds: float
+
+
+# ---------------------------------------------------------------------------
+# Internal exceptions
+# ---------------------------------------------------------------------------
+
+
+class _NotFoundError(Exception):
+    """Raised by ``_download_one`` for HTTP 404 (skip-and-warn semantics)."""
+
+
+class _RetryableHTTPError(Exception):
+    """Raised by ``_download_one`` for HTTP 5xx (retried with backoff)."""
+
+
+# ---------------------------------------------------------------------------
+# Public API — registry download (unchanged from earlier commit)
+# ---------------------------------------------------------------------------
 
 
 def download_event_registry(
     output_path: Path | str = Path("data/raw/registry.json"),
     *,
     url: str = REGISTRY_HTML_URL,
-    timeout: float = 30.0,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    user_agent: str = DEFAULT_USER_AGENT,
+    session: requests.Session | None = None,
 ) -> Path:
     """Fetch the live Hypothesis Registry HTML page and persist both forms.
 
-    The primary source is the HTML table at
-    ``https://global-mind.org/pred_formal.html`` — the legacy pipe-delimited
-    CGI endpoint has been HTTP 404 since at least 2026-05-05 (see
-    ``docs/phase1_diagnostics.md``). The raw HTML is archived at
-    ``output_path.with_suffix('.html')``; the parsed structured
-    representation (per :func:`registry_to_json`) is written to
+    The raw HTML is archived at ``output_path.with_suffix('.html')``; the
+    parsed structured representation (per
+    :func:`gcpsig.acquisition.registry.registry_to_json`) is written to
     ``output_path`` itself.
 
     Parameters
@@ -59,6 +170,12 @@ def download_event_registry(
         local mirror).
     timeout
         Network timeout in seconds.
+    user_agent
+        Identifying User-Agent header value (Phase 1 polite-client
+        requirement).
+    session
+        Optional pre-built ``requests.Session`` (used by tests for HTTP
+        mocking).
 
     Returns
     -------
@@ -69,40 +186,375 @@ def download_event_registry(
     ------
     RuntimeError
         If the HTTP request fails or returns a non-200 status, or if the
-        response body exceeds ``_MAX_REGISTRY_BYTES``.
+        response body exceeds ``_REGISTRY_MAX_BYTES``.
     ValueError
         If the parsed HTML lacks the expected ``<table id='registry'>``.
         Per-row failures are captured non-fatally on
         ``EventRegistry.parse_errors``.
-
-    Notes
-    -----
-    The network test is gated by the ``network`` pytest marker and skipped
-    by default; CI does not run it.
     """
     json_path = Path(output_path)
     archive_path = json_path.with_suffix(".html")
     json_path.parent.mkdir(parents=True, exist_ok=True)
 
+    sess = session if session is not None else _build_session(user_agent)
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
-            status = getattr(response, "status", 200)
-            if status != 200:
-                raise RuntimeError(f"GET {url} returned HTTP {status}")
-            raw_bytes = response.read(_MAX_REGISTRY_BYTES + 1)
-    except urllib.error.URLError as exc:
+        with sess.get(url, timeout=timeout, stream=True) as response:
+            if response.status_code != 200:
+                raise RuntimeError(f"GET {url} returned HTTP {response.status_code}")
+            raw_bytes = response.raw.read(_REGISTRY_MAX_BYTES + 1, decode_content=True)
+    except requests.RequestException as exc:
         raise RuntimeError(f"GET {url} failed: {exc}") from exc
 
-    if len(raw_bytes) > _MAX_REGISTRY_BYTES:
-        raise RuntimeError(f"GET {url} response exceeded {_MAX_REGISTRY_BYTES} bytes")
+    if len(raw_bytes) > _REGISTRY_MAX_BYTES:
+        raise RuntimeError(f"GET {url} response exceeded {_REGISTRY_MAX_BYTES} bytes")
 
     html = raw_bytes.decode("utf-8")
     archive_path.write_text(html)
 
     registry = parse_registry_html(html)
-    _write_json_sidecar(registry, json_path)
+    _write_registry_json_sidecar(registry, json_path)
     return json_path
 
 
-def _write_json_sidecar(registry: EventRegistry, path: Path) -> None:
+def _write_registry_json_sidecar(registry: EventRegistry, path: Path) -> None:
     path.write_text(json.dumps(registry_to_json(registry), indent=2) + "\n")
+
+
+# ---------------------------------------------------------------------------
+# Public API — bulk archive download
+# ---------------------------------------------------------------------------
+
+
+def download_archive(
+    start_date: date,
+    end_date: date,
+    output_dir: Path | str = Path("data/raw"),
+    *,
+    resume: bool = True,
+    pseudorandom: bool = False,
+    rate_limit_bps: int = DEFAULT_RATE_LIMIT_BPS,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    initial_backoff: float = DEFAULT_BACKOFF_SECONDS,
+    user_agent: str = DEFAULT_USER_AGENT,
+    min_size_bytes: int = DEFAULT_MIN_SIZE_BYTES,
+    session: requests.Session | None = None,
+) -> DownloadReport:
+    """Download GCP raw daily files for ``[start_date, end_date]`` (inclusive).
+
+    Iteration is driven by the per-year ``wget{YYYY}.html`` manifest
+    pages — a year-level manifest lists every daily file the archive has
+    for that year, and we filter to the requested date range. Each daily
+    file is saved gzipped to ``output_dir`` exactly as the archive serves
+    it.
+
+    Parameters
+    ----------
+    start_date, end_date
+        Inclusive UTC date range. ``end_date`` must not be before
+        ``start_date``.
+    output_dir
+        Destination directory. Created if missing. One
+        ``basketdata-YYYY-MM-DD.csv.gz`` is written per available day.
+    resume
+        When ``True`` (default), days whose target file already exists
+        with at least ``min_size_bytes`` bytes are skipped. The
+        timestamp-based ``-N`` semantics of GCP's wget example are *not*
+        emulated; we use simpler "exists and non-empty" semantics.
+    pseudorandom
+        Set to ``True`` to fetch the algorithmic-control archive instead
+        of the real one. Currently raises ``NotImplementedError``: the
+        canonical pseudorandom-archive URL has not been located on
+        ``global-mind.org`` (probed under several plausible paths,
+        2026-05-05). See ``docs/phase1_diagnostics.md``.
+    rate_limit_bps
+        Target download rate in bytes per second. Defaults to GCP's
+        documented polite rate (125 KB/s). Set to 0 to disable.
+    chunk_size
+        Bytes per ``iter_content`` chunk. Defaults to 8 KB.
+    timeout
+        Per-request timeout in seconds.
+    max_retries
+        Maximum retry attempts on transient failures (HTTP 5xx, network
+        error). HTTP 404 is *not* retried — it is logged as a warning
+        and counted in ``n_failed``.
+    initial_backoff
+        Initial retry delay in seconds; doubled after each subsequent
+        retry attempt.
+    user_agent
+        Identifying User-Agent header value.
+    min_size_bytes
+        Resume threshold. Files smaller than this are re-downloaded.
+    session
+        Optional pre-built ``requests.Session`` (used by tests for HTTP
+        mocking).
+
+    Returns
+    -------
+    DownloadReport
+        Summary counters; logged at INFO level on completion.
+
+    Raises
+    ------
+    NotImplementedError
+        When ``pseudorandom=True`` (see above).
+    ValueError
+        If ``end_date`` < ``start_date``.
+    """
+    if end_date < start_date:
+        raise ValueError(f"end_date {end_date} is before start_date {start_date}")
+    if pseudorandom:
+        raise NotImplementedError(
+            "Pseudorandom (algorithmic-control) archive URL has not been "
+            "located on global-mind.org as of 2026-05-05. The bulk-download "
+            "documentation at https://global-mind.org/wget.html only describes "
+            "the live archive. See docs/phase1_diagnostics.md for the open "
+            "investigation status."
+        )
+
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    sess = session if session is not None else _build_session(user_agent)
+
+    started = time.monotonic()
+    daily_urls = _enumerate_daily_urls(
+        sess,
+        start_date,
+        end_date,
+        timeout=timeout,
+        max_retries=max_retries,
+        initial_backoff=initial_backoff,
+    )
+    in_range = [(d, url) for d, url in daily_urls if start_date <= d <= end_date]
+
+    n_downloaded = 0
+    n_skipped = 0
+    n_failed = 0
+    failed_dates: list[date] = []
+    total_bytes = 0
+
+    for day, url in in_range:
+        target = out_dir / f"basketdata-{day.isoformat()}.csv.gz"
+        if resume and target.exists() and target.stat().st_size >= min_size_bytes:
+            n_skipped += 1
+            continue
+        try:
+            bytes_written = _download_one(
+                sess,
+                url,
+                target,
+                chunk_size=chunk_size,
+                rate_limit_bps=rate_limit_bps,
+                timeout=timeout,
+                max_retries=max_retries,
+                initial_backoff=initial_backoff,
+            )
+        except _NotFoundError:
+            logger.warning("HTTP 404 for %s (%s); skipping day", day, url)
+            n_failed += 1
+            failed_dates.append(day)
+            continue
+        except (requests.RequestException, _RetryableHTTPError) as exc:
+            logger.warning("Failed to download %s (%s): %s", day, url, exc)
+            n_failed += 1
+            failed_dates.append(day)
+            continue
+        n_downloaded += 1
+        total_bytes += bytes_written
+
+    elapsed = time.monotonic() - started
+    report = DownloadReport(
+        start_date=start_date,
+        end_date=end_date,
+        n_requested=len(in_range),
+        n_downloaded=n_downloaded,
+        n_skipped=n_skipped,
+        n_failed=n_failed,
+        failed_dates=tuple(failed_dates),
+        total_bytes=total_bytes,
+        elapsed_seconds=elapsed,
+    )
+    logger.info(
+        "download_archive done: requested=%d downloaded=%d skipped=%d failed=%d bytes=%d elapsed=%.1fs",
+        report.n_requested,
+        report.n_downloaded,
+        report.n_skipped,
+        report.n_failed,
+        report.total_bytes,
+        report.elapsed_seconds,
+    )
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers — manifest enumeration
+# ---------------------------------------------------------------------------
+
+
+def _enumerate_daily_urls(
+    sess: requests.Session,
+    start_date: date,
+    end_date: date,
+    *,
+    timeout: float,
+    max_retries: int,
+    initial_backoff: float,
+) -> list[tuple[date, str]]:
+    """Fetch one year manifest per year and return ``(date, url)`` pairs."""
+    urls: list[tuple[date, str]] = []
+    for year in range(start_date.year, end_date.year + 1):
+        manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=year)
+        try:
+            html = _fetch_text(
+                sess,
+                manifest_url,
+                timeout=timeout,
+                max_retries=max_retries,
+                initial_backoff=initial_backoff,
+            )
+        except _NotFoundError:
+            logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
+            continue
+        except (requests.RequestException, _RetryableHTTPError) as exc:
+            logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
+            continue
+        urls.extend(parse_year_manifest(manifest_url, html))
+    urls.sort(key=lambda pair: pair[0])
+    return urls
+
+
+def parse_year_manifest(manifest_url: str, html: str) -> list[tuple[date, str]]:
+    """Parse a ``wget{YYYY}.html`` page, returning ``(date, absolute_url)`` pairs."""
+    soup = BeautifulSoup(html, "html.parser")
+    seen: set[date] = set()
+    out: list[tuple[date, str]] = []
+    for anchor in soup.find_all("a"):
+        href = anchor.get("href") if isinstance(anchor, Tag) else None
+        if not isinstance(href, str):
+            continue
+        match = _DAILY_FILENAME_RE.search(href)
+        if match is None:
+            continue
+        try:
+            day = date(
+                int(match.group("year")),
+                int(match.group("month")),
+                int(match.group("day")),
+            )
+        except ValueError:
+            continue
+        if day in seen:
+            continue
+        seen.add(day)
+        out.append((day, urllib.parse.urljoin(manifest_url, href)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers — fetching
+# ---------------------------------------------------------------------------
+
+
+def _build_session(user_agent: str) -> requests.Session:
+    sess = requests.Session()
+    sess.headers["User-Agent"] = user_agent
+    return sess
+
+
+def _fetch_text(
+    sess: requests.Session,
+    url: str,
+    *,
+    timeout: float,
+    max_retries: int,
+    initial_backoff: float,
+) -> str:
+    """GET ``url`` with retry-on-5xx semantics, returning the response body as text."""
+    backoff = initial_backoff
+    last_exc: Exception | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            response = sess.get(url, timeout=timeout)
+            if response.status_code == 404:
+                raise _NotFoundError(url)
+            if 500 <= response.status_code < 600:
+                raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
+            response.raise_for_status()
+            return response.text
+        except _NotFoundError:
+            raise
+        except (_RetryableHTTPError, requests.RequestException) as exc:
+            last_exc = exc
+            if attempt >= max_retries:
+                break
+            time.sleep(backoff)
+            backoff *= 2
+    assert last_exc is not None
+    raise last_exc
+
+
+def _download_one(
+    sess: requests.Session,
+    url: str,
+    target: Path,
+    *,
+    chunk_size: int,
+    rate_limit_bps: int,
+    timeout: float,
+    max_retries: int,
+    initial_backoff: float,
+) -> int:
+    """Stream ``url`` to ``target`` with rate limiting and retry semantics.
+
+    Returns the number of bytes written. Writes via a ``.part`` temp file
+    and atomically renames on success.
+    """
+    backoff = initial_backoff
+    last_exc: Exception | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            with sess.get(url, stream=True, timeout=timeout) as response:
+                if response.status_code == 404:
+                    raise _NotFoundError(url)
+                if 500 <= response.status_code < 600:
+                    raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
+                response.raise_for_status()
+                tmp = target.with_suffix(target.suffix + ".part")
+                bytes_written = _stream_to_file(response, tmp, chunk_size, rate_limit_bps)
+                tmp.replace(target)
+                return bytes_written
+        except _NotFoundError:
+            raise
+        except (_RetryableHTTPError, requests.RequestException) as exc:
+            last_exc = exc
+            if attempt >= max_retries:
+                break
+            time.sleep(backoff)
+            backoff *= 2
+    assert last_exc is not None
+    raise last_exc
+
+
+def _stream_to_file(
+    response: requests.Response,
+    target: Path,
+    chunk_size: int,
+    rate_limit_bps: int,
+) -> int:
+    """Stream ``response`` to ``target`` enforcing ``rate_limit_bps`` over the run."""
+    bytes_written = 0
+    started = time.monotonic()
+    with target.open("wb") as fh:
+        for chunk in response.iter_content(chunk_size=chunk_size):
+            if not chunk:
+                continue
+            fh.write(chunk)
+            bytes_written += len(chunk)
+            if rate_limit_bps > 0:
+                expected_elapsed = bytes_written / rate_limit_bps
+                actual_elapsed = time.monotonic() - started
+                sleep_for = expected_elapsed - actual_elapsed
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
+    return bytes_written

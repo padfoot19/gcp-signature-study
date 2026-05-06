@@ -12,7 +12,11 @@ from gcpsig.acquisition.clean import (
     YearSummary,
     clean_archive,
 )
-from gcpsig.acquisition.download import download_event_registry
+from gcpsig.acquisition.download import (
+    DownloadReport,
+    download_archive,
+    download_event_registry,
+)
 from gcpsig.acquisition.parse import RawDayData, load_raw_day
 from gcpsig.acquisition.registry import (
     EventRecord,
@@ -30,6 +34,7 @@ from gcpsig.acquisition.registry import (
 
 __all__ = [
     "CleanReport",
+    "DownloadReport",
     "EventRecord",
     "EventRegistry",
     "IncludeStatus",
@@ -40,6 +45,7 @@ __all__ = [
     "YearSummary",
     "apply_window_overrides",
     "clean_archive",
+    "download_archive",
     "download_event_registry",
     "load_event_registry",
     "load_raw_day",

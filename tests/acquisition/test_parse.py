@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -353,3 +354,38 @@ def test_parse_non_integer_trial_sum_raises(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="non-integer trial sum"):
         load_raw_day(path)
+
+
+# ---------------------------------------------------------------------------
+# .csv.gz input — parser transparently decompresses (Phase 1 download policy)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_synthetic_gzipped_input_round_trips(tmp_path: Path) -> None:
+    """A ``basketdata-YYYY-MM-DD.csv.gz`` file decompresses cleanly through ``load_raw_day``."""
+    text = "\n".join(
+        [
+            '10,4,200,"Trial size"',
+            '11,1,2,"Eggs reporting"',
+            '11,2,1577836800,"Start time"',
+            '11,3,1577836801,"End time"',
+            '11,4,2,"Seconds of data"',
+            '12,"gmtime",,1,28',
+            "13,1577836800,,100,99",
+            "13,1577836801,,98,",
+            "",
+        ]
+    )
+    target = tmp_path / "basketdata-2020-01-01.csv.gz"
+    with gzip.open(target, "wt", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+
+    raw = load_raw_day(target)
+    assert raw.day == date(2020, 1, 1)
+    assert raw.n_eggs == 2
+    assert raw.n_seconds == 2
+    assert raw.day_type == "short"  # 2 seconds, well below 86,400
+    np.testing.assert_array_equal(raw.trial_sums[0], np.array([100.0, 99.0], dtype=np.float32))
+    assert raw.trial_sums[1, 0] == 98.0
+    assert np.isnan(raw.trial_sums[1, 1])
+    assert raw.null_count == 1

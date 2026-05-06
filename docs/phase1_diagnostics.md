@@ -457,3 +457,146 @@ they are harmless to the §9 reproduction target.
 - Recipe-to-computation mapping (validate.py).
 - Time-zone verification of registry events via the September 11, 2001
   per-event Z (validate.py).
+
+## 2026-05-06 — Bulk archive download (`download_archive`)
+
+### Source-of-truth: GCP's wget protocol
+
+`https://global-mind.org/wget.html` documents the bulk-download protocol.
+The library implements to its conventions verbatim:
+
+- **Daily file URL** —
+  `https://global-mind.org/data/eggsummary/{YYYY}/basketdata-{YYYY}-{MM}-{DD}.csv.gz`.
+  Confirmed against the page's worked example
+  `…/basketdata-2010-01-01.csv.gz`.
+- **Year manifest URL** —
+  `https://global-mind.org/data/eggsummary/wget/wget{YYYY}.html`. The
+  example on the page (`wget2010.html`) is the iteration target the
+  user spec named.
+- **Polite rate** — 125 KB/s, the literal `--limit-rate=125k` value in
+  GCP's published wget command. Implemented as a per-call
+  `rate_limit_bps` parameter defaulting to `125 * 1024 = 128 000 B/s`.
+- **Identifying client** — descriptive User-Agent
+  (`gcpsig-reanalysis/0.1 (research; <repo URL>)`) sent on every
+  request, per GCP's documented expectation that bulk users be
+  identifiable.
+
+### Archive currently under repair (status: 2026-05-06)
+
+Both endpoint families return HTTP 404 today (re-verified twice during
+this session against ``…/basketdata-2010-01-01.csv.gz`` and
+``…/wget/wget2010.html``):
+
+```
+HTTP/1.1 404 Not Found
+Server: Apache/2.4.52 (Ubuntu)
+```
+
+The library is implemented to the documented protocol; one
+network-dependent integration test is committed under
+``@pytest.mark.network`` and ``@pytest.mark.xfail`` and will switch
+from xfail to xpass once the archive is restored. The ``xfail`` marker
+is to be removed in a separate commit at that point.
+
+### Decisions
+
+1. **Storage policy: keep files gzipped.** Daily ``.csv.gz`` files are
+   ~10–12 MB compressed and ~20–25 MB uncompressed; the project
+   archive is ~64 GB compressed across 1998-08-01 → 2015-12-31.
+   Decompressing on disk would roughly double the storage budget for
+   no benefit — the parser reads the file once per cleaning run, and
+   decompression is much cheaper than re-fetching. ``parse.py``'s new
+   ``_open_basket_file`` helper accepts both ``.csv`` and ``.csv.gz``
+   transparently via ``gzip.open(..., mode="rt", encoding="utf-8")``.
+   ``clean.py``'s glob now matches both extensions and prefers the
+   compressed form when both exist for the same day. The committed
+   1998-08-21 fixture stays plain ``.csv`` (small, easier to review in
+   diffs); a synthetic gzipped-input round-trip test covers the
+   compressed path.
+
+2. **Iteration: manifest-driven, not date-iteration.** For every year
+   in the requested range we fetch the year manifest and union its
+   daily-file links (resolved via ``urllib.parse.urljoin`` against the
+   manifest URL), then filter to ``[start_date, end_date]``. A missing
+   year manifest is logged as a warning and skipped — the run
+   continues for other years rather than aborting. This mirrors
+   wget's recursive crawl of the year manifest while staying robust
+   to gaps in the archive.
+
+3. **Resume: simpler than wget's `-N`.** GCP's published wget command
+   uses `-N` (timestamp-based; re-fetch only when the server's
+   ``Last-Modified`` is newer than the local mtime). We use
+   "exists and size ≥ 1 KB" instead — a single ``HEAD`` request per
+   day to check the timestamp would consume a third of every run's
+   bandwidth, and our archive is append-only history (no real risk of
+   server-side updates of historical files). The 1 KB floor excludes
+   only truncated/aborted leftovers; the smallest legitimate
+   ``basketdata-*.csv.gz`` files in the archive are several MB.
+
+4. **Rate limiting: cumulative-budget pacing.** Per ``iter_content``
+   chunk we compute the elapsed time the cumulative byte count *should
+   have* taken at the target rate and ``time.sleep`` the difference.
+   This corrects per-chunk jitter rather than letting it accumulate.
+   Default chunk size 8 KB — at 125 KB/s that's 64 ms of expected
+   wall time per chunk, small enough to keep memory bounded and large
+   enough that per-chunk-sleep overhead doesn't dominate.
+
+5. **Retry: exponential backoff on 5xx, fail-fast on 404.** Up to 3
+   attempts (configurable) with a 1.0 s initial backoff doubling each
+   try, on either a transient ``HTTP 5xx`` or a network-layer
+   ``RequestException`` (timeout, connection error, etc.). HTTP 404 is
+   treated as a permanent miss for that day: log a warning, count it
+   in ``DownloadReport.n_failed`` with the date in
+   ``failed_dates``, continue. Manifest 404s are also non-fatal — the
+   year is logged-and-skipped.
+
+6. **Pseudorandom dataset: stubbed with `NotImplementedError`.** The
+   ``pseudorandom`` keyword raises with a message pointing at this
+   diagnostics file. Probed eight plausible URL paths against
+   ``global-mind.org`` (``pseudo.html``, ``pseudorandom.html``,
+   ``control.html``, ``eggsim.html``, ``eggcrabsim.html``,
+   ``data/eggsim/``, ``data/eggcrabsim/``, ``data/pseudo/``); all
+   return HTTP 404. The published ``wget.html`` only describes the
+   live archive. The user spec was explicit: do not fabricate a URL.
+   Once the archive is restored we can ask GCP directly or follow up
+   with Roger Nelson; until then the code path is honestly unwired.
+
+### Test coverage
+
+- 13 new unit tests in ``tests/acquisition/test_download.py`` — URL
+  pattern construction, manifest parsing (including relative-link
+  resolution and dedup), full mocked end-to-end download, resume,
+  redownload-on-truncated-file, retry on 5xx (eventual success), retry
+  exhaustion, 404 skip-and-warn for both daily files and year
+  manifests, rate-limit timing floor, polite-User-Agent header, range
+  filtering across a manifest with extra dates, ``DownloadReport``
+  immutability, and the ``pseudorandom`` ``NotImplementedError``
+  guard.
+- 1 ``@pytest.mark.network`` ``@pytest.mark.xfail`` integration test
+  fetching the live ``2010-01-01`` daily file and asserting it is a
+  valid gzip stream beginning with the GCP record-type ``10,…`` /
+  ``11,…`` headers. Currently xfails (archive is down); removes the
+  xfail marker once restored.
+- 1 new test in ``test_parse.py`` for the synthetic ``.csv.gz`` input
+  path, exercising ``gzip.open``-via-``_open_basket_file``.
+
+### Resolved diagnostics items
+
+- ✅ "Iteration target for download_archive" — manifest-driven via
+  ``wget{YYYY}.html``.
+- ✅ "Rate limit value" — 125 KB/s, GCP-documented.
+- ✅ "Storage decision (compressed vs decompressed)" — keep compressed
+  on disk, decompress at parse time.
+- ✅ "Pseudorandom URL" — not findable on the public site; stubbed
+  with ``NotImplementedError`` per spec.
+
+### Items still owed
+
+- The pseudorandom-archive URL question. To be revisited once the
+  live archive is restored, by either (a) inspecting any new wget
+  documentation, or (b) emailing Roger Nelson directly.
+- The ``-N`` timestamp-based resume semantics, if a use case for it
+  emerges (currently we have no need: the archive is append-only).
+- A live download report once the archive is restored — confirming
+  end-to-end behaviour against multiple consecutive days at the
+  documented rate.

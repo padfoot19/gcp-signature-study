@@ -1,0 +1,490 @@
+"""Tests for ``gcpsig.acquisition.download.download_archive``.
+
+The bulk-download library is exercised against a mocked HTTP layer
+(``requests_mock``); no test in this file makes a live network call.
+The single network-dependent integration test is committed under
+``@pytest.mark.network`` and ``@pytest.mark.xfail`` because the GCP
+archive is currently under repair (``docs/phase1_diagnostics.md``,
+2026-05-05 entry).
+"""
+
+from __future__ import annotations
+
+import gzip
+import time
+from datetime import date
+from pathlib import Path
+
+import pytest
+import requests_mock as rm_module
+
+from gcpsig.acquisition.download import (
+    DAILY_URL_TEMPLATE,
+    DEFAULT_USER_AGENT,
+    YEAR_MANIFEST_URL_TEMPLATE,
+    DownloadReport,
+    download_archive,
+    parse_year_manifest,
+)
+
+# ---------------------------------------------------------------------------
+# URL pattern construction
+# ---------------------------------------------------------------------------
+
+
+def test_daily_url_template_matches_gcp_documented_format() -> None:
+    """The constant matches the example at https://global-mind.org/wget.html."""
+    expected = "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-01.csv.gz"
+    assert DAILY_URL_TEMPLATE.format(year=2010, month=1, day=1) == expected
+
+
+def test_year_manifest_url_template_matches_gcp_documented_format() -> None:
+    expected = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
+    assert YEAR_MANIFEST_URL_TEMPLATE.format(year=2010) == expected
+
+
+# ---------------------------------------------------------------------------
+# Manifest parsing
+# ---------------------------------------------------------------------------
+
+
+def test_parse_year_manifest_extracts_dates_and_resolves_relative_urls() -> None:
+    manifest_url = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
+    html = """
+    <html><body>
+      <a href="../2010/basketdata-2010-01-01.csv.gz">Jan 1</a>
+      <a href="../2010/basketdata-2010-01-02.csv.gz">Jan 2</a>
+      <a href="../2010/basketdata-2010-12-31.csv.gz">Dec 31</a>
+      <a href="https://example.com/unrelated.html">unrelated link</a>
+      <a>no href</a>
+    </body></html>
+    """
+    pairs = parse_year_manifest(manifest_url, html)
+    assert pairs == [
+        (
+            date(2010, 1, 1),
+            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-01.csv.gz",
+        ),
+        (
+            date(2010, 1, 2),
+            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-01-02.csv.gz",
+        ),
+        (
+            date(2010, 12, 31),
+            "https://global-mind.org/data/eggsummary/2010/basketdata-2010-12-31.csv.gz",
+        ),
+    ]
+
+
+def test_parse_year_manifest_deduplicates_repeat_links() -> None:
+    """A manifest that lists the same date twice still yields one entry."""
+    manifest_url = "https://global-mind.org/data/eggsummary/wget/wget2010.html"
+    html = """
+    <html><body>
+      <a href="../2010/basketdata-2010-01-01.csv.gz">first</a>
+      <a href="basketdata-2010-01-01.csv.gz">duplicate</a>
+    </body></html>
+    """
+    assert len(parse_year_manifest(manifest_url, html)) == 1
+
+
+# ---------------------------------------------------------------------------
+# Helpers for the integration-style mocked tests
+# ---------------------------------------------------------------------------
+
+
+def _manifest_html_for(year: int, days: list[date]) -> str:
+    """Synthetic year-manifest HTML mirroring the live GCP layout."""
+    links = "".join(
+        f'<a href="../{year:04d}/basketdata-{d.isoformat()}.csv.gz">{d.isoformat()}</a>'
+        for d in days
+    )
+    return f"<html><body>{links}</body></html>"
+
+
+def _gzipped_payload(text: str = "13,0,,100,99\n") -> bytes:
+    """A small valid gzip stream we can pass through resume / rate-limit tests."""
+    import io
+
+    buf = io.BytesIO()
+    with gzip.open(buf, "wb") as fh:
+        fh.write(text.encode("utf-8"))
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# End-to-end mocked download_archive
+# ---------------------------------------------------------------------------
+
+
+def test_download_archive_fetches_manifest_then_daily_files(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Manifest GET, then two daily GETs, all under the requests-mock layer."""
+    days = [date(2010, 1, 1), date(2010, 1, 2)]
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, days),
+    )
+    payload = _gzipped_payload()
+    for d in days:
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=d.year, month=d.month, day=d.day), content=payload
+        )
+
+    report = download_archive(
+        start_date=date(2010, 1, 1),
+        end_date=date(2010, 1, 2),
+        output_dir=tmp_path,
+        rate_limit_bps=0,  # disable sleeping during tests
+    )
+
+    assert report.n_requested == 2
+    assert report.n_downloaded == 2
+    assert report.n_skipped == 0
+    assert report.n_failed == 0
+    assert report.failed_dates == ()
+    assert report.total_bytes == len(payload) * 2
+    for d in days:
+        target = tmp_path / f"basketdata-{d.isoformat()}.csv.gz"
+        assert target.exists()
+        assert target.stat().st_size == len(payload)
+        # The bytes round-trip cleanly through gzip.
+        with gzip.open(target, "rb") as fh:
+            assert fh.read() == b"13,0,,100,99\n"
+
+
+def test_download_archive_skips_existing_non_empty_files(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Resume semantics: ``exists and size >= min_size_bytes`` ⇒ skip."""
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    # Pre-populate the target with a file larger than the resume threshold.
+    target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
+    target.write_bytes(b"x" * 2048)
+    # The daily endpoint is registered but should never be hit.
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        status_code=500,  # would fail loudly if actually requested
+    )
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+    assert report.n_skipped == 1
+    assert report.n_downloaded == 0
+    assert report.n_failed == 0
+    # File untouched.
+    assert target.stat().st_size == 2048
+
+
+def test_download_archive_redownloads_when_existing_file_is_too_small(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """A truncated leftover (< min_size_bytes) is overwritten."""
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
+    target.write_bytes(b"truncated")  # 9 bytes, well under 1 KB threshold
+    payload = _gzipped_payload()
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day), content=payload
+    )
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+    assert report.n_downloaded == 1
+    assert report.n_skipped == 0
+    assert target.read_bytes() == payload
+
+
+def test_download_archive_retries_on_5xx_with_eventual_success(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """503 twice, then 200 — the file lands and the report counts one success."""
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    payload = _gzipped_payload()
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        [
+            {"status_code": 503},
+            {"status_code": 503},
+            {"content": payload, "status_code": 200},
+        ],
+    )
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+        initial_backoff=0.0,  # zero backoff so the test is fast
+    )
+    assert report.n_downloaded == 1
+    assert report.n_failed == 0
+
+
+def test_download_archive_gives_up_after_max_retries_on_5xx(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Persistent 5xx exhausts retries and lands the day in failed_dates."""
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        status_code=503,
+    )
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+        max_retries=2,
+        initial_backoff=0.0,
+    )
+    assert report.n_downloaded == 0
+    assert report.n_failed == 1
+    assert report.failed_dates == (day,)
+
+
+def test_download_archive_skip_and_warn_on_404(
+    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A specific day's 404 is logged and counted as failed; the run continues."""
+    days = [date(2010, 1, 1), date(2010, 1, 2)]
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, days),
+    )
+    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2010, month=1, day=1), status_code=404)
+    payload = _gzipped_payload()
+    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2010, month=1, day=2), content=payload)
+    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
+        report = download_archive(
+            start_date=date(2010, 1, 1),
+            end_date=date(2010, 1, 2),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+    assert report.n_downloaded == 1
+    assert report.n_failed == 1
+    assert report.failed_dates == (date(2010, 1, 1),)
+    assert any("HTTP 404" in rec.message for rec in caplog.records)
+
+
+def test_download_archive_continues_when_year_manifest_404s(
+    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A missing year manifest contributes 0 daily URLs but doesn't abort the run."""
+    requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2010), status_code=404)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+        text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15),
+        content=_gzipped_payload(),
+    )
+    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
+        report = download_archive(
+            start_date=date(2010, 1, 1),
+            end_date=date(2011, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+    assert report.n_requested == 1
+    assert report.n_downloaded == 1
+    assert any("manifest" in rec.message.lower() for rec in caplog.records)
+
+
+def test_download_archive_rate_limit_paces_total_run(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Streaming a payload at a slow rate produces a measurable elapsed-time floor.
+
+    We use a very low ``rate_limit_bps`` and a payload large enough that the
+    rate-limit's expected sleep dominates the wall-clock — the test is
+    timing-sensitive so we keep the budget loose.
+    """
+    day = date(2010, 1, 1)
+    payload = b"x" * 4096  # 4 KB of ungzipped bytes; opaque to the writer
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=payload,
+    )
+    rate = 4096  # 4 KB/s -> theoretical minimum = 1.0 s for a 4 KB payload
+    started = time.monotonic()
+    download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=rate,
+        chunk_size=512,  # 8 chunks
+    )
+    elapsed = time.monotonic() - started
+    # Allow generous slack for CI jitter, but require at least ~80% of the
+    # theoretical minimum so an absent rate limiter would clearly fail.
+    assert elapsed >= 0.8, f"elapsed {elapsed:.3f}s was below the rate-limit floor"
+
+
+def test_download_archive_pseudorandom_raises_not_implemented(tmp_path: Path) -> None:
+    """The pseudorandom path is stubbed pending a canonical URL."""
+    with pytest.raises(NotImplementedError, match=r"pseudorandom|algorithmic-control"):
+        download_archive(
+            start_date=date(2010, 1, 1),
+            end_date=date(2010, 1, 1),
+            output_dir=tmp_path,
+            pseudorandom=True,
+        )
+
+
+def test_download_archive_rejects_inverted_date_range(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="before start_date"):
+        download_archive(
+            start_date=date(2010, 1, 2),
+            end_date=date(2010, 1, 1),
+            output_dir=tmp_path,
+        )
+
+
+def test_download_archive_uses_polite_user_agent_header(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """The default User-Agent identifies the project; manifest GETs carry it."""
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=_gzipped_payload(),
+    )
+    download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+    history = requests_mock.request_history
+    assert history, "expected at least one mocked request"
+    for request in history:
+        assert request.headers.get("User-Agent") == DEFAULT_USER_AGENT
+
+
+def test_download_archive_filters_to_requested_date_range(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Manifest may list more days than requested; only the in-range ones download."""
+    days = [date(2010, 1, 1), date(2010, 1, 2), date(2010, 1, 3), date(2010, 1, 4)]
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, days),
+    )
+    payload = _gzipped_payload()
+    for d in days:
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=d.year, month=d.month, day=d.day),
+            content=payload,
+        )
+    report = download_archive(
+        start_date=date(2010, 1, 2),
+        end_date=date(2010, 1, 3),
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+    assert report.n_requested == 2
+    assert report.n_downloaded == 2
+    assert (tmp_path / "basketdata-2010-01-01.csv.gz").exists() is False
+    assert (tmp_path / "basketdata-2010-01-04.csv.gz").exists() is False
+    assert (tmp_path / "basketdata-2010-01-02.csv.gz").exists() is True
+    assert (tmp_path / "basketdata-2010-01-03.csv.gz").exists() is True
+
+
+# ---------------------------------------------------------------------------
+# DownloadReport sanity
+# ---------------------------------------------------------------------------
+
+
+def test_download_report_is_a_frozen_dataclass(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, []),
+    )
+    report = download_archive(
+        start_date=date(2010, 1, 1),
+        end_date=date(2010, 1, 31),
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+    assert isinstance(report, DownloadReport)
+    with pytest.raises((AttributeError, Exception)):
+        report.n_requested = 999  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# Live-archive integration test — currently xfail; flips to xpass on restore
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.network
+@pytest.mark.xfail(
+    reason=(
+        "GCP archive currently under repair as of 2026-05-05 — daily files and "
+        "year manifests at https://global-mind.org/data/eggsummary/ both return "
+        "HTTP 404. This test will pass once the archive is restored; remove the "
+        "xfail marker in a separate commit at that time."
+    ),
+    strict=False,
+)
+def test_live_archive_2010_01_01_returns_valid_gzipped_csv(tmp_path: Path) -> None:
+    """Sanity-check fetch of one specific day from the live archive.
+
+    Asserted invariants once the archive is back:
+
+    1. ``download_archive`` returns a ``DownloadReport`` with
+       ``n_downloaded == 1`` and ``n_failed == 0``.
+    2. The on-disk file is a valid gzip stream.
+    3. The decompressed text starts with the expected GCP record-type
+       prefixes (``10,...``, ``11,...``).
+    """
+    target_day = date(2010, 1, 1)
+    report = download_archive(
+        start_date=target_day,
+        end_date=target_day,
+        output_dir=tmp_path,
+    )
+    assert report.n_downloaded == 1, report
+    assert report.n_failed == 0, report
+    target = tmp_path / f"basketdata-{target_day.isoformat()}.csv.gz"
+    assert target.exists()
+    with gzip.open(target, "rt", encoding="utf-8") as fh:
+        head = fh.read(200)
+    assert head.startswith(("10,", "11,")), f"unexpected file header: {head[:40]!r}"

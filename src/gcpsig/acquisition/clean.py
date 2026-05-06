@@ -47,7 +47,9 @@ PARQUET_SCHEMA: Final[pa.Schema] = pa.schema(
     ]
 )
 
-_FILENAME_RE: Final[re.Pattern[str]] = re.compile(r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv$")
+_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
+)
 
 
 @dataclass(frozen=True)
@@ -184,12 +186,24 @@ def clean_archive(
     removed_days = _load_bad_days_removed(bad_days_spec)
 
     files_by_year: dict[int, list[tuple[date, Path]]] = {}
-    for csv_path in sorted(raw_path.glob("basketdata-*.csv")):
+    seen_dates: dict[date, Path] = {}
+    candidates = sorted(
+        list(raw_path.glob("basketdata-*.csv")) + list(raw_path.glob("basketdata-*.csv.gz"))
+    )
+    for csv_path in candidates:
         match = _FILENAME_RE.match(csv_path.name)
         if match is None:
             continue
         year, month, day = (int(g) for g in match.groups())
         d = date(year, month, day)
+        # If both ``.csv`` and ``.csv.gz`` exist for the same day, prefer the
+        # ``.csv.gz`` form (the storage policy after ``download_archive``).
+        existing = seen_dates.get(d)
+        if existing is not None and existing.suffix == ".gz" and csv_path.suffix != ".gz":
+            continue
+        if existing is not None and existing.suffix != ".gz" and csv_path.suffix == ".gz":
+            files_by_year[year] = [pair for pair in files_by_year[year] if pair[0] != d]
+        seen_dates[d] = csv_path
         files_by_year.setdefault(year, []).append((d, csv_path))
 
     year_summaries: list[YearSummary] = []

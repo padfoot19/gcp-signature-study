@@ -78,6 +78,7 @@ dependencies = [
     "pandas >= 2.0",
     "pyarrow >= 14.0",          # parquet for processed archive
     "beautifulsoup4 >= 4.12",   # GCP Hypothesis Registry HTML scraping
+    "requests >= 2.31",         # GCP archive bulk download (Phase 1)
 
     # Statistical learning utilities (Test C, RBF kernel, CV)
     "scikit-learn >= 1.3",
@@ -111,6 +112,8 @@ dev = [
     "pre-commit >= 3.5",
     "jupyter >= 1.0",
     "ipykernel >= 6.27",
+    "requests-mock >= 1.11",     # mocked HTTP for download_archive tests
+    "types-requests >= 2.31",    # type stubs for requests
 ]
 
 # Supplementary methods — for an optional untruncated PDE-kernel
@@ -280,6 +283,7 @@ markers = [
     "blinding: enforces structural blinding of anomaly modules",
     "identity: mathematical-identity tests (Chen, shuffle, time-reversal)",
     "brownian: tests against analytical Brownian-motion references",
+    "network: tests that hit a live external endpoint (skipped by default)",
 ]
 filterwarnings = [
     "error",                     # warnings become errors by default

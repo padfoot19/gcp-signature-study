@@ -15,11 +15,12 @@ References
 from __future__ import annotations
 
 import csv
+import gzip
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Final, Literal
+from typing import IO, Final, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -44,7 +45,9 @@ _TYPE13_HUMAN_TS_FORMAT: Final[str] = "%Y-%m-%d %H:%M:%S"
 
 DayType = Literal["full", "short", "removed"]
 
-_FILENAME_RE: Final[re.Pattern[str]] = re.compile(r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv$")
+_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
+)
 
 
 @dataclass(frozen=True)
@@ -143,7 +146,7 @@ def load_raw_day(path: Path | str) -> RawDayData:
     timestamps: list[int] = []
     trial_rows: list[list[float]] = []
 
-    with path.open(newline="") as fh:
+    with _open_basket_file(path) as fh:
         reader = csv.reader(fh)
         for line_no, row in enumerate(reader, start=1):
             if not row:
@@ -232,6 +235,18 @@ def load_raw_day(path: Path | str) -> RawDayData:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+def _open_basket_file(path: Path) -> IO[str]:
+    """Open a basket CSV for line-by-line reading, transparently handling ``.csv.gz``.
+
+    GCP distributes daily files gzipped (``basketdata-YYYY-MM-DD.csv.gz``);
+    ``download_archive`` keeps them compressed on disk. Plain ``.csv`` is
+    accepted too, e.g. for the committed test fixture.
+    """
+    if path.suffix == ".gz":
+        return cast(IO[str], gzip.open(path, mode="rt", newline="", encoding="utf-8"))
+    return path.open(mode="r", newline="", encoding="utf-8")
 
 
 def _parse_date_from_filename(path: Path) -> date:
