@@ -1,0 +1,233 @@
+"""Tests for ``gcpsig.controls.calibration_utils``."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from gcpsig.controls.calibration_utils import (
+    PowerCurveResult,
+    autocorrelation_block_length,
+    ks_uniformity_test,
+    power_curve,
+)
+
+# ---------------------------------------------------------------------------
+# ks_uniformity_test
+# ---------------------------------------------------------------------------
+
+
+class TestKSUniformityTest:
+    def test_uniform_passes(self) -> None:
+        rng = np.random.default_rng(42)
+        p_values = rng.uniform(0.0, 1.0, size=2_000)
+        result = ks_uniformity_test(p_values)
+        assert result.passed
+        assert result.p_value > 0.05
+        assert result.n == 2_000
+        assert result.alpha == 0.05
+
+    def test_non_uniform_fails(self) -> None:
+        # Beta(2, 5) is sharply non-uniform on [0, 1]
+        rng = np.random.default_rng(42)
+        p_values = rng.beta(2.0, 5.0, size=2_000)
+        result = ks_uniformity_test(p_values)
+        assert not result.passed
+        assert result.p_value < 1e-3
+
+    def test_alpha_threshold_drives_passed(self) -> None:
+        # Pick a borderline distribution and check that the flag flips with alpha
+        rng = np.random.default_rng(0)
+        p_values = rng.uniform(0.0, 1.0, size=200)
+        loose = ks_uniformity_test(p_values, alpha=1e-9)
+        strict = ks_uniformity_test(p_values, alpha=1.0)
+        assert loose.passed  # lower bar → almost always passes
+        assert not strict.passed  # alpha=1 → can never exceed
+
+    def test_empty_input_rejected(self) -> None:
+        with pytest.raises(ValueError, match="empty"):
+            ks_uniformity_test([])
+
+    def test_2d_input_rejected(self) -> None:
+        with pytest.raises(ValueError, match="1-D"):
+            ks_uniformity_test(np.zeros((3, 3)))
+
+    def test_out_of_range_p_value_rejected(self) -> None:
+        with pytest.raises(ValueError, match=r"\[0, 1\]"):
+            ks_uniformity_test([0.1, 0.5, 1.5])
+
+    def test_non_finite_rejected(self) -> None:
+        with pytest.raises(ValueError, match="non-finite"):
+            ks_uniformity_test([0.1, float("nan"), 0.3])
+
+
+# ---------------------------------------------------------------------------
+# power_curve
+# ---------------------------------------------------------------------------
+
+
+class TestPowerCurve:
+    def test_recovers_known_rejection_probability(self) -> None:
+        # Test fn rejects with probability `delta`. Power curve should recover δ.
+        def reject_with_prob_delta(delta: float, rng: np.random.Generator) -> bool:
+            return bool(rng.random() < delta)
+
+        deltas = (0.0, 0.25, 0.5, 0.75, 1.0)
+        result = power_curve(reject_with_prob_delta, deltas, n_simulations=2_000)
+        # SE on each estimate ≤ sqrt(0.25/2000) ≈ 0.011; 5σ ≈ 0.055.
+        for d, p in zip(deltas, result.powers, strict=True):
+            assert abs(p - d) < 0.06, f"delta={d}: power={p}, expected ≈ {d}"
+
+    def test_monotonicity_check(self) -> None:
+        # Build a result by hand to test the predicate directly
+        result = PowerCurveResult(
+            deltas=(0.0, 0.1, 0.2, 0.5),
+            powers=(0.05, 0.10, 0.30, 0.85),
+            n_simulations=1_000,
+            alpha=0.05,
+        )
+        assert result.is_monotonic_increasing()
+
+        bad = PowerCurveResult(
+            deltas=(0.0, 0.1, 0.2),
+            powers=(0.5, 0.05, 0.6),  # huge dip
+            n_simulations=1_000,
+            alpha=0.05,
+        )
+        assert not bad.is_monotonic_increasing(tolerance=0.05)
+        # With a generous tolerance, the dip is forgiven
+        assert bad.is_monotonic_increasing(tolerance=0.5)
+
+    def test_power_at_lookup(self) -> None:
+        result = PowerCurveResult(
+            deltas=(0.0, 0.1, 0.5),
+            powers=(0.04, 0.50, 0.90),
+            n_simulations=100,
+            alpha=0.05,
+        )
+        assert result.power_at(0.1) == 0.50
+        assert result.power_at(0.5) == 0.90
+        with pytest.raises(KeyError):
+            result.power_at(0.3)
+
+    def test_reproducibility_same_seed(self) -> None:
+        def reject_with_prob_delta(delta: float, rng: np.random.Generator) -> bool:
+            return bool(rng.random() < delta)
+
+        a = power_curve(reject_with_prob_delta, [0.1, 0.5], n_simulations=200, seed=7)
+        b = power_curve(reject_with_prob_delta, [0.1, 0.5], n_simulations=200, seed=7)
+        assert a.powers == b.powers
+
+    def test_different_seed_gives_different_curve(self) -> None:
+        def reject_with_prob_delta(delta: float, rng: np.random.Generator) -> bool:
+            return bool(rng.random() < delta)
+
+        a = power_curve(reject_with_prob_delta, [0.5], n_simulations=200, seed=7)
+        b = power_curve(reject_with_prob_delta, [0.5], n_simulations=200, seed=8)
+        assert a.powers != b.powers
+
+    def test_synthetic_injection_acceptance_shape(self) -> None:
+        # Mimic §6.8.3: deltas ∈ {0.01, 0.05, 0.1, 0.3, 0.5}; require monotone
+        # and power(0.5) ≥ 0.80. Use a test fn that maps δ → reject prob roughly
+        # like the protocol expects.
+        def fake_test(delta: float, rng: np.random.Generator) -> bool:
+            # Probability of rejection grows with delta, hits ~0.95 at 0.5
+            prob = 1.0 - math.exp(-6.0 * delta)
+            return bool(rng.random() < prob)
+
+        result = power_curve(
+            fake_test,
+            [0.01, 0.05, 0.1, 0.3, 0.5],
+            n_simulations=1_000,
+            seed=42,
+        )
+        assert result.is_monotonic_increasing()
+        assert result.power_at(0.5) >= 0.80
+
+    def test_empty_deltas_rejected(self) -> None:
+        with pytest.raises(ValueError, match="empty"):
+            power_curve(lambda d, rng: True, [], n_simulations=10)
+
+    def test_non_positive_n_simulations_rejected(self) -> None:
+        with pytest.raises(ValueError, match="n_simulations"):
+            power_curve(lambda d, rng: True, [0.5], n_simulations=0)
+
+
+# ---------------------------------------------------------------------------
+# autocorrelation_block_length
+# ---------------------------------------------------------------------------
+
+
+def _ar1(n: int, rho: float, seed: int) -> np.ndarray:
+    """Generate a Gaussian AR(1) series for testing."""
+    rng = np.random.default_rng(seed)
+    var = 1.0
+    eps_var = var * (1.0 - rho * rho)
+    y = np.empty(n, dtype=np.float64)
+    y[0] = rng.normal(0.0, math.sqrt(var))
+    eps = rng.normal(0.0, math.sqrt(eps_var), size=n - 1)
+    for t in range(1, n):
+        y[t] = rho * y[t - 1] + eps[t - 1]
+    return y
+
+
+class TestAutocorrelationBlockLength:
+    def test_iid_noise_returns_one(self) -> None:
+        # White noise: ACF(1) ≈ 1/sqrt(n) ≈ 0.0032 for n=100k, well below 0.1.
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=100_000)
+        assert autocorrelation_block_length(x) == 1
+
+    def test_ar1_rho_0_5_recovers_lag4(self) -> None:
+        # For ρ=0.5: ACF(k) = 0.5^k. First k with 0.5^k < 0.1 is k=4 (0.0625).
+        x = _ar1(50_000, rho=0.5, seed=42)
+        assert autocorrelation_block_length(x) == 4
+
+    def test_ar1_rho_0_9_recovers_lag22(self) -> None:
+        # For ρ=0.9: 0.9^21 ≈ 0.1094, 0.9^22 ≈ 0.0985 < 0.1. Allow ±1 from
+        # finite-sample noise.
+        x = _ar1(200_000, rho=0.9, seed=42)
+        block = autocorrelation_block_length(x)
+        assert block in (21, 22, 23)
+
+    def test_threshold_parameter_honoured(self) -> None:
+        # For ρ=0.8 and threshold=0.5: 0.8^4 = 0.4096 < 0.5, 0.8^3 = 0.512 > 0.5.
+        x = _ar1(50_000, rho=0.8, seed=42)
+        assert autocorrelation_block_length(x, threshold=0.5) == 4
+
+    def test_capping_at_max_lag_seconds(self) -> None:
+        # Strongly correlated short series whose ACF stays high — should hit the cap.
+        x = _ar1(500, rho=0.99, seed=42)
+        block = autocorrelation_block_length(x, max_lag_seconds=50)
+        # ACF stays high; capped at min(50, 499) = 50.
+        assert block == 50
+
+    def test_zero_variance_rejected(self) -> None:
+        with pytest.raises(ValueError, match="zero variance"):
+            autocorrelation_block_length(np.full(100, 3.14))
+
+    def test_too_short_rejected(self) -> None:
+        with pytest.raises(ValueError, match="too short"):
+            autocorrelation_block_length([1.0])
+
+    def test_non_finite_rejected(self) -> None:
+        with pytest.raises(ValueError, match="non-finite"):
+            autocorrelation_block_length([1.0, float("nan"), 3.0])
+
+    def test_invalid_threshold_rejected(self) -> None:
+        x = _ar1(100, rho=0.3, seed=1)
+        with pytest.raises(ValueError, match="threshold"):
+            autocorrelation_block_length(x, threshold=0.0)
+        with pytest.raises(ValueError, match="threshold"):
+            autocorrelation_block_length(x, threshold=1.5)
+
+    def test_invalid_max_lag_rejected(self) -> None:
+        x = _ar1(100, rho=0.3, seed=1)
+        with pytest.raises(ValueError, match="max_lag_seconds"):
+            autocorrelation_block_length(x, max_lag_seconds=0)
+
+    def test_2d_input_rejected(self) -> None:
+        with pytest.raises(ValueError, match="1-D"):
+            autocorrelation_block_length(np.zeros((10, 2)))

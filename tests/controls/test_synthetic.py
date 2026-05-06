@@ -1,0 +1,406 @@
+"""Tests for ``gcpsig.controls.synthetic``.
+
+Distributional checks rely on the law of large numbers; sample sizes
+are picked so the tolerances are met with very high probability under
+a fixed seed (no flakiness).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pyarrow.parquet as pq
+import pytest
+
+from gcpsig.acquisition._gcp_format import (
+    OUT_OF_BOUND_HIGH,
+    OUT_OF_BOUND_LOW,
+    SECONDS_PER_DAY,
+    TRIAL_THEORETICAL_MEAN,
+    TRIAL_THEORETICAL_VARIANCE,
+)
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    MarginalBiasGenerator,
+    MeanShiftGenerator,
+    PseudoArchiveEmitter,
+    TemporalCorrelationGenerator,
+)
+
+
+def _lag1_autocorr(x: np.ndarray) -> float:
+    """Sample lag-1 autocorrelation along axis 0, averaged across columns."""
+    centred = x - x.mean(axis=0, keepdims=True)
+    num = (centred[:-1] * centred[1:]).sum(axis=0)
+    den = (centred * centred).sum(axis=0)
+    return float(np.mean(num / den))
+
+
+# ---------------------------------------------------------------------------
+# BinomialNullGenerator
+# ---------------------------------------------------------------------------
+
+
+class TestBinomialNullGenerator:
+    def test_shape_and_dtype(self) -> None:
+        x = BinomialNullGenerator().generate(500, 4, seed=1)
+        assert x.shape == (500, 4)
+        assert x.dtype == np.float32
+
+    def test_marginal_moments_match_binomial_200_half(self) -> None:
+        x = BinomialNullGenerator().generate(200_000, 1, seed=42).astype(np.float64)
+        # CLT: mean ~ N(100, 50/n), so 6σ tolerance is ~6·sqrt(50/200000) = 0.095
+        assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.1
+        assert abs(x.var() - TRIAL_THEORETICAL_VARIANCE) < 1.0
+
+    def test_no_temporal_or_cross_egg_correlation(self) -> None:
+        x = BinomialNullGenerator().generate(20_000, 5, seed=42).astype(np.float64)
+        # Lag-1 autocorr of N=20000 iid samples is ~ N(0, 1/20000), so |r| < 0.04 is 5σ.
+        assert abs(_lag1_autocorr(x)) < 0.04
+        # Cross-egg correlation: |r| < 0.04 between any two columns
+        for i in range(5):
+            for j in range(i + 1, 5):
+                r = np.corrcoef(x[:, i], x[:, j])[0, 1]
+                assert abs(r) < 0.04, f"egg pair ({i},{j}) corr {r:.4f}"
+
+    def test_reproducibility_same_seed_identical(self) -> None:
+        a = BinomialNullGenerator().generate(100, 3, seed=7)
+        b = BinomialNullGenerator().generate(100, 3, seed=7)
+        np.testing.assert_array_equal(a, b)
+
+    def test_different_seed_different_output(self) -> None:
+        a = BinomialNullGenerator().generate(100, 3, seed=7)
+        b = BinomialNullGenerator().generate(100, 3, seed=8)
+        assert not np.array_equal(a, b)
+
+    def test_default_seed_is_rng_seed(self) -> None:
+        a = BinomialNullGenerator().generate(50, 2)
+        b = BinomialNullGenerator().generate(50, 2, seed=RNG_SEED)
+        np.testing.assert_array_equal(a, b)
+
+    def test_invalid_shape_raises(self) -> None:
+        gen = BinomialNullGenerator()
+        with pytest.raises(ValueError, match="n_seconds"):
+            gen.generate(0, 2)
+        with pytest.raises(ValueError, match="n_eggs"):
+            gen.generate(2, 0)
+
+
+# ---------------------------------------------------------------------------
+# MeanShiftGenerator
+# ---------------------------------------------------------------------------
+
+
+class TestMeanShiftGenerator:
+    def test_zero_shift_matches_null(self) -> None:
+        a = MeanShiftGenerator(delta_sigma=0.0).generate(500, 3, seed=99)
+        b = BinomialNullGenerator().generate(500, 3, seed=99)
+        # Same p=0.5 → same Binomial draws under same seed.
+        np.testing.assert_array_equal(a, b)
+
+    def test_marginal_mean_shifted_by_delta_sigma(self) -> None:
+        delta = 0.5
+        x = MeanShiftGenerator(delta_sigma=delta).generate(200_000, 1, seed=42).astype(np.float64)
+        expected_mean = TRIAL_THEORETICAL_MEAN + delta * math.sqrt(TRIAL_THEORETICAL_VARIANCE)
+        # SE on the mean ~ sqrt(50/200000) ≈ 0.0158; 6σ tolerance ≈ 0.095.
+        assert abs(x.mean() - expected_mean) < 0.1
+
+    def test_documented_conversion_for_delta_0_1(self) -> None:
+        # δ=0.1 σ corresponds to p_offset = 0.1·√50/200 ≈ 0.003536
+        delta = 0.1
+        x = MeanShiftGenerator(delta_sigma=delta).generate(500_000, 1, seed=2).astype(np.float64)
+        expected_p = 0.5 + delta * math.sqrt(50.0) / 200.0
+        # Empirical p = mean / 200; SE ≈ sqrt(p(1-p)/(200·n)) ≈ 1.58e-4; 6σ ≈ 9.5e-4.
+        assert abs(x.mean() / 200.0 - expected_p) < 1e-3
+
+    def test_negative_shift_supported(self) -> None:
+        x = MeanShiftGenerator(delta_sigma=-0.3).generate(200_000, 1, seed=42).astype(np.float64)
+        expected_mean = TRIAL_THEORETICAL_MEAN - 0.3 * math.sqrt(TRIAL_THEORETICAL_VARIANCE)
+        assert abs(x.mean() - expected_mean) < 0.1
+
+    def test_out_of_range_delta_rejected(self) -> None:
+        with pytest.raises(ValueError, match="out-of-range"):
+            MeanShiftGenerator(delta_sigma=100.0)
+
+    def test_reproducibility(self) -> None:
+        a = MeanShiftGenerator(delta_sigma=0.2).generate(80, 2, seed=11)
+        b = MeanShiftGenerator(delta_sigma=0.2).generate(80, 2, seed=11)
+        np.testing.assert_array_equal(a, b)
+
+
+# ---------------------------------------------------------------------------
+# MarginalBiasGenerator
+# ---------------------------------------------------------------------------
+
+
+class TestMarginalBiasGenerator:
+    def test_marginal_mean_shifted_by_p_offset(self) -> None:
+        offset = 0.05
+        x = MarginalBiasGenerator(p_offset=offset).generate(100_000, 1, seed=42).astype(np.float64)
+        expected_mean = 200.0 * (0.5 + offset)  # = 110
+        # SE on mean ≈ sqrt(200·p(1-p)/n) ≈ 0.022; 6σ ≈ 0.13.
+        assert abs(x.mean() - expected_mean) < 0.15
+
+    def test_no_temporal_correlation(self) -> None:
+        x = MarginalBiasGenerator(p_offset=0.05).generate(20_000, 1, seed=42).astype(np.float64)
+        assert abs(_lag1_autocorr(x)) < 0.04
+
+    def test_equivalence_to_meanshift_under_conversion(self) -> None:
+        # Δp = δ·√50/200 should make the two generators produce identical samples
+        # under the same seed (same Bernoulli rate).
+        delta = 0.3
+        offset = delta * math.sqrt(50.0) / 200.0
+        a = MeanShiftGenerator(delta_sigma=delta).generate(500, 3, seed=5)
+        b = MarginalBiasGenerator(p_offset=offset).generate(500, 3, seed=5)
+        np.testing.assert_array_equal(a, b)
+
+    def test_out_of_range_offset_rejected(self) -> None:
+        with pytest.raises(ValueError, match=r"\[-0\.5, 0\.5\]"):
+            MarginalBiasGenerator(p_offset=0.6)
+        with pytest.raises(ValueError, match=r"\[-0\.5, 0\.5\]"):
+            MarginalBiasGenerator(p_offset=-0.6)
+
+
+# ---------------------------------------------------------------------------
+# TemporalCorrelationGenerator
+# ---------------------------------------------------------------------------
+
+
+class TestTemporalCorrelationGenerator:
+    @pytest.mark.parametrize("rho", [0.0, 0.3, 0.5, 0.7, 0.9, -0.4])
+    def test_marginal_moments_and_lag1_recovered(self, rho: float) -> None:
+        x = TemporalCorrelationGenerator(rho=rho).generate(50_000, 1, seed=42).astype(np.float64)
+        # Marginal mean and variance match Binomial(200, 0.5)'s first two moments.
+        assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.5
+        assert abs(x.var() - TRIAL_THEORETICAL_VARIANCE) < 2.0
+        # Lag-1 autocorrelation recovered within 0.02 (≈4σ for n=50000, ρ ≤ 0.9).
+        assert abs(_lag1_autocorr(x) - rho) < 0.02
+
+    def test_lag_k_decay_geometric(self) -> None:
+        rho = 0.5
+        x = (
+            TemporalCorrelationGenerator(rho=rho)
+            .generate(50_000, 1, seed=42)
+            .astype(np.float64)
+            .ravel()
+        )
+        # ACF(k) = ρᵏ for AR(1); check k=2 and k=3.
+        centred = x - x.mean()
+        var0 = float((centred * centred).mean())
+        for k, expected in [(2, rho**2), (3, rho**3)]:
+            num = float((centred[:-k] * centred[k:]).mean())
+            r = num / var0
+            assert abs(r - expected) < 0.03, f"lag {k}: r={r:.4f}, expected {expected:.4f}"
+
+    def test_eggs_independent(self) -> None:
+        x = TemporalCorrelationGenerator(rho=0.5).generate(20_000, 4, seed=42).astype(np.float64)
+        for i in range(4):
+            for j in range(i + 1, 4):
+                r = np.corrcoef(x[:, i], x[:, j])[0, 1]
+                assert abs(r) < 0.05, f"egg pair ({i},{j}) corr {r:.4f}"
+
+    def test_rho_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="rho"):
+            TemporalCorrelationGenerator(rho=1.0)
+        with pytest.raises(ValueError, match="rho"):
+            TemporalCorrelationGenerator(rho=-1.0)
+
+    def test_reproducibility(self) -> None:
+        a = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
+        b = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
+        np.testing.assert_array_equal(a, b)
+
+
+# ---------------------------------------------------------------------------
+# PseudoArchiveEmitter
+# ---------------------------------------------------------------------------
+
+
+class TestPseudoArchiveEmitter:
+    def test_construction_validates_egg_ids(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="positive"):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(0, 1))
+        with pytest.raises(ValueError, match="unique"):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 1, 2))
+        with pytest.raises(ValueError, match="ascending"):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(2, 1, 3))
+        with pytest.raises(ValueError, match="at least one egg"):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=())
+
+    def test_emit_one_day_schema_byte_compatible(self, tmp_path: Path) -> None:
+        """Schema-conformance: synthetic parquet matches PARQUET_SCHEMA exactly."""
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 28, 100))
+        report = emitter.emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 1),
+            generator=BinomialNullGenerator(),
+            seed=123,
+        )
+        assert len(report.years) == 1
+        year = report.years[0]
+        assert year.year == 2001
+        assert year.parquet_path.exists()
+        assert year.metadata_path.exists()
+
+        schema = pq.read_schema(year.parquet_path)
+        assert schema.equals(PARQUET_SCHEMA, check_metadata=False)
+
+    def test_emit_one_day_row_count_and_sort_order(self, tmp_path: Path) -> None:
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3))
+        report = emitter.emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 1),
+            generator=BinomialNullGenerator(),
+            seed=42,
+        )
+        df = pq.read_table(report.years[0].parquet_path).to_pandas()
+        # 86400 seconds × 3 eggs = 259200 rows
+        assert len(df) == SECONDS_PER_DAY * 3
+        # Sorted on (timestamp, egg_id)
+        assert df.equals(df.sort_values(["timestamp", "egg_id"]).reset_index(drop=True))
+        # No nulls, no rotten
+        assert not df["trial_sum"].isna().any()
+        assert not df["rotten"].any()
+        # All trial sums are integer-valued and within [0, 200]
+        sums = df["trial_sum"].to_numpy()
+        assert (sums >= 0).all() and (sums <= 200).all()
+        np.testing.assert_array_equal(sums, np.round(sums))
+
+    def test_metadata_sidecar_keys_match_clean_module(self, tmp_path: Path) -> None:
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2))
+        report = emitter.emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 1),
+            generator=BinomialNullGenerator(),
+            seed=42,
+        )
+        meta = json.loads(report.years[0].metadata_path.read_text())
+        # Must match the keys in clean.YearSummary.to_metadata_dict
+        expected_keys = {
+            "year",
+            "days_processed",
+            "days_removed",
+            "days_short",
+            "total_seconds",
+            "total_egg_seconds",
+            "null_trials",
+            "out_of_bound_trials",
+            "rotten_egg_seconds",
+            "active_eggs",
+        }
+        assert set(meta.keys()) == expected_keys
+        assert meta["year"] == 2001
+        assert meta["days_processed"] == 1
+        assert meta["days_removed"] == 0
+        assert meta["null_trials"] == 0
+        assert meta["rotten_egg_seconds"] == 0
+        assert meta["active_eggs"] == [1, 2]
+        assert meta["total_seconds"] == SECONDS_PER_DAY
+        assert meta["total_egg_seconds"] == SECONDS_PER_DAY * 2
+
+    def test_out_of_bound_flag_uses_clean_thresholds(self, tmp_path: Path) -> None:
+        # Simple stub generator that emits 0, 55, 56, 144, 145, 200, ...
+        # cycled across the day to exercise the threshold.
+        boundary_values = np.array([0, 55, 56, 144, 145, 200], dtype=np.float32)
+
+        class _BoundaryGenerator:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                col = np.tile(boundary_values, n_seconds // 6 + 1)[:n_seconds]
+                return np.broadcast_to(col[:, None], (n_seconds, n_eggs)).astype(
+                    np.float32, copy=True
+                )
+
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        report = emitter.emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 1),
+            generator=_BoundaryGenerator(),
+            seed=42,
+        )
+        df = pq.read_table(report.years[0].parquet_path).to_pandas()
+        sums = df["trial_sum"].to_numpy()
+        oob = df["out_of_bound"].to_numpy()
+        # Expected: oob iff value <=55 or >=145
+        expected_oob = (sums <= OUT_OF_BOUND_LOW) | (sums >= OUT_OF_BOUND_HIGH)
+        np.testing.assert_array_equal(oob, expected_oob)
+        # Counter in metadata matches
+        meta = json.loads(report.years[0].metadata_path.read_text())
+        assert meta["out_of_bound_trials"] == int(expected_oob.sum())
+
+    def test_emit_multi_year_one_parquet_per_year(self, tmp_path: Path) -> None:
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2))
+        report = emitter.emit(
+            start_date=date(2001, 12, 30),
+            end_date=date(2002, 1, 2),
+            generator=BinomialNullGenerator(),
+            seed=42,
+        )
+        years = sorted(y.year for y in report.years)
+        assert years == [2001, 2002]
+        assert (tmp_path / "2001.parquet").exists()
+        assert (tmp_path / "2002.parquet").exists()
+        assert (tmp_path / "2001.metadata.json").exists()
+        assert (tmp_path / "2002.metadata.json").exists()
+        # 2001 has 2 days (Dec 30, 31); 2002 has 2 days (Jan 1, 2)
+        meta_2001 = json.loads((tmp_path / "2001.metadata.json").read_text())
+        meta_2002 = json.loads((tmp_path / "2002.metadata.json").read_text())
+        assert meta_2001["days_processed"] == 2
+        assert meta_2002["days_processed"] == 2
+
+    def test_reproducibility_same_seed_byte_identical(self, tmp_path: Path) -> None:
+        out_a = tmp_path / "a"
+        out_b = tmp_path / "b"
+        for out in (out_a, out_b):
+            PseudoArchiveEmitter(out_dir=out, egg_ids=(1, 2)).emit(
+                start_date=date(2001, 6, 1),
+                end_date=date(2001, 6, 2),
+                generator=BinomialNullGenerator(),
+                seed=2026,
+            )
+        df_a = pq.read_table(out_a / "2001.parquet").to_pandas()
+        df_b = pq.read_table(out_b / "2001.parquet").to_pandas()
+        # Trial-sum content must be identical
+        np.testing.assert_array_equal(df_a["trial_sum"].to_numpy(), df_b["trial_sum"].to_numpy())
+
+    def test_invalid_date_range_rejected(self, tmp_path: Path) -> None:
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        with pytest.raises(ValueError, match="precedes"):
+            emitter.emit(
+                start_date=date(2001, 6, 2),
+                end_date=date(2001, 6, 1),
+                generator=BinomialNullGenerator(),
+            )
+
+    def test_generator_shape_mismatch_caught(self, tmp_path: Path) -> None:
+        class _WrongShapeGenerator:
+            def generate(self, n_seconds: int, n_eggs: int, *, seed: int = RNG_SEED) -> np.ndarray:
+                return np.zeros((n_seconds // 2, n_eggs), dtype=np.float32)
+
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        with pytest.raises(ValueError, match="shape"):
+            emitter.emit(
+                start_date=date(2001, 6, 1),
+                end_date=date(2001, 6, 1),
+                generator=_WrongShapeGenerator(),
+            )
+
+    def test_per_day_seeds_differ_within_one_emit(self, tmp_path: Path) -> None:
+        """Two consecutive days should not be byte-identical."""
+        emitter = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1,))
+        emitter.emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 2),
+            generator=BinomialNullGenerator(),
+            seed=42,
+        )
+        df = pq.read_table(tmp_path / "2001.parquet").to_pandas()
+        # Sort by timestamp, take first day vs second day
+        day1 = df.iloc[:SECONDS_PER_DAY]["trial_sum"].to_numpy()
+        day2 = df.iloc[SECONDS_PER_DAY:]["trial_sum"].to_numpy()
+        assert not np.array_equal(day1, day2)

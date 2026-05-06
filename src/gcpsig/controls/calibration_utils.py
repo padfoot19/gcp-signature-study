@@ -1,0 +1,335 @@
+"""Calibration utilities for Phase 6 controls.
+
+Three small primitives consumed by the four control runners (still to
+land — Path A defers them to after Phase 3 Test A / Test B exist):
+
+* ``ks_uniformity_test`` — checks whether a vector of permutation
+  p-values is consistent with the uniform distribution on ``[0, 1]``,
+  used by the pseudorandom and shuffled-event controls (§6.8.1, §6.8.2).
+* ``power_curve`` — runs a user-supplied test function across a grid of
+  injection magnitudes, used by the synthetic-injection control
+  (§6.8.3) and by §9.1 / §9.2 calibration.
+* ``autocorrelation_block_length`` — selects the block-bootstrap block
+  length for Phase 4 enrichment (§9.3) from an anomaly-score time
+  series.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8 (controls), §9 (calibration steps).
+- ``docs/phase6_diagnostics.md`` (this commit's design notes).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import numpy.typing as npt
+from scipy import stats
+
+from gcpsig.config import RNG_SEED
+
+# ---------------------------------------------------------------------------
+# K–S uniformity test
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class KSResult:
+    """Result of a one-sample Kolmogorov–Smirnov test against ``Uniform(0, 1)``.
+
+    Attributes
+    ----------
+    statistic
+        K–S test statistic (the supremum of ``|F̂(x) − x|`` for ``x ∈ [0, 1]``).
+    p_value
+        K–S p-value under the null that the input came from ``Uniform(0, 1)``.
+    alpha
+        Significance level used to populate ``passed``.
+    n
+        Number of p-values fed to the test.
+    passed
+        ``True`` iff ``p_value > alpha`` (the K–S test does not reject
+        uniformity at the chosen level).
+    """
+
+    statistic: float
+    p_value: float
+    alpha: float
+    n: int
+    passed: bool
+
+
+def ks_uniformity_test(
+    p_values: Sequence[float] | npt.NDArray[np.floating],
+    *,
+    alpha: float = 0.05,
+) -> KSResult:
+    """Test whether ``p_values`` is consistent with ``Uniform(0, 1)``.
+
+    Parameters
+    ----------
+    p_values
+        One-dimensional sequence of empirical p-values.
+    alpha
+        Significance threshold for the ``passed`` flag. Default 0.05 to
+        match §6.8.1 / §6.8.2 acceptance criterion.
+
+    Returns
+    -------
+    KSResult
+        Statistic, p-value, and a ``passed`` flag.
+
+    Raises
+    ------
+    ValueError
+        If ``p_values`` is empty, contains non-finite entries, or has
+        any value outside ``[0, 1]``.
+
+    Notes
+    -----
+    Uses ``scipy.stats.kstest`` with the ``"uniform"`` reference. The
+    pre-registration's acceptance rule is ``p_value > 0.05``; rejection
+    here means the permutation-test calibration is broken.
+    """
+    arr = np.asarray(p_values, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"p_values must be 1-D; got shape {arr.shape}")
+    if arr.size == 0:
+        raise ValueError("p_values is empty")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("p_values contains non-finite entries")
+    if np.any((arr < 0.0) | (arr > 1.0)):
+        raise ValueError("p_values must lie in [0, 1]")
+
+    result = stats.kstest(arr, "uniform")
+    statistic = float(result.statistic)
+    p_value = float(result.pvalue)
+    return KSResult(
+        statistic=statistic,
+        p_value=p_value,
+        alpha=alpha,
+        n=int(arr.size),
+        passed=p_value > alpha,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Power curve
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PowerCurveResult:
+    """Result of a power sweep across an injection-magnitude grid.
+
+    Attributes
+    ----------
+    deltas
+        Injection magnitudes the test was evaluated at, in the order
+        passed to ``power_curve``.
+    powers
+        Empirical rejection rate at each ``delta``. Same length as
+        ``deltas``.
+    n_simulations
+        Number of independent simulations per ``delta``.
+    alpha
+        Nominal Type-I level the test function was assumed to operate at
+        (recorded only for reporting).
+    """
+
+    deltas: tuple[float, ...]
+    powers: tuple[float, ...]
+    n_simulations: int
+    alpha: float
+
+    def power_at(self, delta: float, *, atol: float = 1e-9) -> float:
+        """Return the empirical power at ``delta`` (must be in ``deltas``)."""
+        for d, p in zip(self.deltas, self.powers, strict=True):
+            if abs(d - delta) <= atol:
+                return p
+        raise KeyError(
+            f"delta={delta} not in evaluated grid {self.deltas} (use ``atol`` to widen the match)"
+        )
+
+    def is_monotonic_increasing(self, *, tolerance: float = 0.05) -> bool:
+        """Return ``True`` iff powers are non-decreasing within ``tolerance``.
+
+        Strict monotonicity is unrealistic for finite simulations; the
+        relaxed criterion ``power[i+1] >= power[i] - tolerance`` matches
+        §6.8.3's acceptance rule. Default tolerance 0.05 is two standard
+        errors at ``n_simulations = 400`` for power around 0.5.
+        """
+        for prev, nxt in zip(self.powers[:-1], self.powers[1:], strict=True):
+            if nxt < prev - tolerance:
+                return False
+        return True
+
+
+def power_curve(
+    test_func: Callable[[float, np.random.Generator], bool],
+    deltas: Sequence[float],
+    n_simulations: int,
+    *,
+    seed: int = RNG_SEED,
+    alpha: float = 0.05,
+) -> PowerCurveResult:
+    """Estimate rejection-rate (power) curve across ``deltas``.
+
+    Parameters
+    ----------
+    test_func
+        Callable ``(delta, rng) -> bool``. Returns ``True`` iff the
+        underlying test rejects the null at the implementation's
+        configured Type-I level. Must be deterministic given the
+        ``rng`` argument so the curve is reproducible.
+    deltas
+        One-dimensional sequence of injection magnitudes.
+    n_simulations
+        Number of independent simulations per ``delta``. Larger values
+        reduce monte-carlo noise on each power estimate.
+    seed
+        Parent seed routed through ``numpy.random.SeedSequence`` to
+        produce one fresh ``np.random.Generator`` per
+        ``(delta, simulation)`` pair. Defaults to
+        ``gcpsig.config.RNG_SEED``.
+    alpha
+        Nominal Type-I level the test_func operates at. Recorded on the
+        result for downstream reporting; not enforced here.
+
+    Returns
+    -------
+    PowerCurveResult
+        Empirical power at each ``delta``.
+
+    Raises
+    ------
+    ValueError
+        If ``deltas`` is empty or ``n_simulations <= 0``.
+
+    Notes
+    -----
+    Reproducibility
+    ---------------
+    Two parallel calls with the same ``(deltas, n_simulations, seed)``
+    produce identical results. Each ``(delta, simulation_index)`` pair
+    receives a unique child SeedSequence spawn, so adding a ``delta``
+    to the grid does not perturb the seeds of pre-existing entries.
+    """
+    deltas_t = tuple(float(d) for d in deltas)
+    if not deltas_t:
+        raise ValueError("deltas is empty")
+    if n_simulations <= 0:
+        raise ValueError(f"n_simulations must be positive; got {n_simulations}")
+
+    seed_seq = np.random.SeedSequence(seed)
+    delta_seqs = seed_seq.spawn(len(deltas_t))
+
+    powers_list: list[float] = []
+    for delta, child_seq in zip(deltas_t, delta_seqs, strict=True):
+        sim_seqs = child_seq.spawn(n_simulations)
+        n_rejected = 0
+        for sim_seq in sim_seqs:
+            rng = np.random.default_rng(sim_seq)
+            if test_func(delta, rng):
+                n_rejected += 1
+        powers_list.append(n_rejected / n_simulations)
+
+    return PowerCurveResult(
+        deltas=deltas_t,
+        powers=tuple(powers_list),
+        n_simulations=n_simulations,
+        alpha=alpha,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Block-bootstrap block length
+# ---------------------------------------------------------------------------
+
+
+def autocorrelation_block_length(
+    time_series: Sequence[float] | npt.NDArray[np.floating],
+    *,
+    threshold: float = 0.1,
+    max_lag_seconds: int = 86_400,
+) -> int:
+    """Return the first lag at which ``|ACF| < threshold``, capped at ``max_lag_seconds``.
+
+    Implements §9.3: "the first lag at which autocorrelation drops below
+    0.1 is used as the block length, capped at 24 hours". Used to
+    calibrate the block bootstrap for the Phase 4 enrichment test.
+
+    Parameters
+    ----------
+    time_series
+        One-dimensional sequence of ``float``-valued samples.
+    threshold
+        Absolute ACF value the search drops below. ``0 < threshold ≤ 1``.
+    max_lag_seconds
+        Inclusive upper bound on the returned block length.
+
+    Returns
+    -------
+    int
+        The smallest ``k ≥ 1`` for which ``|ACF(k)| < threshold``,
+        clipped to ``[1, max_lag_seconds]``. If no such ``k`` exists in
+        ``[1, min(max_lag_seconds, n − 1)]``, returns
+        ``min(max_lag_seconds, n − 1)``.
+
+    Raises
+    ------
+    ValueError
+        If ``time_series`` has fewer than two samples, contains
+        non-finite values, has zero variance (an all-constant series
+        has no defined ACF), or any of the parameters fall outside the
+        documented ranges.
+
+    Notes
+    -----
+    The ACF is computed via FFT convolution of the centred series; this
+    is O(n log n) and exact up to floating-point error. Lag 0 is
+    excluded from the search by definition (``ACF(0) = 1``); the search
+    starts at lag 1.
+    """
+    arr = np.asarray(time_series, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"time_series must be 1-D; got shape {arr.shape}")
+    if arr.size < 2:
+        raise ValueError(f"time_series too short; need >= 2 samples, got {arr.size}")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("time_series contains non-finite values")
+    if not 0.0 < threshold <= 1.0:
+        raise ValueError(f"threshold must lie in (0, 1]; got {threshold}")
+    if max_lag_seconds < 1:
+        raise ValueError(f"max_lag_seconds must be >= 1; got {max_lag_seconds}")
+
+    n = arr.size
+    if np.all(arr == arr[0]):
+        raise ValueError("time_series has zero variance; ACF is undefined")
+    max_lag = min(max_lag_seconds, n - 1)
+    acf_vals = _acf_fft(arr, max_lag)
+
+    for k in range(1, max_lag + 1):
+        if abs(acf_vals[k]) < threshold:
+            return k
+    return max_lag
+
+
+def _acf_fft(x: npt.NDArray[np.float64], max_lag: int) -> npt.NDArray[np.float64]:
+    """Compute the autocorrelation function of ``x`` up to ``max_lag``.
+
+    Uses real FFT to compute the autocovariance, then normalises by the
+    lag-0 entry so ``acf[0] == 1.0``.
+    """
+    n = x.size
+    centred = x - x.mean()
+    var0 = float(np.dot(centred, centred))
+    if var0 == 0.0:
+        raise ValueError("time_series has zero variance; ACF is undefined")
+    nfft = 1 << int(np.ceil(np.log2(2 * n)))
+    spectrum = np.fft.rfft(centred, nfft)
+    acov = np.fft.irfft(spectrum * np.conj(spectrum), nfft)[: max_lag + 1]
+    normalised: npt.NDArray[np.float64] = acov / acov[0]
+    return normalised

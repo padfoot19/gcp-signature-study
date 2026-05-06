@@ -1,0 +1,618 @@
+"""Synthetic per-second trial-sum generators for Phase 6 controls.
+
+Implements §6.8 of ``docs/pre_registration.md``: the four data
+substrates the Phase 6 controls (pseudorandom, shuffled-event,
+synthetic-injection, XOR-ablation) consume. The generators are
+parameter-bound objects; the actual sampling is a side-effect-free
+``generate(n_seconds, n_eggs, *, seed)`` call.
+
+A separate ``PseudoArchiveEmitter`` writes a generator's output to
+parquet files matching ``gcpsig.acquisition.clean.PARQUET_SCHEMA``
+byte-for-byte, so downstream phases (``evaluate_event`` and
+beyond) read synthetic data through the same code paths as real data.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8 (Phase 6 controls).
+- ``docs/proposal_v2.pdf`` §7.5 (calibration policy).
+- ``https://global-mind.org/recipe.html`` (theoretical σ² = 50 convention).
+- ``docs/phase6_diagnostics.md`` (this commit's design notes, including
+  the σ-to-probability conversion derivation and the AR(1) construction).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Final, Protocol
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from gcpsig.acquisition._gcp_format import (
+    OUT_OF_BOUND_HIGH,
+    OUT_OF_BOUND_LOW,
+    SECONDS_PER_DAY,
+    TRIAL_SIZE,
+    TRIAL_THEORETICAL_MEAN,
+    TRIAL_THEORETICAL_VARIANCE,
+)
+from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.config import RNG_SEED
+
+# ---------------------------------------------------------------------------
+# Trial-physics constants (re-imported for visibility in this module's docs)
+# ---------------------------------------------------------------------------
+
+#: Theoretical standard deviation of a Binomial(200, 0.5) trial sum: √50.
+_TRIAL_THEORETICAL_STD: Final[float] = math.sqrt(TRIAL_THEORETICAL_VARIANCE)
+
+
+# ---------------------------------------------------------------------------
+# Generator protocol
+# ---------------------------------------------------------------------------
+
+
+class TrialSumGenerator(Protocol):
+    """Protocol every Phase 6 generator implements.
+
+    A generator is a small parameter-bound object whose ``generate`` method
+    returns a ``(n_seconds, n_eggs)`` ``float32`` array of trial sums. The
+    array is dense (no ``NaN``) and its values are sampled independently
+    across eggs unless documented otherwise.
+    """
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Sample a ``(n_seconds, n_eggs)`` trial-sum array.
+
+        Parameters
+        ----------
+        n_seconds
+            Number of per-second trials to draw per egg.
+        n_eggs
+            Number of independent egg streams to draw.
+        seed
+            Integer seed routed to ``numpy.random.default_rng``. Defaults
+            to ``gcpsig.config.RNG_SEED`` so that a generator used
+            stand-alone is reproducible without further configuration.
+
+        Returns
+        -------
+        np.ndarray[(n_seconds, n_eggs), float32]
+            Trial sums. Always finite; values are not clipped to the
+            physical ``[0, 200]`` range unless the generator's docstring
+            says so.
+        """
+        ...
+
+
+def _validate_shape(n_seconds: int, n_eggs: int) -> None:
+    """Raise if either dimension is non-positive."""
+    if n_seconds <= 0:
+        raise ValueError(f"n_seconds must be positive; got {n_seconds}")
+    if n_eggs <= 0:
+        raise ValueError(f"n_eggs must be positive; got {n_eggs}")
+
+
+# ---------------------------------------------------------------------------
+# Generators
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BinomialNullGenerator:
+    """GCP null: independent Binomial(200, 0.5) trial sums.
+
+    This is the substrate of the **pseudorandom control** (§6.8.1) and
+    the **shuffled-event control** (§6.8.2). Every per-second per-egg
+    sample is an independent draw from ``Binomial(200, 0.5)``: mean
+    100, variance 50, no temporal or cross-egg correlation.
+
+    Notes
+    -----
+    The GCP archive's true null is a hardware-RNG draw, not an algorithmic
+    one. ``BinomialNullGenerator`` stands in for the hardware null with
+    the *same first two moments and the same independence structure*; it
+    is the strict mathematical null the pre-registration is calibrated
+    against. The published GCP "pseudorandom" dataset, when it becomes
+    available again, can be substituted by writing a separate
+    ``PublishedPseudorandomGenerator`` and pointing the controls at it
+    instead.
+    """
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` independent Binomial(200, 0.5) values."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        sums = rng.binomial(TRIAL_SIZE, 0.5, size=(n_seconds, n_eggs))
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class MeanShiftGenerator:
+    """Binomial null with a per-trial mean shift of ``delta_sigma`` σ-units.
+
+    Substrate of the **synthetic-injection power curve** (§6.8.3 and §9.1
+    / §9.2 calibration). A shift expressed in σ-units of the trial-sum
+    distribution is converted to a Bernoulli rate offset before sampling.
+
+    Parameters
+    ----------
+    delta_sigma
+        Shift of the per-trial mean expressed in trial-sum standard
+        deviations (σ = √50). Must satisfy
+        ``0 ≤ 0.5 + delta_sigma·√50/200 ≤ 1`` so the resulting Bernoulli
+        rate is a valid probability — this allows ``|delta_sigma|`` up
+        to roughly 7.07.
+
+    Notes
+    -----
+    Conversion from σ-units to Bernoulli rate
+    -----------------------------------------
+    The recipe page (``https://global-mind.org/recipe.html`` step 3) and
+    ``_gcp_format.TRIAL_THEORETICAL_VARIANCE`` fix the trial-sum null
+    distribution as Binomial(200, 0.5), with mean ``μ = 100`` and
+    variance ``σ² = 50``.
+
+    A trial-sum mean shift of ``δ`` σ-units corresponds to shifting
+    ``μ → μ + δ·σ = 100 + δ·√50``. The mean of Binomial(n, p) with
+    ``n = 200`` is ``200·p``, so the equivalent shift in rate is
+
+        Δp = (δ·√50) / 200
+
+    i.e. ``p → 0.5 + δ·√50/200``. Substituting ``δ = 0.1`` (the
+    proposal's reported per-event effect size, §9.1) gives
+    ``Δp ≈ 0.0035`` — a 0.35-percentage-point shift in the underlying
+    Bernoulli rate. The variance of the shifted trial sum is
+    ``200·p(1−p) ≈ 50·(1 − 4·Δp²)``; for ``δ = 0.1`` this is
+    ``50·(1 − 5×10⁻⁵)``, indistinguishable from 50 at the precision the
+    pipeline uses. Reporting it explicitly so future readers can audit
+    that we did not separately calibrate the variance.
+    """
+
+    delta_sigma: float
+
+    def __post_init__(self) -> None:
+        """Reject ``delta_sigma`` values that imply a Bernoulli rate outside [0, 1]."""
+        p_offset = self.delta_sigma * _TRIAL_THEORETICAL_STD / TRIAL_SIZE
+        if not -0.5 <= p_offset <= 0.5:
+            raise ValueError(
+                "delta_sigma yields an out-of-range Bernoulli rate "
+                f"(p_offset = {p_offset:.4g}); |delta_sigma| <= "
+                f"{0.5 * TRIAL_SIZE / _TRIAL_THEORETICAL_STD:.4g} required"
+            )
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` Binomial(200, 0.5 + δ·√50/200) values."""
+        _validate_shape(n_seconds, n_eggs)
+        p_offset = self.delta_sigma * _TRIAL_THEORETICAL_STD / TRIAL_SIZE
+        p = 0.5 + p_offset
+        rng = np.random.default_rng(seed)
+        sums = rng.binomial(TRIAL_SIZE, p, size=(n_seconds, n_eggs))
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class MarginalBiasGenerator:
+    """Pure marginal-bias counterpart to ``TemporalCorrelationGenerator``.
+
+    Substrate of the **XOR-ablation control** (§6.8.4) — case (i): pure
+    marginal bias with zero temporal correlation. Per-trial samples are
+    independent ``Binomial(200, 0.5 + p_offset)`` draws.
+
+    Parameters
+    ----------
+    p_offset
+        Additive offset to the Bernoulli rate. ``-0.5 ≤ p_offset ≤ 0.5``.
+
+    Notes
+    -----
+    ``MarginalBiasGenerator`` is parameterised in *probability units*
+    rather than σ-units (cf. ``MeanShiftGenerator``) because the XOR
+    ablation tests the *level-1* MMD's response to a known marginal
+    deviation — the natural parameter is the underlying rate.
+    Mathematically the two generators are equivalent under
+    ``p_offset = delta_sigma · √50 / 200``; both are kept because each
+    expresses a different control's intent in its own natural units.
+    """
+
+    p_offset: float
+
+    def __post_init__(self) -> None:
+        """Reject ``p_offset`` values outside ``[-0.5, 0.5]``."""
+        if not -0.5 <= self.p_offset <= 0.5:
+            raise ValueError(f"p_offset must lie in [-0.5, 0.5]; got {self.p_offset}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` Binomial(200, 0.5 + p_offset) values."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        sums = rng.binomial(TRIAL_SIZE, 0.5 + self.p_offset, size=(n_seconds, n_eggs))
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class TemporalCorrelationGenerator:
+    """Gaussian AR(1) trial sums: zero marginal bias, lag-1 ACF = ρ.
+
+    Substrate of the **XOR-ablation control** (§6.8.4) — case (ii): pure
+    temporal correlation with no marginal bias. Each egg's per-second
+    series is an independent stationary AR(1) process whose marginal
+    matches Binomial(200, 0.5)'s first two moments (mean 100, variance 50).
+
+    Parameters
+    ----------
+    rho
+        Lag-1 autocorrelation in ``(-1, 1)``.
+
+    Notes
+    -----
+    Construction
+    ------------
+    For each egg independently:
+
+    1. Draw a stationary initial value ``Y₀ ~ N(0, 50)``.
+    2. For ``t = 1, …, n_seconds − 1``:
+           ``Yₜ = ρ · Yₜ₋₁ + εₜ``,   ``εₜ ~ N(0, 50·(1 − ρ²))``.
+    3. Emit ``Xₜ = 100 + Yₜ`` as the per-second trial sum.
+
+    ``Yₜ`` is a stationary Gaussian AR(1) with marginal variance 50
+    (the recipe's null variance) and lag-1 autocorrelation ρ. The
+    process's higher-order autocovariance decays geometrically:
+    ``Cov(Yₜ, Yₜ₊ₖ) = 50·ρᵏ``. ``Xₜ``'s marginal therefore matches
+    the first two moments of Binomial(200, 0.5) exactly while
+    introducing controlled lag-k correlation for the level-2+
+    signature MMD to detect.
+
+    Why Gaussian rather than discrete?
+    ----------------------------------
+    A discrete AR(1) on Binomial deviations exists (e.g. via
+    Pitt-Walker thinning), but the simplest construction with the
+    target moments and ACF is a Gaussian one. The XOR-ablation
+    control needs only that level-1 MMD see no marginal deviation
+    and that level-2+ MMD see autocorrelation; the marginal's exact
+    shape is not load-bearing, so the cleaner construction is
+    preferred. This is documented in ``docs/phase6_diagnostics.md``
+    so a future reader can audit the choice. ``Xₜ`` is stored as
+    ``float32`` and is *not* clipped to ``[0, 200]`` — clipping would
+    introduce a small marginal deviation that defeats the control's
+    purpose.
+    """
+
+    rho: float
+
+    def __post_init__(self) -> None:
+        """Reject ``rho`` outside the strict open interval ``(-1, 1)``."""
+        if not -1.0 < self.rho < 1.0:
+            raise ValueError(f"rho must lie strictly in (-1, 1); got {self.rho}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` Gaussian AR(1) trial sums."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        rho = self.rho
+        marginal_var = float(TRIAL_THEORETICAL_VARIANCE)
+        innovation_var = marginal_var * (1.0 - rho * rho)
+
+        y = np.empty((n_seconds, n_eggs), dtype=np.float64)
+        y[0] = rng.normal(loc=0.0, scale=math.sqrt(marginal_var), size=n_eggs)
+        if n_seconds > 1:
+            innovations = rng.normal(
+                loc=0.0,
+                scale=math.sqrt(innovation_var),
+                size=(n_seconds - 1, n_eggs),
+            )
+            for t in range(1, n_seconds):
+                y[t] = rho * y[t - 1] + innovations[t - 1]
+        sums = TRIAL_THEORETICAL_MEAN + y
+        return sums.astype(np.float32, copy=False)
+
+
+# ---------------------------------------------------------------------------
+# Pseudo-archive emitter
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EmittedYear:
+    """Per-year summary of a pseudo-archive emission."""
+
+    year: int
+    parquet_path: Path
+    metadata_path: Path
+    days_processed: int
+    total_seconds: int
+    total_egg_seconds: int
+    out_of_bound_trials: int
+    active_eggs: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class EmittedArchive:
+    """Aggregated summary returned by ``PseudoArchiveEmitter.emit``."""
+
+    out_dir: Path
+    years: tuple[EmittedYear, ...]
+    days_processed: int
+    total_seconds: int
+    total_egg_seconds: int
+    out_of_bound_trials: int
+
+
+@dataclass(frozen=True)
+class PseudoArchiveEmitter:
+    """Write a generator's output as parquet matching ``clean.py``'s schema.
+
+    The output is byte-compatible with ``data/processed/{YYYY}.parquet``:
+    same ``PARQUET_SCHEMA``, same per-year layout, same sidecar JSON
+    keys. Downstream consumers (``evaluate_event``, Phase 3+) cannot
+    tell synthetic from real data by file shape — only by content.
+
+    Parameters
+    ----------
+    out_dir
+        Destination directory. Created if missing. One ``{YYYY}.parquet``
+        and one ``{YYYY}.metadata.json`` is written per emitted year.
+    egg_ids
+        Synthetic egg identifiers, ascending. Duplicates and non-positive
+        values are rejected at construction time.
+
+    Notes
+    -----
+    No rotten-egg masking and no null trials are introduced — the
+    pseudo-archive represents an *idealised* clean record. The
+    ``rotten`` column is therefore always ``False``; ``out_of_bound`` is
+    computed from the synthetic ``trial_sum`` using the same thresholds
+    as ``clean.py`` (``≥ 145`` or ``≤ 55``), so a tail draw from
+    ``BinomialNullGenerator`` that happens to land at 146 will be
+    flagged exactly as a real one would. NaN values are not introduced;
+    if a generator's output contains a NaN it is treated as a programmer
+    error and surfaces via the schema cast.
+    """
+
+    out_dir: Path
+    egg_ids: tuple[int, ...] = (1, 2, 3, 4, 5)
+
+    def __post_init__(self) -> None:
+        """Validate ``egg_ids`` is non-empty, strictly positive, unique, ascending."""
+        if not self.egg_ids:
+            raise ValueError("egg_ids must contain at least one egg")
+        if any(e <= 0 for e in self.egg_ids):
+            raise ValueError(f"egg_ids must be positive; got {self.egg_ids}")
+        if len(set(self.egg_ids)) != len(self.egg_ids):
+            raise ValueError(f"egg_ids must be unique; got {self.egg_ids}")
+        if list(self.egg_ids) != sorted(self.egg_ids):
+            raise ValueError(f"egg_ids must be ascending; got {self.egg_ids}")
+
+    def emit(
+        self,
+        start_date: date,
+        end_date: date,
+        generator: TrialSumGenerator,
+        *,
+        seed: int = RNG_SEED,
+    ) -> EmittedArchive:
+        """Emit one parquet per year covering ``[start_date, end_date]``.
+
+        Parameters
+        ----------
+        start_date, end_date
+            Inclusive UTC date range (one row per second per egg over
+            ``SECONDS_PER_DAY * n_days`` seconds).
+        generator
+            Any ``TrialSumGenerator``. Called once per day with a
+            distinct child seed derived from ``seed`` via
+            ``numpy.random.SeedSequence`` to keep the archive
+            reproducible end-to-end.
+        seed
+            Parent seed for the SeedSequence. Defaults to
+            ``gcpsig.config.RNG_SEED``.
+
+        Returns
+        -------
+        EmittedArchive
+            Per-year summaries plus aggregate counters.
+        """
+        if end_date < start_date:
+            raise ValueError(f"end_date {end_date} precedes start_date {start_date}")
+        out_path = Path(self.out_dir)
+        out_path.mkdir(parents=True, exist_ok=True)
+
+        all_days = _date_range_inclusive(start_date, end_date)
+        seed_seq = np.random.SeedSequence(seed)
+        day_seeds = seed_seq.spawn(len(all_days))
+
+        years_summaries: list[EmittedYear] = []
+        for year, year_days in _group_by_year(all_days, day_seeds):
+            summary = self._emit_year(
+                year=year,
+                day_specs=year_days,
+                out_dir=out_path,
+                generator=generator,
+            )
+            years_summaries.append(summary)
+
+        return EmittedArchive(
+            out_dir=out_path,
+            years=tuple(years_summaries),
+            days_processed=sum(y.days_processed for y in years_summaries),
+            total_seconds=sum(y.total_seconds for y in years_summaries),
+            total_egg_seconds=sum(y.total_egg_seconds for y in years_summaries),
+            out_of_bound_trials=sum(y.out_of_bound_trials for y in years_summaries),
+        )
+
+    def _emit_year(
+        self,
+        *,
+        year: int,
+        day_specs: list[tuple[date, np.random.SeedSequence]],
+        out_dir: Path,
+        generator: TrialSumGenerator,
+    ) -> EmittedYear:
+        """Emit one ``{YYYY}.parquet`` with the day_specs in calendar order."""
+        parquet_path = out_dir / f"{year}.parquet"
+        metadata_path = out_dir / f"{year}.metadata.json"
+
+        days_processed = 0
+        total_seconds = 0
+        total_egg_seconds = 0
+        out_of_bound_trials = 0
+
+        writer: pq.ParquetWriter | None = None
+        try:
+            for day, day_seed_seq in day_specs:
+                day_seed_int = int(day_seed_seq.generate_state(1, dtype=np.uint64)[0])
+                trial_sums = generator.generate(
+                    n_seconds=SECONDS_PER_DAY,
+                    n_eggs=len(self.egg_ids),
+                    seed=day_seed_int,
+                )
+                if trial_sums.shape != (SECONDS_PER_DAY, len(self.egg_ids)):
+                    raise ValueError(
+                        f"generator produced shape {trial_sums.shape}; "
+                        f"expected ({SECONDS_PER_DAY}, {len(self.egg_ids)})"
+                    )
+                table, oob_count = _build_synthetic_day_table(
+                    day=day,
+                    egg_ids=self.egg_ids,
+                    trial_sums=trial_sums,
+                )
+                if writer is None:
+                    writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)  # type: ignore[no-untyped-call]
+                writer.write_table(table)  # type: ignore[no-untyped-call]
+                days_processed += 1
+                total_seconds += SECONDS_PER_DAY
+                total_egg_seconds += SECONDS_PER_DAY * len(self.egg_ids)
+                out_of_bound_trials += oob_count
+        finally:
+            if writer is not None:
+                writer.close()  # type: ignore[no-untyped-call]
+
+        metadata = {
+            "year": year,
+            "days_processed": days_processed,
+            "days_removed": 0,
+            "days_short": 0,
+            "total_seconds": total_seconds,
+            "total_egg_seconds": total_egg_seconds,
+            "null_trials": 0,
+            "out_of_bound_trials": out_of_bound_trials,
+            "rotten_egg_seconds": 0,
+            "active_eggs": list(self.egg_ids),
+        }
+        metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")
+
+        return EmittedYear(
+            year=year,
+            parquet_path=parquet_path,
+            metadata_path=metadata_path,
+            days_processed=days_processed,
+            total_seconds=total_seconds,
+            total_egg_seconds=total_egg_seconds,
+            out_of_bound_trials=out_of_bound_trials,
+            active_eggs=self.egg_ids,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+
+def _date_range_inclusive(start: date, end: date) -> list[date]:
+    """Return every UTC date in ``[start, end]`` inclusive, in ascending order."""
+    n = (end - start).days + 1
+    return [start + timedelta(days=i) for i in range(n)]
+
+
+def _group_by_year(
+    days: list[date],
+    day_seeds: list[np.random.SeedSequence],
+) -> list[tuple[int, list[tuple[date, np.random.SeedSequence]]]]:
+    """Partition ``(day, seed)`` pairs by calendar year, preserving order."""
+    groups: dict[int, list[tuple[date, np.random.SeedSequence]]] = {}
+    for d, s in zip(days, day_seeds, strict=True):
+        groups.setdefault(d.year, []).append((d, s))
+    return [(year, groups[year]) for year in sorted(groups)]
+
+
+def _build_synthetic_day_table(
+    *,
+    day: date,
+    egg_ids: tuple[int, ...],
+    trial_sums: npt.NDArray[np.float32],
+) -> tuple[pa.Table, int]:
+    """Build one day's PyArrow table matching ``PARQUET_SCHEMA``.
+
+    Mirrors ``clean.py::_build_day_table`` but for synthetic data: no
+    rotten masking, no null trials. ``out_of_bound`` is computed from
+    the same non-strict thresholds as ``clean.py``.
+    """
+    n_seconds, n_eggs = trial_sums.shape
+    if n_seconds != SECONDS_PER_DAY or n_eggs != len(egg_ids):
+        raise ValueError(
+            f"trial_sums shape {trial_sums.shape} does not match "
+            f"(SECONDS_PER_DAY={SECONDS_PER_DAY}, n_eggs={len(egg_ids)})"
+        )
+
+    day_start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+    start_unix = int(day_start.timestamp())
+    timestamps_int = np.arange(start_unix, start_unix + n_seconds, dtype=np.int64)
+
+    egg_arr = np.asarray(egg_ids, dtype=np.int32)
+    ts_repeat = np.repeat(timestamps_int, n_eggs)
+    egg_repeat = np.tile(egg_arr, n_seconds)
+    sums_flat = np.ascontiguousarray(trial_sums).reshape(-1).astype(np.float32, copy=False)
+
+    finite = ~np.isnan(sums_flat)
+    oob = np.zeros_like(sums_flat, dtype=bool)
+    oob[finite] = (sums_flat[finite] >= OUT_OF_BOUND_HIGH) | (sums_flat[finite] <= OUT_OF_BOUND_LOW)
+    rotten = np.zeros_like(sums_flat, dtype=bool)
+
+    df = pd.DataFrame(
+        {
+            "timestamp": pd.to_datetime(ts_repeat, unit="s", utc=True),
+            "egg_id": egg_repeat.astype(np.int32),
+            "trial_sum": sums_flat,
+            "out_of_bound": oob,
+            "rotten": rotten,
+        }
+    )
+    table = pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False)
+    return table, int(oob.sum())
