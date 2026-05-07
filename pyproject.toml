@@ -211,6 +211,13 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]               # tests do not require full docstrings
 "src/gcpsig/__init__.py" = ["F401", "D"]  # re-exports allowed
+# MMD subpackage uses uppercase X, Y, K math notation throughout to match
+# the convention in Gretton et al. (2012), Chevyrev & Oberhauser (2022)
+# §7.1 and Alden et al. (2025) §2.2 (the pre-registration's reference
+# papers). Lowercasing them would conflict with the math: x, y commonly
+# denote individual sample points, while X, Y denote sample sets.
+"src/gcpsig/mmd/**" = ["N803", "N806"]
+"tests/mmd/**" = ["N803", "N806"]
 
 [tool.ruff.format]
 quote-style = "double"

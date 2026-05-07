@@ -1,0 +1,170 @@
+r"""Unbiased MMD² estimators for the linear and RBF kernels.
+
+Implements the **unbiased quadratic-time estimator** of squared
+MMD between two finite samples ``X = {X_i}_{i=1}^n`` and
+``Y = {Y_j}_{j=1}^m`` with positive-definite kernel ``k``
+(Gretton et al. 2012, JMLR 13, eq. 3; Chevyrev & Oberhauser 2022
+§7.1; Alden et al. 2025 §2.2 eq. 5):
+
+.. math::
+
+   \widehat{\mathrm{MMD}}^2_u(X, Y)
+     = \frac{1}{n(n-1)} \sum_{i \neq i'} k(X_i, X_{i'})
+     + \frac{1}{m(m-1)} \sum_{j \neq j'} k(Y_j, Y_{j'})
+     - \frac{2}{n m} \sum_{i, j} k(X_i, Y_j).
+
+The estimator is unbiased for ``MMD²(P, Q)`` and can take negative
+values in finite samples — that is the expected behaviour of an
+unbiased estimator of a non-negative quantity, and the headline
+test in ``docs/pre_registration.md`` §6.1 makes inference via the
+permutation distribution rather than via the sign of the
+statistic. The negativity is therefore not clipped.
+
+References
+----------
+- Gretton, Borgwardt, Rasch, Schölkopf, Smola (2012), "A Kernel
+  Two-Sample Test", JMLR 13, §2 (Lemma 6, Eq. 3).
+- Chevyrev & Oberhauser (2022), "Signature Moments to Characterize
+  Laws of Stochastic Processes", JMLR 23, §7.1 (Eq. 19).
+- Alden, Horvath, Issa (2025), "Signature Maximum Mean Discrepancy
+  Two-Sample Statistical Tests", arXiv:2506.01718, §2.2 (Eq. 5).
+- ``docs/pre_registration.md`` §6.1 (linear-kernel headline,
+  RBF-kernel robustness with median-heuristic σ).
+- ``docs/phase3_diagnostics.md`` (formula provenance and unbiased
+  vs biased estimator decision).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.mmd.kernels import (
+    _validate_sample,
+    linear_gram,
+    median_heuristic_sigma,
+    rbf_gram,
+)
+
+
+def _off_diagonal_sum(K: npt.NDArray[np.float64]) -> float:
+    """Sum of off-diagonal entries of a square Gram matrix."""
+    if K.shape[0] != K.shape[1]:
+        raise ValueError(f"Gram matrix must be square; got shape {K.shape}")
+    return float(K.sum() - np.trace(K))
+
+
+def _unbiased_mmd_squared_from_grams(
+    K_xx: npt.NDArray[np.float64],
+    K_yy: npt.NDArray[np.float64],
+    K_xy: npt.NDArray[np.float64],
+) -> float:
+    """Apply the Gretton 2012 unbiased estimator to three Gram blocks.
+
+    Internal helper. ``K_xx`` and ``K_yy`` must be square.
+    """
+    n = K_xx.shape[0]
+    m = K_yy.shape[0]
+    if n < 2 or m < 2:
+        raise ValueError(f"unbiased MMD² requires n ≥ 2 and m ≥ 2; got n={n}, m={m}")
+    if K_xy.shape != (n, m):
+        raise ValueError(f"K_xy shape {K_xy.shape} does not match (n={n}, m={m})")
+    sum_xx = _off_diagonal_sum(K_xx)
+    sum_yy = _off_diagonal_sum(K_yy)
+    sum_xy = float(K_xy.sum())
+    term_xx = sum_xx / (n * (n - 1))
+    term_yy = sum_yy / (m * (m - 1))
+    term_xy = 2.0 * sum_xy / (n * m)
+    return float(term_xx + term_yy - term_xy)
+
+
+def linear_mmd_squared(
+    X: npt.NDArray[np.floating],
+    Y: npt.NDArray[np.floating],
+) -> float:
+    r"""Unbiased MMD² estimator with the linear kernel ``k(x, y) = ⟨x, y⟩``.
+
+    For samples ``X ∈ R^{n × d}`` and ``Y ∈ R^{m × d}``, returns
+
+    .. math::
+
+       \frac{1}{n(n-1)} \sum_{i \neq i'} \langle X_i, X_{i'}\rangle
+       + \frac{1}{m(m-1)} \sum_{j \neq j'} \langle Y_j, Y_{j'}\rangle
+       - \frac{2}{nm} \sum_{i, j} \langle X_i, Y_j\rangle.
+
+    With the linear kernel this is an unbiased estimator of
+    ``‖μ_X − μ_Y‖²`` in the Euclidean feature space; it is the
+    headline statistic in ``docs/pre_registration.md`` §6.1 once
+    ``X`` and ``Y`` are φ-weighted truncated signatures.
+
+    Parameters
+    ----------
+    X, Y
+        Feature-vector samples of shape ``(n, d)`` and ``(m, d)``,
+        ``n, m ≥ 2``. Must share feature dimension.
+
+    Returns
+    -------
+    float
+        Unbiased MMD². Can be negative in finite samples.
+
+    Raises
+    ------
+    ValueError
+        If either sample has fewer than 2 rows, or the feature
+        dimensions disagree.
+    """
+    Xa = _validate_sample("X", X)
+    Ya = _validate_sample("Y", Y)
+    K_xx = linear_gram(Xa, Xa)
+    K_yy = linear_gram(Ya, Ya)
+    K_xy = linear_gram(Xa, Ya)
+    return _unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
+
+
+def rbf_mmd_squared(
+    X: npt.NDArray[np.floating],
+    Y: npt.NDArray[np.floating],
+    sigma: float | None = None,
+) -> float:
+    r"""Unbiased MMD² estimator with the RBF kernel.
+
+    For samples ``X ∈ R^{n × d}`` and ``Y ∈ R^{m × d}`` and length
+    scale ``σ > 0``, the kernel is
+    ``k(x, y) = exp(−‖x − y‖² / (2σ²))`` and the estimator is the
+    same Gretton 2012 form as :func:`linear_mmd_squared`.
+
+    Parameters
+    ----------
+    X, Y
+        Feature-vector samples of shape ``(n, d)`` and ``(m, d)``,
+        ``n, m ≥ 2``. Must share feature dimension.
+    sigma
+        Length scale. ``None`` (default) selects σ via the median
+        heuristic on the pooled sample ``Z = X ∪ Y``, matching
+        ``docs/pre_registration.md`` §6.1. The median heuristic is
+        invariant under the pooled-and-shuffled permutation
+        procedure (the pooled sample is invariant), so
+        recomputing per permutation gives the same result as
+        fixing σ once.
+
+    Returns
+    -------
+    float
+        Unbiased MMD² with the RBF kernel.
+
+    Raises
+    ------
+    ValueError
+        If either sample has fewer than 2 rows, the feature
+        dimensions disagree, or an explicit ``sigma`` is
+        non-positive.
+    """
+    Xa = _validate_sample("X", X)
+    Ya = _validate_sample("Y", Y)
+    if sigma is None:
+        sigma = median_heuristic_sigma(Xa, Ya)
+    K_xx = rbf_gram(Xa, Xa, sigma)
+    K_yy = rbf_gram(Ya, Ya, sigma)
+    K_xy = rbf_gram(Xa, Ya, sigma)
+    return _unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
