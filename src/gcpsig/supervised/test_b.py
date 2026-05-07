@@ -1,0 +1,332 @@
+r"""Test B — level-decomposed MMD with max-statistic FWER.
+
+Implements ``docs/pre_registration.md`` §6.2: the truncated
+linear-kernel MMD² decomposes additively across signature levels,
+
+.. math::
+
+   \\mathrm{MMD}^2_{\\le L}(P, Q)
+     = \\sum_{n=1}^{L} \\mathrm{MMD}^2_{(n)}(P, Q),
+
+so each level's contribution can be tested individually. The
+pre-registration calls for max-statistic permutation FWER across
+levels (Bonferroni is the documented fallback per §10).
+
+Pipeline:
+
+1. For each path, decompose its φ-weighted truncated signature
+   into per-level slices via
+   :func:`gcpsig.paths.signature.signature_levels` plus the
+   level-``n`` scale factor ``c^n`` from
+   ``docs/pre_registration.md`` §6.1.
+2. Stack each level's per-path features into matrices ``E_n``
+   (events) and ``B_n`` (baselines).
+3. Compute the **observed** per-level MMD²_(n) via the unbiased
+   linear-kernel estimator on ``(E_n, B_n)``.
+4. Generate ``B`` shared permutation indices over the pooled
+   ``Z = E ∪ B`` and recompute per-level MMD² for each
+   permutation — the **same** index split is applied at every
+   level so the per-level statistics share their null draw.
+5. Per-level *unadjusted* p-value:
+   ``(1 + #{T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
+6. Per-level *FWER-adjusted* p-value (max-statistic):
+   ``(1 + #{max_n T_perm[b, n] ≥ T_obs[n]}) / (B + 1)``.
+
+Linear kernel only — the additive level decomposition is a
+property of the linear inner product on the truncated
+signature; it does not hold for the RBF kernel.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.2 (level decomposition,
+  max-statistic permutation across levels).
+- Alden, Horvath, Issa (2025), arXiv:2506.01718, §2.4.1
+  (level-additive φ-MMD).
+- ``docs/phase3_diagnostics.md`` (algebraic identity
+  ``Σ_n MMD²_n = MMD²_total`` and its load-bearing role for
+  Test B's correctness).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.config import RNG_SEED
+from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+from gcpsig.paths.signature import LOCKED_DEPTHS, signature_levels
+
+#: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
+#: Appendix A. Same set as Test A; duplicated rather than imported
+#: so each entry point owns its own validation contract.
+LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
+
+
+@dataclass(frozen=True)
+class TestBResult:
+    """Result bundle from :func:`run_test_b`.
+
+    Marked ``__test__ = False`` so pytest does not try to collect
+    this dataclass as a test class.
+
+    Attributes
+    ----------
+    level_mmd_squared
+        ``{n: MMD²_(n)}`` for ``n ∈ {1, …, depth}``: the
+        per-level unbiased linear-kernel MMD² between events
+        and baselines.
+    level_p_values
+        ``{n: p̂_n^FWER}``: per-level p-values after max-statistic
+        FWER adjustment across levels (the headline reportable
+        per pre-registration §6.2).
+    level_p_values_unadjusted
+        ``{n: p̂_n}``: per-level p-values before FWER adjustment;
+        retained for diagnostics so a future reader can see how
+        much the max-statistic step inflated the null tail.
+    total_mmd_squared
+        Sum of per-level MMD². Algebraically identical to the
+        full-feature linear MMD² that Test A reports at the same
+        ``(depth, c_phi)``; the agreement is asserted as a unit
+        test (``test_total_matches_test_a``).
+    level_share
+        ``{n: MMD²_(n) / total_mmd_squared}``: relative share of
+        each level. Drives the §7.6 interpretation rule (level-1
+        > 60% / < 40% thresholds). When ``total_mmd_squared`` is
+        non-positive the dictionary maps every level to ``0.0``;
+        the `level_share` field is intended for headline cases
+        where the total is positive (rejecting H₀).
+    permutation_distribution_max
+        Length-``B`` array of the per-permutation max-over-levels
+        statistic, in draw order. Used by
+        :attr:`level_p_values` and useful externally for plotting
+        the FWER null.
+    B
+        Permutation count used.
+    depth
+        Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
+    T_seconds
+        Window duration. One of ``LOCKED_WINDOW_SIZES_SECONDS``.
+    c_phi
+        φ-scaling parameter ``c``.
+    n_event_paths
+        Number of event paths consumed.
+    n_baseline_paths
+        Number of baseline paths consumed.
+    """
+
+    level_mmd_squared: dict[int, float]
+    level_p_values: dict[int, float]
+    level_p_values_unadjusted: dict[int, float]
+    total_mmd_squared: float
+    level_share: dict[int, float]
+    permutation_distribution_max: npt.NDArray[np.float64]
+    B: int
+    depth: int
+    T_seconds: int
+    c_phi: float
+    n_event_paths: int
+    n_baseline_paths: int
+
+    __test__ = False
+
+
+def _stack_level_features(
+    paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    c_phi: float,
+) -> list[npt.NDArray[np.float64]]:
+    """Return ``[E_1, …, E_L]`` φ-scaled per-level feature matrices.
+
+    Each ``E_n`` has shape ``(len(paths), d^n)`` where ``d`` is
+    the path channel count. Level ``n`` is scaled by ``c^n``,
+    matching ``phi_scaled_signature`` exactly.
+    """
+    if not paths:
+        raise ValueError("paths must contain at least one path")
+    per_path_levels = [signature_levels(p, depth) for p in paths]
+    out: list[npt.NDArray[np.float64]] = []
+    for n in range(1, depth + 1):
+        scale = float(c_phi) ** n
+        block = np.asarray(
+            np.vstack([levels[n - 1][None, :] for levels in per_path_levels]),
+            dtype=np.float64,
+        )
+        out.append(block * scale)
+    return out
+
+
+def _resolve_rng(
+    seed: int | None,
+    n: int,
+    m: int,
+) -> np.random.Generator:
+    """Mirror of :func:`gcpsig.mmd.permutation._resolve_rng`.
+
+    Duplicated rather than imported because Test B owns its own
+    permutation loop (it shares the index stream across levels)
+    and so does not call ``permutation_test``.
+    """
+    if seed is None:
+        ss = np.random.SeedSequence(entropy=[RNG_SEED, n, m])
+        return np.random.default_rng(ss)
+    return np.random.default_rng(seed)
+
+
+def _level_mmd_from_pooled_gram(
+    K: npt.NDArray[np.float64],
+    idx_x: npt.NDArray[np.intp],
+    idx_y: npt.NDArray[np.intp],
+) -> float:
+    """Unbiased linear MMD² from a pooled Gram matrix and an index split."""
+    K_xx = K[np.ix_(idx_x, idx_x)]
+    K_yy = K[np.ix_(idx_y, idx_y)]
+    K_xy = K[np.ix_(idx_x, idx_y)]
+    return unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
+
+
+def run_test_b(
+    event_paths: Sequence[npt.NDArray[np.floating]],
+    baseline_paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    B: int,
+    seed: int | None = None,
+) -> TestBResult:
+    """Run Test B (level-decomposed MMD with max-statistic FWER).
+
+    Parameters
+    ----------
+    event_paths, baseline_paths
+        Sequences of 2-D ``(n_samples, n_channels)`` paths, as
+        produced by ``Window.network_path()``. Both samples must
+        share the channel dimension.
+    depth
+        Truncation depth ``L``. Must lie in
+        ``LOCKED_DEPTHS = {4, 5, 6}`` per pre-registration §6.1.
+    T_seconds
+        Window duration. Must lie in
+        ``LOCKED_WINDOW_SIZES_SECONDS = {60, 300, 900, 3600}``.
+    c_phi
+        φ-scaling parameter; level ``n`` is multiplied by ``c^n``.
+    B
+        Permutation count. Production tests use
+        ``B = gcpsig.mmd.B_PREREG = 10_000``.
+    seed
+        Optional integer seed. Default behaviour mirrors
+        :func:`gcpsig.mmd.permutation_test`.
+
+    Returns
+    -------
+    TestBResult
+
+    Raises
+    ------
+    ValueError
+        On locked-depth / locked-window-size violation, empty
+        path samples, channel-dimension mismatch, or ``B < 1``.
+
+    Notes
+    -----
+    The same shuffled index pair is applied to every level on
+    each permutation draw — the FWER null is the joint
+    distribution of per-level statistics under H₀, and that
+    requires shared permutation state across levels.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.1; got depth={depth}"
+        )
+    if T_seconds not in LOCKED_WINDOW_SIZES_SECONDS:
+        raise ValueError(
+            f"T_seconds must be one of {sorted(LOCKED_WINDOW_SIZES_SECONDS)} per "
+            f"docs/pre_registration.md §5.3; got T_seconds={T_seconds}"
+        )
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    if not event_paths:
+        raise ValueError("event_paths must contain at least one path")
+    if not baseline_paths:
+        raise ValueError("baseline_paths must contain at least one path")
+
+    n_e = len(event_paths)
+    n_b = len(baseline_paths)
+    if n_e < 2 or n_b < 2:
+        raise ValueError(
+            "unbiased MMD² requires at least 2 paths in each sample; "
+            f"got n_event={n_e}, n_baseline={n_b}"
+        )
+
+    event_levels = _stack_level_features(event_paths, depth=depth, c_phi=c_phi)
+    baseline_levels = _stack_level_features(baseline_paths, depth=depth, c_phi=c_phi)
+    for n in range(depth):
+        if event_levels[n].shape[1] != baseline_levels[n].shape[1]:
+            raise ValueError(
+                f"event/baseline level-{n + 1} feature dimensions disagree "
+                f"({event_levels[n].shape[1]} vs {baseline_levels[n].shape[1]}); "
+                "paths likely have different channel counts"
+            )
+
+    # Pool each level once, precompute the pooled linear-kernel
+    # Gram matrix once, and reuse it across permutations.
+    pooled = [np.vstack([event_levels[n], baseline_levels[n]]) for n in range(depth)]
+    grams = [Z @ Z.T for Z in pooled]
+
+    total = n_e + n_b
+    idx_event = np.arange(n_e)
+    idx_baseline = np.arange(n_e, total)
+
+    obs = np.array(
+        [_level_mmd_from_pooled_gram(grams[n], idx_event, idx_baseline) for n in range(depth)],
+        dtype=np.float64,
+    )
+    obs_total = float(obs.sum())
+
+    rng = _resolve_rng(seed, n_e, n_b)
+    indices = np.arange(total)
+    perm_per_level = np.empty((B, depth), dtype=np.float64)
+    for b in range(B):
+        rng.shuffle(indices)
+        ix = indices[:n_e].copy()
+        iy = indices[n_e:].copy()
+        for n in range(depth):
+            perm_per_level[b, n] = _level_mmd_from_pooled_gram(grams[n], ix, iy)
+    perm_max = perm_per_level.max(axis=1)
+
+    level_mmd_squared = {n + 1: float(obs[n]) for n in range(depth)}
+    level_p_values_unadjusted = {
+        n + 1: float((1 + np.sum(perm_per_level[:, n] >= obs[n])) / (B + 1)) for n in range(depth)
+    }
+    level_p_values = {
+        n + 1: float((1 + np.sum(perm_max >= obs[n])) / (B + 1)) for n in range(depth)
+    }
+    if obs_total > 0.0:
+        level_share = {n + 1: float(obs[n] / obs_total) for n in range(depth)}
+    else:
+        # Negative or zero finite-sample total — share is not
+        # meaningfully defined. Per-level shares set to 0.0; the
+        # §7.6 interpretation rule is conditional on rejection
+        # anyway, so this branch is only hit under H₀.
+        level_share = {n + 1: 0.0 for n in range(depth)}
+
+    return TestBResult(
+        level_mmd_squared=level_mmd_squared,
+        level_p_values=level_p_values,
+        level_p_values_unadjusted=level_p_values_unadjusted,
+        total_mmd_squared=obs_total,
+        level_share=level_share,
+        permutation_distribution_max=perm_max,
+        B=B,
+        depth=depth,
+        T_seconds=T_seconds,
+        c_phi=c_phi,
+        n_event_paths=n_e,
+        n_baseline_paths=n_b,
+    )

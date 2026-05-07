@@ -54,14 +54,19 @@ def _off_diagonal_sum(K: npt.NDArray[np.float64]) -> float:
     return float(K.sum() - np.trace(K))
 
 
-def _unbiased_mmd_squared_from_grams(
+def unbiased_mmd_squared_from_grams(
     K_xx: npt.NDArray[np.float64],
     K_yy: npt.NDArray[np.float64],
     K_xy: npt.NDArray[np.float64],
 ) -> float:
-    """Apply the Gretton 2012 unbiased estimator to three Gram blocks.
+    """Unbiased MMD² from precomputed kernel Gram blocks.
 
-    Internal helper. ``K_xx`` and ``K_yy`` must be square.
+    Lets callers that already hold a pooled Gram matrix (e.g.
+    Test B's max-statistic permutation, where the same level
+    Gram is reused across permutations) compute MMD² without
+    rebuilding the kernel. ``K_xx`` and ``K_yy`` must be
+    square; ``K_xy`` must have shape ``(n, m)`` with
+    ``n = K_xx.shape[0]``, ``m = K_yy.shape[0]``, both ``≥ 2``.
     """
     n = K_xx.shape[0]
     m = K_yy.shape[0]
@@ -119,7 +124,7 @@ def linear_mmd_squared(
     K_xx = linear_gram(Xa, Xa)
     K_yy = linear_gram(Ya, Ya)
     K_xy = linear_gram(Xa, Ya)
-    return _unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
+    return unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
 
 
 def rbf_mmd_squared(
@@ -167,4 +172,4 @@ def rbf_mmd_squared(
     K_xx = rbf_gram(Xa, Xa, sigma)
     K_yy = rbf_gram(Ya, Ya, sigma)
     K_xy = rbf_gram(Xa, Ya, sigma)
-    return _unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
+    return unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)

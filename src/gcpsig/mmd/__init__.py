@@ -39,7 +39,11 @@ from gcpsig.mmd.permutation import (
     PermutationResult,
     permutation_test,
 )
-from gcpsig.mmd.statistic import linear_mmd_squared, rbf_mmd_squared
+from gcpsig.mmd.statistic import (
+    linear_mmd_squared,
+    rbf_mmd_squared,
+    unbiased_mmd_squared_from_grams,
+)
 
 __all__ = [
     "B_PREREG",
@@ -51,4 +55,5 @@ __all__ = [
     "permutation_test",
     "rbf_gram",
     "rbf_mmd_squared",
+    "unbiased_mmd_squared_from_grams",
 ]

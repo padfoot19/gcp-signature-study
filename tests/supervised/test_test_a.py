@@ -1,0 +1,348 @@
+"""Tests for ``gcpsig.supervised.test_a`` (Test A).
+
+Cover:
+
+- API: dataclass shape; locked-depth and locked-window-size
+  validation; kernel-name validation.
+- Reproducibility: same seed → same permutation distribution.
+- Null uniformity (smaller scale, K-S).
+- Signal rejection at δ = 0.5 σ across seeds.
+- Power monotonicity in δ.
+- Linear vs RBF qualitative agreement under signal.
+- Production-B smoke test (slow, marked).
+"""
+
+from __future__ import annotations
+
+import itertools
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    MeanShiftGenerator,
+)
+from gcpsig.mmd import B_PREREG
+from gcpsig.supervised import TestAResult, run_test_a
+
+from .conftest import make_paths_from_generator
+
+
+def _null_pair(
+    *,
+    n_event: int,
+    n_baseline: int,
+    n_seconds: int,
+    n_eggs: int,
+    seed_offset: int,
+) -> tuple[list, list]:
+    null = BinomialNullGenerator()
+    ev = make_paths_from_generator(
+        null,
+        n_paths=n_event,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=10_000 + seed_offset,
+    )
+    ba = make_paths_from_generator(
+        null,
+        n_paths=n_baseline,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=20_000 + seed_offset,
+    )
+    return ev, ba
+
+
+def _signal_pair(
+    *,
+    delta: float,
+    n_event: int,
+    n_baseline: int,
+    n_seconds: int,
+    n_eggs: int,
+    seed_offset: int,
+) -> tuple[list, list]:
+    ev = make_paths_from_generator(
+        MeanShiftGenerator(delta_sigma=delta),
+        n_paths=n_event,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=30_000 + seed_offset,
+    )
+    ba = make_paths_from_generator(
+        BinomialNullGenerator(),
+        n_paths=n_baseline,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=40_000 + seed_offset,
+    )
+    return ev, ba
+
+
+class TestApi:
+    def test_result_dataclass_shape(self) -> None:
+        ev, ba = _null_pair(n_event=15, n_baseline=15, n_seconds=60, n_eggs=4, seed_offset=0)
+        res = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=1.0,
+            kernel="linear",
+            B=200,
+            seed=1,
+        )
+        assert isinstance(res, TestAResult)
+        assert res.B == 200
+        assert res.depth == 4
+        assert res.T_seconds == 60
+        assert res.c_phi == 1.0
+        assert res.kernel == "linear"
+        assert res.n_event_paths == 15
+        assert res.n_baseline_paths == 15
+        assert res.permutation_distribution.shape == (200,)
+        assert 1.0 / 201.0 <= res.p_value <= 1.0
+
+    def test_locked_depth_rejected(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=1)
+        with pytest.raises(ValueError, match="depth must be one of"):
+            run_test_a(
+                ev,
+                ba,
+                depth=3,
+                T_seconds=60,
+                c_phi=1.0,
+                kernel="linear",
+                B=50,
+                seed=0,
+            )
+
+    def test_locked_window_size_rejected(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=2)
+        with pytest.raises(ValueError, match="T_seconds must be one of"):
+            run_test_a(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=120,
+                c_phi=1.0,
+                kernel="linear",
+                B=50,
+                seed=0,
+            )
+
+    def test_unknown_kernel_rejected(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=3)
+        with pytest.raises(ValueError, match="kernel must be"):
+            run_test_a(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=1.0,
+                kernel="laplace",  # type: ignore[arg-type]
+                B=50,
+                seed=0,
+            )
+
+    def test_empty_event_paths_rejected(self) -> None:
+        _, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=4)
+        with pytest.raises(ValueError, match="event_paths must contain"):
+            run_test_a(
+                [],
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=1.0,
+                kernel="linear",
+                B=10,
+                seed=0,
+            )
+
+
+class TestReproducibility:
+    def test_same_seed_byte_identical(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=10)
+        r1 = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=1.0,
+            kernel="linear",
+            B=200,
+            seed=42,
+        )
+        r2 = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=1.0,
+            kernel="linear",
+            B=200,
+            seed=42,
+        )
+        np.testing.assert_array_equal(r1.permutation_distribution, r2.permutation_distribution)
+        assert r1.mmd_squared == r2.mmd_squared
+        assert r1.p_value == r2.p_value
+
+
+class TestNullUniformity:
+    def test_p_values_uniform_under_null(self) -> None:
+        n_pairs = 60
+        p_vals = np.empty(n_pairs)
+        for k in range(n_pairs):
+            ev, ba = _null_pair(
+                n_event=12,
+                n_baseline=12,
+                n_seconds=60,
+                n_eggs=4,
+                seed_offset=100 + k,
+            )
+            res = run_test_a(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=0.05,
+                kernel="linear",
+                B=300,
+                seed=500 + k,
+            )
+            p_vals[k] = res.p_value
+        ks_stat, ks_p = stats.kstest(p_vals, "uniform")
+        # 60 pairs is too few for a tight K-S call; we accept α = 0.005
+        # and rely on the broader test_calibration.py + Phase 6 control
+        # for the load-bearing uniformity test. This case verifies only
+        # that there is no gross miscalibration introduced by the
+        # signature pipeline relative to the harness.
+        assert ks_p > 0.005, f"K-S stat={ks_stat:.4f}, K-S p={ks_p:.4f}"
+
+
+class TestSignalRejection:
+    @pytest.mark.parametrize("seed_offset", [0, 1, 2, 3, 4])
+    def test_rejects_under_strong_signal(self, seed_offset: int) -> None:
+        ev, ba = _signal_pair(
+            delta=0.5,
+            n_event=20,
+            n_baseline=20,
+            n_seconds=60,
+            n_eggs=5,
+            seed_offset=seed_offset,
+        )
+        res = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            kernel="linear",
+            B=500,
+            seed=seed_offset,
+        )
+        assert res.p_value < 0.05, (
+            f"seed_offset={seed_offset}: p={res.p_value:.4f} did not reject; "
+            f"MMD²={res.mmd_squared:.6g}"
+        )
+
+
+class TestPowerMonotonicity:
+    def test_rejection_rate_nondecreasing_in_delta(self) -> None:
+        deltas = [0.0, 0.1, 0.3, 0.5]
+        n_pairs = 25
+        alpha = 0.05
+        rejections = []
+        for delta in deltas:
+            n_reject = 0
+            for k in range(n_pairs):
+                ev, ba = _signal_pair(
+                    delta=delta,
+                    n_event=15,
+                    n_baseline=15,
+                    n_seconds=60,
+                    n_eggs=4,
+                    seed_offset=10 * int(delta * 10) + k,
+                )
+                res = run_test_a(
+                    ev,
+                    ba,
+                    depth=4,
+                    T_seconds=60,
+                    c_phi=0.05,
+                    kernel="linear",
+                    B=300,
+                    seed=200 + k,
+                )
+                if res.p_value <= alpha:
+                    n_reject += 1
+            rejections.append(n_reject / n_pairs)
+
+        for prev, nxt in itertools.pairwise(rejections):
+            assert nxt + 0.10 >= prev, f"non-monotone rejections {rejections} for δ={deltas}"
+        assert rejections[0] < 0.30, f"Type-I far above alpha at delta=0: rejections={rejections}"
+        assert rejections[-1] > 0.50, f"Underpowered at delta=0.5: rejections={rejections}"
+
+
+class TestLinearRbfAgreement:
+    def test_both_kernels_reject_strong_signal(self) -> None:
+        ev, ba = _signal_pair(
+            delta=0.5,
+            n_event=20,
+            n_baseline=20,
+            n_seconds=60,
+            n_eggs=5,
+            seed_offset=99,
+        )
+        r_lin = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            kernel="linear",
+            B=500,
+            seed=99,
+        )
+        r_rbf = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            kernel="rbf",
+            B=500,
+            seed=99,
+        )
+        assert r_lin.p_value < 0.05, f"linear p={r_lin.p_value}"
+        assert r_rbf.p_value < 0.05, f"rbf p={r_rbf.p_value}"
+
+
+@pytest.mark.slow
+class TestProductionBSmoke:
+    def test_production_b_signal_rejects(self) -> None:
+        ev, ba = _signal_pair(
+            delta=0.5,
+            n_event=20,
+            n_baseline=20,
+            n_seconds=60,
+            n_eggs=5,
+            seed_offset=777,
+        )
+        res = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            kernel="linear",
+            B=B_PREREG,
+            seed=777,
+        )
+        # Production B = 10_000 should give a strong signal-rejection
+        # result on δ = 0.5σ data without flakiness.
+        assert res.p_value < 0.005
+        assert res.B == B_PREREG

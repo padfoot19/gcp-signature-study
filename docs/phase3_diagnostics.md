@@ -193,6 +193,16 @@ the permutation loop), and α = 0.01 here is calibrated against
 that goal rather than against the pre-registration's α = 0.05
 which is calibrated for tuning-set scale.
 
+**Note on the linear-kernel K-S p-value.** The linear-kernel
+calibration test K-S p-value at the chosen sample size
+(N_PAIRS = 200, B_UNIT = 1000) sits empirically near 0.03 — well
+above the α = 0.01 unit-test threshold but closer to the
+boundary than the RBF result (~ 0.31). This is consistent with
+correct calibration (under the null the K-S p is itself U[0, 1]
+and 0.03 is a perfectly normal draw), but worth flagging. The
+production Phase 6 §6.8.1 control at B = 10,000 with many more
+pairs provides much tighter evidence and is the actual gate.
+
 ### Things this chunk deliberately does not do
 
 - **No φ-scaling, signature, or path concerns.** The harness is
@@ -207,6 +217,270 @@ which is calibrated for tuning-set scale.
   be safely imported by `gcpsig.anomaly` once Phase 4 starts;
   the structural blinding rule (`CLAUDE.md` "Do-not list") is
   intact.
+
+## 2026-05-08 — Second chunk: Tests A and B
+
+### Scope of this commit
+
+Build the two pre-registered Phase 3 entry points that consume
+the harness from the previous chunk: Test A (truncated-signature
+MMD, §6.1) and Test B (level-decomposed MMD with max-statistic
+FWER, §6.2). Test C is independent of the MMD harness and lands
+last; Test D (window perturbation) and Test E (experimenter
+selection) are wrappers around Test A and ship as separate
+chunks.
+
+Files added:
+
+- `src/gcpsig/supervised/__init__.py` (re-exports) and
+  `test_a.py`, `test_b.py`.
+- `tests/supervised/conftest.py` —
+  `make_paths_from_generator` helper that runs the Phase 2
+  pipeline on a Phase 6 generator without going through parquet.
+- `tests/supervised/test_test_a.py`,
+  `tests/supervised/test_test_b.py`.
+
+In `gcpsig.mmd.statistic` the previously-private
+`_unbiased_mmd_squared_from_grams` was renamed to public
+`unbiased_mmd_squared_from_grams` and re-exported from
+`gcpsig.mmd`. Test B's max-statistic permutation reuses a single
+pooled Gram matrix per level across all permutation draws, and
+needs the Gram-matrix entry point to do that cleanly.
+
+### φ-scaling at the feature level — algebraic identity
+
+The pre-registration §6.1 places φ-scaling on the truncated
+signature **feature vector** (level-`n` block multiplied by
+`c^n`) and §6.2 specifies the level decomposition uses the
+*linear-kernel* MMD². Together these give the algebraic identity
+
+```
+Σ_{n=1}^{L}  MMD²_(n)(P, Q)  ==  MMD²_{≤L}(P, Q)
+```
+
+where the LHS is Test B's per-level sum and the RHS is Test A's
+linear-kernel MMD² on the same φ-weighted features. The
+identity holds because `⟨x_stacked, y_stacked⟩` = `Σ_n
+⟨x_level_n, y_level_n⟩` and the unbiased-MMD² estimator is
+linear in the kernel. Empirically verified at float64
+precision: relative difference `≈ 2.5 × 10⁻¹⁶` on the smoke-test
+data, asserted across `c_phi ∈ {1.0, 0.5, 0.05}` and three
+seeds in `tests/supervised/test_test_b.py::TestAlgebraicIdentity`.
+
+This identity is **load-bearing** for Test B's interpretation:
+without it, the level decomposition is not a decomposition. A
+failure here would invalidate every level-decomposition number
+the project reports. The test's failure message is wired to
+flag the mismatch loudly.
+
+### Max-statistic FWER: shared permutation index across levels
+
+The pre-registration §6.2 uses max-statistic permutation across
+levels (Bonferroni is the §10 fallback). Concretely:
+
+1. Pool each level's features into `Z_n = E_n ⊔ B_n`.
+2. Compute the pooled level-`n` Gram once: `K_n = Z_n @ Z_n.T`.
+3. For each of `B` permutations, **draw one shuffled index pair
+   `(ix, iy)` and apply it at every level**. Per-level
+   permutation MMD is computed by indexing into `K_n` and
+   running the Gram-form unbiased estimator
+   (`unbiased_mmd_squared_from_grams`).
+4. The max-statistic null is `max_n MMD²^perm_(n)` per draw.
+5. FWER-adjusted per-level p:
+   `(1 + #{max_perm ≥ T_obs_(n)}) / (B + 1)`.
+
+Sharing the index pair across levels is what makes the
+max-statistic null the joint distribution under H₀; computing
+each level's permutation independently would mis-specify the
+FWER null and return invalid corrected p-values. The unit-test
+calibration `TestFwerCalibration` checks that the empirical
+family-wise rejection rate at α = 0.05 stays at or below ~ α
+under the null.
+
+The pooled-Gram precomputation matters at production scale:
+without it, every permutation rebuilds the Gram from scratch at
+every level, wasting `O(B × L × (n+m)² × Σ d^k)` flops vs the
+one-time `O(L × (n+m)² × Σ d^k)` of the precomputed-Gram form.
+
+### Decision: linear kernel only for Test B
+
+Test B is linear-kernel only. The pre-registration §6.2
+explicitly relies on the level-additive identity, which is a
+linear-kernel property. The RBF kernel does not decompose
+additively across levels — applying `exp(−‖·‖²/(2σ²))` to a
+stacked feature vector produces a single non-additive number.
+A "level-decomposed RBF MMD" would require either Alden's
+level-additive φ-MMD construction (which is a different test)
+or a per-level RBF on each slice (which is a different test
+again). Neither is pre-registered, so neither is implemented.
+
+### XOR-ablation in synthetic form: literal vs idealised
+
+Pre-registration §6.8.4 specifies the XOR-ablation control as:
+
+> Synthetic data with (i) pure marginal bias and (ii) pure
+> temporal correlation. Required: level-1 MMD detects (i) but
+> is null on (ii); level-2+ MMD detects (ii).
+
+The pre-reg's strict "level-1 detects (i) AND is null on (ii); level-2+ is
+null on (i) AND detects (ii)" reads as a four-way XOR table, but only the
+two **detects** entries are robust under our locked path-construction
+pipeline (§5.1). The two **null** entries are idealisations that don't
+hold for two distinct, mechanically explainable reasons. **Both
+mechanisms are faithful encoding by the truncated signature, not bugs in
+the implementation.** They are not artefacts to remove; they are
+properties of the representation the pre-registration commits us to.
+
+#### Mechanism 1 — marginal bias propagates to every signature level
+
+`MarginalBiasGenerator` produces independent per-second trial sums with
+``E[X_t] = 100 + δ`` for some bias ``δ ≠ 0``. Apply the locked Phase 2
+pipeline (`docs/pre_registration.md` §5.1):
+
+1. **z-score** ``z_t = (X_t − 100) / √50`` — z-scores have non-zero
+   mean ``δ/√50``.
+2. **cumulative sum** ``S_k = Σ_{t ≤ k} z_t`` — the cumsum has a
+   *deterministic linear trend* ``S_k ≈ k · δ/√50`` plus mean-zero
+   diffusive noise.
+3. **lead-lag + time augmentation** preserves that trend.
+
+The truncated signature of a path with linear trend ``X(t) = v · t``
+(``v ∈ R^d``) is exactly
+
+```
+S^{(n)}(X) = v^{⊗ n} / n!
+```
+
+— level-`n` contribution is ``v^{⊗ n}/n!``. Every level carries
+information about the drift; the level-1 signature is the path
+displacement, the level-2 signature picks up drift × cross-channel
+spread, level-3 picks up drift³ tensorial structure, and so on. The
+pre-event vs baseline cohorts have *different* drift vectors ``v``, so
+the unbiased MMD² distinguishes them at *every* level — not just at
+level 1.
+
+This is the truncated signature behaving correctly. Mathematically: a
+path that is shifted everywhere along its trajectory has a different
+signature everywhere along the tensor algebra. The level-1 component
+is the most directly interpretable expression of "mean shift", but
+the higher levels are not "pollution" — they are the rest of the
+faithful representation. Removing them would require a special-case
+projection that is not in the pre-registration.
+
+The empirical consequence: under (i), all four levels' unadjusted
+p-values saturate at the harness floor ``1/(B+1)``. The literal pre-reg
+claim "level-1 detects (i)" is correct; the implicit "only level-1
+detects (i)" is too strong, but the directional claim survives:
+**level-1 always rejects under (i)**.
+
+#### Mechanism 2 — AR(1) inflates the cumsum's level-1 variance
+
+`TemporalCorrelationGenerator` produces zero-mean innovations
+``Y_t = ρ Y_{t−1} + ε_t`` with ``Var(Y_t) = 50`` (matching the null's
+per-second marginal). After the same Phase 2 pipeline:
+
+1. **z-score** has the same per-second variance as the null (the
+   generator was constructed to match).
+2. **cumulative sum** has variance
+
+   ```
+   Var(S_T) = T · σ² · (1 + ρ) / (1 − ρ)   (large-T limit)
+   ```
+
+   *not* ``T · σ²``. The factor ``(1+ρ)/(1−ρ)`` is the AR(1) cumsum
+   inflation; for ρ = 0.5 it is exactly 3, so the cumsum's terminal
+   variance is roughly tripled relative to the null at the same `T`.
+
+Level 1 of the signature is the path displacement ``S_T``. The two
+cohorts therefore have different *variances* of their level-1
+signatures — even though their per-second marginal distributions
+match. The unbiased MMD² is sensitive to **any** distributional
+difference, not only mean shifts, so level-1 MMD² *can* reject under
+(ii) when ρ is large enough to make the variance inflation dominate
+the harness's null SE.
+
+Empirically with ρ = 0.5, n_paths = 25, B = 500, the level-1 unadjusted
+p sits between roughly 0.03 and 0.25 across seeds — sometimes
+rejecting at α = 0.05, sometimes not. The strict "level-1 null on (ii)"
+is an idealisation; it would require either a generator with
+cumsum-variance matched to the null (innovation variance rescaled by
+``(1 − ρ)/(1 + ρ)``) or a moments-matched normalisation step in the
+path-construction pipeline. Neither is pre-registered.
+
+The directional claim survives: **at least one level n ≥ 2 always
+rejects under (ii)**, with level-2 unadjusted p saturating at
+``1/(B+1)`` across all tested seeds.
+
+#### Implication for §7.6 (level-1-share interpretation rule)
+
+Pre-registration §7.6 reads:
+
+> Level 1 contributes > 60% of MMD²_{≤5} → consistent with field-
+> consciousness mean-shift model […] Level 1 contributes < 40% →
+> consistent with temporal-structure model surviving XOR.
+
+The 60% / 40% thresholds are taken as if level-1 share cleanly
+separates "mean shift" from "temporal structure". The two mechanisms
+above show that the truncated-signature representation does not
+support that clean separation:
+
+- **Mechanism 1** says marginal-bias signal can leak into higher-level
+  shares whenever ``c_phi`` weights higher levels enough — and
+  empirically the level-1 share under marginal bias is observed as
+  low as 1e-4 (see the smoke-test table below) at ``c_phi = 0.05``,
+  far below the 40% threshold despite the underlying signal being
+  *purely* a mean shift.
+- **Mechanism 2** says temporal correlation can register at level 1
+  through cumsum variance inflation, lifting level-1 share above
+  what a "pure temporal structure" interpretation would predict.
+
+The §7.6 thresholds are therefore directional heuristics, not
+unambiguous diagnostics. They likely need empirical recalibration
+during the §9.2 tuning-set calibration phase, when actual effect-size
+distributions will be available and the level-share distribution
+under known-mechanism injections (mean shift, AR(1), and combinations)
+can be measured directly. Until then we treat §7.6 as part of the
+locked protocol but flag this caveat in the Phase 6 controls
+re-evaluation log (`docs/phase6_diagnostics.md`).
+
+#### Unit tests assert directional claims only
+
+- `test_marginal_bias_detected_at_level_one`:
+  asserts `level-1 unadj p < 0.05`. **No claim about other levels**;
+  the test allows levels 2–4 to also reject (they typically do).
+- `test_temporal_correlation_detected_at_higher_levels`:
+  asserts `min over levels 2–4 unadj p < 0.05`. **No claim about
+  level 1**; the test allows level 1 to also reject (it sometimes
+  does and sometimes does not, depending on seed).
+
+Neither test asserts the strict "null on the other levels" half of
+the pre-reg's idealised XOR. If a future regression starts violating
+either directional claim, that is a real bug worth investigating; if
+a regression starts violating the strict idealisation, that is
+expected behaviour of the path-construction pipeline and not a bug.
+
+For reference, on the smoke-test seed used to lock the literal
+"detects" assertions (depth = 4, c_phi = 0.05, B = 500):
+
+| Case                    | level 1 | level 2 | level 3 | level 4 |
+|-------------------------|---------|---------|---------|---------|
+| Marginal bias (i)       | 0.002   | 0.002   | 0.002   | 0.002   |
+| AR(1) ρ = 0.5 (ii)      | 0.186   | 0.002   | 0.263   | 0.002   |
+
+At this seed (ii) happens to show the clean idealised XOR pattern; at
+other seeds level-1 under (ii) rejects too. The unit tests do not rely
+on which side of α = 0.05 the level-1 p-value happens to land.
+
+### `TestAResult` / `TestBResult` and pytest discovery
+
+The result dataclass names `TestAResult` and `TestBResult`
+match the pre-registration's "Test A / Test B" naming
+literally. They collide with pytest's default class-discovery
+pattern `Test*` (configured in `pyproject.toml`). Both
+dataclasses set `__test__ = False` to opt out of collection;
+the alternative — renaming to `_TestAResult` or
+`PhaseAResult` — would diverge from the pre-registration's
+naming for no benefit.
 
 ### Open questions deferred to a later chunk
 

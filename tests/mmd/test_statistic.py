@@ -24,9 +24,9 @@ import pytest
 
 from gcpsig.mmd.kernels import rbf_gram
 from gcpsig.mmd.statistic import (
-    _unbiased_mmd_squared_from_grams,
     linear_mmd_squared,
     rbf_mmd_squared,
+    unbiased_mmd_squared_from_grams,
 )
 
 
@@ -146,7 +146,7 @@ class TestRbfMmdSquared:
         K_xx = rbf_gram(X, X, sigma)
         K_yy = rbf_gram(Y, Y, sigma)
         K_xy = rbf_gram(X, Y, sigma)
-        expected = _unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
+        expected = unbiased_mmd_squared_from_grams(K_xx, K_yy, K_xy)
         got = rbf_mmd_squared(X, Y, sigma=sigma)
         assert got == pytest.approx(expected, rel=1e-12, abs=1e-12)
 

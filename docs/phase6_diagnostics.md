@@ -179,6 +179,55 @@ Files added:
 
 ### Items still owed (Phase 6 work that depends on later phases)
 
+- **§6.8.4 XOR-ablation control: thresholds need empirical recalibration
+  during §9.2.** Phase 3 Tests A and B are now in place, and the
+  XOR-ablation behaviour against `MarginalBiasGenerator` and
+  `TemporalCorrelationGenerator` has been characterised against the
+  locked Phase 2 path-construction pipeline (full discussion in
+  `docs/phase3_diagnostics.md`, "XOR-ablation in synthetic form: literal
+  vs idealised"). Two faithful properties of the truncated-signature
+  representation make the pre-reg's strict claims untestable as
+  pass/fail thresholds:
+
+  1. **Marginal bias propagates to every signature level via the
+     cumsum drift.** A path with deterministic mean drift `v · t` has
+     non-zero level-`n` signature `v^{⊗ n} / n!` at every level, so
+     the unbiased linear-kernel MMD² distinguishes biased from null
+     paths at every level — not only at level 1.
+  2. **AR(1) inflates the cumsum's level-1 variance.** Even with
+     per-second marginal variance matched to the null,
+     `Var(S_T) ≈ T · σ² · (1 + ρ)/(1 − ρ)` so the path displacement
+     (level 1) carries information the AR(1) cohort encodes
+     differently. Level-1 MMD² therefore *can* reject under (ii) at
+     moderate ρ.
+
+  Both behaviours are correct signature representation, not
+  implementation bugs. Consequence: the literal pre-reg "level-1 MMD
+  detects (i) but is null on (ii); level-2+ MMD detects (ii)" is
+  testable only as the two **detects** half-claims; the two **null**
+  half-claims do not robustly hold and the §7.6 level-share thresholds
+  (>60% / <40%) are directional heuristics rather than unambiguous
+  diagnostics.
+
+  **Action when §9.2 calibration runs:** the synthetic-injection power
+  curve at known δ on the tuning set will produce empirical
+  distributions of *per-level MMD² shares* under known mechanisms (pure
+  marginal shift, pure AR(1), and any combinations Phase 9.2 chooses to
+  inject). Use those distributions to:
+  - Set empirical thresholds for the §6.8.4 production control's
+    pass/fail criteria (e.g. accept the control if the *directional*
+    pattern of level-1-rejecting-strongest under (i) and level-2+
+    rejecting-strongest under (ii) holds, rather than insisting on
+    null-on-other-levels).
+  - Recalibrate or re-justify the §7.6 level-1-share thresholds against
+    the empirical distributions, or amend §7.6 to a directional
+    interpretation if the 60% / 40% splits are not separating the two
+    mechanisms cleanly on real-archive-scale samples.
+
+  Either route — recalibration or amendment — must be recorded in
+  `docs/amendments.md` before the production §6.8.4 control runs on
+  the main set, per pre-reg §13.
+
 - **Pseudorandom-archive integration.** `phase1_diagnostics.md` records
   that the GCP algorithmic pseudorandom dataset URL is not findable on
   the public site (8 plausible paths returned 404 on 2026-05-06), and

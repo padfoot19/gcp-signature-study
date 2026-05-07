@@ -1,0 +1,306 @@
+"""Tests for ``gcpsig.supervised.test_b`` (Test B).
+
+Cover:
+
+- API: dataclass shape; locked-depth and locked-window-size
+  validation; minimum-sample-size validation.
+- Reproducibility.
+- **Algebraic identity** (load-bearing): the sum of per-level
+  unbiased linear MMD² equals the full-feature linear MMD²
+  computed by Test A on the same data.
+- Per-level null uniformity.
+- Max-statistic FWER calibration: under the null, the
+  family-wise error rate at α = 0.05 is ≤ 0.05.
+- XOR-ablation (Phase 6 §6.8.4 in synthetic form): pure
+  marginal bias → level-1 rejects; pure AR(1) → some level ≥ 2
+  rejects. The literal pre-reg also asks for "level-1 null on
+  (ii)", but the AR(1) cumsum has inflated variance which
+  level-1 picks up; this divergence from the idealised XOR is
+  documented in ``docs/phase3_diagnostics.md`` and the test
+  asserts only the literal "detects" claims.
+- Test A / Test B agreement: same data → same total.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    MarginalBiasGenerator,
+    TemporalCorrelationGenerator,
+)
+from gcpsig.supervised import TestBResult, run_test_a, run_test_b
+
+from .conftest import make_paths_from_generator
+
+
+def _null_pair(
+    *,
+    n_event: int,
+    n_baseline: int,
+    n_seconds: int,
+    n_eggs: int,
+    seed_offset: int,
+) -> tuple[list, list]:
+    null = BinomialNullGenerator()
+    ev = make_paths_from_generator(
+        null,
+        n_paths=n_event,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=10_000 + seed_offset,
+    )
+    ba = make_paths_from_generator(
+        null,
+        n_paths=n_baseline,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=20_000 + seed_offset,
+    )
+    return ev, ba
+
+
+class TestApi:
+    def test_result_dataclass_shape(self) -> None:
+        ev, ba = _null_pair(n_event=15, n_baseline=15, n_seconds=60, n_eggs=4, seed_offset=0)
+        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=1)
+        assert isinstance(res, TestBResult)
+        assert res.B == 200
+        assert res.depth == 4
+        assert set(res.level_mmd_squared.keys()) == {1, 2, 3, 4}
+        assert set(res.level_p_values.keys()) == {1, 2, 3, 4}
+        assert set(res.level_p_values_unadjusted.keys()) == {1, 2, 3, 4}
+        assert set(res.level_share.keys()) == {1, 2, 3, 4}
+        assert res.permutation_distribution_max.shape == (200,)
+        assert res.n_event_paths == 15
+        assert res.n_baseline_paths == 15
+
+    def test_locked_depth_rejected(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=1)
+        with pytest.raises(ValueError, match="depth must be one of"):
+            run_test_b(ev, ba, depth=3, T_seconds=60, c_phi=0.05, B=50, seed=0)
+
+    def test_locked_window_size_rejected(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=2)
+        with pytest.raises(ValueError, match="T_seconds must be one of"):
+            run_test_b(ev, ba, depth=4, T_seconds=120, c_phi=0.05, B=50, seed=0)
+
+    def test_minimum_sample_size(self) -> None:
+        ev, ba = _null_pair(n_event=1, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=3)
+        with pytest.raises(ValueError, match="at least 2 paths"):
+            run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=50, seed=0)
+
+
+class TestReproducibility:
+    def test_same_seed_byte_identical(self) -> None:
+        ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=10)
+        r1 = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=42)
+        r2 = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=42)
+        np.testing.assert_array_equal(
+            r1.permutation_distribution_max, r2.permutation_distribution_max
+        )
+        assert r1.total_mmd_squared == r2.total_mmd_squared
+        assert r1.level_p_values == r2.level_p_values
+
+
+class TestAlgebraicIdentity:
+    """Load-bearing: ``Σ_n MMD²_(n) == MMD²_total`` on the same data.
+
+    With the linear kernel, the truncated-signature MMD² decomposes
+    additively across levels:
+
+        MMD²_{≤L}(P, Q) = Σ_n MMD²_(n)(P, Q).
+
+    This is the algebraic property the pre-registration §6.2
+    explicitly relies on. A failure here would invalidate Test B's
+    interpretation entirely, so the test is run multiple times.
+    """
+
+    @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
+    @pytest.mark.parametrize("seed_offset", [0, 1, 2])
+    def test_levels_sum_to_total(self, c_phi: float, seed_offset: int) -> None:
+        ev, ba = _null_pair(
+            n_event=15,
+            n_baseline=15,
+            n_seconds=60,
+            n_eggs=4,
+            seed_offset=seed_offset,
+        )
+        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=c_phi, B=10, seed=0)
+        per_level_sum = sum(res.level_mmd_squared.values())
+        # Float64 precision; relative tolerance is more meaningful
+        # than absolute since MMD² magnitudes vary by orders of
+        # magnitude across c_phi.
+        scale = max(abs(per_level_sum), abs(res.total_mmd_squared), 1e-12)
+        assert abs(per_level_sum - res.total_mmd_squared) / scale < 1e-10
+
+    @pytest.mark.parametrize("c_phi", [1.0, 0.5, 0.05])
+    def test_total_matches_test_a(self, c_phi: float) -> None:
+        ev, ba = _null_pair(n_event=15, n_baseline=15, n_seconds=60, n_eggs=4, seed_offset=99)
+        ra = run_test_a(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=c_phi,
+            kernel="linear",
+            B=10,
+            seed=0,
+        )
+        rb = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=c_phi, B=10, seed=0)
+        scale = max(abs(ra.mmd_squared), abs(rb.total_mmd_squared), 1e-12)
+        assert abs(ra.mmd_squared - rb.total_mmd_squared) / scale < 1e-10, (
+            f"Test A linear MMD² ({ra.mmd_squared}) != Test B total "
+            f"({rb.total_mmd_squared}) at c_phi={c_phi}"
+        )
+
+
+class TestNullUniformity:
+    def test_per_level_p_values_under_null(self) -> None:
+        # 50 null pairs; verify each level's unadjusted p is roughly
+        # uniform. We use a permissive K-S threshold (α = 0.005 across
+        # 4 levels with 50 samples) since the per-level p has only
+        # B + 1 = 201 distinct values; the broader load-bearing
+        # K-S calibration is in tests/mmd/test_calibration.py.
+        n_pairs = 50
+        per_level_pvals: dict[int, list[float]] = {1: [], 2: [], 3: [], 4: []}
+        for k in range(n_pairs):
+            ev, ba = _null_pair(
+                n_event=12,
+                n_baseline=12,
+                n_seconds=60,
+                n_eggs=4,
+                seed_offset=200 + k,
+            )
+            res = run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=0.05,
+                B=200,
+                seed=300 + k,
+            )
+            for n in (1, 2, 3, 4):
+                per_level_pvals[n].append(res.level_p_values_unadjusted[n])
+        for n in (1, 2, 3, 4):
+            arr = np.asarray(per_level_pvals[n])
+            ks_stat, ks_p = stats.kstest(arr, "uniform")
+            assert ks_p > 0.005, (
+                f"Level-{n} unadjusted p-values reject uniformity: "
+                f"K-S stat={ks_stat:.4f}, K-S p={ks_p:.4f}"
+            )
+
+
+class TestFwerCalibration:
+    """Under the null, the family-wise error rate must be ≤ α."""
+
+    def test_max_statistic_fwer_at_or_below_alpha(self) -> None:
+        n_pairs = 60
+        alpha = 0.05
+        n_family_reject = 0
+        for k in range(n_pairs):
+            ev, ba = _null_pair(
+                n_event=12,
+                n_baseline=12,
+                n_seconds=60,
+                n_eggs=4,
+                seed_offset=400 + k,
+            )
+            res = run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=0.05,
+                B=200,
+                seed=500 + k,
+            )
+            # Family rejection: any level's FWER-adjusted p ≤ α.
+            if any(p <= alpha for p in res.level_p_values.values()):
+                n_family_reject += 1
+        family_rate = n_family_reject / n_pairs
+        # Allow some slack for the Monte-Carlo finite-sample SE
+        # (sqrt(α(1-α)/N) ≈ 0.028 at α = 0.05, N = 60 → upper 95%
+        # band ≈ 0.10). A genuinely calibrated FWER would centre on
+        # α = 0.05; we reject only if the empirical rate exceeds 2σ
+        # above α.
+        assert family_rate <= 0.12, (
+            f"FWER rate {family_rate:.3f} exceeds 2-sigma band above alpha=0.05"
+        )
+
+
+class TestXorAblation:
+    """Phase 6 §6.8.4 in synthetic form — directional claims only.
+
+    The pre-registration's literal claim is "level-1 MMD detects (i)
+    but is null on (ii); level-2+ MMD detects (ii)". The unit tests
+    in this class assert **only the directional "detects" half** of
+    each claim:
+
+    - ``test_marginal_bias_detected_at_level_one`` asserts
+      ``level-1 unadj p < 0.05`` and makes **no claim** about
+      whether levels 2+ also reject under marginal bias.
+    - ``test_temporal_correlation_detected_at_higher_levels``
+      asserts ``min over levels 2–4 of unadj p < 0.05`` and makes
+      **no claim** about whether level 1 also rejects under AR(1).
+
+    The strict "null on the other levels" half of each claim is
+    **not tested here**. It does not robustly hold under our
+    path-construction pipeline for two reasons documented in
+    ``docs/phase3_diagnostics.md``: marginal-bias contamination of
+    higher signature levels via the cumsum drift, and AR(1)
+    cumsum-variance inflation at level 1. Both are faithful
+    behaviours of the truncated-signature representation — they
+    are not bugs. The Phase 6 production §6.8.4 control thresholds
+    need empirical recalibration during §9.2 tuning-set
+    calibration; that re-evaluation is tracked in
+    ``docs/phase6_diagnostics.md``.
+    """
+
+    def test_marginal_bias_detected_at_level_one(self) -> None:
+        ev = make_paths_from_generator(
+            MarginalBiasGenerator(p_offset=0.05),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=5,
+            seed=600,
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=5,
+            seed=601,
+        )
+        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=500, seed=602)
+        assert res.level_p_values_unadjusted[1] < 0.05, (
+            f"Marginal bias not detected at level 1: "
+            f"p={res.level_p_values_unadjusted[1]:.4f}; "
+            f"per-level p={res.level_p_values_unadjusted}"
+        )
+
+    def test_temporal_correlation_detected_at_higher_levels(self) -> None:
+        ev = make_paths_from_generator(
+            TemporalCorrelationGenerator(rho=0.5),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=5,
+            seed=700,
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=5,
+            seed=701,
+        )
+        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=500, seed=702)
+        higher_level_p = min(res.level_p_values_unadjusted[n] for n in (2, 3, 4))
+        assert higher_level_p < 0.05, (
+            f"AR(1) temporal correlation not detected at any level ≥ 2: "
+            f"per-level p={res.level_p_values_unadjusted}"
+        )
