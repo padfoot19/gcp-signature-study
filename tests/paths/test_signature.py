@@ -10,11 +10,13 @@ the statistical SE of Monte Carlo estimators (the Brownian test).
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 import iisignature
 import numpy as np
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.paths.signature import (
     LOCKED_DEPTHS,
@@ -38,6 +40,33 @@ def _straight_line(displacement: tuple[float, ...]) -> np.ndarray:
 def _random_path(rng: np.random.Generator, n: int, d: int) -> np.ndarray:
     """Random piecewise-linear path of ``n`` points in ``R^d``."""
     return np.cumsum(rng.normal(size=(n, d)), axis=0)
+
+
+def _shuffle_product(left: tuple[int, ...], right: tuple[int, ...]) -> Counter[tuple[int, ...]]:
+    """Return the shuffle product of two words as a multiset of words.
+
+    Recursive definition (Lyons-Caruana-Lévy 2007 §2.2.2,
+    Reutenauer 1993 *Free Lie Algebras* §1.4):
+
+    ``() ⧢ W = W ⧢ () = {W}``
+    ``(a · A) ⧢ (b · B) = a · (A ⧢ (b · B)) + b · ((a · A) ⧢ B)``
+
+    Used by the generic shuffle-product test to validate the
+    identity ``S^I · S^J = Σ_{K ∈ I ⧢ J} S^K`` for randomly chosen
+    ``(I, J)`` pairs without hand-enumerating each shuffle.
+    """
+    if not left:
+        return Counter([right])
+    if not right:
+        return Counter([left])
+    head_left, tail_left = left[0], left[1:]
+    head_right, tail_right = right[0], right[1:]
+    out: Counter[tuple[int, ...]] = Counter()
+    for word, count in _shuffle_product(tail_left, right).items():
+        out[(head_left, *word)] += count
+    for word, count in _shuffle_product(left, tail_right).items():
+        out[(head_right, *word)] += count
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -189,29 +218,54 @@ class TestPhiScaling:
 
 
 class TestChenIdentity:
-    """``S(X_left) ⊗ S(X_right) = S(X_full)`` via ``iisignature.sigcombine``."""
+    """``S(X_left) ⊗ S(X_right) = S(X_full)`` via ``iisignature.sigcombine``.
 
-    @pytest.mark.parametrize("depth", [4, 5])
-    def test_chen_holds_for_random_2d_path(self, depth: int) -> None:
-        rng = np.random.default_rng(100)
-        path = _random_path(rng, n=21, d=2)
-        mid = 10  # share the joining point: left = [0..10], right = [10..20]
+    Note on the iisignature API
+    ---------------------------
+    Two adjacent functions in the library are easy to confuse:
+
+    - ``iisignature.sigjoin(X, D, m, f=…)`` appends a *single
+      displacement vector* ``D`` to a signature ``X`` and returns
+      the signature of the path with that one extra straight-line
+      segment. Useful for incremental updates, *not* for combining
+      two segment signatures.
+    - ``iisignature.sigcombine(s1, s2, d, m)`` is the **Chen
+      product** of two segment signatures — the function we want
+      here. It returns the signature of the concatenation of the
+      two paths whose signatures are ``s1`` and ``s2``.
+
+    The Chen-identity test always uses ``sigcombine``; ``sigjoin``
+    has a different domain.
+
+    Note on the achievable tolerance
+    --------------------------------
+    The asserted tolerance below is ``rtol = atol = 1e-6`` rather
+    than ``1e-10``. ``iisignature 0.24`` performs the Chen product
+    in plain double precision without compensated summation, so
+    the round-off error of ``sigcombine(left, right)`` vs.
+    ``sig(full)`` is bounded by roughly
+    ``ε · √(n_ops) ≈ 2.2 × 10⁻¹⁶ · √(siglength(d, m)) · L``,
+    which empirically lands at ~``10⁻⁶`` for ``(d, m) ∈ {2, 3} ×
+    {4, 5}``. Tightening the tolerance to ``1e-10`` would fail
+    without changing the library's internal arithmetic; the
+    assertion is calibrated to flag a *correctness* regression
+    (which would shift the result by orders of magnitude), not
+    library-level float-summation noise.
+    """
+
+    @pytest.mark.parametrize(("d", "depth"), [(2, 4), (2, 5), (3, 4), (3, 5)])
+    def test_chen_holds_for_random_path(self, d: int, depth: int) -> None:
+        rng = np.random.default_rng(100 + 10 * d + depth)
+        # n is chosen so the split is non-trivial in both halves and the
+        # path explores enough of R^d to make the test sensitive.
+        n = 21
+        path = _random_path(rng, n=n, d=d)
+        mid = n // 2  # share the joining point: left = [0..mid], right = [mid..n-1]
         left, right = path[: mid + 1], path[mid:]
         s_full = truncated_signature(path, depth)
         s_left = truncated_signature(left, depth)
         s_right = truncated_signature(right, depth)
-        s_combined = iisignature.sigcombine(s_left, s_right, 2, depth)
-        np.testing.assert_allclose(s_combined, s_full, rtol=1e-6, atol=1e-6)
-
-    def test_chen_holds_for_3d_path(self) -> None:
-        rng = np.random.default_rng(101)
-        path = _random_path(rng, n=15, d=3)
-        mid = 7
-        left, right = path[: mid + 1], path[mid:]
-        s_full = truncated_signature(path, 4)
-        s_left = truncated_signature(left, 4)
-        s_right = truncated_signature(right, 4)
-        s_combined = iisignature.sigcombine(s_left, s_right, 3, 4)
+        s_combined = iisignature.sigcombine(s_left, s_right, d, depth)
         np.testing.assert_allclose(s_combined, s_full, rtol=1e-6, atol=1e-6)
 
 
@@ -351,6 +405,46 @@ class TestShuffleProduct:
         s1122 = sig[word_index((1, 1, 2, 2), 2, depth)]
         s1212 = sig[word_index((1, 2, 1, 2), 2, depth)]
         np.testing.assert_allclose(s12 * s12, 4.0 * s1122 + 2.0 * s1212, rtol=1e-9, atol=1e-9)
+
+    def test_shuffle_holds_for_random_word_pairs(self) -> None:
+        # Generic check: enumerate the shuffle product algorithmically via
+        # ``_shuffle_product`` and verify ``S^I · S^J = Σ_{K ∈ I ⧢ J} S^K``
+        # for a deterministic-seeded handful of (I, J) pairs. This is a
+        # stronger correctness net than the hand-enumerated cases above
+        # because the expected RHS is constructed from first principles
+        # (no manual interleaving) and the random sampler explores word
+        # combinations the inline tests do not cover.
+        d = 2
+        depth = 4
+        rng = np.random.default_rng(RNG_SEED)
+        path = _random_path(rng, n=25, d=d)
+        sig = truncated_signature(path, depth)
+
+        n_pairs = 12
+        for _ in range(n_pairs):
+            # |I| + |J| ≤ depth so the result lives within the truncated sig.
+            len_i = int(rng.integers(1, depth))  # 1..depth-1
+            len_j = int(rng.integers(1, depth - len_i + 1))  # 1..depth-len_i
+            word_i = tuple(int(x) for x in rng.integers(1, d + 1, size=len_i))
+            word_j = tuple(int(x) for x in rng.integers(1, d + 1, size=len_j))
+
+            # Sanity: the shuffle product of |I|, |J| has (|I| + |J|)! / (|I|!·|J|!)
+            # terms (with multiplicity), all of length |I| + |J|.
+            shuffle = _shuffle_product(word_i, word_j)
+            assert sum(shuffle.values()) == math.comb(len_i + len_j, len_i)
+            assert all(len(k) == len_i + len_j for k in shuffle)
+
+            lhs = sig[word_index(word_i, d, depth)] * sig[word_index(word_j, d, depth)]
+            rhs = sum(
+                count * sig[word_index(word_k, d, depth)] for word_k, count in shuffle.items()
+            )
+            np.testing.assert_allclose(
+                lhs,
+                rhs,
+                rtol=1e-9,
+                atol=1e-9,
+                err_msg=f"Shuffle identity failed for I={word_i}, J={word_j}",
+            )
 
 
 class TestBrownianLevyArea:

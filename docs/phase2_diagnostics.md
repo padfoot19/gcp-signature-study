@@ -384,3 +384,30 @@ lead-lag output beyond "column `j` carries channel `…`"; once the
 column-index map was updated, all assertions still hold and the
 suite is green (303 passed, 3 xfailed — unchanged from before
 the switch).
+
+## 2026-05-08 — Signature chunk: provenance and verification round
+
+For project-history clarity: signature computation
+(`src/gcpsig/paths/signature.py` and `tests/paths/test_signature.py`)
+was implemented earlier in the development arc, before the
+reference-paper-verification and lead-lag-block-ordering rounds.
+A subsequent prompt re-issued the same signature-chunk spec from
+scratch; rather than silently re-implementing, the existing chunk
+was audited against the new spec text and the four small
+deltas were reported back. Three of those deltas were
+documentation-only (a comment distinguishing
+`iisignature.sigjoin` from `sigcombine`, a comment explaining why
+`rtol = atol = 1e-6` is the achievable Chen-product tolerance,
+and a one-line parametrize extension covering `(d=3, depth=5)`
+in the Chen test). The fourth was a generic shuffle-product
+enumerator (`_shuffle_product`) plus a randomised-pair test
+running the shuffle identity on 12 deterministic-seeded
+`(I, J)` pairs in addition to the four hand-enumerated cases.
+
+**No functional change to `signature.py`**; the verification
+round left the production code byte-identical and added two
+tests (the `(d=3, depth=5)` Chen parametrize case and the generic
+shuffle test). Pinning this here so a future re-read of the
+diagnostics file shows that the signature chunk reached its
+final form via two passes — initial implementation, then a
+later verification-only audit.
