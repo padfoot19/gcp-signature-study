@@ -114,6 +114,7 @@ dev = [
     "ipykernel >= 6.27",
     "requests-mock >= 1.11",     # mocked HTTP for download_archive tests
     "types-requests >= 2.31",    # type stubs for requests
+    "pypdf >= 4.0"
 ]
 
 # Supplementary methods — for an optional untruncated PDE-kernel
