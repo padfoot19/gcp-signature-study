@@ -143,29 +143,44 @@ def time_augment(
 
 
 def lead_lag(path: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
-    """Apply the Morrill et al. 2021 lead-lag transform.
+    r"""Apply the Morrill et al. 2021 lead-lag transform (block ordering).
 
-    For a 1-D series ``x = (x₀, …, x_{n−1})`` of length ``n ≥ 1``,
-    returns a path of length ``2n − 1`` whose values, indexed by
-    ``j ∈ {0, …, 2n − 2}``, are:
+    For an input series of length ``n ≥ 1`` in ``R^d``, returns a path
+    of length ``2n − 1`` whose row at index ``j ∈ {0, …, 2n − 2}`` is
+    the concatenation of a *lead* and a *lag* vector, both in ``R^d``:
 
-    - ``j = 2k`` (``k = 0, …, n − 1``): ``(lead, lag) = (x_k, x_k)``
-    - ``j = 2k + 1`` (``k = 0, …, n − 2``): ``(lead, lag) = (x_{k+1}, x_k)``
+    - ``j = 2k`` (``k = 0, …, n − 1``): ``lead = lag = x_k``
+    - ``j = 2k + 1`` (``k = 0, …, n − 2``): ``lead = x_{k+1}``,
+      ``lag = x_k``
 
-    For a 2-D input of shape ``(n, d)`` the transform is applied
-    column-wise; the output has shape ``(2n − 1, 2d)`` with columns
-    interleaved as ``(lead₀, lag₀, lead₁, lag₁, …, lead_{d−1},
-    lag_{d−1})``.
+    Layout — Morrill et al. 2021 §3.2 / page 12, "single lag of a
+    single timestep":
+
+    .. math::
+
+       \varphi(x) = \big((x_1, x_1), (x_2, x_1), (x_2, x_2),
+       (x_3, x_2), \dots, (x_n, x_n)\big) \in S(\mathbb{R}^{2d})
+
+    Each ``(x_a, x_b)`` is the ``2d``-dimensional concatenation of
+    two ``d``-vectors, with the **lead block in columns
+    ``[0, d)`` and the lag block in columns ``[d, 2d)``** — so the
+    first ``d`` columns carry the lead time series ``(x_1, x_2,
+    x_2, x_3, x_3, …, x_n)`` and the last ``d`` columns carry the
+    lag time series ``(x_1, x_1, x_2, x_2, x_3, …, x_n)``. For a
+    1-D input the layout reduces to columns ``(lead, lag)`` —
+    byte-identical to the per-channel "interleaved" alternative.
 
     Parameters
     ----------
     path
-        1-D series, or 2-D multivariate series.
+        1-D series, or 2-D multivariate series of shape
+        ``(n, d)``.
 
     Returns
     -------
     np.ndarray of float64, shape ``(2n − 1, 2d)`` (with ``d = 1`` for 1-D input)
-        Lead-lag path.
+        Lead-lag path with leads in the first ``d`` columns and lags
+        in the next ``d``.
 
     Raises
     ------
@@ -176,7 +191,9 @@ def lead_lag(path: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
     ----------
     Morrill, Salvi, Kidger, Foster, Lyons (2021), "A Generalised
     Signature Method for Multivariate Time Series Feature
-    Extraction", §3.2.
+    Extraction", §3.2 and Appendix Table on page 12. The block
+    ordering ``[leads | lags]`` is the literal column layout in the
+    paper's ``φ(x) ∈ S(R^{2d})`` definition.
     """
     arr = np.asarray(path, dtype=np.float64)
     if arr.ndim == 1:
@@ -188,13 +205,13 @@ def lead_lag(path: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
         raise ValueError("lead-lag requires at least one sample point")
     out_len = 2 * n - 1
     out = np.empty((out_len, 2 * d), dtype=np.float64)
-    # Even rows (j = 2k, k = 0..n-1): (lead = x_k, lag = x_k).
-    out[0::2, 0::2] = arr
-    out[0::2, 1::2] = arr
+    # Even rows (j = 2k, k = 0..n-1): lead = lag = x_k.
+    out[0::2, :d] = arr
+    out[0::2, d:] = arr
     if n >= 2:
-        # Odd rows (j = 2k+1, k = 0..n-2): (lead = x_{k+1}, lag = x_k).
-        out[1::2, 0::2] = arr[1:]
-        out[1::2, 1::2] = arr[:-1]
+        # Odd rows (j = 2k+1, k = 0..n-2): lead = x_{k+1}, lag = x_k.
+        out[1::2, :d] = arr[1:]
+        out[1::2, d:] = arr[:-1]
     return out
 
 

@@ -202,32 +202,35 @@ class TestLeadLag:
         out = lead_lag(x)
         assert out.shape == (2 * 6 - 1, 2 * 3)
 
-    def test_multivariate_per_channel_columns_interleaved(self) -> None:
+    def test_multivariate_block_ordering_columns(self) -> None:
+        # Morrill 2021 §3.2 block layout: leads in cols [0, d), lags in [d, 2d).
         # Two channels: x[:, 0] = (1, 2), x[:, 1] = (10, 20).
         x = np.array([[1.0, 10.0], [2.0, 20.0]])
         out = lead_lag(x)
         # Expected length 2*2 - 1 = 3.
-        # j=0: (lead0, lag0, lead1, lag1) = (1, 1, 10, 10)
-        # j=1: (lead0, lag0, lead1, lag1) = (2, 1, 20, 10)
-        # j=2: (lead0, lag0, lead1, lag1) = (2, 2, 20, 20)
+        # j=0: lead = lag = x_0 = (1, 10)  → row [1, 10, 1, 10]
+        # j=1: lead = x_1 = (2, 20), lag = x_0 = (1, 10) → row [2, 20, 1, 10]
+        # j=2: lead = lag = x_1 = (2, 20)  → row [2, 20, 2, 20]
         expected = np.array(
             [
-                [1.0, 1.0, 10.0, 10.0],
-                [2.0, 1.0, 20.0, 10.0],
-                [2.0, 2.0, 20.0, 20.0],
+                [1.0, 10.0, 1.0, 10.0],
+                [2.0, 20.0, 1.0, 10.0],
+                [2.0, 20.0, 2.0, 20.0],
             ]
         )
         np.testing.assert_array_equal(out, expected)
 
     def test_per_channel_independence(self) -> None:
-        # Lead-lag of a 2-D path equals stacking per-channel lead-lags column-wise.
+        # Lead-lag of a 2-D path equals stacking per-channel lead-lags column-wise
+        # under the Morrill block layout: leads in cols [0, d), lags in [d, 2d).
         rng = np.random.default_rng(42)
         x = rng.normal(size=(7, 4))
+        d = x.shape[1]
         out = lead_lag(x)
-        for c in range(4):
+        for c in range(d):
             ll_c = lead_lag(x[:, c])
-            np.testing.assert_array_equal(out[:, 2 * c], ll_c[:, 0])
-            np.testing.assert_array_equal(out[:, 2 * c + 1], ll_c[:, 1])
+            np.testing.assert_array_equal(out[:, c], ll_c[:, 0])
+            np.testing.assert_array_equal(out[:, d + c], ll_c[:, 1])
 
     def test_zero_length_rejected(self) -> None:
         with pytest.raises(ValueError, match="at least one sample"):

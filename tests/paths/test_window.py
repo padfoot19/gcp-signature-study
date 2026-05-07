@@ -228,10 +228,11 @@ class TestWindowPaths:
             60,
         )
         path = window.network_path()
-        # Lead/lag of τ live in columns 0, 1. After lead-lag of (n, 2)
-        # input, columns are (τ_lead, τ_lag, S_lead, S_lag).
+        # Morrill block layout: input (n, 2) with channels (τ, S) becomes
+        # output (2n-1, 4) with columns (τ_lead, S_lead, τ_lag, S_lag) —
+        # leads in cols [0, 2), lags in cols [2, 4).
         tau_lead = path[:, 0]
-        tau_lag = path[:, 1]
+        tau_lag = path[:, 2]
         assert tau_lead.min() == 0.0
         assert tau_lag.min() == 0.0
         assert tau_lead.max() < 1.0
@@ -240,9 +241,10 @@ class TestWindowPaths:
         assert tau_lag.max() == pytest.approx(59.0 / 60.0)
 
     def test_per_egg_path_endpoints_are_zero_at_start(self, null_archive_dir: Path) -> None:
-        # First sample of the cumulative-sum series is z(0); after time-augment
-        # the first row is (τ=0, S(0)) = (0, z(0)). After lead-lag the very
-        # first row has lead = lag = (0, z(0)).
+        # Morrill block layout for input channels (τ, S):
+        # columns are (τ_lead, S_lead, τ_lag, S_lag). At j=0 the lead and lag
+        # both equal x_0 = (τ=0, S(0)=z(0)), so τ_lead and τ_lag are both 0
+        # but S_lead = S_lag = z(0) is generally non-zero.
         window = build_window(
             null_archive_dir,
             datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
@@ -250,9 +252,9 @@ class TestWindowPaths:
         )
         paths = window.per_egg_paths()
         for p in paths.values():
-            # τ_lead and τ_lag at the start are both 0.
+            # τ_lead (col 0) and τ_lag (col 2) at the start are both 0.
             assert p[0, 0] == 0.0
-            assert p[0, 1] == 0.0
+            assert p[0, 2] == 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -274,8 +276,9 @@ class TestNullArchiveSanity:
             60,
         )
         path = window.network_path()
-        # S_lead is column 2.
-        s_lead = path[:, 2]
+        # Morrill block layout: columns are (τ_lead, S_lead, τ_lag, S_lag),
+        # so S_lead is column 1.
+        s_lead = path[:, 1]
         s_max = float(np.max(np.abs(s_lead)))
         assert s_max < float(window.duration_seconds), (
             f"|S_net| displacement {s_max:.2f} exceeded window length "
@@ -310,8 +313,9 @@ class TestNullArchiveSanity:
         duration = 3600
         null_path = build_window(out_null, t_start, duration).network_path()
         signal_path = build_window(out_signal, t_start, duration).network_path()
-        null_drift = float(np.max(np.abs(null_path[:, 2])))
-        signal_drift = float(np.max(np.abs(signal_path[:, 2])))
+        # Morrill block layout: S_lead is column 1.
+        null_drift = float(np.max(np.abs(null_path[:, 1])))
+        signal_drift = float(np.max(np.abs(signal_path[:, 1])))
         assert signal_drift > 5.0 * null_drift, (
             f"Signal drift {signal_drift:.1f} should dwarf null drift "
             f"{null_drift:.1f} at delta = 0.5 sigma over T = {duration} s."

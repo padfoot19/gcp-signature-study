@@ -47,6 +47,13 @@ References
 - ``docs/phase2_diagnostics.md`` (Phase 2 design notes).
 """
 
+from gcpsig.paths.signature import (
+    LOCKED_DEPTHS,
+    phi_scaled_signature,
+    signature_levels,
+    truncated_signature,
+    word_index,
+)
 from gcpsig.paths.transforms import (
     cumulative_sum,
     lead_lag,
@@ -57,11 +64,16 @@ from gcpsig.paths.transforms import (
 from gcpsig.paths.window import Window, build_window
 
 __all__ = [
+    "LOCKED_DEPTHS",
     "Window",
     "build_window",
     "cumulative_sum",
     "lead_lag",
     "network_average",
+    "phi_scaled_signature",
+    "signature_levels",
     "time_augment",
+    "truncated_signature",
+    "word_index",
     "z_score",
 ]
