@@ -1,0 +1,434 @@
+"""Tests for ``gcpsig.supervised.test_d`` (Test D).
+
+Cover:
+
+- API: result dataclass shape, perturbation labels, factory contract.
+- All 12 perturbations are evaluated.
+- **Robustness under signal**: uniform mean-shift event archive vs
+  null baseline archive. Unperturbed clean-rejects; every
+  perturbation also clean-rejects (uniform signal is preserved
+  under any window translation or duration scaling).
+- **Robustness under null**: null event archive vs null baseline
+  archive. Unperturbed is in indeterminate or clean-null;
+  perturbations stay in the same zone.
+- **Fragility detection**: signal injected only in a narrow
+  per-day band so that ±900s and ±1800s start-shifts move the
+  event window outside the signal region. Verify Test D detects
+  this fragility (``is_robust == False`` and at least one of the
+  far start-shift perturbations is inconsistent).
+- Reproducibility (same seed → same observed statistic).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    MeanShiftGenerator,
+    PseudoArchiveEmitter,
+)
+from gcpsig.paths.window import Window, build_window
+from gcpsig.supervised import (
+    PERTURBATION_LABELS,
+    TestDResult,
+    run_test_d,
+)
+
+from .conftest import NarrowSignalDayGenerator
+
+
+def _emit(
+    out_dir: Path,
+    *,
+    generator: object,
+    seed: int,
+    n_days: int = 12,
+    egg_ids: tuple[int, ...] = (1, 2, 3, 4, 5),
+) -> Path:
+    """Emit a PseudoArchive covering ``n_days`` starting 2020-01-01."""
+    emitter = PseudoArchiveEmitter(out_dir=out_dir, egg_ids=egg_ids)
+    emitter.emit(
+        start_date=date(2020, 1, 1),
+        end_date=date(2020, 1, n_days),
+        generator=generator,  # type: ignore[arg-type]
+        seed=seed,
+    )
+    return out_dir
+
+
+def _windows(
+    archive: Path,
+    *,
+    hour: int,
+    minute: int = 0,
+    second: int = 0,
+    duration_seconds: int,
+    n_days: int,
+) -> list[Window]:
+    """One window per day at the given UTC time-of-day."""
+    return [
+        build_window(
+            archive,
+            datetime(2020, 1, d, hour, minute, second, tzinfo=timezone.utc),
+            duration_seconds,
+        )
+        for d in range(1, n_days + 1)
+    ]
+
+
+def _make_factory(
+    events: list[Window],
+    baseline_pool: list[Window],
+) -> object:
+    """Per-event factory keyed on the event's UTC date.
+
+    Each event gets a **unique** singleton baseline (paired by index
+    on the original event list). Perturbation preserves the date as
+    long as the event is far enough from midnight that ±1800 s
+    shifts stay within the same UTC day; the test fixtures all use
+    noon-adjacent event times to satisfy this.
+
+    Why singleton-per-event rather than the same multi-baseline pool
+    for every event: ``run_test_d`` concatenates the factory's output
+    across events, so returning the same pool repeatedly would put
+    duplicate paths into the combined baseline matrix and break the
+    i.i.d. assumption underlying the permutation test (manifesting as
+    spurious rejection at large effective sample size).
+    """
+    if len(events) != len(baseline_pool):
+        raise ValueError(
+            f"events ({len(events)}) and baseline_pool ({len(baseline_pool)}) "
+            "must be the same length"
+        )
+    by_date = {ev.t_start.date(): [bl] for ev, bl in zip(events, baseline_pool, strict=True)}
+
+    def factory(event_window: Window) -> list[Window]:
+        return by_date[event_window.t_start.date()]
+
+    return factory
+
+
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
+
+
+class TestApi:
+    def test_result_shape(self, tmp_path: Path) -> None:
+        ev_archive = _emit(
+            tmp_path / "events",
+            generator=BinomialNullGenerator(),
+            seed=1,
+            n_days=4,
+        )
+        ba_archive = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=2,
+            n_days=4,
+        )
+        events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=4)
+        baselines = _windows(ba_archive, hour=6, duration_seconds=60, n_days=4)
+        res = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=100,
+            seed=42,
+        )
+        assert isinstance(res, TestDResult)
+        assert res.depth == 4
+        assert res.c_phi == 0.05
+        assert res.B == 100
+        assert res.n_event_windows == 4
+        assert set(res.perturbation_results.keys()) == set(PERTURBATION_LABELS)
+        assert set(res.decision_zone_consistency.keys()) == set(PERTURBATION_LABELS)
+        assert len(PERTURBATION_LABELS) == 12
+
+    def test_unperturbed_records_locked_t(self, tmp_path: Path) -> None:
+        # Verify the unperturbed Test A records T_seconds=60 (same as
+        # the input windows), and duration-scale perturbations record
+        # the perturbed T (which lies outside LOCKED_WINDOW_SIZES_SECONDS,
+        # confirming the unchecked-window-size code path is wired).
+        ev_archive = _emit(
+            tmp_path / "events",
+            generator=BinomialNullGenerator(),
+            seed=3,
+            n_days=4,
+        )
+        ba_archive = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=4,
+            n_days=4,
+        )
+        events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=4)
+        baselines = _windows(ba_archive, hour=6, duration_seconds=60, n_days=4)
+        res = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=50,
+            seed=5,
+        )
+        assert res.unperturbed_result.T_seconds == 60
+        # 60 * 0.5 = 30 (not in LOCKED_WINDOW_SIZES_SECONDS).
+        assert res.perturbation_results["duration*0.5"].T_seconds == 30
+        # 60 * 1.5 = 90.
+        assert res.perturbation_results["duration*1.5"].T_seconds == 90
+
+    def test_factory_returning_no_baselines_rejected(self, tmp_path: Path) -> None:
+        ev_archive = _emit(
+            tmp_path / "events",
+            generator=BinomialNullGenerator(),
+            seed=6,
+            n_days=2,
+        )
+        events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=2)
+
+        def empty_factory(_w: Window) -> list[Window]:
+            return []
+
+        with pytest.raises(ValueError, match="returned no baselines"):
+            run_test_d(
+                events,
+                empty_factory,
+                depth=4,
+                c_phi=0.05,
+                B=10,
+                seed=0,
+            )
+
+    def test_empty_event_windows_rejected(self) -> None:
+        def factory(_w: Window) -> list[Window]:
+            return []
+
+        with pytest.raises(ValueError, match="event_windows must contain"):
+            run_test_d(
+                [],
+                factory,
+                depth=4,
+                c_phi=0.05,
+                B=10,
+                seed=0,
+            )
+
+
+class TestReproducibility:
+    def test_same_seed_same_observed(self, tmp_path: Path) -> None:
+        ev = _emit(
+            tmp_path / "events",
+            generator=MeanShiftGenerator(delta_sigma=0.5),
+            seed=10,
+            n_days=8,
+        )
+        ba = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=11,
+            n_days=8,
+        )
+        events = _windows(ev, hour=12, duration_seconds=60, n_days=8)
+        baselines = _windows(ba, hour=6, duration_seconds=60, n_days=8)
+        r1 = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=100,
+            seed=999,
+        )
+        r2 = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=100,
+            seed=999,
+        )
+        assert r1.unperturbed_result.mmd_squared == r2.unperturbed_result.mmd_squared
+        assert r1.unperturbed_result.p_value == r2.unperturbed_result.p_value
+        for label in PERTURBATION_LABELS:
+            assert (
+                r1.perturbation_results[label].mmd_squared
+                == r2.perturbation_results[label].mmd_squared
+            )
+
+
+# ---------------------------------------------------------------------------
+# Decision-zone behaviour
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.slow
+class TestRobustnessUnderSignal:
+    """Uniform mean-shift signal → all perturbations stay in same zone."""
+
+    def test_all_perturbations_consistent(self, tmp_path: Path) -> None:
+        ev = _emit(
+            tmp_path / "events",
+            generator=MeanShiftGenerator(delta_sigma=0.5),
+            seed=20,
+            n_days=12,
+        )
+        ba = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=21,
+            n_days=12,
+        )
+        events = _windows(ev, hour=12, duration_seconds=900, n_days=12)
+        baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
+        res = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=200,
+            seed=22,
+        )
+        # δ = 0.5σ, n = 12 events × 12 baselines, B = 200 →
+        # unperturbed clean-rejects.
+        assert res.decision_zone_unperturbed == "clean_rejection", (
+            f"unperturbed p={res.unperturbed_result.p_value:.4f} did not "
+            "land in clean_rejection — adjust test parameters or seed"
+        )
+        # Uniform signal: every perturbation should also clean-reject
+        # (signal is everywhere in time; window translation / duration
+        # scaling preserves it).
+        assert res.is_robust, (
+            f"non-robust under uniform signal; consistency={res.decision_zone_consistency}; "
+            f"per-perturbation p={ {k: v.p_value for k, v in res.perturbation_results.items()} }"
+        )
+
+
+@pytest.mark.slow
+class TestRobustnessUnderNull:
+    """Null event archive vs null baseline archive — no signal anywhere."""
+
+    def test_unperturbed_not_clean_rejection(self, tmp_path: Path) -> None:
+        ev = _emit(
+            tmp_path / "events",
+            generator=BinomialNullGenerator(),
+            seed=30,
+            n_days=10,
+        )
+        ba = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=31,
+            n_days=10,
+        )
+        events = _windows(ev, hour=12, duration_seconds=900, n_days=10)
+        baselines = _windows(ba, hour=6, duration_seconds=900, n_days=10)
+        res = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=200,
+            seed=32,
+        )
+        # Under the null we expect indeterminate or clean_null.
+        # Marginal is possible by chance at this scale; clean_rejection
+        # would indicate a calibration bug.
+        assert res.decision_zone_unperturbed != "clean_rejection", (
+            f"unperturbed clean-rejected under null: p={res.unperturbed_result.p_value:.4f}"
+        )
+
+
+@pytest.mark.slow
+class TestFragilityDetection:
+    """Signal in a narrow per-day band — far start-shifts lose signal.
+
+    Setup: events sampled from a ``NarrowSignalDayGenerator`` with
+    ``p_offset = 0.05`` injected at seconds [50000, 50100) of each day.
+    Event windows are 900 s starting at second 49600 of each day, so
+    the signal sits at relative seconds [400, 500). Baseline windows
+    are 900 s at second 21600 (06:00 UTC), far from the signal band.
+
+    Perturbations:
+
+    - ``start ± 60s``, ``start ± 300s``: signal partially in window
+      → MMD² typically still rejects.
+    - ``start ± 900s``, ``start ± 1800s``: window entirely outside
+      the signal band → null-vs-null pattern, MMD² should not
+      reject.
+    - duration scales: ``t_start`` is preserved, signal at relative
+      [400, 500) stays inside for ×0.75 / ×1.25 / ×1.5; for ×0.5
+      (window 450 s) only [400, 450) of the signal is captured.
+
+    The test asserts that **at least one of the far-shift
+    perturbations** (``start±900s`` or ``start±1800s``) lands in a
+    different decision zone from the unperturbed result. The literal
+    pre-reg robustness criterion (`is_robust == False`) is the
+    headline failure flag.
+    """
+
+    def test_far_start_shifts_break_zone(self, tmp_path: Path) -> None:
+        ev = _emit(
+            tmp_path / "events",
+            generator=NarrowSignalDayGenerator(
+                p_offset=0.05,
+                signal_start_second=50000,
+                signal_duration_seconds=100,
+            ),
+            seed=40,
+            n_days=12,
+        )
+        ba = _emit(
+            tmp_path / "baselines",
+            generator=BinomialNullGenerator(),
+            seed=41,
+            n_days=12,
+        )
+        # Event windows: 900 s starting at 13:46:40 UTC (= 49600 s
+        # past midnight), signal at relative [400, 500).
+        events = _windows(
+            ev,
+            hour=13,
+            minute=46,
+            second=40,
+            duration_seconds=900,
+            n_days=12,
+        )
+        # Baselines: 900 s at 06:00 UTC (= 21600 s past midnight),
+        # comfortably outside the signal band on the event archive
+        # (and irrelevant on the null baseline archive anyway).
+        baselines = _windows(ba, hour=6, duration_seconds=900, n_days=12)
+        res = run_test_d(
+            events,
+            _make_factory(events, baselines),
+            depth=4,
+            c_phi=0.05,
+            B=300,
+            seed=42,
+        )
+        # Unperturbed: signal in window → expect rejection (clean
+        # or marginal).
+        assert res.decision_zone_unperturbed in ("clean_rejection", "marginal"), (
+            f"unperturbed should reject; got zone={res.decision_zone_unperturbed}, "
+            f"p={res.unperturbed_result.p_value:.4f}"
+        )
+        # Fragility: at least one of the far-shift perturbations
+        # must land in a different zone.
+        far_shifts = ["start-1800s", "start-900s", "start+900s", "start+1800s"]
+        far_shift_zone_changes = [
+            label for label in far_shifts if not res.decision_zone_consistency[label]
+        ]
+        assert far_shift_zone_changes, (
+            "no far-shift perturbation broke the decision zone — fragility "
+            f"not detected; per-perturbation p="
+            f"{ {k: v.p_value for k, v in res.perturbation_results.items()} }"
+        )
+        # And the headline robustness flag should be False.
+        assert not res.is_robust, (
+            "is_robust should be False under narrow signal injection; "
+            f"consistency={res.decision_zone_consistency}"
+        )

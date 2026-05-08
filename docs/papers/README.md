@@ -20,3 +20,8 @@ as code dependencies.
   [https://link.springer.com/book/10.1007/978-3-031-97239-3].
   Pedagogical reference covering signatures, MMD, and applications. Chapters
   cited in code docstrings as needed.
+- `may_spottiswoode_2011_identifying_source_of_psi.pdf` — May, E. C., &
+  Spottiswoode, S. J. P. (2011), "The Global Consciousness Project:
+  Identifying the Source of Psi", *Journal of Scientific Exploration*,
+  25(4). Retrieved from [https://journalofscientificexploration.org/index.php/jse/article/view/14/246]. Primary methodological reference
+  for Test E (experimenter-selection replication, pre-reg §6.5).

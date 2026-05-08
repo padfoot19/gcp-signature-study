@@ -199,15 +199,50 @@ def run_test_a(
         fail, the kernel name is unrecognised, ``B < 1``, or
         either path sample is empty.
     """
-    if depth not in LOCKED_DEPTHS:
-        raise ValueError(
-            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
-            f"docs/pre_registration.md §6.1; got depth={depth}"
-        )
     if T_seconds not in LOCKED_WINDOW_SIZES_SECONDS:
         raise ValueError(
             f"T_seconds must be one of {sorted(LOCKED_WINDOW_SIZES_SECONDS)} per "
             f"docs/pre_registration.md §5.3; got T_seconds={T_seconds}"
+        )
+    return _run_test_a_unchecked_window_size(
+        event_paths,
+        baseline_paths,
+        depth=depth,
+        T_seconds=T_seconds,
+        c_phi=c_phi,
+        kernel=kernel,
+        B=B,
+        seed=seed,
+    )
+
+
+def _run_test_a_unchecked_window_size(
+    event_paths: Sequence[npt.NDArray[np.floating]],
+    baseline_paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    kernel: KernelName,
+    B: int,
+    seed: int | None = None,
+) -> TestAResult:
+    """Test A core without the locked-window-size constraint.
+
+    Internal entry point for :func:`gcpsig.supervised.test_d.run_test_d`,
+    which intentionally runs Test A on perturbed window durations
+    (e.g. ``T = 0.5 × T*``) that lie outside
+    ``LOCKED_WINDOW_SIZES_SECONDS``. Outside Test D, callers must use
+    :func:`run_test_a`, which enforces the locked window-size set per
+    ``docs/pre_registration.md`` §5.3.
+
+    All other validation (locked depth, kernel name, sample
+    non-emptiness) is shared with :func:`run_test_a`.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.1; got depth={depth}"
         )
     if kernel not in ("linear", "rbf"):
         raise ValueError(f"kernel must be 'linear' or 'rbf'; got {kernel!r}")

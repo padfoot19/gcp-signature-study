@@ -347,3 +347,117 @@ class TestReproducibility:
         )
         with pytest.raises((AttributeError, TypeError)):
             w.duration_seconds = 20  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# Window perturbation helpers (Test D consumer)
+# ---------------------------------------------------------------------------
+
+
+class TestWithStartOffset:
+    def test_zero_offset_is_equivalent_window(self, two_day_null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        w_shifted = w0.with_start_offset(0)
+        assert w_shifted.t_start == w0.t_start
+        assert w_shifted.duration_seconds == w0.duration_seconds
+        assert w_shifted.egg_ids == w0.egg_ids
+        np.testing.assert_array_equal(w_shifted.trial_sums, w0.trial_sums)
+        np.testing.assert_array_equal(w_shifted.valid_mask, w0.valid_mask)
+
+    def test_positive_offset_shifts_forward(self, two_day_null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        w_shifted = w0.with_start_offset(60)
+        assert w_shifted.t_start == t_start + timedelta(seconds=60)
+        assert w_shifted.duration_seconds == 120
+        # Different time slice — content should differ from w0.
+        assert not np.array_equal(w_shifted.trial_sums, w0.trial_sums)
+
+    def test_negative_offset_shifts_backward(self, two_day_null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        w_shifted = w0.with_start_offset(-300)
+        assert w_shifted.t_start == t_start + timedelta(seconds=-300)
+
+    def test_offset_can_cross_day_boundary(self, two_day_null_archive_dir: Path) -> None:
+        # 11:30 PM + 90 min = 1:00 AM next day — crosses midnight, valid in 2-day archive.
+        t_start = datetime(2020, 1, 1, 23, 30, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 60)
+        w_shifted = w0.with_start_offset(90 * 60)
+        assert w_shifted.t_start == datetime(2020, 1, 2, 1, 0, 0, tzinfo=timezone.utc)
+        # Within archive bounds, has data.
+        assert w_shifted.trial_sums.shape == (60, 2)
+
+    def test_rejects_when_parquet_dir_is_none(self) -> None:
+        w = Window(
+            t_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=60,
+            egg_ids=(1,),
+            trial_sums=np.zeros((60, 1), dtype=np.float32),
+            valid_mask=np.ones((60, 1), dtype=bool),
+        )
+        with pytest.raises(ValueError, match="parquet-backed"):
+            w.with_start_offset(60)
+
+
+class TestWithDurationScale:
+    def test_unit_scale_is_equivalent_window(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 120)
+        w_scaled = w0.with_duration_scale(1.0)
+        assert w_scaled.duration_seconds == 120
+        assert w_scaled.t_start == w0.t_start
+        np.testing.assert_array_equal(w_scaled.trial_sums, w0.trial_sums)
+
+    def test_shrinking_scale(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 120)
+        w_scaled = w0.with_duration_scale(0.5)
+        assert w_scaled.duration_seconds == 60
+        # First 60 seconds of the original window equal the scaled-down window.
+        np.testing.assert_array_equal(w_scaled.trial_sums, w0.trial_sums[:60])
+
+    def test_growing_scale(self, two_day_null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        w_scaled = w0.with_duration_scale(1.5)
+        assert w_scaled.duration_seconds == 180
+        np.testing.assert_array_equal(w_scaled.trial_sums[:120], w0.trial_sums)
+
+    def test_scale_rounds_to_integer_seconds(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 100)
+        w_scaled = w0.with_duration_scale(0.755)
+        # 100 * 0.755 = 75.5 → rounds to 76.
+        assert w_scaled.duration_seconds == 76
+
+    def test_rejects_zero_scale(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 120)
+        with pytest.raises(ValueError, match="positive finite"):
+            w0.with_duration_scale(0.0)
+
+    def test_rejects_negative_scale(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 120)
+        with pytest.raises(ValueError, match="positive finite"):
+            w0.with_duration_scale(-1.0)
+
+    def test_rejects_scale_that_rounds_to_zero(self, null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 2)
+        # 2 * 0.1 = 0.2 → rounds to 0 → must reject.
+        with pytest.raises(ValueError, match="non-positive"):
+            w0.with_duration_scale(0.1)
+
+    def test_rejects_when_parquet_dir_is_none(self) -> None:
+        w = Window(
+            t_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=60,
+            egg_ids=(1,),
+            trial_sums=np.zeros((60, 1), dtype=np.float32),
+            valid_mask=np.ones((60, 1), dtype=bool),
+        )
+        with pytest.raises(ValueError, match="parquet-backed"):
+            w.with_duration_scale(0.5)

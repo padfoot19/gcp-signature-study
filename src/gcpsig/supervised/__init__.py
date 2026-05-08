@@ -6,11 +6,13 @@ Implements the five pre-registered Phase 3 tests
 - :func:`run_test_a` (Test A) — primary truncated-signature MMD.
 - :func:`run_test_b` (Test B) — level-decomposed MMD with
   max-statistic FWER across signature levels.
+- :func:`run_test_d` (Test D) — window-robustness perturbation
+  analysis: re-runs Test A under 12 boundary perturbations and
+  reports decision-zone consistency.
 
-Test D (window robustness) and Test E (experimenter selection)
-land in subsequent chunks. Test C (signature feature
-classification) is independent of the MMD harness and lands
-last.
+Test E (experimenter selection) lands in the next chunk. Test C
+(signature feature classification) is independent of the MMD
+harness and lands last.
 
 By construction this module **uses event labels** — that is the
 defining boundary between Phase 3 and Phase 4 (anomaly,
@@ -33,12 +35,22 @@ from gcpsig.supervised.test_a import (
     run_test_a,
 )
 from gcpsig.supervised.test_b import TestBResult, run_test_b
+from gcpsig.supervised.test_d import (
+    PERTURBATION_LABELS,
+    DecisionZone,
+    TestDResult,
+    run_test_d,
+)
 
 __all__ = [
     "LOCKED_WINDOW_SIZES_SECONDS",
+    "PERTURBATION_LABELS",
+    "DecisionZone",
     "KernelName",
     "TestAResult",
     "TestBResult",
+    "TestDResult",
     "run_test_a",
     "run_test_b",
+    "run_test_d",
 ]

@@ -482,6 +482,151 @@ the alternative — renaming to `_TestAResult` or
 `PhaseAResult` — would diverge from the pre-registration's
 naming for no benefit.
 
+## 2026-05-09 — Third chunk: Test D (window robustness)
+
+### Scope of this commit
+
+Implement the §6.4 window-robustness perturbation analysis. Test D
+re-runs Test A under 12 systematic boundary perturbations of the
+registered event windows and reports decision-zone consistency.
+
+Files added:
+
+- `src/gcpsig/supervised/test_d.py` — `run_test_d`, `TestDResult`,
+  `_decision_zone`, `PERTURBATION_LABELS`, `DecisionZone`.
+- `tests/supervised/test_test_d.py` — 8 tests including the
+  load-bearing fragility-detection case.
+- `tests/supervised/conftest.py` — `NarrowSignalDayGenerator`
+  test-only generator that injects marginal bias in a narrow
+  per-day band (used by the fragility test).
+
+Files modified:
+
+- `src/gcpsig/paths/window.py` — `Window` dataclass gains an
+  optional `parquet_dir` attribute; `Window.with_start_offset`
+  and `Window.with_duration_scale` perturbation helpers added.
+  `build_window` now sets `parquet_dir`. Hand-constructed
+  Windows (some unit tests) keep `parquet_dir = None` and
+  raise from the perturbation helpers — explicit "this Window
+  doesn't know its archive" rather than silent failure.
+- `src/gcpsig/supervised/test_a.py` — extracted
+  `_run_test_a_unchecked_window_size` so Test D can call Test A
+  with perturbed durations (e.g. 450 s, 1350 s) that lie outside
+  `LOCKED_WINDOW_SIZES_SECONDS`. The public `run_test_a`
+  retains the locked-window-size validation.
+
+### Pre-registration "9 perturbations" off-by-three
+
+Pre-registration §6.4 prose reads "the p-value remains in the same
+decision zone (§7.1) under all 9 perturbations", but the listed
+set of perturbations sums to 12: ``±1, ±5, ±15, ±30 minutes`` (eight
+start shifts) plus ``±25%, ±50%`` (four duration changes). The
+implementation enumerates the listed set literally, which is the
+more conservative reading; the "9" appears to be a counting error
+in the prose. No amendment is required since the explicit listing
+is the binding specification, but flagging here so a future reader
+isn't confused.
+
+### Decision-zone classification deferred effect-size threshold
+
+`_decision_zone(p_value)` classifies by p-value alone. Pre-reg
+§7.1's "clean rejection = p < 0.005 AND effect size > threshold"
+condition awaits the §9.2 effect-size threshold calibration on the
+tuning set. Until that threshold is locked, the implementation
+treats all `p < 0.005` results as `clean_rejection`. This is the
+same simplification Test A makes — see "Decision zones" entry
+above. When §9.2 lands, both Test A and Test D will pick up the
+threshold from `configs/registered.yaml` simultaneously.
+
+### Per-event baseline factory: avoid duplicate paths in pool
+
+`run_test_d`'s contract is that the user supplies a
+`baseline_windows_factory(event_window) -> list[Window]` callable;
+the function calls it once per event per perturbation and
+concatenates the result into the baseline cohort. Discovered in
+testing: a factory that returns the **same** baseline list for
+every event (a tempting closure for unit tests) creates duplicate
+paths in the concatenated pool. With 12 events × 12 baselines per
+factory call, the pool became 144 entries with each unique path
+appearing 12 times — the duplicates broke the i.i.d. assumption
+underlying the permutation test and the harness over-rejected
+under the null (spurious p ≈ 1/(B+1)).
+
+The unit tests now construct factories that return a **unique**
+singleton baseline per event keyed on the event's UTC date. In
+production, §4.5 matching guarantees disjoint per-event baseline
+sets by construction (each event's baselines are sampled from
+different non-event periods on the same archive day) so the bug
+does not arise. Documented here so the Test E unit tests don't
+trip on the same shape.
+
+### Test D fragility-detection synthetic setup
+
+The fragility test exercises the whole point of Test D: a window
+where the signal is **window-fragile** (concentrated in a narrow
+slice of the registered window) should produce decision-zone
+inconsistency under wide perturbations.
+
+Setup:
+
+- **Event archive.** `NarrowSignalDayGenerator(p_offset=0.05,
+  signal_start_second=50000, signal_duration_seconds=100)`.
+  Each day is `Binomial(200, 0.5)` everywhere except seconds
+  ``[50000, 50100)`` which are `Binomial(200, 0.55)`.
+- **Baseline archive.** `BinomialNullGenerator()` — pure null.
+- **Event windows.** 900 s starting at 13:46:40 UTC (= second
+  49600 of each day), one per day for 12 days. Signal at
+  relative seconds [400, 500).
+- **Perturbations** (relative-second locations of signal):
+
+  | Perturbation       | Window seconds | Signal at relative | In window? |
+  |--------------------|----------------|---------------------|------------|
+  | unperturbed        | [49600, 50500) | [400, 500)          | yes        |
+  | start-60s          | [49540, 50440) | [460, 560)          | yes        |
+  | start+60s          | [49660, 50560) | [340, 440)          | yes        |
+  | start-300s         | [49300, 50200) | [700, 800)          | yes        |
+  | start+300s         | [49900, 50800) | [100, 200)          | yes        |
+  | start-900s         | [48700, 49600) | (after window)      | **no**     |
+  | start+900s         | [50500, 51400) | (before window)     | **no**     |
+  | start-1800s        | [47800, 48700) | (after window)      | **no**     |
+  | start+1800s        | [51400, 52300) | (before window)     | **no**     |
+  | duration\*0.5      | [49600, 50050) | [400, 450) partial  | partial    |
+  | duration\*0.75     | [49600, 50275) | [400, 500)          | yes        |
+  | duration\*1.25     | [49600, 50725) | [400, 500)          | yes        |
+  | duration\*1.5      | [49600, 50950) | [400, 500)          | yes        |
+
+Empirical result at depth = 4, c_phi = 0.05, B = 300, seed = 42:
+
+| Perturbation       | T (s) | p-value | Zone               | Consistent? |
+|--------------------|-------|---------|--------------------|-------------|
+| unperturbed        | 900   | 0.0033  | clean_rejection    | —           |
+| start-60s          | 900   | 0.0033  | clean_rejection    | yes         |
+| start+60s          | 900   | 0.0033  | clean_rejection    | yes         |
+| start-300s         | 900   | 0.0033  | clean_rejection    | yes         |
+| start+300s         | 900   | 0.0033  | clean_rejection    | yes         |
+| start-900s         | 900   | 0.0631  | indeterminate      | **no**      |
+| start+900s         | 900   | 0.0332  | marginal           | **no**      |
+| start-1800s        | 900   | 0.7907  | clean_null         | **no**      |
+| start+1800s        | 900   | 0.0797  | indeterminate      | **no**      |
+| duration\*0.5      | 450   | 0.0033  | clean_rejection    | yes         |
+| duration\*0.75     | 675   | 0.0033  | clean_rejection    | yes         |
+| duration\*1.25     | 1125  | 0.0033  | clean_rejection    | yes         |
+| duration\*1.5      | 1350  | 0.0033  | clean_rejection    | yes         |
+
+`is_robust == False`. The four start-shift perturbations whose
+windows lie entirely outside the signal band are exactly the four
+that flip decision zone — Test D correctly identifies the
+fragility, and the duration scales (which preserve `t_start`)
+keep the signal in view and stay consistent.
+
+This is the behaviour pre-registration §6.4 calls for: a
+"genuine signal produces a smooth, slowly-varying curve centred
+on the registered window; sharp sensitivity is flagged as
+window-fragility". The test asserts the literal §6.4 criterion
+(decision-zone-consistency under all 12 perturbations) on a
+synthetic case where the sharp sensitivity is mechanically
+guaranteed.
+
 ### Open questions deferred to a later chunk
 
 - Whether to expose a `streaming` mode (compute MMD² without

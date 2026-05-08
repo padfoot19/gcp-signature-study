@@ -61,6 +61,14 @@ class Window:
     valid_mask
         Boolean array of the same shape; ``True`` where the
         corresponding ``trial_sums`` value is non-null.
+    parquet_dir
+        Directory the window was sliced from. ``None`` for windows
+        constructed by hand from in-memory arrays (e.g. some unit
+        tests). Set by :func:`build_window`. Required by
+        :meth:`with_start_offset` and :meth:`with_duration_scale`,
+        which re-slice the same archive at perturbed bounds — the
+        Test D window-robustness analysis (Phase 3 §6.4) is the
+        only consumer.
     """
 
     t_start: datetime
@@ -68,6 +76,7 @@ class Window:
     egg_ids: tuple[int, ...]
     trial_sums: npt.NDArray[np.float32]
     valid_mask: npt.NDArray[np.bool_]
+    parquet_dir: Path | None = None
 
     def network_path(self) -> npt.NDArray[np.float64]:
         """Construct the network path used by Phases 3 and 4.
@@ -117,6 +126,84 @@ class Window:
             int(egg_id): lead_lag(time_augment(cumsum[:, j], T=t_total))
             for j, egg_id in enumerate(self.egg_ids)
         }
+
+    def with_start_offset(self, offset_seconds: int) -> Window:
+        """Return a new window starting ``offset_seconds`` later.
+
+        The new window has the same duration as ``self`` and is
+        re-sliced from the same parquet archive at
+        ``self.t_start + offset_seconds``. The active-egg set may
+        differ from ``self`` if eggs come online or drop off
+        between the two windows.
+
+        Parameters
+        ----------
+        offset_seconds
+            Signed offset in seconds. Positive shifts the window
+            forward in time; negative shifts it backward. Zero
+            returns a fresh slice equivalent to ``self``.
+
+        Returns
+        -------
+        Window
+            New window built via :func:`build_window` at the
+            shifted start.
+
+        Raises
+        ------
+        ValueError
+            If ``self`` was not built from a parquet archive
+            (``self.parquet_dir is None``) — perturbation requires
+            the original archive to re-slice.
+        """
+        if self.parquet_dir is None:
+            raise ValueError(
+                "Window.with_start_offset requires a parquet-backed window; "
+                "this window was constructed without parquet_dir"
+            )
+        new_start = self.t_start + timedelta(seconds=int(offset_seconds))
+        return build_window(self.parquet_dir, new_start, self.duration_seconds)
+
+    def with_duration_scale(self, scale: float) -> Window:
+        """Return a new window with duration scaled by ``scale``.
+
+        ``t_start`` is preserved; the window's end time changes.
+        The new duration is ``int(round(self.duration_seconds * scale))``
+        and must be strictly positive.
+
+        Parameters
+        ----------
+        scale
+            Positive multiplicative factor. ``scale = 1.0``
+            returns a fresh slice equivalent to ``self``.
+
+        Returns
+        -------
+        Window
+            New window built via :func:`build_window` at the
+            scaled duration.
+
+        Raises
+        ------
+        ValueError
+            If ``scale`` is non-positive, the rounded new
+            duration is non-positive, or ``self`` was not built
+            from a parquet archive.
+        """
+        if self.parquet_dir is None:
+            raise ValueError(
+                "Window.with_duration_scale requires a parquet-backed window; "
+                "this window was constructed without parquet_dir"
+            )
+        if not np.isfinite(scale) or scale <= 0.0:
+            raise ValueError(f"scale must be a positive finite float; got {scale}")
+        new_duration = round(self.duration_seconds * scale)
+        if new_duration <= 0:
+            raise ValueError(
+                f"scaled duration rounds to {new_duration} seconds, which is non-positive; "
+                f"original duration={self.duration_seconds}, scale={scale}"
+            )
+        return build_window(self.parquet_dir, self.t_start, new_duration)
 
 
 def build_window(
@@ -200,6 +287,7 @@ def build_window(
             egg_ids=active_egg_ids,
             trial_sums=trial_sums,
             valid_mask=valid_mask,
+            parquet_dir=parquet_path,
         )
 
     has_value = df.groupby("egg_id")["trial_sum"].apply(lambda s: s.notna().any())
@@ -232,6 +320,7 @@ def build_window(
         egg_ids=active_egg_ids,
         trial_sums=trial_sums,
         valid_mask=valid_mask,
+        parquet_dir=parquet_path,
     )
 
 
