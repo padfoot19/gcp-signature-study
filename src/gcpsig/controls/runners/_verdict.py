@@ -1,0 +1,201 @@
+"""Verdict-file writer for Phase 6 / §9 calibration runners.
+
+A *verdict file* is a JSON document committed to git alongside
+``configs/registered.yaml`` at OSF lock-in. It records, for each
+control / calibration step that gated the lock-in:
+
+* which step the verdict belongs to (``control_id``, matching the
+  pre-registration section number, e.g. ``"§9.3"``);
+* when the calibration was run (UTC ISO-8601 timestamp);
+* the project's git commit hash at that moment, so the evidence is
+  pinned to a specific source-tree state;
+* the runner's structured result (a frozen dataclass instance, expanded
+  via :func:`dataclasses.asdict`);
+* a free-text ``notes`` field for human-readable context (why this run,
+  what was unusual, what the operator was checking).
+
+Two structural guarantees keep the audit trail honest:
+
+1. The writer refuses to overwrite an existing file unless the caller
+   passes ``allow_overwrite=True``. The CLI for these runners will only
+   set the flag in response to an explicit ``--rerun`` argument.
+2. The verdict file's path is intended to be committed to git
+   (``results/calibration/...``). Any re-run after main-set data has
+   been seen therefore produces a visible git diff in the verdict file,
+   making silent recalibration structurally difficult rather than only
+   discouraged.
+
+See ``docs/pre_registration.md`` §10 (contingencies for calibration
+failure) and §11 (reproducibility / commit-hash recording).
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from dataclasses import asdict, dataclass, is_dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Final
+
+#: Schema version for the verdict JSON envelope. Bumped on any
+#: breaking change to the on-disk format.
+VERDICT_SCHEMA_VERSION: Final[str] = "1"
+
+#: Sentinel value written when the git commit hash cannot be resolved
+#: (e.g. git unavailable, or the runner was exercised outside a repo
+#: in a test fixture). A real OSF lock-in run must never produce this;
+#: the CLI in the next chunk will refuse to lock with this sentinel.
+GIT_COMMIT_UNAVAILABLE: Final[str] = "unknown"
+
+#: Set of top-level keys every verdict JSON document must contain. The
+#: tests assert this verbatim so the on-disk contract is a single
+#: source of truth.
+REQUIRED_VERDICT_FIELDS: Final[frozenset[str]] = frozenset(
+    {
+        "schema_version",
+        "control_id",
+        "timestamp",
+        "git_commit",
+        "notes",
+        "result",
+    }
+)
+
+
+@dataclass(frozen=True)
+class VerdictPayload:
+    """In-memory representation of one verdict JSON document.
+
+    The on-disk JSON is ``{schema_version, control_id, timestamp,
+    git_commit, notes, result}`` where ``result`` is the runner's
+    structured result expanded via :func:`dataclasses.asdict`. This
+    dataclass mirrors that envelope so tests can round-trip without
+    re-parsing JSON.
+    """
+
+    schema_version: str
+    control_id: str
+    timestamp: str
+    git_commit: str
+    notes: str
+    result: dict[str, Any]
+
+
+def write_verdict(
+    result: Any,
+    path: Path,
+    *,
+    control_id: str,
+    notes: str = "",
+    allow_overwrite: bool = False,
+    git_commit: str | None = None,
+    timestamp: datetime | None = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Write ``result`` as a verdict JSON file at ``path``.
+
+    Parameters
+    ----------
+    result
+        A dataclass instance (typically the runner's ``*Result``
+        bundle). Serialised via :func:`dataclasses.asdict`. Must be a
+        dataclass — non-dataclass inputs are rejected so future
+        readers can rely on the on-disk shape.
+    path
+        Destination file path. Parent directory must exist.
+    control_id
+        Pre-registration section identifier the verdict belongs to
+        (e.g. ``"§9.3"``). Free-form string; recorded verbatim.
+    notes
+        Free-text human-readable context. Optional.
+    allow_overwrite
+        If ``False`` (default) and ``path`` already exists, raises
+        :class:`FileExistsError`. The CLI wraps this flag in a
+        ``--rerun`` argument so the operator opts in explicitly.
+    git_commit
+        Optional override for the project's git commit hash. If
+        ``None``, the function runs ``git rev-parse HEAD`` at
+        ``repo_root`` (or the file's directory) and records the
+        output. Tests inject a deterministic value through this
+        parameter.
+    timestamp
+        Optional override for the recorded timestamp. If ``None``,
+        the current UTC time is recorded. Tests inject a fixed value
+        through this parameter.
+    repo_root
+        Optional directory in which to run ``git rev-parse HEAD``.
+        Defaults to the file's parent directory.
+
+    Returns
+    -------
+    VerdictPayload
+        The on-disk payload, also returned so the caller can log or
+        re-check it without re-reading the file.
+
+    Raises
+    ------
+    TypeError
+        If ``result`` is not a dataclass instance.
+    FileExistsError
+        If ``path`` exists and ``allow_overwrite`` is ``False``.
+    FileNotFoundError
+        If ``path``'s parent directory does not exist.
+    """
+    if not is_dataclass(result) or isinstance(result, type):
+        raise TypeError(f"result must be a dataclass instance; got {type(result).__name__}")
+    path = Path(path)
+    if not path.parent.exists():
+        raise FileNotFoundError(f"verdict file's parent directory does not exist: {path.parent}")
+    if path.exists() and not allow_overwrite:
+        raise FileExistsError(
+            f"verdict file already exists at {path}; pass allow_overwrite=True "
+            "(CLI: --rerun) to replace it. The existing file is committed to "
+            "git so a deliberate re-run will produce a visible diff."
+        )
+
+    ts = timestamp if timestamp is not None else datetime.now(tz=timezone.utc)
+    if ts.tzinfo is None:
+        raise ValueError("timestamp must be timezone-aware")
+    timestamp_str = ts.astimezone(timezone.utc).isoformat()
+
+    if git_commit is None:
+        resolved_root = repo_root if repo_root is not None else path.parent
+        git_commit = _resolve_git_commit(resolved_root)
+
+    payload = VerdictPayload(
+        schema_version=VERDICT_SCHEMA_VERSION,
+        control_id=str(control_id),
+        timestamp=timestamp_str,
+        git_commit=str(git_commit),
+        notes=str(notes),
+        result=asdict(result),
+    )
+    path.write_text(json.dumps(asdict(payload), indent=2, sort_keys=True) + "\n")
+    return payload
+
+
+def _resolve_git_commit(repo_root: Path) -> str:
+    """Return the HEAD commit hash of the repo containing ``repo_root``.
+
+    Returns :data:`GIT_COMMIT_UNAVAILABLE` if git is not installed, the
+    directory is not inside a repo, or the call times out. The runner's
+    public API never raises on a git failure — the verdict file is the
+    audit artefact and must always be writable; the lock-in CLI is
+    responsible for refusing to lock when the sentinel is present.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+    except (
+        subprocess.CalledProcessError,
+        FileNotFoundError,
+        subprocess.TimeoutExpired,
+    ):
+        return GIT_COMMIT_UNAVAILABLE
+    return completed.stdout.strip() or GIT_COMMIT_UNAVAILABLE

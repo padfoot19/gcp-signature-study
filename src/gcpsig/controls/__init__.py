@@ -1,9 +1,10 @@
-"""Phase 6 controls: synthetic-data generators and calibration utilities.
+"""Phase 6 controls: synthetic-data generators, calibration utilities, runners.
 
-The four control runners (pseudorandom, shuffled-event, synthetic-injection,
-XOR-ablation) themselves are deferred until Phase 3 Test A and Test B exist;
-the substrate they will consume — generators and calibration primitives —
-lives here today.
+Substrate (generators + primitives) lives here today. End-to-end runners
+that compose them into a single calibration step (e.g. §9.3 block-length
+selection) live under :mod:`gcpsig.controls.runners`; the four §6.8
+control runners proper are still deferred until Phase 3 Test A / Test B
+have landed.
 """
 
 from gcpsig.controls.calibration_utils import (
@@ -12,6 +13,12 @@ from gcpsig.controls.calibration_utils import (
     autocorrelation_block_length,
     ks_uniformity_test,
     power_curve,
+)
+from gcpsig.controls.runners import (
+    BlockLengthResult,
+    VerdictPayload,
+    calibrate_block_length,
+    write_verdict,
 )
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -26,6 +33,7 @@ from gcpsig.controls.synthetic import (
 
 __all__ = [
     "BinomialNullGenerator",
+    "BlockLengthResult",
     "EmittedArchive",
     "EmittedYear",
     "KSResult",
@@ -35,7 +43,10 @@ __all__ = [
     "PseudoArchiveEmitter",
     "TemporalCorrelationGenerator",
     "TrialSumGenerator",
+    "VerdictPayload",
     "autocorrelation_block_length",
+    "calibrate_block_length",
     "ks_uniformity_test",
     "power_curve",
+    "write_verdict",
 ]

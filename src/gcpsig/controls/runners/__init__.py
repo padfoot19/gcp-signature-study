@@ -1,0 +1,40 @@
+"""Phase 6 control runners (§6.8) and calibration runners (§9).
+
+Each runner is a thin layer above the substrate-and-utility primitives
+in :mod:`gcpsig.controls.synthetic` and
+:mod:`gcpsig.controls.calibration_utils`: it composes them into a single
+end-to-end calibration step whose output is a structured result that can
+be written to a verdict file (see :mod:`gcpsig.controls.runners._verdict`)
+and committed alongside ``configs/registered.yaml`` at OSF lock-in.
+
+This subpackage will hold:
+
+* :mod:`block_length` — §9.3 block-bootstrap block-length calibration
+  (present in this chunk).
+* the joint §9.1 / §9.2 / §6.8.3 power-sweep runner (next chunk).
+* the §6.8.1 / §6.8.2 K–S uniformity runners.
+* the §6.8.4 XOR-ablation runner.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8 (Phase 6 controls), §9 (calibration
+  steps), §10 (contingencies for calibration failure).
+"""
+
+from gcpsig.controls.runners._verdict import (
+    VERDICT_SCHEMA_VERSION,
+    VerdictPayload,
+    write_verdict,
+)
+from gcpsig.controls.runners.block_length import (
+    BlockLengthResult,
+    calibrate_block_length,
+)
+
+__all__ = [
+    "VERDICT_SCHEMA_VERSION",
+    "BlockLengthResult",
+    "VerdictPayload",
+    "calibrate_block_length",
+    "write_verdict",
+]
