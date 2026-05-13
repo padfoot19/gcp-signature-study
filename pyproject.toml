@@ -221,9 +221,11 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 # Supervised tests use uppercase X, Y, K, B (sample sets, kernel
 # matrices, permutation count) and T_seconds (window duration in
 # seconds — uppercase T from pre-reg §5.3 / Appendix A). Same
-# rationale as the mmd subpackage.
-"src/gcpsig/supervised/**" = ["N803", "N806"]
-"tests/supervised/**" = ["N803", "N806"]
+# rationale as the mmd subpackage. N815 covers dataclass fields
+# whose names carry the same uppercase math letters (e.g.
+# ``B_bootstrap``).
+"src/gcpsig/supervised/**" = ["N803", "N806", "N815"]
+"tests/supervised/**" = ["N803", "N806", "N815"]
 
 [tool.ruff.format]
 quote-style = "double"

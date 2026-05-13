@@ -41,16 +41,30 @@ from gcpsig.supervised.test_d import (
     TestDResult,
     run_test_d,
 )
+from gcpsig.supervised.test_e import (
+    POWER_ALPHA,
+    POWER_THRESHOLD,
+    TestEEventInput,
+    TestEInterpretation,
+    TestEResult,
+    run_test_e,
+)
 
 __all__ = [
     "LOCKED_WINDOW_SIZES_SECONDS",
     "PERTURBATION_LABELS",
+    "POWER_ALPHA",
+    "POWER_THRESHOLD",
     "DecisionZone",
     "KernelName",
     "TestAResult",
     "TestBResult",
     "TestDResult",
+    "TestEEventInput",
+    "TestEInterpretation",
+    "TestEResult",
     "run_test_a",
     "run_test_b",
     "run_test_d",
+    "run_test_e",
 ]
