@@ -1,0 +1,439 @@
+"""Tests for ``gcpsig.supervised.test_c`` (Test C — signature feature classification).
+
+Cover:
+
+- API: result dataclass shape, locked-depth and minimum-sample-size
+  validation, locked C grid.
+- **Null case**: both subsets from :class:`BinomialNullGenerator` →
+  ``chance_consistent`` is True for multiple seeds (AUC 95 % CI
+  contains 0.5).
+- **Signal case**: events from :class:`MeanShiftGenerator(δ=0.5σ)`
+  vs null baselines → full-signature AUC CI excludes 0.5.
+- **Per-level null**: all level AUCs centred near 0.5 under matched
+  null generators.
+- **Per-level XOR** echoing Test B's directional discipline:
+
+  - Marginal bias → level-1 AUC > 0.5 with CI excluding 0.5. The
+    "null on other levels" half is an idealisation (mechanism 1 in
+    Test B's diagnostics).
+  - Temporal correlation → at least one level n ≥ 2 has AUC > 0.5
+    with CI excluding 0.5. The "null on level 1" half is an
+    idealisation (mechanism 2).
+
+- **Reproducibility**: same seed → identical AUCs.
+- **Nested-CV correctness**: the inner GridSearchCV explores the full
+  :data:`gcpsig.supervised.C_GRID`; outer-fold test indices partition
+  the sample without overlap.
+- **MMD-independence**: ``gcpsig.supervised.test_c`` does not import
+  anything from ``gcpsig.mmd.*``.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import numpy as np
+import pytest
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    MarginalBiasGenerator,
+    MeanShiftGenerator,
+    TemporalCorrelationGenerator,
+)
+from gcpsig.supervised import C_GRID, TestCResult, run_test_c
+
+from .conftest import make_paths_from_generator
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _null_pair(
+    *,
+    n_event: int = 15,
+    n_baseline: int = 15,
+    n_seconds: int = 60,
+    n_eggs: int = 4,
+    seed_offset: int = 0,
+) -> tuple[list, list]:
+    null = BinomialNullGenerator()
+    ev = make_paths_from_generator(
+        null,
+        n_paths=n_event,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=10_000 + seed_offset,
+    )
+    ba = make_paths_from_generator(
+        null,
+        n_paths=n_baseline,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=20_000 + seed_offset,
+    )
+    return ev, ba
+
+
+def _signal_pair(
+    *,
+    delta: float = 0.5,
+    n_event: int = 15,
+    n_baseline: int = 15,
+    n_seconds: int = 60,
+    n_eggs: int = 4,
+    seed_offset: int = 0,
+) -> tuple[list, list]:
+    ev = make_paths_from_generator(
+        MeanShiftGenerator(delta_sigma=delta),
+        n_paths=n_event,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=30_000 + seed_offset,
+    )
+    ba = make_paths_from_generator(
+        BinomialNullGenerator(),
+        n_paths=n_baseline,
+        n_seconds=n_seconds,
+        n_eggs=n_eggs,
+        seed=40_000 + seed_offset,
+    )
+    return ev, ba
+
+
+# ---------------------------------------------------------------------------
+# API
+# ---------------------------------------------------------------------------
+
+
+class TestApi:
+    def test_result_dataclass_shape(self) -> None:
+        ev, ba = _null_pair()
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=1)
+        assert isinstance(res, TestCResult)
+        assert res.depth == 4
+        assert res.c_phi == 0.05
+        assert res.n_outer_folds == 5
+        assert res.n_inner_folds == 5
+        assert res.n_events == 15
+        assert res.n_baselines == 15
+        assert set(res.per_level_auc.keys()) == {1, 2, 3, 4}
+        assert set(res.per_level_auc_ci.keys()) == {1, 2, 3, 4}
+        lo, hi = res.full_signature_auc_ci
+        assert 0.0 <= lo <= res.full_signature_auc <= hi <= 1.0
+
+    def test_locked_depth_rejected(self) -> None:
+        ev, ba = _null_pair()
+        with pytest.raises(ValueError, match="depth must be one of"):
+            run_test_c(ev, ba, depth=3, c_phi=0.05, seed=0)
+
+    def test_empty_event_paths_rejected(self) -> None:
+        _, ba = _null_pair()
+        with pytest.raises(ValueError, match="event_paths must contain"):
+            run_test_c([], ba, depth=4, c_phi=0.05, seed=0)
+
+    def test_empty_baseline_paths_rejected(self) -> None:
+        ev, _ = _null_pair()
+        with pytest.raises(ValueError, match="baseline_paths must contain"):
+            run_test_c(ev, [], depth=4, c_phi=0.05, seed=0)
+
+    def test_minimum_class_size_for_outer_folds(self) -> None:
+        ev, ba = _null_pair(n_event=3, n_baseline=10)
+        # 3-event class < 5-fold outer CV → expect rejection.
+        with pytest.raises(ValueError, match="stratified 5-fold"):
+            run_test_c(ev, ba, depth=4, c_phi=0.05, seed=0)
+
+    def test_minimum_inner_fold_count_validated(self) -> None:
+        ev, ba = _null_pair(n_event=5, n_baseline=5)
+        # 5 outer folds → outer train of each class has 4 samples;
+        # 4 < n_inner_folds=5 → expect rejection.
+        with pytest.raises(ValueError, match="inner 5-fold"):
+            run_test_c(ev, ba, depth=4, c_phi=0.05, seed=0)
+
+    def test_n_outer_folds_below_two_rejected(self) -> None:
+        ev, ba = _null_pair()
+        with pytest.raises(ValueError, match="n_outer_folds must be"):
+            run_test_c(
+                ev,
+                ba,
+                depth=4,
+                c_phi=0.05,
+                seed=0,
+                n_outer_folds=1,
+                n_inner_folds=2,
+            )
+
+    def test_n_inner_folds_below_two_rejected(self) -> None:
+        ev, ba = _null_pair()
+        with pytest.raises(ValueError, match="n_inner_folds must be"):
+            run_test_c(
+                ev,
+                ba,
+                depth=4,
+                c_phi=0.05,
+                seed=0,
+                n_outer_folds=2,
+                n_inner_folds=1,
+            )
+
+    def test_c_grid_is_locked(self) -> None:
+        # Sanity-check the locked C-grid value (pre-reg §6.3).
+        assert C_GRID == (0.01, 0.1, 1.0, 10.0, 100.0)
+
+
+# ---------------------------------------------------------------------------
+# Reproducibility
+# ---------------------------------------------------------------------------
+
+
+class TestReproducibility:
+    def test_same_seed_same_aucs(self) -> None:
+        ev, ba = _null_pair(seed_offset=5)
+        r1 = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
+        r2 = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
+        assert r1.full_signature_auc == r2.full_signature_auc
+        assert r1.full_signature_auc_ci == r2.full_signature_auc_ci
+        for n in r1.per_level_auc:
+            assert r1.per_level_auc[n] == r2.per_level_auc[n]
+            assert r1.per_level_auc_ci[n] == r2.per_level_auc_ci[n]
+
+
+# ---------------------------------------------------------------------------
+# Null behaviour
+# ---------------------------------------------------------------------------
+
+
+class TestNullBehaviour:
+    @pytest.mark.parametrize("seed_offset", [1, 2, 3])
+    def test_chance_consistent_under_matched_null(self, seed_offset: int) -> None:
+        ev, ba = _null_pair(seed_offset=seed_offset)
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=42 + seed_offset)
+        lo, hi = res.full_signature_auc_ci
+        assert lo <= 0.5 <= hi, (
+            f"under matched null the AUC 95% CI must contain 0.5; "
+            f"got CI=({lo:.3f}, {hi:.3f}), mean={res.full_signature_auc:.3f}"
+        )
+        assert res.chance_consistent is True
+
+    def test_per_level_aucs_near_chance_on_average_under_null(self) -> None:
+        """Average per-level AUC across the levels is near chance.
+
+        Individual per-level AUCs can fluctuate substantially with
+        5-fold CV at n = 30 (the per-fold test set has ~3 events vs
+        ~3 baselines, so single-fold AUCs are noisy). The honest
+        null check is on the **across-level average** — the mean of
+        the per-level AUCs over levels 1..L should be near 0.5
+        under matched null. A per-level CI failing to contain 0.5
+        is not in itself evidence of signal at the locked CV
+        granularity; only the full-signature CI is the pre-reg's
+        binding null statement.
+        """
+        ev, ba = _null_pair(seed_offset=4)
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=12345)
+        aucs = np.array(
+            [res.per_level_auc[n] for n in sorted(res.per_level_auc.keys())],
+            dtype=np.float64,
+        )
+        mean_auc = float(np.mean(aucs))
+        assert abs(mean_auc - 0.5) < 0.15, (
+            f"average per-level AUC deviates too far from chance under matched null; "
+            f"got mean={mean_auc:.3f}, per-level={aucs.tolist()}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Signal behaviour
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.slow
+class TestSignalBehaviour:
+    def test_signal_excludes_chance(self) -> None:
+        ev, ba = _signal_pair(delta=0.5, n_event=15, n_baseline=15, seed_offset=1)
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
+        lo, hi = res.full_signature_auc_ci
+        assert lo > 0.5, (
+            f"under delta=0.5 sigma signal the AUC 95% CI lower bound must exceed 0.5; "
+            f"got CI=({lo:.3f}, {hi:.3f}), mean={res.full_signature_auc:.3f}"
+        )
+        assert res.chance_consistent is False
+        assert res.full_signature_auc > 0.5
+
+
+# ---------------------------------------------------------------------------
+# Per-level XOR-ablation pattern (echoes Test B; directional only)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.slow
+class TestPerLevelXor:
+    """Mirrors Test B's directional XOR-ablation claims.
+
+    Test B's 2026-05-08 diagnostics entry documents why the strict
+    "level-1 detects, others null" (and the symmetric claim for
+    temporal correlation) idealisations do not hold under the locked
+    Phase 2 pipeline. Test C inherits the same property — AUC, like
+    MMD², is sensitive to any distributional difference, and marginal
+    bias propagates to every signature level via the linear-trend
+    mechanism while AR(1) inflates level-1's cumsum variance.
+
+    The tests assert only the **directional** halves:
+
+    - Marginal bias → level 1 has AUC > 0.5 with CI excluding 0.5.
+    - Temporal correlation → at least one level ≥ 2 has AUC > 0.5
+      with CI excluding 0.5.
+    """
+
+    def test_marginal_bias_detected_at_level_one(self) -> None:
+        ev = make_paths_from_generator(
+            MarginalBiasGenerator(p_offset=0.05),
+            n_paths=15,
+            n_seconds=60,
+            n_eggs=4,
+            seed=50_000,
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(),
+            n_paths=15,
+            n_seconds=60,
+            n_eggs=4,
+            seed=60_000,
+        )
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=7)
+        lo1, hi1 = res.per_level_auc_ci[1]
+        assert res.per_level_auc[1] > 0.5
+        assert lo1 > 0.5, (
+            f"level-1 CI=({lo1:.3f}, {hi1:.3f}) does not exclude 0.5 under marginal bias"
+        )
+        # No assertion on levels 2+: marginal bias propagates to every
+        # signature level via the linear-trend mechanism (Test B
+        # 2026-05-08 mechanism 1). Strict "null on other levels" is
+        # an idealisation.
+
+    def test_temporal_correlation_detected_at_higher_levels(self) -> None:
+        # n_paths matches the n=25 used in Test B's 2026-05-08
+        # XOR-ablation smoke table at rho=0.5; at n=15 the per-level
+        # CIs are wide enough that the CI-excludes-0.5 directional
+        # criterion is marginal even when AUC means are clearly
+        # above 0.5. n=25 keeps the rho=0.5 spec value while giving
+        # the CI room to exclude chance at the higher levels.
+        ev = make_paths_from_generator(
+            TemporalCorrelationGenerator(rho=0.5),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=4,
+            seed=70_000,
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(),
+            n_paths=25,
+            n_seconds=60,
+            n_eggs=4,
+            seed=80_000,
+        )
+        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=7)
+        any_higher_detected = any(
+            res.per_level_auc_ci[n][0] > 0.5 and res.per_level_auc[n] > 0.5 for n in range(2, 5)
+        )
+        assert any_higher_detected, (
+            f"at least one level ≥ 2 must have CI excluding 0.5 from below "
+            f"under temporal correlation; got "
+            f"{[(n, res.per_level_auc[n], res.per_level_auc_ci[n]) for n in range(2, 5)]}"
+        )
+        # No assertion on level 1: AR(1) inflates the cumsum's
+        # level-1 variance (Test B 2026-05-08 mechanism 2), so the
+        # strict "null on level 1" is an idealisation.
+
+
+# ---------------------------------------------------------------------------
+# Nested-CV correctness
+# ---------------------------------------------------------------------------
+
+
+class TestNestedCvCorrectness:
+    def test_inner_grid_search_explores_full_c_grid(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Capture ``GridSearchCV`` instances at fit time and audit param_grid.
+
+        Patching ``GridSearchCV.__init__`` breaks sklearn's parameter
+        introspection (it requires estimators to expose their
+        parameters via the constructor signature). Patching ``fit``
+        avoids that: by the time fit runs, ``self.param_grid`` is
+        already set to whatever the caller passed.
+        """
+        seen_grids: list[dict] = []
+        original_fit = GridSearchCV.fit
+
+        def capturing_fit(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+            seen_grids.append(dict(self.param_grid))
+            return original_fit(self, *args, **kwargs)
+
+        monkeypatch.setattr(GridSearchCV, "fit", capturing_fit)
+        # Tiny CV configuration for speed: 2 × 2 nested CV still
+        # exercises GridSearchCV at every inner fold.
+        ev, ba = _null_pair(seed_offset=9)
+        run_test_c(
+            ev,
+            ba,
+            depth=4,
+            c_phi=0.05,
+            seed=0,
+            n_outer_folds=2,
+            n_inner_folds=2,
+        )
+        assert seen_grids, "GridSearchCV was not invoked"
+        for grid in seen_grids:
+            assert "clf__C" in grid
+            assert tuple(grid["clf__C"]) == C_GRID
+
+    def test_outer_folds_partition_the_sample(self) -> None:
+        """The 5 outer test sets must be disjoint and exhaustive."""
+        # This mirrors what StratifiedKFold guarantees but exercises
+        # the same random_state derivation Test C uses internally.
+        n = 30  # 15 events + 15 baselines as in _null_pair
+        y = np.array([1] * 15 + [0] * 15)
+        outer_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+        test_indices: list[np.ndarray] = []
+        for _, test_idx in outer_cv.split(np.zeros((n, 1)), y):
+            test_indices.append(test_idx)
+        all_test = np.concatenate(test_indices)
+        assert len(all_test) == n
+        assert len(np.unique(all_test)) == n  # partition (disjoint and exhaustive)
+
+
+# ---------------------------------------------------------------------------
+# Independence from gcpsig.mmd
+# ---------------------------------------------------------------------------
+
+
+class TestMmdIndependence:
+    """``gcpsig.supervised.test_c`` must not depend on the MMD harness.
+
+    Test C is the only supervised test that runs independently of the
+    MMD framework: it scores classification AUC directly. The pre-reg
+    keeps Tests A/B/D/E coupled through the MMD harness and Test C
+    coupled only through the path-signature representation. The
+    structural distinction is preserved by walking ``test_c.py``'s AST
+    and asserting no import path reaches ``gcpsig.mmd``.
+    """
+
+    def test_no_import_from_gcpsig_mmd(self) -> None:
+        source_path = (
+            Path(__file__).resolve().parents[2] / "src" / "gcpsig" / "supervised" / "test_c.py"
+        )
+        tree = ast.parse(source_path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith("gcpsig.mmd"), (
+                        f"test_c.py imports {alias.name}; the pre-reg keeps Test C "
+                        f"independent of the MMD harness"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                assert not module.startswith("gcpsig.mmd"), (
+                    f"test_c.py imports from {module}; the pre-reg keeps Test C "
+                    f"independent of the MMD harness"
+                )

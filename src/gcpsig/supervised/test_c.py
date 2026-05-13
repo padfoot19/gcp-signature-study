@@ -1,0 +1,428 @@
+"""Test C — signature feature classification.
+
+Implements ``docs/pre_registration.md`` §6.3: φ-weighted truncated
+signatures are used as features for L2-regularised logistic regression
+under nested 5 × 5 cross-validation; performance is reported as AUC
+with a 95 % CI for the full-signature run and a per-level AUC vector
+indexed by ``n ∈ {1, …, depth}``.
+
+Pipeline (per pre-registration §6.3)
+------------------------------------
+1. For each path compute the φ-weighted truncated signature
+   ``S^{≤L}_φ`` via :func:`gcpsig.paths.signature.phi_scaled_signature`.
+2. Stack into a feature matrix ``X ∈ R^{N × D}`` with labels
+   ``y ∈ {0, 1}^N`` (1 = event, 0 = baseline).
+3. Run **nested cross-validation**:
+
+   - **Outer loop** — 5-fold stratified CV. Each fold's test set
+     produces a fold-level AUC.
+   - **Inner loop** — 5-fold stratified CV on the outer training set,
+     selecting the L2 strength ``C`` from the locked grid
+     ``{0.01, 0.1, 1.0, 10.0, 100.0}`` (one decade per step, five
+     values) by inner-AUC.
+
+4. **Headline AUC = mean of per-fold AUCs**; **95 % CI** via
+   ``mean ± t(0.975, K − 1) · sd / √K`` over the K outer folds.
+   The per-fold dispersion captures the between-fold variability the
+   nested-CV is designed to estimate. Other CI constructions
+   (DeLong's parametric, bootstrap on pooled predictions) are
+   reasonable alternatives — see ``docs/phase3_diagnostics.md`` for
+   why the per-fold t-CI was chosen.
+
+5. Repeat the same nested-CV on **per-level signatures**: for each
+   ``n ∈ {1, …, depth}`` slice the per-path signature_levels output
+   to the level-n block and run nested CV on that subspace.
+
+Independence from the MMD harness
+---------------------------------
+Test C does not import anything from ``gcpsig.mmd``. The feature
+construction depends on ``gcpsig.paths.signature`` and the inference
+runs entirely through ``scikit-learn`` (logistic regression, stratified
+K-fold, grid search, ROC-AUC). The module-level import graph is
+audited by a unit test (``tests/supervised/test_test_c.py``
+``TestMmdIndependence``).
+
+References
+----------
+- ``docs/pre_registration.md`` §6.3 (Test C specification),
+  §7.4 (decision criteria); Appendix A (locked depth ``L* = 5``).
+- ``docs/phase3_diagnostics.md`` (AUC-CI choice, C-grid rationale,
+  per-level XOR caveats echoing Test B).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+from scipy import stats
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+from gcpsig.paths.signature import (
+    LOCKED_DEPTHS,
+    phi_scaled_signature,
+    signature_levels,
+)
+
+#: Locked L2 regularisation grid per ``docs/pre_registration.md``
+#: §6.3 (one decade per step, five values). The inner-loop GridSearchCV
+#: selects from this grid; the choice is locked because the grid
+#: density is a hyperparameter that would otherwise be amenable to
+#: post-hoc tuning.
+C_GRID: Final[tuple[float, ...]] = (0.01, 0.1, 1.0, 10.0, 100.0)
+
+
+@dataclass(frozen=True)
+class TestCResult:
+    """Result bundle from :func:`run_test_c`.
+
+    Marked ``__test__ = False`` so pytest does not collect this
+    dataclass as a test class (the ``Test*`` name shadows pytest's
+    default discovery pattern, by intent — matching the pre-reg's
+    "Test C" naming literally).
+
+    Attributes
+    ----------
+    full_signature_auc
+        Mean AUC across the ``n_outer_folds`` outer folds, computed on
+        the full ``S^{≤L}_φ`` feature space.
+    full_signature_auc_ci
+        Two-sided 95 % CI on ``full_signature_auc`` via
+        ``mean ± t(0.975, K − 1) · sd / √K`` (Student t with
+        ``K = n_outer_folds`` degrees of freedom).
+    per_level_auc
+        ``{n: mean_auc}`` for each level ``n ∈ {1, …, depth}``,
+        computed on level-n features only.
+    per_level_auc_ci
+        ``{n: (lo, hi)}`` for each level, same CI procedure as the
+        full-signature run.
+    chance_consistent
+        ``True`` iff ``0.5 ∈ full_signature_auc_ci`` — the pre-reg
+        §6.3 decision criterion for evidence consistent with H₀ˢᵘᵖ.
+    n_events, n_baselines
+        Counts of the two classes in the input.
+    depth
+        Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
+    c_phi
+        φ-scaling parameter (multiplies level-n features by ``c^n``).
+    n_outer_folds, n_inner_folds
+        Stratified-K-fold counts at each loop. Pre-reg §6.3 locks
+        them to ``5 × 5``; the parameters are exposed so unit tests
+        can shrink the CV grid where appropriate.
+    """
+
+    full_signature_auc: float
+    full_signature_auc_ci: tuple[float, float]
+    per_level_auc: dict[int, float]
+    per_level_auc_ci: dict[int, tuple[float, float]]
+    chance_consistent: bool
+    n_events: int
+    n_baselines: int
+    depth: int
+    c_phi: float
+    n_outer_folds: int
+    n_inner_folds: int
+
+    __test__ = False
+
+
+def _stack_phi_signatures(
+    paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    c_phi: float,
+) -> npt.NDArray[np.float64]:
+    """Stack φ-weighted truncated signatures into a feature matrix.
+
+    The same stacking primitive used by Test A; duplicated here so
+    Test C does not import from ``gcpsig.supervised.test_a`` (which
+    would re-introduce an indirect dependency on the MMD harness
+    through Test A's transitive imports).
+    """
+    if not paths:
+        raise ValueError("paths must contain at least one path")
+    feats = [phi_scaled_signature(p, depth, c_phi) for p in paths]
+    lengths = {f.shape[0] for f in feats}
+    if len(lengths) != 1:
+        raise ValueError(
+            f"all paths must share channel dimension; got signature lengths {sorted(lengths)}"
+        )
+    return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
+
+
+def _stack_level_signatures(
+    paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    c_phi: float,
+) -> dict[int, npt.NDArray[np.float64]]:
+    """Stack φ-weighted per-level signatures, returning one matrix per level.
+
+    Returns ``{n: X_n}`` where ``X_n`` has shape ``(n_paths, d^n)``
+    and each row is the level-n block of that path's
+    ``S^{≤depth}_φ``. The φ weight ``c^n`` is applied at the level
+    block (consistent with :func:`phi_scaled_signature`).
+    """
+    if not paths:
+        raise ValueError("paths must contain at least one path")
+    per_path_levels = [signature_levels(p, depth) for p in paths]
+    out: dict[int, npt.NDArray[np.float64]] = {}
+    for n in range(1, depth + 1):
+        weight = float(c_phi) ** n
+        rows = [levels[n - 1] * weight for levels in per_path_levels]
+        lengths = {r.shape[0] for r in rows}
+        if len(lengths) != 1:
+            raise ValueError(
+                f"level-{n} signature lengths inconsistent across paths: got {sorted(lengths)}"
+            )
+        out[n] = np.asarray(np.vstack([r[None, :] for r in rows]), dtype=np.float64)
+    return out
+
+
+def _per_fold_auc_via_nested_cv(
+    X: npt.NDArray[np.float64],
+    y: npt.NDArray[np.int_],
+    *,
+    n_outer_folds: int,
+    n_inner_folds: int,
+    seed: int,
+) -> npt.NDArray[np.float64]:
+    """Run nested 5×5 CV and return the per-outer-fold AUC array.
+
+    Both loops are ``StratifiedKFold(shuffle=True, random_state=…)``
+    so the split sequence is fully determined by ``seed``. The inner
+    loop is a ``GridSearchCV`` over :data:`C_GRID` scored by
+    ``roc_auc``; the outer loop scores the inner-loop's best estimator
+    on the held-out test fold with :func:`roc_auc_score`.
+
+    Inside the pipeline a ``StandardScaler`` is fit on the inner /
+    outer training fold and applied to the corresponding test fold —
+    this is the standard guard against scale leakage in CV.
+    """
+    outer_cv = StratifiedKFold(
+        n_splits=n_outer_folds,
+        shuffle=True,
+        random_state=seed,
+    )
+    fold_aucs: list[float] = []
+    for fold_index, (train_idx, test_idx) in enumerate(outer_cv.split(X, y)):
+        X_tr, X_te = X[train_idx], X[test_idx]
+        y_tr, y_te = y[train_idx], y[test_idx]
+
+        # Inner stratified CV: derive a deterministic child seed per
+        # outer fold so the inner partition order does not depend on
+        # outer-fold iteration order.
+        inner_cv = StratifiedKFold(
+            n_splits=n_inner_folds,
+            shuffle=True,
+            random_state=seed + 1 + fold_index,
+        )
+        pipeline = Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                # L2 is the LogisticRegression default penalty in
+                # scikit-learn ≥ 1.3; explicitly setting penalty="l2"
+                # triggers a FutureWarning in sklearn 1.8+. Leaving
+                # the default gives the same L2-regularised
+                # logistic regression on every supported sklearn.
+                (
+                    "clf",
+                    LogisticRegression(
+                        solver="lbfgs",
+                        max_iter=1000,
+                    ),
+                ),
+            ]
+        )
+        grid = GridSearchCV(
+            pipeline,
+            param_grid={"clf__C": list(C_GRID)},
+            cv=inner_cv,
+            scoring="roc_auc",
+            n_jobs=1,
+            refit=True,
+        )
+        grid.fit(X_tr, y_tr)
+        y_score = grid.predict_proba(X_te)[:, 1]
+        fold_aucs.append(float(roc_auc_score(y_te, y_score)))
+
+    return np.asarray(fold_aucs, dtype=np.float64)
+
+
+def _summary_ci(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[float, float]]:
+    """Mean and Student-t 95 % CI from per-fold AUC values.
+
+    With ``K`` outer folds the dispersion estimate has ``K − 1``
+    degrees of freedom; for ``K = 5`` the t multiplier is
+    ``≈ 2.776``. The CI bounds are clipped to ``[0, 1]`` because AUC
+    is bounded.
+    """
+    k = fold_aucs.shape[0]
+    if k < 2:
+        raise ValueError(f"need at least 2 folds for a CI; got {k}")
+    mean = float(np.mean(fold_aucs))
+    sd = float(np.std(fold_aucs, ddof=1))
+    if sd == 0.0:
+        return mean, (mean, mean)
+    se = sd / float(np.sqrt(k))
+    tcrit = float(stats.t.ppf(0.975, df=k - 1))
+    lo = max(0.0, mean - tcrit * se)
+    hi = min(1.0, mean + tcrit * se)
+    return mean, (lo, hi)
+
+
+def run_test_c(
+    event_paths: Sequence[npt.NDArray[np.floating]],
+    baseline_paths: Sequence[npt.NDArray[np.floating]],
+    *,
+    depth: int,
+    c_phi: float,
+    seed: int,
+    n_outer_folds: int = 5,
+    n_inner_folds: int = 5,
+) -> TestCResult:
+    """Run Test C (signature feature classification).
+
+    Parameters
+    ----------
+    event_paths
+        Sequence of event-window paths, each a 2-D
+        ``(n_samples, n_channels)`` array as produced by
+        ``Window.network_path()``.
+    baseline_paths
+        Sequence of matched-baseline-window paths, same shape
+        contract.
+    depth
+        Truncation depth ``L`` in ``LOCKED_DEPTHS = {4, 5, 6}``.
+        Pre-reg §6.3 specifies ``L = 5`` for the headline run;
+        tests are free to use smaller depths for speed.
+    c_phi
+        φ-scaling parameter applied at the level-block level
+        (``c^n`` multiplies the level-n features), consistent with
+        :func:`gcpsig.paths.signature.phi_scaled_signature`. Pre-reg
+        §6.3 does not enumerate φ-scaling explicitly; the
+        implementation follows Test A's convention (see
+        ``docs/phase3_diagnostics.md``).
+    seed
+        Required integer seed for the stratified K-fold splits.
+        Unlike Test A's permutation harness, sklearn's
+        ``StratifiedKFold`` does not have a stable default seed —
+        the caller must supply one to make the test reproducible.
+    n_outer_folds
+        Outer-loop fold count. Pre-reg §6.3 locks this to ``5``;
+        exposed as a kwarg so unit tests can use smaller values
+        when sample sizes are constrained (binary-class K-fold
+        requires ``min(n_event, n_baseline) ≥ n_folds``).
+    n_inner_folds
+        Inner-loop fold count. Same convention.
+
+    Returns
+    -------
+    TestCResult
+
+    Raises
+    ------
+    ValueError
+        If ``depth`` is outside ``LOCKED_DEPTHS``; if either sample
+        is empty; if ``min(n_event, n_baseline) < n_outer_folds``
+        (stratified K-fold would fail); if ``n_outer_folds < 2``
+        or ``n_inner_folds < 2``.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.1; got depth={depth}"
+        )
+    if not event_paths:
+        raise ValueError("event_paths must contain at least one path")
+    if not baseline_paths:
+        raise ValueError("baseline_paths must contain at least one path")
+    if n_outer_folds < 2:
+        raise ValueError(f"n_outer_folds must be ≥ 2; got {n_outer_folds}")
+    if n_inner_folds < 2:
+        raise ValueError(f"n_inner_folds must be ≥ 2; got {n_inner_folds}")
+    n_event = len(event_paths)
+    n_baseline = len(baseline_paths)
+    min_class = min(n_event, n_baseline)
+    if min_class < n_outer_folds:
+        raise ValueError(
+            f"stratified {n_outer_folds}-fold CV requires at least {n_outer_folds} samples "
+            f"per class; got min(n_event, n_baseline) = {min_class}"
+        )
+    # The inner CV operates on the outer training set, which holds
+    # ``(K - 1) / K`` of each class. Require that the inner partition
+    # also has at least ``n_inner_folds`` samples per class.
+    min_class_inner_train = (min_class * (n_outer_folds - 1)) // n_outer_folds
+    if min_class_inner_train < n_inner_folds:
+        raise ValueError(
+            f"inner {n_inner_folds}-fold CV requires at least {n_inner_folds} samples per "
+            f"class in the outer training set; got {min_class_inner_train}. Increase "
+            f"sample sizes or reduce n_inner_folds."
+        )
+
+    X_full = np.vstack(
+        [
+            _stack_phi_signatures(event_paths, depth=depth, c_phi=c_phi),
+            _stack_phi_signatures(baseline_paths, depth=depth, c_phi=c_phi),
+        ]
+    )
+    if X_full.shape[1] < 1:
+        raise ValueError("signature feature dimension is zero — check depth and channel count")
+    y = np.concatenate(
+        [
+            np.ones(n_event, dtype=np.int_),
+            np.zeros(n_baseline, dtype=np.int_),
+        ]
+    )
+
+    full_fold_aucs = _per_fold_auc_via_nested_cv(
+        X_full,
+        y,
+        n_outer_folds=n_outer_folds,
+        n_inner_folds=n_inner_folds,
+        seed=seed,
+    )
+    full_auc, full_ci = _summary_ci(full_fold_aucs)
+
+    event_levels = _stack_level_signatures(event_paths, depth=depth, c_phi=c_phi)
+    baseline_levels = _stack_level_signatures(baseline_paths, depth=depth, c_phi=c_phi)
+    per_level_auc: dict[int, float] = {}
+    per_level_auc_ci: dict[int, tuple[float, float]] = {}
+    for level in range(1, depth + 1):
+        X_n = np.vstack([event_levels[level], baseline_levels[level]])
+        # Per-level seed offset keeps each level's CV split sequence
+        # independent of the full-signature run. A single ``seed``
+        # input still fully determines the entire result.
+        fold_aucs = _per_fold_auc_via_nested_cv(
+            X_n,
+            y,
+            n_outer_folds=n_outer_folds,
+            n_inner_folds=n_inner_folds,
+            seed=seed + 1_000 * level,
+        )
+        mean_n, ci_n = _summary_ci(fold_aucs)
+        per_level_auc[level] = mean_n
+        per_level_auc_ci[level] = ci_n
+
+    chance_consistent = full_ci[0] <= 0.5 <= full_ci[1]
+
+    return TestCResult(
+        full_signature_auc=full_auc,
+        full_signature_auc_ci=full_ci,
+        per_level_auc=per_level_auc,
+        per_level_auc_ci=per_level_auc_ci,
+        chance_consistent=chance_consistent,
+        n_events=n_event,
+        n_baselines=n_baseline,
+        depth=depth,
+        c_phi=c_phi,
+        n_outer_folds=n_outer_folds,
+        n_inner_folds=n_inner_folds,
+    )

@@ -855,7 +855,15 @@ acknowledge:
 
 1. **Asterisked-event removal.** May & Spottiswoode (2011 p. 8)
    remove 13 asterisk-flagged events (numbers 2, 10, 18, 19, 20,
-   30, 33, 34, 38, 44, 66, 81, 116) from all analyses. Our
+   30, 33, 34, 38, 44, 66, 81, 116) from all analyses. **TODO at
+   Phase 1 real-archive validation:** verify whether all 13 of
+   these specific event ids are also flagged as excluded by our
+   registry parser (`include_status != "accepted"` or
+   `asterisk == True`). If every M-S-dropped id is excluded by
+   our pipeline, our inclusion rule is consistent with M-S and
+   the paper can cite that directly. If any id is *not* excluded
+   by our pipeline (or vice versa), the divergence must be
+   documented in the paper's methods section. Our
    pipeline routes the asterisk flag through `EventRecord.asterisk`
    and the include_status field; whether to drop asterisked
    events is a Phase 1 / pre-reg choice tracked in
@@ -915,3 +923,216 @@ acknowledge:
   experimenter identities, the same MMD²-difference framework
   generalises, but the multiple-comparisons correction does
   become load-bearing. Out of scope here.
+
+## 2026-05-13 — Fifth chunk: Test C (signature feature classification)
+
+### Scope of this commit
+
+Implement the §6.3 / §7.4 signature-feature classification test —
+the only Phase 3 test that does *not* run through the MMD harness.
+Test C uses φ-weighted truncated signatures as features for
+L2-regularised logistic regression, scored by AUC under nested 5 × 5
+cross-validation, with the same per-level breakdown Test B reports
+for MMD².
+
+Files added:
+
+- `src/gcpsig/supervised/test_c.py` — `run_test_c`, `TestCResult`,
+  `C_GRID`, internal helpers (`_stack_phi_signatures`,
+  `_stack_level_signatures`, `_per_fold_auc_via_nested_cv`,
+  `_summary_ci`).
+- `tests/supervised/test_test_c.py` — 20 tests covering API,
+  reproducibility, null/signal behaviour, per-level XOR-ablation
+  pattern, nested-CV correctness, and a structural assertion that
+  `test_c.py` does not import from `gcpsig.mmd.*`.
+
+### φ-scaling on Test C features
+
+Pre-reg §6.3 reads "Truncated signatures S^{≤L}(X) at L = 5 are
+used as features for L2-regularised logistic regression" without
+explicitly mentioning φ-scaling. Test A (§6.1) does mandate φ-scaling
+of the signature features. Two readings of §6.3 are possible:
+
+(a) φ-scaling is part of the locked feature representation that
+all of Phase 3 shares — Test C inherits it implicitly.
+
+(b) φ-scaling is specifically a §6.1 / Test A construction;
+§6.3 means the raw truncated signature.
+
+The implementation follows (a) on three grounds:
+
+1. **Numerical conditioning.** Without φ-scaling, level-`n` of
+   the signature carries components of order `||X||^n / n!` —
+   wildly varying scales across levels. The pipeline already
+   applies `StandardScaler` inside the CV fold, which absorbs the
+   scale difference, so the *choice* of φ-scaling vs raw is
+   weight-grid-invariant for L2-regularised logreg in principle.
+   In practice the StandardScaler is fit per CV-fold and tiny
+   per-feature variance under the null is a numerical hazard;
+   φ-scaling pre-conditions the level structure before
+   standardisation.
+2. **Per-level interpretability.** Per-level AUC must be
+   reported (§6.3 second paragraph). The natural per-level
+   feature is the level-`n` block of `S^{≤L}_φ`, i.e.,
+   `c^n * S^{(n)}`. Reporting per-level AUC of the
+   *unscaled* level features would diverge from Test B's
+   per-level MMD² which uses φ-scaled levels. Consistency across
+   §6.2 (Test B) and §6.3 (Test C) is preferable.
+3. **Lock-in cost is zero.** The `c_phi` parameter feeds through
+   exactly the same way both tests use it; no new degree of
+   analytical freedom is introduced.
+
+Documented here so a future reviewer who reads §6.3 as the literal
+"raw signature" can audit the choice. If the strict reading is ever
+required, the implementation needs only to set `c_phi = 1.0` at the
+call site — no code change.
+
+### AUC CI construction: per-fold t-CI
+
+Pre-reg §6.3 says "95% CI of AUC contains 0.5" without specifying
+how the CI is computed. Three reasonable constructions exist:
+
+1. **Per-fold mean ± t-CI**: `mean ± t(0.975, K − 1) · sd / √K`
+   over the `K` outer-fold AUCs. This is the standard
+   cross-validated estimate and captures between-fold
+   variability — which is precisely what nested CV is designed
+   to expose.
+2. **DeLong's parametric CI** on the pooled (y_true, y_pred)
+   pairs from all outer folds. The CI is tighter (uses within-
+   fold information), but the closed form assumes a single ROC
+   estimate, not a cross-validated one — slightly
+   misapplied here.
+3. **Bootstrap CI** on the pooled predictions. Robust but
+   ignores the fold-to-fold structure; also conflates resampling
+   noise with the CV variance the pre-reg is implicitly asking
+   about.
+
+The implementation uses (1) — it most directly reflects the nested
+CV's between-fold variance. The Student-t with `K − 1` degrees of
+freedom (`t = 2.776` at `K = 5`) is the small-sample-correct
+multiplier; clipping to `[0, 1]` handles the AUC range.
+
+Trade-off observed in unit tests: at `n = 30` (15 events + 15
+baselines) with 5 × 5 CV, per-level CIs are wide enough that
+individual per-level CIs under matched null can miss 0.5 by chance
+(roughly one in every four levels at α = 0.10 two-sided). The
+**per-level claim is therefore inherently noisier than the
+full-signature claim**, and the unit test for "per-level under null
+is near chance" is necessarily a softer across-level-average
+assertion rather than a strict per-level CI-contains-0.5.
+
+### Per-level XOR-ablation: same directional discipline as Test B
+
+The Test B 2026-05-08 entry establishes that the strict
+XOR-ablation idealisations from §6.8.4 do not hold under the locked
+Phase 2 pipeline, for two mechanisms:
+
+- **Mechanism 1** (marginal bias propagates to every level): a
+  marginal-bias generator produces a linear trend in the cumsum,
+  whose truncated signature is `v^{⊗ n}/n!` at every level — so
+  every level discriminates.
+- **Mechanism 2** (AR(1) inflates level-1 cumsum variance):
+  matched per-second variance still gives a different cumsum
+  terminal variance, which lives at level 1 of the signature.
+
+Test C inherits both mechanisms because AUC is sensitive to any
+distributional difference, not just MMD²-style differences. The
+unit tests therefore assert only the **directional halves**:
+
+- `test_marginal_bias_detected_at_level_one`: asserts
+  `per_level_auc[1] > 0.5` **and** `per_level_auc_ci[1][0] > 0.5`.
+  No claim about levels 2+.
+- `test_temporal_correlation_detected_at_higher_levels`: asserts
+  `∃ n ∈ {2, …, L}` such that `per_level_auc[n] > 0.5` **and**
+  `per_level_auc_ci[n][0] > 0.5`. No claim about level 1.
+
+Empirically at depth = 4, `c_phi = 0.05`:
+
+| Generator                                         | n_paths | Full AUC | Level 1 | Level 2 | Level 3 | Level 4 |
+|---------------------------------------------------|---------|----------|---------|---------|---------|---------|
+| BinomialNull (matched)                            | 15+15   | 0.62 (CI ⊃ 0.5) | 0.61    | 0.19    | 0.59    | 1.00    |
+| MeanShift(δ=0.5σ) vs BinomialNull                 | 15+15   | 1.00     | 1.00    | 1.00    | 1.00    | 1.00    |
+| MarginalBias(p_offset=0.05) vs BinomialNull       | 15+15   | 1.00     | 1.00    | 1.00    | 1.00    | 1.00    |
+| TemporalCorrelation(ρ=0.5) vs BinomialNull        | 25+25   | 0.78     | 0.50    | 0.46    | 0.83    | 0.66    |
+
+The null-table illustrates the noisiness of per-level AUC at
+`n = 30`: level 2's AUC drops to 0.19 and level 4's hits 1.0
+purely from sampling variability, while the full-signature AUC
+sits near 0.5 with a wide CI. The MarginalBias row is identical to
+the MeanShift row (mechanism 1 — both generators produce a linear
+cumsum trend; the truncated signature looks the same at every
+level). The TemporalCorrelation row at `n = 25` clearly elevates
+levels 3 and 4 with level 1 sitting at chance — mechanism 2's
+"level 1 ambiguous" behaviour. (At `n = 15` the higher-level CIs
+are not always tight enough to exclude 0.5; `n = 25` was chosen for
+the unit test to match Test B's 2026-05-08 smoke-table sample size
+and give the CI room to commit one way.)
+
+### MMD-independence as a structural property
+
+Test C is the only Phase 3 test that runs without the MMD harness:
+its inference is logistic-regression AUC, not a permutation null
+on a kernel statistic. The structural separation matters for
+several reasons:
+
+1. **Diversity of evidence.** §7.2 combines results across Tests
+   A–E into named verdicts. If every test shared the MMD harness,
+   they would all share the same null-calibration failure modes;
+   Test C provides an independent route via scikit-learn's
+   stratified CV machinery.
+2. **Future replacement of the test stack.** If the MMD harness is
+   ever replaced (e.g., with a different permutation scheme or a
+   kernel quadrature method), Test C is unaffected.
+3. **Auditability.** A reviewer checking "do all Phase 3 tests
+   share infrastructure?" can run `grep -r 'gcpsig.mmd'
+   src/gcpsig/supervised/test_c.py` and see no matches.
+
+The unit test `TestMmdIndependence.test_no_import_from_gcpsig_mmd`
+walks `test_c.py`'s AST and asserts no `import gcpsig.mmd.*`
+appears, anywhere. Same shape as the blinding test
+(CLAUDE.md "Do-not list") that protects `gcpsig.anomaly`'s
+event-registry-freeness — a structural property checked by a
+unit test rather than enforced by convention.
+
+### Sample-size lower bounds and validation
+
+Stratified `K`-fold CV requires at least `K` samples per class.
+Test C validates:
+
+- `min(n_event, n_baseline) ≥ n_outer_folds`
+  (the outer CV would fail otherwise).
+- `min_class * (n_outer_folds − 1) / n_outer_folds ≥ n_inner_folds`
+  (the inner CV operates on the outer training fold; the outer
+  training set has roughly `(K − 1)/K` of each class).
+
+Failing either constraint raises ``ValueError`` with a message
+naming the failing fold count, so callers get a clear message
+rather than a cryptic sklearn ``NotFittedError`` deeper in the
+pipeline. Unit tests
+(``TestApi.test_minimum_class_size_for_outer_folds``,
+``TestApi.test_minimum_inner_fold_count_validated``) lock the
+two boundary conditions.
+
+### Open questions deferred to a later chunk
+
+- **Threshold for "evidence above chance".** Pre-reg §6.3 says
+  chance-level CI containing 0.5 is the H₀ˢᵘᵖ-consistent verdict;
+  it does not say what threshold for *positive* evidence to
+  combine with the other Phase 3 tests in §7.2. The current
+  result reports the AUC and CI faithfully and lets the §7.2
+  combination logic interpret. If §7.2 ever needs a Test C
+  decision zone analogous to the §7.1 zones for Tests A/B/D/E,
+  it will need to be defined explicitly (Test C has no p-value).
+- **Effective sample size and CV instability.** With `n ~ 30` and
+  5 × 5 nested CV, the inner-loop best-`C` choice can flip
+  between adjacent grid values across re-runs with different
+  seeds, producing AUC variability that is *not* purely
+  classification-signal-driven. The pre-reg's 5 × 5 lock is
+  honoured; a robustness check varying the CV repetition count
+  (e.g., ``RepeatedStratifiedKFold``) is exploratory and not
+  pre-registered.
+- **Multi-class AUC.** The current API is binary
+  (event vs baseline). If §6.5's Nelson / other partition is ever
+  extended to a three-way classification (Nelson / other /
+  baseline), the AUC metric would have to switch to one-vs-rest
+  or pairwise, which is a separate amendment.

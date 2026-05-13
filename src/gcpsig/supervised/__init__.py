@@ -35,6 +35,11 @@ from gcpsig.supervised.test_a import (
     run_test_a,
 )
 from gcpsig.supervised.test_b import TestBResult, run_test_b
+from gcpsig.supervised.test_c import (
+    C_GRID,
+    TestCResult,
+    run_test_c,
+)
 from gcpsig.supervised.test_d import (
     PERTURBATION_LABELS,
     DecisionZone,
@@ -51,6 +56,7 @@ from gcpsig.supervised.test_e import (
 )
 
 __all__ = [
+    "C_GRID",
     "LOCKED_WINDOW_SIZES_SECONDS",
     "PERTURBATION_LABELS",
     "POWER_ALPHA",
@@ -59,12 +65,14 @@ __all__ = [
     "KernelName",
     "TestAResult",
     "TestBResult",
+    "TestCResult",
     "TestDResult",
     "TestEEventInput",
     "TestEInterpretation",
     "TestEResult",
     "run_test_a",
     "run_test_b",
+    "run_test_c",
     "run_test_d",
     "run_test_e",
 ]
