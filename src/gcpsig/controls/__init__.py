@@ -17,10 +17,14 @@ from gcpsig.controls.calibration_utils import (
 from gcpsig.controls.runners import (
     BlockLengthResult,
     PowerSweepResult,
+    UniformityResult,
     VerdictPayload,
     calibrate_block_length,
     run_power_sweep,
+    run_pseudorandom_control,
+    run_shuffled_event_control,
     write_power_sweep_verdict,
+    write_uniformity_verdict,
     write_verdict,
 )
 from gcpsig.controls.synthetic import (
@@ -47,12 +51,16 @@ __all__ = [
     "PseudoArchiveEmitter",
     "TemporalCorrelationGenerator",
     "TrialSumGenerator",
+    "UniformityResult",
     "VerdictPayload",
     "autocorrelation_block_length",
     "calibrate_block_length",
     "ks_uniformity_test",
     "power_curve",
     "run_power_sweep",
+    "run_pseudorandom_control",
+    "run_shuffled_event_control",
     "write_power_sweep_verdict",
+    "write_uniformity_verdict",
     "write_verdict",
 ]

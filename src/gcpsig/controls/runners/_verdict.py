@@ -38,6 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
+import numpy as np
+
 #: Schema version for the verdict JSON envelope. Bumped on any
 #: breaking change to the on-disk format.
 VERDICT_SCHEMA_VERSION: Final[str] = "1"
@@ -177,25 +179,33 @@ def write_verdict(
 
 
 def _json_sanitise(obj: Any) -> Any:
-    """Make ``obj`` JSON-serialisable by stringifying non-string dict keys.
+    """Make ``obj`` JSON-serialisable in a structural-only way.
 
-    ``json.dumps(..., sort_keys=True)`` rejects dicts whose keys are not
-    strings. Runners are free to use tuple keys (e.g. ``(c, delta)``
-    cells of a power sweep) in their result dataclasses; we rewrite
-    those keys as ``repr``-style strings here so the on-disk JSON
-    captures them losslessly without forcing the runner's Python API
-    to use string keys. The transformation is recursive and structural
-    only — values are left untouched.
+    Three rewrites happen recursively, in priority order:
 
-    Tuple *values* are also coerced to lists (json.dumps already does
-    this implicitly, but we make it explicit so the recursion is
-    uniform).
+    1. ``np.ndarray`` is replaced by ``arr.tolist()`` (each element
+       becomes a native Python scalar).
+    2. ``np.generic`` scalars (``np.float64``, ``np.int64``, …) are
+       unwrapped via ``.item()`` to their native Python type.
+    3. Non-string dict keys are stringified (tuples become
+       ``"(a, b)"``-style strings; other types fall back to ``repr``).
 
-    Round-trip note: the stringified key form is intended for human
-    audit, not for programmatic re-parsing. If a downstream consumer
-    needs to recover the original tuple structure, it should re-read
-    the runner's structured Python result rather than the JSON.
+    ``json.dumps(..., sort_keys=True)`` rejects non-string keys and
+    cannot serialise numpy types directly; runners are free to use
+    natural Python / numpy types in their result dataclasses and let
+    this sanitiser produce a valid JSON projection.
+
+    The transformation is structural only — numeric values are
+    preserved bit-for-bit (within JSON's float precision). The
+    stringified key form is intended for human audit, not for
+    programmatic re-parsing; downstream consumers that need the
+    original Python structure should re-read the runner's typed
+    result rather than parse the JSON.
     """
+    if isinstance(obj, np.ndarray):
+        return _json_sanitise(obj.tolist())
+    if isinstance(obj, np.generic):
+        return obj.item()
     if isinstance(obj, dict):
         return {_key_to_str(k): _json_sanitise(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):

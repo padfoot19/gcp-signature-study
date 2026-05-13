@@ -248,3 +248,36 @@ Files added:
   Test A; only the third also needs the Phase 4 anomaly score
   (§6.6). Until then, `power_curve` and
   `autocorrelation_block_length` are the building blocks.
+
+## 2026-05-14 — Runner kwarg discipline and lock-in audit step
+
+The §9.3 (`calibrate_block_length`) and §9.1/§9.2/§6.8.3
+(`run_power_sweep`) runners both expose tunable keyword arguments
+(threshold, max_lag_seconds, selection_delta_sigma, target_power,
+monotonic_tolerance, alpha_type_i, etc.). The defaults match the
+pre-registration values exactly; the parameters exist so unit tests
+can exercise selection / threshold / monotonicity logic on
+non-standard grids without disabling the locked behaviour.
+
+Discipline:
+
+- **Production calibration runs use defaults exclusively.** No
+  production lock-in run passes any of these kwargs.
+- **Verdict file echoes the actual values.** Each runner's
+  `config_echo` records every keyword argument it consumed; that
+  echo is serialised verbatim into the verdict JSON. Any deviation
+  from the pre-registered defaults is therefore visible in the
+  ``git diff`` of the verdict file.
+- **Lock-in audit step (mandatory before OSF registration).** As
+  part of the lock-in checklist, run a one-line audit that compares
+  each verdict file's ``config_echo`` against the pre-registered
+  defaults and refuses to lock if any value differs without an
+  accompanying ``docs/amendments.md`` entry. This codifies the
+  discipline structurally; the runner's flexibility is for
+  development only.
+
+The audit step is cheap (a string-equality check against the
+runners' ``DEFAULT_*`` constants and the documented grids) and goes
+into the lock-in CLI in a later chunk alongside the
+"refuse-to-overwrite + committed-verdict-file" mechanism already in
+the `_verdict` module.

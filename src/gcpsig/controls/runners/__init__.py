@@ -35,14 +35,24 @@ from gcpsig.controls.runners.power_sweep import (
     run_power_sweep,
     write_power_sweep_verdict,
 )
+from gcpsig.controls.runners.uniformity import (
+    UniformityResult,
+    run_pseudorandom_control,
+    run_shuffled_event_control,
+    write_uniformity_verdict,
+)
 
 __all__ = [
     "VERDICT_SCHEMA_VERSION",
     "BlockLengthResult",
     "PowerSweepResult",
+    "UniformityResult",
     "VerdictPayload",
     "calibrate_block_length",
     "run_power_sweep",
+    "run_pseudorandom_control",
+    "run_shuffled_event_control",
     "write_power_sweep_verdict",
+    "write_uniformity_verdict",
     "write_verdict",
 ]
