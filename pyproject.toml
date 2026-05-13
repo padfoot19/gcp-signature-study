@@ -226,6 +226,11 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 # ``B_bootstrap``).
 "src/gcpsig/supervised/**" = ["N803", "N806", "N815"]
 "tests/supervised/**" = ["N803", "N806", "N815"]
+# Power-sweep runner consumes Test A's pre-reg symbols (T_seconds, B,
+# c_phi, etc.) in its signature and dataclass fields; same rationale
+# as the supervised subpackage.
+"src/gcpsig/controls/runners/power_sweep.py" = ["N803", "N806", "N815"]
+"tests/controls/runners/test_power_sweep.py" = ["N803", "N806", "N815"]
 
 [tool.ruff.format]
 quote-style = "double"

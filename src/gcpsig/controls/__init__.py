@@ -16,8 +16,11 @@ from gcpsig.controls.calibration_utils import (
 )
 from gcpsig.controls.runners import (
     BlockLengthResult,
+    PowerSweepResult,
     VerdictPayload,
     calibrate_block_length,
+    run_power_sweep,
+    write_power_sweep_verdict,
     write_verdict,
 )
 from gcpsig.controls.synthetic import (
@@ -40,6 +43,7 @@ __all__ = [
     "MarginalBiasGenerator",
     "MeanShiftGenerator",
     "PowerCurveResult",
+    "PowerSweepResult",
     "PseudoArchiveEmitter",
     "TemporalCorrelationGenerator",
     "TrialSumGenerator",
@@ -48,5 +52,7 @@ __all__ = [
     "calibrate_block_length",
     "ks_uniformity_test",
     "power_curve",
+    "run_power_sweep",
+    "write_power_sweep_verdict",
     "write_verdict",
 ]

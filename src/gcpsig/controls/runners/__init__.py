@@ -30,11 +30,19 @@ from gcpsig.controls.runners.block_length import (
     BlockLengthResult,
     calibrate_block_length,
 )
+from gcpsig.controls.runners.power_sweep import (
+    PowerSweepResult,
+    run_power_sweep,
+    write_power_sweep_verdict,
+)
 
 __all__ = [
     "VERDICT_SCHEMA_VERSION",
     "BlockLengthResult",
+    "PowerSweepResult",
     "VerdictPayload",
     "calibrate_block_length",
+    "run_power_sweep",
+    "write_power_sweep_verdict",
     "write_verdict",
 ]

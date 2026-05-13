@@ -171,8 +171,45 @@ def write_verdict(
         notes=str(notes),
         result=asdict(result),
     )
-    path.write_text(json.dumps(asdict(payload), indent=2, sort_keys=True) + "\n")
+    sanitised = _json_sanitise(asdict(payload))
+    path.write_text(json.dumps(sanitised, indent=2, sort_keys=True) + "\n")
     return payload
+
+
+def _json_sanitise(obj: Any) -> Any:
+    """Make ``obj`` JSON-serialisable by stringifying non-string dict keys.
+
+    ``json.dumps(..., sort_keys=True)`` rejects dicts whose keys are not
+    strings. Runners are free to use tuple keys (e.g. ``(c, delta)``
+    cells of a power sweep) in their result dataclasses; we rewrite
+    those keys as ``repr``-style strings here so the on-disk JSON
+    captures them losslessly without forcing the runner's Python API
+    to use string keys. The transformation is recursive and structural
+    only — values are left untouched.
+
+    Tuple *values* are also coerced to lists (json.dumps already does
+    this implicitly, but we make it explicit so the recursion is
+    uniform).
+
+    Round-trip note: the stringified key form is intended for human
+    audit, not for programmatic re-parsing. If a downstream consumer
+    needs to recover the original tuple structure, it should re-read
+    the runner's structured Python result rather than the JSON.
+    """
+    if isinstance(obj, dict):
+        return {_key_to_str(k): _json_sanitise(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_sanitise(v) for v in obj]
+    return obj
+
+
+def _key_to_str(k: Any) -> str:
+    """Convert a dict key to a stable string form for JSON output."""
+    if isinstance(k, str):
+        return k
+    if isinstance(k, tuple):
+        return "(" + ", ".join(repr(x) for x in k) + ")"
+    return repr(k)
 
 
 def _resolve_git_commit(repo_root: Path) -> str:
