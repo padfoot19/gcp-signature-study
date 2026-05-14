@@ -26,6 +26,15 @@ from gcpsig.controls.runners._verdict import (
     VerdictPayload,
     write_verdict,
 )
+from gcpsig.controls.runners.aggregator import (
+    KNOWN_CONTROL_IDS,
+    PREREGISTERED_DEFAULTS,
+    SEVERITY_BLOCKING,
+    SEVERITY_REFUSAL,
+    SEVERITY_WARNING,
+    LockInVerdict,
+    aggregate_verdicts,
+)
 from gcpsig.controls.runners.block_length import (
     BlockLengthResult,
     calibrate_block_length,
@@ -48,12 +57,19 @@ from gcpsig.controls.runners.xor_ablation import (
 )
 
 __all__ = [
+    "KNOWN_CONTROL_IDS",
+    "PREREGISTERED_DEFAULTS",
+    "SEVERITY_BLOCKING",
+    "SEVERITY_REFUSAL",
+    "SEVERITY_WARNING",
     "VERDICT_SCHEMA_VERSION",
     "BlockLengthResult",
+    "LockInVerdict",
     "PowerSweepResult",
     "UniformityResult",
     "VerdictPayload",
     "XorAblationResult",
+    "aggregate_verdicts",
     "calibrate_block_length",
     "run_power_sweep",
     "run_pseudorandom_control",

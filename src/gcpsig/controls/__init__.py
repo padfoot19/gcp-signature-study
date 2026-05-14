@@ -16,10 +16,12 @@ from gcpsig.controls.calibration_utils import (
 )
 from gcpsig.controls.runners import (
     BlockLengthResult,
+    LockInVerdict,
     PowerSweepResult,
     UniformityResult,
     VerdictPayload,
     XorAblationResult,
+    aggregate_verdicts,
     calibrate_block_length,
     run_power_sweep,
     run_pseudorandom_control,
@@ -47,6 +49,7 @@ __all__ = [
     "EmittedArchive",
     "EmittedYear",
     "KSResult",
+    "LockInVerdict",
     "MarginalBiasGenerator",
     "MeanShiftGenerator",
     "PowerCurveResult",
@@ -57,6 +60,7 @@ __all__ = [
     "UniformityResult",
     "VerdictPayload",
     "XorAblationResult",
+    "aggregate_verdicts",
     "autocorrelation_block_length",
     "calibrate_block_length",
     "ks_uniformity_test",
