@@ -451,7 +451,7 @@ def _load_window_array(
         path = processed_dir / f"{year}.parquet"
         if not path.exists():
             continue
-        table = pq.read_table(path)  # type: ignore[no-untyped-call]
+        table = pq.read_table(path)
         df = table.to_pandas()
         in_window = (df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)
         frames.append(df.loc[in_window])

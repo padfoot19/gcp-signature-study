@@ -24,6 +24,7 @@ Cover:
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from scipy import stats
 
@@ -44,7 +45,7 @@ def _null_pair(
     n_seconds: int,
     n_eggs: int,
     seed_offset: int,
-) -> tuple[list, list]:
+) -> tuple[list[npt.NDArray[np.float64]], list[npt.NDArray[np.float64]]]:
     null = BinomialNullGenerator()
     ev = make_paths_from_generator(
         null,

@@ -21,6 +21,7 @@ Cover:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -83,7 +84,7 @@ def _windows(
 def _make_factory(
     events: list[Window],
     baseline_pool: list[Window],
-) -> object:
+) -> Callable[[Window], list[Window]]:
     """Per-event factory keyed on the event's UTC date.
 
     Each event gets a **unique** singleton baseline (paired by index

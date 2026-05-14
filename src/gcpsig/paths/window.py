@@ -337,7 +337,7 @@ def _read_window_rows(
     ``(timestamp, egg_id, trial_sum)`` only — the cleaning flags
     are not needed downstream.
     """
-    return pq.read_table(  # type: ignore[no-untyped-call]
+    return pq.read_table(
         year_path,
         columns=["timestamp", "egg_id", "trial_sum"],
         filters=[

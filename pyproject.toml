@@ -247,6 +247,11 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.10"
 strict = true
+# Local stub packages for libraries with partial / placeholder upstream
+# stubs. ``stubs/pyarrow-stubs/`` covers ``pyarrow.parquet`` (the four
+# functions the project calls) so call sites don't carry inline
+# ``# type: ignore[no-untyped-call]``; see ``docs/cleanup_diagnostics.md``.
+mypy_path = "stubs"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

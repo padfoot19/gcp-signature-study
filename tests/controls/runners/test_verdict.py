@@ -201,7 +201,7 @@ class TestInputValidation:
         path = tmp_path / "v.json"
         with pytest.raises(TypeError, match="dataclass"):
             write_verdict(
-                {"not": "a dataclass"},  # type: ignore[arg-type]
+                {"not": "a dataclass"},
                 path,
                 control_id="§9.3",
             )
@@ -213,7 +213,7 @@ class TestInputValidation:
         path = tmp_path / "v.json"
         with pytest.raises(TypeError, match="dataclass"):
             write_verdict(
-                _ToyResult,  # type: ignore[arg-type]
+                _ToyResult,
                 path,
                 control_id="§9.3",
             )

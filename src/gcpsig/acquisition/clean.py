@@ -352,11 +352,11 @@ def _process_year(
             active_eggs.update(raw.egg_ids)
 
             if writer is None:
-                writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)  # type: ignore[no-untyped-call]
-            writer.write_table(day_table)  # type: ignore[no-untyped-call]
+                writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)
+            writer.write_table(day_table)
     finally:
         if writer is not None:
-            writer.close()  # type: ignore[no-untyped-call]
+            writer.close()
 
     summary = YearSummary(
         year=year,

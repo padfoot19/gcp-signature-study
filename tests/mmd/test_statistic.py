@@ -19,7 +19,10 @@ Cover:
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.mmd.kernels import rbf_gram
@@ -30,9 +33,12 @@ from gcpsig.mmd.statistic import (
 )
 
 
-def _unbiased_linear_mmd_brute(X: np.ndarray, Y: np.ndarray) -> float:
+def _unbiased_linear_mmd_brute(
+    X: npt.NDArray[np.floating[Any]],
+    Y: npt.NDArray[np.floating[Any]],
+) -> float:
     """Direct double-loop implementation, used as a reference."""
-    n, m = X.shape[0], Y.shape[0]
+    n, m = int(X.shape[0]), int(Y.shape[0])
     sxx = 0.0
     for i in range(n):
         for j in range(n):

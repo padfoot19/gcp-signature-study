@@ -32,8 +32,10 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
 
@@ -59,7 +61,7 @@ def _null_pair(
     n_seconds: int = 60,
     n_eggs: int = 4,
     seed_offset: int = 0,
-) -> tuple[list, list]:
+) -> tuple[list[npt.NDArray[np.float64]], list[npt.NDArray[np.float64]]]:
     null = BinomialNullGenerator()
     ev = make_paths_from_generator(
         null,
@@ -86,7 +88,7 @@ def _signal_pair(
     n_seconds: int = 60,
     n_eggs: int = 4,
     seed_offset: int = 0,
-) -> tuple[list, list]:
+) -> tuple[list[npt.NDArray[np.float64]], list[npt.NDArray[np.float64]]]:
     ev = make_paths_from_generator(
         MeanShiftGenerator(delta_sigma=delta),
         n_paths=n_event,
@@ -363,7 +365,11 @@ class TestNestedCvCorrectness:
         avoids that: by the time fit runs, ``self.param_grid`` is
         already set to whatever the caller passed.
         """
-        seen_grids: list[dict] = []
+        # ``dict[str, Any]`` because sklearn's ``param_grid`` maps parameter
+        # names to heterogeneous value-spaces (sequences, distributions,
+        # objects); narrowing to a single value type is misleading here
+        # and breaks the ``tuple(grid["clf__C"]) == C_GRID`` assertion.
+        seen_grids: list[dict[str, Any]] = []
         original_fit = GridSearchCV.fit
 
         def capturing_fit(self, *args, **kwargs):  # type: ignore[no-untyped-def]

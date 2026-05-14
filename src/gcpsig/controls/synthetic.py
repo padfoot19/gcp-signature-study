@@ -514,15 +514,15 @@ class PseudoArchiveEmitter:
                     trial_sums=trial_sums,
                 )
                 if writer is None:
-                    writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)  # type: ignore[no-untyped-call]
-                writer.write_table(table)  # type: ignore[no-untyped-call]
+                    writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)
+                writer.write_table(table)
                 days_processed += 1
                 total_seconds += SECONDS_PER_DAY
                 total_egg_seconds += SECONDS_PER_DAY * len(self.egg_ids)
                 out_of_bound_trials += oob_count
         finally:
             if writer is not None:
-                writer.close()  # type: ignore[no-untyped-call]
+                writer.close()
 
         metadata = {
             "year": year,
