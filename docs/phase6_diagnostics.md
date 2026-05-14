@@ -281,3 +281,33 @@ runners' ``DEFAULT_*`` constants and the documented grids) and goes
 into the lock-in CLI in a later chunk alongside the
 "refuse-to-overwrite + committed-verdict-file" mechanism already in
 the `_verdict` module.
+
+### §6.8.2 synthetic stand-in: two distinct claims
+
+`run_shuffled_event_control` ships today against
+`BinomialNullGenerator` while the GCP archive is unavailable. The
+verdict file produced by that run tests **"the wiring works"** —
+i.e. Test A is calibrated to ``Uniform(0, 1)`` under a strict
+synthetic null, and the runner's seeding / output / verdict-writer
+plumbing functions end-to-end. It does **not** test the §6.8.2
+hypothesis in the pre-registration sense, which is **"the
+baseline-matching procedure on real archive data introduces no
+spurious signal under permuted event placement."** The two claims
+share a test statistic but operate on different inputs and answer
+different questions.
+
+When the archive returns and the runner is swapped to draw real
+windows at permuted tuning-set dates, that becomes the §6.8.2
+verdict of record. The lock-in audit step (above) must:
+
+- refuse to lock if the §6.8.2 verdict file's ``config_echo`` does
+  not indicate a real-archive input source (e.g. via a
+  ``synthetic_stand_in: false`` flag added at swap time, or by
+  presence of a parquet-archive directory reference);
+- treat the present synthetic verdict as **developer infrastructure
+  evidence only**, never as evidence that §6.8.2 has been satisfied
+  in the pre-registration sense.
+
+This is one of the easiest mistakes for a future self to make once
+the archive returns and the same runner name happens to "still
+pass." Calling it out here so the audit catches it.

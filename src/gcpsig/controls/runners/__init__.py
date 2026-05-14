@@ -41,6 +41,11 @@ from gcpsig.controls.runners.uniformity import (
     run_shuffled_event_control,
     write_uniformity_verdict,
 )
+from gcpsig.controls.runners.xor_ablation import (
+    XorAblationResult,
+    run_xor_ablation,
+    write_xor_ablation_verdict,
+)
 
 __all__ = [
     "VERDICT_SCHEMA_VERSION",
@@ -48,11 +53,14 @@ __all__ = [
     "PowerSweepResult",
     "UniformityResult",
     "VerdictPayload",
+    "XorAblationResult",
     "calibrate_block_length",
     "run_power_sweep",
     "run_pseudorandom_control",
     "run_shuffled_event_control",
+    "run_xor_ablation",
     "write_power_sweep_verdict",
     "write_uniformity_verdict",
     "write_verdict",
+    "write_xor_ablation_verdict",
 ]
