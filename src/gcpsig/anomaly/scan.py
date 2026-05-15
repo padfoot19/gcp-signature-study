@@ -1,0 +1,499 @@
+r"""Phase 4 sliding-window scan driver with content-addressed holdout cache.
+
+Walks a cleaned-parquet archive at the locked 900 s / 300 s window
+geometry, manages the 10 % variance-norm fitting holdout, and returns
+a ``(window_start, score)`` :class:`pandas.DataFrame` ready for ranking
+in chunk 4. The path is one window in flight at a time — the full
+``(n_windows, signature_dim)`` feature matrix is never materialised.
+
+Two public entry points
+-----------------------
+- :func:`fit_holdout_scorer` — draws the 10 % holdout (deterministic
+  given ``(start_date, end_date, seed, window_seconds, stride_seconds,
+  holdout_fraction)`` and cached to disk under a content-addressed
+  key), computes the truncated signatures of the holdout windows, fits
+  the variance-norm SVD, and returns a
+  :class:`gcpsig.anomaly.KNNAnomalyScorer` paired with a manifest of
+  the holdout windows actually used.
+- :func:`run_scan` — walks the full window index, skips the holdout
+  windows, scores the rest against the fitted scorer, and returns a
+  :class:`pandas.DataFrame` with columns ``(window_start, score)``.
+
+The split exists so the lock-in audit can record holdout provenance
+(``HoldoutFit.cache_key``, ``HoldoutFit.holdout_window_starts``)
+independently from scan results.
+
+Decisions locked in chunk 3
+---------------------------
+- Streaming over batched: the scan computes signatures one window at
+  a time. At main-set scale (~5.3 M windows × 1364-D feature vector)
+  the batched feature matrix would be ~17 GB; streaming keeps the
+  working set bounded to the fitted state (the holdout's SVD basis)
+  plus a single in-flight signature.
+- Holdout is *fit-only*: holdout windows are never scored. Scoring
+  windows are *score-only*: they are never used to fit. This is the
+  chunk-2 score-scale-stability discipline elevated to a structural
+  invariant — the alternative ("score every window against a corpus
+  it might belong to") biases the score scale of the corpus members
+  toward 0 and inflates the ranking of the non-corpus tail.
+- Holdout strategy is **single global fit**, not stratified. Pre-reg
+  §6.6 literally says "10 % of windows sampled uniformly from the
+  main set"; §8 demonstrates that the protocol uses explicit
+  stratification language where it intends stratification. The
+  network-path normalisation ``Z_net(t) = (1/√N) Σᵢ zᵢ(t)`` is
+  designed for approximate ``N``-invariance, so a single global
+  corpus is methodologically defensible. Active-egg stratification
+  is queued as a §8 supplementary robustness analysis. See
+  ``docs/phase4_diagnostics.md`` chunk-3 entry for the full argument.
+- No φ-scaling, reaffirming chunk 1. Signatures fed to the scorer
+  are raw ``S^{≤5}``.
+- Archive-shape-agnostic. The driver reads only ``{YYYY}.parquet``
+  files via :func:`gcpsig.paths.window.build_window`; synthetic data
+  from :class:`gcpsig.controls.synthetic.PseudoArchiveEmitter` and
+  real cleaned-archive data go through the same code path. The
+  ``synthetic_stand_in: true`` discipline lives in the Phase 6
+  runner (chunk 6) at verdict-file level, not in the scan code.
+
+Constants (completing the seven-element audit table for the label-
+free modules)
+-------------
+- :data:`WINDOW_SECONDS` = 900
+- :data:`STRIDE_SECONDS` = 300
+- :data:`HOLDOUT_FRACTION` = 0.10
+
+Together with :data:`gcpsig.anomaly.variance_norm.ZERO_TOLERANCE`,
+:data:`gcpsig.anomaly.variance_norm.SUBSPACE_THRESHOLD`,
+:data:`gcpsig.anomaly.variance_norm.SVD_RCOND_FACTOR`, and
+:data:`gcpsig.anomaly.score.K_NEIGHBORS`, the Phase 6 chunk-6 runner
+will echo all seven into the lock-in audit ``config_echo``. Any
+change is an amendment.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.6 (window / stride / holdout
+  fraction); §5.1 (path construction); Appendix A rows "Anomaly scan
+  window", "Anomaly scan stride", "Anomaly scan k-NN".
+- ``docs/phase4_diagnostics.md`` chunk-3 entry.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+
+from gcpsig.anomaly._holdout_cache import (
+    cache_key,
+    cache_path,
+    read_cache,
+    write_cache,
+)
+from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
+from gcpsig.anomaly.variance_norm import fit_variance_norm
+from gcpsig.config import RNG_SEED
+from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.window import build_window
+
+__all__ = [
+    "HOLDOUT_FRACTION",
+    "STRIDE_SECONDS",
+    "WINDOW_SECONDS",
+    "HoldoutFit",
+    "ScanResult",
+    "build_window_starts",
+    "fit_holdout_scorer",
+    "run_scan",
+]
+
+#: Sliding-window duration (seconds), pre-reg Appendix A row
+#: "Anomaly scan window".
+WINDOW_SECONDS: Final[int] = 900
+
+#: Sliding-window stride (seconds), pre-reg Appendix A row
+#: "Anomaly scan stride".
+STRIDE_SECONDS: Final[int] = 300
+
+#: Fraction of the window index drawn into the variance-norm fitting
+#: corpus, pre-reg §6.6 "10 % of windows sampled uniformly from the
+#: main set".
+HOLDOUT_FRACTION: Final[float] = 0.10
+
+#: Truncation depth for signatures consumed by the variance norm.
+#: Locked to the pre-reg's headline depth ``L = 5`` (Appendix A row
+#: "Headline depth"); chunk 1's diagnostics record the no-φ-scaling
+#: decision that makes the scan agnostic to §9.1's locked ``c``.
+_SCAN_SIGNATURE_DEPTH: Final[int] = 5
+
+
+def build_window_starts(
+    start_date: datetime,
+    end_date: datetime,
+    *,
+    window_seconds: int = WINDOW_SECONDS,
+    stride_seconds: int = STRIDE_SECONDS,
+) -> list[datetime]:
+    """Enumerate every window-start timestamp in ``[start_date, end_date)``.
+
+    Each window covers ``[w, w + window_seconds)`` and must fit
+    entirely within ``[start_date, end_date)`` — the last window's
+    end never exceeds ``end_date``. With ``window_seconds = 900`` and
+    ``stride_seconds = 300`` this gives the canonical 288 windows per
+    24 h of archive coverage.
+
+    Parameters
+    ----------
+    start_date, end_date
+        UTC-aware datetimes bounding the scan. Must satisfy
+        ``end_date > start_date``; otherwise an empty list is
+        returned. Naive datetimes are rejected by the downstream
+        :func:`gcpsig.paths.window.build_window` call, but for the
+        window-index computation we only need the timestamps to be
+        comparable.
+    window_seconds, stride_seconds
+        Geometry. Default to the pre-registered constants.
+
+    Returns
+    -------
+    list[datetime]
+        Window-start timestamps in ascending order. Empty if the
+        date range is shorter than one window.
+
+    Raises
+    ------
+    ValueError
+        If ``window_seconds`` or ``stride_seconds`` is non-positive.
+    """
+    if window_seconds <= 0:
+        raise ValueError(f"window_seconds must be > 0; got {window_seconds}")
+    if stride_seconds <= 0:
+        raise ValueError(f"stride_seconds must be > 0; got {stride_seconds}")
+    if end_date <= start_date:
+        return []
+    span_seconds = int((end_date - start_date).total_seconds())
+    if span_seconds < window_seconds:
+        return []
+    n_windows = (span_seconds - window_seconds) // stride_seconds + 1
+    return [start_date + timedelta(seconds=int(i * stride_seconds)) for i in range(n_windows)]
+
+
+@dataclass(frozen=True, eq=False)
+class HoldoutFit:
+    """Result of :func:`fit_holdout_scorer`: fitted scorer + provenance.
+
+    Attributes
+    ----------
+    scorer
+        Fitted :class:`gcpsig.anomaly.KNNAnomalyScorer`. Pass to
+        :func:`run_scan` as the ``scorer`` argument.
+    holdout_window_starts
+        UTC-aware timestamps of the windows that entered the
+        variance-norm fitting corpus, in ascending order. Must be
+        passed to :func:`run_scan` as ``holdout_window_starts`` so
+        the scan can exclude these from scoring.
+    cache_hit
+        ``True`` iff the holdout list was loaded from the on-disk
+        cache (i.e. the same sampling parameters had been used
+        before). ``False`` on first run for a given configuration.
+    cache_key
+        16-hex-character content-addressed cache key.
+    cache_file
+        Path on disk to the cache JSON.
+    n_holdout_signatures_fit
+        Number of windows whose signatures actually entered the SVD
+        fit. Equal to ``len(holdout_window_starts)`` in the common
+        case; smaller if some holdout windows had zero active eggs
+        (their signatures are silently skipped, the rest of the
+        corpus is used).
+    """
+
+    scorer: KNNAnomalyScorer
+    holdout_window_starts: tuple[datetime, ...]
+    cache_hit: bool
+    cache_key: str
+    cache_file: Path
+    n_holdout_signatures_fit: int
+
+
+@dataclass(frozen=True, eq=False)
+class ScanResult:
+    """Result of :func:`run_scan`: scores + skipped-window count.
+
+    Attributes
+    ----------
+    scores
+        :class:`pandas.DataFrame` with two columns:
+        ``window_start`` (UTC-aware ``datetime64[ns, UTC]``) and
+        ``score`` (``float64``). Rows are in ascending window order.
+        ``+∞`` scores are allowed (chunk-2's out-of-subspace
+        saturation propagates here); ``NaN`` is not produced.
+    n_skipped_windows
+        Number of scoring-set windows skipped because they had zero
+        active eggs. Recorded so a downstream sanity check can flag
+        unexpectedly many skipped windows.
+    """
+
+    scores: pd.DataFrame
+    n_skipped_windows: int
+
+
+def fit_holdout_scorer(
+    archive_dir: Path | str,
+    start_date: datetime,
+    end_date: datetime,
+    *,
+    holdout_cache_dir: Path | str,
+    seed: int = RNG_SEED,
+    window_seconds: int = WINDOW_SECONDS,
+    stride_seconds: int = STRIDE_SECONDS,
+    holdout_fraction: float = HOLDOUT_FRACTION,
+    k_neighbors: int = K_NEIGHBORS,
+) -> HoldoutFit:
+    """Draw the variance-norm holdout, fit the scorer, return the manifest.
+
+    Flow:
+
+    1. Enumerate every window-start in ``[start_date, end_date)``.
+    2. Compute the content-addressed cache key from the sampling
+       parameters and check :func:`gcpsig.anomaly._holdout_cache.read_cache`.
+    3. On a cache miss: deterministically shuffle the window index
+       (via :class:`numpy.random.Generator` seeded from a
+       :class:`numpy.random.SeedSequence` to match the chunk-1
+       precedent), take the first
+       ``round(holdout_fraction · n_windows)`` indices (with a floor
+       of ``1`` so a non-empty date range always produces a non-empty
+       holdout), sort them, and write to cache.
+    4. Compute the truncated ``S^{≤5}`` signature of each holdout
+       window's network path. Windows with zero active eggs are
+       silently skipped (no contribution to the fit).
+    5. Stack into a corpus matrix, fit :func:`fit_variance_norm`,
+       wrap in :class:`KNNAnomalyScorer`.
+
+    Parameters
+    ----------
+    archive_dir
+        Directory containing ``{YYYY}.parquet`` files. Real cleaned
+        archive or :class:`PseudoArchiveEmitter` output — both work.
+    start_date, end_date
+        UTC-aware datetimes bounding the scan. Half-open
+        ``[start_date, end_date)``.
+    holdout_cache_dir
+        Directory for the holdout-cache JSON. Created if absent.
+    seed
+        Sampling RNG seed. Defaults to :data:`gcpsig.config.RNG_SEED`.
+    window_seconds, stride_seconds, holdout_fraction, k_neighbors
+        Sliding-window geometry, holdout fraction, and kNN-Mean
+        ``k``. All default to the pre-registered constants. Override
+        only in unit tests probing the sampling boundaries.
+
+    Returns
+    -------
+    HoldoutFit
+
+    Raises
+    ------
+    ValueError
+        If the date range is empty or shorter than one window, or if
+        every holdout window had zero active eggs (so the corpus
+        matrix is empty and the SVD has nothing to fit).
+    """
+    archive_path = Path(archive_dir)
+    cache_dir = Path(holdout_cache_dir)
+
+    starts = build_window_starts(
+        start_date,
+        end_date,
+        window_seconds=window_seconds,
+        stride_seconds=stride_seconds,
+    )
+    if not starts:
+        raise ValueError(
+            f"window index is empty for date range "
+            f"[{start_date.isoformat()}, {end_date.isoformat()}) at "
+            f"window_seconds={window_seconds}, stride_seconds={stride_seconds}"
+        )
+
+    key = cache_key(
+        start_date=start_date,
+        end_date=end_date,
+        seed=seed,
+        window_seconds=window_seconds,
+        stride_seconds=stride_seconds,
+        holdout_fraction=holdout_fraction,
+    )
+    cached = read_cache(cache_dir, key)
+    if cached is not None:
+        holdout_starts = list(cached.holdout_window_starts)
+        cache_hit = True
+    else:
+        seed_sequence = np.random.SeedSequence(seed)
+        rng = np.random.default_rng(seed_sequence)
+        permutation = rng.permutation(len(starts))
+        n_holdout = max(1, round(len(starts) * holdout_fraction))
+        holdout_indices = sorted(int(i) for i in permutation[:n_holdout])
+        holdout_starts = [starts[i] for i in holdout_indices]
+        write_cache(
+            cache_dir,
+            key,
+            holdout_window_starts=holdout_starts,
+            parameters={
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+                "seed": int(seed),
+                "window_seconds": int(window_seconds),
+                "stride_seconds": int(stride_seconds),
+                "holdout_fraction": float(holdout_fraction),
+                "n_windows_total": len(starts),
+                "n_holdout": len(holdout_starts),
+            },
+        )
+        cache_hit = False
+
+    corpus_rows: list[npt.NDArray[np.float64]] = []
+    for t in holdout_starts:
+        sig = _signature_for_window(archive_path, t, window_seconds)
+        if sig is not None:
+            corpus_rows.append(sig)
+    if not corpus_rows:
+        raise ValueError(
+            f"all {len(holdout_starts)} holdout windows had zero active "
+            f"eggs; variance-norm fit has no corpus to consume"
+        )
+    corpus = np.stack(corpus_rows, axis=0)
+
+    state = fit_variance_norm(corpus)
+    scorer = KNNAnomalyScorer(state, k=k_neighbors)
+
+    return HoldoutFit(
+        scorer=scorer,
+        holdout_window_starts=tuple(holdout_starts),
+        cache_hit=cache_hit,
+        cache_key=key,
+        cache_file=cache_path(cache_dir, key),
+        n_holdout_signatures_fit=len(corpus_rows),
+    )
+
+
+def run_scan(
+    archive_dir: Path | str,
+    start_date: datetime,
+    end_date: datetime,
+    scorer: KNNAnomalyScorer,
+    *,
+    holdout_window_starts: tuple[datetime, ...] = (),
+    window_seconds: int = WINDOW_SECONDS,
+    stride_seconds: int = STRIDE_SECONDS,
+) -> ScanResult:
+    """Walk the archive, score every non-holdout window, return scores.
+
+    Streams one window at a time:
+
+    1. Slice the parquet at the window's bounds via
+       :func:`build_window`.
+    2. Compute the lead-lag network path
+       (:meth:`Window.network_path`).
+    3. Compute the truncated signature ``S^{≤5}``.
+    4. Score against the fitted ``scorer``.
+
+    No intermediate ``(n_windows, signature_dim)`` matrix is ever
+    materialised. Holdout windows are skipped entirely. Windows with
+    zero active eggs (no surviving egg has any non-null reading in
+    the window) are skipped and counted in
+    :attr:`ScanResult.n_skipped_windows`.
+
+    Parameters
+    ----------
+    archive_dir
+        Directory containing ``{YYYY}.parquet`` files.
+    start_date, end_date
+        UTC-aware datetimes bounding the scan. Half-open
+        ``[start_date, end_date)``. Should match the values passed
+        to :func:`fit_holdout_scorer` so the holdout-vs-scoring
+        partition is coherent.
+    scorer
+        Fitted :class:`KNNAnomalyScorer` from
+        :func:`fit_holdout_scorer`. The same instance is reused for
+        every query.
+    holdout_window_starts
+        UTC-aware timestamps of holdout windows (typically
+        ``HoldoutFit.holdout_window_starts``). Membership is tested
+        against this set and matched windows are skipped.
+    window_seconds, stride_seconds
+        Geometry. Must match the values used when fitting.
+
+    Returns
+    -------
+    ScanResult
+
+    Notes
+    -----
+    Reproducibility: with the same parameters and archive contents,
+    two calls produce byte-identical ``ScanResult.scores`` DataFrames.
+    The scoring path is deterministic — :func:`fit_variance_norm`
+    uses :func:`numpy.linalg.svd` (deterministic) and the kNN-Mean
+    aggregation uses :func:`numpy.partition` + :func:`numpy.mean`
+    (deterministic).
+    """
+    archive_path = Path(archive_dir)
+    starts = build_window_starts(
+        start_date,
+        end_date,
+        window_seconds=window_seconds,
+        stride_seconds=stride_seconds,
+    )
+    holdout_set = set(holdout_window_starts)
+    score_rows: list[tuple[datetime, float]] = []
+    n_skipped = 0
+    for t in starts:
+        if t in holdout_set:
+            continue
+        sig = _signature_for_window(archive_path, t, window_seconds)
+        if sig is None:
+            n_skipped += 1
+            continue
+        score_rows.append((t, scorer.score(sig)))
+
+    if score_rows:
+        df = pd.DataFrame(score_rows, columns=["window_start", "score"])
+        df["window_start"] = pd.to_datetime(df["window_start"], utc=True)
+        df["score"] = df["score"].astype(np.float64)
+    else:
+        df = pd.DataFrame(
+            {
+                "window_start": pd.Series(dtype="datetime64[ns, UTC]"),
+                "score": pd.Series(dtype=np.float64),
+            }
+        )
+    return ScanResult(scores=df, n_skipped_windows=n_skipped)
+
+
+def _signature_for_window(
+    archive_path: Path,
+    t_start: datetime,
+    window_seconds: int,
+) -> npt.NDArray[np.float64] | None:
+    """Build the truncated network-path signature for a single window.
+
+    Returns ``None`` for windows with zero active eggs (no surviving
+    non-null measurement anywhere in the window). The scan loop treats
+    ``None`` as "skip silently and count" — the holdout fit drops
+    these from the corpus, and :func:`run_scan` records them in
+    :attr:`ScanResult.n_skipped_windows`.
+
+    Notes
+    -----
+    Reuses :func:`gcpsig.paths.window.build_window` —
+    :meth:`Window.network_path` — :func:`truncated_signature`
+    end-to-end; the scan does not reimplement any of these. If Phase 2
+    changes how a network path is constructed, the scan inherits the
+    change.
+    """
+    window = build_window(archive_path, t_start, window_seconds)
+    if len(window.egg_ids) == 0:
+        return None
+    path = window.network_path()
+    return truncated_signature(path, depth=_SCAN_SIGNATURE_DEPTH)

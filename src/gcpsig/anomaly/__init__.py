@@ -9,19 +9,23 @@ in a later chunk — will be ``enrichment.py``, the explicit unblinding
 module that joins event labels onto the finalised anomaly-score
 ranking for the §6.6 enrichment test.
 
-Today's surface (Chunks 1–2)
+Today's surface (Chunks 1–3)
 ----------------------------
 - :class:`VarianceNormState`, :func:`fit_variance_norm`,
   :func:`score_query`: the SVD-fit-and-score primitive of Shao 2023's
-  variance norm (chunk 1). See :mod:`gcpsig.anomaly.variance_norm` and
-  ``docs/phase4_diagnostics.md`` for that chunk's design notes.
+  variance norm (chunk 1). See :mod:`gcpsig.anomaly.variance_norm`.
 - :class:`KNNAnomalyScorer`, :data:`K_NEIGHBORS`: the kNN-Mean
   aggregator that turns the per-corpus-point distance vector into a
   scalar anomaly score (chunk 2). See :mod:`gcpsig.anomaly.score`.
+- :func:`fit_holdout_scorer`, :func:`run_scan`,
+  :class:`HoldoutFit`, :class:`ScanResult`, :data:`WINDOW_SECONDS`,
+  :data:`STRIDE_SECONDS`, :data:`HOLDOUT_FRACTION`: the sliding-
+  window scan driver with content-addressed holdout cache (chunk 3).
+  See :mod:`gcpsig.anomaly.scan`.
 
-Deferred to later chunks: the sliding-window scan driver (chunk 3),
-the ranking step (chunk 4), the enrichment / block-bootstrap test
-(chunk 5), and the Phase 6 controls runner (chunk 6).
+Deferred to later chunks: the ranking step (chunk 4), the enrichment
+/ block-bootstrap test (chunk 5), and the Phase 6 controls runner
+(chunk 6).
 
 References
 ----------
@@ -30,6 +34,15 @@ References
 - ``CLAUDE.md`` "Do-not list" — structural blinding rule.
 """
 
+from gcpsig.anomaly.scan import (
+    HOLDOUT_FRACTION,
+    STRIDE_SECONDS,
+    WINDOW_SECONDS,
+    HoldoutFit,
+    ScanResult,
+    fit_holdout_scorer,
+    run_scan,
+)
 from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import (
     SUBSPACE_THRESHOLD,
@@ -41,12 +54,19 @@ from gcpsig.anomaly.variance_norm import (
 )
 
 __all__ = [
+    "HOLDOUT_FRACTION",
     "K_NEIGHBORS",
+    "STRIDE_SECONDS",
     "SUBSPACE_THRESHOLD",
     "SVD_RCOND_FACTOR",
+    "WINDOW_SECONDS",
     "ZERO_TOLERANCE",
+    "HoldoutFit",
     "KNNAnomalyScorer",
+    "ScanResult",
     "VarianceNormState",
+    "fit_holdout_scorer",
     "fit_variance_norm",
+    "run_scan",
     "score_query",
 ]

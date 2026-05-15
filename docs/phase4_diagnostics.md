@@ -400,3 +400,238 @@ are now all public:
 
 The Phase 6 chunk-6 sibling runner will record all four in
 `config_echo` for the lock-in audit step.
+
+## 2026-05-15 — Chunk 3: sliding-window scan driver with holdout cache
+
+### Scope of this chunk
+
+The streaming scan driver that walks the parquet archive (real or
+synthetic) at the locked 900 s / 300 s window geometry, manages the
+10 % variance-norm holdout, and produces a `(window_start, score)`
+DataFrame ready for ranking in chunk 4. Strictly label-free.
+
+Files added:
+
+- `src/gcpsig/anomaly/scan.py` — `fit_holdout_scorer`, `run_scan`,
+  `build_window_starts`, `HoldoutFit`, `ScanResult`,
+  `WINDOW_SECONDS`, `STRIDE_SECONDS`, `HOLDOUT_FRACTION`.
+- `src/gcpsig/anomaly/_holdout_cache.py` — stdlib-only
+  content-addressed cache (`cache_key`, `read_cache`, `write_cache`,
+  `HoldoutCacheEntry`, `CACHE_SCHEMA_VERSION`).
+- `tests/anomaly/test_scan.py` — 23 tests across constants, window
+  index construction, holdout split, cache integration, streaming
+  memory bound, end-to-end synthetic, null-distribution sanity,
+  holdout-not-scored, end-to-end determinism, and one xfailed
+  real-archive integration test.
+- `tests/anomaly/test_holdout_cache.py` — 12 cache-discipline tests.
+
+Deferred to later chunks (chunks 4–6) as previously named.
+
+### Decision 1 — streaming, not batched
+
+Back-of-envelope for the main set:
+
+```
+15 years × 365 days × 288 windows/day × 1364 features × 8 bytes ≈ 17 GB
+```
+
+That does not fit on a laptop. `run_scan` computes signatures one
+window at a time and only retains the holdout's SVD basis (~10 % of
+`n_windows × kept-rank`, where kept-rank ≤ 1364 but in practice
+matches the holdout-corpus size at full rank) in memory. The full
+feature matrix is never materialised.
+
+Test 5 of the chunk-3 suite (`TestStreamingMemoryBound`) enforces
+this with `tracemalloc`: on a ~1726-window synthetic archive the
+batched signature matrix would be ~18 MB, the observed streamed
+peak is ~12 MB, and the budget is set at 24 MB. A naive batched
+implementation that materialises the `(n_windows, 1364)` matrix on
+top of the same per-call overhead would push peak past 30 MB and
+fail. (The 1.9 MB centred corpus from `fit_variance_norm` is
+allocated *before* the scan begins, so it doesn't enter the budget
+— only `run_scan`'s own working set does.)
+
+### Decision 2 — holdout drawn once, cached, never scored
+
+Two invariants are bundled here:
+
+1. **Drawn once, cached.** Given `(start_date, end_date, seed,
+   window_seconds, stride_seconds, holdout_fraction)` the holdout
+   list is deterministic. The first call to `fit_holdout_scorer`
+   writes the resolved list to disk under a 16-hex content-addressed
+   filename; subsequent calls with the same parameters short-circuit
+   the sampling and load from cache. Any parameter change produces a
+   different cache key and a fresh draw — invalidation is automatic.
+2. **Never scored.** Holdout windows are *fit-only*; scoring windows
+   are *score-only*. This is the chunk-2 score-scale-stability
+   discipline elevated to a structural invariant. The alternative
+   ("score every window against a corpus it might belong to") biases
+   the score scale of corpus members toward 0 (they have a zero
+   distance to themselves at rank 1 of the kNN-Mean) and inflates
+   the rank of non-corpus tail windows by comparison.
+   `TestHoldoutNotScored::test_no_holdout_timestamp_appears_in_scan_output`
+   pins this constructively.
+
+The cache key is `sha256(json.dumps(payload, sort_keys=True))[:16]`
+where the payload includes a `schema` field at
+`CACHE_SCHEMA_VERSION = 1`. Bumping the schema invalidates older
+cache entries automatically; `read_cache` treats a stale-schema file
+as a miss (transparent forward upgrade).
+
+The cache file is human-inspectable JSON — a reviewer auditing the
+pre-registration lock-in can verify which windows entered the
+variance-norm corpus by reading the file directly. The `parameters`
+field round-trips the sampling configuration verbatim alongside the
+holdout for audit provenance.
+
+### Decision 3 — archive-shape-agnostic
+
+`run_scan` and `fit_holdout_scorer` read only `{YYYY}.parquet` files
+via `gcpsig.paths.window.build_window`. Synthetic data from
+`PseudoArchiveEmitter` and the real cleaned archive go through the
+same code path; no `if synthetic:` branch anywhere in the scan
+module. The `synthetic_stand_in: true` discipline (see
+`phase6_diagnostics.md` 2026-05-14) lives in the Phase 6 chunk-6
+runner at verdict-file level, not in the scan code. This keeps the
+scan module simple and means a future swap from synthetic to real
+archive requires *only* a config-file change in the runner.
+
+### Decision 4 — Phase 2 path construction is reused, not reimplemented
+
+The scan calls into `gcpsig.paths.window.build_window` →
+`Window.network_path()` → `gcpsig.paths.signature.truncated_signature`
+end-to-end, exactly like Phase 3 Test A does. If Phase 2 changes
+how the network path is constructed (e.g., a path-augmentation
+amendment), the scan inherits the change without any modification.
+This is intentional — the scan is the *driver*, not a parallel
+implementation of the pipeline.
+
+### Decision 5 — no φ-scaling, reaffirming chunk 1
+
+Signatures fed to the scorer are raw `S^{≤5}` from
+`truncated_signature(..., depth=5)`. No `c^n` weighting. Re-affirmed
+here because the scan is the consumer of the chunk-1 / chunk-2
+primitives — any φ-scaling decision would surface as scan-level code.
+There is none.
+
+### Decision 6 — no event registry imports
+
+The blinding contract holds: neither `scan.py` nor `_holdout_cache.py`
+imports `gcpsig.acquisition.registry`. The transitive AST closure
+test in `tests/anomaly/test_blinding_boundary.py` picks both files
+up automatically and verifies the property end-to-end. No code
+change to the blinding test was required.
+
+### Holdout-fraction-rounding edge case
+
+`fit_holdout_scorer` computes `n_holdout = max(1, round(n_windows *
+holdout_fraction))`. For very small archives this can be smaller
+than `K_NEIGHBORS = 50`, in which case the `KNNAnomalyScorer`
+constructor raises `ValueError` (chunk 2 validation). The scan does
+*not* silently shrink `k`: the pre-reg's `k = 50` is locked, and a
+too-small archive is a configuration error that should surface
+loudly. Tests pass `k_neighbors=20` explicitly to work with the
+~173-window synthetic holdout; production runs use the default.
+
+### Streaming-memory test: chosen numbers
+
+The 24 MB budget in `TestStreamingMemoryBound._MEMORY_BUDGET_BYTES`
+was set after empirical observation: on the 6-day, 1726-window
+synthetic archive, the measured peak `tracemalloc` allocation
+during `run_scan` is ~12 MB. The streamed working set is dominated
+by `iisignature`'s prepared-state cache for the `(d=4, depth=5)`
+configuration (allocated on the first call, reused for all
+subsequent windows) plus the per-iteration signature vector and
+the final pandas DataFrame construction. The would-be batched
+signature matrix is ~18 MB and stacks *on top of* the same overhead,
+so a batched implementation would peak around 30 MB and fail the
+24 MB budget.
+
+First draft of the test had a budget of 8 MB and a secondary
+`peak < batched * 0.5` contrast assertion, based on a back-of-envelope
+estimate that did not account for `iisignature`'s prepared-state
+cache. Observed peak 12 MB exceeded both bounds. Bumping the budget
+to 24 MB (≈ 2 × observed peak) catches batched while staying robust
+to sub-MB Monte-Carlo variation across CI machines. The secondary
+contrast assertion was dropped because the observed gap between
+streamed (~12 MB) and a hypothetical batched implementation (≥ 30
+MB) is already comfortably enforced by the budget alone — keeping
+the secondary assertion would have caused false failures whenever
+`iisignature` happened to need a slightly larger prepared state,
+without strengthening the structural claim.
+
+Session-fixture refactor (same test pass, ~10 min faster on the
+full suite). The chunk's end-to-end tests originally each emitted
+the 6-day synthetic archive and ran a full scan, totalling
+~17 minutes of `pytest tests/anomaly/`. After moving the archive,
+the fitted scorer, and the scan result into session-scoped fixtures
+in `tests/anomaly/conftest.py`, the anomaly suite runs in
+~7.5 minutes. Tests that need a *fresh* archive or *fresh* scan
+(notably the cache-integration and streaming-memory tests) still
+build their own under `tmp_path`.
+
+### Holdout strategy: single global fit
+
+The variance-norm fit is computed once on a 10 % uniform sample of
+all main-set windows, not stratified by year, active-egg count, or
+any other variable. Three reasons:
+
+1. **The pre-reg's literal wording.** §6.6 reads "10 % of windows
+   sampled uniformly from the main set" — uniform, not stratified.
+   The protocol uses explicit stratification language where it
+   intends stratification (e.g. §8 "Active-egg count sensitivity:
+   stratified analysis by number of active eggs"), and §6.6
+   deliberately does not. Treating the literal wording as binding
+   is the chunk-3 default.
+2. **Network-path normalisation is designed for `N`-invariance.**
+   `Z_net(t) = (1/√N) Σᵢ zᵢ(t)` (§5.1) normalises the per-second
+   network signal by `√N(t)` so the variance is approximately
+   constant regardless of how many eggs are active. Higher signature
+   levels may carry residual `N`-sensitivity from cross-terms, but
+   the magnitude is likely small relative to genuine anomaly signal
+   and is testable empirically post-hoc.
+3. **Stratified fitting is analytical-flexibility territory.**
+   Stratum boundaries (`{4-15, 15-40, 40+}`? `quintiles`?
+   `quartiles`?), cross-stratum rank comparison rules,
+   mid-window egg state changes (`fit_holdout_scorer` would need to
+   choose *which* stratum the window belongs to when the active-egg
+   count changes during the window) — each of those is exactly the
+   analytical decision the project's confirmatory / exploratory
+   discipline is designed to prevent. Locking them all post-hoc
+   would also require a pre-reg amendment.
+
+**Forward reference.** Active-egg-count stratification is queued
+as a §8-style supplementary robustness analysis to run *after* the
+primary scan completes: refit per `{4-15, 15-40, 40+}` egg tertile,
+compare top-k overlap against the global-fit top-k, report as
+exploratory robustness clearly labelled. The analysis lives in a
+post-primary chunk yet to be scheduled; recording it here so the
+hook is visible.
+
+### Seven-constant audit table is now complete
+
+Phase 4's label-free modules now lock seven numerical constants, all
+public, all in `__all__`:
+
+| Constant             | Module                        | Pre-reg lock                                |
+|----------------------|-------------------------------|---------------------------------------------|
+| `ZERO_TOLERANCE`     | `anomaly.variance_norm`       | Shao 2023 Algorithm 1 step 3(a)             |
+| `SUBSPACE_THRESHOLD` | `anomaly.variance_norm`       | Shao 2023 §5.1.2 (numerical default)        |
+| `SVD_RCOND_FACTOR`   | `anomaly.variance_norm`       | numpy `pinv` default                        |
+| `K_NEIGHBORS`        | `anomaly.score`               | Appendix A row "Anomaly scan k-NN"          |
+| `WINDOW_SECONDS`     | `anomaly.scan`                | Appendix A row "Anomaly scan window"        |
+| `STRIDE_SECONDS`     | `anomaly.scan`                | Appendix A row "Anomaly scan stride"        |
+| `HOLDOUT_FRACTION`   | `anomaly.scan`                | §6.6 "10 % of windows sampled uniformly"    |
+
+The Phase 6 chunk-6 runner will echo all seven into the lock-in
+audit `config_echo`. Anything that subsequently changes one of
+these constants is a pre-reg amendment.
+
+### Fourth xfailed test on `main`
+
+The new `tests/anomaly/test_scan.py::test_real_archive_one_month_scan_schema`
+joins the three existing GCP-archive-blocked xfails. The xfail
+reason cites the same archive-under-repair situation; the test
+flips to xpass automatically once `data/processed/{2010}.parquet`
+exists. The expected `pytest` summary count after this chunk
+becomes `<N> passed, 4 xfailed`.
