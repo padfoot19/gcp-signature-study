@@ -45,14 +45,24 @@ References
 """
 
 from gcpsig.anomaly.enrichment import (
+    BLOCK_LENGTH_CAP_SECONDS,
+    BOOTSTRAP_P_THRESHOLD,
+    N_BOOTSTRAP_RESAMPLES,
+    PRECISION_MULTIPLIER_THRESHOLD,
     TOP_K_WINDOWS,
+    CalibrationPendingError,
     EnrichmentObservation,
+    EnrichmentVerdict,
     EventWindow,
+    VerdictZone,
+    bootstrap_enrichment_null,
     compute_base_rate,
     compute_enrichment_observation,
+    compute_enrichment_verdict,
     count_event_overlaps,
     from_event_registry,
     select_top_k,
+    write_enrichment_verdict,
 )
 from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import (
@@ -75,22 +85,31 @@ from gcpsig.anomaly.variance_norm import (
 )
 
 __all__ = [
+    "BLOCK_LENGTH_CAP_SECONDS",
+    "BOOTSTRAP_P_THRESHOLD",
     "HOLDOUT_FRACTION",
     "K_NEIGHBORS",
+    "N_BOOTSTRAP_RESAMPLES",
+    "PRECISION_MULTIPLIER_THRESHOLD",
     "STRIDE_SECONDS",
     "SUBSPACE_THRESHOLD",
     "SVD_RCOND_FACTOR",
     "TOP_K_WINDOWS",
     "WINDOW_SECONDS",
     "ZERO_TOLERANCE",
+    "CalibrationPendingError",
     "EnrichmentObservation",
+    "EnrichmentVerdict",
     "EventWindow",
     "HoldoutFit",
     "KNNAnomalyScorer",
     "ScanResult",
     "VarianceNormState",
+    "VerdictZone",
+    "bootstrap_enrichment_null",
     "compute_base_rate",
     "compute_enrichment_observation",
+    "compute_enrichment_verdict",
     "count_event_overlaps",
     "fit_holdout_scorer",
     "fit_variance_norm",
@@ -99,4 +118,5 @@ __all__ = [
     "run_scan",
     "score_query",
     "select_top_k",
+    "write_enrichment_verdict",
 ]

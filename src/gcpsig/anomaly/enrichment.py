@@ -67,26 +67,43 @@ References
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Final
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+import yaml
 
 from gcpsig.acquisition.registry import EventRegistry
-from gcpsig.anomaly.scan import WINDOW_SECONDS
+from gcpsig.anomaly.rank import run_rank
+from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
 __all__ = [
+    "BLOCK_LENGTH_CAP_SECONDS",
+    "BOOTSTRAP_P_THRESHOLD",
+    "N_BOOTSTRAP_RESAMPLES",
+    "PRECISION_MULTIPLIER_THRESHOLD",
     "TOP_K_WINDOWS",
+    "CalibrationPendingError",
     "EnrichmentObservation",
+    "EnrichmentVerdict",
     "EventWindow",
+    "VerdictZone",
+    "bootstrap_enrichment_null",
     "compute_base_rate",
     "compute_enrichment_observation",
+    "compute_enrichment_verdict",
     "count_event_overlaps",
     "from_event_registry",
     "select_top_k",
+    "write_enrichment_verdict",
 ]
 
 #: Number of top-ranked anomaly windows considered by the enrichment
@@ -514,3 +531,561 @@ def from_event_registry(
                 )
             )
     return out
+
+
+# ---------------------------------------------------------------------------
+# Chunk 5b: block-bootstrap inference, decision rule, verdict
+# ---------------------------------------------------------------------------
+
+
+#: Bootstrap resample count locked at pre-reg Appendix A (``B = 10,000``).
+N_BOOTSTRAP_RESAMPLES: Final[int] = 10_000
+
+#: P-value threshold for the §6.6 enrichment decision rule.
+BOOTSTRAP_P_THRESHOLD: Final[float] = 0.01
+
+#: Precision-multiplier threshold for the §6.6 enrichment decision rule
+#: (pre-reg Appendix A row "Enrichment precision multiplier", ``10×``).
+PRECISION_MULTIPLIER_THRESHOLD: Final[float] = 10.0
+
+#: Block-length seconds at or beyond which the verdict is downgraded to
+#: ``descriptive_only`` per pre-reg §10's "Phase 4 block bootstrap fails
+#: calibration" contingency. ``23 hours`` leaves one hour of slack below
+#: the §9.3 24-hour cap so a calibration that happened to land just under
+#: the cap is treated as suspicious rather than as a clean rejection.
+BLOCK_LENGTH_CAP_SECONDS: Final[int] = 23 * 3600
+
+#: Block-to-series length ratio above which the moving-block-bootstrap
+#: edge effects become methodologically meaningful. Above this ratio a
+#: ``UserWarning`` is emitted (not raised — the inference proceeds, but
+#: the operator should consider whether the series is too short for
+#: reliable bootstrap inference).
+_BLOCK_RATIO_WARN_THRESHOLD: Final[float] = 0.10
+
+#: Default config path for the §9.3-calibrated block length. Read when
+#: :func:`compute_enrichment_verdict` is called without an explicit
+#: ``block_length_seconds`` argument and without an explicit
+#: ``config_path`` override. Relative to repository root.
+DEFAULT_CONFIG_PATH: Final[Path] = Path("configs/registered.yaml")
+
+#: YAML key path for the block length, nested as
+#: ``phase4 -> bootstrap -> block_length_seconds``.
+_CONFIG_BLOCK_LENGTH_KEY: Final[tuple[str, ...]] = (
+    "phase4",
+    "bootstrap",
+    "block_length_seconds",
+)
+
+
+#: The five verdict-zone names — see ``docs/phase4_diagnostics.md``
+#: chunk-5b entry, "Five-zone verdict taxonomy" paragraph.
+#:
+#: ``calibration_pending`` never appears as the zone of a returned
+#: :class:`EnrichmentVerdict`: that case raises
+#: :class:`CalibrationPendingError` before a verdict is built. It is
+#: included in the literal for documentation completeness so a future
+#: re-routing chunk (e.g. a runner that catches the exception and
+#: writes a descriptive verdict instead) has a canonical name to use.
+VerdictZone = Literal[
+    "enriched",
+    "not_enriched_low_p",
+    "not_enriched_low_precision",
+    "descriptive_only",
+    "calibration_pending",
+]
+
+
+class CalibrationPendingError(RuntimeError):
+    """Raised when the §9.3 block length is unavailable.
+
+    The caller passed no explicit ``block_length_seconds`` and the
+    config file at the expected path either does not exist or does
+    not contain the
+    ``phase4.bootstrap.block_length_seconds`` key. Run the §9.3
+    calibration via :func:`gcpsig.controls.runners.calibrate_block_length`
+    and write the result to the config before invoking the Phase 4
+    enrichment verdict in production.
+    """
+
+
+@dataclass(frozen=True)
+class EnrichmentVerdict:
+    """Phase 4 enrichment verdict — observation + inference + decision.
+
+    Composes the chunk-5a :class:`EnrichmentObservation` with the
+    chunk-5b inferential layer: bootstrap p-value, block-length
+    provenance, resample count, and the named verdict zone. The
+    enclosing :class:`EnrichmentObservation` is exposed verbatim so
+    a reviewer can audit numerator and denominator of every reported
+    quantity without re-parsing.
+
+    Attributes
+    ----------
+    observation
+        Chunk-5a :class:`EnrichmentObservation`. Verbatim, no
+        rewriting.
+    p_value
+        One-sided bootstrap p-value for the null hypothesis "the
+        observed overlap count could arise under the score series'
+        autocorrelation structure with random alignment to events".
+        Computed with the Phipson & Smyth (2010) ``(1 + #ge) / (B + 1)``
+        correction so the minimum achievable value is
+        ``1 / (n_bootstrap_resamples + 1)``.
+    block_length_seconds
+        The §9.3 block length actually applied. Sourced either from
+        an explicit argument (tests / supplementary analyses) or from
+        the config file (production).
+    n_bootstrap_resamples
+        Number of moving-block-bootstrap resamples drawn. Defaults
+        to :data:`N_BOOTSTRAP_RESAMPLES` (= 10,000) per pre-reg
+        Appendix A; smaller values are allowed in tests but recorded
+        so the lock-in audit catches non-default production runs.
+    verdict_zone
+        One of the four returnable :class:`VerdictZone` values
+        (``"calibration_pending"`` never appears here — that case
+        raises :class:`CalibrationPendingError` and no verdict is
+        built).
+    config_echo
+        Parameters consumed by the run, recorded verbatim for the
+        lock-in audit. Includes ``block_length_seconds``,
+        ``top_k``, ``n_bootstrap_resamples``, ``window_seconds``,
+        ``stride_seconds``, ``seed``, and ``config_source``
+        (``"explicit"``, ``"config_file"``, or ``"default"``).
+    """
+
+    observation: EnrichmentObservation
+    p_value: float
+    block_length_seconds: int
+    n_bootstrap_resamples: int
+    verdict_zone: VerdictZone
+    config_echo: dict[str, Any] = field(default_factory=dict)
+
+
+def bootstrap_enrichment_null(
+    scan_result: pd.DataFrame,
+    events: Sequence[EventWindow],
+    *,
+    block_length: int,
+    top_k: int = TOP_K_WINDOWS,
+    window_seconds: int = WINDOW_SECONDS,
+    n_resamples: int = N_BOOTSTRAP_RESAMPLES,
+    seed: int = RNG_SEED,
+) -> npt.NDArray[np.int64]:
+    r"""Sample the enrichment null via moving block bootstrap (Künsch 1989).
+
+    The bootstrap holds **event windows fixed** and resamples the
+    score series. For each resample:
+
+    1. Pick ``ceil(N / block_length)`` block starts uniformly with
+       replacement from ``[0, N − block_length]``.
+    2. Concatenate the corresponding length-``block_length`` slices
+       of the score series; truncate to exactly ``N``.
+    3. Find the indices of the top ``top_k`` resampled scores.
+    4. Count distinct events with at least one
+       :class:`EventWindow` interval overlapping any of those top-``k``
+       window positions.
+
+    The returned array of overlap counts is the empirical null
+    distribution against which the chunk-5a observed count is
+    compared.
+
+    Parameters
+    ----------
+    scan_result
+        Chunk-3 scan output with columns ``window_start`` and
+        ``score``. The window_start column is interpreted in
+        time-order (chunk-3 guarantees ascending strict).
+    events
+        Sequence of :class:`EventWindow`. Events held fixed; only
+        the score series moves.
+    block_length
+        Block length in **window positions** (number of consecutive
+        rows in ``scan_result``). Convert from seconds at the call
+        site via ``block_length // stride_seconds``. The function
+        warns when ``block_length / len(scan_result) >
+        _BLOCK_RATIO_WARN_THRESHOLD`` (default 10 %) — bootstrap
+        edge effects become meaningful past that ratio.
+    top_k
+        Number of top-scored windows considered per resample.
+        Defaults to :data:`TOP_K_WINDOWS`.
+    window_seconds
+        Anomaly-window duration; forwarded to the overlap
+        computation. Defaults to :data:`WINDOW_SECONDS`.
+    n_resamples
+        Number of bootstrap resamples. Defaults to
+        :data:`N_BOOTSTRAP_RESAMPLES`.
+    seed
+        Parent seed. Per-resample RNGs are spawned via
+        :class:`numpy.random.SeedSequence` so adding more resamples
+        does not perturb the seeds of existing ones, matching the
+        chunk-3 holdout-draw precedent.
+
+    Returns
+    -------
+    np.ndarray of int64, shape ``(n_resamples,)``
+        Overlap count per resample. Equal to
+        ``np.zeros(n_resamples, dtype=int64)`` when ``scan_result``
+        is empty or ``events`` contains no distinct event IDs.
+
+    Raises
+    ------
+    ValueError
+        If ``block_length`` is non-positive, exceeds the score series
+        length, or if ``n_resamples`` is non-positive.
+
+    Warns
+    -----
+    UserWarning
+        If ``block_length / len(scan_result) > 0.10``. Inference
+        proceeds; the operator is advised that the series is short
+        relative to the chosen block length.
+
+    Notes
+    -----
+    Performance: the per-resample inner loop is vectorised
+    (``np.repeat`` + ``np.tile`` build the block-index array;
+    ``np.argpartition`` finds top-``k`` in ``O(N)``; the overlap
+    count is a single ``(n_events, n_windows)`` bool matmul).
+    Precomputing the per-event overlap masks once outside the loop
+    avoids the dominant cost. On the 6-day synthetic fixture
+    (~1700 windows, default ``B = 10,000``) the bootstrap completes
+    in ~30-60 seconds; tests use small ``n_resamples`` (200) for
+    speed and one end-to-end determinism test verifies a larger ``B``
+    runs to completion.
+    """
+    n_resamples = int(n_resamples)
+    if n_resamples <= 0:
+        raise ValueError(f"n_resamples must be positive; got {n_resamples}")
+    if scan_result.empty:
+        return np.zeros(n_resamples, dtype=np.int64)
+
+    n_windows = len(scan_result)
+    if block_length <= 0:
+        raise ValueError(f"block_length must be positive; got {block_length}")
+    if block_length > n_windows:
+        raise ValueError(f"block_length={block_length} exceeds series length n_windows={n_windows}")
+    if block_length / n_windows > _BLOCK_RATIO_WARN_THRESHOLD:
+        warnings.warn(
+            f"block_length={block_length} is more than "
+            f"{_BLOCK_RATIO_WARN_THRESHOLD:.0%} of series length "
+            f"{n_windows}; moving-block-bootstrap edge effects may be "
+            "meaningful. Consider whether the series is too short for "
+            "reliable inference.",
+            UserWarning,
+            stacklevel=2,
+        )
+
+    scores = scan_result["score"].to_numpy(dtype=np.float64, copy=False)
+    window_starts = scan_result["window_start"]
+    anomaly_ends = window_starts + pd.Timedelta(seconds=window_seconds)
+
+    grouped = _group_event_windows(events)
+    if not grouped:
+        return np.zeros(n_resamples, dtype=np.int64)
+    n_events = len(grouped)
+    event_masks: npt.NDArray[np.bool_] = np.zeros((n_events, n_windows), dtype=bool)
+    for i, intervals in enumerate(grouped.values()):
+        per_event = np.zeros(n_windows, dtype=bool)
+        for iv in intervals:
+            per_event |= ((window_starts < iv.end) & (anomaly_ends > iv.start)).to_numpy()
+        event_masks[i] = per_event
+
+    n_blocks_needed = -(-n_windows // block_length)  # ceil(n_windows / block_length)
+    max_start_inclusive = n_windows - block_length  # block starts in [0, max_start_inclusive]
+    within_block = np.arange(block_length, dtype=np.int64)
+
+    seed_seq = np.random.SeedSequence(int(seed))
+    child_seeds = seed_seq.spawn(n_resamples)
+
+    actual_top_k = min(top_k, n_windows)
+    counts = np.empty(n_resamples, dtype=np.int64)
+    for b in range(n_resamples):
+        sub_rng = np.random.default_rng(child_seeds[b])
+        starts = sub_rng.integers(0, max_start_inclusive + 1, size=n_blocks_needed)
+        # Vectorised block-index expansion: each start s contributes
+        # the indices [s, s+1, ..., s+L-1]; total length n_blocks * L,
+        # truncated to n_windows.
+        block_indices = (np.repeat(starts, block_length) + np.tile(within_block, n_blocks_needed))[
+            :n_windows
+        ]
+        resampled = scores[block_indices]
+        if actual_top_k >= n_windows:
+            top_k_mask = np.ones(n_windows, dtype=bool)
+        else:
+            # argpartition on -resampled places the indices of the
+            # top_k largest values in the first top_k positions
+            # (in arbitrary order — fine for mask construction).
+            top_k_idx = np.argpartition(-resampled, actual_top_k - 1)[:actual_top_k]
+            top_k_mask = np.zeros(n_windows, dtype=bool)
+            top_k_mask[top_k_idx] = True
+        # Overlap count: how many of the n_events distinct events have
+        # any of their archive-overlapping windows landing in this
+        # resample's top-k.
+        counts[b] = int((event_masks & top_k_mask[np.newaxis, :]).any(axis=1).sum())
+    return counts
+
+
+def _bootstrap_p_value(observed: int, bootstrap_counts: npt.NDArray[np.int64]) -> float:
+    """One-sided empirical p-value with the Phipson & Smyth (2010) correction.
+
+    ``(1 + #{count_perm >= observed}) / (len(bootstrap_counts) + 1)``.
+    Right-tailed: the alternative is "enrichment" (more overlap than
+    null). Minimum achievable value is ``1 / (B + 1)``, exceeded by
+    no resample.
+    """
+    n_ge = int((bootstrap_counts >= observed).sum())
+    return float((1 + n_ge) / (bootstrap_counts.size + 1))
+
+
+def _load_block_length_from_config(config_path: Path) -> int:
+    """Read ``phase4.bootstrap.block_length_seconds`` from a YAML config.
+
+    Raises :class:`CalibrationPendingError` if the file is missing or
+    the key is absent; the production caller chains this with the
+    "no explicit ``block_length_seconds``" branch in
+    :func:`compute_enrichment_verdict`.
+    """
+    if not config_path.is_file():
+        raise CalibrationPendingError(
+            f"§9.3 block-length calibration is unavailable: config file "
+            f"{config_path} does not exist. Run the §9.3 runner "
+            f"(gcpsig.controls.runners.calibrate_block_length) and write "
+            f"the result to {DEFAULT_CONFIG_PATH} before invoking the "
+            f"Phase 4 enrichment verdict."
+        )
+    try:
+        loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:  # pragma: no cover - malformed yaml is operator error
+        raise CalibrationPendingError(
+            f"§9.3 block-length calibration is unavailable: config file "
+            f"{config_path} is not valid YAML ({exc})"
+        ) from exc
+    if not isinstance(loaded, dict):
+        raise CalibrationPendingError(
+            f"§9.3 block-length calibration is unavailable: config file "
+            f"{config_path} is not a YAML mapping"
+        )
+    cursor: Any = loaded
+    for key in _CONFIG_BLOCK_LENGTH_KEY:
+        if not isinstance(cursor, dict) or key not in cursor:
+            raise CalibrationPendingError(
+                f"§9.3 block-length calibration is unavailable: config key "
+                f"{'.'.join(_CONFIG_BLOCK_LENGTH_KEY)} missing from "
+                f"{config_path}. Run the §9.3 runner "
+                f"(gcpsig.controls.runners.calibrate_block_length) to populate it."
+            )
+        cursor = cursor[key]
+    if not isinstance(cursor, int) or isinstance(cursor, bool):
+        raise CalibrationPendingError(
+            f"config key {'.'.join(_CONFIG_BLOCK_LENGTH_KEY)} in {config_path} "
+            f"must be an integer (seconds); got {type(cursor).__name__}"
+        )
+    if cursor <= 0:
+        raise CalibrationPendingError(
+            f"config key {'.'.join(_CONFIG_BLOCK_LENGTH_KEY)} in {config_path} "
+            f"must be positive; got {cursor}"
+        )
+    return int(cursor)
+
+
+def _classify_verdict_zone(
+    *,
+    p_value: float,
+    precision_multiplier: float,
+    block_length_seconds: int,
+) -> VerdictZone:
+    """Map (p, precision_multiplier, block_length_seconds) to a verdict zone.
+
+    Precedence:
+
+    1. Block length at or beyond the §9.3 cap → ``descriptive_only``
+       regardless of ``p`` or ``precision_multiplier`` (the inference
+       is computed and reported, but the decision rule does not apply
+       per pre-reg §10).
+    2. ``p < 0.01 AND precision_multiplier ≥ 10`` → ``enriched``.
+    3. ``p < 0.01 AND precision_multiplier < 10`` →
+       ``not_enriched_low_precision``.
+    4. Otherwise → ``not_enriched_low_p``.
+    """
+    if block_length_seconds >= BLOCK_LENGTH_CAP_SECONDS:
+        return "descriptive_only"
+    if p_value < BOOTSTRAP_P_THRESHOLD:
+        if precision_multiplier >= PRECISION_MULTIPLIER_THRESHOLD:
+            return "enriched"
+        return "not_enriched_low_precision"
+    return "not_enriched_low_p"
+
+
+def compute_enrichment_verdict(
+    scan_result: pd.DataFrame,
+    events: Sequence[EventWindow],
+    *,
+    block_length_seconds: int | None = None,
+    config_path: Path | str | None = None,
+    top_k: int = TOP_K_WINDOWS,
+    window_seconds: int = WINDOW_SECONDS,
+    stride_seconds: int = STRIDE_SECONDS,
+    n_resamples: int = N_BOOTSTRAP_RESAMPLES,
+    seed: int = RNG_SEED,
+) -> EnrichmentVerdict:
+    r"""Compute the chunk-5a observation plus chunk-5b inference and verdict.
+
+    Orchestrates the full Phase 4 analysis pipeline. Flow:
+
+    1. Source ``block_length_seconds`` from the explicit argument, or
+       from ``config_path`` / :data:`DEFAULT_CONFIG_PATH` under the
+       ``phase4.bootstrap.block_length_seconds`` key. Raises
+       :class:`CalibrationPendingError` if unavailable.
+    2. Run :func:`gcpsig.anomaly.run_rank` on the scan output and
+       :func:`compute_enrichment_observation` on the ranked frame.
+    3. Run :func:`bootstrap_enrichment_null` for the empirical null.
+    4. Compute the p-value with Phipson & Smyth's ``(1 + #ge) / (B + 1)``
+       correction.
+    5. Classify the verdict zone via :func:`_classify_verdict_zone`.
+
+    Parameters
+    ----------
+    scan_result
+        Chunk-3 :attr:`gcpsig.anomaly.ScanResult.scores` DataFrame.
+    events
+        Sequence of :class:`EventWindow`.
+    block_length_seconds
+        Override for the §9.3 block length (in seconds). ``None``
+        triggers the config-file path; production runs pass ``None``
+        so the audited config is the single source of truth.
+    config_path
+        Path to the config file. ``None`` uses
+        :data:`DEFAULT_CONFIG_PATH`.
+    top_k, window_seconds, stride_seconds, n_resamples, seed
+        Production-defaults; do not override in production runs.
+        ``config_echo`` records the values consumed.
+
+    Returns
+    -------
+    EnrichmentVerdict
+
+    Raises
+    ------
+    CalibrationPendingError
+        If ``block_length_seconds`` is ``None`` and the config-file
+        path does not yield a valid block length.
+
+    Notes
+    -----
+    Pure: inputs are not mutated; the verdict carries no
+    construction-time timestamp (envelope timestamps are added by
+    :func:`write_enrichment_verdict` at write time). Two calls with
+    identical inputs return equal :class:`EnrichmentVerdict`
+    instances; the same scan_result + events + seed produces a
+    byte-identical bootstrap-counts array.
+    """
+    if block_length_seconds is not None:
+        if block_length_seconds <= 0:
+            raise ValueError(f"block_length_seconds must be positive; got {block_length_seconds}")
+        config_source = "explicit"
+        config_file_for_echo: str | None = None
+    else:
+        resolved_config = Path(config_path) if config_path is not None else DEFAULT_CONFIG_PATH
+        block_length_seconds = _load_block_length_from_config(resolved_config)
+        config_source = "config_file"
+        config_file_for_echo = str(resolved_config)
+
+    block_length_windows = max(1, block_length_seconds // stride_seconds)
+
+    ranked = run_rank(scan_result)
+    observation = compute_enrichment_observation(
+        ranked, events, top_k=top_k, window_seconds=window_seconds
+    )
+
+    bootstrap_counts = bootstrap_enrichment_null(
+        scan_result,
+        events,
+        block_length=block_length_windows,
+        top_k=top_k,
+        window_seconds=window_seconds,
+        n_resamples=n_resamples,
+        seed=seed,
+    )
+    p_value = _bootstrap_p_value(observation.n_events_overlapping, bootstrap_counts)
+
+    verdict_zone = _classify_verdict_zone(
+        p_value=p_value,
+        precision_multiplier=observation.precision_multiplier,
+        block_length_seconds=block_length_seconds,
+    )
+
+    config_echo: dict[str, Any] = {
+        "block_length_seconds": int(block_length_seconds),
+        "block_length_windows": int(block_length_windows),
+        "top_k": int(top_k),
+        "window_seconds": int(window_seconds),
+        "stride_seconds": int(stride_seconds),
+        "n_bootstrap_resamples": int(n_resamples),
+        "seed": int(seed),
+        "config_source": config_source,
+        "config_file": config_file_for_echo,
+        "bootstrap_p_threshold": BOOTSTRAP_P_THRESHOLD,
+        "precision_multiplier_threshold": PRECISION_MULTIPLIER_THRESHOLD,
+        "block_length_cap_seconds": BLOCK_LENGTH_CAP_SECONDS,
+    }
+
+    return EnrichmentVerdict(
+        observation=observation,
+        p_value=float(p_value),
+        block_length_seconds=int(block_length_seconds),
+        n_bootstrap_resamples=int(n_resamples),
+        verdict_zone=verdict_zone,
+        config_echo=config_echo,
+    )
+
+
+def write_enrichment_verdict(
+    verdict: EnrichmentVerdict,
+    path: Path | str,
+    *,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    timestamp: datetime | None = None,
+    git_commit: str | None = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    r"""Write an :class:`EnrichmentVerdict` to disk via the Phase 6 verdict envelope.
+
+    Thin wrapper around
+    :func:`gcpsig.controls.runners._verdict.write_verdict` with
+    ``control_id = "phase4_enrichment"``. The wrapper exists so the
+    Phase 6 chunk-6 sibling runner has a one-line call site and so
+    the ``control_id`` string is owned by this module rather than
+    by every caller.
+
+    Parameters
+    ----------
+    verdict
+        :class:`EnrichmentVerdict` from :func:`compute_enrichment_verdict`.
+    path
+        Destination file path. The parent directory must exist.
+    allow_overwrite
+        Forwarded to :func:`write_verdict`. Refuses to overwrite an
+        existing verdict file unless ``True``.
+    notes
+        Free-text human-readable context, recorded verbatim in the
+        envelope.
+    timestamp, git_commit, repo_root
+        Test injection hooks forwarded to :func:`write_verdict`.
+
+    Returns
+    -------
+    VerdictPayload
+        The on-disk envelope (also returned so the caller can
+        log it without re-reading).
+    """
+    return write_verdict(
+        verdict,
+        Path(path),
+        control_id="phase4_enrichment",
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
+    )

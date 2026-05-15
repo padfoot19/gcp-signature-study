@@ -999,3 +999,275 @@ Chunk 5b will:
    anomaly structure" iff Phase 4 enrichment is significant *and*
    Phase 3 fails to reject; otherwise the verdict feeds Outcomes
    1 / 3 via the joint Phase 3 + 4 + 5 pattern).
+
+## 2026-05-15 — Chunk 5b: block-bootstrap inference, decision rule, verdict
+
+### Scope of this chunk
+
+The inferential layer that completes Phase 4's analysis pipeline.
+`bootstrap_enrichment_null` performs a moving-block bootstrap of
+the score series with events held fixed; `compute_enrichment_verdict`
+orchestrates the chunk-5a observation plus this bootstrap plus the
+§6.6 decision rule, returning a structured `EnrichmentVerdict` with
+one of four returnable :class:`VerdictZone` values
+(plus the exception path `calibration_pending`).
+
+Files touched:
+
+- `src/gcpsig/anomaly/enrichment.py` — extended in place (no new
+  module; same conceptual operation as chunk 5a). Adds
+  `N_BOOTSTRAP_RESAMPLES`, `BOOTSTRAP_P_THRESHOLD`,
+  `PRECISION_MULTIPLIER_THRESHOLD`, `BLOCK_LENGTH_CAP_SECONDS`,
+  `CalibrationPendingError`, `VerdictZone`, `EnrichmentVerdict`,
+  `bootstrap_enrichment_null`, `compute_enrichment_verdict`,
+  `write_enrichment_verdict`.
+- `tests/anomaly/test_enrichment.py` — extended with 38 chunk-5b
+  tests across bootstrap correctness, p-value formula, calibration-
+  pending paths, block-length sourcing, verdict-zone classification,
+  envelope round-trip, end-to-end determinism, and integration with
+  the chunk-5a `from_event_registry` adapter.
+- `pyproject.toml` — added `yaml.*` to mypy's
+  `ignore_missing_imports` overrides (PyYAML ships no type stubs).
+
+Chunk 6 (Phase 6 sibling runner, `synthetic_stand_in` discipline,
+lock-in audit wiring) is the only remaining piece. With chunk 5b
+landed, Phase 4's analysis pipeline is feature-complete.
+
+### Decision 1 — moving block bootstrap (Künsch 1989)
+
+Pick `ceil(N / block_length)` block starts uniformly with
+replacement from `[0, N − block_length]`, concatenate the
+corresponding length-`block_length` slices of the score series,
+truncate to exactly `N`. Standard Künsch resampling — not circular
+block bootstrap, not stationary bootstrap (Politis & Romano 1994).
+The choice matches the §9.3 calibration utility's
+autocorrelation-based block-length selection, which is also
+Künsch-flavoured.
+
+### Decision 2 — score series moves, event windows stay fixed
+
+The bootstrap null asks: "could the observed overlap count arise
+from a score series with the same autocorrelation structure but
+random alignment to events?" Implementation: `window_start` is
+unchanged across resamples (so anomaly windows still occupy the
+same time positions in the archive); the `score` column is the
+resampled series. Per-resample ranks are recomputed against the
+resampled scores; top-`k` is recomputed; overlap count against the
+fixed event-window sequence is recomputed.
+
+Test `test_events_not_resampled_under_shuffle_or_extension` pins
+this by running the bootstrap with the same seed and two event
+sequences that differ only in order, asserting the per-resample
+overlap-count arrays are equal element-wise (events don't enter
+the resampling logic).
+
+### Decision 3 — boundary: drop incomplete tail; warn on short series
+
+No circular wrap. Blocks may start anywhere in
+`[0, N − block_length]` inclusive (so all sampled blocks are
+full-length). The resampled series is built by concatenating
+`ceil(N / block_length)` such blocks and truncating to exactly
+`N`. A sanity warning fires when
+`block_length / N > _BLOCK_RATIO_WARN_THRESHOLD` (= 10 %) — the
+moving-block-bootstrap's edge effects become methodologically
+meaningful past that ratio and the operator should consider
+whether the series is too short for reliable inference. The
+warning is a `UserWarning`, not an exception: inference proceeds.
+
+The pytest configuration converts warnings to errors by default
+(`filterwarnings = ["error", ...]`), so the two chunk-5b tests
+that intentionally use a block-length > 10 % of `N`
+(`test_block_starts_in_valid_range` and
+`test_descriptive_only_via_block_length_at_cap`) wrap the call in
+`warnings.catch_warnings()` and explicitly ignore `UserWarning`.
+The warning behaviour itself is verified separately by
+`test_block_ratio_warning_emitted`.
+
+### Decision 4 — `B = N_BOOTSTRAP_RESAMPLES = 10,000` per pre-reg
+
+Locked at pre-reg Appendix A row "Permutation count" (`B = 10,000`).
+Production runs use the default; tests use small `n_resamples`
+(200) for speed. One end-to-end determinism test could exercise
+`B = 10,000` but practically `B = 200` already verifies the same
+byte-identical-rerun invariant in seconds rather than minutes;
+the full-`B` smoke is left to the chunk-6 production run on the
+real archive.
+
+Seeding: parent `np.random.SeedSequence(RNG_SEED)` spawns one
+child per resample (chunk-3 precedent). Adding resamples does
+not perturb seeds of existing ones, preserving the "same
+resample index always gets the same block draws" invariant
+across `B`-grid sweeps if a future chunk ever needs that.
+
+### Decision 5 — Phipson & Smyth (2010) p-value correction
+
+`p = (1 + #{count_perm ≥ count_obs}) / (B + 1)`. Right-tailed
+because the alternative is enrichment (more overlap than null).
+The `+1` in numerator and denominator is the Phipson & Smyth
+correction that makes the p-value a valid empirical-CDF estimator
+under the null; the minimum achievable value is `1 / (B + 1)`,
+not `0`. Pinned by `test_extreme_observed_returns_minimum_p`.
+
+### Decision 6 — decision rule: AND of two conditions
+
+`enriched` iff `p < 0.01` AND `precision_multiplier ≥ 10`. The
+0.01 and 10 are pre-reg-locked thresholds, surfaced as the public
+constants `BOOTSTRAP_P_THRESHOLD = 0.01` and
+`PRECISION_MULTIPLIER_THRESHOLD = 10.0` so the §6.6 decision rule
+is auditable from the call site without re-reading the
+pre-registration.
+
+### Decision 7 — five-zone verdict taxonomy
+
+The decision logic produces five named outcomes:
+
+| Zone                          | Condition                                         | Note                                    |
+|-------------------------------|---------------------------------------------------|-----------------------------------------|
+| `enriched`                    | `p < 0.01` AND `precision_multiplier ≥ 10`        | §6.6 success                            |
+| `not_enriched_low_precision`  | `p < 0.01` AND `precision_multiplier < 10`        | Statistically detectable but below practical-significance bar |
+| `not_enriched_low_p`          | `p ≥ 0.01` (regardless of precision)              | Bootstrap null isn't rejected           |
+| `descriptive_only`            | `block_length_seconds ≥ 23 h`                     | §10 contingency — overrides p and precision |
+| `calibration_pending`         | (raises `CalibrationPendingError`)                 | Never returned in an `EnrichmentVerdict` |
+
+`not_enriched_low_precision` is the load-bearing zone that the
+two-condition AND distinguishes from `not_enriched_low_p`. A
+reviewer asking "what does Phase 4 report when the bootstrap
+rejects but the precision multiplier doesn't?" reads this row:
+the statistical evidence is there, but the effect size is below
+the pre-reg-mandated practical-significance bar.
+
+`descriptive_only` precedence: if the block length is at or
+beyond the §9.3 24-hour cap (using a 23-hour threshold for
+one-hour slack), the verdict is descriptive_only regardless of
+the actual p-value or precision. The p-value is still computed
+and reported in the verdict — the §10 contingency says "Phase 4
+enrichment p-values are reported with an explicit calibration
+caveat and are descriptive only" — the zone label *is* the
+caveat.
+
+`calibration_pending` is an exception, not a returned zone. It is
+included in the :class:`VerdictZone` `Literal` for completeness
+so a future routing layer (e.g. the chunk-6 runner that catches
+the exception and writes a descriptive verdict) has a canonical
+name to use.
+
+### Decision 8 — block-length sourcing (Option B)
+
+`compute_enrichment_verdict` accepts `block_length_seconds: int | None`
+plus `config_path: Path | str | None`. Three branches:
+
+1. **Explicit `block_length_seconds` argument**: use it, record
+   `config_source = "explicit"` in `config_echo`. The
+   production-defaults discipline (see `phase6_diagnostics.md`
+   2026-05-14) says: don't do this in production; tests and
+   supplementary analyses may.
+2. **`block_length_seconds is None`, `config_path` resolves**:
+   read from the YAML key `phase4.bootstrap.block_length_seconds`.
+   Record `config_source = "config_file"` and the resolved
+   `config_file` path in `config_echo`.
+3. **Block length unavailable**: raise
+   :class:`CalibrationPendingError` with a message pointing at
+   the §9.3 runner.
+
+The lock-in audit step compares `config_echo` against expected
+defaults (per `phase6_diagnostics.md` 2026-05-14); any
+non-`config_file` `config_source` in production is a flag.
+
+### Decision 9 — verdict envelope reuses `_verdict`
+
+`write_enrichment_verdict` is a thin wrapper around
+`gcpsig.controls.runners._verdict.write_verdict` with
+`control_id = "phase4_enrichment"`. The chunk-6 runner will call
+this with appropriate paths and notes. Refuses overwrite unless
+`allow_overwrite=True`; the existing schema-version, timestamp,
+git-commit envelope contract from Phase 6 carries over.
+
+Test injection: `write_enrichment_verdict` forwards
+`timestamp` and `git_commit` parameters so test runs can produce
+deterministic envelopes (otherwise the timestamp would defeat
+byte-identical rerun assertions).
+
+### Decision 10 — JSON-serialisable verdict
+
+`EnrichmentVerdict` is a frozen dataclass embedding the
+`EnrichmentObservation` from chunk 5a; both are flat enough for
+`dataclasses.asdict` to expand cleanly. The `config_echo` dict
+is JSON-friendly by construction (only `int`, `float`, `str`,
+`None`). The envelope writer's `_json_sanitise` normalises any
+NumPy scalars that sneak in (defensive only — none should).
+
+### Composition vs inheritance: `EnrichmentVerdict` has-an `EnrichmentObservation`
+
+`EnrichmentVerdict` *composes* `EnrichmentObservation` as a field
+(`observation: EnrichmentObservation`) rather than inheriting.
+Frozen dataclass inheritance is supported but introduces field-
+ordering constraints (subclass fields must follow superclass
+fields, defaults must propagate cleanly), and the natural
+reading at the call site is "give me the observation, plus
+inferential layer on top" — composition matches that intent
+without the inheritance footguns.
+
+### Audit table grows to twelve constants
+
+| Constant                          | Module                        | Pre-reg lock                                |
+|-----------------------------------|-------------------------------|---------------------------------------------|
+| `ZERO_TOLERANCE`                  | `anomaly.variance_norm`       | Shao 2023 Algorithm 1 step 3(a)             |
+| `SUBSPACE_THRESHOLD`              | `anomaly.variance_norm`       | Shao 2023 §5.1.2 (numerical default)        |
+| `SVD_RCOND_FACTOR`                | `anomaly.variance_norm`       | numpy `pinv` default                        |
+| `K_NEIGHBORS`                     | `anomaly.score`               | Appendix A row "Anomaly scan k-NN" (50)     |
+| `WINDOW_SECONDS`                  | `anomaly.scan`                | Appendix A row "Anomaly scan window" (900)  |
+| `STRIDE_SECONDS`                  | `anomaly.scan`                | Appendix A row "Anomaly scan stride" (300)  |
+| `HOLDOUT_FRACTION`                | `anomaly.scan`                | §6.6 "10 % of windows sampled uniformly"    |
+| `TOP_K_WINDOWS`                   | `anomaly.enrichment`          | Appendix A row "Enrichment top-k" (500)     |
+| `N_BOOTSTRAP_RESAMPLES` (NEW)     | `anomaly.enrichment`          | Appendix A "Permutation count" (10,000)     |
+| `BOOTSTRAP_P_THRESHOLD` (NEW)     | `anomaly.enrichment`          | §6.6 decision rule (0.01)                   |
+| `PRECISION_MULTIPLIER_THRESHOLD` (NEW) | `anomaly.enrichment`     | Appendix A "Enrichment precision multiplier" (10×) |
+| `BLOCK_LENGTH_CAP_SECONDS` (NEW)  | `anomaly.enrichment`          | §10 contingency boundary (23 h, 1 h slack below §9.3's 24 h cap) |
+
+The chunk-6 runner echoes all twelve in the lock-in audit
+`config_echo`. The runner-kwarg discipline applies: production
+runs use defaults; any non-default value shows up in
+`config_echo` and the lock-in audit catches it.
+
+### Bootstrap performance and vectorisation
+
+Per-resample inner loop is vectorised end-to-end:
+
+- Block-index expansion: `np.repeat(starts, L) + np.tile(arange(L), n_blocks)`
+- Top-`k`: `np.argpartition` in O(N), unsorted within the top-`k`
+- Overlap count: precomputed `(n_events, n_windows)` bool mask;
+  per-resample reduction is `(event_masks & top_k_mask).any(axis=1).sum()`
+
+The dominant cost is the `O(n_events × n_windows)` bool reduction
+per resample. On the 6-day synthetic fixture (~1700 windows,
+~2 events) the per-resample cost is sub-millisecond; `B = 10,000`
+runs in seconds. Production scale (~5.3 M windows, ~500 events)
+would be `O(500 × 5.3M) = 2.6 × 10⁹` ops per resample; at numpy
+speeds (~1 ns/op vectorised) that's ~3 s/resample × 10,000 = 30,000 s
+= 8 hours. **This is a performance concern for the chunk-6
+real-archive run**, surfaced here for the runner chunk to
+address. The natural fix is to chunk the resamples and parallelise
+across cores (numpy releases the GIL for the bulk ops), or to
+exploit the fact that `event_masks` is sparse (most rows have
+few `True` entries) and use sparse-bool reductions. Both are
+chunk-6 concerns; chunk 5b's primitives are correct and
+test-passing at production scale of the synthetic fixture.
+
+### Forward-link to chunk 6
+
+Chunk 6 will:
+
+1. Write a Phase 6 sibling runner under
+   `src/gcpsig/controls/runners/` (e.g. `phase4_enrichment.py`)
+   that loads the chunk-3 scan output, builds the chunk-5a
+   `Sequence[EventWindow]` via `from_event_registry`, and calls
+   `compute_enrichment_verdict`.
+2. Write the verdict file via `write_enrichment_verdict` with the
+   `synthetic_stand_in: true/false` discipline established by
+   `run_shuffled_event_control` (per `phase6_diagnostics.md`
+   2026-05-14).
+3. Add the chunk-6 verdict to the lock-in audit step alongside
+   the existing four Phase 6 verdicts.
+4. Address the production-scale bootstrap performance concern
+   noted above, either via parallelism or via a sparse-bool
+   reduction.

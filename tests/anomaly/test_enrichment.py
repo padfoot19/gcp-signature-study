@@ -33,26 +33,40 @@ needs to construct synthetic registry fixtures.
 
 from __future__ import annotations
 
+import json
+import warnings as _stdlib_warnings
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path as _Path
 
 import numpy as np
 import pandas as pd
 import pytest
+import yaml as _yaml
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.anomaly import (
+    BLOCK_LENGTH_CAP_SECONDS,
+    BOOTSTRAP_P_THRESHOLD,
+    N_BOOTSTRAP_RESAMPLES,
+    PRECISION_MULTIPLIER_THRESHOLD,
     TOP_K_WINDOWS,
     WINDOW_SECONDS,
+    CalibrationPendingError,
     EnrichmentObservation,
+    EnrichmentVerdict,
     EventWindow,
+    ScanResult,
+    bootstrap_enrichment_null,
     compute_base_rate,
     compute_enrichment_observation,
+    compute_enrichment_verdict,
     count_event_overlaps,
     from_event_registry,
     run_rank,
     select_top_k,
+    write_enrichment_verdict,
 )
 from gcpsig.anomaly.scan import build_window_starts
 
@@ -738,3 +752,742 @@ class TestSmoke:
         assert isinstance(obs.n_events_overlapping, int)
         assert isinstance(obs.base_rate, float)
         assert isinstance(obs.precision_at_k, float)
+
+
+# ===========================================================================
+# Chunk 5b: bootstrap inference, decision rule, verdict
+# ===========================================================================
+
+
+# ---------------------------------------------------------------------------
+# Helpers (chunk 5b)
+# ---------------------------------------------------------------------------
+
+
+def _scan_result_df(
+    *, n: int, scores: np.ndarray | None = None, stride_seconds: int = 300
+) -> pd.DataFrame:
+    """A chunk-3-shaped scan_result DataFrame.
+
+    Unlike ``_ranked_df`` (which is chunk-4-shaped, with a ``rank``
+    column), the bootstrap primitive consumes the time-ordered
+    ``ScanResult.scores`` shape: ``window_start`` and ``score`` only.
+    Default scores are ``arange(n)`` so the top-k under the unshuffled
+    series is the *last* ``top_k`` indices — a useful pattern for
+    constructing known-overlap tests.
+    """
+    base = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    timestamps = [base + timedelta(seconds=i * stride_seconds) for i in range(n)]
+    if scores is None:
+        scores = np.arange(n, dtype=np.float64)
+    return pd.DataFrame(
+        {
+            "window_start": pd.to_datetime(timestamps, utc=True),
+            "score": np.asarray(scores, dtype=np.float64),
+        }
+    )
+
+
+def _write_config_with_block_length(path: _Path, *, block_length_seconds: int) -> None:
+    """Tiny YAML fixture under ``phase4.bootstrap.block_length_seconds``."""
+    payload = {"phase4": {"bootstrap": {"block_length_seconds": block_length_seconds}}}
+    path.write_text(_yaml.safe_dump(payload), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+
+class TestChunk5bConstants:
+    def test_n_bootstrap_resamples(self) -> None:
+        # Pre-reg Appendix A row "Permutation count" (B = 10,000).
+        assert N_BOOTSTRAP_RESAMPLES == 10_000
+
+    def test_bootstrap_p_threshold(self) -> None:
+        # Pre-reg §6.6 decision criterion.
+        assert BOOTSTRAP_P_THRESHOLD == 0.01
+
+    def test_precision_multiplier_threshold(self) -> None:
+        # Pre-reg Appendix A row "Enrichment precision multiplier".
+        assert PRECISION_MULTIPLIER_THRESHOLD == 10.0
+
+    def test_block_length_cap_seconds(self) -> None:
+        # 23 h = one-hour slack below the §9.3 24-hour cap.
+        assert BLOCK_LENGTH_CAP_SECONDS == 23 * 3600
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap primitive
+# ---------------------------------------------------------------------------
+
+
+class TestBootstrapPrimitive:
+    def test_returns_length_n_resamples_int_array(self) -> None:
+        scan = _scan_result_df(n=200)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:01:00"), end=_ts("2000-01-01T00:02:00")
+            )
+        ]
+        out = bootstrap_enrichment_null(
+            scan, events, block_length=10, n_resamples=50, top_k=20, seed=1
+        )
+        assert out.shape == (50,)
+        assert out.dtype == np.int64
+
+    def test_events_not_resampled_under_shuffle_or_extension(self) -> None:
+        """Per-resample score series is identical across runs that differ
+        only in event order or event ID (events don't enter the resampling).
+
+        Verified indirectly: for two event sequences that differ only in
+        order, the per-resample overlap counts are equal element-wise
+        (because the score series is deterministic given the seed, and
+        the events-overlap mask is symmetric under reorder).
+        """
+        scan = _scan_result_df(n=200)
+        # Event set A
+        events_a = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:01:00"), end=_ts("2000-01-01T00:02:00")
+            ),
+            EventWindow(
+                event_id=2, start=_ts("2000-01-01T01:00:00"), end=_ts("2000-01-01T01:30:00")
+            ),
+        ]
+        # Same events, reverse order
+        events_b = list(reversed(events_a))
+        counts_a = bootstrap_enrichment_null(
+            scan, events_a, block_length=5, n_resamples=100, top_k=20, seed=2
+        )
+        counts_b = bootstrap_enrichment_null(
+            scan, events_b, block_length=5, n_resamples=100, top_k=20, seed=2
+        )
+        np.testing.assert_array_equal(counts_a, counts_b)
+
+    def test_block_starts_in_valid_range(self) -> None:
+        """All sampled blocks start in ``[0, N - block_length]``; no circular wrap.
+
+        Verified by exercising a deterministic small case and checking
+        that the resampled values are all drawn from the score range —
+        if a wrap-around bug occurred, indices outside ``[0, N)`` would
+        either error or produce known-impossible values.
+
+        Block length 30 of 100 (= 30 %) crosses the 10 % warning
+        threshold; we suppress the resulting :class:`UserWarning`
+        for this specific test because the *boundary correctness*
+        is what's being verified, not the warning behaviour (that
+        is in :meth:`test_block_ratio_warning_emitted`).
+        """
+        scan = _scan_result_df(n=100, scores=np.arange(100, dtype=np.float64))
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            out = bootstrap_enrichment_null(
+                scan,
+                events=[
+                    EventWindow(
+                        event_id=1,
+                        start=_ts("2099-01-01T00:00:00"),
+                        end=_ts("2099-01-01T00:01:00"),
+                    )
+                ],
+                block_length=30,
+                n_resamples=100,
+                top_k=10,
+                seed=3,
+            )
+        # No exception → block indices stayed in range. The far-future
+        # event guarantees zero overlap regardless of the score series.
+        assert out.shape == (100,)
+        assert (out == 0).all()
+
+    def test_block_ratio_warning_emitted(self) -> None:
+        """``block_length / N > 0.10`` raises ``UserWarning``; inference continues."""
+        scan = _scan_result_df(n=100)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T00:01:00")
+            )
+        ]
+        with _stdlib_warnings.catch_warnings(record=True) as caught:
+            _stdlib_warnings.simplefilter("always")
+            out = bootstrap_enrichment_null(
+                scan, events, block_length=50, n_resamples=10, top_k=5, seed=4
+            )
+        warnings_about_ratio = [w for w in caught if "block_length" in str(w.message)]
+        assert warnings_about_ratio, f"expected a UserWarning; got {caught}"
+        # And the inference still ran:
+        assert out.shape == (10,)
+
+    def test_block_ratio_no_warning_under_threshold(self) -> None:
+        """At the boundary ``block_length / N ≤ 0.10``, no warning fires."""
+        # 10% exactly: 10 of 100. The implementation warns on *>*, so
+        # this should be silent.
+        scan = _scan_result_df(n=100)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T00:01:00")
+            )
+        ]
+        with _stdlib_warnings.catch_warnings(record=True) as caught:
+            _stdlib_warnings.simplefilter("always")
+            bootstrap_enrichment_null(scan, events, block_length=10, n_resamples=5, top_k=5, seed=5)
+        assert not [w for w in caught if "block_length" in str(w.message)], (
+            f"unexpected warning: {[str(w.message) for w in caught]}"
+        )
+
+    def test_determinism(self) -> None:
+        scan = _scan_result_df(n=200)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:05:00"), end=_ts("2000-01-01T00:20:00")
+            )
+        ]
+        out_a = bootstrap_enrichment_null(
+            scan, events, block_length=10, n_resamples=100, top_k=30, seed=42
+        )
+        out_b = bootstrap_enrichment_null(
+            scan, events, block_length=10, n_resamples=100, top_k=30, seed=42
+        )
+        np.testing.assert_array_equal(out_a, out_b)
+
+    def test_empty_scan_returns_zeros(self) -> None:
+        empty = pd.DataFrame(
+            {
+                "window_start": pd.Series(dtype="datetime64[ns, UTC]"),
+                "score": pd.Series(dtype=np.float64),
+            }
+        )
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T01:00:00")
+            )
+        ]
+        out = bootstrap_enrichment_null(
+            empty, events, block_length=1, n_resamples=10, top_k=5, seed=1
+        )
+        assert out.shape == (10,)
+        assert (out == 0).all()
+
+    def test_empty_events_returns_zeros(self) -> None:
+        scan = _scan_result_df(n=100)
+        out = bootstrap_enrichment_null(scan, [], block_length=5, n_resamples=10, top_k=5, seed=1)
+        assert (out == 0).all()
+
+    def test_block_length_validation(self) -> None:
+        scan = _scan_result_df(n=100)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T01:00:00")
+            )
+        ]
+        with pytest.raises(ValueError, match="block_length must be positive"):
+            bootstrap_enrichment_null(scan, events, block_length=0, n_resamples=10)
+        with pytest.raises(ValueError, match="exceeds series length"):
+            bootstrap_enrichment_null(scan, events, block_length=200, n_resamples=10)
+
+    def test_n_resamples_must_be_positive(self) -> None:
+        scan = _scan_result_df(n=100)
+        with pytest.raises(ValueError, match="n_resamples"):
+            bootstrap_enrichment_null(scan, [], block_length=5, n_resamples=0)
+
+    def test_null_behaviour_on_iid_scores(self) -> None:
+        """On i.i.d. (block-length-1) scores, the mean bootstrap count is sensible.
+
+        Construct a scan_result with i.i.d. uniform scores and an event
+        that overlaps roughly 5% of windows. With block_length=1 and
+        top_k=50 out of N=1000, the expected count under the null is
+        approximately ``5% × 50 = 2.5`` (1 event × probability of any
+        of its overlap-windows landing in top-50 = 1 - (1 - 0.05)^50 ≈
+        0.92). With one event, the bootstrap count is either 0 or 1,
+        so the mean is ≈ 0.92.
+
+        This is a loose Monte-Carlo sanity check, not a calibration
+        test. The point is that the bootstrap's mean overlap rate
+        tracks the analytical null and is not catastrophically off
+        (e.g. mean = 0 or mean = 1 across all resamples).
+        """
+        rng = np.random.default_rng(123)
+        n = 1000
+        scan = _scan_result_df(n=n, scores=rng.standard_normal(n))
+        base_ts = datetime(2000, 1, 1, tzinfo=timezone.utc)
+        # Event covers 50 anomaly windows worth of time (= 50 × 300 s
+        # stride window + the 900 s window length).
+        events = [
+            EventWindow(
+                event_id=1,
+                start=pd.Timestamp(base_ts + timedelta(seconds=300)),
+                end=pd.Timestamp(base_ts + timedelta(seconds=300 + 50 * 300)),
+            )
+        ]
+        counts = bootstrap_enrichment_null(
+            scan, events, block_length=1, n_resamples=500, top_k=50, seed=2026
+        )
+        # With ~50/1000 = 5% windows overlapping the event, top-50
+        # uniformly random has high probability of at least one hit;
+        # the bootstrap mean should sit between 0.5 and 1.0.
+        mean_count = float(counts.mean())
+        assert 0.5 < mean_count <= 1.0, (
+            f"bootstrap mean overlap count {mean_count} not in (0.5, 1.0]; "
+            "the bootstrap may not be doing what it should on i.i.d. data"
+        )
+
+
+# ---------------------------------------------------------------------------
+# P-value formula
+# ---------------------------------------------------------------------------
+
+
+class TestPValueFormula:
+    def test_formula_matches_hand_computed(self) -> None:
+        from gcpsig.anomaly.enrichment import _bootstrap_p_value
+
+        counts = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=np.int64)
+        # observed = 7: counts >= 7 are {7, 8, 9} → 3.
+        # (1 + 3) / (10 + 1) = 4/11.
+        assert _bootstrap_p_value(7, counts) == pytest.approx(4 / 11)
+
+    def test_extreme_observed_returns_minimum_p(self) -> None:
+        """Observed exceeds all bootstrap counts → p = 1 / (B + 1)."""
+        from gcpsig.anomaly.enrichment import _bootstrap_p_value
+
+        counts = np.array([0, 1, 2, 3, 4], dtype=np.int64)
+        observed = 10
+        p = _bootstrap_p_value(observed, counts)
+        assert p == pytest.approx(1 / 6)
+
+    def test_observed_equal_to_max_is_not_minimum(self) -> None:
+        """Phipson & Smyth's +1 correction means equality counts as ≥."""
+        from gcpsig.anomaly.enrichment import _bootstrap_p_value
+
+        counts = np.array([0, 1, 2], dtype=np.int64)
+        observed = 2  # one count is ≥ observed.
+        p = _bootstrap_p_value(observed, counts)
+        assert p == pytest.approx(2 / 4)
+
+
+# ---------------------------------------------------------------------------
+# CalibrationPendingError / config loading
+# ---------------------------------------------------------------------------
+
+
+class TestCalibrationPendingError:
+    def test_missing_config_file_raises(self, tmp_path: _Path) -> None:
+        scan = _scan_result_df(n=100)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T01:00:00")
+            )
+        ]
+        with pytest.raises(CalibrationPendingError, match=r"§9\.3"):
+            compute_enrichment_verdict(
+                scan,
+                events,
+                block_length_seconds=None,
+                config_path=tmp_path / "does_not_exist.yaml",
+                n_resamples=10,
+                top_k=10,
+            )
+
+    def test_present_config_missing_key_raises(self, tmp_path: _Path) -> None:
+        config_path = tmp_path / "registered.yaml"
+        config_path.write_text(_yaml.safe_dump({"phase4": {"unrelated": 1}}), encoding="utf-8")
+        scan = _scan_result_df(n=100)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:00:00"), end=_ts("2000-01-01T01:00:00")
+            )
+        ]
+        with pytest.raises(CalibrationPendingError, match="block_length_seconds"):
+            compute_enrichment_verdict(
+                scan,
+                events,
+                block_length_seconds=None,
+                config_path=config_path,
+                n_resamples=10,
+                top_k=10,
+            )
+
+    def test_non_integer_config_value_raises(self, tmp_path: _Path) -> None:
+        config_path = tmp_path / "registered.yaml"
+        config_path.write_text(
+            _yaml.safe_dump({"phase4": {"bootstrap": {"block_length_seconds": "twelve"}}}),
+            encoding="utf-8",
+        )
+        with pytest.raises(CalibrationPendingError, match="integer"):
+            compute_enrichment_verdict(
+                _scan_result_df(n=100),
+                [],
+                block_length_seconds=None,
+                config_path=config_path,
+                n_resamples=10,
+                top_k=10,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Block-length sourcing: explicit vs config
+# ---------------------------------------------------------------------------
+
+
+class TestBlockLengthSourcing:
+    def test_explicit_block_length_used(self, tmp_path: _Path) -> None:
+        scan = _scan_result_df(n=200)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events=[],
+            block_length_seconds=600,
+            n_resamples=10,
+            top_k=10,
+        )
+        assert verdict.block_length_seconds == 600
+        assert verdict.config_echo["block_length_seconds"] == 600
+        assert verdict.config_echo["config_source"] == "explicit"
+        assert verdict.config_echo["config_file"] is None
+
+    def test_config_block_length_used(self, tmp_path: _Path) -> None:
+        config_path = tmp_path / "registered.yaml"
+        _write_config_with_block_length(config_path, block_length_seconds=900)
+        scan = _scan_result_df(n=200)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events=[],
+            block_length_seconds=None,
+            config_path=config_path,
+            n_resamples=10,
+            top_k=10,
+        )
+        assert verdict.block_length_seconds == 900
+        assert verdict.config_echo["config_source"] == "config_file"
+        assert verdict.config_echo["config_file"] == str(config_path)
+
+    def test_explicit_negative_block_length_rejected(self) -> None:
+        with pytest.raises(ValueError, match="block_length_seconds must be positive"):
+            compute_enrichment_verdict(
+                _scan_result_df(n=100),
+                events=[],
+                block_length_seconds=-1,
+                n_resamples=10,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Verdict zone classification
+# ---------------------------------------------------------------------------
+
+
+class TestVerdictZone:
+    """Drive each of the four returnable zones via constructed inputs.
+
+    Uses the internal ``_classify_verdict_zone`` directly so we don't
+    have to engineer scan_result + events to reach each branch under
+    the full pipeline. The end-to-end coverage is in
+    :class:`TestEndToEndChunk5b` below.
+    """
+
+    def test_enriched(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        zone = _classify_verdict_zone(
+            p_value=0.005,
+            precision_multiplier=15.0,
+            block_length_seconds=3600,
+        )
+        assert zone == "enriched"
+
+    def test_not_enriched_low_precision(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        # p < 0.01 but precision multiplier < 10.
+        zone = _classify_verdict_zone(
+            p_value=0.005,
+            precision_multiplier=5.0,
+            block_length_seconds=3600,
+        )
+        assert zone == "not_enriched_low_precision"
+
+    def test_not_enriched_low_p(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        zone = _classify_verdict_zone(
+            p_value=0.5,
+            precision_multiplier=20.0,
+            block_length_seconds=3600,
+        )
+        assert zone == "not_enriched_low_p"
+
+    def test_descriptive_only_overrides_p_and_precision(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        # Even with very-significant inputs, a cap-or-beyond block
+        # length downgrades to descriptive.
+        zone = _classify_verdict_zone(
+            p_value=0.0001,
+            precision_multiplier=100.0,
+            block_length_seconds=BLOCK_LENGTH_CAP_SECONDS + 1,
+        )
+        assert zone == "descriptive_only"
+
+    def test_descriptive_only_at_exact_cap(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        # Cap is inclusive (≥), so equality triggers.
+        zone = _classify_verdict_zone(
+            p_value=0.5,
+            precision_multiplier=1.0,
+            block_length_seconds=BLOCK_LENGTH_CAP_SECONDS,
+        )
+        assert zone == "descriptive_only"
+
+
+# ---------------------------------------------------------------------------
+# Verdict-zone end-to-end
+# ---------------------------------------------------------------------------
+
+
+class TestVerdictZoneEndToEnd:
+    def test_descriptive_only_via_block_length_at_cap(self) -> None:
+        """Pass ``block_length_seconds = BLOCK_LENGTH_CAP_SECONDS + 1``;
+        verify zone is ``descriptive_only`` regardless of the p-value.
+
+        A cap-or-beyond block length is, by definition, a large
+        fraction of any reasonable scoring archive — so the 10 %
+        block-to-series warning fires alongside the descriptive
+        verdict. That co-firing is expected (the descriptive verdict
+        is the §10 contingency the warning advises), so we suppress
+        the warning to focus on the zone classification.
+        """
+        scan = _scan_result_df(n=500)
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            verdict = compute_enrichment_verdict(
+                scan,
+                events=[],
+                block_length_seconds=BLOCK_LENGTH_CAP_SECONDS + 1,
+                n_resamples=10,
+                top_k=10,
+                window_seconds=900,
+                stride_seconds=300,
+            )
+        # block_length_windows = (23*3600+1) // 300 = 276 → 276 / 500
+        # = 0.55, large fraction of series. Inference still runs and
+        # the zone is descriptive_only regardless.
+        assert verdict.verdict_zone == "descriptive_only"
+        # P-value is still reported.
+        assert 0.0 < verdict.p_value <= 1.0
+
+    def test_calibration_pending_zone_never_returned(self, tmp_path: _Path) -> None:
+        """``calibration_pending`` is raised, not returned.
+
+        Confirms the type-system invariant: code that handles an
+        :class:`EnrichmentVerdict` need only branch over the four
+        returnable zones.
+        """
+        with pytest.raises(CalibrationPendingError):
+            compute_enrichment_verdict(
+                _scan_result_df(n=100),
+                events=[],
+                block_length_seconds=None,
+                config_path=tmp_path / "nope.yaml",
+                n_resamples=10,
+                top_k=10,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Verdict envelope
+# ---------------------------------------------------------------------------
+
+
+class TestVerdictEnvelope:
+    def test_write_envelope_round_trip(self, tmp_path: _Path) -> None:
+        scan = _scan_result_df(n=200)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events=[],
+            block_length_seconds=600,
+            n_resamples=10,
+            top_k=10,
+        )
+        path = tmp_path / "phase4_enrichment.json"
+        from datetime import datetime as _datetime
+        from datetime import timezone as _timezone
+
+        write_enrichment_verdict(
+            verdict,
+            path,
+            allow_overwrite=False,
+            notes="unit test",
+            timestamp=_datetime(2026, 5, 15, 12, 0, 0, tzinfo=_timezone.utc),
+            git_commit="abcdef1234567890",
+        )
+        payload = json.loads(path.read_text())
+        # Envelope fields.
+        assert payload["schema_version"] == "1"
+        assert payload["control_id"] == "phase4_enrichment"
+        assert payload["timestamp"].startswith("2026-05-15T12:00:00")
+        assert payload["git_commit"] == "abcdef1234567890"
+        assert payload["notes"] == "unit test"
+        # Result body carries the EnrichmentVerdict structure.
+        assert payload["result"]["block_length_seconds"] == 600
+        assert payload["result"]["verdict_zone"] == verdict.verdict_zone
+        assert "observation" in payload["result"]
+        assert payload["result"]["observation"]["top_k"] == 10
+
+    def test_write_refuses_overwrite(self, tmp_path: _Path) -> None:
+        scan = _scan_result_df(n=200)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events=[],
+            block_length_seconds=600,
+            n_resamples=10,
+            top_k=10,
+        )
+        path = tmp_path / "phase4_enrichment.json"
+        from datetime import datetime as _datetime
+        from datetime import timezone as _timezone
+
+        write_enrichment_verdict(
+            verdict,
+            path,
+            timestamp=_datetime(2026, 5, 15, 12, 0, 0, tzinfo=_timezone.utc),
+            git_commit="abc",
+        )
+        # Second write without allow_overwrite raises.
+        with pytest.raises(FileExistsError):
+            write_enrichment_verdict(
+                verdict,
+                path,
+                timestamp=_datetime(2026, 5, 15, 12, 1, 0, tzinfo=_timezone.utc),
+                git_commit="abc",
+            )
+
+    def test_write_allows_overwrite_with_flag(self, tmp_path: _Path) -> None:
+        scan = _scan_result_df(n=200)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events=[],
+            block_length_seconds=600,
+            n_resamples=10,
+            top_k=10,
+        )
+        path = tmp_path / "phase4_enrichment.json"
+        from datetime import datetime as _datetime
+        from datetime import timezone as _timezone
+
+        write_enrichment_verdict(
+            verdict,
+            path,
+            timestamp=_datetime(2026, 5, 15, 12, 0, 0, tzinfo=_timezone.utc),
+            git_commit="abc",
+        )
+        # Second write with the flag succeeds.
+        write_enrichment_verdict(
+            verdict,
+            path,
+            allow_overwrite=True,
+            timestamp=_datetime(2026, 5, 15, 12, 1, 0, tzinfo=_timezone.utc),
+            git_commit="def",
+        )
+        payload = json.loads(path.read_text())
+        # New timestamp present.
+        assert payload["timestamp"].startswith("2026-05-15T12:01:00")
+        assert payload["git_commit"] == "def"
+
+
+# ---------------------------------------------------------------------------
+# End-to-end determinism and integration
+# ---------------------------------------------------------------------------
+
+
+class TestEndToEndChunk5b:
+    def test_compute_enrichment_verdict_is_deterministic(self) -> None:
+        scan = _scan_result_df(n=300)
+        events = [
+            EventWindow(
+                event_id=1, start=_ts("2000-01-01T00:01:00"), end=_ts("2000-01-01T00:02:00")
+            )
+        ]
+        v_a = compute_enrichment_verdict(
+            scan, events, block_length_seconds=600, n_resamples=200, top_k=30, seed=11
+        )
+        v_b = compute_enrichment_verdict(
+            scan, events, block_length_seconds=600, n_resamples=200, top_k=30, seed=11
+        )
+        # Equality on the full structure: observation + p_value +
+        # block_length + n_resamples + verdict_zone + config_echo.
+        assert v_a == v_b
+
+    def test_empty_events_produces_sensible_verdict(
+        self,
+        synthetic_null_scan_result: ScanResult,
+    ) -> None:
+        """End-to-end against the chunk-3 synthetic-null scan result.
+
+        Empty event sequence — all bootstrap counts are 0, observed
+        count is 0, p-value is ``1 / (B + 1)`` (Phipson & Smyth's
+        minimum), zone is ``not_enriched_low_p``.
+
+        Block length is a defensible synthetic value (900 s = one
+        anomaly-window duration; not a §9.3 calibrated number).
+        """
+        verdict = compute_enrichment_verdict(
+            synthetic_null_scan_result.scores,
+            events=[],
+            block_length_seconds=900,
+            n_resamples=200,
+            top_k=20,
+            seed=12,
+        )
+        assert verdict.observation.n_events_overlapping == 0
+        assert verdict.observation.n_events_total == 0
+        # With observed = 0 and all bootstrap counts = 0, all counts
+        # are ≥ observed → (1 + B) / (B + 1) = 1.0.
+        assert verdict.p_value == 1.0
+        # Zone: p ≥ 0.01 → not_enriched_low_p.
+        assert verdict.verdict_zone == "not_enriched_low_p"
+
+    def test_integration_with_registry_adapter(self, tmp_path: _Path) -> None:
+        """End-to-end with ``from_event_registry`` adapter.
+
+        Builds a synthetic registry with one event, runs the full
+        verdict pipeline against a small scan_result, asserts the
+        verdict carries sensible shape.
+        """
+        # Reuse TestRegistryAdapter's synthetic registry construction.
+        registry_test = TestRegistryAdapter()
+        registry = registry_test._registry_with_event_25_and_351()
+        events = from_event_registry(registry)
+        scan = _scan_result_df(n=500)
+        verdict = compute_enrichment_verdict(
+            scan,
+            events,
+            block_length_seconds=600,
+            n_resamples=100,
+            top_k=20,
+            seed=13,
+        )
+        assert isinstance(verdict, EnrichmentVerdict)
+        # Two distinct event_ids in the registry (25 and 351, after
+        # filtering out the excluded #999).
+        assert verdict.observation.n_events_total == 2
+        # Verdict zone is one of the four returnable values.
+        assert verdict.verdict_zone in {
+            "enriched",
+            "not_enriched_low_p",
+            "not_enriched_low_precision",
+            "descriptive_only",
+        }
+
+    def test_smoke_shapes_and_types(self) -> None:
+        scan = _scan_result_df(n=100)
+        verdict = compute_enrichment_verdict(
+            scan, events=[], block_length_seconds=600, n_resamples=10, top_k=10
+        )
+        assert isinstance(verdict, EnrichmentVerdict)
+        assert isinstance(verdict.observation, EnrichmentObservation)
+        assert isinstance(verdict.p_value, float)
+        assert isinstance(verdict.block_length_seconds, int)
+        assert isinstance(verdict.n_bootstrap_resamples, int)
+        assert isinstance(verdict.verdict_zone, str)
+        assert isinstance(verdict.config_echo, dict)
