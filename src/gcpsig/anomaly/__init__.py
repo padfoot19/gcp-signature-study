@@ -9,7 +9,7 @@ in a later chunk — will be ``enrichment.py``, the explicit unblinding
 module that joins event labels onto the finalised anomaly-score
 ranking for the §6.6 enrichment test.
 
-Today's surface (Chunks 1–3)
+Today's surface (Chunks 1–4)
 ----------------------------
 - :class:`VarianceNormState`, :func:`fit_variance_norm`,
   :func:`score_query`: the SVD-fit-and-score primitive of Shao 2023's
@@ -22,10 +22,12 @@ Today's surface (Chunks 1–3)
   :data:`STRIDE_SECONDS`, :data:`HOLDOUT_FRACTION`: the sliding-
   window scan driver with content-addressed holdout cache (chunk 3).
   See :mod:`gcpsig.anomaly.scan`.
+- :func:`run_rank`: descending sort on score with deterministic
+  tie-break on ``window_start`` ascending (chunk 4). See
+  :mod:`gcpsig.anomaly.rank`.
 
-Deferred to later chunks: the ranking step (chunk 4), the enrichment
-/ block-bootstrap test (chunk 5), and the Phase 6 controls runner
-(chunk 6).
+Deferred to later chunks: the enrichment / block-bootstrap test
+(chunk 5) and the Phase 6 controls runner (chunk 6).
 
 References
 ----------
@@ -34,6 +36,7 @@ References
 - ``CLAUDE.md`` "Do-not list" — structural blinding rule.
 """
 
+from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import (
     HOLDOUT_FRACTION,
     STRIDE_SECONDS,
@@ -67,6 +70,7 @@ __all__ = [
     "VarianceNormState",
     "fit_holdout_scorer",
     "fit_variance_norm",
+    "run_rank",
     "run_scan",
     "score_query",
 ]

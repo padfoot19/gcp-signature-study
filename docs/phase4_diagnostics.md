@@ -635,3 +635,138 @@ reason cites the same archive-under-repair situation; the test
 flips to xpass automatically once `data/processed/{2010}.parquet`
 exists. The expected `pytest` summary count after this chunk
 becomes `<N> passed, 4 xfailed`.
+
+## 2026-05-15 — Chunk 4: descending rank with deterministic tie-breaking
+
+### Scope of this chunk
+
+The ranking step that turns chunk 3's `(window_start, score)`
+DataFrame into a `(rank, window_start, score)` DataFrame, sorted
+descending on `score` with secondary ascending sort on
+`window_start` for deterministic tie-breaking. Chunk 5's enrichment
+will consume the output. Strictly label-free.
+
+Files added:
+
+- `src/gcpsig/anomaly/rank.py` — `run_rank`, plus the input /
+  output column tuples that pin the schema.
+- `tests/anomaly/test_rank.py` — 21 tests: descending sort, tie-break,
+  `+∞` handling, purity, determinism, schema, edge cases (empty /
+  single-row), validation (missing columns, NaN), and an
+  integration test that ranks the chunk-3 session-fixture scan
+  output and cross-checks against an independent `sort_values`
+  reference.
+
+Deferred to later chunks (chunks 5–6) as previously named.
+
+### Decision 1 — descending sort on `score`
+
+Higher score = more anomalous = lower rank-index. Rank 1 is the
+most anomalous window. Matches the pre-reg's §6.6 wording
+"windows ranked highest by signature anomaly score" and the
+chunk-3 score's "kNN-Mean of variance-norm distances → larger means
+farther from the corpus → more anomalous" interpretation.
+
+### Decision 2 — `+∞` lands at the top
+
+Saturating windows (any `+∞` among the kNN-Mean's `k` nearest
+distances, per chunk 2) rank above every finite-score window. There
+may be multiple `+∞` windows; the secondary tie-break (decision 3)
+determines their order among themselves.
+
+Sanity-checked empirically: `pd.DataFrame.sort_values(by=['score',
+...], ascending=[False, True], kind='stable')` places `+∞` at the
+top of the descending sort, exactly as numpy's underlying stable
+sort does. No special-case branch needed in `run_rank`.
+
+### Decision 3 — tie-break on `window_start` ascending
+
+When two or more windows share a score (including the `+∞`
+saturation case), the earlier `window_start` gets the lower
+rank-index. The load-bearing property is that the tie-break is
+**deterministic and reproducible**, not the specific direction
+("earlier wins") — which is convention.
+
+Ascending matches the natural left-to-right reading of the score
+series and produces stable rank diffs between runs that share an
+initial date range: extending the date range later does not
+re-order existing windows. The reverse convention ("later wins
+on tie") would also be defensible, but the chosen direction is
+pinned here so the choice is auditable and rank diffs across
+chunks remain meaningful.
+
+Tests `test_two_pairs_of_ties_resolve_by_window_start` and
+`test_inf_ties_resolve_by_window_start` pin both halves: ordinary
+finite ties and `+∞` ties resolve by the same rule.
+
+### Decision 4 — output schema `(rank, window_start, score)`
+
+`rank` is a 1-indexed `int64`. No further columns; chunk 5
+attaches any metadata it needs at its own boundary. A
+`test_no_extra_columns_pass_through` guard defends the contract
+against future drift: if an upstream chunk ever attaches an
+`is_holdout` (or similar) flag to the scan output, ranking strips
+it. The ranking step is *not* in the business of
+holdout-vs-scored bookkeeping or any other metadata.
+
+The `rank` column is materialised from `np.arange(1, N+1,
+dtype=int64)`, not from `pandas.DataFrame.rank`. The pandas
+ranking method has tie-break behaviour ("dense", "min", "first",
+etc.) we explicitly do not want to depend on; the arange form is
+faster, obviously contiguous, and free of method-level
+configuration.
+
+### Decision 5 — `run_rank` is pure
+
+`run_rank` returns a new DataFrame; the input is not mutated. The
+implementation copies any column it re-orders, so concurrent
+callers cannot race on the same input. `test_input_dataframe_unchanged_after_call`
+takes a deep copy of the input before the call and compares it
+to the post-call input — any in-place mutation surfaces here.
+
+### Decision 6 — no top-`k` truncation in this chunk
+
+The output is the full ranked frame. Chunk 5's enrichment owns the
+`k = 500` selection (pre-reg Appendix A row "Enrichment top-k"),
+not chunk 4. Two reasons:
+
+1. **Layered ownership.** `k = 500` is an enrichment parameter, not
+   a ranking parameter — the same ranked frame can feed multiple
+   downstream analyses with different `k`. Forcing top-`k`
+   truncation into ranking would couple the two.
+2. **Forward compatibility.** A future §8 supplementary analysis
+   that examines, say, the top-1000 or the bottom-500 windows can
+   pick from the chunk-4 output without re-ranking. Keeping the
+   full frame here is the cheaper structural choice.
+
+### Audit table unchanged
+
+The seven-constant audit table from chunk 3 is unchanged —
+ranking introduces no new locked parameters. The chunk-5
+enrichment step will lock at least one new constant (the top-`k`
+threshold; pre-reg Appendix A row "Enrichment top-k", value
+`500`), and additional ones for the block-bootstrap calibration
+output (the §9.3 block length, already cached on disk by the
+existing §9.3 runner). Those land in chunk 5's diagnostics.
+
+### Forward-link to chunk 5
+
+Chunk 5's enrichment will:
+
+1. Consume a chunk-4 ranked DataFrame.
+2. Apply `k = 500` top-`k` truncation.
+3. Join event labels from `gcpsig.acquisition.registry` —
+   triggering the structural blinding boundary's "exactly one
+   unblinder module" clause. The unblinder module will be
+   `src/gcpsig/anomaly/enrichment.py` per the
+   `_UNBLINDING_MODULE = "enrichment"` sentinel in
+   `tests/anomaly/test_blinding_boundary.py`.
+4. Compute the hypergeometric / block-bootstrap enrichment p-value
+   using the §9.3-calibrated block length.
+
+Pre-reg §6.6 decision criteria: bootstrap `p < 0.01` **and**
+precision-at-`k` ≥ 10 × archive event base rate. The named
+outcome the chunk-5 result feeds (Outcome 6: "event-independent
+anomaly structure", §7.4) is conditioned on whether enrichment
+*fails* at these thresholds — a successful enrichment instead
+feeds Outcome 1 / 3 via the joint Phase 3 + 4 + 5 pattern.
