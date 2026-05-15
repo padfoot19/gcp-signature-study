@@ -266,3 +266,137 @@ contract are identical to chunk 1. A new
 the public constant to `1.0` and asserts the fit collapses to rank 0
 — a structural guard that the function body reads the public name at
 call time, not a local shadow that could silently diverge.
+
+## 2026-05-15 — Chunk 2: kNN-Mean scorer over the variance-norm primitive
+
+### Scope of this chunk
+
+The `KNNAnomalyScorer` wrapper that turns chunk 1's per-corpus-point
+variance-norm distance vector into a single scalar anomaly score per
+query, via the arithmetic mean of the `k` smallest distances. Plus
+the locked `K_NEIGHBORS = 50` constant.
+
+Files added:
+
+- `src/gcpsig/anomaly/score.py` — `KNNAnomalyScorer` (frozen dataclass
+  pairing a `VarianceNormState` with `k`), `K_NEIGHBORS = 50`,
+  private `_knn_mean` helper.
+- `tests/anomaly/test_score.py` — 26 tests across API, validation,
+  kNN-Mean correctness, Mahalanobis cross-check, `+∞` propagation,
+  relative-dispersion-decreases-with-k, self-scoring, batch-vs-single,
+  reproducibility.
+
+Deferred to later chunks: chunks 3–6 as listed in the chunk-1 entry
+above. The scorer is generic — it has no holdout-vs-corpus exclusion
+discipline, that lives in chunk 3.
+
+### Decision 1 — kNN-Mean (Angiulli & Pizzuti 2002), not kNN-D (Ramaswamy 2000)
+
+Pre-reg §6.6 reads "variance-norm-weighted k-nearest-neighbour
+distance" without specifying the aggregation. Both formulations are
+standard:
+
+- **kNN-D** (Ramaswamy, Rastogi, Shim 2000): the score is the distance
+  to the `k`-th nearest neighbour. A single order statistic.
+- **kNN-Mean** (Angiulli & Pizzuti 2002): the score is the
+  arithmetic mean of the distances to the `k` nearest neighbours.
+
+The chunk-1 diagnostics record the rationale for the `k = 50` lift
+away from Shao 2023's vanilla `k = 1` as "averaging over a small
+neighbourhood for stable ranking." kNN-D does not serve that
+motivation — it just picks which single point determines the score,
+and would be the worst of both worlds: deviating from Shao's default
+for a reason the formulation does not support. kNN-Mean genuinely
+averages; the score variance decreases as `k` grows (for the
+right framing — see decision 4 below), matching the rationale.
+
+The choice is recorded here because pre-reg §6.6 is silent on it and
+a future reviewer who reads "k-nearest-neighbour distance" might
+default to kNN-D. The implementation follows the choice that matches
+chunk-1's already-locked rationale.
+
+### Decision 2 — `+∞` propagation via IEEE arithmetic, no special branch
+
+Chunk 1's `score_query` can return `+∞` for queries that excite
+directions outside the corpus column span (Shao 2023 Theorem 3.1 case
+2). Under kNN-Mean, any `+∞` among the `k` smallest distances
+saturates the mean to `+∞` by IEEE arithmetic — `np.mean` of a
+sequence containing `+∞` returns `+∞`. No special-case logic is
+needed.
+
+Consequence: the saturation criterion is "any of the `k` nearest is
+`+∞`", which is appreciably stricter than kNN-D's "the `k`-th nearest
+is `+∞`" (which would require `n − k + 1` such comparisons). Under
+kNN-Mean a single out-of-subspace point among the nearest neighbours
+is enough to flag the query as a hard anomaly. Cleaner saturation
+than kNN-D.
+
+A subtlety worth recording for future test design: `+∞` is the
+*largest* value in any ordering. For it to land among the `k`
+smallest, the corpus must have at most `k − 1` finite distances
+below it. The chunk-2 inf-propagation tests construct distance
+vectors with exactly two finite values and the rest `+∞`, so the 3rd
+smallest *is* `+∞`. My first draft had finite values padding the
+top of the vector and the inf at index 2, expecting it to land in
+the bottom-3 — wrong because partition + ordering puts inf at the
+top. Documenting so the next contributor doesn't repeat the
+mistake.
+
+### Decision 3 — no holdout exclusion in the Scorer
+
+The chunk-2 scorer is generic. Self-scoring (query happens to be a
+corpus member) is well-defined: the corpus member's own zero
+distance occupies rank 1, the kNN-Mean is taken over ranks 1
+through `k`. The §6.6 "exclude holdout from scoring" discipline
+lives in the chunk-3 scan driver, not in the primitive — the
+driver knows which window indices were used to build the corpus
+and skips them at scoring time. Putting the discipline in the
+scorer would conflate two responsibilities and complicate the
+chunk-1 / chunk-2 contract.
+
+A self-scoring test pins this: scoring a corpus member produces a
+finite score that includes the member's own zero distance at rank 1.
+
+### Decision 4 — variance-reduction test uses **coefficient of variation**, not absolute variance
+
+The kNN-Mean stability claim — averaging neighbours reduces score
+dispersion — is naturally expressed in *relative* terms because the
+score magnitude grows fast with `k` (the `k`-th order statistic of
+squared Mahalanobis distance grows roughly as `k^{2/m}`). Absolute
+variance can grow alongside the mean even as relative dispersion
+shrinks. The chunk-2 test asserts that the coefficient of variation
+(`std / mean`) of scores across queries decreases monotonically in
+`k` (within 10 % Monte-Carlo slack between adjacent values), with an
+endpoint contrast that CV at `k = 50` is appreciably smaller than at
+`k = 1`.
+
+The first draft of the test (absolute variance) failed
+empirically: variance grew with `k` because the mean was growing
+faster than the standard deviation. Switching to CV produces the
+expected monotone-decreasing pattern (observed CV sequence at
+`(k=1, 5, 25, 50)` was roughly `(0.72, 0.57, 0.49, 0.45)` —
+appreciable reduction).
+
+A second test-setup choice worth recording: **queries are drawn
+concentrated near the corpus centroid** (scale 0.25 × the corpus
+scale), not from the full corpus-side distribution. Concentrating
+queries makes the across-query variance dominated by corpus-side
+"which `k` points happen to be closest" noise rather than by
+location-driven density variation. The kNN-Mean reduction acts on
+the former; the latter would confound the test. Comment in the
+test file points at this entry.
+
+### Audit table: `K_NEIGHBORS` completes the Phase-4 constant set
+
+The four numerical constants governing Phase 4's label-free modules
+are now all public:
+
+| Constant             | Module                                 | Pre-reg lock |
+|----------------------|----------------------------------------|--------------|
+| `ZERO_TOLERANCE`     | `gcpsig.anomaly.variance_norm`         | Shao A.1 3(a) |
+| `SUBSPACE_THRESHOLD` | `gcpsig.anomaly.variance_norm`         | §5.1.2 (numerical default) |
+| `SVD_RCOND_FACTOR`   | `gcpsig.anomaly.variance_norm`         | numpy `pinv` default |
+| `K_NEIGHBORS`        | `gcpsig.anomaly.score`                 | Appendix A "Anomaly scan k-NN" |
+
+The Phase 6 chunk-6 sibling runner will record all four in
+`config_echo` for the lock-in audit step.

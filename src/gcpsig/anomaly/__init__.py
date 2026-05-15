@@ -9,16 +9,19 @@ in a later chunk — will be ``enrichment.py``, the explicit unblinding
 module that joins event labels onto the finalised anomaly-score
 ranking for the §6.6 enrichment test.
 
-Today's surface (Chunk 1)
--------------------------
+Today's surface (Chunks 1–2)
+----------------------------
 - :class:`VarianceNormState`, :func:`fit_variance_norm`,
   :func:`score_query`: the SVD-fit-and-score primitive of Shao 2023's
-  variance norm. See :mod:`gcpsig.anomaly.variance_norm` and
-  ``docs/phase4_diagnostics.md`` for the chunk's design notes.
+  variance norm (chunk 1). See :mod:`gcpsig.anomaly.variance_norm` and
+  ``docs/phase4_diagnostics.md`` for that chunk's design notes.
+- :class:`KNNAnomalyScorer`, :data:`K_NEIGHBORS`: the kNN-Mean
+  aggregator that turns the per-corpus-point distance vector into a
+  scalar anomaly score (chunk 2). See :mod:`gcpsig.anomaly.score`.
 
-Deferred to later chunks: :math:`k`-NN aggregation, the sliding-window
-scan driver, the ranking step, the enrichment / block-bootstrap test,
-and the Phase 6 controls runner.
+Deferred to later chunks: the sliding-window scan driver (chunk 3),
+the ranking step (chunk 4), the enrichment / block-bootstrap test
+(chunk 5), and the Phase 6 controls runner (chunk 6).
 
 References
 ----------
@@ -27,6 +30,7 @@ References
 - ``CLAUDE.md`` "Do-not list" — structural blinding rule.
 """
 
+from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import (
     SUBSPACE_THRESHOLD,
     SVD_RCOND_FACTOR,
@@ -37,9 +41,11 @@ from gcpsig.anomaly.variance_norm import (
 )
 
 __all__ = [
+    "K_NEIGHBORS",
     "SUBSPACE_THRESHOLD",
     "SVD_RCOND_FACTOR",
     "ZERO_TOLERANCE",
+    "KNNAnomalyScorer",
     "VarianceNormState",
     "fit_variance_norm",
     "score_query",
