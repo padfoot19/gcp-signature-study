@@ -105,6 +105,14 @@ from gcpsig.controls.runners.block_length import (
     DEFAULT_MAX_LAG_SECONDS,
     DEFAULT_THRESHOLD,
 )
+
+# Phase 4 chunk-6 control identifier. Defined as a module-level
+# constant a few lines below, alongside the other CONTROL_ID
+# constants — hardcoded (rather than imported from
+# :mod:`gcpsig.controls.runners.phase4_anomaly_scan`) to break a
+# circular import; see the chunk-6 diagnostics' "Circular-import
+# resolution" paragraph for the full trace. A test pins the two
+# constants in sync.
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
 )
@@ -135,6 +143,14 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
     DEFAULT_REJECTION_RATE_THRESHOLD,
 )
+
+#: Phase 4 chunk-6 control identifier. Hardcoded literal to break the
+#: ``aggregator`` ↔ ``phase4_anomaly_scan`` ↔ ``gcpsig.anomaly.enrichment``
+#: ↔ ``gcpsig.controls.runners._verdict`` import cycle; the runner
+#: module is the authoritative source and
+#: ``test_aggregator_and_runner_control_id_in_sync`` pins the two
+#: declarations against each other.
+PHASE4_ANOMALY_SCAN_CONTROL_ID: Final[str] = "phase4_anomaly_scan"
 
 #: Severity prefix for lock-in-blocking refusal conditions (git commit
 #: sentinel, config-echo deviation, synthetic-stand-in caveat, temporal
@@ -175,6 +191,7 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         PSEUDORANDOM_CONTROL_ID,
         SHUFFLED_EVENT_CONTROL_ID,
         XOR_ABLATION_CONTROL_ID,
+        PHASE4_ANOMALY_SCAN_CONTROL_ID,
     }
 )
 
@@ -397,6 +414,10 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     blocking_failures = _check_blocking_gates(verdicts)
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
 
+    phase4_blocking, phase4_warning = _audit_phase4_anomaly_scan(verdicts)
+    findings.extend(_prefix(phase4_blocking, SEVERITY_BLOCKING))
+    findings.extend(_prefix(phase4_warning, SEVERITY_WARNING))
+
     reachable, unreachable = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
 
@@ -478,20 +499,88 @@ def _audit_config_echoes(
 
 
 def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Refuse if §6.8.2 verdict lacks an explicit real-archive marker."""
-    envelope = verdicts.get(SHUFFLED_EVENT_CONTROL_ID)
+    """Refuse if §6.8.2 or phase4_anomaly_scan verdict lacks a real-archive marker.
+
+    Both runners' :data:`gcpsig.controls.synthetic` and real-archive
+    paths produce structurally identical verdict envelopes; only the
+    ``synthetic_stand_in`` flag distinguishes them. The lock-in audit
+    refuses to lock until both runners have been re-executed against
+    the real archive with ``synthetic_stand_in=False``.
+    """
+    failures: list[str] = []
+    for control_id in (SHUFFLED_EVENT_CONTROL_ID, PHASE4_ANOMALY_SCAN_CONTROL_ID):
+        envelope = verdicts.get(control_id)
+        if envelope is None:
+            # Absence is handled by the outcome-reachability /
+            # blocking-gate logic, not here.
+            continue
+        config_echo = envelope["result"].get("config_echo")
+        if not isinstance(config_echo, dict) or config_echo.get("synthetic_stand_in") is not False:
+            failures.append(
+                f"{control_id} synthetic-stand-in audit: verdict "
+                "config_echo does not declare synthetic_stand_in=False; the "
+                "real-archive integration has not been performed (see "
+                "docs/phase6_diagnostics.md 2026-05-14)"
+            )
+    return failures
+
+
+def _audit_phase4_anomaly_scan(
+    verdicts: Mapping[str, dict[str, Any]],
+) -> tuple[list[str], list[str]]:
+    """Map the Phase 4 ``verdict_zone`` to severity-tier findings.
+
+    Returns ``(blocking_findings, warning_findings)``. The
+    ``synthetic_stand_in`` check happens in
+    :func:`_audit_synthetic_stand_in`; this function only handles
+    the content-side mapping of the five-zone verdict taxonomy:
+
+    - ``descriptive_only`` → ``BLOCKING``: §10 calibration-failure
+      contingency. The §9.3 block length is at or beyond the
+      23-hour cap, so the bootstrap p-value is reported as
+      descriptive only and Phase 4 cannot lock.
+    - ``not_enriched_low_precision`` → ``WARNING``: the bootstrap
+      rejected the null but the precision multiplier sits below
+      the §6.6 10× practical-significance bar.
+    - ``enriched`` and ``not_enriched_low_p`` → no finding.
+    - ``calibration_pending`` → no finding (the runner raises
+      :class:`gcpsig.anomaly.CalibrationPendingError` before
+      producing a verdict; if a malformed envelope still carries
+      that zone, the runner-side validation is the right place to
+      surface that, not this audit).
+
+    Verdict envelope absent: no findings. The lock-in audit's other
+    layers (outcome reachability, missing-verdict gates) own that.
+    """
+    envelope = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
     if envelope is None:
-        # Absence is handled by the outcome-reachability gate, not here.
-        return []
-    config_echo = envelope["result"].get("config_echo")
-    if not isinstance(config_echo, dict) or config_echo.get("synthetic_stand_in") is not False:
-        return [
-            f"{SHUFFLED_EVENT_CONTROL_ID} synthetic-stand-in audit: verdict "
-            "config_echo does not declare synthetic_stand_in=False; the "
-            "real-archive integration has not been performed (see "
-            "docs/phase6_diagnostics.md 2026-05-14)"
-        ]
-    return []
+        return ([], [])
+    result = envelope.get("result")
+    if not isinstance(result, dict):
+        return ([], [])
+    enrichment = result.get("enrichment_verdict")
+    zone: Any = None
+    if isinstance(enrichment, dict):
+        zone = enrichment.get("verdict_zone")
+    if zone == "descriptive_only":
+        return (
+            [
+                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
+                f"'descriptive_only' (§10 contingency — block length at "
+                f"or beyond §9.3 cap; bootstrap p reported descriptively only)"
+            ],
+            [],
+        )
+    if zone == "not_enriched_low_precision":
+        return (
+            [],
+            [
+                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
+                f"'not_enriched_low_precision' (bootstrap rejected null but "
+                f"precision multiplier below §6.6 10x practical-significance bar)"
+            ],
+        )
+    return ([], [])
 
 
 def _audit_temporal_consistency(

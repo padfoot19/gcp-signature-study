@@ -39,6 +39,11 @@ from gcpsig.controls.runners.block_length import (
     BlockLengthResult,
     calibrate_block_length,
 )
+from gcpsig.controls.runners.phase4_anomaly_scan import (
+    Phase4AnomalyScanResult,
+    run_phase4_anomaly_scan,
+    write_phase4_anomaly_scan_verdict,
+)
 from gcpsig.controls.runners.power_sweep import (
     PowerSweepResult,
     run_power_sweep,
@@ -65,16 +70,19 @@ __all__ = [
     "VERDICT_SCHEMA_VERSION",
     "BlockLengthResult",
     "LockInVerdict",
+    "Phase4AnomalyScanResult",
     "PowerSweepResult",
     "UniformityResult",
     "VerdictPayload",
     "XorAblationResult",
     "aggregate_verdicts",
     "calibrate_block_length",
+    "run_phase4_anomaly_scan",
     "run_power_sweep",
     "run_pseudorandom_control",
     "run_shuffled_event_control",
     "run_xor_ablation",
+    "write_phase4_anomaly_scan_verdict",
     "write_power_sweep_verdict",
     "write_uniformity_verdict",
     "write_verdict",

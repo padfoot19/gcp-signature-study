@@ -1271,3 +1271,273 @@ Chunk 6 will:
 4. Address the production-scale bootstrap performance concern
    noted above, either via parallelism or via a sparse-bool
    reduction.
+
+## 2026-05-16 — Chunk 6: Phase 6 sibling runner for the §6.6 anomaly scan
+
+### Scope of this chunk — and Phase 4's closing status
+
+The Phase 6 sibling runner that wires chunks 1–5b into a single
+end-to-end pipeline producing a verdict file with the established
+envelope shape (`gcpsig.controls.runners._verdict`), the
+`synthetic_stand_in` discipline, the twelve-constant `config_echo`
+audit table, and lock-in audit integration.
+
+**With chunk 6 landed, Phase 4 is feature-complete.** The remaining
+items in this project's overall plan are §9.1 / §9.2 / §9.3
+calibration runs on the tuning set, OSF lock-in, main / replication
+confirmatory analyses, Phase 5 cross-egg network analysis, and the
+final paper. None of these are blockers for declaring Phase 4 the
+library complete; real-archive runs are gated only on the GCP
+archive returning.
+
+Files touched:
+
+- `src/gcpsig/controls/runners/phase4_anomaly_scan.py` (new):
+  `run_phase4_anomaly_scan`, `Phase4AnomalyScanResult`,
+  `write_phase4_anomaly_scan_verdict`, `CONTROL_ID`,
+  `VERDICT_ZONE_SEVERITY`, the six `_DEFAULT_*` constants
+  (production defaults), and the six `_*` audit-table constants
+  (twelve-constant `config_echo`).
+- `src/gcpsig/controls/runners/aggregator.py`: added
+  `PHASE4_ANOMALY_SCAN_CONTROL_ID` (hardcoded literal to break the
+  circular import — see "Circular-import resolution" below); added
+  it to `KNOWN_CONTROL_IDS`; extended `_audit_synthetic_stand_in`
+  to also gate Phase 4; new `_audit_phase4_anomaly_scan` mapping
+  `descriptive_only → BLOCKING` and `not_enriched_low_precision →
+  WARNING` into the aggregator's findings list.
+- `src/gcpsig/controls/runners/__init__.py`: re-exports
+  `Phase4AnomalyScanResult`, `run_phase4_anomaly_scan`,
+  `write_phase4_anomaly_scan_verdict`.
+- `tests/controls/runners/test_phase4_anomaly_scan.py` (new):
+  end-to-end synthetic runner, §9.3 provenance recording, missing /
+  wrong-control_id / `passed=False` refusal paths, synthetic-stand-in
+  flow, refuse-overwrite, twelve-constant audit, production-defaults
+  discipline, determinism, severity-tier mapping, aggregator
+  integration (descriptive_only → BLOCKING, low-precision → WARNING,
+  enriched → no finding, stand-in REFUSAL), and the
+  `test_real_archive_phase4_runner` xfail integration test (the
+  fifth xfailed test on `main`).
+
+### Decision 1 — single runner, single entry point
+
+`run_phase4_anomaly_scan(...)` returns a `Phase4AnomalyScanResult`.
+Mirrors `block_length.calibrate_block_length` / `uniformity.run_*`
+/ `power_sweep.run_power_sweep` / `xor_ablation.run_xor_ablation`.
+No new pattern.
+
+### Decision 2 — no production-scale optimisation in chunk 6
+
+The runner wires chunks 1–5b as-is. The 8-hour single-process
+real-archive bootstrap ballpark surfaced in the chunk-5b
+diagnostics is acknowledged here but not addressed. Production-scale
+work — parallelism (multiprocessing or `joblib`), sparse-mask
+reductions, batching the resamples — is a separate future chunk
+informed by real-archive measurements once the GCP archive returns.
+
+### Decision 3 — synthetic_stand_in is a runner kwarg, no default
+
+`synthetic_stand_in: bool` is the only runner kwarg without a
+default. Production calls must pass `False`. The value flows
+through to both the top-level `Phase4AnomalyScanResult.synthetic_stand_in`
+field and the `config_echo["synthetic_stand_in"]` key (the latter
+is what the lock-in aggregator's `_audit_synthetic_stand_in` reads).
+The aggregator refuses to lock until a Phase 4 verdict with
+`synthetic_stand_in=False` exists, mirroring the existing §6.8.2
+behaviour.
+
+### Decision 4 — §9.3 verdict provenance, not raw integer
+
+`block_length_calibration_path: Path` is required. Chunk 5b's
+`compute_enrichment_verdict` accepted either a raw integer
+`block_length_seconds` or a YAML config-file path; chunk 6 demands a
+full verdict file with the §9.3 envelope (`control_id="§9.3"`,
+`result.passed=True`, `git_commit`, `timestamp`).
+
+Why the stricter interface: chunk 6's output is the lock-in
+artefact. The input chain for a lock-in artefact needs to be
+**auditable**. A raw integer block length carries no provenance;
+the `_load_block_length_calibration` validator refuses to proceed
+unless the verdict envelope is structurally correct, has the right
+`control_id`, has `passed=True`, and surfaces a positive integer
+`block_length_seconds`. The provenance dict it returns
+(`{control_id, timestamp, git_commit, verdict_path,
+block_length_seconds, autocorrelation_at_block, max_lag_evaluated,
+series_length, passed}`) is recorded verbatim in the chunk-6
+result so a reviewer auditing the verdict can re-trace the §9.3
+runner's git commit without external context.
+
+### Decision 5 — verdict envelope reuses `_verdict.write_verdict`
+
+`write_phase4_anomaly_scan_verdict` is a thin wrapper around
+`_verdict.write_verdict` with `control_id = "phase4_anomaly_scan"`.
+Result body is `dataclasses.asdict(Phase4AnomalyScanResult)`, which
+expands the composed `EnrichmentVerdict` and `EnrichmentObservation`
+verbatim. JSON-serialisation handled by the envelope writer's
+`_json_sanitise`; the runner contributes no NumPy types into the
+result dict.
+
+### Decision 6 — twelve-constant `config_echo`
+
+`config_echo` records every consumed runner kwarg plus the twelve
+pre-reg-locked constants from chunks 1–5b under their audit-table
+names:
+
+| Echo key                          | Canonical source                  |
+|-----------------------------------|-----------------------------------|
+| `zero_tolerance`                  | `gcpsig.anomaly.ZERO_TOLERANCE`            |
+| `subspace_threshold`              | `gcpsig.anomaly.SUBSPACE_THRESHOLD`        |
+| `svd_rcond_factor`                | `gcpsig.anomaly.SVD_RCOND_FACTOR`          |
+| `k_neighbors`                     | `gcpsig.anomaly.K_NEIGHBORS`               |
+| `window_seconds`                  | `gcpsig.anomaly.WINDOW_SECONDS`            |
+| `stride_seconds`                  | `gcpsig.anomaly.STRIDE_SECONDS`            |
+| `holdout_fraction`                | `gcpsig.anomaly.HOLDOUT_FRACTION`          |
+| `top_k`                           | `gcpsig.anomaly.TOP_K_WINDOWS`             |
+| `n_bootstrap_resamples`           | `gcpsig.anomaly.N_BOOTSTRAP_RESAMPLES`     |
+| `bootstrap_p_threshold`           | `gcpsig.anomaly.BOOTSTRAP_P_THRESHOLD`     |
+| `precision_multiplier_threshold`  | `gcpsig.anomaly.PRECISION_MULTIPLIER_THRESHOLD` |
+| `block_length_cap_seconds`        | `gcpsig.anomaly.BLOCK_LENGTH_CAP_SECONDS`  |
+
+The lock-in audit walks `config_echo` and refuses to lock if any
+value differs from the runner's hardcoded defaults without a
+`docs/amendments.md` entry. Adding the Phase 4 entries to
+`PREREGISTERED_DEFAULTS` in the aggregator is queued as a small
+follow-up; the current chunk-6 aggregator integration verifies the
+synthetic-stand-in gate and the severity-tier mapping but does
+not yet do the per-constant cross-check.
+
+### Decision 7 — orchestrates chunks 1–5b in order, no new business logic
+
+`fit_holdout_scorer` → `run_scan` → `run_rank`-via-`compute_enrichment_verdict`
+→ verdict construction. The runner is composition only.
+
+### Decision 8 — severity tagging via the lock-in aggregator
+
+Per-zone mapping (see `VERDICT_ZONE_SEVERITY` in the runner module):
+
+- **`enriched`** → no severity (the §6.6 success case).
+- **`not_enriched_low_p`** → no severity (clean negative; the
+  bootstrap null was not rejected).
+- **`not_enriched_low_precision`** → `WARNING` (statistically
+  detectable but below the pre-reg precision bar). The aggregator
+  emits a WARNING-prefixed finding via `_audit_phase4_anomaly_scan`.
+- **`descriptive_only`** → `BLOCKING`. Per pre-reg §10's "Phase 4
+  block bootstrap fails calibration" contingency: the block length
+  is at or beyond the §9.3 cap (with the 1-hour slack, `≥ 23 h`),
+  so the bootstrap p-value is reported descriptively only and
+  Phase 4 cannot lock.
+- **`calibration_pending`** → `REFUSAL`. Never reaches the
+  aggregator: the runner's `_load_block_length_calibration` raises
+  `CalibrationPendingError` before constructing the verdict. The
+  REFUSAL surfaces upstream as an uncaught exception in the
+  pipeline-orchestrating CLI / runner harness, not as an
+  aggregator finding.
+
+### Decision 9 — refuse-overwrite discipline propagated
+
+`write_phase4_anomaly_scan_verdict` forwards `allow_overwrite` to
+`_verdict.write_verdict`. Production runs against the real archive
+must use the default `allow_overwrite=False`; the verdict file is a
+lock-in artefact and any deliberate re-run is visible in the
+verdict file's git diff. Test `test_second_write_refuses` pins this.
+
+### Decision 10 — two integration tests, one xfailed
+
+- `TestEndToEndSynthetic` runs against a tiny `PseudoArchiveEmitter`
+  pseudo-archive with `synthetic_stand_in=True`; verifies the
+  verdict structure, envelope, and config_echo.
+- `test_real_archive_phase4_runner` runs against the real archive
+  (currently down), passes `synthetic_stand_in=False`, currently
+  `@pytest.mark.xfail` — joins the four existing xfails, bringing
+  the total to **five xfailed tests on `main`**. Switches to xpass
+  when the archive is restored and a cleaned-parquet subset is
+  materialised under `data/processed/`.
+
+### Circular-import resolution
+
+A subtle structural problem surfaced during chunk 6. The import
+trace at module load for a test importing `gcpsig.anomaly`:
+
+```
+gcpsig.anomaly.__init__
+  → gcpsig.anomaly.enrichment              (step 3 — start loading)
+    → gcpsig.controls.runners._verdict     (chunk-5b backward dep)
+      → gcpsig.controls.__init__
+        → gcpsig.controls.runners.__init__
+          → gcpsig.controls.runners.aggregator
+            → gcpsig.controls.runners.phase4_anomaly_scan
+              → gcpsig.anomaly.enrichment  (step 3 still mid-load — ImportError)
+```
+
+Resolution: keep the chunks 1–5b symbols in
+`phase4_anomaly_scan.py` under `TYPE_CHECKING` (for static-typing)
+and as **runtime imports inside function bodies** (for execution).
+Constants (`TOP_K_WINDOWS`, `WINDOW_SECONDS`, `BLOCK_LENGTH_CAP_SECONDS`,
+…) are hardcoded at module top under `_DEFAULT_*` / `_*` names,
+with each line carrying a comment naming the canonical source in
+chunks 1–5b. A `TestProductionDefaults` test pins each redeclared
+constant against its canonical source so silent drift surfaces as
+a test failure.
+
+The `PHASE4_ANOMALY_SCAN_CONTROL_ID` constant is similarly
+hardcoded in the aggregator (originally imported from the runner)
+with the same drift-pin test
+(`test_aggregator_and_runner_control_id_in_sync`).
+
+This is the minimal-surgery fix. The bigger structural option —
+moving `_verdict.py` out of `controls/runners/` to a parent package
+to avoid the runners-package init being triggered by
+`gcpsig.anomaly.enrichment.py`'s import — would touch every
+existing runner's imports and was deemed disproportionate to the
+benefit.
+
+### Performance note (production-scale, not addressed here)
+
+The bootstrap inner loop is vectorised at the per-resample level
+(`np.argpartition` + bool-mask reduction). At synthetic-fixture
+scale (~1500 windows × few events) `B = 10,000` runs in seconds.
+At main-set scale (~5.3M windows × ~500 events) the same code
+extrapolates to roughly 8 hours single-process. Three plausible
+paths to address this, listed in order of expected complexity:
+
+1. **Resample-level multiprocessing** — `joblib.Parallel(n_jobs=-1)`
+   over the resample loop. NumPy releases the GIL on the bulk ops,
+   so a 4–8× speedup on commodity laptops is realistic. The
+   per-resample state (top-k mask + event masks) is cheap to
+   share via shared-memory NumPy arrays. Lowest disruption.
+2. **Sparse-bool reductions** — most archive windows overlap few
+   events; the `(n_events, n_windows)` boolean mask is sparse.
+   `scipy.sparse.csr_matrix.dot(top_k_mask)` would compute the
+   per-resample overlap count in O(nnz) rather than
+   O(n_events × n_windows). Adds a scipy dependency to the
+   anomaly path; modest disruption.
+3. **GPU-accelerated argpartition** — `cupy.argpartition` over
+   the resample-stacked score matrix. Requires the CUDA pipeline
+   the rest of the project deliberately avoids; out of scope unless
+   the project's compute model changes.
+
+All three are queued as candidates for a separate future chunk
+informed by real-archive measurements once the GCP archive
+returns. Chunk 6 itself does not address production scale.
+
+### Phase 4 closing status
+
+The pipeline runs end-to-end against the synthetic pseudo-archive,
+produces a structurally valid verdict, and integrates with the
+lock-in audit aggregator. The five Phase 4 chunks plus the chunk-6
+runner total roughly **8.6k lines** across `src/gcpsig/anomaly/`,
+`src/gcpsig/controls/runners/`, and the corresponding test trees;
+the twelve-constant audit table is the lock-in artefact for the
+library's locked configuration; the structural blinding boundary
+is enforced by a CI test that walks the import graph transitively.
+
+Real-archive runs remain gated on GCP archive restoration. The
+project-overall remaining items, recorded for completeness:
+
+- §9.1 / §9.2 / §9.3 calibration runs on the tuning set.
+- OSF lock-in (`docs/pre_registration.md`'s "lock-in clause"
+  procedure).
+- Phase 4 main / replication confirmatory runs.
+- Phase 5 cross-egg network correlation.
+- Final paper.
+
+None of these are Phase 4 blockers. Phase 4 is library-complete.
