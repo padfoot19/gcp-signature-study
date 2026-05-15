@@ -108,7 +108,17 @@ def _reaches_registry(start: Path) -> tuple[bool, list[str]]:
     reachable from ``start``'s import closure, and a witnessing trail
     of module names if so. Visited files are deduplicated so the walk
     terminates on cycles.
+
+    The unblinding module (``enrichment.py``) is treated as a **stop
+    node**: import chains that pass through it are deliberate (the
+    package's ``__init__.py`` re-exports the enrichment surface,
+    which is the only way library users access the unblinder). The
+    walk does not expand into ``enrichment.py``'s own imports, so a
+    `gcpsig.anomaly.__init__ → enrichment → registry` chain is
+    permitted; a hypothetical `gcpsig.anomaly.scan → registry`
+    chain would still be flagged.
     """
+    enrichment_file = _ANOMALY_DIR / f"{_UNBLINDING_MODULE}.py"
     visited: set[Path] = {start}
     queue: deque[tuple[Path, list[str]]] = deque([(start, [start.name])])
     while queue:
@@ -120,6 +130,12 @@ def _reaches_registry(start: Path) -> tuple[bool, list[str]]:
             if target is None or target in visited:
                 continue
             visited.add(target)
+            if target == enrichment_file:
+                # The unblinder is the intentional boundary. Re-exports
+                # via ``__init__.py`` reach it deliberately; we do not
+                # treat that as a violation, and we do not expand into
+                # its imports.
+                continue
             queue.append((target, [*trail, name]))
     return False, []
 
@@ -149,25 +165,36 @@ class TestBlindingBoundary:
             for path in sorted(_ANOMALY_DIR.glob("*.py"))
             if _REGISTRY_MODULE in _gcpsig_imports_of(path)
         ]
-        # Today: zero importers — no enrichment.py exists yet.
-        # When enrichment.py lands, the count becomes one and the
-        # filename clause kicks in.
-        assert len(importers) <= 1, (
+        # Active enforcement from chunk 5a forward: exactly one
+        # importer exists, and it is enrichment.py. (Before chunk 5a
+        # the test enforced "at most one" because enrichment.py
+        # didn't exist yet; tightening the contract to "exactly one"
+        # is the chunk-5a deliverable, see docs/phase4_diagnostics.md
+        # "Blinding boundary crossing" paragraph.)
+        if not importers:
+            raise AssertionError(
+                f"no module under {_ANOMALY_DIR} imports {_REGISTRY_MODULE}; "
+                f"expected exactly one — the unblinding module "
+                f"{_UNBLINDING_MODULE}.py. The blinding boundary should "
+                f"have been crossed in chunk 5a (Phase 4 enrichment). "
+                f"If chunk 5a has been intentionally reverted, downgrade "
+                f"this assertion back to 'at most one' deliberately."
+            )
+        assert len(importers) == 1, (
             f"multiple modules under {_ANOMALY_DIR} import "
             f"{_REGISTRY_MODULE}: "
             f"{[p.name for p in importers]}. Only {_UNBLINDING_MODULE}.py "
             f"may; everything else must go through the structurally "
             f"blinded fit / score / scan / rank stack."
         )
-        if importers:
-            (only,) = importers
-            assert only.stem == _UNBLINDING_MODULE, (
-                f"the unblinding step must live in {_UNBLINDING_MODULE}.py; "
-                f"found {only.name}. Update the file name or the "
-                f"_UNBLINDING_MODULE sentinel deliberately (it lives in "
-                f"this test file, not in the package, to require a "
-                f"code-reviewed edit on rename)."
-            )
+        (only,) = importers
+        assert only.stem == _UNBLINDING_MODULE, (
+            f"the unblinding step must live in {_UNBLINDING_MODULE}.py; "
+            f"found {only.name}. Update the file name or the "
+            f"_UNBLINDING_MODULE sentinel deliberately (it lives in "
+            f"this test file, not in the package, to require a "
+            f"code-reviewed edit on rename)."
+        )
 
     def test_registry_module_actually_exists_or_is_reserved(self) -> None:
         """Sanity: ``_REGISTRY_MODULE`` must resolve to a real file.

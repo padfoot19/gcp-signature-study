@@ -770,3 +770,232 @@ outcome the chunk-5 result feeds (Outcome 6: "event-independent
 anomaly structure", §7.4) is conditioned on whether enrichment
 *fails* at these thresholds — a successful enrichment instead
 feeds Outcome 1 / 3 via the joint Phase 3 + 4 + 5 pattern.
+
+## 2026-05-15 — Chunk 5a: top-k selection, overlap counting, base rate (unblinding step)
+
+### Scope of this chunk
+
+The **unblinding** step. This chunk crosses the structural blinding
+boundary established in chunk 1: `enrichment.py` is now the single
+permitted importer of `gcpsig.acquisition.registry` inside
+`src/gcpsig/anomaly/`, and the blinding test transitions from
+"at most one importer" to "exactly one importer" enforcement.
+
+Files added:
+
+- `src/gcpsig/anomaly/enrichment.py` — the unblinding module.
+  Public surface: `EventWindow`, `TOP_K_WINDOWS = 500`,
+  `select_top_k`, `count_event_overlaps`, `compute_base_rate`,
+  `EnrichmentObservation`, `compute_enrichment_observation`, and
+  the adapter `from_event_registry` (the single concrete
+  importer of `gcpsig.acquisition.registry` — see "Blinding
+  boundary crossing" below).
+- `tests/anomaly/test_enrichment.py` — 41 tests across the locked
+  constant, `EventWindow` validation, `select_top_k`,
+  `count_event_overlaps` (single, none, boundary, multi-window
+  counted once, multi-event), `compute_base_rate` (analytical
+  reference, edge cases), `compute_enrichment_observation`
+  composition / `+∞` counting / precision arithmetic / 0/0
+  conventions, determinism, purity, and a registry-adapter
+  integration test exercising both `from_event_registry` and a
+  caller-supplied inline adapter.
+- `tests/anomaly/test_blinding_boundary.py` — upgraded:
+  `test_enrichment_is_the_only_unblinder` now enforces "exactly
+  one importer" (was "at most one"), and `_reaches_registry`'s
+  transitive walk treats `enrichment.py` as a stop node so
+  `__init__.py`'s re-exports of the enrichment surface don't
+  trigger a false positive.
+
+Deferred to chunk 5b: block bootstrap, p-value, decision rule,
+verdict file. Chunk 6: Phase 6 controls runner sibling.
+
+### Decision 1 — `TOP_K_WINDOWS = 500` (Appendix A row "Enrichment top-k")
+
+Locked module-level constant. Distinct from chunk 2's
+`K_NEIGHBORS = 50`; see "Naming distinction" paragraph below for
+why the symbol distinction is load-bearing.
+
+### Decision 2 — callable pattern for event input
+
+`enrichment.py` consumes `Sequence[EventWindow]` directly. Callers
+own the conversion from their event source — an
+`EventRegistry`, an in-memory test fixture, a future
+Phase 5 supplementary analysis. This mirrors Phase 3 Test E's
+caller-supplied `is_nelson_attributed` classifier pattern
+(`phase3_diagnostics.md` 2026-05-13): the analysis module declares
+the shape it consumes; loading and adapter concerns belong
+outside.
+
+The shipped `from_event_registry` adapter handles the common case
+(filter excluded events, flatten multi-window events to one
+`EventWindow` per `(event, window)` pair, convert `datetime` →
+`pd.Timestamp`). Callers wanting different behaviour (keep
+excluded events, remap event IDs, alternative time-zone handling)
+write their own adapter and pass the result to
+`compute_enrichment_observation` instead. The `test_inline_adapter_pattern`
+test demonstrates the alternative path.
+
+### Decision 3 — overlap definition is strict half-open
+
+An anomaly window `[w, w + window_seconds)` and an event window
+`[e_start, e_end)` overlap iff `w < e_end AND w + window_seconds
+> e_start`, both inequalities strict. Boundary cases (event
+start equals anomaly end, or event end equals anomaly start) do
+**not** overlap. This matches the half-open-interval convention
+used throughout the project (`paths.window.build_window`'s
+half-open slice, the chunk-3 `build_window_starts`
+half-open enumeration). Pinned by tests
+`test_boundary_event_start_equals_anomaly_end` and
+`test_boundary_event_end_equals_anomaly_start`.
+
+### Decision 4 — enrichment statistic counts distinct events
+
+An event whose intervals overlap multiple top-`k` anomaly windows
+is counted **once**. Pre-reg §6.6: "number of registered events
+whose registry-specified window overlaps any top-k window". Not
+the count of overlap pairs, not weighted by overlap duration.
+Multi-interval events (`from_event_registry` emits multiple
+`EventWindow` entries with the same `event_id`) are grouped by
+`event_id` inside `count_event_overlaps`. Pinned by
+`test_multi_window_same_event_id_counted_once`.
+
+### Decision 5 — base rate formula
+
+```
+base_rate = (Σ_e c_e) / (n_events × n_windows)
+```
+
+where `c_e` is the number of distinct anomaly windows in the full
+archive that any of event `e`'s intervals overlap. The natural
+reading of "average over events of the per-event single-window
+overlap probability". Hand-computed reference test
+(`test_analytical_reference`) constructs a 5-window archive with
+three events of known coverage (3, 2, 0) and asserts
+`base_rate = 5/15`.
+
+### Decision 6 — 0/0 convention: return `0.0`, not NaN
+
+When `n_events_total = 0` or every event has zero archive
+overlap, the precision-multiplier denominator (`base_rate`) is
+zero. The implementation returns `0.0` rather than `NaN` or
+raising. Justification: chunk 5b's decision rule
+`precision_multiplier ≥ 10` then evaluates as `0 ≥ 10 → False`,
+which is the methodologically right behaviour for "no events to
+test against" (no enrichment can be declared without events).
+`NaN` would be a downstream footgun (propagates through arithmetic
+silently); `0.0` is the documented zero-information value.
+
+### Decision 7 — no top-`k` truncation in ranking (re-affirming chunk 4)
+
+The chunk-4 `run_rank` output retains the full ranked frame.
+`select_top_k` is the only function that truncates, and it does
+so based on the explicit `top_k` parameter (default
+`TOP_K_WINDOWS`). Forward-compatible: a §8 supplementary analysis
+that wants `top_k = 1000` or `top_k = 100` calls
+`select_top_k(ranked, top_k=...)` without re-ranking.
+
+### Decision 8 — `+∞` scores enter top-`k` by their existing rank
+
+Chunk 4 already orders `+∞` at the top with deterministic
+tie-breaking. `select_top_k` does not special-case `+∞`; it just
+takes the first `top_k` rows by the chunk-4 order.
+`compute_enrichment_observation` surfaces `n_inf_in_top_k` so a
+heavily-saturated archive (where the kNN-Mean was hitting the
+out-of-subspace branch frequently) is visible to the chunk-5b
+verdict writer without changing the overlap logic. Pinned by
+`test_n_inf_in_top_k_correctness`.
+
+### Naming distinction: `TOP_K_WINDOWS` vs `K_NEIGHBORS`
+
+The pre-reg uses the symbol `k` for two different parameters: the
+kNN-Mean's nearest-neighbour count (Appendix A row "Anomaly scan
+k-NN", `k = 50`) and the enrichment top-`k` (Appendix A row
+"Enrichment top-k", `k = 500`). Pre-reg-symbol-reuse is the bug;
+code-symbol-distinction is the fix. The two constants:
+
+- `gcpsig.anomaly.K_NEIGHBORS = 50` — kNN-Mean neighbour count
+  (chunk 2).
+- `gcpsig.anomaly.TOP_K_WINDOWS = 500` — enrichment top-`k`
+  (chunk 5a, this file).
+
+A code reader who sees one of the two names cannot confuse it
+with the other. The chunk-4 diagnostics forward-link to this
+distinction.
+
+### Blinding boundary crossing
+
+This is the chunk that crosses the structural blinding boundary.
+The `_UNBLINDING_MODULE = "enrichment"` sentinel in
+`tests/anomaly/test_blinding_boundary.py` has been in place since
+chunk 1 waiting for this file; from this commit forward the
+blinding test enforces **exactly one** importer of
+`gcpsig.acquisition.registry` inside `src/gcpsig/anomaly/`, and
+that importer is `enrichment.py`.
+
+Implementation note worth recording: as originally designed,
+`enrichment.py` consumed only `Sequence[EventWindow]` and had no
+import dependency on `gcpsig.acquisition.registry` — the callable
+pattern made the registry a caller concern. That design satisfied
+the *spirit* of the blinding contract (only one module knows about
+events) but not the *letter* of the blinding test (it walks the AST
+import graph). The resolution: ship a public adapter
+`from_event_registry(registry) -> list[EventWindow]` in
+`enrichment.py`, which both (a) gives callers a useful default
+without forcing the callable-pattern boilerplate at every site,
+and (b) creates the natural import dependency the blinding test
+detects. The callable pattern is preserved because callers can
+still bypass `from_event_registry` and pass their own
+`Sequence[EventWindow]` directly.
+
+A second subtlety: `__init__.py` re-exports the enrichment
+surface (including `from_event_registry`), so the transitive AST
+walk from `__init__.py` reaches the registry via `enrichment.py`.
+Without special-casing, this would trip
+`test_label_free_modules_do_not_reach_registry`. The walk now
+treats `enrichment.py` as a **stop node**: import chains that
+pass through it are intentional (re-exports are the only way
+library users access the unblinder); chains that bypass it (e.g.
+a hypothetical `scan.py → registry` import) are still flagged.
+
+Future contributors who add a second registry importer inside
+`src/gcpsig/anomaly/` should hit the "exactly one importer" test
+immediately. The `_UNBLINDING_MODULE` sentinel lives in the test
+file, not in the package, so renaming `enrichment.py` requires a
+deliberate, code-reviewed edit to the test.
+
+### Audit table grows to eight constants
+
+| Constant             | Module                        | Pre-reg lock                                |
+|----------------------|-------------------------------|---------------------------------------------|
+| `ZERO_TOLERANCE`     | `anomaly.variance_norm`       | Shao 2023 Algorithm 1 step 3(a)             |
+| `SUBSPACE_THRESHOLD` | `anomaly.variance_norm`       | Shao 2023 §5.1.2 (numerical default)        |
+| `SVD_RCOND_FACTOR`   | `anomaly.variance_norm`       | numpy `pinv` default                        |
+| `K_NEIGHBORS`        | `anomaly.score`               | Appendix A row "Anomaly scan k-NN" (50)     |
+| `WINDOW_SECONDS`     | `anomaly.scan`                | Appendix A row "Anomaly scan window" (900)  |
+| `STRIDE_SECONDS`     | `anomaly.scan`                | Appendix A row "Anomaly scan stride" (300)  |
+| `HOLDOUT_FRACTION`   | `anomaly.scan`                | §6.6 "10 % of windows sampled uniformly"    |
+| `TOP_K_WINDOWS`      | `anomaly.enrichment` (NEW)    | Appendix A row "Enrichment top-k" (500)     |
+
+The chunk-5b enrichment runner will add the precision-multiplier
+threshold (`10×`, Appendix A row "Enrichment precision
+multiplier") and consume the §9.3 block-length from the existing
+runner output. The Phase 6 chunk-6 runner echoes all eight in
+the lock-in audit `config_echo`.
+
+### Forward-link to chunk 5b
+
+Chunk 5b will:
+
+1. Consume `EnrichmentObservation` from this chunk plus the
+   §9.3 block-length from `gcpsig.controls.runners.block_length`'s
+   verdict file.
+2. Compute the block-bootstrap p-value: under uniformly-random
+   selection of `top_k` blocks of the §9.3-calibrated length from
+   the full archive, what fraction of bootstrap replicates produce
+   `n_events_overlapping ≥ observed`?
+3. Apply the §6.6 decision rule: `bootstrap_p < 0.01 AND
+   precision_multiplier ≥ 10` ⇒ enrichment is declared.
+4. Produce the §7.4 Outcome-6 verdict ("Event-independent
+   anomaly structure" iff Phase 4 enrichment is significant *and*
+   Phase 3 fails to reject; otherwise the verdict feeds Outcomes
+   1 / 3 via the joint Phase 3 + 4 + 5 pattern).

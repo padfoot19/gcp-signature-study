@@ -9,8 +9,8 @@ in a later chunk — will be ``enrichment.py``, the explicit unblinding
 module that joins event labels onto the finalised anomaly-score
 ranking for the §6.6 enrichment test.
 
-Today's surface (Chunks 1–4)
-----------------------------
+Today's surface (Chunks 1–5a)
+-----------------------------
 - :class:`VarianceNormState`, :func:`fit_variance_norm`,
   :func:`score_query`: the SVD-fit-and-score primitive of Shao 2023's
   variance norm (chunk 1). See :mod:`gcpsig.anomaly.variance_norm`.
@@ -25,9 +25,17 @@ Today's surface (Chunks 1–4)
 - :func:`run_rank`: descending sort on score with deterministic
   tie-break on ``window_start`` ascending (chunk 4). See
   :mod:`gcpsig.anomaly.rank`.
+- :class:`EventWindow`, :data:`TOP_K_WINDOWS`,
+  :func:`select_top_k`, :func:`count_event_overlaps`,
+  :func:`compute_base_rate`, :class:`EnrichmentObservation`,
+  :func:`compute_enrichment_observation`: top-``k`` selection,
+  event-window overlap counting, base rate, and the structured
+  enrichment observation (chunk 5a — the **unblinding step**).
+  See :mod:`gcpsig.anomaly.enrichment`.
 
-Deferred to later chunks: the enrichment / block-bootstrap test
-(chunk 5) and the Phase 6 controls runner (chunk 6).
+Deferred to later chunks: the block-bootstrap inference, p-value,
+and §7.4 Outcome-6 verdict (chunk 5b); the Phase 6 controls runner
+(chunk 6).
 
 References
 ----------
@@ -36,6 +44,16 @@ References
 - ``CLAUDE.md`` "Do-not list" — structural blinding rule.
 """
 
+from gcpsig.anomaly.enrichment import (
+    TOP_K_WINDOWS,
+    EnrichmentObservation,
+    EventWindow,
+    compute_base_rate,
+    compute_enrichment_observation,
+    count_event_overlaps,
+    from_event_registry,
+    select_top_k,
+)
 from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import (
     HOLDOUT_FRACTION,
@@ -62,15 +80,23 @@ __all__ = [
     "STRIDE_SECONDS",
     "SUBSPACE_THRESHOLD",
     "SVD_RCOND_FACTOR",
+    "TOP_K_WINDOWS",
     "WINDOW_SECONDS",
     "ZERO_TOLERANCE",
+    "EnrichmentObservation",
+    "EventWindow",
     "HoldoutFit",
     "KNNAnomalyScorer",
     "ScanResult",
     "VarianceNormState",
+    "compute_base_rate",
+    "compute_enrichment_observation",
+    "count_event_overlaps",
     "fit_holdout_scorer",
     "fit_variance_norm",
+    "from_event_registry",
     "run_rank",
     "run_scan",
     "score_query",
+    "select_top_k",
 ]
