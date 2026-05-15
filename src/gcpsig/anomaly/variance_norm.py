@@ -55,10 +55,22 @@ in ``z_i = (S_i − μ) − (S_y − μ) = S_i − S_y``, so the centring step
 shows up only in the SVD basis ``V`` (the column span of the centred
 corpus), not in the difference itself.
 
-Numerical thresholds
---------------------
-All three thresholds are pinned as module-level constants. They are
-**not** tuning-set selected; the diagnostics file
+Numerical constants
+-------------------
+Three constants govern the variance-norm primitive's branch behaviour
+and SVD truncation; all are pinned as module-level publics so the
+Phase 6 sibling runner can record each in its ``config_echo`` audit
+table:
+
+- :data:`ZERO_TOLERANCE` — ``‖z‖₂`` cutoff for the zero branch
+  (Shao Algorithm 1 step 3(a)).
+- :data:`SUBSPACE_THRESHOLD` — residual-ratio cutoff for the
+  out-of-subspace branch (step 3(b)).
+- :data:`SVD_RCOND_FACTOR` — per-element factor backing the default
+  SVD truncation rcond ``max(n, m) * SVD_RCOND_FACTOR``
+  (Algorithm 1 step 2).
+
+None are tuning-set selected; the diagnostics file
 (``docs/phase4_diagnostics.md``) justifies each choice. Override the
 defaults via the keyword arguments to :func:`fit_variance_norm` and
 :func:`score_query` only in unit tests probing the branch boundaries.
@@ -83,6 +95,15 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
+__all__ = [
+    "SUBSPACE_THRESHOLD",
+    "SVD_RCOND_FACTOR",
+    "ZERO_TOLERANCE",
+    "VarianceNormState",
+    "fit_variance_norm",
+    "score_query",
+]
+
 #: Numerical-zero tolerance for the ``‖z‖₂ → 0`` branch of Shao 2023
 #: Algorithm 1 step 3(a). Taken verbatim from the paper.
 ZERO_TOLERANCE: Final[float] = 1e-15
@@ -104,10 +125,18 @@ ZERO_TOLERANCE: Final[float] = 1e-15
 #: ``docs/phase4_diagnostics.md`` for the full justification.
 SUBSPACE_THRESHOLD: Final[float] = 1e-3
 
-#: ``float64`` machine epsilon. Used to build the default SVD truncation
-#: tolerance ``max(n, m) · _EPS_FLOAT64 · σ_max`` — exactly matching
-#: :func:`numpy.linalg.pinv`'s default ``rcond`` convention.
-_EPS_FLOAT64: Final[float] = float(np.finfo(np.float64).eps)
+#: Per-element factor backing the default SVD truncation rcond. The
+#: default rcond consumed by :func:`fit_variance_norm` when its
+#: ``rcond`` keyword is ``None`` is ``max(n, m) * SVD_RCOND_FACTOR``,
+#: exactly matching :func:`numpy.linalg.pinv`'s default convention.
+#: Set to ``float64`` machine epsilon — the strictest defensible
+#: choice, retaining every numerically distinct singular direction.
+#:
+#: Exposed as a public constant (alongside :data:`ZERO_TOLERANCE` and
+#: :data:`SUBSPACE_THRESHOLD`) so the Phase 6 sibling runner can
+#: record its value in a ``config_echo`` audit table without reaching
+#: into a private name.
+SVD_RCOND_FACTOR: Final[float] = float(np.finfo(np.float64).eps)
 
 
 @dataclass(frozen=True, eq=False)
@@ -241,7 +270,7 @@ def fit_variance_norm(
     u_unused, s, vt = np.linalg.svd(centred, full_matrices=False)
     del u_unused  # unused; kept for shape clarity
 
-    rcond_effective = max(n, m) * _EPS_FLOAT64 if rcond is None else float(rcond)
+    rcond_effective = max(n, m) * SVD_RCOND_FACTOR if rcond is None else float(rcond)
     sigma_max = float(s[0]) if s.size > 0 else 0.0
     tol = rcond_effective * sigma_max
     # Strict inequality matches numpy.linalg.matrix_rank's convention

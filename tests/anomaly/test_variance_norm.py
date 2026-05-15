@@ -29,8 +29,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from gcpsig.anomaly import variance_norm
 from gcpsig.anomaly.variance_norm import (
     SUBSPACE_THRESHOLD,
+    SVD_RCOND_FACTOR,
     ZERO_TOLERANCE,
     VarianceNormState,
     fit_variance_norm,
@@ -70,6 +72,27 @@ class TestApi:
         # decision per docs/phase4_diagnostics.md.
         assert ZERO_TOLERANCE == 1e-15
         assert SUBSPACE_THRESHOLD == 1e-3
+        assert SVD_RCOND_FACTOR == float(np.finfo(np.float64).eps)
+
+    def test_default_rcond_consumes_public_svd_rcond_factor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The public ``SVD_RCOND_FACTOR`` must be the one ``fit_variance_norm``
+        consults when ``rcond=None`` — not a local shadow.
+
+        Pushing the factor to ``1.0`` makes the default rcond
+        ``max(n, m) * 1.0 = max(n, m)``, so the truncation tolerance
+        ``rcond * sigma_max`` exceeds every singular value and the
+        numerical rank collapses to zero. If a future refactor
+        reintroduces a private constant inside the function body, this
+        monkeypatch would no longer take effect and the fit would
+        succeed — failing the test. The point is the structural
+        property ("public constant drives the default"), not the
+        numerical value (which is already locked above).
+        """
+        monkeypatch.setattr(variance_norm, "SVD_RCOND_FACTOR", 1.0)
+        with pytest.raises(ValueError, match="numerical rank 0"):
+            fit_variance_norm(_gaussian_corpus(n=30, m=4, seed=2026))
 
     def test_state_is_frozen(self) -> None:
         state = fit_variance_norm(_gaussian_corpus(n=50, m=4, seed=0))

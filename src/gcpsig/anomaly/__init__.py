@@ -29,6 +29,7 @@ References
 
 from gcpsig.anomaly.variance_norm import (
     SUBSPACE_THRESHOLD,
+    SVD_RCOND_FACTOR,
     ZERO_TOLERANCE,
     VarianceNormState,
     fit_variance_norm,
@@ -37,6 +38,7 @@ from gcpsig.anomaly.variance_norm import (
 
 __all__ = [
     "SUBSPACE_THRESHOLD",
+    "SVD_RCOND_FACTOR",
     "ZERO_TOLERANCE",
     "VarianceNormState",
     "fit_variance_norm",

@@ -29,7 +29,8 @@ Files added:
 - `src/gcpsig/anomaly/variance_norm.py` — `VarianceNormState`,
   `fit_variance_norm`, `score_query`, the three locked numerical
   thresholds (`ZERO_TOLERANCE`, `SUBSPACE_THRESHOLD`, and the
-  `_EPS_FLOAT64` factor backing the default SVD rcond).
+  `SVD_RCOND_FACTOR` factor backing the default SVD rcond — promoted
+  from a private `_EPS_FLOAT64` in the 2026-05-15 micro-chunk below).
 - `tests/anomaly/test_variance_norm.py` — 24 tests across API,
   validation, centring, the numerical-zero branch, Mahalanobis
   equivalence (the load-bearing correctness check), the
@@ -119,7 +120,7 @@ Three numerical thresholds enter the algorithm:
   the corpus has never lit up" (Theorem 3.1 case 2, not a numerical
   artefact); a permissive threshold triggers it only when the
   geometric evidence is unambiguous.
-- **Default SVD rcond** `max(n, m) · _EPS_FLOAT64` — strictest
+- **Default SVD rcond** `max(n, m) · SVD_RCOND_FACTOR` — strictest
   defensible choice; matches `numpy.linalg.pinv`'s default convention
   exactly. Keeps every numerically distinct singular direction.
 
@@ -237,3 +238,31 @@ foo`.
   becomes dominant for queries excluded from the reduced span. This
   is correct behaviour but worth a glance in the chunk-2 scorer's
   diagnostic logging.
+
+## 2026-05-15 — Micro-chunk: `_EPS_FLOAT64` → public `SVD_RCOND_FACTOR`
+
+The chunk-1 closing report flagged that `_EPS_FLOAT64` lived as a
+private constant while its two siblings `ZERO_TOLERANCE` and
+`SUBSPACE_THRESHOLD` were public. This micro-chunk promotes it to
+`SVD_RCOND_FACTOR` and adds it to `__all__`, restoring symmetry across
+the three numerical constants governing the variance-norm primitive.
+The name follows the role (the per-element factor combined with
+`max(n, m)` to produce the SVD rcond) rather than the underlying
+quantity (`float64.eps`), which reads more cleanly in a config-echo
+audit table.
+
+The motivation is forward-looking: the Phase 6 sibling runner for
+Phase 4 (chunk 6, not yet implemented) will record `config_echo`
+entries for the three constants governing this primitive, mirroring
+the lock-in audit discipline established by the existing §9.3 / §9.1
+/ §9.2 runners (see `phase6_diagnostics.md` 2026-05-14). All three
+constants need to be reachable as public names for that audit to
+work end-to-end; promoting the rcond factor closes the last gap.
+
+No behavioural change. Numerical value, default rcond computation
+(`max(n, m) * SVD_RCOND_FACTOR`), and Mahalanobis-equivalence
+contract are identical to chunk 1. A new
+`test_default_rcond_consumes_public_svd_rcond_factor` monkeypatches
+the public constant to `1.0` and asserts the fit collapses to rank 0
+— a structural guard that the function body reads the public name at
+call time, not a local shadow that could silently diverge.
