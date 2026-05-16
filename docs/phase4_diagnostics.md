@@ -1490,6 +1490,13 @@ to avoid the runners-package init being triggered by
 existing runner's imports and was deemed disproportionate to the
 benefit.
 
+Reconsider the structural alternative if a second phase hits the
+same import cycle. At that point the cost–benefit shifts: the
+structural fix would touch two runners' worth of code rather than
+every existing runner, and would eliminate two sets of constant
+duplication (Phase 4's audit-table constants + ``CONTROL_ID``)
+rather than one. Phase 5 is the natural place to re-evaluate.
+
 ### Performance note (production-scale, not addressed here)
 
 The bootstrap inner loop is vectorised at the per-resample level
