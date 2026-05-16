@@ -1541,3 +1541,44 @@ project-overall remaining items, recorded for completeness:
 - Final paper.
 
 None of these are Phase 4 blockers. Phase 4 is library-complete.
+
+### 2026-05-16 follow-up — `_NOT_YET_IMPLEMENTABLE_OUTCOMES` cleanup landed
+
+The chunk-6 entry above flagged that
+`gcpsig.controls.runners.aggregator._NOT_YET_IMPLEMENTABLE_OUTCOMES`
+still listed Outcome 6 (Event-independent anomaly structure) as
+unreachable, even though Outcome 6 depends only on Phase 4 and
+Phase 4 is now library-complete. This follow-up closes that flag.
+
+**What changed.** Outcome 6 transitioned out of
+`_NOT_YET_IMPLEMENTABLE_OUTCOMES`; Outcome 1's reason list lost the
+"Phase 4 not yet implemented" line (only the "Phase 5 not yet
+implemented" line remains). Outcomes 7 (depends on Phase 5) and 8
+(depends on the post-hoc instrumental-confound diagnostics) stay
+in the set. The aggregator's module docstring was updated to
+reflect the new state.
+
+**Test-suite ripples.** Three existing tests touched, two new
+tests added:
+
+- `TestAggregateVerdictsCleanRun::test_lock_in_permitted` — warning
+  count dropped from 4 to 3; iteration over demoted outcomes is now
+  `(1, 7, 8)`.
+- Renamed `test_phase_4_and_5_outcomes_marked_unreachable` →
+  `test_phase_5_and_post_hoc_outcomes_marked_unreachable`; iteration
+  is now `(1, 7, 8)`.
+- `test_implementable_outcomes_all_reachable` — added Outcome 6 to
+  the reachable enumeration `(2, 3, 4, 5, 6)`.
+- New `test_outcome_6_not_in_unimplementable_set` — direct constant
+  assertion that pins the substantive change; also pins Outcome 1's
+  reason-list shape.
+- New `test_outcome_6_reachable_with_phase4_enriched_verdict` —
+  behavioural complement; constructs a synthetic Phase 4 enriched
+  verdict and asserts the aggregator does not flag Outcome 6 as
+  unreachable.
+
+**Forward-link to Phase 5.** Once Phase 5 (cross-egg network
+correlation) lands, Outcomes 1 and 7 transition out in a similar
+cleanup chunk. Outcome 8's "Apparent signal traced to instrumental
+confounds" stays gated on the post-hoc instrumental-confound
+diagnostics infrastructure, which is a still-later effort.

@@ -274,11 +274,13 @@ class TestAllPass:
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
         # WARNING entries are expected even on a clean run because
-        # outcomes 1 / 6 / 7 / 8 are Phase-4 / Phase-5 / post-hoc
-        # dependent and always demoted today.
+        # outcomes 1 / 7 / 8 are Phase-5 / post-hoc dependent and
+        # always demoted today. (Outcome 6 transitioned out of the
+        # unreachable set when Phase 4 became library-complete on
+        # 2026-05-16 — see docs/phase4_diagnostics.md chunk-6 follow-up.)
         warnings = _warnings(verdict)
-        assert len(warnings) == 4
-        for outcome in (1, 6, 7, 8):
+        assert len(warnings) == 3
+        for outcome in (1, 7, 8):
             assert any(f"outcome {outcome}" in w for w in warnings)
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
@@ -299,12 +301,15 @@ class TestAllPass:
             XOR_ABLATION_CONTROL_ID,
         }
 
-    def test_phase_4_and_5_outcomes_marked_unreachable(
+    def test_phase_5_and_post_hoc_outcomes_marked_unreachable(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # Outcomes 1, 6, 7, 8 require Phases 4 / 5 / post-hoc — not yet built.
-        for outcome in (1, 6, 7, 8):
+        # Outcomes 1 / 7 / 8 require Phase 5 or the post-hoc
+        # instrumental-confound infrastructure — not yet built. Outcome
+        # 6 was in this set until Phase 4 went library-complete on
+        # 2026-05-16; see docs/phase4_diagnostics.md chunk-6 follow-up.
+        for outcome in (1, 7, 8):
             assert outcome in verdict.unreachable_outcomes
             assert outcome not in verdict.reachable_outcomes
             assert any(
@@ -315,9 +320,92 @@ class TestAllPass:
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        for outcome in (2, 3, 4, 5):
+        # Outcome 6 is included from 2026-05-16: Phase 4 is
+        # library-complete and Outcome 6 (Event-independent anomaly
+        # structure) depends only on Phase 4. No §6.8 control gate
+        # demotes Outcome 6, so it stays reachable on the standard
+        # clean-calibration fixture.
+        for outcome in (2, 3, 4, 5, 6):
             assert verdict.reachable_outcomes.get(outcome) is True
             assert outcome not in verdict.unreachable_outcomes
+
+    def test_outcome_6_not_in_unimplementable_set(self) -> None:
+        """Outcome 6 transitioned out of ``_NOT_YET_IMPLEMENTABLE_OUTCOMES``
+        when Phase 4 went library-complete (2026-05-16).
+
+        Direct constant check — pins the substantive change of the
+        2026-05-16 follow-up cleanup. Outcomes 1 / 7 / 8 remain
+        until Phase 5 / post-hoc diagnostics land.
+        """
+        from gcpsig.controls.runners.aggregator import _NOT_YET_IMPLEMENTABLE_OUTCOMES
+
+        assert 6 not in _NOT_YET_IMPLEMENTABLE_OUTCOMES
+        # Outcome 1 lost its Phase 4 reason on the same date; only
+        # Phase 5 remains. Pin the reason list shape.
+        assert _NOT_YET_IMPLEMENTABLE_OUTCOMES[1] == [
+            "Phase 5 (network correlation) not yet implemented"
+        ]
+        # Outcomes 7 and 8 unchanged.
+        assert 7 in _NOT_YET_IMPLEMENTABLE_OUTCOMES
+        assert 8 in _NOT_YET_IMPLEMENTABLE_OUTCOMES
+
+    def test_outcome_6_reachable_with_phase4_enriched_verdict(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Behavioural complement to ``test_outcome_6_not_in_unimplementable_set``.
+
+        Adds a synthetic Phase 4 verdict with
+        ``verdict_zone="enriched"`` to the standard verdict directory
+        and asserts the aggregator does not flag Outcome 6 as
+        unreachable. The aggregator's reachability logic does not
+        actually consult the Phase 4 verdict's zone for Outcome 6's
+        reachability (no ``_OUTCOMES_DEPENDING_ON`` gate demotes
+        Outcome 6); this test confirms the absence of any hidden
+        coupling — adding a successful Phase 4 verdict produces no
+        Outcome-6 demotion path.
+        """
+        # Build a minimal Phase 4 envelope inline (mirrors the
+        # chunk-6 test helper without coupling to its module).
+        phase4_envelope: dict[str, Any] = {
+            "schema_version": "1",
+            "control_id": "phase4_anomaly_scan",
+            "timestamp": _FIXED_TIMESTAMP,
+            "git_commit": _FIXED_GIT_COMMIT,
+            "notes": "synthetic enriched verdict for follow-up test",
+            "result": {
+                "enrichment_verdict": {
+                    "verdict_zone": "enriched",
+                    "p_value": 0.001,
+                    "block_length_seconds": 3600,
+                    "n_bootstrap_resamples": 200,
+                    "observation": {
+                        "n_events_overlapping": 10,
+                        "n_events_total": 1,
+                        "top_k": 500,
+                        "base_rate": 0.001,
+                        "expected_overlap_count": 0.5,
+                        "precision_at_k": 0.02,
+                        "precision_multiplier": 20.0,
+                        "n_inf_in_top_k": 0,
+                    },
+                    "config_echo": {},
+                },
+                "synthetic_stand_in": False,
+                "block_length_calibration": {
+                    "control_id": "§9.3",
+                    "block_length_seconds": 3600,
+                    "passed": True,
+                },
+                "config_echo": {"synthetic_stand_in": False},
+                "passed": True,
+                "severity": None,
+            },
+        }
+        _write(verdict_dir / "phase4_anomaly_scan.json", phase4_envelope)
+
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert 6 not in verdict.unreachable_outcomes
+        assert verdict.reachable_outcomes.get(6) is True
 
 
 # ---------------------------------------------------------------------------

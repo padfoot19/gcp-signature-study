@@ -70,11 +70,14 @@ outcome WARNING entries the operator must reckon with.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4. Outcomes whose preconditions
-involve Phase 4 or Phase 5 (or post-hoc diagnostics infrastructure)
-are flagged as **not yet implementable** rather than failing the audit:
-outcomes 1 / 6 / 7 / 8 are unreachable today because the analyses they
-depend on are still to land; outcomes 2 / 3 / 4 / 5 are evaluated
-against the gates above.
+involve Phase 5 (or post-hoc diagnostics infrastructure) are flagged
+as **not yet implementable** rather than failing the audit:
+outcomes 1 / 7 / 8 are unreachable today because the analyses they
+depend on are still to land; outcomes 2 / 3 / 4 / 5 / 6 are evaluated
+against the gates above. Phase 4 became library-complete in chunks
+5b and 6 (2026-05-15 / 2026-05-16), at which point outcome 6 —
+which depends only on Phase 4 — transitioned out of the unreachable
+set; see ``docs/phase4_diagnostics.md`` chunk-6 follow-up.
 
 References
 ----------
@@ -242,11 +245,13 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
 #: entries are removed and these outcomes become evaluable through the
 #: normal gate logic.
 _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
-    1: [
-        "Phase 4 (anomaly enrichment) not yet implemented",
-        "Phase 5 (network correlation) not yet implemented",
-    ],
-    6: ["Phase 4 (anomaly enrichment) not yet implemented"],
+    # 2026-05-16: Outcome 6 (Event-independent anomaly structure)
+    # transitioned out of this set when Phase 4 became library-
+    # complete (chunks 5b and 6); see
+    # ``docs/phase4_diagnostics.md`` chunk-6 follow-up. Outcome 1
+    # remains because it still depends on Phase 5; its reason list
+    # lost the Phase 4 line on the same date.
+    1: ["Phase 5 (network correlation) not yet implemented"],
     7: ["Phase 5 (network correlation) not yet implemented"],
     8: ["Post-hoc Phase 6 instrumental-confound diagnostics not yet implemented"],
 }
