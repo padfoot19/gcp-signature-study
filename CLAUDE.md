@@ -102,7 +102,7 @@ If pySigLib is installed, an optional cross-library check runs in CI; iisignatur
 | Locked hyperparameters | `configs/registered.yaml` |
 | Exploratory hyperparameters | `configs/exploratory.yaml` (gitignored) |
 | Synthetic / control data generation | `src/gcpsig/controls/` |
-| Pre-registration documents | `docs/pre_registration.md`, `docs/amendments.md` |
+| Pre-registration documents | `docs/pre_registration.md`, `docs/amendments.md`, `docs/preregistration_design_notes.md` |
 | Test fixtures | `tests/fixtures/` — small synthetic arrays only; never raw GCP data |
 
 When notebook code starts being reused, refactor it into `src/gcpsig/` before the next merge. Notebook code does not become library code by copy-paste.
@@ -164,6 +164,7 @@ All recipes run on a single laptop CPU. Total wall-clock for `just reproduce-all
 - `docs/proposal_v2.pdf` — research proposal, binding specification.
 - `docs/pre_registration.md` — pre-registered analytical protocol (OSF mirror).
 - `docs/amendments.md` — log of post-registration changes with date, reason, and modification.
+- `docs/preregistration_design_notes.md` — pre-lock decision log for `pre_registration.md`: decisions made under uncertainty and reasoning for under-specified points while the protocol is in DRAFT status (pre-OSF-lock). Analogous to `phase{N}_diagnostics.md` for implementation phases. Post-lock changes go to `docs/amendments.md` per §13, not here.
 - GCP raw archive — `https://noosphere.princeton.edu/extract.html` (GPL-licensed).
 
 ## Project values
