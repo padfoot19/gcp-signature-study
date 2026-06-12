@@ -1,0 +1,571 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+\usepackage{comment}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{forest}
+\tikzset{el/.style={midway, font=\scriptsize\itshape, fill=white, inner sep=1.5pt, align=center}}
+
+% ---------- Colours ----------
+\definecolor{darknavy}{HTML}{1A1A2E}
+\definecolor{midnavy}{HTML}{2A2A4E}
+\definecolor{rowgrey}{HTML}{F5F5FA}
+
+% ---------- Section styling ----------
+\titleformat{\section}{\Large\bfseries\color{darknavy}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries\color{midnavy}}{\thesubsection}{0.5em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{}{0em}{}
+
+% ---------- Document metadata ----------
+\title{\vspace{-1.5cm}\textbf{Signature-Based Reanalysis of the\\ Global Consciousness Project Data}\\[0.4em]
+\large A Nonparametric, Geometry-Aware Approach Using Path Signatures,\\
+$\varphi$-Kernel MMD Testing, and Unsupervised Anomaly Detection}
+\author{[\,Author Name\,]\\[0.45em]{\normalsize Research Proposal --- Version 2.0}}
+\date{April 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+% ============================================================
+\section{Executive Summary}
+
+The Global Consciousness Project (GCP) has collected over 17 years of continuous output (1998--2015) from a worldwide network of roughly 65 hardware random number generators (RNGs) driven by quantum-physical noise sources. Its central hypothesis is that large-scale events eliciting shared human attention or emotion induce detectable deviations in these otherwise truly random bit-streams. The cumulative formal result across more than 500 pre-registered events is a Stouffer $Z$ of 7.31, corresponding to $p \approx 1.33 \times 10^{-13}$.
+
+While the headline significance is extraordinary, sceptics have raised substantive methodological objections: flexible event-window selection, post-hoc event curation, experimenter-linked selection effects, the compounding behaviour of the cumulative Stouffer $Z$, and --- most fundamentally --- the XOR processing step inside each RNG, which Bancel (2017) argued should algebraically cancel any field-like mean-shift effect. These objections do not question data integrity; they challenge whether the analytical pipeline inflates apparent significance and whether the hypothesised mechanism is physically coherent with the hardware.
+
+This proposal introduces \textbf{path signature methods} as an independent, geometrically principled framework for reanalysing the GCP archive. The signature of a path is a graded sequence of iterated integrals that faithfully encodes its full feature geometry --- increments, signed areas, higher-order temporal interactions --- as a universal, canonical representation. Combined with the \textbf{signature kernel Maximum Mean Discrepancy (sig-MMD) two-sample test}, this yields a rigorous nonparametric test for whether RNG output during global events differs distributionally from baseline, without pre-selected summary statistics or hand-tuned event windows. Framed at the network level, the claim under test is precise: no individual RNG misbehaves --- every device remains statistically consistent with its design distribution --- and the entire anomaly resides in the correlation \emph{between} devices, the quantity the signature of the network-aggregate path is built to expose.
+
+Version 2.0 of this proposal extends the original design with five substantive additions: (i) a \textbf{$\varphi$-signature kernel} with path scaling to amplify sensitivity to the tiny effect sizes ($\approx 1/3\,\sigma$ per event) the GCP reports; (ii) a \textbf{level-by-level MMD decomposition} that localises any detected effect to specific signature orders, distinguishing the network mean shift from the network variance (inter-egg correlation) from higher-order path geometry; (iii) an \textbf{unsupervised anomaly-scan analysis} that inverts the GCP methodology by identifying anomalous RNG periods without any event labels and asking post hoc whether they coincide with global events; (iv) explicit treatment of the \textbf{XOR critique}: since each device's independent mask cancels marginal bias \emph{and} common-mode inter-egg correlation, the analysis targets what survives --- the inter-egg correlation structure the marginal-bias argument does not address --- and reads the level at which any effect appears as a constraint on its mechanism; and (v) a pre-registered \textbf{alternative-mechanism battery} that, upon any positive result, tests specific mundane explanations --- electromagnetic, instrumental, and data-handling --- so that a detected effect can be reported as a real distributional difference with these alternatives examined and not supported, rather than as a bare confirmation.
+
+% ============================================================
+\section{Background and Motivation}
+
+\subsection{The Global Consciousness Project}
+
+The GCP operates a global network of hardware RNGs --- nicknamed \emph{eggs} --- that each generate a 200-bit trial sum once per second. Under the null hypothesis, each sum follows a Binomial$(200, 0.5)$ distribution with mean 100 and variance 50. The hardware applies XOR processing to eliminate systematic bias from temperature, aging, and electromagnetic interference. Data are timestamped via Network Time Protocol, synchronised, and archived continuously on a central Princeton server. Over the 1998--2015 formal period, the network recorded roughly 5.6 million trials per day across all nodes.
+
+Events are registered in a formal Hypothesis Registry that specifies start time, end time, and analysis recipe before data extraction. For each event, per-second trial sums are converted to $Z$-scores, combined across $N$ active eggs via the Stouffer method ($Z_{\text{net}} = \sum Z_i/\sqrt{N}$), and squared to yield a chi-square statistic that measures network variance regardless of direction. Across 500 pre-registered events, each contributes on the order of $1/3\,\sigma$ to this statistic, compounding to the headline $Z = 7.31$. Importantly, Bancel and Nelson (2008) showed this network-variance statistic is essentially equivalent to \textbf{excess pairwise correlation} between geographically separated eggs --- the effect is not in individual RNG output but in inter-node correlation structure.
+
+Framed neutrally, the GCP's robust observable is not ``consciousness'' but a statistical regularity: certain globally salient moments coincide with structure in a network of devices that should be producing independent noise. Whether that structure reflects a genuine physical coupling, a mundane environmental confound, or an artefact of analysis is precisely what an independent reanalysis should adjudicate. This framing is also what makes the question physically tractable rather than diffuse: a planet's worth of uncoordinated activity is, to a noise source, much like incoherent light --- carrying no usable structure --- so the hypothesis of interest is the narrow one that a shared event briefly aligns some small component of it. This proposal takes no position on whether such coherence exists or what would cause it; it asks, reproducibly, whether the imprint is present.
+
+\subsection{Sceptical Critiques}
+
+The sceptical literature clusters around six interrelated concerns that collectively challenge the inferential value of the headline result:
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Event-window flexibility.} May and Spottiswoode (2002) verified Dean Radin's reported 9/11 spike but showed that shifting the window by a few minutes eliminated significance. Without an objective criterion for event boundaries, this degree of freedom inflates the false-positive rate.
+\item \textbf{Post-hoc event selection.} Events are drawn from a functionally infinite pool of candidate ``global events.'' Which events qualify, and which category they fall under, involves subjective judgment.
+\item \textbf{Experimenter-linked selection effects.} May and Spottiswoode (2011) found that 234 events selected by Roger Nelson yielded $Z = 5.91$ while 66 events contributed by others yielded $Z = 1.26$; the difference itself is significant at $p \approx 5 \times 10^{-4}$. We argue below, among the responses to sceptical objections, that this most likely reflects selection \emph{order} on a salience gradient --- Nelson, as first selector, took the obvious high-salience events --- rather than an experimenter source.
+\item \textbf{Cumulative $Z$ inflation.} The Stouffer $Z$ accumulates linearly across replications. A tiny per-event bias of $\approx 0.33$ --- arising from window optimisation, event selection, or an analytical artifact --- compounds over 500 events into a massively significant aggregate.
+\item \textbf{The XOR problem.} Bancel (2017) observed that XOR processing inside each RNG should algebraically cancel any field-like effect that pushes bits toward 0 or 1. This creates a fundamental incompatibility between the GCP's field-consciousness model and its own hardware, and motivated Bancel's conclusion that the data better support a ``goal-oriented experimenter effect'' than a field-consciousness model.
+\item \textbf{Lack of falsifiability.} GCP papers have at various times reported precognitive effects (deviations before an event) and aftermath effects (deviations lasting days). If deviations before, during, or after count as confirmations, nearly any fluctuation can be accommodated.
+\end{itemize}
+
+\subsection{Why Signature Methods?}
+
+The critiques above share a common structural feature: they target the choice of summary statistic and test parameters rather than the raw data. This is precisely the scenario where signature methods offer a decisive advantage.
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Model-free geometry.} The path signature encodes the complete geometric structure of a multivariate time series --- increments, correlations, curvature, higher-order interactions --- without the analyst choosing which features to measure. It is a universal nonlinearity: every continuous function of a path can be approximated as a linear function of its signature (Lyons, 2014).
+\item \textbf{No event-window tuning.} By comparing entire path segments using the signature kernel, we avoid choosing a single summary statistic or temporal resolution. The kernel captures distributional differences across all scales simultaneously.
+\item \textbf{Formal two-sample testing.} The signature kernel MMD (Chevyrev and Oberhauser, 2022) provides a rigorous nonparametric test for stochastic processes. The null distribution is calibrated via permutation, yielding exact finite-sample $p$-values with no asymptotic approximation.
+\item \textbf{Robustness to boundary perturbations.} The signature and its kernel are defined on whole path objects, so a window shift of a few minutes changes the signature only slightly --- unlike a Stouffer $Z$ that can swing dramatically.
+\item \textbf{Sensitivity to higher-order structure.} The GCP's current statistic tests only for increased network variance --- essentially an inter-egg pairwise-correlation statistic, which is the level-2 term of the network-path signature (\S3.5). Signatures additionally expose level 1 (the network mean) and levels 3+ (autocorrelation, conditional distributions, and multi-step sequential patterns invisible to a chi-square test), turning a single scalar into a graded decomposition whose level structure constrains the \emph{mechanism} behind any effect (\S3.6).
+\end{itemize}
+
+% ============================================================
+\section{Theoretical Framework}
+
+\subsection{Path Signatures}
+
+Let $X: [0, T] \to \mathbb{R}^d$ be a continuous path of bounded variation. The signature of $X$ over $[s, t] \subseteq [0, T]$ is the infinite sequence of iterated integrals
+\[
+S(X)_{s,t} = \left(1, S^1(X)_{s,t}, S^2(X)_{s,t}, S^3(X)_{s,t}, \ldots\right)
+\]
+where the $n$-th level term $S^n(X)$ is the $n$-fold iterated integral of $dX$ over the ordered simplex $s < u_1 < \cdots < u_n < t$, taking values in the tensor algebra $T(\!(\mathbb{R}^d)\!)$. Key properties:
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Faithfulness (Hambly \& Lyons, 2010).} The signature uniquely characterises a path up to tree-like equivalence --- two paths share a signature iff they differ only by reparameterisation and retracing excursions.
+\item \textbf{Universality (Lyons, 2014).} Every continuous function on path space can be approximated arbitrarily well by a linear function of the signature. Signatures form a complete feature set.
+\item \textbf{Factorial decay.} The $n$-th level term has norm bounded by $\|X\|^n/n!$, so truncating at moderate depth retains most information.
+\item \textbf{Chen's identity.} $S(X)_{s,t} = S(X)_{s,u} \otimes S(X)_{u,t}$ for any intermediate $u$. This enables efficient divide-and-conquer computation and ensures the signature respects temporal ordering.
+\item \textbf{Reparameterisation invariance.} The signature depends only on the path's image and order of traversal, not its speed --- invariance the GCP's time-indexed Stouffer $Z$ lacks.
+\end{itemize}
+
+
+\subsection{The Signature Kernel}
+
+Given two paths $X, Y \in C([0,T], \mathbb{R}^d)$, the signature kernel is $k_{\text{sig}}(X, Y) = \langle S(X), S(Y) \rangle$, with inner product taken in the tensor algebra. Salvi et al.\ (2021) showed that the \emph{untruncated} signature kernel satisfies a Goursat-type PDE, enabling efficient PDE-based computation without explicit signature truncation. The signature kernel is \textbf{characteristic and universal} on compact subsets of bounded-variation paths: it can distinguish between any two distinct probability distributions on path space --- the property essential for consistent two-sample testing.
+
+\subsection{Signature MMD Two-Sample Test}
+
+The Maximum Mean Discrepancy based on the signature kernel defines a metric between probability measures on path space. For samples $\{X_1, \ldots, X_m\} \sim P$ and $\{Y_1, \ldots, Y_n\} \sim Q$, the empirical sig-MMD is
+\[
+\mathrm{MMD}^2(P, Q) = \mathbb{E}[k(X,X')] - 2\,\mathbb{E}[k(X,Y)] + \mathbb{E}[k(Y,Y')].
+\]
+Under $H_0: P = Q$, the empirical $\mathrm{MMD}^2$ converges to zero. The null distribution is calibrated via permutation --- pooling all paths, randomly re-assigning them into two groups, and recomputing $\mathrm{MMD}^2$ $B$ times. This yields exact finite-sample Type-I error control at any $\alpha$. The test is consistent: power $\to 1$ against any fixed alternative where the two path distributions differ, regardless of how they differ.
+
+\subsection{$\varphi$-Signature Kernels for Small Effect Sizes}
+
+The reported GCP effect is tiny --- on the order of $1/3\,\sigma$ per event --- and sits near the noise floor, where a standard kernel test may lack power. What \S3.5--3.6 establish is \emph{where} that power must be aimed: the component physically viable after the XOR step, and the one Bancel--Nelson localised, is the network \emph{variance} --- the inter-egg correlation carried at signature level 2, together with any higher-order structure above it --- not the level-1 mean shift of the original field model, which the XOR step removes. Detecting a level-2+ effect this small is the regime $\varphi$-signature kernels (Alden et al., 2025) were built for: they differentially weight signature levels through a scaling function $\varphi$, and the path scaling $X \to cX$ with $c > 1$ amplifies the higher-order terms (which otherwise decay as $O(\|X\|^n/n!)$), raising sensitivity at exactly the levels where a surviving effect must reside. In Alden et al.'s GARCH experiments --- a setting whose signal is likewise carried by higher-order (volatility) structure --- this scaling cut Type II error from $>90\%$ to $0\%$ with Type I error held at $\alpha = 0.05$; we read that as evidence the mechanism works on higher-order effects, not as a power figure that transfers to the smaller GCP effect. The power attainable on GCP-scale effects --- and the scaling $c$ itself --- are instead fixed by the Phase 6 synthetic injection of inter-egg correlation rather than assumed. We apply the $\varphi$-kernel alongside the standard kernel, reporting both across the pre-registered scaling sweep.
+
+\subsection{Level-by-Level MMD Decomposition}
+
+A critical diagnostic capability is the ability to localise \emph{where} any detected effect lives in the signature hierarchy. Because the truncated signature is a direct sum of graded tensor levels, the squared MMD based on an inner-product truncated kernel decomposes additively across levels:
+\[
+\mathrm{MMD}^2_{\leq N}(P, Q) = \sum_{n=1}^{N} \mathrm{MMD}^2_{(n)}(P, Q)
+\]
+where $\mathrm{MMD}^2_{(n)}$ is the contribution from the $n$-th tensor level. This decomposition maps directly onto interpretable physics. The primary Phase 3 test is applied to the \textbf{network-aggregate path} --- the cumulative Stouffer series built from $Z_{\text{net}}(t) = (1/\sqrt{N}) \sum_i z_i(t)$ (Phase 2) --- so its levels describe the geometry of the very aggregate the GCP's own statistic summarises:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Level 1} $\approx$ the net directional displacement of the network path: the network \emph{mean} shift. This is the consistent-direction field-consciousness model, and the component Bancel's XOR argument directly targets (\S3.6).
+\item \textbf{Level 2} $\approx$ the signed area / quadratic variation of the network path: the \emph{variance} of the network aggregate. This is the load-bearing quantity. It decomposes as
+\[
+\mathrm{Var}(Z_{\text{net}}) = \underbrace{\tfrac{1}{N}\textstyle\sum_i \mathrm{Var}(z_i)}_{\approx\,1 \text{ in both windows}} \;+\; \underbrace{\tfrac{1}{N}\textstyle\sum_{i \neq j} \mathrm{Cov}(z_i, z_j)}_{\approx\,0 \text{ baseline},\ >0 \text{ event}}.
+\]
+Each egg's own variance stays at its null value of $1$ --- \emph{no individual RNG misbehaves} --- so the diagonal term is the same in event and baseline windows and cancels in the two-sample comparison, leaving the entire event-versus-baseline level-2 difference to the off-diagonal inter-egg covariance. Level-2 of the network path is thus the GCP's network-variance statistic recovered as signature geometry, and, by the Bancel--Nelson (2008) equivalence, a direct measure of the excess pairwise correlation that constitutes the reported effect.
+\item \textbf{Levels 3+} $\approx$ higher-order geometry of the network path --- multi-step and non-Gaussian correlation structure that the scalar network variance cannot capture and that no existing GCP analysis has examined.
+\end{itemize}
+What the scalar variance at level 2 cannot say is \emph{how} the aggregate variance arose: broad weak coupling across many eggs, a few strongly coupled pairs, or --- the null reading --- mere inflation of individual-egg variances with no coupling at all. Resolving that is the role of Phase 5, which forms the pairwise signature-kernel matrix between egg paths and decomposes the level-2 aggregate into its inter-egg structure (reporting the matrix diagonal, the individual-egg variances, alongside the off-diagonal coordination so both terms above are verified rather than assumed). The division of labour is therefore clean: the network path establishes \emph{whether}, and \emph{at what order}, the aggregate deviates; Phase 5 establishes \emph{whether that deviation is genuinely relational} --- inter-egg correlation --- rather than a sum of independent per-egg changes.
+
+\subsection{The XOR Problem and Temporal-Structure Effects}
+
+Bancel's XOR critique is specific, and it bites hardest precisely on the network aggregate. Each egg XORs its raw bits against an \emph{independent} mask, which does two things. First, it drives every egg's marginal bias to zero, cancelling any consistent-direction push on the bits: a common-mode field that pushed all eggs the same way therefore makes \emph{no} contribution to the network path's level-1 (the mean shift). Second, because the masks are not synchronised across eggs, it decorrelates any \emph{common-mode} pre-XOR influence --- a shared signal that pushed all eggs alike before masking emerges uncorrelated afterwards --- so the inter-egg covariance that constitutes the network path's level-2 is likewise cancelled for that common-mode route. Both of the GCP's natural readings of a ``field'' are thus algebraically removed at the hardware, which is the basis for Bancel's conclusion that a simple field-consciousness model is physically incompatible with the eggs.
+
+The consequence is sharper than a single yes/no verdict, and it is what makes the level decomposition diagnostic. Crucially, the argument does \emph{not} predict that our measured level-1 or level-2 will be null --- it constrains their \emph{interpretation}. A common-mode field contributes nothing to either level, so any signal we \emph{do} measure at a given level cannot be attributed to such a field: a non-zero level-1 would have to come from a directional mechanism acting \emph{after} the XOR step, and a non-zero level-2 --- the order at which the GCP's own reported effect lives (\S3.5) --- from either a post-XOR coupling (for example in the data-handling layer) or a structured, non-common-mode influence that survives independent masking (for example correlated changes in each egg's \emph{within-egg} temporal structure, which a fixed or independent mask largely preserves, to a degree that depends on the hardware family --- the device-family test of the alternative-mechanism battery probes exactly this). Signature methods are agnostic about which: they test whether the \textbf{law of the stochastic process} changes, and the level at which it changes constrains the mechanism. Phase 5 then resolves a level-2 finding into its pairwise structure. The XOR objection thus becomes not a wall but a set of sign-posts: wherever the effect survives, it tells us what kind of mechanism it cannot be, and what kind it must be.
+
+% ============================================================
+\section{Data Description and Access}
+
+The GCP raw archive is publicly available from \url{noosphere.princeton.edu/extract.html}, with per-second trial sums from each active egg stored in date-indexed CSV files under a GPL licence. Key dataset characteristics:
+
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+\rowcolor{darknavy}\textcolor{white}{\textbf{Parameter}} & \textcolor{white}{\textbf{Value}} \\
+\midrule
+Collection period & August 1998 -- December 2015 (GCP 2.0 continues) \\
+Sampling rate & 1 trial per second per egg \\
+Trial composition & Sum of 200 XOR-processed bits; null mean 100, variance 50 \\
+Network size & 4 eggs (1998) growing to $\sim$65 eggs (2015), $\sim$70 at peak \\
+Hardware types & PEAR REG, Mindsong, Orion quantum-noise RNGs \\
+Formal events & 500+ pre-registered in Hypothesis Registry \\
+Total data volume & $\sim$550 billion bits across all eggs over 17 years \\
+Missing data & Null trials from outages; handled via exclusion \\
+Known artifacts & Out-of-bound trials ($>145$ or $<55$) flagged; ``rotten eggs'' excluded \\
+Pseudorandom control & Algorithmically generated parallel dataset available \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The pseudorandom control dataset --- generated to mirror the structure of real data without any physical RNG input --- serves as a ground-truth null for pipeline calibration.
+
+% ============================================================
+\section{Proposed Methodology}
+
+\subsection{Overview}
+
+The analysis proceeds in six phases. Phases 1--2 are shared infrastructure; Phases 3--5 are the three independent statistical analyses (supervised two-sample testing, level decomposition, and unsupervised anomaly scanning); Phase 6 is validation. Each analytic phase is designed to answer a distinct question and to address a distinct sceptical objection.
+
+\subsubsection{Phase 1: Data Acquisition and Quality Assurance}
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item Download the full GCP archive (1998--2015) via the web extract form or wget interface.
+\item Replicate the GCP's data-cleaning pipeline: remove out-of-bound trials, mask rotten-egg periods, handle null entries.
+\item Validate cleaned data against published GCP summary statistics and re-derive the original Stouffer $Z = 7.31$ as a sanity check.
+\item Obtain the pseudorandom control dataset for parallel analysis.
+\end{enumerate}
+
+\subsubsection{Phase 2: Path Construction}
+
+Transform tabular RNG data into multivariate paths suitable for signature computation. For each window of duration $T$ with $N$ active eggs:
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{$Z$-score normalisation.} Convert each egg's trial sum $x_i(t)$ to $z_i(t) = (x_i(t) - 100)/\sqrt{50}$.
+\item \textbf{Cumulative random walk.} Form a cumulative sum $S(k) = \sum_{t \leq k} z(t)$, converting an i.i.d.\ $z$-sequence into a 1D path whose null behaviour is Brownian. This is applied to the network-aggregate series (the primary Phase 3 object, below) and, separately, to each egg (for Phase 5).
+\item \textbf{Time augmentation.} Append a monotone time coordinate to break reparameterisation invariance (essential for univariate paths --- without it the signature collapses to net displacement).
+\item \textbf{Lead-lag transformation.} Apply the lead-lag transform identified by Morrill et al.\ (2021) as ``systematically the best augmentation'' across 26 benchmarks. For a 1D cumulative sum, lead-lag produces a 2D path whose level-2 signed area is the path's quadratic variation --- for the network-aggregate path this is the network variance (the GCP's own statistic, \S3.5); for a per-egg path it is that egg's variance and autocorrelation.
+\item \textbf{Piecewise-linear interpolation.} Connect discrete samples linearly to yield continuous paths of bounded variation.
+\item \textbf{Network-aggregate path (primary object for Phases 3--4).} Form the Stouffer network series $Z_{\text{net}}(t) = (1/\sqrt{N(t)}) \sum_i z_i(t)$ and lift it to a path by the same cumulative-sum, time-augmentation, and lead-lag steps. This network-aggregate path --- one per event window and one per matched baseline window --- is the object the primary two-sample test (Phase 3) operates on; its level-2 is the GCP's network-variance statistic recovered as signature geometry (\S3.5).
+\item \textbf{Per-egg paths (for Phase 5 only).} The same construction applied to each egg individually yields the per-egg paths consumed by the Phase 5 network-correlation analysis, which applies pairwise signature kernels across eggs rather than a single high-dimensional signature, keeping dimension tractable. Phases 3--4 do not use the per-egg paths.
+\end{itemize}
+
+\subsubsection{Phase 3: Supervised Two-Sample Testing}
+
+Extract (i) event network-aggregate paths from the time windows of the 500 formal events and (ii) matched baseline network-aggregate paths from non-event periods matched on time-of-day, day-of-week, number of active eggs, and seasonal period. Four complementary tests are then run on these paths.
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+\item \textbf{Test A --- sig-MMD two-sample test (primary).} Compute the unbiased $\mathrm{sig\text{-}MMD}^2$ between the event and baseline network-path samples using both the standard signature kernel and the $\varphi$-kernel with scaling $c \in \{1.5, 2.0, 3.0\}$. Calibrate under $H_0$ via $B = 10{,}000$ permutations. Report $p$-values across truncation depths $L = 2, 3, 4, 5, 6$ and window sizes 60s, 300s, 900s, 3600s. This is the primary confirmatory test.
+
+\item \textbf{Test B --- Level-decomposed MMD (new in v2).} Decompose $\mathrm{MMD}^2_{\leq N}$ on the network path into level-wise contributions and report the relative share of levels 1, 2, 3+. The level-1 result targets the field-consciousness / marginal-bias model Bancel rejected; level 2 is the network variance --- the inter-egg correlation that constitutes the GCP's reported effect (\S3.5); levels 3+ probe higher-order structure no existing analysis has examined. Per \S3.6, the order at which any contribution survives constrains its mechanism. Permutation-calibrate each level independently.
+
+\item \textbf{Test C --- Signature feature classification (corroboration and interpretability).} Train an L2-regularised logistic regression on the truncated-signature features to discriminate event from non-event paths, scored by cross-validated AUC under nested $5\times5$ cross-validation. With the linear kernel this probes essentially the same mean-embedding difference as Test A, so its role is \emph{corroborative and interpretive rather than independently confirmatory}: it returns an interpretable predictive effect size, its per-level AUC gives a second view on the Test B level decomposition, and agreement between the omnibus MMD and the predictive classifier is itself a robustness check. Chance-level AUC corroborates a null.
+
+\item \textbf{Test D --- Window-robustness analysis.} Directly address the event-window criticism by repeating Test A under systematic boundary perturbations: shift start times by $\pm 1, \pm 5, \pm 15, \pm 30$ minutes and vary durations by $\pm 25\%$, $\pm 50\%$. Plot $\mathrm{MMD}^2$ and $p$-value as functions of perturbation. A genuine signal should produce a smooth, slowly varying curve centred on the registered window; a fragile artifact will show sharp sensitivity.
+\end{itemize}
+
+\subsubsection{Phase 4: Unsupervised Anomaly Scan}
+
+The supervised tests in Phase 3 still depend on the GCP's event registry. To eliminate this dependency entirely, we perform an unsupervised anomaly scan of the full 17-year archive using the SigMahaKNN method (Shao et al., 2023): compute signatures of overlapping sliding windows; score each window by its variance-norm-weighted $k$-nearest-neighbour distance in signature feature space; rank all windows by anomaly score. This scan deliberately uses the standard signature features without the $\varphi$-scaling of Phase~3: a variance-normalized (Mahalanobis) score is invariant to the per-level rescaling that $\varphi$-scaling applies, so scaling would leave the anomaly ranking unchanged --- and tuning sensitivity toward any particular signature level would compromise the scan's assumption-free character.
+
+We then ask the inverse of the GCP's question: \emph{do the most anomalous windows in the RNG stream coincide with known global events?} Formally, we compute the precision-at-$k$ and recall-at-$k$ of the anomaly ranking against the registered event set, and test for enrichment of events among high-scoring windows via a hypergeometric or bootstrap test. This analysis is immune to every form of event-selection bias, because event labels are used only \emph{after} the anomaly scores are computed. A positive result under this protocol would be substantially stronger than the GCP's existing evidence; a null result would suggest that the supervised signal, if any, depends on the event set.
+
+\subsubsection{Phase 5: Cross-Egg Network-Correlation Analysis}
+
+Because the Bancel--Nelson result identifies the GCP effect as excess pairwise correlation between eggs, we include an explicit network-structure analysis. For each event and control window, compute all pairwise signature kernels $k_{\text{sig}}(X_i, X_j)$ between egg paths and form the resulting kernel matrix. Summary statistics of this matrix --- off-diagonal mean, spectral radius, participation ratio --- become a fingerprint of network coordination. Sig-MMD is then applied at the \emph{matrix} level: does the distribution of inter-egg coordination matrices differ during events versus baseline? This is a signature-based generalisation of the GCP's own network-variance statistic, capable of detecting higher-order correlation structure the chi-square misses. This analysis uses the \emph{standard} (unscaled) kernel, not the $\varphi$-scaling of Phase 3: the pairwise correlation enters at level 1, where the cross-term is linear in the inter-egg correlation (its expectation is $T\rho$), so the factorial level-weighting of the standard kernel is already matched to it and $\varphi$-scaling would merely amplify high-level estimation noise. The Phase 6 injection checks this directly --- swept over the scaling, power should \emph{rise} for the network-path test of Phase 3 but \emph{fall} for this pairwise test.
+
+\textbf{Exploratory --- nature of the coupling.} The same pairwise kernel admits a level decomposition that diagnoses \emph{what kind} of coupling is present. Linear (Gaussian common-factor) coupling fixes the level-$n$ inter-egg cross-term to scale as $\rho^n$ by Wick pairing --- level 1 as $\rho$, level 2 as $\rho^2$ (since $\mathrm{Cov}(\sum_t z_i^2, \sum_t z_j^2) = 2T\rho^2$), and so on. This is a falsifiable prediction: we estimate $\hat\rho$ from level 1, predict the level-2+ contributions as $\propto \hat\rho^{\,n}$, and test the \emph{residual}. Two departures carry information invisible to both the level-1 summary statistics and the Test B aggregate decomposition: level-2+ structure \emph{in excess} of $\hat\rho^{\,n}$ signals higher-order joint dependence beyond the Bancel--Nelson linear picture, and a null level 1 alongside a present level 2 signals \emph{purely nonlinear} coupling (the fingerprint of a shared latent factor with zero linear correlation, e.g.\ a common volatility $z_i(t) = \sigma(t)\varepsilon_i(t)$, for which $\mathrm{Cov}(z_i, z_j) = 0$ but $\mathrm{Cov}(z_i^2, z_j^2) > 0$). This is the principled locus for the structure Outcome 8 anticipates. Because the higher-level signal is $O(\rho^n)$ and hence faint for the small $\rho$ at issue, the decomposition is \emph{exploratory} rather than confirmatory; it is computed from truncated signatures (cost comparable to Test B) and is added to the multiple-comparison ledger. Its power is calibrated on generator (ii) together with a nonlinear shared-volatility variant added to the injection battery.
+
+\subsubsection{Phase 6: Controls and Validation}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Pseudorandom control.} Run the entire pipeline on the GCP's algorithmic pseudorandom dataset. All tests should return null. Any deviation indicates a pipeline bug.
+\item \textbf{Shuffled-event control.} Apply the same event windows to randomly permuted dates (keeping time-of-day fixed). Tests whether event labels carry information.
+\item \textbf{Synthetic injection / power analysis.} Because the primary analysis runs on the network-aggregate path, the injection must reproduce the \emph{type} of effect that path detects, not only its size, and is pushed through the full Phase 3--5 pipeline. Four known effects are injected into synthetic multi-egg null data: (i) a \emph{network mean shift} (per-egg shift of $\delta\,\sigma$, realised as $p \to 0.5 + \delta\sqrt{50}/200$), elevating the network path's level 1 --- the field model XOR cancels, retained as a reference; (ii) \emph{inter-egg correlation} ($N$ streams with controlled pairwise correlation $\rho$ during the window), elevating level 2 through the off-diagonal covariance --- the effect the GCP actually reports; (iii) \emph{individual-egg variance inflation} (each egg's variance scaled independently), elevating level 2 through the diagonal term with no inter-egg structure; and (iv) a \emph{nonlinear shared-volatility coupling} ($z_i(t) = \sigma(t)\varepsilon_i(t)$ with a common volatility process $\sigma(t)$ and independent $\varepsilon_i$), which produces zero linear inter-egg correlation but co-moving variances. Sweeping each magnitude --- $\rho$ spanning the GCP's per-event network-variance effect ($\approx 1/3\,\sigma$) --- produces the power curves for the standard and $\varphi$-kernel tests, fixes the $\varphi$-kernel scaling $c$ on this tuning data \emph{before} any real-event test, confirms that Phase 5 separates (ii) from (iii) --- the empirical basis for telling Outcome 1 from Outcome 6 --- and, via (iv), calibrates the exploratory nonlinear-coupling decomposition of Phase 5.
+\item \textbf{XOR-ablation test.} Construct synthetic data with (i) a pure marginal bias that XOR would destroy and (ii) a pure temporal-correlation effect that XOR preserves, and verify that the level-1 and level-2+ MMDs respond as theoretically predicted. Provides empirical grounding for the interpretation of the level decomposition.
+\item \textbf{Direct comparison with Stouffer $Z$.} Re-derive the GCP's original analysis on the same cleaned data and report sig-MMD and Stouffer $Z$ side-by-side for every event.
+\end{itemize}
+
+\subsubsection{Alternative-Mechanism Battery}
+
+A distributional difference during events --- even one that is robust, reparameterisation-invariant, and unsupervisedly corroborated --- does not by itself identify the GCP's hypothesised cause. A signal of the kind Phases 3--5 detect could equally be produced by mundane physical mechanisms correlated with global events: electromagnetic interference from coordinated human electrical activity, instrumental artefacts in a subset of devices, or anomalies introduced by the data-handling layer itself. Establishing that a signal is \emph{not} attributable to these alternatives is a precondition for treating it as anything more exotic. We therefore pre-register an \textbf{alternative-mechanism battery}: a fixed set of secondary tests, each targeting a specific non-consciousness explanation, run whenever the primary analysis yields a rejection.
+
+\textbf{Inclusion criterion.} A candidate mechanism enters the battery only if it satisfies all three of: (i) a plausible social-causal correlation to the event registry via collective human response; (ii) a physical-causal pathway to RNG hardware; and (iii) survival of the XOR step (\S3.6). The third criterion does real work --- it makes the battery a test of \emph{post-XOR-viable} confounds rather than a generic checklist, and ties each test to one of the four channels by which an effect can reach the archive despite XOR: post-XOR data handling, mask-source dependence, within-egg temporal structure, and post-XOR inter-egg correlation.
+
+\textbf{Primary tests} (each with a pre-registered decision rule):
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Device-family stratification} --- does the effect concentrate in one hardware family (PEAR, Mindsong, Orion)? A family-specific effect points to an instrumental or mask-design origin; because XOR-survival is itself hardware-dependent (\S3.6), this also diagnoses which channel is in play.
+\item \textbf{Population-density proximity} --- does per-egg effect size scale with the human population near each egg? A population gradient is the signature of electromagnetic coupling to coordinated electrical activity, which a consciousness field would not predict.
+\item \textbf{Event-category stratification} --- does the effect track event type (synchronous broadcast vs diffuse onset vs low-broadcast)? Engagement-dependence is expected under a sociological-EM mechanism.
+\item \textbf{Timing/archive integrity} --- is the effect carried by data-handling metrics (missing-trial rate, out-of-bound rate, active-set churn) rather than the RNG output itself? This is the sole test of the one channel that bypasses XOR entirely.
+\end{itemize}
+
+\textbf{Exploratory tests}, reported descriptively without gating any outcome: day-of-week, an observable-band spectral comparison, local-time-at-egg, and distance-decay from event origin. Each is exploratory for a stated reason --- redundancy with a primary test, an observability limit (the 0.5\,Hz Nyquist frequency of one-per-second data places mains and most EMI bands out of reach), or dependence on auxiliary data available for only a subset of events.
+
+\textbf{Attribution.} The four primary verdicts are \emph{not} Bonferroni-corrected as independent tests; they are coordinates on a small number of candidate mechanisms, and their \emph{joint} pattern is mapped to an interpretation by a pre-registered, precedence-ordered rule set --- a population-and-engagement gradient indicates a sociological-EM mechanism; a data-handling-only effect indicates an archive artefact; a hardware-family-only effect with no population gradient indicates an instrumental artefact; all-null indicates a signal that survives the battery. Any attribution is reported as \emph{consistent with} a mechanism, never as proof that it uniquely accounts for the signal; where estimable, the fraction of the effect attributable to the mechanism is reported. Full test specifications, decision and calibration rules, and auxiliary-data provenance are fixed in the pre-registration.
+
+\subsection{Addressing Specific Sceptical Objections}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{3.6cm} X}
+\toprule
+\rowcolor{darknavy}\textcolor{white}{\textbf{Objection}} & \textcolor{white}{\textbf{Prior GCP response}} & \textcolor{white}{\textbf{How we address it}} \\
+\midrule
+Event-window cherry-picking & Pre-registration in Hypothesis Registry & Test D window-robustness curve; reparameterisation-invariant signature \\
+Post-hoc event selection & Formal prediction protocol & Phase 4 unsupervised anomaly scan uses no event labels \\
+Experimenter-linked selection & Disputed & Selection-order artefact on a salience gradient (see note below); addressed at root by the label-free Phase 4 scan, which uses no event selections \\
+Cumulative $Z$ inflation & Each event treated as independent replication & Single global sig-MMD with exact permutation calibration; no cumulation \\
+Choice of test statistic & Standard meta-analytic Stouffer method & Signature is universal; sig-MMD is nonparametric and statistic-free \\
+XOR cancels field effects (Bancel) & Not directly addressed & Level-1 vs level-2+ decomposition partitions the hypothesis; XOR-ablation control validates \\
+Lack of predictive theory & Exploratory vs formal distinction & Test C classification yields a concrete, reproducible accuracy \\
+Mundane physical confounds (EMI, instrumental, archive) & XOR argued to remove EMI and hardware bias & Pre-registered alternative-mechanism battery tests post-XOR-surviving channels directly; joint-pattern attribution separates sociological-EM, instrumental, and archive explanations from a surviving signal \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\medskip
+\noindent\textbf{On the experimenter-selection disparity.} May and Spottiswoode (2011) found that events selected by Nelson ($Z = 5.91$, $n = 234$) far outperformed those contributed by others ($Z = 1.26$, $n = 66$) and read this as an experimenter-linked effect. We regard it as weak evidence for an experimenter \emph{source}. As the project's originator and first event-selector, Nelson registered the most salient, high-attention events first --- they are the obvious choices --- so if the underlying effect is graded by event salience, it concentrates in his selections by construction, leaving a depleted pool for later contributors. The disparity is then a selection-\emph{order} artefact riding on a salience gradient, not a property of the experimenter. We deliberately do \emph{not} convert this into a salience- or order-ranked test: any such ranking would have to impose a specific metric of ``salience,'' smuggling in an assumption about the effect's mechanism --- the very thing this mechanism-agnostic reanalysis exists to avoid. Instead the question is left where it belongs: the Phase~3 two-sample test assesses the full pre-registered event set without re-selecting it, and the label-free Phase~4 scan addresses the entire family of selection critiques at root, using no event labels at all. We therefore run no separate experimenter-identity test --- the naive Nelson-versus-others comparison is uninformative for the reason just given, and any controlled version is precluded by the same mechanism-agnosticism.
+
+% ============================================================
+\section{Computational Requirements and Software}
+
+\subsection{Software Stack}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Python 3.10+} as primary language.
+\item \textbf{pySigLib} (Shmelev \& Salvi, 2025) --- primary library: fastest signature and signature kernel computation with C++/CUDA backend, built-in lead-lag and time-augmentation transforms, memory-efficient PDE solver.
+\item \textbf{sigkernel} (Salvi et al.) --- PDE-based untruncated signature kernel with built-in \texttt{compute\_mmd()}; GPU and Apple Silicon MPS support. Primary tool for Test A.
+\item \textbf{iisignature} --- stable CPU baseline for cross-validation of pySigLib outputs.
+\item \textbf{KSig} (T\'oth et al.) --- scikit-learn-compatible GPU kernel with Random Fourier Signature Features, reducing MMD cost from $O(N^2)$ to $O(N \times D)$ for large $N$.
+\item \textbf{scikit-learn} --- logistic regression and cross-validation for Test C.
+\item \textbf{NumPy / SciPy / pandas} --- data manipulation and classical statistics.
+\item \textbf{Matplotlib / seaborn} --- visualisation.
+\end{itemize}
+
+\subsection{Computational Budget}
+
+The dominant cost is the signature kernel matrix for Tests A, B, and the Phase 5 network analysis. For $n$ total paths, the kernel matrix is $n \times n$; each entry requires solving a Goursat PDE on a grid of size $T \times T$ where $T$ is path length in (downsampled) timesteps. For a typical 4-hour event downsampled to 1-minute resolution (240 points), each kernel entry is a $240 \times 240$ PDE. With $n \approx 1{,}000$ paths the full matrix has $\sim$500{,}000 unique entries.
+
+Estimated compute on a single NVIDIA A100: $\sim$48--96 GPU-hours for the full kernel matrix with the PDE solver; $\sim$2--4$\times$ that if we include $\varphi$-kernel variants at multiple scalings. The truncated-signature tests (B and C) are dramatically cheaper --- computing 1{,}000 signatures at depth 5 for 2D paths of length 240 runs in under a minute on a single CPU core. The Phase 4 anomaly scan is linear in window count and comfortably completes overnight for the full 17-year archive. Total project compute is well within reach of a single GPU workstation across the project timeline.
+% ============================================================
+\section{Expected Outcomes and Decision Criteria}
+
+The v2 design distinguishes more outcomes than a simple reject/fail-to-reject dichotomy because the level decomposition, the unsupervised scan, and the network-correlation analysis cut independently across the hypothesis space. Before listing the named outcomes, we state an important methodological caveat about the scope of the list itself.
+
+\subsection{On the Non-Exhaustiveness of the Outcome List}
+
+The named outcomes below do \emph{not} form an exhaustive partition of the logically possible joint results of the analysis. With five Phase 3 tests, a multi-level signature decomposition, the Phase 4 enrichment analysis, the Phase 5 matrix-level comparison, the alternative-mechanism battery, and the replication-set re-run, the number of logically possible joint result patterns is astronomically larger than any list we could enumerate. The outcomes below represent the \emph{most interpretable} scenarios --- joint patterns that correspond to recognisable scientific stories --- not a complete decision table.
+
+We commit in advance to the following policy for results that do not match any named outcome:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item Joint result patterns falling cleanly into one of the named outcomes will be reported under that outcome's interpretation.
+\item Joint result patterns falling between named outcomes or mixing features from several will be reported as ``mixed patterns'' with an explicit post-hoc discussion clearly labelled as such. No post-hoc fitting of mixed results into the nearest named outcome is permitted.
+\item Joint result patterns not anticipated by any named outcome will be reported as ``unanticipated patterns,'' with the specific pattern described in full and a discussion of possible interpretations explicitly labelled as exploratory.
+\item The distinction between primary (pre-registered) decisions and interpretive (post-hoc) discussion will be maintained throughout the final paper. Readers will be able to tell which claims are strictly pre-committed and which are discussion.
+\end{itemize}
+
+This policy preserves pre-registration discipline on the primary decisions while acknowledging that a complex multi-test protocol cannot, in practice, enumerate every possible joint result in advance.
+
+\subsection{Named Outcomes}\label{subsec:outcomes}
+
+\begin{itemize}[leftmargin=*,itemsep=3pt]
+\item \textbf{Outcome 1 --- Strong confirmation.} The network-path sig-MMD rejects $H_0$ at $p < 0.01$ under multiple window sizes and kernel scalings, with the \emph{level-2 (variance)} contribution dominant; the window-robustness curve is stable; the unsupervised anomaly scan shows enrichment of global events in top-ranked windows; and Phase 5 confirms the level-2 elevation is genuine inter-egg correlation (pairwise-matrix structure) rather than individual-variance inflation. The GCP's network-variance effect is thus reproduced as signature geometry \emph{and} localised as relational --- the strongest possible independent confirmation of the central claim.
+
+\item \textbf{Outcome 2 --- Full null.} Sig-MMD fails to reject under every test and kernel; Test C classification is at chance; anomaly scan shows no event enrichment; Phase 5 matrix-level tests are null; Stouffer $Z$ nonetheless reaches 7.31 on the same data. This would strongly support the sceptical view that the headline result is an artifact of the original analysis pipeline.
+
+\item \textbf{Outcome 3 --- Fragile signal.} Weak sig-MMD rejection ($p \approx 0.01$--$0.05$) that vanishes under window perturbation or under the anomaly scan. A small real effect may exist but is amplified by GCP analytical choices into the headline figure.
+
+\item \textbf{Outcome 4 --- Localised to correlation, not mean.} The network-path level-1 MMD is null but level-2 rejects: the effect lives in the network variance --- inter-egg correlation --- rather than a directional mean shift, consistent with the Bancel--Nelson (2008) reframing. Per \S3.6 this is \emph{not} a refutation of the XOR critique but a consequence of it: because XOR cancels the common-mode route at level-2, a real level-2 effect must arise from a post-XOR or non-common-mode mechanism --- itself a sharp and consequential interpretive direction, and one Phase 5 then resolves into its pairwise structure.
+
+
+\item \textbf{Outcome 5 --- Event-independent anomaly structure.} Unsupervised scan identifies anomalous periods, but these do not coincide with registered events. This would suggest real non-stationarity in the RNG network from instrumental causes --- a significant finding for RNG hardware research even if null for the GCP hypothesis.
+
+\item \textbf{Outcome 6 --- Aggregate deviation without coordination.} The network-path test rejects (level-2 variance elevated) and the effect \emph{survives the Phase 6 spuriousness diagnostics} --- it is event-tracking and robust --- yet the Phase 5 pairwise tests are null: the variance rise is carried by inflation of \emph{individual-egg} variances, not by inter-egg correlation. The phenomenon is real but is not the relational effect Bancel--Nelson (2008) identified; the eggs are individually anomalous rather than jointly coordinated. This is a statement about the effect's \emph{structure}, not its cause --- a mundane origin, if present, is adjudicated separately by the alternative-mechanism battery, distinct from the window-composition confound that defines Outcome 7.
+
+\item \textbf{Outcome 7 --- Apparent signal traced to instrumental confounds.} The network-path test rejects and the rejection survives the window-robustness analysis (Test D), but the Phase 6 stratification diagnostics (network composition, egg identity, temporal concentration, and other instrumental variables) reveal it is driven by a subset of windows with unusual instrumental characteristics rather than by any event-related response --- it dissolves under scrutiny before its structure is even at issue. Reporting it as such is essential to avoid announcing a confirmation that later fails replication for instrumental reasons. These diagnostics are specified in Phase 6 (Controls and Validation) and run regardless of the primary-test outcomes.
+
+\item \textbf{Outcome 8 --- Structured correlation invisible to the aggregate.} The network-path test is null or weak --- the scalar network variance shows little --- yet Phase 5 rejects: the pairwise signature-kernel matrix reveals inter-egg correlation structure that cancels in the scalar aggregate (for example sign-balanced or spatially-structured coupling, where some egg pairs correlate positively and others negatively, summing to little net network variance). This is precisely the kind of effect the GCP's own network-variance statistic is constructed to miss, detectable only because Phase 5 examines the full pairwise matrix rather than the aggregate. A finding here would be genuinely novel --- structure beyond what Bancel--Nelson (2008) identified --- rather than a confirmation of the existing result.
+
+\item \textbf{Outcome 9 --- Signal consistent with sociological-electromagnetic coupling.} Phase 3 rejects, but the alternative-mechanism battery finds the effect scales with population density \emph{and} tracks event engagement category, with the exploratory spectral and local-time analyses pointing the same way. The signal is statistically real but consistent with electromagnetic interference from coordinated human electrical activity --- a mundane physical pathway, not a consciousness effect. The level decomposition and the attributable-fraction estimate qualify how completely this accounts for the signal.
+
+\item \textbf{Outcome 10 --- Apparent signal traced to the data-handling layer.} Phase 3 rejects, but among the battery's primary tests only the timing/archive-integrity test fires: the effect is carried by missing-trial rate, out-of-bound rate, or active-set churn rather than by the RNG output itself. Because this is the one channel that bypasses XOR entirely, the finding would locate the anomaly in the archive's construction rather than in the physical devices --- distinct from the instrumental-hardware reading of Outcome 7, and reported as such to forestall a hardware claim that is really a pipeline artefact.
+
+\item \textbf{Outcome 11 --- Insufficient resolution.} Every test lands in the marginal or indeterminate zone (\S7.3): no clean rejection, no clean null, no battery signature. The honest conclusion is that the analysis lacked the resolution to distinguish the competing hypotheses at the available sample size and effect magnitude. This is reported as a non-result in both directions, with the relevant power and sensitivity figures given so that a successor study (Appendix A) can be designed against them.
+
+\item \textbf{Outcome 12 --- Directional shift surviving XOR.} The network-path test rejects, the rejection survives both Phase 6 and the window-robustness analysis, and Test B finds the \emph{level-1} (mean) contribution dominant. Per \S3.6 this cannot be the common-mode field-consciousness model --- XOR cancels that route --- so a directional shift that nonetheless survives would point to a post-XOR or non-common-mode directional mechanism. This is the single most surprising pattern the protocol can produce: not predicted by any existing model, not a confirmation of the field hypothesis, and reported as a standalone anomaly warranting focused follow-up. It is the level-1 counterpart to the level-2 localisation of Outcome 4.
+\end{itemize}
+
+These twelve outcomes and the discriminations that separate them are summarised as a decision tree in Figure~\ref{fig:tree} (\S\ref{sec:decision-tree}).
+
+\subsection{Handling Borderline Results}
+
+Statistical results are continuous, but the decision criteria above use discrete language. To avoid the situation where a p-value of 0.009 is treated as fundamentally different from a p-value of 0.011, we define three zones for each test result and specify in advance how borderline results combine across tests.
+
+\textbf{Zones for individual tests:}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Clean rejection}: $p < 0.005$ and effect size exceeds the synthetic-injection threshold calibrated on the tuning set.
+\item \textbf{Marginal}: $0.005 \leq p < 0.05$, or $p < 0.005$ with effect size below the calibrated threshold.
+\item \textbf{Clean null}: $p \geq 0.20$ and effect size estimate consistent with zero within the 95\% bootstrap confidence interval.
+\item \textbf{Indeterminate}: $0.05 \leq p < 0.20$. Results in this zone are neither rejections nor nulls and will be reported as indeterminate.
+\end{itemize}
+
+\textbf{Combination rules across Phase 3 tests:}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Strong rejection} (supports Outcomes 1, 4, 5, or 7 depending on pattern): at least three of the five Phase 3 tests in the ``clean rejection'' zone, including Test A.
+\item \textbf{Suggestive confirmation}: Test A clean rejection combined with at least two marginal results in other tests, or Test A marginal combined with at least two other clean rejections. Reported as suggestive; strong claims not permitted without replication-set confirmation.
+\item \textbf{Suggestive null}: Test A clean null combined with clean null or indeterminate in all other tests.
+\item \textbf{Inconclusive}: any pattern not matching the above, including patterns with mixed marginal and clean-null results, patterns with contradictions between tests, or patterns where no test cleanly rejects but no test cleanly nulls either. Inconclusive results will be reported as such without a claim in either direction, and the paper will explicitly state that the analysis did not have the resolution to distinguish hypotheses at the available sample size.
+\end{itemize}
+
+\textbf{Replication-set role:} The replication set (year 2015) plays a confirmatory role only. If the main analysis reaches a strong rejection, the replication set must also show at least a suggestive confirmation for the strong rejection to stand as the final conclusion. If the main analysis reaches a suggestive confirmation, the replication set is reported alongside but does not upgrade the claim.
+
+\subsection{Conditional Interpretations}
+
+The following conditional interpretations apply \emph{only if} the primary tests place the result in a category where interpretation is warranted.
+
+\textbf{Level localisation (conditional on rejection).} If $H_0$ is rejected, the level decomposition from Test B (computed on the network path) will be interpreted as follows, with the caveat of \S3.6 that each reading constrains the \emph{mechanism} rather than confirming a model. Rejection concentrated at level 1 (more than 60\% of total MMD$^2$ contribution) indicates a shift in the network \emph{mean}; because XOR cancels any common-mode marginal bias, such a signal cannot be a common-mode field and would point to a directional mechanism acting after the XOR step. Rejection concentrated at levels 2+ (less than 40\% at level 1) places the effect in the network \emph{variance} and higher-order structure --- level 2 being the inter-egg correlation that constitutes the GCP's reported effect (\S3.5) --- which, again because XOR cancels the common-mode route, would point to a post-XOR or non-common-mode mechanism, with Phase 5 resolving the pairwise structure of the level-2 term. Mixed patterns in which no single level clears 60\% will be reported as ``total MMD elevated, no single level dominant,'' which is an honest description of an uninformative decomposition rather than a failure to interpret.
+
+\textbf{Unsupervised corroboration (conditional on Phase 4 calibration passing).} Phase 4 will be interpreted as corroborating the GCP hypothesis if the block-bootstrap enrichment $p$-value is $< 0.01$ at $k = 500$ and the precision-at-$k$ is at least 10 times the base rate of events in the archive. A precision-at-$k$ substantially above base rate without formal significance at the chosen $k$ will be reported as suggestive only.
+
+\subsection{Contingencies for Pipeline Problems}
+
+The above decision criteria assume that Phases 3, 4, and 5 all produce well-calibrated test statistics on the tuning set. The calibration studies in Section~\ref{sec:calibration} will verify this before any main-set analysis is run. In the event that a phase fails its calibration, the following contingencies apply:
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item If \textbf{Phase 5} (matrix-level MMD) fails calibration --- for example, if permutation $p$-values are non-uniform under the null on the tuning set --- Phase 5 will be demoted from a primary phase to an exploratory supplementary analysis. Outcomes 1, 7, and any others depending on Phase 5 findings will be modified to drop the Phase 5 component, and the inter-egg coordination question will be discussed without a formal hypothesis test.
+\item If \textbf{Phase 4} (unsupervised anomaly scan) fails calibration --- for example, if the block bootstrap shows inadequate control of the false positive rate --- Phase 4 will be reported with an explicit calibration caveat and its enrichment $p$-values will be treated as descriptive rather than inferential. Outcome 5 would in this case require stronger descriptive evidence than a formal $p$-value to be asserted.
+\item If \textbf{Test B} (level decomposition) shows that individual-level permutation tests are badly correlated across levels, violating the Bonferroni-correction assumption of independence, we will use a permutation-based family-wise error control (max-statistic across levels) instead of Bonferroni, as specified in the pre-registration amendment log.
+\item If a \textbf{battery primary test} fails its power calibration on the tuning set, it is demoted to exploratory and dropped from the attribution rules; an attribution that depended on it --- for example, the sociological-EM reading, which needs both the population-density and event-category tests --- correspondingly weakens or routes to an inconclusive report rather than a mechanism claim. If the joint false-positive rate of the attribution rules exceeds its pre-registered bound, family-wise correction is applied instead. Both responses are specified in the pre-registration.
+\item Any other calibration failure discovered during the tuning-set phase will be handled by a formal amendment to the pre-registration, documented with the date, the reason, and the specific modification to the protocol.
+\end{itemize}
+
+This contingency framework is itself part of the pre-registration and is not subject to post-hoc revision.
+
+\subsection{Mechanism Attribution and Scope of Claim}
+
+\textbf{From outcome to attribution.} The named outcomes above are reached through ordered gates. The primary analyses (Phases 3--5) and their combination rules (\S7.3) first place the result in a base category --- signal present, null, fragile, higher-order, aggregate-without-coordination, inter-egg. A rejection then passes two further gates in order: the Phase 6 spuriousness diagnostics first decide \emph{genuineness} --- a rejection driven by a confounded subset of windows dissolves into Outcome 7 before its structure is interpreted --- and the alternative-mechanism battery then acts as a modifier on what survives: its joint verdict pattern either attributes the signal to a mundane mechanism (Outcomes 10 or 11), or, if every battery test is null, leaves the base outcome standing as a signal that \emph{survives} the battery. Throughout, an attribution is phrased as \emph{consistent with} a mechanism rather than as proof of it; the battery constrains the explanation space, it does not collapse it to a point. This staged structure --- detect and characterise, confirm genuineness, then attempt to explain away --- is what lets a positive result be reported as ``a real distributional effect, with these specific mundane explanations tested and not supported'' rather than as a bare confirmation.
+
+\textbf{Scope of claim.} The primary tests are tuned for one signal shape: a sustained, consistent-direction, network-wide distributional shift, concurrent with the registered event windows. This is a deliberate trade --- breadth of detectable hypotheses for sharpness on a well-defined one --- and it carries assumptions worth stating plainly, because a null is only a null \emph{for this shape}:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Simultaneity.} The network-level tests assume coupling appears at the same moment across eggs; a slowly propagating effect would be under-detected. The multi-window sweep and an exploratory lagged-kernel analysis probe this.
+\item \textbf{Stationarity within window.} An effect concentrated in a brief sub-window moment is diluted by whole-window comparison; an exploratory sub-window scan addresses it.
+\item \textbf{Concurrent timing.} Effects displaced in time --- precognitive or aftermath deviations of the kind GCP papers have reported --- are \emph{not} tested here. Admitting pre/during/post windows is precisely the flexibility this design removes, so a full null means ``no signal in the registered windows,'' not ``no signal anywhere near the events.'' Time-displaced effects are deferred to a successor pre-registration.
+\item \textbf{Network-wide, consistent-direction coupling.} A spatially localised effect, or a bidirectional valence-dependent one that cancels in the pooled first moment, is under-detected; the participation-ratio statistic, the distance-decay battery test, and a per-category level-1 analysis give exploratory views.
+\end{itemize}
+These supplementary analyses are reported descriptively and do not gate any outcome. Stating the scope this explicitly is itself part of the honest-reporting commitment (\S9): the study answers a precise question well, and is candid about the questions it does not address.
+
+% ============================================================
+
+\section{Decision Tree for Outcome Determination}
+\label{sec:decision-tree}
+
+Figure~\ref{fig:tree} traces how the locked analyses map onto the named outcomes of \S\ref{subsec:outcomes}: each internal node is a phase or test, each edge is the discrimination it provides, and each leaf is an outcome. Two conventions keep the picture faithful to the protocol. First, the alternative-mechanism battery is not a branch but a \emph{modifier overlay} applied to every rejection leaf (Outcomes 1, 4, 6, 8): a joint population-density-and-event-category signature redirects the leaf to Outcome 9, a timing/archive-only signature to Outcome 10, and an all-null battery leaves the structural outcome standing. Second, Phase~4 plays two roles --- its event-enrichment corroborates the confirmation path (Outcome 1), while its event-\emph{independent} anomalies are the home of Outcome 5. The tree exhausts the \emph{structural} discriminations the protocol can make; its one deliberately sparse region --- a genuine, robust, but \emph{directional} (level-1-dominant) rejection --- is exactly the pattern Outcome 12 names, since XOR is expected to cancel any common-mode directional effect and a survivor would be anomalous. \emph{Edge abbreviations:} ``robust'' = survives the Test~D window-perturbation analysis; ``L1/L2 dom.'' = level-1 / level-2 contribution dominant in the Test~B decomposition; ``P5'' = the Phase~5 pairwise-matrix test; ``indiv.\ var.'' = individual-egg variance inflation.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{forest}
+for tree={
+  grow'=0,
+  parent anchor=east,
+  child anchor=west,
+  draw=midnavy,
+  rounded corners=2pt,
+  align=center,
+  inner sep=3pt,
+  edge={->, draw=midnavy},
+  l sep=18mm,
+  s sep=4mm,
+  font=\footnotesize,
+}
+[{\textbf{Phase 3}\\network-path\\sig-MMD}, fill=midnavy!12
+  [{\textbf{O11}\\Insufficient\\resolution}, fill=rowgrey, edge label={node[el]{no clean\\verdict}}]
+  [{\textbf{O3}\\Fragile}, fill=rowgrey, edge label={node[el]{weak; dies under\\Test D / scan}}]
+  [{\textbf{Phase 5}}, fill=midnavy!12, edge label={node[el]{null}}
+    [{\textbf{O8}\\Structured corr.\\(aggregate-blind)}, fill=rowgrey, edge label={node[el]{rejects}}]
+    [{\textbf{Phase 4}}, fill=midnavy!12, edge label={node[el]{null}}
+      [{\textbf{O5}\\Event-independent\\anomaly}, fill=rowgrey, edge label={node[el]{anomalies,\\not event-linked}}]
+      [{\textbf{O2}\\Full null}, fill=rowgrey, edge label={node[el]{nothing}}]
+    ]
+  ]
+  [{\textbf{Phase 6}\\genuineness}, fill=midnavy!12, edge label={node[el]{robust\\reject}}
+    [{\textbf{O7}\\Instrumental\\confounds}, fill=rowgrey, edge label={node[el]{confounded\\subset}}]
+    [{\textbf{Test B}\\level split}, fill=midnavy!12, edge label={node[el]{genuine}}
+      [{\textbf{O12}\\Directional shift\\surviving XOR}, fill=rowgrey, edge label={node[el]{L1 dom.}}]
+      [{\textbf{Phase 5}}, fill=midnavy!12, edge label={node[el]{L2 dom.}}
+        [{\textbf{O6}\\Aggregate dev.\\w/o coordination}, fill=rowgrey, edge label={node[el]{P5 null\\(indiv. var.)}}]
+        [{\textbf{+ Phase 4}\\+ robustness}, fill=midnavy!12, edge label={node[el]{P5\\relational}}
+          [{\textbf{O1}\\Strong\\confirmation}, fill=rowgrey, edge label={node[el]{enrich\\+ robust}}]
+          [{\textbf{O4}\\Correlation,\\not mean}, fill=rowgrey, edge label={node[el]{partial}}]
+        ]
+      ]
+    ]
+  ]
+]
+\end{forest}%
+}
+\caption{\textbf{Decision tree mapping the locked analyses to the named outcomes.} Internal nodes are phases or tests; edges are the discriminations they provide; leaves are outcomes (\S\ref{subsec:outcomes}). The alternative-mechanism battery acts as a modifier overlay on each rejection leaf (Outcomes 1, 4, 6, 8): population-density $\wedge$ event-category $\rightarrow$ Outcome 9; timing/archive-only $\rightarrow$ Outcome 10; all battery tests null $\rightarrow$ the structural outcome is retained. Phase~4 corroborates Outcome 1 on the confirmation path and supplies Outcome 5 off it. Abbreviations: \emph{robust} = survives Test~D; \emph{L1/L2 dom.} = level dominant in Test~B; \emph{P5} = Phase~5 pairwise-matrix test.}
+\label{fig:tree}
+\end{figure}
+
+
+% ============================================================
+
+\section{Methods to make Analysis Robust to Skeptics}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+\item \textbf{Pre-registration.} The full analytical protocol --- tests, hyperparameters (signature depth, kernel scalings, permutation count), decision criteria, and outcome mapping --- will be pre-registered on the Open Science Framework before any hypothesis test is executed on the real data. Only exploratory work on the pseudorandom control may precede registration.
+\item \textbf{Blinded analysis.} During path construction, signature computation, and the unsupervised anomaly scan, event labels will be withheld from the analyst. Labels are unblinded only at the hypothesis-testing and enrichment-analysis stages.
+\item \textbf{Open data and code.} All code, intermediate results, signature feature matrices, and the final analysis will be released as an open-source repository with a permissive licence. A single-command reproduction script will regenerate every figure and table.
+\item \textbf{Neutrality.} This study is agnostic about the GCP's consciousness hypothesis. It tests a narrower, well-defined statistical question: does the distributional geometry of RNG output during registered events differ from non-event baselines, and does an unsupervised scan of the archive find structure that aligns with global events?
+\item \textbf{No optional stopping.} The permutation test count $B = 10{,}000$ and all significance thresholds are fixed at pre-registration. No interim looks at the results will modify the analysis plan.
+\end{itemize}
+
+% ============================================================
+
+\section*{Appendix A: Toward a Successor Instrument (GCP~3.0)}
+\addcontentsline{toc}{section}{Appendix A: Toward a Successor Instrument (GCP 3.0)}
+
+The reanalysis proposed here is bounded by what the 1998--2015 archive happened to record: one trial-summed sample per second, from an opportunistically grown network of devices clustered in populated Northern-hemisphere regions, with no co-located environmental monitoring. Several of the most interesting questions the analysis can raise --- is any signal carried in frequency bands above the archive's 0.5\,Hz Nyquist limit? does effect size track measured grid load rather than a population proxy? is the coupling network-wide or spatially localised? does electromagnetic shielding attenuate it? how \emph{fast} does any effect propagate? --- can be \emph{posed} from the archive but not \emph{answered} by it. A purpose-built successor instrument is the natural way to convert those questions into measurements.
+
+We sketch such an instrument here, not as a committed design but to make concrete the claim that this is a tractable empirical programme rather than an open-ended one. The framing is deliberately phenomenology-first: the object of study is an anomalous correlation between globally salient events and a network of noise sources, and the scientific value of a successor lies in its ability to \emph{discriminate the candidate mechanisms} for that correlation --- electromagnetic, instrumental, archival, or genuinely unexplained --- regardless of which prevails. Statistical reanalysis is one leg of a three-legged stool; a successor instrument (controlled measurement) and a developed theory of what would couple to what are the other two, and neither this proposal nor any reanalysis can substitute for them.
+
+\subsection*{Design principle: let the reanalysis define the instrument}
+
+Each limitation the present analysis runs into maps directly onto a design requirement for a successor:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.4cm} X}
+\toprule
+\textbf{Limitation of the 1998--2015 archive} & \textbf{Corresponding GCP~3.0 design requirement} \\
+\midrule
+1\,Hz sampling; mains/ELF/VLF bands unobservable (0.5\,Hz Nyquist) & High-rate raw-bitstream capture (kHz--MHz) to make frequency-domain EMI signatures directly observable \\
+\addlinespace
+No environmental monitoring; EMI inferred only via population proxy & Co-located logging of grid load, mains-frequency excursion, temperature, and local RF at every node \\
+\addlinespace
+NTP timing (tens of ms) and 1\,Hz sampling cannot resolve propagation delays & GPS-disciplined nanosecond timing at every node (with kHz--MHz sampling), enabling a VLBI-style measurement of propagation speed \\
+\addlinespace
+Network clustered in populated Northern regions; population and coverage confounded & Geographically uniform deployment, deliberately including low-population and Southern-hemisphere sites \\
+\addlinespace
+Hardware heterogeneity confounded with location and era & Co-located, redundant, multi-physics RNGs (independent noise mechanisms) at each site, identically provisioned \\
+\addlinespace
+Event registry curated by hand; selection and experimenter effects unresolved & Pre-committed, automated event-ingestion pipeline with counter-bias selection and blinded analysis \\
+\addlinespace
+No way to test electromagnetic shielding or spatial decay & Underground and satellite tiers spanning a wide range of shielding and altitude \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection*{Three concurrent networks}
+
+\textbf{A geographically uniform surface network.} The backbone: a few hundred identically provisioned nodes placed on a deliberately uniform global grid rather than where volunteers happen to live, each with co-located environmental logging and redundant multi-physics RNGs. Uniform coverage breaks the population/longitude confounds that make the archive's spatial tests (population-density, local-time, distance-decay) ambiguous, and the environmental logging converts the sociological-EM tests from proxy regressions into direct measurements.
+
+\textbf{An underground tier.} Roughly fifty nodes at depths from tens of metres to two kilometres, hosted in a mix of university basements, mines, and premium deep-physics laboratories (SNOLAB, Gran Sasso, Jinping). Depth provides graded electromagnetic and cosmic-ray shielding: an effect that attenuates with overburden behaves like a physical (EM or particle) coupling, while one that does not points away from those mechanisms. This tier is comparatively cheap and accepts a Northern-hemisphere siting bias as the price of using existing facilities.
+
+\textbf{A satellite tier.} A small constellation of CubeSat-hosted nodes across several orbital altitudes (or RNG payloads hosted on an existing commercial constellation), reframed --- after considering and rejecting the idea that low Earth orbit offers a ``clean,'' terrestrial-EMI-free discriminator --- as a \emph{spatial-decay characterisation}: orbital nodes sample a continuum of distances from the terrestrial human population, and their motion is precisely known (via two-line elements and SGP4 propagation), so any altitude- or distance-dependence of the effect is measurable. Satellites also serve as an intrinsic control for terrestrial-EMI channels, since a signal present on orbit cannot be local-grid-coupled.
+
+\subsection*{Instrumentation common to all tiers}
+
+Every node, surface or otherwise, would share: high-rate raw-bitstream capture (preserving the frequency content the archive discarded); GPS-disciplined clocks timestamping every trial to nanosecond precision, replacing the archive's tens-of-milliseconds NTP synchronisation and enabling the propagation-speed analysis below; co-located environmental sensors (grid load, mains frequency, temperature, RF); multiple independent RNG physics packages (so a genuine effect can be \emph{required} to appear across noise mechanisms, dissolving the device-family confound that the reanalysis can only stratify on); and a fully automated, pre-registered acquisition and analysis pipeline that timestamps, blinds, and ingests events without human curation --- directly answering the event-selection and experimenter-effect critiques (\S2.2) that the reanalysis can only test for after the fact.
+
+\subsection*{Measuring the propagation speed of any effect}
+
+The present analysis is forced to \emph{assume} simultaneity (\S7.6): the archive's nodes are synchronised by network time protocol to a precision of only tens of milliseconds and sampled once per second, so any propagation at or near light speed --- the only regime modern physics contemplates --- is indistinguishable from instantaneous, and the question of how \emph{fast} an event-correlated effect travels simply cannot be posed. A GPS-disciplined successor removes both limits at once. GPS provides nanosecond-level timing anywhere on Earth --- the same discipline used in very-long-baseline interferometry (VLBI) and the Event Horizon Telescope --- and at that timing precision the per-node sampling rate can rise into the kilohertz--megahertz range. With every node timestamping its trials to nanosecond accuracy, the network becomes a signature-domain analogue of VLBI: one correlates the path-valued output of widely separated nodes and examines the \emph{time-lag structure} of any event-correlated correlation, just as radio astronomers resolve microsecond light-travel delays across continental baselines. The hardware cost is modest --- a GPS-disciplined timing module is a few hundred dollars per node --- making this a standard rather than exotic addition.
+
+Interpreting such a measurement requires care, because ``propagation'' is not straightforward here: the GCP observable is a \emph{relational} property of pairs of nodes, not something emitted by a point source, and the hypothesised driver --- a globally distributed human response --- has no single location. The measurement is therefore operationalised against a defined reference, for example the geographic centroid of an event's attention: does the correlation appear earlier, or more strongly, at nodes nearer that centroid? The payoff is sharp. Because nanosecond timing resolves even the tens-of-milliseconds light-travel delays across continental baselines, a successor could for the first time \emph{distinguish a light-speed influence from a truly instantaneous one} --- a distinction the archive's millisecond timing cannot make, since at that resolution both look simultaneous. A clear distance-dependent lag would be a genuine discovery, implying a finite propagation speed for an influence physics would otherwise expect to see only at light speed; a null --- simultaneity to within the timing resolution --- would place a lower bound on the speed near light speed itself, many orders of magnitude tighter than the archive can support. Either way, an unanswerable question becomes a measured one. This capability also extends the satellite tier's spatial-decay characterisation: precise timing together with known node positions lets the same data address both how an effect's \emph{magnitude} and its \emph{timing} vary with distance.
+
+\subsection*{Why concurrent, and at what scale}
+
+The components are best built \emph{concurrently} rather than staged. The binding constraint on a study like this is not engineering but event accrual: high-engagement global events of the kind that dominate the registry occur only a handful of times per year, so each network needs roughly a decade of operation to accumulate adequate statistical power. Staging the tiers sequentially --- build one, wait a decade, build the next --- would push the programme past thirty years; running them concurrently lets all three accumulate against the same event stream in parallel. Indicatively, the surface backbone and instrumentation dominate the cost (order tens of millions of dollars), the satellite tier adds a comparable amount, and the underground tier is marginal by comparison; a complete programme is plausibly in the range of US\$65--105\,million over twelve to thirteen years. These figures are illustrative, meant only to establish that the programme is of conventional mid-scale-science magnitude rather than fanciful.
+
+Whatever such an instrument found would be informative. If a successor with uniform coverage, environmental logging, shielding gradients, and multi-physics redundancy detected \emph{nothing}, the GCP phenomenon would be strongly localised to the original archive and its analysis --- a clean negative result. If it detected an effect that tracked grid load, attenuated underground, and vanished on orbit, the phenomenon would be resolved as electromagnetic. And if it detected an effect that survived shielding, appeared across independent noise physics, showed no environmental correlate, and propagated at a measurable finite speed, that --- and only that --- would be the result current mundane explanations cannot accommodate. A purpose-built instrument is what turns the present ``anomalous correlation, mechanism underdetermined'' into a question with a decidable answer.
+
+
+% ============================================================
+
+\section*{Key References}
+\addcontentsline{toc}{section}{Key References}
+
+\begin{small}
+\begin{itemize}[leftmargin=*,itemsep=1pt,label={}]
+\item Alden, Z., Cass, T., \& Salvi, C. (2025). Signature Maximum Mean Discrepancy Two-Sample Statistical Tests. arXiv:2506.01718.
+\item Bancel, P. (2017). Searching for Global Consciousness: A 17-Year Exploration. \emph{Explore}, 13(2), 94--104.
+\item Bancel, P., \& Nelson, R. (2008). The GCP Event Experiment: Design, Analytical Methods, Results. \emph{Journal of Scientific Exploration}, 22(3).
+\item Chevyrev, I., \& Kormilitzin, A. (2016). A Primer on the Signature Method in Machine Learning. arXiv:1603.03788.
+\item Chevyrev, I., \& Oberhauser, H. (2022). Signature Moments to Characterize Laws of Stochastic Processes. \emph{Journal of Machine Learning Research}, 23(176), 1--42.
+\item Shao, Z., Chan, R. S.-Y., Cochrane, T., Foster, P., \& Lyons, T. (2023). Dimensionless Anomaly Detection on Multivariate Streams with Variance Norm and Path Signature. arXiv:2006.03487.
+\item Cochrane, T., Foster, P., Chhabra, V., Lemercier, M., Lyons, T., \& Salvi, C. (2021). SK-Tree / SigMahaKNN: Anomaly Detection on Streams with Path Signatures.
+\item Gretton, A., Borgwardt, K., Rasch, M., Sch\"olkopf, B., \& Smola, A. (2012). A Kernel Two-Sample Test. \emph{Journal of Machine Learning Research}, 13, 723--773.
+\item Hambly, B., \& Lyons, T. (2010). Uniqueness for the Signature of a Path of Bounded Variation and the Reduced Path Group. \emph{Annals of Mathematics}, 171(1), 109--167.
+\item Lyons, T. (1998). Differential Equations Driven by Rough Signals. \emph{Revista Matem\'atica Iberoamericana}, 14(2), 215--310.
+\item Lyons, T. (2014). Rough Paths, Signatures and the Modelling of Functions on Streams. arXiv:1405.4537.
+\item May, E., \& Spottiswoode, J. (2002). Global Consciousness Project: An Independent Analysis of the 11 September 2001 Events. \emph{Journal of Scientific Exploration}.
+\item May, E., \& Spottiswoode, J. (2011). The Global Consciousness Project: Identifying the Source of Psi. \emph{Journal of Scientific Exploration}, 25(4).
+\item Morrill, J., Fermanian, A., Kidger, P., \& Lyons, T. (2021). A Generalised Signature Method for Multivariate Time Series Feature Extraction. arXiv:2006.00873.
+\item Nelson, R. (2015). Coherent Consciousness and Reduced Randomness: Correlations on September 11, 2001. \emph{Journal of Scientific Exploration}, 29(2).
+\item Nelson, R., Radin, D., Shoup, R., \& Bancel, P. (2002). Correlations of Continuous Random Data with Major World Events. \emph{Foundations of Physics Letters}, 15(6), 537--550.
+\item Salvi, C., Cass, T., Foster, J., Lyons, T., \& Yang, W. (2021). The Signature Kernel Is the Solution of a Goursat PDE. \emph{SIAM Journal on Mathematics of Data Science}, 3(3), 873--899.
+\item Shmelev, D., \& Salvi, C. (2025). pySigLib: Fast Signature-Based Computations on CPU and GPU. arXiv:2509.10613.
+\item T\'oth, C., Bonnier, P., \& Oberhauser, H. (2025). A User's Guide to KSig: GPU-Accelerated Computation of the Signature Kernel. arXiv:2501.07145.
+\end{itemize}
+\end{small}
+
+\end{document}
