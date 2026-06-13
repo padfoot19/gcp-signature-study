@@ -1,0 +1,147 @@
+r"""Phase-5 egg×egg kernel matrix and its per-level components.
+
+Builds the cross-egg kernel matrix of ``docs/pre_registration.md`` §6.7
+from a window's per-egg paths: for active eggs ``i, j`` with depth-5
+truncated signatures ``S^{≤5}(X_i)``, the **raw linear-kernel** Gram
+
+.. math::
+
+   K_{ij} = \langle S^{≤5}(X_i), S^{≤5}(X_j) \rangle
+
+and the additive per-level decomposition ``K = Σ_{n=1}^{5} K^{(n)}`` with
+``K^{(n)}_{ij} = ⟨S^{(n)}(X_i), S^{(n)}(X_j)⟩``. ``K`` is a Gram matrix and
+therefore symmetric positive-semidefinite; so is each ``K^{(n)}`` (the Gram
+of the level-``n`` signature blocks).
+
+The kernel is the **standard unscaled** signature — no φ-scaling (§6.7 and
+the 2026-06-01 amendment item 5) — and raw, not cosine-normalised
+(``docs/preregistration_design_notes.md`` 2026-06-14). The full ``K`` is
+built from :func:`gcpsig.paths.signature.truncated_signature` (the
+production path), and the per-level ``K^{(n)}`` from the separate
+:func:`gcpsig.paths.signature.signature_levels` API; the validation battery
+checks ``Σ_n K^{(n)} = K`` to numerical tolerance, which also pins the two
+signature APIs against each other.
+
+This module is Phase-5-specific (it knows about signatures); it has no
+event/window/baseline logic — that lives in ``gcpsig.network.phase5``. The
+scalar summaries of the matrices it returns live in the study-agnostic
+``gcpsig.network.statistics``.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.7 (pairwise linear-kernel matrix, level
+  decomposition), §5.1 (per-egg paths retained for Phase 5).
+- ``docs/amendments.md`` 2026-06-01 item 5 (unscaled kernel).
+- ``docs/preregistration_design_notes.md`` 2026-06-14 (RAW kernel freeze).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.mmd.kernels import linear_gram
+from gcpsig.paths.signature import signature_levels, truncated_signature
+
+#: Phase-5 truncation depth — the headline ``L* = 5`` of
+#: ``docs/pre_registration.md`` §6.1, used verbatim in §6.7's ``S^{≤5}``.
+PHASE5_DEPTH: Final[int] = 5
+
+
+@dataclass(frozen=True)
+class KernelMatrices:
+    """The Phase-5 kernel matrix and its per-level components for one window.
+
+    Attributes
+    ----------
+    full
+        The full kernel matrix ``K`` of shape ``(N, N)``, ``K_ij =
+        ⟨S^{≤depth}(X_i), S^{≤depth}(X_j)⟩``. Symmetric PSD.
+    per_level
+        Tuple of ``depth`` matrices ``(K^{(1)}, …, K^{(depth)})``, each
+        ``(N, N)`` and symmetric PSD, with ``K^{(n)}_ij =
+        ⟨S^{(n)}(X_i), S^{(n)}(X_j)⟩``. Sums to :attr:`full`.
+    egg_ids
+        The active egg identifiers in ascending order; row/column ``k`` of
+        every matrix corresponds to ``egg_ids[k]``. Carried so consumers
+        (the localisation diagnostic, the active-set baseline matching)
+        can map matrix indices back to eggs.
+    depth
+        The truncation depth used (``len(per_level) == depth``).
+    """
+
+    full: npt.NDArray[np.float64]
+    per_level: tuple[npt.NDArray[np.float64], ...]
+    egg_ids: tuple[int, ...]
+    depth: int
+
+
+def build_kernel_matrices(
+    per_egg_paths: Mapping[int, npt.NDArray[np.floating]],
+    *,
+    depth: int = PHASE5_DEPTH,
+) -> KernelMatrices:
+    r"""Build the Phase-5 kernel matrix and per-level components for one window.
+
+    Parameters
+    ----------
+    per_egg_paths
+        Mapping ``egg_id -> path``, each path the ``(n_samples,
+        n_channels)`` per-egg lead-lag path from
+        :meth:`gcpsig.paths.window.Window.per_egg_paths`. All eggs in a
+        window share ``n_channels`` (hence a common signature length), so
+        the per-egg signatures stack into a dense ``(N, D)`` array. At
+        least two eggs are required — Phase 5 is a pairwise analysis.
+    depth
+        Truncation depth, in ``{4, 5, 6}`` (validated by
+        :func:`gcpsig.paths.signature.truncated_signature`). Defaults to
+        :data:`PHASE5_DEPTH` (= 5), the §6.7 value.
+
+    Returns
+    -------
+    KernelMatrices
+        ``full`` (``K``), ``per_level`` (``K^{(1)} … K^{(depth)}``),
+        ``egg_ids`` (ascending), and ``depth``.
+
+    Raises
+    ------
+    ValueError
+        If fewer than two eggs are supplied, or any path / depth is
+        rejected by the signature layer.
+
+    Notes
+    -----
+    ``full`` is computed from the flat truncated signature and each
+    ``per_level[n]`` from :func:`signature_levels`; they are independent
+    code paths whose agreement (``Σ_n K^{(n)} = K``) the battery asserts.
+    The eggs are ordered by ascending id so the construction is
+    deterministic and the matrices are comparable across windows that share
+    an active-egg set.
+    """
+    egg_ids = tuple(sorted(int(e) for e in per_egg_paths))
+    if len(egg_ids) < 2:
+        raise ValueError(
+            f"Phase 5 kernel matrix requires at least 2 active eggs; got {len(egg_ids)}"
+        )
+
+    # Full kernel: stack flat depth-≤L signatures and take the linear Gram.
+    flat_signatures = np.vstack([truncated_signature(per_egg_paths[egg], depth) for egg in egg_ids])
+    full = linear_gram(flat_signatures, flat_signatures)
+
+    # Per-level kernels: stack the level-n blocks (separate signature API).
+    per_egg_levels = [signature_levels(per_egg_paths[egg], depth) for egg in egg_ids]
+    per_level: list[npt.NDArray[np.float64]] = []
+    for level_index in range(depth):
+        level_block = np.vstack([levels[level_index] for levels in per_egg_levels])
+        per_level.append(linear_gram(level_block, level_block))
+
+    return KernelMatrices(
+        full=full,
+        per_level=tuple(per_level),
+        egg_ids=egg_ids,
+        depth=depth,
+    )
