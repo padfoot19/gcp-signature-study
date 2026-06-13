@@ -1,0 +1,236 @@
+r"""Pure summary statistics on a square matrix — the study-agnostic core.
+
+Three scalar summaries of an ``N × N`` matrix ``M`` plus a single entry
+point returning the triple, and one exploratory localisation diagnostic.
+These functions contain **no** event-, window-, or signature-specific
+logic and depend on **NumPy only**: ``gcpsig.network.matrix`` and
+``gcpsig.network.phase5`` build the Phase-5 egg×egg kernel matrix and
+feed it here, and Study 2's correlation-structure arm imports the same
+functions verbatim on its own matrices. Keep this module dependency-free
+so that import stays clean.
+
+The three frozen summaries (``docs/pre_registration.md`` §6.7, as pinned
+in ``docs/preregistration_design_notes.md`` 2026-06-14):
+
+- ``offdiagonal_mean(M)`` — mean of the off-diagonal entries.
+- ``spectral_radius(M)`` — largest eigenvalue modulus ``max_i |λ_i|``.
+  For the Phase-5 kernel matrix (a positive-semidefinite Gram matrix)
+  this coincides with ``λ_max``.
+- ``participation_ratio(M)`` — the **spectral** participation ratio
+  ``(tr M)² / tr(M²) = (Σ λ_i)² / Σ λ_i²``, the effective number of
+  significant eigenvalues (``1`` = one dominant mode, ``N`` = flat
+  spectrum). Computed from traces, without an eigendecomposition.
+
+``matrix_summary_triple(M)`` returns all three as a
+:class:`MatrixSummaryTriple` named tuple — the per-window feature vector
+Phase 5 stacks for the MMD.
+
+``leading_eigenvector_participation(M)`` is the **exploratory** §7.8 B1
+diagnostic (``docs/preregistration_design_notes.md`` 2026-06-14): the
+inverse participation ratio of the dominant eigenvector, ``1/IPR ∈
+[1, N]``, measuring how many *components* (eggs) carry the dominant mode
+— distinct from the spectral participation ratio, which counts *modes*.
+It is logged, never a Phase-5 primary.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.7 (the three summaries), §7.8 B1
+  (localisation reading).
+- ``docs/preregistration_design_notes.md`` 2026-06-14 (spectral-PR
+  freeze; the 1/IPR exploratory diagnostic).
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import numpy as np
+import numpy.typing as npt
+
+
+class MatrixSummaryTriple(NamedTuple):
+    """The three §6.7 summaries of a kernel matrix, in feature-vector order.
+
+    A plain ``tuple`` subclass, so ``np.asarray(triple, dtype=float)``
+    yields the length-3 feature vector ``(offdiagonal_mean,
+    spectral_radius, participation_ratio)`` Phase 5 feeds to the MMD.
+    """
+
+    offdiagonal_mean: float
+    spectral_radius: float
+    participation_ratio: float
+
+
+def _as_square_matrix(M: npt.ArrayLike, *, min_n: int = 1) -> npt.NDArray[np.float64]:
+    """Coerce ``M`` to a contiguous ``float64`` square matrix of side ``≥ min_n``."""
+    arr = np.ascontiguousarray(M, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] != arr.shape[1]:
+        raise ValueError(f"M must be a square 2-D matrix; got shape {arr.shape}")
+    if arr.shape[0] < min_n:
+        raise ValueError(f"M must have side ≥ {min_n}; got N={arr.shape[0]}")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("M must be finite (no NaN/inf)")
+    return arr
+
+
+def _is_symmetric(A: npt.NDArray[np.float64]) -> bool:
+    """Return whether ``A`` equals its transpose to floating tolerance."""
+    return bool(np.allclose(A, A.T, rtol=1e-10, atol=1e-12))
+
+
+def offdiagonal_mean(M: npt.ArrayLike) -> float:
+    r"""Mean of the off-diagonal entries of ``M``.
+
+    ``(Σ_{i ≠ j} M_ij) / (N (N − 1))``. Requires ``N ≥ 2`` (there is no
+    off-diagonal entry otherwise).
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix, ``N ≥ 2``.
+
+    Returns
+    -------
+    float
+    """
+    A = _as_square_matrix(M, min_n=2)
+    n = A.shape[0]
+    return float((A.sum() - np.trace(A)) / (n * (n - 1)))
+
+
+def spectral_radius(M: npt.ArrayLike) -> float:
+    r"""Spectral radius ``max_i |λ_i(M)|``.
+
+    For a positive-semidefinite Gram matrix (the Phase-5 kernel matrix)
+    every eigenvalue is ``≥ 0``, so this equals ``λ_max``. The general
+    ``max |λ|`` definition is used so the function is also correct on the
+    non-symmetric or indefinite matrices a downstream consumer might pass.
+
+    Symmetric ``M`` takes the real-symmetric eigenvalue path
+    (``numpy.linalg.eigvalsh``); otherwise the general
+    (``numpy.linalg.eigvals``) path is used and the modulus is taken.
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix, ``N ≥ 1``.
+
+    Returns
+    -------
+    float
+    """
+    A = _as_square_matrix(M, min_n=1)
+    if _is_symmetric(A):
+        eigenvalues = np.linalg.eigvalsh(A)
+    else:
+        eigenvalues = np.abs(np.linalg.eigvals(A))
+    return float(np.max(np.abs(eigenvalues)))
+
+
+def participation_ratio(M: npt.ArrayLike) -> float:
+    r"""Spectral participation ratio ``(tr M)² / tr(M²)``.
+
+    Equal to ``(Σ_i λ_i)² / Σ_i λ_i²`` for any diagonalisable ``M``; it
+    is the effective number of significant eigenvalues — ``1`` when one
+    eigenvalue dominates, ``N`` when the spectrum is flat. Computed
+    directly from the traces (``tr(M²) = Σ_{ij} M_ij M_ji``), so no
+    eigendecomposition is needed — cheaper and numerically steadier than
+    forming the spectrum.
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix, ``N ≥ 1``.
+
+    Returns
+    -------
+    float
+
+    Raises
+    ------
+    ValueError
+        If ``tr(M²) = 0`` (the zero matrix), where the ratio is
+        undefined.
+    """
+    A = _as_square_matrix(M, min_n=1)
+    trace = float(np.trace(A))
+    trace_sq = float(np.sum(A * A.T))  # tr(M²) = Σ_ij M_ij M_ji
+    if trace_sq == 0.0:
+        raise ValueError("participation_ratio is undefined for the zero matrix (tr(M²) = 0)")
+    return float(trace * trace / trace_sq)
+
+
+def matrix_summary_triple(M: npt.ArrayLike) -> MatrixSummaryTriple:
+    r"""Return the three §6.7 summaries of ``M`` as a feature-vector triple.
+
+    The single Phase-5 entry point: ``(offdiagonal_mean, spectral_radius,
+    participation_ratio)``. Requires ``N ≥ 2`` (inherited from
+    :func:`offdiagonal_mean`).
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix, ``N ≥ 2``.
+
+    Returns
+    -------
+    MatrixSummaryTriple
+    """
+    A = _as_square_matrix(M, min_n=2)
+    return MatrixSummaryTriple(
+        offdiagonal_mean=offdiagonal_mean(A),
+        spectral_radius=spectral_radius(A),
+        participation_ratio=participation_ratio(A),
+    )
+
+
+def leading_eigenvector_participation(M: npt.ArrayLike) -> float:
+    r"""Effective number of components on the dominant eigenvector (``1/IPR``).
+
+    **Exploratory** §7.8 B1 diagnostic (not a Phase-5 primary). For the
+    eigenvector ``v`` of the largest-modulus eigenvalue,
+
+    .. math::
+
+        \mathrm{IPR}(v) = \frac{\sum_i v_i^4}{\left(\sum_i v_i^2\right)^2},
+        \qquad \text{return } 1/\mathrm{IPR} \in [1, N].
+
+    ``1/IPR = 1`` means a single component carries the dominant mode;
+    ``1/IPR = N`` means the mode is spread evenly. Where the spectral
+    participation ratio counts dominant *modes*, this counts how many
+    *components* (eggs) load on the leading one — the global-vs-clustered
+    discriminant of §7.8 B1.
+
+    Meaningful only when the top eigenvalue is non-degenerate; under a
+    degenerate top eigenvalue the leading eigenvector is arbitrary within
+    its eigenspace and ``1/IPR`` reflects whichever basis the eigensolver
+    returns (e.g. ``1.0`` for the identity matrix). Phase 5 reports it as
+    a descriptive diagnostic alongside the spectral participation ratio,
+    not as a standalone verdict.
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix, ``N ≥ 1``.
+
+    Returns
+    -------
+    float
+
+    Raises
+    ------
+    ValueError
+        If the leading eigenvector is numerically zero.
+    """
+    A = _as_square_matrix(M, min_n=1)
+    if _is_symmetric(A):
+        eigenvalues, eigenvectors = np.linalg.eigh(A)
+        leading = eigenvectors[:, int(np.argmax(np.abs(eigenvalues)))]
+    else:
+        eigenvalues_c, eigenvectors_c = np.linalg.eig(A)
+        leading = np.real(eigenvectors_c[:, int(np.argmax(np.abs(eigenvalues_c)))])
+    sum_sq = float(np.sum(leading * leading))
+    if sum_sq == 0.0:
+        raise ValueError("leading eigenvector is numerically zero; 1/IPR undefined")
+    ipr = float(np.sum(leading**4) / (sum_sq * sum_sq))
+    return float(1.0 / ipr)

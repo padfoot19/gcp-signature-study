@@ -1,0 +1,170 @@
+"""Closed-form tests for ``gcpsig.network.statistics``.
+
+The three §6.7 summaries and the §7.8 B1 localisation diagnostic are
+validated against matrices with known spectra — identity,
+equicorrelation, and a localised rank-1 block — whose off-diagonal
+mean, spectral radius, spectral participation ratio and leading-
+eigenvector participation are available in closed form. These same
+closed forms are the oracle for Study 2's correlation-structure arm,
+which imports the identical functions.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from gcpsig.network.statistics import (
+    MatrixSummaryTriple,
+    leading_eigenvector_participation,
+    matrix_summary_triple,
+    offdiagonal_mean,
+    participation_ratio,
+    spectral_radius,
+)
+
+
+def _equicorrelation(n: int, rho: float) -> np.ndarray:
+    """``(1 − ρ)I + ρ·11ᵀ`` — eigenvalues 1+(n−1)ρ (once), 1−ρ (n−1 times)."""
+    return (1.0 - rho) * np.eye(n) + rho * np.ones((n, n))
+
+
+def _localised_block(n: int, k: int, gain: float) -> np.ndarray:
+    """``I + gain·(e eᵀ)`` with unit ``e`` supported on the first ``k`` of ``n``."""
+    e = np.zeros(n)
+    e[:k] = 1.0 / np.sqrt(k)
+    return np.eye(n) + gain * np.outer(e, e)
+
+
+# ---------------------------------------------------------------------------
+# Identity
+# ---------------------------------------------------------------------------
+
+
+class TestIdentity:
+    @pytest.mark.parametrize("n", [2, 5, 10])
+    def test_identity_summaries(self, n: int) -> None:
+        identity = np.eye(n)
+        assert offdiagonal_mean(identity) == pytest.approx(0.0)
+        assert spectral_radius(identity) == pytest.approx(1.0)
+        # All eigenvalues 1 → PR = (n·1)² / (n·1²) = n.
+        assert participation_ratio(identity) == pytest.approx(float(n))
+
+    def test_triple_matches_individual(self) -> None:
+        identity = np.eye(6)
+        triple = matrix_summary_triple(identity)
+        assert isinstance(triple, MatrixSummaryTriple)
+        assert triple.offdiagonal_mean == pytest.approx(offdiagonal_mean(identity))
+        assert triple.spectral_radius == pytest.approx(spectral_radius(identity))
+        assert triple.participation_ratio == pytest.approx(participation_ratio(identity))
+        # Usable as a length-3 feature vector.
+        assert np.asarray(triple, dtype=float).shape == (3,)
+
+
+# ---------------------------------------------------------------------------
+# Equicorrelation — one dominant mode as ρ → 1
+# ---------------------------------------------------------------------------
+
+
+class TestEquicorrelation:
+    @pytest.mark.parametrize("rho", [0.0, 0.2, 0.8, 0.99])
+    def test_closed_form_summaries(self, rho: float) -> None:
+        n = 6
+        k = _equicorrelation(n, rho)
+        lam_max = 1.0 + (n - 1) * rho
+        pr_cf = n**2 / ((1.0 + (n - 1) * rho) ** 2 + (n - 1) * (1.0 - rho) ** 2)
+        assert offdiagonal_mean(k) == pytest.approx(rho)
+        assert spectral_radius(k) == pytest.approx(lam_max)
+        assert participation_ratio(k) == pytest.approx(pr_cf)
+
+    def test_participation_ratio_collapses_to_one_dominant_mode(self) -> None:
+        # ρ → 1: λ_max → n, the rest → 0, so PR → 1 (one dominant mode).
+        pr_high = participation_ratio(_equicorrelation(6, 0.999))
+        assert pr_high == pytest.approx(1.0, abs=1e-2)
+
+    def test_leading_eigenvector_is_global(self) -> None:
+        # Top eigenvector is ones/√n (non-degenerate for ρ>0): 1/IPR = n.
+        assert leading_eigenvector_participation(_equicorrelation(6, 0.5)) == pytest.approx(6.0)
+
+
+# ---------------------------------------------------------------------------
+# Localised block — high spectral radius, low PR, few eggs on the mode
+# ---------------------------------------------------------------------------
+
+
+class TestLocalisedBlock:
+    def test_high_spectral_radius_low_participation(self) -> None:
+        n, k, gain = 6, 2, 20.0
+        matrix = _localised_block(n, k, gain)
+        # Eigenvalues: 1 + gain (once), 1 (n−1 times).
+        assert spectral_radius(matrix) == pytest.approx(1.0 + gain)
+        pr_cf = (n + gain) ** 2 / ((1.0 + gain) ** 2 + (n - 1))
+        assert participation_ratio(matrix) == pytest.approx(pr_cf)
+        assert participation_ratio(matrix) < 2.0  # one dominant mode
+
+    def test_leading_eigenvector_counts_eggs_on_the_mode(self) -> None:
+        # Dominant eigenvector is e (mass on k eggs): 1/IPR = k.
+        for k in (2, 3):
+            matrix = _localised_block(6, k, 20.0)
+            assert leading_eigenvector_participation(matrix) == pytest.approx(float(k))
+
+
+# ---------------------------------------------------------------------------
+# Cross-checks against an explicit eigendecomposition
+# ---------------------------------------------------------------------------
+
+
+class TestAgainstEigendecomposition:
+    def test_participation_ratio_matches_eigenvalue_form(self) -> None:
+        rng = np.random.default_rng(20260614)
+        b = rng.standard_normal((8, 5))
+        gram = b @ b.T  # symmetric PSD, rank 5
+        w = np.linalg.eigvalsh(gram)
+        pr_eig = (w.sum() ** 2) / (w**2).sum()
+        assert participation_ratio(gram) == pytest.approx(pr_eig)
+
+    def test_spectral_radius_matches_lambda_max_for_gram(self) -> None:
+        rng = np.random.default_rng(7)
+        b = rng.standard_normal((6, 6))
+        gram = b @ b.T
+        assert spectral_radius(gram) == pytest.approx(float(np.linalg.eigvalsh(gram)[-1]))
+
+    def test_spectral_radius_general_real_eigenvalues(self) -> None:
+        # Upper-triangular: eigenvalues are the diagonal {1, 2} → radius 2.
+        assert spectral_radius(np.array([[1.0, 4.0], [0.0, 2.0]])) == pytest.approx(2.0)
+
+    def test_spectral_radius_general_complex_eigenvalues(self) -> None:
+        # 90° rotation: eigenvalues ±i → modulus 1.
+        assert spectral_radius(np.array([[0.0, -1.0], [1.0, 0.0]])) == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+
+class TestValidation:
+    def test_non_square_rejected(self) -> None:
+        with pytest.raises(ValueError, match="square"):
+            spectral_radius(np.ones((2, 3)))
+
+    def test_offdiagonal_requires_two(self) -> None:
+        with pytest.raises(ValueError, match="side"):
+            offdiagonal_mean(np.array([[1.0]]))
+        with pytest.raises(ValueError, match="side"):
+            matrix_summary_triple(np.array([[1.0]]))
+
+    def test_participation_ratio_rejects_zero_matrix(self) -> None:
+        with pytest.raises(ValueError, match="zero matrix"):
+            participation_ratio(np.zeros((4, 4)))
+
+    def test_non_finite_rejected(self) -> None:
+        bad = np.eye(3)
+        bad[0, 0] = np.nan
+        with pytest.raises(ValueError, match="finite"):
+            spectral_radius(bad)
+
+    def test_single_element_participation_ratio_is_one(self) -> None:
+        # N=1 is allowed for PR / spectral radius (just not for off-diagonal).
+        assert participation_ratio(np.array([[3.0]])) == pytest.approx(1.0)
+        assert spectral_radius(np.array([[3.0]])) == pytest.approx(3.0)

@@ -231,6 +231,11 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 # as the supervised subpackage.
 "src/gcpsig/controls/runners/power_sweep.py" = ["N803", "N806", "N815"]
 "tests/controls/runners/test_power_sweep.py" = ["N803", "N806", "N815"]
+# Phase 5 network module operates on the egg×egg kernel matrix M (and
+# its validated array A, kernel K); §6.7's three summaries are functions
+# of a matrix M. Same uppercase-math rationale as the mmd subpackage.
+"src/gcpsig/network/**" = ["N803", "N806"]
+"tests/network/**" = ["N803", "N806"]
 
 [tool.ruff.format]
 quote-style = "double"
