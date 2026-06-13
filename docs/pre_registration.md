@@ -234,10 +234,12 @@ Enrichment test:
 For each event window and matched baseline:
 
 1. Compute pairwise truncated-signature linear-kernel values k_{ij} = ⟨S^{≤5}(Xᵢ), S^{≤5}(Xⱼ)⟩ between all egg pairs (i, j).
-2. Form the kernel matrix K and extract three summary statistics: off-diagonal mean, spectral radius, participation ratio.
+2. Form the kernel matrix K and extract three summary statistics: off-diagonal mean, spectral radius, participation ratio (the spectral participation ratio PR = (tr K)² / tr(K²)).
 3. Treat the triple as a feature vector per window.
 
-Apply the same MMD framework (B = 10,000 permutations) to the distribution of these feature vectors between event and baseline windows. Report p-values for each summary statistic individually and for the joint MMD on the triple.
+Apply the same MMD framework (B = 10,000 permutations) to the distribution of these feature vectors between event and baseline windows. Report p-values for each summary statistic individually and for the joint MMD on the triple. The joint test on the triple uses the RBF kernel (median-heuristic σ) on coordinate-standardised feature vectors as the headline, with the linear kernel reported alongside; the three per-summary tests use the linear kernel as the headline (RBF as robustness). The RBF headline for the joint — departing from §6.1's linear headline — is deliberate: Outcome 8's sign-balanced coupling can null the off-diagonal mean while still moving the spectral summaries, a distributional shift the RBF kernel captures and an L2 distance between mean triples does not.
+
+For Phase 5, the matched baselines additionally prefer an exact active-egg-set match to the event window, falling back to the §4.5 ±2 active-egg-count criterion (with its shortfall flag) when no exact-set match exists; this cancels the N-dependence of the spectral-radius and participation-ratio summaries in the event-vs-baseline contrast.
 
 These kernels use the **standard (unscaled)** signature, not φ-scaling: the pairwise inter-egg correlation enters at level 1, where the cross-term expectation is Tρ (linear in ρ), so the factorial level-weighting already matches it and φ-scaling would only amplify high-level estimation noise. The §6.8 injection verifies this directly — swept over scaling, power should *rise* for the Phase 3 network-path test but *fall* for this pairwise test.
 

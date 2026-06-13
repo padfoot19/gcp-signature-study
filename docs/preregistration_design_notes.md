@@ -83,3 +83,51 @@ Rationale for draft-stage edits to `pre_registration.md` while the protocol is i
 2. Co-located regional grid-load logging across the whole deployment (not a 2015 tail) — full-strength §6.9.9 idea.
 3. Co-located mains-frequency logging / direct frequency-excursion coupling test — full-strength §6.9.10 idea.
 These join the earlier-noted gigahertz-sampling argument; together they form the "frequency-domain EMI characterisation" rationale for GCP 3.0 instrumentation.
+
+---
+
+## 2026-06-14 — Phase 5 (§6.7): participation ratio frozen to spectral PR; leading-eigenvector localisation added as a named exploratory diagnostic
+
+**Change.** §6.7's "participation ratio" is pinned to the **spectral** participation ratio PR = (tr K)² / tr(K²) = (Σλᵢ)² / Σλᵢ² — the effective number of significant eigenvalues of the egg×egg kernel matrix (1 = one dominant mode, N = flat spectrum). Separately, the **leading-eigenvector inverse participation ratio** 1/IPR, with IPR(v) = Σᵢ vᵢ⁴ / (Σᵢ vᵢ²)² for the eigenvector v of the largest eigenvalue, is added as a **named exploratory diagnostic** (defined and logged, not a Phase-5 primary).
+
+**Rationale.** Spectral PR is the natural reading of §6.7 and matches §7.8 B1's "one dominant **mode**" (low PR + high spectral radius). But B1 invokes a second, distinct idea — "few **eggs** carrying the coordination" — which spectral PR cannot measure: it counts dominant *modes*, not how many *eggs* load on a mode. On a fixture with one rank-1 mode supported on 2 of 6 eggs, spectral PR ≈ 1.5 ("≈ one mode") while 1/IPR = 2.0 ("on 2 eggs") — different quantities. The global-vs-clustered distinction is exactly the discriminant the Study 2 correlation-structure arm depends on, so 1/IPR is defined now and inherited ready-made; it is the quantity B1's "localised coupling rather than absence of signal" reading needs.
+
+**Decision under uncertainty.** 1/IPR is held to exploratory (logged, descriptive, in the multiple-comparison ledger), *not* promoted to a Phase-5 primary summary, so the frozen triple (off-diagonal mean, spectral radius, spectral PR) is unchanged. Promotion would require an amendment.
+
+**Pre-registration clarification (proposed).** §6.7 step 2: after "participation ratio", add "(spectral participation ratio PR = (tr K)² / tr(K²))". §7.8 B1: append a sentence noting the leading-eigenvector inverse participation ratio is logged as an exploratory diagnostic of how many eggs carry the dominant mode — spectral PR registers the dominant mode, eigenvector localisation registers its spatial concentration across eggs.
+
+---
+
+## 2026-06-14 — Phase 5 (§6.7): kernel frozen to the RAW inner product, with a magnitude-domination measurement gate
+
+**Change.** The Phase-5 kernel matrix is the **raw** inner product K_ij = ⟨S^{≤5}(Xᵢ), S^{≤5}(Xⱼ)⟩, not cosine-normalised K_ij/√(K_ii K_jj). A magnitude-domination check is added as a **gate** (below), enforced and recorded in `phase5_diagnostics.md`.
+
+**Rationale.** RAW is the spec's reading (§6.7 writes the raw inner product) and is required for internal consistency: the level-decomposition's linear-coupling prediction (level-n inter-egg cross-term ∝ ρⁿ by Wick pairing) is a statement about *raw* cross-terms; cosine normalisation rescales each level non-multiplicatively and breaks the ρⁿ prediction the §6.7 exploratory decomposition rests on. The implemented per-egg path is the 4-channel time-augmented lead-lag transform (τ_lead, S_lead, τ_lag, S_lag), two of whose channels (τ) are deterministic and egg-independent; this injects a deterministic floor into K (at level 1, the off-diagonal mean is of the form 2c_τ² + 2Tρ — a deterministic τ-floor plus a cumsum cross-term ∝ Tρ). That floor is identical for event and matched-baseline windows, so it **cancels in the event-vs-baseline contrast** — RAW is safe for the MMD. (Its bias on *absolute* ρ̂ is handled in the residual statistic, which works on the event−baseline difference; see the phase5_diagnostics residual entry.)
+
+**Decision under uncertainty (the gate).** The raw diagonal ‖Sᵢ‖² varies with per-egg activity, so off-diagonal mean and spectral radius can in principle be driven by signature magnitude rather than inter-egg structure (a contrived fixture with a 34× spread in ‖Sᵢ‖² gave a raw spectral radius ~four orders of magnitude above the cosine value). Whether this is severe on *real* per-egg paths — where z-scoring equalises per-second variance and the spread comes mainly from dropout — is a measurement, made on the faithful per-egg-path fixture in the validation battery: the diagonal-norm spread across eggs and the alignment between the leading eigenvector's egg loadings and per-egg signature norm are logged. **If the dominant mode is explained by norm rather than coupling, Phase 5 stops and reports for a pre-registration clarification — it does not switch to cosine unilaterally**, since that would silently change the level-decomposition's meaning.
+
+**Pre-registration clarification (proposed).** None. RAW is already §6.7's literal reading; this entry records the freeze and the gate. Any switch away from RAW would be an amendment triggered by the gate.
+
+---
+
+## 2026-06-14 — Phase 5 (§6.7): joint triple test headlined on the RBF kernel (deliberate asymmetry with Test A's linear headline)
+
+**Change.** The four Phase-5 p-values are pinned as: **p_joint** (MMD on the 3-vector triple) headlined on the **RBF kernel** (median-heuristic σ), linear reported alongside; **p_offdiag, p_specrad, p_PR** (the per-summary tests) headlined on the **linear kernel**, RBF as robustness companion. All operate on the **coordinate-standardised** triple (standardisation computed on the pooled event+baseline sample, hence permutation-invariant). The three per-summary p-values are the **descriptive decomposition** of the joint verdict — which aspect of K moves — not co-primaries; the joint MMD is the primary Phase-5 verdict.
+
+**Rationale.** This deliberately departs from §6.1's linear headline, and the asymmetry is the point. Test A's linear headline lives on the φ-weighted signature of the *aggregate* path, where a consistent-direction mean displacement is the target. The Phase-5 joint lives on a 3-vector whose entire reason to exist is **Outcome 8** — sign-balanced or spatially-structured coupling where the off-diagonal *mean* cancels in the scalar aggregate while spectral radius and participation ratio still move. A linear MMD² on the triple is an L2 distance between mean triples, weakest in precisely that regime (mean cancels, spectrum does not). The RBF kernel on the standardised triple is sensitive to the full distributional shift, not just the mean shift, so it is the better-matched headline *for this object*. The per-summary tests retain the linear headline because each scalar summary's alternative under coupling is a directional shift (off-diagonal mean ↑, spectral radius ↑, PR ↓), for which the linear/mean-shift kernel is the natural, most powerful choice; MMD² is direction-agnostic, so the sign is read off the observed means descriptively.
+
+**Decision under uncertainty.** Coordinate standardisation is required because the three summaries are on incommensurable scales (a single global median-heuristic σ on raw units would be dominated by spectral radius); it is computed on the pooled sample so it does not break permutation validity, consistent with the existing median-heuristic invariance argument in `mmd/kernels.py`.
+
+**Pre-registration clarification (proposed).** §6.7, MMD paragraph: append that the joint test on the triple uses the RBF kernel (median-heuristic σ) on coordinate-standardised feature vectors as headline, with the linear kernel reported alongside, while the three per-summary tests use the linear kernel (RBF as robustness); and that the RBF headline for the joint — departing from §6.1's linear headline — is deliberate, because Outcome 8's sign-balanced coupling can null the off-diagonal mean while moving the spectral summaries, a distributional shift the RBF kernel captures and a mean-triple L2 distance does not.
+
+---
+
+## 2026-06-14 — Phase 5 (§6.7 / §4.5): matched baselines prefer an exact active-egg-set match
+
+**Change.** For Phase 5 specifically, each event's matched baselines are drawn preferring baselines whose **active-egg set equals the event's**, falling back to §4.5's "active-egg count within ±2" criterion (with the existing §4.5 fewer-than-10-matches sensitivity flag) when the archive cannot supply an exact-set match. The event-vs-baseline distributions of N and of active-set Jaccard overlap are logged as a diagnostic.
+
+**Rationale.** Spectral radius and participation ratio scale with N (e.g. equicorrelation λ_max = 1 + (N−1)ρ; PR ∈ [1, N]), so the event-vs-baseline contrast is only clean if the N-distributions coincide. §4.5's per-event ±2 count-matching, with each event's N represented ~10× in its baseline pool, already makes the **pooled** event and baseline N-marginals coincide up to ±2 — so the marginal N-dependence largely cancels by construction. Requiring the exact active-egg *set* removes the residual ±2 wobble and, more importantly, makes the kernel matrices index-comparable egg-for-egg, so λ_max and PR compare like with like. This is a refinement of §4.5's matching tailored to Phase 5's spectral statistics; it does not relax §4.5 (the exact-set pool is a subset of the ±2 pool) and inherits its sensitivity-flag fallback.
+
+**Decision under uncertainty.** Exact-set matching can shrink the available baseline pool below N_baseline = 10; the existing §4.5 shortfall rule (use the maximum available, flag the event in the sensitivity stratum) governs that case unchanged. The fallback to ±2 count-matching is recorded per event so the proportion of events on the tightened vs the fallback criterion is auditable.
+
+**Pre-registration clarification (proposed).** §6.7 (or as a §4.5 Phase-5 note): for Phase 5, matched baselines are drawn preferring an exact active-egg-set match to the event window; where the archive cannot supply one, the §4.5 ±2 active-egg-count criterion applies, with the §4.5 shortfall flag — cancelling the N-dependence of the spectral-radius and participation-ratio summaries in the event-vs-baseline contrast.
