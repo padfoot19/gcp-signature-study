@@ -311,3 +311,73 @@ verdict of record. The lock-in audit step (above) must:
 This is one of the easiest mistakes for a future self to make once
 the archive returns and the same runner name happens to "still
 pass." Calling it out here so the audit catches it.
+
+---
+
+## 2026-06-14 — Cross-egg injection generators (§6.8 (ii), (iii), (iv)) for the Phase 5 battery
+
+### Scope of this commit
+
+The 2026-06-01 amendment (item 3) replaced §6.8's single marginal-mean-shift
+injection with four generators run through the full Phase 3–5 pipeline. Three
+of them did not exist: `controls/synthetic.py` shipped only `MeanShiftGenerator`
+(generator (i)) and the two XOR-ablation generators (`MarginalBiasGenerator`,
+`TemporalCorrelationGenerator`). This commit adds the missing three as a
+stand-alone `controls/synthetic.py` addition with their own structure-recovery
+tests, ahead of the Phase 5 implementation that consumes them:
+
+- `InterEggCorrelationGenerator(rho)` — generator (ii), the relational effect.
+- `VarianceInflationGenerator(variance_scale)` — generator (iii), non-relational.
+- `SharedVolatilityGenerator(sigma_log_sd)` — generator (iv), nonlinear coupling.
+
+They are general cross-egg generators, not Phase-5-specific: the φ/effect-size
+recalibration (amendment item 4, still owed — see below) and any future power
+work consume the same objects, so they live in `controls/synthetic.py` beside
+the existing four rather than buried in the Phase 5 runner.
+
+### Construction and the (ii)/(iii)/(iv) contrast
+
+All three are Gaussian, match the null marginal (mean 100, variance 50), and
+emit unclipped `float32` — the same conventions and rationale as
+`TemporalCorrelationGenerator` (the discrete marginal shape is not load-bearing
+for the level-2 structure the controls exercise; clipping would bias the
+marginal). What distinguishes them is exactly the inter-egg structure Phase 5
+must resolve:
+
+- **(ii) inter-egg correlation.** Per second, `z_i = √ρ·g + √(1−ρ)·ε_i` with a
+  common factor `g` shared across eggs. Every egg pair has contemporaneous
+  correlation ρ; no temporal correlation; per-egg variance stays 50 for any ρ.
+  The equicorrelation matrix `(1−ρ)I + ρ·11ᵀ` is PSD for ρ ∈ [0, 1) and any egg
+  count, so the construction is always valid. → Phase 5 must REJECT (Outcome 1).
+- **(iii) individual-egg variance inflation.** `z_i = √s·ε_i` with independent
+  `ε_i`. Variance lifts to `50·s` on the diagonal; inter-egg correlation is 0.
+  → Phase 5 must be NULL (Outcome 6). The (ii)-vs-(iii) separation at matched
+  network variance is the Outcome-1-vs-6 discrimination §6.8 requires.
+- **(iv) nonlinear shared volatility.** `z_i = σ(t)·ε_i` with a common
+  log-normal `σ(t)² = exp(η − ω²/2)`, `η ~ N(0, ω²)`, independent `ε_i`. Centred
+  so E[σ²] = 1 (variance stays 50). Linear correlation `Cov(z_i, z_j) = 0`;
+  squared correlation `Cov(z_i², z_j²) = Var(σ²) = exp(ω²) − 1 > 0`. → the §6.7
+  exploratory decomposition must read this as level-1-null / level-2-present. A
+  per-second i.i.d. σ(t) suffices because Phase 5's contemporaneous kernel needs
+  only that the volatility be shared across eggs at each second, not persistent
+  in time.
+
+### Structure-recovery tests
+
+Each generator is tested on its defining claim, not just smoke-tested:
+(ii) the off-diagonal correlation recovers ρ across ρ ∈ {0, 0.2, 0.5, 0.8} and
+the lag-1 autocorrelation is null; (iii) the per-egg variance equals `50·s`
+across s ∈ {1, 2, 4} while the off-diagonal correlation is null; (iv) the linear
+inter-egg correlation is null while the squared correlation is positive and
+matches the analytic `(e^{ω²} − 1)/(3e^{ω²} − 1)`, collapsing to zero at ω = 0.
+Plus the standard shape/dtype/determinism/default-seed/validation tests. Sample
+sizes (10⁵–2×10⁵ seconds) put the tolerances many σ from the truth under the
+fixed seed, so the tests are not flaky.
+
+### Still owed (carried, not fixed here)
+
+`power_sweep` (§9.1 / §9.2 / §6.8.3) still calibrates the φ-scaling and
+effect-size threshold on `MeanShiftGenerator` (generator (i)); amendment item 4
+re-targets both to generator (ii) at the GCP-scale effect (ρ ≈ 1/3 σ). That is a
+pre-registration-conformance fix to the Phase 3/6 calibration runner, out of
+scope for this Phase-5 chunk and logged here so it is not lost.

@@ -27,10 +27,13 @@ from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
+    InterEggCorrelationGenerator,
     MarginalBiasGenerator,
     MeanShiftGenerator,
     PseudoArchiveEmitter,
+    SharedVolatilityGenerator,
     TemporalCorrelationGenerator,
+    VarianceInflationGenerator,
 )
 
 
@@ -215,6 +218,159 @@ class TestTemporalCorrelationGenerator:
         a = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
         b = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
         np.testing.assert_array_equal(a, b)
+
+
+# ---------------------------------------------------------------------------
+# Cross-egg / nonlinear injection generators (§6.8 (ii), (iii), (iv))
+# ---------------------------------------------------------------------------
+
+
+def _mean_offdiag_corr(x: np.ndarray) -> float:
+    """Mean off-diagonal Pearson correlation across egg columns."""
+    c = np.corrcoef(x, rowvar=False)
+    n = c.shape[0]
+    return float((c.sum() - np.trace(c)) / (n * (n - 1)))
+
+
+class TestInterEggCorrelationGenerator:
+    def test_shape_and_dtype(self) -> None:
+        x = InterEggCorrelationGenerator(rho=0.3).generate(500, 4, seed=1)
+        assert x.shape == (500, 4)
+        assert x.dtype == np.float32
+
+    @pytest.mark.parametrize("rho", [0.0, 0.2, 0.5, 0.8])
+    def test_pairwise_correlation_recovered(self, rho: float) -> None:
+        x = InterEggCorrelationGenerator(rho=rho).generate(100_000, 6, seed=42).astype(np.float64)
+        # Off-diagonal correlations share the common factor, so the mean
+        # estimate's SE ~ (1-rho^2)/sqrt(n) <= 0.0032; 0.02 is a wide margin.
+        assert abs(_mean_offdiag_corr(x) - rho) < 0.02
+
+    def test_marginal_moments_match_null(self) -> None:
+        x = InterEggCorrelationGenerator(rho=0.5).generate(100_000, 6, seed=7).astype(np.float64)
+        assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.1
+        # Per-egg variance is 50 regardless of rho (rho + (1-rho) = 1 in z-units).
+        assert abs(x.var(axis=0).mean() - TRIAL_THEORETICAL_VARIANCE) < 1.0
+
+    def test_no_temporal_correlation(self) -> None:
+        x = InterEggCorrelationGenerator(rho=0.5).generate(20_000, 5, seed=3).astype(np.float64)
+        assert abs(_lag1_autocorr(x)) < 0.04
+
+    def test_rho_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="rho"):
+            InterEggCorrelationGenerator(rho=1.0)
+        with pytest.raises(ValueError, match="rho"):
+            InterEggCorrelationGenerator(rho=-0.1)
+
+    def test_reproducibility_and_default_seed(self) -> None:
+        a = InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=5)
+        b = InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=5)
+        np.testing.assert_array_equal(a, b)
+        c = InterEggCorrelationGenerator(rho=0.4).generate(50, 2)
+        d = InterEggCorrelationGenerator(rho=0.4).generate(50, 2, seed=RNG_SEED)
+        np.testing.assert_array_equal(c, d)
+        assert not np.array_equal(
+            InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=5),
+            InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=6),
+        )
+
+    def test_invalid_shape_raises(self) -> None:
+        with pytest.raises(ValueError, match="n_seconds"):
+            InterEggCorrelationGenerator(rho=0.3).generate(0, 2)
+
+
+class TestVarianceInflationGenerator:
+    def test_shape_and_dtype(self) -> None:
+        x = VarianceInflationGenerator(variance_scale=2.0).generate(500, 4, seed=1)
+        assert x.shape == (500, 4)
+        assert x.dtype == np.float32
+
+    @pytest.mark.parametrize("scale", [1.0, 2.0, 4.0])
+    def test_diagonal_variance_lift_offdiagonal_null(self, scale: float) -> None:
+        x = (
+            VarianceInflationGenerator(variance_scale=scale)
+            .generate(100_000, 6, seed=42)
+            .astype(np.float64)
+        )
+        expected_var = TRIAL_THEORETICAL_VARIANCE * scale
+        assert abs(x.var(axis=0).mean() - expected_var) < 0.03 * expected_var
+        # The variance lift carries no inter-egg structure.
+        assert abs(_mean_offdiag_corr(x)) < 0.02
+        assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.2
+
+    def test_scale_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="variance_scale"):
+            VarianceInflationGenerator(variance_scale=0.0)
+        with pytest.raises(ValueError, match="variance_scale"):
+            VarianceInflationGenerator(variance_scale=-1.0)
+
+    def test_reproducibility_and_default_seed(self) -> None:
+        a = VarianceInflationGenerator(variance_scale=3.0).generate(100, 3, seed=5)
+        b = VarianceInflationGenerator(variance_scale=3.0).generate(100, 3, seed=5)
+        np.testing.assert_array_equal(a, b)
+        c = VarianceInflationGenerator(variance_scale=3.0).generate(50, 2)
+        d = VarianceInflationGenerator(variance_scale=3.0).generate(50, 2, seed=RNG_SEED)
+        np.testing.assert_array_equal(c, d)
+
+    def test_invalid_shape_raises(self) -> None:
+        with pytest.raises(ValueError, match="n_eggs"):
+            VarianceInflationGenerator(variance_scale=2.0).generate(10, 0)
+
+
+class TestSharedVolatilityGenerator:
+    def test_shape_and_dtype(self) -> None:
+        x = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(500, 4, seed=1)
+        assert x.shape == (500, 4)
+        assert x.dtype == np.float32
+
+    def test_zero_linear_correlation_positive_squared_correlation(self) -> None:
+        omega = 0.6
+        x = (
+            SharedVolatilityGenerator(sigma_log_sd=omega)
+            .generate(200_000, 6, seed=42)
+            .astype(np.float64)
+        )
+        # Linear inter-egg correlation is zero by construction.
+        assert abs(_mean_offdiag_corr(x)) < 0.02
+        # Squared (variance) correlation is positive and co-moving:
+        #   Corr(z_i^2, z_j^2) = (e^{ω²} - 1) / (3 e^{ω²} - 1).
+        sq_corr = _mean_offdiag_corr((x - TRIAL_THEORETICAL_MEAN) ** 2)
+        expected = (math.exp(omega**2) - 1.0) / (3.0 * math.exp(omega**2) - 1.0)
+        assert sq_corr > 0.05
+        assert abs(sq_corr - expected) < 0.04
+
+    def test_marginal_moments_match_null(self) -> None:
+        x = (
+            SharedVolatilityGenerator(sigma_log_sd=0.6)
+            .generate(200_000, 6, seed=7)
+            .astype(np.float64)
+        )
+        assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.2
+        assert abs(x.var(axis=0).mean() - TRIAL_THEORETICAL_VARIANCE) < 1.5
+
+    def test_zero_dispersion_has_no_coupling(self) -> None:
+        x = (
+            SharedVolatilityGenerator(sigma_log_sd=0.0)
+            .generate(200_000, 6, seed=9)
+            .astype(np.float64)
+        )
+        assert abs(_mean_offdiag_corr(x)) < 0.02
+        assert abs(_mean_offdiag_corr((x - TRIAL_THEORETICAL_MEAN) ** 2)) < 0.02
+
+    def test_sigma_log_sd_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="sigma_log_sd"):
+            SharedVolatilityGenerator(sigma_log_sd=-0.1)
+
+    def test_reproducibility_and_default_seed(self) -> None:
+        a = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(100, 3, seed=5)
+        b = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(100, 3, seed=5)
+        np.testing.assert_array_equal(a, b)
+        c = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(50, 2)
+        d = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(50, 2, seed=RNG_SEED)
+        np.testing.assert_array_equal(c, d)
+
+    def test_invalid_shape_raises(self) -> None:
+        with pytest.raises(ValueError, match="n_seconds"):
+            SharedVolatilityGenerator(sigma_log_sd=0.5).generate(0, 2)
 
 
 # ---------------------------------------------------------------------------

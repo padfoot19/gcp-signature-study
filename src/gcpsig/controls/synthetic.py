@@ -344,6 +344,214 @@ class TemporalCorrelationGenerator:
         return sums.astype(np.float32, copy=False)
 
 
+@dataclass(frozen=True)
+class InterEggCorrelationGenerator:
+    """Equicorrelated eggs: contemporaneous pairwise correlation ρ, null marginals.
+
+    Substrate of the **synthetic-injection** generator (ii) in §6.8 — the
+    inter-egg correlation the GCP reports (Bancel–Nelson 2008). At each
+    second the eggs share a common Gaussian factor, giving every egg pair
+    the same contemporaneous correlation ρ while preserving the null
+    marginal (mean 100, variance 50) and introducing **no temporal
+    correlation**. This is the *relational* effect Phase 5 must reject on
+    (Outcome 1 territory), and the level-2 off-diagonal effect §6.8 (ii)
+    calibrates the φ-kernel and effect-size threshold against.
+
+    Parameters
+    ----------
+    rho
+        Contemporaneous pairwise correlation between every egg pair, in
+        ``[0, 1)``. ``rho = 0`` reduces to independent eggs with the null
+        marginal; ``rho → 1`` drives all eggs to a single common signal.
+        The equicorrelation matrix ``(1−ρ)I + ρ·11ᵀ`` is positive
+        semidefinite for all ``ρ ∈ [0, 1)`` and any egg count, so the
+        common-factor construction below is always valid.
+
+    Notes
+    -----
+    Construction
+    ------------
+    For each second ``t`` independently, with a common factor
+    ``g(t) ~ N(0, 1)`` shared across eggs and idiosyncratic
+    ``ε_i(t) ~ N(0, 1)`` independent across eggs:
+
+        z_i(t) = √ρ · g(t) + √(1−ρ) · ε_i(t)
+        X_i(t) = 100 + √50 · z_i(t)
+
+    ``z_i(t)`` has unit variance and ``Corr(z_i, z_j) = ρ`` for ``i ≠ j``;
+    ``X_i(t)`` therefore matches the first two moments of Binomial(200, 0.5)
+    (mean 100, variance 50) exactly while carrying contemporaneous inter-egg
+    correlation ρ and no lag structure.
+
+    A Gaussian (rather than discrete correlated-Binomial) construction is
+    used for the same reason as ``TemporalCorrelationGenerator``: it is the
+    simplest construction with the target moments and an exactly controlled
+    ρ, and the marginal's discrete shape is not load-bearing for the
+    level-2 inter-egg structure the control exercises. ``X_t`` is stored as
+    ``float32`` and is *not* clipped to ``[0, 200]`` — clipping would bias
+    the marginal and perturb the controlled correlation.
+    """
+
+    rho: float
+
+    def __post_init__(self) -> None:
+        """Reject ``rho`` outside ``[0, 1)``."""
+        if not 0.0 <= self.rho < 1.0:
+            raise ValueError(f"rho must lie in [0, 1); got {self.rho}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` equicorrelated Gaussian trial sums."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        common = rng.standard_normal((n_seconds, 1))
+        idiosyncratic = rng.standard_normal((n_seconds, n_eggs))
+        z = math.sqrt(self.rho) * common + math.sqrt(1.0 - self.rho) * idiosyncratic
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class VarianceInflationGenerator:
+    """Independent eggs with inflated per-egg variance, zero inter-egg correlation.
+
+    Substrate of the **synthetic-injection** generator (iii) in §6.8 — the
+    *non-relational* counterpart to ``InterEggCorrelationGenerator``. Every
+    egg's variance is scaled by the same factor, but the eggs are mutually
+    independent, so the network variance rises with **no inter-egg
+    structure**. This is the effect Phase 5 must read as **null** (Outcome 6
+    territory: aggregate deviation without coordination); the (ii)-vs-(iii)
+    separation is the Outcome-1-vs-6 discrimination §6.8 requires Phase 5 to
+    demonstrate.
+
+    Parameters
+    ----------
+    variance_scale
+        Multiplicative factor on the per-egg trial-sum variance, ``> 0``.
+        ``variance_scale = 1`` reduces to the independent null (variance 50);
+        ``variance_scale > 1`` inflates each egg's variance to
+        ``50 · variance_scale`` while leaving the mean at 100 and every
+        inter-egg correlation at 0.
+
+    Notes
+    -----
+    Construction
+    ------------
+    For independent ``ε_i(t) ~ N(0, 1)``:
+
+        z_i(t) = √(variance_scale) · ε_i(t)
+        X_i(t) = 100 + √50 · z_i(t)
+
+    so ``Var(X_i) = 50 · variance_scale`` and ``Corr(X_i, X_j) = 0`` for
+    ``i ≠ j``. "Individual-egg" (§6.8 (iii)) is realised as full
+    independence across eggs: the variance lift sits on the diagonal of the
+    inter-egg covariance and contributes nothing off-diagonal. Gaussian
+    construction and the no-clip / ``float32`` conventions match the other
+    moment-targeted generators.
+    """
+
+    variance_scale: float
+
+    def __post_init__(self) -> None:
+        """Reject a non-positive ``variance_scale``."""
+        if not self.variance_scale > 0.0:
+            raise ValueError(f"variance_scale must be positive; got {self.variance_scale}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` independent variance-inflated trial sums."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        z = math.sqrt(self.variance_scale) * rng.standard_normal((n_seconds, n_eggs))
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return sums.astype(np.float32, copy=False)
+
+
+@dataclass(frozen=True)
+class SharedVolatilityGenerator:
+    """Nonlinear shared-volatility coupling: zero linear correlation, co-moving variances.
+
+    Substrate of the **synthetic-injection** generator (iv) in §6.8 — a
+    common time-varying volatility σ(t) shared across all eggs driving
+    independent innovations. Linear inter-egg correlation is **zero**
+    (Cov(z_i, z_j) = 0), but the eggs' instantaneous variances co-move
+    (Cov(z_i², z_j²) > 0). This is the purely nonlinear coupling §6.7's
+    exploratory level decomposition must surface as **level-1-null /
+    level-2-present**, and the (iv) generator §6.8 uses to calibrate that
+    decomposition.
+
+    Parameters
+    ----------
+    sigma_log_sd
+        Standard deviation ω of the log-volatility, ``≥ 0``. ``ω = 0``
+        reduces to the independent null (σ ≡ 1, variance 50); ``ω > 0``
+        makes the shared variance fluctuate, with ``Var(σ²) = exp(ω²) − 1``
+        controlling the strength of the nonlinear (squared-correlation)
+        coupling.
+
+    Notes
+    -----
+    Construction
+    ------------
+    The common log-normal volatility is centred so the marginal variance
+    stays at the null value. For each second ``t``, with
+    ``η(t) ~ N(0, ω²)`` shared across eggs and independent
+    ``ε_i(t) ~ N(0, 1)``:
+
+        σ(t)² = exp(η(t) − ω²/2)          (so E[σ²] = 1)
+        z_i(t) = σ(t) · ε_i(t)
+        X_i(t) = 100 + √50 · z_i(t)
+
+    Then ``Var(z_i) = E[σ²] = 1`` (so ``Var(X_i) = 50``, mean 100),
+    ``Cov(z_i, z_j) = E[σ²]·E[ε_i]·E[ε_j] = 0`` for ``i ≠ j`` (zero linear
+    correlation), and ``Cov(z_i², z_j²) = E[σ⁴] − 1 = Var(σ²) =
+    exp(ω²) − 1 > 0`` (co-moving variances). This is the canonical
+    stochastic-volatility separation of linear from nonlinear dependence;
+    a per-second i.i.d. σ(t) suffices because Phase 5's contemporaneous
+    pairwise kernel needs only that the volatility be *shared across eggs at
+    each second*, not temporally persistent. Gaussian / no-clip / ``float32``
+    conventions as above.
+    """
+
+    sigma_log_sd: float
+
+    def __post_init__(self) -> None:
+        """Reject a negative ``sigma_log_sd``."""
+        if not self.sigma_log_sd >= 0.0:
+            raise ValueError(f"sigma_log_sd must be non-negative; got {self.sigma_log_sd}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` shared-volatility trial sums."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        omega = self.sigma_log_sd
+        if omega > 0.0:
+            eta = rng.normal(0.0, omega, size=(n_seconds, 1))
+        else:
+            eta = np.zeros((n_seconds, 1), dtype=np.float64)
+        sigma = np.exp(0.5 * (eta - 0.5 * omega * omega))  # σ(t), shared across eggs
+        innovations = rng.standard_normal((n_seconds, n_eggs))
+        z = sigma * innovations
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return sums.astype(np.float32, copy=False)
+
+
 # ---------------------------------------------------------------------------
 # Pseudo-archive emitter
 # ---------------------------------------------------------------------------
