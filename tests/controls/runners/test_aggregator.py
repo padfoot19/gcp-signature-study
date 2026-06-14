@@ -273,15 +273,18 @@ class TestAllPass:
         # No REFUSAL or BLOCKING entries when calibration passes.
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # WARNING entries are expected even on a clean run because
-        # outcomes 1 / 7 / 8 are Phase-5 / post-hoc dependent and
-        # always demoted today. (Outcome 6 transitioned out of the
-        # unreachable set when Phase 4 became library-complete on
-        # 2026-05-16 — see docs/phase4_diagnostics.md chunk-6 follow-up.)
+        # WARNING entries are expected even on a clean run: outcomes
+        # 7 / 9 / 10 are not-yet-implementable (post-hoc Phase 6, §6.9
+        # battery), and outcomes 1 / 6 / 8 are reachable but owe a Phase-5
+        # calibration control (§6.8.1/§6.8.2 run Test A only) — six warnings.
         warnings = _warnings(verdict)
-        assert len(warnings) == 3
-        for outcome in (1, 7, 8):
-            assert any(f"outcome {outcome}" in w for w in warnings)
+        assert len(warnings) == 6
+        for outcome in (7, 9, 10):  # not-yet-implementable
+            assert any(f"outcome {outcome}" in w and "demoted" in w for w in warnings)
+        for outcome in (1, 6, 8):  # reachable but owe a Phase-5 calibration control
+            assert any(
+                f"outcome {outcome}" in w and "Phase-5 calibration control" in w for w in warnings
+            )
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
         assert verdict.temporal_consistency_passed
@@ -305,11 +308,11 @@ class TestAllPass:
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # Outcomes 1 / 7 / 8 require Phase 5 or the post-hoc
-        # instrumental-confound infrastructure — not yet built. Outcome
-        # 6 was in this set until Phase 4 went library-complete on
-        # 2026-05-16; see docs/phase4_diagnostics.md chunk-6 follow-up.
-        for outcome in (1, 7, 8):
+        # Outcomes 7 / 9 / 10 need infrastructure not yet built (7: post-hoc
+        # Phase 6 instrumental diagnostics; 9 / 10: the §6.9 battery). Outcomes
+        # 1 / 6 / 8 left this set on 2026-06-14 when Phase 5 went library-
+        # complete (reachable now, but owing a Phase-5 calibration control).
+        for outcome in (7, 9, 10):
             assert outcome in verdict.unreachable_outcomes
             assert outcome not in verdict.reachable_outcomes
             assert any(
@@ -320,49 +323,44 @@ class TestAllPass:
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # Outcome 6 is included from 2026-05-16: Phase 4 is
-        # library-complete and Outcome 6 (Event-independent anomaly
-        # structure) depends only on Phase 4. No §6.8 control gate
-        # demotes Outcome 6, so it stays reachable on the standard
-        # clean-calibration fixture.
-        for outcome in (2, 3, 4, 5, 6):
+        # On the clean fixture every implemented outcome is reachable: all
+        # twelve §7.4 outcomes except the not-yet-implementable 7 / 9 / 10.
+        # Outcomes 1 / 6 / 8 are reachable here too — they owe a Phase-5
+        # calibration control (a separate WARNING) but that does not move them
+        # out of reachable_outcomes.
+        for outcome in (1, 2, 3, 4, 5, 6, 8, 11, 12):
             assert verdict.reachable_outcomes.get(outcome) is True
             assert outcome not in verdict.unreachable_outcomes
 
-    def test_outcome_6_not_in_unimplementable_set(self) -> None:
-        """Outcome 6 transitioned out of ``_NOT_YET_IMPLEMENTABLE_OUTCOMES``
-        when Phase 4 went library-complete (2026-05-16).
+    def test_not_yet_implementable_and_owed_constants(self) -> None:
+        """Pin the post-amendment outcome-infrastructure constants.
 
-        Direct constant check — pins the substantive change of the
-        2026-05-16 follow-up cleanup. Outcomes 1 / 7 / 8 remain
-        until Phase 5 / post-hoc diagnostics land.
+        Phase 5 went library-complete on 2026-06-14: outcomes 1 / 6 / 8
+        left ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` and are tracked as a Phase-5
+        *calibration* debt in ``_OUTCOMES_OWED_PHASE5_CONTROL``. What remains
+        unimplementable is 7 (post-hoc Phase 6) and 9 / 10 (the §6.9 battery).
         """
-        from gcpsig.controls.runners.aggregator import _NOT_YET_IMPLEMENTABLE_OUTCOMES
+        from gcpsig.controls.runners.aggregator import (
+            _NOT_YET_IMPLEMENTABLE_OUTCOMES,
+            _OUTCOMES_OWED_PHASE5_CONTROL,
+        )
 
-        assert 6 not in _NOT_YET_IMPLEMENTABLE_OUTCOMES
-        # Outcome 1 lost its Phase 4 reason on the same date; only
-        # Phase 5 remains. Pin the reason list shape.
-        assert _NOT_YET_IMPLEMENTABLE_OUTCOMES[1] == [
-            "Phase 5 (network correlation) not yet implemented"
-        ]
-        # Outcomes 7 and 8 unchanged.
-        assert 7 in _NOT_YET_IMPLEMENTABLE_OUTCOMES
-        assert 8 in _NOT_YET_IMPLEMENTABLE_OUTCOMES
+        assert set(_NOT_YET_IMPLEMENTABLE_OUTCOMES) == {7, 9, 10}
+        assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset({1, 6, 8})
+        # The two sets are disjoint: an outcome is either unimplementable or
+        # implemented-but-owing-a-control, never both.
+        assert _OUTCOMES_OWED_PHASE5_CONTROL.isdisjoint(_NOT_YET_IMPLEMENTABLE_OUTCOMES)
 
-    def test_outcome_6_reachable_with_phase4_enriched_verdict(
+    def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Behavioural complement to ``test_outcome_6_not_in_unimplementable_set``.
+        """Adding a Phase-4 enriched verdict does not demote Outcome 5.
 
-        Adds a synthetic Phase 4 verdict with
-        ``verdict_zone="enriched"`` to the standard verdict directory
-        and asserts the aggregator does not flag Outcome 6 as
-        unreachable. The aggregator's reachability logic does not
-        actually consult the Phase 4 verdict's zone for Outcome 6's
-        reachability (no ``_OUTCOMES_DEPENDING_ON`` gate demotes
-        Outcome 6); this test confirms the absence of any hidden
-        coupling — adding a successful Phase 4 verdict produces no
-        Outcome-6 demotion path.
+        Outcome 5 (Event-independent anomaly structure) is the Phase-4
+        outcome under the amended §7.4. No ``_OUTCOMES_DEPENDING_ON`` gate
+        demotes it (it is not a Phase-3-rejection outcome), so adding a
+        successful Phase 4 verdict to the clean fixture leaves it reachable —
+        confirming the absence of any hidden coupling.
         """
         # Build a minimal Phase 4 envelope inline (mirrors the
         # chunk-6 test helper without coupling to its module).
@@ -404,8 +402,8 @@ class TestAllPass:
         _write(verdict_dir / "phase4_anomaly_scan.json", phase4_envelope)
 
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert 6 not in verdict.unreachable_outcomes
-        assert verdict.reachable_outcomes.get(6) is True
+        assert 5 not in verdict.unreachable_outcomes
+        assert verdict.reachable_outcomes.get(5) is True
 
 
 # ---------------------------------------------------------------------------
@@ -628,28 +626,35 @@ class TestBlockingGates:
 
 
 class TestPassThroughGates:
-    def test_xor_failure_demotes_only_outcome_4(self, verdict_dir: Path, config_path: Path) -> None:
+    def test_xor_failure_demotes_level_interpretation_outcomes(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         # The XOR ablation is a *pass-through* gate — lock-in is still
-        # permitted, but outcome 4 (the XOR-compatible interpretation)
-        # becomes unreachable.
+        # permitted, but the §7.6 level-interpretation outcomes 4 (level-2
+        # dominant) and 12 (level-1 dominant) become unreachable.
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        assert 4 in verdict.unreachable_outcomes
-        assert any(XOR_ABLATION_CONTROL_ID in reason for reason in verdict.unreachable_outcomes[4])
-        # The demotion surfaces as a WARNING in lock_in_failure_reasons.
-        assert any("outcome 4" in w and XOR_ABLATION_CONTROL_ID in w for w in _warnings(verdict))
-        # Outcomes 2, 3, 5 must remain reachable: §6.8.4 only demotes
-        # outcome 4 per the spec.
+        for outcome in (4, 12):
+            assert outcome in verdict.unreachable_outcomes
+            assert any(
+                XOR_ABLATION_CONTROL_ID in reason
+                for reason in verdict.unreachable_outcomes[outcome]
+            )
+            assert any(
+                f"outcome {outcome}" in w and XOR_ABLATION_CONTROL_ID in w
+                for w in _warnings(verdict)
+            )
+        # Outcomes 2, 3, 5 remain reachable: §6.8.4 demotes only 4 and 12.
         for outcome in (2, 3, 5):
             assert verdict.reachable_outcomes.get(outcome) is True
 
-    def test_synthetic_injection_failure_demotes_4_and_5(
+    def test_synthetic_injection_failure_demotes_detection_outcomes(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         _write(
@@ -662,13 +667,12 @@ class TestPassThroughGates:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         # synthetic_injection_passed=False does NOT block lock-in.
         assert verdict.lock_in_permitted
-        # Per spec: §6.8.3 failure demotes outcomes 1, 4, 5. 1 is
-        # already Phase-N preempted, so among implementable outcomes
-        # we expect 4 and 5 to be unreachable, 2 and 3 reachable.
-        assert 4 in verdict.unreachable_outcomes
-        assert 5 in verdict.unreachable_outcomes
-        assert verdict.reachable_outcomes.get(2) is True
-        assert verdict.reachable_outcomes.get(3) is True
+        # §6.8.3 failure demotes the positive-detection outcomes 1, 4, 6.
+        for outcome in (1, 4, 6):
+            assert outcome in verdict.unreachable_outcomes
+        # Outcomes not gated by the power sweep stay reachable.
+        for outcome in (2, 3, 5):
+            assert verdict.reachable_outcomes.get(outcome) is True
 
     def test_pseudorandom_failure_demotes_rejection_side_outcomes(
         self, verdict_dir: Path, config_path: Path
@@ -683,11 +687,13 @@ class TestPassThroughGates:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         # §6.8.1 failure does not block lock-in.
         assert verdict.lock_in_permitted
-        # Per spec: §6.8.1 demotes outcomes 1, 3, 4, 5, 7. Among
-        # implementable: 3, 4, 5 unreachable; 2 (Full null) reachable.
-        for outcome in (3, 4, 5):
+        # §6.8.1 demotes the Phase-3 rejection-side outcomes 1, 3, 4, 6, 7, 12
+        # (7 is also not-yet-implementable). Outcomes 2 (Full null) and 5
+        # (Event-independent anomaly) are not rejection-side and stay reachable.
+        for outcome in (1, 3, 4, 6, 12):
             assert outcome in verdict.unreachable_outcomes
         assert verdict.reachable_outcomes.get(2) is True
+        assert verdict.reachable_outcomes.get(5) is True
 
 
 # ---------------------------------------------------------------------------
@@ -696,11 +702,11 @@ class TestPassThroughGates:
 
 
 class TestAllCalibrationFail:
-    def test_every_implementable_outcome_demoted(
+    def test_all_gates_fail_demotes_rejection_side(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         # Fail every pass-through gate; keep the blocking gates passing
-        # so lock-in is still permitted (just with no reachable outcomes).
+        # so lock-in is still permitted (rejection-side outcomes demoted).
         _write(
             verdict_dir / "pseudorandom.json",
             _envelope(
@@ -734,16 +740,16 @@ class TestAllCalibrationFail:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         # Lock-in is still permitted: pass-through gates don't block.
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
-        # Outcomes 3, 4, 5 are the rejection-side implementable outcomes
-        # and are demoted by §6.8.1 / §6.8.2 / §6.8.3 / §6.8.4 failure.
-        for outcome in (3, 4, 5):
+        # The union of the four gates' demotion sets is the Phase-3
+        # rejection-side {1, 3, 4, 6, 12} (plus 7, already not-yet-
+        # implementable); all unreachable when every gate fails.
+        for outcome in (1, 3, 4, 6, 12):
             assert outcome in verdict.unreachable_outcomes
-        # Outcome 2 (Full null) survives because the §6.8.1 / §6.8.2
-        # demotion table covers rejection-side claims only — the null
-        # claim is interpreted differently per the spec rationale
-        # ("Test A Type-I calibration uncertain — demotes outcomes that
-        # depend on rejection-side claims from Test A").
-        assert verdict.reachable_outcomes.get(2) is True
+        # Outcomes the gates do not cover survive: 2 (Full null), 5
+        # (Event-independent anomaly), 8 (Phase-5-only), 11 (Insufficient
+        # resolution) — none is a Phase-3 rejection-side claim.
+        for outcome in (2, 5, 8, 11):
+            assert verdict.reachable_outcomes.get(outcome) is True
 
 
 # ---------------------------------------------------------------------------

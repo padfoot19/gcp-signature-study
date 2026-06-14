@@ -69,15 +69,17 @@ outcome WARNING entries the operator must reckon with.
    are demoted to unreachable with a human-readable reason.
 
 Outcome reachability follows the named-outcome table in
-``docs/pre_registration.md`` §7.4. Outcomes whose preconditions
-involve Phase 5 (or post-hoc diagnostics infrastructure) are flagged
-as **not yet implementable** rather than failing the audit:
-outcomes 1 / 7 / 8 are unreachable today because the analyses they
-depend on are still to land; outcomes 2 / 3 / 4 / 5 / 6 are evaluated
-against the gates above. Phase 4 became library-complete in chunks
-5b and 6 (2026-05-15 / 2026-05-16), at which point outcome 6 —
-which depends only on Phase 4 — transitioned out of the unreachable
-set; see ``docs/phase4_diagnostics.md`` chunk-6 follow-up.
+``docs/pre_registration.md`` §7.4 (the amended twelve-outcome list).
+Outcomes whose analysis infrastructure is not yet built are flagged as
+**not yet implementable** rather than failing the audit: outcomes
+7 / 9 / 10 are unreachable today (7 needs the post-hoc Phase 6
+instrumental diagnostics; 9 / 10 need the §6.9 alternative-mechanism
+battery). Phase 4 became library-complete in chunks 5b and 6
+(2026-05-15 / 2026-05-16) and Phase 5 on 2026-06-14, at which point
+outcomes 1 / 6 / 8 — which depend on a Phase-5 verdict — left the
+unreachable set; their Phase-5 *calibration* debt (§6.8.1 / §6.8.2 do
+not yet run through Phase 5) is tracked in
+:data:`_OUTCOMES_OWED_PHASE5_CONTROL` and surfaced as a ``WARNING:``.
 
 References
 ----------
@@ -177,11 +179,15 @@ _OUTCOME_NAMES: Final[dict[int, str]] = {
     1: "Strong confirmation",
     2: "Full null",
     3: "Fragile signal",
-    4: "Signal in higher-order structure (XOR-compatible)",
-    5: "Experimenter-selection isolated",
-    6: "Event-independent anomaly structure",
-    7: "Individual-path signal without inter-egg coordination",
-    8: "Apparent signal traced to instrumental confounds",
+    4: "Localised to correlation, not mean",
+    5: "Event-independent anomaly structure",
+    6: "Aggregate deviation without coordination",
+    7: "Apparent signal traced to instrumental confounds",
+    8: "Structured correlation invisible to the aggregate",
+    9: "Apparent signal explained by sociological-electromagnetic coupling",
+    10: "Apparent signal explained by archive-handling artefact",
+    11: "Insufficient resolution",
+    12: "Directional shift surviving XOR",
 }
 
 #: Canonical control-id strings used elsewhere in this module. Re-exported
@@ -245,16 +251,30 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
 #: entries are removed and these outcomes become evaluable through the
 #: normal gate logic.
 _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
-    # 2026-05-16: Outcome 6 (Event-independent anomaly structure)
-    # transitioned out of this set when Phase 4 became library-
-    # complete (chunks 5b and 6); see
-    # ``docs/phase4_diagnostics.md`` chunk-6 follow-up. Outcome 1
-    # remains because it still depends on Phase 5; its reason list
-    # lost the Phase 4 line on the same date.
-    1: ["Phase 5 (network correlation) not yet implemented"],
-    7: ["Phase 5 (network correlation) not yet implemented"],
-    8: ["Post-hoc Phase 6 instrumental-confound diagnostics not yet implemented"],
+    # 2026-06-14: Phase 5 (network correlation) became library-complete, so
+    # outcomes 1, 6 and 8 — which depend on a Phase-5 verdict — left this set
+    # and are now reachable. Their Phase-5 *calibration* debt (§6.8.1/§6.8.2
+    # do not yet run through Phase 5) is tracked in
+    # _OUTCOMES_OWED_PHASE5_CONTROL, not here. What remains depends on
+    # infrastructure still to land:
+    7: ["Post-hoc Phase 6 instrumental-confound diagnostics not yet implemented"],
+    9: ["§6.9 alternative-mechanism battery (sociological-EM signature) not yet implemented"],
+    10: ["§6.9 alternative-mechanism battery (archive-handling, §6.9.4) not yet implemented"],
 }
+
+
+#: Outcomes that are reachable (their analysis is implemented) but whose
+#: Phase-5 side has no pre-registered calibration control yet. §6.8.1
+#: (pseudorandom) and §6.8.2 (shuffled-event) currently run Test A only, so the
+#: Phase-5 confirmation (outcome 1), the Phase-5 null (outcome 6) and the
+#: Phase-5 rejection (outcome 8) rest on the synthetic battery — a development
+#: fixture — not a pre-registered control. Extending §6.8.1/§6.8.2 through
+#: Phase 5 (after which the Phase-5 side of these joins the
+#: pseudorandom/shuffled demotion sets) is a separate chunk, the Phase-5
+#: analogue of the §6.8 control work. Held as an explicit, machine-visible debt
+#: so a reachable outcome here is not mistaken for fully calibrated. See
+#: ``docs/phase5_diagnostics.md``.
+_OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset({1, 6, 8})
 
 
 #: Outcomes whose preconditions per §7.4 require each calibration
@@ -264,19 +284,28 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
 #: the dependency lists below; once those phases land, they slot in
 #: here without restructuring the table.
 _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
-    # Per spec: §6.8.1 failure (Type-I calibration uncertain) demotes
-    # outcomes that rely on Test A *rejection* claims.
-    PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 5, 7}),
-    # Per spec: §6.8.2 failure (matching procedure may introduce
-    # spurious signal) demotes the same rejection-side outcomes.
-    SHUFFLED_EVENT_CONTROL_ID: frozenset({1, 3, 4, 5, 7}),
-    # Per spec: §6.8.3 failure (Test A power may be inadequate)
-    # demotes the positive-detection outcomes.
-    POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 5}),
-    # Per spec: §6.8.4 failure (level-decomposition interpretation
-    # invalid) specifically demotes the XOR-compatible outcome that
-    # §7.6 licenses.
-    XOR_ABLATION_CONTROL_ID: frozenset({4}),
+    # Re-derived from the amended §7.4 (the pre-amendment sets referenced the
+    # since-removed experimenter outcome and the old numbering — see
+    # ``docs/phase5_diagnostics.md`` 2026-06-14).
+    #
+    # §6.8.1 failure (Type-I calibration uncertain) demotes outcomes that rest
+    # on a Phase-3 supervised *rejection*: 1 (network reject), 3 (supervised
+    # reject), 4 (level-2 reject), 6 (network reject), 7 (network reject),
+    # 12 (network reject). Outcome 8's rejection is Phase-5, not Phase-3 — its
+    # calibration debt is in _OUTCOMES_OWED_PHASE5_CONTROL, not here.
+    PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
+    # §6.8.2 failure (matching may introduce spurious signal) demotes the same
+    # Phase-3 rejection-side set.
+    SHUFFLED_EVENT_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
+    # §6.8.3 failure (Test A power inadequate) demotes the positive-detection
+    # outcomes. NB the committed power_sweep still calibrates on generator (i)
+    # rather than (ii) per amendment item 4 (a logged conformance gap fixed in
+    # the §9.1/§9.2 chunk), so this gate currently rests on a stale injection.
+    POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 6}),
+    # §6.8.4 failure (level-decomposition §7.6 interpretation invalid) demotes
+    # the two level-interpretation outcomes: 4 (level-2 dominant) and 12
+    # (level-1 dominant).
+    XOR_ABLATION_CONTROL_ID: frozenset({4, 12}),
 }
 
 
@@ -425,6 +454,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
 
     reachable, unreachable = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
+    findings.extend(_warning_entries_for_owed_phase5_control(reachable))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -662,7 +692,7 @@ def _evaluate_outcome_reachability(
     reachable: dict[int, bool] = {}
     unreachable: dict[int, list[str]] = {}
 
-    for outcome in range(1, 9):
+    for outcome in range(1, 13):
         if outcome in _NOT_YET_IMPLEMENTABLE_OUTCOMES:
             unreachable[outcome] = list(_NOT_YET_IMPLEMENTABLE_OUTCOMES[outcome])
             continue
@@ -797,4 +827,31 @@ def _warning_entries_for_demoted_outcomes(
         name = _OUTCOME_NAMES.get(outcome, "unknown")
         joined = "; ".join(reasons)
         entries.append(f"{SEVERITY_WARNING}: outcome {outcome} ({name}) demoted — {joined}")
+    return entries
+
+
+def _warning_entries_for_owed_phase5_control(
+    reachable: Mapping[int, bool],
+) -> list[str]:
+    """One ``WARNING:`` per reachable outcome whose Phase-5 control is still owed.
+
+    Outcomes 1, 6 and 8 are reachable now that Phase 5 is implemented, but their
+    Phase-5 side (the inter-egg confirmation in 1, the Phase-5 null in 6, the
+    Phase-5 rejection in 8) has not been run through a Phase-5 pseudorandom or
+    shuffled-event control — §6.8.1 / §6.8.2 calibrate Test A only. Surfacing
+    this keeps an outcome that *looks* validated from being treated as fully
+    calibrated; the debt closes when those controls are extended through Phase 5
+    (a separate chunk). Informational only — like the not-yet-implementable
+    warnings, it does not block lock-in.
+    """
+    entries: list[str] = []
+    for outcome in sorted(_OUTCOMES_OWED_PHASE5_CONTROL):
+        if reachable.get(outcome):
+            name = _OUTCOME_NAMES.get(outcome, "unknown")
+            entries.append(
+                f"{SEVERITY_WARNING}: outcome {outcome} ({name}) reachable, but its "
+                "Phase-5 calibration control is not yet implemented — §6.8.1/§6.8.2 run "
+                "Test A only, so its Phase-5 side rests on the synthetic battery, not a "
+                "pre-registered pseudorandom/shuffled-event control"
+            )
     return entries
