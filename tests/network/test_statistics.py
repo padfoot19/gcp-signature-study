@@ -16,6 +16,7 @@ import pytest
 
 from gcpsig.network.statistics import (
     MatrixSummaryTriple,
+    cosine_normalise,
     leading_eigenvector_participation,
     matrix_summary_triple,
     offdiagonal_mean,
@@ -168,3 +169,39 @@ class TestValidation:
         # N=1 is allowed for PR / spectral radius (just not for off-diagonal).
         assert participation_ratio(np.array([[3.0]])) == pytest.approx(1.0)
         assert spectral_radius(np.array([[3.0]])) == pytest.approx(3.0)
+
+
+# ---------------------------------------------------------------------------
+# cosine_normalise
+# ---------------------------------------------------------------------------
+
+
+class TestCosineNormalise:
+    def test_unit_diagonal_and_bounded(self) -> None:
+        rng = np.random.default_rng(3)
+        b = rng.standard_normal((6, 4))
+        b[0] *= 10.0  # one high-magnitude row
+        c = cosine_normalise(b @ b.T)
+        np.testing.assert_allclose(np.diag(c), 1.0, atol=1e-12)
+        np.testing.assert_allclose(c, c.T, atol=1e-12)
+        assert float(np.abs(c).max()) <= 1.0 + 1e-9  # correlations in [-1, 1]
+
+    def test_identity_is_fixed_point(self) -> None:
+        np.testing.assert_allclose(cosine_normalise(np.eye(5)), np.eye(5), atol=1e-12)
+
+    def test_equicorrelation_recovered_under_diagonal_rescaling(self) -> None:
+        # m = D C D (a covariance with correlation C) cosine-normalises back to C.
+        n, rho = 5, 0.4
+        corr = (1.0 - rho) * np.eye(n) + rho * np.ones((n, n))
+        scale = np.diag([1.0, 2.0, 3.0, 4.0, 5.0])
+        m = scale @ corr @ scale
+        np.testing.assert_allclose(cosine_normalise(m), corr, atol=1e-10)
+
+    def test_preserves_psd(self) -> None:
+        rng = np.random.default_rng(5)
+        b = rng.standard_normal((5, 7))
+        assert float(np.linalg.eigvalsh(cosine_normalise(b @ b.T)).min()) >= -1e-9
+
+    def test_non_positive_diagonal_rejected(self) -> None:
+        with pytest.raises(ValueError, match="positive diagonal"):
+            cosine_normalise(np.array([[0.0, 0.1], [0.1, 1.0]]))

@@ -78,6 +78,42 @@ def _is_symmetric(A: npt.NDArray[np.float64]) -> bool:
     return bool(np.allclose(A, A.T, rtol=1e-10, atol=1e-12))
 
 
+def cosine_normalise(M: npt.ArrayLike) -> npt.NDArray[np.float64]:
+    r"""Cosine-normalise a square matrix: ``D_ij = M_ij / √(M_ii M_jj)``.
+
+    Maps a Gram/covariance-like matrix to a correlation-like matrix with a
+    unit diagonal, dividing out per-row magnitude. For a positive-semidefinite
+    ``M`` (a Gram matrix) the result is PSD with unit diagonal — a correlation
+    matrix. Phase 5 uses it for the primary kernel ``C⁽¹⁾`` (cosine of the
+    level-1 signature Gram) and the exploratory second-moment matrix ``D⁽²⁾``;
+    it is a pure matrix operation with no Phase-5 specifics, so Study 2's
+    correlation-structure arm can reuse it.
+
+    Parameters
+    ----------
+    M
+        Square ``N × N`` matrix with strictly positive diagonal (true of a
+        Gram matrix of non-degenerate vectors), ``N ≥ 1``.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(N, N)``
+        The cosine-normalised matrix; a fresh array (``M`` is not mutated).
+
+    Raises
+    ------
+    ValueError
+        If any diagonal entry is non-positive (the normalisation is undefined).
+    """
+    A = _as_square_matrix(M, min_n=1)
+    diagonal = np.diag(A)
+    if np.any(diagonal <= 0.0):
+        raise ValueError("cosine_normalise requires strictly positive diagonal entries")
+    inv_sqrt = 1.0 / np.sqrt(diagonal)
+    out: npt.NDArray[np.float64] = A * np.outer(inv_sqrt, inv_sqrt)
+    return out
+
+
 def offdiagonal_mean(M: npt.ArrayLike) -> float:
     r"""Mean of the off-diagonal entries of ``M``.
 
