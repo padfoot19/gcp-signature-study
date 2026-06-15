@@ -80,6 +80,11 @@ dependencies = [
     "beautifulsoup4 >= 4.12",   # GCP Hypothesis Registry HTML scraping
     "requests >= 2.31",         # GCP archive bulk download (Phase 1)
 
+    # Geospatial — §6.9.2 population-density raster I/O (GPW v4 GeoTIFF read +
+    # per-egg 100 km extraction). Pipeline-relevant: the formal amendment entry
+    # rides with the pending §6.9.2 amendment chunk.
+    "rasterio >= 1.3",
+
     # Statistical learning utilities (Test C, RBF kernel, CV)
     "scikit-learn >= 1.3",
 
@@ -287,6 +292,7 @@ module = [
     "tqdm.*",
     "bs4.*",
     "yaml.*",
+    "rasterio.*",
 ]
 ignore_missing_imports = true
 
