@@ -75,6 +75,66 @@ class TestKSVerdictOnConstructedPValues:
 
 
 # ---------------------------------------------------------------------------
+# Phase-5 arm of the K-S verdict (constructed p-value vectors)
+# ---------------------------------------------------------------------------
+
+
+class TestPhase5Arm:
+    @staticmethod
+    def _uniform(n: int = 200) -> np.ndarray:
+        return np.linspace(1.0 / (n + 1), n / (n + 1), n)
+
+    def test_absent_phase5_arm_records_not_run(self) -> None:
+        # Direct construction without the Phase-5 streams: the arm is "not run",
+        # phase5_passed is the conservative False, arrays empty, K-S nan.
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._uniform(),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+        )
+        assert result.phase5_passed is False
+        assert result.phase5_joint_p_values.shape == (0,)
+        assert result.phase5_d2_p_values.shape == (0,)
+        assert np.isnan(result.phase5_joint_ks_p_value)
+        assert result.criterion["phase5"]["ran"] is False
+
+    def test_both_streams_uniform_phase5_passes(self) -> None:
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._uniform(),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            phase5_joint_p_values=self._uniform(),
+            phase5_d2_p_values=self._uniform(),
+        )
+        assert result.phase5_passed is True
+        assert result.phase5_joint_ks_p_value > 0.05
+        assert result.phase5_d2_ks_p_value > 0.05
+        assert result.criterion["phase5"]["ran"] is True
+
+    def test_one_stream_clustered_phase5_fails(self) -> None:
+        # A non-null joint stream (clustered near 0.5) trips phase5_passed even
+        # when D⁽²⁾ is uniform — the Phase-5 control requires *both* null.
+        rng = np.random.default_rng(0)
+        clustered = np.clip(rng.normal(loc=0.5, scale=0.03, size=200), 0.0, 1.0)
+        result = _ks_verdict(
+            control_id=SHUFFLED_EVENT_CONTROL_ID,
+            p_values=self._uniform(),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            phase5_joint_p_values=clustered,
+            phase5_d2_p_values=self._uniform(),
+        )
+        assert result.phase5_passed is False
+        assert result.phase5_joint_ks_p_value < 0.05
+        assert result.phase5_d2_ks_p_value > 0.05
+
+
+# ---------------------------------------------------------------------------
 # Required-kwarg behaviour
 # ---------------------------------------------------------------------------
 
@@ -136,6 +196,12 @@ class TestPseudorandomEndToEnd:
         # The fraction of p-values below 0.05 should sit near 0.05 (SE ≈ 0.03 at n=50).
         frac = result.criterion["summary"]["fraction_below_0.05"]
         assert frac <= 0.20
+        # The Phase-5 arm ran and recorded both streams.
+        assert result.phase5_joint_p_values.shape == (50,)
+        assert result.phase5_d2_p_values.shape == (50,)
+        assert isinstance(result.phase5_passed, bool)
+        assert result.criterion["phase5"]["ran"] is True
+        assert 0.0 <= result.phase5_joint_ks_p_value <= 1.0
 
 
 @pytest.mark.slow
@@ -282,6 +348,10 @@ class TestVerdictJSON:
         assert "ks_statistic" in loaded["result"]
         assert "ks_p_value" in loaded["result"]
         assert "passed" in loaded["result"]
+        # Phase-5 arm fields serialise (the toy was built without the arm,
+        # so phase5_passed is False and the streams are empty lists).
+        assert loaded["result"]["phase5_passed"] is False
+        assert loaded["result"]["phase5_joint_p_values"] == []
 
     def test_overwrite_refusal(self, tmp_path: Path) -> None:
         path = tmp_path / "u.json"

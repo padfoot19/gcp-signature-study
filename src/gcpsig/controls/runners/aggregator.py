@@ -125,11 +125,12 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
     DEFAULT_C_GRID,
-    DEFAULT_DELTA_GRID,
+    DEFAULT_INJECTION,
+    DEFAULT_MAGNITUDE_GRID,
     DEFAULT_MONOTONIC_TOLERANCE,
     DEFAULT_N_EGGS_PER_WINDOW,
-    DEFAULT_SELECTION_DELTA_SIGMA,
-    DEFAULT_TARGET_DELTA_SIGMA,
+    DEFAULT_SELECTION_MAGNITUDE,
+    DEFAULT_TARGET_MAGNITUDE,
     DEFAULT_TARGET_POWER,
 )
 from gcpsig.controls.runners.uniformity import (
@@ -216,13 +217,14 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "max_lag_seconds": int(DEFAULT_MAX_LAG_SECONDS),
     },
     POWER_SWEEP_CONTROL_ID: {
+        "injection": str(DEFAULT_INJECTION),
         "c_grid": [float(c) for c in DEFAULT_C_GRID],
-        "delta_grid": sorted(float(d) for d in DEFAULT_DELTA_GRID),
+        "magnitude_grid": sorted(float(d) for d in DEFAULT_MAGNITUDE_GRID),
         "alpha_type_i": float(DEFAULT_ALPHA_TYPE_I),
         "alpha_rejection": float(DEFAULT_ALPHA_REJECTION),
-        "selection_delta_sigma": float(DEFAULT_SELECTION_DELTA_SIGMA),
+        "selection_magnitude": float(DEFAULT_SELECTION_MAGNITUDE),
         "target_power": float(DEFAULT_TARGET_POWER),
-        "target_delta_sigma": float(DEFAULT_TARGET_DELTA_SIGMA),
+        "target_magnitude": float(DEFAULT_TARGET_MAGNITUDE),
         "monotonic_tolerance": float(DEFAULT_MONOTONIC_TOLERANCE),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
     },
@@ -253,28 +255,42 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
 _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # 2026-06-14: Phase 5 (network correlation) became library-complete, so
     # outcomes 1, 6 and 8 — which depend on a Phase-5 verdict — left this set
-    # and are now reachable. Their Phase-5 *calibration* debt (§6.8.1/§6.8.2
-    # do not yet run through Phase 5) is tracked in
-    # _OUTCOMES_OWED_PHASE5_CONTROL, not here. What remains depends on
-    # infrastructure still to land:
+    # and are now reachable. 2026-06-15: §6.8.1/§6.8.2 were extended through
+    # Phase 5 and §6.8.3 retargeted to generator (ii), so their Phase-5
+    # *null-side* calibration debt is closed (see _OUTCOMES_DEPENDING_ON's
+    # ".phase5" keys); outcome 8's residual *positive-detection* gap is tracked
+    # in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL, not here. What remains depends
+    # on infrastructure still to land:
     7: ["Post-hoc Phase 6 instrumental-confound diagnostics not yet implemented"],
     9: ["§6.9 alternative-mechanism battery (sociological-EM signature) not yet implemented"],
     10: ["§6.9 alternative-mechanism battery (archive-handling, §6.9.4) not yet implemented"],
 }
 
 
-#: Outcomes that are reachable (their analysis is implemented) but whose
-#: Phase-5 side has no pre-registered calibration control yet. §6.8.1
-#: (pseudorandom) and §6.8.2 (shuffled-event) currently run Test A only, so the
-#: Phase-5 confirmation (outcome 1), the Phase-5 null (outcome 6) and the
-#: Phase-5 rejection (outcome 8) rest on the synthetic battery — a development
-#: fixture — not a pre-registered control. Extending §6.8.1/§6.8.2 through
-#: Phase 5 (after which the Phase-5 side of these joins the
-#: pseudorandom/shuffled demotion sets) is a separate chunk, the Phase-5
-#: analogue of the §6.8 control work. Held as an explicit, machine-visible debt
-#: so a reachable outcome here is not mistaken for fully calibrated. See
+#: Outcomes reachable but owed a Phase-5 *null-side* calibration control.
+#: 2026-06-15: closed. §6.8.1 (pseudorandom) and §6.8.2 (shuffled-event) now run
+#: a Phase-5 arm (the §6.8 control *constructions* — null substrate / shuffled
+#: labels — pushed through the C⁽¹⁾ primary and D⁽²⁾, asserted null), so the
+#: Phase-5 Type-I / matching-validity of outcomes 1, 6 and 8 is gated by the
+#: ".phase5" keys in :data:`_OUTCOMES_DEPENDING_ON`. Kept (empty) so the closed
+#: debt is documented and pinned by a test. See ``docs/phase5_diagnostics.md``.
+_OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset()
+
+
+#: Outcomes reachable and null-side-calibrated, but with **no pre-registered
+#: positive-detection (power) control** for their Phase-5 rejection. Outcome 8
+#: ("structured correlation invisible to the aggregate") is the case: its
+#: discriminating content is sign-balanced / spatially-structured / nonlinear
+#: coupling that cancels in the scalar aggregate, which **no §6.8 generator
+#: injects** — the retargeted §6.8.3 generator (ii) is uniform linear
+#: correlation the aggregate would also catch, so it powers the Phase-5 primary
+#: (outcomes 1, 6) but not 8's distinguishing alternative. Held as an explicit,
+#: machine-visible gap (surfaced as a WARNING) so a reachable, null-calibrated
+#: outcome 8 is not mistaken for *fully* gated: its rejection has Type-I and
+#: matching controls but no power control. Closing it needs a structured/
+#: nonlinear-invisible-to-aggregate injector (a future §6.8/§9 chunk). See
 #: ``docs/phase5_diagnostics.md``.
-_OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset({1, 6, 8})
+_OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset({8})
 
 
 #: Outcomes whose preconditions per §7.4 require each calibration
@@ -286,22 +302,33 @@ _OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset({1, 6, 8})
 _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # Re-derived from the amended §7.4 (the pre-amendment sets referenced the
     # since-removed experimenter outcome and the old numbering — see
-    # ``docs/phase5_diagnostics.md`` 2026-06-14).
+    # ``docs/phase5_diagnostics.md`` 2026-06-14). The ".phase5" keys are the
+    # 2026-06-15 control-battery completion (this chunk).
     #
     # §6.8.1 failure (Type-I calibration uncertain) demotes outcomes that rest
     # on a Phase-3 supervised *rejection*: 1 (network reject), 3 (supervised
     # reject), 4 (level-2 reject), 6 (network reject), 7 (network reject),
-    # 12 (network reject). Outcome 8's rejection is Phase-5, not Phase-3 — its
-    # calibration debt is in _OUTCOMES_OWED_PHASE5_CONTROL, not here.
+    # 12 (network reject).
     PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
+    # §6.8.1 Phase-5 arm (the null substrate through the C⁽¹⁾ primary + D⁽²⁾,
+    # asserted null) calibrates the Type-I of the *Phase-5* rejection side:
+    # 1 (inter-egg confirmation), 6 (Phase-5 null), 8 (Phase-5-only rejection —
+    # this is where 8's null-side control finally lives).
+    PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 6, 8}),
     # §6.8.2 failure (matching may introduce spurious signal) demotes the same
-    # Phase-3 rejection-side set.
+    # Phase-3 rejection-side set; its Phase-5 arm the same Phase-5 set.
     SHUFFLED_EVENT_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
-    # §6.8.3 failure (Test A power inadequate) demotes the positive-detection
-    # outcomes. NB the committed power_sweep still calibrates on generator (i)
-    # rather than (ii) per amendment item 4 (a logged conformance gap fixed in
-    # the §9.1/§9.2 chunk), so this gate currently rests on a stale injection.
+    SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 6, 8}),
+    # §6.8.3 failure (Phase-3 network-path power inadequate) demotes the
+    # positive-detection outcomes. Retargeted to generator (ii) per amendment
+    # item 4 (2026-06-15), so this now rests on the correct level-2 injection.
     POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 6}),
+    # §6.8.3 Phase-5 arm (generator (ii) through the C⁽¹⁾ primary) is the
+    # positive-detection gate for the Phase-5 primary: 1 and 6. NOT 8 — (ii) is
+    # uniform linear coupling the aggregate also catches, so it does not
+    # exercise 8's structured/nonlinear-invisible-to-aggregate content; that
+    # gap is in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.
+    POWER_SWEEP_CONTROL_ID + ".phase5": frozenset({1, 6}),
     # §6.8.4 failure (level-decomposition §7.6 interpretation invalid) demotes
     # the two level-interpretation outcomes: 4 (level-2 dominant) and 12
     # (level-1 dominant).
@@ -455,6 +482,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     reachable, unreachable = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
+    findings.extend(_warning_entries_for_missing_phase5_power_control(reachable))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -721,20 +749,41 @@ def _collect_pass_through_failures(
 
     for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
         envelope = verdicts.get(control_id)
+        phase5_key = control_id + ".phase5"
         if envelope is None:
             failures[control_id] = f"{control_id} verdict missing"
-        elif not bool(envelope["result"].get("passed")):
+            failures[phase5_key] = f"{control_id} verdict missing"
+            continue
+        ks_result = envelope["result"]
+        if not bool(ks_result.get("passed")):
             failures[control_id] = f"{control_id} failed (passed=False)"
+        # The Phase-5 arm gate. ``phase5_passed`` is absent on a pre-extension
+        # verdict; treat absence as not-yet-run so the Phase-5 outcomes stay
+        # demoted rather than silently passing on a missing arm.
+        if not bool(ks_result.get("phase5_passed")):
+            failures[phase5_key] = (
+                f"{control_id} phase5_passed=False (Phase-5 C⁽¹⁾/D⁽²⁾ "
+                "uniformity arm absent or not null)"
+            )
 
     power_sweep_envelope = verdicts.get(POWER_SWEEP_CONTROL_ID)
     syn_key = POWER_SWEEP_CONTROL_ID + ".synthetic_injection"
+    phase5_inj_key = POWER_SWEEP_CONTROL_ID + ".phase5"
     if power_sweep_envelope is None:
         failures[syn_key] = f"{POWER_SWEEP_CONTROL_ID} verdict missing"
-    elif not bool(power_sweep_envelope["result"].get("synthetic_injection_passed")):
-        failures[syn_key] = (
-            f"{POWER_SWEEP_CONTROL_ID} synthetic_injection_passed=False "
-            "(§6.8.3 power criterion not met)"
-        )
+        failures[phase5_inj_key] = f"{POWER_SWEEP_CONTROL_ID} verdict missing"
+    else:
+        ps_result = power_sweep_envelope["result"]
+        if not bool(ps_result.get("synthetic_injection_passed")):
+            failures[syn_key] = (
+                f"{POWER_SWEEP_CONTROL_ID} synthetic_injection_passed=False "
+                "(§6.8.3 Phase-3 power criterion not met)"
+            )
+        if not bool(ps_result.get("phase5_injection_passed")):
+            failures[phase5_inj_key] = (
+                f"{POWER_SWEEP_CONTROL_ID} phase5_injection_passed=False "
+                "(§6.8.3 Phase-5 C⁽¹⁾ power criterion not met)"
+            )
 
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)
     if xor_envelope is None:
@@ -833,16 +882,13 @@ def _warning_entries_for_demoted_outcomes(
 def _warning_entries_for_owed_phase5_control(
     reachable: Mapping[int, bool],
 ) -> list[str]:
-    """One ``WARNING:`` per reachable outcome whose Phase-5 control is still owed.
+    """One ``WARNING:`` per reachable outcome whose Phase-5 *null-side* control is owed.
 
-    Outcomes 1, 6 and 8 are reachable now that Phase 5 is implemented, but their
-    Phase-5 side (the inter-egg confirmation in 1, the Phase-5 null in 6, the
-    Phase-5 rejection in 8) has not been run through a Phase-5 pseudorandom or
-    shuffled-event control — §6.8.1 / §6.8.2 calibrate Test A only. Surfacing
-    this keeps an outcome that *looks* validated from being treated as fully
-    calibrated; the debt closes when those controls are extended through Phase 5
-    (a separate chunk). Informational only — like the not-yet-implementable
-    warnings, it does not block lock-in.
+    2026-06-15: closed — :data:`_OUTCOMES_OWED_PHASE5_CONTROL` is now empty
+    (§6.8.1/§6.8.2 gained Phase-5 arms; see the ".phase5" gate keys), so this
+    emits nothing. Retained as a no-op guard so the closed debt is documented
+    and a regression that re-introduced the gap would resurface here.
+    Informational only — does not block lock-in.
     """
     entries: list[str] = []
     for outcome in sorted(_OUTCOMES_OWED_PHASE5_CONTROL):
@@ -850,8 +896,35 @@ def _warning_entries_for_owed_phase5_control(
             name = _OUTCOME_NAMES.get(outcome, "unknown")
             entries.append(
                 f"{SEVERITY_WARNING}: outcome {outcome} ({name}) reachable, but its "
-                "Phase-5 calibration control is not yet implemented — §6.8.1/§6.8.2 run "
-                "Test A only, so its Phase-5 side rests on the synthetic battery, not a "
-                "pre-registered pseudorandom/shuffled-event control"
+                "Phase-5 null-side calibration control is not yet implemented"
+            )
+    return entries
+
+
+def _warning_entries_for_missing_phase5_power_control(
+    reachable: Mapping[int, bool],
+) -> list[str]:
+    """One ``WARNING:`` per reachable outcome lacking a Phase-5 *power* control.
+
+    Outcome 8 ("structured correlation invisible to the aggregate") is
+    null-side-calibrated (the §6.8.1/§6.8.2 ".phase5" arms gate its Type-I and
+    matching validity) but has **no positive-detection control**: no §6.8
+    generator injects the sign-balanced / nonlinear coupling that cancels in the
+    aggregate, so the retargeted §6.8.3 generator (ii) — uniform linear
+    correlation — powers the Phase-5 primary (1, 6) without exercising 8's
+    distinguishing alternative. Surfacing this keeps a reachable, null-calibrated
+    outcome 8 from being mistaken for *fully* gated. Informational only — like
+    the not-yet-implementable warnings, it does not block lock-in.
+    """
+    entries: list[str] = []
+    for outcome in sorted(_OUTCOMES_MISSING_PHASE5_POWER_CONTROL):
+        if reachable.get(outcome):
+            name = _OUTCOME_NAMES.get(outcome, "unknown")
+            entries.append(
+                f"{SEVERITY_WARNING}: outcome {outcome} ({name}) reachable and "
+                "null-side-calibrated, but has no pre-registered Phase-5 "
+                "positive-detection (power) control — no §6.8 generator injects "
+                "structured/nonlinear coupling invisible to the scalar aggregate, so "
+                "§6.8.3 generator (ii) powers the Phase-5 primary (1, 6) but not 8"
             )
     return entries

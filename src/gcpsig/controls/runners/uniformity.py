@@ -26,6 +26,20 @@ permutation test is calibrated under the synthetic null.
   re-slice real archive windows at randomly permuted tuning-set
   dates; the §6.8.2 spec requires that change.
 
+**Phase-5 arm.** Since Phase 5 now emits rejections (outcomes 1, 6, 8),
+both controls additionally run the §6.8 control *constructions* through
+the Phase-5 cross-egg path: each simulation builds null event and
+baseline windows (the same null substrate / shuffled-label construction
+as the Test A arm — **not** the §6.8 discrimination generators (ii)/(iii)/
+(iv), which validate the *statistic*; these validate the *pipeline*) and
+runs :func:`gcpsig.network.phase5.run_phase5`, collecting the joint C⁽¹⁾
+headline and the D⁽²⁾ second-moment p-values. Each stream is K-S-tested
+for uniformity; ``phase5_passed`` requires *both* to be null. This is the
+pre-registered Type-I (pseudorandom) and matching-validity (shuffled)
+calibration of the Phase-5 rejection side that the aggregator's
+``.phase5`` gate keys consume. It does **not** power the detection — that
+is §6.8.3 (the power sweep).
+
 The K-S test on permutation p-values is mildly anti-conservative
 because empirical p-values from a finite permutation test are
 super-uniform with discreteness at level ``1 / (B + 1)`` (Phipson &
@@ -70,8 +84,10 @@ from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
     _generate_paths,
+    _generate_windows,
     _seed_for_cell_sim,
 )
+from gcpsig.network.phase5 import run_phase5
 from gcpsig.supervised.test_a import _run_test_a_unchecked_window_size
 
 #: Identifier for the pseudorandom-null uniformity control.
@@ -111,7 +127,22 @@ class UniformityResult:
     ks_p_value
         K-S p-value under the uniformity null.
     passed
-        ``True`` iff ``ks_p_value > alpha``.
+        ``True`` iff ``ks_p_value > alpha`` (the Phase-3 Test A arm).
+    phase5_joint_p_values, phase5_d2_p_values
+        Length-``n_simulations`` arrays of Phase-5 p-values per
+        simulation — the joint C⁽¹⁾ headline and the D⁽²⁾ second moment.
+        Empty when the Phase-5 arm was not run (direct ``_ks_verdict``
+        construction).
+    phase5_joint_ks_statistic, phase5_joint_ks_p_value
+        K-S-against-uniform outputs for the joint C⁽¹⁾ stream. ``nan``
+        when the Phase-5 arm was not run.
+    phase5_d2_ks_statistic, phase5_d2_ks_p_value
+        K-S outputs for the D⁽²⁾ stream. ``nan`` when not run.
+    phase5_passed
+        ``True`` iff *both* Phase-5 streams are uniform (each
+        ``ks_p_value > alpha``). ``False`` when the arm was not run — the
+        conservative default the aggregator's ``.phase5`` gate reads as
+        not-yet-satisfied.
     n_simulations
         Number of independent Test A invocations behind ``p_values``.
     alpha
@@ -129,6 +160,13 @@ class UniformityResult:
     ks_statistic: float
     ks_p_value: float
     passed: bool
+    phase5_joint_p_values: npt.NDArray[np.float64]
+    phase5_joint_ks_statistic: float
+    phase5_joint_ks_p_value: float
+    phase5_d2_p_values: npt.NDArray[np.float64]
+    phase5_d2_ks_statistic: float
+    phase5_d2_ks_p_value: float
+    phase5_passed: bool
     n_simulations: int
     alpha: float
     criterion: Mapping[str, Any]
@@ -193,6 +231,17 @@ def run_pseudorandom_control(
         master_seed=master_seed,
         control_id=PSEUDORANDOM_CONTROL_ID,
     )
+    phase5_joint, phase5_d2 = _run_phase5_null_simulations(
+        depth=depth,
+        T_seconds=T_seconds,
+        B=B,
+        n_event_paths=n_event_paths,
+        n_baseline_paths=n_baseline_paths,
+        n_eggs_per_window=n_eggs_per_window,
+        n_simulations=n_simulations,
+        master_seed=master_seed,
+        control_id=PSEUDORANDOM_CONTROL_ID,
+    )
     config_echo = _config_echo(
         c_phi=c_phi,
         depth=depth,
@@ -213,8 +262,12 @@ def run_pseudorandom_control(
         rule=(
             "Test A run n_simulations times with both event and baseline "
             "samples drawn from BinomialNullGenerator; empirical p-value "
-            "vector tested for Uniform(0, 1) by one-sample K-S at alpha."
+            "vector tested for Uniform(0, 1) by one-sample K-S at alpha. "
+            "Phase-5 arm: the same null construction through run_phase5 "
+            "(C⁽¹⁾ joint + D⁽²⁾), each stream K-S-tested for uniformity."
         ),
+        phase5_joint_p_values=phase5_joint,
+        phase5_d2_p_values=phase5_d2,
     )
 
 
@@ -287,6 +340,17 @@ def run_shuffled_event_control(
         master_seed=master_seed,
         control_id=SHUFFLED_EVENT_CONTROL_ID,
     )
+    phase5_joint, phase5_d2 = _run_phase5_null_simulations(
+        depth=depth,
+        T_seconds=T_seconds,
+        B=B,
+        n_event_paths=n_event_paths,
+        n_baseline_paths=n_baseline_paths,
+        n_eggs_per_window=n_eggs_per_window,
+        n_simulations=n_simulations,
+        master_seed=master_seed,
+        control_id=SHUFFLED_EVENT_CONTROL_ID,
+    )
     config_echo = _config_echo(
         c_phi=c_phi,
         depth=depth,
@@ -313,8 +377,12 @@ def run_shuffled_event_control(
             "BinomialNullGenerator (synthetic stand-in for "
             "real-archive windows at permuted tuning-set dates); "
             "empirical p-value vector tested for Uniform(0, 1) by "
-            "one-sample K-S at alpha."
+            "one-sample K-S at alpha. Phase-5 arm: the same null "
+            "construction through run_phase5 (C⁽¹⁾ joint + D⁽²⁾), each "
+            "stream K-S-tested for uniformity."
         ),
+        phase5_joint_p_values=phase5_joint,
+        phase5_d2_p_values=phase5_d2,
     )
 
 
@@ -387,26 +455,29 @@ def _run_null_simulations(
     for sim_index in range(n_simulations):
         # We re-use the power-sweep cell-sim seeding helper but
         # supply ``control_salt`` in the c slot and ``0.0`` in the
-        # delta slot. The encoding does not collide with any
+        # magnitude slot. The encoding does not collide with any
         # power-sweep cell because ``control_salt`` lies far outside
         # the realistic ``round(c * 1e6)`` range (always positive
-        # and >= 32-bit-ish hash).
+        # and >= 32-bit-ish hash). ``magnitude=0.0`` routes to the
+        # null substrate (byte-identical to the pre-retarget runner).
         cell_sim_seq = _seed_for_cell_sim(
             master_seed=master_seed,
             c=float(control_salt),
-            delta_sigma=0.0,
+            magnitude=0.0,
             sim_index=sim_index,
         )
         event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)
         event_paths = _generate_paths(
-            delta_sigma=0.0,
+            injection="inter_egg_correlation",
+            magnitude=0.0,
             n_paths=n_event_paths,
             T_seconds=T_seconds,
             n_eggs_per_window=n_eggs_per_window,
             seed_seq=event_seq,
         )
         baseline_paths = _generate_paths(
-            delta_sigma=0.0,
+            injection="inter_egg_correlation",
+            magnitude=0.0,
             n_paths=n_baseline_paths,
             T_seconds=T_seconds,
             n_eggs_per_window=n_eggs_per_window,
@@ -427,6 +498,72 @@ def _run_null_simulations(
     return p_values
 
 
+def _run_phase5_null_simulations(
+    *,
+    depth: int,
+    T_seconds: int,  # noqa: N803
+    B: int,  # noqa: N803
+    n_event_paths: int,
+    n_baseline_paths: int,
+    n_eggs_per_window: int,
+    n_simulations: int,
+    master_seed: int,
+    control_id: str,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Run ``n_simulations`` Phase-5 invocations on the §6.8 null construction.
+
+    Each simulation builds ``n_event_paths`` event and ``n_baseline_paths``
+    baseline windows, both from the null substrate (the §6.8.1/§6.8.2
+    construction — *not* the §6.8 discrimination generators), and runs
+    :func:`run_phase5`, recording the joint C⁽¹⁾ headline and the D⁽²⁾
+    second-moment p-values. Seeded off a ``control_id + ".phase5"`` salt so
+    the Phase-5 stream is independent of the Test A stream and of the other
+    §6.8.x control. Under a well-formed pipeline both streams are uniform.
+    """
+    if n_simulations < 1:
+        raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
+    if n_event_paths < 2 or n_baseline_paths < 2:
+        raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
+    phase5_salt = _control_id_int(control_id + ".phase5")
+    joint_p = np.empty(n_simulations, dtype=np.float64)
+    d2_p = np.empty(n_simulations, dtype=np.float64)
+    for sim_index in range(n_simulations):
+        cell_sim_seq = _seed_for_cell_sim(
+            master_seed=master_seed,
+            c=float(phase5_salt),
+            magnitude=0.0,
+            sim_index=sim_index,
+        )
+        event_seq, baseline_seq, phase5_seq = cell_sim_seq.spawn(3)
+        event_windows = _generate_windows(
+            injection="inter_egg_correlation",
+            magnitude=0.0,
+            n_paths=n_event_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=event_seq,
+        )
+        baseline_windows = _generate_windows(
+            injection="inter_egg_correlation",
+            magnitude=0.0,
+            n_paths=n_baseline_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=baseline_seq,
+        )
+        phase5_seed = int(phase5_seq.generate_state(1, dtype=np.uint32)[0])
+        result = run_phase5(
+            event_windows,
+            baseline_windows,
+            depth=depth,
+            B=B,
+            seed=phase5_seed,
+        )
+        joint_p[sim_index] = float(result.joint_headline.p_value)
+        d2_p[sim_index] = float(result.second_moment.result.p_value)
+    return joint_p, d2_p
+
+
 def _ks_verdict(
     *,
     control_id: str,
@@ -434,11 +571,37 @@ def _ks_verdict(
     alpha: float,
     config_echo: Mapping[str, Any],
     rule: str,
+    phase5_joint_p_values: npt.NDArray[np.float64] | None = None,
+    phase5_d2_p_values: npt.NDArray[np.float64] | None = None,
 ) -> UniformityResult:
-    """Run the K-S test on ``p_values`` and assemble the verdict bundle."""
+    """Run the K-S test(s) and assemble the verdict bundle.
+
+    The Phase-3 Test A stream is always tested. When the Phase-5 streams
+    are supplied (the runners always supply them; direct test construction
+    may not), each is K-S-tested for uniformity and ``phase5_passed``
+    requires *both* null. When absent, the Phase-5 fields record "not run"
+    (empty arrays, ``nan`` K-S, ``phase5_passed = False``).
+    """
     ks: KSResult = ks_uniformity_test(p_values, alpha=alpha)
     n = int(p_values.size)
     B = int(config_echo["B"])  # noqa: N806
+
+    phase5_ran = phase5_joint_p_values is not None and phase5_d2_p_values is not None
+    if phase5_joint_p_values is not None and phase5_d2_p_values is not None:
+        joint_arr = np.asarray(phase5_joint_p_values, dtype=np.float64)
+        d2_arr = np.asarray(phase5_d2_p_values, dtype=np.float64)
+        joint_ks: KSResult = ks_uniformity_test(joint_arr, alpha=alpha)
+        d2_ks: KSResult = ks_uniformity_test(d2_arr, alpha=alpha)
+        phase5_passed = bool(joint_ks.passed and d2_ks.passed)
+        phase5_joint_stat, phase5_joint_p = float(joint_ks.statistic), float(joint_ks.p_value)
+        phase5_d2_stat, phase5_d2_p = float(d2_ks.statistic), float(d2_ks.p_value)
+    else:
+        joint_arr = np.empty(0, dtype=np.float64)
+        d2_arr = np.empty(0, dtype=np.float64)
+        phase5_passed = False
+        phase5_joint_stat = phase5_joint_p = float("nan")
+        phase5_d2_stat = phase5_d2_p = float("nan")
+
     summary: dict[str, Any] = {
         "n_simulations": n,
         "mean": float(p_values.mean()),
@@ -456,6 +619,20 @@ def _ks_verdict(
         "passed": bool(ks.passed),
         "summary": summary,
         "config": dict(config_echo),
+        "phase5": {
+            "ran": phase5_ran,
+            "passed": phase5_passed,
+            "n_simulations": int(joint_arr.size),
+            "joint_ks_statistic": phase5_joint_stat,
+            "joint_ks_p_value": phase5_joint_p,
+            "d2_ks_statistic": phase5_d2_stat,
+            "d2_ks_p_value": phase5_d2_p,
+            "rule": (
+                "§6.8 null construction (not the (ii)/(iii)/(iv) generators) "
+                "through run_phase5; joint C⁽¹⁾ and D⁽²⁾ p-value streams each "
+                "K-S-tested for Uniform(0,1); phase5_passed = both null"
+            ),
+        },
         "discreteness_note": (
             "Empirical permutation p-values are super-uniform with "
             "discreteness 1 / (B + 1). At the locked B = 10,000 the "
@@ -469,6 +646,13 @@ def _ks_verdict(
         ks_statistic=float(ks.statistic),
         ks_p_value=float(ks.p_value),
         passed=bool(ks.passed),
+        phase5_joint_p_values=joint_arr,
+        phase5_joint_ks_statistic=phase5_joint_stat,
+        phase5_joint_ks_p_value=phase5_joint_p,
+        phase5_d2_p_values=d2_arr,
+        phase5_d2_ks_statistic=phase5_d2_stat,
+        phase5_d2_ks_p_value=phase5_d2_p,
+        phase5_passed=phase5_passed,
         n_simulations=n,
         alpha=float(alpha),
         criterion=criterion,

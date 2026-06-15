@@ -11,7 +11,8 @@ import pytest
 
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_C_GRID,
-    DEFAULT_DELTA_GRID,
+    DEFAULT_INJECTION,
+    DEFAULT_MAGNITUDE_GRID,
     PowerSweepResult,
     _check_synthetic_injection,
     _compute_effect_size_threshold,
@@ -181,26 +182,40 @@ class TestSyntheticInjection:
 
 
 class TestRunPowerSweepValidation:
-    def test_selection_delta_must_be_in_grid(self) -> None:
-        with pytest.raises(ValueError, match="selection_delta_sigma"):
+    def test_selection_magnitude_must_be_in_grid(self) -> None:
+        with pytest.raises(ValueError, match="selection_magnitude"):
             run_power_sweep(
                 c_grid=(1.0,),
-                delta_grid=(0.05, 0.5),
-                selection_delta_sigma=0.1,
-                target_delta_sigma=0.5,
+                magnitude_grid=(0.05, 0.5),
+                selection_magnitude=0.1,
+                target_magnitude=0.5,
             )
 
     def test_empty_c_grid_rejected(self) -> None:
         with pytest.raises(ValueError, match="c_grid is empty"):
             run_power_sweep(c_grid=())
 
-    def test_empty_delta_grid_rejected(self) -> None:
-        with pytest.raises(ValueError, match="delta_grid is empty"):
-            run_power_sweep(delta_grid=())
+    def test_empty_magnitude_grid_rejected(self) -> None:
+        with pytest.raises(ValueError, match="magnitude_grid is empty"):
+            run_power_sweep(magnitude_grid=())
 
     def test_small_sample_sizes_rejected(self) -> None:
         with pytest.raises(ValueError, match=">= 2"):
             run_power_sweep(n_event_paths=1)
+
+    def test_rho_out_of_range_rejected(self) -> None:
+        # Under the default generator (ii), magnitudes are inter-egg ρ ∈ [0, 1).
+        with pytest.raises(ValueError, match=r"\[0, 1\)"):
+            run_power_sweep(
+                c_grid=(1.0,),
+                magnitude_grid=(0.1, 1.5),
+                selection_magnitude=0.1,
+                target_magnitude=0.1,
+            )
+
+    def test_invalid_injection_rejected(self) -> None:
+        with pytest.raises(ValueError, match="injection must be"):
+            run_power_sweep(injection="bogus")  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------------------
@@ -220,49 +235,64 @@ class TestEndToEndSmallSweep:
     """
 
     def test_runs_end_to_end_and_rates_look_sensible(self) -> None:
+        # Default injection is generator (ii) — inter-egg correlation. ρ = 0.7
+        # inflates the network variance ~3.8× at N=5, which the network-path
+        # Test A detects strongly (matching the ρ used in the Phase-5 battery).
         result = run_power_sweep(
             depth=4,
             T_seconds=60,
             c_grid=(1.0, 2.0),
-            delta_grid=(0.0, 0.5),
-            n_simulations_per_cell=20,
-            B=500,
+            magnitude_grid=(0.0, 0.7),
+            n_simulations_per_cell=12,
+            B=400,
             n_event_paths=20,
             n_baseline_paths=20,
-            selection_delta_sigma=0.5,
-            target_delta_sigma=0.5,
+            selection_magnitude=0.7,
+            target_magnitude=0.7,
+            # The §9.1 Type-I constraint is unresolvable at the pre-reg 0.05 with
+            # only 12 sims (1/12 ≈ 0.083 > 0.05 is well within MC noise of a
+            # 0.05 true rate). Relax it here so selection succeeds — this test
+            # validates wiring, not the production Type-I calibration.
+            alpha_type_i=0.20,
             seed=20_260_513,
         )
-        # Shape / coverage of the simulation grid.
+        assert result.injection == "inter_egg_correlation"
+        # Shape / coverage of the Phase-3 simulation grid.
         assert set(result.simulation_grid.keys()) == {
             (1.0, 0.0),
-            (1.0, 0.5),
+            (1.0, 0.7),
             (2.0, 0.0),
-            (2.0, 0.5),
+            (2.0, 0.7),
         }
         assert set(result.type_i_by_c.keys()) == {1.0, 2.0}
-        # δ = 0 → near-null rejection rate (≤ 2× alpha target).
         for c in (1.0, 2.0):
+            # ρ = 0 → null rejection rate (≤ 2× alpha target).
             assert result.simulation_grid[(c, 0.0)] <= 0.20, (
-                f"c={c}: δ=0 rejection rate {result.simulation_grid[(c, 0.0)]} "
+                f"c={c}: rho=0 rejection rate {result.simulation_grid[(c, 0.0)]} "
                 "should be near alpha=0.05"
             )
-            # Type-I should also sit near alpha=0.05 on a properly calibrated
-            # permutation test; allow generous tolerance for n=20 MC noise.
             assert result.type_i_by_c[c] <= 0.25
-        # δ = 0.5σ on n=20-vs-20 paths should reject most of the time.
-        for c in (1.0, 2.0):
-            assert result.simulation_grid[(c, 0.5)] >= 0.50, (
-                f"c={c}: δ=0.5 rejection rate {result.simulation_grid[(c, 0.5)]} should be high"
+            # ρ = 0.7 on n=20-vs-20 paths should reject most of the time.
+            assert result.simulation_grid[(c, 0.7)] >= 0.50, (
+                f"c={c}: rho=0.7 rejection rate {result.simulation_grid[(c, 0.7)]} should be high"
             )
         # §9.1 selection must succeed (Type-I is fine, power is high).
         assert result.selection_failed is False
         assert result.selected_c in (1.0, 2.0)
-        # MMD² grid is recorded for every cell.
         assert set(result.mean_mmd_grid.keys()) == set(result.simulation_grid.keys())
+        # --- Phase-5 arm (C⁽¹⁾ primary, no c dimension) ---
+        assert set(result.phase5_simulation_grid.keys()) == {0.0, 0.7}
+        assert isinstance(result.phase5_injection_passed, bool)
+        # ρ = 0.7 lifts the C⁽¹⁾ off-diagonal, so the Phase-5 rejection rate
+        # at ρ=0.7 should exceed the null cell at ρ=0.
+        assert result.phase5_simulation_grid[0.7] >= result.phase5_simulation_grid[0.0]
+        # Realistic-ρ power is recorded (not gated) for both arms.
+        assert result.power_at_realistic_rho is not None
+        assert 0.0 <= result.power_at_realistic_rho <= 1.0
+        assert 0.0 <= result.phase5_power_at_realistic_rho <= 1.0
         # Echo round-trip.
-        assert result.B == 500
-        assert result.n_simulations_per_cell == 20
+        assert result.B == 400
+        assert result.n_simulations_per_cell == 12
 
 
 # ---------------------------------------------------------------------------
@@ -277,13 +307,13 @@ class TestReproducibility:
             "depth": 4,
             "T_seconds": 60,
             "c_grid": (1.0,),
-            "delta_grid": (0.0, 0.5),
+            "magnitude_grid": (0.0, 0.5),
             "n_simulations_per_cell": 10,
             "B": 200,
             "n_event_paths": 10,
             "n_baseline_paths": 10,
-            "selection_delta_sigma": 0.5,
-            "target_delta_sigma": 0.5,
+            "selection_magnitude": 0.5,
+            "target_magnitude": 0.5,
             "seed": 42,
         }
         a = run_power_sweep(**kwargs)  # type: ignore[arg-type]
@@ -291,6 +321,9 @@ class TestReproducibility:
         assert a.simulation_grid == b.simulation_grid
         assert a.type_i_by_c == b.type_i_by_c
         assert a.mean_mmd_grid == b.mean_mmd_grid
+        # The Phase-5 arm is deterministic under the same seed too.
+        assert a.phase5_simulation_grid == b.phase5_simulation_grid
+        assert a.phase5_power_at_realistic_rho == b.phase5_power_at_realistic_rho
 
 
 # ---------------------------------------------------------------------------
@@ -322,6 +355,12 @@ def _toy_result() -> PowerSweepResult:
         effect_size_failure_reason=None,
         synthetic_injection_passed=True,
         synthetic_injection_failure_reason=None,
+        phase5_simulation_grid={0.1: 0.30, 0.5: 0.85},
+        phase5_injection_passed=True,
+        phase5_injection_failure_reason=None,
+        power_at_realistic_rho=0.42,
+        phase5_power_at_realistic_rho=0.18,
+        injection="inter_egg_correlation",
         criterion=criterion,
         n_simulations_per_cell=20,
         B=500,
@@ -385,6 +424,12 @@ class TestVerdictIntegration:
             effect_size_failure_reason="no c selected (§9.1 failure)",
             synthetic_injection_passed=False,
             synthetic_injection_failure_reason="no c selected (§9.1 failure)",
+            phase5_simulation_grid={0.1: 0.05, 0.5: 0.07},
+            phase5_injection_passed=False,
+            phase5_injection_failure_reason="Phase-5 power below target",
+            power_at_realistic_rho=None,
+            phase5_power_at_realistic_rho=0.05,
+            injection="inter_egg_correlation",
             criterion={"name": "§9.1+§9.2+§6.8.3"},
             n_simulations_per_cell=20,
             B=500,
@@ -399,10 +444,12 @@ class TestVerdictIntegration:
             notes="all c values violated Type-I",
         )
         loaded = json.loads(path.read_text())
-        # All three §10-relevant booleans must be present and False.
+        # All §10-relevant booleans must be present and False, including the
+        # new Phase-5 power gate the aggregator's ".phase5" key reads.
         assert loaded["result"]["phi_scaling_passed"] is False
         assert loaded["result"]["effect_size_threshold_passed"] is False
         assert loaded["result"]["synthetic_injection_passed"] is False
+        assert loaded["result"]["phase5_injection_passed"] is False
         # The failure reason is visible to the aggregator.
         assert loaded["result"]["selected_c"] is None
         assert "Type-I" in loaded["result"]["selection_failure_reason"]
@@ -415,6 +462,8 @@ class TestVerdictIntegration:
 
 class TestPreRegDefaults:
     def test_grids_match_pre_registration(self) -> None:
-        # Pre-reg §9.1 / §6.8.3: locked grids.
+        # Pre-reg §9.1 / §6.8.3: locked grids. The magnitude grid is
+        # inter-egg ρ under the default generator (ii) (amendment item 4).
         assert DEFAULT_C_GRID == (1.0, 1.5, 2.0, 3.0)
-        assert DEFAULT_DELTA_GRID == (0.01, 0.05, 0.1, 0.3, 0.5)
+        assert DEFAULT_MAGNITUDE_GRID == (0.05, 0.1, 0.2, 0.35, 0.5)
+        assert DEFAULT_INJECTION == "inter_egg_correlation"

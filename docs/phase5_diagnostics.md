@@ -170,3 +170,125 @@ detection {1,4,6}; XOR the §7.6 level-interpretation {4,12}.
 
 The §6.9 alternative-mechanism battery, the §7.7 attribution rules, §9.4 battery
 calibration, and anything Study 2 / GDELT.
+
+---
+
+## 2026-06-15 — Control-battery completion: §6.8.1/§6.8.2 through Phase 5, §6.8.3 retargeted to (ii)
+
+Closes the two debts the 2026-06-14 entry carried (above), and records the one
+residual gap that closing them exposed.
+
+### §6.8.1/§6.8.2 gain a Phase-5 arm — control *construction*, not generator
+
+Phase 5 now emits rejections ({1, 6, 8}), so the §6.8.1 (pseudorandom) and
+§6.8.2 (shuffled-event) controls — whose job is "the pipeline manufactures no
+rejection from noise / from the event-baseline labelling" — must cover the
+Phase-5 path too. Each runner (`uniformity.py`) gained a **parallel Phase-5
+arm**: per simulation it builds null event and baseline windows and runs
+`run_phase5`, collecting the joint **C⁽¹⁾** headline and the **D⁽²⁾**
+second-moment p-values; each stream is K-S-tested for uniformity and
+`phase5_passed` requires *both* null. Pseudorandom is the Type-I calibration of
+the Phase-5 path; shuffled is its matching-validity.
+
+The load-bearing discipline (the diagnostics' standing insistence): this runs
+the §6.8.1/§6.8.2 **control constructions** — the null substrate / shuffled
+labels — through Phase 5, **not** the (ii)/(iii)/(iv) discrimination generators.
+Those validated that the *statistic* discriminates (the 2026-06-14 battery);
+these validate that the *pipeline* is null on noise/shuffled labels. The two are
+kept separate in code and naming. Mechanically the Phase-5 arm reuses the same
+null-substrate generation as the Test A arm (magnitude = 0 routes to
+`BinomialNullGenerator`, byte-identical seeding), salted with a
+`control_id + ".phase5"` entropy slot so the Phase-5 p-value stream is
+independent of the Test A stream and of the other §6.8.x control.
+
+### §6.8.3 retargeted to generator (ii); (i) kept as a reference arm
+
+`power_sweep.py` injected generator (i) MeanShift; amendment item 4 binds the
+calibration to generator (ii) inter-egg correlation. The injection is now
+**generator (ii)** by default (swept over ρ via `magnitude_grid`), with
+generator (i) retained as a runnable **reference arm** (`injection="mean_shift"`)
+so the (ii)-vs-(i) contrast stays available — (ii) becomes the calibration
+target, it does not erase (i). Each magnitude is pushed through **both** the
+Phase-3 network-aggregate Test A (φ-selection lives here — c applies only to
+Phase 3) and the **Phase-5 C⁽¹⁾ primary** (no c dimension; unscaled kernel per
+§6.7). Two independent power verdicts result: `synthetic_injection_passed`
+(Phase-3, gating {1, 4, 6}) and `phase5_injection_passed` (Phase-5, gating
+{1, 6}).
+
+**Realistic-ρ power (recorded, not gated).** Power at the GCP-scale ρ ≈ 0.067 is
+recorded for both arms (`power_at_realistic_rho`, `phase5_power_at_realistic_rho`)
+— the §6.8.3 analogue of the Phase-5 realistic-ρ note: at GCP scale per-window
+margins are sub-σ, so the gate's power floor is evaluated at a healthy
+`target_magnitude` while the realistic-ρ figure is a recorded diagnostic, not a
+pass/fail criterion (the production figure is a §9.2 calibration artefact, out of
+scope here).
+
+### Aggregator gating — and the residual Outcome-8 gap, made machine-visible
+
+The reconciliation extends `_OUTCOMES_DEPENDING_ON` with `.phase5` gate keys:
+`§6.8.1.phase5` and `§6.8.2.phase5` → {1, 6, 8} (null side); `§6.8.3` Phase-5
+arm → {1, 6} (positive-detection side). `_OUTCOMES_OWED_PHASE5_CONTROL` is now
+**empty** — the null-side debt is closed and outcome 8's Phase-5 rejection
+finally has its Type-I and matching controls.
+
+But the null side is necessary, not sufficient. Outcomes 1 and 6 also get a
+*positive-detection* gate from the retargeted §6.8.3 generator (ii) — (ii) is
+exactly what C⁽¹⁾ should detect. **Outcome 8 does not**: its discriminating
+content is sign-balanced / spatially-structured / nonlinear coupling that
+cancels in the scalar aggregate, which no §6.8 generator injects — generator (ii)
+is uniform linear correlation the aggregate would also catch. So outcome 8 has a
+null-side control but **no positive-detection control**. Rather than let the
+generator-(ii) power gate masquerade as 8's power control (the dressing-up the
+project refuses), this is recorded as an explicit machine-visible marker,
+`_OUTCOMES_MISSING_PHASE5_POWER_CONTROL = {8}`, surfaced as a non-blocking
+WARNING. Closing it needs a structured/nonlinear-invisible-to-aggregate injector
+— a future §6.8/§9 chunk.
+
+### Debts closed / opened
+
+- **Closed — Phase-5 calibration control** (2026-06-14 debt 1): §6.8.1/§6.8.2 now
+  run through Phase 5; `_OUTCOMES_OWED_PHASE5_CONTROL` emptied; outcome 8's
+  null side gated.
+- **Closed — power-sweep item-4 conformance gap** (2026-06-14 debt 2): §6.8.3
+  injects generator (ii); the {1, 4, 6} Phase-3 gate now rests on the correct
+  level-2 injection. (The production φ / effect-size *selection* at the realistic
+  ρ is still a §9.1/§9.2 calibration run, out of scope here.)
+- **Opened — Outcome-8 positive-detection control** (`_OUTCOMES_MISSING_PHASE5_POWER_CONTROL`):
+  the honest residual, per above.
+
+### §6.9 archive-dependency partition (survey — scopes the next chunk; no §6.9 code here)
+
+All eight sub-batteries' statistics — and the four primary §9.4 calibration
+injections — are buildable + unit-testable on synthetic/fixtures **now**; none
+yields a *real verdict* until the GCP archive is restored (same posture as the
+five archive-gated xfails). The differentiator is auxiliary-data dependence, and
+the external auxiliaries are themselves archive-fragility exposures: **capture
+and commit them now while available** (a raster or coding that vanishes is the
+same problem as an archive that goes down).
+
+| Sub-battery | Tier | Statistic buildable now | Real execution blocked on | Auxiliary to capture now |
+|---|---|---|---|---|
+| 6.9.1 device-family | primary | ✅ MMD²_f + paired-bootstrap Δ | archive + `egghosts_locked.csv` + `device_family_mapping.yaml` | egghosts parse (lock-in metadata) |
+| 6.9.2 pop-density | primary | ✅ per-egg Δ⟨z²⟩ → OLS on log-pop | archive + egg coords + GPW raster | **GPW v4 raster — external; capture now** |
+| 6.9.3 event-category | primary | ✅ MMD²_c + paired-bootstrap Δ | archive + `event_category_locked.csv` | double-coded category (human lock-in, κ-gated) |
+| 6.9.4 timing/archive | primary | ✅ 3-vector MMD — **fully synthesizable** | **archive only** (own NaN/out-of-bound/churn flags) | none |
+| 6.9.5 day-of-week | exploratory | ✅ per-stratum Test A (descriptive, no gate) | archive only (UTC-derived) | none |
+| 6.9.6 spectral band | exploratory | ✅ periodogram + band integration | archive only | none |
+| 6.9.7 local-time | exploratory | ✅ Δ⟨z²⟩ vs local solar time | archive + egg longitude | egghosts longitude |
+| 6.9.8 distance-decay | exploratory | ✅ great-circle distance + regression | archive + egg coords + event-origin coding | origin coding (**unlocked**, event subset) |
+
+**Reading for chunk B:** start with **§6.9.4** (no external auxiliary; statistic
+*and* its §9.4 missingness-injection fully buildable now; it alone clears
+Outcome 10), then the exploratory §6.9.5/§6.9.6; **§6.9.2** needs the GPW raster
+captured; §6.9.1/§6.9.3/§6.9.7/§6.9.8 additionally wait on lock-in human/metadata
+artefacts. Building the battery is what clears `{7, 9, 10}` from the aggregator's
+`_NOT_YET_IMPLEMENTABLE` (10 ← §6.9.4 alone; 9 ← §6.9.2 ∧ §6.9.3; 7 ← §6.9.1 +
+the Phase-6 window-subset gate). **Near-term to-do regardless of when chunk B
+runs:** capture and commit the GPW v4 raster and the egghosts / event-category
+lock-in artefacts now.
+
+### Out of scope (this chunk)
+
+Building any §6.9 battery; §7.7 attribution; §9.4 calibration; the def-5 residual
+refinement; the production φ / effect-size selection (§9.1/§9.2); anything
+Study 2 / GDELT.

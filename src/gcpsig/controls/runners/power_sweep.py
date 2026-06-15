@@ -1,47 +1,53 @@
 """§9.1 + §9.2 + §6.8.3 joint power-sweep calibration runner.
 
 Composes three pre-registration steps that all consume the same
-synthetic-injection simulation grid into a single end-to-end runner:
+synthetic-injection simulation grid into a single end-to-end runner. The
+injected effect is **generator (ii)** (inter-egg correlation) by default —
+the calibration target per the 2026-06-01 amendment item 4 (generator (i)
+mean-shift is kept as a runnable reference arm via ``injection``). Each
+magnitude is pushed through both the Phase-3 network-aggregate Test A and
+the Phase-5 C⁽¹⁾ primary; φ-scaling applies only to Phase 3.
 
 * **§9.1 — φ-scaling parameter ``c`` selection.** For each candidate
   ``c`` in ``c_grid``, run a pseudorandom-null Type-I sweep and a
-  synthetic-injection power sweep across ``delta_grid``. Select the
-  ``c`` that maximises power at ``selection_delta_sigma`` (the
-  proposal's reported per-event effect size, default ``δ = 0.1``)
-  **subject to the constraint that Type-I error under the null is
-  ≤ ``alpha_type_i``**. The Type-I check is evaluated at every
-  candidate ``c`` upfront so the selection is a single constrained
-  argmax, not a cascading "max power then check Type-I". Ties (within
-  2 standard errors) resolve to the smallest ``c``.
+  synthetic-injection power sweep across ``magnitude_grid`` (Phase-3
+  Test A). Select the ``c`` that maximises power at
+  ``selection_magnitude`` **subject to the constraint that Type-I error
+  under the null is ≤ ``alpha_type_i``**. The Type-I check is evaluated
+  at every candidate ``c`` upfront so the selection is a single
+  constrained argmax, not a cascading "max power then check Type-I".
+  Ties (within 2 standard errors) resolve to the smallest ``c``.
 
 * **§9.2 — effect-size threshold for the "clean rejection" zone.** At
   the selected ``c``, find the smallest empirical MMD² value at which
   power crosses ``target_power`` (default ``0.80``) by linear
-  interpolation between adjacent ``δ`` grid points. If the power
+  interpolation between adjacent magnitude grid points. If the power
   curve never reaches ``target_power``, the threshold is recorded as
   ``None`` and ``effect_size_threshold_passed`` is ``False`` — *not*
   silently extrapolated beyond the grid.
 
 * **§6.8.3 — synthetic-injection control.** At the selected ``c``,
-  verify (i) the power curve is monotonic non-decreasing in ``δ``
-  within ``monotonic_tolerance``, and (ii) power at ``δ = 0.5``
-  exceeds ``target_power``.
+  verify the power curve is monotonic non-decreasing in magnitude
+  (within ``monotonic_tolerance``) and power at ``target_magnitude``
+  exceeds ``target_power`` — checked on **both** the Phase-3 network
+  path (``synthetic_injection_passed``, gating outcomes {1, 4, 6}) and
+  the Phase-5 C⁽¹⁾ primary (``phase5_injection_passed``, gating {1, 6}).
 
 Each verdict is recorded independently on the result; §10's
-contingency logic (control failure demotes the affected phase) reads
-the three booleans ``phi_scaling_passed``,
-``effect_size_threshold_passed``, ``synthetic_injection_passed``
+contingency logic (control failure demotes the affected phase) reads the
+booleans ``phi_scaling_passed``, ``effect_size_threshold_passed``,
+``synthetic_injection_passed`` and ``phase5_injection_passed``
 independently.
 
 Computational budget
 --------------------
-The grid is ``len(c_grid) × (len(delta_grid) + 1)`` cells (the ``+ 1``
+The grid is ``len(c_grid) × (len(magnitude_grid) + 1)`` cells (the ``+ 1``
 is the per-``c`` Type-I cell at ``δ = 0``). Each cell runs
 ``n_simulations_per_cell`` independent Test A invocations, each with
 ``B`` permutation null draws.
 
 At the locked production budget (``len(c_grid) = 4``,
-``len(delta_grid) = 5``, ``n_simulations_per_cell = 200``,
+``len(magnitude_grid) = 5``, ``n_simulations_per_cell = 200``,
 ``B = 10_000``, default sample sizes, ``T = 900``, ``depth = 5``):
 
 * ~24 cells × 200 sims = ~4,800 Test A calls.
@@ -83,15 +89,21 @@ import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
-from gcpsig.controls.synthetic import BinomialNullGenerator, MeanShiftGenerator
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    InterEggCorrelationGenerator,
+    MeanShiftGenerator,
+)
+from gcpsig.network.phase5 import run_phase5
 from gcpsig.paths.transforms import (
     cumulative_sum,
     lead_lag,
@@ -99,16 +111,31 @@ from gcpsig.paths.transforms import (
     time_augment,
     z_score,
 )
+from gcpsig.paths.window import Window
 from gcpsig.supervised.test_a import _run_test_a_unchecked_window_size
+
+#: Injection kind for the §6.8.3 sweep. ``"inter_egg_correlation"`` is
+#: the calibration target (amendment 2026-06-01 item 4 — generator (ii),
+#: the level-2 inter-egg correlation the GCP reports); ``"mean_shift"``
+#: is generator (i), the XOR-cancelled level-1 reference arm, retained so
+#: the (ii)-vs-(i) contrast (the φ-kernel down-weights level 1) stays
+#: runnable but no longer drives calibration.
+Injection = Literal["inter_egg_correlation", "mean_shift"]
 
 #: Verdict identifier for the joint §9.1 / §9.2 / §6.8.3 runner.
 CONTROL_ID: Final[str] = "§9.1+§9.2+§6.8.3"
 
+#: Default injection generator — generator (ii) per amendment item 4.
+DEFAULT_INJECTION: Final[Injection] = "inter_egg_correlation"
+
 #: φ-scaling grid per ``docs/pre_registration.md`` §9.1.
 DEFAULT_C_GRID: Final[tuple[float, ...]] = (1.0, 1.5, 2.0, 3.0)
 
-#: Synthetic-injection δ grid per ``docs/pre_registration.md`` §6.8.3.
-DEFAULT_DELTA_GRID: Final[tuple[float, ...]] = (0.01, 0.05, 0.1, 0.3, 0.5)
+#: Synthetic-injection magnitude grid per ``docs/pre_registration.md``
+#: §6.8.3. Under the default injection these are inter-egg correlation
+#: ρ values (all in (0, 1)); under the ``"mean_shift"`` reference they
+#: are mean-shift δ in σ units.
+DEFAULT_MAGNITUDE_GRID: Final[tuple[float, ...]] = (0.05, 0.1, 0.2, 0.35, 0.5)
 
 #: Type-I budget for §9.1's pseudorandom-null constraint.
 DEFAULT_ALPHA_TYPE_I: Final[float] = 0.05
@@ -116,15 +143,22 @@ DEFAULT_ALPHA_TYPE_I: Final[float] = 0.05
 #: Test A rejection threshold used for empirical power and Type-I.
 DEFAULT_ALPHA_REJECTION: Final[float] = 0.05
 
-#: Proposal's reported per-event effect size — the δ at which §9.1
-#: maximises power. Locked at lock-in via ``configs/registered.yaml``.
-DEFAULT_SELECTION_DELTA_SIGMA: Final[float] = 0.1
+#: Magnitude at which §9.1 maximises power (ρ under the default
+#: injection). Locked at lock-in via ``configs/registered.yaml``.
+DEFAULT_SELECTION_MAGNITUDE: Final[float] = 0.1
 
-#: Power target for §9.2 threshold crossing and §6.8.3 power-at-δ=0.5.
+#: Power target for §9.2 threshold crossing and §6.8.3 power-at-target.
 DEFAULT_TARGET_POWER: Final[float] = 0.80
 
-#: δ at which §6.8.3 requires the power criterion.
-DEFAULT_TARGET_DELTA_SIGMA: Final[float] = 0.5
+#: Magnitude at which §6.8.3 requires the power criterion.
+DEFAULT_TARGET_MAGNITUDE: Final[float] = 0.5
+
+#: GCP-scale realistic inter-egg correlation: ρ ≈ 0.067 reproduces a
+#: ≈1/3-σ network-variance effect at N=6 (``docs/phase5_diagnostics.md``).
+#: Power here is *recorded*, not gated — the §6.8.3 analogue of the
+#: Phase-5 realistic-ρ note: at GCP scale per-window margins are sub-σ
+#: and detection rests on aggregation across the event set.
+DEFAULT_REALISTIC_RHO: Final[float] = 0.067
 
 #: Tolerance for §6.8.3 monotonicity (matches
 #: :meth:`gcpsig.controls.calibration_utils.PowerCurveResult.is_monotonic_increasing`).
@@ -147,9 +181,9 @@ class PowerSweepResult:
     Attributes
     ----------
     simulation_grid
-        Mapping ``(c, δ) → empirical rejection rate``. ``δ`` ranges
-        over ``delta_grid``; ``δ = 0`` is recorded separately in
-        :attr:`type_i_by_c`.
+        Mapping ``(c, magnitude) → empirical rejection rate``. The
+        magnitude ranges over ``magnitude_grid``; magnitude ``0`` is
+        recorded separately in :attr:`type_i_by_c`.
     mean_mmd_grid
         Mapping ``(c, δ) → empirical mean MMD²`` over the
         ``n_simulations_per_cell`` cell simulations. Needed by §9.2
@@ -183,11 +217,35 @@ class PowerSweepResult:
     effect_size_failure_reason
         Human-readable reason; ``None`` on success.
     synthetic_injection_passed
-        ``True`` iff §6.8.3 passes at the selected c: monotonic power
-        curve in δ (within ``monotonic_tolerance``) and power at
-        ``target_delta_sigma`` ≥ ``target_power``.
+        ``True`` iff §6.8.3 passes at the selected c (Phase 3, the
+        network-aggregate Test A): monotonic power curve in magnitude
+        (within ``monotonic_tolerance``) and power at
+        ``target_magnitude`` ≥ ``target_power``. Gates the Phase-3
+        positive-detection outcomes {1, 4, 6}.
     synthetic_injection_failure_reason
         Human-readable reason; ``None`` on success.
+    phase5_simulation_grid
+        Mapping ``magnitude → empirical Phase-5 rejection rate`` for the
+        C⁽¹⁾ primary joint test (no c dimension — §6.7 / amendment item 4
+        fix Phase 5 to the unscaled kernel, so φ-scaling does not apply).
+        The positive-detection counterpart of :attr:`simulation_grid`
+        for the cross-egg path.
+    phase5_injection_passed
+        ``True`` iff the Phase-5 C⁽¹⁾ power curve is monotonic in
+        magnitude (within ``monotonic_tolerance``) and power at
+        ``target_magnitude`` ≥ ``target_power``. Gates the Phase-5
+        positive-detection outcomes {1, 6} — **not** outcome 8, whose
+        structured/nonlinear-coupling-invisible-to-the-aggregate content
+        no §6.8 generator injects (recorded as a gap in the aggregator).
+    phase5_injection_failure_reason
+        Human-readable reason; ``None`` on success.
+    power_at_realistic_rho, phase5_power_at_realistic_rho
+        Phase-3 and Phase-5 power at ``realistic_rho`` (GCP-scale
+        ρ ≈ 0.067). Recorded, never gated — the §6.8.3 analogue of the
+        Phase-5 realistic-ρ note.
+    injection
+        Which generator was injected (``"inter_egg_correlation"`` is the
+        calibration target; ``"mean_shift"`` the reference arm).
     criterion
         Structured audit dict written verbatim into the verdict JSON.
         Contains the rules, config echo, simulation outputs in
@@ -211,6 +269,12 @@ class PowerSweepResult:
     effect_size_failure_reason: str | None
     synthetic_injection_passed: bool
     synthetic_injection_failure_reason: str | None
+    phase5_simulation_grid: Mapping[float, float]
+    phase5_injection_passed: bool
+    phase5_injection_failure_reason: str | None
+    power_at_realistic_rho: float | None
+    phase5_power_at_realistic_rho: float
+    injection: str
     criterion: Mapping[str, Any]
     n_simulations_per_cell: int
     B: int
@@ -224,10 +288,11 @@ class PowerSweepResult:
 
 def run_power_sweep(
     *,
+    injection: Injection = DEFAULT_INJECTION,
     depth: int = 5,
     T_seconds: int = 900,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
-    delta_grid: Sequence[float] = DEFAULT_DELTA_GRID,
+    magnitude_grid: Sequence[float] = DEFAULT_MAGNITUDE_GRID,
     n_simulations_per_cell: int = 200,
     B: int = 10_000,
     n_event_paths: int = 20,
@@ -235,9 +300,10 @@ def run_power_sweep(
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
     alpha_rejection: float = DEFAULT_ALPHA_REJECTION,
     alpha_type_i: float = DEFAULT_ALPHA_TYPE_I,
-    selection_delta_sigma: float = DEFAULT_SELECTION_DELTA_SIGMA,
+    selection_magnitude: float = DEFAULT_SELECTION_MAGNITUDE,
     target_power: float = DEFAULT_TARGET_POWER,
-    target_delta_sigma: float = DEFAULT_TARGET_DELTA_SIGMA,
+    target_magnitude: float = DEFAULT_TARGET_MAGNITUDE,
+    realistic_rho: float = DEFAULT_REALISTIC_RHO,
     monotonic_tolerance: float = DEFAULT_MONOTONIC_TOLERANCE,
     seed: int | None = None,
 ) -> PowerSweepResult:
@@ -254,12 +320,19 @@ def run_power_sweep(
         Test A truncation depth and window duration. Must lie in
         :data:`gcpsig.paths.signature.LOCKED_DEPTHS` and
         :data:`gcpsig.supervised.test_a.LOCKED_WINDOW_SIZES_SECONDS`.
+    injection
+        Generator to inject. ``"inter_egg_correlation"`` (default,
+        generator (ii)) is the calibration target per amendment item 4;
+        ``"mean_shift"`` (generator (i)) is the XOR-cancelled level-1
+        reference arm, kept runnable for the (ii)-vs-(i) contrast.
     c_grid
-        Candidate φ-scaling parameters for §9.1 selection.
-    delta_grid
-        Synthetic-injection magnitudes for §6.8.3. Must contain
-        ``selection_delta_sigma`` and ``target_delta_sigma`` for
-        §9.1 selection and §6.8.3 power-at-δ check to be meaningful.
+        Candidate φ-scaling parameters for §9.1 selection (Phase 3 only;
+        Phase 5 takes no φ-scaling per amendment item 4 / §6.7).
+    magnitude_grid
+        Synthetic-injection magnitudes for §6.8.3 (inter-egg ρ under the
+        default injection). Must contain ``selection_magnitude`` and
+        ``target_magnitude`` for §9.1 selection and the §6.8.3
+        power-at-target check to be meaningful.
     n_simulations_per_cell
         Number of independent Test A invocations per (c, δ) cell and
         per (c, Type-I) cell.
@@ -276,14 +349,18 @@ def run_power_sweep(
         Test A rejection threshold (per simulation, ``p < α``).
     alpha_type_i
         Maximum permitted empirical Type-I for a c to qualify in §9.1.
-    selection_delta_sigma
-        δ at which §9.1 maximises power. Must be in ``delta_grid``.
+    selection_magnitude
+        Magnitude at which §9.1 maximises power. Must be in
+        ``magnitude_grid``.
     target_power
         Power floor for §9.2 threshold crossing and §6.8.3 at
-        ``target_delta_sigma``.
-    target_delta_sigma
-        δ at which §6.8.3 evaluates the power criterion. Must be in
-        ``delta_grid``.
+        ``target_magnitude``.
+    target_magnitude
+        Magnitude at which §6.8.3 evaluates the power criterion (both
+        the Phase-3 and Phase-5 arms). Must be in ``magnitude_grid``.
+    realistic_rho
+        GCP-scale inter-egg ρ at which power is *recorded* (not gated)
+        for both arms. Need not lie in ``magnitude_grid``.
     monotonic_tolerance
         Tolerance for the §6.8.3 monotonic-non-decreasing rule.
     seed
@@ -299,16 +376,21 @@ def run_power_sweep(
     ------
     ValueError
         On any out-of-grid or out-of-range parameter; on
-        ``selection_delta_sigma`` / ``target_delta_sigma`` not in
-        ``delta_grid``; on negative sample sizes or counts.
+        ``selection_magnitude`` / ``target_magnitude`` not in
+        ``magnitude_grid``; on inter-egg ρ outside [0, 1); on negative
+        sample sizes or counts.
     """
     master_seed = int(RNG_SEED if seed is None else seed)
+    if injection not in ("inter_egg_correlation", "mean_shift"):
+        raise ValueError(
+            f"injection must be 'inter_egg_correlation' or 'mean_shift'; got {injection!r}"
+        )
     c_tuple = tuple(float(c) for c in c_grid)
-    d_tuple = tuple(float(d) for d in delta_grid)
+    d_tuple = tuple(float(d) for d in magnitude_grid)
     if not c_tuple:
         raise ValueError("c_grid is empty")
     if not d_tuple:
-        raise ValueError("delta_grid is empty")
+        raise ValueError("magnitude_grid is empty")
     if n_simulations_per_cell < 1:
         raise ValueError(f"n_simulations_per_cell must be >= 1; got {n_simulations_per_cell}")
     if n_event_paths < 2 or n_baseline_paths < 2:
@@ -324,8 +406,15 @@ def run_power_sweep(
         raise ValueError(f"target_power must lie in (0, 1]; got {target_power}")
     if monotonic_tolerance < 0.0:
         raise ValueError(f"monotonic_tolerance must be non-negative; got {monotonic_tolerance}")
-    _require_in_grid(selection_delta_sigma, d_tuple, name="selection_delta_sigma")
-    _require_in_grid(target_delta_sigma, d_tuple, name="target_delta_sigma")
+    if injection == "inter_egg_correlation":
+        for mag in (*d_tuple, realistic_rho):
+            if not 0.0 <= mag < 1.0:
+                raise ValueError(
+                    "inter-egg correlation magnitudes (and realistic_rho) must lie in "
+                    f"[0, 1); got {mag}"
+                )
+    _require_in_grid(selection_magnitude, d_tuple, name="selection_magnitude")
+    _require_in_grid(target_magnitude, d_tuple, name="target_magnitude")
 
     sorted_deltas = sorted(d_tuple)
 
@@ -335,9 +424,10 @@ def run_power_sweep(
 
     for c in c_tuple:
         type_i_outcome = _run_cell(
+            injection=injection,
             c=c,
-            delta_event_sigma=0.0,
-            delta_baseline_sigma=0.0,
+            magnitude_event=0.0,
+            magnitude_baseline=0.0,
             depth=depth,
             T_seconds=T_seconds,
             B=B,
@@ -352,9 +442,10 @@ def run_power_sweep(
 
         for delta in sorted_deltas:
             cell = _run_cell(
+                injection=injection,
                 c=c,
-                delta_event_sigma=delta,
-                delta_baseline_sigma=0.0,
+                magnitude_event=delta,
+                magnitude_baseline=0.0,
                 depth=depth,
                 T_seconds=T_seconds,
                 B=B,
@@ -371,7 +462,7 @@ def run_power_sweep(
     selected_c, selection_failure, tie_set = _select_c_with_tie_break(
         c_grid=c_tuple,
         type_i_by_c=type_i_by_c,
-        power_at_selection_delta={c: simulation_grid[(c, selection_delta_sigma)] for c in c_tuple},
+        power_at_selection_delta={c: simulation_grid[(c, selection_magnitude)] for c in c_tuple},
         n_simulations_per_cell=n_simulations_per_cell,
         alpha_type_i=alpha_type_i,
     )
@@ -392,9 +483,24 @@ def run_power_sweep(
             sorted_deltas=sorted_deltas,
             powers_at_c=powers_at_c,
             monotonic_tolerance=monotonic_tolerance,
-            target_delta_sigma=target_delta_sigma,
+            target_delta_sigma=target_magnitude,
             target_power=target_power,
         )
+        power_at_realistic_rho: float | None = _run_cell(
+            injection=injection,
+            c=selected_c,
+            magnitude_event=realistic_rho,
+            magnitude_baseline=0.0,
+            depth=depth,
+            T_seconds=T_seconds,
+            B=B,
+            n_event_paths=n_event_paths,
+            n_baseline_paths=n_baseline_paths,
+            n_eggs_per_window=n_eggs_per_window,
+            n_simulations=n_simulations_per_cell,
+            alpha_rejection=alpha_rejection,
+            master_seed=master_seed,
+        ).rejection_rate
     else:
         threshold = None
         threshold_reason = "no c selected (§9.1 failure)"
@@ -403,12 +509,64 @@ def run_power_sweep(
         syn_reason = "no c selected (§9.1 failure)"
         monotonic = False
         power_at_target = None
+        power_at_realistic_rho = None
+
+    # ----- Phase-5 arm: generator (ii) through the C⁽¹⁾ primary --------------
+    # The cross-egg positive-detection control. φ-scaling does not apply to
+    # Phase 5 (amendment item 4 / §6.7), so there is no c dimension: one power
+    # curve over the injection magnitude. Gates outcomes {1, 6}; outcome 8's
+    # structured/nonlinear-invisible-to-the-aggregate content is *not* exercised
+    # by generator (ii) (uniform linear coupling the aggregate also catches), so
+    # 8 gets no positive-detection gate here — recorded as a gap in the
+    # aggregator rather than papered over.
+    phase5_simulation_grid: dict[float, float] = {}
+    for delta in sorted_deltas:
+        phase5_simulation_grid[delta] = _run_phase5_cell(
+            injection=injection,
+            magnitude=delta,
+            depth=depth,
+            T_seconds=T_seconds,
+            B=B,
+            n_event_paths=n_event_paths,
+            n_baseline_paths=n_baseline_paths,
+            n_eggs_per_window=n_eggs_per_window,
+            n_simulations=n_simulations_per_cell,
+            alpha_rejection=alpha_rejection,
+            master_seed=master_seed,
+        )
+    phase5_powers = [phase5_simulation_grid[d] for d in sorted_deltas]
+    (
+        phase5_injection_passed,
+        phase5_injection_reason,
+        phase5_monotonic,
+        phase5_power_at_target,
+    ) = _check_synthetic_injection(
+        sorted_deltas=sorted_deltas,
+        powers_at_c=phase5_powers,
+        monotonic_tolerance=monotonic_tolerance,
+        target_delta_sigma=target_magnitude,
+        target_power=target_power,
+    )
+    phase5_power_at_realistic_rho = _run_phase5_cell(
+        injection=injection,
+        magnitude=realistic_rho,
+        depth=depth,
+        T_seconds=T_seconds,
+        B=B,
+        n_event_paths=n_event_paths,
+        n_baseline_paths=n_baseline_paths,
+        n_eggs_per_window=n_eggs_per_window,
+        n_simulations=n_simulations_per_cell,
+        alpha_rejection=alpha_rejection,
+        master_seed=master_seed,
+    )
 
     config_echo: dict[str, Any] = {
+        "injection": str(injection),
         "depth": int(depth),
         "T_seconds": int(T_seconds),
         "c_grid": list(c_tuple),
-        "delta_grid": sorted_deltas,
+        "magnitude_grid": sorted_deltas,
         "n_simulations_per_cell": int(n_simulations_per_cell),
         "B": int(B),
         "n_event_paths": int(n_event_paths),
@@ -416,35 +574,39 @@ def run_power_sweep(
         "n_eggs_per_window": int(n_eggs_per_window),
         "alpha_rejection": float(alpha_rejection),
         "alpha_type_i": float(alpha_type_i),
-        "selection_delta_sigma": float(selection_delta_sigma),
+        "selection_magnitude": float(selection_magnitude),
         "target_power": float(target_power),
-        "target_delta_sigma": float(target_delta_sigma),
+        "target_magnitude": float(target_magnitude),
+        "realistic_rho": float(realistic_rho),
         "monotonic_tolerance": float(monotonic_tolerance),
         "seed": master_seed,
     }
     criterion: dict[str, Any] = {
         "name": "§9.1+§9.2+§6.8.3 joint power sweep",
+        "injection": str(injection),
         "rules": {
             "§9.1": (
-                "argmax_{c in c_grid} power(c, δ=selection_delta_sigma) "
+                "argmax_{c in c_grid} power(c, mag=selection_magnitude) "
                 "subject to Type-I(c) <= alpha_type_i; ties (within 2 SE) "
-                "broken by smallest c"
+                "broken by smallest c (Phase-3 network path)"
             ),
             "§9.2": (
                 "smallest empirical MMD² at which power crosses "
-                "target_power, linearly interpolated between δ grid "
-                "points; never extrapolated beyond the grid"
+                "target_power, linearly interpolated between magnitude "
+                "grid points; never extrapolated beyond the grid"
             ),
             "§6.8.3": (
-                "power curve monotonic non-decreasing in δ (tolerance "
-                "= monotonic_tolerance) AND power(δ=target_delta_sigma) "
-                ">= target_power"
+                "power curve monotonic non-decreasing in magnitude "
+                "(tolerance = monotonic_tolerance) AND "
+                "power(mag=target_magnitude) >= target_power; checked on "
+                "both the Phase-3 network path and the Phase-5 C⁽¹⁾ primary"
             ),
         },
         "config": config_echo,
-        "simulation_grid": {f"c={c},delta={d}": rate for (c, d), rate in simulation_grid.items()},
-        "mean_mmd_grid": {f"c={c},delta={d}": value for (c, d), value in mean_mmd_grid.items()},
+        "simulation_grid": {f"c={c},mag={d}": rate for (c, d), rate in simulation_grid.items()},
+        "mean_mmd_grid": {f"c={c},mag={d}": value for (c, d), value in mean_mmd_grid.items()},
         "type_i_by_c": {f"c={c}": rate for c, rate in type_i_by_c.items()},
+        "phase5_simulation_grid": {f"mag={d}": rate for d, rate in phase5_simulation_grid.items()},
         "phi_scaling": {
             "passed": phi_scaling_passed,
             "selected_c": selected_c,
@@ -459,8 +621,24 @@ def run_power_sweep(
         "synthetic_injection": {
             "passed": syn_passed,
             "monotonic": monotonic,
-            "power_at_target_delta": power_at_target,
+            "power_at_target_magnitude": power_at_target,
             "failure_reason": syn_reason,
+        },
+        "phase5_injection": {
+            "passed": phase5_injection_passed,
+            "monotonic": phase5_monotonic,
+            "power_at_target_magnitude": phase5_power_at_target,
+            "failure_reason": phase5_injection_reason,
+        },
+        "realistic_rho_power": {
+            "rho": float(realistic_rho),
+            "phase3": power_at_realistic_rho,
+            "phase5": phase5_power_at_realistic_rho,
+            "note": (
+                "GCP-scale rho ~ 0.067; per-window margins are sub-sigma so this is "
+                "recorded, not gated: detection rests on aggregation across "
+                "the event set (the §6.8.3 analogue of the Phase-5 realistic-rho note)"
+            ),
         },
     }
 
@@ -478,6 +656,12 @@ def run_power_sweep(
         effect_size_failure_reason=threshold_reason,
         synthetic_injection_passed=syn_passed,
         synthetic_injection_failure_reason=syn_reason,
+        phase5_simulation_grid=phase5_simulation_grid,
+        phase5_injection_passed=phase5_injection_passed,
+        phase5_injection_failure_reason=phase5_injection_reason,
+        power_at_realistic_rho=power_at_realistic_rho,
+        phase5_power_at_realistic_rho=phase5_power_at_realistic_rho,
+        injection=str(injection),
         criterion=criterion,
         n_simulations_per_cell=int(n_simulations_per_cell),
         B=int(B),
@@ -534,9 +718,10 @@ class _CellOutcome:
 
 def _run_cell(
     *,
+    injection: Injection,
     c: float,
-    delta_event_sigma: float,
-    delta_baseline_sigma: float,
+    magnitude_event: float,
+    magnitude_baseline: float,
     depth: int,
     T_seconds: int,
     B: int,
@@ -547,37 +732,39 @@ def _run_cell(
     alpha_rejection: float,
     master_seed: int,
 ) -> _CellOutcome:
-    """Run ``n_simulations`` Test A invocations for one (c, δ) cell.
+    """Run ``n_simulations`` Test A invocations for one (c, magnitude) cell.
 
     For each sim, derives the cell-sim ``SeedSequence`` per the
     module docstring's seeding scheme, generates fresh event /
-    baseline path samples from the appropriate generator, and calls
-    Test A. Rejection is ``p < alpha_rejection``.
+    baseline path samples from the ``injection`` generator, and calls
+    Test A on the network-aggregate path. Rejection is ``p < alpha_rejection``.
     """
     n_reject = 0
     mmd_sum = 0.0
-    # The seeding-scheme entropy includes only the *event* δ — the
-    # baseline always uses the null (δ = 0). That keeps the cell key
-    # one-dimensional in δ and avoids a redundant axis in the entropy
-    # vector; the baseline_seq spawned from cell_sim_seq covers the
-    # null generator's randomness.
+    # The seeding-scheme entropy includes only the *event* magnitude — the
+    # baseline always uses the null (magnitude = 0). That keeps the cell key
+    # one-dimensional and avoids a redundant axis in the entropy vector; the
+    # baseline_seq spawned from cell_sim_seq covers the null generator's
+    # randomness.
     for sim_index in range(n_simulations):
         cell_sim_seq = _seed_for_cell_sim(
             master_seed=master_seed,
             c=c,
-            delta_sigma=delta_event_sigma,
+            magnitude=magnitude_event,
             sim_index=sim_index,
         )
         event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)
         event_paths = _generate_paths(
-            delta_sigma=delta_event_sigma,
+            injection=injection,
+            magnitude=magnitude_event,
             n_paths=n_event_paths,
             T_seconds=T_seconds,
             n_eggs_per_window=n_eggs_per_window,
             seed_seq=event_seq,
         )
         baseline_paths = _generate_paths(
-            delta_sigma=delta_baseline_sigma,
+            injection=injection,
+            magnitude=magnitude_baseline,
             n_paths=n_baseline_paths,
             T_seconds=T_seconds,
             n_eggs_per_window=n_eggs_per_window,
@@ -605,16 +792,83 @@ def _run_cell(
     )
 
 
+#: SeedSequence c-slot used by the Phase-5 arm so its cells never collide
+#: with a Phase-3 cell. An out-of-band marker: φ-scaling c is ~1–3, so no
+#: realistic ``c_grid`` reaches ``1e9`` (and ``SeedSequence`` requires the
+#: slot be a non-negative integer, ruling out a negative sentinel).
+_PHASE5_SEED_SLOT: Final[float] = 1_000_000_001.0
+
+
+def _run_phase5_cell(
+    *,
+    injection: Injection,
+    magnitude: float,
+    depth: int,
+    T_seconds: int,
+    B: int,
+    n_event_paths: int,
+    n_baseline_paths: int,
+    n_eggs_per_window: int,
+    n_simulations: int,
+    alpha_rejection: float,
+    master_seed: int,
+) -> float:
+    """Phase-5 C⁽¹⁾-primary rejection rate for one injection-magnitude cell.
+
+    Each simulation builds a fresh set of ``n_event_paths`` event windows
+    (the ``injection`` generator at ``magnitude``) and ``n_baseline_paths``
+    null baseline windows, runs :func:`gcpsig.network.phase5.run_phase5`,
+    and counts a rejection when the joint C⁽¹⁾ headline ``p < alpha_rejection``.
+    No c dimension: Phase 5 takes the unscaled kernel (amendment item 4).
+    """
+    n_reject = 0
+    for sim_index in range(n_simulations):
+        cell_sim_seq = _seed_for_cell_sim(
+            master_seed=master_seed,
+            c=_PHASE5_SEED_SLOT,
+            magnitude=magnitude,
+            sim_index=sim_index,
+        )
+        event_seq, baseline_seq, phase5_seq = cell_sim_seq.spawn(3)
+        event_windows = _generate_windows(
+            injection=injection,
+            magnitude=magnitude,
+            n_paths=n_event_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=event_seq,
+        )
+        baseline_windows = _generate_windows(
+            injection=injection,
+            magnitude=0.0,
+            n_paths=n_baseline_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=baseline_seq,
+        )
+        phase5_seed = int(phase5_seq.generate_state(1, dtype=np.uint32)[0])
+        result = run_phase5(
+            event_windows,
+            baseline_windows,
+            depth=depth,
+            B=B,
+            seed=phase5_seed,
+        )
+        if result.joint_headline.p_value < alpha_rejection:
+            n_reject += 1
+    return n_reject / n_simulations
+
+
 def _seed_for_cell_sim(
     *,
     master_seed: int,
     c: float,
-    delta_sigma: float,
+    magnitude: float,
     sim_index: int,
 ) -> np.random.SeedSequence:
     """Per-cell-per-simulation SeedSequence per the module docstring."""
     c_int = round(c * 1_000_000)
-    delta_int = round(delta_sigma * 1_000_000)
+    delta_int = round(magnitude * 1_000_000)
     return np.random.SeedSequence([int(master_seed), c_int, delta_int, int(sim_index)])
 
 
@@ -623,37 +877,114 @@ def _seed_for_cell_sim(
 # ---------------------------------------------------------------------------
 
 
+#: Fixed epoch for synthetic Phase-5 windows. The §6.7 statistic is
+#: time-translation invariant, so the absolute value is immaterial; it is
+#: pinned only so windows compare equal across runs.
+_PHASE5_WINDOW_START: Final[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
+def _generate_window_trial_sums(
+    *,
+    injection: Injection,
+    magnitude: float,
+    n_paths: int,
+    T_seconds: int,
+    n_eggs_per_window: int,
+    seed_seq: np.random.SeedSequence,
+) -> npt.NDArray[np.float32]:
+    """Draw ``(T, n_paths, n_eggs)`` trial sums for ``n_paths`` windows.
+
+    Generator (ii) (inter-egg correlation) couples eggs *within* a window,
+    so each path must be drawn independently — a single flat
+    ``(T, n_paths * n_eggs)`` draw would induce correlation across the whole
+    block, not within each window. Null and mean-shift eggs are mutually
+    independent, so they keep the flat draw + reshape, which also leaves the
+    null-cell seeding byte-identical to the pre-retarget runner (so the
+    §6.8.1/§6.8.2 uniformity controls that reuse it are unperturbed).
+    """
+    if magnitude == 0.0 or injection == "mean_shift":
+        gen: BinomialNullGenerator | MeanShiftGenerator = (
+            BinomialNullGenerator()
+            if magnitude == 0.0
+            else MeanShiftGenerator(delta_sigma=magnitude)
+        )
+        flat_eggs = n_paths * n_eggs_per_window
+        flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
+        trial_sums = gen.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
+        return trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
+    corr_gen = InterEggCorrelationGenerator(rho=magnitude)
+    path_seeds = seed_seq.spawn(n_paths)
+    blocks = [
+        corr_gen.generate(
+            n_seconds=T_seconds,
+            n_eggs=n_eggs_per_window,
+            seed=int(s.generate_state(1, dtype=np.uint32)[0]),
+        )
+        for s in path_seeds
+    ]
+    return np.stack(blocks, axis=1)
+
+
 def _generate_paths(
     *,
-    delta_sigma: float,
+    injection: Injection,
+    magnitude: float,
     n_paths: int,
     T_seconds: int,
     n_eggs_per_window: int,
     seed_seq: np.random.SeedSequence,
 ) -> list[npt.NDArray[np.float64]]:
-    """Draw ``n_paths`` independent synthetic network paths.
+    """Network-aggregate lead-lag paths for Test A (Phase 3).
 
     Per ``docs/pre_registration.md`` §5.1: z-score → network-average
-    (with ``valid_mask = True`` everywhere since synthetic data has
-    no NaN) → cumulative sum → time-augment → lead-lag. Each path is
-    one window of ``T_seconds`` seconds with ``n_eggs_per_window``
-    independent egg streams.
-
-    The path generator is a *flat* draw of shape
-    ``(T, n_paths * n_eggs)``, reshaped into ``(T, n_paths, n_eggs)``
-    so each path receives its own egg block. This is reproducible
-    given ``seed_seq`` and faster than ``n_paths`` independent
-    generator calls.
+    (``valid_mask = True`` everywhere since synthetic data has no NaN) →
+    cumulative sum → time-augment → lead-lag, one path per window.
     """
-    if delta_sigma == 0.0:
-        gen: BinomialNullGenerator | MeanShiftGenerator = BinomialNullGenerator()
-    else:
-        gen = MeanShiftGenerator(delta_sigma=delta_sigma)
-    flat_eggs = n_paths * n_eggs_per_window
-    flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
-    trial_sums = gen.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
-    reshaped = trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
+    reshaped = _generate_window_trial_sums(
+        injection=injection,
+        magnitude=magnitude,
+        n_paths=n_paths,
+        T_seconds=T_seconds,
+        n_eggs_per_window=n_eggs_per_window,
+        seed_seq=seed_seq,
+    )
     return [_synthetic_network_path(reshaped[:, i, :], T=float(T_seconds)) for i in range(n_paths)]
+
+
+def _generate_windows(
+    *,
+    injection: Injection,
+    magnitude: float,
+    n_paths: int,
+    T_seconds: int,
+    n_eggs_per_window: int,
+    seed_seq: np.random.SeedSequence,
+) -> list[Window]:
+    """Per-egg :class:`Window` objects for the Phase-5 C⁽¹⁾ primary.
+
+    Same trial sums as :func:`_generate_paths` would network-average, but
+    handed to Phase 5 per-egg (it consumes the egg paths, not the aggregate).
+    """
+    reshaped = _generate_window_trial_sums(
+        injection=injection,
+        magnitude=magnitude,
+        n_paths=n_paths,
+        T_seconds=T_seconds,
+        n_eggs_per_window=n_eggs_per_window,
+        seed_seq=seed_seq,
+    )
+    egg_ids = tuple(range(1, n_eggs_per_window + 1))
+    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
+    return [
+        Window(
+            t_start=_PHASE5_WINDOW_START,
+            duration_seconds=T_seconds,
+            egg_ids=egg_ids,
+            trial_sums=reshaped[:, i, :],
+            valid_mask=mask,
+        )
+        for i in range(n_paths)
+    ]
 
 
 def _synthetic_network_path(
@@ -836,4 +1167,4 @@ def _require_in_grid(value: float, grid: tuple[float, ...], *, name: str) -> Non
     for g in grid:
         if abs(g - value) <= 1e-12:
             return
-    raise ValueError(f"{name}={value} must be one of delta_grid={list(grid)}")
+    raise ValueError(f"{name}={value} must be one of magnitude_grid={list(grid)}")

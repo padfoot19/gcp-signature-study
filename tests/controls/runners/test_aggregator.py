@@ -99,16 +99,18 @@ def _power_sweep_result(
     phi_scaling_passed: bool = True,
     effect_size_threshold_passed: bool = True,
     synthetic_injection_passed: bool = True,
+    phase5_injection_passed: bool = True,
     selected_c: float | None = 1.5,
     **config_overrides: Any,
 ) -> dict[str, Any]:
     """A minimal PowerSweepResult-shaped dict with pre-reg defaults."""
     expected = PREREGISTERED_DEFAULTS[POWER_SWEEP_CONTROL_ID]
     config_echo: dict[str, Any] = {
+        "injection": expected["injection"],
         "depth": 5,
         "T_seconds": 900,
         "c_grid": list(expected["c_grid"]),
-        "delta_grid": list(expected["delta_grid"]),
+        "magnitude_grid": list(expected["magnitude_grid"]),
         "n_simulations_per_cell": 200,
         "B": 10_000,
         "n_event_paths": 20,
@@ -116,10 +118,11 @@ def _power_sweep_result(
         "n_eggs_per_window": expected["n_eggs_per_window"],
         "alpha_rejection": expected["alpha_rejection"],
         "alpha_type_i": expected["alpha_type_i"],
-        "selection_delta_sigma": expected["selection_delta_sigma"],
+        "selection_magnitude": expected["selection_magnitude"],
         "target_power": expected["target_power"],
-        "target_delta_sigma": expected["target_delta_sigma"],
+        "target_magnitude": expected["target_magnitude"],
         "monotonic_tolerance": expected["monotonic_tolerance"],
+        "realistic_rho": 0.067,
         "seed": 20_260_506,
     }
     config_echo.update(config_overrides)
@@ -137,6 +140,12 @@ def _power_sweep_result(
         "effect_size_failure_reason": None,
         "synthetic_injection_passed": synthetic_injection_passed,
         "synthetic_injection_failure_reason": None,
+        "phase5_simulation_grid": {},
+        "phase5_injection_passed": phase5_injection_passed,
+        "phase5_injection_failure_reason": None,
+        "power_at_realistic_rho": 0.4,
+        "phase5_power_at_realistic_rho": 0.2,
+        "injection": expected["injection"],
         "criterion": {},
         "n_simulations_per_cell": 200,
         "B": 10_000,
@@ -148,6 +157,7 @@ def _uniformity_result(
     control_id: str,
     *,
     passed: bool = True,
+    phase5_passed: bool = True,
     synthetic_stand_in: bool | None = None,
     **config_overrides: Any,
 ) -> dict[str, Any]:
@@ -174,6 +184,13 @@ def _uniformity_result(
         "ks_statistic": 0.05,
         "ks_p_value": 0.4,
         "passed": passed,
+        "phase5_joint_p_values": [],
+        "phase5_joint_ks_statistic": 0.05,
+        "phase5_joint_ks_p_value": 0.4,
+        "phase5_d2_p_values": [],
+        "phase5_d2_ks_statistic": 0.05,
+        "phase5_d2_ks_p_value": 0.4,
+        "phase5_passed": phase5_passed,
         "n_simulations": 200,
         "alpha": expected["alpha"],
         "criterion": {},
@@ -273,18 +290,19 @@ class TestAllPass:
         # No REFUSAL or BLOCKING entries when calibration passes.
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # WARNING entries are expected even on a clean run: outcomes
-        # 7 / 9 / 10 are not-yet-implementable (post-hoc Phase 6, §6.9
-        # battery), and outcomes 1 / 6 / 8 are reachable but owe a Phase-5
-        # calibration control (§6.8.1/§6.8.2 run Test A only) — six warnings.
+        # WARNING entries on a clean run: outcomes 7 / 9 / 10 are
+        # not-yet-implementable (post-hoc Phase 6, §6.9 battery), and outcome 8
+        # is reachable and null-side-calibrated but lacks a Phase-5
+        # positive-detection (power) control — four warnings. Outcomes 1 and 6
+        # are now fully gated (§6.8.1/§6.8.2 gained Phase-5 arms and §6.8.3 the
+        # generator-(ii) Phase-5 power gate), so they no longer warn.
         warnings = _warnings(verdict)
-        assert len(warnings) == 6
-        for outcome in (7, 9, 10):  # not-yet-implementable
+        assert len(warnings) == 4
+        for outcome in (7, 9, 10):  # not-yet-implementable → demoted
             assert any(f"outcome {outcome}" in w and "demoted" in w for w in warnings)
-        for outcome in (1, 6, 8):  # reachable but owe a Phase-5 calibration control
-            assert any(
-                f"outcome {outcome}" in w and "Phase-5 calibration control" in w for w in warnings
-            )
+        assert any("outcome 8" in w and "positive-detection" in w for w in warnings)
+        # The old null-side owed-control warning is gone (debt closed).
+        assert not any("null-side calibration control" in w for w in warnings)
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
         assert verdict.temporal_consistency_passed
@@ -335,21 +353,26 @@ class TestAllPass:
     def test_not_yet_implementable_and_owed_constants(self) -> None:
         """Pin the post-amendment outcome-infrastructure constants.
 
-        Phase 5 went library-complete on 2026-06-14: outcomes 1 / 6 / 8
-        left ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` and are tracked as a Phase-5
-        *calibration* debt in ``_OUTCOMES_OWED_PHASE5_CONTROL``. What remains
+        2026-06-15 control-battery completion: §6.8.1/§6.8.2 gained Phase-5
+        arms and §6.8.3 was retargeted to generator (ii), closing the Phase-5
+        *null-side* debt — ``_OUTCOMES_OWED_PHASE5_CONTROL`` is now empty.
+        Outcome 8 retains a machine-visible *positive-detection* gap in
+        ``_OUTCOMES_MISSING_PHASE5_POWER_CONTROL`` (no §6.8 generator injects
+        structured/nonlinear coupling invisible to the aggregate). What remains
         unimplementable is 7 (post-hoc Phase 6) and 9 / 10 (the §6.9 battery).
         """
         from gcpsig.controls.runners.aggregator import (
             _NOT_YET_IMPLEMENTABLE_OUTCOMES,
+            _OUTCOMES_MISSING_PHASE5_POWER_CONTROL,
             _OUTCOMES_OWED_PHASE5_CONTROL,
         )
 
         assert set(_NOT_YET_IMPLEMENTABLE_OUTCOMES) == {7, 9, 10}
-        assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset({1, 6, 8})
-        # The two sets are disjoint: an outcome is either unimplementable or
-        # implemented-but-owing-a-control, never both.
-        assert _OUTCOMES_OWED_PHASE5_CONTROL.isdisjoint(_NOT_YET_IMPLEMENTABLE_OUTCOMES)
+        assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset()
+        assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL == frozenset({8})
+        # The gap set is disjoint from the unimplementable set: outcome 8 is
+        # implemented and reachable, just missing one specific control.
+        assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.isdisjoint(_NOT_YET_IMPLEMENTABLE_OUTCOMES)
 
     def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path
@@ -694,6 +717,56 @@ class TestPassThroughGates:
             assert outcome in verdict.unreachable_outcomes
         assert verdict.reachable_outcomes.get(2) is True
         assert verdict.reachable_outcomes.get(5) is True
+
+    def test_phase5_null_control_failure_demotes_phase5_side(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        # §6.8.1 Phase-3 K-S passes but its *Phase-5* arm is non-null
+        # (phase5_passed=False): the ".phase5" gate fails and demotes the
+        # Phase-5 rejection side {1, 6, 8} — this is where outcome 8's null-side
+        # control finally bites. Phase-3-only outcomes (3, 4, 12) stay reachable.
+        _write(
+            verdict_dir / "pseudorandom.json",
+            _envelope(
+                PSEUDORANDOM_CONTROL_ID,
+                _uniformity_result(PSEUDORANDOM_CONTROL_ID, passed=True, phase5_passed=False),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        for outcome in (1, 6, 8):
+            assert outcome in verdict.unreachable_outcomes
+            assert any("phase5_passed=False" in r for r in verdict.unreachable_outcomes[outcome])
+        for outcome in (2, 3, 4, 5, 12):
+            assert verdict.reachable_outcomes.get(outcome) is True
+
+    def test_power_sweep_phase5_failure_demotes_1_and_6_not_8(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        # §6.8.3's Phase-5 power arm fails (phase5_injection_passed=False) while
+        # everything else passes. It gates the Phase-5 *positive detection* of
+        # outcomes 1 and 6 — but NOT 8, whose distinguishing alternative no §6.8
+        # generator injects. So 1 and 6 demote; 8 stays reachable (it has its
+        # null-side controls and is separately flagged as missing a power control).
+        _write(
+            verdict_dir / "power_sweep.json",
+            _envelope(
+                POWER_SWEEP_CONTROL_ID,
+                _power_sweep_result(phase5_injection_passed=False),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        for outcome in (1, 6):
+            assert outcome in verdict.unreachable_outcomes
+            assert any(
+                "phase5_injection_passed=False" in r for r in verdict.unreachable_outcomes[outcome]
+            )
+        # Outcome 8 is NOT demoted by the §6.8.3 Phase-5 gate.
+        assert verdict.reachable_outcomes.get(8) is True
+        # And outcomes gated only by other controls stay reachable.
+        for outcome in (2, 3, 4, 5, 12):
+            assert verdict.reachable_outcomes.get(outcome) is True
 
 
 # ---------------------------------------------------------------------------
