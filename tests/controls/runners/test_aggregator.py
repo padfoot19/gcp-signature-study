@@ -16,10 +16,13 @@ from gcpsig.controls.runners._verdict import (
     VERDICT_SCHEMA_VERSION,
 )
 from gcpsig.controls.runners.aggregator import (
+    _OUTCOMES_DEPENDING_ON,
+    KNOWN_CONTROL_IDS,
     PREREGISTERED_DEFAULTS,
     SEVERITY_BLOCKING,
     SEVERITY_REFUSAL,
     SEVERITY_WARNING,
+    TIMING_ARCHIVE_CONTROL_ID,
     LockInVerdict,
     aggregate_verdicts,
 )
@@ -866,3 +869,89 @@ class TestStructuralErrors:
         _write(verdict_dir / "block_length.json", incomplete)
         with pytest.raises(ValueError, match="missing required fields"):
             aggregate_verdicts(verdict_dir, config_path)
+
+
+# ---------------------------------------------------------------------------
+# §6.9 battery: recognised + audited, but gates nothing
+# ---------------------------------------------------------------------------
+
+
+def _timing_archive_result(*, rejected: bool = True) -> dict[str, Any]:
+    """A minimal §6.9.4 verdict result with audited config (alpha, B)."""
+    return {
+        "control_id": TIMING_ARCHIVE_CONTROL_ID,
+        "rejected": rejected,
+        "verdict": "consistent with data-handling artefact" if rejected else "not supported",
+        "joint_linear_p": 0.001 if rejected else 0.6,
+        "joint_linear_statistic": 0.4,
+        "config_echo": {"alpha": 0.05, "B": 10_000},
+    }
+
+
+class TestTimingArchiveControlIdInSync:
+    def test_aggregator_and_runner_control_id_in_sync(self) -> None:
+        from gcpsig.alternatives.timing_archive import CONTROL_ID as RUNNER_ID
+
+        assert TIMING_ARCHIVE_CONTROL_ID == RUNNER_ID
+
+
+class TestBatteryRecognisedButNotGating:
+    def test_timing_archive_verdict_recognised_and_audited_not_gating(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        # Baseline (no §6.9.4 verdict).
+        base = aggregate_verdicts(verdict_dir, config_path)
+        # Add a §6.9.4 verdict that *rejects* — under §6.8-control polarity a
+        # rejection would demote; under §6.9-battery polarity it must not.
+        _write(
+            verdict_dir / "timing_archive.json",
+            _envelope(TIMING_ARCHIVE_CONTROL_ID, _timing_archive_result(rejected=True)),
+        )
+        after = aggregate_verdicts(verdict_dir, config_path)
+        # Recognised (read into the audit trail), provenance audited (no refusal).
+        assert TIMING_ARCHIVE_CONTROL_ID in after.verdicts
+        assert _refusals(after) == []
+        assert after.lock_in_permitted is True
+        # Gates nothing: reachability is identical with and without §6.9.4.
+        assert after.reachable_outcomes == base.reachable_outcomes
+        assert set(after.unreachable_outcomes) == set(base.unreachable_outcomes)
+
+    def test_timing_archive_config_deviation_is_audited(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        # A §6.9.4 verdict whose locked config deviates (B != 10,000) is caught
+        # by the config audit — "audited like every verdict".
+        bad = _timing_archive_result()
+        bad["config_echo"] = {"alpha": 0.05, "B": 5_000}
+        _write(verdict_dir / "timing_archive.json", _envelope(TIMING_ARCHIVE_CONTROL_ID, bad))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(
+            "config audit" in r and TIMING_ARCHIVE_CONTROL_ID in r for r in _refusals(verdict)
+        )
+
+
+class TestExploratoryAndBatteryNoGate:
+    def test_timing_archive_absent_from_demotion_table(self) -> None:
+        # §6.9.4 is recognised but enters no gating set: not a demotion gate key,
+        # nor any ".phase5"/".synthetic_injection" sub-key.
+        for gate_key in _OUTCOMES_DEPENDING_ON:
+            assert not gate_key.startswith(TIMING_ARCHIVE_CONTROL_ID)
+
+    def test_exploratory_651_652_absent_from_every_gating_set(self) -> None:
+        # §6.9.5/§6.9.6 emit no verdict and gate nothing: no identifier of theirs
+        # appears in KNOWN_CONTROL_IDS or the demotion table. Enforced in code,
+        # not just intent (the §7.8-supplementary discipline).
+        forbidden = ("§6.9.5", "§6.9.6", "day_of_week", "spectral_band")
+        for token in forbidden:
+            assert all(token not in cid for cid in KNOWN_CONTROL_IDS)
+            assert all(token not in gate_key for gate_key in _OUTCOMES_DEPENDING_ON)
+
+    def test_outcome_10_reason_refined_to_conjunction(self) -> None:
+        from gcpsig.controls.runners.aggregator import _NOT_YET_IMPLEMENTABLE_OUTCOMES
+
+        reason = " ".join(_NOT_YET_IMPLEMENTABLE_OUTCOMES[10])
+        # The refined reason names the §7.7 conjunction and the owed primaries,
+        # not the stale "§6.9.4 unbuilt".
+        assert "§7.7" in reason
+        assert "§6.9.1" in reason and "§6.9.2" in reason and "§6.9.3" in reason
+        assert "§6.9.4" in reason  # built, but only the trigger coordinate

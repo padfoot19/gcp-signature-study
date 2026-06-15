@@ -158,6 +158,18 @@ from gcpsig.controls.runners.xor_ablation import (
 #: declarations against each other.
 PHASE4_ANOMALY_SCAN_CONTROL_ID: Final[str] = "phase4_anomaly_scan"
 
+#: §6.9.4 timing/archive-integrity battery test identifier. Hardcoded literal
+#: for the same cycle-breaking reason as ``PHASE4_ANOMALY_SCAN_CONTROL_ID``:
+#: ``gcpsig.alternatives.timing_archive`` imports ``controls.runners._verdict``
+#: (which triggers ``controls.runners.__init__`` → this module), so importing
+#: its ``CONTROL_ID`` here would close a cycle. The runner module is the
+#: authoritative source; ``test_timing_archive_control_id_in_sync`` pins the two.
+#: This is a §6.9 **battery** test, not a §6.8 control — its verdict is
+#: recognised and provenance-audited if present, but it enters no gating set
+#: (no blocking gate, no demotion in ``_OUTCOMES_DEPENDING_ON``); it feeds the
+#: (later) §7.7 attribution rule, not lock-in.
+TIMING_ARCHIVE_CONTROL_ID: Final[str] = "§6.9.4"
+
 #: Severity prefix for lock-in-blocking refusal conditions (git commit
 #: sentinel, config-echo deviation, synthetic-stand-in caveat, temporal
 #: consistency). Entries with this prefix flip ``lock_in_permitted`` to
@@ -202,6 +214,10 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         SHUFFLED_EVENT_CONTROL_ID,
         XOR_ABLATION_CONTROL_ID,
         PHASE4_ANOMALY_SCAN_CONTROL_ID,
+        # §6.9 battery: recognised + provenance-audited if present, but gates
+        # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
+        # are deliberately absent — they emit no verdict and gate nothing.
+        TIMING_ARCHIVE_CONTROL_ID,
     }
 )
 
@@ -243,6 +259,14 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "rejection_rate_threshold": float(DEFAULT_REJECTION_RATE_THRESHOLD),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
     },
+    # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α
+    # (§6.9 / §7.7). Literal values, not imports, for the cycle-breaking reason
+    # documented on TIMING_ARCHIVE_CONTROL_ID. Audited if a verdict is present;
+    # never required (the test runs post-lock on the main set).
+    TIMING_ARCHIVE_CONTROL_ID: {
+        "alpha": 0.05,
+        "B": 10_000,
+    },
 }
 
 
@@ -260,10 +284,28 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # *null-side* calibration debt is closed (see _OUTCOMES_DEPENDING_ON's
     # ".phase5" keys); outcome 8's residual *positive-detection* gap is tracked
     # in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL, not here. What remains depends
-    # on infrastructure still to land:
-    7: ["Post-hoc Phase 6 instrumental-confound diagnostics not yet implemented"],
-    9: ["§6.9 alternative-mechanism battery (sociological-EM signature) not yet implemented"],
-    10: ["§6.9 alternative-mechanism battery (archive-handling, §6.9.4) not yet implemented"],
+    # on infrastructure still to land. 2026-06-15 (§6.9 archive-only tier): the
+    # §6.9.4 trigger coordinate for Outcome 10 is now built (and emits an
+    # audited verdict), but Outcome 10's *selection* is a §7.7 rule-1
+    # conjunction needing §6.9.1/2/3 too — so 10 stays here with a refined
+    # reason rather than clearing. Each reason records the specific inputs owed:
+    7: [
+        "Outcome 10's sibling: needs §6.9.1 (device-family) consistent + a "
+        "post-hoc Phase-6 hardware-characteristic window-subset diagnostic + "
+        "§7.7 rule 3 — all not yet implemented"
+    ],
+    9: [
+        "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both "
+        "consistent + §7.7 rule 2 — not yet implemented (await the GPW raster "
+        "and the locked event-category coding)"
+    ],
+    10: [
+        "§6.9.4 (archive-handling) is built and emits a verdict, but the named "
+        "Outcome 10 is a §7.7 rule-1 conjunction — §6.9.4 consistent AND "
+        "§6.9.1/§6.9.2/§6.9.3 all not-supported — and §6.9.1/2/3 plus the §7.7 "
+        "attribution rule are not yet implemented; the standalone §6.9.4 verdict "
+        "is reportable as an input but does not by itself select Outcome 10"
+    ],
 }
 
 
