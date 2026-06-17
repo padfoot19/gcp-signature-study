@@ -206,7 +206,7 @@ For each event, Test A is re-run at the same depth L = 5 and kernel (linear) und
 
 The MMD² statistic and p-value are plotted as functions of perturbation. A genuine signal produces a smooth, slowly-varying curve centred on the registered window; sharp sensitivity is flagged as window-fragility.
 
-**Window-robustness criterion:** the Test A result is robust if the p-value remains in the same decision zone (§7.1) under all 9 perturbations.
+**Window-robustness criterion:** the Test A result is robust if the p-value remains in the same decision zone (§7.1) under all 12 perturbations.
 
 ### 6.5 Test E — Experimenter-selection replication *(removed by amendment — see §13)*
 
@@ -324,7 +324,7 @@ The *direction* of any disparity (which family carries larger MMD²) is reported
 
 **XOR channels probed.** Channels (b) mask-source-dependence and (c) within-egg temporal structure — EMI coupling into analog circuitry can break mask independence and inject within-egg structure detectable as trial-sum variance shift.
 
-**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1). Population density from the Gridded Population of the World v4 raster (CIESIN/SEDAC), **year-2000 snapshot**, captured at lock-in into `data/auxiliary/gpw_v4_2000.tif`. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
+**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1). Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
 
 **Per-egg effect statistic.** For each egg, the event-vs-baseline difference in mean squared z-score (the egg's contribution to network variance, the quantity central to the Bancel–Nelson framing and sensitive to XOR-surviving channel (c)):
 
@@ -672,7 +672,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 | Dataset | File | Source (recorded at lock-in) | Integrity |
 |---|---|---|---|
 | Egg-host metadata | `data/auxiliary/egghosts_locked.csv` | GCP egghosts table; retrieval URL + date recorded | SHA-256 committed |
-| Population density | `data/auxiliary/gpw_v4_2000.tif` | CIESIN/SEDAC GPW v4, year 2000; version + DOI recorded | SHA-256 committed |
+| Population count | `data/auxiliary/gpw_v4_2015_count_2pt5min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
 | Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded | SHA-256 committed; κ reported |
 | Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed |
 | Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed |
@@ -758,7 +758,7 @@ Amendments are not retroactive: any analysis run before the amendment is reporte
 | Min eggs per family per event | — | 4 _(provisional; §9.4)_ | §6.9.1 |
 | Min events per family | — | 30 _(provisional; §9.4)_ | §6.9.1 |
 | Egg-host locked file | — | `data/auxiliary/egghosts_locked.csv` | §6.9.1, §11 |
-| Population raster | — | GPW v4, year 2000 (`data/auxiliary/gpw_v4_2000.tif`) | §6.9.2 |
+| Population raster | — | GPW v4.11 UN WPP-adjusted population count, 2015, 2.5 arc-min (`data/auxiliary/gpw_v4_2015_count_2pt5min.tif`) | §6.9.2 |
 | Population radius — primary | R | 100 km | §6.9.2 |
 | Population radius — robustness | — | {50, 200} km | §6.9.2 |
 | Population transform | — | log₁₀ | §6.9.2 |

@@ -99,3 +99,41 @@ matter.
 **Reason:** a decision-tree mapping of the locked tests onto the outcomes (added to proposal §8) showed this was the single structural leaf with no named outcome. Naming it preserves the pre-commitment for the most surprising pattern the protocol can produce, rather than deferring it to §7.5.
 
 **Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. (Proposal-only companion changes the same day: the §8 decision-tree figure, and Test C relabelled as corroboration/interpretability — neither alters the pre-registered protocol.)
+
+---
+
+## 2026-06-15 — §6.9.2 population auxiliary: count (not density), 2015 snapshot (not 2000), UN-adjusted variant
+
+**Status of analysis at time of revision:** none run — pre-registration in DRAFT, not yet locked; §6.9.2 is archive-gated (per-egg extraction awaits the locked egg roster) and the raster has just been frozen (provenance record `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned).
+
+**Section affected:** §6.9.2 (auxiliary-data paragraph), Appendix A (Population raster row), §11 (dependency: rasterio).
+
+**Original:** "Population density from the Gridded Population of the World v4 raster (CIESIN/SEDAC), year-2000 snapshot, captured at lock-in into `data/auxiliary/gpw_v4_2000.tif`."
+
+**Amended:** "Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`." Three changes, with the per-egg regressor (log₁₀ total population within 100 km) and the rank-stability justification unchanged:
+
+1. **Density → count.** The regressor is a population *total* within 100 km, so the count raster is its direct source; summing counts over the disc avoids the latitude-dependent cell-area integration that deriving a total from a density raster requires (cell area in km² varies with latitude in EPSG:4326). One fewer computation step, one fewer place for an area-weighting error.
+2. **Year 2000 → 2015.** Aligns the snapshot with Study-2's 2015–2026 span and with the product's adjustment-basis year (the UN-adjusted product matches 2015 UN WPP country totals, so the 2015 layer is the year where snapshot and adjustment target coincide). The rank-order-stability justification for using a *single* snapshot is year-agnostic and unchanged — it applies equally to 2000 or 2015 — so this is an alignment to the study span, not a correction of an error; the equivalence the original asserted is preserved. Per-year population remains the documented robustness option.
+3. **Base → UN-adjusted variant.** The UN WPP-adjusted product is the standard choice for regional/global comparison; the verified raster's valid-cell sum (7,349,320,704 ≈ 2015 world population) confirms both the UN-adjusted lineage and the count semantics.
+
+Resolution (2.5 arc-minute) is recorded as a filled choice rather than a change: the original §6.9.2 did not specify a resolution, and under a 100 km-radius aggregate regressor the integration scale dominates the pixel scale, so 2.5 arc-minute reproduces the 100 km total to precision far exceeding the regressor's needs while the native 30 arc-second raster (~1.5 GB) would add no information. Path renamed to reflect the content (`gpw_v4_2015_count_2pt5min.tif`). The deterministic extraction uses rasterio (added to the locked environment).
+
+**Reason:** the regressor is a 100 km population total, which the count raster supplies directly and which the integration scale renders resolution-insensitive; the 2015 snapshot matches the study span and the adjustment year without disturbing the rank-stability argument.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The frozen raster's provenance and integrity (§11) are in `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`.
+
+---
+
+## 2026-06-15 — §6.4 (Test D): perturbation count corrected 9 → 12 to match the enumerated set
+
+**Status of analysis at time of revision:** none run — pre-registration in DRAFT, not yet locked.
+
+**Section affected:** §6.4 (Window-robustness criterion).
+
+**Original:** "the Test A result is robust if the p-value remains in the same decision zone (§7.1) under all **9** perturbations."
+
+**Amended:** "...under all **12** perturbations."
+
+**Reason:** §6.4 enumerates start-time shifts (±1, ±5, ±15, ±30 minutes — eight perturbations) and duration changes (±25%, ±50% — four), totalling twelve; the criterion's "9" did not match the enumerated set and is corrected to 12. This is an internal-consistency fix, not a change to the perturbation set, which is unchanged; Appendix A carries only the enumeration and is unaffected.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance.
