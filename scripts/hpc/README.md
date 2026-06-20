@@ -35,9 +35,8 @@ recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk ≤ ~180 GiB at `CHUN
 ```bash
 ssh e1353371@atlas8                       # or @atlas9 (alternate login node)
 
-git clone <repo-url> $HOME/gcp-signature-reanalysis
-cd $HOME/gcp-signature-reanalysis
-git checkout study2/hpc-split-acquisition   # until merged to main
+git clone git@github.com:padfoot19/gcp-signature-reanalysis.git $HOME/gcp-signature-reanalysis
+cd $HOME/gcp-signature-reanalysis            # already on main — has everything
 
 # uv manages its own Python 3.11 + all deps (needs internet → login node only)
 curl -LsSf https://astral.sh/uv/install.sh | sh
