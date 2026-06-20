@@ -26,9 +26,12 @@ build-record deviation, not a protocol change — see
 
 Raw full-span ≈ 1.26 TB > 500 GiB, so it can never all land at once. The driver
 goes chunk-by-chunk and the reduce **deletes each raw file once its slice is
-recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk ≤ ~180 GiB at `CHUNK_DAYS=365`)*
-+ *(accumulating L1, → ~152 GiB)* ≈ ~330 GiB. `run_acquisition.sh` also aborts if
-`/hpctmp` use exceeds `DISK_LIMIT_GIB` (default 450) before staging a chunk.
+recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk)* + *(accumulating L1, →
+~152 GiB)*. At the default `CHUNK_DAYS=90` a chunk's raw is ~80–270 GiB (observed
+~0.8 GiB/day in 2015, up to ~3 GiB/day in heavy years), so peak stays under ~420 GiB
+even late in the run. `run_acquisition.sh` also aborts if `/hpctmp` use exceeds
+`DISK_LIMIT_GIB` (default 450) before staging a chunk. **Don't raise `CHUNK_DAYS`
+much** without checking per-day volume — a year-long chunk can overflow the quota.
 
 ## One-time setup (on the login node — it has internet)
 
@@ -115,9 +118,9 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 
 | Var | Default | Meaning |
 |-----|---------|---------|
-| `CHUNK_DAYS` | 365 | span chunk size; smaller = less peak disk, more reduce jobs |
+| `CHUNK_DAYS` | 90 | span chunk size; smaller = less peak disk, more reduce jobs. Raising it risks overflowing the quota in heavy years |
 | `STAGE_WORKERS` | 12 | login-node fetch concurrency (throughput plateaus ~16) |
-| `REDUCE_WORKERS` | 24 | compute reduce processes (match `ncpus` in the PBS file) |
+| `REDUCE_WORKERS` | 24 | compute reduce processes (match `ncpus` in the PBS file). Lower it (e.g. 8) if 24-core slots are scarce in the queue |
 | `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this |
 | `SPAN_START` / `SPAN_END` | full span | restrict for a test run |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |
