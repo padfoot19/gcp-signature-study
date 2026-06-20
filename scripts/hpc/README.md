@@ -51,6 +51,31 @@ uv run python -m gcpsig.study2.gdelt.streaming.reduce_staged --help
 Then edit `scripts/hpc/reduce_chunk.pbs`: set `#PBS -P <YOUR_PROJECT_CODE>` (the
 probe used `gcp_gdelt_probe`); tune `mem` / `walltime` only if a chunk needs it.
 
+### If `uv sync` fails building `pyarrow`/`libcst` from source (old glibc)
+
+On older cluster nodes (e.g. CentOS/RHEL 7, glibc 2.17) modern `pyarrow` has no
+compatible manylinux **wheel**, so pip/uv fall back to compiling from source —
+which needs Rust/C toolchains the login node lacks. Use **conda** instead (its
+`pyarrow`/`pandas` are prebuilt binaries independent of the system glibc). Only the
+acquisition deps are needed — the Study-1 analysis libs (`iisignature`, `sklearn`,
+…) never run here:
+
+```bash
+module load miniconda/4.12      # or anaconda3
+conda create -y -p ~/gcpsig-env -c conda-forge python=3.11 pyarrow pandas
+~/gcpsig-env/bin/pip install requests click
+~/gcpsig-env/bin/pip install -e ~/gcp-signature-reanalysis --no-deps
+~/gcpsig-env/bin/python -m gcpsig.study2.gdelt.streaming.stage --help   # sanity
+```
+
+Then point the driver at it (the scripts run `$VENV/bin/python` directly, so a conda
+prefix works as `VENV`):
+
+```bash
+export VENV=~/gcpsig-env
+bash scripts/hpc/run_acquisition.sh           # (with SPAN_*/CHUNK_DAYS for a smoke)
+```
+
 ## Run the campaign (inside `screen`, so it survives disconnects)
 
 ```bash
