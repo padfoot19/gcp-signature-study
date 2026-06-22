@@ -92,7 +92,16 @@ The driver loops chunks: **stage** here, then `qsub -W block=true` the **reduce*
 **resumable** — both phases skip already-terminal slices, so if it dies just re-run
 the same command; completed chunks fly past in seconds.
 
-Watch progress:
+Watch progress. For a one-shot snapshot of everything at once — the `screen`
+session, the queued/running reduce job, both `--report` tallies, scratch use, and
+the latest heartbeats — run the status helper (read-only; starts nothing):
+
+```bash
+bash scripts/hpc/status.sh           # add VENV=~/gcpsig-env for the conda env
+# live:  watch -n 60 bash scripts/hpc/status.sh
+```
+
+Or watch the individual signals:
 
 ```bash
 # staging / reduce heartbeats
