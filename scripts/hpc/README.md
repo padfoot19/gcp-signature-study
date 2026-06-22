@@ -87,10 +87,15 @@ bash scripts/hpc/run_acquisition.sh
 # Ctrl-A then D to detach;  `screen -r gdelt` to reattach
 ```
 
-The driver loops chunks: **stage** here, then `qsub -W block=true` the **reduce**
-(blocks until that compute job finishes), then the next chunk. It is fully
-**resumable** — both phases skip already-terminal slices, so if it dies just re-run
-the same command; completed chunks fly past in seconds.
+The driver loops chunks: **stage** here, then submit the **reduce** to the compute
+queue and **poll** it to completion, then the next chunk. The reduce is submitted
+*non-blocking* and watched with a lightweight `qstat` poll (every `POLL_SECS`) — **not**
+`qsub -W block=true`, which parks the driver idle on the login node for the whole
+reduce, where the ~hourly session purge reaps it (it killed the driver mid-block on a
+70-min reduce; see `docs/study2_acquisition_diagnostics.md`). Polling keeps the driver
+active on a short cycle so the purge can't reach it. It is fully **resumable** — both
+phases skip already-terminal slices, so if it dies just re-run the same command;
+completed chunks fly past in seconds.
 
 Watch progress. For a one-shot snapshot of everything at once — the `screen`
 session, the queued/running reduce job, both `--report` tallies, scratch use, and
@@ -135,6 +140,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_MEM` | `36gb` | mem per reduce job (`parallel` max 540gb) |
 | `REDUCE_WALLTIME` | `24:00:00` | per-chunk reduce walltime (`parallel` max 720h) |
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
+| `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
 | `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this |
 | `SPAN_START` / `SPAN_END` | full span | restrict for a test run |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |

@@ -17,6 +17,13 @@ venv/
 .coverage
 htmlcov/
 
+# HPC / PBS job artifacts (qsub writes <jobname>.o<id> / .e<id> into the submit dir)
+*.o[0-9]*
+*.e[0-9]*
+
+# uv/pyenv local interpreter pin (machine-specific; created on the HPC checkout)
+.python-version
+
 # OS / editor
 .DS_Store
 .vscode/
