@@ -137,3 +137,19 @@ Resolution (2.5 arc-minute) is recorded as a filled choice rather than a change:
 **Reason:** §6.4 enumerates start-time shifts (±1, ±5, ±15, ±30 minutes — eight perturbations) and duration changes (±25%, ±50% — four), totalling twelve; the criterion's "9" did not match the enumerated set and is corrected to 12. This is an internal-consistency fix, not a change to the perturbation set, which is unchanged; Appendix A carries only the enumeration and is unaffected.
 
 **Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-06-23 — Study-2 GDELT threshold grid: uniform 0.2%/≈250-pt → log-spaced 80-pt (measured refinement)
+
+**Status of analysis at time of revision:** none run — pre-registration in DRAFT, not yet locked; the Study-2 GDELT salience-sweep engine is validated only on synthetic-null and sample-L2 data, with no real-RNG sweep run (archive-gated).
+
+**Sections affected:** design notes §2 / §7 (the percentile grid); proposal §5.3 and the pre-committed-knobs list (§\ref{sec:boundary}). Implementation: `gcpsig.study2.gdelt.sweep.lattice.default_lattice`.
+
+**Original:** the threshold grid is uniform — step 0.2%, ≈250 points over (0, 50]%.
+
+**Amended:** the threshold grid is **log-spaced — 80 points over (0.2, 50]%** (`default_lattice() = geometric_lattice(80)`). The superseded uniform grid remains available as `uniform_lattice()` for comparison/provenance. The upper bound (50%, the complement-degeneracy cutoff, §7 Decision 2) is unchanged.
+
+**Reason:** the grid density was set by **measuring** the engine's own synthetic-null Z-curve smoothness (`scripts/study2_geometric_grid_measurement.py`), not guessed — the measure-then-pin discipline. The uniform grid's adjacent-k Z autocorrelation runs ~0.71 at the small-k floor (where one 0.2% step nearly doubles the selection — the curve moves fast) to ~0.99 at large k (smooth — the uniform grid over-samples it redundantly). A log-spaced grid holds the relative step dk/k constant, equalising the per-step autocorrelation; 80 log-spaced points recover the uniform grid's features — the argmax-k and the §15 F2 peak-co-location band — with the same sup-envelope verdict at ~3× fewer points, concentrating points at small k where the curve actually moves (and where the Tier-2 permutation, below the analytic k-floor ≈2.4%, carries the small-k F2 bands). The engine is grid-agnostic (it consumes a `Lattice`); only the frozen default changed.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Validated on synthetic null + the sample-week L2 (`emotion_polarity`, 658 bins, 48 strata): the geometric-grid planted peak co-locates with the uniform-grid peak (same F2 band, same p); the full sweep test-suite is green.
