@@ -292,3 +292,67 @@ lock-in artefacts now.
 Building any §6.9 battery; §7.7 attribution; §9.4 calibration; the def-5 residual
 refinement; the production φ / effect-size selection (§9.1/§9.2); anything
 Study 2 / GDELT.
+
+---
+
+## 2026-06-25 — Phase-5 primary corrected to M_b; the §6.8(v) Outcome-8 control (amendments 2026-06-24/25)
+
+**What changed.** The Phase-5 primary pairwise matrix is now the **per-second
+cross-egg correlation matrix M_b** (`network.statistics.correlation_matrix` — the
+same code §15 of the Study-2 design notes validated), not the cosine-normalised
+level-1 *signature* Gram. D⁽²⁾ (the Outcome-8 nonlinear locus) is unchanged; the
+raw-K⁽ⁿ⁾ level decomposition is retired. The generator-(v) sign-balanced
+inter-egg control (`controls.synthetic.SignBalancedInterEggGenerator` +
+`controls.runners.power_sweep.run_outcome8_control`) is Outcome 8's
+positive-detection control, closing the aggregator's
+`_OUTCOMES_MISSING_PHASE5_POWER_CONTROL = {8}` gap (now `frozenset()`).
+
+**Why — the signature Gram's spectrum is common-mode-pegged.** The level-1
+signature is dominated by the §5.1 time-augmentation + cumulative-drift channels,
+so the cosine Gram is structurally rank-1 (λ_max ≈ N, PR ≈ 1 for *every* window —
+null, (ii) inter-egg and (v) sign-balanced alike) and blind to inter-egg
+correlation; only its off-diagonal mean tracked ρ. M_b de-means the increments,
+removing the common mode, so its spectrum tracks ρ. Measured (N=24, ρ=0.5):
+signature-Gram λ_max ≈ 23 for null/(ii)/(v) alike; **M_b λ_max = 1.4 (null) →
+13.0 (v) → 13.1 (ii)** = 1 + (N−1)ρ. (ii) and (v) are spectrally identical;
+M_b's spectrum is the object §15's planted-correlation tests already validated.
+
+**The Outcome-8 conjunction, measured on M_b** (generator (v), N=16, ρ-grid to
+0.35): Phase-5 joint power on (v) = **1.0 at every ρ** (was ≈ 0.05 on the Gram);
+Test A (aggregate) null at small ρ (0.03), rising with the (1−ρ) deflation; a
+clean detection window **[0.05, ~0.13]**. (v) routes to **Outcome 8**
+(aggregate-invisible ∧ Phase-5-reject), distinct from (ii) → 1 and (iii) → 6.
+
+**The {1,6,8} discrimination structure** (amendment 2026-06-25). On M_b **all
+three summaries detect (v)**; the roles differ. The **spectral radius** is
+N-amplified and **identical** for (ii)/(v) (event effect +1.28 vs +1.28 at N=16;
+≈ 0 for (iii)) — it registers *structure* but cannot tell sign-balanced from
+all-positive, so it **forecloses** the spectral route to the 1-vs-8 split. The
+**off-diagonal mean** is the **opposite-signed** linear discriminator (+0.10 for
+(ii), −0.007 for (v)). The discrimination therefore routes on the M_b spectral
+structure (relational?) and the **deterministic aggregate variance ratio**
+(visible?): (ii) 2.6× visible + structure → 1; (iii) 2.1× visible + no structure
+→ 6; (v) 0.9× invisible + structure → 8. Test A's *rejection* is not used to
+route — at the unscaled kernel it is modest (rejects ≤ 0.1 even for a 4×
+aggregate-variance change; that power is the §9.2 calibration's concern, not the
+control's).
+
+**Methodological finding — the durable lesson.** Three times the Phase-5
+primary's spectral behaviour was asserted from algebra and corrected by
+measurement: the 15-dim per-level framing (wrong); the cosine-level-1 resolution
+(right about the off-diagonal mean — which tracks ρ — but its spectrum was never
+dumped against known ρ, and it turned out common-mode-pegged); and the
+"off-diagonal weak / spectral necessary" sub-claim (the off-diagonal mean is
+−ρ/(N−1), shrinking with N, yet detects (v) at **every** N — p = 0.002 across
+N = 8–48 — because its detection **SNR ≈ ρ√T is independent of N**: the per-window
+estimate sharpens as the mean shrinks). The sharp, transferable lesson: **measure
+each summary's *detectability* (its SNR / its rejection rate against known
+structure), not its *effect-size algebra*** — a shrinking effect whose estimation
+precision scales with the same N has flat SNR and stays detectable. Effect-size
+magnitude ≠ detectability; computing the SNR (not eyeballing the shrinking mean)
+catches this without a run.
+
+**References.** `docs/amendments.md` 2026-06-24 (generator (v); M_b primary) +
+2026-06-25 (the characterisation correction); `docs/pre_registration.md` §6.7,
+§7.4 (Outcome 8); `docs/gcp3_exploratory_design_notes.md` §15 (the M_b object,
+shared `structure/matrix.py::correlation_matrix`).

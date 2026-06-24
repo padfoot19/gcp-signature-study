@@ -45,8 +45,12 @@ from gcpsig.controls.runners.phase4_anomaly_scan import (
     write_phase4_anomaly_scan_verdict,
 )
 from gcpsig.controls.runners.power_sweep import (
+    OUTCOME8_CONTROL_ID,
+    Outcome8ControlResult,
     PowerSweepResult,
+    run_outcome8_control,
     run_power_sweep,
+    write_outcome8_control_verdict,
     write_power_sweep_verdict,
 )
 from gcpsig.controls.runners.uniformity import (
@@ -63,6 +67,7 @@ from gcpsig.controls.runners.xor_ablation import (
 
 __all__ = [
     "KNOWN_CONTROL_IDS",
+    "OUTCOME8_CONTROL_ID",
     "PREREGISTERED_DEFAULTS",
     "SEVERITY_BLOCKING",
     "SEVERITY_REFUSAL",
@@ -70,6 +75,7 @@ __all__ = [
     "VERDICT_SCHEMA_VERSION",
     "BlockLengthResult",
     "LockInVerdict",
+    "Outcome8ControlResult",
     "Phase4AnomalyScanResult",
     "PowerSweepResult",
     "UniformityResult",
@@ -77,11 +83,13 @@ __all__ = [
     "XorAblationResult",
     "aggregate_verdicts",
     "calibrate_block_length",
+    "run_outcome8_control",
     "run_phase4_anomaly_scan",
     "run_power_sweep",
     "run_pseudorandom_control",
     "run_shuffled_event_control",
     "run_xor_ablation",
+    "write_outcome8_control_verdict",
     "write_phase4_anomaly_scan_verdict",
     "write_power_sweep_verdict",
     "write_uniformity_verdict",

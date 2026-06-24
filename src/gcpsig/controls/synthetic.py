@@ -552,6 +552,106 @@ class SharedVolatilityGenerator:
         return sums.astype(np.float32, copy=False)
 
 
+def _balanced_sign_vector(n_eggs: int) -> npt.NDArray[np.float64]:
+    """Return a length-``n_eggs`` ``±1`` (and one ``0`` if odd) vector summing to 0.
+
+    The first ``n_eggs // 2`` entries are ``+1`` and the last ``n_eggs // 2``
+    are ``−1``; an odd egg count leaves the single middle entry ``0`` so the
+    sum is **exactly** zero for any ``n_eggs ≥ 1``. This is the sign pattern
+    ``sᵢ`` of generator (v): ``Σ sᵢ = 0`` is what makes the common factor
+    cancel in the network aggregate (the Outcome-8 aggregate-invisibility).
+    """
+    signs = np.zeros(n_eggs, dtype=np.float64)
+    half = n_eggs // 2
+    signs[:half] = 1.0
+    signs[n_eggs - half :] = -1.0
+    return signs
+
+
+@dataclass(frozen=True)
+class SignBalancedInterEggGenerator:
+    """Sign-balanced inter-egg correlation: rank-1 pairwise structure, aggregate-null.
+
+    Substrate of the **synthetic-injection** generator (v) in §6.8 (added by
+    amendment 2026-06-24) — the **Outcome-8 positive-detection control**. It is
+    :class:`InterEggCorrelationGenerator` (generator (ii)) with the single
+    change that the common-factor loadings are **sign-balanced**: half the eggs
+    load ``+√ρ``, half ``−√ρ`` (an odd egg count carries one zero-loading egg),
+    so ``Σ lᵢ = 0``. The common factor therefore **cancels in the network sum**
+    — the scalar aggregate is null (Test A blind) — while the pairwise
+    covariance keeps a rank-1 structure (some pairs ``+ρ``, others ``−ρ``) whose
+    spectral radius ``λ_max ≈ 1 + ρ(N−1)`` Phase 5's spectral summaries detect.
+
+    This is the discriminating content of Outcome 8 ("structured correlation
+    invisible to the aggregate", `docs/pre_registration.md` §7.4): generators
+    (ii) and (v) have *identical* eigenvalue spectra; they differ only in the
+    off-diagonal mean (``+ρ`` for (ii), ``≈0`` for (v)) and in whether the
+    dominant eigenvector aligns with the aggregation direction (so Test A — not
+    Phase 5 — distinguishes Outcome 1 from Outcome 8; see §7.7).
+
+    Parameters
+    ----------
+    rho
+        Pairwise correlation **magnitude** ``|Corr(zᵢ, zⱼ)|`` between every
+        cross-loading egg pair, in ``[0, 1)``. The sign pattern is fixed
+        (balanced); ``rho`` sets the magnitude. ``rho = 0`` reduces to the
+        independent null marginal.
+
+    Notes
+    -----
+    Construction
+    ------------
+    With a balanced sign vector ``sᵢ ∈ {+1, −1, 0}`` (``Σ sᵢ = 0``), loadings
+    ``lᵢ = sᵢ·√ρ``, a common factor ``g(t) ~ N(0, 1)`` shared across eggs and
+    idiosyncratic ``εᵢ(t) ~ N(0, 1)`` independent across eggs:
+
+        zᵢ(t) = lᵢ·g(t) + √(1 − lᵢ²)·εᵢ(t)
+        Xᵢ(t) = 100 + √50 · zᵢ(t)
+
+    The **per-egg** idiosyncratic scale ``√(1 − lᵢ²)`` (rather than generator
+    (ii)'s global ``√(1 − ρ)``) keeps **every** egg's variance at exactly 1 —
+    including a zero-loading egg (scale 1) — so all marginals match
+    Binomial(200, 0.5)'s first two moments. Then ``Corr(zᵢ, zⱼ) = lᵢ lⱼ =
+    sᵢ sⱼ ρ`` (``+ρ`` same-sign, ``−ρ`` opposite-sign), the off-diagonal mean is
+    ``−ρ/(N−1) ≈ 0``, and the network aggregate
+    ``Σᵢ zᵢ = (Σᵢ lᵢ)·g + Σᵢ √(1 − lᵢ²)·εᵢ`` has **no factor term** (``Σ lᵢ =
+    0``): its variance is ``≈ (1 − ρ)·`` the null, slightly *deficient*. The
+    Gaussian / no-clip / ``float32`` conventions match the other moment-targeted
+    generators.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.8 item 3 (generator (v)), §7.4 (Outcome 8),
+      §7.7 (the Test-A-pole discrimination).
+    - ``docs/amendments.md`` 2026-06-24 (the generator-(v) amendment).
+    """
+
+    rho: float
+
+    def __post_init__(self) -> None:
+        """Reject ``rho`` outside ``[0, 1)``."""
+        if not 0.0 <= self.rho < 1.0:
+            raise ValueError(f"rho must lie in [0, 1); got {self.rho}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` sign-balanced inter-egg-correlated trial sums."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        loadings = _balanced_sign_vector(n_eggs) * math.sqrt(self.rho)
+        idiosyncratic_scale = np.sqrt(1.0 - loadings * loadings)
+        common = rng.standard_normal((n_seconds, 1))
+        idiosyncratic = rng.standard_normal((n_seconds, n_eggs))
+        z = loadings[None, :] * common + idiosyncratic_scale[None, :] * idiosyncratic
+        sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
+        return sums.astype(np.float32, copy=False)
+
+
 # ---------------------------------------------------------------------------
 # Pseudo-archive emitter
 # ---------------------------------------------------------------------------

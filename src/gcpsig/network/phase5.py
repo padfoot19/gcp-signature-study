@@ -4,49 +4,52 @@ Consumes matched event and baseline windows, builds the per-window primary
 matrix and the exploratory matrices, and runs the :mod:`gcpsig.mmd`
 permutation framework event-vs-baseline.
 
-Primary object (``docs/preregistration_design_notes.md`` 2026-06-14, the
-def-2-gate reversal): the **cosine-normalised level-1 kernel**
-``C⁽¹⁾ = cosine(K⁽¹⁾)``, where ``K⁽¹⁾_ij = ⟨S⁽¹⁾(Xᵢ), S⁽¹⁾(Xⱼ)⟩`` is the
-level-1 (total-increment) signature Gram. The raw full-depth kernel was
-withdrawn from the primary because it is magnitude-dominated and fails the
-§6.8 (ii)-vs-(iii) discrimination; ``C⁽¹⁾`` is, to leading order, the classical
-inter-egg correlation, and the primary localises a detected effect to
-relational inter-egg structure vs individual-variance inflation (Outcome 1 vs
-6) at the level of correlation.
+Primary object (``docs/pre_registration.md`` §6.7, as corrected by the
+``docs/amendments.md`` 2026-06-24 amendment): **M_b**, the per-second cross-egg
+correlation matrix — the Pearson correlation of each egg's de-meaned per-second
+z-increment series over the window
+(:func:`gcpsig.network.statistics.correlation_matrix`, shared verbatim with the
+Study-2 §15 arm). The cosine-normalised level-1 *signature* Gram was retired as
+the primary because its spectrum is dominated by the shared deterministic
+time-augmentation + cumulative-drift channels (λ_max ≈ N, PR ≈ 1 for every
+window), blinding the spectral summaries to inter-egg correlation; de-meaning
+the increments removes that common mode, so M_b's spectrum tracks the
+correlation (λ_max = 1 + (N−1)ρ under equicorrelation). The primary localises a
+detected effect to relational inter-egg structure vs individual-variance
+inflation (Outcome 1 vs 6) and resolves sign-balanced structure invisible to
+the scalar aggregate (Outcome 8).
 
 Reported tests:
 
-- **Three per-summary tests on C⁽¹⁾** — off-diagonal mean, spectral radius,
+- **Three per-summary tests on M_b** — off-diagonal mean, spectral radius,
   participation ratio — univariate MMD, linear kernel headline (mean-shift),
   RBF robustness.
 - **Joint triple test** (primary verdict) — MMD on the coordinate-standardised
-  C⁽¹⁾ triple, **RBF** headline, linear alongside (def-3).
-- **Exploratory raw level decomposition** — per level ``n``, the off-diagonal
-  mean of the *raw* ``K⁽ⁿ⁾`` (def-5; the ρⁿ Wick prediction needs raw
-  cross-terms). Linear MMD per level.
-- **Exploratory second-moment test (the (iv)/Outcome-8 target)** — the
+  M_b triple, **RBF** headline, linear alongside (def-3).
+- **Exploratory second-moment test (the (iv)/Outcome-8 nonlinear target)** — the
   off-diagonal mean of ``D⁽²⁾``, the cosine-normalised cross-egg correlation of
-  de-meaned squared per-second increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``
-  (A0, 2026-06-14). A linear off-diagonal mean is null under (iv) (zero linear
-  correlation), so purely-nonlinear coupling is read as **C⁽¹⁾ null + D⁽²⁾
-  present**.
+  de-meaned squared per-second increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``. A
+  linear off-diagonal mean is null under (iv) (zero linear correlation), so
+  purely-nonlinear coupling is read as **M_b null + D⁽²⁾ present**. (The earlier
+  raw-``K⁽ⁿ⁾`` per-level decomposition is retired — amendment 2026-06-24.)
 
 Diagnostic (logged, never primary): the leading-eigenvector localisation
-``1/IPR`` of ``C⁽¹⁾`` (§7.8 B1).
+``1/IPR`` of ``M_b`` (§7.8 B1).
 
 Input contract: the runner takes already-constructed
-:class:`gcpsig.paths.window.Window` objects (it needs both the per-egg paths,
-for the signatures, and the trial sums, for the z-increments ``D⁽²⁾`` is built
-from). The §4.5 matched-baseline construction (and its Phase-5 exact-active-set
-preference, def-4) is an orchestration-layer concern, deferred while the
-archive is under repair — exactly as the supervised tests defer baseline
-drawing to their caller.
+:class:`gcpsig.paths.window.Window` objects; it builds both the M_b primary and
+``D⁽²⁾`` from the trial sums (the per-second z-increments), so the per-egg
+signature paths are no longer required for the Phase-5 primary. The §4.5
+matched-baseline construction (and its Phase-5 exact-active-set preference,
+def-4) is an orchestration-layer concern, deferred while the archive is under
+repair — exactly as the supervised tests defer baseline drawing to their caller.
 
 References
 ----------
 - ``docs/pre_registration.md`` §6.7, §7.8 B1, §7.4 Outcomes 1/6/8.
-- ``docs/preregistration_design_notes.md`` 2026-06-14 (cosine-L1 primary; the
-  D⁽²⁾ (iv) statistic; def-1/3/4/5).
+- ``docs/amendments.md`` 2026-06-24 (M_b primary correction).
+- ``docs/preregistration_design_notes.md`` 2026-06-14 (the *superseded* cosine-L1
+  primary; the D⁽²⁾ (iv) statistic; def-1/3/4).
 """
 
 from __future__ import annotations
@@ -65,8 +68,9 @@ from gcpsig.mmd import (
     permutation_test,
     rbf_mmd_squared,
 )
-from gcpsig.network.matrix import PHASE5_DEPTH, build_kernel_matrices
+from gcpsig.network.matrix import PHASE5_DEPTH
 from gcpsig.network.statistics import (
+    correlation_matrix,
     cosine_normalise,
     leading_eigenvector_participation,
     matrix_summary_triple,
@@ -87,9 +91,8 @@ SUMMARY_NAMES: Final[tuple[str, str, str]] = (
 class _WindowSummary:
     """Per-window products feeding the event-vs-baseline contrast."""
 
-    primary_triple: npt.NDArray[np.float64]  # (3,) on C⁽¹⁾
-    inverse_participation: float  # 1/IPR of C⁽¹⁾
-    raw_level_offdiag: npt.NDArray[np.float64]  # (depth,) off-diag mean of raw K⁽ⁿ⁾
+    primary_triple: npt.NDArray[np.float64]  # (3,) on M_b
+    inverse_participation: float  # 1/IPR of M_b
     second_moment_offdiag: float  # off-diag mean of D⁽²⁾
 
 
@@ -107,16 +110,6 @@ class SummaryTest:
     baseline_mean: float
     headline: PermutationResult
     robustness: PermutationResult
-
-
-@dataclass(frozen=True)
-class LevelTest:
-    """Exploratory level-``n`` raw-``K⁽ⁿ⁾`` off-diagonal-mean MMD (linear)."""
-
-    level: int
-    event_offdiag_mean: float
-    baseline_offdiag_mean: float
-    result: PermutationResult
 
 
 @dataclass(frozen=True)
@@ -146,10 +139,9 @@ class Phase5Result:
     offdiagonal_mean: SummaryTest
     spectral_radius: SummaryTest
     participation_ratio: SummaryTest
-    joint_headline: PermutationResult  # RBF on coordinate-standardised C⁽¹⁾ triples
+    joint_headline: PermutationResult  # RBF on coordinate-standardised M_b triples
     joint_robustness: PermutationResult  # linear on the same standardised triples
-    level_decomposition: tuple[LevelTest, ...]  # raw K⁽ⁿ⁾ (def-5)
-    second_moment: SecondMomentTest  # D⁽²⁾ (the (iv) target)
+    second_moment: SecondMomentTest  # D⁽²⁾ (the (iv) / Outcome-8 nonlinear target)
     diagnostics: Phase5Diagnostics
     depth: int
     B: int
@@ -184,19 +176,23 @@ def _second_moment_offdiag(window: Window) -> float:
     return offdiagonal_mean(cosine_normalise(second_moment))
 
 
-def _summarise_window(window: Window, depth: int) -> _WindowSummary:
-    """Build the matrices for one window and reduce to its summaries."""
-    matrices = build_kernel_matrices(window.per_egg_paths(), depth=depth)
-    primary = cosine_normalise(matrices.per_level[0])  # C⁽¹⁾
-    triple = np.asarray(matrix_summary_triple(primary), dtype=np.float64)
-    raw_level_offdiag = np.array(
-        [offdiagonal_mean(level) for level in matrices.per_level],
-        dtype=np.float64,
-    )
+def _summarise_window(window: Window) -> _WindowSummary:
+    """Build one window's primary matrix M_b and D⁽²⁾ and reduce to their summaries.
+
+    The primary matrix is **M_b**, the per-second cross-egg correlation matrix:
+    the Pearson correlation of each egg's de-meaned per-second z-increment
+    series (``docs/pre_registration.md`` §6.7, as corrected by the 2026-06-24
+    amendment). De-meaning removes the shared deterministic mode (the §5.1
+    time-augmentation channel + cumulative drift) that pegs the level-1
+    *signature* Gram's spectrum at ``λ_max ≈ N``, so M_b's spectral summaries
+    track the inter-egg correlation. ``D⁽²⁾`` (the exploratory nonlinear /
+    Outcome-8 locus) is unchanged.
+    """
+    m_b = correlation_matrix(z_score(window.trial_sums).T)
+    triple = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
     return _WindowSummary(
         primary_triple=triple,
-        inverse_participation=leading_eigenvector_participation(primary),
-        raw_level_offdiag=raw_level_offdiag,
+        inverse_participation=leading_eigenvector_participation(m_b),
         second_moment_offdiag=_second_moment_offdiag(window),
     )
 
@@ -262,7 +258,9 @@ def run_phase5(
         At least two windows are required on each side (the unbiased MMD² needs
         ``n, m ≥ 2``); each window needs at least two active eggs.
     depth
-        Truncation depth (default :data:`gcpsig.network.matrix.PHASE5_DEPTH`).
+        Retained for call-site compatibility; **ignored** — the M_b primary and
+        D⁽²⁾ are level-free (no signature levels). Echoed to
+        :attr:`Phase5Result.depth`.
     B
         Permutation count. Production uses ``10_000`` (§6.7 / Appendix A);
         tests may use ``1_000``.
@@ -274,16 +272,15 @@ def run_phase5(
     Returns
     -------
     Phase5Result
-        The three per-summary C⁽¹⁾ tests, the joint triple test, the
-        exploratory raw level decomposition, the D⁽²⁾ second-moment test, the
-        1/IPR diagnostic, and run metadata.
+        The three per-summary M_b tests, the joint triple test, the D⁽²⁾
+        second-moment test, the 1/IPR diagnostic, and run metadata.
 
     Raises
     ------
     ValueError
         If either side has fewer than two windows, ``B < 1``, or any window has
         fewer than two active eggs (propagated from
-        :func:`gcpsig.network.matrix.build_kernel_matrices`).
+        :func:`gcpsig.network.statistics.correlation_matrix`).
     """
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
@@ -295,14 +292,14 @@ def run_phase5(
             f"got {n_event} event, {n_baseline} baseline"
         )
 
-    event_summaries = [_summarise_window(w, depth) for w in event_windows]
-    baseline_summaries = [_summarise_window(w, depth) for w in baseline_windows]
+    event_summaries = [_summarise_window(w) for w in event_windows]
+    baseline_summaries = [_summarise_window(w) for w in baseline_windows]
 
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
 
-    # One child seed per sub-test: 3 summaries + joint + `depth` levels + D⁽²⁾.
-    seeds = _child_seeds(seed, 4 + depth + 1)
+    # One child seed per sub-test: 3 per-summary tests + joint + D⁽²⁾.
+    seeds = _child_seeds(seed, 5)
 
     # --- three per-summary tests on C⁽¹⁾ (linear headline, RBF robustness) ---
     summary_tests: list[SummaryTest] = []
@@ -328,31 +325,15 @@ def run_phase5(
         event_std, baseline_std, linear_mmd_squared, B, seed=seeds[3]
     )
 
-    # --- exploratory raw-K⁽ⁿ⁾ level decomposition (def-5) ---
-    event_levels = np.vstack([s.raw_level_offdiag for s in event_summaries])  # (n_event, depth)
-    baseline_levels = np.vstack([s.raw_level_offdiag for s in baseline_summaries])
-    level_tests = tuple(
-        LevelTest(
-            level=level_index + 1,
-            event_offdiag_mean=float(event_levels[:, level_index].mean()),
-            baseline_offdiag_mean=float(baseline_levels[:, level_index].mean()),
-            result=_scalar_mmd(
-                event_levels[:, level_index : level_index + 1],
-                baseline_levels[:, level_index : level_index + 1],
-                B,
-                seeds[4 + level_index],
-            ),
-        )
-        for level_index in range(depth)
-    )
-
-    # --- exploratory D⁽²⁾ second-moment test (the (iv) target) ---
+    # --- exploratory D⁽²⁾ second-moment test (the (iv) / Outcome-8 nonlinear target) ---
+    # The raw-K⁽ⁿ⁾ per-level decomposition is retired (amendment 2026-06-24): the §6.8
+    # def-2 gate found the higher signature levels magnitude-dominated and non-relational.
     event_d2 = np.array([[s.second_moment_offdiag] for s in event_summaries])  # (n_event, 1)
     baseline_d2 = np.array([[s.second_moment_offdiag] for s in baseline_summaries])
     second_moment = SecondMomentTest(
         event_mean=float(event_d2.mean()),
         baseline_mean=float(baseline_d2.mean()),
-        result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4 + depth]),
+        result=_scalar_mmd(event_d2, baseline_d2, B, seeds[4]),
     )
 
     diagnostics = Phase5Diagnostics(
@@ -370,7 +351,6 @@ def run_phase5(
         participation_ratio=summary_tests[2],
         joint_headline=joint_headline,
         joint_robustness=joint_robustness,
-        level_decomposition=level_tests,
         second_moment=second_moment,
         diagnostics=diagnostics,
         depth=depth,

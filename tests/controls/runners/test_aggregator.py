@@ -356,26 +356,60 @@ class TestAllPass:
     def test_not_yet_implementable_and_owed_constants(self) -> None:
         """Pin the post-amendment outcome-infrastructure constants.
 
-        2026-06-15 control-battery completion: §6.8.1/§6.8.2 gained Phase-5
-        arms and §6.8.3 was retargeted to generator (ii), closing the Phase-5
-        *null-side* debt — ``_OUTCOMES_OWED_PHASE5_CONTROL`` is now empty.
-        Outcome 8 retains a machine-visible *positive-detection* gap in
-        ``_OUTCOMES_MISSING_PHASE5_POWER_CONTROL`` (no §6.8 generator injects
-        structured/nonlinear coupling invisible to the aggregate). What remains
+        2026-06-15: §6.8.1/§6.8.2 gained Phase-5 arms and §6.8.3 was retargeted
+        to generator (ii), closing the Phase-5 *null-side* debt
+        (``_OUTCOMES_OWED_PHASE5_CONTROL`` empty). 2026-06-24/25: the §6.8(v)
+        generator-(v) Outcome-8 positive-detection control (on the M_b primary)
+        closed the *positive-detection* gap, so
+        ``_OUTCOMES_MISSING_PHASE5_POWER_CONTROL`` is now empty too. What remains
         unimplementable is 7 (post-hoc Phase 6) and 9 / 10 (the §6.9 battery).
         """
         from gcpsig.controls.runners.aggregator import (
             _NOT_YET_IMPLEMENTABLE_OUTCOMES,
             _OUTCOMES_MISSING_PHASE5_POWER_CONTROL,
             _OUTCOMES_OWED_PHASE5_CONTROL,
+            PREREGISTERED_DEFAULTS,
         )
+        from gcpsig.controls.runners.power_sweep import OUTCOME8_CONTROL_ID
 
         assert set(_NOT_YET_IMPLEMENTABLE_OUTCOMES) == {7, 9, 10}
         assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset()
-        assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL == frozenset({8})
-        # The gap set is disjoint from the unimplementable set: outcome 8 is
-        # implemented and reachable, just missing one specific control.
-        assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.isdisjoint(_NOT_YET_IMPLEMENTABLE_OUTCOMES)
+        # Closed by the §6.8(v) generator-(v) control (amendments 2026-06-24/25).
+        assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL == frozenset()
+        # The §6.8(v) control is recognised and provenance-audited.
+        assert OUTCOME8_CONTROL_ID in PREREGISTERED_DEFAULTS
+
+    def test_outcome8_power_control_surfacing(self) -> None:
+        """The §6.8(v) control's per-run status is surfaced non-blockingly."""
+        from gcpsig.controls.runners.aggregator import (
+            _warning_entries_for_outcome8_power_control,
+        )
+        from gcpsig.controls.runners.power_sweep import OUTCOME8_CONTROL_ID
+
+        # Reachable + no verdict → "not been run".
+        absent = _warning_entries_for_outcome8_power_control({8: True}, {})
+        assert len(absent) == 1
+        assert "has not been run" in absent[0]
+        # Reachable + passed → no warning (fully gated).
+        passed = _warning_entries_for_outcome8_power_control(
+            {8: True}, {OUTCOME8_CONTROL_ID: {"result": {"passed": True}}}
+        )
+        assert passed == []
+        # Reachable + failed → a non-blocking reported-finding WARNING.
+        failed = _warning_entries_for_outcome8_power_control(
+            {8: True},
+            {
+                OUTCOME8_CONTROL_ID: {
+                    "result": {"passed": False, "failure_reason": "no clean window"}
+                }
+            },
+        )
+        assert len(failed) == 1
+        assert failed[0].startswith("WARNING:")
+        assert "reported finding" in failed[0]
+        assert "no clean window" in failed[0]
+        # Outcome 8 not reachable → nothing surfaced.
+        assert _warning_entries_for_outcome8_power_control({8: False}, {}) == []
 
     def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path

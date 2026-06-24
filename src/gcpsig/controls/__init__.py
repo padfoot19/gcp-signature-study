@@ -2,9 +2,11 @@
 
 Substrate (generators + primitives) lives here today. End-to-end runners
 that compose them into a single calibration step (e.g. §9.3 block-length
-selection) live under :mod:`gcpsig.controls.runners`; the four §6.8
-control runners proper are still deferred until Phase 3 Test A / Test B
-have landed.
+selection) live under :mod:`gcpsig.controls.runners` — the §6.8 controls
+(pseudorandom, shuffled-event, synthetic-injection/power, XOR-ablation) plus
+the §6.8(v) generator-(v) Outcome-8 positive-detection control
+(:func:`gcpsig.controls.runners.power_sweep.run_outcome8_control`, amendments
+2026-06-24/25).
 """
 
 from gcpsig.controls.calibration_utils import (

@@ -32,6 +32,7 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     PseudoArchiveEmitter,
     SharedVolatilityGenerator,
+    SignBalancedInterEggGenerator,
     TemporalCorrelationGenerator,
     VarianceInflationGenerator,
 )
@@ -272,6 +273,79 @@ class TestInterEggCorrelationGenerator:
             InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=5),
             InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=6),
         )
+
+
+def _z_units(x: np.ndarray) -> np.ndarray:
+    """Trial sums → unit-variance z-increments ``(x − 100) / √50``."""
+    return (x.astype(np.float64) - TRIAL_THEORETICAL_MEAN) / math.sqrt(TRIAL_THEORETICAL_VARIANCE)
+
+
+class TestSignBalancedInterEggGenerator:
+    """Generator (v) — the §6.8 Outcome-8 positive-detection control (amendment 2026-06-24)."""
+
+    def test_shape_and_dtype(self) -> None:
+        x = SignBalancedInterEggGenerator(rho=0.3).generate(500, 4, seed=1)
+        assert x.shape == (500, 4)
+        assert x.dtype == np.float32
+
+    @pytest.mark.parametrize("n", [6, 5])  # even, and odd (one zero-loading egg)
+    def test_unit_marginal_variance_every_egg(self, n: int) -> None:
+        # The per-egg √(1−lᵢ²) idiosyncratic scale keeps EVERY egg at unit
+        # variance, including the odd-N zero-loading egg (variance 1, not 1−ρ).
+        z = _z_units(SignBalancedInterEggGenerator(rho=0.4).generate(120_000, n, seed=7))
+        assert abs(z.mean()) < 0.02
+        np.testing.assert_allclose(z.var(axis=0), 1.0, atol=0.04)
+
+    @pytest.mark.parametrize("rho,n", [(0.3, 8), (0.5, 12)])
+    def test_sign_balanced_offdiag_and_aggregate_deflation(self, rho: float, n: int) -> None:
+        z = _z_units(SignBalancedInterEggGenerator(rho=rho).generate(200_000, n, seed=11))
+        corr = np.corrcoef(z, rowvar=False)
+        offdiag = corr[~np.eye(n, dtype=bool)]
+        # Sign-balanced: both +ρ and −ρ pairs present.
+        assert offdiag.max() > 0.8 * rho
+        assert offdiag.min() < -0.8 * rho
+        # Off-diagonal MEAN is the small negative −ρ/(N−1) (the cancellation).
+        assert abs(offdiag.mean() - (-rho / (n - 1))) < 0.02
+        # The factor cancels in the network sum → aggregate variance (1−ρ)·null
+        # (deflated), NOT amplified as for the all-positive (ii) generator.
+        assert abs(z.sum(axis=1).var() / n - (1.0 - rho)) < 0.05
+
+    @pytest.mark.parametrize("rho,n", [(0.3, 8), (0.5, 16)])
+    def test_spectral_identity_with_inter_egg(self, rho: float, n: int) -> None:
+        # (v) and (ii) share the correlation-matrix spectrum: λ_max = 1 + (N−1)ρ.
+        lam_v = np.linalg.eigvalsh(
+            np.corrcoef(
+                _z_units(SignBalancedInterEggGenerator(rho=rho).generate(200_000, n, seed=3)),
+                rowvar=False,
+            )
+        ).max()
+        lam_ii = np.linalg.eigvalsh(
+            np.corrcoef(
+                _z_units(InterEggCorrelationGenerator(rho=rho).generate(200_000, n, seed=3)),
+                rowvar=False,
+            )
+        ).max()
+        predicted = 1.0 + (n - 1) * rho
+        assert abs(lam_v - predicted) < 0.1 * predicted
+        assert abs(lam_v - lam_ii) < 0.1 * predicted  # the spectral identity
+
+    def test_no_temporal_correlation(self) -> None:
+        x = SignBalancedInterEggGenerator(rho=0.5).generate(20_000, 6, seed=3).astype(np.float64)
+        assert abs(_lag1_autocorr(x)) < 0.04
+
+    def test_rho_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="rho"):
+            SignBalancedInterEggGenerator(rho=1.0)
+        with pytest.raises(ValueError, match="rho"):
+            SignBalancedInterEggGenerator(rho=-0.1)
+
+    def test_reproducibility_and_default_seed(self) -> None:
+        a = SignBalancedInterEggGenerator(rho=0.4).generate(100, 4, seed=5)
+        b = SignBalancedInterEggGenerator(rho=0.4).generate(100, 4, seed=5)
+        np.testing.assert_array_equal(a, b)
+        c = SignBalancedInterEggGenerator(rho=0.4).generate(50, 4)
+        d = SignBalancedInterEggGenerator(rho=0.4).generate(50, 4, seed=RNG_SEED)
+        np.testing.assert_array_equal(c, d)
 
     def test_invalid_shape_raises(self) -> None:
         with pytest.raises(ValueError, match="n_seconds"):

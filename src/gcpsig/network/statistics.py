@@ -114,6 +114,46 @@ def cosine_normalise(M: npt.ArrayLike) -> npt.NDArray[np.float64]:
     return out
 
 
+def correlation_matrix(increments: npt.ArrayLike) -> npt.NDArray[np.float64]:
+    r"""Cross-row Pearson correlation matrix of ``increments`` (one row per series).
+
+    ``increments`` is ``(n_series, n_samples)`` — e.g. one row per egg, the
+    de-meaned per-second z-increment series over a window. The Pearson
+    correlation (:func:`numpy.corrcoef`, which de-means each row) is the cosine
+    of the de-meaned series, so this is the **per-second cross-egg correlation
+    matrix M_b** — the Phase-5 primary (``docs/pre_registration.md`` §6.7, as
+    corrected by the 2026-06-24 amendment) and the Study-2 §15
+    correlation-structure object, shared verbatim from this study-agnostic core.
+
+    Unlike the cosine-normalised level-1 *signature* Gram, de-meaning the
+    increments removes the shared deterministic mode (the §5.1
+    time-augmentation channel + cumulative drift) that otherwise dominates the
+    signature and pegs its spectrum at ``λ_max ≈ N``; M_b's spectrum instead
+    tracks the inter-egg correlation (``λ_max = 1 + (N−1)ρ`` under
+    equicorrelation). See ``docs/amendments.md`` 2026-06-24.
+
+    Parameters
+    ----------
+    increments
+        ``(n_series, n_samples)`` array, ``n_series ≥ 2``.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(n_series, n_series)``.
+
+    Raises
+    ------
+    ValueError
+        If ``increments`` is not 2-D with at least two rows.
+    """
+    arr = np.ascontiguousarray(increments, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] < 2:
+        raise ValueError(
+            f"increments must be (n_series, n_samples) with n_series ≥ 2; got shape {arr.shape}"
+        )
+    return np.asarray(np.corrcoef(arr), dtype=np.float64)
+
+
 def offdiagonal_mean(M: npt.ArrayLike) -> float:
     r"""Mean of the off-diagonal entries of ``M``.
 

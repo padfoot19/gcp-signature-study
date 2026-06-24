@@ -5,7 +5,8 @@ Two layers:
 * **Structure / determinism / validation** — fast, small windows, low ``B``.
 * **Discrimination battery** (``@pytest.mark.slow``) — pushes the §6.8
   generators through the runner on faithful in-memory windows and asserts the
-  §6.7 behaviour: (ii) inter-egg correlation REJECTS the C⁽¹⁾ primary
+  §6.7 behaviour on the M_b primary (per-second cross-egg correlation matrix,
+  amendment 2026-06-24): (ii) inter-egg correlation REJECTS the primary
   (Outcome 1), (iii) individual-variance inflation leaves the primary NULL and
   the D⁽²⁾ second-moment NULL (Outcome 6 + the (iv)-vs-(iii) discrimination),
   (iv) shared volatility leaves the primary NULL but D⁽²⁾ REJECTS (Outcome 8's
@@ -75,9 +76,6 @@ class TestStructure:
         pv = result.primary_p_values
         assert set(pv) == {"offdiagonal_mean", "spectral_radius", "participation_ratio", "joint"}
         assert all(0.0 < p <= 1.0 for p in pv.values())
-        # Five exploratory raw-level tests, labelled 1..5.
-        assert [lt.level for lt in result.level_decomposition] == [1, 2, 3, 4, 5]
-        assert all(0.0 < lt.result.p_value <= 1.0 for lt in result.level_decomposition)
         # Second-moment (iv) test present and valid.
         assert 0.0 < result.second_moment.result.p_value <= 1.0
         # Per-summary tests expose both kernels and the directional means.
@@ -92,12 +90,19 @@ class TestStructure:
         # 1/IPR diagnostic in [1, N].
         assert 1.0 <= result.diagnostics.event_inverse_participation <= 6.0
 
-    def test_depth_controls_level_count(self) -> None:
+    def test_depth_is_accepted_but_ignored(self) -> None:
+        # depth is retained for call-site compatibility but ignored — the M_b
+        # primary and D⁽²⁾ are level-free (amendment 2026-06-24); it is echoed.
         events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
         baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
         result = run_phase5(events, baselines, depth=4, B=100, seed=1)
         assert result.depth == 4
-        assert len(result.level_decomposition) == 4
+        assert set(result.primary_p_values) == {
+            "offdiagonal_mean",
+            "spectral_radius",
+            "participation_ratio",
+            "joint",
+        }
 
     def test_determinism_under_seed(self) -> None:
         events = _windows(BinomialNullGenerator(), 4, seed0=10, n_seconds=120)

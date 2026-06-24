@@ -129,9 +129,14 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_MAGNITUDE_GRID,
     DEFAULT_MONOTONIC_TOLERANCE,
     DEFAULT_N_EGGS_PER_WINDOW,
+    DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO,
+    DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO,
+    DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
+    DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN,
     DEFAULT_SELECTION_MAGNITUDE,
     DEFAULT_TARGET_MAGNITUDE,
     DEFAULT_TARGET_POWER,
+    OUTCOME8_CONTROL_ID,
 )
 from gcpsig.controls.runners.uniformity import (
     DEFAULT_KS_ALPHA,
@@ -210,6 +215,7 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
     {
         BLOCK_LENGTH_CONTROL_ID,
         POWER_SWEEP_CONTROL_ID,
+        OUTCOME8_CONTROL_ID,
         PSEUDORANDOM_CONTROL_ID,
         SHUFFLED_EVENT_CONTROL_ID,
         XOR_ABLATION_CONTROL_ID,
@@ -243,6 +249,18 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "target_magnitude": float(DEFAULT_TARGET_MAGNITUDE),
         "monotonic_tolerance": float(DEFAULT_MONOTONIC_TOLERANCE),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+    },
+    # §6.8(v) Outcome-8 positive-detection control (amendments 2026-06-24/25).
+    # Audit only the **locked decision thresholds** — the power target and the
+    # discrimination cut-points — not the Monte-Carlo budget (B, n_eggs, paths,
+    # T) or the egg count, which legitimately vary between the test fixtures and
+    # the GCP-scale production run.
+    OUTCOME8_CONTROL_ID: {
+        "target_power": float(DEFAULT_TARGET_POWER),
+        "aggregate_visible_ratio": float(DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO),
+        "aggregate_invisible_ratio": float(DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO),
+        "spectral_structure_min": float(DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN),
+        "deflation_visibility": float(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
     },
     PSEUDORANDOM_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
@@ -319,20 +337,18 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
 _OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset()
 
 
-#: Outcomes reachable and null-side-calibrated, but with **no pre-registered
-#: positive-detection (power) control** for their Phase-5 rejection. Outcome 8
-#: ("structured correlation invisible to the aggregate") is the case: its
-#: discriminating content is sign-balanced / spatially-structured / nonlinear
-#: coupling that cancels in the scalar aggregate, which **no §6.8 generator
-#: injects** — the retargeted §6.8.3 generator (ii) is uniform linear
-#: correlation the aggregate would also catch, so it powers the Phase-5 primary
-#: (outcomes 1, 6) but not 8's distinguishing alternative. Held as an explicit,
-#: machine-visible gap (surfaced as a WARNING) so a reachable, null-calibrated
-#: outcome 8 is not mistaken for *fully* gated: its rejection has Type-I and
-#: matching controls but no power control. Closing it needs a structured/
-#: nonlinear-invisible-to-aggregate injector (a future §6.8/§9 chunk). See
+#: Outcomes reachable and null-side-calibrated but lacking a pre-registered
+#: positive-detection (power) control for their Phase-5 rejection. **Closed
+#: 2026-06-24/25** — the gap was Outcome 8 ("structured correlation invisible to
+#: the aggregate"), whose discriminating content (sign-balanced coupling that
+#: cancels in the scalar aggregate) no §6.8 (i)–(iv) generator injected. The
+#: §6.8(v) **sign-balanced generator** + the :func:`...power_sweep.run_outcome8_control`
+#: control now provide it (on the M_b Phase-5 primary; amendments 2026-06-24/25),
+#: so the set is empty. Kept (empty) + pinned by a test, like
+#: :data:`_OUTCOMES_OWED_PHASE5_CONTROL`; the control's per-run status is surfaced
+#: by :func:`_warning_entries_for_outcome8_power_control`. See
 #: ``docs/phase5_diagnostics.md``.
-_OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset({8})
+_OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 
 
 #: Outcomes whose preconditions per §7.4 require each calibration
@@ -524,7 +540,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     reachable, unreachable = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
-    findings.extend(_warning_entries_for_missing_phase5_power_control(reachable))
+    findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -943,30 +959,37 @@ def _warning_entries_for_owed_phase5_control(
     return entries
 
 
-def _warning_entries_for_missing_phase5_power_control(
+def _warning_entries_for_outcome8_power_control(
     reachable: Mapping[int, bool],
+    verdicts: Mapping[str, dict[str, Any]],
 ) -> list[str]:
-    """One ``WARNING:`` per reachable outcome lacking a Phase-5 *power* control.
+    """Surface Outcome 8's generator-(v) positive-detection control, non-blockingly.
 
-    Outcome 8 ("structured correlation invisible to the aggregate") is
-    null-side-calibrated (the §6.8.1/§6.8.2 ".phase5" arms gate its Type-I and
-    matching validity) but has **no positive-detection control**: no §6.8
-    generator injects the sign-balanced / nonlinear coupling that cancels in the
-    aggregate, so the retargeted §6.8.3 generator (ii) — uniform linear
-    correlation — powers the Phase-5 primary (1, 6) without exercising 8's
-    distinguishing alternative. Surfacing this keeps a reachable, null-calibrated
-    outcome 8 from being mistaken for *fully* gated. Informational only — like
-    the not-yet-implementable warnings, it does not block lock-in.
+    The §6.8(v) control (``OUTCOME8_CONTROL_ID``; amendments 2026-06-24/25) is
+    Outcome 8's positive-detection control — the sign-balanced generator (v) on
+    the M_b primary. With it built, the historical gap (no §6.8 generator
+    injected coupling invisible to the aggregate) is closed:
+    :data:`_OUTCOMES_MISSING_PHASE5_POWER_CONTROL` is now empty. This entry keeps
+    a reachable Outcome 8 from looking *fully* gated when the control has not run
+    or did not pass — an absent ``§6.8(v)`` verdict → "not yet run"; a present
+    verdict with ``passed: false`` → a **reported finding** (e.g. no clean
+    detection window — per §6.8/§7.4 a reported finding, *not* a calibration
+    failure). Present and passed → no warning. Never blocks lock-in.
     """
-    entries: list[str] = []
-    for outcome in sorted(_OUTCOMES_MISSING_PHASE5_POWER_CONTROL):
-        if reachable.get(outcome):
-            name = _OUTCOME_NAMES.get(outcome, "unknown")
-            entries.append(
-                f"{SEVERITY_WARNING}: outcome {outcome} ({name}) reachable and "
-                "null-side-calibrated, but has no pre-registered Phase-5 "
-                "positive-detection (power) control — no §6.8 generator injects "
-                "structured/nonlinear coupling invisible to the scalar aggregate, so "
-                "§6.8.3 generator (ii) powers the Phase-5 primary (1, 6) but not 8"
-            )
-    return entries
+    if not reachable.get(8):
+        return []
+    name = _OUTCOME_NAMES.get(8, "unknown")
+    envelope = verdicts.get(OUTCOME8_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{SEVERITY_WARNING}: outcome 8 ({name}) reachable; its §6.8(v) "
+            "generator-(v) positive-detection control has not been run"
+        ]
+    result = envelope.get("result", {})
+    if not result.get("passed", False):
+        reason = result.get("failure_reason") or "conjunction not demonstrated"
+        return [
+            f"{SEVERITY_WARNING}: outcome 8 ({name}) §6.8(v) control ran but did not "
+            f"pass — reported finding (not a calibration failure, §6.8/§7.4): {reason}"
+        ]
+    return []

@@ -102,6 +102,9 @@ from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     InterEggCorrelationGenerator,
     MeanShiftGenerator,
+    SignBalancedInterEggGenerator,
+    TrialSumGenerator,
+    VarianceInflationGenerator,
 )
 from gcpsig.network.phase5 import run_phase5
 from gcpsig.paths.transforms import (
@@ -120,7 +123,12 @@ from gcpsig.supervised.test_a import _run_test_a_unchecked_window_size
 #: is generator (i), the XOR-cancelled level-1 reference arm, retained so
 #: the (ii)-vs-(i) contrast (the φ-kernel down-weights level 1) stays
 #: runnable but no longer drives calibration.
-Injection = Literal["inter_egg_correlation", "mean_shift"]
+Injection = Literal[
+    "inter_egg_correlation",  # (ii) — the φ-selection calibration target
+    "mean_shift",  # (i) — the XOR-cancelled level-1 reference arm
+    "sign_balanced",  # (v) — the Outcome-8 positive-detection control
+    "variance_inflation",  # (iii) — the non-relational arm (Outcome-6 territory)
+]
 
 #: Verdict identifier for the joint §9.1 / §9.2 / §6.8.3 runner.
 CONTROL_ID: Final[str] = "§9.1+§9.2+§6.8.3"
@@ -167,6 +175,59 @@ DEFAULT_MONOTONIC_TOLERANCE: Final[float] = 0.05
 #: Default eggs per synthetic window. Real GCP windows vary;
 #: this default matches :class:`PseudoArchiveEmitter`.
 DEFAULT_N_EGGS_PER_WINDOW: Final[int] = 5
+
+
+# ---------------------------------------------------------------------------
+# Outcome-8 positive-detection control constants (generator (v), 2026-06-24)
+# ---------------------------------------------------------------------------
+
+#: Verdict identifier for the generator-(v) Outcome-8 positive-detection
+#: control (amendment 2026-06-24). Distinct from :data:`CONTROL_ID` so the
+#: aggregator consumes it as a *separate* verdict that closes outcome 8's
+#: positive-detection gap (the §6.8 (i)–(iv) generators leave it uncovered:
+#: none injects correlation invisible to the scalar aggregate).
+OUTCOME8_CONTROL_ID: Final[str] = "§6.8(v)"
+
+#: ρ grid for generator (v)'s Phase-5 detection-power curve *and* the Test-A
+#: aggregate-invisibility curve. Spans small ρ (where the curves move) to 0.5.
+DEFAULT_OUTCOME8_RHO_GRID: Final[tuple[float, ...]] = (0.05, 0.1, 0.2, 0.35, 0.5)
+
+#: Per-egg variance scale for generator (iii) in the {1, 6, 8} discrimination —
+#: the non-relational arm Test A sees (network variance up) but Phase 5 reads
+#: as null (cosine-normalisation divides out per-egg magnitude). Routes to
+#: Outcome 6.
+DEFAULT_OUTCOME8_VARIANCE_SCALE: Final[float] = 2.0
+
+#: ρ at which the {1, 6, 8} discrimination compares (ii) and (v): inside (v)'s
+#: detection window — large enough for Phase 5 to detect, small enough for the
+#: (1−ρ) deflation to leave Test A blind on (v). Must lie in the ρ grid (the
+#: discrimination reuses the grid cells at this ρ).
+DEFAULT_OUTCOME8_DISCRIMINATION_RHO: Final[float] = 0.1
+
+#: Network-aggregate variance-ratio thresholds (vs the null aggregate) for the
+#: {1, 6, 8} discrimination's *visibility* axis — the deterministic ground truth
+#: of whether a generator inflates the scalar network variance (Test A's job),
+#: independent of Test A's (separately-§9.2-calibrated, c-dependent) power. A
+#: ratio ``>= visible`` is aggregate-visible (Outcomes 1/6); ``<= invisible`` is
+#: aggregate-invisible (Outcome 8 — (v)'s balanced factor cancels, leaving 1−ρ).
+DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO: Final[float] = 1.5
+DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO: Final[float] = 1.05
+
+#: Spectral-radius **effect** (event−baseline mean) floor marking "structure
+#: present" in M_b: (ii) and (v) clear it (≈ (N−1)ρ), (iii) variance inflation
+#: does not (M_b ≈ identity). The discrimination check (amendment 2026-06-25)
+#: tests the *measured structure* — spectral identity (ii)≈(v)≫(iii) and the
+#: off-diagonal sign (+ for (ii), − for (v)) — not a (retired) "offdiag weak".
+DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN: Final[float] = 0.3
+
+#: Relative tolerance for the spectral *identity* (v)≈(ii): the two spectral
+#: effects must agree to within this fraction of the larger (both are (N−1)ρ).
+DEFAULT_OUTCOME8_SPECTRAL_IDENTITY_REL_TOL: Final[float] = 0.35
+
+#: Test-A rejection-rate level above which the aggregate is "no longer
+#: invisible": the (1−ρ) deflation has become detectable. The upper bound of
+#: the Outcome-8 detection window is the ρ where the Test-A curve crosses this.
+DEFAULT_OUTCOME8_DEFLATION_VISIBILITY: Final[float] = 0.10
 
 
 # ---------------------------------------------------------------------------
@@ -517,8 +578,8 @@ def run_power_sweep(
     # curve over the injection magnitude. Gates outcomes {1, 6}; outcome 8's
     # structured/nonlinear-invisible-to-the-aggregate content is *not* exercised
     # by generator (ii) (uniform linear coupling the aggregate also catches), so
-    # 8 gets no positive-detection gate here — recorded as a gap in the
-    # aggregator rather than papered over.
+    # 8 gets no positive-detection gate *here*; its control is the dedicated
+    # generator-(v) arm in :func:`run_outcome8_control` (amendment 2026-06-24).
     phase5_simulation_grid: dict[float, float] = {}
     for delta in sorted_deltas:
         phase5_simulation_grid[delta] = _run_phase5_cell(
@@ -533,7 +594,7 @@ def run_power_sweep(
             n_simulations=n_simulations_per_cell,
             alpha_rejection=alpha_rejection,
             master_seed=master_seed,
-        )
+        )["joint"]
     phase5_powers = [phase5_simulation_grid[d] for d in sorted_deltas]
     (
         phase5_injection_passed,
@@ -559,7 +620,7 @@ def run_power_sweep(
         n_simulations=n_simulations_per_cell,
         alpha_rejection=alpha_rejection,
         master_seed=master_seed,
-    )
+    )["joint"]
 
     config_echo: dict[str, Any] = {
         "injection": str(injection),
@@ -705,6 +766,611 @@ def write_power_sweep_verdict(
 
 
 # ---------------------------------------------------------------------------
+# Outcome-8 positive-detection control (generator (v))
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Outcome8ControlResult:
+    """Output of :func:`run_outcome8_control` — the generator-(v) control.
+
+    Validates the Outcome-8 conjunction on tuning-set null data and the
+    {1, 6, 8} structural-discrimination triad. Per ``docs/amendments.md``
+    2026-06-24, a detectability shortfall (empty window) is a **reported
+    finding**, not a calibration failure — :attr:`passed` records the
+    demonstration, but the aggregator surfaces a shortfall as a non-blocking
+    WARNING, never a §10 contingency.
+
+    Attributes
+    ----------
+    phase5_power_grid
+        ``ρ → joint C⁽¹⁾ rejection rate`` for generator (v) — the detection
+        pole's power curve.
+    per_summary_power_grid
+        ``ρ → {offdiagonal_mean, spectral_radius, participation_ratio, joint}
+        rejection rate}`` — the per-summary contribution breakdown.
+    phase5_monotonic
+        Whether the joint power curve is non-decreasing in ρ (within
+        ``monotonic_tolerance``).
+    detection_threshold_rho
+        Lower bound of the detection window: the ρ at which joint power first
+        reaches ``target_power`` (linear-interpolated). ``None`` if never
+        reached in the grid (a reported finding).
+    detection_threshold_reason
+        Human-readable reason when :attr:`detection_threshold_rho` is ``None``.
+    confirming_rho
+        The smallest grid ρ at which joint power ≥ ``target_power`` — where the
+        per-summary breakdown and invisibility are evaluated. ``None`` iff the
+        threshold was never reached.
+    per_summary_at_confirming
+        The per-summary rejection rates at :attr:`confirming_rho` — on M_b all
+        three detect (v) (redundant detection).
+    per_summary_effects
+        ``generator → {summary → mean effect (event−baseline)}`` at the
+        discrimination ρ (and variance scale for (iii)) — the *signed* effect
+        sizes the rejection rate cannot supply. The measured discrimination
+        structure (amendment 2026-06-25).
+    spectral_identity_passed
+        ``True`` iff the spectral-radius effect is **present and equal** for
+        (ii) and (v) (both ≥ ``spectral_structure_min``, agreeing to
+        ``spectral_identity_rel_tol``) and **absent** for (iii) — so the spectral
+        coordinate registers *structure* but forecloses the 1-vs-8 split.
+    offdiag_sign_passed
+        ``True`` iff the off-diagonal-mean effect is **positive for (ii)** and
+        **negative for (v)** — the signed linear discriminator.
+    aggregate_typeI_grid
+        ``ρ → Test-A (network-path) rejection rate`` for generator (v) — the
+        invisibility pole. ≈ α at small ρ; rises once the (1−ρ) deflation
+        becomes visible.
+    deflation_upper_rho
+        Upper bound of the detection window: the ρ at which the Test-A curve
+        first exceeds ``deflation_visibility`` (deflation no longer invisible).
+        ``None`` iff the aggregate stays invisible across the whole grid.
+    aggregate_invisible_passed
+        ``True`` iff Test A is invisible (rejection ≤ ``deflation_visibility``)
+        at :attr:`confirming_rho`.
+    detection_window
+        ``(lower, upper)`` = ``(detection_threshold_rho, deflation_upper_rho)``.
+    window_nonempty
+        ``True`` iff a clean Outcome-8 regime exists: the threshold is reached
+        and lies below where the deflation trips Test A.
+    discrimination
+        ``generator → {aggregate_variance_ratio, spectral_effect, offdiag_effect}``
+        at the discrimination ρ / variance scale, for ``inter_egg`` (ii),
+        ``variance_inflation`` (iii) and ``sign_balanced`` (v) — the (visibility,
+        structure) signature each routes on.
+    discrimination_routes
+        ``generator → routed outcome`` (1 / 6 / 8, or ``None`` if neither a clean
+        visible-with/without-structure nor invisible-with-structure signature).
+    discrimination_passed
+        ``True`` iff (ii)→1, (iii)→6 and (v)→8.
+    conjunction_passed
+        ``True`` iff the detection pole, the spectral-summaries breakdown, the
+        invisibility pole and a non-empty window all hold.
+    passed
+        ``conjunction_passed and discrimination_passed``.
+    failure_reason
+        Human-readable description of any shortfall; ``None`` on full pass.
+    criterion
+        Structured audit dict written verbatim into the verdict JSON (rules,
+        thresholds, and the measured summary).
+    n_simulations_per_cell, B
+        Echo of the headline runtime parameters.
+    config_echo
+        Full echo of every keyword argument the runner consumed.
+    """
+
+    phase5_power_grid: Mapping[float, float]
+    per_summary_power_grid: Mapping[float, Mapping[str, float]]
+    phase5_monotonic: bool
+    detection_threshold_rho: float | None
+    detection_threshold_reason: str | None
+    confirming_rho: float | None
+    per_summary_at_confirming: Mapping[str, float]
+    per_summary_effects: Mapping[str, Mapping[str, float]]
+    spectral_identity_passed: bool
+    offdiag_sign_passed: bool
+    aggregate_typeI_grid: Mapping[float, float]
+    deflation_upper_rho: float | None
+    aggregate_invisible_passed: bool
+    detection_window: tuple[float | None, float | None]
+    window_nonempty: bool
+    discrimination: Mapping[str, Mapping[str, float]]
+    discrimination_routes: Mapping[str, int | None]
+    discrimination_passed: bool
+    conjunction_passed: bool
+    passed: bool
+    failure_reason: str | None
+    criterion: Mapping[str, Any]
+    n_simulations_per_cell: int
+    B: int
+    config_echo: Mapping[str, Any]
+
+
+#: φ-scaling held at the unscaled kernel for every Outcome-8 control cell: the
+#: aggregate-invisibility of generator (v) is kernel-independent (the aggregate
+#: path carries no factor signal), and Phase 5 takes no φ-scaling (§6.7).
+_OUTCOME8_C: Final[float] = 1.0
+
+
+def run_outcome8_control(
+    *,
+    depth: int = 5,
+    T_seconds: int = 900,
+    rho_grid: Sequence[float] = DEFAULT_OUTCOME8_RHO_GRID,
+    variance_scale: float = DEFAULT_OUTCOME8_VARIANCE_SCALE,
+    discrimination_rho: float = DEFAULT_OUTCOME8_DISCRIMINATION_RHO,
+    n_simulations_per_cell: int = 200,
+    B: int = 10_000,
+    n_event_paths: int = 20,
+    n_baseline_paths: int = 20,
+    n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
+    alpha_rejection: float = DEFAULT_ALPHA_REJECTION,
+    target_power: float = DEFAULT_TARGET_POWER,
+    monotonic_tolerance: float = DEFAULT_MONOTONIC_TOLERANCE,
+    aggregate_visible_ratio: float = DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO,
+    aggregate_invisible_ratio: float = DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO,
+    spectral_structure_min: float = DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN,
+    spectral_identity_rel_tol: float = DEFAULT_OUTCOME8_SPECTRAL_IDENTITY_REL_TOL,
+    deflation_visibility: float = DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
+    seed: int | None = None,
+) -> Outcome8ControlResult:
+    """Run the generator-(v) Outcome-8 positive-detection control (§6.8 (v)).
+
+    Implements the §6.8 amendment (2026-06-24): validates the Outcome-8
+    *conjunction* on tuning-set null data and the {1, 6, 8} discrimination.
+
+    1. **Detection pole.** Phase 5's 3-vector MMD power curve on generator (v)
+       over ``rho_grid``; the threshold ρ where it reaches ``target_power`` is
+       the window's lower bound. The rejection must be driven by the
+       spectral-radius / participation-ratio summaries with the off-diagonal
+       mean weak (the per-summary breakdown).
+    2. **Invisibility pole.** The network-path Test A rejection curve on
+       generator (v); it stays ≈ α while ρ is small (aggregate-invisible), then
+       rises as the (1−ρ) deflation becomes detectable. The ρ where it crosses
+       ``deflation_visibility`` is the window's upper bound — *measured*, not
+       assumed.
+    3. **Discrimination.** At ``discrimination_rho`` (and ``variance_scale``
+       for (iii)), the (Test-A, Phase-5) rejection signature routes (ii)→1,
+       (iii)→6, (v)→8 — the structural-discrimination triad.
+
+    A detectability shortfall (empty window, or threshold never reached) is a
+    **reported finding** per §7.4, *not* a calibration failure: it sets
+    :attr:`Outcome8ControlResult.passed` to ``False`` with a reason, but the
+    aggregator surfaces it as a non-blocking WARNING.
+
+    Parameters
+    ----------
+    depth, T_seconds
+        Phase-5 / Test-A truncation depth and synthetic window duration.
+    rho_grid
+        ρ values for the detection and invisibility curves. Each in ``[0, 1)``.
+    variance_scale
+        Per-egg variance scale for generator (iii) in the discrimination
+        (``> 0``; routes to Outcome 6).
+    discrimination_rho
+        ρ for (ii) and (v) in the discrimination; **must lie in** ``rho_grid``
+        (the (v) cells are reused from the grid).
+    n_simulations_per_cell, B, n_event_paths, n_baseline_paths, n_eggs_per_window
+        Per-cell Monte-Carlo budget; ``B`` is the permutation count.
+    alpha_rejection, target_power, monotonic_tolerance
+        Per-simulation rejection α, power floor for the threshold crossing, and
+        the monotonicity tolerance.
+    aggregate_visible_ratio, aggregate_invisible_ratio
+        Network-aggregate variance-ratio thresholds for the discrimination's
+        visibility axis (≥ visible → Outcomes 1/6; ≤ invisible → Outcome 8).
+    spectral_structure_min, spectral_identity_rel_tol
+        Spectral-effect floor for "structure present" and the relative tolerance
+        for the (ii)≈(v) spectral identity — the discrimination-structure check.
+    deflation_visibility
+        Test-A rejection-rate level marking the aggregate "no longer invisible".
+    seed
+        Master seed; defaults to :data:`gcpsig.config.RNG_SEED`.
+
+    Returns
+    -------
+    Outcome8ControlResult
+    """
+    master_seed = int(RNG_SEED if seed is None else seed)
+    rho_tuple = tuple(float(r) for r in rho_grid)
+    if not rho_tuple:
+        raise ValueError("rho_grid is empty")
+    for r in rho_tuple:
+        if not 0.0 <= r < 1.0:
+            raise ValueError(f"rho_grid values must lie in [0, 1); got {r}")
+    if variance_scale <= 0.0:
+        raise ValueError(f"variance_scale must be positive; got {variance_scale}")
+    if discrimination_rho not in rho_tuple:
+        raise ValueError(
+            f"discrimination_rho={discrimination_rho} must lie in rho_grid {sorted(rho_tuple)}"
+        )
+    if n_simulations_per_cell < 1:
+        raise ValueError(f"n_simulations_per_cell must be >= 1; got {n_simulations_per_cell}")
+    if n_event_paths < 2 or n_baseline_paths < 2:
+        raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
+    if n_eggs_per_window < 2:
+        raise ValueError(
+            f"n_eggs_per_window must be >= 2 for inter-egg structure; got {n_eggs_per_window}"
+        )
+    if not 0.0 < alpha_rejection < 1.0 or not 0.0 < target_power <= 1.0:
+        raise ValueError("alpha_rejection in (0,1) and target_power in (0,1] required")
+
+    sorted_rhos = sorted(rho_tuple)
+
+    def _phase5(injection: Injection, magnitude: float) -> dict[str, float]:
+        return _run_phase5_cell(
+            injection=injection,
+            magnitude=magnitude,
+            depth=depth,
+            T_seconds=T_seconds,
+            B=B,
+            n_event_paths=n_event_paths,
+            n_baseline_paths=n_baseline_paths,
+            n_eggs_per_window=n_eggs_per_window,
+            n_simulations=n_simulations_per_cell,
+            alpha_rejection=alpha_rejection,
+            master_seed=master_seed,
+        )
+
+    def _test_a(injection: Injection, magnitude: float) -> float:
+        return _run_cell(
+            injection=injection,
+            c=_OUTCOME8_C,
+            magnitude_event=magnitude,
+            magnitude_baseline=0.0,
+            depth=depth,
+            T_seconds=T_seconds,
+            B=B,
+            n_event_paths=n_event_paths,
+            n_baseline_paths=n_baseline_paths,
+            n_eggs_per_window=n_eggs_per_window,
+            n_simulations=n_simulations_per_cell,
+            alpha_rejection=alpha_rejection,
+            master_seed=master_seed,
+        ).rejection_rate
+
+    def _effects(injection: Injection, magnitude: float) -> dict[str, float]:
+        return _run_phase5_effects(
+            injection=injection,
+            magnitude=magnitude,
+            T_seconds=T_seconds,
+            B=B,
+            n_event_paths=n_event_paths,
+            n_baseline_paths=n_baseline_paths,
+            n_eggs_per_window=n_eggs_per_window,
+            n_simulations=n_simulations_per_cell,
+            master_seed=master_seed,
+        )
+
+    # ----- Detection pole: Phase 5 on generator (v) over the ρ grid ----------
+    per_summary_power_grid: dict[float, Mapping[str, float]] = {}
+    phase5_power_grid: dict[float, float] = {}
+    for rho in sorted_rhos:
+        per_summary = _phase5("sign_balanced", rho)
+        per_summary_power_grid[rho] = per_summary
+        phase5_power_grid[rho] = per_summary["joint"]
+
+    joint_powers = [phase5_power_grid[r] for r in sorted_rhos]
+    phase5_monotonic = all(
+        nxt >= prev - monotonic_tolerance for prev, nxt in itertools.pairwise(joint_powers)
+    )
+    detection_threshold_rho = _interp_threshold_crossing(sorted_rhos, joint_powers, target_power)
+    detection_threshold_reason = (
+        None
+        if detection_threshold_rho is not None
+        else (
+            f"Phase-5 power never reaches target_power={target_power:.2f} within the rho grid "
+            f"(max observed = {max(joint_powers):.3f})"
+        )
+    )
+
+    confirming_candidates = [r for r in sorted_rhos if phase5_power_grid[r] >= target_power]
+    confirming_rho = confirming_candidates[0] if confirming_candidates else None
+    per_summary_at_confirming: Mapping[str, float] = (
+        per_summary_power_grid[confirming_rho] if confirming_rho is not None else {}
+    )
+
+    # ----- Invisibility pole: Test A on generator (v) over the ρ grid --------
+    aggregate_typeI_grid: dict[float, float] = {
+        rho: _test_a("sign_balanced", rho) for rho in sorted_rhos
+    }
+    deflation_upper_rho = _interp_threshold_crossing(
+        sorted_rhos, [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility
+    )
+    aggregate_invisible_passed = (
+        confirming_rho is not None and aggregate_typeI_grid[confirming_rho] <= deflation_visibility
+    )
+
+    # ----- The detection window ----------------------------------------------
+    window_nonempty = detection_threshold_rho is not None and (
+        deflation_upper_rho is None or detection_threshold_rho < deflation_upper_rho
+    )
+    detection_window: tuple[float | None, float | None] = (
+        detection_threshold_rho,
+        deflation_upper_rho,
+    )
+
+    # ----- The discrimination *structure*: per-summary effect sizes -----------
+    # M_b spectral effect (relational structure present?) and off-diagonal sign
+    # (+ for (ii), − for (v)) — the measured structure (amendment 2026-06-25).
+    # Effect sizes (event−baseline means) carry the sign and the identity that
+    # rejection rates cannot. (v) reuses discrimination_rho; (iii) uses variance_scale.
+    eff_ii = _effects("inter_egg_correlation", discrimination_rho)
+    eff_v = _effects("sign_balanced", discrimination_rho)
+    eff_iii = _effects("variance_inflation", variance_scale)
+    per_summary_effects: dict[str, Mapping[str, float]] = {
+        "inter_egg_correlation": eff_ii,
+        "sign_balanced": eff_v,
+        "variance_inflation": eff_iii,
+    }
+    spectral_identity_passed = bool(
+        eff_v["spectral_radius"] >= spectral_structure_min
+        and eff_ii["spectral_radius"] >= spectral_structure_min
+        and eff_iii["spectral_radius"] < spectral_structure_min
+        and abs(eff_v["spectral_radius"] - eff_ii["spectral_radius"])
+        <= spectral_identity_rel_tol * max(eff_v["spectral_radius"], eff_ii["spectral_radius"])
+    )
+    offdiag_sign_passed = bool(eff_ii["offdiagonal_mean"] > 0.0 and eff_v["offdiagonal_mean"] < 0.0)
+
+    # ----- The {1, 6, 8} discrimination: (structure, aggregate-visibility) ----
+    # Routes on the M_b spectral structure (relational?) and the *deterministic*
+    # aggregate variance ratio (visible to the network variance?) — not a
+    # power-limited Test-A rejection. Test A's power on the visible effects is the
+    # separate §9.2 calibration (modest at the unscaled kernel: it rejects ≤ 0.1
+    # even for a 4× aggregate-variance change), so the structural triad is
+    # validated on the *ground-truth* visibility, the aggregate variance ratio.
+    # (v) reuses discrimination_rho; (iii) uses variance_scale.
+    disc_specs: dict[Injection, tuple[float, Mapping[str, float]]] = {
+        "inter_egg_correlation": (discrimination_rho, eff_ii),
+        "variance_inflation": (variance_scale, eff_iii),
+        "sign_balanced": (discrimination_rho, eff_v),
+    }
+    discrimination: dict[str, Mapping[str, float]] = {}
+    discrimination_routes: dict[str, int | None] = {}
+    for gen, (mag, eff) in disc_specs.items():
+        ratio = _aggregate_variance_ratio(
+            injection=gen,
+            magnitude=mag,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            master_seed=master_seed,
+        )
+        discrimination[gen] = {
+            "aggregate_variance_ratio": ratio,
+            "spectral_effect": eff["spectral_radius"],
+            "offdiag_effect": eff["offdiagonal_mean"],
+        }
+        discrimination_routes[gen] = _route_outcome(
+            aggregate_visible=ratio >= aggregate_visible_ratio,
+            aggregate_invisible=ratio <= aggregate_invisible_ratio,
+            has_structure=eff["spectral_radius"] >= spectral_structure_min,
+        )
+    expected_routes = {
+        "inter_egg_correlation": 1,
+        "variance_inflation": 6,
+        "sign_balanced": 8,
+    }
+    discrimination_passed = discrimination_routes == expected_routes
+
+    # ----- Overall verdict ----------------------------------------------------
+    conjunction_passed = bool(
+        phase5_monotonic
+        and detection_threshold_rho is not None
+        and window_nonempty
+        and spectral_identity_passed
+        and offdiag_sign_passed
+        and aggregate_invisible_passed
+    )
+    passed = conjunction_passed and discrimination_passed
+    reasons: list[str] = []
+    if not phase5_monotonic:
+        reasons.append("Phase-5 (v) power curve not monotonic")
+    if detection_threshold_rho is None:
+        reasons.append(detection_threshold_reason or "no detection threshold")
+    if not spectral_identity_passed:
+        reasons.append(
+            "spectral effect not present-and-identical for (ii)/(v) (or present for (iii))"
+        )
+    if not offdiag_sign_passed:
+        reasons.append("off-diagonal effect not +for (ii) / -for (v)")
+    if not aggregate_invisible_passed:
+        reasons.append("Test A not invisible at the confirming rho (deflation or signal leak)")
+    if not window_nonempty:
+        reasons.append("no clean Outcome-8 detection window (reported finding, not a failure)")
+    if not discrimination_passed:
+        reasons.append(f"discrimination misrouted: {discrimination_routes} != {expected_routes}")
+    failure_reason = "; ".join(reasons) if reasons else None
+
+    config_echo: dict[str, Any] = {
+        "depth": int(depth),
+        "T_seconds": int(T_seconds),
+        "rho_grid": [float(r) for r in sorted_rhos],
+        "variance_scale": float(variance_scale),
+        "discrimination_rho": float(discrimination_rho),
+        "n_simulations_per_cell": int(n_simulations_per_cell),
+        "B": int(B),
+        "n_event_paths": int(n_event_paths),
+        "n_baseline_paths": int(n_baseline_paths),
+        "n_eggs_per_window": int(n_eggs_per_window),
+        "alpha_rejection": float(alpha_rejection),
+        "target_power": float(target_power),
+        "monotonic_tolerance": float(monotonic_tolerance),
+        "aggregate_visible_ratio": float(aggregate_visible_ratio),
+        "aggregate_invisible_ratio": float(aggregate_invisible_ratio),
+        "spectral_structure_min": float(spectral_structure_min),
+        "spectral_identity_rel_tol": float(spectral_identity_rel_tol),
+        "deflation_visibility": float(deflation_visibility),
+        "seed": master_seed,
+    }
+    criterion: dict[str, Any] = {
+        "control": "§6.8(v) — Outcome-8 positive-detection control",
+        "rules": {
+            "detection_pole": "Phase-5 joint power reaches target_power (all three M_b summaries detect (v))",
+            "discrimination_structure": (
+                "spectral identity (ii)~(v)>>(iii) and off-diagonal sign +for(ii)/-for(v) "
+                "(amendment 2026-06-25)"
+            ),
+            "invisibility_pole": "Test-A rejection <= deflation_visibility at the confirming rho (measured)",
+            "window": "lower = detection threshold rho; upper = deflation-visibility rho; non-empty required",
+            "discrimination": "route on (aggregate variance ratio, M_b spectral structure): (ii)->1, (iii)->6, (v)->8",
+            "shortfall_policy": "empty window / no threshold is a reported finding, not a §10 contingency",
+        },
+        "measured": {
+            "detection_threshold_rho": detection_threshold_rho,
+            "deflation_upper_rho": deflation_upper_rho,
+            "window_nonempty": window_nonempty,
+            "spectral_identity_passed": spectral_identity_passed,
+            "offdiag_sign_passed": offdiag_sign_passed,
+            "per_summary_effects": {g: dict(e) for g, e in per_summary_effects.items()},
+            "per_summary_at_confirming": dict(per_summary_at_confirming),
+            "discrimination_routes": discrimination_routes,
+        },
+    }
+
+    return Outcome8ControlResult(
+        phase5_power_grid=phase5_power_grid,
+        per_summary_power_grid=per_summary_power_grid,
+        phase5_monotonic=phase5_monotonic,
+        detection_threshold_rho=detection_threshold_rho,
+        detection_threshold_reason=detection_threshold_reason,
+        confirming_rho=confirming_rho,
+        per_summary_at_confirming=per_summary_at_confirming,
+        per_summary_effects=per_summary_effects,
+        spectral_identity_passed=spectral_identity_passed,
+        offdiag_sign_passed=offdiag_sign_passed,
+        aggregate_typeI_grid=aggregate_typeI_grid,
+        deflation_upper_rho=deflation_upper_rho,
+        aggregate_invisible_passed=aggregate_invisible_passed,
+        detection_window=detection_window,
+        window_nonempty=window_nonempty,
+        discrimination=discrimination,
+        discrimination_routes=discrimination_routes,
+        discrimination_passed=discrimination_passed,
+        conjunction_passed=conjunction_passed,
+        passed=passed,
+        failure_reason=failure_reason,
+        criterion=criterion,
+        n_simulations_per_cell=int(n_simulations_per_cell),
+        B=int(B),
+        config_echo=config_echo,
+    )
+
+
+def write_outcome8_control_verdict(
+    result: Outcome8ControlResult,
+    path: Path,
+    *,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    git_commit: str | None = None,
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist an :class:`Outcome8ControlResult` to a verdict JSON file.
+
+    Thin wrapper around :func:`gcpsig.controls.runners._verdict.write_verdict`
+    that fills in :data:`OUTCOME8_CONTROL_ID`. The keyword overrides exist for
+    deterministic tests; production runs leave them at default.
+    """
+    return write_verdict(
+        result,
+        path,
+        control_id=OUTCOME8_CONTROL_ID,
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
+    )
+
+
+def _route_outcome(
+    *,
+    aggregate_visible: bool,
+    aggregate_invisible: bool,
+    has_structure: bool,
+) -> int | None:
+    """Map an (aggregate-visibility, M_b-structure) signature to its named outcome.
+
+    ``(visible, structure) → 1`` (aggregate-visible inter-egg correlation),
+    ``(visible, no-structure) → 6`` (aggregate deviation without coordination),
+    ``(invisible, structure) → 8`` (structured correlation invisible to the
+    aggregate). Anything else (dead-band visibility, or invisible-without-
+    structure) returns ``None``. Visibility is the *deterministic* aggregate
+    variance ratio; structure is the M_b spectral effect — neither a
+    power-limited rejection rate.
+    """
+    if aggregate_visible and has_structure:
+        return 1
+    if aggregate_visible and not has_structure:
+        return 6
+    if aggregate_invisible and has_structure:
+        return 8
+    return None
+
+
+def _aggregate_variance_ratio(
+    *,
+    injection: Injection,
+    magnitude: float,
+    T_seconds: int,
+    n_eggs_per_window: int,
+    master_seed: int,
+) -> float:
+    """Variance of the network-aggregate z-increment under ``injection`` vs null.
+
+    Deterministic ground truth of "aggregate visibility": ``> 1`` means the
+    generator inflates the scalar network variance (aggregate-visible —
+    Outcomes 1/6), ``≤ 1`` means it does not ((v)'s balanced factor cancels in
+    the sum, leaving ≈ (1−ρ) — Outcome 8). Computed from the per-second network
+    average (z-score → network mean over a long draw), independent of Test A's
+    (separately-§9.2-calibrated) power. The seed slot is out of band with the
+    cell seeds.
+    """
+    long_t = T_seconds * 20
+    seq = np.random.SeedSequence([int(master_seed), 808, round(magnitude * 1_000_000)])
+    inj_seq, null_seq = seq.spawn(2)
+    inj_gen: TrialSumGenerator
+    if injection == "inter_egg_correlation":
+        inj_gen = InterEggCorrelationGenerator(rho=magnitude)
+    elif injection == "sign_balanced":
+        inj_gen = SignBalancedInterEggGenerator(rho=magnitude)
+    elif injection == "variance_inflation":
+        inj_gen = VarianceInflationGenerator(variance_scale=magnitude)
+    else:  # pragma: no cover - the discrimination only routes (ii)/(iii)/(v)
+        raise ValueError(f"unsupported injection for the variance ratio: {injection!r}")
+    inj_sums = inj_gen.generate(
+        long_t, n_eggs_per_window, seed=int(inj_seq.generate_state(1, dtype=np.uint32)[0])
+    )
+    null_sums = BinomialNullGenerator().generate(
+        long_t, n_eggs_per_window, seed=int(null_seq.generate_state(1, dtype=np.uint32)[0])
+    )
+    mask = np.ones((long_t, n_eggs_per_window), dtype=bool)
+    inj_net = network_average(z_score(inj_sums), mask)
+    null_net = network_average(z_score(null_sums), mask)
+    return float(inj_net.var() / null_net.var())
+
+
+def _interp_threshold_crossing(xs: list[float], ys: list[float], target: float) -> float | None:
+    """Lowest ``x`` where the curve ``y(x)`` first reaches ``target``, linearly interpolated.
+
+    Returns ``None`` if ``y`` never reaches ``target`` over the grid. Assumes
+    ``xs`` ascending; the curve is treated as roughly monotone (the caller
+    checks monotonicity separately).
+    """
+    for i, y in enumerate(ys):
+        if y >= target:
+            if i == 0:
+                return xs[0]
+            y_prev, x_prev = ys[i - 1], xs[i - 1]
+            if y == y_prev:
+                return x_prev
+            fraction = (target - y_prev) / (y - y_prev)
+            return x_prev + fraction * (xs[i] - x_prev)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Internal: one cell (n_simulations Test A invocations)
 # ---------------------------------------------------------------------------
 
@@ -798,6 +1464,10 @@ def _run_cell(
 #: slot be a non-negative integer, ruling out a negative sentinel).
 _PHASE5_SEED_SLOT: Final[float] = 1_000_000_001.0
 
+#: Distinct slot for the Phase-5 *effect-size* arm (the discrimination-structure
+#: check), so its cells never collide with the rejection-rate Phase-5 cells.
+_PHASE5_EFFECTS_SEED_SLOT: Final[float] = 1_000_000_002.0
+
 
 def _run_phase5_cell(
     *,
@@ -812,16 +1482,21 @@ def _run_phase5_cell(
     n_simulations: int,
     alpha_rejection: float,
     master_seed: int,
-) -> float:
-    """Phase-5 C⁽¹⁾-primary rejection rate for one injection-magnitude cell.
+) -> dict[str, float]:
+    """Phase-5 C⁽¹⁾ rejection rates (per-summary + joint) for one cell.
 
     Each simulation builds a fresh set of ``n_event_paths`` event windows
     (the ``injection`` generator at ``magnitude``) and ``n_baseline_paths``
     null baseline windows, runs :func:`gcpsig.network.phase5.run_phase5`,
-    and counts a rejection when the joint C⁽¹⁾ headline ``p < alpha_rejection``.
+    and counts a rejection (``p < alpha_rejection``) for each of the four
+    reported p-values. The returned mapping has keys ``offdiagonal_mean``,
+    ``spectral_radius``, ``participation_ratio`` and ``joint`` — the
+    ``joint`` entry is the headline power; the three per-summary entries are
+    the contribution breakdown the Outcome-8 control needs (generator (v)
+    rejects via the spectral summaries with the off-diagonal mean weak).
     No c dimension: Phase 5 takes the unscaled kernel (amendment item 4).
     """
-    n_reject = 0
+    counts = {"offdiagonal_mean": 0, "spectral_radius": 0, "participation_ratio": 0, "joint": 0}
     for sim_index in range(n_simulations):
         cell_sim_seq = _seed_for_cell_sim(
             master_seed=master_seed,
@@ -854,9 +1529,70 @@ def _run_phase5_cell(
             B=B,
             seed=phase5_seed,
         )
-        if result.joint_headline.p_value < alpha_rejection:
-            n_reject += 1
-    return n_reject / n_simulations
+        p_values = result.primary_p_values
+        for key in counts:
+            if p_values[key] < alpha_rejection:
+                counts[key] += 1
+    return {key: counts[key] / n_simulations for key in counts}
+
+
+def _run_phase5_effects(
+    *,
+    injection: Injection,
+    magnitude: float,
+    T_seconds: int,
+    B: int,
+    n_event_paths: int,
+    n_baseline_paths: int,
+    n_eggs_per_window: int,
+    n_simulations: int,
+    master_seed: int,
+) -> dict[str, float]:
+    """Mean per-summary **effect** (event−baseline mean) over ``n_simulations`` runs.
+
+    Returns ``{summary → mean effect}`` for the three M_b summaries. The signed
+    effect sizes — which the rejection rate cannot supply — drive the Outcome-8
+    discrimination-structure check (spectral identity + off-diagonal sign;
+    amendment 2026-06-25): on M_b the spectral effect is N-amplified and
+    identical for (ii)/(v), while the off-diagonal effect is +ρ for (ii) and
+    −ρ/(N−1) for (v). Uses a distinct seed slot from the rejection-rate cells.
+    """
+    keys = ("offdiagonal_mean", "spectral_radius", "participation_ratio")
+    sums = dict.fromkeys(keys, 0.0)
+    for sim_index in range(n_simulations):
+        cell_sim_seq = _seed_for_cell_sim(
+            master_seed=master_seed,
+            c=_PHASE5_EFFECTS_SEED_SLOT,
+            magnitude=magnitude,
+            sim_index=sim_index,
+        )
+        event_seq, baseline_seq, phase5_seq = cell_sim_seq.spawn(3)
+        event_windows = _generate_windows(
+            injection=injection,
+            magnitude=magnitude,
+            n_paths=n_event_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=event_seq,
+        )
+        baseline_windows = _generate_windows(
+            injection=injection,
+            magnitude=0.0,
+            n_paths=n_baseline_paths,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs_per_window,
+            seed_seq=baseline_seq,
+        )
+        phase5_seed = int(phase5_seq.generate_state(1, dtype=np.uint32)[0])
+        result = run_phase5(event_windows, baseline_windows, B=B, seed=phase5_seed)
+        summaries = {
+            "offdiagonal_mean": result.offdiagonal_mean,
+            "spectral_radius": result.spectral_radius,
+            "participation_ratio": result.participation_ratio,
+        }
+        for key, summary in summaries.items():
+            sums[key] += summary.event_mean - summary.baseline_mean
+    return {key: sums[key] / n_simulations for key in keys}
 
 
 def _seed_for_cell_sim(
@@ -894,13 +1630,19 @@ def _generate_window_trial_sums(
 ) -> npt.NDArray[np.float32]:
     """Draw ``(T, n_paths, n_eggs)`` trial sums for ``n_paths`` windows.
 
-    Generator (ii) (inter-egg correlation) couples eggs *within* a window,
-    so each path must be drawn independently — a single flat
-    ``(T, n_paths * n_eggs)`` draw would induce correlation across the whole
-    block, not within each window. Null and mean-shift eggs are mutually
-    independent, so they keep the flat draw + reshape, which also leaves the
-    null-cell seeding byte-identical to the pre-retarget runner (so the
-    §6.8.1/§6.8.2 uniformity controls that reuse it are unperturbed).
+    The relational generators — (ii) inter-egg correlation, (v) sign-balanced
+    inter-egg correlation — couple eggs *within* a window, so each path must be
+    drawn independently: a single flat ``(T, n_paths * n_eggs)`` draw would
+    induce correlation across the whole block, not within each window.
+    Null and mean-shift eggs are mutually independent, so they keep the flat
+    draw + reshape, which also leaves the null-cell seeding byte-identical to
+    the pre-retarget runner (so the §6.8.1/§6.8.2 uniformity controls that reuse
+    it are unperturbed). Generator (iii) variance inflation has independent eggs
+    too, but takes the per-path path for a uniform injection interface (the draw
+    is distributionally identical to a flat one).
+
+    Under ``"variance_inflation"`` the ``magnitude`` is the per-egg variance
+    *scale* (``> 0``, e.g. ``1.5``), not a correlation ``ρ``.
     """
     if magnitude == 0.0 or injection == "mean_shift":
         gen: BinomialNullGenerator | MeanShiftGenerator = (
@@ -912,10 +1654,18 @@ def _generate_window_trial_sums(
         flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
         trial_sums = gen.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
         return trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
-    corr_gen = InterEggCorrelationGenerator(rho=magnitude)
+    per_path_gen: TrialSumGenerator
+    if injection == "inter_egg_correlation":
+        per_path_gen = InterEggCorrelationGenerator(rho=magnitude)
+    elif injection == "sign_balanced":
+        per_path_gen = SignBalancedInterEggGenerator(rho=magnitude)
+    elif injection == "variance_inflation":
+        per_path_gen = VarianceInflationGenerator(variance_scale=magnitude)
+    else:  # pragma: no cover - mean_shift / null are handled above
+        raise ValueError(f"unsupported injection for a per-path draw: {injection!r}")
     path_seeds = seed_seq.spawn(n_paths)
     blocks = [
-        corr_gen.generate(
+        per_path_gen.generate(
             n_seconds=T_seconds,
             n_eggs=n_eggs_per_window,
             seed=int(s.generate_state(1, dtype=np.uint32)[0]),
