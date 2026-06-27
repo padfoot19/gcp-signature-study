@@ -174,3 +174,29 @@ bash scripts/hpc/run_themefold.sh        # add VENV=~/gcpsig-env for the conda e
 already-staged but its raw is deleted). The theme artifact lands under
 `<OUTPUT_ROOT>/themes/` with its own `_theme_manifest/`. Full design:
 `docs/study2_translation_b_acquisition_diagnostics.md`.
+
+**Project code:** set `PBS_PROJECT=<your code>` (env) so `qsub -P` carries it — then you
+never edit the PBS file's `#PBS -P`, so a `git reset --hard` from a bundle update can't
+strip it. The driver aborts up front if neither is set. Monitor with the theme-fold-aware
+**`status_themefold.sh`** (right screen name / staging root, the per-phase SPLIT progress,
+the theme-artifact tally the L1 `--report` can't see, and the watchdog state):
+
+```bash
+VENV=~/gcpsig-env bash scripts/hpc/status_themefold.sh
+```
+
+**Unattended (survives the ~2-day login-node session kill):** the campaign is fully
+resumable, so a cron watchdog relaunches it after each kill. Copy
+`scripts/hpc/themefold_watchdog.sh` to `~/themefold_watchdog.sh`, set `PBS_PROJECT` in it,
+and add a cron entry (cron survives the purge + reboots; a plain background process would
+not):
+
+```bash
+crontab - <<'CRON'
+*/15 * * * * bash -lc '$HOME/themefold_watchdog.sh' >> $HOME/themefold_cron.log 2>&1
+CRON
+```
+
+The watchdog skips if a driver is already running (pgrep) or the campaign is complete
+(both phases `DONE`), and flock-guards against double launch. Logs: `~/themefold_watchdog.log`
+(decisions), `~/themefold_driver.log` (driver output). Retire with `crontab -r` when done.
