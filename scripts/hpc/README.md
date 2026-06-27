@@ -150,3 +150,27 @@ A small smoke run first is wise, e.g.:
 ```bash
 SPAN_START=2015-02-19 SPAN_END=2015-02-20 CHUNK_DAYS=1 bash scripts/hpc/run_acquisition.sh
 ```
+
+## Translation-B theme fold (`run_themefold.sh`)
+
+A second driver folds full-GKG **theme** capture into the same fetch — the input for
+Translation B's content-novelty spoke (L1 keeps only a 7-bit theme mask). Run it
+*instead of* finishing the plain pull (forward progress with the plain reduce deletes
+back-half GKG raw and forfeits the saving). It restarts at the current gkg L1 frontier
+and runs two parts: **A** re-fetches GKG only for `[SPAN_START, SPLIT)` and emits themes
+(L1 already exists, untouched); **B** does the normal all-stream reduce for
+`[SPLIT, SPAN_END)` and emits L1 **+** themes from the same bytes — so the back-half GKG
+is downloaded once.
+
+```bash
+screen -S themefold
+bash scripts/hpc/run_themefold.sh        # add VENV=~/gcpsig-env for the conda env
+```
+
+`SPLIT` (the gkg L1 frontier) is auto-detected and frozen to
+`<OUTPUT_ROOT>/_themefold/split.txt`; pass `SPLIT_DATE=YYYY-MM-DD` to set it explicitly.
+`OUTPUT_ROOT` defaults to the existing `study2_l1` (read + extended); staging uses a
+**fresh** `study2_themefold_staging` (the old staging manifest marks the front half
+already-staged but its raw is deleted). The theme artifact lands under
+`<OUTPUT_ROOT>/themes/` with its own `_theme_manifest/`. Full design:
+`docs/study2_translation_b_acquisition_diagnostics.md`.
