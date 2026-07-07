@@ -33,14 +33,14 @@ Pipeline (per pre-registration §6.4):
 4. Mark each perturbation as **consistent** if its zone equals the
    unperturbed zone; the run is **robust** if all 12 are consistent.
 
-Pre-registration count discrepancy
-----------------------------------
-Pre-reg §6.4 prose reads "all 9 perturbations" but the listed set —
+Pre-registration perturbation count
+-----------------------------------
+Pre-reg §6.4 requires robustness under all **12** perturbations —
 ``±1, ±5, ±15, ±30 min`` start shifts (8) plus ``±25%, ±50%``
-duration changes (4) — sums to 12. The implementation enumerates the
-listed perturbations literally, which is the more conservative
-reading. The "9" appears to be a counting error in the pre-reg
-prose; flagged in ``docs/phase3_diagnostics.md``.
+duration changes (4). (An earlier §6.4 prose "all 9 perturbations"
+was a counting error, corrected to 12 by amendment 2026-06-15; the
+implementation always enumerated the listed set literally. See
+``docs/phase3_diagnostics.md``.)
 
 References
 ----------

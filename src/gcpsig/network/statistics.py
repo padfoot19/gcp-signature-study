@@ -3,11 +3,13 @@ r"""Pure summary statistics on a square matrix — the study-agnostic core.
 Three scalar summaries of an ``N × N`` matrix ``M`` plus a single entry
 point returning the triple, and one exploratory localisation diagnostic.
 These functions contain **no** event-, window-, or signature-specific
-logic and depend on **NumPy only**: ``gcpsig.network.matrix`` and
-``gcpsig.network.phase5`` build the Phase-5 egg×egg kernel matrix and
-feed it here, and Study 2's correlation-structure arm imports the same
-functions verbatim on its own matrices. Keep this module dependency-free
-so that import stays clean.
+logic and depend on **NumPy only**: ``gcpsig.network.phase5`` builds the
+Phase-5 primary matrix **M_b** (the per-second cross-egg correlation) and
+the exploratory ``D⁽²⁾`` and feeds them here — the retired signature-Gram
+builder ``gcpsig.network.matrix`` (kept for provenance) fed the superseded
+kernel — and Study 2's correlation-structure arm imports the same functions
+verbatim on its own matrices. Keep this module dependency-free so that
+import stays clean.
 
 The three frozen summaries (``docs/pre_registration.md`` §6.7, as pinned
 in ``docs/preregistration_design_notes.md`` 2026-06-14):
@@ -84,10 +86,11 @@ def cosine_normalise(M: npt.ArrayLike) -> npt.NDArray[np.float64]:
     Maps a Gram/covariance-like matrix to a correlation-like matrix with a
     unit diagonal, dividing out per-row magnitude. For a positive-semidefinite
     ``M`` (a Gram matrix) the result is PSD with unit diagonal — a correlation
-    matrix. Phase 5 uses it for the primary kernel ``C⁽¹⁾`` (cosine of the
-    level-1 signature Gram) and the exploratory second-moment matrix ``D⁽²⁾``;
-    it is a pure matrix operation with no Phase-5 specifics, so Study 2's
-    correlation-structure arm can reuse it.
+    matrix. Phase 5 uses it for the exploratory second-moment matrix
+    ``D⁽²⁾`` — the retired cosine-level-1 primary ``C⁽¹⁾`` also used it, but
+    the current M_b primary is a Pearson correlation and does not
+    (:func:`correlation_matrix`); it is a pure matrix operation with no
+    Phase-5 specifics, so Study 2's correlation-structure arm can reuse it.
 
     Parameters
     ----------

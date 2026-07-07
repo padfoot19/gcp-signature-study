@@ -646,7 +646,7 @@ The effect-size threshold for the "clean rejection" zone (§7.1) is set as the M
 
 ### 9.3 Block-bootstrap block length for Phase 4
 
-The block length for the Phase 4 enrichment block bootstrap is selected on the tuning set such that the bootstrap reproduces the autocorrelation structure of the anomaly-score time series. The first lag at which autocorrelation drops below 0.1 is used as the block length, capped at 24 hours. The selected length is locked.
+The block length for the Phase 4 enrichment block bootstrap is selected on the tuning set such that the bootstrap reproduces the autocorrelation structure of the anomaly-score time series. The first lag at which autocorrelation drops below 0.1 is used as the block length, capped at 24 hours. The selected length is locked. (Implementation note: the §10 Phase-4 contingency downgrades the enrichment verdict to descriptive-only once the selected block length reaches **23 hours** — 1 hour below this cap — so a length that lands just under the cap is treated as suspicious rather than a clean pass; see `gcpsig.anomaly.enrichment` and `docs/phase4_diagnostics.md`.)
 
 ### 9.4 Alternative-mechanism battery calibration
 

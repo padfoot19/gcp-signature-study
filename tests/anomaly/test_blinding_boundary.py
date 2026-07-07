@@ -30,6 +30,15 @@ The ``_UNBLINDING_MODULE`` sentinel intentionally lives in this test
 file, not in the package: renaming the file at the source must
 require a deliberate, code-reviewed edit to the test, not a silent
 follow-through.
+
+**Scope of this guard.** These are *accident* guards, not an adversarial
+sandbox: they inspect the **static** ``import``/attribute graph (AST), so
+they catch an ordinary accidental leak (a stray import that reaches the
+registry). They do **not** stop a determined bypass — a dynamic
+``getattr``/``importlib`` import, or reading the registry's CSV/parquet
+file directly as data — which no static import-graph walk can see.
+Structural blinding here means "hard to breach by accident," not
+"impossible to circumvent."
 """
 
 from __future__ import annotations

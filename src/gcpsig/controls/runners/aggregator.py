@@ -330,7 +330,7 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
 #: Outcomes reachable but owed a Phase-5 *null-side* calibration control.
 #: 2026-06-15: closed. §6.8.1 (pseudorandom) and §6.8.2 (shuffled-event) now run
 #: a Phase-5 arm (the §6.8 control *constructions* — null substrate / shuffled
-#: labels — pushed through the C⁽¹⁾ primary and D⁽²⁾, asserted null), so the
+#: labels — pushed through the M_b primary and D⁽²⁾, asserted null), so the
 #: Phase-5 Type-I / matching-validity of outcomes 1, 6 and 8 is gated by the
 #: ".phase5" keys in :data:`_OUTCOMES_DEPENDING_ON`. Kept (empty) so the closed
 #: debt is documented and pinned by a test. See ``docs/phase5_diagnostics.md``.
@@ -368,7 +368,7 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # reject), 4 (level-2 reject), 6 (network reject), 7 (network reject),
     # 12 (network reject).
     PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
-    # §6.8.1 Phase-5 arm (the null substrate through the C⁽¹⁾ primary + D⁽²⁾,
+    # §6.8.1 Phase-5 arm (the null substrate through the M_b primary + D⁽²⁾,
     # asserted null) calibrates the Type-I of the *Phase-5* rejection side:
     # 1 (inter-egg confirmation), 6 (Phase-5 null), 8 (Phase-5-only rejection —
     # this is where 8's null-side control finally lives).
@@ -381,7 +381,7 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # positive-detection outcomes. Retargeted to generator (ii) per amendment
     # item 4 (2026-06-15), so this now rests on the correct level-2 injection.
     POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 6}),
-    # §6.8.3 Phase-5 arm (generator (ii) through the C⁽¹⁾ primary) is the
+    # §6.8.3 Phase-5 arm (generator (ii) through the M_b primary) is the
     # positive-detection gate for the Phase-5 primary: 1 and 6. NOT 8 — (ii) is
     # uniform linear coupling the aggregate also catches, so it does not
     # exercise 8's structured/nonlinear-invisible-to-aggregate content; that
@@ -657,9 +657,10 @@ def _audit_phase4_anomaly_scan(
     the content-side mapping of the five-zone verdict taxonomy:
 
     - ``descriptive_only`` → ``BLOCKING``: §10 calibration-failure
-      contingency. The §9.3 block length is at or beyond the
-      23-hour cap, so the bootstrap p-value is reported as
-      descriptive only and Phase 4 cannot lock.
+      contingency. The block length is at or beyond the **23-hour
+      downgrade threshold** (1 h below the §9.3 **24-hour** cap), so the
+      bootstrap p-value is reported as descriptive only and Phase 4
+      cannot lock.
     - ``not_enriched_low_precision`` → ``WARNING``: the bootstrap
       rejected the null but the precision multiplier sits below
       the §6.6 10× practical-significance bar.
@@ -687,8 +688,9 @@ def _audit_phase4_anomaly_scan(
         return (
             [
                 f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
-                f"'descriptive_only' (§10 contingency — block length at "
-                f"or beyond §9.3 cap; bootstrap p reported descriptively only)"
+                f"'descriptive_only' (§10 contingency — block length at or "
+                f"beyond the 23-h downgrade threshold, 1 h below the §9.3 "
+                f"24-h cap; bootstrap p reported descriptively only)"
             ],
             [],
         )
@@ -820,7 +822,7 @@ def _collect_pass_through_failures(
         # demoted rather than silently passing on a missing arm.
         if not bool(ks_result.get("phase5_passed")):
             failures[phase5_key] = (
-                f"{control_id} phase5_passed=False (Phase-5 C⁽¹⁾/D⁽²⁾ "
+                f"{control_id} phase5_passed=False (Phase-5 M_b/D⁽²⁾ "
                 "uniformity arm absent or not null)"
             )
 
@@ -840,7 +842,7 @@ def _collect_pass_through_failures(
         if not bool(ps_result.get("phase5_injection_passed")):
             failures[phase5_inj_key] = (
                 f"{POWER_SWEEP_CONTROL_ID} phase5_injection_passed=False "
-                "(§6.8.3 Phase-5 C⁽¹⁾ power criterion not met)"
+                "(§6.8.3 Phase-5 M_b power criterion not met)"
             )
 
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)

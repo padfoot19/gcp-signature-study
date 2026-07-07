@@ -6,7 +6,7 @@ injected effect is **generator (ii)** (inter-egg correlation) by default —
 the calibration target per the 2026-06-01 amendment item 4 (generator (i)
 mean-shift is kept as a runnable reference arm via ``injection``). Each
 magnitude is pushed through both the Phase-3 network-aggregate Test A and
-the Phase-5 C⁽¹⁾ primary; φ-scaling applies only to Phase 3.
+the Phase-5 M_b primary; φ-scaling applies only to Phase 3.
 
 * **§9.1 — φ-scaling parameter ``c`` selection.** For each candidate
   ``c`` in ``c_grid``, run a pseudorandom-null Type-I sweep and a
@@ -31,7 +31,7 @@ the Phase-5 C⁽¹⁾ primary; φ-scaling applies only to Phase 3.
   (within ``monotonic_tolerance``) and power at ``target_magnitude``
   exceeds ``target_power`` — checked on **both** the Phase-3 network
   path (``synthetic_injection_passed``, gating outcomes {1, 4, 6}) and
-  the Phase-5 C⁽¹⁾ primary (``phase5_injection_passed``, gating {1, 6}).
+  the Phase-5 M_b primary (``phase5_injection_passed``, gating {1, 6}).
 
 Each verdict is recorded independently on the result; §10's
 contingency logic (control failure demotes the affected phase) reads the
@@ -194,7 +194,7 @@ DEFAULT_OUTCOME8_RHO_GRID: Final[tuple[float, ...]] = (0.05, 0.1, 0.2, 0.35, 0.5
 
 #: Per-egg variance scale for generator (iii) in the {1, 6, 8} discrimination —
 #: the non-relational arm Test A sees (network variance up) but Phase 5 reads
-#: as null (cosine-normalisation divides out per-egg magnitude). Routes to
+#: as null (M_b is a correlation matrix, so per-egg magnitude divides out). Routes to
 #: Outcome 6.
 DEFAULT_OUTCOME8_VARIANCE_SCALE: Final[float] = 2.0
 
@@ -287,12 +287,12 @@ class PowerSweepResult:
         Human-readable reason; ``None`` on success.
     phase5_simulation_grid
         Mapping ``magnitude → empirical Phase-5 rejection rate`` for the
-        C⁽¹⁾ primary joint test (no c dimension — §6.7 / amendment item 4
+        M_b primary joint test (no c dimension — §6.7 / amendment item 4
         fix Phase 5 to the unscaled kernel, so φ-scaling does not apply).
         The positive-detection counterpart of :attr:`simulation_grid`
         for the cross-egg path.
     phase5_injection_passed
-        ``True`` iff the Phase-5 C⁽¹⁾ power curve is monotonic in
+        ``True`` iff the Phase-5 M_b power curve is monotonic in
         magnitude (within ``monotonic_tolerance``) and power at
         ``target_magnitude`` ≥ ``target_power``. Gates the Phase-5
         positive-detection outcomes {1, 6} — **not** outcome 8, whose
@@ -572,7 +572,7 @@ def run_power_sweep(
         power_at_target = None
         power_at_realistic_rho = None
 
-    # ----- Phase-5 arm: generator (ii) through the C⁽¹⁾ primary --------------
+    # ----- Phase-5 arm: generator (ii) through the M_b primary --------------
     # The cross-egg positive-detection control. φ-scaling does not apply to
     # Phase 5 (amendment item 4 / §6.7), so there is no c dimension: one power
     # curve over the injection magnitude. Gates outcomes {1, 6}; outcome 8's
@@ -660,7 +660,7 @@ def run_power_sweep(
                 "power curve monotonic non-decreasing in magnitude "
                 "(tolerance = monotonic_tolerance) AND "
                 "power(mag=target_magnitude) >= target_power; checked on "
-                "both the Phase-3 network path and the Phase-5 C⁽¹⁾ primary"
+                "both the Phase-3 network path and the Phase-5 M_b primary"
             ),
         },
         "config": config_echo,
@@ -784,7 +784,7 @@ class Outcome8ControlResult:
     Attributes
     ----------
     phase5_power_grid
-        ``ρ → joint C⁽¹⁾ rejection rate`` for generator (v) — the detection
+        ``ρ → joint M_b rejection rate`` for generator (v) — the detection
         pole's power curve.
     per_summary_power_grid
         ``ρ → {offdiagonal_mean, spectral_radius, participation_ratio, joint}
@@ -922,9 +922,11 @@ def run_outcome8_control(
 
     1. **Detection pole.** Phase 5's 3-vector MMD power curve on generator (v)
        over ``rho_grid``; the threshold ρ where it reaches ``target_power`` is
-       the window's lower bound. The rejection must be driven by the
-       spectral-radius / participation-ratio summaries with the off-diagonal
-       mean weak (the per-summary breakdown).
+       the window's lower bound. All three M_b summaries detect (v)
+       (amendment 2026-06-25); the per-summary breakdown records the
+       N-amplified spectral radius (identical for (v) and the all-positive
+       (ii)) and the opposite-signed off-diagonal mean (−ρ/(N−1) for (v)
+       vs +ρ for (ii)).
     2. **Invisibility pole.** The network-path Test A rejection curve on
        generator (v); it stays ≈ α while ρ is small (aggregate-invisible), then
        rises as the (1−ρ) deflation becomes detectable. The ρ where it crosses
@@ -1483,7 +1485,7 @@ def _run_phase5_cell(
     alpha_rejection: float,
     master_seed: int,
 ) -> dict[str, float]:
-    """Phase-5 C⁽¹⁾ rejection rates (per-summary + joint) for one cell.
+    """Phase-5 M_b rejection rates (per-summary + joint) for one cell.
 
     Each simulation builds a fresh set of ``n_event_paths`` event windows
     (the ``injection`` generator at ``magnitude``) and ``n_baseline_paths``
@@ -1492,8 +1494,9 @@ def _run_phase5_cell(
     reported p-values. The returned mapping has keys ``offdiagonal_mean``,
     ``spectral_radius``, ``participation_ratio`` and ``joint`` — the
     ``joint`` entry is the headline power; the three per-summary entries are
-    the contribution breakdown the Outcome-8 control needs (generator (v)
-    rejects via the spectral summaries with the off-diagonal mean weak).
+    the contribution breakdown the Outcome-8 control needs (all three M_b
+    summaries reject under (v); the discrimination is the spectral identity
+    (v)≈(ii) and the opposite-signed off-diagonal mean — amendment 2026-06-25).
     No c dimension: Phase 5 takes the unscaled kernel (amendment item 4).
     """
     counts = {"offdiagonal_mean": 0, "spectral_radius": 0, "participation_ratio": 0, "joint": 0}
@@ -1710,7 +1713,7 @@ def _generate_windows(
     n_eggs_per_window: int,
     seed_seq: np.random.SeedSequence,
 ) -> list[Window]:
-    """Per-egg :class:`Window` objects for the Phase-5 C⁽¹⁾ primary.
+    """Per-egg :class:`Window` objects for the Phase-5 M_b primary.
 
     Same trial sums as :func:`_generate_paths` would network-average, but
     handed to Phase 5 per-egg (it consumes the egg paths, not the aggregate).

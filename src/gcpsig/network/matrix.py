@@ -1,8 +1,19 @@
-r"""Phase-5 egg×egg kernel matrix and its per-level components.
+r"""Phase-5 signature-Gram kernel matrix — **retired** (kept for provenance).
 
-Builds the cross-egg kernel matrix of ``docs/pre_registration.md`` §6.7
-from a window's per-egg paths: for active eggs ``i, j`` with depth-5
-truncated signatures ``S^{≤5}(X_i)``, the **raw linear-kernel** Gram
+**Status.** The Phase-5 primary object was changed from this raw signature
+Gram to the per-second cross-egg correlation matrix **M_b** by the
+``docs/amendments.md`` 2026-06-24 amendment (the Gram's spectrum is pegged by
+the shared deterministic time-augmentation + cumulative-drift channels,
+λ_max ≈ N for every window, blinding the spectral summaries to inter-egg
+correlation). :func:`build_kernel_matrices` and :class:`KernelMatrices` are
+therefore **no longer on any analysis path** — they are exercised only by
+``tests/network/test_matrix.py`` (the ``Σ_n K^{(n)} = K`` level-sum identity
+check) and retained for provenance. The one **live** export is
+:data:`PHASE5_DEPTH`, still imported by :mod:`gcpsig.network.phase5`.
+
+Historically this built the cross-egg kernel matrix of §6.7 from a window's
+per-egg paths: for active eggs ``i, j`` with depth-5 truncated signatures
+``S^{≤5}(X_i)``, the **raw linear-kernel** Gram
 
 .. math::
 
@@ -13,24 +24,23 @@ and the additive per-level decomposition ``K = Σ_{n=1}^{5} K^{(n)}`` with
 therefore symmetric positive-semidefinite; so is each ``K^{(n)}`` (the Gram
 of the level-``n`` signature blocks).
 
-The kernel is the **standard unscaled** signature — no φ-scaling (§6.7 and
+The kernel was the **standard unscaled** signature — no φ-scaling (§6.7 and
 the 2026-06-01 amendment item 5) — and raw, not cosine-normalised
 (``docs/preregistration_design_notes.md`` 2026-06-14). The full ``K`` is
-built from :func:`gcpsig.paths.signature.truncated_signature` (the
-production path), and the per-level ``K^{(n)}`` from the separate
-:func:`gcpsig.paths.signature.signature_levels` API; the validation battery
-checks ``Σ_n K^{(n)} = K`` to numerical tolerance, which also pins the two
+built from :func:`gcpsig.paths.signature.truncated_signature`, and the
+per-level ``K^{(n)}`` from the separate
+:func:`gcpsig.paths.signature.signature_levels` API; the test checks
+``Σ_n K^{(n)} = K`` to numerical tolerance, which also pins the two
 signature APIs against each other.
 
 This module is Phase-5-specific (it knows about signatures); it has no
-event/window/baseline logic — that lives in ``gcpsig.network.phase5``. The
-scalar summaries of the matrices it returns live in the study-agnostic
+event/window/baseline logic. The scalar summaries live in the study-agnostic
 ``gcpsig.network.statistics``.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.7 (pairwise linear-kernel matrix, level
-  decomposition), §5.1 (per-egg paths retained for Phase 5).
+- ``docs/amendments.md`` 2026-06-24 (M_b primary; this signature Gram retired).
+- ``docs/pre_registration.md`` §6.7 (pairwise matrix — now M_b), §5.1.
 - ``docs/amendments.md`` 2026-06-01 item 5 (unscaled kernel).
 - ``docs/preregistration_design_notes.md`` 2026-06-14 (RAW kernel freeze).
 """

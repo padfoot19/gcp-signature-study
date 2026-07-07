@@ -98,7 +98,7 @@ class _WindowSummary:
 
 @dataclass(frozen=True)
 class SummaryTest:
-    """Event-vs-baseline MMD for one C⁽¹⁾ summary, both kernels.
+    """Event-vs-baseline MMD for one M_b summary, both kernels.
 
     ``headline`` is the linear-kernel result (mean-shift); ``robustness`` is
     the RBF companion. ``event_mean`` / ``baseline_mean`` give the direction
@@ -301,7 +301,7 @@ def run_phase5(
     # One child seed per sub-test: 3 per-summary tests + joint + D⁽²⁾.
     seeds = _child_seeds(seed, 5)
 
-    # --- three per-summary tests on C⁽¹⁾ (linear headline, RBF robustness) ---
+    # --- three per-summary tests on M_b (linear headline, RBF robustness) ---
     summary_tests: list[SummaryTest] = []
     for col, name in enumerate(SUMMARY_NAMES):
         event_col = event_triples[:, col : col + 1]
@@ -318,7 +318,7 @@ def run_phase5(
             )
         )
 
-    # --- joint triple test on coordinate-standardised C⁽¹⁾ triples ---
+    # --- joint triple test on coordinate-standardised M_b triples ---
     event_std, baseline_std = _standardise_pooled(event_triples, baseline_triples)
     joint_headline = permutation_test(event_std, baseline_std, _rbf_statistic, B, seed=seeds[3])
     joint_robustness = permutation_test(

@@ -94,7 +94,7 @@ class Window:
         -------
         np.ndarray of float64, shape ``(2 · duration_seconds − 1, 4)``
             The lead-lag path with columns
-            ``(τ_lead, τ_lag, S_lead, S_lag)``.
+            ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
         z = z_score(self.trial_sums)
         net = network_average(z, self.valid_mask)
@@ -117,7 +117,7 @@ class Window:
         dict[int, np.ndarray]
             Mapping from ``egg_id`` to a float64 path of shape
             ``(2 · duration_seconds − 1, 4)`` with columns
-            ``(τ_lead, τ_lag, S_lead, S_lag)``.
+            ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
         z = z_score(self.trial_sums)
         cumsum = cumulative_sum(z)

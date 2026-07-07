@@ -32,7 +32,7 @@ the Phase-5 cross-egg path: each simulation builds null event and
 baseline windows (the same null substrate / shuffled-label construction
 as the Test A arm — **not** the §6.8 discrimination generators (ii)/(iii)/
 (iv), which validate the *statistic*; these validate the *pipeline*) and
-runs :func:`gcpsig.network.phase5.run_phase5`, collecting the joint C⁽¹⁾
+runs :func:`gcpsig.network.phase5.run_phase5`, collecting the joint M_b
 headline and the D⁽²⁾ second-moment p-values. Each stream is K-S-tested
 for uniformity; ``phase5_passed`` requires *both* to be null. This is the
 pre-registered Type-I (pseudorandom) and matching-validity (shuffled)
@@ -130,11 +130,11 @@ class UniformityResult:
         ``True`` iff ``ks_p_value > alpha`` (the Phase-3 Test A arm).
     phase5_joint_p_values, phase5_d2_p_values
         Length-``n_simulations`` arrays of Phase-5 p-values per
-        simulation — the joint C⁽¹⁾ headline and the D⁽²⁾ second moment.
+        simulation — the joint M_b headline and the D⁽²⁾ second moment.
         Empty when the Phase-5 arm was not run (direct ``_ks_verdict``
         construction).
     phase5_joint_ks_statistic, phase5_joint_ks_p_value
-        K-S-against-uniform outputs for the joint C⁽¹⁾ stream. ``nan``
+        K-S-against-uniform outputs for the joint M_b stream. ``nan``
         when the Phase-5 arm was not run.
     phase5_d2_ks_statistic, phase5_d2_ks_p_value
         K-S outputs for the D⁽²⁾ stream. ``nan`` when not run.
@@ -264,7 +264,7 @@ def run_pseudorandom_control(
             "samples drawn from BinomialNullGenerator; empirical p-value "
             "vector tested for Uniform(0, 1) by one-sample K-S at alpha. "
             "Phase-5 arm: the same null construction through run_phase5 "
-            "(C⁽¹⁾ joint + D⁽²⁾), each stream K-S-tested for uniformity."
+            "(M_b joint + D⁽²⁾), each stream K-S-tested for uniformity."
         ),
         phase5_joint_p_values=phase5_joint,
         phase5_d2_p_values=phase5_d2,
@@ -378,7 +378,7 @@ def run_shuffled_event_control(
             "real-archive windows at permuted tuning-set dates); "
             "empirical p-value vector tested for Uniform(0, 1) by "
             "one-sample K-S at alpha. Phase-5 arm: the same null "
-            "construction through run_phase5 (C⁽¹⁾ joint + D⁽²⁾), each "
+            "construction through run_phase5 (M_b joint + D⁽²⁾), each "
             "stream K-S-tested for uniformity."
         ),
         phase5_joint_p_values=phase5_joint,
@@ -515,7 +515,7 @@ def _run_phase5_null_simulations(
     Each simulation builds ``n_event_paths`` event and ``n_baseline_paths``
     baseline windows, both from the null substrate (the §6.8.1/§6.8.2
     construction — *not* the §6.8 discrimination generators), and runs
-    :func:`run_phase5`, recording the joint C⁽¹⁾ headline and the D⁽²⁾
+    :func:`run_phase5`, recording the joint M_b headline and the D⁽²⁾
     second-moment p-values. Seeded off a ``control_id + ".phase5"`` salt so
     the Phase-5 stream is independent of the Test A stream and of the other
     §6.8.x control. Under a well-formed pipeline both streams are uniform.
@@ -629,7 +629,7 @@ def _ks_verdict(
             "d2_ks_p_value": phase5_d2_p,
             "rule": (
                 "§6.8 null construction (not the (ii)/(iii)/(iv) generators) "
-                "through run_phase5; joint C⁽¹⁾ and D⁽²⁾ p-value streams each "
+                "through run_phase5; joint M_b and D⁽²⁾ p-value streams each "
                 "K-S-tested for Uniform(0,1); phase5_passed = both null"
             ),
         },

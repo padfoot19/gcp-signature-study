@@ -280,10 +280,10 @@ class TestEndToEndSmallSweep:
         assert result.selection_failed is False
         assert result.selected_c in (1.0, 2.0)
         assert set(result.mean_mmd_grid.keys()) == set(result.simulation_grid.keys())
-        # --- Phase-5 arm (C⁽¹⁾ primary, no c dimension) ---
+        # --- Phase-5 arm (M_b primary, no c dimension) ---
         assert set(result.phase5_simulation_grid.keys()) == {0.0, 0.7}
         assert isinstance(result.phase5_injection_passed, bool)
-        # ρ = 0.7 lifts the C⁽¹⁾ off-diagonal, so the Phase-5 rejection rate
+        # ρ = 0.7 lifts the M_b off-diagonal, so the Phase-5 rejection rate
         # at ρ=0.7 should exceed the null cell at ρ=0.
         assert result.phase5_simulation_grid[0.7] >= result.phase5_simulation_grid[0.0]
         # Realistic-ρ power is recorded (not gated) for both arms.

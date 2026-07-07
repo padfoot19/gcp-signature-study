@@ -135,7 +135,7 @@ _N_BL = 20
 _B = 1000
 _ALPHA = 0.05  # "does not reject" = p > _ALPHA; "rejects" = p < _ALPHA
 
-# The joint RBF on the C⁽¹⁾ triple is the primary verdict; the three per-summary
+# The joint RBF on the M_b triple is the primary verdict; the three per-summary
 # coordinates are its decomposition, and any one can marginally fluctuate under
 # the null (e.g. (iii)'s off-diagonal coordinate). Assertions are therefore on
 # the verdict that each scenario is about: the joint for the relational
@@ -150,7 +150,7 @@ def _baseline_windows() -> list[Window]:
 @pytest.mark.slow
 class TestDiscriminationBattery:
     def test_inter_egg_correlation_rejects_primary(self) -> None:
-        # (ii): genuine inter-egg correlation -> C⁽¹⁾ primary rejects (Outcome 1).
+        # (ii): genuine inter-egg correlation -> M_b primary rejects (Outcome 1).
         events = _windows(InterEggCorrelationGenerator(rho=0.7), _N_EV, seed0=2000, n_seconds=_T)
         result = run_phase5(events, _baseline_windows(), B=_B, seed=42)
         assert result.offdiagonal_mean.headline.p_value < _ALPHA
