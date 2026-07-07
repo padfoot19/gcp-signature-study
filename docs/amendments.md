@@ -185,7 +185,7 @@ Resolution (2.5 arc-minute) is recorded as a filled choice rather than a change:
 
 **Reason.** A named confirmatory outcome (Outcome 8) lacked a positive-detection control, so an Outcome-8 null was uninterpretable (could-not-detect vs did-not-occur). Generator (v) is the minimal, most-parsimonious such control — generator (ii) with one change (sign-balanced loadings) — closing the aggregator's already-flagged owed-control gap and completing the {1, 6, 8} structural-discrimination triad. The pre-registration is in DRAFT, so this is a pre-lock revision (like the 2026-06-15 §6.9.2 / §6.4 batch), recorded here for provenance.
 
-**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The build (generator (v), the conjunction validation, the measured threshold, the cleared aggregator flag) follows as a **separate commit**; no analysis is run on the real archive. **Detection object (added 2026-06-24, same day):** (v)'s positive detection is on the **per-second cross-egg correlation matrix M_b**, not the cosine level-1 signature kernel — see the §6.7 Phase-5-primary amendment immediately below. The mechanism (aggregate-null ∧ Phase-5-rejects-via-rank-1-spectral-structure) is unchanged and was confirmed on M_b; the original build had tested it against the signature Gram, whose spectrum is common-mode-pegged. **Characterisation (corrected 2026-06-25):** this entry's "Spectrally present" bullet and "discrimination lives in the Test A pole" paragraph state that (v)'s off-diagonal mean is "weak" / "≈0" and that "an off-diagonal-mean-only detector would miss Outcome 8" — measurement on M_b refutes that (all three M_b summaries detect (v) at p = 0.002; the off-diagonal mean is small but *opposite-signed*, −ρ/(N−1) vs +ρ, detectable at flat SNR ≈ ρ√T). The corrected picture is in the 2026-06-25 entry below; the conjunction and the M_b object swap stand.
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The build (generator (v), the conjunction validation, the measured threshold, the cleared aggregator flag) follows as a **separate commit**; no analysis is run on the real archive. **Detection object (added 2026-06-24, same day):** (v)'s positive detection is on the **per-second cross-egg correlation matrix M_b**, not the cosine level-1 signature kernel — see the §6.7 Phase-5-primary amendment immediately below. The mechanism (aggregate-null ∧ Phase-5-rejects-via-rank-1-spectral-structure) is unchanged and was confirmed on M_b; the original build had tested it against the signature Gram, whose spectrum is common-mode-pegged. **Characterisation (corrected 2026-06-25):** this entry's "Spectrally present" bullet and "discrimination lives in the Test A pole" paragraph state that (v)'s off-diagonal mean is "weak" / "≈0" and that "an off-diagonal-mean-only detector would miss Outcome 8" — measurement on M_b refutes that (all three M_b summaries detect (v) at p = 0.002; the off-diagonal mean is small but *opposite-signed*, −ρ/(N−1) vs +ρ, detectable at flat SNR ≈ ρ√T). The corrected picture is in the 2026-06-25 entry below; the conjunction and the M_b object swap stand. **Construction correction (2026-07-07):** the "The construction" paragraph above writes zᵢ = lᵢ·g + √(1−ρ)·εᵢ and asserts unit per-egg variance as "lᵢ² + (1−ρ) = 1". That identity holds for the ±√ρ loaded eggs (lᵢ² = ρ) but **fails for the odd-N zero-loading egg** (lᵢ = 0 ⇒ 0 + (1−ρ) = 1−ρ ≠ 1): a fixed √(1−ρ) idiosyncratic scale would leave that egg variance-deficient. The **implemented** generator uses a **per-egg idiosyncratic scale √(1−lᵢ²)** (`gcpsig.controls.synthetic`, the sign-balanced generator), so every egg — including the zero-loading one — has unit marginal variance, and the loaded eggs reduce to √(1−ρ) so the two forms agree there. The correct construction is zᵢ = lᵢ·g + √(1−lᵢ²)·εᵢ; the aggregate-null and rank-1 sign-balanced structure the entry relies on are unchanged (they depend on Σ lᵢ = 0, not on the idiosyncratic scale).
 
 ---
 
@@ -243,3 +243,78 @@ Resolution (2.5 arc-minute) is recorded as a filled choice rather than a change:
 **Methodological finding (sharpened; for `docs/phase5_diagnostics.md`).** This is the third time a claim about Phase 5's M_b summaries was asserted from algebra and corrected by measurement — and the sharpest lesson: **measure each summary's *detectability* (SNR / rejection rate against known structure), not its *effect-size algebra*.** The off-diagonal mean's algebra was correct (−ρ/(N−1), shrinking with N), yet the inference "therefore weak, therefore spectral necessary" was wrong, because a shrinking effect whose estimation precision scales with the same N has **flat SNR** (ρ√T) and stays detectable. Effect-size magnitude ≠ detectability. Computing the SNR — not eyeballing the shrinking mean — would have caught this without the run.
 
 **Status:** DRAFT — not OSF-locked. The object swap is untouched; this corrects the characterisation only. The control-check reframe and the per-summary-effect-size capture follow in the Stage-B build.
+
+---
+
+## 2026-07-07 — §6.8.4 XOR-ablation criterion restated directionally (the enforced form)
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §6.8 item 4 (XOR-ablation required outcome). The runner
+(`gcpsig.controls.runners.xor_ablation`) and Appendix A are unaffected — the runner
+has always enforced only the directional half-claims; this aligns the §6.8 prose to it.
+
+**Original:** "Required: level-1 MMD detects (i) but is null on (ii); level-2+ MMD detects (ii)."
+
+**Amended:** "Required: level-1 MMD detects (i); at least one level n ≥ 2 detects (ii)." The two
+symmetric *null* clauses — level-1 **null on (ii)** and level-2+ **null on (i)** — are removed
+from the pass criterion.
+
+**Empirical basis (recorded).** Under the locked path construction (z-score → cumulative sum →
+time-augment → lead-lag) the null clauses do not hold. Cumulatively summing a stationary AR(1)
+gives a level-1 (path-displacement) variance ≈ T·σ²·(1+ρ)/(1−ρ), so generator (ii)'s temporal
+correlation inflates the level-1 signature variance; the unbiased MMD² — sensitive to **any**
+distributional difference, not only mean shifts — therefore can reject at level 1. Measured
+(`docs/phase3_diagnostics.md`:402–408): with ρ = 0.5 the level-1 unadjusted p sits between ≈ 0.03
+and 0.25 across seeds, sometimes rejecting at α = 0.05. Symmetrically, lead-lag mixing lets a
+marginal bias (i) appear at every level, so "level-2+ null on (i)" also fails. The directional
+half-claims are robust: level-1 detects (i); at least one level n ≥ 2 detects (ii) (its
+level-2 unadjusted p saturating at 1/(B+1) across all tested seeds). This amendment was owed and
+promised in `docs/phase6_diagnostics.md`:206–229 ("either route — recalibration or amendment —
+must be recorded in `docs/amendments.md` before the production §6.8.4 control runs on the main set").
+
+**Candidate future restoration of an honest null clause.** A genuine *null* clause could be
+reinstated with a **variance-matched AR(1) substrate** — the (ii) generator's innovation variance
+rescaled by (1−ρ)/(1+ρ) so the cumsum's terminal (level-1) variance matches the null random walk —
+isolating the temporal-correlation signal at level 2+ with level-1 genuinely null. Not
+pre-registered; recorded as the principled way to restore the strict criterion later.
+
+**Reason.** The locked path construction propagates both mechanisms across levels, so the "null on
+the other level" clauses are unattainable without a moments-matched generator or a normalisation
+step (neither pre-registered). Restating the criterion directionally records what the control
+actually enforces and removes a clause the pipeline cannot meet.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-07 — §7.6 level-share thresholds flagged provisional (c-dependence disclosed)
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.6 (level-1-share interpretation rule); Appendix A (the "Level-1 dominant
+threshold" and "Level-1 minor threshold" rows).
+
+**Summary.** The §7.6 level shares MMD²_{(n)} / MMD²_{≤5} are computed on the **φ-scaled** signature
+features — level n weighted by cⁿ (`gcpsig.supervised.test_b`, matching `phi_scaled_signature`),
+protocol-faithful per §6.1/§6.2 — but §7.6's 60% / 40% cuts nowhere acknowledge that the shares
+therefore depend on the locked c. A different c redistributes MMD² mass across levels and moves the
+share, so a fixed 60/40 cut is **not c-invariant**; `docs/phase3_diagnostics.md` and
+`docs/phase6_diagnostics.md`:206–229 record "recalibrate or amend §7.6" as owed.
+
+**Amended (disclosure half; the numeric recalibration is deferred to §9).**
+1. Both thresholds are flagged **provisional — pending the §9 calibration**, in §7.6 and in the two
+   Appendix A rows. The threshold recalibration itself is a **§9-time, anchor-gated** step (it runs
+   against the generator-(ii) injection at the calibrated c, alongside the §9.1/§9.2 selection); it
+   is not a value fixable now.
+2. **Reporting obligation added to §7.6:** the **unscaled (c = 1) level shares are reported
+   alongside the c-scaled shares in every Test B output**, so the c-sensitivity of the decomposition
+   is visible and the interpretation rule can be read against a scaling-free baseline. (Wiring the
+   unscaled-share column into the Test B result object is a §9-time reporting task, tracked with the
+   threshold recalibration; this entry records the obligation.)
+
+**Reason.** The share thresholds are c-dependent but were presented as fixed; flagging them
+provisional and mandating the c = 1 shares alongside makes the dependence explicit and auditable
+without pre-empting the §9 calibration that sets the final cut.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
