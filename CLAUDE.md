@@ -24,7 +24,7 @@ This is not a typical ML project. The scientific claim being investigated has be
 
 Concretely:
 
-- **No analytical flexibility after pre-registration is locked.** All hyperparameters — signature truncation depths L ∈ {4, 5, 6}, φ-scaling grid, permutation count B = 10,000, window sizes, decision thresholds — live in `configs/registered.yaml`. They are not modified ad hoc.
+- **No analytical flexibility after pre-registration is locked.** All hyperparameters — signature truncation depths L ∈ {4, 5, 6}, φ-scaling grid, permutation count B = 10,000, window sizes, decision thresholds — live in `configs/registered.yaml` (written at §9 tuning-set calibration and committed at OSF lock-in; **absent pre-lock by design**, so pre-lock the values are read from the pre-registration/Appendix A). They are not modified ad hoc.
 - **Amendments are a documented process.** If the pre-registered protocol must change, an entry goes in `docs/amendments.md` with date, reason, and the exact modification, **before** any new run on the real archive.
 - **Blinding is structural, not conventional.** Modules under `src/gcpsig/anomaly/` must not have any import path that reaches the event registry. A pytest test enforces this — do not work around it.
 - **Pseudorandom control comes first.** All new analysis code is exercised on the GCP's algorithmic pseudorandom dataset first. Real-archive runs of Phases 3–5 are gated on Phase 6 calibration passing on synthetic / pseudorandom data.
@@ -136,6 +136,8 @@ When debugging:
 - Memory pressure on the anomaly scan → stream signatures rather than holding the full feature matrix in memory; do not switch libraries.
 
 ## Common recipes
+
+> **Status (pre-lock):** the `just` recipes and `configs/registered.yaml` below describe the intended §9-lock-time single-command reproduction interface. The `justfile` and `registered.yaml` are materialised at calibration / OSF lock-in and are **not present pre-lock** — treat this block as the target interface, not a description of what runs today.
 
 ```bash
 # Reproduce GCP's published Stouffer Z = 7.31 (Phase 1 sanity check)

@@ -56,7 +56,7 @@ Test statistic: truncated signature MMD (Test A, §6.1). Calibration: B = 10,000
 **H₀ᵃⁿᵒᵐ:** Among the windows ranked highest by signature anomaly score over the full archive, registered global events are no more represented than chance.
 **H₁ᵃⁿᵒᵐ:** Registered global events are enriched among top-ranked anomalous windows.
 
-Test statistic: hypergeometric / block-bootstrap enrichment p-value at k = 500 (§6.6). Calibration: block bootstrap with block length determined on tuning set (§9).
+Test statistic: block-bootstrap enrichment p-value at k = 500 (§6.6). Calibration: block bootstrap with block length determined on tuning set (§9).
 
 ### 2.3 Secondary hypotheses
 
@@ -134,7 +134,7 @@ For each event, baseline paths are sampled from non-event periods matched on:
 3. Number of active eggs (within ±2 of the event's active-egg count).
 4. Calendar season (within ±45 days).
 
-For each event, **N_baseline = 10** matched baseline windows are drawn at random from the pool of non-event periods satisfying all four criteria. If fewer than 10 matches exist, the maximum available are used and the event is flagged in a sensitivity analysis stratum.
+For each event, **N_baseline = 10** matched baseline windows are drawn at random from the pool of non-event periods satisfying all four criteria. If fewer than 10 matches exist, the maximum available are used and the event is flagged in a sensitivity analysis stratum. If **zero** matches satisfy all four criteria, the event cannot be baseline-matched: it is excluded from the headline event-vs-baseline contrast and reported separately under the §10 contingency for that event, never analysed against an unmatched baseline.
 
 ---
 
@@ -147,20 +147,20 @@ For each window of duration T with N active eggs, the multivariate path is const
 1. **Z-score normalisation:** zᵢ(t) = (xᵢ(t) − 100) / √50 for each egg i and second t.
 2. **Cumulative sum:** Sᵢ(k) = Σ_{t ≤ k} zᵢ(t).
 3. **Time augmentation:** append a normalised time coordinate τ(k) = k / T.
-4. **Lead-lag transformation:** apply Morrill et al. (2021) lead-lag, producing a 2D path per egg.
+4. **Lead-lag transformation:** apply the Morrill et al. (2021) lead-lag transform to the time-augmented (τ, S) path, doubling its two channels into the **4-channel** per-egg path with column order **(τ_lead, S_lead, τ_lag, S_lag)** (lead block in columns [0, 2), lag block in columns [2, 4)). The truncated signature of this 4-channel path has dimension Σ_{n=1}^{L} 4ⁿ — **1364 at L = 5** (`docs/preregistration_design_notes.md` 2026-06-14).
 5. **Piecewise-linear interpolation** between samples.
 
-For the supervised tests (Phase 3), the **network path** Z_net(t) = (1/√N) Σᵢ zᵢ(t) and its cumulative integral are constructed as a single 2D path per window.
+For the supervised tests (Phase 3), the **network path** Z_net(t) = (1/√N) Σᵢ zᵢ(t) is cumulatively summed, time-augmented, and lead-lag transformed by the same steps 2–4 as the per-egg paths, producing a **4-channel** path per window with the same column order **(τ_lead, S_lead, τ_lag, S_lag)** and truncated-signature dimension 1364 at L = 5.
 
 For Phase 5, individual egg paths are retained and pairwise signature kernels are computed.
 
 ### 5.2 Event windows
 
-Each event window is the start time, end time, and analysis recipe as specified in the GCP Hypothesis Registry, with no modification.
+Each event window is the start time, end time, and analysis recipe as specified in the GCP Hypothesis Registry, with no modification. Where the registry HTML for an event is unparseable (bespoke Begin/End annotations the parser cannot resolve), the window is resolved from `configs/event_window_overrides.json` — a schema-versioned, commit-pinned override table that transcribes the registry's stated values verbatim with a per-event rationale (see `docs/phase1_diagnostics.md`); it repairs parse failures only and makes no analytic change to a cleanly-parsed window, so "no modification" is preserved.
 
 ### 5.3 Window sizes for Test A
 
-Test A is run at fixed window durations T ∈ **{60 s, 300 s, 900 s, 3600 s}**, regardless of the registry-specified event duration. For events shorter than 3600 s, the longest available window centred on the event is used; this case is reported but does not change the locked window set.
+Test A is run at fixed window durations T ∈ **{60 s, 300 s, 900 s, 3600 s}**, regardless of the registry-specified event duration. All four durations are run for every event; when a window duration T exceeds the event's own length, that T-window is **centred on the event** and extends symmetrically into the surrounding archive (rather than being shrunk to the event). This sub-duration case is reported but does not change the locked window set.
 
 ---
 
@@ -239,7 +239,7 @@ For each event window and matched baseline:
 
 The primary is the classical inter-egg correlation of the windowed per-second increments (M_b). The §6.8 measurement showed the raw full-depth signature kernel is dominated by per-egg signature magnitude (responding more strongly to individual-egg variance inflation than to genuine inter-egg correlation — the Outcome-1-vs-6 confusion §6.8 requires Phase 5 to avoid). The generator-(v) build (2026-06-24 amendment) then showed that even the cosine-normalised level-1 *signature* kernel — although its off-diagonal mean tracks ρ — has a spectrum **pegged by the shared deterministic time-augmentation + drift channels** (λ_max ≈ N, PR ≈ 1 for every window), blinding the spectral summaries and so Outcome 8: §6.7 had *named* "the classical inter-egg correlation of windowed increments" while step 1 *built* the signature kernel, two objects that agree on the off-diagonal mean but diverge in the spectrum. The per-second correlation matrix M_b is that classical correlation: de-meaning the increments removes the common mode, so all three summaries are informative and λ_max = 1 + (N−1)ρ. The primary therefore localises a detected effect to relational inter-egg structure at the level of correlation; higher-order signature coupling is not recoverable in the primary and is addressed only in the exploratory D² decomposition.
 
-Apply the same MMD framework (B = 10,000 permutations) to the distribution of these feature vectors between event and baseline windows. Report p-values for each summary statistic individually and for the joint MMD on the triple. The joint test on the triple uses the RBF kernel (median-heuristic σ) on coordinate-standardised feature vectors as the headline, with the linear kernel reported alongside; the three per-summary tests use the linear kernel as the headline (RBF as robustness). The RBF headline for the joint — departing from §6.1's linear headline — is deliberate: Outcome 8's sign-balanced coupling drives M_b's spectral summaries strongly (λ_max = 1 + (N−1)ρ, N-amplified and identical to an all-positive coupling of the same ρ) while leaving the off-diagonal mean small and opposite-signed (−ρ/(N−1) vs +ρ for the all-positive case), a joint distributional shift across the standardised triple that the RBF kernel captures and an L2 distance between mean triples does not. (This holds on M_b, whose spectrum tracks ρ; it did *not* hold on the retired cosine level-1 signature kernel, whose spectrum was common-mode-pegged — the 2026-06-24 amendment.)
+Apply the same MMD framework (B = 10,000 permutations) to the distribution of these feature vectors between event and baseline windows. Report p-values for each summary statistic individually and for the joint MMD on the triple. The joint test on the triple uses the RBF kernel (median-heuristic σ) on coordinate-standardised feature vectors as the headline, with the linear kernel reported alongside; the three per-summary tests use the linear kernel as the headline (RBF as robustness). The RBF headline for the joint — departing from §6.1's linear headline — is deliberate: Outcome 8's sign-balanced coupling drives the spectral summaries identically to an all-positive coupling (λ_max = 1 + (N−1)ρ) while leaving the off-diagonal mean small and opposite-signed (−ρ/(N−1)). All three standardised summaries shift under (v) and all three linear per-summary tests detect it (p = 0.002 across N = 8–48; amendment 2026-06-25). The RBF joint kernel is the headline not because a linear statistic would miss Outcome 8 — it would not — but for distributional robustness: sensitivity to shape changes of the triple beyond its mean, complementing the linear per-summary coordinates.
 
 For Phase 5, the matched baselines additionally prefer an exact active-egg-set match to the event window, falling back to the §4.5 ±2 active-egg-count criterion (with its shortfall flag) when no exact-set match exists; this cancels the N-dependence of the spectral-radius and participation-ratio summaries in the event-vs-baseline contrast.
 
@@ -249,7 +249,7 @@ These kernels use the **standard (unscaled)** signature, not φ-scaling: the pai
 
 ### 6.8 Phase 6 — Controls and validation
 
-The following controls are run **before** any main-set analysis. All four are required to pass for the main analysis to proceed:
+The following controls are run **before** any main-set analysis. Per §10 and the lock-in aggregator (`gcpsig.controls.runners.aggregator`), a failure of the §6.8.1–§6.8.4 controls **demotes the outcomes depending on the affected phase** (the demotion recorded in `docs/amendments.md`) rather than uniformly halting the analysis, whereas a failure of the §9.1 φ-selection, §9.2 effect-size, or §9.3 block-length calibration **blocks** the tests that consume it. Each control's verdict is recorded independently:
 
 1. **Pseudorandom control.** Run Phase 3 Test A on the GCP's algorithmic pseudorandom dataset over the tuning-set date range. Required: empirical p-value distribution is uniform on [0, 1] under K-S test at α = 0.05.
 2. **Shuffled-event control.** Apply the tuning-set event windows to randomly permuted dates within tuning. Required: empirical p-value uniform under K-S at α = 0.05.
@@ -270,7 +270,23 @@ Any control failure triggers the contingency in §10.
 2. **Physical-causal pathway to RNG operation.** The mechanism must have a known physical channel to RNG hardware at non-negligible magnitude under current physics. *Excluded by this criterion, e.g.:* city-scale water consumption during sporting events — socially event-correlated but with no physical pathway to electronic noise sources; human-body electromagnetic or thermal emanations at host sites — magnitude far below ambient and below RNG sensitivity.
 3. **XOR-survival.** The mechanism's effect on RNG output must survive the hardware's XOR processing through at least one of the confound channels enumerated below. *Excluded by this criterion, e.g.:* any mechanism whose sole effect is a common-mode shift in per-bit probability across eggs — cancelled by the unsynchronised XOR masks (see below).
 
-Mechanisms failing any criterion are not tested in the battery. The exclusion and its reason are recorded in the design notes. This filter is **necessary but not sufficient**: passing it means a mechanism is *plausibly* testable from the archive; whether the available data is sensitive enough to discriminate it is determined by the §9.4 power calibration.
+Mechanisms failing any criterion are not tested in the battery. The principal exclusions and their bases are tabulated below (and in the design notes, 2026-05-29). The three-criterion filter was applied to ~20 candidate mechanisms during protocol development; the criterion-level disposals are recorded, but not every individual candidate's disposal was written down pre-review — those are marked *reason not recorded pre-review* rather than reconstructed post hoc.
+
+| Excluded mechanism | Failed criterion / basis | Recorded reason |
+|---|---|---|
+| Solar irradiance | 1 — social-causal correlation | physically real but uncorrelated with human-significance event *timing*; affects continuous-null behaviour (caught by §6.8.2), not the event contrast |
+| Geomagnetic activity | 1 — social-causal correlation | as above |
+| Tidal / astronomical effects | 1 — social-causal correlation | as above |
+| Weather / meteorological | 1 — social-causal correlation | as above (the design notes group solar/geomagnetic/tidal/weather together) |
+| City-scale water consumption during events | 2 — physical-causal pathway | socially event-correlated but no physical channel to electronic noise sources |
+| Human-body EM / thermal emanation at host sites | 2 — physical-causal pathway | magnitude far below ambient and below RNG sensitivity |
+| Common-mode per-bit probability shift (naive field model) | 3 — XOR-survival | cancelled by the unsynchronised XOR masks across eggs |
+| Direct frequency-domain EMI (mains/ELF/VLF) | observability — above the 0.5 Hz archive Nyquist | untestable in the 1 Hz archive; banked as a GCP-3.0 instrumentation target (Appendix B) |
+| Regional grid-load coupling | data availability | accessible grid-load series (ENTSO-E, EIA-930) begin ≈2015, postdating the 2000–2014 main window; GCP-3.0 target |
+| Mains-frequency-excursion coupling | data availability | grid-frequency series also begin ≈2015; any in-data signature is already covered by §6.9.6; GCP-3.0 target |
+| Remaining candidates from the ~20-mechanism iteration | 1 / 2 / 3 (criterion level only) | *reason not recorded pre-review* — the design notes state "~20 candidate mechanisms were considered and most excluded" at the criterion level without an individual per-mechanism disposal |
+
+This filter is **necessary but not sufficient**: passing it means a mechanism is *plausibly* testable from the archive; whether the available data is sensitive enough to discriminate it is determined by the §9.4 power calibration.
 
 **XOR processing and confound channels.** The GCP hardware applies an XOR mask to the raw bit stream to remove mean bias (§6.8 control 4; reg-design references). The three hardware families implement this differently: PEAR (1010 mask, hardware) and Orion (01 mask, software; the Orion additionally XORs two Zener-diode streams to form its raw bits) use a simple alternating mask; Mindsong uses a 560-bit mask (all 70 bytes with four 1s and four 0s, ordered to minimise byte-to-byte correlation, in firmware). The XOR's cancellation properties, and their limits, are:
 
@@ -305,7 +321,7 @@ Events with fewer than **4 active eggs of family f** are excluded from MMD²_f; 
 
 Δ_{i,j} := MMD²_{f_i} − MMD²_{f_j},
 
-with a 95% CI from **paired bootstrap over events** (B_bs = 5,000): each iteration resamples the event set with replacement, recomputes both family MMD²s on that resampled set against their matched baselines, and the same resampled set is used for both estimates within each iteration (preserving their correlation; narrower CI than an unpaired bootstrap). Empirical 2.5th/97.5th percentiles of the Δ_{i,j} distribution give the CI.
+with a 95% CI from **paired bootstrap over events** (B_bs = 5,000): each iteration resamples the event set with replacement, recomputes both family MMD²s on that resampled set against their matched baselines, and the same resampled set is used for both estimates within each iteration (preserving their correlation; narrower CI than an unpaired bootstrap). Empirical 2.5th/97.5th percentiles of the Δ_{i,j} distribution give the CI. (Resampling events with replacement places repeated events into the MMD² sample — a small, acknowledged bias in the unbiased estimator, which assumes distinct draws; it enters both differenced family MMD²s identically and so largely cancels in Δ_{i,j}. §6.9.3 uses this same paired procedure and inherits the same acknowledgement.)
 
 **Sharp null.** H₀: all three Δ_{i,j} 95% CIs contain zero.
 
@@ -502,7 +518,7 @@ Inconclusive results are reported as such; no claim in either direction is made.
 
 ### 7.3 Replication-set rule
 
-If the main analysis reaches **strong rejection**, the replication set must show at least **suggestive confirmation** for strong rejection to stand as the final conclusion. Otherwise the conclusion is downgraded to suggestive confirmation. If the main analysis reaches suggestive confirmation, the replication set is reported alongside but does not upgrade the claim.
+If the main analysis reaches **strong rejection**, the replication set must show at least **suggestive confirmation** for strong rejection to stand as the final conclusion. Otherwise the conclusion is downgraded to suggestive confirmation. If the main analysis reaches suggestive confirmation, the replication set is reported alongside but does not upgrade the claim. For a main result of **suggestive null** or **inconclusive** (§7.2), the headline tests are likewise re-run on the replication set and reported alongside: the null/inconclusive conclusion (e.g. Outcome 2's full null, Outcome 11's insufficient resolution) stands as final only if the replication set does not itself reach suggestive confirmation, and a replication rejection reopens the result under §7.5.
 
 ### 7.4 Named outcomes
 
@@ -515,7 +531,7 @@ The following are the recognised outcomes (per proposal §7.2, as extended in th
 5. **Event-independent anomaly structure** — Phase 4 identifies anomalous periods that do not enrich for events. Real RNG-network non-stationarity from instrumental causes; significant for hardware research, null for the GCP hypothesis.
 6. **Aggregate deviation without coordination** — the network-path test rejects (level-2 variance elevated) and **survives the Phase 6 spuriousness diagnostics** (event-tracking, robust), yet the Phase 5 pairwise tests are null: the variance rise is carried by inflation of *individual-egg* variances, not inter-egg correlation. Real, but not the relational effect Bancel–Nelson (2008) identified — the eggs are individually anomalous, not jointly coordinated. A statement about *structure*, not cause; a mundane origin, if any, is adjudicated by the §6.9 battery. Distinct from the window-composition confound of Outcome 7. (A Phase 5 null is itself subject to the §7.8 simultaneity assumption.)
 7. **Apparent signal traced to instrumental confounds** — the network-path test rejects and survives Test D, but post-hoc Phase 6 stratification (network composition, egg identity, temporal concentration, instrumental variables) shows it is driven by a subset of windows with unusual instrumental characteristics rather than any event response — it dissolves before its structure is at issue (the Phase 6 genuineness gate, §7.7; run regardless of primary-test outcomes).
-8. **Structured correlation invisible to the aggregate** — the network-path test is null or weak (the scalar network variance shows little) yet Phase 5 rejects: the pairwise signature-kernel matrix reveals inter-egg correlation that cancels in the scalar aggregate (e.g. sign-balanced or spatially-structured coupling, where some egg pairs correlate positively and others negatively, summing to little net network variance). This is precisely what the GCP's own network-variance statistic is built to miss, detectable only because Phase 5 examines the full pairwise matrix rather than the aggregate. A finding here is **genuinely novel — structure beyond what Bancel–Nelson (2008) identified** — not a confirmation of the existing result. The §6.7 exploratory level decomposition characterises its order; interpretation depends on the §7.8 simultaneity assumption.
+8. **Structured correlation invisible to the aggregate** — the network-path test is **in the null zone (§7.1)** — the scalar network variance shows little — yet Phase 5 rejects: the pairwise signature-kernel matrix reveals inter-egg correlation that cancels in the scalar aggregate (e.g. sign-balanced or spatially-structured coupling, where some egg pairs correlate positively and others negatively, summing to little net network variance). This is precisely what the GCP's own network-variance statistic is built to miss, detectable only because Phase 5 examines the full pairwise matrix rather than the aggregate. A finding here is **genuinely novel — structure beyond what Bancel–Nelson (2008) identified** — not a confirmation of the existing result. The §6.7 exploratory level decomposition characterises its order; interpretation depends on the §7.8 simultaneity assumption.
 
    *Positive-detection control and the discrimination (amendment 2026-06-24, characterisation corrected 2026-06-25).* Outcome 8's positive-detection control is the §6.8 generator (v) (sign-balanced inter-egg correlation): correlation that cancels in the scalar aggregate but which Phase 5 (on M_b) detects. On M_b, (ii) (all-positive) and (v) (sign-balanced) have *identical* spectra (same λ_max = 1 + (N−1)ρ, same participation ratio — measured 4.13 vs 4.17 at N = 32) but **opposite-signed off-diagonal means** (+ρ for (ii), −ρ/(N−1) for (v) — measured +0.099 vs −0.003); **all three summaries detect (v)** (measured p = 0.002 across N = 8–48). The dominant correlation modes differ in orientation: for (ii) the all-ones aggregation direction **1**, for (v) the sign pattern **s** with Σ sᵢ = 0, i.e. **s** ⊥ **1**. That orthogonality is why the **aggregate (Test A)** — a projection onto **1** — captures (ii)'s factor variance (rejects → Outcome 1) but *none* of (v)'s (null → Outcome 8). Outcome 8 is therefore the conjunction **network-null ∧ Phase-5-reject**: the aggregate-null pole is its *defining* feature — structure the GCP's own network-variance statistic (a projection onto **1**) is built to miss — so the aggregate test cannot be dropped. The spectral identity (ii)≡(v) **forecloses** the spectral route to the 1-vs-8 split — the spectrum *cannot* distinguish them, the two values are equal — so the distinction necessarily lives in the opposite off-diagonal sign and the aggregate verdict.
 9. **Apparent signal explained by sociological-electromagnetic coupling** — Phase 3 and/or Phase 5 reject + the §6.9 battery signature matches the electromagnetic-coupling mechanism (joint rejection of §6.9.2 population-density and §6.9.3 event-category, per the §7.7 signature matrix; the §6.9.6 observable-band spectral analysis provides exploratory corroboration). The signal is statistically real but consistent with event-correlated coordinated electrical activity coupling into RNG hardware through known physical channels.
@@ -581,7 +597,7 @@ If Test A rejects, the level-decomposition (Test B) is interpreted as follows:
 
 **Purpose.** The §6.1–§6.7 tests are optimised for one signal shape: a **sustained, directional, network-wide distributional shift, concurrent with the registered event windows**. This is a deliberate trade of hypothesis-breadth for rigour on a specific hypothesis. This section enumerates the implicit assumptions that shape entails, the hypotheses that violate each, the outcomes affected, and the supplementary analyses that probe them. A null on the locked tests is a null **for this signal shape**, not for every conceivable event-correlated effect. The named-outcome interpretations in §7.4 are to be read subject to this section.
 
-**A1 — Simultaneity / fast propagation.** Phase 5's pairwise signature kernels and Phase 3's network aggregation assume any coupling manifests at the same UTC second across eggs. A coupling propagating slowly enough to produce per-window inter-egg time shifts comparable to the path-feature timescales (e.g. sociologically-mediated coupling with attention-spread of minutes) is under-detected. **Affects Outcomes 6 and 8:** a Phase 5 null is consistent with either *no* inter-egg coordination or coordination at propagation timescales Phase 5 cannot resolve. *Mitigations:* the multi-window-size sweep {60, 300, 900, 3600 s} (Test D) catches slower coupling in the larger windows; the lagged-kernel supplementary (below) directly probes lags up to ±300 s. Physical EM mechanisms propagate at ≈c and are unaffected; this assumption bites only for slow, sociologically-mediated or hypothesised-exotic couplings.
+**A1 — Simultaneity / fast propagation.** Phase 5's pairwise signature kernels and Phase 3's network aggregation assume any coupling manifests at the same UTC second across eggs. A coupling propagating slowly enough to produce per-window inter-egg time shifts comparable to the path-feature timescales (e.g. sociologically-mediated coupling with attention-spread of minutes) is under-detected. **Affects Outcomes 6 and 8:** a Phase 5 null is consistent with either *no* inter-egg coordination or coordination at propagation timescales Phase 5 cannot resolve. *Mitigations:* the multi-window-size sweep {60, 300, 900, 3600 s} (Test A's locked window set, §5.3 — **not** Test D, which perturbs a single window's boundaries) catches slower coupling in the larger windows; the lagged-kernel supplementary (below) directly probes lags up to ±300 s. Physical EM mechanisms propagate at ≈c and are unaffected; this assumption bites only for slow, sociologically-mediated or hypothesised-exotic couplings.
 
 **A2 — Stationarity within window.** The tests treat each event window as a unit; an effect concentrated in a brief sub-window moment (the instant of peak emotional intensity) against an otherwise-flat window is diluted (a 60 s burst in a 900 s window is averaged ≈15:1). *Mitigation:* the 60 s windows catch short bursts *if* aligned to the burst, which they generally are not; the sub-window scan (below) addresses this directly. No locked outcome is reinterpreted, but a fragile or null Phase 3 result is consistent with an undetected concentrated transient.
 
@@ -622,7 +638,7 @@ These calibration analyses are run on the **tuning set only** before any main-se
 
 ### 9.1 φ-scaling parameter selection
 
-On the tuning set, evaluate Test A (network-path) power across c ∈ {1.0, 1.5, 2.0, 3.0} against the **inter-egg correlation** injection (generator (ii) of §6.8) at the GCP-scale network-variance effect (ρ corresponding to ≈ 1/3 σ) — *not* the mean-shift injection, which the XOR step cancels and which sits at the level the φ-kernel deliberately down-weights. Select the c that maximises power subject to the constraint that Type-I error under the pseudorandom control (§6.8) remains below 0.05. The selected c is locked and applied **only to the network-path tests of Phase 3**; Phases 4 and 5 use the standard (unscaled) kernel (§6.6, §6.7).
+On the tuning set, evaluate Test A (network-path) power across c ∈ {1.0, 1.5, 2.0, 3.0} against the **inter-egg correlation** injection (generator (ii) of §6.8) at the GCP-scale network-variance effect (ρ corresponding to ≈ 1/3 σ) — *not* the mean-shift injection, which the XOR step cancels and which sits at the level the φ-kernel deliberately down-weights. Select the c that maximises power subject to the constraint that Type-I error under the pseudorandom control (§6.8) remains below 0.05; candidate c's whose power lies **within 2 standard errors** of the maximum are treated as tied and the **smallest** such c is chosen (`gcpsig.controls.runners.power_sweep`). The power and its standard error at every c in the grid, evaluated at the selection magnitude, are reported so the power spread across the c-grid at the selection point is auditable. The selected c is locked and applied **only to the network-path tests of Phase 3**; Phases 4 and 5 use the standard (unscaled) kernel (§6.6, §6.7).
 
 ### 9.2 Synthetic-injection effect-size threshold
 
@@ -636,7 +652,7 @@ The block length for the Phase 4 enrichment block bootstrap is selected on the t
 
 Run on the tuning set before any main-set analysis, alongside §9.1–§9.3. Establishes per-test power, the joint false-positive rate of the §7.7 attribution rules, the §6.9.3 coding reliability, and the adequacy of the provisional battery constants. All selected values and verifications are written to `configs/registered.yaml` and committed; failures trigger §10.
 
-**Per-test power.** Each primary test (§6.9.1–§6.9.4) must achieve **≥ 80% power at α = 0.05** against a mechanism-specific synthetic injection calibrated to the §9.2 reference (the per-event magnitude at which Test A reaches 80% power, δ = 0.1σ). The injections, applied to tuning-set null data:
+**Per-test power.** Each primary test (§6.9.1–§6.9.4) must achieve **≥ 80% power at α = 0.05** against a mechanism-specific synthetic injection calibrated to the §9.2 reference as currently defined (the generator-(ii) inter-egg-correlation anchor of §9.2; its value is pending the anchor amendment). The injections, applied to tuning-set null data:
 - **§6.9.1** — a mean-shift/variance effect present in *one* hardware family only, others at null, sized so the single-family Test A statistic matches the §9.2 threshold.
 - **§6.9.2** — a per-egg effect whose magnitude scales with the egg's log-population regressor, sized so the population-weighted mean reaches the §9.2 threshold.
 - **§6.9.3** — an effect present in one event category, absent in others, at the §9.2 magnitude.
@@ -644,7 +660,7 @@ Run on the tuning set before any main-set analysis, alongside §9.1–§9.3. Est
 
 A primary test below 80% power on its injection is demoted to exploratory (§10).
 
-**Joint false-positive rate.** Under synthetic null (tuning-set data with *no* injected mechanism), the full primary battery and the §7.7 attribution rules 1–4 are run over many resamples; the fraction of resamples in which *any* mechanism is spuriously asserted is the joint false-positive rate, **target ≤ 0.10**. If exceeded, the §7.7 Bonferroni fallback (α/4 = 0.0125 per primary test) is adopted and the joint FP re-estimated under the fallback; the adopted scheme and its calibrated joint FP are locked. The reported figure accompanies any main-set mechanism attribution.
+**Joint false-positive rate.** Under synthetic null (tuning-set data with *no* injected mechanism), the full primary battery and the §7.7 attribution rules 1–4 are run over many resamples; the fraction of resamples in which *any* mechanism is spuriously asserted is the joint false-positive rate, **target ≤ 0.10**. If exceeded, the §7.7 Bonferroni fallback (α/4 = 0.0125 per primary test) is adopted and the joint FP re-estimated under the fallback; the adopted scheme and its calibrated joint FP are locked. The reported figure accompanies any main-set mechanism attribution. (This joint FP is measured **unconditionally**, over all synthetic-null resamples, whereas in deployment an attribution is made only **conditional on a same-data Phase 3/5 rejection**; that conditioning dependence is not modelled here and is disclosed as a limitation of the reported figure.)
 
 **Event-category coding reliability (§6.9.3).** Inter-rater Cohen's κ for the double-coded event categories is computed on the tuning-set events. If κ < 0.6 (moderate agreement), the `configs/event_category_rubric.md` rubric is sharpened and recoded before lock; the final κ is reported. Coding uses registry metadata only and is blind to tuning-set outcomes.
 
@@ -689,11 +705,21 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 - The §6.9.8 distance-decay event-origin coding is **exploratory and not locked** (per §6.9.8); it is recorded for reproducibility but carries no lock-in guarantee.
 - Any locked dataset that cannot be obtained or fails its hash at reproduction triggers the §10 auxiliary-data contingency.
 
+**Current build status (pre-lock, 2026-07-07).** The rows above are lock-in artifacts; in DRAFT several are not yet materialised, which is expected and not a gap:
+
+- `data/auxiliary/egghosts_locked.csv` — **not yet present** (parsed from the GCP egghosts table at lock-in; archive-gated).
+- `configs/device_family_mapping.yaml` — **not yet present**; its free-text→enumeration mapping is partly gated on the frozen egghosts roster (§6.9.1).
+- `configs/event_category_rubric.md` — **in preparation** (a DRAFT is being written for review — see the design notes and the §6.9.3/§9.4 coding protocol; not yet wired into any run).
+- `data/auxiliary/event_category_locked.csv` — **not yet present** (produced by the §6.9.3 double-coding before main-set unblinding).
+- `configs/registered.yaml` — **correctly absent**: it is the lock-time calibration artifact written by §9 and committed at OSF lock, not a pre-lock file.
+- `data/auxiliary/gpw_v4_2015_count_2pt5min.tif` — frozen (provenance `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned; the 2026-06-15 amendment).
+- `configs/event_window_overrides.json` — **present** and committed (the §5.2 registry-parse override table).
+
 ---
 
 ## 12. Boundary Between Confirmatory and Exploratory
 
-**Confirmatory** (everything in this document): the hypotheses in §2, the tests in §6 with the parameters in Appendix A, the decision criteria in §7, the calibration steps in §9, and the named outcomes in §7.4.
+**Confirmatory** (the pre-registered core of this document, *excluding* the items the document itself labels exploratory): the hypotheses in §2, the **primary** tests in §6 with the parameters in Appendix A, the decision criteria in §7, the calibration steps in §9, and the named outcomes in §7.4. The document's own labelled-exploratory content is **not** confirmatory — specifically the §6.7 D² second-moment decomposition, the exploratory battery tests §6.9.5–§6.9.8, and the §7.8 supplementary analyses (each so labelled in situ).
 
 **Exploratory** (anything else, must be explicitly labelled): post-hoc stratifications not specified in §8, alternative truncation depths beyond {4, 5, 6}, alternative window sizes beyond those in §5.3, supplementary analyses using untruncated PDE-kernel methods, exploration of any specific events or event categories not pre-specified, any analysis suggested by inspection of the main-set results.
 
