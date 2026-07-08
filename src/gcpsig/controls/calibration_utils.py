@@ -255,11 +255,19 @@ def autocorrelation_block_length(
     threshold: float = 0.1,
     max_lag_seconds: int = 86_400,
 ) -> int:
-    """Return the first lag at which ``|ACF| < threshold``, capped at ``max_lag_seconds``.
+    """Return the §9.3 sup-window block length from an ACF, capped at ``max_lag_seconds``.
 
-    Implements §9.3: "the first lag at which autocorrelation drops below
-    0.1 is used as the block length, capped at 24 hours". Used to
-    calibrate the block bootstrap for the Phase 4 enrichment test.
+    Implements §9.3 (amendment 2026-07-08): the block length is the
+    smallest lag ``L`` such that ``|ACF(k)| < threshold`` for *every* lag
+    ``k`` in ``[L, max_lag]`` — one lag beyond the largest lag whose
+    ``|ACF|`` still meets the threshold. This **sup-window** rule replaces
+    the earlier *first-crossing* rule ("the first lag at which
+    autocorrelation drops below 0.1"), which was blind to an ACF that dips
+    below ``threshold`` at short lag and re-rises near the cap (diurnal
+    periodicity) — first-crossing returned the short block, and the
+    moving-block bootstrap then destroyed the diurnal dependence. The two
+    rules coincide for a monotonically decaying ACF. Used to calibrate the
+    block bootstrap for the Phase 4 enrichment test.
 
     Parameters
     ----------
@@ -273,10 +281,14 @@ def autocorrelation_block_length(
     Returns
     -------
     int
-        The smallest ``k ≥ 1`` for which ``|ACF(k)| < threshold``,
-        clipped to ``[1, max_lag_seconds]``. If no such ``k`` exists in
-        ``[1, min(max_lag_seconds, n − 1)]``, returns
-        ``min(max_lag_seconds, n − 1)``.
+        The sup-window block length: ``last_exceedance + 1`` where
+        ``last_exceedance`` is the largest lag ``k`` in
+        ``[1, min(max_lag_seconds, n − 1)]`` with ``|ACF(k)| ≥ threshold``,
+        clipped to ``[1, min(max_lag_seconds, n − 1)]``. Returns ``1`` when
+        ``|ACF|`` is below ``threshold`` at every lag, and the cap
+        ``min(max_lag_seconds, n − 1)`` when ``|ACF|`` still meets the
+        threshold at that cap (the ACF never "stays below" — the capped
+        case that triggers the §10 descriptive-only contingency).
 
     Raises
     ------
@@ -289,9 +301,10 @@ def autocorrelation_block_length(
     Notes
     -----
     The ACF is computed via FFT convolution of the centred series; this
-    is O(n log n) and exact up to floating-point error. Lag 0 is
-    excluded from the search by definition (``ACF(0) = 1``); the search
-    starts at lag 1.
+    is O(n log n) and exact up to floating-point error. Lag 0 is excluded
+    by definition (``ACF(0) = 1``); the scan runs over lags ``1 …
+    max_lag`` recording the last threshold exceedance, so it is O(n) in
+    the number of lags and independent of where the ACF first drops.
     """
     arr = np.asarray(time_series, dtype=np.float64)
     if arr.ndim != 1:
@@ -311,10 +324,20 @@ def autocorrelation_block_length(
     max_lag = min(max_lag_seconds, n - 1)
     acf_vals = _acf_fft(arr, max_lag)
 
-    for k in range(1, max_lag + 1):
-        if abs(acf_vals[k]) < threshold:
-            return k
-    return max_lag
+    # Sup-window rule (§9.3, amendment 2026-07-08): the block length is the
+    # smallest L such that |ACF(k)| < threshold for *every* lag k in
+    # [L, max_lag] — i.e. one lag beyond the largest lag whose |ACF| still
+    # meets the threshold. Robust to an ACF that dips below `threshold` at
+    # short lag and re-rises near the cap (diurnal periodicity), which the
+    # earlier first-crossing rule mishandled by returning the short block.
+    # Coincides with first-crossing for a monotonically decaying ACF.
+    exceedances = np.flatnonzero(np.abs(acf_vals[1 : max_lag + 1]) >= threshold)
+    if exceedances.size == 0:
+        return 1
+    # `exceedances` indexes acf_vals[1:], so lag = index + 1; the largest such
+    # lag is the last threshold exceedance and the block is one lag beyond it.
+    last_exceedance_lag = int(exceedances[-1]) + 1
+    return min(last_exceedance_lag + 1, max_lag)
 
 
 def _acf_fft(x: npt.NDArray[np.float64], max_lag: int) -> npt.NDArray[np.float64]:

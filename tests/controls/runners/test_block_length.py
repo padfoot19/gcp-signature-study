@@ -35,6 +35,25 @@ def _ar1_series(rho: float, n: int, *, seed: int) -> np.ndarray:
     return arr.astype(np.float64, copy=False)
 
 
+def _ar1_plus_periodic_series(
+    rho: float, period: int, amp: float, n: int, *, seed: int
+) -> np.ndarray:
+    """AR(1) short-range structure + a weak sinusoid at ``period``.
+
+    ACF dips below threshold at short lag then re-rises near ``period`` — the
+    diurnal signature that must drive the §9.3 sup-window block length to the
+    cap (amendment 2026-07-08).
+    """
+    rng = np.random.default_rng(seed)
+    eps = rng.normal(0.0, math.sqrt(1.0 - rho * rho), size=n)
+    ar = np.empty(n, dtype=np.float64)
+    ar[0] = eps[0]
+    for t in range(1, n):
+        ar[t] = rho * ar[t - 1] + eps[t]
+    ticks = np.arange(n, dtype=np.float64)
+    return ar + amp * np.sin(2.0 * np.pi * ticks / period)
+
+
 # ---------------------------------------------------------------------------
 # AR(1) calibration recovers the theoretical first-lag-below-threshold
 # ---------------------------------------------------------------------------
@@ -89,6 +108,19 @@ class TestCapping:
         assert not result.passed
         assert abs(result.autocorrelation_at_block) >= DEFAULT_THRESHOLD
         assert result.criterion["capped"] is True
+
+    def test_diurnal_rerise_caps_and_fails(self) -> None:
+        # ACF dips below 0.1 by lag ~5 then re-rises above it at the period 24.
+        # With the cap at the period, the sup-window rule (§9.3 amendment
+        # 2026-07-08) drives the block to the cap and fails calibration — the
+        # honest descriptive-only outcome for a diurnal series, where the
+        # earlier first-crossing rule would have passed with a short block.
+        series = _ar1_plus_periodic_series(0.5, 24, 0.816, n=20_000, seed=20_260_708)
+        result = calibrate_block_length(series, max_lag_seconds=24)
+        assert result.block_length_seconds == 24
+        assert not result.passed
+        assert result.criterion["capped"] is True
+        assert abs(result.autocorrelation_at_block) >= DEFAULT_THRESHOLD
 
     def test_short_series_evaluates_only_available_lags(self) -> None:
         # Series of length 20 — max_lag_evaluated is min(86400, 19) = 19.

@@ -163,6 +163,15 @@ from gcpsig.controls.runners.xor_ablation import (
 #: declarations against each other.
 PHASE4_ANOMALY_SCAN_CONTROL_ID: Final[str] = "phase4_anomaly_scan"
 
+#: §6.8.5 Phase-4 enrichment control identifier (null-path Type-I + positive
+#: two-generator + diurnality; amendment 2026-07-08). Hardcoded literal for the
+#: same cycle-breaking reason as ``PHASE4_ANOMALY_SCAN_CONTROL_ID`` — the runner
+#: module imports ``gcpsig.anomaly.enrichment`` and ``_verdict`` (which reach
+#: this module via ``controls.runners.__init__``). The runner is the
+#: authoritative source; ``test_phase4_enrichment_control_id_in_sync`` pins the
+#: two declarations against each other.
+PHASE4_ENRICHMENT_CONTROL_ID: Final[str] = "phase4_enrichment_control"
+
 #: §6.9.4 timing/archive-integrity battery test identifier. Hardcoded literal
 #: for the same cycle-breaking reason as ``PHASE4_ANOMALY_SCAN_CONTROL_ID``:
 #: ``gcpsig.alternatives.timing_archive`` imports ``controls.runners._verdict``
@@ -220,6 +229,7 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         SHUFFLED_EVENT_CONTROL_ID,
         XOR_ABLATION_CONTROL_ID,
         PHASE4_ANOMALY_SCAN_CONTROL_ID,
+        PHASE4_ENRICHMENT_CONTROL_ID,
         # §6.9 battery: recognised + provenance-audited if present, but gates
         # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
         # are deliberately absent — they emit no verdict and gate nothing.
@@ -349,6 +359,23 @@ _OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset()
 #: by :func:`_warning_entries_for_outcome8_power_control`. See
 #: ``docs/phase5_diagnostics.md``.
 _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
+
+
+#: Outcomes that consume the **Phase-4 enrichment verdict** and therefore owe
+#: the §6.8.5 Phase-4 enrichment control (null-path Type-I + positive
+#: two-generator; amendment 2026-07-08). Unlike the two Phase-5 markers above,
+#: this is an **open** debt (non-empty): the control exists as a synthetic
+#: stand-in but the pseudorandom / real-scan wiring is archive-gated. The set is
+#: {1, 3, 5} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
+#: "fails Phase 4 enrichment" arm, and Outcome 5 (event-independent anomaly).
+#: **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
+#: without coordination" outcome and is not gated by any Phase-4 control** (the
+#: canonical §7.4 numbering; a stale 8-outcome schema once called
+#: event-independent anomaly "Outcome 6"). Surfaced as a non-blocking WARNING by
+#: :func:`_warning_entries_for_phase4_control` (the generator-(v) precedent); the
+#: real-scan / pseudorandom requirement is separately enforced by
+#: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
+_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 5})
 
 
 #: Outcomes whose preconditions per §7.4 require each calibration
@@ -541,6 +568,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
+    findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -629,7 +657,11 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
     the real archive with ``synthetic_stand_in=False``.
     """
     failures: list[str] = []
-    for control_id in (SHUFFLED_EVENT_CONTROL_ID, PHASE4_ANOMALY_SCAN_CONTROL_ID):
+    for control_id in (
+        SHUFFLED_EVENT_CONTROL_ID,
+        PHASE4_ANOMALY_SCAN_CONTROL_ID,
+        PHASE4_ENRICHMENT_CONTROL_ID,
+    ):
         envelope = verdicts.get(control_id)
         if envelope is None:
             # Absence is handled by the outcome-reachability /
@@ -993,5 +1025,45 @@ def _warning_entries_for_outcome8_power_control(
         return [
             f"{SEVERITY_WARNING}: outcome 8 ({name}) §6.8(v) control ran but did not "
             f"pass — reported finding (not a calibration failure, §6.8/§7.4): {reason}"
+        ]
+    return []
+
+
+def _warning_entries_for_phase4_control(
+    reachable: Mapping[int, bool],
+    verdicts: Mapping[str, dict[str, Any]],
+) -> list[str]:
+    """Surface the §6.8.5 Phase-4 enrichment control, non-blockingly.
+
+    The control (``PHASE4_ENRICHMENT_CONTROL_ID``; amendment 2026-07-08) is the
+    null-path (Type-I) + positive two-generator control that makes the Phase-4
+    enrichment verdict interpretable — event-aligned injection detects,
+    event-independent stays null (licensing an enrichment null as Outcome 5,
+    did-not-occur, rather than a power failure). It is owed by the outcomes that
+    consume that verdict, :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 5}.
+    **Outcome 6 (a Phase-5 outcome) is deliberately not among them.**
+
+    Absent verdict → "not run"; present with ``passed: false`` → a reported
+    finding; present and passed → cleared (no warning). Never blocks lock-in
+    (the generator-(v) precedent); the real-scan / pseudorandom requirement is
+    separately enforced by :func:`_audit_synthetic_stand_in` (REFUSAL until
+    ``synthetic_stand_in=False``).
+    """
+    owed = sorted(o for o in _OUTCOMES_MISSING_PHASE4_CONTROL if reachable.get(o))
+    if not owed:
+        return []
+    owed_str = ", ".join(str(o) for o in owed)
+    envelope = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
+    if envelope is None:
+        return [
+            f"{SEVERITY_WARNING}: outcomes {{{owed_str}}} consume the Phase-4 enrichment "
+            "verdict; its §6.8.5 null-path + positive-detection control has not been run"
+        ]
+    result = envelope.get("result", {})
+    if not result.get("passed", False):
+        reason = result.get("failure_reason") or "control not demonstrated"
+        return [
+            f"{SEVERITY_WARNING}: §6.8.5 Phase-4 enrichment control ran but did not pass — "
+            f"reported finding for outcomes {{{owed_str}}}: {reason}"
         ]
     return []

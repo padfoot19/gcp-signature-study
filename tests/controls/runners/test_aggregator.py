@@ -17,7 +17,9 @@ from gcpsig.controls.runners._verdict import (
 )
 from gcpsig.controls.runners.aggregator import (
     _OUTCOMES_DEPENDING_ON,
+    _OUTCOMES_MISSING_PHASE4_CONTROL,
     KNOWN_CONTROL_IDS,
+    PHASE4_ENRICHMENT_CONTROL_ID,
     PREREGISTERED_DEFAULTS,
     SEVERITY_BLOCKING,
     SEVERITY_REFUSAL,
@@ -28,6 +30,9 @@ from gcpsig.controls.runners.aggregator import (
 )
 from gcpsig.controls.runners.block_length import CONTROL_ID as BLOCK_LENGTH_CONTROL_ID
 from gcpsig.controls.runners.block_length import DEFAULT_MAX_LAG_SECONDS, DEFAULT_THRESHOLD
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
+)
 from gcpsig.controls.runners.power_sweep import CONTROL_ID as POWER_SWEEP_CONTROL_ID
 from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
@@ -294,16 +299,22 @@ class TestAllPass:
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
         # WARNING entries on a clean run: outcomes 7 / 9 / 10 are
-        # not-yet-implementable (post-hoc Phase 6, §6.9 battery), and outcome 8
-        # is reachable and null-side-calibrated but lacks a Phase-5
-        # positive-detection (power) control — four warnings. Outcomes 1 and 6
-        # are now fully gated (§6.8.1/§6.8.2 gained Phase-5 arms and §6.8.3 the
-        # generator-(ii) Phase-5 power gate), so they no longer warn.
+        # not-yet-implementable (post-hoc Phase 6, §6.9 battery); outcome 8 is
+        # reachable and null-side-calibrated but lacks a Phase-5
+        # positive-detection (power) control; and the §6.8.5 Phase-4 enrichment
+        # control (owed by outcomes {1, 3, 5}) is absent here → "not run" —
+        # five warnings. Outcomes 1 and 6 are otherwise fully gated.
         warnings = _warnings(verdict)
-        assert len(warnings) == 4
+        assert len(warnings) == 5
         for outcome in (7, 9, 10):  # not-yet-implementable → demoted
             assert any(f"outcome {outcome}" in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "positive-detection" in w for w in warnings)
+        # §6.8.5 Phase-4 enrichment control owed by {1, 3, 5} (Outcome 6, a
+        # Phase-5 outcome, is deliberately not among them).
+        phase4_w = [w for w in warnings if "Phase-4 enrichment verdict" in w]
+        assert len(phase4_w) == 1
+        assert "{1, 3, 5}" in phase4_w[0]
+        assert "has not been run" in phase4_w[0]
         # The old null-side owed-control warning is gone (debt closed).
         assert not any("null-side calibration control" in w for w in warnings)
         assert verdict.config_audit_passed
@@ -989,3 +1000,96 @@ class TestExploratoryAndBatteryNoGate:
         assert "§7.7" in reason
         assert "§6.9.1" in reason and "§6.9.2" in reason and "§6.9.3" in reason
         assert "§6.9.4" in reason  # built, but only the trigger coordinate
+
+
+# ---------------------------------------------------------------------------
+# §6.8.5 Phase-4 enrichment control owed marker
+# ---------------------------------------------------------------------------
+
+
+def _phase4_enrichment_result(
+    *,
+    passed: bool = True,
+    synthetic_stand_in: bool = False,
+    failure_reason: str | None = None,
+) -> dict[str, Any]:
+    """A minimal Phase4EnrichmentControlResult-shaped dict for the aggregator."""
+    return {
+        "passed": passed,
+        "failure_reason": failure_reason,
+        "synthetic_stand_in": synthetic_stand_in,
+        "criterion": {"name": "§6.8.5 Phase-4 enrichment control"},
+        "config_echo": {"synthetic_stand_in": synthetic_stand_in},
+    }
+
+
+class TestPhase4EnrichmentControlMarker:
+    def test_marker_is_1_3_5_not_6(self) -> None:
+        # Canonical §7.4: the outcomes consuming the Phase-4 enrichment verdict
+        # are 1 (enrichment conjunct), 3 (fails-enrichment arm), 5
+        # (event-independent anomaly). Outcome 6 is the Phase-5 "aggregate
+        # deviation" outcome and must never be gated by a Phase-4 control.
+        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 5})
+        assert 6 not in _OUTCOMES_MISSING_PHASE4_CONTROL
+
+    def test_control_id_in_sync(self) -> None:
+        assert PHASE4_ENRICHMENT_CONTROL_ID == _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID
+        assert PHASE4_ENRICHMENT_CONTROL_ID in KNOWN_CONTROL_IDS
+
+    def test_absent_control_warns_not_run(self, verdict_dir: Path, config_path: Path) -> None:
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        w = [x for x in _warnings(verdict) if "Phase-4 enrichment verdict" in x]
+        assert len(w) == 1
+        assert "has not been run" in w[0]
+        assert "{1, 3, 5}" in w[0]
+
+    def test_passed_control_clears_warning(self, verdict_dir: Path, config_path: Path) -> None:
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(
+                PHASE4_ENRICHMENT_CONTROL_ID,
+                _phase4_enrichment_result(passed=True, synthetic_stand_in=False),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert not any("Phase-4 enrichment" in x for x in _warnings(verdict))
+
+    def test_failed_control_is_reported_finding_not_block(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(
+                PHASE4_ENRICHMENT_CONTROL_ID,
+                _phase4_enrichment_result(
+                    passed=False,
+                    synthetic_stand_in=False,
+                    failure_reason="discrimination shortfall",
+                ),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        # A shortfall is a reported finding (generator-(v) precedent), not a
+        # lock-in block.
+        assert verdict.lock_in_permitted
+        w = [x for x in _warnings(verdict) if "did not pass" in x]
+        assert len(w) == 1
+        assert "reported finding" in w[0] and "discrimination shortfall" in w[0]
+
+    def test_synthetic_stand_in_refuses_lock_in(self, verdict_dir: Path, config_path: Path) -> None:
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(
+                PHASE4_ENRICHMENT_CONTROL_ID,
+                _phase4_enrichment_result(passed=True, synthetic_stand_in=True),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        # The pseudorandom / real-scan wiring is owed: a synthetic verdict
+        # refuses lock-in (mirroring §6.8.2 / phase4_anomaly_scan).
+        assert not verdict.lock_in_permitted
+        assert any(
+            "synthetic_stand_in" in x and PHASE4_ENRICHMENT_CONTROL_ID in x
+            for x in _refusals(verdict)
+        )

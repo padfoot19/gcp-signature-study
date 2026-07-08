@@ -173,6 +173,29 @@ def _ar1(n: int, rho: float, seed: int) -> np.ndarray:
     return y
 
 
+def _ar1_plus_periodic(n: int, rho: float, period: int, amp: float, seed: int) -> np.ndarray:
+    """AR(1) short-range structure + a weak sinusoid at ``period``.
+
+    The empirical ACF dips below 0.1 at short lag (AR(1) decorrelation) then
+    **re-rises** above 0.1 near lag ``period`` — the diurnal-periodicity
+    signature the §9.3 sup-window rule handles and first-crossing does not.
+    """
+    rng = np.random.default_rng(seed)
+    eps = rng.normal(0.0, math.sqrt(1.0 - rho * rho), size=n)
+    ar = np.empty(n, dtype=np.float64)
+    ar[0] = eps[0]
+    for t in range(1, n):
+        ar[t] = rho * ar[t - 1] + eps[t]
+    ticks = np.arange(n, dtype=np.float64)
+    return ar + amp * np.sin(2.0 * np.pi * ticks / period)
+
+
+def _acf_at_lag(x: np.ndarray, lag: int) -> float:
+    """Normalised empirical ACF of ``x`` at ``lag`` (matches the primitive)."""
+    centred = x - x.mean()
+    return float(np.dot(centred[:-lag], centred[lag:]) / np.dot(centred, centred))
+
+
 class TestAutocorrelationBlockLength:
     def test_iid_noise_returns_one(self) -> None:
         # White noise: ACF(1) ≈ 1/sqrt(n) ≈ 0.0032 for n=100k, well below 0.1.
@@ -231,3 +254,43 @@ class TestAutocorrelationBlockLength:
     def test_2d_input_rejected(self) -> None:
         with pytest.raises(ValueError, match="1-D"):
             autocorrelation_block_length(np.zeros((10, 2)))
+
+
+class TestPeriodicityPresent:
+    """§9.3 sup-window rule vs a dip-then-re-rise (diurnal) ACF (amendment 2026-07-08).
+
+    The first-crossing rule this replaced was structurally blind to an ACF
+    that dips below the threshold at short lag and re-rises near the period
+    (24, the diurnal-24h analogue): it returned the short block, which the
+    moving-block bootstrap then used to destroy the diurnal dependence
+    (anti-conservative null). These tests pin that the sup-window rule is not
+    fooled. The series is deterministic (fixed seed, n large enough that the
+    empirical ACF is close to theoretical).
+    """
+
+    def test_sup_window_not_fooled_by_short_lag_dip(self) -> None:
+        x = _ar1_plus_periodic(n=20_000, rho=0.5, period=24, amp=0.816, seed=20_260_708)
+
+        # Old first-crossing rule, computed inline (the primitive no longer
+        # offers it): the first lag whose |ACF| < 0.1 — a short block.
+        acf = np.array([_acf_at_lag(x, k) for k in range(1, 31)])
+        first_crossing = int(np.flatnonzero(np.abs(acf) < 0.1)[0]) + 1
+        assert first_crossing <= 8
+
+        # New sup-window rule: a block spanning the periodicity, not the dip.
+        block = autocorrelation_block_length(x, max_lag_seconds=30)
+        assert block >= 20
+        assert block < 30  # a genuine long block exists below the cap here
+        assert block > first_crossing + 10  # the two rules diverge sharply
+
+        # The divergence is caused by the ACF re-rising above threshold at the
+        # period — exactly the lag first-crossing is blind to.
+        assert abs(_acf_at_lag(x, 24)) >= 0.1
+
+    def test_diurnal_rerise_at_cap_drives_to_cap(self) -> None:
+        # When the re-rise sits at the cap (period == cap), the sup-window rule
+        # drives the block length to the cap — the honest "descriptive-only"
+        # outcome for a genuinely diurnal series (§10 contingency, checked at
+        # the runner level in test_block_length.py via the `passed` flag).
+        x = _ar1_plus_periodic(n=20_000, rho=0.5, period=24, amp=0.816, seed=20_260_708)
+        assert autocorrelation_block_length(x, max_lag_seconds=24) == 24

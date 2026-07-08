@@ -4,9 +4,10 @@ Wraps :func:`gcpsig.controls.calibration_utils.autocorrelation_block_length`
 with the pre-registration's §9.3 conventions and packages the result
 in the structured form the verdict writer consumes.
 
-Per ``docs/pre_registration.md`` §9.3, the block length for Phase 4's
-enrichment block bootstrap is "the first lag at which autocorrelation
-drops below 0.1 ... capped at 24 hours". The runner exposes both the
+Per ``docs/pre_registration.md`` §9.3 (sup-window rule, amendment
+2026-07-08), the block length for Phase 4's enrichment block bootstrap is
+the smallest ``L`` with ``|ACF(k)| < 0.1`` for every lag ``k`` in
+``[L, 24 h]``, capped at 24 hours. The runner exposes both the
 selected value (to be written into ``configs/registered.yaml``) and a
 ``passed`` flag indicating whether the search succeeded *within the
 evaluated lag range* — i.e. whether the ACF actually dropped below
@@ -54,10 +55,11 @@ class BlockLengthResult:
     Attributes
     ----------
     block_length_seconds
-        Selected block length in seconds. Equal to the smallest lag
-        ``k ≥ 1`` at which ``|ACF(k)| < threshold``, capped at
-        ``max_lag_seconds`` (and at ``series_length − 1`` when the
-        series is shorter than ``max_lag_seconds + 1``).
+        Selected block length in seconds (the §9.3 sup-window rule):
+        one lag beyond the largest lag ``k`` with ``|ACF(k)| ≥ threshold``,
+        capped at ``max_lag_seconds`` (and at ``series_length − 1`` when
+        the series is shorter than ``max_lag_seconds + 1``). ``1`` when
+        ``|ACF|`` is below ``threshold`` at every lag.
     autocorrelation_at_block
         Value of the empirical ACF at the returned lag, using the same
         normalisation convention as
@@ -72,10 +74,13 @@ class BlockLengthResult:
     series_length
         Number of samples in the input series. Recorded for audit only.
     passed
-        ``True`` iff the ACF dropped below ``threshold`` strictly inside
-        ``[1, max_lag_evaluated]`` (i.e. the search succeeded and the
-        result is not the cap). A ``False`` here triggers the §10
-        "Phase 4 block bootstrap fails calibration" contingency.
+        ``True`` iff ``|ACF|`` stays below ``threshold`` out to the cap
+        from the selected lag — i.e. ``|ACF(block_length_seconds)| <
+        threshold`` (the sup-window search succeeded and the result is not
+        the cap). ``False`` iff ``|ACF|`` still meets the threshold at the
+        cap (the block length is driven to ``max_lag_evaluated``), which
+        triggers the §10 "Phase 4 block bootstrap fails calibration"
+        contingency — the honest outcome for a genuinely diurnal series.
     criterion
         Structured description of the §9.3 acceptance rule and the
         values that drove the verdict. Written verbatim into the
@@ -146,17 +151,22 @@ def calibrate_block_length(
     )
     max_lag_evaluated = min(max_lag_seconds, arr.size - 1)
     acf_at_block = _acf_at_lag(arr, block_length)
-    # `passed` is the substantive criterion: the search succeeded inside
-    # the evaluated window (the ACF actually crossed the threshold) rather
-    # than the result being the cap. Comparing against the cap by integer
-    # would silently mis-classify the (rare) case where the series is
-    # shorter than `max_lag_seconds` and the search hits `series_length − 1`
-    # without crossing; checking the ACF value at the returned lag is
-    # robust to that.
+    # `passed` is the substantive criterion: under the sup-window rule the
+    # returned lag is the first lag of the "stays below threshold" region,
+    # so |ACF(block)| < threshold whenever the search succeeded — and
+    # |ACF(block)| >= threshold exactly when the ACF still meets the
+    # threshold at the cap (the block length is driven to the cap: the ACF
+    # never stays below). Checking the ACF value at the returned lag (rather
+    # than comparing the integer against the cap) also handles the
+    # series-shorter-than-cap case.
     passed = abs(acf_at_block) < threshold
     criterion: dict[str, Any] = {
         "name": "§9.3 block-bootstrap block length",
-        "rule": ("first lag k >= 1 at which |ACF(k)| < threshold, capped at max_lag_seconds"),
+        "rule": (
+            "sup-window: smallest L with |ACF(k)| < threshold for all k in "
+            "[L, max_lag_seconds] (= 1 + largest lag with |ACF| >= threshold), "
+            "capped at max_lag_seconds"
+        ),
         "threshold": float(threshold),
         "max_lag_seconds": int(max_lag_seconds),
         "max_lag_evaluated": int(max_lag_evaluated),
