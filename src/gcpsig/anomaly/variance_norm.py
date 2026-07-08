@@ -78,7 +78,7 @@ defaults via the keyword arguments to :func:`fit_variance_norm` and
 References
 ----------
 - ``docs/pre_registration.md`` §6.6 (Phase 4 anomaly scan), §3.2
-  (structural blinding), §7.4 Outcome 6, Appendix A row
+  (structural blinding), §7.4 Outcome 5, Appendix A row
   "Anomaly scan k-NN".
 - ``docs/papers/shao_2023_sigmahaknn.pdf`` §3.1 (variance norm
   definition), §5.1.1 (Algorithm 1), Theorem 3.1 (the ``∞``-branch

@@ -318,3 +318,130 @@ provisional and mandating the c = 1 shares alongside makes the dependence explic
 without pre-empting the §9 calibration that sets the final cut.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-08 — Phase-4 enrichment calibration: §9.3 sup-window rule, §6.6 diurnal-null conditional, §6.8 Phase-4 control arm, constant principles
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked. Surfaced by a
+Phase-4 review finding that the enrichment step has **neither** a Type-I control (no null path
+through scan → rank → enrichment) **nor** a positive-detection control (no planted-injection
+power), so an enrichment null is uninterpretable — "the pipeline could not have detected an
+event-aligned anomaly" and "no event-aligned anomaly occurred" are indistinguishable, the exact
+defect pattern generator (v) closed for Phase 5.
+
+**Sections affected:** §9.3 (block-length selection rule); §6.6 (Phase-4 enrichment null); §6.8
+(new item 5, the Phase-4 enrichment control); Appendix A (block-length rule row). Code, all as a
+**separate build commit**: `gcpsig.controls.calibration_utils.autocorrelation_block_length`,
+`gcpsig.controls.runners.block_length`, a new Phase-4 enrichment control runner, and the lock-in
+aggregator (`gcpsig.controls.runners.aggregator`). Everything here is **anchor-independent** —
+power *curves* are recorded and nothing is gated on where a "GCP-scale" magnitude sits on them
+(that is the archive-gated confirmatory question); and no real-archive or pseudorandom analysis is
+run (the pseudorandom wiring stays owed).
+
+### 1. §9.3 — block-length rule: first-crossing → sup-window
+
+**Original:** "The first lag at which autocorrelation drops below 0.1 is used as the block length,
+capped at 24 hours."
+
+**Amended:** "The block length is the smallest lag L such that |ACF(k)| < 0.1 for **every** lag
+k in [L, 24 h] — equivalently, one lag beyond the largest lag k ≤ 24 h at which |ACF(k)| ≥ 0.1
+(or L = 1 if |ACF| is already below 0.1 at every lag in [1, 24 h]). Capped at 24 hours." The cap
+semantics and the §10 23-hour descriptive-only downgrade are **unchanged**.
+
+**Reason.** The first-crossing rule is structurally blind to an ACF that dips below 0.1 at short
+lag and **re-rises above it near 24 h** — the signature of diurnal (time-of-day) periodicity in
+the score series: the series decorrelates over minutes but recorrelates at the 24-hour period as
+the same clock-hours recur. First-crossing then selects a short block, and the moving-block
+bootstrap with short blocks destroys the diurnal dependence, producing an **anti-conservative**
+enrichment null. The sup-window rule requires the ACF to have *stayed* below threshold out to the
+cap, so a diurnal 24-hour re-rise drives L to the cap and trips the 23-hour descriptive-only
+downgrade — the honest outcome, since no short block can reproduce diurnal dependence. The rule is
+monotone from the right (once L passes the last exceedance the sup stays below threshold), so the
+selected L is well defined. The first-crossing and sup-window rules **coincide** when the ACF
+decays monotonically (no re-rise); the change only bites on a re-rising ACF.
+
+### 2. §6.6 — enrichment null: conditional promotion of the time-of-day-preserving bootstrap
+
+**Added** (to the §6.6 enrichment test): "If the §6.8 diurnality diagnostic finds diurnal
+structure in the anomaly-score series, the **time-of-day-preserving** block bootstrap — resampling
+that preserves each window's clock-hour (e.g. day-blocked / circular-24 h) rather than the plain
+moving block — is the **primary** enrichment null; otherwise the plain moving-block bootstrap
+remains primary. The diagnostic's verdict and which null was used are reported."
+
+**Reason.** The plain moving-block bootstrap holds events fixed and reshuffles score blocks,
+destroying the absolute time-of-day phase. Real events are time-of-day-clustered (human-
+significance events occur when populations are awake); if the score series is *also* diurnally
+structured (diurnal network composition), the plain null understates the event–anomaly
+co-occurrence expected from shared time-of-day alone and inflates Type-I. This is §9.3-adjacent —
+it changes the enrichment null's *definition* conditional on a measured property, not just the
+block-length rule — so it is pre-committed here per the pre-registration discipline: **the
+conditional rule is locked now, before the measurement, and the Stage-B diagnostic selects the
+branch** (rather than leaving a post-hoc placeholder). Which branch fires is a reported Stage-B
+result, not a further amendment.
+
+### 3. §6.8 — new item 5: Phase-4 enrichment control (null-path + positive two-generator)
+
+**Added** as a §6.8 control, mirroring §6.8.2 (null-path) and the §6.8 generator-(v) positive
+control. The Phase-4 enrichment step gains its own calibration, run before any main-set analysis:
+
+- **(a) Null-path (Type-I) control.** Synthetic null RNG (and the pseudorandom stream when wired)
+  pushed through the **full** scan → rank → enrichment path against the **real** event calendar →
+  the enrichment bootstrap p-value must be ~Uniform[0, 1] with Type-I ≤ nominal at 0.01. Two arms:
+  null-substrate scores + real events; and structured synthetic scores + **ToD-preserving
+  date-permuted** events (the §6.8.2 construction — the date permutes, the window's clock-hour is
+  intrinsic — extended through Phase 4).
+- **(b) Positive control, two generators.** Generator-(ii)-shaped anomaly windows planted into
+  null, differing **only in placement**: **event-aligned** (at event-calendar times) → the scan
+  finds them **and** enrichment detects; **event-independent** (random non-event times) → the scan
+  **still finds them** but enrichment is **null**. Required demonstration: both placements are
+  scan-recalled equally (**scan-recall equality is a reported metric** — it localises the
+  discrimination entirely in the enrichment step, the scan being label-blind) while only the
+  event-aligned placement enriches. A **ToD-matched** event-independent arm (placements drawn from
+  the event calendar's time-of-day distribution) is a diurnal-confound diagnostic: under the plain
+  null it may spuriously enrich (exposing the confound), and under the ToD-preserving null (§6.6)
+  it returns to null (demonstrating the cure). Yields power-vs-magnitude and power-vs-k curves.
+- **(c) Diurnality diagnostic.** The anomaly-score series' ACF / diurnal structure is measured on
+  a synthetic null with diurnal network composition (pseudorandom when wired); a positive finding
+  promotes the ToD-preserving enrichment null per §6.6.
+
+**Aggregator and contingency.** These controls gate the outcomes that **consume the Phase-4
+enrichment verdict** — **Outcome 1** (its "Phase 4 enrichment significant" conjunct), **Outcome 3**
+(its "fails Phase 4 enrichment" arm), and **Outcome 5** (event-independent anomaly structure) —
+via a lock-in-aggregator owed marker (`_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 5}`) cleared only
+when **both** the Type-I and the positive control pass; the marker surfaces a `WARNING` (never a
+block) per the §6.8 generator-(v) precedent, and the pseudorandom wiring stays owed (archive-gated,
+enforced by the `synthetic_stand_in` refuse-gate). **Outcome 6 is a Phase-5 outcome ("aggregate
+deviation without coordination") and is not gated by this control** — the Phase-4 marker never
+references it. (This corrects a stale 8-outcome-schema numbering under which event-independent
+anomaly was Outcome 6; the live aggregator names/wiring were already renumbered on 2026-06-14, and
+the residual stale references in the Phase-4 module docstrings and `docs/phase4_diagnostics.md` are
+corrected in the accompanying commit.)
+
+**Reason.** Without the null-path control the enrichment p-value is uncalibrated; without the
+positive control an enrichment null is uninterpretable. The positive control's **event-independent →
+null** arm is the load-bearing demonstration: it shows the enrichment step measures event-*alignment*
+specifically, not mere anomaly presence, which is what licenses reading a real-archive enrichment
+null as Outcome 5 (did-not-occur) rather than a power failure (could-not-detect). This is the
+{Outcome-1-conjunct / Outcome-3 / Outcome-5} analogue of the {1, 6, 8} triad generator (v)
+completed for Phase 5.
+
+### 4. Phase-4 enrichment constants — principles stated
+
+The three §6.6/Appendix-A enrichment constants have their selection principle recorded (none is
+newly changed; the values are unchanged):
+
+- **k = 500** (enrichment top-k): **registry-size-matched** — of order the main-set registered-event
+  count (≈ one top window per event) — and **corroborated by the measured power-vs-k curve** from
+  §6.8 (b). A principle plus an empirical operating point, not a post-hoc derivation.
+- **10×** (precision multiplier): a **practical-significance floor** — precision-at-k must exceed
+  the archive event base rate by an order of magnitude; the power-vs-magnitude curve shows where a
+  real effect clears it.
+- **0.01** (bootstrap p threshold): the **one remaining stated-not-derived** enrichment constant;
+  its status is disclosed and its **measured false-positive rate from the null-path control** (a)
+  is reported against the nominal 0.01 as a calibration check — not a claim that the curve derives
+  the value.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The build — the sup-window rule,
+the Phase-4 enrichment control runner (null-path + positive + diurnality diagnostic), the aggregator
+marker, and the tests — follows as a separate commit; no real-archive analysis is run.

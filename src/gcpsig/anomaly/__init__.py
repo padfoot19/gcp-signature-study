@@ -34,13 +34,13 @@ Today's surface (Chunks 1–5a)
   See :mod:`gcpsig.anomaly.enrichment`.
 
 Deferred to later chunks: the block-bootstrap inference, p-value,
-and §7.4 Outcome-6 verdict (chunk 5b); the Phase 6 controls runner
+and §7.4 Outcome-5 verdict (chunk 5b); the Phase 6 controls runner
 (chunk 6).
 
 References
 ----------
 - ``docs/pre_registration.md`` §6.6 (Phase 4 protocol), §3.2 (blinding),
-  §7.4 Outcome 6 (event-independent anomaly structure).
+  §7.4 Outcome 5 (event-independent anomaly structure).
 - ``CLAUDE.md`` "Do-not list" — structural blinding rule.
 """
 

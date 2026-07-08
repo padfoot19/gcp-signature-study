@@ -38,7 +38,7 @@ Scope of this chunk
   output of :func:`compute_enrichment_observation`.
 - :func:`compute_enrichment_observation` — public composition.
 
-Block-bootstrap inference, p-value, and the §7.4 Outcome-6 verdict
+Block-bootstrap inference, p-value, and the §7.4 Outcome-5 verdict
 are deferred to chunk 5b. This chunk produces the *observed*
 enrichment statistic and the precision figure, suitable for both
 eyeballing and as input to chunk 5b's bootstrap.

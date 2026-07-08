@@ -4,7 +4,7 @@ Running notes on under-specified points, decisions, and open questions
 encountered while implementing `src/gcpsig/anomaly/`. Items here are
 *implementation-time* clarifications; pre-registered protocol decisions
 live in `docs/amendments.md` if and only if they alter §6.6, §3.2, §7.4
-Outcome 6, or Appendix A of the pre-registration.
+Outcome 5, or Appendix A of the pre-registration.
 
 A separate file from `phase1_diagnostics.md` / `phase2_diagnostics.md`
 / `phase3_diagnostics.md` / `phase6_diagnostics.md` because Phase 4
@@ -766,7 +766,7 @@ Chunk 5's enrichment will:
 
 Pre-reg §6.6 decision criteria: bootstrap `p < 0.01` **and**
 precision-at-`k` ≥ 10 × archive event base rate. The named
-outcome the chunk-5 result feeds (Outcome 6: "event-independent
+outcome the chunk-5 result feeds (Outcome 5: "event-independent
 anomaly structure", §7.4) is conditioned on whether enrichment
 *fails* at these thresholds — a successful enrichment instead
 feeds Outcome 1 / 3 via the joint Phase 3 + 4 + 5 pattern.
@@ -995,10 +995,11 @@ Chunk 5b will:
    `n_events_overlapping ≥ observed`?
 3. Apply the §6.6 decision rule: `bootstrap_p < 0.01 AND
    precision_multiplier ≥ 10` ⇒ enrichment is declared.
-4. Produce the §7.4 Outcome-6 verdict ("Event-independent
-   anomaly structure" iff Phase 4 enrichment is significant *and*
-   Phase 3 fails to reject; otherwise the verdict feeds Outcomes
-   1 / 3 via the joint Phase 3 + 4 + 5 pattern).
+4. Produce the §7.4 Outcome-5 verdict ("Event-independent
+   anomaly structure" — the scan finds anomalous periods that do
+   *not* enrich for events, i.e. enrichment is not significant at
+   these thresholds; a *significant* enrichment instead feeds
+   Outcome 1 / 3 via the joint Phase 3 + 4 + 5 pattern).
 
 ## 2026-05-15 — Chunk 5b: block-bootstrap inference, decision rule, verdict
 
@@ -1551,6 +1552,16 @@ None of these are Phase 4 blockers. Phase 4 is library-complete.
 
 ### 2026-05-16 follow-up — `_NOT_YET_IMPLEMENTABLE_OUTCOMES` cleanup landed
 
+> **Correction note (2026-07-08).** This entry predates the 12-outcome §7.4
+> renumber (aggregator re-derivation 2026-06-14): the outcome it calls
+> **Outcome 6 (Event-independent anomaly structure)** is **Outcome 5** in the
+> canonical §7.4, and the live aggregator names, dependency wiring, and the
+> test named below were correspondingly renamed (the reachability test is now
+> `test_outcome_5_reachable_with_phase4_enriched_verdict`). The historical
+> text is left as written to preserve the record of what was believed under
+> the then-current (8-outcome) schema. In canonical §7.4, **Outcome 6** is the
+> Phase-5 "Aggregate deviation without coordination," unrelated to Phase 4.
+
 The chunk-6 entry above flagged that
 `gcpsig.controls.runners.aggregator._NOT_YET_IMPLEMENTABLE_OUTCOMES`
 still listed Outcome 6 (Event-independent anomaly structure) as
@@ -1589,3 +1600,139 @@ correlation) lands, Outcomes 1 and 7 transition out in a similar
 cleanup chunk. Outcome 8's "Apparent signal traced to instrumental
 confounds" stays gated on the post-hoc instrumental-confound
 diagnostics infrastructure, which is a still-later effort.
+
+## 2026-07-08 — Phase-4 enrichment controls, §9.3 sup-window rule, diurnality diagnostic
+
+Design record for the Phase-4 enrichment-calibration chunk (amendment
+`docs/amendments.md` 2026-07-08). The review found the enrichment step has
+**neither** a Type-I control (no null path through scan → rank → enrichment)
+**nor** a positive-detection control (no planted-injection power), so an
+enrichment null was uninterpretable — could-not-detect vs did-not-occur, the
+defect generator (v) closed for Phase 5. This chunk closes it. **Commit split:**
+commit A = the amendment + this entry + the outcome-numbering correction;
+commit B = the code (sup-window rule, the control runner, the aggregator
+marker) and its tests. Everything is **anchor-independent** — power *curves*
+are recorded, nothing is gated on a "GCP-scale" magnitude — and no
+real-archive/pseudorandom analysis runs (the pseudorandom wiring stays owed).
+
+### Outcome-numbering correction (commit A)
+
+A stale **8-outcome-schema** numbering survived in the Phase-4 prose: it called
+**event-independent anomaly structure "Outcome 6."** Under the canonical
+12-outcome §7.4 that outcome is **Outcome 5**; **Outcome 6** is the *Phase-5*
+"aggregate deviation without coordination." The live aggregator (`_OUTCOME_NAMES`,
+the dependency wiring, and the reachability test) was already correct — it was
+re-derived to the 12-outcome schema on 2026-06-14 — so this was a docstring/prose
+defect, **but a load-bearing one**: `enrichment.py`'s own module docstring said
+"Outcome-6 verdict," exactly the kind of stale canonical-looking text that
+mis-seeds a later reader (it did — a review prompt inherited "{1,3,5,6}" and
+"the Outcome-6 route" from conversation memory contaminated by this prose).
+Corrected in place: `anomaly/enrichment.py`, `anomaly/__init__.py`,
+`anomaly/variance_norm.py`, and the live `phase4_diagnostics.md` refs (§7.4 →
+Outcome 5). The 2026-05-16 historical-log entry is left as written under a dated
+**correction note** — rewriting dated history to look consistent would falsify
+provenance. **Lesson (for the survivor-grep discipline):** a *schema* renumber
+owes the same grep-for-survivors an in-place *rename* owes; the 2026-06-14
+renumber updated the code but not the prose, and this is that debt surfacing.
+
+While correcting the number at `phase4_diagnostics.md` step 4 of the chunk-5b
+recipe, an **inverted logic clause** was also fixed: it read *"event-independent
+anomaly structure iff Phase 4 enrichment is significant"*, which contradicts
+both canonical Outcome 5 ("periods that do **not** enrich for events") and its
+own sibling sentence upstream. Corrected to "enrichment is **not** significant;
+a significant enrichment feeds Outcome 1 / 3."
+
+### §9.3 — first-crossing → sup-window block length
+
+`autocorrelation_block_length` selected the **first** lag with |ACF| < 0.1. That
+is blind to an ACF that dips below 0.1 at short lag and **re-rises** near 24 h —
+the signature of diurnal periodicity — for which first-crossing picks a short
+block the moving-block bootstrap then uses to *destroy* the diurnal dependence
+(anti-conservative null). Amended to the **sup-window** rule: smallest L with
+`sup_{L ≤ k ≤ cap} |ACF(k)| < 0.1` ≡ `(largest lag ≤ cap with |ACF| ≥ 0.1) + 1`,
+else 1. Monotone from the right, so well defined; **coincides** with first-crossing
+for a monotonically decaying ACF; cap and the 23-h descriptive-only downgrade
+unchanged. A diurnal 24-h re-rise now drives L to the cap → descriptive-only (the
+honest outcome — no short block reproduces diurnal dependence). Pinned by a
+**periodicity-present** test (dip-then-re-rise ACF: old rule short, new rule not).
+
+**Owed fix flagged, not folded (out of scope here).** The primitive treats the
+array **index** as the lag unit — `max_lag = min(max_lag_seconds, n − 1)`
+(`calibration_utils.py:311`) — but the anomaly-score series is **per-stride**
+(300 s; `scan.py` `STRIDE_SECONDS = 300`), so lag *k* is *300k* seconds, not *k*.
+`compute_enrichment_verdict` then does `block_length_windows =
+block_length_seconds // stride_seconds` (`enrichment.py:993`), dividing the
+§9.3-returned value (labelled "seconds" but actually a stride-unit lag count) by
+the stride **again** — a double-conversion, and "24 h" (86 400) is compared
+against a lag *count*, not seconds. This is **orthogonal** to first-crossing vs
+sup-window; the sup-window change is implemented in the existing lag-unit
+convention. The real-series wiring must express the cap and the returned block
+length in the score series' true sampling unit (feed a max-lag in strides,
+interpret the return as strides — or make the series per-second). Recorded here
+as an owed fix; not touched in this commit, to keep the amendment and its test
+about the rule change alone.
+
+### Positive control — two generators, one placement difference
+
+Generator-(ii)-shaped windows are planted into null differing **only in
+placement**. **gen(1) event-aligned** (event-calendar times) → scan finds AND
+enrichment detects. **gen(2) event-independent** (random non-event times) → scan
+finds, enrichment **null** — the load-bearing arm (it proves the enrichment step
+measures event-*alignment*, not anomaly presence, licensing a real null as
+Outcome 5 rather than a power failure). The mapping is the {O1-conjunct / O3 /
+O5} analogue of the {1, 6, 8} triad generator (v) completed: gen(1) validates
+Outcome 1's "Phase 4 enrichment significant" conjunct (and makes Outcome 3's
+"fails Phase 4 enrichment" arm interpretable — it has no outcome of its own);
+gen(2) → Outcome 5.
+
+- **Scan-recall equality (required reported metric).** Recall of the injected
+  windows into top-k for gen(1) ≈ gen(2). The scan is label-blind, so equal
+  recall **localises the entire discrimination in the enrichment step** — it
+  makes the localisation a checked fact, not an assumption. (The Translation-A
+  0.82-vs-0.83 pattern is the reference.)
+- **ToD-matched gen(2) arm (two-way diagnostic).** Same windows at non-event
+  times drawn from the event calendar's **time-of-day distribution**. Under the
+  **plain** block-bootstrap null it may spuriously enrich (exposing the diurnal
+  confound from a second direction, corroborating the diagnostic below); under
+  the **ToD-preserving** null it returns to null (demonstrating the cure). Same
+  machinery, different placement sampler.
+- Yields **power-vs-magnitude** and **power-vs-k** curves (the latter the
+  empirical operating point behind k = 500).
+
+### Type-I (null-path) control and the diurnality diagnostic
+
+**Null-path:** synthetic null RNG through the full scan → rank → enrichment path
+against the real event calendar → enrichment p ~Uniform[0,1], Type-I ≤ nominal
+0.01. Two arms: null-substrate + real events; and structured synthetic scores +
+**ToD-preserving date-permuted** events — the §6.8.2 construction (the date
+permutes, the window's clock-hour is intrinsic, so time-of-day is preserved by
+construction) extended through Phase 4.
+
+**Diurnality diagnostic:** measure the score series' ACF / diurnal structure on a
+null with **diurnal network composition**; a positive finding **promotes the
+ToD-preserving enrichment null to primary** (§6.6, conditional rule pre-committed
+in the amendment — locked before the measurement; the Stage-B diagnostic selects
+the branch). Which null is primary is a reported result.
+
+### Aggregator owed marker
+
+`_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 5}` — an **open** debt (non-empty,
+unlike the *closed* Phase-5 frozensets), the outcomes that consume the Phase-4
+enrichment verdict. A `_warning_entries_for_phase4_control` mirrors the
+generator-(v) `_warning_entries_for_outcome8_power_control`: verdict absent →
+WARNING "not run"; present but Type-I *or* the gen(2)-null/gen(1)-detect
+discrimination failed → WARNING "reported finding"; both pass → cleared. The
+pseudorandom-wiring debt stays machine-enforced via `_audit_synthetic_stand_in`
+(REFUSAL until `synthetic_stand_in = False`). **Outcome 6 is never referenced**
+(it is Phase-5) — pinned by a constant-assertion test.
+
+### Constants — principles stated
+
+- **k = 500** — registry-size-matched (≈ main-set event count, one top window
+  per event) *and* corroborated by the power-vs-k curve. Principle + empirical
+  operating point, not a post-hoc derivation.
+- **10×** — practical-significance floor; the power-vs-magnitude curve shows
+  where a real effect clears it.
+- **0.01** — the one remaining **stated-not-derived** constant; its status is
+  disclosed and its **measured FP rate from the null-path control** is reported
+  against nominal 0.01 as a calibration check (not a re-derivation).
