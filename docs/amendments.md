@@ -445,3 +445,236 @@ newly changed; the values are unchanged):
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The build — the sup-window rule,
 the Phase-4 enrichment control runner (null-path + positive + diurnality diagnostic), the aggregator
 marker, and the tests — follows as a separate commit; no real-archive analysis is run.
+
+
+---
+
+## 2026-07-08 — §6.8.6 Phase-6 genuineness gate specified (the Outcome-6/Outcome-7 boundary)
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** new §6.8.6 (the gate specification); §7.7 (a routing paragraph — where the
+gate is consumed, before the §6.9 battery); §7.4 Outcomes 6 and 7 (pointer + boundary made
+mechanical). Appendix A (continued) gains three gate constants. The proposal_v2.tex §8 "from
+outcome to attribution" staging (genuineness first, battery second) is unchanged and now has a
+concrete referent.
+
+**Summary.** Outcome 7 ("apparent signal traced to instrumental confounds") and Outcome 6
+("aggregate deviation without coordination") share the antecedent *network-path rejects and
+survives Test D*; they are separated by "the Phase 6 genuineness gate (§7.7)" — named in Outcome 7
+but never specified, so the O6/O7 split was invocable at will. This amendment specifies the gate as
+a pre-registered, pre-named leave-out attenuation test over **four stratification axes** — (i)
+network composition (active-egg-count tertiles; active-set composition), (ii) egg identity
+(leave-one-egg-out), (iii) temporal (leave-one-calendar-year-out; leave-top-leverage-decile-out),
+(iv) instrumental (§6.9.4 missingness/churn tertiles) — with a single decision rule: if some
+pre-named subset comprising **≤10% of event windows** (a single egg, a single calendar year, or the
+top leverage-decile of windows within an instrumentally-flagged tertile), when removed, drops the
+Test-A effect size **below the §9.2 clean-rejection threshold**, the gate **triggers → Outcome 7**;
+if no axis triggers, the result is **Outcome-6-eligible**. The attenuation statistic is
+R_s = ES_without_s / ES_full, each leave-out re-run through the identical pipeline with Test-D-style
+re-matched baselines. A synthetic gate-validation (uniform (ii) injection → survives;
+subset-concentrated (ii) injection → triggers) is spec'd as the gate's own positive control, build
+deferred. Rationale: a genuinely distributed effect cannot reside in a ≤10% subset; the
+clean-rejection floor is the natural reference because O1/O6 presuppose clearing it; all axes and
+subsets pre-named so the gate is invocable neither at will nor withholdable.
+
+**Anchor-gating.** The ES floor's *value* is the §9.2 clean-rejection threshold (anchor-gated,
+locked at §9-time against generator (ii) at the calibrated c); the gate's *structure* (four axes,
+pre-named subsets, R_s, the ≤10% admissibility, the trigger/survive logic) is fixed here and is not
+anchor-gated.
+
+**Reason.** A named outcome boundary (O6 vs O7) turned on an unspecified "genuineness gate" — the
+kind of post-hoc latitude the protocol exists to remove. Specifying it with pre-named axes/subsets
+and the §9.2 floor as the attenuation reference makes the boundary mechanical and pre-committed.
+DRAFT, pre-lock. The synthetic gate-validation build follows as a separate chunk.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-08 — §7.1 gap cell closed; §7.2 rewritten as an exhaustive (A × B × C × D) table
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.1 (a fifth cell — the power/estimation-tension gap); §7.2 (rewritten over
+{A, B, C} with Test D as a binary gate; the {A, B, C, D, E} form and its retired ≥3-of rule removed;
+a per-test zone-mapping table added); §6.3 (Test C gains a permutation p and an AUC effect floor);
+§6.7 (Phase-5 joint-RBF gains a §9.2-analogue ES floor). Appendix A zone rows updated.
+proposal_v2.tex §8's "≥ three of the five Phase 3 tests" is superseded (see the S4 erratum).
+
+**Why.** §7.2 still combined {A, B, C, D, **E**} although **E was removed 2026-06-01**, and its "≥3
+clean, including Test A" rule was uncountable: **C** (an AUC-CI-contains-0.5 null criterion, no p, no
+effect floor) and **D** (a robustness curve, not a rejection) had no zone. This amendment makes the
+combined verdict mechanically evaluable and **deliberately restates the retired ≥3-of-{A..E} rule**
+with an exhaustive truth table.
+
+**(a) Per-test zone mapping.** Test A — unchanged (§7.1 four zones on the headline p + §9.2 ES on
+MMD²_{≤5}). Test B — §7.1 four zones on the **max-statistic (Westfall–Young) permutation p across
+levels** (§6.2) with the effect measure = §9.2 threshold on **total** MMD²_{≤L}; the total *is* Test
+A's statistic (MMD²_{≤L} = Σ_n MMD²_{(n)}), so B's effect criterion is **test-pinned to A's** and only
+the p differs; level shares are interpretive (§7.6), not zone input. Test C — §7.1 four zones on AUC,
+p = label-permutation p (B = 10,000), effect floor = **AUC at the §9.2 80%-power injection** (value
+anchor-gated, construction not). Phase-5 joint-RBF — §7.1 four zones on its permutation p (§6.7) + an
+ES floor = the joint-RBF MMD² at 80% power vs the §9.2 anchor injection, measured on the Phase-5
+statistic (value anchor-gated); this closes the review's "no calibrated Phase-5 ES threshold" gap at
+the spec level, and feeds §7.4 routing (Outcomes 1/6/8), **not** the §7.2 combination. Test D — **not
+a countable rejection**: a **binary robust/fragile** gate on outcome routing.
+
+**(b) §7.1 gap cell.** {p ≥ 0.20 ∧ effect-size 95% CI **excludes** zero} was unmapped; added as
+**"inconclusive (power/estimation tension)"**, reported descriptively, treated as **indeterminate**
+for the §7.2 combination (a treatment rule, not a reclassification of its p).
+
+**(c) §7.2 rewrite.** Two-step combined verdict over (A, B, C zones; D ∈ {robust, fragile}): base
+verdict from (A, B, C), then the D gate. Principles: A required for any rejection; B/C corroborate;
+**strong rejection = A clean ∧ (B clean ∨ C clean) ∧ D robust**; **D fragile caps any rejection at
+Outcome 3**. The full 4 × 4 × 4 × 2 = 128-cell space is enumerated (compact form: A-zone × B×C
+corroboration-class × D), every cell → exactly one of {Strong rejection, Suggestive confirmation,
+Fragile signal, Suggestive null, Inconclusive}. A lone clean, window-robust Test A (weak B/C) is
+Suggestive confirmation, not Inconclusive: because Test B's total ≡ Test A's statistic, B cannot
+*contradict* A, only fail to *localize* it.
+
+**Reason.** §7.2 combined stale {A..E} and an uncountable rule; the rewrite makes the combined
+verdict a mechanically-evaluable exhaustive function of the pre-registered zones and closes the §7.1
+gap cell. DRAFT, pre-lock. The Test-C permutation-p / AUC-floor wiring and the Phase-5 ES-floor
+measurement are §9-time tasks (values anchor-gated); this entry fixes the structure.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-08 — §6.9 XOR-preamble corrected; new §6.9.9 mask-family coordinate for Outcome 8
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §6.9 preamble ("What XOR cancels" bullet, and a new "What XOR does **not**
+cancel" note); §6.9 "Battery composition" (four primary → five primary); new §6.9.9 (a primary
+coordinate, engaged only for a base Outcome 8); §7.7 (a scope paragraph). Ties into the Outcome-8
+chain (2026-06-24 / -06-25).
+
+**(a) XOR-preamble correction.** The preamble's "What XOR cancels" bullet (ii) claimed, overbroadly,
+that "a shared influence that shifts raw bit probabilities at multiple eggs does not produce
+correlated output" — a *pairwise*-cancellation claim. Corrected: XOR under independent unsynchronised
+masks cancels common-mode bias in **each egg's marginal, and hence in the network aggregate, to first
+order**; it does **not** cancel **pairwise correlation under deterministic periodic masks**. Two eggs
+with period-2 masks (PEAR 1010, Orion 01) at a fixed relative phase re-express a slow shared
+common-mode modulation as a pairwise output correlation with sign sᵢsⱼ set by the relative mask
+phase; across a phase-mixed network these are **sign-balanced (Σ ≈ 0 over the aggregation direction)
+and hence aggregate-invisible** — exactly the Outcome-8 shape, via an **instrumental** route.
+**Mindsong's 560-bit balanced mask attenuates the route.** Channels (b)/(d), mask-family-resolved.
+
+**(b) New coordinate §6.9.9 (primary; Outcome-8-scoped).** "Mask-family-resolved pairwise structure."
+Group active-egg pairs by mask family — {deterministic-same-family, deterministic-cross-family
+(PEAR–Orion), any-Mindsong} — and test the M_b off-diagonal **magnitude** ordering and
+**sign-coherence** against that partition. The decision rule is **two-tier** (magnitude alone is
+necessary-not-sufficient): **magnitude ∧ sign** (deterministic ≫ Mindsong *and* phase-consistent
+signs) = **mask-phase confirmed** → attributed to the deterministic-mask route per §7.7; **magnitude
+only** (sign gated or not phase-consistent) = a **device-family difference** equally consistent with
+any PEAR/Orion-vs-Mindsong difference (manufacturer, era, siting, firmware), so O8 routes
+conservatively to **§7.5-with-caveat**; **neither** → base Outcome 8 stands. §9.4-style power spec:
+separate generator (v) with **family-structured** signs (instrumental) from (v) with **random** signs
+(genuine-anomaly) at ≥ 80% power within the measured Phase-5 (v)-detection window (2026-06-24) — a
+**synthetic power validation (calibration) runnable now** on a synthetic family map, producing **no
+real-data verdict**. The **real** verdict is staged: the magnitude/family-ordering verdict awaits
+`egghosts_locked.csv` (family partition derivable from the in-hand §6.9.1 mapping, verdict on real
+data); the sign/phase-consistency verdict additionally awaits per-egg **mask-phase-offset** metadata
+absent from the 1 Hz archive (a device-registry item — a provisional literature-derived mapping is
+possible, else a GCP-3.0 target).
+
+**(c) §7.7 scope.** The §6.9.1–§6.9.4 primary battery stratifies the aggregate (Test-A) statistic and
+is therefore **uninformative for a base Outcome 8** (aggregate-invisible). Attribution for a base
+Outcome 8 routes through §6.9.9 on its two-tier rule; until §6.9.9 is built, a base Outcome 8 with a
+mundane-mechanism question routes to **§7.5** with that caveat recorded.
+
+**Numbering.** §6.9.9 (not §6.9.7 — occupied by Local-time-at-egg) is appended after the exploratory
+§6.9.5–8 to avoid renumbering locked cross-references; it is the fifth **primary** coordinate.
+
+**Reason.** The preamble's pairwise-cancellation claim, read literally, would wrongly exclude the
+very instrumental route that produces the Outcome-8 shape, and the §6.9.1–4 battery cannot see an
+aggregate-invisible signal — so Outcome 8 had no mechanism-attribution coordinate. §6.9.9 supplies it
+and the scope paragraph records the battery's blind spot honestly. DRAFT, pre-lock. The §6.9.9 build
+(coordinate + power validation + aggregator wiring) follows as a separate chunk.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-08 — §7.4 outcome precedence; §7.4 declared normative over the proposal §8 tree
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.4 preamble (a precedence sentence + a normative-status sentence); §7.4
+Outcome 4 (a precedence clause); §7.7 Role (base-outcome set assembled from named sources; overlay
+set made explicit, adding Outcome 12); `docs/proposal_v2.tex` §8 (a **visible** erratum remark —
+science unchanged).
+
+**(a) Outcome precedence (§7.4 preamble).** Added: "where a joint pattern satisfies more than one
+named outcome as written, the outcome with the more specific — strictly larger — satisfied conjunct
+set takes precedence; §7.5 applies only where no such precedence resolves the overlap." This
+**outcome-level** precedence is distinct from the §7.7 attribution-rule precedence-ordering.
+
+**(b) Outcome 4 clause.** Appended: "Outcome 4 applies only when the fuller Outcome-1 pattern does
+not; a result satisfying both as written is reported as Outcome 1." (O1's conjunct set strictly
+contains the pattern that also satisfies O4's {level-1 null, level-2 rejects}.)
+
+**(c) Normative status.** Added: "where this §7.4 (with the precedence rule) and the proposal_v2.tex
+§8 decision tree differ in outcome routing, **§7.4 governs**." A **visible** erratum remark is added
+to proposal_v2.tex §8 (the proposal is co-amended and editable, so the governance is visible to its
+readers); the proposal's science is not edited.
+
+**(d) Base-outcome assembly + battery-overlay set + Outcome 12.** §7.7's Role is rewritten to
+**assemble** the base-outcome set from named sources — the §7.2 {A,B,C,D} combination
+({2,3,11} ∪ {1,4,6,8,12}), Phase 4 (Outcome 5 + the O1 enrichment conjunct), Phase 5 (the 1/6/8
+split) — rather than list it, reconciling the §7.7 enumeration with the §7.2 routing targets (they
+had drifted). Outcome 1 is the *conjunction* across all three sources (not a triple listing). The
+§6.9 battery overlay is made explicit as applying to **every** Phase-3/5-rejection base outcome —
+**Outcomes 1, 4, 6, 8, and 12**; the mechanism-attribution Outcomes 7, 9, 10 are **not** base
+outcomes but battery modifiers. The proposal §8 tree caption enumerates {1, 4, 6, 8}, omitting 12;
+the erratum corrects it to {1, 4, 6, 8, 12}. (Aggregator follow-up: Outcome 12 into the
+battery-overlay set — a build task.)
+
+**Reason.** Two named outcomes could be simultaneously satisfied (O1 ⊃ O4 as written) with no
+tie-break, and the proposal §8 tree and §7.4 could diverge with no governing text; the precedence
+rule and the normative declaration remove both ambiguities without editing the proposal's science.
+DRAFT, pre-lock.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-08 — §7.7 attribution rules declared normative; signature table regenerated
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.7 canonical-signature table and attribution rules 2, 3, 5.
+
+**Declaration.** The §7.7 **attribution rules (1–5) are normative**; the canonical-signature table is
+a regenerated view of them. Three inconsistencies are resolved:
+
+1. **Rule 2 / table O9, §6.9.4 cell.** Rule 2 says §6.9.4 "may be either" for Outcome 9; the table's
+   O9 row said **not-supp**. Taking the rules as normative, the table's O9 §6.9.4 cell → **"—"**.
+2. **Rule 3 / table O7 row — two changes.** (i) Rule 3 gains the **§6.9.4 not-supported** conjunct
+   (matching the table's O7 row). (ii) Rule 3's generic "post-hoc Phase 6 diagnostics identify a
+   window subset" clause — the same unbounded-judgment construction §6.8.6 was created to eliminate —
+   is **replaced by a reference to §6.9.1's pre-specified device-family stratification statistic**:
+   Route 2 to Outcome 7 is "the effect *survived* the §6.8.6 gate (distributed) but §6.9.1 shows it
+   *concentrated* in a device family," and §6.9.1 is the pre-specified test for exactly that, so Route
+   2 becomes as pre-committed as Route 1 (dissolution). The O7 "Other requirement" table cell changes
+   accordingly; the O7 §6.9.4 cell was already `not-supp`.
+3. **Rule 5 unreachable example.** "§6.9.4 rejecting *alongside* a population/engagement gradient" is
+   unreachable for a full gradient (precedence-ordered rule 2 catches it as Outcome 9, §6.9.4 being
+   non-constraining for rule 2); the partial case is the "partial EMI signature" example. Deleted.
+
+**Two table changes:** O9/§6.9.4 (`not-supp` → `—`) and the O7 Other-requirement wording
+(post-hoc-diagnostic → §6.9.1-is-the-evidence, the rule-3 fix).
+
+**O7 has two pre-specified evidentiary routes (resolved).** Route 1 = §6.8.6 gate *triggers*
+(dissolution); Route 2 = this rule 3 (a gate-survivor §6.9.1-concentrated in a family). Both are now
+pre-specified statistics, so neither rests on unbounded post-hoc judgment; rule 3 applies only to
+gate-survivors.
+
+**Reason.** The rules and their table view had drifted; declaring the rules normative and
+regenerating the table removes the drift and the one unreachable example, and (via the rule-3 rewrite)
+closes the Route-2 judgment latitude that §6.8.6 closes on Route 1. DRAFT, pre-lock. (Interaction: the
+§6.9.9 / Outcome-8 attribution added the same day rides on the §7.7 scope paragraph, not this table.)
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
