@@ -74,6 +74,16 @@ Files added:
    pre-registration meant the literal reading at §6.8.3, that needs an
    amendment; flagging here so the question is visible.
 
+   > **Correction pointer (2026-07-10, anchor amendment):** the closing claim above — that
+   > δ = 0.1 σ "match[es] the literature's ~1/3 σ per-event characterisation when converted
+   > back" — is withdrawn: the per-second↔per-event conversion omits the √(T₀/2) aggregation
+   > factor (a sustained per-second, per-egg 0.1 σ shift is a vastly super-GCP per-event
+   > effect; and XOR cancels mean shifts anyway — generator (i) is a reference arm, per the
+   > 2026-06-01 amendment). The σ→p conversion itself (p_offset = δ·√50/200) is correct and
+   > unaffected; note in passing that its inline restatement "≈ 0.00354·δ" carries a factor-10
+   > slip (√50/200 = 0.0354) while the δ = 0.1 value 3.5×10⁻³ is right. Corrected anchor:
+   > `pre_registration.md` §6.8.7 (the [ξ₀, ρ_w] bracket).
+
 4. **`MarginalBiasGenerator` parameterised in *probability units*, not
    σ-units.** Mathematically equivalent to `MeanShiftGenerator` under
    `p_offset = delta_sigma · √50 / 200`, and the equivalence is

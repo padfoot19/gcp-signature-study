@@ -62,6 +62,12 @@ sections were corrected to this framing; the changes are correlated and are reco
    mean shift is XOR-cancelled and sits at the level the φ-kernel down-weights, so it is the
    wrong calibration target.
 
+   > *Correction pointer (2026-07-10):* the "(ρ ≈ 1/3 σ)" GCP-scale conversion this item
+   > introduced was mis-derived — the per-*event* Z₀ ≈ 1/3 σ read as a per-*second* sustained
+   > correlation, omitting the √(T₀/2) time-aggregation. The retargeting to generator (ii)
+   > stands; the anchor itself is superseded by the 2026-07-10 anchor amendment (the §6.8.7
+   > bracket [ξ₀ = 4.26×10⁻⁵, ρ_w]). Entry text preserved unmodified.
+
 5. **§6.6 / §6.7 — Phase 4 and Phase 5 fixed to the standard (unscaled) kernel.** *Amended:*
    Phase 4 (SigMahaKNN) takes no φ-scaling because a variance-normalised (Mahalanobis) distance
    is invariant to per-level rescaling (truncated-SVD breaks this only as a finite-sample
@@ -185,7 +191,7 @@ Resolution (2.5 arc-minute) is recorded as a filled choice rather than a change:
 
 **Reason.** A named confirmatory outcome (Outcome 8) lacked a positive-detection control, so an Outcome-8 null was uninterpretable (could-not-detect vs did-not-occur). Generator (v) is the minimal, most-parsimonious such control — generator (ii) with one change (sign-balanced loadings) — closing the aggregator's already-flagged owed-control gap and completing the {1, 6, 8} structural-discrimination triad. The pre-registration is in DRAFT, so this is a pre-lock revision (like the 2026-06-15 §6.9.2 / §6.4 batch), recorded here for provenance.
 
-**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The build (generator (v), the conjunction validation, the measured threshold, the cleared aggregator flag) follows as a **separate commit**; no analysis is run on the real archive. **Detection object (added 2026-06-24, same day):** (v)'s positive detection is on the **per-second cross-egg correlation matrix M_b**, not the cosine level-1 signature kernel — see the §6.7 Phase-5-primary amendment immediately below. The mechanism (aggregate-null ∧ Phase-5-rejects-via-rank-1-spectral-structure) is unchanged and was confirmed on M_b; the original build had tested it against the signature Gram, whose spectrum is common-mode-pegged. **Characterisation (corrected 2026-06-25):** this entry's "Spectrally present" bullet and "discrimination lives in the Test A pole" paragraph state that (v)'s off-diagonal mean is "weak" / "≈0" and that "an off-diagonal-mean-only detector would miss Outcome 8" — measurement on M_b refutes that (all three M_b summaries detect (v) at p = 0.002; the off-diagonal mean is small but *opposite-signed*, −ρ/(N−1) vs +ρ, detectable at flat SNR ≈ ρ√T). The corrected picture is in the 2026-06-25 entry below; the conjunction and the M_b object swap stand. **Construction correction (2026-07-07):** the "The construction" paragraph above writes zᵢ = lᵢ·g + √(1−ρ)·εᵢ and asserts unit per-egg variance as "lᵢ² + (1−ρ) = 1". That identity holds for the ±√ρ loaded eggs (lᵢ² = ρ) but **fails for the odd-N zero-loading egg** (lᵢ = 0 ⇒ 0 + (1−ρ) = 1−ρ ≠ 1): a fixed √(1−ρ) idiosyncratic scale would leave that egg variance-deficient. The **implemented** generator uses a **per-egg idiosyncratic scale √(1−lᵢ²)** (`gcpsig.controls.synthetic`, the sign-balanced generator), so every egg — including the zero-loading one — has unit marginal variance, and the loaded eggs reduce to √(1−ρ) so the two forms agree there. The correct construction is zᵢ = lᵢ·g + √(1−lᵢ²)·εᵢ; the aggregate-null and rank-1 sign-balanced structure the entry relies on are unchanged (they depend on Σ lᵢ = 0, not on the idiosyncratic scale).
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The build (generator (v), the conjunction validation, the measured threshold, the cleared aggregator flag) follows as a **separate commit**; no analysis is run on the real archive. **Detection object (added 2026-06-24, same day):** (v)'s positive detection is on the **per-second cross-egg correlation matrix M_b**, not the cosine level-1 signature kernel — see the §6.7 Phase-5-primary amendment immediately below. The mechanism (aggregate-null ∧ Phase-5-rejects-via-rank-1-spectral-structure) is unchanged and was confirmed on M_b; the original build had tested it against the signature Gram, whose spectrum is common-mode-pegged. **Characterisation (corrected 2026-06-25):** this entry's "Spectrally present" bullet and "discrimination lives in the Test A pole" paragraph state that (v)'s off-diagonal mean is "weak" / "≈0" and that "an off-diagonal-mean-only detector would miss Outcome 8" — measurement on M_b refutes that (all three M_b summaries detect (v) at p = 0.002; the off-diagonal mean is small but *opposite-signed*, −ρ/(N−1) vs +ρ, detectable at flat SNR ≈ ρ√T). The corrected picture is in the 2026-06-25 entry below; the conjunction and the M_b object swap stand. **Construction correction (2026-07-07):** the "The construction" paragraph above writes zᵢ = lᵢ·g + √(1−ρ)·εᵢ and asserts unit per-egg variance as "lᵢ² + (1−ρ) = 1". That identity holds for the ±√ρ loaded eggs (lᵢ² = ρ) but **fails for the odd-N zero-loading egg** (lᵢ = 0 ⇒ 0 + (1−ρ) = 1−ρ ≠ 1): a fixed √(1−ρ) idiosyncratic scale would leave that egg variance-deficient. The **implemented** generator uses a **per-egg idiosyncratic scale √(1−lᵢ²)** (`gcpsig.controls.synthetic`, the sign-balanced generator), so every egg — including the zero-loading one — has unit marginal variance, and the loaded eggs reduce to √(1−ρ) so the two forms agree there. The correct construction is zᵢ = lᵢ·g + √(1−lᵢ²)·εᵢ; the aggregate-null and rank-1 sign-balanced structure the entry relies on are unchanged (they depend on Σ lᵢ = 0, not on the idiosyncratic scale). **Anchor pointer (2026-07-10):** this entry's references to "the GCP-scale ρ ≈ 1/3 σ effect size that anchors (ii)/(iii)" and to §9.1/§9.2 being "set by generator (ii) at the GCP-scale network-variance effect" designate the anchor since corrected by the 2026-07-10 anchor amendment (the §6.8.7 bracket [ξ₀ = 4.26×10⁻⁵, ρ_w(N, 900 s)]); this entry's logic — (v) is deliberately *not* anchored to the aggregate effect — is unchanged and, at the corrected anchor, unchanged in force.
 
 ---
 
@@ -678,3 +684,137 @@ closes the Route-2 judgment latitude that §6.8.6 closes on Route 1. DRAFT, pre-
 §6.9.9 / Outcome-8 attribution added the same day rides on the §7.7 scope paragraph, not this table.)
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-10 — GCP-scale anchor corrected: per-event Z₀ is not a per-second ρ; the [ξ₀, ρ_w] bracket and event-set-level power (new §6.8.7)
+
+**Status of analysis at time of amendment:** none run — DRAFT, not OSF-locked. No real-archive
+analysis has consumed the retired anchor: the §9.1/§9.2 production calibration has never run, and
+the recorded synthetic diagnostics at ρ ∈ {0.067, 0.1, 0.5} remain valid as pipeline-functionality
+measurements at their stated magnitudes. Source verification completed 2026-07-09 against in-hand
+copies of both papers: `docs/references/bancel_anchor_provenance.md` (SHA-256-pinned files under
+the gitignored `data/references/`, verbatim extracts with page numbers, and a claim-by-claim
+verification — the GPW-raster freeze pattern applied to a marked-do-not-distribute preprint).
+
+**Sections affected:** §6.8 item 3 (the power requirement); **new §6.8.7** (anchor definitions,
+event-set criterion, budget, model-dependence disclosure, code-constant disposition); §9.1
+(φ-selection restated at ρ\*, two-pass, explicit Type-I null source); §9.2 (threshold re-derived
+set-level; deliverables (a)–(e)); §9.4 (the pending-anchor marker resolved); §5.3 (window placement
+codified); §6.7 (the Phase-5 floor's anchor parenthetical); §7.4 Outcome 2 (scope note); §7.6
+(recalibration scheduling); §7.8 (new A4); Appendix A (anchor + N_cal/M rows). Cascade correction
+pointers (dated notes; original text everywhere preserved, never silently edited):
+`docs/phase5_diagnostics.md` (two sites), `docs/preregistration_design_notes.md` (two sites),
+`docs/gcp3_exploratory_design_notes.md` §15, `docs/study2_sweep_diagnostics.md` (the power table),
+`docs/phase6_diagnostics.md` (item 3), and the two prior entries in this log (2026-06-01 item 4;
+the 2026-06-24 generator-(v) entry).
+
+**The error.** The anchor "ρ corresponding to ≈ 1/3 σ" was operationalised as
+ρ = 0.067 = (1/3)/(N−1) at N = 6 (`DEFAULT_REALISTIC_RHO`;
+`docs/preregistration_design_notes.md` 2026-06-14: "ρ ≈ effect/(N−1)"). That conversion reads the
+GCP's per-**event** effect size Z₀ ≈ 1/3 σ as a per-**second** sustained pairwise correlation. The
+GCP event z-score is χ²-based over the registered period: per-second Stouffer Z_t (2008 Eq. 4.1),
+χ²_E = Σ_t Z_t² with ν = T₀ seconds (Eq. 4.2 + §4 prose, p. 10 — the across-events aggregate is
+Eq. 4.3), and the decomposition χ²_E − T₀ ≈ (N−1)·T₀·r̄ (Eq. 4.10, unique-pairs Pearson mean),
+giving **Z_E ≈ (N−1)·r̄·√(T₀/2)**. The conversion therefore omits the time-aggregation factor
+√(T₀/2) — ≈ 155× at the registered durations' scale (median 4 h; the 81 events of 24 h are > 50%
+of the data; Bancel 2015 Fig. 1) — and uses N = 6 for a network whose standard-analysis era runs
+N ≈ 30–65 (≈ 10×). Bancel 2015 (Table 1, 356 standard-analysis events, 2.1×10¹⁰ pair-products)
+*measures* the time-averaged pair correlation: ξ̄ = 4.2×10⁻⁵ ± 0.7×10⁻⁵ (Z = ξ̄·√N = 6.09), with
+text values Z₀ = 0.334 and ξ₀ = 0.000043 = 4.26×10⁻⁵. The retired 0.067 exceeds ξ₀ by ≈ 1,573×
+and the 900-s window-equivalent ρ_w by ≈ 123× (N = 30) to 272× (N = 65) — and contradicted the
+project's own Study-2 §15 figure ("~10⁻⁴–10⁻³ correlation units") for the same physical quantity.
+Internal cross-check (k-free, from Table 1 alone): ξ₀·√(2.1×10¹⁰/356) = 0.330 ≈ Z₀ — the two
+anchors are mutually consistent by the paper's own numbers.
+
+**The corrected anchor (new §6.8.7).** Two quantities, bracketing the model dependence:
+
+- **ξ₀ = 4.26×10⁻⁵** — the measured time-averaged inter-RNG pair correlation over registered
+  event periods (field-model anchor, M_F; model-independent as a time-average).
+- **ρ_w(N, T_w) = Z₀/[(N−1)·√(T_w/2)]**, Z₀ = 0.334 — the window-equivalent equicorrelation
+  reproducing the mean per-event Z entirely within one analyzed §5.3 window (selection/onset
+  anchor, M_S). At T_w = 900 s: **5.4×10⁻⁴ (N = 30)**, **2.5×10⁻⁴ (N = 65)**.
+- **"GCP scale" for injection = the bracket [ξ₀, ρ_w(N_cal, 900 s)]**; the §9.2 grid is
+  log-spaced over [ξ₀/3, 3·ρ_w] with both anchors as named points.
+
+**Original → amended, the operative sentences** (full definitions in §6.8.7):
+
+- **§6.8 item 3.** *Original:* "Required: power monotone in each magnitude, and power ≥ 0.80 to
+  detect generator (ii) at the GCP-scale network-variance effect (ρ corresponding to ≈ 1/3 σ)."
+  *Amended:* monotonicity unchanged; the 80% requirement is **set-level at the selection/onset
+  anchor ρ_w** (equivalently ρ\* ≤ ρ_w(N_cal, 900 s)); power at ξ₀ **recorded, not gated**.
+- **§9.1.** *Original:* φ-selection "at the GCP-scale network-variance effect (ρ corresponding to
+  ≈ 1/3 σ)", Type-I "under the pseudorandom control". *Amended:* set-level power; two-pass
+  selection at ρ\*₍c₌₁₎ (the selection-responsiveness principle — the retired ρ = 0.1 sat ≈ 184×
+  above ρ_w(30, 900 s), where set-level power saturates and the c-grid cannot separate); bracket
+  anchors reported; the 2-SE tie rule and power-spread reporting intact; the Type-I null source
+  made explicit (**seeded synthetic null at the same M-event/window geometry, ρ = 0**; §6.8.1's
+  pseudorandom control remains its own gate); final ρ\* re-measured at the selected c.
+- **§9.2.** *Original:* "the MMD² value at which Test A achieves 80% power … at the GCP-scale
+  network-variance effect (ρ corresponding to ≈ 1/3 σ)." *Amended:* the **median set-level
+  MMD²_{≤5} at ρ\***, with deliverables (a) the power curve over the bracket grid, (b) ρ\*,
+  (c) the threshold (consumed by §7.1, §6.3, §6.7, §6.8.6, §9.4), (d) power at both bracket
+  endpoints with CIs, (e) the §7.6 level-share distributions (c-scaled and c = 1). The §7.1
+  comparison is set-level statistic vs set-level threshold — resolving the per-window/set-level
+  ambiguity of the retired form.
+- **§9.4.** *Original:* "…the §9.2 reference as currently defined (…; its value is pending the
+  anchor amendment)." *Amended:* the pending marker resolves to the §9.2 set-level threshold at
+  ρ\*; battery injections are sized against it (values locked at §9-time).
+- **§5.3.** Placement codified: **every T-window is centred on the registered event window's
+  midpoint** — the pre-existing "centred on the event" clause stated this only for the
+  T-exceeds-event spill-over case; the §6.8.7 budget arithmetic requires the uniform rule stated.
+  (A clarifying completion of the implicit rule; no analysis has run under any other reading, and
+  no window-construction code exists yet.)
+
+**Model-dependence disclosure (pre-registered scope limitation; §6.8.7 + §7.8-A4 + the §7.4
+Outcome-2 scope note).** Budget Z_agg ≈ ρ·(N−1)·√(T_w/2)·√M at the §5.3 rule: under the
+uniform-field reading (ξ₀ over the hours-long registered periods) the design's set-level budget is
+**≈ 0.6–1.3σ over M ∈ [450, 500] — below detection**; under the selection/onset reading (per-event
+Z₀ inside the analyzed window) it is **≈ 7.1–7.5σ — trivially detectable**. ρ\* is the measured
+boundary. Stated plainly in §6.8.7: *the design detects the GCP effect if it concentrates in the
+analyzed windows; a null is uninformative against the uniform-field reading.* Bancel's own
+constant-effect-size observation is why both readings stand (Bancel 2015, "Field and selection
+models"). A disclosed scope limitation, pre-registered before any real-archive run — not a
+post-hoc caveat.
+
+**Citation-level corrections (from the provenance verification).** (i) 2008 **Eq. 4.3 is the
+across-events Stouffer** Z_Tot = (1/√N_E)·Σ Z_E; the per-event Z_E-from-χ²-tail step is §4 prose
+(p. 10), and (χ²−T₀)/√(2T₀) is the standard normal approximation (consistent with the paper's own
+sd(χ²) ≈ √(2T₀), Eqs. 4.12–4.14) — citations of "Eq. 4.3" for the per-event z-score are wrong and
+are not used here. (ii) ν = T₀ holds for the **standard-analysis recipe** specifically (1-second
+network variance; 84% of events per Bancel 2015, 186/236 in the 2008 recipe table); the anchor is
+defined against that recipe, which is also the recipe Bancel 2015's Table 1 measures.
+
+**Code-constant disposition (the build follows as a separate commit):**
+`DEFAULT_TARGET_MAGNITUDE = 0.5` relabelled a pipeline-functionality gate;
+`DEFAULT_SELECTION_MAGNITUDE = 0.1` retired in favour of selection at ρ\*;
+`DEFAULT_REALISTIC_RHO = 0.067` replaced by the bracket (both anchor values recorded); the §9
+calibration engine's egg count 5 → N_cal = 30; the "N = 6" comment corrected (it disagreed even
+with the code's own N = 5 default). `CONTROL_ID = "§9.1+§9.2+§6.8.3"` unchanged.
+
+**Consequential calibration run (build deferred; scoped for the follow-up commit).** The §9.1/§9.2
+run at the corrected anchor produces: the set-level power curve on the bracket grid; ρ\*; the §9.2
+threshold; power at ξ₀ and ρ_w with CIs; the §9.1 φ-selection at ρ\* (tie rule, spread, Type-I at
+the specified null source); the **Outcome-1/Outcome-8 routing discrimination at bracket scale**
+(per grid-ρ, the fraction of true-(ii) runs routing Outcome 1 vs leaking to Outcome 8 — Phase 5's
+N-amplified spectral power against Test A's at the same ρ; reported, with a routing-caveat
+amendment as a follow-up decision only if leakage is material); the §7.6 level-share distributions
+(c-scaled and c = 1) under bracket injections; and the §6.8.6/§7.2 anchor-gated floor values.
+Compute plan stated with the build. Out of scope: any real-archive run; the §7.6 threshold
+amendment itself; Study 2's §15 recompute (pull-gated; covered by its correction pointer).
+
+**Reason.** Every calibrated quantity in the protocol — the φ-kernel c, the clean-rejection
+effect-size threshold that every §7.1 zone and four anchor-gated floors consume, and the 80%-power
+claim — was pinned to an effect 123–1,573× larger than the effect the study claims to test, while
+the project's own Study-2 notes carried the correct order of magnitude for the same quantity. The
+correction is made from the primary sources, hash-anchored, before the calibration that consumes
+it has ever run and before any real-archive analysis. The power criterion is simultaneously
+restated at the event-set level — the level the design operates at (per-window power at honest GCP
+scale is ≈ 0 by construction; the GCP's own papers put detection at "sets of 50 events or more")
+and the level at which an 80% requirement is achievable and meaningful. The field-vs-selection
+model dependence the corrected anchor exposes is disclosed as a pre-registered scope limitation
+rather than discovered post hoc.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The calibration build (the
+event-set engine, the power curve, ρ\*, the threshold, the discrimination and level-share arms,
+the constant disposition) follows as a separate commit; no analysis is run on the real archive.

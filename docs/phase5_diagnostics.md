@@ -139,6 +139,17 @@ scale is modest. **The §9.2 Phase-5 effect-size / power calibration must run
 generator (ii) at this realistic ρ, not the ρ=0.5 / 0.7 where margins look
 healthy** (the battery uses ρ=0.7 only for reliable unit-test power).
 
+> **Correction pointer (2026-07-10, anchor amendment).** The "GCP-scale strength ρ≈0.067" above is
+> the retired, mis-derived anchor — the per-*event* Z₀ ≈ 1/3 σ read as a per-*second* sustained
+> correlation at N = 6, omitting the √(T₀/2) time-aggregation (≈ 155×) and the N = 6 →
+> real-network conversion (≈ 10×); the "ρ≈effect/(N−1)" conversion is that error's origin. The
+> corrected GCP scale is the bracket [ξ₀ = 4.26×10⁻⁵, ρ_w(N, 900 s) = 0.334/((N−1)·√450) —
+> 5.4×10⁻⁴ at N = 30]: `pre_registration.md` §6.8.7, `docs/references/bancel_anchor_provenance.md`.
+> This section's conclusions *strengthen* under the correction: the true anchor is 120–1,600×
+> smaller than 0.067, so per-window margins are far below sub-σ and detection is event-set-level
+> by necessity; "must run generator (ii) at this realistic ρ" now reads "across the §6.8.7
+> bracket, at the set level". Text above preserved unmodified.
+
 ### Aggregator reconciliation to the amended twelve-outcome §7.4
 
 The lock-in aggregator's outcome table predated the 2026-06-01 amendment; it was
@@ -222,6 +233,12 @@ margins are sub-σ, so the gate's power floor is evaluated at a healthy
 `target_magnitude` while the realistic-ρ figure is a recorded diagnostic, not a
 pass/fail criterion (the production figure is a §9.2 calibration artefact, out of
 scope here).
+
+> **Correction pointer (2026-07-10, anchor amendment).** ρ ≈ 0.067 here is the retired anchor
+> (see the pointer under "Realistic-ρ power" above); `power_at_realistic_rho` /
+> `phase5_power_at_realistic_rho` record power at the retired value until the §9 calibration
+> build re-points them at the §6.8.7 bracket [ξ₀, ρ_w]. The recorded-not-gated structure is
+> unchanged.
 
 ### Aggregator gating — and the residual Outcome-8 gap, made machine-visible
 
