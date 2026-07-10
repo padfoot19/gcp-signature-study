@@ -1,0 +1,327 @@
+"""Staged driver for the §6.8.7/§9.1/§9.2 event-set calibration run.
+
+Runs the amendment-2026-07-10 calibration in resumable stages, writing
+one JSON checkpoint per stage under ``--out-dir`` (default
+``results/event_set_calibration/`` — gitignored; the confirmatory
+values are transcribed into the docs/S1/S2 fill after review):
+
+1. ``curve``       — pass-1 bracket power curve at c = 1 (Test A +
+                     Phase-5 arm → the O1/O8 routing table); ρ*₍c₌₁₎.
+2. ``selection``   — §9.1 pass-2 c-selection at ρ*₍c₌₁₎ (+ Type-I at
+                     ρ = 0 on the same geometry).
+3. ``final-curve`` — the curve at the selected c (skipped by reusing
+                     the pass-1 file when the selected c is 1.0).
+4. ``threshold``   — §9.2 threshold batch at (final ρ*, selected c)
+                     + the §7.6 level-share distributions.
+5. ``phase5-floor``— batch at the Phase-5 80%-power crossing ρ*_P5 →
+                     the §6.7 joint-RBF floor (median joint MMD²).
+6. ``testc-floor`` — §7.2 Test-C AUC floor at (final ρ*, selected c).
+
+``--stage all`` runs 1→5 in order, resuming past any stage whose
+checkpoint file already exists (delete a file to recompute it).
+Stage 6 is compute-heavy per replicate and always explicit.
+
+Usage (production, backgrounded)::
+
+    uv run python scripts/study1_event_set_calibration.py \
+        --stage all --workers 5 --out-dir results/event_set_calibration
+
+Every stage is deterministic given ``--seed`` (default
+``gcpsig.config.RNG_SEED``), independent of ``--workers``.
+"""
+
+from __future__ import annotations
+
+import os
+
+# Cap BLAS threads before numpy import: the engine parallelises over
+# replicates (processes); nested BLAS threading oversubscribes the CPU.
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+
+import argparse
+import dataclasses
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import (
+    GCP_ANCHOR_XI0,
+    bracket_grid,
+    rho_window_equivalent,
+)
+from gcpsig.controls.runners.event_set_calibration import (
+    _ARM_PHASE5_FLOOR,
+    DEFAULT_M_EVENTS,
+    DEFAULT_N_BASELINE_PER_EVENT,
+    DEFAULT_N_CAL,
+    DEFAULT_T_SECONDS,
+    run_bracket_curve,
+    run_c_selection,
+    run_test_c_auc_floor,
+    run_threshold_batch,
+)
+
+
+def _jsonable(obj: Any) -> Any:
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return {k: _jsonable(v) for k, v in dataclasses.asdict(obj).items()}
+    if isinstance(obj, dict):
+        return {str(k): _jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_jsonable(v) for v in obj]
+    if hasattr(obj, "tolist"):
+        return obj.tolist()
+    return obj
+
+
+def _write(path: Path, payload: Any, *, stage: str, t0: float, args: argparse.Namespace) -> None:
+    doc = {
+        "stage": stage,
+        "wall_seconds": round(time.time() - t0, 1),
+        "config": {
+            "seed": args.seed,
+            "workers": args.workers,
+            "B": args.b,
+            "m_events": args.m_events,
+            "n_baseline_per_event": args.n_baseline,
+            "n_eggs": args.n_eggs,
+            "T_seconds": args.t_seconds,
+        },
+        "result": _jsonable(payload),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, indent=2))
+    print(f"[{stage}] wrote {path} ({doc['wall_seconds']} s)")
+
+
+def _read(path: Path) -> dict[str, Any]:
+    return dict(json.loads(path.read_text()))
+
+
+def _common(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "m_events": args.m_events,
+        "n_baseline_per_event": args.n_baseline,
+        "T_seconds": args.t_seconds,
+        "n_eggs": args.n_eggs,
+        "B": args.b,
+        "seed": args.seed,
+        "n_workers": args.workers,
+    }
+
+
+def _stage_curve(args: argparse.Namespace, out: Path, *, c_phi: float, name: str) -> Path:
+    path = out / f"{name}.json"
+    if path.exists():
+        print(f"[{name}] checkpoint exists, skipping")
+        return path
+    t0 = time.time()
+    grid = bracket_grid(n_eggs=args.n_eggs, T_w_seconds=float(args.t_seconds))
+    result = run_bracket_curve(
+        c_phi=c_phi,
+        grid=grid,
+        n_replicates=args.n_replicates_curve,
+        with_phase5=True,
+        **_common(args),
+    )
+    for pt in result.points:
+        print(
+            f"  rho={pt.rho:.3e}  A-power={pt.test_a_power:.3f} "
+            f"CI=({pt.test_a_power_ci[0]:.3f},{pt.test_a_power_ci[1]:.3f})  "
+            f"P5-power={pt.phase5_joint_power}  "
+            f"routing both/Aonly/P5only/neither="
+            f"{pt.n_both_reject}/{pt.n_test_a_only}/{pt.n_phase5_only}/{pt.n_neither}"
+        )
+    print(f"  rho*={result.rho_star}  (at_floor={result.rho_star_at_grid_floor})")
+    print(f"  phase5 rho*={result.phase5_rho_star}  monotonic={result.monotonic}")
+    _write(path, result, stage=name, t0=t0, args=args)
+    return path
+
+
+def _stage_selection(args: argparse.Namespace, out: Path, curve_path: Path) -> Path:
+    path = out / "selection.json"
+    if path.exists():
+        print("[selection] checkpoint exists, skipping")
+        return path
+    rho_sel = _read(curve_path)["result"]["rho_star"]
+    if rho_sel is None:
+        sys.exit("pass-1 curve has no rho*; selection undefined (report, do not extrapolate)")
+    t0 = time.time()
+    result = run_c_selection(
+        rho_selection=float(rho_sel),
+        n_replicates=args.n_replicates_selection,
+        **_common(args),
+    )
+    print(f"  rho_selection={result.rho_selection:.3e}")
+    print(f"  power_by_c={dict(result.power_by_c)}")
+    print(f"  type_i_by_c={dict(result.type_i_by_c)}")
+    print(f"  selected_c={result.selected_c}  tie_set={result.tie_set}")
+    _write(path, result, stage="selection", t0=t0, args=args)
+    return path
+
+
+def _stage_threshold(args: argparse.Namespace, out: Path, final_curve: Path, sel: Path) -> Path:
+    path = out / "threshold.json"
+    if path.exists():
+        print("[threshold] checkpoint exists, skipping")
+        return path
+    rho_star = _read(final_curve)["result"]["rho_star"]
+    c_sel = _read(sel)["result"]["selected_c"]
+    if rho_star is None or c_sel is None:
+        sys.exit("threshold stage needs final rho* and a selected c")
+    t0 = time.time()
+    result = run_threshold_batch(
+        rho=float(rho_star),
+        c_phi=float(c_sel),
+        n_replicates=args.n_replicates_threshold,
+        **_common(args),
+    )
+    print(f"  rho*={result.rho:.3e}  c={result.c_phi}")
+    print(f"  §9.2 threshold (median set-level MMD²) = {result.median_mmd:.6e}")
+    print(f"  IQR = {result.mmd_iqr}  rejection rate = {result.rejection_rate:.3f}")
+    print(f"  level shares (c-scaled)  = {result.median_level_shares_scaled}")
+    print(f"  level shares (unscaled)  = {result.median_level_shares_unscaled}")
+    _write(path, result, stage="threshold", t0=t0, args=args)
+    return path
+
+
+def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) -> Path:
+    path = out / "phase5_floor.json"
+    if path.exists():
+        print("[phase5-floor] checkpoint exists, skipping")
+        return path
+    p5_rho = _read(final_curve)["result"]["phase5_rho_star"]
+    if p5_rho is None:
+        print("[phase5-floor] Phase-5 power never crosses target inside the bracket; skipping")
+        path.write_text(json.dumps({"stage": "phase5-floor", "result": None}))
+        return path
+    t0 = time.time()
+    result = run_bracket_curve(
+        c_phi=1.0,
+        grid=[float(p5_rho)],
+        n_replicates=args.n_replicates_threshold,
+        with_phase5=True,
+        arm=_ARM_PHASE5_FLOOR,
+        **_common(args),
+    )
+    pt = result.points[0]
+    print(f"  rho*_P5={pt.rho:.3e}  P5 joint power={pt.phase5_joint_power}")
+    print(f"  §6.7 floor (median joint-RBF MMD²) = {pt.median_phase5_joint_mmd}")
+    _write(path, result, stage="phase5-floor", t0=t0, args=args)
+    return path
+
+
+def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, sel: Path) -> Path:
+    path = out / "testc_floor.json"
+    if path.exists():
+        print("[testc-floor] checkpoint exists, skipping")
+        return path
+    rho_star = _read(final_curve)["result"]["rho_star"]
+    c_sel = _read(sel)["result"]["selected_c"]
+    if rho_star is None or c_sel is None:
+        sys.exit("testc-floor stage needs final rho* and a selected c")
+    t0 = time.time()
+    result = run_test_c_auc_floor(
+        rho=float(rho_star),
+        c_phi=float(c_sel),
+        n_replicates=args.n_replicates_testc,
+        m_events=args.m_events,
+        n_baseline_per_event=args.n_baseline,
+        T_seconds=args.t_seconds,
+        n_eggs=args.n_eggs,
+        seed=args.seed,
+    )
+    print(f"  §7.2 Test-C AUC floor (median) = {result.median_auc:.4f}  aucs={result.aucs}")
+    _write(path, result, stage="testc-floor", t0=t0, args=args)
+    return path
+
+
+def main() -> None:
+    """Parse arguments and run the requested calibration stage(s)."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--stage",
+        required=True,
+        choices=[
+            "curve",
+            "selection",
+            "final-curve",
+            "threshold",
+            "phase5-floor",
+            "testc-floor",
+            "all",
+        ],
+    )
+    parser.add_argument("--out-dir", type=Path, default=Path("results/event_set_calibration"))
+    parser.add_argument("--seed", type=int, default=RNG_SEED)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--b", type=int, default=10_000)
+    parser.add_argument("--m-events", type=int, default=DEFAULT_M_EVENTS)
+    parser.add_argument("--n-baseline", type=int, default=DEFAULT_N_BASELINE_PER_EVENT)
+    parser.add_argument("--n-eggs", type=int, default=DEFAULT_N_CAL)
+    parser.add_argument("--t-seconds", type=int, default=DEFAULT_T_SECONDS)
+    parser.add_argument("--n-replicates-curve", type=int, default=100)
+    parser.add_argument("--n-replicates-selection", type=int, default=200)
+    parser.add_argument("--n-replicates-threshold", type=int, default=200)
+    parser.add_argument("--n-replicates-testc", type=int, default=15)
+    args = parser.parse_args()
+    out = args.out_dir
+
+    print(
+        f"anchors: xi0={GCP_ANCHOR_XI0:.3e}  "
+        f"rho_w({args.n_eggs},{args.t_seconds})="
+        f"{rho_window_equivalent(args.n_eggs, float(args.t_seconds)):.3e}"
+    )
+
+    if args.stage in ("curve", "all"):
+        curve_path = _stage_curve(args, out, c_phi=1.0, name="curve_pass1_c1")
+    else:
+        curve_path = out / "curve_pass1_c1.json"
+
+    # A pass-1 curve that never reaches target power has no ρ*: the §9.1
+    # selection, final curve, and §9.2 threshold are undefined — a reported
+    # calibration finding (never extrapolated). The Phase-5 floor is still
+    # measurable off the pass-1 curve's Phase-5 arm.
+    no_rho_star = curve_path.exists() and _read(curve_path)["result"]["rho_star"] is None
+    if no_rho_star:
+        print(
+            "[finding] pass-1 Test-A power never reaches target within the bracket: "
+            "rho* undefined → selection/final-curve/threshold stages are skipped "
+            "and reported as the §9.2 deliverable-(b) failure (see §10 contingencies)."
+        )
+
+    if args.stage in ("selection", "all") and not no_rho_star:
+        sel_path = _stage_selection(args, out, curve_path)
+    else:
+        sel_path = out / "selection.json"
+
+    final_curve = curve_path
+    if args.stage in ("final-curve", "threshold", "testc-floor") or (
+        args.stage == "all" and not no_rho_star
+    ):
+        c_sel = _read(sel_path)["result"]["selected_c"] if sel_path.exists() else None
+        if c_sel is None:
+            sys.exit("no selected c available; run the selection stage first")
+        if abs(float(c_sel) - 1.0) <= 1e-12:
+            final_curve = curve_path
+            print("[final-curve] selected c = 1.0 → pass-1 curve is the final curve")
+        else:
+            final_curve = _stage_curve(args, out, c_phi=float(c_sel), name="curve_final")
+
+    if args.stage in ("threshold", "all") and not no_rho_star:
+        _stage_threshold(args, out, final_curve, sel_path)
+    if args.stage in ("phase5-floor", "all"):
+        _stage_phase5_floor(args, out, final_curve)
+    if args.stage == "testc-floor":
+        _stage_testc_floor(args, out, final_curve, sel_path)
+
+    print("done.")
+
+
+if __name__ == "__main__":
+    main()

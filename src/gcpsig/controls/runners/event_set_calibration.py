@@ -1,0 +1,1359 @@
+r"""§6.8.7/§9.1/§9.2 event-set-level calibration engine (amendment 2026-07-10).
+
+Implements the corrected calibration of ``docs/pre_registration.md``:
+the synthetic **main-set replication** — M events at the §5.3 window
+rule, ``n_baseline_per_event`` matched baselines per event, ``n_eggs``
+active eggs per window, generator (ii) at injected ρ — pushed through
+the **pooled set-level Test A** (§6.1: all event windows against all
+baseline windows, one MMD², B permutations). Power(ρ) is the
+probability that this set-level test rejects at α; ρ\* is the
+80%-power crossing; the §9.2 clean-rejection threshold is the median
+set-level MMD² at ρ\*.
+
+Arms
+----
+* :func:`run_bracket_curve` — the power curve over the §6.8.7 bracket
+  grid (Test A at a fixed φ-scaling c; optionally the Phase-5 M_b
+  joint/per-summary tests on the *same* replicate draws, which yields
+  the Outcome-1/Outcome-8 routing table as joint verdict counts).
+* :func:`run_c_selection` — the §9.1 pass-2 constrained argmax over the
+  c-grid at the pass-1 selection point ρ\*₍c₌₁₎, with the Type-I
+  constraint evaluated on the seeded synthetic null at the same
+  M-event/window geometry (ρ = 0) — the §9.1-specified null source.
+* :func:`run_threshold_batch` — the §9.2 threshold (median set-level
+  MMD² at ρ\*) plus the §7.6 level-share distributions (c-scaled and
+  c = 1, per the 2026-07-07 reporting obligation).
+* :func:`run_test_c_auc_floor` — the §7.2 Test-C AUC floor (median
+  nested-CV AUC at the §9.2 injection).
+* :func:`run_event_set_calibration` — the staged §9.1 two-pass
+  orchestration (pass-1 curve at c = 1 → selection at ρ\*₍c₌₁₎ →
+  final curve at the selected c → threshold batch at the final ρ\*).
+
+Fast paths (exact, not approximate)
+-----------------------------------
+At the production geometry (450 + 4,500 windows, 1,364 signature
+features) the generic :func:`gcpsig.mmd.permutation_test` — which
+re-slices the pooled feature matrix and rebuilds Gram matrices per
+permutation — is infeasible. This module implements the identical
+statistics through their sufficient sums:
+
+* linear-kernel unbiased MMD² from group sums
+  (Σ_{i≠j}⟨x_i,x_j⟩ = ‖Σx_i‖² − Σ‖x_i‖²), computed **per signature
+  level**, so one permutation pass yields the statistic at *every*
+  φ-scaling c simultaneously (level n scales by c²ⁿ) plus the Test-B
+  level decomposition;
+* RBF-kernel unbiased MMD² from pooled-Gram block sums with the
+  median-heuristic σ fixed once (σ is a function of the pooled sample
+  and is permutation-invariant — see
+  :func:`gcpsig.mmd.kernels.median_heuristic_sigma`).
+
+Both fast paths draw their permutation index streams **exactly** as
+:func:`gcpsig.mmd.permutation_test` does (same ``Generator``
+consumption), so equality against the reference implementation is
+asserted in the test suite permutation-by-permutation, and the Phase-5
+joint replicates :func:`gcpsig.network.phase5.run_phase5`'s seed
+derivation so its p-values match the reference run exactly.
+
+Seeding scheme
+--------------
+Per-replicate seeds derive as::
+
+    SeedSequence([master, ARM_SLOT, round(rho * 1e12), round(c * 1e6), replicate])
+
+spawned into (event-generation, baseline-generation, Test-A
+permutation, Phase-5) children. The 1e12 ρ-scaling keeps the §6.8.7
+bracket magnitudes (~1e-5 … 1e-3) collision-free. Same tuple ⇒
+byte-identical replicate, independent of ``n_workers``.
+
+Computational budget
+--------------------
+Measured on the development laptop (single core, production geometry
+M = 450, 10:1 baselines, N = 30, T = 900 s, L = 5, B = 10,000):
+generation ≈ 9 s, signatures ≈ 35 s, Test-A fast permutation ≈ 13 s,
+Phase-5 triples + joint ≈ 20–30 s → ≈ 60 s per Test-A-only replicate,
+≈ 85–95 s with the Phase-5 arm. The production stages (11-point curve
+× 100 replicates with Phase 5; selection 200 replicates × 4 c's in one
+permutation pass; Type-I 200; threshold 200) total ≈ 30–40 core-hours
+≈ 7–12 h wall at 4–6 workers on the 12-core / 7-GB development
+machine (memory, not cores, caps the worker count: each worker peaks
+≈ 350 MB — chunked generation + the 196-MB pooled Phase-5 Gram).
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8.7, §9.1, §9.2, §7.6 (amendment
+  2026-07-10); §6.1 (pooled permutation, Phipson–Smyth p).
+- ``docs/references/bancel_anchor_provenance.md`` (anchor sources).
+- Gretton et al. (2012) JMLR 13 (unbiased MMD²); Phipson & Smyth
+  (2010) (permutation p-values).
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from typing import Any, Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import (
+    GCP_ANCHOR_XI0,
+    bracket_grid,
+    rho_window_equivalent,
+)
+from gcpsig.controls.runners.power_sweep import (
+    DEFAULT_ALPHA_REJECTION,
+    DEFAULT_ALPHA_TYPE_I,
+    DEFAULT_C_GRID,
+    DEFAULT_TARGET_POWER,
+    _generate_window_trial_sums,
+    _select_c_with_tie_break,
+    _synthetic_network_path,
+)
+from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
+from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
+from gcpsig.network.phase5 import _child_seeds, _standardise_pooled
+from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.paths.signature import _level_offsets, truncated_signature
+from gcpsig.paths.transforms import z_score
+from gcpsig.supervised.test_c import run_test_c
+
+#: Verdict identifier for the event-set calibration (the corrected
+#: §9.1/§9.2 machinery; distinct from the legacy per-small-set
+#: ``power_sweep`` CONTROL_ID, which remains the pipeline-functionality
+#: gate).
+CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
+
+#: §6.8.7 calibration egg count N_cal (era-typical active-egg count).
+DEFAULT_N_CAL: Final[int] = 30
+
+#: §6.8.7 nominal main-set event count M (of the 512-event registry
+#: scrape; re-run at the exact §4.2/§4.3-filtered M before lock).
+DEFAULT_M_EVENTS: Final[int] = 450
+
+#: §4.5 matched baselines per event.
+DEFAULT_N_BASELINE_PER_EVENT: Final[int] = 10
+
+#: Headline window duration (§6.1) and depth (§6.1).
+DEFAULT_T_SECONDS: Final[int] = 900
+DEFAULT_DEPTH: Final[int] = 5
+
+#: Windows generated per chunk inside a replicate (memory control:
+#: a chunk holds ``(T, chunk, N)`` float32 trial sums ≈ 54 MB at the
+#: production geometry).
+DEFAULT_CHUNK_SIZE: Final[int] = 500
+
+#: Seeding-scheme arm slots (see module docstring).
+_ARM_CURVE: Final[int] = 1
+_ARM_SELECTION: Final[int] = 2
+_ARM_TYPE_I: Final[int] = 3
+_ARM_THRESHOLD: Final[int] = 4
+_ARM_PHASE5_FLOOR: Final[int] = 5
+_ARM_TESTC_FLOOR: Final[int] = 6
+
+#: Signature channel count of the §5.1 4-channel lead-lag path.
+_N_CHANNELS: Final[int] = 4
+
+
+# ---------------------------------------------------------------------------
+# Fast linear-kernel permutation core (per-level sufficient sums)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LevelPermResult:
+    """Per-level linear-MMD² observed values and permutation draws.
+
+    ``level_observed[ℓ]`` is the unbiased linear-kernel MMD² of the
+    level-(ℓ+1) feature block on the original partition;
+    ``level_permuted[b, ℓ]`` the same on permutation ``b``. Because the
+    linear-kernel MMD² is additive over orthogonal feature blocks and
+    φ-scaling multiplies level n by cⁿ (hence its MMD² by c²ⁿ), the
+    Test-A statistic at any c is ``Σ_ℓ c^{2(ℓ+1)} · level[ℓ]`` — one
+    permutation pass serves every c and the Test-B decomposition.
+    """
+
+    level_observed: npt.NDArray[np.float64]
+    level_permuted: npt.NDArray[np.float64]
+    n: int
+    m: int
+    B: int
+
+    def statistic_at_c(self, c: float) -> float:
+        """Observed set-level MMD² at φ-scaling ``c``."""
+        return float(self.level_observed @ _c_weights(c, self.level_observed.shape[0]))
+
+    def p_value_at_c(self, c: float) -> float:
+        """Phipson–Smyth p-value of the c-scaled statistic."""
+        w = _c_weights(c, self.level_observed.shape[0])
+        obs = float(self.level_observed @ w)
+        perm = self.level_permuted @ w
+        n_ge = int(np.sum(perm >= obs))
+        return (1.0 + n_ge) / (self.B + 1.0)
+
+    def as_permutation_result(self, c: float) -> PermutationResult:
+        """Package the c-scaled statistic as a :class:`PermutationResult`."""
+        w = _c_weights(c, self.level_observed.shape[0])
+        obs = float(self.level_observed @ w)
+        perm = np.asarray(self.level_permuted @ w, dtype=np.float64)
+        n_ge = int(np.sum(perm >= obs))
+        return PermutationResult(
+            observed=obs,
+            permutation_distribution=perm,
+            p_value=(1.0 + n_ge) / (self.B + 1.0),
+            B=self.B,
+        )
+
+
+def _c_weights(c: float, n_levels: int) -> npt.NDArray[np.float64]:
+    """Level weights ``c^{2n}`` for n = 1..n_levels (MMD² scaling)."""
+    return np.asarray([float(c) ** (2 * (ell + 1)) for ell in range(n_levels)], dtype=np.float64)
+
+
+def scale_levels(
+    features: npt.NDArray[np.float64],
+    c: float,
+    *,
+    d: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Apply φ-scaling (level n × cⁿ) to stacked raw signature features.
+
+    Row-for-row identical to
+    :func:`gcpsig.paths.signature.phi_scaled_signature` applied per
+    path (asserted in the test suite).
+    """
+    weights = np.empty(features.shape[1], dtype=np.float64)
+    for n_level, (start, end) in enumerate(_level_offsets(d, depth), start=1):
+        weights[start:end] = float(c) ** n_level
+    return features * weights[None, :]
+
+
+def _level_sums(
+    F: npt.NDArray[np.float64],
+    offsets: Sequence[tuple[int, int]],
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Per-row squared norms per level and the level-sliced column sums.
+
+    Returns ``(q_levels, t)`` with ``q_levels[i, ℓ] = ‖F[i, s_ℓ:e_ℓ]‖²``
+    and ``t = F.sum(axis=0)``.
+    """
+    q_levels = np.empty((F.shape[0], len(offsets)), dtype=np.float64)
+    for ell, (start, end) in enumerate(offsets):
+        block = F[:, start:end]
+        q_levels[:, ell] = np.einsum("ij,ij->i", block, block)
+    return q_levels, F.sum(axis=0)
+
+
+def _level_mmd_from_sums(
+    t_a: npt.NDArray[np.float64],
+    q_a: npt.NDArray[np.float64],
+    t_b: npt.NDArray[np.float64],
+    q_b: npt.NDArray[np.float64],
+    n: int,
+    m: int,
+    offsets: Sequence[tuple[int, int]],
+) -> npt.NDArray[np.float64]:
+    """Per-level unbiased linear MMD² from group sums.
+
+    ``t_a``/``t_b`` are the group column sums, ``q_a``/``q_b`` the group
+    totals of per-row level norms. Mathematically identical to
+    :func:`gcpsig.mmd.linear_mmd_squared` on each level block:
+    Σ_{i≠j}⟨x_i, x_j⟩ = ‖Σ_i x_i‖² − Σ_i ‖x_i‖².
+    """
+    out = np.empty(len(offsets), dtype=np.float64)
+    for ell, (start, end) in enumerate(offsets):
+        ta = t_a[start:end]
+        tb = t_b[start:end]
+        sum_xx = float(ta @ ta) - float(q_a[ell])
+        sum_yy = float(tb @ tb) - float(q_b[ell])
+        sum_xy = float(ta @ tb)
+        out[ell] = sum_xx / (n * (n - 1)) + sum_yy / (m * (m - 1)) - 2.0 * sum_xy / (n * m)
+    return out
+
+
+def fast_linear_level_permutation_test(
+    X: npt.NDArray[np.float64],
+    Y: npt.NDArray[np.float64],
+    *,
+    offsets: Sequence[tuple[int, int]],
+    B: int,
+    seed: int | None = None,
+) -> LevelPermResult:
+    """Level-decomposed linear-MMD² permutation test via sufficient sums.
+
+    Draws the permutation index stream **exactly** as
+    :func:`gcpsig.mmd.permutation_test` (same ``_resolve_rng`` policy,
+    same per-permutation ``rng.shuffle`` consumption), so
+    ``LevelPermResult.as_permutation_result(c)`` reproduces the
+    reference test on the c-scaled features permutation-by-permutation.
+    """
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    if X.ndim != 2 or Y.ndim != 2 or X.shape[1] != Y.shape[1]:
+        raise ValueError(f"X and Y must be 2-D with equal feature dim; got {X.shape}, {Y.shape}")
+    n, m = X.shape[0], Y.shape[0]
+    if n < 2 or m < 2:
+        raise ValueError(f"unbiased MMD² requires n ≥ 2 and m ≥ 2; got n={n}, m={m}")
+    if not offsets or offsets[-1][1] != X.shape[1]:
+        raise ValueError(f"offsets {offsets!r} do not tile feature dim {X.shape[1]}")
+
+    Z = np.vstack([np.asarray(X, dtype=np.float64), np.asarray(Y, dtype=np.float64)])
+    q_levels, t_tot = _level_sums(Z, offsets)
+    q_tot = q_levels.sum(axis=0)
+
+    t_x = Z[:n].sum(axis=0)
+    q_x = q_levels[:n].sum(axis=0)
+    level_obs = _level_mmd_from_sums(t_x, q_x, t_tot - t_x, q_tot - q_x, n, m, offsets)
+
+    rng = _resolve_rng(seed, n, m)
+    indices = np.arange(n + m)
+    level_perm = np.empty((B, len(offsets)), dtype=np.float64)
+    for b in range(B):
+        rng.shuffle(indices)
+        idx = indices[:n]
+        sub = Z[idx]
+        t_a = sub.sum(axis=0)
+        q_a = q_levels[idx].sum(axis=0)
+        level_perm[b] = _level_mmd_from_sums(t_a, q_a, t_tot - t_a, q_tot - q_a, n, m, offsets)
+
+    return LevelPermResult(level_observed=level_obs, level_permuted=level_perm, n=n, m=m, B=B)
+
+
+# ---------------------------------------------------------------------------
+# Fast RBF permutation core (pooled Gram + block sums)
+# ---------------------------------------------------------------------------
+
+
+def fast_rbf_permutation_test(
+    X: npt.NDArray[np.float64],
+    Y: npt.NDArray[np.float64],
+    *,
+    B: int,
+    seed: int | None = None,
+    perm_chunk: int = 512,
+) -> PermutationResult:
+    """RBF unbiased-MMD² permutation test via pooled-Gram block sums.
+
+    σ is fixed once by the median heuristic on the pooled sample —
+    numerically identical to recomputing per permutation, since the
+    pooled sample is permutation-invariant (see
+    :func:`gcpsig.mmd.kernels.median_heuristic_sigma`). The index
+    stream matches :func:`gcpsig.mmd.permutation_test` exactly.
+    """
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    n, m = X.shape[0], Y.shape[0]
+    if n < 2 or m < 2:
+        raise ValueError(f"unbiased MMD² requires n ≥ 2 and m ≥ 2; got n={n}, m={m}")
+    sigma = median_heuristic_sigma(X, Y)
+    Z = np.vstack([np.asarray(X, dtype=np.float64), np.asarray(Y, dtype=np.float64)])
+    K = rbf_gram(Z, Z, sigma)
+    n_tot = n + m
+
+    diag = np.diagonal(K).copy()
+    row_tot = K.sum(axis=1)
+    s_tot = float(row_tot.sum())
+    trace = float(diag.sum())
+
+    def _stat_from_group(s_aa: float, s_a_tot: float, diag_a: float) -> float:
+        sum_xx = s_aa - diag_a
+        s_bb = s_tot - 2.0 * s_a_tot + s_aa
+        sum_yy = s_bb - (trace - diag_a)
+        sum_xy = s_a_tot - s_aa
+        return float(sum_xx / (n * (n - 1)) + sum_yy / (m * (m - 1)) - 2.0 * sum_xy / (n * m))
+
+    idx_obs = np.arange(n)
+    obs_l = np.zeros((n_tot, 1), dtype=np.float64)
+    obs_l[idx_obs, 0] = 1.0
+    m1 = K @ obs_l
+    observed = _stat_from_group(
+        float((obs_l * m1).sum()),
+        float(row_tot[idx_obs].sum()),
+        float(diag[idx_obs].sum()),
+    )
+
+    rng = _resolve_rng(seed, n, m)
+    indices = np.arange(n_tot)
+    perms = np.empty((B, n), dtype=np.intp)
+    for b in range(B):
+        rng.shuffle(indices)
+        perms[b] = indices[:n]
+
+    perm_stats = np.empty(B, dtype=np.float64)
+    for start in range(0, B, perm_chunk):
+        chunk = perms[start : start + perm_chunk]
+        bc = chunk.shape[0]
+        L = np.zeros((n_tot, bc), dtype=np.float64)
+        L[chunk.T, np.arange(bc)[None, :]] = 1.0
+        M1 = K @ L
+        s_aa = np.einsum("ib,ib->b", L, M1)
+        s_a_tot = row_tot[chunk].sum(axis=1)
+        diag_a = diag[chunk].sum(axis=1)
+        for j in range(bc):
+            perm_stats[start + j] = _stat_from_group(
+                float(s_aa[j]), float(s_a_tot[j]), float(diag_a[j])
+            )
+
+    n_ge = int(np.sum(perm_stats >= observed))
+    return PermutationResult(
+        observed=observed,
+        permutation_distribution=perm_stats,
+        p_value=(1.0 + n_ge) / (B + 1.0),
+        B=B,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Replicate simulation (chunked generation → signatures + M_b triples)
+# ---------------------------------------------------------------------------
+
+
+def _simulate_group(
+    *,
+    rho: float,
+    n_windows: int,
+    T_seconds: int,
+    n_eggs: int,
+    depth: int,
+    seed_seq: np.random.SeedSequence,
+    chunk_size: int,
+    with_triples: bool,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None]:
+    """Simulate one group's raw signatures (and optionally M_b triples).
+
+    Generator (ii) at ``rho`` (``rho = 0`` is the binomial null), the
+    §5.1 network path per window, raw truncated signatures (c = 1).
+    Triples are the Phase-5 M_b summaries per window
+    (:func:`gcpsig.network.statistics.matrix_summary_triple` of the
+    per-second cross-egg correlation matrix), computed from the same
+    trial sums in the same chunk pass.
+    """
+    sig_dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
+    features = np.empty((n_windows, sig_dim), dtype=np.float64)
+    triples = np.empty((n_windows, 3), dtype=np.float64) if with_triples else None
+
+    n_chunks = math.ceil(n_windows / chunk_size)
+    chunk_seqs = seed_seq.spawn(n_chunks)
+    row = 0
+    for chunk_index in range(n_chunks):
+        count = min(chunk_size, n_windows - row)
+        trial_sums = _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=rho,
+            n_paths=count,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs,
+            seed_seq=chunk_seqs[chunk_index],
+        )
+        for i in range(count):
+            window_ts = trial_sums[:, i, :]
+            path = _synthetic_network_path(window_ts, T=float(T_seconds))
+            features[row + i] = truncated_signature(path, depth)
+            if triples is not None:
+                m_b = correlation_matrix(z_score(window_ts).T)
+                triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+        row += count
+    return features, triples
+
+
+@dataclass(frozen=True)
+class ReplicateOutcome:
+    """One replicate's test outputs (plain floats; multiprocessing-safe)."""
+
+    test_a_p: float
+    test_a_mmd: float
+    level_mmds: tuple[float, ...]
+    p5_joint_p: float | None
+    p5_joint_mmd: float | None
+    p5_summary_ps: tuple[float, float, float] | None
+
+
+@dataclass(frozen=True)
+class _ReplicateSpec:
+    """Picklable work unit for one replicate."""
+
+    master_seed: int
+    arm: int
+    rho: float
+    c_phi: float
+    replicate: int
+    m_events: int
+    n_baseline_per_event: int
+    T_seconds: int
+    n_eggs: int
+    depth: int
+    B: int
+    chunk_size: int
+    with_phase5: bool
+
+
+def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
+    return np.random.SeedSequence(
+        [
+            int(spec.master_seed),
+            int(spec.arm),
+            round(spec.rho * 1e12),
+            round(spec.c_phi * 1e6),
+            int(spec.replicate),
+        ]
+    )
+
+
+def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
+    """Simulate one main-set replicate and run the set-level tests."""
+    rep_seq = _replicate_seed_seq(spec)
+    ev_seq, bl_seq, ta_seq, p5_seq = rep_seq.spawn(4)
+
+    X, ev_triples = _simulate_group(
+        rho=spec.rho,
+        n_windows=spec.m_events,
+        T_seconds=spec.T_seconds,
+        n_eggs=spec.n_eggs,
+        depth=spec.depth,
+        seed_seq=ev_seq,
+        chunk_size=spec.chunk_size,
+        with_triples=spec.with_phase5,
+    )
+    Y, bl_triples = _simulate_group(
+        rho=0.0,
+        n_windows=spec.m_events * spec.n_baseline_per_event,
+        T_seconds=spec.T_seconds,
+        n_eggs=spec.n_eggs,
+        depth=spec.depth,
+        seed_seq=bl_seq,
+        chunk_size=spec.chunk_size,
+        with_triples=spec.with_phase5,
+    )
+
+    offsets = _level_offsets(_N_CHANNELS, spec.depth)
+    ta_seed = int(ta_seq.generate_state(1, dtype=np.uint32)[0])
+    level_res = fast_linear_level_permutation_test(X, Y, offsets=offsets, B=spec.B, seed=ta_seed)
+    test_a = level_res.as_permutation_result(spec.c_phi)
+    w = _c_weights(spec.c_phi, spec.depth)
+    level_mmds = tuple(float(v) for v in (level_res.level_observed * w))
+
+    p5_joint_p: float | None = None
+    p5_joint_mmd: float | None = None
+    p5_summary_ps: tuple[float, float, float] | None = None
+    if spec.with_phase5:
+        assert ev_triples is not None and bl_triples is not None
+        p5_seed = int(p5_seq.generate_state(1, dtype=np.uint32)[0])
+        # Same per-sub-test seed derivation as gcpsig.network.phase5.run_phase5.
+        seeds = _child_seeds(p5_seed, 5)
+        summary_ps: list[float] = []
+        scalar_offsets = [(0, 1)]
+        for col in range(3):
+            res = fast_linear_level_permutation_test(
+                ev_triples[:, col : col + 1],
+                bl_triples[:, col : col + 1],
+                offsets=scalar_offsets,
+                B=spec.B,
+                seed=seeds[col],
+            )
+            summary_ps.append(res.p_value_at_c(1.0))
+        ev_std, bl_std = _standardise_pooled(ev_triples, bl_triples)
+        joint = fast_rbf_permutation_test(ev_std, bl_std, B=spec.B, seed=seeds[3])
+        p5_joint_p = joint.p_value
+        p5_joint_mmd = joint.observed
+        p5_summary_ps = (summary_ps[0], summary_ps[1], summary_ps[2])
+
+    return ReplicateOutcome(
+        test_a_p=test_a.p_value,
+        test_a_mmd=test_a.observed,
+        level_mmds=level_mmds,
+        p5_joint_p=p5_joint_p,
+        p5_joint_mmd=p5_joint_mmd,
+        p5_summary_ps=p5_summary_ps,
+    )
+
+
+def _run_replicates(
+    specs: Sequence[_ReplicateSpec],
+    n_workers: int,
+) -> list[ReplicateOutcome]:
+    if n_workers <= 1:
+        return [_run_replicate(s) for s in specs]
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        return list(pool.map(_run_replicate, specs))
+
+
+# ---------------------------------------------------------------------------
+# Aggregation helpers
+# ---------------------------------------------------------------------------
+
+
+def wilson_ci(k: int, n: int, *, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Wilson score interval for a binomial proportion (95% default)."""
+    if n < 1:
+        raise ValueError(f"n must be ≥ 1; got {n}")
+    p_hat = k / n
+    denom = 1.0 + z * z / n
+    centre = (p_hat + z * z / (2 * n)) / denom
+    half = (z / denom) * math.sqrt(p_hat * (1.0 - p_hat) / n + z * z / (4 * n * n))
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def interpolate_crossing(
+    rhos: Sequence[float],
+    powers: Sequence[float],
+    *,
+    target: float,
+) -> tuple[float | None, bool]:
+    """First upward crossing of ``target`` — linear in log10(ρ).
+
+    Returns ``(rho_star, at_grid_floor)``. ``rho_star`` is ``None`` if
+    the power curve never reaches ``target``; ``at_grid_floor`` is
+    ``True`` when the first grid point already meets the target (then
+    ``rho_star`` equals the grid floor and the true crossing lies at or
+    below it — reported, not extrapolated).
+    """
+    if len(rhos) != len(powers) or not rhos:
+        raise ValueError("rhos and powers must be equal-length and non-empty")
+    if powers[0] >= target:
+        return float(rhos[0]), True
+    for i in range(1, len(rhos)):
+        if powers[i] >= target:
+            p_lo, p_hi = powers[i - 1], powers[i]
+            x_lo, x_hi = math.log10(rhos[i - 1]), math.log10(rhos[i])
+            frac = 0.5 if p_hi == p_lo else (target - p_lo) / (p_hi - p_lo)
+            return float(10.0 ** (x_lo + frac * (x_hi - x_lo))), False
+    return None, False
+
+
+def _median_shares(level_rows: npt.NDArray[np.float64]) -> tuple[float, ...]:
+    """Median per-level share across replicates (Test-B convention).
+
+    Per ``gcpsig.supervised.test_b``: shares are 0.0 for a replicate
+    whose total MMD² is ≤ 0 (the unbiased estimator can be negative).
+    """
+    totals = level_rows.sum(axis=1)
+    shares = np.zeros_like(level_rows)
+    positive = totals > 0.0
+    shares[positive] = level_rows[positive] / totals[positive, None]
+    return tuple(float(v) for v in np.median(shares, axis=0))
+
+
+# ---------------------------------------------------------------------------
+# Result bundles
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GridPointResult:
+    """Aggregated outcomes at one injection magnitude ρ."""
+
+    rho: float
+    n_replicates: int
+    test_a_power: float
+    test_a_power_ci: tuple[float, float]
+    median_test_a_mmd: float
+    median_level_shares: tuple[float, ...]
+    phase5_joint_power: float | None
+    phase5_joint_power_ci: tuple[float, float] | None
+    median_phase5_joint_mmd: float | None
+    phase5_summary_powers: tuple[float, float, float] | None
+    n_both_reject: int | None
+    n_test_a_only: int | None
+    n_phase5_only: int | None
+    n_neither: int | None
+
+
+@dataclass(frozen=True)
+class BracketCurveResult:
+    """The §6.8.7 set-level power curve (one φ-scaling c)."""
+
+    c_phi: float
+    points: tuple[GridPointResult, ...]
+    rho_star: float | None
+    rho_star_at_grid_floor: bool
+    monotonic: bool
+    phase5_rho_star: float | None
+    alpha: float
+    target_power: float
+    B: int
+    config_echo: Mapping[str, Any]
+
+    def power_at(self, rho: float) -> float | None:
+        """Test-A power at an exact grid point (None if absent)."""
+        for pt in self.points:
+            if abs(pt.rho - rho) <= 1e-12 * max(abs(rho), 1e-300):
+                return pt.test_a_power
+        return None
+
+
+@dataclass(frozen=True)
+class SelectionResult:
+    """§9.1 pass-2 constrained argmax at the selection point."""
+
+    rho_selection: float
+    c_grid: tuple[float, ...]
+    power_by_c: Mapping[float, float]
+    type_i_by_c: Mapping[float, float]
+    selected_c: float | None
+    tie_set: tuple[float, ...]
+    selection_failed: bool
+    selection_failure_reason: str | None
+    n_replicates: int
+    B: int
+
+
+@dataclass(frozen=True)
+class ThresholdBatchResult:
+    """§9.2 threshold batch at one (ρ, c): median set-level MMD² + shares."""
+
+    rho: float
+    c_phi: float
+    n_replicates: int
+    rejection_rate: float
+    rejection_rate_ci: tuple[float, float]
+    median_mmd: float
+    mmd_iqr: tuple[float, float]
+    median_level_shares_scaled: tuple[float, ...]
+    median_level_shares_unscaled: tuple[float, ...]
+    B: int
+
+
+@dataclass(frozen=True)
+class TestCFloorResult:
+    """§7.2 Test-C AUC floor at the §9.2 injection."""
+
+    rho: float
+    c_phi: float
+    n_replicates: int
+    aucs: tuple[float, ...]
+    median_auc: float
+
+
+@dataclass(frozen=True)
+class EventSetCalibrationResult:
+    """Joint output of :func:`run_event_set_calibration` (§9.1 two-pass)."""
+
+    pass1_curve: BracketCurveResult
+    selection: SelectionResult
+    final_curve: BracketCurveResult
+    rho_star_final: float | None
+    threshold: ThresholdBatchResult | None
+    power_at_xi0: float | None
+    power_at_rho_w: float | None
+    gate_power_at_rho_w_passed: bool | None
+    config_echo: Mapping[str, Any]
+
+
+# ---------------------------------------------------------------------------
+# Arms
+# ---------------------------------------------------------------------------
+
+
+def _curve_specs(
+    *,
+    master_seed: int,
+    arm: int,
+    grid: Sequence[float],
+    c_phi: float,
+    n_replicates: int,
+    m_events: int,
+    n_baseline_per_event: int,
+    T_seconds: int,
+    n_eggs: int,
+    depth: int,
+    B: int,
+    chunk_size: int,
+    with_phase5: bool,
+) -> list[_ReplicateSpec]:
+    return [
+        _ReplicateSpec(
+            master_seed=master_seed,
+            arm=arm,
+            rho=float(rho),
+            c_phi=float(c_phi),
+            replicate=rep,
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            B=B,
+            chunk_size=chunk_size,
+            with_phase5=with_phase5,
+        )
+        for rho in grid
+        for rep in range(n_replicates)
+    ]
+
+
+def _aggregate_point(
+    rho: float,
+    outcomes: Sequence[ReplicateOutcome],
+    *,
+    alpha: float,
+    with_phase5: bool,
+) -> GridPointResult:
+    n = len(outcomes)
+    a_reject = [o.test_a_p < alpha for o in outcomes]
+    k_a = sum(a_reject)
+    level_rows = np.asarray([o.level_mmds for o in outcomes], dtype=np.float64)
+
+    if with_phase5:
+        p5_reject = [o.p5_joint_p is not None and o.p5_joint_p < alpha for o in outcomes]
+        k_p5 = sum(p5_reject)
+        joint_mmds = [o.p5_joint_mmd for o in outcomes if o.p5_joint_mmd is not None]
+        summary_arr = np.asarray(
+            [o.p5_summary_ps for o in outcomes if o.p5_summary_ps is not None],
+            dtype=np.float64,
+        )
+        summary_powers = tuple(float(v) for v in (summary_arr < alpha).mean(axis=0))
+        n_both = sum(1 for a, p in zip(a_reject, p5_reject, strict=True) if a and p)
+        n_a_only = sum(1 for a, p in zip(a_reject, p5_reject, strict=True) if a and not p)
+        n_p5_only = sum(1 for a, p in zip(a_reject, p5_reject, strict=True) if not a and p)
+        n_neither = n - n_both - n_a_only - n_p5_only
+        return GridPointResult(
+            rho=rho,
+            n_replicates=n,
+            test_a_power=k_a / n,
+            test_a_power_ci=wilson_ci(k_a, n),
+            median_test_a_mmd=float(np.median([o.test_a_mmd for o in outcomes])),
+            median_level_shares=_median_shares(level_rows),
+            phase5_joint_power=k_p5 / n,
+            phase5_joint_power_ci=wilson_ci(k_p5, n),
+            median_phase5_joint_mmd=float(np.median(joint_mmds)),
+            phase5_summary_powers=(summary_powers[0], summary_powers[1], summary_powers[2]),
+            n_both_reject=n_both,
+            n_test_a_only=n_a_only,
+            n_phase5_only=n_p5_only,
+            n_neither=n_neither,
+        )
+    return GridPointResult(
+        rho=rho,
+        n_replicates=n,
+        test_a_power=k_a / n,
+        test_a_power_ci=wilson_ci(k_a, n),
+        median_test_a_mmd=float(np.median([o.test_a_mmd for o in outcomes])),
+        median_level_shares=_median_shares(level_rows),
+        phase5_joint_power=None,
+        phase5_joint_power_ci=None,
+        median_phase5_joint_mmd=None,
+        phase5_summary_powers=None,
+        n_both_reject=None,
+        n_test_a_only=None,
+        n_phase5_only=None,
+        n_neither=None,
+    )
+
+
+def run_bracket_curve(
+    *,
+    c_phi: float = 1.0,
+    grid: Sequence[float] | None = None,
+    n_replicates: int = 100,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    target_power: float = DEFAULT_TARGET_POWER,
+    with_phase5: bool = True,
+    monotonic_tolerance: float = 0.05,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    arm: int = _ARM_CURVE,
+) -> BracketCurveResult:
+    """Measure the §6.8.7 set-level power curve over the bracket grid.
+
+    With ``with_phase5=True`` each replicate also runs the Phase-5 M_b
+    joint (RBF on pooled-standardised triples) and per-summary tests on
+    the **same draws**, so the per-point routing counts
+    (Test-A × Phase-5 joint verdicts) are true joint probabilities —
+    the Outcome-1/Outcome-8 discrimination table at honest scale.
+    """
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+    grid_t = (
+        bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
+        if grid is None
+        else tuple(float(g) for g in grid)
+    )
+    master_seed = int(RNG_SEED if seed is None else seed)
+    specs = _curve_specs(
+        master_seed=master_seed,
+        arm=arm,
+        grid=grid_t,
+        c_phi=c_phi,
+        n_replicates=n_replicates,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        B=B,
+        chunk_size=chunk_size,
+        with_phase5=with_phase5,
+    )
+    outcomes = _run_replicates(specs, n_workers)
+
+    points: list[GridPointResult] = []
+    for gi, rho in enumerate(grid_t):
+        chunk = outcomes[gi * n_replicates : (gi + 1) * n_replicates]
+        points.append(_aggregate_point(rho, chunk, alpha=alpha, with_phase5=with_phase5))
+
+    powers = [pt.test_a_power for pt in points]
+    rho_star, at_floor = interpolate_crossing(grid_t, powers, target=target_power)
+    monotonic = all(nxt >= prev - monotonic_tolerance for prev, nxt in itertools.pairwise(powers))
+    phase5_rho_star: float | None = None
+    if with_phase5:
+        p5_powers = [pt.phase5_joint_power for pt in points]
+        if all(p is not None for p in p5_powers):
+            phase5_rho_star, _ = interpolate_crossing(
+                grid_t, [float(p) for p in p5_powers if p is not None], target=target_power
+            )
+
+    return BracketCurveResult(
+        c_phi=c_phi,
+        points=tuple(points),
+        rho_star=rho_star,
+        rho_star_at_grid_floor=at_floor,
+        monotonic=monotonic,
+        phase5_rho_star=phase5_rho_star,
+        alpha=alpha,
+        target_power=target_power,
+        B=B,
+        config_echo={
+            "m_events": m_events,
+            "n_baseline_per_event": n_baseline_per_event,
+            "T_seconds": T_seconds,
+            "n_eggs": n_eggs,
+            "depth": depth,
+            "n_replicates": n_replicates,
+            "grid": list(grid_t),
+            "with_phase5": with_phase5,
+            "seed": master_seed,
+            "arm": arm,
+        },
+    )
+
+
+def run_c_selection(
+    *,
+    rho_selection: float,
+    c_grid: Sequence[float] = DEFAULT_C_GRID,
+    n_replicates: int = 200,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    alpha_type_i: float = DEFAULT_ALPHA_TYPE_I,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> SelectionResult:
+    """§9.1 pass-2: constrained argmax over c at the selection point.
+
+    One permutation pass per replicate serves **every** c (the level
+    decomposition makes the c-scaled statistic a weighted sum), so the
+    per-c powers are computed on identical draws — a paired comparison,
+    which is what the 2-SE tie rule wants. The Type-I constraint per c
+    is evaluated on the §9.1-specified null source: the seeded
+    synthetic null at the same M-event/window geometry, ρ = 0.
+    """
+    master_seed = int(RNG_SEED if seed is None else seed)
+    c_tuple = tuple(float(c) for c in c_grid)
+
+    power_specs = _curve_specs(
+        master_seed=master_seed,
+        arm=_ARM_SELECTION,
+        grid=[rho_selection],
+        c_phi=1.0,
+        n_replicates=n_replicates,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        B=B,
+        chunk_size=chunk_size,
+        with_phase5=False,
+    )
+    null_specs = _curve_specs(
+        master_seed=master_seed,
+        arm=_ARM_TYPE_I,
+        grid=[0.0],
+        c_phi=1.0,
+        n_replicates=n_replicates,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        B=B,
+        chunk_size=chunk_size,
+        with_phase5=False,
+    )
+
+    # The per-c p-values are recoverable from the level decomposition,
+    # so each replicate is simulated once and scored at every c.
+    def _per_c_rates(specs: Sequence[_ReplicateSpec]) -> dict[float, float]:
+        rejections = dict.fromkeys(c_tuple, 0)
+        for out in _run_replicates_level(specs, n_workers):
+            for c in c_tuple:
+                if out.p_value_at_c(c) < alpha:
+                    rejections[c] += 1
+        return {c: rejections[c] / len(specs) for c in c_tuple}
+
+    power_by_c = _per_c_rates(power_specs)
+    type_i_by_c = _per_c_rates(null_specs)
+
+    selected_c, failure_reason, tie_set = _select_c_with_tie_break(
+        c_grid=c_tuple,
+        type_i_by_c=type_i_by_c,
+        power_at_selection_delta=power_by_c,
+        n_simulations_per_cell=n_replicates,
+        alpha_type_i=alpha_type_i,
+    )
+    return SelectionResult(
+        rho_selection=float(rho_selection),
+        c_grid=c_tuple,
+        power_by_c=power_by_c,
+        type_i_by_c=type_i_by_c,
+        selected_c=selected_c,
+        tie_set=tie_set,
+        selection_failed=selected_c is None,
+        selection_failure_reason=failure_reason,
+        n_replicates=n_replicates,
+        B=B,
+    )
+
+
+def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
+    """One replicate returning the raw level-permutation result."""
+    rep_seq = _replicate_seed_seq(spec)
+    ev_seq, bl_seq, ta_seq, _ = rep_seq.spawn(4)
+    X, _ = _simulate_group(
+        rho=spec.rho,
+        n_windows=spec.m_events,
+        T_seconds=spec.T_seconds,
+        n_eggs=spec.n_eggs,
+        depth=spec.depth,
+        seed_seq=ev_seq,
+        chunk_size=spec.chunk_size,
+        with_triples=False,
+    )
+    Y, _ = _simulate_group(
+        rho=0.0,
+        n_windows=spec.m_events * spec.n_baseline_per_event,
+        T_seconds=spec.T_seconds,
+        n_eggs=spec.n_eggs,
+        depth=spec.depth,
+        seed_seq=bl_seq,
+        chunk_size=spec.chunk_size,
+        with_triples=False,
+    )
+    offsets = _level_offsets(_N_CHANNELS, spec.depth)
+    ta_seed = int(ta_seq.generate_state(1, dtype=np.uint32)[0])
+    return fast_linear_level_permutation_test(X, Y, offsets=offsets, B=spec.B, seed=ta_seed)
+
+
+def _run_replicates_level(
+    specs: Sequence[_ReplicateSpec],
+    n_workers: int,
+) -> list[LevelPermResult]:
+    if n_workers <= 1:
+        return [_run_replicate_level(s) for s in specs]
+    with ProcessPoolExecutor(max_workers=n_workers) as pool:
+        return list(pool.map(_run_replicate_level, specs))
+
+
+def run_threshold_batch(
+    *,
+    rho: float,
+    c_phi: float,
+    n_replicates: int = 200,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    arm: int = _ARM_THRESHOLD,
+) -> ThresholdBatchResult:
+    """§9.2 threshold batch: median set-level MMD² at (ρ, c) + level shares.
+
+    The §7.6 level-share distributions are reported both at ``c_phi``
+    and unscaled (c = 1), per the 2026-07-07 reporting obligation; both
+    derive from the same per-level MMD²s (level n scales by c²ⁿ).
+    """
+    master_seed = int(RNG_SEED if seed is None else seed)
+    specs = _curve_specs(
+        master_seed=master_seed,
+        arm=arm,
+        grid=[rho],
+        c_phi=1.0,
+        n_replicates=n_replicates,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        B=B,
+        chunk_size=chunk_size,
+        with_phase5=False,
+    )
+    level_results = _run_replicates_level(specs, n_workers)
+
+    w_scaled = _c_weights(c_phi, depth)
+    w_unscaled = _c_weights(1.0, depth)
+    mmds = np.asarray([r.statistic_at_c(c_phi) for r in level_results], dtype=np.float64)
+    rejections = sum(1 for r in level_results if r.p_value_at_c(c_phi) < alpha)
+    scaled_rows = np.asarray([r.level_observed * w_scaled for r in level_results], dtype=np.float64)
+    unscaled_rows = np.asarray(
+        [r.level_observed * w_unscaled for r in level_results], dtype=np.float64
+    )
+    q25, q75 = (float(v) for v in np.percentile(mmds, [25.0, 75.0]))
+    return ThresholdBatchResult(
+        rho=float(rho),
+        c_phi=float(c_phi),
+        n_replicates=n_replicates,
+        rejection_rate=rejections / n_replicates,
+        rejection_rate_ci=wilson_ci(rejections, n_replicates),
+        median_mmd=float(np.median(mmds)),
+        mmd_iqr=(q25, q75),
+        median_level_shares_scaled=_median_shares(scaled_rows),
+        median_level_shares_unscaled=_median_shares(unscaled_rows),
+        B=B,
+    )
+
+
+def run_test_c_auc_floor(
+    *,
+    rho: float,
+    c_phi: float,
+    n_replicates: int = 15,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    n_outer_folds: int = 5,
+    n_inner_folds: int = 5,
+    seed: int | None = None,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> TestCFloorResult:
+    """§7.2 Test-C AUC floor: median nested-CV AUC at the §9.2 injection.
+
+    Runs :func:`gcpsig.supervised.test_c.run_test_c` on freshly
+    simulated main-set replicates at ``rho``. Serial (Test C's sklearn
+    internals are memory-heavy at the production geometry); the small
+    default replicate count is a disclosed compromise, reported with
+    the full per-replicate AUC tuple so the spread is auditable.
+    """
+    master_seed = int(RNG_SEED if seed is None else seed)
+    aucs: list[float] = []
+    for rep in range(n_replicates):
+        spec = _ReplicateSpec(
+            master_seed=master_seed,
+            arm=_ARM_TESTC_FLOOR,
+            rho=float(rho),
+            c_phi=float(c_phi),
+            replicate=rep,
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            B=1,
+            chunk_size=chunk_size,
+            with_phase5=False,
+        )
+        rep_seq = _replicate_seed_seq(spec)
+        ev_seq, bl_seq, tc_seq, _ = rep_seq.spawn(4)
+        event_paths = _paths_for_group(
+            rho=float(rho),
+            n_windows=m_events,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            seed_seq=ev_seq,
+            chunk_size=chunk_size,
+        )
+        baseline_paths = _paths_for_group(
+            rho=0.0,
+            n_windows=m_events * n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            seed_seq=bl_seq,
+            chunk_size=chunk_size,
+        )
+        tc_seed = int(tc_seq.generate_state(1, dtype=np.uint32)[0])
+        result = run_test_c(
+            event_paths,
+            baseline_paths,
+            depth=depth,
+            c_phi=c_phi,
+            seed=tc_seed,
+            n_outer_folds=n_outer_folds,
+            n_inner_folds=n_inner_folds,
+        )
+        aucs.append(float(result.full_signature_auc))
+    return TestCFloorResult(
+        rho=float(rho),
+        c_phi=float(c_phi),
+        n_replicates=n_replicates,
+        aucs=tuple(aucs),
+        median_auc=float(np.median(aucs)),
+    )
+
+
+def _paths_for_group(
+    *,
+    rho: float,
+    n_windows: int,
+    T_seconds: int,
+    n_eggs: int,
+    seed_seq: np.random.SeedSequence,
+    chunk_size: int,
+) -> list[npt.NDArray[np.float64]]:
+    """Network-aggregate lead-lag paths, chunk-generated (for Test C)."""
+    paths: list[npt.NDArray[np.float64]] = []
+    n_chunks = math.ceil(n_windows / chunk_size)
+    chunk_seqs = seed_seq.spawn(n_chunks)
+    remaining = n_windows
+    for chunk_index in range(n_chunks):
+        count = min(chunk_size, remaining)
+        trial_sums = _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=rho,
+            n_paths=count,
+            T_seconds=T_seconds,
+            n_eggs_per_window=n_eggs,
+            seed_seq=chunk_seqs[chunk_index],
+        )
+        paths.extend(
+            _synthetic_network_path(trial_sums[:, i, :], T=float(T_seconds)) for i in range(count)
+        )
+        remaining -= count
+    return paths
+
+
+def run_event_set_calibration(
+    *,
+    grid: Sequence[float] | None = None,
+    c_grid: Sequence[float] = DEFAULT_C_GRID,
+    n_replicates_curve: int = 100,
+    n_replicates_selection: int = 200,
+    n_replicates_threshold: int = 200,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    alpha_type_i: float = DEFAULT_ALPHA_TYPE_I,
+    target_power: float = DEFAULT_TARGET_POWER,
+    with_phase5: bool = True,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> EventSetCalibrationResult:
+    r"""Run the §9.1 two-pass event-set calibration (§6.8.7/§9.1/§9.2).
+
+    Pass 1: the bracket power curve at c = 1 (with the Phase-5 arm →
+    the routing table) and its 80%-power crossing ρ\*₍c₌₁₎. Pass 2:
+    the §9.1 selection at ρ\*₍c₌₁₎ (Type-I on the ρ = 0 null at the
+    same geometry). Then the curve is re-measured at the selected c
+    (reused when the selected c is 1.0 — the pass-1 curve *is* that
+    curve), the final ρ\* extracted, and the §9.2 threshold batch run
+    at (ρ\*, selected c). The §6.8.3 gate — set-level power ≥ 0.80 at
+    ρ_w — is evaluated on the final curve.
+    """
+    grid_t = (
+        bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
+        if grid is None
+        else tuple(float(g) for g in grid)
+    )
+    common: dict[str, Any] = {
+        "m_events": m_events,
+        "n_baseline_per_event": n_baseline_per_event,
+        "T_seconds": T_seconds,
+        "n_eggs": n_eggs,
+        "depth": depth,
+        "B": B,
+        "seed": seed,
+        "n_workers": n_workers,
+        "chunk_size": chunk_size,
+    }
+    pass1 = run_bracket_curve(
+        c_phi=1.0,
+        grid=grid_t,
+        n_replicates=n_replicates_curve,
+        alpha=alpha,
+        target_power=target_power,
+        with_phase5=with_phase5,
+        **common,
+    )
+    if pass1.rho_star is None:
+        raise RuntimeError(
+            "pass-1 power curve never reaches target power within the bracket grid; "
+            "selection point undefined (§9.2 deliverable (b) fails — report, do not extrapolate)"
+        )
+    selection = run_c_selection(
+        rho_selection=pass1.rho_star,
+        c_grid=c_grid,
+        n_replicates=n_replicates_selection,
+        alpha=alpha,
+        alpha_type_i=alpha_type_i,
+        **common,
+    )
+    if selection.selected_c is None:
+        raise RuntimeError(f"§9.1 selection failed: {selection.selection_failure_reason}")
+    if abs(selection.selected_c - 1.0) <= 1e-12:
+        final_curve = pass1
+    else:
+        final_curve = run_bracket_curve(
+            c_phi=selection.selected_c,
+            grid=grid_t,
+            n_replicates=n_replicates_curve,
+            alpha=alpha,
+            target_power=target_power,
+            with_phase5=with_phase5,
+            **common,
+        )
+    rho_star_final = final_curve.rho_star
+    threshold: ThresholdBatchResult | None = None
+    if rho_star_final is not None:
+        threshold = run_threshold_batch(
+            rho=rho_star_final,
+            c_phi=selection.selected_c,
+            n_replicates=n_replicates_threshold,
+            alpha=alpha,
+            **common,
+        )
+    rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
+    power_at_rho_w = final_curve.power_at(rho_w)
+    power_at_xi0 = final_curve.power_at(GCP_ANCHOR_XI0)
+    gate: bool | None = None
+    if power_at_rho_w is not None:
+        gate = bool(power_at_rho_w >= target_power and final_curve.monotonic)
+    return EventSetCalibrationResult(
+        pass1_curve=pass1,
+        selection=selection,
+        final_curve=final_curve,
+        rho_star_final=rho_star_final,
+        threshold=threshold,
+        power_at_xi0=power_at_xi0,
+        power_at_rho_w=power_at_rho_w,
+        gate_power_at_rho_w_passed=gate,
+        config_echo={**common, "grid": list(grid_t), "c_grid": list(c_grid)},
+    )

@@ -97,6 +97,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -151,22 +152,35 @@ DEFAULT_ALPHA_TYPE_I: Final[float] = 0.05
 #: Test A rejection threshold used for empirical power and Type-I.
 DEFAULT_ALPHA_REJECTION: Final[float] = 0.05
 
-#: Magnitude at which §9.1 maximises power (ρ under the default
-#: injection). Locked at lock-in via ``configs/registered.yaml``.
+#: Magnitude at which this runner's §9.1 arm maximises power (ρ under the
+#: default injection). **Retired as the production §9.1 selection point**
+#: (amendment 2026-07-10 / §6.8.7): production selection happens at ρ\*
+#: on the §6.8.7 bracket via the event-set engine
+#: (``gcpsig.controls.runners.event_set_calibration``) — ρ = 0.1 sits
+#: ≈ 184× above ρ_w(30, 900 s), where set-level power saturates and the
+#: c-grid cannot separate. Kept for the legacy per-small-set sweep.
 DEFAULT_SELECTION_MAGNITUDE: Final[float] = 0.1
 
 #: Power target for §9.2 threshold crossing and §6.8.3 power-at-target.
 DEFAULT_TARGET_POWER: Final[float] = 0.80
 
-#: Magnitude at which §6.8.3 requires the power criterion.
+#: Magnitude at which this runner evaluates its power criterion — a
+#: **pipeline-functionality gate, not "GCP scale"** (amendment
+#: 2026-07-10 / §6.8.7): the §6.8.3 production criterion is set-level
+#: power ≥ 0.80 at ρ_w on the §6.8.7 bracket, measured by the event-set
+#: engine; this healthy magnitude checks the pipeline detects at all.
 DEFAULT_TARGET_MAGNITUDE: Final[float] = 0.5
 
-#: GCP-scale realistic inter-egg correlation: ρ ≈ 0.067 reproduces a
-#: ≈1/3-σ network-variance effect at N=6 (``docs/phase5_diagnostics.md``).
-#: Power here is *recorded*, not gated — the §6.8.3 analogue of the
-#: Phase-5 realistic-ρ note: at GCP scale per-window margins are sub-σ
-#: and detection rests on aggregation across the event set.
-DEFAULT_REALISTIC_RHO: Final[float] = 0.067
+#: GCP-scale anchor at which power is *recorded* (never gated) by this
+#: runner: ρ_w(N_cal = 30, T\* = 900 s) ≈ 5.4×10⁻⁴, the upper
+#: (window-equivalent) edge of the §6.8.7 bracket [ξ₀, ρ_w]. The retired
+#: value 0.067 (kept as ``gcpsig.controls.anchor.RETIRED_REALISTIC_RHO``)
+#: mis-read the per-*event* Z₀ ≈ 1/3 σ as a per-*second* correlation at
+#: N = 6, omitting the √(T₀/2) time-aggregation (amendment 2026-07-10).
+#: At this honest scale per-window margins are ≈ 0 by construction —
+#: detection is event-set-level, the event-set engine's job; power at
+#: *both* bracket edges with CIs is that engine's §9.2 deliverable (d).
+DEFAULT_REALISTIC_RHO: Final[float] = rho_window_equivalent(30, 900.0)
 
 #: Tolerance for §6.8.3 monotonicity (matches
 #: :meth:`gcpsig.controls.calibration_utils.PowerCurveResult.is_monotonic_increasing`).
@@ -301,9 +315,10 @@ class PowerSweepResult:
     phase5_injection_failure_reason
         Human-readable reason; ``None`` on success.
     power_at_realistic_rho, phase5_power_at_realistic_rho
-        Phase-3 and Phase-5 power at ``realistic_rho`` (GCP-scale
-        ρ ≈ 0.067). Recorded, never gated — the §6.8.3 analogue of the
-        Phase-5 realistic-ρ note.
+        Phase-3 and Phase-5 power at ``realistic_rho`` (the §6.8.7
+        bracket's window-equivalent edge ρ_w(30, 900 s) ≈ 5.4×10⁻⁴;
+        amendment 2026-07-10). Recorded, never gated — per-window power
+        at honest GCP scale is ≈ 0 by construction.
     injection
         Which generator was injected (``"inter_egg_correlation"`` is the
         calibration target; ``"mean_shift"`` the reference arm).
@@ -696,9 +711,11 @@ def run_power_sweep(
             "phase3": power_at_realistic_rho,
             "phase5": phase5_power_at_realistic_rho,
             "note": (
-                "GCP-scale rho ~ 0.067; per-window margins are sub-sigma so this is "
-                "recorded, not gated: detection rests on aggregation across "
-                "the event set (the §6.8.3 analogue of the Phase-5 realistic-rho note)"
+                "GCP scale = the §6.8.7 bracket [xi0, rho_w]; this records power at "
+                "rho_w(30, 900 s) ~ 5.4e-4 (amendment 2026-07-10 — the retired 0.067 "
+                "mis-read the per-event Z0 as a per-second correlation). Per-window "
+                "margins here are ~0 by construction; recorded, not gated: detection "
+                "is event-set-level (gcpsig.controls.runners.event_set_calibration)"
             ),
         },
     }

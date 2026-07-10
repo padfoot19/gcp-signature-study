@@ -236,6 +236,15 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 # as the supervised subpackage.
 "src/gcpsig/controls/runners/power_sweep.py" = ["N803", "N806", "N815"]
 "tests/controls/runners/test_power_sweep.py" = ["N803", "N806", "N815"]
+# Event-set calibration engine (§6.8.7/§9.1/§9.2) implements the same
+# MMD math (X, Y sample sets, K Gram, B permutations, T_seconds, M_b
+# summaries) via sufficient-sums fast paths; same uppercase-math
+# rationale as the mmd/supervised subpackages. The anchor module carries
+# the §6.8.7 symbol T_w (analyzed-window duration).
+"src/gcpsig/controls/anchor.py" = ["N803"]
+"src/gcpsig/controls/runners/event_set_calibration.py" = ["N803", "N806", "N815"]
+"tests/controls/runners/test_event_set_calibration.py" = ["N803", "N806", "N815"]
+"scripts/study1_event_set_calibration.py" = ["N803", "N806"]
 # Phase 5 network module operates on the egg×egg kernel matrix M (and
 # its validated array A, kernel K); §6.7's three summaries are functions
 # of a matrix M. Same uppercase-math rationale as the mmd subpackage.
