@@ -818,3 +818,128 @@ rather than discovered post hoc.
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The calibration build (the
 event-set engine, the power curve, ρ\*, the threshold, the discrimination and level-share arms,
 the constant disposition) follows as a separate commit; no analysis is run on the real archive.
+---
+
+## 2026-07-11 — §5.1 construction: τ_s-scale sub-path expected-signature features (route (c) — resolution of the 2026-07-10 §6.8.3/§9.2 calibration failure)
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Basis: three synthetic measurements at the corrected §6.8.7 anchor, all recorded in
+`docs/phase6_diagnostics.md` (2026-07-10/11) with JSON checkpoints under
+`results/event_set_calibration/` and engine commits 8e9ce61 / e444f7c: (1) the production
+event-set calibration — whole-window Test A flat at α across the entire bracket, ρ\*
+nonexistent; (2) the per-level follow-up — every signature level individually at α, so no
+φ-weighting can rescue the whole-window construction; (3) the sub-path exploration — the
+amended construction reaches set-level power 0.88–0.96 at ρ_w with clean Type-I.
+
+**Sections affected:** §5.1 (the feature construction — the core change); §6.6 item 1 (Phase-4
+features, same construction project-wide); §9.1 (c-grid extended below 1); §6.8 item 4
+(XOR-ablation re-verification + AR loss-quantification arm scheduled); §7.8 (new A5 —
+the disclosed scope trade); §6.3 / §7.2 / §6.8.6 (the 2026-07-10 failure annotations resolved
+to this amendment); Appendix A (τ_s rows; c-grid row). Cascade note:
+`docs/gcp3_exploratory_design_notes.md` (the Study-2 per-bin signature provider — archive-gated,
+not yet built — adopts the same construction at zero re-run cost; the §15 M_b arm is per-second
+already and unaffected).
+
+**The problem (measured).** The 2026-07-10 run showed the locked construction — one truncated
+signature of the whole T-second network path per window — has α-level set-level power at every
+grid point of the §6.8.7 bracket, at every signature level, at every φ-scaling c. Cause: the
+GCP signal lives in the per-second increment law (a (N−1)ρ ≈ 1.6%-at-ρ_w variance inflation),
+but each window contributes **one** draw of window-integrated path functionals whose sampling
+noise is O(1) of their own scale; aggregation happens only across windows. The construction
+discards the within-window √(T/2τ_s) aggregation — the same ≈ 21× factor the retired anchor
+had silently baked into its inflated ρ, which is why every pre-correction calibration looked
+healthy.
+
+**The change (§5.1).** *Original:* "the network path … is cumulatively summed, time-augmented,
+and lead-lag transformed by the same steps 2–4 …, producing a 4-channel path per window …
+and truncated-signature dimension 1364 at L = 5" — one signature per window. *Amended:* the
+window's network z-series is partitioned into m = T/τ_s disjoint τ_s-second sub-windows
+(**headline τ_s\* = 3 s, robustness τ_s = 15 s**; both divide every locked T and every §6.4
+duration perturbation); each sub-window's slice passes through the same steps 2–4 (cumulative
+sum restarted per sub-window); the per-window feature is the **mean truncated signature over
+the m sub-paths** — an m-sample estimate of the τ_s-scale **expected signature**
+(Chevyrev & Oberhauser) of the network increment law, same dimension (1364 at L = 5). The
+whole-window (m = 1) signature is retained as a **descriptive supplementary echo** with no
+confirmatory role. Windows remain the §6.1 permutation units, so the null's validity is
+untouched.
+
+**Why this is the same methodology, done right.** The signature-MMD framework tests the *law
+of a path* via its expected signature; it never specifies *which* path. The locked design
+implicitly chose the whole-window path — an unexamined default, and the one choice in the
+τ_s-hierarchy that discards the data's within-window replication (it is the m = 1 estimate of
+an expected signature). The amendment keeps every named element of the locked methodology —
+truncated signatures via iisignature, linear-kernel sig-MMD with B = 10,000 permutation
+calibration, L ∈ {4, 5, 6} with the L = 5 headline, the Test-B level decomposition, φ-scaling,
+blinding — and changes only the estimated object: the τ_s-scale segment law, whose moment
+vector at τ_s\* = 3 spans all moments to order 5 of three consecutive increments plus lead-lag
+geometry. The GCP's own netvar sufficient statistic is **recovered as the level-2 diagonal
+coordinate** rather than imposed as the statistic; levels 3+ retain the reach beyond netvar
+(measured: the level-4 σ⁴ coordinate detects at 0.98, and separates burst from uniform
+concentration by Jensen — something netvar cannot). Bancel & Nelson's own blocking analysis
+localises the formal result at exactly this scale ("driven by inter-RNG correlations on a
+1-second time scale", 2008 p. 17, `docs/references/bancel_anchor_provenance.md`).
+
+**Measured basis (full production geometry, N_cal = 30, M = 450, 10:1, B = 2,000, n = 50/cell;
+`results/event_set_calibration/subpath_exploration.json`):**
+
+| τ_s | power at ρ_w (c = 1) | (c = 0.5) | level-2 | level-4 | at ξ₀ | Type-I (ρ = 0) |
+|---|---|---|---|---|---|---|
+| 3 | 0.88 (CI 0.76–0.94) | 0.96 | 1.00 | 0.98 | ≈ α | — |
+| 5 | 0.40 | 0.80 | 0.98 | 0.92 | ≈ α | 0.06 |
+| 15 | 0.08 | 0.14 | 0.52 | 0.58 | ≈ α | — |
+| 60 | 0.10 | 0.10 | 0.18 | 0.22 | ≈ α | — |
+
+The level-2 ordering across τ_s tracks the √(T/2τ_s) oracle almost exactly; the odd levels sit
+at α as required for a pure variance effect; ξ₀ (the uniform-field reading) remains
+sub-detection at every τ_s — the §6.8.7 model-dependence disclosure is unchanged by statistic
+efficiency.
+
+**τ_s is fixed by this amendment, not tuning-selected** — no new selection latitude. τ_s\* = 3
+is the smallest scale whose sub-paths carry both lag-1 and lag-2 dependence (three increments;
+the minimal nontrivial temporal geometry) at maximal within-window replication; τ_s = 15 is the
+robustness rung. The §9.1 machinery continues to select only c, now on the extended grid
+{0.25, 0.5, 1.0, 1.5, 2.0, 3.0} (*original:* {1.0, 1.5, 2.0, 3.0}) — under the sub-path
+construction the informative coordinates sit at levels 2/4 and mild down-weighting of the top
+levels measurably recovers pooled power (0.40 → 0.80 at τ_s = 5; 0.88 → 0.96 at τ_s\* = 3).
+
+**What is knowingly given up (§7.8-A5, new).** The linear-kernel headline is blind to
+within-window temporal dependence at lags in (τ_s, T] (the mean sub-path signature tests the
+position-marginalized τ_s-segment law). Coverage of that band: the τ_s = 15 rung; the RBF
+robustness kernel (long-lag dependence inflates the across-window spread of the mean feature —
+a distributional shape the RBF sees and the linear kernel cannot); the exploratory §6.9.6
+spectral comparison. Honesty note: the retired construction covered this band only nominally —
+measured α-level power everywhere at the bracket — so the trade is unusable in-principle
+coverage for measured power at the scale the phenomenon is documented to live at. The §6.8.4
+re-verification adds an **AR(lag ≈ 30 s) loss-quantification arm** reporting the band's
+residual detectability under both constructions.
+
+**Code disposition (build follows as a separate commit):** the engine already carries the
+construction (`_subpath_mean_signature` / `sub_window_tau`, commit e444f7c) — promoted to the
+canonical §5.1 feature function in `gcpsig.paths` so exactly one implementation serves the
+engine, the Phase-4 scan and (later) the Study-2 provider; the driver gains `--tau` /
+`--c-grid`; `power_sweep.DEFAULT_C_GRID` extends below 1; the Phase-4 scan's feature builder
+(`gcpsig.anomaly.scan._signature_for_window` — **built**, but the real-archive scan has never
+run, being archive-gated, so no scores are invalidated) is updated to §6.6 item 1 in the same
+commit; the Study-2 per-bin signature provider spec adopts the construction before its first
+build.
+
+**Consequential calibration run (scheduled; the §9 re-run).** The full §9 sequence re-runs
+through the event-set engine under τ_s\* = 3 at B = 10,000: the bracket power curve (pass 1,
+c = 1), ρ\*, the §9.1 selection over the extended grid, the §9.2 threshold and level-share
+distributions, power at both bracket anchors with CIs, the **Outcome-1/Outcome-8 routing
+re-measurement** (the pending routing-caveat decision's input — deferred to those numbers, not
+pre-committed), the §6.8.6/Test-C floor values (now unblocked), and the §6.8.4 re-verification
+with the AR arm. The 2026-07-10 §9.2-failure annotations in §6.3/§7.2/§6.8.6 resolve to this
+run's outputs.
+
+**Reason.** A confirmatory primary with α-level power at the effect size under investigation
+tests nothing; the 2026-07-10/11 measurements located the cause in the feature construction
+(the m = 1 expected-signature estimate), not in weighting or calibration; and the correction —
+estimating the same Chevyrev–Oberhauser object from the m = T/τ_s replication the data
+actually contains — restores measured power 0.88–0.96 at the corrected anchor while keeping
+every locked methodological element and adding no tuning latitude (τ_s fixed here). Made
+pre-lock, from synthetic measurements only, before any real-archive analysis exists to be
+biased by it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The §9 re-run and the code
+disposition follow as separate commits; no analysis is run on the real archive.
