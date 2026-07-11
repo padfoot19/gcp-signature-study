@@ -393,3 +393,49 @@ class TestLevelPermResultApi:
         # c = 1 → plain sum; c = 2 → 4·1 + 16·2 + 64·3.
         assert res.statistic_at_c(1.0) == pytest.approx(6.0)
         assert res.statistic_at_c(2.0) == pytest.approx(4 + 32 + 192)
+
+
+class TestSubpathMeanSignature:
+    def test_matches_explicit_construction(self) -> None:
+        from gcpsig.controls.runners.event_set_calibration import _subpath_mean_signature
+        from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+
+        net = _RNG.standard_normal(60)
+        tau, depth = 15, 4
+        expected = np.mean(
+            [
+                truncated_signature(
+                    lead_lag(time_augment(cumulative_sum(net[j * tau : (j + 1) * tau]), T=15.0)),
+                    depth,
+                )
+                for j in range(4)
+            ],
+            axis=0,
+        )
+        got = _subpath_mean_signature(net, tau=tau, depth=depth)
+        np.testing.assert_allclose(got, expected, rtol=1e-12)
+
+    def test_rejects_bad_tau(self) -> None:
+        from gcpsig.controls.runners.event_set_calibration import _subpath_mean_signature
+
+        net = _RNG.standard_normal(60)
+        with pytest.raises(ValueError):
+            _subpath_mean_signature(net, tau=1, depth=4)
+        with pytest.raises(ValueError):
+            _subpath_mean_signature(net, tau=7, depth=4)  # does not divide 60
+
+    def test_curve_runs_with_tau_and_is_deterministic(self) -> None:
+        kwargs: dict[str, object] = {
+            "grid": [1e-4, 0.8],
+            "n_replicates": 3,
+            "with_phase5": False,
+            "seed": 21,
+            "sub_window_tau": 15,
+            **_TINY,
+        }
+        a = run_bracket_curve(n_workers=1, **kwargs)  # type: ignore[arg-type]
+        b = run_bracket_curve(n_workers=2, **kwargs)  # type: ignore[arg-type]
+        assert a == b
+        assert a.config_echo["sub_window_tau"] == 15
+        weak, strong = a.points
+        assert strong.test_a_power >= weak.test_a_power

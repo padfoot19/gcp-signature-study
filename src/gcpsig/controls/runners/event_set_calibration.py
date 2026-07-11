@@ -119,7 +119,13 @@ from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
 from gcpsig.network.phase5 import _child_seeds, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.signature import _level_offsets, truncated_signature
-from gcpsig.paths.transforms import z_score
+from gcpsig.paths.transforms import (
+    cumulative_sum,
+    lead_lag,
+    network_average,
+    time_augment,
+    z_score,
+)
 from gcpsig.supervised.test_c import run_test_c
 
 #: Verdict identifier for the event-set calibration (the corrected
@@ -413,6 +419,40 @@ def fast_rbf_permutation_test(
 # ---------------------------------------------------------------------------
 
 
+def _subpath_mean_signature(
+    net_z: npt.NDArray[np.float64],
+    *,
+    tau: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Mean truncated signature over disjoint τ-second sub-paths.
+
+    The route-(c) exploration feature (2026-07-11): the window's feature
+    vector is the m = T/τ sample mean of S^{≤L}(sub-path), each sub-path
+    built by the §5.1 steps — cumulative sum restarted per sub-window →
+    time-augment over the sub-window → lead-lag — on the network
+    z-increment slice. An m-sample estimate of the τ-scale expected
+    signature (Chevyrev & Oberhauser's moment object); the locked
+    whole-window construction is the m = 1 case. Windows remain the
+    permutation/exchangeability units downstream, so the §6.1 null is
+    untouched; the averaging only sharpens each window's feature
+    (per-window noise ∝ 1/√m while the generator-(ii) variance signal is
+    τ-invariant).
+    """
+    T = net_z.shape[0]
+    if tau < 2 or T % tau != 0:
+        raise ValueError(f"sub_window_tau must be ≥ 2 and divide T={T}; got {tau}")
+    m = T // tau
+    total: npt.NDArray[np.float64] | None = None
+    for j in range(m):
+        segment = net_z[j * tau : (j + 1) * tau]
+        path = lead_lag(time_augment(cumulative_sum(segment), T=float(tau)))
+        sig = truncated_signature(path, depth)
+        total = sig if total is None else total + sig
+    assert total is not None
+    return np.asarray(total / m, dtype=np.float64)
+
+
 def _simulate_group(
     *,
     rho: float,
@@ -423,15 +463,18 @@ def _simulate_group(
     seed_seq: np.random.SeedSequence,
     chunk_size: int,
     with_triples: bool,
+    sub_window_tau: int | None = None,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None]:
     """Simulate one group's raw signatures (and optionally M_b triples).
 
     Generator (ii) at ``rho`` (``rho = 0`` is the binomial null), the
     §5.1 network path per window, raw truncated signatures (c = 1).
-    Triples are the Phase-5 M_b summaries per window
-    (:func:`gcpsig.network.statistics.matrix_summary_triple` of the
-    per-second cross-egg correlation matrix), computed from the same
-    trial sums in the same chunk pass.
+    With ``sub_window_tau`` set, the per-window feature is instead the
+    mean τ-scale sub-path signature (:func:`_subpath_mean_signature` —
+    the route-(c) exploration). Triples are the Phase-5 M_b summaries
+    per window (:func:`gcpsig.network.statistics.matrix_summary_triple`
+    of the per-second cross-egg correlation matrix), computed from the
+    same trial sums in the same chunk pass.
     """
     sig_dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
     features = np.empty((n_windows, sig_dim), dtype=np.float64)
@@ -452,8 +495,13 @@ def _simulate_group(
         )
         for i in range(count):
             window_ts = trial_sums[:, i, :]
-            path = _synthetic_network_path(window_ts, T=float(T_seconds))
-            features[row + i] = truncated_signature(path, depth)
+            if sub_window_tau is None:
+                path = _synthetic_network_path(window_ts, T=float(T_seconds))
+                features[row + i] = truncated_signature(path, depth)
+            else:
+                z = z_score(window_ts)
+                net = network_average(z, np.ones_like(z, dtype=bool))
+                features[row + i] = _subpath_mean_signature(net, tau=sub_window_tau, depth=depth)
             if triples is not None:
                 m_b = correlation_matrix(z_score(window_ts).T)
                 triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
@@ -490,6 +538,12 @@ class _ReplicateSpec:
     B: int
     chunk_size: int
     with_phase5: bool
+    #: Route-(c) exploration: mean τ-scale sub-path signatures instead of
+    #: the whole-window signature. ``None`` = the locked construction.
+    #: Deliberately not part of the seeding entropy, so ``None`` runs keep
+    #: their pre-existing seeds and a τ run reuses the same draws (paired
+    #: comparison across τ at equal (arm, ρ, c, replicate)).
+    sub_window_tau: int | None = None
 
 
 def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
@@ -518,6 +572,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         seed_seq=ev_seq,
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
+        sub_window_tau=spec.sub_window_tau,
     )
     Y, bl_triples = _simulate_group(
         rho=0.0,
@@ -528,6 +583,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         seed_seq=bl_seq,
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
+        sub_window_tau=spec.sub_window_tau,
     )
 
     offsets = _level_offsets(_N_CHANNELS, spec.depth)
@@ -764,6 +820,7 @@ def _curve_specs(
     B: int,
     chunk_size: int,
     with_phase5: bool,
+    sub_window_tau: int | None = None,
 ) -> list[_ReplicateSpec]:
     return [
         _ReplicateSpec(
@@ -780,6 +837,7 @@ def _curve_specs(
             B=B,
             chunk_size=chunk_size,
             with_phase5=with_phase5,
+            sub_window_tau=sub_window_tau,
         )
         for rho in grid
         for rep in range(n_replicates)
@@ -864,6 +922,7 @@ def run_bracket_curve(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_CURVE,
+    sub_window_tau: int | None = None,
 ) -> BracketCurveResult:
     """Measure the §6.8.7 set-level power curve over the bracket grid.
 
@@ -895,6 +954,7 @@ def run_bracket_curve(
         B=B,
         chunk_size=chunk_size,
         with_phase5=with_phase5,
+        sub_window_tau=sub_window_tau,
     )
     outcomes = _run_replicates(specs, n_workers)
 
@@ -935,6 +995,7 @@ def run_bracket_curve(
             "with_phase5": with_phase5,
             "seed": master_seed,
             "arm": arm,
+            "sub_window_tau": sub_window_tau,
         },
     )
 
@@ -1046,6 +1107,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
         seed_seq=ev_seq,
         chunk_size=spec.chunk_size,
         with_triples=False,
+        sub_window_tau=spec.sub_window_tau,
     )
     Y, _ = _simulate_group(
         rho=0.0,
@@ -1056,6 +1118,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
         seed_seq=bl_seq,
         chunk_size=spec.chunk_size,
         with_triples=False,
+        sub_window_tau=spec.sub_window_tau,
     )
     offsets = _level_offsets(_N_CHANNELS, spec.depth)
     ta_seed = int(ta_seq.generate_state(1, dtype=np.uint32)[0])
