@@ -391,3 +391,183 @@ effect-size threshold on `MeanShiftGenerator` (generator (i)); amendment item 4
 re-targets both to generator (ii) at the GCP-scale effect (ρ ≈ 1/3 σ). That is a
 pre-registration-conformance fix to the Phase 3/6 calibration runner, out of
 scope for this Phase-5 chunk and logged here so it is not lost.
+
+## 2026-07-10 — §6.8.7 event-set calibration: production run at the corrected anchor
+
+The first production run of the event-set calibration engine
+(`gcpsig.controls.runners.event_set_calibration`, commit 8e9ce61; the Stage-B
+build of the 2026-07-10 anchor amendment). All synthetic; no real-archive data.
+Config: M = 450 events × T = 900 s centred windows, 10 matched baselines per
+event, N_cal = 30 eggs, depth 5, c = 1, B = 10,000, α = 0.05, seed = RNG_SEED,
+100 replicates per grid point (200 for the floor batch); 4 workers,
+wall = 8.9 h (curve) + 1.7 h (Phase-5 floor). Checkpoints:
+`results/event_set_calibration/*.json` (gitignored; values transcribed here).
+
+### The §6.8.7 bracket power curve (pass 1, c = 1) — Test A and Phase 5 on the same draws
+
+| ρ | Test-A power (95% CI) | median set-MMD² | P5-joint power | median P5 MMD² | routing both/A-only/P5-only/neither |
+|---|---|---|---|---|---|
+| 1.420e-05 | 0.05 (0.022, 0.112) | −1.08e+12 | 0.05 | −1.30e-04 | 0/5/5/90 |
+| 2.569e-05 | 0.03 (0.010, 0.085) | −1.00e+12 | 0.05 | −2.08e-04 | 0/3/5/92 |
+| **4.260e-05 (ξ₀)** | **0.03 (0.010, 0.085)** | −6.42e+11 | 0.04 | −2.20e-04 | 1/2/3/94 |
+| 4.647e-05 | 0.03 (0.010, 0.085) | −1.17e+12 | 0.03 | −1.91e-04 | 0/3/3/94 |
+| 8.407e-05 | 0.01 (0.002, 0.054) | −1.08e+12 | 0.10 | 1.84e-04 | 0/1/10/89 |
+| 1.521e-04 | 0.07 (0.034, 0.137) | −1.13e+12 | 0.23 | 5.61e-04 | 3/4/20/73 |
+| 2.751e-04 | 0.05 (0.022, 0.112) | −1.20e+12 | 0.76 | 2.24e-03 | 5/0/71/24 |
+| 4.977e-04 | 0.07 (0.034, 0.137) | −1.18e+12 | 1.00 | 8.48e-03 | 7/0/93/0 |
+| **5.429e-04 (ρ_w)** | **0.04 (0.016, 0.098)** | −1.44e+12 | **1.00** | 9.79e-03 | **4/0/96/0** |
+| 9.004e-04 | 0.07 (0.034, 0.137) | −1.26e+12 | 1.00 | 2.69e-02 | 7/0/93/0 |
+| 1.629e-03 | 0.06 (0.028, 0.125) | −7.24e+11 | 1.00 | 8.38e-02 | 6/0/94/0 |
+
+### Verdicts and measured values
+
+- **§6.8.3 gate (set-level power ≥ 0.80 at ρ_w): FAIL.** Test-A power at ρ_w is
+  0.04 (CI 0.016–0.098) — indistinguishable from the Type-I level — and the
+  whole curve is flat at ≈ α across the bracket, including its 3ρ_w top.
+  Power at ξ₀: 0.03 (CI 0.010–0.085) — recorded per §6.8.7.
+- **§9.2 deliverable (b): ρ\* does not exist within the bracket** (never
+  extrapolated). Consequently the §9.1 c-selection, the §9.2 clean-rejection
+  threshold, the §6.8.6 gate floor (S1) and the §7.2 Test-C AUC floor are
+  **undefined at the corrected anchor** — a recorded calibration failure per
+  §10 ("blocks the tests that consume it"); the resolution is a pending
+  amendment decision, not a silent workaround.
+- **Why Test A is blind here (measured, not assumed):** at c = 1 the set-level
+  MMD² is dominated by level-5 signature noise — the median total is *negative*
+  (≈ −1e12) at every grid point, so the §7.6 level shares **degenerate**
+  (all-zero by the Test-B nonpositive-total convention) across the bracket.
+  The locked c-grid {1.0, 1.5, 2.0, 3.0} can only *up-weight* the high levels
+  further; no grid member down-weights them. (A per-level power measurement at
+  the anchors — is the level-2 block alone informative? — is the follow-up
+  arm; appended below when complete.)
+- **Phase 5 (M_b joint) detects at bracket scale:** power crosses 0.80 at
+  **ρ\*_P5 ≈ 3.04e-04** (log-interpolated; measured power there 0.885,
+  CI 0.833–0.922, n = 200), saturating at 1.00 from ≈ 5e-04. The **§6.7/§7.2
+  Phase-5 joint-RBF floor = 3.166e-03** (median set-level joint-RBF MMD² at
+  ρ\*_P5) — the S2 value, provisional pre-lock. Per-summary powers at ρ\*_P5:
+  **off-diagonal mean 0.985, spectral radius 0.04, participation ratio 0.045**
+  — at honest scale the detection is carried entirely by the off-diagonal
+  mean; the spectral coordinates are MP-noise-blind at per-window T = 900
+  (consistent with the §15 q = N/T analysis and the 2026-06-25 flat-SNR
+  ρ√T picture).
+- **O1/O8 routing at honest scale (the flagged finding):** in the detectable
+  region (ρ ≥ 2.75e-04) **71–96% of true generator-(ii) replicates produce the
+  Outcome-8 pattern** (Test-A null ∧ Phase-5 reject); at ρ_w it is 96/100, with
+  0 Test-A-only and 4 both. There is **no regime in the bracket where routing
+  to Outcome 1 is reliable**: genuinely aggregate-visible correlation at
+  GCP scale is read by the locked protocol as Outcome 8. Material leakage →
+  the routing-caveat amendment is now a live follow-up decision (per the
+  Stage-B scoping: reported, not pre-committed).
+
+### Pending decisions this run queues (owner: protocol)
+
+1. **§6.8.3/§9.2 calibration failure at the corrected anchor** — candidate
+   routes: extend the φ-grid below 1 (level-down-weighting), promote a
+   level-targeted statistic, re-scope Test A's confirmatory role at honest
+   scale, or accept-and-disclose (§6.8.7's model-dependence disclosure already
+   scopes the null). Requires an amendment; blocked on the per-level power
+   follow-up below.
+2. **O1/O8 routing caveat** — §7.4's O1-vs-O8 split keys on the Test-A verdict,
+   which this run shows is ≈ α-level noise at bracket scale.
+
+### Per-level power follow-up (2026-07-11) — the c-grid is not the problem
+
+Per-level set-level Test-A power (each level's own linear-MMD² permutation p at
+α = 0.05; same geometry/engine, ARM_SLOT 7; ρ_w n = 200, ξ₀ n = 100;
+`results/event_set_calibration/per_level_power.json`):
+
+| ρ | L1 | L2 | L3 | L4 | L5 |
+|---|---|---|---|---|---|
+| ρ_w = 5.429e-04 | 0.060 | 0.070 | 0.060 | 0.055 | 0.045 |
+| ξ₀ = 4.260e-05 | 0.020 | 0.060 | 0.050 | 0.050 | 0.040 |
+
+Median per-level p ≈ 0.44–0.57 everywhere (uniform-ish). **Every level
+individually — including level 2, where the (N−1)ρ variance signal lives — is
+at Type-I level.** A φ-weighted sum of individually powerless levels is
+powerless at every c, so **no φ-grid (including c < 1) rescues Test A at
+bracket scale: the signature-MMD on the network-aggregate path is structurally
+underpowered at honest GCP scale at this geometry**, not mis-weighted.
+
+Why (the measured picture, consistent with the arithmetic): the level-2
+signature features are *window-integrated* quadratic path functionals — each
+window contributes one draw whose sampling noise is path-level, so the
+set-level aggregation is only √(windows)-fold: per-feature z ≈
+(N−1)ρ_w · √(n_eff ≈ 409) ≈ 0.3σ. The netvar-equivalent budget
+Z_agg ≈ ρ(N−1)√(T_w/2)·√M ≈ 7σ is attainable only by a statistic that keeps
+the *within-window* per-second degrees of freedom (the GCP's own χ²/netvar
+does; Phase 5's off-diagonal mean does — per-window SNR ∝ ρ√(T·pairs) — which
+is exactly why it detects at ρ\*_P5 while Test A cannot). The signature-MMD
+discards the √(T_w/2) ≈ 21× within-window aggregation factor — **the same
+factor the retired anchor had silently baked into its inflated ρ, which is why
+every pre-correction calibration looked healthy.**
+
+Decision-1 fork, resolved by measurement: **not c-grid-fixable** → the
+resolution amendment chooses among (a) accept-and-disclose (Test A confirmatory
+only for effects far above the bracket; §6.8.7's disclosure + a scope note;
+Phase 5 is the powered instrument at honest scale, floor measured), (b) §10
+demotion of the tests consuming the failed §9.2 calibration with outcome
+routing re-derived around Phase 5, (c) a primary-statistic redesign that
+retains per-second sufficiency (protocol surgery; pre-lock but major). Owner:
+protocol (user decision), with (1) and (2) of the pending-decisions list above.
+
+### Route-(c) exploration (2026-07-11) — τ-scale sub-path expected-signature Test A
+
+The user chose route (c): a primary-statistic redesign giving the signature
+method honest-scale power. Candidate measured: per window, the **mean truncated
+signature over m = T/τ disjoint τ-second sub-paths** (each built by the same
+§5.1 steps; an m-sample estimate of the Chevyrev–Oberhauser expected signature
+of the τ-scale network path law — the locked whole-window construction is the
+m = 1 case; windows remain the §6.1 permutation units, so the null is
+untouched). Oracle: per-window SNR ≈ (N−1)ρ·√(T/2τ); the netvar statistic is
+recovered as the τ→small level-2 diagonal. Engine: `_subpath_mean_signature` +
+`sub_window_tau` (commit e444f7c); sweep:
+`scripts/study1_subpath_signature_exploration.py` (ARM_SLOT 8, B = 2,000,
+n = 50/cell, full production geometry, c ∈ {0.25, 0.5, 1.0} + per-level
+powers from one permutation pass;
+`results/event_set_calibration/subpath_exploration.json`).
+
+| τ | ρ | total power c=1 (95% CI) | c=0.5 | per-level power L1..L5 |
+|---|---|---|---|---|
+| 3 | ξ₀ | 0.10 (0.04–0.21) | 0.08 | 0.02, 0.04, 0.08, 0.06, 0.06 |
+| **3** | **ρ_w** | **0.88 (0.76–0.94)** | **0.96** | 0.06, **1.00**, 0.14, **0.98**, 0.14 |
+| 5 | ξ₀ | 0.04 | 0.02 | 0.00, 0.06, 0.02, 0.08, 0.04 |
+| 5 | ρ_w | 0.40 | **0.80** | 0.02, **0.98**, 0.06, **0.92**, 0.08 |
+| 15 | ξ₀ | 0.10 | 0.14 | 0.02, 0.08, 0.08, 0.06, 0.10 |
+| 15 | ρ_w | 0.08 | 0.14 | 0.04, 0.52, 0.04, 0.58, 0.08 |
+| 60 | ξ₀ | 0.04 | 0.04 | 0.02, 0.02, 0.02, 0.04, 0.04 |
+| 60 | ρ_w | 0.10 | 0.10 | 0.06, 0.18, 0.08, 0.22, 0.10 |
+| 5 | 0 (Type-I) | 0.06 | 0.06 | 0.08, 0.06, 0.08, 0.06, 0.06 |
+
+**Findings.**
+
+1. **The redesign restores honest-scale power: at τ = 3 s, set-level Test A
+   detects generator (ii) at ρ_w with power 0.88 (c = 1) / 0.96 (c = 0.5)** —
+   against 0.04 for the locked whole-window construction on the same geometry.
+   Type-I is clean (0.06 ≈ α at n = 50).
+2. **The mechanism is confirmed coordinate-by-coordinate:** detection is
+   carried by level 2 (power 1.00 at τ = 3 — the σ² image of the variance
+   signal) and level 4 (0.98 — the σ⁴ image); the odd levels sit at α as the
+   theory requires for a pure variance effect. The measured level-2 power
+   ordering across τ (1.00 / 0.98 / 0.52 / 0.18) tracks the oracle
+   √(T/2τ) prediction (3.9σ / 3.0σ / 1.7σ / 0.9σ) almost exactly.
+3. **The pooled statistic pays a real but modest dilution tax** from the
+   non-signal levels: mild level-down-weighting recovers it (τ = 5:
+   0.40 → 0.80 between c = 1 and c = 0.5). Under the redesign the §9.1 c-grid
+   must therefore extend **below 1** — the responsiveness the selection
+   machinery was built for, now on ground where it can matter.
+4. **ξ₀ (the uniform-field reading) remains sub-detection at every τ** —
+   consistent with the §6.8.7 budget (~0.6σ) and disclosure; the redesign
+   changes the *statistic's efficiency*, not the field-reading scope
+   limitation.
+5. **Disclosed trade-off for the amendment:** τ-scale features cannot see
+   within-window temporal structure at lags > τ (folded into the
+   across-sub-window variation the mean averages away). Mitigations: a
+   multi-τ robustness report (the multi-T pattern), and the §6.8.4
+   XOR-ablation temporal-correlation arm must be re-verified under the new
+   construction at build time.
+
+**Recommendation (pending user confirm):** amend the primary construction to
+τ\* = 3 s sub-path expected-signature features (headline), τ = 15 s as the
+robustness echo, c-grid extended below 1, all §9 calibrations re-run through
+the existing event-set machinery at B = 10,000 (power curve, ρ\*, §9.2
+threshold, §9.1 selection, O1/O8 routing re-measurement, S1/Test-C floor
+unblock). Drafting is gated on user review of these numbers.
