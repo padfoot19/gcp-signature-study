@@ -118,14 +118,9 @@ from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
 from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
 from gcpsig.network.phase5 import _child_seeds, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.signature import _level_offsets, truncated_signature
-from gcpsig.paths.transforms import (
-    cumulative_sum,
-    lead_lag,
-    network_average,
-    time_augment,
-    z_score,
-)
+from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_c import run_test_c
 
 #: Verdict identifier for the event-set calibration (the corrected
@@ -419,40 +414,6 @@ def fast_rbf_permutation_test(
 # ---------------------------------------------------------------------------
 
 
-def _subpath_mean_signature(
-    net_z: npt.NDArray[np.float64],
-    *,
-    tau: int,
-    depth: int,
-) -> npt.NDArray[np.float64]:
-    """Mean truncated signature over disjoint τ-second sub-paths.
-
-    The route-(c) exploration feature (2026-07-11): the window's feature
-    vector is the m = T/τ sample mean of S^{≤L}(sub-path), each sub-path
-    built by the §5.1 steps — cumulative sum restarted per sub-window →
-    time-augment over the sub-window → lead-lag — on the network
-    z-increment slice. An m-sample estimate of the τ-scale expected
-    signature (Chevyrev & Oberhauser's moment object); the locked
-    whole-window construction is the m = 1 case. Windows remain the
-    permutation/exchangeability units downstream, so the §6.1 null is
-    untouched; the averaging only sharpens each window's feature
-    (per-window noise ∝ 1/√m while the generator-(ii) variance signal is
-    τ-invariant).
-    """
-    T = net_z.shape[0]
-    if tau < 2 or T % tau != 0:
-        raise ValueError(f"sub_window_tau must be ≥ 2 and divide T={T}; got {tau}")
-    m = T // tau
-    total: npt.NDArray[np.float64] | None = None
-    for j in range(m):
-        segment = net_z[j * tau : (j + 1) * tau]
-        path = lead_lag(time_augment(cumulative_sum(segment), T=float(tau)))
-        sig = truncated_signature(path, depth)
-        total = sig if total is None else total + sig
-    assert total is not None
-    return np.asarray(total / m, dtype=np.float64)
-
-
 def _simulate_group(
     *,
     rho: float,
@@ -470,8 +431,9 @@ def _simulate_group(
     Generator (ii) at ``rho`` (``rho = 0`` is the binomial null), the
     §5.1 network path per window, raw truncated signatures (c = 1).
     With ``sub_window_tau`` set, the per-window feature is instead the
-    mean τ-scale sub-path signature (:func:`_subpath_mean_signature` —
-    the route-(c) exploration). Triples are the Phase-5 M_b summaries
+    §5.1 sub-path expected signature
+    (:func:`gcpsig.paths.features.subpath_expected_signature`;
+    amendment 2026-07-11). Triples are the Phase-5 M_b summaries
     per window (:func:`gcpsig.network.statistics.matrix_summary_triple`
     of the per-second cross-egg correlation matrix), computed from the
     same trial sums in the same chunk pass.
@@ -501,7 +463,7 @@ def _simulate_group(
             else:
                 z = z_score(window_ts)
                 net = network_average(z, np.ones_like(z, dtype=bool))
-                features[row + i] = _subpath_mean_signature(net, tau=sub_window_tau, depth=depth)
+                features[row + i] = subpath_expected_signature(net, tau=sub_window_tau, depth=depth)
             if triples is not None:
                 m_b = correlation_matrix(z_score(window_ts).T)
                 triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
@@ -1016,6 +978,7 @@ def run_c_selection(
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
+    sub_window_tau: int | None = None,
 ) -> SelectionResult:
     """§9.1 pass-2: constrained argmax over c at the selection point.
 
@@ -1043,6 +1006,7 @@ def run_c_selection(
         B=B,
         chunk_size=chunk_size,
         with_phase5=False,
+        sub_window_tau=sub_window_tau,
     )
     null_specs = _curve_specs(
         master_seed=master_seed,
@@ -1058,6 +1022,7 @@ def run_c_selection(
         B=B,
         chunk_size=chunk_size,
         with_phase5=False,
+        sub_window_tau=sub_window_tau,
     )
 
     # The per-c p-values are recoverable from the level decomposition,
@@ -1151,6 +1116,7 @@ def run_threshold_batch(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_THRESHOLD,
+    sub_window_tau: int | None = None,
 ) -> ThresholdBatchResult:
     """§9.2 threshold batch: median set-level MMD² at (ρ, c) + level shares.
 
@@ -1173,6 +1139,7 @@ def run_threshold_batch(
         B=B,
         chunk_size=chunk_size,
         with_phase5=False,
+        sub_window_tau=sub_window_tau,
     )
     level_results = _run_replicates_level(specs, n_workers)
 
@@ -1329,6 +1296,7 @@ def run_event_set_calibration(
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
+    sub_window_tau: int | None = None,
 ) -> EventSetCalibrationResult:
     r"""Run the §9.1 two-pass event-set calibration (§6.8.7/§9.1/§9.2).
 
@@ -1356,6 +1324,7 @@ def run_event_set_calibration(
         "seed": seed,
         "n_workers": n_workers,
         "chunk_size": chunk_size,
+        "sub_window_tau": sub_window_tau,
     }
     pass1 = run_bracket_curve(
         c_phi=1.0,

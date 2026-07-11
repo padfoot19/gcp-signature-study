@@ -461,3 +461,18 @@ class TestWithDurationScale:
         )
         with pytest.raises(ValueError, match="parquet-backed"):
             w.with_duration_scale(0.5)
+
+
+class TestNetworkZSeries:
+    """§5.1 steps 1-2 exposed for the sub-path feature map (2026-07-11)."""
+
+    def test_network_path_built_from_z_series(self, null_archive_dir: Path) -> None:
+        import numpy as np
+
+        from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, 6, 0, tzinfo=timezone.utc), 60)
+        net = w.network_z_series()
+        assert net.shape == (60,)
+        rebuilt = lead_lag(time_augment(cumulative_sum(net), T=float(w.duration_seconds)))
+        np.testing.assert_allclose(rebuilt, w.network_path(), rtol=0.0, atol=0.0)

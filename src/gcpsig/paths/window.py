@@ -78,6 +78,19 @@ class Window:
     valid_mask: npt.NDArray[np.bool_]
     parquet_dir: Path | None = None
 
+    def network_z_series(self) -> npt.NDArray[np.float64]:
+        """Masked network-average z-series (§5.1 steps 1-2).
+
+        The pre-signature front half of the §5.1 pipeline: z-score with
+        NaN→0 imputation, then network-average using the pre-imputation
+        measurement count. The §5.1 sub-path expected-signature feature
+        map (:func:`gcpsig.paths.features.subpath_expected_signature`,
+        amendment 2026-07-11) consumes this series; :meth:`network_path`
+        builds the whole-window path from the same series.
+        """
+        z = z_score(self.trial_sums)
+        return network_average(z, self.valid_mask)
+
     def network_path(self) -> npt.NDArray[np.float64]:
         """Construct the network path used by Phases 3 and 4.
 
@@ -96,8 +109,7 @@ class Window:
             The lead-lag path with columns
             ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
-        z = z_score(self.trial_sums)
-        net = network_average(z, self.valid_mask)
+        net = self.network_z_series()
         cumsum = cumulative_sum(net)
         augmented = time_augment(cumsum, T=float(self.duration_seconds))
         return lead_lag(augmented)

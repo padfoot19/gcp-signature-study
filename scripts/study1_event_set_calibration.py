@@ -65,6 +65,8 @@ from gcpsig.controls.runners.event_set_calibration import (
     run_test_c_auc_floor,
     run_threshold_batch,
 )
+from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 
 
 def _jsonable(obj: Any) -> Any:
@@ -91,6 +93,8 @@ def _write(path: Path, payload: Any, *, stage: str, t0: float, args: argparse.Na
             "n_baseline_per_event": args.n_baseline,
             "n_eggs": args.n_eggs,
             "T_seconds": args.t_seconds,
+            "sub_window_tau": args.sub_window_tau,
+            "c_grid": list(args.c_grid_values),
         },
         "result": _jsonable(payload),
     }
@@ -112,6 +116,7 @@ def _common(args: argparse.Namespace) -> dict[str, Any]:
         "B": args.b,
         "seed": args.seed,
         "n_workers": args.workers,
+        "sub_window_tau": args.sub_window_tau,
     }
 
 
@@ -154,6 +159,7 @@ def _stage_selection(args: argparse.Namespace, out: Path, curve_path: Path) -> P
     t0 = time.time()
     result = run_c_selection(
         rho_selection=float(rho_sel),
+        c_grid=args.c_grid_values,
         n_replicates=args.n_replicates_selection,
         **_common(args),
     )
@@ -225,6 +231,11 @@ def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, s
     c_sel = _read(sel)["result"]["selected_c"]
     if rho_star is None or c_sel is None:
         sys.exit("testc-floor stage needs final rho* and a selected c")
+    if args.sub_window_tau is not None:
+        sys.exit(
+            "testc-floor under the §5.1 sub-path construction lands with the "
+            "test_c features entry (follow-up commit); run it once that is in."
+        )
     t0 = time.time()
     result = run_test_c_auc_floor(
         rho=float(rho_star),
@@ -269,7 +280,22 @@ def main() -> None:
     parser.add_argument("--n-replicates-selection", type=int, default=200)
     parser.add_argument("--n-replicates-threshold", type=int, default=200)
     parser.add_argument("--n-replicates-testc", type=int, default=15)
+    parser.add_argument(
+        "--tau",
+        type=int,
+        default=SUBPATH_TAU_HEADLINE,
+        help="§5.1 sub-path scale τ_s in seconds (amendment 2026-07-11); "
+        "0 runs the retired whole-window construction (supplementary echo).",
+    )
+    parser.add_argument(
+        "--c-grid",
+        type=str,
+        default=",".join(str(c) for c in DEFAULT_C_GRID),
+        help="§9.1 φ-scaling selection grid, comma-separated.",
+    )
     args = parser.parse_args()
+    args.sub_window_tau = None if args.tau == 0 else args.tau
+    args.c_grid_values = tuple(float(c) for c in args.c_grid.split(","))
     out = args.out_dir
 
     print(

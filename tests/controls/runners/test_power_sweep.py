@@ -464,6 +464,6 @@ class TestPreRegDefaults:
     def test_grids_match_pre_registration(self) -> None:
         # Pre-reg §9.1 / §6.8.3: locked grids. The magnitude grid is
         # inter-egg ρ under the default generator (ii) (amendment item 4).
-        assert DEFAULT_C_GRID == (1.0, 1.5, 2.0, 3.0)
+        assert DEFAULT_C_GRID == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
         assert DEFAULT_MAGNITUDE_GRID == (0.05, 0.1, 0.2, 0.35, 0.5)
         assert DEFAULT_INJECTION == "inter_egg_correlation"

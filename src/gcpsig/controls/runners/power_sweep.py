@@ -137,8 +137,11 @@ CONTROL_ID: Final[str] = "§9.1+§9.2+§6.8.3"
 #: Default injection generator — generator (ii) per amendment item 4.
 DEFAULT_INJECTION: Final[Injection] = "inter_egg_correlation"
 
-#: φ-scaling grid per ``docs/pre_registration.md`` §9.1.
-DEFAULT_C_GRID: Final[tuple[float, ...]] = (1.0, 1.5, 2.0, 3.0)
+#: φ-scaling grid per ``docs/pre_registration.md`` §9.1 (extended below 1
+#: by the 2026-07-11 §5.1 amendment: under the sub-path construction the
+#: informative coordinates sit at levels 2/4 and mild down-weighting of
+#: the top levels measurably recovers pooled power).
+DEFAULT_C_GRID: Final[tuple[float, ...]] = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
 
 #: Synthetic-injection magnitude grid per ``docs/pre_registration.md``
 #: §6.8.3. Under the default injection these are inter-egg correlation

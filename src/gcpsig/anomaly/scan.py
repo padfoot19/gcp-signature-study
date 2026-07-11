@@ -96,7 +96,7 @@ from gcpsig.anomaly._holdout_cache import (
 from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
 from gcpsig.config import RNG_SEED
-from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
 from gcpsig.paths.window import build_window
 
 __all__ = [
@@ -476,7 +476,14 @@ def _signature_for_window(
     t_start: datetime,
     window_seconds: int,
 ) -> npt.NDArray[np.float64] | None:
-    """Build the truncated network-path signature for a single window.
+    """Build the §5.1 sub-path expected-signature feature for one window.
+
+    Per §6.6 item 1 (amendment 2026-07-11): the mean truncated
+    signature at depth 5 over τ_s* = 3 s sub-paths of the window's
+    network z-series — the same feature construction as the supervised
+    tests, keeping one path-feature definition project-wide. The
+    real-archive scan has never run (archive-gated), so no scores
+    predate this construction.
 
     Returns ``None`` for windows with zero active eggs (no surviving
     non-null measurement anywhere in the window). The scan loop treats
@@ -487,13 +494,14 @@ def _signature_for_window(
     Notes
     -----
     Reuses :func:`gcpsig.paths.window.build_window` —
-    :meth:`Window.network_path` — :func:`truncated_signature`
-    end-to-end; the scan does not reimplement any of these. If Phase 2
-    changes how a network path is constructed, the scan inherits the
-    change.
+    :meth:`Window.network_z_series` —
+    :func:`gcpsig.paths.features.subpath_expected_signature`
+    end-to-end; the scan does not reimplement any of these. If §5.1
+    changes the feature construction, the scan inherits the change.
     """
     window = build_window(archive_path, t_start, window_seconds)
     if len(window.egg_ids) == 0:
         return None
-    path = window.network_path()
-    return truncated_signature(path, depth=_SCAN_SIGNATURE_DEPTH)
+    return subpath_expected_signature(
+        window.network_z_series(), tau=SUBPATH_TAU_HEADLINE, depth=_SCAN_SIGNATURE_DEPTH
+    )

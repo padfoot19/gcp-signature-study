@@ -1,0 +1,108 @@
+r"""§5.1 per-window feature map: τ_s-scale sub-path expected signatures.
+
+Implements the amended §5.1 feature construction
+(``docs/pre_registration.md``, amendment 2026-07-11): the per-window
+feature vector is the **mean truncated signature over m = ⌊T/τ_s⌋
+disjoint τ_s-second sub-paths** of the window's network z-series — an
+m-sample estimate of the τ_s-scale *expected signature* (Chevyrev &
+Oberhauser) of the network increment law. Each sub-path is built by the
+same §5.1 steps 2–4: cumulative sum **restarted per sub-window**, time
+augmentation over the sub-window, lead-lag. The pre-amendment
+whole-window construction is the m = 1 case (retained by §5.1 only as a
+descriptive supplementary echo).
+
+This module is the **single canonical implementation**: the §9
+event-set calibration engine
+(``gcpsig.controls.runners.event_set_calibration``), the Phase-4
+anomaly scan (``gcpsig.anomaly.scan``, per §6.6 item 1) and — at its
+first build — the Study-2 per-bin signature provider all import it, so
+the project carries exactly one §5.1 feature definition.
+
+Why this construction (measured, not assumed): at the corrected §6.8.7
+anchor the whole-window signature has α-level set-level power at every
+level and every φ-scaling c — each window is one draw of
+window-integrated functionals, discarding the within-window √(T/2τ_s)
+aggregation — while the τ_s\\* = 3 s construction reaches set-level
+power 0.88–0.96 at ρ_w with detection carried by levels 2 and 4
+(the σ² and σ⁴ images of the variance signal) and clean Type-I.
+See ``docs/phase6_diagnostics.md`` 2026-07-10/11.
+
+References
+----------
+- ``docs/pre_registration.md`` §5.1, §6.6 (amendment 2026-07-11);
+  §7.8-A5 (the disclosed lag-band scope).
+- Chevyrev & Oberhauser (2022), "Signature Moments to Characterize
+  Laws of Stochastic Processes", JMLR 23 (the expected signature as
+  the moment sequence of a path law).
+- Morrill et al. (2021) — lead-lag augmentation.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+
+#: §5.1 headline sub-path scale τ_s\* (seconds). Fixed by the 2026-07-11
+#: amendment, not tuning-selected: the smallest scale whose sub-paths
+#: carry both lag-1 and lag-2 dependence (three increments — minimal
+#: nontrivial temporal geometry) at maximal within-window replication.
+SUBPATH_TAU_HEADLINE: Final[int] = 3
+
+#: §5.1 robustness sub-path scale (seconds).
+SUBPATH_TAU_ROBUSTNESS: Final[int] = 15
+
+
+def subpath_expected_signature(
+    net_z: npt.NDArray[np.float64],
+    *,
+    tau: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Mean truncated signature over disjoint ``tau``-second sub-paths.
+
+    Parameters
+    ----------
+    net_z
+        The window's network z-increment series, shape ``(T,)`` — the
+        §5.1 steps-1–2 output (:meth:`gcpsig.paths.window.Window.network_z_series`
+        for real windows).
+    tau
+        Sub-path scale τ_s in seconds. Must be ≥ 2 (a 1-second slice is
+        not a path) and ≤ ``T``. Per §5.1, when ``tau`` does not divide
+        ``T`` the trailing ``T mod tau`` seconds are dropped (never
+        arising on the locked §5.3 grid or the §6.4 duration
+        perturbations, all multiples of 15 s).
+    depth
+        Truncation depth ``L`` (locked set {4, 5, 6}; validated by
+        :func:`gcpsig.paths.signature.truncated_signature`).
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(Σ_{n=1}^{L} 4ⁿ,)``
+        The mean sub-path signature — same dimension as the
+        whole-window signature (1364 at L = 5).
+
+    Raises
+    ------
+    ValueError
+        If ``tau < 2`` or no complete sub-window fits (``tau > T``).
+    """
+    n_seconds = int(net_z.shape[0])
+    if tau < 2:
+        raise ValueError(f"tau must be ≥ 2 (a 1-second slice is not a path); got {tau}")
+    m = n_seconds // tau
+    if m < 1:
+        raise ValueError(f"no complete sub-window fits: tau={tau} > T={n_seconds}")
+    total: npt.NDArray[np.float64] | None = None
+    for j in range(m):
+        segment = net_z[j * tau : (j + 1) * tau]
+        path = lead_lag(time_augment(cumulative_sum(segment), T=float(tau)))
+        sig = truncated_signature(path, depth)
+        total = sig if total is None else total + sig
+    assert total is not None
+    return np.asarray(total / m, dtype=np.float64)
