@@ -443,3 +443,50 @@ class TestMmdIndependence:
                     f"test_c.py imports from {module}; the pre-reg keeps Test C "
                     f"independent of the MMD harness"
                 )
+
+
+class TestFeaturesEntryEquivalence:
+    """run_test_c_on_features == run_test_c on the same underlying data.
+
+    The features entry (amendment 2026-07-11) applies the c^n level
+    weighting to raw stacked signatures; on whole-window signatures this
+    must reproduce the paths API exactly (same seed → same folds → the
+    identical AUC floats).
+    """
+
+    def test_matches_paths_api_exactly(self) -> None:
+        import numpy as np
+
+        from gcpsig.paths.signature import truncated_signature
+        from gcpsig.supervised.test_c import run_test_c, run_test_c_on_features
+
+        rng = np.random.default_rng(20260711)
+        ev_paths = [rng.standard_normal((30, 4)).cumsum(axis=0) + 0.3 for _ in range(8)]
+        bl_paths = [rng.standard_normal((30, 4)).cumsum(axis=0) for _ in range(8)]
+        via_paths = run_test_c(ev_paths, bl_paths, depth=4, c_phi=2.0, seed=99)
+        ev_raw = np.vstack([truncated_signature(p, 4)[None, :] for p in ev_paths])
+        bl_raw = np.vstack([truncated_signature(p, 4)[None, :] for p in bl_paths])
+        via_features = run_test_c_on_features(
+            ev_raw, bl_raw, depth=4, c_phi=2.0, seed=99, n_channels=4
+        )
+        assert via_features.full_signature_auc == via_paths.full_signature_auc
+        assert via_features.full_signature_auc_ci == via_paths.full_signature_auc_ci
+        assert via_features.per_level_auc == via_paths.per_level_auc
+        assert via_features.chance_consistent == via_paths.chance_consistent
+
+    def test_rejects_mismatched_dimension(self) -> None:
+        import numpy as np
+        import pytest
+
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        rng = np.random.default_rng(0)
+        with pytest.raises(ValueError):
+            run_test_c_on_features(
+                rng.standard_normal((8, 100)),
+                rng.standard_normal((8, 100)),
+                depth=4,
+                c_phi=1.0,
+                seed=1,
+                n_channels=4,
+            )

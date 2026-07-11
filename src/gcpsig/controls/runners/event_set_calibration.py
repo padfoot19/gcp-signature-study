@@ -121,7 +121,7 @@ from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import network_average, z_score
-from gcpsig.supervised.test_c import run_test_c
+from gcpsig.supervised.test_c import run_test_c_on_features
 
 #: Verdict identifier for the event-set calibration (the corrected
 #: §9.1/§9.2 machinery; distinct from the legacy per-small-set
@@ -1180,14 +1180,17 @@ def run_test_c_auc_floor(
     n_inner_folds: int = 5,
     seed: int | None = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
+    sub_window_tau: int | None = None,
 ) -> TestCFloorResult:
     """§7.2 Test-C AUC floor: median nested-CV AUC at the §9.2 injection.
 
-    Runs :func:`gcpsig.supervised.test_c.run_test_c` on freshly
-    simulated main-set replicates at ``rho``. Serial (Test C's sklearn
-    internals are memory-heavy at the production geometry); the small
-    default replicate count is a disclosed compromise, reported with
-    the full per-replicate AUC tuple so the spread is auditable.
+    Runs :func:`gcpsig.supervised.test_c.run_test_c_on_features` on
+    freshly simulated main-set replicates at ``rho``, using the same
+    §5.1 feature construction as every other arm (``sub_window_tau``;
+    amendment 2026-07-11). Serial (Test C's sklearn internals are
+    memory-heavy at the production geometry); the small default
+    replicate count is a disclosed compromise, reported with the full
+    per-replicate AUC tuple so the spread is auditable.
     """
     master_seed = int(RNG_SEED if seed is None else seed)
     aucs: list[float] = []
@@ -1206,32 +1209,40 @@ def run_test_c_auc_floor(
             B=1,
             chunk_size=chunk_size,
             with_phase5=False,
+            sub_window_tau=sub_window_tau,
         )
         rep_seq = _replicate_seed_seq(spec)
         ev_seq, bl_seq, tc_seq, _ = rep_seq.spawn(4)
-        event_paths = _paths_for_group(
+        X_raw, _ = _simulate_group(
             rho=float(rho),
             n_windows=m_events,
             T_seconds=T_seconds,
             n_eggs=n_eggs,
+            depth=depth,
             seed_seq=ev_seq,
             chunk_size=chunk_size,
+            with_triples=False,
+            sub_window_tau=sub_window_tau,
         )
-        baseline_paths = _paths_for_group(
+        Y_raw, _ = _simulate_group(
             rho=0.0,
             n_windows=m_events * n_baseline_per_event,
             T_seconds=T_seconds,
             n_eggs=n_eggs,
+            depth=depth,
             seed_seq=bl_seq,
             chunk_size=chunk_size,
+            with_triples=False,
+            sub_window_tau=sub_window_tau,
         )
         tc_seed = int(tc_seq.generate_state(1, dtype=np.uint32)[0])
-        result = run_test_c(
-            event_paths,
-            baseline_paths,
+        result = run_test_c_on_features(
+            X_raw,
+            Y_raw,
             depth=depth,
             c_phi=c_phi,
             seed=tc_seed,
+            n_channels=_N_CHANNELS,
             n_outer_folds=n_outer_folds,
             n_inner_folds=n_inner_folds,
         )
@@ -1243,37 +1254,6 @@ def run_test_c_auc_floor(
         aucs=tuple(aucs),
         median_auc=float(np.median(aucs)),
     )
-
-
-def _paths_for_group(
-    *,
-    rho: float,
-    n_windows: int,
-    T_seconds: int,
-    n_eggs: int,
-    seed_seq: np.random.SeedSequence,
-    chunk_size: int,
-) -> list[npt.NDArray[np.float64]]:
-    """Network-aggregate lead-lag paths, chunk-generated (for Test C)."""
-    paths: list[npt.NDArray[np.float64]] = []
-    n_chunks = math.ceil(n_windows / chunk_size)
-    chunk_seqs = seed_seq.spawn(n_chunks)
-    remaining = n_windows
-    for chunk_index in range(n_chunks):
-        count = min(chunk_size, remaining)
-        trial_sums = _generate_window_trial_sums(
-            injection="inter_egg_correlation",
-            magnitude=rho,
-            n_paths=count,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs,
-            seed_seq=chunk_seqs[chunk_index],
-        )
-        paths.extend(
-            _synthetic_network_path(trial_sums[:, i, :], T=float(T_seconds)) for i in range(count)
-        )
-        remaining -= count
-    return paths
 
 
 def run_event_set_calibration(

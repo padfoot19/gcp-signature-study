@@ -571,3 +571,27 @@ robustness echo, c-grid extended below 1, all §9 calibrations re-run through
 the existing event-set machinery at B = 10,000 (power curve, ρ\*, §9.2
 threshold, §9.1 selection, O1/O8 routing re-measurement, S1/Test-C floor
 unblock). Drafting is gated on user review of these numbers.
+
+### Route-(c) code-disposition ledger (2026-07-11, running)
+
+- **Done (b50e902):** canonical `gcpsig.paths.features.subpath_expected_signature`
+  (+ locked scales); `Window.network_z_series`; Phase-4 scan on §6.6 item 1;
+  engine τ_s-threading; `DEFAULT_C_GRID` extension; driver `--tau`/`--c-grid`.
+- **Done (this chunk):** `run_test_c_on_features` — the §6.3 features entry
+  (exact paths-API equivalence asserted) — and the engine's Test-C floor arm
+  switched to it (τ_s-aware); driver `testc-floor` guard dropped.
+- **Owed — supervised paths APIs.** `run_test_a` / `test_b` / `test_d` stack
+  **whole-window** signatures internally (`_stack_phi_signatures` on
+  `Window.network_path()` outputs) — the retired construction. The §9
+  calibration engine builds §5.1 features itself, so the re-run is unaffected,
+  and no real-archive Phase 3 exists (archive-gated); but the supervised
+  module needs features entries (test_c-style) plus a Window→feature builder
+  before any §6.1/§6.2/§6.4 run on real windows. Queued as its own chunk;
+  flagged here so the amendment's "one feature definition project-wide" is not
+  silently violated by the legacy entry points.
+- **Owed — §6.8.4 re-verification + AR(lag ≈ 30 s) arm** (scheduled by the
+  amendment): a dedicated measurement script (generators (i)/(ii) +
+  AR with lag-1 ρ = exp(−1/30) ≈ 0.967, both constructions, per-level
+  directional verdicts); runs after the §9 re-run frees the machine.
+- **In flight:** the §9 re-run at τ_s\* = 3, B = 10,000
+  (`results/event_set_calibration_tau3/`).

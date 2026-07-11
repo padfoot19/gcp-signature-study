@@ -231,11 +231,6 @@ def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, s
     c_sel = _read(sel)["result"]["selected_c"]
     if rho_star is None or c_sel is None:
         sys.exit("testc-floor stage needs final rho* and a selected c")
-    if args.sub_window_tau is not None:
-        sys.exit(
-            "testc-floor under the §5.1 sub-path construction lands with the "
-            "test_c features entry (follow-up commit); run it once that is in."
-        )
     t0 = time.time()
     result = run_test_c_auc_floor(
         rho=float(rho_star),
@@ -246,6 +241,7 @@ def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, s
         T_seconds=args.t_seconds,
         n_eggs=args.n_eggs,
         seed=args.seed,
+        sub_window_tau=args.sub_window_tau,
     )
     print(f"  §7.2 Test-C AUC floor (median) = {result.median_auc:.4f}  aucs={result.aucs}")
     _write(path, result, stage="testc-floor", t0=t0, args=args)

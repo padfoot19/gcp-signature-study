@@ -67,6 +67,7 @@ from sklearn.preprocessing import StandardScaler
 
 from gcpsig.paths.signature import (
     LOCKED_DEPTHS,
+    _level_offsets,
     phi_scaled_signature,
     signature_levels,
 )
@@ -276,6 +277,95 @@ def _summary_ci(fold_aucs: npt.NDArray[np.float64]) -> tuple[float, tuple[float,
     lo = max(0.0, mean - tcrit * se)
     hi = min(1.0, mean + tcrit * se)
     return mean, (lo, hi)
+
+
+def run_test_c_on_features(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    c_phi: float,
+    seed: int,
+    n_channels: int = 4,
+    n_outer_folds: int = 5,
+    n_inner_folds: int = 5,
+) -> TestCResult:
+    """Run Test C on precomputed **raw** (c = 1) §5.1 feature matrices.
+
+    The features entry point for the §5.1 sub-path expected-signature
+    construction (amendment 2026-07-11), whose per-window feature is a
+    *mean* of sub-path signatures and therefore cannot be produced by
+    the paths API. ``event_features`` / ``baseline_features`` are
+    ``(n, D)`` stacks of unscaled feature vectors with
+    ``D = Σ_{n=1}^{depth} n_channels**n``; the φ level-weighting
+    (level-n block × c_phi**n, identical to
+    :func:`gcpsig.paths.signature.phi_scaled_signature`) and the
+    per-level slicing are applied here, so
+    :func:`run_test_c` on paths and this function on the corresponding
+    raw whole-window signatures produce identical results (asserted in
+    the test suite).
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.3; got depth={depth}"
+        )
+    ev = np.asarray(event_features, dtype=np.float64)
+    bl = np.asarray(baseline_features, dtype=np.float64)
+    if ev.ndim != 2 or bl.ndim != 2 or ev.shape[1] != bl.shape[1]:
+        raise ValueError(
+            f"feature matrices must be 2-D with equal feature dim; got {ev.shape}, {bl.shape}"
+        )
+    offsets = _level_offsets(n_channels, depth)
+    if offsets[-1][1] != ev.shape[1]:
+        raise ValueError(
+            f"feature dim {ev.shape[1]} does not match n_channels={n_channels}, depth={depth} "
+            f"(expected {offsets[-1][1]})"
+        )
+    n_event, n_baseline = ev.shape[0], bl.shape[0]
+    if min(n_event, n_baseline) < n_outer_folds:
+        raise ValueError(
+            f"min(n_event, n_baseline) = {min(n_event, n_baseline)} < n_outer_folds = "
+            f"{n_outer_folds}; stratified K-fold would fail"
+        )
+    weights = np.empty(ev.shape[1], dtype=np.float64)
+    for n_level, (start, end) in enumerate(offsets, start=1):
+        weights[start:end] = float(c_phi) ** n_level
+    X = np.vstack([ev, bl]) * weights[None, :]
+    y = np.asarray([1] * n_event + [0] * n_baseline, dtype=np.int_)
+
+    fold_aucs = _per_fold_auc_via_nested_cv(
+        X, y, n_outer_folds=n_outer_folds, n_inner_folds=n_inner_folds, seed=seed
+    )
+    full_auc, full_ci = _summary_ci(fold_aucs)
+
+    per_level_auc: dict[int, float] = {}
+    per_level_ci: dict[int, tuple[float, float]] = {}
+    for n_level, (start, end) in enumerate(offsets, start=1):
+        # Same per-level seed offset as run_test_c, so the two entry
+        # points are result-identical on the same underlying data.
+        level_aucs = _per_fold_auc_via_nested_cv(
+            X[:, start:end],
+            y,
+            n_outer_folds=n_outer_folds,
+            n_inner_folds=n_inner_folds,
+            seed=seed + 1_000 * n_level,
+        )
+        per_level_auc[n_level], per_level_ci[n_level] = _summary_ci(level_aucs)
+
+    return TestCResult(
+        full_signature_auc=full_auc,
+        full_signature_auc_ci=full_ci,
+        per_level_auc=per_level_auc,
+        per_level_auc_ci=per_level_ci,
+        chance_consistent=bool(full_ci[0] <= 0.5 <= full_ci[1]),
+        n_events=n_event,
+        n_baselines=n_baseline,
+        depth=depth,
+        c_phi=float(c_phi),
+        n_outer_folds=n_outer_folds,
+        n_inner_folds=n_inner_folds,
+    )
 
 
 def run_test_c(
