@@ -595,3 +595,69 @@ unblock). Drafting is gated on user review of these numbers.
   directional verdicts); runs after the §9 re-run frees the machine.
 - **In flight:** the §9 re-run at τ_s\* = 3, B = 10,000
   (`results/event_set_calibration_tau3/`).
+
+### The §9 re-run under the §5.1 sub-path construction (2026-07-12/13) — gate PASSES, ρ* exists, O1 reachable
+
+The full §9 sequence re-run through the event-set engine at **τ_s\* = 3 s, B = 10,000**,
+production geometry (N_cal = 30, M = 450, 10:1, 100 reps/curve-point, 200/threshold & floor),
+`results/event_set_calibration_tau3/` (10.5 h/curve × 3 curves + stages; the "exit -1" on the
+launching session was a detach artifact — the job outlived its session; all five checkpoints
+wrote and the run reached `done.`).
+
+**Bracket power curve — pass-1 (c = 1) vs final (selected c = 0.5), Test A and Phase 5 on the same draws:**
+
+| ρ | A-power c=1 | A-power c=0.5 | P5 power | routing @c=0.5 both/Aonly/P5only/neither |
+|---|---|---|---|---|
+| ξ₀ = 4.26e-05 | 0.07 | 0.10 | 0.07 | 1/9/6/84 |
+| 8.41e-05 | 0.04 | 0.04 | 0.16 | 1/3/15/81 |
+| 1.52e-04 | 0.14 | 0.12 | 0.34 | 7/5/27/61 |
+| 2.75e-04 | 0.29 | 0.41 | 0.78 | 39/2/39/20 |
+| 4.98e-04 | 0.86 | 0.92 | 1.00 | 92/0/8/0 |
+| **ρ_w = 5.43e-04** | **0.93** | **0.95** | **1.00** | **95/0/5/0** |
+| 9.00e-04 | 1.00 | 1.00 | 1.00 | 100/0/0/0 |
+| 1.63e-03 | 1.00 | 1.00 | 1.00 | 100/0/0/0 |
+
+**Verdicts.**
+
+1. **§6.8.3 gate PASSES.** Set-level Test-A power at ρ_w is **0.95** (c = 0.5) / 0.93 (c = 1),
+   against the required 0.80; the curve is monotone; Type-I clean (below). The 2026-07-10
+   whole-window failure (0.04 at ρ_w, ρ\* nonexistent) is resolved.
+2. **ρ\* exists: 4.33×10⁻⁴** (c = 0.5; 4.68×10⁻⁴ at c = 1) — inside the bracket, below ρ_w, as
+   the design intends (a clean-rejection floor reached before the field-anchor scale).
+3. **§9.1 selected c = 0.5** — the extended-below-1 grid earned its place. Power-by-c at the
+   selection point ρ\*₍c₌₁₎: {0.25: 0.26, **0.5: 0.86**, 1.0: 0.79, 1.5: 0.54, 2.0: 0.35,
+   3.0: 0.18}; Type-I-by-c all ≤ 0.055; tie set {0.5, 1.0} (within 2 SE), smallest → 0.5. The
+   locked whole-window grid {1.0…3.0} would have missed the optimum.
+4. **§9.2 clean-rejection threshold = 8.28×10⁻⁵** (median set-level MMD²_{≤5} at ρ\*, c = 0.5;
+   IQR [4.98e-05, 1.29e-04]; rejection rate there 0.81, confirming ρ\* is the 80% crossing).
+5. **§6.7/§7.2 Phase-5 joint-RBF floor = 2.82×10⁻³** (median joint-RBF MMD² at ρ\*_P5 =
+   2.90×10⁻⁴, power 0.855; per-summary offdiag/specrad/PR = 0.94/0.06/0.05 — carried by the
+   off-diagonal mean, spectral MP-blind at T = 900, unchanged from the retired run since M_b is
+   τ_s-independent; the small value shift 3.17e-3 → 2.82e-3 is the c-in-seed re-draw, not a
+   construction effect).
+6. **O1/O8 routing — the routing-caveat question, resolved.** With Test A now powered, true
+   generator-(ii) at ρ_w routes **95/100 to BOTH** (Outcome-1 reachable), 5 P5-only, 0
+   Test-A-only. Under the retired construction the same point was 4/0/96/0 — 96% forced into
+   the Outcome-8 pattern because Test A never fired. The redesign restores Outcome 1 as the
+   home for aggregate-visible correlation. The residual O8 routing is confined to the
+   sub-ρ_w transition band (ρ ≈ 1.5–2.75×10⁻⁴, where Test A is still climbing while Phase 5
+   saturates) — which is **arguably-correct behaviour**, not a defect: at those ρ the scalar
+   aggregate genuinely is sub-detection while the pairwise matrix is not. Recommendation: a
+   one-line §7.4-O8 note that a true aggregate-visible effect near the detection margin can
+   present as O8, rather than a defect-caveat amendment. (Follow-up decision — user's.)
+
+**§7.6 level shares at ρ\* (the recalibration input).** Median shares MMD²_{(n)}/MMD²_{≤5}:
+c-scaled (c = 0.5): (**−0.05, 0.68, 0.04, 0.27, 0.01**) — level 2 dominant; unscaled (c = 1):
+(−0.00, 0.11, 0.03, **0.74**, 0.11) — level 4 dominant. The level-1 share is robustly ≈ 0 under
+both, so the §7.6 rule's level-1 test correctly reads "not a directional/mean effect"
+(Outcome-4 family), and the 2026-07-10/11 "shares degenerate all-zero" pathology of the retired
+construction is gone. The level-2-vs-4 dominance flip across c is the c-dependence the
+2026-07-07 §7.6 amendment flagged provisional; these are its recalibration numbers (the cut
+lives on the level-1 share, which is c-robust here). Detection is the σ² (level 2) and σ⁴
+(level 4) images of the variance signal, exactly as the exploration predicted.
+
+**Type-I (ρ = 0, the §9.1 null source, n = 200):** the per-c Type-I rates in item 3 are all at
+or below nominal (0.03–0.055); the c = 0.5 rate is 0.045.
+
+**Owed:** the Test-C AUC floor (§6.3/§7.2) — the `testc-floor` stage (not in `--stage all`) runs
+now under τ_s\* = 3 via the new features entry; value appended when it lands.
