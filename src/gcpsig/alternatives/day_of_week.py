@@ -34,8 +34,8 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd import linear_mmd_squared
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, stack_window_features
 from gcpsig.paths.window import Window
-from gcpsig.supervised.test_a import _stack_phi_signatures
 
 #: This is an exploratory, descriptive analysis: it gates nothing. Asserted by a
 #: test that pins it absent from every aggregator gating set.
@@ -128,7 +128,11 @@ def run_day_of_week_analysis(
         shared matched baselines.
     depth, c_phi
         Test A signature depth and the locked §9.1 φ-scaling ``c`` (in
-        production the locked value; fixtures pass ``c_phi = 1.0``).
+        production the locked value; fixtures pass ``c_phi = 1.0``). The
+        per-window feature is the §5.1 sub-path expected signature at
+        τ_s* = 3 s (amendment 2026-07-11), the same construction as the
+        primary Phase-3 tests — so this stratification compares the same
+        effect the headline measures.
     scheme
         ``"weekday_weekend"`` (default) or ``"seven_way"``. Reported, per the
         spec's permitted flexibility.
@@ -143,12 +147,21 @@ def run_day_of_week_analysis(
         raise ValueError(f"scheme must be 'weekday_weekend' or 'seven_way'; got {scheme!r}")
 
     base_seed = int(RNG_SEED if seed is None else seed)
-    baseline_features = _stack_phi_signatures(
-        [w.network_path() for w in baseline_windows], depth=depth, c_phi=c_phi
+    # §5.1 sub-path expected-signature features (amendment 2026-07-11) — the
+    # same construction as the primary Phase-3 tests, so the day-of-week
+    # stratification compares the headline effect rather than a stale
+    # whole-window one. stack_window_features returns raw (c = 1) features;
+    # phi_weight applies the locked c^n level weighting.
+    baseline_features = phi_weight(
+        stack_window_features(baseline_windows, tau=SUBPATH_TAU_HEADLINE, depth=depth),
+        c=c_phi,
+        depth=depth,
     )
     # Precompute per-event features once, keyed by weekday index.
-    event_features = _stack_phi_signatures(
-        [w.network_path() for w in event_windows], depth=depth, c_phi=c_phi
+    event_features = phi_weight(
+        stack_window_features(event_windows, tau=SUBPATH_TAU_HEADLINE, depth=depth),
+        c=c_phi,
+        depth=depth,
     )
     weekday_of = np.array([_weekday_index(w) for w in event_windows], dtype=np.int64)
 

@@ -590,12 +590,13 @@ unblock). Drafting is gated on user review of these numbers.
   {0.5, 1, 2} and both kernels). Test D now rebuilds each perturbed window's
   sub-path feature (default `sub_window_tau = 3`; `None` = the whole-window
   echo). The path-based `run_test_a/b/c` stay only as the §5.1 descriptive
-  echo. **Newly surfaced owed item:** the §6.9 battery modules
-  (`alternatives/day_of_week.py`, and any sibling that builds features from
-  `Window.network_path()` via `_stack_phi_signatures`) still use the
-  whole-window construction — they must adopt `stack_window_features` for the
-  battery's stratified effect to match the primary. Exploratory + archive-gated,
-  so queued as its own small chunk (not silently mixed).
+  echo. **§6.9 battery alignment — done (2026-07-13):** `alternatives/day_of_week.py`
+  (§6.9.5) now builds `stack_window_features` + `phi_weight` (sub-path τ_s=3),
+  so the stratification compares the headline effect. Scope was exactly one
+  module: `spectral_band.py` (§6.9.6) and `timing_archive.py` (§6.9.4) build no
+  signature features, and `network/matrix.py` is the retired per-egg
+  signature-Gram (Phase 5's primary is M_b, per-second — not the sub-path
+  object). **Route-(c) code disposition is complete.**
 - **Done — §6.8.4 re-verification + AR(lag ≈ 30 s) arm (2026-07-13).** Runner
   adapted (dbab62b) + measurement (see the 2026-07-13 §6.8.4 record below):
   directional criterion holds and is sharper under sub-path; §7.8-A5 loss mild
@@ -727,5 +728,7 @@ dependence inflating the across-window feature spread — was not exercised here
 Test-B result already shows the loss is small, so the RBF is headroom, not a needed rescue.)
 
 **Owed — §6.8.4 done (2026-07-13):** the runner adaptation + this re-verification close the
-§6.8.4 line of the amendment; no directional failure → no §10 re-opening. The §6.9-battery
-feature alignment (`alternatives/day_of_week.py` etc.) remains the last route-(c) code chunk.
+§6.8.4 line of the amendment; no directional failure → no §10 re-opening. **The §6.9-battery
+feature alignment (`alternatives/day_of_week.py`, §6.9.5) is also done (2026-07-13) — the last
+route-(c) code chunk; the whole route-(c) code disposition is now complete** (see the
+code-disposition ledger above).
