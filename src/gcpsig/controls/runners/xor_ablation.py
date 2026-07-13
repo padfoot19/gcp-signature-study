@@ -88,8 +88,6 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
     _synthetic_network_path,
 )
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.controls.runners.uniformity import _control_id_int
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -97,6 +95,8 @@ from gcpsig.controls.synthetic import (
     TemporalCorrelationGenerator,
     TrialSumGenerator,
 )
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
 
 #: Verdict identifier per ``docs/pre_registration.md`` §6.8.4.
