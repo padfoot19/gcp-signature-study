@@ -17,15 +17,19 @@ _RNG = np.random.default_rng(20260711)
 
 
 def _explicit(net: np.ndarray, tau: int, depth: int, m: int) -> np.ndarray:
-    return np.mean(
-        [
-            truncated_signature(
-                lead_lag(time_augment(cumulative_sum(net[j * tau : (j + 1) * tau]), T=float(tau))),
-                depth,
-            )
-            for j in range(m)
-        ],
-        axis=0,
+    return np.asarray(
+        np.mean(
+            [
+                truncated_signature(
+                    lead_lag(
+                        time_augment(cumulative_sum(net[j * tau : (j + 1) * tau]), T=float(tau))
+                    ),
+                    depth,
+                )
+                for j in range(m)
+            ],
+            axis=0,
+        )
     )
 
 

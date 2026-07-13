@@ -39,13 +39,21 @@ References
 
 from __future__ import annotations
 
-from typing import Final
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+
+if TYPE_CHECKING:
+    from gcpsig.paths.window import Window
+
+#: Channel count of the §5.1 4-channel lead-lag path (τ_lead, S_lead,
+#: τ_lag, S_lag).
+N_CHANNELS: Final[int] = 4
 
 #: §5.1 headline sub-path scale τ_s\* (seconds). Fixed by the 2026-07-11
 #: amendment, not tuning-selected: the smallest scale whose sub-paths
@@ -106,3 +114,107 @@ def subpath_expected_signature(
         total = sig if total is None else total + sig
     assert total is not None
     return np.asarray(total / m, dtype=np.float64)
+
+
+def stack_window_features(
+    windows: Sequence[Window],
+    *,
+    tau: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Stack the §5.1 sub-path expected-signature feature of each window.
+
+    The ``Window`` → feature-matrix bridge for the supervised Phase-3
+    tests (amendment 2026-07-11): one **raw (c = 1)** feature row per
+    window, ``feature(w) = subpath_expected_signature(w.network_z_series(),
+    tau, depth)``. The φ level-weighting is applied downstream by the
+    consuming test (via :func:`phi_weight` / :func:`phi_weight_levels`),
+    so this returns the unscaled features and every test shares one
+    construction.
+
+    Parameters
+    ----------
+    windows
+        Event or baseline :class:`gcpsig.paths.window.Window` objects
+        (at least one).
+    tau, depth
+        Sub-path scale τ_s and truncation depth (see
+        :func:`subpath_expected_signature`).
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(len(windows), Σ_{n=1}^{depth} 4ⁿ)``.
+    """
+    if not windows:
+        raise ValueError("windows must contain at least one window")
+    feats = [
+        subpath_expected_signature(w.network_z_series(), tau=tau, depth=depth) for w in windows
+    ]
+    return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
+
+
+def _level_weight_vector(c: float, *, n_channels: int, depth: int) -> npt.NDArray[np.float64]:
+    """Per-coordinate φ weight ``c^n`` (level n) for a flat feature vector."""
+    offsets = _level_offsets(n_channels, depth)
+    weights = np.empty(offsets[-1][1], dtype=np.float64)
+    for level, (start, end) in enumerate(offsets, start=1):
+        weights[start:end] = float(c) ** level
+    return weights
+
+
+def _validate_feature_dim(
+    features: npt.NDArray[np.floating],
+    *,
+    n_channels: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Validate a ``(n, D)`` raw feature matrix against ``n_channels``/``depth``."""
+    arr = np.asarray(features, dtype=np.float64)
+    if arr.ndim != 2:
+        raise ValueError(f"feature matrix must be 2-D (n, D); got shape {arr.shape}")
+    expected = _level_offsets(n_channels, depth)[-1][1]
+    if arr.shape[1] != expected:
+        raise ValueError(
+            f"feature dim {arr.shape[1]} does not match n_channels={n_channels}, depth={depth} "
+            f"(expected {expected})"
+        )
+    return arr
+
+
+def phi_weight(
+    features: npt.NDArray[np.floating],
+    *,
+    c: float,
+    n_channels: int = N_CHANNELS,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Apply φ level-weighting (level n × ``c^n``) to raw stacked features.
+
+    Row-for-row identical to
+    :func:`gcpsig.paths.signature.phi_scaled_signature` applied per row.
+    The shared weighting primitive for the supervised tests' features
+    entries; ``c = 1`` returns the input unchanged.
+    """
+    arr = _validate_feature_dim(features, n_channels=n_channels, depth=depth)
+    return arr * _level_weight_vector(c, n_channels=n_channels, depth=depth)[None, :]
+
+
+def phi_weight_levels(
+    features: npt.NDArray[np.floating],
+    *,
+    c: float,
+    n_channels: int = N_CHANNELS,
+    depth: int,
+) -> list[npt.NDArray[np.float64]]:
+    """Split raw features into φ-scaled per-level blocks ``[E_1, …, E_L]``.
+
+    ``E_n`` has shape ``(n_rows, n_channels**n)`` and is scaled by
+    ``c^n`` — the Test-B level decomposition's input, matching
+    :func:`gcpsig.paths.signature.signature_levels` × ``c^n``.
+    """
+    arr = _validate_feature_dim(features, n_channels=n_channels, depth=depth)
+    offsets = _level_offsets(n_channels, depth)
+    return [
+        np.ascontiguousarray(arr[:, start:end]) * (float(c) ** level)
+        for level, (start, end) in enumerate(offsets, start=1)
+    ]

@@ -56,6 +56,7 @@ from gcpsig.mmd import (
     permutation_test,
     rbf_mmd_squared,
 )
+from gcpsig.paths.features import N_CHANNELS, phi_weight
 from gcpsig.paths.signature import LOCKED_DEPTHS, phi_scaled_signature
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
@@ -244,8 +245,6 @@ def _run_test_a_unchecked_window_size(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
             f"docs/pre_registration.md §6.1; got depth={depth}"
         )
-    if kernel not in ("linear", "rbf"):
-        raise ValueError(f"kernel must be 'linear' or 'rbf'; got {kernel!r}")
     if not event_paths:
         raise ValueError("event_paths must contain at least one path")
     if not baseline_paths:
@@ -253,11 +252,74 @@ def _run_test_a_unchecked_window_size(
 
     X = _stack_phi_signatures(event_paths, depth=depth, c_phi=c_phi)
     Y = _stack_phi_signatures(baseline_paths, depth=depth, c_phi=c_phi)
+    return _test_a_from_scaled_features(
+        X, Y, depth=depth, T_seconds=T_seconds, c_phi=c_phi, kernel=kernel, B=B, seed=seed
+    )
+
+
+def run_test_a_on_features(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    kernel: KernelName,
+    B: int,
+    seed: int | None = None,
+    n_channels: int = N_CHANNELS,
+) -> TestAResult:
+    """Run Test A on precomputed **raw** (c = 1) §5.1 feature matrices.
+
+    The features entry for the §5.1 sub-path expected-signature
+    construction (amendment 2026-07-11), whose per-window feature is a
+    *mean* of sub-path signatures and so cannot be produced through the
+    path-based :func:`run_test_a`. ``event_features`` / ``baseline_features``
+    are ``(n, D)`` stacks of unscaled feature vectors
+    (``D = Σ_{n=1}^{depth} n_channels**n``), e.g. from
+    :func:`gcpsig.paths.features.stack_window_features`; the φ level
+    weighting (``c^n``) is applied here, so this and :func:`run_test_a`
+    on the corresponding whole-window signatures produce identical
+    results (asserted in the test suite). ``T_seconds`` is metadata for
+    the result bundle and is **not** validated against the locked set
+    (the features are precomputed; Test D consumes off-grid durations).
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.1; got depth={depth}"
+        )
+    X = phi_weight(event_features, c=c_phi, n_channels=n_channels, depth=depth)
+    Y = phi_weight(baseline_features, c=c_phi, n_channels=n_channels, depth=depth)
+    return _test_a_from_scaled_features(
+        X, Y, depth=depth, T_seconds=T_seconds, c_phi=c_phi, kernel=kernel, B=B, seed=seed
+    )
+
+
+def _test_a_from_scaled_features(
+    X: npt.NDArray[np.float64],
+    Y: npt.NDArray[np.float64],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    kernel: KernelName,
+    B: int,
+    seed: int | None,
+) -> TestAResult:
+    """Test A core: φ-scaled feature matrices → permutation → result.
+
+    Shared by :func:`_run_test_a_unchecked_window_size` (path-based
+    whole-window echo) and :func:`run_test_a_on_features` (the §5.1
+    sub-path confirmatory entry), so the two build identical statistics
+    from identical features.
+    """
+    if kernel not in ("linear", "rbf"):
+        raise ValueError(f"kernel must be 'linear' or 'rbf'; got {kernel!r}")
     if X.shape[1] != Y.shape[1]:
         raise ValueError(
-            f"event and baseline signatures must share feature dimension; "
-            f"got X.shape={X.shape}, Y.shape={Y.shape} (paths likely have different "
-            "channel counts)"
+            f"event and baseline features must share dimension; "
+            f"got X.shape={X.shape}, Y.shape={Y.shape}"
         )
 
     res: PermutationResult
@@ -284,6 +346,6 @@ def _run_test_a_unchecked_window_size(
         T_seconds=T_seconds,
         c_phi=c_phi,
         kernel=kernel,
-        n_event_paths=len(event_paths),
-        n_baseline_paths=len(baseline_paths),
+        n_event_paths=X.shape[0],
+        n_baseline_paths=Y.shape[0],
     )

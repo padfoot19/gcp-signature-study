@@ -580,15 +580,22 @@ unblock). Drafting is gated on user review of these numbers.
 - **Done (this chunk):** `run_test_c_on_features` — the §6.3 features entry
   (exact paths-API equivalence asserted) — and the engine's Test-C floor arm
   switched to it (τ_s-aware); driver `testc-floor` guard dropped.
-- **Owed — supervised paths APIs.** `run_test_a` / `test_b` / `test_d` stack
-  **whole-window** signatures internally (`_stack_phi_signatures` on
-  `Window.network_path()` outputs) — the retired construction. The §9
-  calibration engine builds §5.1 features itself, so the re-run is unaffected,
-  and no real-archive Phase 3 exists (archive-gated); but the supervised
-  module needs features entries (test_c-style) plus a Window→feature builder
-  before any §6.1/§6.2/§6.4 run on real windows. Queued as its own chunk;
-  flagged here so the amendment's "one feature definition project-wide" is not
-  silently violated by the legacy entry points.
+- **Done — supervised paths APIs (2026-07-13).** The canonical §5.1 feature map
+  is `gcpsig.paths.features` — `stack_window_features` (the Window → raw-feature
+  bridge, via `Window.network_z_series`) + `phi_weight` / `phi_weight_levels`
+  (the shared c^n weighting). Test A and Test B gained features entries
+  (`run_test_a_on_features` / `run_test_b_on_features`, mirroring test_c),
+  refactored to a shared core so path-based and features-based build identical
+  statistics (asserted bit-for-bit on whole-window signatures across c ∈
+  {0.5, 1, 2} and both kernels). Test D now rebuilds each perturbed window's
+  sub-path feature (default `sub_window_tau = 3`; `None` = the whole-window
+  echo). The path-based `run_test_a/b/c` stay only as the §5.1 descriptive
+  echo. **Newly surfaced owed item:** the §6.9 battery modules
+  (`alternatives/day_of_week.py`, and any sibling that builds features from
+  `Window.network_path()` via `_stack_phi_signatures`) still use the
+  whole-window construction — they must adopt `stack_window_features` for the
+  battery's stratified effect to match the primary. Exploratory + archive-gated,
+  so queued as its own small chunk (not silently mixed).
 - **Owed — §6.8.4 re-verification + AR(lag ≈ 30 s) arm** (scheduled by the
   amendment): a dedicated measurement script (generators (i)/(ii) +
   AR with lag-1 ρ = exp(−1/30) ≈ 0.967, both constructions, per-level

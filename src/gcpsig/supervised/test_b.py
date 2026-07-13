@@ -58,6 +58,7 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
+from gcpsig.paths.features import N_CHANNELS, phi_weight_levels
 from gcpsig.paths.signature import LOCKED_DEPTHS, signature_levels
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
@@ -256,16 +257,74 @@ def run_test_b(
     if not baseline_paths:
         raise ValueError("baseline_paths must contain at least one path")
 
-    n_e = len(event_paths)
-    n_b = len(baseline_paths)
+    event_levels = _stack_level_features(event_paths, depth=depth, c_phi=c_phi)
+    baseline_levels = _stack_level_features(baseline_paths, depth=depth, c_phi=c_phi)
+    return _test_b_from_levels(
+        event_levels, baseline_levels, depth=depth, T_seconds=T_seconds, c_phi=c_phi, B=B, seed=seed
+    )
+
+
+def run_test_b_on_features(
+    event_features: npt.NDArray[np.floating],
+    baseline_features: npt.NDArray[np.floating],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    B: int,
+    seed: int | None = None,
+    n_channels: int = N_CHANNELS,
+) -> TestBResult:
+    """Run Test B on precomputed **raw** (c = 1) §5.1 feature matrices.
+
+    The features entry for the §5.1 sub-path expected-signature
+    construction (amendment 2026-07-11), mirroring
+    :func:`gcpsig.supervised.test_a.run_test_a_on_features`. Splits the
+    raw ``(n, D)`` matrices into φ-scaled per-level blocks (level n ×
+    ``c^n``) and runs the identical level-decomposed MMD; equal to
+    :func:`run_test_b` on the corresponding whole-window signatures
+    (asserted in the test suite). ``T_seconds`` is metadata and is not
+    validated against the locked set.
+    """
+    if depth not in LOCKED_DEPTHS:
+        raise ValueError(
+            f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
+            f"docs/pre_registration.md §6.1; got depth={depth}"
+        )
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    event_levels = phi_weight_levels(event_features, c=c_phi, n_channels=n_channels, depth=depth)
+    baseline_levels = phi_weight_levels(
+        baseline_features, c=c_phi, n_channels=n_channels, depth=depth
+    )
+    return _test_b_from_levels(
+        event_levels, baseline_levels, depth=depth, T_seconds=T_seconds, c_phi=c_phi, B=B, seed=seed
+    )
+
+
+def _test_b_from_levels(
+    event_levels: Sequence[npt.NDArray[np.float64]],
+    baseline_levels: Sequence[npt.NDArray[np.float64]],
+    *,
+    depth: int,
+    T_seconds: int,
+    c_phi: float,
+    B: int,
+    seed: int | None,
+) -> TestBResult:
+    """Test B core: φ-scaled per-level feature matrices → decomposed MMD.
+
+    Shared by :func:`run_test_b` (path-based whole-window echo) and
+    :func:`run_test_b_on_features` (the §5.1 sub-path confirmatory
+    entry).
+    """
+    n_e = event_levels[0].shape[0]
+    n_b = baseline_levels[0].shape[0]
     if n_e < 2 or n_b < 2:
         raise ValueError(
             "unbiased MMD² requires at least 2 paths in each sample; "
             f"got n_event={n_e}, n_baseline={n_b}"
         )
-
-    event_levels = _stack_level_features(event_paths, depth=depth, c_phi=c_phi)
-    baseline_levels = _stack_level_features(baseline_paths, depth=depth, c_phi=c_phi)
     for n in range(depth):
         if event_levels[n].shape[1] != baseline_levels[n].shape[1]:
             raise ValueError(

@@ -33,12 +33,14 @@ from gcpsig.supervised.test_a import (
     KernelName,
     TestAResult,
     run_test_a,
+    run_test_a_on_features,
 )
-from gcpsig.supervised.test_b import TestBResult, run_test_b
+from gcpsig.supervised.test_b import TestBResult, run_test_b, run_test_b_on_features
 from gcpsig.supervised.test_c import (
     C_GRID,
     TestCResult,
     run_test_c,
+    run_test_c_on_features,
 )
 from gcpsig.supervised.test_d import (
     PERTURBATION_LABELS,
@@ -71,8 +73,11 @@ __all__ = [
     "TestEInterpretation",
     "TestEResult",
     "run_test_a",
+    "run_test_a_on_features",
     "run_test_b",
+    "run_test_b_on_features",
     "run_test_c",
+    "run_test_c_on_features",
     "run_test_d",
     "run_test_e",
 ]

@@ -56,11 +56,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.window import Window
 from gcpsig.supervised.test_a import (
     KernelName,
     TestAResult,
     _run_test_a_unchecked_window_size,
+    run_test_a_on_features,
 )
 
 #: Decision-zone labels from ``docs/pre_registration.md`` §7.1.
@@ -192,6 +194,7 @@ def _run_one_test_a(
     kernel: KernelName,
     B: int,
     seed: int | None,
+    sub_window_tau: int | None,
 ) -> TestAResult:
     """Build paths from windows + factory and run Test A.
 
@@ -217,8 +220,6 @@ def _run_one_test_a(
         )
     T_seconds = next(iter(durations))
 
-    event_paths = [w.network_path() for w in event_windows]
-
     baseline_windows: list[Window] = []
     for event_window in event_windows:
         matched = list(baseline_windows_factory(event_window))
@@ -228,11 +229,27 @@ def _run_one_test_a(
                 f"starting at {event_window.t_start.isoformat()}"
             )
         baseline_windows.extend(matched)
-    baseline_paths = [w.network_path() for w in baseline_windows]
 
-    return _run_test_a_unchecked_window_size(
-        event_paths,
-        baseline_paths,
+    if sub_window_tau is None:
+        # Whole-window (m = 1) construction — the §5.1 descriptive echo.
+        return _run_test_a_unchecked_window_size(
+            [w.network_path() for w in event_windows],
+            [w.network_path() for w in baseline_windows],
+            depth=depth,
+            T_seconds=T_seconds,
+            c_phi=c_phi,
+            kernel=kernel,
+            B=B,
+            seed=seed,
+        )
+
+    # §5.1 sub-path expected-signature construction (amendment 2026-07-11):
+    # each perturbed window's feature is rebuilt at τ_s from its re-sliced
+    # network z-series, so window-fragility is probed on the confirmatory
+    # feature itself.
+    return run_test_a_on_features(
+        stack_window_features(event_windows, tau=sub_window_tau, depth=depth),
+        stack_window_features(baseline_windows, tau=sub_window_tau, depth=depth),
         depth=depth,
         T_seconds=T_seconds,
         c_phi=c_phi,
@@ -250,6 +267,7 @@ def run_test_d(
     c_phi: float,
     B: int,
     seed: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> TestDResult:
     """Run Test D (window-robustness perturbation analysis).
 
@@ -283,6 +301,12 @@ def run_test_d(
         (one per perturbation plus one for the unperturbed run);
         ``None`` defers seeding to the harness default per
         :func:`gcpsig.mmd.permutation_test`.
+    sub_window_tau
+        §5.1 sub-path scale τ_s (amendment 2026-07-11). Default
+        ``SUBPATH_TAU_HEADLINE = 3`` — the confirmatory construction,
+        each perturbed window's feature rebuilt from its re-sliced
+        network z-series. ``None`` selects the retired whole-window
+        (m = 1) construction (the descriptive echo).
 
     Returns
     -------
@@ -330,6 +354,7 @@ def run_test_d(
         kernel=kernel,
         B=B,
         seed=unperturbed_seed,
+        sub_window_tau=sub_window_tau,
     )
 
     perturbation_results: dict[str, TestAResult] = {}
@@ -343,6 +368,7 @@ def run_test_d(
             kernel=kernel,
             B=B,
             seed=perturbation_seeds[label],
+            sub_window_tau=sub_window_tau,
         )
 
     zone_unperturbed = _decision_zone(unperturbed_result.p_value)
