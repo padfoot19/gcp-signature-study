@@ -659,5 +659,10 @@ lives on the level-1 share, which is c-robust here). Detection is the σ² (leve
 **Type-I (ρ = 0, the §9.1 null source, n = 200):** the per-c Type-I rates in item 3 are all at
 or below nominal (0.03–0.055); the c = 0.5 rate is 0.045.
 
-**Owed:** the Test-C AUC floor (§6.3/§7.2) — the `testc-floor` stage (not in `--stage all`) runs
-now under τ_s\* = 3 via the new features entry; value appended when it lands.
+**Test-C AUC floor (§6.3/§7.2) — done 2026-07-13.** The `testc-floor` stage (not in
+`--stage all`; run explicitly) on the §5.1 sub-path features via `run_test_c_on_features` at
+ρ\* = 4.33×10⁻⁴, c = 0.5, 15 replicates (33 min): **median nested-5×5-CV AUC = 0.558**
+(per-replicate 0.53–0.58). Modestly above chance by design — the §9.2 MMD aggregates set-level
+while the logistic classifier separates per-window, so per-window separability of a variance
+effect is low even at the MMD's 80%-power injection scale. This is the AUC floor a real Test-C
+result must clear for a §7.1 clean rejection. `results/event_set_calibration_tau3/testc_floor.json`.
