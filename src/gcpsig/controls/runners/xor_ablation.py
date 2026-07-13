@@ -88,6 +88,8 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
     _synthetic_network_path,
 )
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.controls.runners.uniformity import _control_id_int
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -95,7 +97,7 @@ from gcpsig.controls.synthetic import (
     TemporalCorrelationGenerator,
     TrialSumGenerator,
 )
-from gcpsig.supervised.test_b import run_test_b
+from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
 
 #: Verdict identifier per ``docs/pre_registration.md`` §6.8.4.
 CONTROL_ID: Final[str] = "§6.8.4"
@@ -196,6 +198,7 @@ def run_xor_ablation(
     alpha: float = DEFAULT_ALPHA,
     rejection_rate_threshold: float = DEFAULT_REJECTION_RATE_THRESHOLD,
     seed: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> XorAblationResult:
     """Run the §6.8.4 XOR-ablation control.
 
@@ -265,6 +268,7 @@ def run_xor_ablation(
         alpha=alpha,
         master_seed=master_seed,
         control_salt=control_salt,
+        sub_window_tau=sub_window_tau,
     )
     tc_rate = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_TEMPORAL_CORR,
@@ -282,6 +286,7 @@ def run_xor_ablation(
         alpha=alpha,
         master_seed=master_seed,
         control_salt=control_salt,
+        sub_window_tau=sub_window_tau,
     )
 
     mb_passed, tc_passed, overall, reasons = _xor_verdict(
@@ -304,6 +309,12 @@ def run_xor_ablation(
         "alpha": float(alpha),
         "rejection_rate_threshold": float(rejection_rate_threshold),
         "seed": master_seed,
+        "sub_window_tau": None if sub_window_tau is None else int(sub_window_tau),
+        "construction": (
+            "whole-window (m=1 echo)"
+            if sub_window_tau is None
+            else f"sub-path expected signature (tau_s={sub_window_tau}s; amendment 2026-07-11)"
+        ),
     }
     criterion: dict[str, Any] = {
         "name": f"{CONTROL_ID} XOR-ablation directional check",
@@ -416,6 +427,7 @@ def _run_substrate(
     alpha: float,
     master_seed: int,
     control_salt: int,
+    sub_window_tau: int | None,
 ) -> float:
     """Run ``n_simulations`` Test B invocations on one substrate.
 
@@ -433,30 +445,57 @@ def _run_substrate(
             sim_index=sim_index,
         )
         event_seq, baseline_seq, test_b_seq = cell_seq.spawn(3)
-        event_paths = _generate_substrate_paths(
-            generator=event_generator,
-            n_paths=n_event_paths,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs_per_window,
-            seed_seq=event_seq,
-        )
-        baseline_paths = _generate_substrate_paths(
-            generator=baseline_generator,
-            n_paths=n_baseline_paths,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs_per_window,
-            seed_seq=baseline_seq,
-        )
         test_b_seed = int(test_b_seq.generate_state(1, dtype=np.uint32)[0])
-        result = run_test_b(
-            event_paths,
-            baseline_paths,
-            depth=depth,
-            T_seconds=T_seconds,
-            c_phi=c_phi,
-            B=B,
-            seed=test_b_seed,
-        )
+        if sub_window_tau is None:
+            # Whole-window (m = 1) construction — the §5.1 descriptive echo.
+            result = run_test_b(
+                _generate_substrate_paths(
+                    generator=event_generator,
+                    n_paths=n_event_paths,
+                    T_seconds=T_seconds,
+                    n_eggs_per_window=n_eggs_per_window,
+                    seed_seq=event_seq,
+                ),
+                _generate_substrate_paths(
+                    generator=baseline_generator,
+                    n_paths=n_baseline_paths,
+                    T_seconds=T_seconds,
+                    n_eggs_per_window=n_eggs_per_window,
+                    seed_seq=baseline_seq,
+                ),
+                depth=depth,
+                T_seconds=T_seconds,
+                c_phi=c_phi,
+                B=B,
+                seed=test_b_seed,
+            )
+        else:
+            # §5.1 sub-path expected-signature construction (amendment 2026-07-11).
+            result = run_test_b_on_features(
+                _generate_substrate_features(
+                    generator=event_generator,
+                    n_paths=n_event_paths,
+                    T_seconds=T_seconds,
+                    n_eggs_per_window=n_eggs_per_window,
+                    seed_seq=event_seq,
+                    tau=sub_window_tau,
+                    depth=depth,
+                ),
+                _generate_substrate_features(
+                    generator=baseline_generator,
+                    n_paths=n_baseline_paths,
+                    T_seconds=T_seconds,
+                    n_eggs_per_window=n_eggs_per_window,
+                    seed_seq=baseline_seq,
+                    tau=sub_window_tau,
+                    depth=depth,
+                ),
+                depth=depth,
+                T_seconds=T_seconds,
+                c_phi=c_phi,
+                B=B,
+                seed=test_b_seed,
+            )
         if is_marginal_bias:
             rejected = result.level_p_values_unadjusted[1] < alpha
         else:
@@ -493,6 +532,40 @@ def _generate_substrate_paths(
     trial_sums = generator.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
     reshaped = trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
     return [_synthetic_network_path(reshaped[:, i, :], T=float(T_seconds)) for i in range(n_paths)]
+
+
+def _generate_substrate_features(
+    *,
+    generator: TrialSumGenerator,
+    n_paths: int,
+    T_seconds: int,  # noqa: N803
+    n_eggs_per_window: int,
+    seed_seq: np.random.SeedSequence,
+    tau: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Draw ``n_paths`` raw (c = 1) §5.1 sub-path expected-signature features.
+
+    The sub-path counterpart of :func:`_generate_substrate_paths`: the
+    same generator draw and network z-series (``z_score`` →
+    ``network_average``, mask all-True since synthetic data has no
+    nulls), but the per-window feature is the mean τ_s-scale sub-path
+    signature (:func:`gcpsig.paths.features.subpath_expected_signature`)
+    rather than the whole-window signature — the amended §6.8.4
+    construction (2026-07-11).
+    """
+    flat_eggs = n_paths * n_eggs_per_window
+    flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
+    trial_sums = generator.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
+    reshaped = trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
+    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
+    feats = [
+        subpath_expected_signature(
+            network_average(z_score(reshaped[:, i, :]), mask), tau=tau, depth=depth
+        )
+        for i in range(n_paths)
+    ]
+    return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
 
 
 def _seed_for_substrate_sim(
