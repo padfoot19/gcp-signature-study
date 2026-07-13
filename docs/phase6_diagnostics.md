@@ -596,10 +596,10 @@ unblock). Drafting is gated on user review of these numbers.
   whole-window construction — they must adopt `stack_window_features` for the
   battery's stratified effect to match the primary. Exploratory + archive-gated,
   so queued as its own small chunk (not silently mixed).
-- **Owed — §6.8.4 re-verification + AR(lag ≈ 30 s) arm** (scheduled by the
-  amendment): a dedicated measurement script (generators (i)/(ii) +
-  AR with lag-1 ρ = exp(−1/30) ≈ 0.967, both constructions, per-level
-  directional verdicts); runs after the §9 re-run frees the machine.
+- **Done — §6.8.4 re-verification + AR(lag ≈ 30 s) arm (2026-07-13).** Runner
+  adapted (dbab62b) + measurement (see the 2026-07-13 §6.8.4 record below):
+  directional criterion holds and is sharper under sub-path; §7.8-A5 loss mild
+  (≤ 10 pts, only at τ_corr = 300 s; none at 30 s). No §10 re-opening.
 - **In flight:** the §9 re-run at τ_s\* = 3, B = 10,000
   (`results/event_set_calibration_tau3/`).
 
@@ -673,3 +673,59 @@ or below nominal (0.03–0.055); the c = 0.5 rate is 0.045.
 while the logistic classifier separates per-window, so per-window separability of a variance
 effect is low even at the MMD's 80%-power injection scale. This is the AUC floor a real Test-C
 result must clear for a §7.1 clean rejection. `results/event_set_calibration_tau3/testc_floor.json`.
+
+### §6.8.4 XOR-ablation re-verification + AR(lag) loss arm under the §5.1 construction (2026-07-13)
+
+Scheduled by the 2026-07-11 amendment (§6.8.4 note; §7.8-A5). Runner adapted to the sub-path
+construction (commit dbab62b); measurement `scripts/study1_xor_ablation_subpath_reverification.py`
+→ `results/event_set_calibration_tau3/xor_ablation_reverification.json`. Geometry: T = 900 s,
+n_eggs = 30, depth = 5, n_paths = 20 + 20, n_sim = 40, B = 1,000, α = 0.05, c = 1. All synthetic.
+
+**Part A — directional criterion (per-level rejection rate; the criterion is (i) → level-1,
+(ii) → some level ≥ 2):**
+
+| substrate | construction | L1 | L2 | L3 | L4 | L5 | L≥2 (any) |
+|---|---|---|---|---|---|---|---|
+| (i) marginal bias p=0.05 | **sub-path τ_s=3** | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| (i) marginal bias p=0.05 | whole-window | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| (ii) temporal ρ=0.5 | **sub-path τ_s=3** | 0.10 | 1.00 | 1.00 | 1.00 | 1.00 | **1.00** |
+| (ii) temporal ρ=0.5 | whole-window | 0.18 | 0.50 | 0.10 | 0.58 | 0.13 | 0.68 |
+
+**Verdict: the §6.8.4 directional criterion holds under the sub-path construction, and (ii) is
+sharper** — level-≥2 detection 1.00 vs whole-window's 0.68 at ρ = 0.5, the √m sub-window
+averaging (the route-(c) benefit) applied to the control itself. **Bonus finding:** (ii)'s
+level-1 rate under sub-path (0.10, and ≈ nominal at higher ρ — see Part B) is closer to α than
+whole-window's 0.18 — the sub-path *partially restores* the level-1-null property that the
+whole-window full-length cumsum destroyed (the (1+ρ)/(1−ρ) variance inflation that forced the
+2026-07-07 directional-only restatement is per-τ_s, not per-T, under sub-path). The
+directional-only criterion stays (conservative and correct), now with cleaner separation.
+
+**Part B — AR(lag) loss arm (§7.8-A5): temporal correlation of timescale τ_corr = −1/ln(ρ) s,
+detectability under both constructions (level-≥2 rejection; per-level in brackets):**
+
+| τ_corr | ρ | sub-path τ_s=3 | whole-window |
+|---|---|---|---|
+| 1 s (within τ_s) | 0.368 | **1.00** [.03,1,1,1,1] | 0.57 [.03,.38,.03,.53,.05] |
+| 3 s (at τ_s) | 0.717 | 1.00 [.05,1,1,1,1] | 1.00 [.05,.98,.05,.98,.05] |
+| **30 s (beyond τ_s)** | 0.967 | **1.00** [.03,1,.38,1,.30] | 1.00 [.05,1,.05,1,.05] |
+| 300 s (≫ τ_s) | 0.997 | 0.90 [.10,.90,.20,.85,.15] | 1.00 [.08,1,.10,1,.08] |
+
+**Verdict: the §7.8-A5 blind spot is mild for AR-type structure and absent at the named 30 s
+scale.** At τ_corr ≤ 30 s the sub-path detects the AR at level-≥2 = 1.00 — no loss versus
+whole-window (and *more* at 1 s, where the short-lag structure is exactly what sub-path
+captures). Only at τ_corr = 300 s (ρ = 0.997, a 5-minute timescale, ⅓ of the window) does a
+modest 10-point gap appear (0.90 vs 1.00). The reason is physical and honest: an AR(1) process
+couples short and long lags — even a 300 s-timescale AR has lag-1 ρ = 0.997, strong *within*-τ_s
+structure that the sub-path detects. The blind spot the §7.8-A5 disclosure names would bite only
+for a process with long-lag correlation and *negligible* short-lag structure; the GCP's
+documented ~1-second correlation scale (Bancel & Nelson 2008, p. 17 — "inter-RNG correlations on
+a 1-second time scale") is the opposite. **The §7.8-A5 disclosure is therefore conservative:**
+the realized loss for physically-motivated temporal structure is ≤ 10 points and only at
+multi-minute timescales; at the increment scale where the GCP effect is documented to live, the
+sub-path construction loses nothing. (The RBF-kernel arm of the §7.8-A5 mitigation — long-lag
+dependence inflating the across-window feature spread — was not exercised here; the linear-kernel
+Test-B result already shows the loss is small, so the RBF is headroom, not a needed rescue.)
+
+**Owed — §6.8.4 done (2026-07-13):** the runner adaptation + this re-verification close the
+§6.8.4 line of the amendment; no directional failure → no §10 re-opening. The §6.9-battery
+feature alignment (`alternatives/day_of_week.py` etc.) remains the last route-(c) code chunk.
