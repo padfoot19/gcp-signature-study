@@ -4,7 +4,7 @@
 
 **Scope.** The review ran in **three passes**: (1) philosophical coherence + mathematical correctness; (2) code faithfulness; (3) constant-robustness. This ledger reconciles **Pass 1 in full** (its inventory is preserved in-session and below). Passes 2–3 were delivered as reports and are **not tracked in the repository**; one Pass-3 item that is referenced in passing — the Outcome-1-vs-Outcome-8 routing discrimination ("Pass-3 finding 9") — was in fact addressed by the event-set calibration engine (which now measures that routing at honest scale; `docs/phase6_diagnostics.md` 2026-07-12/13). A full Pass-2/Pass-3 reconciliation is **owed** and needs those passes' finding lists recovered from their sessions.
 
-**Bottom line (Pass 1).** Of the substantive findings: **14 resolved and verified on `main`**, **1 resolved on the unmerged Translation-A branch** (arrives with its merge), **4 open**. Of the open four, one is substantive and *ready* (the §7.6 threshold recalibration — its calibration inputs are now in hand), and three are documentation hygiene. **No open finding blocks the calibration or alters a result; all are pre-lock, no real-archive analysis has run.**
+**Bottom line (Pass 1).** Of the substantive findings: **16 resolved and verified on `main`**, **1 resolved on the unmerged Translation-A branch** (arrives with its merge), **2 open** — the §7.6 threshold recalibration (substantive; being finalized data-backed, 2026-07-14) and the era/epoch exchangeability disclosure. **No open finding blocks the calibration or alters a result; all are pre-lock, no real-archive analysis has run.**
 
 ---
 
@@ -38,6 +38,10 @@
 
 - **Named minors, all verified fixed:** §2.2 "hypergeometric /" leftover (gone); §12 "everything in this document" overclaim (reworded to exclude the labelled-exploratory items); §7.8-A1 window grid mis-attributed to "Test D" (now explicitly "Test A's locked window set, §5.3 — **not** Test D"); §5.1 "2D path" vs the implemented 4-channel construction (now the 4-channel/1364-dim construction, since further amended to sub-path).
 
+- **[MINOR] "Characteristic / universal / statistic-free" rhetoric vs the deployed truncated statistic (2026-07-14).** *Resolved:* a §7.8 scope entry **D1 — Finite signature-truncation order** now records that the primary is a finite-depth moment projection (universality is asymptotic in L), with the locked multi-depth reporting L ∈ {4, 5, 6} as its finite-order robustness; a proposal erratum retires the stale raw-Kⁿ level-decomposition description in favour of the M_b / D² pair. `docs/pre_registration.md` §7.8-D1; `docs/proposal_v2.tex` §exploratory-coupling.
+
+- **[MINOR] `gcp3_exploratory_design_notes.md` mischaracterised Study 1's primary (2026-07-14).** *Resolved:* the "aggregated φ-MMD / MMDAgg-finite IS the right primary" line corrected — Study 1 selects and locks a single tuning-set c (§9.1; c = 0.5), it does not aggregate over c.
+
 ---
 
 ## Resolved on the Translation-A branch (arrives with its merge)
@@ -48,13 +52,9 @@
 
 ## Open — recommended actions
 
-- **[SERIOUS · ready] §7.6 level-share threshold recalibration.** The level shares are computed on c-weighted features, so the 60/40 cut is c-dependent — flagged provisional and disclosed (amendment 2026-07-07, with c = 1 shares reported alongside), which is the *disclosure* half. The *recalibration* half is now unblocked: the τ_s = 3 §9 re-run produced the level-share distributions at c = 0.5 and c = 1 (`docs/phase6_diagnostics.md` 2026-07-12/13). **Action:** a short follow-up amendment adopting the revised cut. The data suggest an easy close — the level-1 share is robustly ≈ 0 under both c, so the rule's level-1 test (its actual decision boundary) is c-stable; the 60/40 numbers likely just need confirming/annotating rather than redesigning.
+- **[SERIOUS · in progress] §7.6 level-share threshold recalibration.** The level shares are computed on c-weighted features, so the 60/40 cut is c-dependent — flagged provisional and disclosed (amendment 2026-07-07, with c = 1 shares reported alongside), which is the *disclosure* half. The *recalibration* half is being finalized (2026-07-14): the τ_s = 3 §9 re-run showed the **correlation branch is c-robust** — level-1 share ≈ 0 under both c = 0.5 and c = 1 for the GCP-shaped effect (the c-dependence lives inside the level-2+ block that §7.6 lumps together, never reaching its verdict). The one open piece is the **directional branch** (Outcome 12, level-1 > 60%): the sub-path construction's lead-lag mixing spreads a directional effect across levels, so its level-1-dominance cut needs a directional-injection level-1-share measurement before it is set. That measurement is being run; the amendment follows data-backed.
 
 - **[SERIOUS–MINOR · disclosure] Era / epoch exchangeability.** Study 1's pooled permutation null rests on §4.5 matching that fixes season (±45 d) but not egg-identity or acquisition era, and the shuffled-event control validated it only on the 1998–99 tuning era; Study 2's aggregate sweep arm lacks the roster-epoch strata its §15 correlation arm has. No explicit disclosure was added. **Action:** a §7.8 (or §4.5) disclosed-limitation entry, and — when the archive returns — a measured era-uniformity check on main-set-era null windows. The mitigations the review itself noted (within-matched-block permutation as an alternative primary; the §15 roster rule as a template) make this a disclosure/measurement task, not a redesign.
-
-- **[MINOR · doc] "Characteristic / universal / statistic-free" rhetoric vs the deployed truncated statistic (proposal_v2.tex).** The universality language belongs to the untruncated kernel; the primary is a 1364-dim truncated moment projection, and the truncation error/power-scope is not characterised. Relatedly, the proposal still describes the *retired* raw-Kⁿ level-decomposition (superseded by the M_b primary, 2026-06-24). **Action:** proposal erratum remarks (the mechanism exists from the 2026-07-08 §7.4 amendment) and/or a §7.8 truncation-scope note. Low priority; does not affect any locked test.
-
-- **[MINOR · doc] `gcp3_exploratory_design_notes.md` mischaracterises Study 1's primary** — the line "Contrast Study 1, where aggregated φ-MMD / MMDAgg-finite IS the right primary." Study 1's locked primary is a **single tuning-selected c** (now c = 0.5), not a max-over-c MMDAgg — so this is now doubly stale after the route-(c) c-selection. **Action:** one-line correction. Trivial.
 
 ---
 
@@ -66,7 +66,7 @@ The review separately verified a large body of mathematics as correct under adve
 
 ## Owed follow-ups (summary)
 
-1. **§7.6 recalibration amendment** — ready now (inputs in hand).
+1. **§7.6 recalibration amendment** — in progress (2026-07-14): correlation branch measured c-robust; directional-branch level-1-share measurement running, amendment to follow.
 2. **Era/epoch exchangeability disclosure** — a §7.8/§4.5 note now; a measured check when the archive returns.
-3. **Proposal erratum + §7.8 truncation-scope note** (F16) and the **one-line gcp3 primary-line fix** (F17) — doc hygiene.
+3. ~~Proposal erratum + §7.8 truncation-scope note (F16); one-line gcp3 primary-line fix (F17)~~ — **done 2026-07-14** (§7.8-D1, proposal erratum, gcp3 line).
 4. **Pass-2 (code faithfulness) and Pass-3 (constant robustness) reconciliation** — recover those passes' finding lists and give them the same treatment as this Pass-1 ledger.
