@@ -1,0 +1,190 @@
+"""§7.6 recalibration input: level-share profile of a directional vs correlation effect.
+
+The §7.6 level-decomposition rule routes on the **level-1 share** of the
+Test-B decomposition: level-1 > 60% → Outcome 12 (directional shift
+surviving XOR); level-1 < 40% → the correlation family (Outcomes 4/1).
+The route-(c) §9 re-run already showed the correlation case
+(generator (ii), inter-egg) has level-1 share ≈ 0 under both c = 0.5 and
+c = 1. This script measures the **directional** case — a coherent
+network mean shift (generator (i)) — under the same §5.1 sub-path
+construction, to check whether a directional effect actually produces
+the level-1 dominance the rule's > 60% branch assumes, given that
+lead-lag mixing spreads a directional effect across levels (§6.8.4).
+
+For each injection it reports the median per-level share
+MMD²_{(n)} / MMD²_{≤5} at c = 0.5 (the locked scale) and c = 1
+(unscaled), so the level-1 share can be read against the 60/40 cut.
+Shares come from the observed Test-B decomposition (permutation-count
+independent). All synthetic; no real-archive data.
+
+Usage::
+
+    uv run python scripts/study1_level_share_directional.py --workers 4 --n-replicates 15
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+
+import argparse
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.runners.power_sweep import Injection, _generate_window_trial_sums
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.supervised.test_b import run_test_b_on_features
+
+DEPTH = 5
+T_SECONDS = 900
+N_EGGS = 30
+C_VALUES = (0.5, 1.0)
+
+
+@dataclass(frozen=True)
+class _Cell:
+    label: str
+    injection: Injection
+    magnitude: float
+    n_event: int
+    n_baseline: int
+    n_sim: int
+    b: int
+    seed: int
+
+
+def _subpath_features(
+    *, injection: Injection, magnitude: float, n_windows: int, seed_seq: np.random.SeedSequence
+) -> np.ndarray:
+    """Raw (c=1) §5.1 sub-path features for ``n_windows`` windows of one group."""
+    reshaped = _generate_window_trial_sums(
+        injection=injection,
+        magnitude=magnitude,
+        n_paths=n_windows,
+        T_seconds=T_SECONDS,
+        n_eggs_per_window=N_EGGS,
+        seed_seq=seed_seq,
+    )
+    mask = np.ones((T_SECONDS, N_EGGS), dtype=bool)
+    feats = [
+        subpath_expected_signature(
+            network_average(z_score(reshaped[:, i, :]), mask),
+            tau=SUBPATH_TAU_HEADLINE,
+            depth=DEPTH,
+        )
+        for i in range(n_windows)
+    ]
+    return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
+
+
+def _one_sim(args: tuple[_Cell, int]) -> dict[str, list[float]]:
+    """Per-level shares (c=0.5 and c=1) for one replicate."""
+    cell, sim_index = args
+    ss = np.random.SeedSequence([cell.seed, hash(cell.label) & 0xFFFFFFFF, sim_index])
+    ev_seq, bl_seq, tb_seq = ss.spawn(3)
+    ev = _subpath_features(
+        injection=cell.injection, magnitude=cell.magnitude, n_windows=cell.n_event, seed_seq=ev_seq
+    )
+    bl = _subpath_features(
+        injection=cell.injection, magnitude=0.0, n_windows=cell.n_baseline, seed_seq=bl_seq
+    )
+    tb_seed = int(tb_seq.generate_state(1, dtype=np.uint32)[0])
+    out: dict[str, list[float]] = {}
+    for c in C_VALUES:
+        res = run_test_b_on_features(
+            ev, bl, depth=DEPTH, T_seconds=T_SECONDS, c_phi=c, B=cell.b, seed=tb_seed, n_channels=4
+        )
+        out[str(c)] = [res.level_share[n] for n in range(1, DEPTH + 1)]
+    return out
+
+
+def _run_cell(cell: _Cell, workers: int) -> dict[str, Any]:
+    t0 = time.time()
+    work = [(cell, i) for i in range(cell.n_sim)]
+    if workers <= 1:
+        rows = [_one_sim(w) for w in work]
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            rows = list(pool.map(_one_sim, work))
+    result: dict[str, Any] = {
+        "label": cell.label,
+        "injection": cell.injection,
+        "magnitude": cell.magnitude,
+        "n_sim": cell.n_sim,
+        "wall_seconds": round(time.time() - t0, 1),
+    }
+    for c in C_VALUES:
+        stacked = np.asarray([r[str(c)] for r in rows])  # (n_sim, depth)
+        result[f"median_shares_c{c}"] = [round(float(x), 3) for x in np.median(stacked, axis=0)]
+        result[f"level1_share_c{c}"] = round(float(np.median(stacked[:, 0])), 3)
+    return result
+
+
+def main() -> None:
+    """Run the directional-vs-correlation level-share measurement."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--n-replicates", type=int, default=15)
+    parser.add_argument("--n-event", type=int, default=80)
+    parser.add_argument("--n-baseline", type=int, default=80)
+    parser.add_argument("--b", type=int, default=100)
+    parser.add_argument("--seed", type=int, default=RNG_SEED)
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path("results/event_set_calibration_tau3/level_share_directional.json"),
+    )
+    args = parser.parse_args()
+
+    rho_w = rho_window_equivalent(N_EGGS, float(T_SECONDS))
+    common = {
+        "n_event": args.n_event,
+        "n_baseline": args.n_baseline,
+        "n_sim": args.n_replicates,
+        "b": args.b,
+        "seed": args.seed,
+    }
+    cells = [
+        # Directional (generator (i), coherent network mean shift) — the Outcome-12 case.
+        _Cell("(i)mean_shift_0.5sigma", "mean_shift", 0.5, **common),
+        _Cell("(i)mean_shift_1.0sigma", "mean_shift", 1.0, **common),
+        # Correlation (generator (ii), inter-egg) — the GCP / Outcome-4 case, for contrast.
+        _Cell("(ii)inter_egg_rho_w", "inter_egg_correlation", rho_w, **common),
+        _Cell("(ii)inter_egg_5x_rho_w", "inter_egg_correlation", 5.0 * rho_w, **common),
+    ]
+
+    print(
+        f"geometry: T={T_SECONDS} n_eggs={N_EGGS} n_event={args.n_event} "
+        f"n_baseline={args.n_baseline} tau_s={SUBPATH_TAU_HEADLINE} depth={DEPTH} "
+        f"n_sim={args.n_replicates}; rho_w={rho_w:.3e}",
+        flush=True,
+    )
+    results = []
+    for cell in cells:
+        r = _run_cell(cell, args.workers)
+        results.append(r)
+        print(
+            f"{r['label']:<26} L1-share c=0.5: {r['level1_share_c0.5']:+.3f}  "
+            f"c=1: {r['level1_share_c1.0']:+.3f} | "
+            f"profile c=0.5 {r['median_shares_c0.5']}  c=1 {r['median_shares_c1.0']} "
+            f"[{r['wall_seconds']:.0f}s]",
+            flush=True,
+        )
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps({"cells": results}, indent=2))
+    print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()

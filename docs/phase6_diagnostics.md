@@ -732,3 +732,49 @@ Test-B result already shows the loss is small, so the RBF is headroom, not a nee
 feature alignment (`alternatives/day_of_week.py`, §6.9.5) is also done (2026-07-13) — the last
 route-(c) code chunk; the whole route-(c) code disposition is now complete** (see the
 code-disposition ledger above).
+
+### §7.6 directional-vs-correlation level-share measurement (2026-07-14) — the level-1 rule does not survive route (c)
+
+The §7.6 recalibration input scheduled by the review's F2. `scripts/study1_level_share_directional.py`
+→ `results/event_set_calibration_tau3/level_share_directional.json`. Per-effect median Test-B
+level shares under the §5.1 sub-path construction (τ_s = 3, T = 900 s, N = 30, 80 + 80 windows,
+15 replicates), at the locked c = 0.5 and unscaled c = 1. All synthetic.
+
+| effect (generator) | L1 share (c=0.5 / c=1) | profile c=0.5 [L1..L5] | profile c=1 [L1..L5] |
+|---|---|---|---|
+| **directional** (i) mean-shift 0.5σ | 0.02 / 0.00 | [.02, .07, .21, .33, **.38**] | [.00, .00, .03, .17, **.80**] |
+| **directional** (i) mean-shift 1.0σ | 0.00 / 0.00 | [.00, .01, .04, .22, **.73**] | [.00, .00, .00, .07, **.93**] |
+| **correlation** (ii) inter-egg ρ_w | 0.00 / 0.00 | [.00, **.19**, .00, .12, .00] | [.00, .03, .00, **.32**, .10] |
+| **correlation** (ii) inter-egg 5·ρ_w | −0.02 / 0.00 | [−.02, **.68**, .05, .26, .01] | [−.00, .11, .03, **.71**, .13] |
+
+**Finding 1 — the level-1 share rule is dead under the sub-path construction.** §7.6 routes on the
+level-1 share (> 60% → Outcome 12 directional; < 40% → correlation), on the premise that a mean
+shift lands at level 1. That premise is a **whole-window artifact**: there the terminal cumsum
+displacement *is* the mean shift at level 1. Under sub-paths, a coherent network mean shift makes
+each 3-s sub-path a steep ramp whose signature energy — via lead-lag — piles into the **top
+levels**, so a directional effect has **level-1 share ≈ 0** (measured 0.00–0.02), the same place
+the correlation effect's level-1 share sits (≈ 0). Neither effect ever reaches the 60% level-1
+cut; the rule's directional branch is unreachable and its correlation branch, while it fires, does
+so for the wrong reason (level-1 ≈ 0 for *everything*). The 2026-07-10 "shares degenerate" note
+was the first symptom; this is the diagnosis.
+
+**Finding 2 — the two effect types *do* separate, at higher levels.** The mechanistic distinction
+survives, just not at level 1: **correlation → even levels** (level-2 at c = 0.5, level-4 at
+c = 1 — the σ²/σ⁴ Wick images of a variance effect, odd levels ≈ 0), **directional → the top
+level** (level-5 dominant, 0.73–0.93 at c = 1; present odd levels — the drift's high-order
+iterated integrals). At the locked c = 0.5 the cleanest single discriminators are the **level-2
+share** (correlation 0.19–0.68 vs directional 0.005–0.07) and the **level-5 share** (directional
+0.38–0.73 vs correlation ≈ 0.00–0.01) — two well-separated, non-overlapping regions.
+
+**Consequence for the §7.6 recalibration.** This is not a "confirm 60/40 and de-provisionalize"
+close; route (c) moved the mean/variance information out of level 1, so the rule must be re-based:
+- the **correlation / Bancel–Nelson locus (Outcome 4/1)** is the **level-2 concentration** —
+  clean, low-noise, and the expected outcome;
+- the **directional locus (Outcome 12)** is the **top-level (level-5) concentration with level-2
+  absent** — real and separated, but level-5 is the noisiest coordinate, consistent with
+  Outcome 12's "genuinely novel, power not pre-committed" status;
+- the cuts should be calibrated at §9-time against generators (i) and (ii) (the injections this
+  measurement used), reported at both c per the 2026-07-07 obligation.
+
+Amendment draft staged for review; the level-1 > 60% / < 40% rule is retired in favour of the
+level-2 (correlation) / level-5 (directional) re-basing.
