@@ -237,6 +237,8 @@ Enrichment test:
 - Null calibration: **block bootstrap** with block length selected per §9.3, B = 10,000 resamples. If the §6.8.5 diurnality diagnostic finds diurnal structure in the anomaly-score series, the **time-of-day-preserving** block bootstrap (resampling that preserves each window's clock-hour — e.g. day-blocked / circular-24 h) is the **primary** null in place of the plain moving block; the diagnostic's verdict and which null was used are reported (amendment 2026-07-08).
 - Decision criteria: bootstrap p < 0.01 **and** precision-at-k ≥ 10 × the base rate of events in the archive.
 
+**Constant rationale (frozen pre-data; the §6.8.5 control measures the power-vs-k curve).** **k = 500** is the order of the main-set event count M (§4.2/§4.3), so precision-at-k reads the ranking at the scale of the signal actually sought (a perfect detector placing every event in the top-k gives precision ≈ M/k); k's adequacy is measured, not assumed — the §6.8.5 positive control reports the full power-vs-k curve. The precision floor **≥ 10 × base rate** is a pre-frozen large-effect bar — an order of magnitude above chance — a disclosed threshold choice (not anchor-gated), fixed before any data. The **p < 0.01** decision level is the same nominal the §6.8.5 null-path arm holds the enrichment Type-I to, so the decision threshold and its calibration nominal coincide; it is deliberately stricter than the 0.05 screening level because Phase 4 supplies Outcome 1's enrichment conjunct and is the sole basis of Outcome 5. **Holdout scope:** the 10 % variance-norm holdout of step 2 is used only to *estimate* the variance norm; those windows remain in the ranked corpus and the top-k enrichment (no holdout-vs-corpus exclusion — matching `gcpsig.anomaly`, `docs/phase4_diagnostics.md`).
+
 ### 6.7 Phase 5 — Cross-egg network-correlation analysis
 
 For each event window and matched baseline:
@@ -846,8 +848,8 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 | Egg-host metadata | `data/auxiliary/egghosts_locked.csv` | GCP egghosts table; retrieval URL + date recorded | SHA-256 committed |
 | Population count | `data/auxiliary/gpw_v4_2015_count_2pt5min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
 | Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded | SHA-256 committed; κ reported |
-| Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed |
-| Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed |
+| Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed at lock-in *(pre-lock: not yet present — status below)* |
+| Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed at lock-in *(pre-lock: in preparation — status below)* |
 
 - Locked auxiliary datasets are **frozen at lock-in** and never re-fetched; analysis reads only the committed copies. The retrieval URL, version/DOI, access date, and SHA-256 of each are recorded in the repository, and the commit hash is appended at OSF lock.
 - The §6.9.8 distance-decay event-origin coding is **exploratory and not locked** (per §6.9.8); it is recorded for reproducibility but carries no lock-in guarantee.

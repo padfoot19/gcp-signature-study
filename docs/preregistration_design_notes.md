@@ -165,3 +165,13 @@ These join the earlier-noted gigahertz-sampling argument; together they form the
 **Power note.** Unlike (ii) (anchored to the GCP network-variance effect at ρ≈0.067), (iv) is a hypothesised nonlinear mechanism with no established GCP-scale anchor; D⁽²⁾ has good margin across σ_logsd ∈ [0.2, 0.8] (+2.1σ at the weakest tested), so its reach is reported descriptively, not against a fixed target.
 
 > **Correction pointer (2026-07-10, anchor amendment):** "(ii) anchored … at ρ≈0.067" — the retired anchor; (ii) is now anchored to the §6.8.7 bracket [ξ₀, ρ_w] (see the pointer under the 2026-06-14 power caveat above). (iv)'s no-anchor status is unchanged.
+
+## 2026-07-15 — Headline cell L\* = 5 / T\* = 900 s and the depth tightening {2..6} → {4, 5, 6}: recorded rationale (Pass-2 F19)
+
+**Context.** The locked design reports every L ∈ {4, 5, 6} × T ∈ {60, 300, 900, 3600 s} combination (§8), naming **L\* = 5 / T\* = 900 s** the headline cell (§5.3/§6.1). The headline choice and the tightening of the proposal's L ∈ {2, …, 6} to {4, 5, 6} were frozen pre-data but their rationale was not written down; this records it. Disclosure, not inference — all 24 combinations are mandatorily reported and §8 carries the depth/window robustness read, so no single cell is load-bearing.
+
+**Depth.** Signature dimension grows as Σ_{n=1}^{L} 4ⁿ (340 at L = 4, **1364 at L = 5**, 5460 at L = 6); L = 5 is the largest depth whose feature vector stays comfortably CPU-tractable at the archive's window count while still admitting a **top level well above** the level-2 (correlation) and level-4 (σ⁴) coordinates the route-(c) construction uses (§7.6). The tightening drops L ∈ {2, 3}: the correlation locus sits at level 2 and the directional read at the top level (§7.6), so only depths that resolve the two with headroom are informative — L ≥ 4 gives ≥ 2 levels between them, which {2, 3} cannot — and {4, 5, 6} brackets L\* symmetrically for the §7.8-D1 truncation-robustness report without spending the reported-comparison surface on shallow depths that separate nothing.
+
+**Window.** T\* = 900 s is the interior of the locked window sweep {60, 300, 900, 3600 s}: long enough for ample within-window sub-path replication (m = T/τ_s = **300** sub-paths at τ_s\* = 3 s — a well-estimated expected signature) yet short enough that matched baselines stay plentiful (§4.5) and the median ~4 h registered periods are not grossly under-sampled (§7.8-A4). The 60 s / 3600 s ends bracket it for the window-robustness read.
+
+**Decision under uncertainty.** These are balances struck pre-data, not derived optima; the arbitrariness is mitigated structurally (freeze + mandatory all-cell reporting + the §8 robustness reads), so the residual is disclosure — addressed here.
