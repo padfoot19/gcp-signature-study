@@ -4,7 +4,7 @@
 
 **Scope.** The review ran in **three passes**: (1) philosophical coherence + mathematical correctness; (2) completeness + constant/calibration robustness; (3) code faithfulness. This ledger reconciles **all three passes in full** (Pass 1's inventory preserved in-session; Pass 2's and Pass 3's recovered and reconciled 2026-07-15, in their sections below). The Outcome-1-vs-Outcome-8 routing discrimination referenced in passing (Pass-3 finding 9) is **materially mitigated** by route (c)'s set-level Test-A power (`docs/phase6_diagnostics.md` 2026-07-12/13); its residual verdict-level measurement is logged owed below (follow-up 5).
 
-**Bottom line (Pass 1).** Of the substantive findings: **18 resolved and verified on `main`**, **1 resolved on the unmerged Translation-A branch** (arrives with its merge), **0 open**. Two items carry an archive-gated *measurement* tail (the era-uniformity check and, generally, any real-data confirmation), tracked under owed follow-ups; none blocks the calibration or alters a result, and all are pre-lock — no real-archive analysis has run.
+**Bottom line (Pass 1).** Of the substantive findings: **18 resolved and verified on `main`**, **1 resolved on the Translation-A branch, now merged to `main`** (merge 32dfd48, 2026-07-15), **0 open**. Two items carry an archive-gated *measurement* tail (the era-uniformity check and, generally, any real-data confirmation), tracked under owed follow-ups; none blocks the calibration or alters a result, and all are pre-lock — no real-archive analysis has run.
 
 ---
 
@@ -48,9 +48,9 @@
 
 ---
 
-## Resolved on the Translation-A branch (arrives with its merge)
+## Resolved via the Translation-A branch (merged to `main` 2026-07-15)
 
-- **[MINOR] Translation-A's exchangeability rationale error (F19)** — the claim that within-stratum permutation is "exchangeable only if scores are stratum-flat." *Fixed on branch `study2-translation-a`* (commit 088e891, "correct the F19 exchangeability claim"). The Translation-A module is deliberately held off `main`, so both the erroneous text and its correction live only on that branch; the fix lands whenever Translation-A is merged. Nothing to do on `main`.
+- **[MINOR] Translation-A's exchangeability rationale error (F19)** — the claim that within-stratum permutation is "exchangeable only if scores are stratum-flat." *Fixed on branch `study2-translation-a`* (commit 088e891, "correct the F19 exchangeability claim") and **now on `main`** (merge **32dfd48**, 2026-07-15). The same branch's label sweep (088e891/ae41b4d) also landed the enriched→associated rename that addresses Pass-3 finding 13.
 
 ---
 
@@ -120,10 +120,10 @@ The review separately verified a large body of mathematics as correct under adve
 
 - **finding 9 (MINOR) — Outcome-8 discrimination control validates on a proxy axis.** `run_outcome8_control` (whole-window `power_sweep`, still consumed by the aggregator) validates the {1,6,8} routing against the **deterministic aggregate-variance ratio** as its aggregate-visibility ground-truth, not the live Test-A verdict, and runs the invisibility pole at `_OUTCOME8_C = 1.0`. Defensible when Test A was whole-window/α-powered; but route (c) restored **set-level** Test-A power (0.95 at ρ_w), so the verdict-level 1-vs-8 split now works at set scale and the control was not re-pointed at it. Core routing-leakage materially mitigated by route (c); a set-level verdict-level 1-vs-8 discrimination through the O8 control (at the selected c) is owed → **owed follow-up 5.** §6.8(v) deliberately left untouched until it runs.
 
-**Branch-scoped (arrive with the Translation-A merge):**
+**Branch-scoped — now landed via the Translation-A merge (32dfd48, 2026-07-15):**
 
-- **finding 11 = Pass-1 F19** — the within-stratum exchangeability rationale (3 locations) — fixed on branch `study2-translation-a` (088e891), per the Pass-1 branch entry.
-- **finding 13 (NITPICK)** — the two-sided |ρ| verdict lands a strong *negative* association in the zone named "enriched"; exploratory, ρ reported with sign; a naming fix that rides with the branch.
+- **finding 11 = Pass-1 F19** — the within-stratum exchangeability rationale (3 locations) — fixed on-branch (088e891), **now on `main`**.
+- **finding 13 (NITPICK)** — the two-sided |ρ| verdict named a strong *negative* association "enriched"; the branch's 088e891/ae41b4d label sweep renamed enriched→associated (and the complement zone), **now on `main`**.
 
 **Nitpicks:**
 
