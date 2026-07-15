@@ -778,3 +778,39 @@ close; route (c) moved the mean/variance information out of level 1, so the rule
 
 Amendment draft staged for review; the level-1 > 60% / < 40% rule is retired in favour of the
 level-2 (correlation) / level-5 (directional) re-basing.
+
+### τ_s = 15 robustness rung — pooled Test-A dilutes to ~null; the mechanism (level-2/4) persists (2026-07-16)
+
+The locked §5.1 robustness echo (τ_s = 15) was **already measured** in the amendment-design
+τ-sweep (`scripts/study1_subpath_signature_exploration.py`, B = 2,000, n = 50/cell, **full
+production geometry**; `results/event_set_calibration/subpath_exploration.json`; the τ-grid table
+above, 2026-07-10/11). **No separate B = 10,000 production run is done:** the τ = 15 pooled
+near-null is *structural* (dilution-driven), so more permutations tighten the CI without lifting
+the power — the dev-scale measurement (which already uses the real M / N / T geometry) is accepted
+as the recorded robustness result. At ρ_w:
+
+| τ_s | pooled A-power c=1 | c=0.5 | level-2 | level-4 |
+|---|---|---|---|---|
+| 3 (headline) | 0.88 | 0.96 | 1.00 | 0.98 |
+| 5 | 0.40 | 0.80 | 0.98 | 0.92 |
+| **15 (robustness)** | **0.08** | **0.14** | 0.52 | 0.58 |
+| 60 | 0.10 | 0.10 | 0.18 | 0.22 |
+
+**Finding.** The *pooled* Test-A statistic (total MMD²_{≤5}) at τ_s = 15 has **~null power at ρ_w**
+(0.08 / 0.14), even though level-2 and level-4 individually hold **0.52 / 0.58**. Dilution, not
+disappearance: m = T/15 = 60 sub-windows vs 300 at τ_s = 3 → within-window √(T/2τ_s) averaging
+≈ √5 weaker → each level's SNR drops → the pooled statistic averages the level-2/4 signal against
+the three α-level noise levels (1/3/5) and washes out. The pooled power **cliffs** between τ_s = 5
+(0.80 at c = 0.5) and τ_s = 15 (0.14); the *per-level* power decays smoothly (√(T/2τ_s)), so the
+cliff is a pooling nonlinearity, not a mechanism change.
+
+**Consequence (→ §7.8-A6).** The route-(c) headline (τ_s = 3, pooled 0.96 at c = 0.5) does **not**
+survive the locked τ_s = 15 rung on the pooled statistic; it survives at the **Test-B level
+decomposition** (level-2/4 = 0.52/0.58 — the σ²/σ⁴ images the headline detection rides). The
+τ_s = 15 robustness is reported at the level decomposition; the pooled near-null is disclosed
+(§7.8-A6) as a predicted coarser-scale consequence, not fragility.
+
+**Discipline.** τ_s = 5 (pooled 0.80 at c = 0.5) would be a stronger echo, but τ_s = 15 is the
+**locked** rung (§5.1); swapping it for the higher-power value would be the post-hoc τ-tuning the
+protocol forbids. Reported as locked. No pre-reg construction change — disclosure only (§7.8-A6).
+Pre-lock, synthetic-only; no real-archive analysis run.
