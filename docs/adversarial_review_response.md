@@ -4,7 +4,7 @@
 
 **Scope.** The review ran in **three passes**: (1) philosophical coherence + mathematical correctness; (2) code faithfulness; (3) constant-robustness. This ledger reconciles **Pass 1 in full** (its inventory is preserved in-session and below). Passes 2–3 were delivered as reports and are **not tracked in the repository**; one Pass-3 item that is referenced in passing — the Outcome-1-vs-Outcome-8 routing discrimination ("Pass-3 finding 9") — was in fact addressed by the event-set calibration engine (which now measures that routing at honest scale; `docs/phase6_diagnostics.md` 2026-07-12/13). A full Pass-2/Pass-3 reconciliation is **owed** and needs those passes' finding lists recovered from their sessions.
 
-**Bottom line (Pass 1).** Of the substantive findings: **16 resolved and verified on `main`**, **1 resolved on the unmerged Translation-A branch** (arrives with its merge), **2 open** — the §7.6 threshold recalibration (substantive; being finalized data-backed, 2026-07-14) and the era/epoch exchangeability disclosure. **No open finding blocks the calibration or alters a result; all are pre-lock, no real-archive analysis has run.**
+**Bottom line (Pass 1).** Of the substantive findings: **17 resolved and verified on `main`**, **1 resolved on the unmerged Translation-A branch** (arrives with its merge), **1 open** — the era/epoch exchangeability disclosure. **No open finding blocks the calibration or alters a result; all are pre-lock, no real-archive analysis has run.**
 
 ---
 
@@ -42,6 +42,8 @@
 
 - **[MINOR] `gcp3_exploratory_design_notes.md` mischaracterised Study 1's primary (2026-07-14).** *Resolved:* the "aggregated φ-MMD / MMDAgg-finite IS the right primary" line corrected — Study 1 selects and locks a single tuning-set c (§9.1; c = 0.5), it does not aggregate over c.
 
+- **[SERIOUS] §7.6 level-share threshold recalibration — the level-1 rule did not survive route (c) (F2) (2026-07-14).** The 2026-07-07 rule routed the mechanistic read on the level-1 share (> 60% directional / < 40% correlation), a mapping inherited from the whole-window signature where a network mean shift lands at level 1. *Resolved:* the direct F2 measurement (`scripts/study1_level_share_directional.py`, commit 61889e7; `docs/phase6_diagnostics.md` 2026-07-14) showed the §5.1 sub-path construction moves a directional effect **off** level 1 — level-1 share ≈ 0 for **both** a network mean shift and inter-egg correlation — so the level-1 rule was a whole-window artifact (its directional branch unreachable). §7.6 is re-based on the **level-2 share** (correlation / Bancel–Nelson → Outcome 4/1) and the **top-level level-5 share** (surviving directional shift → Outcome 12), with §9-calibrated anchor-gated cuts, the c = 1 shares retained alongside, and the level-5 directional branch explicitly graded weaker (noisiest coordinate). Amendment 2026-07-14 (§7.6, §7.4-O12/O4, Appendix A). A genuine cross-amendment interaction — route (c) silently invalidated §7.6's level-1 discriminator — now closed.
+
 ---
 
 ## Resolved on the Translation-A branch (arrives with its merge)
@@ -51,8 +53,6 @@
 ---
 
 ## Open — recommended actions
-
-- **[SERIOUS · in progress] §7.6 level-share threshold recalibration.** The level shares are computed on c-weighted features, so the 60/40 cut is c-dependent — flagged provisional and disclosed (amendment 2026-07-07, with c = 1 shares reported alongside), which is the *disclosure* half. The *recalibration* half is being finalized (2026-07-14): the τ_s = 3 §9 re-run showed the **correlation branch is c-robust** — level-1 share ≈ 0 under both c = 0.5 and c = 1 for the GCP-shaped effect (the c-dependence lives inside the level-2+ block that §7.6 lumps together, never reaching its verdict). The one open piece is the **directional branch** (Outcome 12, level-1 > 60%): the sub-path construction's lead-lag mixing spreads a directional effect across levels, so its level-1-dominance cut needs a directional-injection level-1-share measurement before it is set. That measurement is being run; the amendment follows data-backed.
 
 - **[SERIOUS–MINOR · disclosure] Era / epoch exchangeability.** Study 1's pooled permutation null rests on §4.5 matching that fixes season (±45 d) but not egg-identity or acquisition era, and the shuffled-event control validated it only on the 1998–99 tuning era; Study 2's aggregate sweep arm lacks the roster-epoch strata its §15 correlation arm has. No explicit disclosure was added. **Action:** a §7.8 (or §4.5) disclosed-limitation entry, and — when the archive returns — a measured era-uniformity check on main-set-era null windows. The mitigations the review itself noted (within-matched-block permutation as an alternative primary; the §15 roster rule as a template) make this a disclosure/measurement task, not a redesign.
 
@@ -66,7 +66,7 @@ The review separately verified a large body of mathematics as correct under adve
 
 ## Owed follow-ups (summary)
 
-1. **§7.6 recalibration amendment** — in progress (2026-07-14): correlation branch measured c-robust; directional-branch level-1-share measurement running, amendment to follow.
+1. ~~§7.6 recalibration amendment~~ — **done 2026-07-14**: the F2 measurement showed the level-1 rule is a whole-window artifact (level-1 ≈ 0 for both mechanisms under route (c)); §7.6 re-based on the level-2 (correlation) / level-5 (directional) shares, amendment 2026-07-14.
 2. **Era/epoch exchangeability disclosure** — a §7.8/§4.5 note now; a measured check when the archive returns.
 3. ~~Proposal erratum + §7.8 truncation-scope note (F16); one-line gcp3 primary-line fix (F17)~~ — **done 2026-07-14** (§7.8-D1, proposal erratum, gcp3 line).
 4. **Pass-2 (code faithfulness) and Pass-3 (constant robustness) reconciliation** — recover those passes' finding lists and give them the same treatment as this Pass-1 ledger.

@@ -943,3 +943,59 @@ biased by it.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The §9 re-run and the code
 disposition follow as separate commits; no analysis is run on the real archive.
+
+---
+
+## 2026-07-14 — §7.6 recalibrated for the §5.1 sub-path construction: the level-1 rule is retired, re-based on the level-2 (correlation) / level-5 (directional) shares
+
+**Status of analysis at time of revision:** none run on the real archive — DRAFT, not OSF-locked.
+Inputs are synthetic / pseudorandom measurements only.
+
+**Sections affected:** §7.6 (level-decomposition interpretation rule — replaced); §7.4 Outcome 12
+(directional locus) and Outcome 4 (correlation locus, aligned); Appendix A (the two former
+"Level-1 dominant / minor threshold" rows, replaced).
+
+**Supersedes:** the 2026-07-07 §7.6 provisional-threshold amendment (the level-1 > 60% / < 40%
+rule). Its disclosure half — the c = 1 shares reported alongside the c-scaled shares in every
+Test B output — is **retained**.
+
+**What changed and why (measured).** The 2026-07-07 rule routed the mechanistic read on the
+**level-1 share** (> 60% → directional Outcome 12; < 40% → correlation Outcome 4/1). That mapping
+was inherited from the whole-window signature, where a coherent network mean shift lands at level 1.
+The 2026-07-11 §5.1 sub-path amendment (route (c)) replaced the whole-window signature with the mean
+over τ_s-second sub-path signatures, and the direct F2 measurement
+(`scripts/study1_level_share_directional.py`, commit 61889e7; `docs/phase6_diagnostics.md`
+2026-07-14) shows this **moves a directional effect off level 1**: for a coherent network mean shift
+(generator (i), 0.5 σ / 1.0 σ) the level-1 share is ≈ 0 and the mass concentrates at the **top
+level** (level-5 ≈ 0.4–0.7 at c = 0.5, 0.8–0.9 at c = 1); for inter-egg correlation (generator (ii),
+ρ_w / 5·ρ_w) the level-1 share is also ≈ 0 and the mass sits at **level 2** (≈ 0.2–0.7 at c = 0.5).
+Under the sub-path construction the level-1 rule's directional branch was therefore **unreachable**
+(no effect loads level 1) and its correlation branch fired for the wrong reason. This is a
+cross-amendment interaction: route (c) silently invalidated the level-1 discriminator.
+
+**Amended.**
+1. **§7.6 re-based on the level-2 and level-5 shares.** Level-2 share dominant → correlation /
+   inter-egg locus (Bancel–Nelson; Outcome 4/1). Top-level (level-5) share dominant with level-2
+   absent → surviving directional shift (Outcome 12). Neither → "total MMD elevated, no single
+   mechanism localised."
+2. **Cuts are §9-calibrated (anchor-gated), not fixed** — the level-2- and level-5-share thresholds
+   are set on the tuning set against the generator-(ii) and generator-(i) injections at the
+   calibrated c, alongside the §9.1/§9.2 selection. Provisional separation at c = 0.5 (from F2):
+   correlation region level-2 ≳ 0.15 ∧ level-5 ≲ 0.05; directional region level-5 ≳ 0.35 ∧
+   level-2 ≲ 0.10 — two non-overlapping regions. Shares reported at both the locked c and c = 1.
+3. **Asymmetric confidence recorded.** The correlation (level-2) identification is robust (low-order,
+   low-noise, the expected outcome); the directional (level-5) identification is weaker (level 5 is
+   the noisiest coordinate), consistent with Outcome 12's not-pre-committed-power status. A
+   borderline directional read is reported with the full level profile, not forced.
+4. **§7.4 Outcome 12** now reads "top-level (level-5) contribution dominant with the level-2
+   correlation locus absent"; **Outcome 4** aligned to "the level-2 correlation share dominant
+   (level 1 ≈ 0)". **Appendix A** rows replaced accordingly.
+
+**Reason.** The 2026-07-07 rule was measured dead under the locked §5.1 construction (level-1 ≈ 0
+for both mechanisms). The re-basing restores a working mechanistic discriminator on the coordinates
+that actually carry the two effects, keeps the cut-setting inside the §9 anchor-gated calibration
+(no ad-hoc values fixed now), and honestly grades the two branches' reliability. Made pre-lock, from
+synthetic measurements only, before any real-archive analysis exists to be biased by it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis is run on the real
+archive.
