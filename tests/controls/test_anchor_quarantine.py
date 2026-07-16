@@ -1,0 +1,191 @@
+"""Structural quarantine test for ``gcpsig.controls.anchor``.
+
+Per ``docs/pre_registration.md`` §7.8-D3 — the GCP-literature-derived
+effect-size anchors (``GCP_ANCHOR_Z0``, ``GCP_ANCHOR_XI0``,
+``rho_window_equivalent``, ``bracket_grid``) parameterise *calibration
+only*: they size synthetic injections and power gates, and they may
+influence the real-data analysis only through the calibration outputs
+frozen in ``configs/registered.yaml`` at lock-in. No inference-path
+module may consume them directly. This file enforces the structural
+half of that claim, mirroring the §3.2 blinding boundary
+(``tests/anomaly/test_blinding_boundary.py``).
+
+Three assertions:
+
+1. ``test_inference_path_modules_do_not_reach_anchor`` — for every
+   ``.py`` under ``src/gcpsig/`` *outside* ``src/gcpsig/controls/``,
+   walk the transitive ``gcpsig.*`` import graph and assert
+   ``gcpsig.controls.anchor`` is unreachable. The transitive walk is
+   the load-bearing part: it catches indirect leaks via, e.g., a
+   shared utility (``gcpsig.controls.runners._verdict`` is imported
+   by inference-path modules today) that itself starts consuming the
+   anchors.
+
+2. ``test_anchor_is_used_inside_controls`` — positive control: at
+   least one module under ``controls/`` imports the anchor module
+   directly, so the quarantined target is live, not dead code the
+   guard is vacuously protecting.
+
+3. ``test_anchor_module_actually_exists`` — the sentinel resolves to
+   a real source file, so a rename/move cannot leave the tests above
+   silently guarding nothing.
+
+**Scope of this guard** (same as the blinding boundary): it inspects
+the **static** ``import`` graph (AST), so it catches an ordinary
+accidental leak — a stray import that reaches the anchor constants.
+It does **not** stop a determined bypass — a dynamic
+``importlib``/``getattr`` import, or re-typing a literal (hard-coding
+``0.334`` in an inference module), which the "hyperparameters live in
+``configs/``" convention and review must cover. Ancestor-package
+``__init__`` side effects are likewise out of scope: importing any
+``gcpsig.controls.*`` submodule at runtime executes
+``gcpsig/controls/__init__.py`` (whose runner re-exports *load* the
+anchor module), but that moves no anchor *name* into the importer's
+namespace — the guarded property is value flow via named imports.
+``src/gcpsig`` uses absolute imports exclusively, so relative imports
+are not resolved here; if one is ever introduced, extend
+``_gcpsig_imports_of`` to resolve it against the source file's
+package path.
+"""
+
+from __future__ import annotations
+
+import ast
+from collections import deque
+from functools import cache
+from pathlib import Path
+
+import pytest
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_SRC_DIR = _PROJECT_ROOT / "src"
+_GCPSIG_DIR = _SRC_DIR / "gcpsig"
+_CONTROLS_DIR = _GCPSIG_DIR / "controls"
+
+_ANCHOR_MODULE = "gcpsig.controls.anchor"
+_GCPSIG_PREFIX = "gcpsig."
+
+
+def _module_to_path(module: str) -> Path | None:
+    """Resolve a ``gcpsig.*`` dotted name to its source file, or ``None``.
+
+    Tries the package layout (``__init__.py`` of the named package)
+    first, then the module layout (``<name>.py``). Returns ``None``
+    for names that resolve to neither — e.g.
+    ``gcpsig.controls.anchor.rho_window_equivalent``, where the leaf
+    is a function re-exported by the anchor module.
+    """
+    parts = module.split(".")
+    pkg_init = _SRC_DIR.joinpath(*parts) / "__init__.py"
+    if pkg_init.is_file():
+        return pkg_init
+    if len(parts) >= 1:
+        mod_file = _SRC_DIR.joinpath(*parts[:-1]) / f"{parts[-1]}.py"
+        if mod_file.is_file():
+            return mod_file
+    return None
+
+
+@cache
+def _gcpsig_imports_of(path: Path) -> frozenset[str]:
+    """Return every ``gcpsig.*`` dotted name imported by ``path``.
+
+    Handles ``import gcpsig.x.y``, ``from gcpsig.x import y``
+    (recording both ``gcpsig.x`` and the candidate submodule
+    ``gcpsig.x.y``), and ``from gcpsig.x.y import Z`` (recording
+    ``gcpsig.x.y`` and the candidate submodule ``gcpsig.x.y.Z``).
+    Cached because the quarantine walk re-visits shared modules from
+    hundreds of BFS roots.
+    """
+    tree = ast.parse(path.read_text())
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith(_GCPSIG_PREFIX) or alias.name == "gcpsig":
+                    found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module is None:
+                continue
+            if not (node.module.startswith(_GCPSIG_PREFIX) or node.module == "gcpsig"):
+                continue
+            found.add(node.module)
+            # ``from foo import bar`` may pull in submodule ``foo.bar``.
+            # We add both candidates and let ``_module_to_path`` filter
+            # out the ones that resolve to names rather than files.
+            for alias in node.names:
+                found.add(f"{node.module}.{alias.name}")
+    return frozenset(found)
+
+
+def _reaches_anchor(start: Path) -> tuple[bool, list[str]]:
+    """BFS the transitive ``gcpsig.*`` import graph from ``start``.
+
+    Returns ``(reached, trail)``: whether ``_ANCHOR_MODULE`` is
+    reachable from ``start``'s import closure, and a witnessing trail
+    of module names if so. Visited files are deduplicated so the walk
+    terminates on cycles. Unlike the blinding boundary there is no
+    stop node: nothing outside ``controls/`` may reach the anchors,
+    so the walk expands even into ``controls/`` modules it is led to
+    (e.g. the ``_verdict`` payload utility) and flags them if *their*
+    closure touches the anchor module.
+    """
+    visited: set[Path] = {start}
+    queue: deque[tuple[Path, list[str]]] = deque([(start, [start.name])])
+    while queue:
+        path, trail = queue.popleft()
+        for name in _gcpsig_imports_of(path):
+            if name == _ANCHOR_MODULE:
+                return True, [*trail, name]
+            target = _module_to_path(name)
+            if target is None or target in visited:
+                continue
+            visited.add(target)
+            queue.append((target, [*trail, name]))
+    return False, []
+
+
+@pytest.mark.quarantine
+class TestAnchorQuarantine:
+    """Structural enforcement of pre-reg §7.8-D3 — see module docstring."""
+
+    def test_inference_path_modules_do_not_reach_anchor(self) -> None:
+        candidates = sorted(
+            p for p in _GCPSIG_DIR.rglob("*.py") if not p.is_relative_to(_CONTROLS_DIR)
+        )
+        assert candidates, (
+            f"sanity: expected at least one .py under {_GCPSIG_DIR} outside "
+            f"{_CONTROLS_DIR}; found none — has the package layout changed?"
+        )
+        for path in candidates:
+            reached, trail = _reaches_anchor(path)
+            assert not reached, (
+                f"{path.relative_to(_PROJECT_ROOT)} reaches {_ANCHOR_MODULE} "
+                f"via import chain: {' -> '.join(trail)}. The GCP-literature "
+                f"anchors parameterise calibration only and may influence the "
+                f"analysis solely through configs/registered.yaml — see "
+                f"docs/pre_registration.md §7.8-D3."
+            )
+
+    def test_anchor_is_used_inside_controls(self) -> None:
+        importers = [
+            path
+            for path in sorted(_CONTROLS_DIR.rglob("*.py"))
+            if _ANCHOR_MODULE in _gcpsig_imports_of(path)
+        ]
+        assert importers, (
+            f"no module under {_CONTROLS_DIR} imports {_ANCHOR_MODULE}; the "
+            f"quarantine above is guarding dead code. If the anchors moved, "
+            f"update _ANCHOR_MODULE in this file (deliberately — it is a "
+            f"sentinel, kept out of the package so a rename requires a "
+            f"code-reviewed edit here)."
+        )
+
+    def test_anchor_module_actually_exists(self) -> None:
+        target = _module_to_path(_ANCHOR_MODULE)
+        assert target is not None and target.is_file(), (
+            f"{_ANCHOR_MODULE} does not resolve to a source file under "
+            f"{_SRC_DIR}; the quarantine tests above are guarding nothing. "
+            f"Update _ANCHOR_MODULE in this file to match the anchors' new "
+            f"location."
+        )

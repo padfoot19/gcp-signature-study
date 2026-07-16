@@ -330,6 +330,7 @@ markers = [
     "integration: end-to-end pipeline tests",
     "calibration: Phase 6 calibration tests (long-running)",
     "blinding: enforces structural blinding of anomaly modules",
+    "quarantine: enforces the §7.8-D3 calibration-anchor import quarantine",
     "identity: mathematical-identity tests (Chen, shuffle, time-reversal)",
     "brownian: tests against analytical Brownian-motion references",
     "network: tests that hit a live external endpoint (skipped by default)",
