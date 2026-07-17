@@ -337,6 +337,28 @@ crosses the 80\% gate below $\rhow$. Phase 5 (black) was never the problem.}
   $\{0.25{:}\,0.26,\ \mathbf{0.5{:}\,0.86},\ 1.0{:}\,0.79,\ 1.5{:}\,0.54,\ 2.0{:}\,0.35,\ 3.0{:}\,0.18\}$.
   Tie set $\{0.5, 1.0\}$ within 2 SE $\rightarrow$ smallest chosen. \emph{The locked grid
   $\{1.0 \ldots 3.0\}$ would have missed the optimum} --- which is why the amendment extended it.
+
+  \emph{Physical reading of $c = 0.5$ over $c > 1$.} The $\varphi$-weight on level $n$ is
+  exactly $c^n$, and level-$n$ signature terms are $n$-homogeneous in the path
+  ($S^{(n)}(cX) = c^n S^{(n)}(X)$), so choosing $c$ is choosing the \emph{amplitude at which
+  the path's geometry is read}: nothing about the data changes, only the degree weighting ---
+  in the linear MMD$^2$, level $n$ carries weight $c^{2n}$, so $c = 0.5$ suppresses each
+  successive level by $4\times$. The selection is therefore a statement about where the
+  physics lives. At GCP scale the effect is a weak second-moment perturbation whose signature
+  images are the level-2 ($\sigma^2$) and level-4 ($\sigma^4$) coordinates; the top levels
+  carry only the sampling noise of high-order geometric functionals --- the same noise that
+  drove the whole-window statistic's median MMD$^2$ negative. So $c < 1$ is the
+  \emph{denoising direction}: it concentrates the statistic's variance budget on the degrees
+  the effect can reach. A $c > 1$ choice is what one would want if the expected signal were
+  fine high-order temporal geometry; at bracket scale those coordinates are noise, which is
+  why power decays monotonically in $c$ above $0.5$ ($0.86 \to 0.18$ across the grid). The
+  other end fails too: as $c \to 0$ the statistic collapses onto level 1 --- which is null
+  for a variance effect --- hence the drop to $0.26$ at $c = 0.25$. The interior optimum at
+  $c = 0.5$ is the balance point where levels 2/4 dominate both the level-1 side and the
+  level-3/5 noise. Two guards keep this reading honest: $c$ was selected by the pre-committed
+  two-pass procedure, so the interpretation \emph{explains} the selection rather than having
+  driven it; and the unscaled $c = 1$ dual is reported everywhere alongside (the 2026-07-07
+  obligation), so a reader can verify nothing depends on the down-weighting.
   \item \textbf{Clean-rejection threshold} $= 8.28\times10^{-5}$ (IQR $[4.98, 12.9]\times10^{-5}$;
   rejection rate there $0.81$, confirming $\rho^*$ is the 80\% crossing).
   \item \textbf{Phase-5 joint-RBF floor} $= 2.82\times10^{-3}$; \textbf{Test-C AUC floor} $= 0.558$.
