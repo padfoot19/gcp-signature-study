@@ -1,0 +1,490 @@
+\documentclass[11pt,a4paper]{article}
+
+% ---------- Packages ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+% ---------- Colours ----------
+\definecolor{darknavy}{HTML}{1A1A2E}
+\definecolor{midnavy}{HTML}{2A2A4E}
+\definecolor{rowgrey}{HTML}{F5F5FA}
+\definecolor{accentred}{HTML}{C0392B}
+\definecolor{accentblue}{HTML}{2471A3}
+\definecolor{accentgreen}{HTML}{1E8449}
+
+% ---------- Section styling ----------
+\titleformat{\section}{\Large\bfseries\color{darknavy}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries\color{midnavy}}{\thesubsection}{0.5em}{}
+
+% ---------- Macros ----------
+\newcommand{\taus}{\tau_s}
+\newcommand{\rhow}{\rho_{w}}
+\newcommand{\xizero}{\xi_0}
+\newcommand{\Zzero}{Z_0}
+
+\title{\vspace{-1.2cm}\textbf{The Route-(c) Construction Fix}\\[0.2em]
+\large Why the whole-window signature had no power at GCP scale, and what replaced it}
+\author{Prayas Rautray}
+\date{17 July 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.8em}
+
+\noindent\fcolorbox{darknavy}{rowgrey}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Status.} All numbers below are from \emph{synthetic} calibration only. Nothing has
+been run on the real GCP archive; the pre-registration is DRAFT, not OSF-locked. The change
+described here was made pre-lock, on the basis of measurements taken before any real-archive
+analysis existed to be biased by it.
+\end{minipage}}
+
+\section{The one-paragraph version}
+
+After correcting a mis-derived effect-size anchor, our locked primary test turned out to have
+\emph{no power at all} at the effect size we are trying to detect --- set-level power $0.04$
+against a nominal $\alpha = 0.05$, flat across the entire plausible range. The cause was not
+the statistic, the kernel, or the calibration: it was an unexamined choice of \emph{which path}
+to take the signature of. We had been computing one signature per 900-second window, which
+throws away a factor of $\sqrt{T/2} \approx 21$ of within-window averaging that the GCP's own
+statistic keeps. The fix --- ``route (c)'' --- partitions each window into $m = T/\taus$ short
+sub-paths and uses the \emph{mean} signature over them, which is an $m$-sample estimate of the
+same Chevyrev--Oberhauser expected signature the method was always about. The whole-window
+construction is the degenerate $m=1$ case of the new one. Every named element of the
+methodology is unchanged; only the estimated object changed. Measured result: set-level power
+at the anchor went $0.04 \rightarrow 0.95$, and the calibration that was previously undefined
+now exists.
+
+\section{Background: the anchor correction that exposed the problem}
+
+The GCP reports a per-event effect size $\Zzero = 0.334\sigma$ and a mean inter-RNG pair
+correlation $\xizero = 4.26\times10^{-5}$ (Bancel \& Nelson 2008; Bancel 2015). Our protocol
+had been operationalising ``GCP scale'' as $\rho = 0.067$ --- an error. It read a
+per-\emph{event} $Z$ of $\tfrac{1}{3}\sigma$ as a per-\emph{second} sustained correlation,
+omitting the time-aggregation factor $\sqrt{T_0/2}$ and converting at $N=6$ rather than the
+real network size. It sat $\approx 123\times$ above the honest value.
+
+The corrected anchor is a two-quantity \emph{bracket}, spanning the two readings of the GCP's
+own result that Bancel poses but does not settle:
+\begin{equation}
+\xizero = 4.26\times10^{-5}
+\quad\text{(field reading, } M_F\text{)},
+\qquad
+\rhow(N,T) = \frac{\Zzero}{(N-1)\sqrt{T/2}}
+\quad\text{(selection/onset reading, } M_S\text{)},
+\end{equation}
+with $\rhow(30, 900\,\mathrm{s}) = 5.43\times10^{-4}$. The bracket is the honest target. And at
+the honest target, everything broke.
+
+\section{The problem, as measured}
+
+The production calibration (2026-07-10; $M=450$ events, $T=900$\,s, $N_{\mathrm{cal}}=30$ eggs,
+10 matched baselines per event, $L=5$, $B=10{,}000$, 100 replicates/point) returned:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=0.15em]
+  \item \textbf{Set-level Test-A power at $\rhow$: 0.04} (95\% CI $0.016$--$0.098$) --- and the
+  curve is \emph{flat at $\approx\alpha$ across the whole bracket}, including its top end at
+  $3\rhow$. Power at $\xizero$: $0.03$.
+  \item \textbf{$\rho^*$ (the 80\%-power crossing) does not exist} within the bracket. Every
+  downstream quantity that consumes it --- the $\varphi$-scaling selection, the clean-rejection
+  threshold, the Phase-6 gate floor, the Test-C AUC floor --- was therefore \emph{undefined}.
+  \item \textbf{The median set-level MMD$^2$ was negative} ($\approx -10^{12}$) at every grid
+  point: the statistic was dominated by level-5 signature noise, so the level-share
+  decomposition degenerated to all-zero.
+  \item \textbf{Phase 5 was fine.} Its pairwise off-diagonal statistic detected at
+  $\rho^*_{P5} \approx 3.0\times10^{-4}$, saturating at $1.00$ by $\rhow$. So the \emph{data}
+  carried the signal; our primary statistic just could not see it.
+\end{itemize}
+
+A natural first hypothesis was mis-weighting: the $\varphi$-scaling grid was locked at
+$c \in \{1.0, 1.5, 2.0, 3.0\}$, all of which \emph{up}-weight high levels. So we measured power
+level-by-level. The answer killed the hypothesis:
+
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+& L1 & L2 & L3 & L4 & L5 \\
+\midrule
+Per-level rejection rate at $\rhow$ (whole-window) & 0.060 & 0.070 & 0.060 & 0.055 & 0.045 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\emph{Every level individually --- including level 2, where the $(N-1)\rho$ variance
+signal must live --- sits at Type-I level.} A $\varphi$-weighted sum of individually powerless
+levels is powerless at every $c$. No re-weighting could rescue it. The construction was
+structurally underpowered, not mis-tuned.
+
+\section{The mathematics: where the $\sqrt{T/2}$ went}
+
+This is the heart of it. At $\rhow$, the physical signal is a variance inflation of the network
+sum of
+\[
+(N-1)\rho_w = 29 \times 5.43\times10^{-4} \approx 1.6\%,
+\]
+per second. The GCP's own netvar statistic accumulates this over every second of the window and
+then over every event, giving the familiar budget
+\begin{equation}
+Z_{\mathrm{agg}} \;\approx\; \underbrace{(N-1)\rho\sqrt{T/2}}_{\text{within window}}\;\cdot\;\underbrace{\sqrt{M}}_{\text{across events}}
+\;\approx\; 0.334\sqrt{450} \;\approx\; 7\sigma .
+\label{eq:budget}
+\end{equation}
+
+The whole-window signature gets only the second factor. Each window contributes \emph{one} draw
+of window-integrated path functionals, whose sampling noise is $O(1)$ of their own scale;
+aggregation happens only \emph{across} windows:
+\begin{equation}
+z_{\text{whole-window}} \;\approx\; (N-1)\rho_w \cdot \sqrt{n_{\mathrm{eff}} \approx 409} \;\approx\; 0.3\sigma .
+\end{equation}
+The missing factor is exactly $\sqrt{T/2} = \sqrt{450} \approx 21$ --- the within-window
+degrees of freedom. And here is the sting: \emph{this is the same factor the retired anchor had
+silently baked into its inflated $\rho$}. The two errors cancelled. Every pre-correction
+calibration looked healthy because we were testing a $123\times$ too-large effect with a
+$21\times$ too-blind statistic.
+
+The sub-path construction recovers the missing factor by keeping the within-window replication.
+Partitioning the window into $m = T/\taus$ disjoint $\taus$-second sub-paths and averaging their
+signatures gives a per-window SNR oracle
+\begin{equation}
+\mathrm{SNR}_{\text{window}} \;\approx\; (N-1)\rho\,\sqrt{\frac{T}{2\taus}},
+\label{eq:oracle}
+\end{equation}
+which at $\taus = 3$\,s is a factor $\sqrt{900/6} \approx 12.3$ over the whole-window case,
+lifting the set-level budget from $0.3\sigma$ to $\approx 3.9\sigma$ --- detectable.
+
+\paragraph{An honest note on what is \emph{not} recovered.} Equation~\eqref{eq:oracle}
+reaches the full netvar budget of Eq.~\eqref{eq:budget} only as $\taus \to 1$. At
+$\taus = 3$ we retain $1/\sqrt{3} \approx 58\%$ of netvar's aggregation efficiency
+\emph{against the claimed effect}. It is worth being precise about what that is the
+price of, because ``remaining a signature method'' is not it: the $\taus = 1$ member
+of this same family essentially \emph{is} netvar plus the marginal moments (a single
+increment per sub-path; the mean level-2 diagonal is the mean per-second $z^2$), so
+netvar is the corner of our own $\taus$-hierarchy, not a rival method. The $\sqrt{3}$
+buys the temporal cross-moments a per-second statistic cannot carry --- lag-1/lag-2
+dependence and lead--lag asymmetry --- and the purchase has measured content: a
+temporal correlation with unit marginal variance (an XOR-surviving channel) leaves
+netvar's expectation untouched, while the $\taus = 3$ construction detects it at
+level-$\geq 2$ power $1.00$ for correlation timescales up to 30\,s (the \S6.8.4 arm).
+Nor is the claimed effect left under-served: Phase 5's pairwise statistic ---
+essentially Bancel's own $\bar{\xi}$ --- is the near-oracle instrument at that
+alternative ($\rho^*_{P5} = 2.9\times10^{-4}$), and it is in the design. The
+$\sqrt{3}$ is the audited cost of testing the \emph{law} rather than the claimant's
+statistic, and the headline clears its $0.80$ gate with measured power $0.95$.
+
+\section{The fix: route (c)}
+
+\begin{quote}\small
+\textbf{Amended \S5.1.} The window's network $z$-series is partitioned into $m = T/\taus$
+disjoint $\taus$-second sub-windows (headline $\taus^* = 3$\,s; robustness rung $\taus = 15$\,s).
+Each sub-window's slice passes through the same steps 2--4 --- cumulative sum \emph{restarted
+per sub-window}, time augmentation, lead-lag --- and the window's feature vector is the
+\textbf{mean truncated signature over its $m$ sub-paths}: an $m$-sample estimate of the
+$\taus$-scale \emph{expected signature} of the network increment law. Same dimension (1364 at
+$L=5$). The whole-window ($m=1$) signature is retained as a descriptive supplementary echo with
+no confirmatory role.
+\end{quote}
+
+Three structural points, in order of importance to a sceptic:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.25em]
+  \item \textbf{The null is untouched.} Windows remain the permutation/exchangeability units.
+  Sub-path averaging sharpens each window's feature vector; it cannot affect the validity of a
+  test calibrated by relabelling whole windows. Type-I stays exact by construction --- and
+  measures at $0.045$.
+
+  \item \textbf{This is the same methodology, done right.} The signature-MMD framework tests the
+  law of a path via its expected signature; it never specifies \emph{which} path. Our locked
+  design had implicitly chosen the whole-window path --- an unexamined default, and precisely
+  the one choice in the $\taus$-hierarchy that discards the data's within-window replication.
+  It is the $m=1$ estimate of an expected signature. Every named element survives: truncated
+  signatures via \texttt{iisignature}, linear-kernel sig-MMD, $B = 10{,}000$ permutations,
+  $L \in \{4,5,6\}$ with the $L=5$ headline, the Test-B level decomposition, $\varphi$-scaling,
+  blinding. Only the estimated object changed.
+
+  \item \textbf{No new tuning latitude.} $\taus$ is \emph{fixed by the amendment}, not selected:
+  $\taus^* = 3$ is the smallest scale carrying nontrivial temporal geometry at maximal
+  replication. The selection machinery still selects only $c$, on a grid now extended below 1
+  (the informative coordinates sit at levels 2/4, and mild down-weighting of the top levels
+  recovers pooled power). This matters: a fix that bought power by opening a new degree of
+  freedom would have cost us the pre-registration discipline the whole project is built on.
+\end{enumerate}
+
+\subsection{Why netvar is recovered rather than imposed}
+
+The GCP's sufficient statistic appears in our features as the \textbf{level-2 diagonal
+coordinate} of the sub-path signature --- we did not put it there, and we do not privilege it.
+Levels $\geq 3$ retain reach beyond netvar: the level-4 coordinate (the $\sigma^4$ image of the
+variance signal) detects at $0.98$ and separates burst-concentrated from uniform effects by
+Jensen's inequality, which netvar structurally cannot do. Independently, Bancel \& Nelson's own
+blocking analysis localises the formal result at exactly this scale (``driven by inter-RNG
+correlations on a 1-second time scale'', 2008 p.~17) --- so the construction is aimed where the
+phenomenon is documented to live, and we disclose that this aim is inherited from their result.
+
+\section{Calibration numbers}
+
+\subsection{The $\taus$ sweep that motivated the choice}
+
+Full production geometry, $B = 2{,}000$, $n = 50$/cell:
+
+\begin{center}\small
+\begin{tabular}{cccccc}
+\toprule
+$\taus$ (s) & $m$ & power at $\rhow$ ($c=1$) & ($c=0.5$) & level-2 & level-4 \\
+\midrule
+\rowcolor{rowgrey}\textbf{3} & 300 & \textbf{0.88} \tiny(CI 0.76--0.94) & \textbf{0.96} & 1.00 & 0.98 \\
+5  & 180 & 0.40 & 0.80 & 0.98 & 0.92 \\
+15 & 60  & 0.08 & 0.14 & 0.52 & 0.58 \\
+60 & 15  & 0.10 & 0.10 & 0.18 & 0.22 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The level-2 ordering tracks the $\sqrt{T/2\taus}$ oracle of Eq.~\eqref{eq:oracle}
+almost exactly --- the mechanism is confirmed, not merely fitted. Odd levels sit at $\alpha$, as
+required for a pure variance effect. Type-I is clean ($0.06$ at $\rho=0$).
+
+\subsection{The full \S9 re-run: gate PASSES}
+
+$\taus^* = 3$\,s, $B = 10{,}000$, production geometry, 100 replicates/point ($\approx$10.5\,h
+per curve):
+
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+$\rho$ & Test-A ($c{=}1$) & Test-A ($c{=}0.5$) & Phase 5 & routing: both/A-only/P5-only/neither \\
+\midrule
+$\xizero = 4.26\times10^{-5}$ & 0.07 & 0.10 & 0.07 & 1/9/6/84 \\
+$8.41\times10^{-5}$ & 0.04 & 0.04 & 0.16 & 1/3/15/81 \\
+$1.52\times10^{-4}$ & 0.14 & 0.12 & 0.34 & 7/5/27/61 \\
+$2.75\times10^{-4}$ & 0.29 & 0.41 & 0.78 & 39/2/39/20 \\
+$4.98\times10^{-4}$ & 0.86 & 0.92 & 1.00 & 92/0/8/0 \\
+\rowcolor{rowgrey}$\rhow = 5.43\times10^{-4}$ & \textbf{0.93} & \textbf{0.95} & \textbf{1.00} & \textbf{95/0/5/0} \\
+$9.00\times10^{-4}$ & 1.00 & 1.00 & 1.00 & 100/0/0/0 \\
+$1.63\times10^{-3}$ & 1.00 & 1.00 & 1.00 & 100/0/0/0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.86\textwidth, height=6.4cm,
+  xmode=log, xlabel={injected pair correlation $\rho$}, ylabel={set-level power},
+  ymin=-0.03, ymax=1.08, xmin=3.5e-5, xmax=1.9e-3,
+  legend pos=north west, legend style={font=\scriptsize, fill=white, fill opacity=0.85, text opacity=1},
+  grid=major, grid style={gray!22},
+  label style={font=\small}, tick label style={font=\scriptsize},
+]
+% alpha line
+\addplot[dashed, gray, thick, forget plot] coordinates {(3.5e-5,0.05) (1.9e-3,0.05)};
+\node[gray, font=\scriptsize] at (axis cs:1.3e-3, 0.105) {$\alpha = 0.05$};
+% 80% gate
+\addplot[dotted, black, thick, forget plot] coordinates {(3.5e-5,0.80) (1.9e-3,0.80)};
+\node[font=\scriptsize] at (axis cs:6.0e-5, 0.855) {80\% gate};
+% anchors
+\addplot[accentgreen, thick, forget plot] coordinates {(4.26e-5,-0.03) (4.26e-5,1.08)};
+\node[accentgreen, font=\scriptsize, rotate=90, anchor=south] at (axis cs:4.26e-5, 0.30) {$\xizero$ (field)};
+\addplot[accentgreen, thick, forget plot] coordinates {(5.43e-4,-0.03) (5.43e-4,1.08)};
+\node[accentgreen, font=\scriptsize, rotate=90, anchor=south] at (axis cs:5.43e-4, 0.16) {$\rhow$ (selection)};
+% whole-window
+\addplot[accentred, mark=square*, thick, mark size=1.6pt] coordinates {
+  (4.26e-5,0.03) (4.647e-5,0.03) (8.407e-5,0.01) (1.521e-4,0.07)
+  (2.751e-4,0.05) (4.977e-4,0.07) (5.429e-4,0.04) (9.004e-4,0.07) (1.629e-3,0.06)};
+\addlegendentry{Test A --- whole-window (retired)}
+% sub-path
+\addplot[accentblue, mark=*, very thick, mark size=1.8pt] coordinates {
+  (4.26e-5,0.10) (8.41e-5,0.04) (1.52e-4,0.12) (2.75e-4,0.41)
+  (4.98e-4,0.92) (5.43e-4,0.95) (9.00e-4,1.00) (1.63e-3,1.00)};
+\addlegendentry{Test A --- sub-path $\taus{=}3$\,s, $c{=}0.5$ (route (c))}
+% phase 5
+\addplot[black, mark=triangle*, thick, mark size=2pt, dashed] coordinates {
+  (4.26e-5,0.07) (8.41e-5,0.16) (1.52e-4,0.34) (2.75e-4,0.78)
+  (4.98e-4,1.00) (5.43e-4,1.00) (9.00e-4,1.00) (1.63e-3,1.00)};
+\addlegendentry{Phase 5 (pairwise) --- unchanged by the fix}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+{\small\textbf{Figure 1.} The failure and the fix on one axis. The retired construction (red) is
+flat at $\alpha$ across the entire bracket --- it never rises, even at $3\rhow$. Route (c) (blue)
+crosses the 80\% gate below $\rhow$. Phase 5 (black) was never the problem.}
+
+\vspace{0.6em}
+\noindent\textbf{Verdicts.}
+\begin{itemize}[leftmargin=1.4em,itemsep=0.12em]
+  \item \textbf{Gate PASSES}: power $0.95$ at $\rhow$ against the required $0.80$; curve
+  monotone; Type-I clean at $0.045$.
+  \item \textbf{$\rho^*$ exists}: $4.33\times10^{-4}$ ($c=0.5$) --- inside the bracket and
+  \emph{below} $\rhow$, as the design intends.
+  \item \textbf{$c = 0.5$ selected.} Power-by-$c$ at the selection point:
+  $\{0.25{:}\,0.26,\ \mathbf{0.5{:}\,0.86},\ 1.0{:}\,0.79,\ 1.5{:}\,0.54,\ 2.0{:}\,0.35,\ 3.0{:}\,0.18\}$.
+  Tie set $\{0.5, 1.0\}$ within 2 SE $\rightarrow$ smallest chosen. \emph{The locked grid
+  $\{1.0 \ldots 3.0\}$ would have missed the optimum} --- which is why the amendment extended it.
+  \item \textbf{Clean-rejection threshold} $= 8.28\times10^{-5}$ (IQR $[4.98, 12.9]\times10^{-5}$;
+  rejection rate there $0.81$, confirming $\rho^*$ is the 80\% crossing).
+  \item \textbf{Phase-5 joint-RBF floor} $= 2.82\times10^{-3}$; \textbf{Test-C AUC floor} $= 0.558$.
+\end{itemize}
+
+\subsection{The routing pathology, also fixed}
+
+An unadvertised casualty of the old construction: our outcome taxonomy splits ``aggregate-visible
+correlation'' (Outcome 1) from ``structured correlation invisible to the aggregate'' (Outcome 8)
+on the Test-A verdict. With Test A dead, \emph{96/100 true aggregate-visible replicates at
+$\rhow$ were being routed to Outcome 8} --- we would have reported a novel finding that was in
+fact the ordinary one, purely because our primary could not fire. Post-fix that is 95/100 to
+\textbf{both} (Outcome 1 reachable), 5 P5-only, 0 A-only. Residual Outcome-8 routing is confined
+to the sub-$\rhow$ transition band where the scalar aggregate genuinely is sub-detection --- an
+arguably-correct behaviour, disclosed in the outcome note rather than patched.
+
+\subsection{Level shares --- what the detection is made of}
+
+Median shares $\mathrm{MMD}^2_{(n)}/\mathrm{MMD}^2_{\leq 5}$ at $\rho^*$:
+
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+ & L1 & L2 & L3 & L4 & L5 \\
+\midrule
+$c = 0.5$ (selected) & $-0.05$ & \textbf{0.68} & 0.04 & 0.27 & 0.01 \\
+$c = 1$ (unscaled)   & $-0.00$ & 0.11 & 0.03 & \textbf{0.74} & 0.11 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Detection rides the $\sigma^2$ (level 2) and $\sigma^4$ (level 4) images of the
+variance signal --- exactly as the oracle predicted. The level-1 share is robustly $\approx 0$
+under both $c$: the effect is \emph{correlation, not a directional mean shift}. This also forced
+a downstream correction: our level-share interpretation rule had keyed on level 1, which under
+route (c) is now $\approx 0$ for \emph{everything}, so the rule was re-based on the level-2
+(correlation) and level-5 (directional) shares in a follow-up amendment.
+
+\section{What we knowingly gave up}
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.2em]
+  \item \textbf{Long-lag blindness.} The linear-kernel headline is blind to within-window
+  temporal dependence at lags in $(\taus, T]$ --- the mean sub-path signature tests the
+  position-marginalised segment law. Coverage: the $\taus = 15$ rung, the RBF robustness kernel
+  (which sees the across-window spread the linear kernel cannot), and an exploratory spectral
+  comparison. \emph{Honesty note}: the retired construction covered this band only
+  \emph{nominally} --- it had $\alpha$-level power everywhere --- so the trade is unusable
+  in-principle coverage for measured power at the scale the phenomenon actually lives at. A
+  scheduled AR($\tau_{\mathrm{corr}}$) arm then quantified the loss: \emph{none} at
+  $\tau_{\mathrm{corr}} \leq 30$\,s, and only a $\approx$10-point gap at 300\,s. An AR(1) with a
+  300-second timescale still has lag-1 $\rho = 0.997$, so its short-lag structure carries the
+  signal; the blind spot bites only for long-lag-with-no-short-lag processes --- the opposite of
+  the GCP's documented $\approx$1-second correlation scale.
+
+  \item \textbf{The $\taus = 15$ robustness rung dilutes.} Measured honestly: at $\rhow$ the
+  \emph{pooled} statistic has near-null power ($0.08$/$0.14$) while levels 2 and 4 individually
+  retain $0.52$/$0.58$. This is dilution, not disappearance --- $m = 60$ against 300 means
+  $\sqrt{5}$ weaker averaging, dropping each level's SNR until the pooled statistic washes the
+  informative levels against three $\alpha$-level noise levels. Note the pooled power
+  \emph{cliffs} between $\taus = 5$ and $\taus = 15$ (Figure 2) while per-level power decays
+  smoothly. Consequence, disclosed: the $\taus = 15$ robustness is read at the \emph{level
+  decomposition}, not the pooled statistic. We explicitly did \emph{not} swap the locked
+  $\taus = 15$ rung for the more powerful $\taus = 5$ ($0.80$ pooled) --- that swap would be
+  exactly the post-hoc tuning the protocol forbids.
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.72\textwidth, height=5.4cm,
+  xmode=log, xlabel={sub-path scale $\taus$ (seconds)}, ylabel={power at $\rhow$},
+  ymin=-0.03, ymax=1.08, xmin=2.4, xmax=75,
+  xtick={3,5,15,60}, xticklabels={3,5,15,60},
+  legend pos=north east, legend style={font=\scriptsize, fill=white, fill opacity=0.85, text opacity=1},
+  grid=major, grid style={gray!22},
+  label style={font=\small}, tick label style={font=\scriptsize},
+]
+\addplot[dashed, gray, thick, forget plot] coordinates {(2.4,0.05) (75,0.05)};
+\addplot[accentblue, mark=*, very thick, mark size=1.8pt] coordinates {(3,0.96) (5,0.80) (15,0.14) (60,0.10)};
+\addlegendentry{pooled Test A ($c{=}0.5$)}
+\addplot[accentred, mark=square*, thick, mark size=1.6pt, dashed] coordinates {(3,0.88) (5,0.40) (15,0.08) (60,0.10)};
+\addlegendentry{pooled Test A ($c{=}1$)}
+\addplot[accentgreen, mark=triangle*, thick, mark size=2pt] coordinates {(3,1.00) (5,0.98) (15,0.52) (60,0.18)};
+\addlegendentry{level 2 alone}
+\addplot[black, mark=diamond*, thick, mark size=2pt, dotted] coordinates {(3,0.98) (5,0.92) (15,0.58) (60,0.22)};
+\addlegendentry{level 4 alone}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+{\small\textbf{Figure 2.} The pooled statistic (blue/red) \emph{cliffs} between $\taus = 5$ and
+$\taus = 15$; the informative levels (green/black) decay smoothly, tracking
+$\sqrt{T/2\taus}$. The cliff is a pooling artifact --- the signal is still there at
+$\taus = 15$, just outvoted by the noise levels.}
+
+\section{Why I am confident this is not a rescue hack}
+
+The obvious worry about a mid-project ``fix that restores power'' is that it is
+result-shopping. The structural reasons it is not:
+
+\begin{itemize}[leftmargin=1.4em,itemsep=0.15em]
+  \item \textbf{Direction of the correction.} The same review cycle that produced this fix first
+  tightened our detection target by $\approx 123\times$ \emph{against ourselves}. The failure
+  was self-inflicted and self-reported; we did not go looking for more power until our own
+  corrected anchor proved our primary was deaf.
+  \item \textbf{Diagnosis preceded the fix.} The per-level measurement ruled out re-weighting
+  \emph{before} any redesign was chosen; the cause was located in the construction, and the
+  $\sqrt{T/2\taus}$ oracle predicted the $\taus$-ordering that the sweep then confirmed.
+  \item \textbf{No new latitude.} $\taus$ is fixed by the amendment, not selected. The only
+  selected parameter remains $c$, by the pre-committed two-pass procedure.
+  \item \textbf{A $\taus$-selection rule was proposed and declined.} The natural follow-up ---
+  re-run the calibration over a $\taus$ grid and lock the largest $\taus$ still clearing the
+  measured $0.95$ --- was considered and rejected (design note, 2026-07-17). Run on the measured
+  curve it returns $\taus = 3$ anyway (power is monotone decreasing in $\taus$ against the
+  gate's alternative: $0.96/0.80/0.14/0.10$ at $\taus = 3/5/15/60$, $c{=}0.5$); the threshold
+  itself would be a new free parameter (the gate is $0.80$; $0.95$ is just what $\taus = 3$
+  measured, and sup-clearing-$0.80$ would return $5$ instead --- the latitude relocates, it
+  does not disappear); a sup-rule selects at the noisy constraint boundary (winner's curse);
+  and the coverage it chases is measured $\approx 0$ in the feasible range (the AR arm already
+  detects at $1.00$ for $\tau_{\mathrm{corr}} \leq 30$\,s at $\taus = 3$) while the power cost
+  is real and the synthetic-to-real margin is load-bearing. $\taus$ stays fixed-by-argument;
+  its power is \emph{verified at} the fixed value, not \emph{optimized into} it --- the
+  difference between calibration and tuning.
+  \item \textbf{Nothing is unblinded.} All of the above is synthetic. No real-archive analysis
+  exists, so there is no result the choice could have been steered toward.
+  \item \textbf{The losses are disclosed, not buried} --- the long-lag blindness and the
+  $\taus = 15$ pooled dilution are both written into the pre-registration's scope section, and
+  the more-powerful $\taus = 5$ rung was left unclaimed.
+\end{itemize}
+
+\vspace{0.5em}
+\noindent\fcolorbox{darknavy}{rowgrey}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Bottom line.} A signature method tests the law of a path via its expected
+signature. We had been estimating that expected signature from one sample per window when the
+data offered three hundred. Route (c) uses the samples we had. The whole-window construction is
+the $m=1$ special case of what we now do --- so this is less a change of method than a
+correction of an unexamined default, made pre-lock and on synthetic data alone.
+\end{minipage}}
+
+\vspace{0.8em}
+\noindent{\footnotesize\textbf{Sources.} Amendment: \texttt{docs/amendments.md} (2026-07-11,
+\S5.1 construction). Measurements: \texttt{docs/phase6\_diagnostics.md} (2026-07-10 failure;
+2026-07-11 $\taus$ exploration; 2026-07-12/13 \S9 re-run; 2026-07-13 XOR/AR re-verification).
+Anchors and provenance: \texttt{docs/pre\_registration.md} \S6.8.7 and
+\texttt{docs/references/bancel\_anchor\_provenance.md}. Disclosures: \S7.8-A5 (long-lag),
+\S7.8-A6 ($\taus{=}15$ dilution), \S7.8-D3 (dependence on the GCP literature).
+The omnibus-vs-oracle framing and the declined $\taus$-selection rule:
+\texttt{docs/preregistration\_design\_notes.md} (2026-07-17).}
+
+\end{document}
