@@ -1,0 +1,419 @@
+r"""§7.8-D2 era-uniformity check harness (mitigation (i)) + block-restricted null (iii).
+
+``docs/pre_registration.md`` §7.8-D2 discloses that the §4.5 baseline match fixes
+season / time-of-day / day-of-week / egg-count but **not acquisition era**, so a
+residual era imbalance between the event set and the matched baseline pool would
+bias the pooled permutation null. Its mitigations are disclosure-now /
+measure-when-the-archive-returns. This module is the **measurement harness built
+ahead of the archive** so that archive-return day is measurement, not
+development:
+
+* :func:`run_era_uniformity_check` — the D2-(i) check: null windows whose law
+  drifts across eras (per-era variance scales, the minimal drift model), with a
+  configurable event/baseline era-assignment scheme; each replicate runs the
+  set-level Test A under **both** null schemes — the locked pooled/free
+  permutation and the D2-(iii) within-matched-block permutation — and the
+  p-value streams are K-S-tested for uniformity. On real data the same runner
+  consumes real windows with epoch tags frozen from egg up/down **metadata
+  only** (the D2 metadata-before-values line); that run is archive-gated.
+* :func:`block_restricted_level_permutation_test` — the D2-(iii) alternative
+  null: the event/baseline label is permuted only **inside each event's own
+  matched block** (one event label per block), so exchangeability is localised
+  to the block. Same sufficient-sums fast path and
+  :class:`~gcpsig.controls.runners.event_set_calibration.LevelPermResult`
+  contract as the free test; exactness against a brute-force reference is
+  asserted in the test suite draw-by-draw.
+* :func:`era_imbalance_audit` — the D2-(i) matched-baseline-pool audit: the
+  per-event share of baselines sharing the event's era (real-data version
+  consumes archive-derived epoch tags; the function is tag-agnostic).
+
+**Protocol status (deliberate).** Building the block-restricted null does
+**not** elect it: D2-(iii) names it "available as an alternative primary null",
+and electing it would be a pre-registration amendment. The locked primary
+remains the pooled permutation; this module provides the *measurement* D2
+promised and the *machinery* its mitigations name — nothing more.
+
+**The three regimes the harness separates** (validated on synthetic,
+`docs/phase6_diagnostics.md` 2026-07-18):
+
+1. **Homogeneous null** (no drift): both null schemes must be uniform —
+   the calibration baseline.
+2. **Era-local blocks under drift** (each event's baselines share its era —
+   what §4.5 + the D2-(ii) era-augmented match would produce): the
+   block-restricted null is exact by construction; the pooled null's behaviour
+   under between-block heterogeneity is *measured, not assumed*.
+3. **Era-imbalanced labels under drift** (events concentrated in late eras,
+   baselines spread — the D2 worry): the check must **fire** (Type-I inflation
+   under the pooled null — the positive control). Note the block null is *also*
+   miscalibrated here, because the blocks are internally era-imbalanced: the
+   fix for this regime is the D2-(ii) era-augmented **match**, not a null swap
+   — which regime-2 then covers.
+
+References
+----------
+- ``docs/pre_registration.md`` §7.8-D2 (the disclosure and its mitigations),
+  §4.5 (baseline matching), §6.8.2 (the shuffled-event uniformity precedent),
+  §6.1 (Phipson–Smyth p-values).
+- ``docs/phase6_diagnostics.md`` (dated validation entry).
+- Phipson & Smyth (2010), https://doi.org/10.2202/1544-6115.1585.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
+from gcpsig.controls.runners.event_set_calibration import (
+    LevelPermResult,
+    _level_mmd_from_sums,
+    _level_sums,
+    fast_linear_level_permutation_test,
+    wilson_ci,
+)
+from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
+from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.signature import _level_offsets
+from gcpsig.paths.transforms import network_average, z_score
+
+#: Signature channel count of the §5.1 4-channel lead-lag path.
+_N_CHANNELS = 4
+
+
+# ---------------------------------------------------------------------------
+# D2-(iii): within-matched-block permutation (the alternative null)
+# ---------------------------------------------------------------------------
+
+
+def block_restricted_level_permutation_test(
+    X: npt.NDArray[np.float64],
+    Y: npt.NDArray[np.float64],
+    *,
+    offsets: Sequence[tuple[int, int]],
+    B: int,
+    seed: int | None = None,
+) -> LevelPermResult:
+    """Set-level linear MMD² under within-matched-block label permutation.
+
+    ``X`` holds the M event-window features (one per matched block, in block
+    order); ``Y`` the baselines **grouped by block**: block ``i``'s baselines
+    are rows ``i·k … (i+1)·k − 1`` of ``Y`` (``k = Y.rows / X.rows``, which must
+    divide exactly). Each permutation redraws, independently per block, which
+    of the block's ``k + 1`` members carries the event label; the statistic is
+    the same per-level unbiased linear MMD² as the free test, so the result
+    feeds ``p_value_at_c`` / Test-B identically. Exchangeability is assumed
+    only **within** blocks (D2-(iii)) — the scheme is insensitive to arbitrary
+    between-block (e.g. era) heterogeneity, at the price of a weaker null
+    group (``(k+1)^M`` labelings instead of ``C(M(k+1), M)``).
+    """
+    if B < 1:
+        raise ValueError(f"B must be ≥ 1; got B={B}")
+    if X.ndim != 2 or Y.ndim != 2 or X.shape[1] != Y.shape[1]:
+        raise ValueError(f"X and Y must be 2-D with equal feature dim; got {X.shape}, {Y.shape}")
+    n_blocks, dim = X.shape
+    if n_blocks < 2:
+        raise ValueError(f"need ≥ 2 blocks for the unbiased MMD²; got {n_blocks}")
+    if Y.shape[0] % n_blocks != 0:
+        raise ValueError(
+            f"Y rows ({Y.shape[0]}) must be a multiple of X rows ({n_blocks}) — "
+            f"baselines grouped by matched block"
+        )
+    k = Y.shape[0] // n_blocks
+    if k < 1:
+        raise ValueError("each block needs at least one baseline")
+    if not offsets or offsets[-1][1] != dim:
+        raise ValueError(f"offsets {offsets!r} do not tile feature dim {dim}")
+
+    # Stack block-major: block i occupies rows [i*(k+1), (i+1)*(k+1)), member 0
+    # being the observed event window.
+    members = np.empty((n_blocks * (k + 1), dim), dtype=np.float64)
+    for i in range(n_blocks):
+        members[i * (k + 1)] = X[i]
+        members[i * (k + 1) + 1 : (i + 1) * (k + 1)] = Y[i * k : (i + 1) * k]
+
+    q_levels, t_tot = _level_sums(members, offsets)
+    q_tot = q_levels.sum(axis=0)
+    n, m = n_blocks, n_blocks * k
+    block_starts = np.arange(n_blocks) * (k + 1)
+
+    def _levels_for(event_rows: npt.NDArray[np.intp]) -> npt.NDArray[np.float64]:
+        t_a = members[event_rows].sum(axis=0)
+        q_a = q_levels[event_rows].sum(axis=0)
+        return _level_mmd_from_sums(t_a, q_a, t_tot - t_a, q_tot - q_a, n, m, offsets)
+
+    level_obs = _levels_for(block_starts.astype(np.intp))
+
+    rng = np.random.default_rng(RNG_SEED if seed is None else seed)
+    level_perm = np.empty((B, len(offsets)), dtype=np.float64)
+    for b in range(B):
+        choices = rng.integers(0, k + 1, size=n_blocks)
+        level_perm[b] = _levels_for((block_starts + choices).astype(np.intp))
+
+    return LevelPermResult(level_observed=level_obs, level_permuted=level_perm, n=n, m=m, B=B)
+
+
+# ---------------------------------------------------------------------------
+# D2-(i): the matched-baseline-pool era audit
+# ---------------------------------------------------------------------------
+
+
+def era_imbalance_audit(
+    event_eras: npt.NDArray[np.int64],
+    baseline_eras: npt.NDArray[np.int64],
+) -> tuple[npt.NDArray[np.float64], float]:
+    """Per-event share of matched baselines sharing the event's era.
+
+    ``event_eras`` has shape ``(M,)``; ``baseline_eras`` shape ``(M, k)`` —
+    row ``i`` holding event ``i``'s matched pool. Returns the per-event shares
+    and their mean. Era tags are opaque integers: on real data they are the
+    roster-epoch labels frozen from egg up/down metadata (D2's
+    metadata-before-values line); here, the synthetic era assignment.
+    """
+    if event_eras.ndim != 1 or baseline_eras.ndim != 2:
+        raise ValueError(
+            f"expected shapes (M,) and (M, k); got {event_eras.shape}, {baseline_eras.shape}"
+        )
+    if baseline_eras.shape[0] != event_eras.shape[0]:
+        raise ValueError(
+            f"row mismatch: {event_eras.shape[0]} events vs {baseline_eras.shape[0]} pools"
+        )
+    shares = (baseline_eras == event_eras[:, None]).mean(axis=1)
+    return shares.astype(np.float64), float(shares.mean())
+
+
+# ---------------------------------------------------------------------------
+# D2-(i): the era-uniformity check
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _EraReplicateSpec:
+    """Picklable work unit: one null replicate under an era scenario."""
+
+    master_seed: int
+    replicate: int
+    m_events: int
+    n_baseline_per_event: int
+    T_seconds: int
+    n_eggs: int
+    depth: int
+    sub_window_tau: int
+    c_phi: float
+    B: int
+    era_scales: tuple[float, ...]
+    event_era_weights: tuple[float, ...]
+    baseline_era_weights: tuple[float, ...]
+    era_local_blocks: bool
+
+
+@dataclass(frozen=True)
+class EraReplicateOutcome:
+    """One replicate's outputs (plain floats; multiprocessing-safe)."""
+
+    p_pooled: float
+    p_block: float
+    mean_era_match_share: float
+
+
+@dataclass(frozen=True)
+class EraUniformityResult:
+    """§7.8-D2 era-uniformity check under one scenario.
+
+    ``ks_pooled`` / ``ks_block`` are the K-S uniformity verdicts of the two
+    null schemes' p-value streams; ``type_i_*`` the empirical rejection rates
+    at ``alpha`` (with Wilson CIs); ``mean_era_match_share`` the D2 audit
+    averaged over replicates (1.0 = era-local blocks, ≈ Σw_e² under
+    independent assignment). Interpretation is scenario-relative — see the
+    module docstring's three regimes.
+    """
+
+    p_pooled: tuple[float, ...]
+    p_block: tuple[float, ...]
+    ks_pooled: KSResult
+    ks_block: KSResult
+    type_i_pooled: float
+    type_i_pooled_ci: tuple[float, float]
+    type_i_block: float
+    type_i_block_ci: tuple[float, float]
+    mean_era_match_share: float
+    alpha: float
+    B: int
+    config_echo: Mapping[str, Any]
+
+
+def _draw_eras(
+    rng: np.random.Generator, n: int, weights: tuple[float, ...]
+) -> npt.NDArray[np.int64]:
+    w = np.asarray(weights, dtype=np.float64)
+    return rng.choice(len(w), size=n, p=w / w.sum()).astype(np.int64)
+
+
+def _era_window_features(
+    *,
+    eras: npt.NDArray[np.int64],
+    spec: _EraReplicateSpec,
+    seed_seq: np.random.SeedSequence,
+) -> npt.NDArray[np.float64]:
+    """Null windows whose per-era law is variance-scaled; §5.1 sub-path features."""
+    sig_dim = sum(_N_CHANNELS**n for n in range(1, spec.depth + 1))
+    features = np.empty((eras.shape[0], sig_dim), dtype=np.float64)
+    seeds = seed_seq.spawn(eras.shape[0])
+    for i, era in enumerate(eras.tolist()):
+        scale = spec.era_scales[era]
+        gen: BinomialNullGenerator | VarianceInflationGenerator = (
+            BinomialNullGenerator() if scale == 1.0 else VarianceInflationGenerator(scale)
+        )
+        trial_sums = gen.generate(
+            n_seconds=spec.T_seconds,
+            n_eggs=spec.n_eggs,
+            seed=int(seeds[i].generate_state(1, dtype=np.uint32)[0]),
+        )
+        z = z_score(trial_sums)
+        net = network_average(z, np.ones_like(z, dtype=bool))
+        features[i] = subpath_expected_signature(net, tau=spec.sub_window_tau, depth=spec.depth)
+    return features
+
+
+def _era_replicate(spec: _EraReplicateSpec) -> EraReplicateOutcome:
+    """Simulate one era-structured null replicate; both null schemes on the draws."""
+    rep_seq = np.random.SeedSequence([spec.master_seed, spec.replicate])
+    assign_seq, ev_seq, bl_seq, free_seq, block_seq = rep_seq.spawn(5)
+    assign_rng = np.random.default_rng(assign_seq)
+
+    m, k = spec.m_events, spec.n_baseline_per_event
+    event_eras = _draw_eras(assign_rng, m, spec.event_era_weights)
+    if spec.era_local_blocks:
+        baseline_eras = np.repeat(event_eras[:, None], k, axis=1)
+    else:
+        baseline_eras = _draw_eras(assign_rng, m * k, spec.baseline_era_weights).reshape(m, k)
+
+    X = _era_window_features(eras=event_eras, spec=spec, seed_seq=ev_seq)
+    Y = _era_window_features(eras=baseline_eras.reshape(-1), spec=spec, seed_seq=bl_seq)
+
+    offsets = _level_offsets(_N_CHANNELS, spec.depth)
+    free = fast_linear_level_permutation_test(
+        X, Y, offsets=offsets, B=spec.B, seed=int(free_seq.generate_state(1, dtype=np.uint32)[0])
+    )
+    block = block_restricted_level_permutation_test(
+        X, Y, offsets=offsets, B=spec.B, seed=int(block_seq.generate_state(1, dtype=np.uint32)[0])
+    )
+    _, mean_share = era_imbalance_audit(event_eras, baseline_eras)
+    return EraReplicateOutcome(
+        p_pooled=free.p_value_at_c(spec.c_phi),
+        p_block=block.p_value_at_c(spec.c_phi),
+        mean_era_match_share=mean_share,
+    )
+
+
+def run_era_uniformity_check(
+    *,
+    era_scales: Sequence[float],
+    event_era_weights: Sequence[float] | None = None,
+    baseline_era_weights: Sequence[float] | None = None,
+    era_local_blocks: bool = False,
+    c_phi: float,
+    m_events: int = 40,
+    n_baseline_per_event: int = 5,
+    T_seconds: int = 300,
+    n_eggs: int = 10,
+    depth: int = 5,
+    sub_window_tau: int = 3,
+    B: int = 2_000,
+    n_replicates: int = 100,
+    alpha: float = 0.05,
+    seed: int | None = None,
+    n_workers: int = 1,
+) -> EraUniformityResult:
+    """Run the §7.8-D2 era-uniformity check under one synthetic scenario.
+
+    All windows are **null** (no injection); ``era_scales[e]`` is era ``e``'s
+    per-egg variance scale (1.0 = the exact null substrate). Events draw their
+    era from ``event_era_weights`` (uniform when ``None``); baselines either
+    inherit their event's era (``era_local_blocks=True`` — the D2-(ii)
+    era-augmented-match regime) or draw independently from
+    ``baseline_era_weights``. Each replicate yields one p-value per null
+    scheme; the streams are K-S-tested for uniformity and thresholded at
+    ``alpha`` for the empirical Type-I rate.
+
+    The default geometry is the *validation* geometry (light enough to run
+    beside a production calibration); the archive-day real-data run replaces
+    the synthetic draw with real windows + metadata-frozen epoch tags at the
+    production geometry.
+    """
+    n_eras = len(era_scales)
+    if n_eras < 1:
+        raise ValueError("era_scales is empty")
+    if any(s <= 0.0 for s in era_scales):
+        raise ValueError(f"era scales must be positive; got {era_scales}")
+    ev_w = tuple(float(w) for w in (event_era_weights or [1.0] * n_eras))
+    bl_w = tuple(float(w) for w in (baseline_era_weights or [1.0] * n_eras))
+    if len(ev_w) != n_eras or len(bl_w) != n_eras:
+        raise ValueError("era weight vectors must match len(era_scales)")
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+
+    master_seed = int(RNG_SEED if seed is None else seed)
+    specs = [
+        _EraReplicateSpec(
+            master_seed=master_seed,
+            replicate=r,
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            sub_window_tau=sub_window_tau,
+            c_phi=c_phi,
+            B=B,
+            era_scales=tuple(float(s) for s in era_scales),
+            event_era_weights=ev_w,
+            baseline_era_weights=bl_w,
+            era_local_blocks=era_local_blocks,
+        )
+        for r in range(n_replicates)
+    ]
+    if n_workers <= 1:
+        outcomes = [_era_replicate(s) for s in specs]
+    else:
+        with ProcessPoolExecutor(max_workers=n_workers) as pool:
+            outcomes = list(pool.map(_era_replicate, specs))
+
+    p_pooled = tuple(o.p_pooled for o in outcomes)
+    p_block = tuple(o.p_block for o in outcomes)
+    k_pooled = sum(1 for p in p_pooled if p < alpha)
+    k_block = sum(1 for p in p_block if p < alpha)
+    n = len(outcomes)
+    return EraUniformityResult(
+        p_pooled=p_pooled,
+        p_block=p_block,
+        ks_pooled=ks_uniformity_test(p_pooled),
+        ks_block=ks_uniformity_test(p_block),
+        type_i_pooled=k_pooled / n,
+        type_i_pooled_ci=wilson_ci(k_pooled, n),
+        type_i_block=k_block / n,
+        type_i_block_ci=wilson_ci(k_block, n),
+        mean_era_match_share=float(np.mean([o.mean_era_match_share for o in outcomes])),
+        alpha=alpha,
+        B=B,
+        config_echo={
+            "era_scales": list(era_scales),
+            "event_era_weights": list(ev_w),
+            "baseline_era_weights": list(bl_w),
+            "era_local_blocks": era_local_blocks,
+            "c_phi": c_phi,
+            "m_events": m_events,
+            "n_baseline_per_event": n_baseline_per_event,
+            "T_seconds": T_seconds,
+            "n_eggs": n_eggs,
+            "depth": depth,
+            "sub_window_tau": sub_window_tau,
+            "n_replicates": n_replicates,
+            "seed": master_seed,
+        },
+    )

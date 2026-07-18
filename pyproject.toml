@@ -245,6 +245,11 @@ convention = "numpy"             # matches the docstring convention in CLAUDE.md
 "src/gcpsig/controls/runners/event_set_calibration.py" = ["N803", "N806", "N815"]
 "tests/controls/runners/test_event_set_calibration.py" = ["N803", "N806", "N815"]
 "scripts/study1_event_set_calibration.py" = ["N803", "N806"]
+# Era-uniformity harness (§7.8-D2) reuses the engine's sufficient-sums
+# MMD math and symbols; same uppercase-math rationale.
+"src/gcpsig/controls/runners/era_uniformity.py" = ["N803", "N806", "N815"]
+"tests/controls/runners/test_era_uniformity.py" = ["N803", "N806", "N815"]
+"scripts/study1_era_uniformity_validation.py" = ["N803", "N806"]
 # Phase 5 network module operates on the egg×egg kernel matrix M (and
 # its validated array A, kernel K); §6.7's three summaries are functions
 # of a matrix M. Same uppercase-math rationale as the mmd subpackage.

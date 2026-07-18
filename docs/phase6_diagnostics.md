@@ -814,3 +814,59 @@ decomposition** (level-2/4 = 0.52/0.58 — the σ²/σ⁴ images the headline de
 **locked** rung (§5.1); swapping it for the higher-power value would be the post-hoc τ-tuning the
 protocol forbids. Reported as locked. No pre-reg construction change — disclosure only (§7.8-A6).
 Pre-lock, synthetic-only; no real-archive analysis run.
+
+### §7.8-D2 era-uniformity harness — built and validated on planted era drift (2026-07-18)
+
+The D2 mitigations were disclosure-now / measure-when-the-archive-returns. The
+measurement harness is now built ahead of the archive (mitigation (i)'s check runner,
+the mitigation-(iii) within-matched-block permutation null, and the baseline-pool era
+audit — `gcpsig.controls.runners.era_uniformity`), so archive-return day is
+measurement, not development. The block-restricted fast path is asserted equal to a
+brute-force reference draw-by-draw (`tests/controls/runners/test_era_uniformity.py`).
+Validation matrix: `scripts/study1_era_uniformity_validation.py` →
+`results/era_uniformity/era_uniformity_validation.json`. Geometry (validation-scale,
+run beside the o8-verdict production calibration): M = 40 events × 5 baselines,
+T = 300 s, N = 10 eggs, L = 5, τ_s = 3, c = 0.5, B = 2,000, n = 100
+replicates/scenario, seeds RNG_SEED+{0..3}; drift = per-era variance scales
+(1.00, 1.04, 1.08, 1.12) over 4 eras (a +12% span; the minimal drift model). All
+windows null — this is a calibration check, not a power measurement.
+
+| scenario | pooled KS-p / Type-I (CI) | block KS-p / Type-I (CI) | era-match share |
+|---|---|---|---|
+| homogeneous (no drift) | 0.50 / 0.070 (0.034–0.137) | 0.52 / 0.080 (0.041–0.150) | 0.255 |
+| era-local drift (regime 2) | 0.081 / 0.030 (0.010–0.085) | 0.14 / 0.030 (0.010–0.085) | 1.000 |
+| **imbalanced drift (regime 3)** | **0.0000 / 0.410** (0.319–0.508) | **0.0000 / 0.400** (0.309–0.498) | 0.248 |
+| imbalanced + era-matched | 0.99 / 0.040 (0.016–0.098) | 0.93 / 0.040 (0.016–0.098) | 1.000 |
+
+**Verdicts.**
+
+1. **Baseline calibrated** — both null schemes uniform on the homogeneous null
+   (Type-I CIs contain 0.05).
+2. **The check fires decisively on the D2 confound** (the positive control): events
+   concentrated in the drifted era against a spread baseline pool inflate the pooled
+   null's Type-I to **0.41** at nominal 0.05, KS p ≈ 0. The instrument detects the
+   miscalibration it was built to detect.
+3. **A null swap does not remedy the imbalanced regime — measured, not argued.** The
+   block-restricted null fails identically there (0.40): blocks are internally
+   era-imbalanced, so within-block exchangeability is violated too. The load-bearing
+   mitigation for imbalance is D2-(ii) era-augmented **matching**, which closes the
+   hole completely (scenario 4: Type-I 0.040/0.040, KS p 0.99/0.93).
+4. **Under era-local blocks (regime 2), the pooled null did not anti-conservatively
+   break at this drift magnitude** — it measures mildly conservative (Type-I 0.030,
+   KS p = 0.081, borderline-low in the super-uniform direction), the block null
+   similar (0.030). So at a +12% variance-scale drift with era-local pools, the
+   feared pooled-null inflation does not materialise; the (iii) block null's
+   robustness margin is real but not load-bearing in this regime either.
+5. **Audit sanity**: independent-uniform assignment over 4 eras gives share ≈ 0.25
+   (= Σw²) as expected; era-local gives 1.000 exactly.
+
+**Honest caveats (what this does NOT establish).** The drift model is marginal
+variance scaling only — the minimal model; real era effects can differ in kind
+(autocorrelation changes, missing-data patterns, egg-identity/roster composition) and
+magnitude, and nothing here measures the archive's actual era structure — that is
+mitigation (i)'s archive-gated run, on real windows with epoch tags frozen from egg
+up/down metadata before any RNG values are read. Scenario-2's benign verdict is
+conditional on this drift model and magnitude; it does not license skipping the real
+check. Protocol status unchanged: the pooled permutation remains the locked primary;
+building the (iii) null does not elect it (election would be an amendment).
+Runtime: 469 s total at 2 workers.
