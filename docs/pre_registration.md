@@ -81,6 +81,8 @@ Blinding is enforced **structurally** in the codebase:
 - During development of Phase 4, anomaly scores are computed and ranked **before** event labels are merged. Event labels enter the analysis only at the enrichment-test step (§6.6).
 - Phase 3 supervised analyses use event labels by construction; blinding does not apply to them.
 
+*Scope of the structural guards (added 2026-07-19):* the enforcement inspects the **static** import/attribute graph, so it is an **accident guard, not an adversarial sandbox** — it catches a stray import that reaches the registry, but a deliberate bypass (a dynamic `importlib`/`getattr` import, or reading the registry file directly as data) would evade it. Structural blinding here means *hard to breach by accident*, not *impossible to circumvent*; the enforcement tests carry the same acknowledgment in their docstrings (the Study-2 salience-blinding AST guard shares this scope).
+
 ### 3.3 Pre-registration timing
 
 This document is registered on OSF before any analysis is run on the **main set** (§4.3). All work prior to OSF registration is restricted to:

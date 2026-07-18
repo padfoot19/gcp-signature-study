@@ -127,7 +127,7 @@ The review separately verified a large body of mathematics as correct under adve
 
 **Nitpicks:**
 
-- **finding 15 (NITPICK)** — the blinding guards enforce import/attribute paths (accident-proof) but would not catch `getattr(u, "salience")` or a raw events-CSV read (not adversary-proof). Genuine; a one-sentence scope acknowledgment in the blinding docs is the fix — left as an optional owed nicety, no live exposure pre-lock.
+- **finding 15 (NITPICK)** — the blinding guards enforce import/attribute paths (accident-proof) but would not catch `getattr(u, "salience")` or a raw events-CSV read (not adversary-proof). Genuine; a one-sentence scope acknowledgment in the blinding docs is the fix — **done 2026-07-19**: §3.2 gains the accident-guard-not-adversarial-sandbox scope paragraph (covering the Study-2 salience-blinding AST guard by reference), matching the acknowledgment the enforcement tests already carry in their docstrings.
 - **finding 16 (NITPICK)** — the sup-envelope studentization is leading-order not exact; negligible at B = 10⁴ and already bounded by `test_sup_envelope_is_level_alpha`. **No action.**
 
 **Deferred deeper-verification wants — checked 2026-07-16, both CONFIRMED SOUND (no defects, no code change):**
