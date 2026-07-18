@@ -25,6 +25,12 @@ Arms
   c = 1, per the 2026-07-07 reporting obligation).
 * :func:`run_test_c_auc_floor` — the §7.2 Test-C AUC floor (median
   nested-CV AUC at the §9.2 injection).
+* :func:`run_outcome8_verdict_discrimination` — the §6.8(v) Outcome-8
+  control re-pointed at the **live set-level verdicts** at the selected
+  c (Pass-3 finding 9): generator (v) over an O8 magnitude grid;
+  detection pole = the Phase-5 80%-power crossing, invisibility pole =
+  the live Test-A crossing on the aggregate deflation, routing = the
+  joint-verdict counts (contrast: the §9 generator-(ii) table).
 * :func:`run_event_set_calibration` — the staged §9.1 two-pass
   orchestration (pass-1 curve at c = 1 → selection at ρ\*₍c₌₁₎ →
   final curve at the selected c → threshold batch at the final ρ\*).
@@ -109,7 +115,9 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
     DEFAULT_C_GRID,
+    DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
     DEFAULT_TARGET_POWER,
+    Injection,
     _generate_window_trial_sums,
     _select_c_with_tie_break,
     _synthetic_network_path,
@@ -155,6 +163,7 @@ _ARM_TYPE_I: Final[int] = 3
 _ARM_THRESHOLD: Final[int] = 4
 _ARM_PHASE5_FLOOR: Final[int] = 5
 _ARM_TESTC_FLOOR: Final[int] = 6
+_ARM_O8_VERDICT: Final[int] = 7
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
 _N_CHANNELS: Final[int] = 4
@@ -425,11 +434,15 @@ def _simulate_group(
     chunk_size: int,
     with_triples: bool,
     sub_window_tau: int | None = None,
+    injection: Injection = "inter_egg_correlation",
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None]:
     """Simulate one group's raw signatures (and optionally M_b triples).
 
-    Generator (ii) at ``rho`` (``rho = 0`` is the binomial null), the
-    §5.1 network path per window, raw truncated signatures (c = 1).
+    ``injection`` at ``rho`` (``rho = 0`` is the binomial null for every
+    injection kind), the §5.1 network path per window, raw truncated
+    signatures (c = 1). The default is generator (ii)
+    (``"inter_egg_correlation"``); ``"sign_balanced"`` is generator (v)
+    for the §6.8(v) Outcome-8 verdict-level control.
     With ``sub_window_tau`` set, the per-window feature is instead the
     §5.1 sub-path expected signature
     (:func:`gcpsig.paths.features.subpath_expected_signature`;
@@ -448,7 +461,7 @@ def _simulate_group(
     for chunk_index in range(n_chunks):
         count = min(chunk_size, n_windows - row)
         trial_sums = _generate_window_trial_sums(
-            injection="inter_egg_correlation",
+            injection=injection,
             magnitude=rho,
             n_paths=count,
             T_seconds=T_seconds,
@@ -506,6 +519,11 @@ class _ReplicateSpec:
     #: their pre-existing seeds and a τ run reuses the same draws (paired
     #: comparison across τ at equal (arm, ρ, c, replicate)).
     sub_window_tau: int | None = None
+    #: Event-group generator. Default (ii); ``"sign_balanced"`` = (v) for
+    #: the §6.8(v) verdict-level control. Like ``sub_window_tau``, not
+    #: part of the seeding entropy — injection arms take distinct ``arm``
+    #: slots, and the default keeps every existing arm byte-identical.
+    injection: Injection = "inter_egg_correlation"
 
 
 def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
@@ -535,6 +553,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
         sub_window_tau=spec.sub_window_tau,
+        injection=spec.injection,
     )
     Y, bl_triples = _simulate_group(
         rho=0.0,
@@ -762,6 +781,43 @@ class EventSetCalibrationResult:
     config_echo: Mapping[str, Any]
 
 
+@dataclass(frozen=True)
+class Outcome8VerdictResult:
+    """§6.8(v) Outcome-8 control at event-set scale, on the live verdicts.
+
+    The set-level re-pointing of the generator-(v) control (Pass-3
+    finding 9): both poles and the routing are read off the **live**
+    Test-A and Phase-5 verdicts at the §9.1-selected c, not the
+    deterministic aggregate-variance-ratio proxy at c = 1 that the
+    per-window ``power_sweep.run_outcome8_control`` uses.
+
+    ``detection_rho`` is the (v)-magnitude where the Phase-5 M_b joint
+    reaches the target power (the Outcome-8 window's lower bound);
+    ``deflation_rho`` is the (v)-magnitude where the *live* set-level
+    Test A crosses ``deflation_visibility`` on the aggregate's (1−ρ)
+    variance deficit (the upper bound — measured, not assumed, per the
+    2026-06-24 amendment's invisibility pole). ``clean_window_exists``
+    is True when a magnitude range lies between the two (an absent or
+    empty window is a **reported finding**, not a calibration failure,
+    per the amendment's non-blocking clause). ``routing_at_rho_w`` is
+    the (both, A-only, P5-only, neither) joint-verdict count at
+    ρ_w(N_cal, T) — the point whose generator-(ii) counterpart the §9
+    re-run measured at 95/0/5/0 — so the 1-vs-8 discrimination is a
+    same-engine, same-geometry, same-B contrast of the two tables.
+    """
+
+    curve: BracketCurveResult
+    dual_c1: BracketCurveResult | None
+    detection_rho: float | None
+    detection_at_grid_floor: bool
+    deflation_rho: float | None
+    deflation_at_grid_floor: bool
+    clean_window_exists: bool
+    routing_at_rho_w: tuple[int, int, int, int] | None
+    deflation_visibility: float
+    config_echo: Mapping[str, Any]
+
+
 # ---------------------------------------------------------------------------
 # Arms
 # ---------------------------------------------------------------------------
@@ -783,6 +839,7 @@ def _curve_specs(
     chunk_size: int,
     with_phase5: bool,
     sub_window_tau: int | None = None,
+    injection: Injection = "inter_egg_correlation",
 ) -> list[_ReplicateSpec]:
     return [
         _ReplicateSpec(
@@ -800,6 +857,7 @@ def _curve_specs(
             chunk_size=chunk_size,
             with_phase5=with_phase5,
             sub_window_tau=sub_window_tau,
+            injection=injection,
         )
         for rho in grid
         for rep in range(n_replicates)
@@ -885,6 +943,7 @@ def run_bracket_curve(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_CURVE,
     sub_window_tau: int | None = None,
+    injection: Injection = "inter_egg_correlation",
 ) -> BracketCurveResult:
     """Measure the §6.8.7 set-level power curve over the bracket grid.
 
@@ -893,6 +952,8 @@ def run_bracket_curve(
     the **same draws**, so the per-point routing counts
     (Test-A × Phase-5 joint verdicts) are true joint probabilities —
     the Outcome-1/Outcome-8 discrimination table at honest scale.
+    ``injection`` selects the event-group generator (default (ii);
+    ``"sign_balanced"`` = (v), the §6.8(v) verdict-level control arm).
     """
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
@@ -917,6 +978,7 @@ def run_bracket_curve(
         chunk_size=chunk_size,
         with_phase5=with_phase5,
         sub_window_tau=sub_window_tau,
+        injection=injection,
     )
     outcomes = _run_replicates(specs, n_workers)
 
@@ -958,6 +1020,141 @@ def run_bracket_curve(
             "seed": master_seed,
             "arm": arm,
             "sub_window_tau": sub_window_tau,
+            "injection": injection,
+        },
+    )
+
+
+def run_outcome8_verdict_discrimination(
+    *,
+    c_phi: float,
+    grid: Sequence[float] | None = None,
+    dual_c1_grid: Sequence[float] | None = None,
+    n_replicates: int = 100,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    target_power: float = DEFAULT_TARGET_POWER,
+    deflation_visibility: float = DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    sub_window_tau: int | None = None,
+) -> Outcome8VerdictResult:
+    """Run the §6.8(v) Outcome-8 control on the live set-level verdicts.
+
+    Generator (v) (sign-balanced inter-egg correlation) pushed through
+    the full event-set replication — the same engine, geometry, B and
+    verdicts as the §9 calibration — at the §9.1-selected ``c_phi``,
+    with the Phase-5 M_b arm on the same draws. Implements the owed
+    verdict-level re-pointing of the per-window
+    ``power_sweep.run_outcome8_control`` (Pass-3 finding 9,
+    `docs/adversarial_review_response.md` owed item 5): the old control
+    classifies aggregate visibility by a deterministic variance-ratio
+    proxy at c = 1; here both poles and the {1, 8} routing are the live
+    permutation verdicts at the selected c.
+
+    Default grid: ρ_w(N_cal, T) × (1/5, 1/2, 1, 3, 9, 27, 81). The two
+    sub-ρ_w rungs bracket the §9-measured Phase-5 crossing on (ii)
+    (ρ*_P5 = 2.90×10⁻⁴ ≈ ρ_w/1.9 — (ii) and (v) share the same M_b
+    spectrum, so (v)'s detection pole is expected at the same scale);
+    the supra-ρ_w rungs span the *predicted* deflation-visibility onset
+    (Test A sees (v)'s aggregate variance deficit −ρ when ρ approaches
+    (N−1)·ρ*_A ≈ 1.3×10⁻² ≈ 24 ρ_w) with one rung above it. The
+    prediction is measured, never assumed: ``deflation_rho`` is read
+    off the live Test-A curve. ``dual_c1_grid`` (default {ρ_w, 27 ρ_w})
+    re-measures the poles at c = 1 — continuity with the old control's
+    ``_OUTCOME8_C`` and the 2026-07-07 c = 1 dual-reporting obligation.
+
+    The inner curve's ``rho_star``/``monotonic`` fields keep their
+    §6.8.7 Test-A semantics and are incidental here; the Outcome-8
+    bounds are this wrapper's ``detection_rho``/``deflation_rho``.
+    No gate: shortfalls set ``clean_window_exists`` False and are
+    reported findings per the 2026-06-24 amendment.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.8 (v) and §7.4 Outcome 8.
+    - ``docs/amendments.md`` 2026-06-24 (generator (v); the two-sided
+      requirement), 2026-06-25 (all three M_b summaries detect (v)).
+    - ``docs/adversarial_review_response.md`` Pass-3 finding 9.
+    - ``docs/phase6_diagnostics.md`` 2026-07-12/13 (the generator-(ii)
+      routing counterpart this arm contrasts against).
+    """
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+    rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
+    grid_t = (
+        tuple(rho_w * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0))
+        if grid is None
+        else tuple(float(g) for g in grid)
+    )
+    dual_t = (
+        (rho_w, 27.0 * rho_w) if dual_c1_grid is None else tuple(float(g) for g in dual_c1_grid)
+    )
+    common: dict[str, Any] = {
+        "n_replicates": n_replicates,
+        "m_events": m_events,
+        "n_baseline_per_event": n_baseline_per_event,
+        "T_seconds": T_seconds,
+        "n_eggs": n_eggs,
+        "depth": depth,
+        "B": B,
+        "alpha": alpha,
+        "target_power": target_power,
+        "with_phase5": True,
+        "seed": seed,
+        "n_workers": n_workers,
+        "chunk_size": chunk_size,
+        "arm": _ARM_O8_VERDICT,
+        "sub_window_tau": sub_window_tau,
+        "injection": "sign_balanced",
+    }
+    curve = run_bracket_curve(c_phi=c_phi, grid=grid_t, **common)
+    dual = run_bracket_curve(c_phi=1.0, grid=dual_t, **common) if dual_t else None
+
+    a_powers = [pt.test_a_power for pt in curve.points]
+    deflation_rho, deflation_at_floor = interpolate_crossing(
+        grid_t, a_powers, target=deflation_visibility
+    )
+    p5_powers = [
+        float(pt.phase5_joint_power) for pt in curve.points if pt.phase5_joint_power is not None
+    ]
+    detection_rho, detection_at_floor = interpolate_crossing(grid_t, p5_powers, target=target_power)
+
+    clean_window_exists = detection_rho is not None and (
+        deflation_rho is None or deflation_rho > detection_rho
+    )
+    routing: tuple[int, int, int, int] | None = None
+    for pt in curve.points:
+        if abs(pt.rho - rho_w) <= 1e-12 * rho_w and pt.n_both_reject is not None:
+            assert (
+                pt.n_test_a_only is not None
+                and pt.n_phase5_only is not None
+                and pt.n_neither is not None
+            )
+            routing = (pt.n_both_reject, pt.n_test_a_only, pt.n_phase5_only, pt.n_neither)
+
+    return Outcome8VerdictResult(
+        curve=curve,
+        dual_c1=dual,
+        detection_rho=detection_rho,
+        detection_at_grid_floor=detection_at_floor,
+        deflation_rho=deflation_rho,
+        deflation_at_grid_floor=deflation_at_floor,
+        clean_window_exists=clean_window_exists,
+        routing_at_rho_w=routing,
+        deflation_visibility=deflation_visibility,
+        config_echo={
+            "c_phi": c_phi,
+            "grid": list(grid_t),
+            "dual_c1_grid": list(dual_t),
+            "rho_w": rho_w,
+            **{k: v for k, v in common.items() if k not in ("with_phase5", "arm")},
         },
     )
 

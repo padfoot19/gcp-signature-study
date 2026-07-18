@@ -16,10 +16,13 @@ values are transcribed into the docs/S1/S2 fill after review):
 5. ``phase5-floor``— batch at the Phase-5 80%-power crossing ρ*_P5 →
                      the §6.7 joint-RBF floor (median joint MMD²).
 6. ``testc-floor`` — §7.2 Test-C AUC floor at (final ρ*, selected c).
+7. ``o8-verdict``  — §6.8(v) Outcome-8 control at set scale on the
+                     live verdicts at the selected c (generator (v);
+                     Pass-3 finding 9 / review owed item 5).
 
 ``--stage all`` runs 1→5 in order, resuming past any stage whose
 checkpoint file already exists (delete a file to recompute it).
-Stage 6 is compute-heavy per replicate and always explicit.
+Stages 6–7 are always explicit.
 
 Usage (production, backgrounded)::
 
@@ -62,6 +65,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_T_SECONDS,
     run_bracket_curve,
     run_c_selection,
+    run_outcome8_verdict_discrimination,
     run_test_c_auc_floor,
     run_threshold_batch,
 )
@@ -248,6 +252,45 @@ def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, s
     return path
 
 
+def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
+    """§6.8(v) Outcome-8 control on the live set-level verdicts (owed item 5)."""
+    path = out / "o8_verdict.json"
+    if path.exists():
+        print("[o8-verdict] checkpoint exists, skipping")
+        return path
+    c_sel = _read(sel)["result"]["selected_c"] if sel.exists() else None
+    if c_sel is None:
+        sys.exit("o8-verdict stage needs the selected c; run the selection stage first")
+    t0 = time.time()
+    result = run_outcome8_verdict_discrimination(
+        c_phi=float(c_sel),
+        n_replicates=args.n_replicates_curve,
+        **_common(args),
+    )
+    for pt in result.curve.points:
+        print(
+            f"  rho={pt.rho:.3e}  A-power={pt.test_a_power:.3f}  "
+            f"P5-power={pt.phase5_joint_power}  "
+            f"P5 per-summary={pt.phase5_summary_powers}  "
+            f"routing both/Aonly/P5only/neither="
+            f"{pt.n_both_reject}/{pt.n_test_a_only}/{pt.n_phase5_only}/{pt.n_neither}"
+        )
+    print(f"  detection rho (P5 80% crossing) = {result.detection_rho}")
+    print(
+        f"  deflation rho (live Test-A {result.deflation_visibility} crossing) = {result.deflation_rho}"
+    )
+    print(f"  clean O8 window exists = {result.clean_window_exists}")
+    print(f"  routing at rho_w = {result.routing_at_rho_w}  (§9 (ii) counterpart: 95/0/5/0)")
+    if result.dual_c1 is not None:
+        for pt in result.dual_c1.points:
+            print(
+                f"  [c=1 dual] rho={pt.rho:.3e}  A-power={pt.test_a_power:.3f}  "
+                f"P5-power={pt.phase5_joint_power}"
+            )
+    _write(path, result, stage="o8-verdict", t0=t0, args=args)
+    return path
+
+
 def main() -> None:
     """Parse arguments and run the requested calibration stage(s)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -261,6 +304,7 @@ def main() -> None:
             "threshold",
             "phase5-floor",
             "testc-floor",
+            "o8-verdict",
             "all",
         ],
     )
@@ -341,6 +385,8 @@ def main() -> None:
         _stage_phase5_floor(args, out, final_curve)
     if args.stage == "testc-floor":
         _stage_testc_floor(args, out, final_curve, sel_path)
+    if args.stage == "o8-verdict":
+        _stage_o8_verdict(args, out, sel_path)
 
     print("done.")
 

@@ -11,6 +11,8 @@ must match draw-by-draw, not merely statistically.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -261,7 +263,7 @@ class TestHelpers:
         assert rho == pytest.approx(1e-4)
 
 
-_TINY = {
+_TINY: dict[str, Any] = {
     "m_events": 4,
     "n_baseline_per_event": 2,
     "T_seconds": 60,
@@ -356,7 +358,7 @@ class TestOrchestrator:
             target_power=0.5,
             seed=3,
             n_workers=1,
-            **_TINY,  # type: ignore[arg-type]
+            **_TINY,
         )
         assert result.pass1_curve.rho_star is not None
         assert result.selection.selected_c is not None
@@ -415,3 +417,97 @@ class TestSubpathFeatureIntegration:
         assert a.config_echo["sub_window_tau"] == 15
         weak, strong = a.points
         assert strong.test_a_power >= weak.test_a_power
+
+
+class TestOutcome8VerdictArm:
+    """§6.8(v) verdict-level control (Pass-3 finding 9 re-pointing).
+
+    Power/routing assertions at production geometry belong to the
+    calibration run (results checkpoint + docs/phase6_diagnostics.md);
+    these tests cover the injection plumbing and the wrapper's
+    window-bound logic at tiny geometry.
+    """
+
+    def test_sign_balanced_injection_threads_and_is_deterministic(self) -> None:
+        kwargs: dict[str, object] = {
+            "grid": [1e-4, 0.8],
+            "n_replicates": 3,
+            "with_phase5": True,
+            "seed": 31,
+            "injection": "sign_balanced",
+            "sub_window_tau": 15,
+            **_TINY,
+        }
+        a = run_bracket_curve(n_workers=1, **kwargs)  # type: ignore[arg-type]
+        b = run_bracket_curve(n_workers=2, **kwargs)  # type: ignore[arg-type]
+        assert a == b
+        assert a.config_echo["injection"] == "sign_balanced"
+        weak, strong = a.points
+        # (v) at ρ = 0.8, N = 4: the factor cancels in the aggregate but the
+        # M_b spectrum carries λ_max = 1 + ρ(N−1); Phase 5 must outrun Test A.
+        assert strong.phase5_joint_power is not None and weak.phase5_joint_power is not None
+        assert strong.phase5_joint_power >= weak.phase5_joint_power
+        counts = (
+            strong.n_both_reject,
+            strong.n_test_a_only,
+            strong.n_phase5_only,
+            strong.n_neither,
+        )
+        assert all(c is not None for c in counts)
+        assert sum(c for c in counts if c is not None) == strong.n_replicates
+
+    def test_default_injection_is_generator_ii(self) -> None:
+        # The injection field must default to (ii) so every pre-existing arm
+        # (curve/selection/threshold/floors) is byte-identical to the
+        # pre-extension engine.
+        kwargs: dict[str, object] = {
+            "grid": [0.8],
+            "n_replicates": 2,
+            "with_phase5": False,
+            "seed": 5,
+            **_TINY,
+        }
+        default = run_bracket_curve(n_workers=1, **kwargs)  # type: ignore[arg-type]
+        explicit = run_bracket_curve(
+            n_workers=1,
+            injection="inter_egg_correlation",
+            **kwargs,  # type: ignore[arg-type]
+        )
+        assert default.points == explicit.points
+        assert default.config_echo["injection"] == "inter_egg_correlation"
+
+    def test_wrapper_reports_bounds_and_routing_schema(self) -> None:
+        from gcpsig.controls.runners.event_set_calibration import (
+            run_outcome8_verdict_discrimination,
+        )
+
+        result = run_outcome8_verdict_discrimination(
+            c_phi=0.5,
+            grid=[1e-4, 0.8],
+            dual_c1_grid=[0.8],
+            n_replicates=2,
+            m_events=4,
+            n_baseline_per_event=2,
+            T_seconds=60,
+            n_eggs=4,
+            depth=4,
+            B=100,
+            chunk_size=3,
+            seed=17,
+            n_workers=1,
+            sub_window_tau=15,
+        )
+        assert result.curve.config_echo["injection"] == "sign_balanced"
+        assert result.curve.c_phi == 0.5
+        assert result.dual_c1 is not None and result.dual_c1.c_phi == 1.0
+        # Bounds are either absent or drawn from within the grid span.
+        for bound in (result.detection_rho, result.deflation_rho):
+            assert bound is None or 1e-4 <= bound <= 0.8
+        # clean_window_exists is consistent with its definition.
+        expected = result.detection_rho is not None and (
+            result.deflation_rho is None or result.deflation_rho > result.detection_rho
+        )
+        assert result.clean_window_exists == expected
+        # ρ_w(4, 60 s) is not a grid member here → no routing tuple.
+        assert result.routing_at_rho_w is None
+        assert result.config_echo["c_phi"] == 0.5
