@@ -870,3 +870,72 @@ conditional on this drift model and magnitude; it does not license skipping the 
 check. Protocol status unchanged: the pooled permutation remains the locked primary;
 building the (iii) null does not elect it (election would be an amendment).
 Runtime: 469 s total at 2 workers.
+
+### §6.8(v) Outcome-8 control at set scale, on the live verdicts (2026-07-18) — the clean O8 window is ABSENT; review owed item 5 closed
+
+The verdict-level re-pointing owed by Pass-3 finding 9: generator (v) through the
+event-set engine (`run_outcome8_verdict_discrimination`, commit 5692409) at the
+§9.1-selected c = 0.5, full production geometry (M = 450, 10:1, N_cal = 30, T = 900 s,
+τ_s = 3, L = 5), B = 10,000, n = 100/point, grid ρ_w × {1/5, 1/2, 1, 3, 9, 27, 81} +
+c = 1 dual at {ρ_w, 27ρ_w}. Wall 9.6 h at 4 workers.
+`results/event_set_calibration_tau3/o8_verdict.json`.
+
+| ρ | A-power (c=0.5) | P5-power | P5 offdiag/specrad/PR | routing both/Aonly/P5only/neither |
+|---|---|---|---|---|
+| 1.09e-4 (ρ_w/5) | 0.02 | 0.04 | 0.04/0.04/0.03 | 0/2/4/94 |
+| 2.72e-4 (ρ_w/2) | 0.03 | 0.02 | 0.02/0.06/0.01 | 0/3/2/95 |
+| **5.43e-4 (ρ_w)** | **0.03** | **0.03** | 0.07/0.01/0.03 | **0/3/3/94** |
+| 1.63e-3 (3ρ_w) | 0.08 | 0.11 | 0.05/0.09/0.14 | 2/6/9/83 |
+| 4.89e-3 (9ρ_w) | 0.21 | **1.00** | 0.63/1.00/1.00 | 21/0/**79**/0 |
+| 1.47e-2 (27ρ_w) | **0.93** | 1.00 | 1.00/1.00/1.00 | **93**/0/7/0 |
+| 4.40e-2 (81ρ_w) | 1.00 | 1.00 | 1.00/1.00/1.00 | 100/0/0/0 |
+
+c = 1 dual: A-power 0.09 at ρ_w (α-level, closing the `_OUTCOME8_C` gap — invisibility
+now measured at both c's), 0.96 at 27ρ_w (deflation detection is c-robust).
+
+**Measured poles.** Detection (P5 80% crossing): **ρ = 3.82×10⁻³**. Deflation
+visibility (live Test-A 0.10 crossing): **ρ = 1.93×10⁻³**. **Clean O8 window: ABSENT**
+(deflation bound < detection bound) — exactly the contingency the 2026-06-24 amendment
+pre-committed as a **reported finding, not a calibration failure** ("if no ρ-window
+exists where spectral detection clears the floor while the aggregate deflation stays
+below Test A's").
+
+**Findings.**
+
+1. **The design expectation for (v)'s detection scale is refuted.** The 2026-06-24/25
+   reasoning ("(ii) and (v) share the same M_b spectrum") predicted (v)-detection near
+   ρ*_P5 = 2.9×10⁻⁴; measured: **13× higher**. Cause: at set scale (ii)'s Phase-5
+   detection is carried by the **off-diagonal mean** (per-summary 0.985 at ρ*_P5,
+   spectral pair MP-blind at T = 900 — the 2026-07-10 record); (v)'s off-diagonal mean
+   is −ρ/(N−1) — (N−1)× weaker — so (v) must wait for the spectral pair to clear the
+   Marchenko–Pastur noise floor (specrad/PR 0.09/0.14 at 3ρ_w → 1.00/1.00 at 9ρ_w).
+   The per-window control's "all three summaries detect (v)" (2026-06-25, measured at
+   ρ = 0.1–0.5) is true but does not transfer to set scale at bracket-adjacent ρ.
+2. **The deflation prediction held at the power level.** Test A's 80%-power crossing on
+   (v)'s aggregate deficit ≈ 1.2×10⁻², matching the predicted (N−1)·ρ*_A ≈ 1.26×10⁻²;
+   but the *visibility* bound (0.10 rejection rate, the locked threshold inherited from
+   the per-window control) crosses far earlier (1.93×10⁻³) because power lifts off α
+   gradually. Threshold-sensitivity note (reported, not re-thresholded): at a 0.20
+   visibility bar the window would be ≈ [3.8×10⁻³, 4.5×10⁻³] — at best narrow, never
+   wide.
+3. **{1 vs 8} routing at set scale, live verdicts.** At ρ_w true-(v) routes 0/3/3/94 —
+   **invisible to the entire battery at GCP scale** (contrast true-(ii): 95/0/5/0 →
+   Outcome 1). The O8 pattern (P5-only) peaks at 9ρ_w with 79/100 — but 21/100 route
+   to *both*; and from 27ρ_w true-(v) routes 93–100% to **both**, i.e. a strong
+   sign-balanced effect would present as *Outcome 1*: the aggregate deflation fires the
+   sign-blind Test-A MMD, and no locked verdict consults the shift's **sign** (the
+   deficit vs excess direction lives only in descriptive echoes). O8-pattern reads are
+   therefore confined to a narrow, impure band, and a *both* routing does not by itself
+   exclude sign-balanced structure.
+4. **What this does NOT change.** The §6.8.3/§9 (ii)-side results are untouched; the
+   per-window `run_outcome8_control` remains the aggregator's pipeline-functionality
+   gate (its mechanism validation at per-window magnitudes stands); no §7.4 outcome is
+   re-routed by this record. §6.8(v)'s text was deliberately left untouched pending
+   this measurement (2026-07-15 decision) — the re-pointing decision now goes to the
+   protocol owner with these numbers.
+
+**Honest caveats.** All synthetic; the pure sign-balanced (v) is the worst case for
+aggregate visibility (exact cancellation) — a partially-balanced loading pattern
+interpolates between (ii) and (v) and was not swept; the window verdict is under the
+locked 0.10/0.80 thresholds and n = 100 (boundary crossings carry Wilson-CI width
+≈ ±0.06–0.08); the c = 1 dual covers two named points, not the full grid.

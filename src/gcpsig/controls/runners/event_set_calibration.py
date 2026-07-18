@@ -1060,15 +1060,24 @@ def run_outcome8_verdict_discrimination(
 
     Default grid: ρ_w(N_cal, T) × (1/5, 1/2, 1, 3, 9, 27, 81). The two
     sub-ρ_w rungs bracket the §9-measured Phase-5 crossing on (ii)
-    (ρ*_P5 = 2.90×10⁻⁴ ≈ ρ_w/1.9 — (ii) and (v) share the same M_b
-    spectrum, so (v)'s detection pole is expected at the same scale);
-    the supra-ρ_w rungs span the *predicted* deflation-visibility onset
-    (Test A sees (v)'s aggregate variance deficit −ρ when ρ approaches
-    (N−1)·ρ*_A ≈ 1.3×10⁻² ≈ 24 ρ_w) with one rung above it. The
-    prediction is measured, never assumed: ``deflation_rho`` is read
-    off the live Test-A curve. ``dual_c1_grid`` (default {ρ_w, 27 ρ_w})
-    re-measures the poles at c = 1 — continuity with the old control's
-    ``_OUTCOME8_C`` and the 2026-07-07 c = 1 dual-reporting obligation.
+    (ρ*_P5 = 2.90×10⁻⁴ ≈ ρ_w/1.9); the supra-ρ_w rungs span the
+    predicted deflation onset (Test A sees (v)'s aggregate variance
+    deficit −ρ near (N−1)·ρ*_A ≈ 1.3×10⁻²) with one rung above it.
+    **Measured (2026-07-18 production run, B = 10,000 —
+    `docs/phase6_diagnostics.md`):** the design expectation that (v)'s
+    Phase-5 detection sits at the (ii) scale ("same M_b spectrum") was
+    **refuted** — the (v) crossing is 3.82×10⁻³, ≈ 13× above ρ*_P5,
+    because (ii)'s set-scale detection is carried by the off-diagonal
+    mean, which for (v) is (N−1)× weaker and opposite-signed, so (v)
+    waits for the MP-noise-gated spectral pair; the deflation's
+    **80%-power** crossing ≈ 1.2×10⁻² matched the prediction, but the
+    0.10-*visibility* crossing sits at 1.93×10⁻³ — below the detection
+    pole, so the clean Outcome-8 window is **absent** at set scale
+    under the locked thresholds (the 2026-06-24 amendment's
+    pre-committed reported-finding branch). ``dual_c1_grid`` (default
+    {ρ_w, 27 ρ_w}) re-measures the poles at c = 1 — continuity with the
+    old control's ``_OUTCOME8_C`` and the 2026-07-07 c = 1
+    dual-reporting obligation.
 
     The inner curve's ``rho_star``/``monotonic`` fields keep their
     §6.8.7 Test-A semantics and are incidental here; the Outcome-8
