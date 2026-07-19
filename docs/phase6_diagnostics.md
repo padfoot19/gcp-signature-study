@@ -939,3 +939,11 @@ aggregate visibility (exact cancellation) — a partially-balanced loading patte
 interpolates between (ii) and (v) and was not swept; the window verdict is under the
 locked 0.10/0.80 thresholds and n = 100 (boundary crossings carry Wilson-CI width
 ≈ ±0.06–0.08); the c = 1 dual covers two named points, not the full grid.
+
+**Resolution (2026-07-19).** The protocol owner adopted **B-lite**: the §7.4
+direction-of-shift disclosure (amendment 2026-07-19) — a mandatory signed
+aggregate-shift report (S + two one-sided permutation p's from the same B = 10,000
+stream) whenever Test A rejects, with the deficit-direction interpretation
+pre-committed; no routing change, no new constants. **B-proper** (sign-aware routing +
+its discrimination calibration arm) is recorded in the same amendment entry as
+considered-and-deferred on proportionality.

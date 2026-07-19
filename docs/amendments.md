@@ -999,3 +999,72 @@ synthetic measurements only, before any real-archive analysis exists to be biase
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis is run on the real
 archive.
+
+## 2026-07-19 — §7.4 direction-of-shift disclosure ("B-lite") + the §6.8(v) set-scale verdict-level control recorded (clean O8 window absent)
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Basis: the §6.8(v) verdict-level measurement at event-set scale
+(`run_outcome8_verdict_discrimination`, commit 5692409; B = 10,000, n = 100/point,
+c = 0.5 + c = 1 dual, full production geometry; `docs/phase6_diagnostics.md` 2026-07-18,
+checkpoint `results/event_set_calibration_tau3/o8_verdict.json`) — the measurement the
+2026-07-15 decision froze §6.8(v) to await.
+
+**Sections affected:** §7.4 Outcome 1 (direction-disclosure sentence), §7.4 Outcome 8
+(set-scale measurement record + the binding direction-of-shift reporting obligation),
+§6.7 (the (v)-threshold parenthetical gains the set-scale value), §6.8 item 3 (the (v)
+clause gains the run-record pointer).
+
+**The measurement (summary).** At set scale on the live verdicts: true-(v) at ρ_w routes
+0/3/3/94 (both/A-only/P5-only/neither) — invisible to the entire battery at GCP scale
+(contrast true-(ii): 95/0/5/0 → Outcome 1). Phase-5's (v)-detection crossing is
+**3.82×10⁻³ — ≈ 13× the (ii) crossing ρ\*_P5 = 2.90×10⁻⁴**, refuting the 2026-06-24/25
+same-scale expectation: set-scale (ii)-detection is carried by the off-diagonal mean,
+which for (v) is (N−1)× weaker and opposite-signed, so (v) waits for the
+Marchenko–Pastur-gated spectral pair. The aggregate deflation (variance (1−ρ), the
+*deficit* direction) lifts the live Test A past the locked 0.10 visibility bar at
+1.93×10⁻³ — *below* the detection pole — so **the clean network-null ∧ Phase-5-reject
+window is absent at set scale**: the 2026-06-24 amendment's pre-committed
+reported-finding branch, not a calibration failure. The O8 *pattern* peaks near 9ρ_w
+(79/100, 21/100 leaking to both); from ≈ 27ρ_w true-(v) routes 93–100% to **both** — a
+strong sign-balanced effect would present as Outcome 1, because the sign-blind MMD fires
+on the deficit and no locked verdict consults the shift's direction.
+
+**The change (B-lite — a reporting-and-interpretation obligation, not a routing change).**
+Whenever the set-level Test A rejects, the analysis **must report alongside the verdict**
+the signed aggregate-shift statistic **S** = (mean over event windows − mean over
+baseline windows) of the per-window network variance (mean_t z_net(t)² — the netvar
+image the §5.1 construction recovers as its level-2 diagonal; already retained as the
+§5.1 descriptive echo), together with its **two one-sided permutation p-values computed
+from the same B = 10,000 label-permutation stream** (Phipson–Smyth). Pre-committed
+interpretation: a **deficit-direction** rejection (S < 0, one-sided p < α) is **not**
+claimed as confirmation of the (ii)-shaped effect and is discussed under the Outcome-8
+family (cancellation-structured correlation); an excess direction is consistent with
+Outcomes 1/6/7 as routed; neither one-sided test small while the omnibus rejects →
+direction **indeterminate**, reported as such. The §7.4 outcome stamp remains exactly as
+the sign-blind rules produce it — no routing changes, no new constants (α is reused; the
+statistic is an already-retained echo).
+
+**Alternative considered and deferred ("B-proper" — sign-aware routing; recorded here as
+the durable record).** The full form would make direction a routing conjunct: Outcome 1
+requires both-reject **∧ excess**; both-reject ∧ deficit routes to the Outcome-8 family;
+indeterminate handled by the two one-sided tests at α. It is the operationalisation of
+the 2026-06-24 amendment's own discrimination argument (the dominant eigenvector's
+orientation to **1** — the aggregate shift's sign is that orientation's observable
+image). It would require, before locking: a measured discrimination arm — P(deficit call
+| true (v)) and P(excess call | true (ii)) across the detectable range — via an engine
+extension emitting per-replicate signed shifts (a few hours' run). **Deferred on
+proportionality:** the mislabeling regime opens at ≈ 27ρ_w ≈ 1.5×10⁻² — thirty times the
+claimed effect scale, where no advanced hypothesis lives — so B-lite closes the honesty
+gap at disclosure cost while B-proper's amendment weight (new verdict logic pre-lock) is
+not currently justified. If a reviewer requires sign-aware routing, this entry is the
+spec sketch and the calibration arm is the named prerequisite.
+
+**Reason.** The measurement showed the sign-blind verdict pair reads a strong
+sign-balanced effect as Outcome 1 and offers Outcome 8 only a narrow, impure band; the
+direction information distinguishing deficit from excess is already computed and
+reported (the §5.1 echo) but was unconsulted by any pre-committed interpretation. B-lite
+pre-commits that interpretation before any real-archive analysis exists to be steered by
+it, at zero new-latitude cost.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. All numbers synthetic;
+no analysis on the real archive.
