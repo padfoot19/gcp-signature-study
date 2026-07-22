@@ -533,7 +533,7 @@ def reproduce_stouffer_z(
     routing table, Recipe #1.5 sign-invariance, partial-block handling
     in Recipe #2). The function does *not* parallelise the validation
     (CLAUDE.md anti-pattern: "Do not parallelise the validation"); a
-    single Phase 1 reproduction run takes seconds-to-minutes on a laptop.
+    single Phase 1 validation run takes seconds-to-minutes on a single core.
     """
     proc_dir = Path(processed_dir)
     reg: EventRegistry

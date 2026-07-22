@@ -63,9 +63,9 @@ classifiers = [
 # ──────────────────────────────────────────────────────────────────────
 # Core runtime dependencies
 #
-# These are what a reviewer needs to reproduce the headline result.
-# Anything in here is part of the locked compute model (laptop CPU,
-# no GPU) per CLAUDE.md and the pre-registration.
+# The core runtime dependencies for the headline result, per CLAUDE.md's
+# compute model and the pre-registration. Compute is provisioned for accuracy
+# and bounded only by institutional access — no laptop/hardware constraint.
 # ──────────────────────────────────────────────────────────────────────
 
 dependencies = [

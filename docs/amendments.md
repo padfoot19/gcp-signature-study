@@ -1068,3 +1068,38 @@ it, at zero new-latitude cost.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. All numbers synthetic;
 no analysis on the real archive.
+
+---
+
+## 2026-07-22 — Compute-model philosophy: retire laptop reproducibility, accuracy-first
+
+**Status of analysis at time of revision:** none run on the real archive — pre-registration
+in DRAFT, not yet locked.
+
+**Summary.** The project's stated compute philosophy is changed from "runs on a single laptop
+CPU; laptop reproducibility is a central value" to **the accuracy and robustness of the result
+as the single overriding value, with compute bounded only by available institutional (NUS)
+compute access.** The laptop-portability framing was a Study-1-era value that is stale relative
+to the programme's scope expansion: Study 2's binding proposal (`proposal_study2.tex` §Compute +
+App D) already provisions an institutional cluster + GPU (~10k CPU-hr + ~1k GPU-hr; brute-force
+sweep 14k–85k CPU-hr) and cannot run on a laptop. Study 1's method (truncated-signature MMD via
+iisignature) stands on its methodological merits, not a hardware target.
+
+**Sections affected and changes:**
+
+1. **§11 Reproducibility.** *Original:* "A single command (`just reproduce-all`) regenerates
+   every figure and table … from the raw GCP archive **on a single laptop CPU**." *Amended:* the
+   "on a single laptop CPU" clause removed; reproduction is not tied to any particular machine.
+   The open-source-release, `RNG_SEED`, hashing, and auxiliary-data-integrity provisions are
+   unchanged — determinism and disclosure are retained as hardware-independent engineering
+   hygiene, distinct from the retired "laptop reproducibility" property.
+
+**Reason.** Laptop-portability was worth stating when the programme was only the retrospective
+Study 1; it is the wrong governing objective for a large exploratory study whose deliverable is
+the most accurate, robust characterisation the compute budget allows. Nothing about the
+pre-registration *discipline* (frozen-before-unblinding, the garden-of-forking-paths guard,
+honest reporting of null/inconclusive) changes — that is orthogonal to the compute venue.
+The corresponding core-doc edits are in `CLAUDE.md` (compute model, project values, library
+hierarchy, code conventions, do-not list, recipes) and `README.md`.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis on the real archive.

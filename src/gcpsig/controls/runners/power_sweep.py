@@ -53,7 +53,7 @@ At the locked production budget (``len(c_grid) = 4``,
 * ~24 cells × 200 sims = ~4,800 Test A calls.
 * At ~1–2 s per Test A call (signature + B = 10,000 permutations on
   ~40 paths of feature dim ~1,364), the full sweep is ~1.5–3 hours
-  on a single laptop CPU.
+  on a single CPU core.
 
 Unit tests use ``n_simulations_per_cell = 20`` and ``B = 500`` on a
 small grid; the end-to-end test additionally reduces ``T_seconds``

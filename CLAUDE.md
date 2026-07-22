@@ -12,13 +12,12 @@ The full specification is in `docs/proposal_v2.pdf`. The pre-registered protocol
 
 ## Compute model
 
-The two studies have **different, deliberate compute models — do not impose one on the other.**
+**Compute is chosen for the most accurate, robust result, and is bounded only by the compute access NUS provides — there is no laptop, portability, or hardware constraint on either study.** Where a more accurate method costs more (finer permutation, untruncated kernels, more configurations, GPU signature computation), provision the compute; never trade the result down to fit a smaller machine.
 
-**Study 1 (retrospective GCP reanalysis) runs on a single laptop CPU.** No GPU, no cluster. This is locked in its binding pre-registration (`docs/pre_registration.md`) and is a genuine feature there: truncated-signature MMD (Chevyrev & Oberhauser 2022) is a mature CPU-only method, so anyone with a laptop and Python can replicate the entire retrospective analysis. For a study whose claim is *independent verification*, that portability is worth the truncation. If someone wants the untruncated PDE-kernel variant for Study 1, it is added as a clearly marked supplementary analysis; the primary Study-1 protocol does not depend on it.
+- **Study 1 (retrospective GCP reanalysis)** uses truncated-signature MMD (Chevyrev & Oberhauser 2022) on its methodological merits — a mature, statistic-free, geometry-aware nonparametric two-sample test that answers the analytical-flexibility critiques — not because of any hardware target. Its locked test spec (iisignature, truncated depths) is a *method* choice; the untruncated PDE-kernel variant is used where it sharpens the result.
+- **Study 2 (exploratory GDELT reanalysis)** runs at scale on institutional cluster + GPU. `proposal_study2.tex` §Compute + Appendix D size the current NUS provisioning (~10,000 CPU-hr + ~1,000 GPU-hr; the ~385k-bin signatures, dimension 1364, precomputed once on the GPU and reused across the sweep; brute-force full sweep benched at 14,000–85,000 CPU-hr). GPU/CUDA is first-class. Acquisition already runs on NUS HPC (the GDELT pull; `scripts/hpc/`).
 
-**Study 2 (exploratory GDELT reanalysis) runs on an institutional cluster with GPU** — its scale rules a laptop out, and this is committed in its binding doc. `proposal_study2.tex` §Compute and Appendix D provision ~10,000 CPU-hr + ~1,000 GPU-hr, compute the ~385k-bin signatures (dimension 1364) once on the GPU for reuse across the sweep, and benchmark the brute-force full sweep at 14,000–85,000 CPU-hr. The analytic two-tier scan keeps the swept curves cheap while the expensive skew-corrected permutations are reserved for the few peak/validation points. For Study 2, **the most accurate, robust result takes precedence over laptop-portability**: truncation, kernel, permutation count, and configuration count are chosen for the most defensible answer within the cluster budget, not for what a laptop can run. Acquisition already runs off-laptop for the same reason (the HPC GDELT pull; see `scripts/hpc/` and `docs/study2_acquisition_diagnostics.md`).
-
-What both studies keep, regardless of hardware: one reproducibility seed (`gcpsig.config.RNG_SEED`), a pinned environment, and documented compute provenance — so every result is reproducible *given the same environment*. The pre-registration discipline (below, and `docs/study2_unblinding_discipline.md`) is about determinism and disclosure, and does not depend on the compute venue.
+Determinism is retained as engineering hygiene, not as a portability claim: one seed (`gcpsig.config.RNG_SEED`), a pinned environment, and recorded compute provenance make a result re-derivable *in the same environment* — needed for the permutation tests to mean anything, and never traded against accuracy. The pre-registration discipline (below, and `docs/study2_unblinding_discipline.md`) is about determinism and disclosure, independent of what hardware runs it.
 
 ## What makes this project methodologically sensitive
 
@@ -59,7 +58,7 @@ Reporting all three depths addresses the reviewer concern that the result depend
 
 ## Library hierarchy
 
-> **Scope:** this hierarchy is **Study 1's** (laptop-CPU, iisignature-primary, truncated). **Study 2** follows `proposal_study2.tex` §Compute — signatures are precomputed once on the **GPU (pySigLib / CUDA)** and reused across the sweep, so the GPU signature libraries listed as "optional/supplementary" below are **first-class for Study 2**.
+> **Scope:** this hierarchy is **Study 1's** (iisignature-primary, truncated). **Study 2** follows `proposal_study2.tex` §Compute — signatures are precomputed once on the **GPU (pySigLib / CUDA)** and reused across the sweep, so the GPU signature libraries listed as "optional/supplementary" below are **first-class for Study 2**.
 
 | Library | Role |
 |---------|------|
@@ -89,7 +88,7 @@ If pySigLib is installed, an optional cross-library check runs in CI; iisignatur
 
 ## Code conventions
 
-- **Python 3.10+.** Study 1's primary pipeline is CPU-only (no GPU/CUDA); Study 2 uses GPU where its scale requires it (`proposal_study2.tex` §Compute).
+- **Python 3.10+.** Study 1's locked method (truncated sig-MMD via iisignature) runs on CPU; Study 2 uses GPU at scale (`proposal_study2.tex` §Compute). Compute is provisioned for accuracy, not constrained to any target machine.
 - **Type hints everywhere;** `mypy --strict` in CI.
 - **Formatting:** `ruff format` and `ruff check --fix`. No exceptions.
 - **Docstrings:** NumPy style. Functions implementing a published method include a `References` section citing the source (e.g. Chevyrev & Oberhauser 2022 in the MMD module, Alden et al. 2025 for φ-scaling, Morrill et al. 2021 for lead-lag).
@@ -119,7 +118,7 @@ When notebook code starts being reused, refactor it into `src/gcpsig/` before th
 - **Do not** commit raw GCP data, processed parquet files, results, or any contents of `data/` or `results/`.
 - **Do not** run Phases 3–5 on the real archive before Phase 6 calibration on the pseudorandom control passes.
 - **Do not** silently change a function's signature or output shape without updating the corresponding test.
-- **Do not** introduce GPU or CUDA dependencies into **Study 1's** primary pipeline — it is laptop-CPU by pre-registration; a PDE-kernel variant there lives in a clearly marked separate module and is reported separately. **Study 2 is GPU-provisioned by design** (`proposal_study2.tex` §Compute) — GPU/CUDA signature computation (e.g. pySigLib) is first-class there, not supplementary.
+- **Do not** silently swap **Study 1's** locked signature backend — its pre-registered test spec is truncated-signature MMD via iisignature; a GPU/PDE-kernel variant lives in a clearly marked separate supplementary module and is reported separately. **Study 2 is GPU-provisioned by design** (`proposal_study2.tex` §Compute) — GPU/CUDA signature computation (e.g. pySigLib) is first-class there, not supplementary.
 - **Do not** add new dependencies without updating `pyproject.toml` and noting the rationale in the PR description.
 
 ## Working with this codebase
@@ -163,7 +162,7 @@ just phase5
 just reproduce-all
 ```
 
-These Study-1 recipes run on a single laptop CPU; total wall-clock for `just reproduce-all` is on the order of hours to a small number of days, not weeks. Study 2's pipeline runs on the institutional cluster (`proposal_study2.tex` §Compute) and has its own, non-laptop reproduction interface.
+These Study-1 recipes run on a single machine; total wall-clock for `just reproduce-all` is on the order of hours to a small number of days. Study 2's pipeline runs at scale on institutional cluster + GPU (`proposal_study2.tex` §Compute) and has its own reproduction interface.
 
 ## Reference documents
 
@@ -175,10 +174,11 @@ These Study-1 recipes run on a single laptop CPU; total wall-clock for `just rep
 
 ## Project values
 
-Three things matter more than any individual result:
+**The one value that overrides any individual result is the accuracy and robustness of the result** — the most defensible answer the data and method support. Provision whatever compute NUS can supply to reach it; never trade it down for portability, convenience, or a smaller machine. There is no laptop-reproducibility goal, in either study.
 
-1. **Reproducibility — through a pinned environment and seed, not a specific machine.** Every result regenerates from the same code, `RNG_SEED`, and recorded environment/compute provenance: for Study 1 that is a single laptop command; for Study 2 it is the cluster pipeline, deterministic and documented end-to-end. Reproducibility is *determinism and disclosure* — and it is not bought at the price of accuracy: where the two trade off (notably at Study 2's scale), the most accurate, robust result wins and the compute to reach it is provisioned, not avoided.
-2. **Pre-registration discipline.** A sceptical reader should be able to tell, line by line, which decisions were locked before unblinding and which are post-hoc discussion.
-3. **Honest reporting of negative or inconclusive results.** Per proposal §7.3, "inconclusive" is a valid outcome and is reported as such — not massaged into a rejection or a null.
+Two integrity rules keep that honest, and are non-negotiable:
 
-These are the standards the project is held to. Code that compromises any of them is wrong, regardless of whether it runs.
+1. **Pre-registration discipline.** A sceptical reader should be able to tell, line by line, which decisions were locked before unblinding and which are post-hoc discussion.
+2. **Honest reporting of negative or inconclusive results.** Per proposal §7.3, "inconclusive" is a valid outcome and is reported as such — not massaged into a rejection or a null.
+
+These are the standards the project is held to. Code that compromises accuracy, or either rule, is wrong regardless of whether it runs.

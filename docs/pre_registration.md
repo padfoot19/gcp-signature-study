@@ -844,7 +844,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 ## 11. Reproducibility
 
 - All code, configurations, and intermediate results released as an open-source repository at `<URL TBD>` under a permissive licence.
-- A single command (`just reproduce-all`) regenerates every figure and table in the final paper from the raw GCP archive on a single laptop CPU.
+- A single command (`just reproduce-all`) regenerates every figure and table in the final paper from the raw GCP archive. Compute is provisioned for accuracy and bounded only by available institutional compute; reproduction is not tied to any particular machine (amended 2026-07-22, see `amendments.md`).
 - The reproducibility seed `gcpsig.config.RNG_SEED` is fixed and committed; all randomness flows through it.
 - The git commit hash at the moment of OSF lock-in is recorded at the top of this document.
 - Phase 1 data integrity check: the published Stouffer Z = 7.31 must be reproduced from the cleaned archive within rounding tolerance; failure to reproduce triggers a Phase 1 hold and an amendment.
