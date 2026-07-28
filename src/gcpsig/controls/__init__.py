@@ -16,6 +16,13 @@ from gcpsig.controls.calibration_utils import (
     ks_uniformity_test,
     power_curve,
 )
+from gcpsig.controls.genuineness import (
+    Axis,
+    GateVerdict,
+    GenuinenessReport,
+    SubsetResult,
+    genuineness_gate,
+)
 from gcpsig.controls.runners import (
     BlockLengthResult,
     LockInVerdict,
@@ -46,10 +53,13 @@ from gcpsig.controls.synthetic import (
 )
 
 __all__ = [
+    "Axis",
     "BinomialNullGenerator",
     "BlockLengthResult",
     "EmittedArchive",
     "EmittedYear",
+    "GateVerdict",
+    "GenuinenessReport",
     "KSResult",
     "LockInVerdict",
     "MarginalBiasGenerator",
@@ -57,6 +67,7 @@ __all__ = [
     "PowerCurveResult",
     "PowerSweepResult",
     "PseudoArchiveEmitter",
+    "SubsetResult",
     "TemporalCorrelationGenerator",
     "TrialSumGenerator",
     "UniformityResult",
@@ -65,6 +76,7 @@ __all__ = [
     "aggregate_verdicts",
     "autocorrelation_block_length",
     "calibrate_block_length",
+    "genuineness_gate",
     "ks_uniformity_test",
     "power_curve",
     "run_power_sweep",

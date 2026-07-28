@@ -638,12 +638,27 @@ commitments:
       if some admissible subset (event-window share <= 10%: any single egg, single calendar
       year, or the top leverage-decile of windows) drops the Test-A effect size below the
       §9.2 threshold.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.genuineness.genuineness_gate
+      - gcpsig.controls.genuineness.SubsetResult
+      - gcpsig.controls.genuineness.ADMISSIBLE_SHARE
+      - gcpsig.controls.genuineness.Axis
+    exercised_by:
+      - tests/controls/test_genuineness.py
     wired_into: []
     note: >
-      NOT IMPLEMENTED. This is the gate separating "genuine effect" (Outcome 6) from
+      BUILT 2026-07-29 from the 2026-07-08 specification. Buildable without the archive
+      because the spec is explicit that the gate's STRUCTURE (four axes, pre-named subsets,
+      R_s, the <=10% admissibility, trigger/survive) is fixed and NOT anchor-gated; only the
+      ES floor's VALUE is (§9.2, provisional 8.28e-5), so it is a parameter. The load-bearing
+      test pins that a ~33% tertile can NEVER trigger however far the effect attenuates — a
+      distributed effect is EXPECTED to collapse without a third of the evidence, so a gate
+      letting tertiles trigger would fire on exactly the effects it certifies. NOT built:
+      the gate's own two-sided positive control (uniform injection must survive,
+      subset-concentrated must trigger), which the spec itself marks "build deferred".
+      Unwired: nothing composes it, because no Phase-3 pipeline has been run.
+      Previously recorded as: This is the gate separating "genuine effect" (Outcome 6) from
       "apparent signal traced to instrumental confounds" (Outcome 7) — i.e. the check that a
       headline rejection is not carried by one egg, one year, or a leverage decile. Specified
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
