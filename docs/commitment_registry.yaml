@@ -48,10 +48,15 @@ coverage:
        specifications, decision and calibration rules, and auxiliary-data provenance are
        fixed in the pre-registration.' So Study 1's real commitment surface is
        pre_registration.md, not this file."
-    - "docs/pre_registration.md (991 lines) + docs/amendments.md (1105 lines) — Study 1's
-       ACTUAL binding detail, still only spot-audited. This is now the largest unaudited
-       surface in the project, and it belongs to the CONFIRMATORY study, where an
-       unregistered commitment binds harder than in exploratory Study 2."
+    - "docs/pre_registration.md — FIRST PASS swept 2026-07-29: 117 rule-shaped lines across
+       46 sections extracted. This pass reconciled the §7 INFERENCE CRITERIA and the §6.8/§6.9
+       gates — the decision-rule surface — and found three absent. NOT yet reconciled
+       section-by-section: §5 variables, §6.1-6.7 test specs, §9 calibration rules, §11
+       reproducibility, and Appendix A's locked hyperparameter table, each of which pins
+       constants that may or may not have named counterparts in code."
+    - "docs/amendments.md (1105 lines) — UNSWEPT. Amendments MODIFY the pre-registration, so
+       an entry reconciled against pre_registration.md alone may be reconciled against a
+       superseded rule. This is the sharpest remaining risk in the registry."
   last_audit: "2026-07-29 (proposal_study2.tex swept end-to-end)"
   note: >
     A registry that implied completeness it does not have would be worse than none. The
@@ -557,6 +562,63 @@ commitments:
       should read this entry, not open a defect.
 
   # ---------------------------------------------------------------- Study 1 spot entries
+# ------------------- Study 1 inference machinery, from the 2026-07-29 pre-reg sweep
+
+  - id: s1-combination-rule
+    study: 1
+    source: "docs/pre_registration.md §7.2 (Combination rules across Phase 3 tests)"
+    statement: >
+      the combined verdict is a function of three ZONED tests {A, B, C} and one binary gate
+      (Test D) — the rule that turns per-test decision zones into Study 1's single
+      confirmatory verdict.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT IMPLEMENTED. This is the CONFIRMATORY study's central decision rule: everything
+      upstream produces p-values and zones, and nothing composes them into the verdict the
+      protocol commits to. Per-test zoning exists in places; the combination does not. Being
+      absent, it would have to be written after seeing the tests' results — precisely the
+      ordering pre-registration exists to forbid. Buildable NOW from §7.1/§7.2 alone: it is
+      a pure function of three zones and a boolean, needing no data.
+
+  - id: s1-replication-set-rule
+    study: 1
+    source: "docs/pre_registration.md §7.3 (Replication-set rule)"
+    statement: >
+      "If the main analysis reaches strong rejection, the replication set must show at least
+      suggestive confirmation for strong rejection to stand as the final verdict."
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT IMPLEMENTED. A gate on the headline claim: it can DOWNGRADE a strong rejection.
+      Like s1-combination-rule it is a pure function of two zone verdicts and needs no data,
+      so its absence is not data-gating — it is simply unbuilt. The §4.3 three-way split
+      (tuning / main / replication) is what makes it meaningful, and that split is itself
+      only spot-audited here.
+
+  - id: s1-genuineness-gate
+    study: 1
+    source: "docs/pre_registration.md §6.8.6 (Phase-6 genuineness gate, Outcome-6/7 boundary)"
+    statement: >
+      four pre-named stratification axes with a leave-out criterion — Outcome 7 is triggered
+      if some admissible subset (event-window share <= 10%: any single egg, single calendar
+      year, or the top leverage-decile of windows) drops the Test-A effect size below the
+      §9.2 threshold.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT IMPLEMENTED. This is the gate separating "genuine effect" (Outcome 6) from
+      "apparent signal traced to instrumental confounds" (Outcome 7) — i.e. the check that a
+      headline rejection is not carried by one egg, one year, or a leverage decile. Specified
+      in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
+      machinery is data-independent even though the verdict is not.
+
   - id: s1-permutation-count
     study: 1
     source: "CLAUDE.md test specification; docs/pre_registration.md Appendix A"
