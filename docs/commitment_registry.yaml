@@ -580,12 +580,22 @@ commitments:
       the combined verdict is a function of three ZONED tests {A, B, C} and one binary gate
       (Test D) — the rule that turns per-test decision zones into Study 1's single
       confirmatory verdict.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.combination.combined_verdict
+      - gcpsig.supervised.combination.zone_of
+      - gcpsig.supervised.combination.corroboration_class
+      - gcpsig.supervised.combination.Verdict
+    exercised_by:
+      - tests/supervised/test_combination.py
     wired_into: []
     note: >
-      NOT IMPLEMENTED. This is the CONFIRMATORY study's central decision rule: everything
+      BUILT 2026-07-29 from the 2026-07-08 rewritten table (NOT §7.2's original prose — see
+      below). All 128 cells are enumerated by a test that reproduces the per-row cell counts
+      the pre-registration states (7/7/5/5/4/4/7/7/10/8/32/24/8), so a transcription slip
+      fails the suite rather than changing Study 1's verdict silently. Unwired: no runner
+      composes it, because no Phase-3 test has been run (archive gone).
+      Previously recorded as: This is the CONFIRMATORY study's central decision rule: everything
       upstream produces p-values and zones, and nothing composes them into the verdict the
       protocol commits to. Per-test zoning exists in places; the combination does not. Being
       absent, it would have to be written after seeing the tests' results — precisely the
@@ -598,12 +608,21 @@ commitments:
     statement: >
       "If the main analysis reaches strong rejection, the replication set must show at least
       suggestive confirmation for strong rejection to stand as the final verdict."
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.combination.final_verdict
+      - gcpsig.supervised.combination.FinalStatus
+    exercised_by:
+      - tests/supervised/test_combination.py
     wired_into: []
     note: >
-      NOT IMPLEMENTED. A gate on the headline claim: it can DOWNGRADE a strong rejection.
+      BUILT 2026-07-29. Encodes downgrade and reopen, and a test pins that the replication
+      set can NEVER upgrade. GAP FOUND WHILE BUILDING: §7.3 enumerates strong rejection,
+      suggestive confirmation, suggestive null and inconclusive — it does NOT say what a
+      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 can produce one.
+      final_verdict RAISES there rather than defaulting: choosing a default would invent a
+      pre-registered rule that was never registered. Needs an amendment.
+      Previously recorded as: A gate on the headline claim: it can DOWNGRADE a strong rejection.
       Like s1-combination-rule it is a pure function of two zone verdicts and needs no data,
       so its absence is not data-gating — it is simply unbuilt. The §4.3 three-way split
       (tuning / main / replication) is what makes it meaningful, and that split is itself

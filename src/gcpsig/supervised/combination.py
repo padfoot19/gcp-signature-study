@@ -1,0 +1,221 @@
+"""§7.1/§7.2/§7.3 — decision zones, the combined verdict, and the replication rule.
+
+Study 1's confirmatory path ends here: every Phase-3 test produces a p-value and an effect
+measure, and *this* is the pre-registered function that turns them into the single verdict
+the protocol commits to. Until 2026-07-29 it did not exist — the tests were built, the
+zones were specified, and nothing composed them.
+
+That absence was not neutral. A combination rule written *after* the tests have run is a
+rule chosen knowing what it would conclude, which is the ordering pre-registration exists
+to forbid. Building it now, with the archive gone and no test ever executed, is the only
+way it can be what it claims to be.
+
+Governing text — read the amendment, not the original
+------------------------------------------------------
+§7.2 was **rewritten** by ``docs/amendments.md`` 2026-07-08 ("§7.1 gap cell closed; §7.2
+rewritten as an exhaustive (A × B × C × D) table"). The original prose combined
+``{A, B, C, D, E}`` with a "≥ 3 clean" rule that was both **stale** (Test E was removed
+2026-06-01) and **uncountable** (C had no p or effect floor; D is a robustness curve, not a
+rejection). Implementing §7.2 as first written would have encoded a superseded rule. The
+table below is transcribed from the rewritten §7.2, and the cell counts it states are
+asserted by an exhaustive test over all 128 combinations — so a transcription error fails
+the suite rather than silently changing Study 1's verdict.
+
+The two-step rule
+-----------------
+A base verdict from the (A, B, C) zones, then the Test-D gate. Its stated principles:
+
+- **Test A is required for any rejection** — it is the primary.
+- **B and C corroborate**; a strong rejection needs A clean **and** ≥ 1 of B/C clean
+  **and** D robust.
+- **D fragile caps any rejection at Outcome 3 (fragile signal).**
+
+The one non-obvious cell is a clean, window-robust Test A with weak B and C, which is
+**Suggestive confirmation rather than Inconclusive**. The reason is an identity, not a
+convention: Test B's total ``MMD²_{≤L}`` *is* Test A's statistic, so B **cannot contradict**
+A — it can only fail to *localize* the same rejection across levels. Test C is an
+independent classifier and can genuinely diverge, so a clean C strengthens toward Strong
+rejection while a null C merely withholds corroboration.
+
+References
+----------
+- ``docs/pre_registration.md`` §7.1 (five zones), §7.2 (the table), §7.3 (replication).
+- ``docs/amendments.md`` 2026-07-08 (the §7.2 rewrite and the §7.1 gap cell).
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Final
+
+#: §7.1 zone boundaries on the permutation p.
+P_CLEAN: Final[float] = 0.005
+P_MARGINAL: Final[float] = 0.05
+P_INDETERMINATE: Final[float] = 0.20
+
+
+class Zone(str, Enum):
+    """§7.1's five decision zones for an individual test."""
+
+    CLEAN_REJECTION = "clean_rejection"
+    MARGINAL = "marginal"
+    INDETERMINATE = "indeterminate"
+    CLEAN_NULL = "clean_null"
+    #: The 2026-07-08 gap cell: p ≥ 0.20 *and* the effect-size CI **excludes** zero — a
+    #: genuine power/estimation tension. Reported descriptively, and treated as
+    #: indeterminate for the §7.2 combination (a treatment rule, not a reclassification).
+    POWER_ESTIMATION_TENSION = "power_estimation_tension"
+
+
+class Corroboration(str, Enum):
+    """The B×C corroboration class the §7.2 table is indexed by."""
+
+    P = "P"  # ≥ 1 of B, C in clean rejection
+    Q = "Q"  # no clean rejection, but ≥ 1 in marginal
+    Z = "Z"  # both in indeterminate or clean null
+
+
+class Verdict(str, Enum):
+    """The combined Phase-3 verdict — exactly one per cell of the 128-cell space."""
+
+    STRONG_REJECTION = "strong_rejection"
+    SUGGESTIVE_CONFIRMATION = "suggestive_confirmation"
+    FRAGILE_SIGNAL = "fragile_signal"
+    SUGGESTIVE_NULL = "suggestive_null"
+    INCONCLUSIVE = "inconclusive"
+
+
+class FinalStatus(str, Enum):
+    """§7.3's disposition of the main verdict after the replication set is read."""
+
+    STANDS = "stands"
+    DOWNGRADED = "downgraded"
+    REOPENED = "reopened"  # §7.5: a replication rejection against a null/inconclusive main
+
+
+def zone_of(
+    p_value: float, *, effect_exceeds_threshold: bool, effect_ci_excludes_zero: bool
+) -> Zone:
+    """Classify one test into a §7.1 zone.
+
+    Parameters
+    ----------
+    p_value
+        The test's permutation p (per-test input is fixed by the §7.2 zone-mapping table:
+        Test A's headline p, Test B's Westfall–Young max-statistic p, Test C's
+        label-permutation p on the nested-CV AUC).
+    effect_exceeds_threshold
+        Whether the effect measure exceeds its §9.2-calibrated threshold. Only consulted in
+        the ``p < 0.005`` band, where it separates a clean rejection from a marginal one.
+    effect_ci_excludes_zero
+        Whether the effect-size 95 % bootstrap CI excludes zero. Only consulted in the
+        ``p ≥ 0.20`` band, where it separates a clean null from the gap cell.
+    """
+    if p_value < P_CLEAN:
+        return Zone.CLEAN_REJECTION if effect_exceeds_threshold else Zone.MARGINAL
+    if p_value < P_MARGINAL:
+        return Zone.MARGINAL
+    if p_value < P_INDETERMINATE:
+        return Zone.INDETERMINATE
+    return Zone.POWER_ESTIMATION_TENSION if effect_ci_excludes_zero else Zone.CLEAN_NULL
+
+
+def zone_for_combination(zone: Zone) -> Zone:
+    """Map a zone to the four classes §7.2 combines over.
+
+    The gap cell is treated as **indeterminate** — a combination-treatment rule, not a
+    reclassification of its p-value, which stays in the ``p ≥ 0.20`` band for reporting.
+    """
+    return Zone.INDETERMINATE if zone is Zone.POWER_ESTIMATION_TENSION else zone
+
+
+def corroboration_class(b: Zone, c: Zone) -> Corroboration:
+    """Reduce the (B, C) zone pair to its §7.2 corroboration class."""
+    pair = (zone_for_combination(b), zone_for_combination(c))
+    if Zone.CLEAN_REJECTION in pair:
+        return Corroboration.P
+    if Zone.MARGINAL in pair:
+        return Corroboration.Q
+    return Corroboration.Z
+
+
+def combined_verdict(a: Zone, b: Zone, c: Zone, *, window_robust: bool) -> Verdict:
+    """Return the §7.2 combined verdict — the exhaustive table, transcribed.
+
+    ``window_robust`` is Test D's binary gate (§6.4: the Test-A result is robust if its
+    p-value stays in the same decision zone under all 12 perturbations). D is **not** a
+    countable rejection; it gates routing, and it is load-bearing only where a rejection
+    exists — A clean, or A marginal with class P — reported but non-gating elsewhere.
+    """
+    a_class = zone_for_combination(a)
+    klass = corroboration_class(b, c)
+
+    if a_class is Zone.CLEAN_REJECTION:
+        if not window_robust:
+            return Verdict.FRAGILE_SIGNAL  # D fragile caps any rejection at Outcome 3
+        return (
+            Verdict.STRONG_REJECTION
+            if klass is Corroboration.P
+            else Verdict.SUGGESTIVE_CONFIRMATION
+        )
+
+    if a_class is Zone.MARGINAL:
+        if klass is not Corroboration.P:
+            return Verdict.INCONCLUSIVE
+        return Verdict.SUGGESTIVE_CONFIRMATION if window_robust else Verdict.FRAGILE_SIGNAL
+
+    if a_class is Zone.INDETERMINATE:
+        return Verdict.INCONCLUSIVE
+
+    # A clean null: only a jointly weak B/C reads as a suggestive null.
+    return Verdict.SUGGESTIVE_NULL if klass is Corroboration.Z else Verdict.INCONCLUSIVE
+
+
+#: Verdicts that count as "at least suggestive confirmation" for the §7.3 replication rule.
+_AT_LEAST_SUGGESTIVE: Final[frozenset[Verdict]] = frozenset(
+    {Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION}
+)
+
+
+def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalStatus]:
+    """Apply §7.3 — the replication set can **downgrade** or **reopen**, never upgrade.
+
+    - A **strong rejection** stands only if the replication set reaches at least suggestive
+      confirmation; otherwise it is downgraded to suggestive confirmation.
+    - A **suggestive confirmation** stands; the replication set is reported alongside and
+      explicitly does not upgrade the claim.
+    - A **suggestive null or inconclusive** main stands as final only if the replication set
+      does not itself reach suggestive confirmation; a replication rejection **reopens** the
+      result under §7.5.
+
+    Returns
+    -------
+    tuple[Verdict, FinalStatus]
+        The final verdict and how the replication set disposed of the main one.
+
+    Raises
+    ------
+    ValueError
+        For a **fragile signal** main verdict. §7.3 enumerates strong rejection, suggestive
+        confirmation, suggestive null and inconclusive, and does **not** say what a fragile
+        signal does with the replication set. Guessing would invent a pre-registered rule
+        that was never registered, so this raises and asks for an amendment instead — the
+        gap is real and belongs in ``docs/amendments.md``, not in this function.
+    """
+    if main is Verdict.FRAGILE_SIGNAL:
+        raise ValueError(
+            "§7.3 does not specify the replication rule for a fragile-signal main verdict "
+            "(it enumerates strong rejection, suggestive confirmation, suggestive null and "
+            "inconclusive). This is a genuine gap in the pre-registration and needs an "
+            "amendment, not a default chosen here."
+        )
+    if main is Verdict.STRONG_REJECTION:
+        if replication in _AT_LEAST_SUGGESTIVE:
+            return Verdict.STRONG_REJECTION, FinalStatus.STANDS
+        return Verdict.SUGGESTIVE_CONFIRMATION, FinalStatus.DOWNGRADED
+    if main is Verdict.SUGGESTIVE_CONFIRMATION:
+        return Verdict.SUGGESTIVE_CONFIRMATION, FinalStatus.STANDS
+    # Suggestive null / inconclusive: a replication confirmation reopens under §7.5.
+    if replication in _AT_LEAST_SUGGESTIVE:
+        return main, FinalStatus.REOPENED
+    return main, FinalStatus.STANDS

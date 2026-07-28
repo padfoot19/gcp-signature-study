@@ -28,6 +28,16 @@ References
 - ``docs/phase3_diagnostics.md``.
 """
 
+from gcpsig.supervised.combination import (
+    Corroboration,
+    FinalStatus,
+    Verdict,
+    Zone,
+    combined_verdict,
+    corroboration_class,
+    final_verdict,
+    zone_of,
+)
 from gcpsig.supervised.test_a import (
     LOCKED_WINDOW_SIZES_SECONDS,
     KernelName,
@@ -63,7 +73,9 @@ __all__ = [
     "PERTURBATION_LABELS",
     "POWER_ALPHA",
     "POWER_THRESHOLD",
+    "Corroboration",
     "DecisionZone",
+    "FinalStatus",
     "KernelName",
     "TestAResult",
     "TestBResult",
@@ -72,6 +84,11 @@ __all__ = [
     "TestEEventInput",
     "TestEInterpretation",
     "TestEResult",
+    "Verdict",
+    "Zone",
+    "combined_verdict",
+    "corroboration_class",
+    "final_verdict",
     "run_test_a",
     "run_test_a_on_features",
     "run_test_b",
@@ -80,4 +97,5 @@ __all__ = [
     "run_test_c_on_features",
     "run_test_d",
     "run_test_e",
+    "zone_of",
 ]
