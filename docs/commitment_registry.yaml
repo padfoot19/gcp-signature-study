@@ -1,0 +1,391 @@
+# Commitment registry — pre-committed protocol items mapped to the code that implements
+# and exercises them.
+#
+# WHY THIS EXISTS
+# ---------------
+# Every gate this project runs (ruff, mypy, pytest) verifies *the code that exists*. None
+# of them can verify *that the code we committed to exists*. That whole class of defect was
+# structurally invisible until 2026-07-28, when the time-split protocol — which the
+# proposal names as the study's decisive test — turned out to have a well-tested primitive
+# (`split_by_time`) that **nothing called**. Grep found it; a unit test asserted it worked;
+# coverage looked fine. The absence was one level up, in composition.
+#
+# So a tested primitive with no caller is a first-class failure state here
+# (`implemented_unwired`), not a silent pass.
+#
+# HOW TO USE
+# ----------
+# Add an entry when a commitment is made, not when it is built. `absent` entries are the
+# actionable backlog; `deferred` entries are absences someone has justified in writing.
+# The gate (`gcpsig.audit.commitments`, run by tests/audit/test_commitment_registry.py)
+# fails on broken claims, never on honest absence — because failing on absence would just
+# teach people to delete entries.
+#
+# STATUS VALUES
+#   implemented         built, exercised by tests, AND composed into a production path
+#   implemented_unwired built + exercised, but no production caller yet (needs `note`)
+#   deferred            not built; the decision is recorded somewhere (needs `note`)
+#   absent              not built and NOT recorded elsewhere — the gap class (needs `note`)
+#   unaudited           nobody has checked; the registry's own honesty valve (needs `note`)
+
+coverage:
+  audited_sources:
+    - "proposal_study2.tex sec:boundary-commit (the 8-item pre-committed ledger)"
+    - "proposal_study2.tex sec:boundary-commit (the 5-item read-from-results ledger)"
+  not_audited:
+    - "proposal_study2.tex end-to-end — commitments stated in prose outside the ledgers
+       are NOT enumerated here. The family-contrasts entry below was found precisely that
+       way, so this registry is known-incomplete."
+    - "docs/pre_registration.md (Study 1) — only spot entries seeded below."
+    - "docs/proposal_v2.pdf (Study 1 binding spec) — not machine-readable, unaudited."
+  last_audit: "2026-07-29"
+  note: >
+    A registry that implied completeness it does not have would be worse than none. The
+    `not_audited` list is the honest scope statement; closing it means reading the binding
+    documents end to end against the codebase.
+
+commitments:
+
+  # ---------------------------------------------------------------- ledger item 1
+  - id: s2-01-six-salience-families
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 1"
+    statement: "the six salience families and their primary functions, with siblings/variants"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.attention.coverage_volume_salience
+      - gcpsig.study2.gdelt.families.emotion.emotion_polarity_salience
+      - gcpsig.study2.gdelt.families.geography.content_geo_neff_salience
+      - gcpsig.study2.gdelt.families.human_impact.kill_dedup_max_salience
+      - gcpsig.study2.gdelt.families.severity.material_conflict_share_salience
+      - gcpsig.study2.gdelt.families.surprise.surprise_salience
+    exercised_by:
+      - tests/study2/gdelt/families/test_attention.py
+      - tests/study2/gdelt/families/test_emotion.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/series.py
+
+  # ---------------------------------------------------------------- ledger item 2
+  - id: s2-02a-event-declustering
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 2 (cross-cutting rules)"
+    statement: "event declustering — deduplicated event counts, not raw GlobalEventID counts"
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.clustering.cluster.deduplicated_event_count_per_bin
+      - gcpsig.study2.gdelt.clustering.dedup_key.FROZEN_DEDUP_KEY_CONFIG
+    exercised_by:
+      - tests/study2/gdelt/clustering/test_cluster.py
+    wired_into: []
+    note: >
+      THE GATE'S SECOND CATCH (2026-07-29), and the same failure mode as the time-split:
+      `deduplicated_event_count_per_bin` is built and tested, but its only references in
+      src/ are docstrings and the package `__init__` re-export — **nothing composes it**.
+      The frozen dedup key IS wired, via the kill_dedup_* kernels human_impact.py imports,
+      so the clustering artifact is live; the deduplicated per-bin COUNT — the
+      attention-mass count sibling the cross-cutting rules commit to — is not. Retire to
+      `implemented` when an L2 series or family consumes it.
+
+  - id: s2-02b-anniversary-filter
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 2"
+    statement: "the anniversary filter (gap <= 3 d on ENHANCEDDATES references)"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.base.ANNIVERSARY_MAX_LAG_DAYS
+      - gcpsig.study2.gdelt.families.base.contemporaneous_mask
+    exercised_by:
+      - tests/study2/gdelt/families/test_base.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/families/attention.py
+
+  - id: s2-02c-de-diurnalisation
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 2"
+    statement: "the de-diurnalisation rule — stratum-relative trailing robust z"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.base.trailing_robust_z
+      - gcpsig.study2.gdelt.families.base.strata_of_bins
+      - gcpsig.study2.gdelt.families.attention.attention_substrate
+    exercised_by:
+      - tests/study2/gdelt/families/test_base.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/families/attention.py
+
+  # ---------------------------------------------------------------- ledger item 3
+  - id: s2-03-signature-object
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 3"
+    statement: "four-channel lift, depth L=5, dimension 1364, linear kernel as reference"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.provider.SIGNATURE_DIM
+      - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
+      - gcpsig.study2.gdelt.sweep.statistic.MmdReducer
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_archive_provider.py
+      - tests/study2/gdelt/sweep/test_statistic.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/engine.py
+
+  # ---------------------------------------------------------------- ledger item 4
+  - id: s2-04a-threshold-grid
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 4"
+    statement: "the threshold grid — log-spaced, eighty points over (0.2%, 50%]"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.lattice.default_lattice
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_lattice.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/families/novelty_validation.py
+      - src/gcpsig/study2/gdelt/sweep/split_calibration.py
+    note: >
+      `run_sweep` and `run_time_split` take an injected `Lattice`, so the *frozen* grid is
+      only live where a caller actually chooses `default_lattice()`. Today that is the
+      Translation-B §5.1 battery and the split calibration — both real analysis routines,
+      but note the production sweep driver does not exist yet (archive-gated), so no
+      production path pins the grid either.
+
+  - id: s2-04b-phi-scaling-c-grid
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 4; sec:pipeline-phi"
+    statement: >
+      the phi-scaling c-grid — c as a FOURTH SWEPT AXIS alongside threshold, salience
+      function and aggregation rule; c=1 the reference curve, a small pre-specified
+      c-grid the robustness companion. Also a named read-from-results item ("whether and
+      where some c>1 sharpens a peak").
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT IMPLEMENTED in Study 2 (found by the 2026-07-28 audit). No `c` parameter exists
+      anywhere in sweep/ — engine, provider or statistic. Study 1 has the machinery
+      (gcpsig.paths.features.phi_weight / phi_weight_levels) but nothing in study2 uses
+      it. The proposal notes the whole family of curves "costs essentially nothing beyond
+      the single c=1 curve" (level reweighting of a precomputed level-blocked covariance),
+      so infeasibility is not the reason. This is the largest known gap: a whole
+      pre-committed swept axis, and one the results ledger promises to report on.
+
+  # ---------------------------------------------------------------- ledger item 5
+  - id: s2-05a-complement-baseline
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 5"
+    statement: "the complement baseline — every bin not selected into E_k, the primary"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.engine.run_sweep
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_engine.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/split.py
+
+  - id: s2-05b-stratified-reference-baseline
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 5; sec:pipeline-rest"
+    statement: >
+      the fixed time-of-day-stratified reference baseline — the COMPANION to the
+      complement, guarding against the complement itself being shaped by the diurnal
+      structure of the news cycle.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      Only the complement baseline exists. The proposal states the non-event comparison
+      set "is built two ways"; the second way is not implemented and its absence is not
+      recorded anywhere else. Found by the 2026-07-28 audit; medium confidence (grep-based,
+      warrants a targeted read of sec:pipeline-rest before building).
+
+  - id: s2-05c-48-stratum-matching
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 5"
+    statement: "48-stratum matching (24 UTC hours x weekday/weekend) with within-stratum permutation"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.base.strata_of_bins
+      - gcpsig.study2.gdelt.sweep.universe.FamilyUniverse
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_engine.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/engine.py
+
+  - id: s2-05d-two-tier-estimation
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 5; sec:pipeline-z"
+    statement: "the two-tier estimation protocol (Tier-1 analytic moments, Tier-2 empirical permutation)"
+    status: deferred
+    symbols:
+      - gcpsig.study2.gdelt.sweep.reference.analytic_moments
+      - gcpsig.study2.gdelt.sweep.analytic.analytic_sweep
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_analytic.py
+    wired_into: []
+    note: >
+      Tier-2 (empirical whole-curve permutation) is the engine and is fully wired. Tier-1
+      exists as the App B analytic check but its use as the PRODUCTION fast path is
+      explicitly deferred — recorded in the sweep engine module docstring ("the analytic
+      Tier-1 production fast path is deferred to the full pull+archive-gated sweep"). This
+      is the healthy deferral case: unbuilt, but written down.
+
+  # ---------------------------------------------------------------- ledger item 6
+  - id: s2-06-time-split-protocol
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 6; sec:boundary-split"
+    statement: >
+      the time-split protocol — locate the curve's shape and peak on the first half, ask
+      the held-out second half whether the same shape recurs at the same place. The
+      proposal rests the study's inferential weight here ("the decisive test").
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.split.run_time_split
+      - gcpsig.study2.gdelt.sweep.split.split_by_time
+      - gcpsig.study2.gdelt.sweep.split.LOCATION_LOG10_TOLERANCE
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_split.py
+      - tests/study2/gdelt/sweep/test_split_calibration.py
+    wired_into: []
+    note: >
+      Built and calibrated 2026-07-28/29 (docs/study2_sweep_diagnostics.md), but no
+      production driver composes it yet — the sweep itself has no production driver while
+      the RNG providers are archive-gated. THIS IS THE ENTRY THAT MOTIVATED THE REGISTRY:
+      from 2026-06 to 2026-07-28 the primitive `split_by_time` existed, was unit-tested,
+      and was called by nothing, and no gate could see it. Retire to `implemented` when a
+      production readout calls run_time_split.
+
+  # ---------------------------------------------------------------- ledger item 7
+  - id: s2-07a-correlation-structure-arm
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 7; sec:pipeline-structure"
+    statement: "the arm's statistic set, supremum-envelope calibration, peak co-location bands, template discriminants"
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.structure.readout.classify_direction
+      - gcpsig.study2.gdelt.sweep.structure.readout.peaks_co_located
+      - gcpsig.study2.gdelt.sweep.structure.reducers.SpectralRadiusReducer
+    exercised_by:
+      - tests/study2/gdelt/sweep/structure/test_readout.py
+      - tests/study2/gdelt/sweep/structure/test_arm.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/structure/__init__.py
+
+  - id: s2-07b-roster-epoch-strata
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 7; sec:pipeline-structure"
+    statement: >
+      the roster rule — pairwise-complete estimation with permutation strata AUGMENTED BY
+      ROSTER EPOCH, the epochs finalised from egg up/down metadata before any RNG values
+      are read.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      No roster-epoch stratification exists; permutation strata are the 48 diurnal cells
+      only. Listed as deferred in gcp3_exploratory_design_notes.md §16 ("roster-epoch
+      finalization from egg up/down metadata"), so it is partially recorded — but it sits
+      in the pre-committed ledger, which the design-notes deferral does not discharge.
+      Note the metadata-before-values ordering is itself a blinding constraint: the epochs
+      must be fixed from egg metadata, which is *not* archive-gated the way RNG values are.
+
+  # ---------------------------------------------------------------- ledger item 8
+  - id: s2-08-build-deferred-artifacts
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit item 8; sec:families-deferred"
+    statement: "the five build-deferred artifacts, each frozen on GDELT-internal or theoretical grounds"
+    status: unaudited
+    symbols:
+      - gcpsig.study2.gdelt.clustering.dedup_key.event_dedup_key
+    exercised_by:
+      - tests/study2/gdelt/clustering/test_dedup_key.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/clustering/cluster.py
+    note: >
+      Partially audited 2026-07-29. GlobalEventID clustering: BUILT. AMOUNTS object
+      categorisation and ENHANCEDDATES anticipation: symbols found in projection/, not
+      verified as the frozen artifact. Crane-Sornette exo/endo: referenced in surprise.py,
+      build state unverified. GCAM emotion bundles: no `*bundle*` symbol found, but
+      projection/gcam_dimensions.json exists — naming may differ. Source-geography
+      domain->country: ABSENT (design notes §16, "build when convenient"). Each of the five
+      should become its own entry once checked.
+
+  # ------------------------------------------------- read-from-results ledger item 3
+  - id: s2-r3-family-contrasts
+    study: 2
+    source: "proposal_study2.tex sec:boundary-commit read-from-results item 3; sec:families-contrasts"
+    statement: >
+      the pattern across families — six named contrasts (emotion vs attention, human
+      impact vs attention, content vs source geography, velocity vs surprise, the
+      Event-vs-GKG corpus-dependence check, novelty vs volume/surprise). The proposal:
+      "What Study 2 produces is NOT six significance values but the pattern across the
+      six family curves and the content-novelty spoke."
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      No module computes or reports the contrasts; the word appears only in family
+      docstrings describing individual families. Defensible as "a human reads curves side
+      by side" — but that was also true of the time-split, which is why this is logged as
+      `absent` rather than assumed fine. Found outside the 8-item ledger, which is the
+      evidence that this registry's `not_audited` scope is real.
+
+  # ---------------------------------------------------------------- Study 1 spot entries
+  - id: s1-permutation-count
+    study: 1
+    source: "CLAUDE.md test specification; docs/pre_registration.md"
+    statement: "B = 10,000 permutations for any pre-registered permutation test"
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      Committed in prose but UNENFORCED in code. The sweep engine's only guard is
+      `n_permutations < 1`; nothing stops a production run at B = 200, which would
+      silently floor the envelope p-value at 1/201 and violate the committed protocol.
+      Cheap fix: a PRODUCTION_MIN_PERMUTATIONS constant plus a guard requiring an explicit
+      opt-out for test/exploratory calls. Found by the 2026-07-28 audit.
+
+  - id: s1-truncation-depths
+    study: 1
+    source: "CLAUDE.md test specification; docs/pre_registration.md"
+    statement: "signature truncation depths L in {4, 5, 6}, L=5 the headline"
+    status: implemented
+    symbols:
+      - gcpsig.paths.signature.LOCKED_DEPTHS
+      - gcpsig.paths.signature.phi_scaled_signature
+    exercised_by:
+      - tests/paths/test_signature.py
+    wired_into:
+      - src/gcpsig/supervised/test_a.py
+    note: >
+      Verified 2026-07-29 and BETTER than assumed: `LOCKED_DEPTHS = frozenset({4, 5, 6})`
+      is a pinned constant *with an enforcing guard* (`if depth not in LOCKED_DEPTHS:
+      raise`). This is the pattern the other pre-committed constants should follow — cf.
+      s1-permutation-count, where B=10,000 is committed in prose and enforced nowhere.
+
+  - id: s1-phi-scaling-c-grid
+    study: 1
+    source: "CLAUDE.md test specification; docs/pre_registration.md"
+    statement: "phi-scaling grid c in {1.0, 1.5, 2.0, 3.0}, selected on the tuning set pre-unblinding"
+    status: unaudited
+    symbols:
+      - gcpsig.paths.features.phi_weight
+      - gcpsig.paths.features.phi_weight_levels
+    exercised_by:
+      - tests/paths/test_features.py
+    wired_into:
+      - src/gcpsig/supervised/test_a.py
+    note: >
+      Audited 2026-07-29 — SPLIT VERDICT. The machinery is implemented and wired
+      (`phi_weight` / `phi_scaled_signature`, used by supervised/test_a.py). But the
+      pre-registered GRID {1.0, 1.5, 2.0, 3.0} is **not a pinned constant anywhere** — it
+      appears only as prose in a `paths/signature.py` docstring, so nothing stops a run
+      using a different grid. Worse, `gcpsig.supervised.C_GRID` EXISTS and means something
+      else entirely (the Test-C logistic-regression regularisation grid,
+      (0.01, 0.1, 1.0, 10.0, 100.0)) — a name collision that could mislead a reader into
+      thinking the phi grid is pinned when it is not. Left `unaudited` pending the same
+      LOCKED_DEPTHS treatment: a named constant with a guard.
