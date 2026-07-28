@@ -302,20 +302,49 @@ commitments:
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 7; sec:pipeline-structure"
     statement: >
-      the roster rule — pairwise-complete estimation with permutation strata AUGMENTED BY
-      ROSTER EPOCH, the epochs finalised from egg up/down metadata before any RNG values
-      are read.
-    status: absent
-    symbols: []
-    exercised_by: []
+      permutation strata AUGMENTED BY ROSTER EPOCH, so a small-k selection cannot sit on a
+      different egg support than its permutation companions.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.roster.augment_strata_with_epoch
+      - gcpsig.study2.gdelt.sweep.roster.epoch_index_of_bins
+      - gcpsig.study2.gdelt.sweep.roster.RosterEpochs
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_roster.py
     wired_into: []
     note: >
-      No roster-epoch stratification exists; permutation strata are the 48 diurnal cells
-      only. Listed as deferred in gcp3_exploratory_design_notes.md §16 ("roster-epoch
-      finalization from egg up/down metadata"), so it is partially recorded — but it sits
-      in the pre-committed ledger, which the design-notes deferral does not discharge.
-      Note the metadata-before-values ordering is itself a blinding constraint: the epochs
-      must be fixed from egg metadata, which is *not* archive-gated the way RNG values are.
+      MACHINERY BUILT 2026-07-29; the composition (diurnal + 48*epoch) is injective, so a
+      within-stratum permutation preserves both time-of-day cell and egg roster. Refuses a
+      composition leaving any cell below MIN_STRATUM_OCCUPANCY, because over-fragmenting
+      degrades the permutation toward the identity SILENTLY rather than failing. Unwired
+      because (a) no production driver exists and (b) with no epoch boundaries the
+      augmentation is the identity, so the arm behaves exactly as before. Retire to
+      `implemented` when the §15 arm composes it with a non-empty artifact.
+
+  - id: s2-07c-roster-epoch-boundaries
+    study: 2
+    source: "proposal_study2.tex sec:pipeline-structure (metadata-before-values clause)"
+    statement: >
+      the roster epochs themselves, finalised from egg up/down METADATA ALONE, before any
+      RNG values are read.
+    status: deferred
+    symbols:
+      - gcpsig.study2.gdelt.sweep.roster.FROZEN_ROSTER_EPOCHS
+      - gcpsig.study2.gdelt.sweep.roster.epochs_from_metadata
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_roster.py
+    wired_into: []
+    note: >
+      DATA-GATED, and separated from the machinery above so the distinction is visible. No
+      egg up/down metadata exists in this repository and none is currently obtainable: the
+      GCP archive ended 2026-04-03 (docs/freeze_provenance.md). FROZEN_ROSTER_EPOCHS ships
+      EMPTY rather than carrying invented boundaries, and RosterEpochs REFUSES to be
+      constructed non-empty without a provenance citation — the "metadata alone" claim is
+      only auditable if the source is recorded. The blinding rule is enforced structurally:
+      epochs_from_metadata takes egg records and nothing else, so no signature or RNG value
+      can reach it even in principle. Surviving routes to the metadata are logged in
+      gcp3_exploratory_design_notes.md §16 (Wayback of the egg-status page, published
+      per-paper network statements, asking the GCP team).
 
   # ---------------------------------------------------------------- ledger item 8
   - id: s2-08-build-deferred-artifacts
