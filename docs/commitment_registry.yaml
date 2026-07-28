@@ -204,15 +204,27 @@ commitments:
       the fixed time-of-day-stratified reference baseline — the COMPANION to the
       complement, guarding against the complement itself being shaped by the diurnal
       structure of the news cycle.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.baseline.stratified_reference_bins
+      - gcpsig.study2.gdelt.sweep.baseline.FixedReferenceMmdReducer
+      - gcpsig.study2.gdelt.sweep.baseline.reference_mean
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_baseline.py
     wired_into: []
     note: >
-      Only the complement baseline exists. The proposal states the non-event comparison
-      set "is built two ways"; the second way is not implemented and its absence is not
-      recorded anywhere else. Found by the 2026-07-28 audit; medium confidence (grep-based,
-      warrants a targeted read of sec:pipeline-rest before building).
+      BUILT 2026-07-29 after the audit found only the complement existed. Plugs into the
+      frozen (object, reducer) seam, so engine/lattice/null are untouched: S(k) =
+      ||mu_E(k) - mu_R||^2 against a reference that does not move with k, and WITHOUT the
+      complement's (1-alpha)^-2 factor (that factor is complement algebra, not MMD).
+      Sampling rule was NOT specified by the proposal and is pinned here: balanced (equal
+      per stratum, so the reference's time-of-day composition is uniform — a proportional
+      draw would guard against nothing), size = the largest balanced sample the universe
+      allows (no tunable constant), overlap with E_k allowed ("fixed" and "disjoint" cannot
+      both hold), mu_R held fixed across permutation draws (conditional null; Type-I
+      verified rather than assumed). Degrades to a no-op on a perfectly balanced universe,
+      which is correct — there is then no diurnal shaping to guard against. Unwired because
+      the production sweep driver does not exist yet (archive-gated).
 
   - id: s2-05c-48-stratum-matching
     study: 2
