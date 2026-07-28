@@ -372,21 +372,29 @@ commitments:
     study: 2
     source: "proposal_study2.tex sec:boundary-commit read-from-results item 3; sec:families-contrasts"
     statement: >
-      the pattern across families — six named contrasts (emotion vs attention, human
-      impact vs attention, content vs source geography, velocity vs surprise, the
-      Event-vs-GKG corpus-dependence check, novelty vs volume/surprise). The proposal:
-      "What Study 2 produces is NOT six significance values but the pattern across the
-      six family curves and the content-novelty spoke."
-    status: absent
-    symbols: []
-    exercised_by: []
+      the pattern across families — six named contrasts. "What Study 2 produces is NOT six
+      significance values but the pattern across the six family curves and the
+      content-novelty spoke."
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.contrasts.CURVE_CONTRASTS
+      - gcpsig.study2.gdelt.sweep.contrasts.curve_contrast
+      - gcpsig.study2.gdelt.sweep.contrasts.discordant_quadrant
+      - gcpsig.study2.gdelt.sweep.contrasts.HUMAN_IMPACT_VS_ATTENTION
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_contrasts.py
     wired_into: []
     note: >
-      No module computes or reports the contrasts; the word appears only in family
-      docstrings describing individual families. Defensible as "a human reads curves side
-      by side" — but that was also true of the time-split, which is why this is logged as
-      `absent` rather than assumed fine. Found outside the 8-item ledger, which is the
-      evidence that this registry's `not_audited` scope is real.
+      BUILT 2026-07-29. Found OUTSIDE the 8-item ledger, which is the standing evidence
+      that this registry's `not_audited` scope is real. Each contrast carries its
+      PRE-COMMITTED READING as data, not just the series pair — the point being
+      HUMAN_IMPACT_VS_ATTENTION, whose direction is INVERTED ("impact organising the effect
+      beyond attention would weigh AGAINST the reading, not for it"): an analyst meeting a
+      strong impact curve after unblinding would naturally read it as support, and a test
+      now pins the correction in the artifact. Five are curve contrasts; the novelty one is
+      a bin-population check (discordant quadrant, "rather than a raw correlation") and is
+      NOT archive-gated — it needs only L2 salience and can run as soon as l2.parquet lands.
+      Unwired because no production driver composes them yet.
 
   # ---------------------------------------------------------------- Study 1 spot entries
   - id: s1-permutation-count
