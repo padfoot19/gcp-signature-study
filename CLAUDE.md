@@ -166,6 +166,7 @@ These Study-1 recipes run on a single machine; total wall-clock for `just reprod
 
 ## Reference documents
 
+- `docs/freeze_provenance.md` — evidence record for *what was fixed before the outcome data could be seen* (the GCP archive was inaccessible for the repository's whole life), its stated limits, and the one disclosed real-data fixture. Read before making any blinding / pre-registration claim in a write-up.
 - `docs/proposal_v2.pdf` — research proposal, binding specification.
 - `docs/pre_registration.md` — pre-registered analytical protocol (OSF mirror).
 - `docs/amendments.md` — log of post-registration changes with date, reason, and modification.
