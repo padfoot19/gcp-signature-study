@@ -54,9 +54,16 @@ coverage:
        section-by-section: §5 variables, §6.1-6.7 test specs, §9 calibration rules, §11
        reproducibility, and Appendix A's locked hyperparameter table, each of which pins
        constants that may or may not have named counterparts in code."
-    - "docs/amendments.md (1105 lines) — UNSWEPT. Amendments MODIFY the pre-registration, so
-       an entry reconciled against pre_registration.md alone may be reconciled against a
-       superseded rule. This is the sharpest remaining risk in the registry."
+    - "docs/amendments.md — SWEPT 2026-07-29: 21 amendments enumerated with the sections
+       each modifies. The risk it posed was REAL: §7.2 (the combination rule) was rewritten
+       as an exhaustive A x B x C x D table on 2026-07-08, so an implementation built from
+       §7.2's original prose would have encoded a superseded rule. Every Study-1 entry below
+       now names its GOVERNING amendment. §7.4 has been amended at least four times and §7.6
+       twice (2026-07-14 supersedes 2026-07-07) — check the log before touching either."
+  not_audited_remaining:
+    - "Per-amendment reconciliation of the MEASURED results the amendments carry (provisional
+       constants such as the §9.1 c-selection and the §9.2 threshold). Those are calibration
+       outputs rather than commitments, but they pin values code may hard-code."
   last_audit: "2026-07-29 (proposal_study2.tex swept end-to-end)"
   note: >
     A registry that implied completeness it does not have would be worse than none. The
@@ -566,7 +573,9 @@ commitments:
 
   - id: s1-combination-rule
     study: 1
-    source: "docs/pre_registration.md §7.2 (Combination rules across Phase 3 tests)"
+    source: >
+      docs/pre_registration.md §7.2, AS REWRITTEN by docs/amendments.md 2026-07-08
+      ("§7.1 gap cell closed; §7.2 rewritten as an exhaustive (A x B x C x D) table")
     statement: >
       the combined verdict is a function of three ZONED tests {A, B, C} and one binary gate
       (Test D) — the rule that turns per-test decision zones into Study 1's single
@@ -602,7 +611,9 @@ commitments:
 
   - id: s1-genuineness-gate
     study: 1
-    source: "docs/pre_registration.md §6.8.6 (Phase-6 genuineness gate, Outcome-6/7 boundary)"
+    source: >
+      docs/pre_registration.md §6.8.6, SPECIFIED BY docs/amendments.md 2026-07-08
+      ("§6.8.6 Phase-6 genuineness gate specified"), with a §7.7 routing paragraph
     statement: >
       four pre-named stratification axes with a leave-out criterion — Outcome 7 is triggered
       if some admissible subset (event-window share <= 10%: any single egg, single calendar
@@ -618,6 +629,28 @@ commitments:
       headline rejection is not carried by one egg, one year, or a leverage decile. Specified
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
+
+  - id: s1-outcome-precedence-normative
+    study: 1
+    source: >
+      docs/amendments.md 2026-07-08 ("§7.4 outcome precedence; §7.4 declared normative over
+      the proposal §8 tree") and 2026-07-08 ("§7.7 attribution rules declared normative")
+    statement: >
+      pre_registration.md §7.4 (named outcomes, with its precedence ordering) is NORMATIVE
+      OVER the decision tree in the proposal, and §7.7's attribution rules are likewise
+      normative.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      A PRECEDENCE rule, not a computation, and registered because it tells an implementer
+      what NOT to build: the proposal carries a decision-tree figure mapping locked analyses
+      to outcomes, and that figure is superseded. Anyone implementing outcome determination
+      from the proposal — the natural place to look, since it has the diagram — would encode
+      the wrong rule. Nothing currently implements either, so no harm yet done; recorded so
+      that when s1-combination-rule is built, the outcome mapping it feeds is taken from
+      §7.4 (as further amended 2026-06-24, 2026-06-25 and 2026-07-19) rather than the tree.
 
   - id: s1-permutation-count
     study: 1
