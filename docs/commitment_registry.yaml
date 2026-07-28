@@ -32,13 +32,18 @@ coverage:
   audited_sources:
     - "proposal_study2.tex sec:boundary-commit (the 8-item pre-committed ledger)"
     - "proposal_study2.tex sec:boundary-commit (the 5-item read-from-results ledger)"
+    - "proposal_study2.tex END-TO-END, swept 2026-07-29: all 563 lines scanned for
+       commitment language (pre-committed / pre-specified / pre-named / frozen / fixed in
+       advance / locked / declared / before any RNG), 44 commitment-bearing sentences
+       extracted and reconciled against the entries below. Six commitments outside the
+       ledgers were found and added."
   not_audited:
-    - "proposal_study2.tex end-to-end — commitments stated in prose outside the ledgers
-       are NOT enumerated here. The family-contrasts entry below was found precisely that
-       way, so this registry is known-incomplete."
+    - "The proposal_study2.tex sweep was a SYSTEMATIC KEYWORD EXTRACTION over every line,
+       not a human close-read. It reliably catches commitments phrased with the project's
+       own commitment vocabulary; it would miss one stated purely by implication."
     - "docs/pre_registration.md (Study 1) — only spot entries seeded below."
     - "docs/proposal_v2.pdf (Study 1 binding spec) — not machine-readable, unaudited."
-  last_audit: "2026-07-29"
+  last_audit: "2026-07-29 (proposal_study2.tex swept end-to-end)"
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -395,6 +400,152 @@ commitments:
       a bin-population check (discordant quadrant, "rather than a raw correlation") and is
       NOT archive-gated — it needs only L2 salience and can run as soon as l2.parquet lands.
       Unwired because no production driver composes them yet.
+
+
+  # ------------------------------------- found by the 2026-07-29 end-to-end sweep
+
+  - id: s2-09-execution-condition
+    study: 2
+    source: "proposal_study2.tex sec:power-parametric (Feasibility and Power)"
+    statement: >
+      the PRE-REGISTERED EXECUTION CONDITION — "run Study 2 if and only if the usable span
+      plausibly sustained N >= N_min eggs over a stretch yielding at least M event bins",
+      with power computed parametrically as a function of egg count N rather than by
+      reconstructing the time-varying network size.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT IMPLEMENTED, and the most consequential find of the end-to-end sweep: this is a
+      pre-registered GO/NO-GO GATE on running the study at all, not a readout. Nothing
+      computes N_min, M, or the parametric power surface, and nothing checks the condition.
+      Both inputs are pending anyway (effect size from Study 1; egg count from the archive),
+      but the GATE ITSELF — the function that takes N and delta and returns N_min, and the
+      check against the usable span — is buildable now and is not. Note the design-notes §16
+      framing: the gate is deliberately a low bar a partial egg-count reconstruction can
+      clear, NOT an exact N(t) reconstruction. Registering it here so a study that runs
+      without ever evaluating its own execution condition is visible rather than assumed.
+
+  - id: s2-r7-content-novelty-spoke
+    study: 2
+    source: "proposal_study2.tex sec:families-novelty; app:fam-novelty"
+    statement: >
+      the content-novelty spoke — a SEVENTH pre-committed salience axis, frozen after the
+      original six and swept in the identical function-dependence frame, held apart as a
+      spoke because it earns its place by orthogonality. Includes the frozen prefix
+      collapse, the fixed per-bin subsample equalisation, and a pre-committed entirely
+      pre-RNG validation.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.novelty.hellinger
+      - gcpsig.study2.gdelt.families.novelty.A_STAR_QUANTILE
+      - gcpsig.study2.gdelt.families.novelty.subsample_positions
+      - gcpsig.study2.gdelt.families.novelty.compacted_trailing_robust_z
+      - gcpsig.study2.gdelt.l2.novelty_column.attach_novelty_column
+    exercised_by:
+      - tests/study2/gdelt/families/test_novelty.py
+      - tests/study2/gdelt/families/test_novelty_validation.py
+    wired_into: []
+    note: >
+      TWO findings. (1) It was MISSING FROM THE REGISTRY ENTIRELY until the end-to-end
+      sweep — a whole pre-committed salience axis with no entry, despite being built and
+      merged. It is a COLUMN-ADD rather than a roster entry by design, which is probably why
+      it slipped: it does not appear in l2/series.py's 20-series roster where the other
+      families live, so a reader auditing the roster would not see it. (2) The gate then
+      refused a first draft of this entry that claimed novelty_column.py composes the
+      measure — it does not; it reads pre-computed theme artifacts via l2.assemble and never
+      references a measure symbol. Checked directly: `hellinger`, `A_STAR_QUANTILE` and
+      `subsample_positions` have NO caller anywhere in src/ outside their own module, and
+      only `compacted_trailing_robust_z` is used, by the validation battery. So the frozen
+      S(b) measure is built, tested and UNCOMPOSED — a third instance of the failure mode
+      that motivated this registry. Retire to `implemented` when a production path computes
+      S(b) rather than consuming an artifact someone computed elsewhere.
+
+  - id: s2-02d-family-v1-parameters
+    study: 2
+    source: "proposal_study2.tex app:fam-attention, app:fam-surprise"
+    statement: >
+      the frozen v1 operator defaults — attention-mass tau_v=4, theta=2, g=1 and the
+      ninety-day trailing window; surprise's six-hour pre-window and velocity-window gap.
+      Each is a "fixed v1 default" and a deferred sweep candidate.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.families.attention.TAU_V_BINS
+      - gcpsig.study2.gdelt.families.attention.PERSISTENCE_THETA
+      - gcpsig.study2.gdelt.families.attention.PERSISTENCE_GAP
+      - gcpsig.study2.gdelt.families.base.TRAILING_DAYS
+      - gcpsig.study2.gdelt.families.surprise.PRE_WINDOW_BINS
+      - gcpsig.study2.gdelt.families.surprise.GAP_BINS
+    exercised_by:
+      - tests/study2/gdelt/families/test_attention.py
+      - tests/study2/gdelt/families/test_surprise.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/families/attention.py
+      - src/gcpsig/study2/gdelt/families/surprise.py
+    note: >
+      All six are pinned named constants, which is the LOCKED_DEPTHS pattern and the right
+      one. PRE_WINDOW_BINS = 24 is the six-hour window at 900 s bins. Registered because
+      "fixed v1 default" is a commitment even when the value is also a future sweep
+      candidate — the commitment is that it does not move WITHOUT an amendment.
+
+  - id: s2-07d-arm-f4-stability
+    study: 2
+    source: "proposal_study2.tex sec:pipeline-structure (the arm's pre-committed readouts)"
+    statement: >
+      F4 — the arm's fourth pre-committed readout: "the stability of all three [envelope
+      exceedance, peak co-location, template classification] across sibling functions and
+      the time-split".
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      F1-F3 are implemented in structure/readout.py; F4 is documented there as "the caller
+      re-runs and compares" — i.e. no function computes it. Now that the time-split exists
+      (s2-06) the F4 stability readout is buildable: run F1-F3 on each half and on each
+      sibling function and report whether the three verdicts hold. Listed as absent rather
+      than folded into s2-07a so that "three of the four pre-committed readouts exist" is
+      visible instead of reading as full coverage.
+
+  - id: s2-appb-null-shape-law
+    study: 2
+    source: "proposal_study2.tex app:sig-readout (eq:null-shape)"
+    statement: >
+      the App B null-shape law — to leading order the null Z's skewness and excess kurtosis
+      are threshold-INDEPENDENT constants, so measured k-dependence is pure CLT-failure
+      signal.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.reference.gaussian_null_shape
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_readout_laws.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/reference.py
+    note: >
+      Built and measured 2026-07-19 (d=1364 calibration: null Z skew ~2.1 flat in k, tail
+      3-4x Gaussian, confirming Tier-2 carries the p-values). Registered by the end-to-end
+      sweep; it is a stated law with an implementation and a measurement, which is the
+      healthy case.
+
+  - id: s2-fw-deferred-extensions
+    study: 2
+    source: "proposal_study2.tex sec:future (Future Work)"
+    statement: >
+      robustness variants of the locked choices, explicitly set OUTSIDE the frozen scope:
+      a sweep over the 900 s bin length, and a finer stratification adding season to the
+      48-cell matching.
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      Recorded so they are never mistaken for gaps. The proposal is explicit that these are
+      "extensions rather than corrections; the design as specified stands, and these only
+      widen the lens", and sec:pipeline-rest gives the reason season is out of the primary
+      stratification: the contiguous halves of the time-split each span all seasons, so
+      season cannot act as an era confound. A future auditor finding no bin-length sweep
+      should read this entry, not open a defect.
 
   # ---------------------------------------------------------------- Study 1 spot entries
   - id: s1-permutation-count
