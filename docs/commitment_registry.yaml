@@ -41,8 +41,17 @@ coverage:
     - "The proposal_study2.tex sweep was a SYSTEMATIC KEYWORD EXTRACTION over every line,
        not a human close-read. It reliably catches commitments phrased with the project's
        own commitment vocabulary; it would miss one stated purely by implication."
-    - "docs/pre_registration.md (Study 1) — only spot entries seeded below."
-    - "docs/proposal_v2.pdf (Study 1 binding spec) — not machine-readable, unaudited."
+    - "docs/proposal_v2.tex (Study 1 binding spec) — SWEPT 2026-07-29, same method.
+       Correction: an earlier version of this block claimed it was 'not machine-readable',
+       which was FALSE and unverified — proposal_v2.tex sits beside the PDF. The sweep found
+       few new commitments because the document DELEGATES by design: 'Full test
+       specifications, decision and calibration rules, and auxiliary-data provenance are
+       fixed in the pre-registration.' So Study 1's real commitment surface is
+       pre_registration.md, not this file."
+    - "docs/pre_registration.md (991 lines) + docs/amendments.md (1105 lines) — Study 1's
+       ACTUAL binding detail, still only spot-audited. This is now the largest unaudited
+       surface in the project, and it belongs to the CONFIRMATORY study, where an
+       unregistered commitment binds harder than in exploratory Study 2."
   last_audit: "2026-07-29 (proposal_study2.tex swept end-to-end)"
   note: >
     A registry that implied completeness it does not have would be worse than none. The
