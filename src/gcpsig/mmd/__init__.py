@@ -19,7 +19,9 @@ Appendix A):
 - :func:`permutation_test` and :class:`PermutationResult` — the
   pooled-permutation null calibration with the
   ``(1 + #ge) / (B + 1)`` empirical p-value.
-- :data:`B_PREREG` — locked permutation count ``B = 10,000``.
+- :data:`B_PREREG` — locked permutation count ``B = 10,000``, and
+  :func:`require_prereg_permutations`, the guard that enforces it where a
+  pre-registered verdict is produced.
 
 References
 ----------
@@ -37,7 +39,9 @@ from gcpsig.mmd.kernels import (
 from gcpsig.mmd.permutation import (
     B_PREREG,
     PermutationResult,
+    ProtocolViolationError,
     permutation_test,
+    require_prereg_permutations,
 )
 from gcpsig.mmd.statistic import (
     linear_mmd_squared,
@@ -48,6 +52,7 @@ from gcpsig.mmd.statistic import (
 __all__ = [
     "B_PREREG",
     "PermutationResult",
+    "ProtocolViolationError",
     "linear_gram",
     "linear_mmd_squared",
     "median_heuristic_sigma",
@@ -55,5 +60,6 @@ __all__ = [
     "permutation_test",
     "rbf_gram",
     "rbf_mmd_squared",
+    "require_prereg_permutations",
     "unbiased_mmd_squared_from_grams",
 ]

@@ -55,6 +55,68 @@ from gcpsig.mmd.kernels import _validate_sample
 B_PREREG: int = 10_000
 
 
+class ProtocolViolationError(ValueError):
+    """A pre-registered protocol constant was violated at a reportable call site."""
+
+
+def require_prereg_permutations(
+    n_permutations: int, *, context: str, exploratory_reason: str | None = None
+) -> None:
+    """Enforce ``B >= B_PREREG`` where a pre-registered verdict is produced.
+
+    ``B_PREREG`` has been pinned since the project's first weeks, but until 2026-07-29
+    **nothing enforced it**: every permutation entry point in the codebase guarded only
+    ``B < 1``, so a production run at ``B = 200`` would have been accepted silently — and
+    would have floored the achievable p-value at ``1/201`` while reporting a
+    pre-registered test. Pinning a constant and enforcing it are different acts; this is the
+    second one, modelled on :data:`gcpsig.paths.signature.LOCKED_DEPTHS`, which has carried
+    its own guard from the start.
+
+    The escape hatch is deliberately a **reason string, not a boolean**. A bare
+    ``allow_small=True`` is cheap to pass and invisible afterwards; a reason is
+    self-documenting, greppable, and awkward to write without thinking — which is the point,
+    since sub-floor runs are legitimate (calibration, tests) and only need to be *visible*.
+
+    Parameters
+    ----------
+    n_permutations
+        The count about to be used.
+    context
+        What is being run, for the error message (e.g. ``"time-split replication verdict"``).
+    exploratory_reason
+        Non-``None`` marks the call as deliberately below the floor and returns without
+        raising. Pass a reason, never a placeholder.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If the count is below :data:`B_PREREG` and no reason was given.
+    TypeError
+        If ``exploratory_reason`` is not a string. Checked at runtime, not merely typed:
+        the whole design point is that the opt-out is a *reason*, and ``True`` slipping in
+        would reinstate the boolean flag this guard exists to avoid.
+
+    References
+    ----------
+    - ``CLAUDE.md`` ("Do not use B < 10,000 for any pre-registered permutation test");
+      ``docs/pre_registration.md`` Appendix A.
+    """
+    if exploratory_reason is not None:
+        if not isinstance(exploratory_reason, str):
+            raise TypeError(
+                "exploratory_reason must be a string explaining the sub-floor run, "
+                f"not {type(exploratory_reason).__name__} — a bare flag is the pattern "
+                "this guard exists to avoid"
+            )
+        return
+    if n_permutations < B_PREREG:
+        raise ProtocolViolationError(
+            f"{context}: B = {n_permutations} is below the pre-registered floor "
+            f"B_PREREG = {B_PREREG}. Production runs must use at least the floor; if this "
+            "is a calibration or test run, pass exploratory_reason='...' to mark it."
+        )
+
+
 @dataclass(frozen=True)
 class PermutationResult:
     """Result bundle from :func:`permutation_test`.

@@ -350,18 +350,29 @@ commitments:
   # ---------------------------------------------------------------- Study 1 spot entries
   - id: s1-permutation-count
     study: 1
-    source: "CLAUDE.md test specification; docs/pre_registration.md"
+    source: "CLAUDE.md test specification; docs/pre_registration.md Appendix A"
     statement: "B = 10,000 permutations for any pre-registered permutation test"
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.mmd.permutation.B_PREREG
+      - gcpsig.mmd.permutation.require_prereg_permutations
+      - gcpsig.mmd.permutation.ProtocolViolationError
+    exercised_by:
+      - tests/mmd/test_prereg_permutations.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/split.py
+      - src/gcpsig/study2/gdelt/sweep/phi.py
     note: >
-      Committed in prose but UNENFORCED in code. The sweep engine's only guard is
-      `n_permutations < 1`; nothing stops a production run at B = 200, which would
-      silently floor the envelope p-value at 1/201 and violate the committed protocol.
-      Cheap fix: a PRODUCTION_MIN_PERMUTATIONS constant plus a guard requiring an explicit
-      opt-out for test/exploratory calls. Found by the 2026-07-28 audit.
+      Audit 2026-07-28 recorded this as unenforced; ENFORCED 2026-07-29. The constant
+      B_PREREG = 10,000 had been pinned since the project's first weeks, but nothing
+      checked it — every permutation entry point guarded only `B < 1`, so a production run
+      at B = 200 would have been accepted silently while flooring the achievable p-value at
+      1/201. `require_prereg_permutations` now raises at the layers that produce a
+      pre-registered verdict (the time-split replication verdict and the phi-axis readout).
+      The engine `run_sweep` is deliberately NOT guarded: it is driven by every calibration
+      and unit test, and a guard everyone routinely bypasses stops being a signal. The
+      opt-out is a REASON STRING, not a boolean, checked at runtime — greppable,
+      self-documenting, and awkward to write thoughtlessly.
 
   - id: s1-truncation-depths
     study: 1
