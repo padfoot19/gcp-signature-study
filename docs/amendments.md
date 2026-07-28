@@ -1103,3 +1103,104 @@ The corresponding core-doc edits are in `CLAUDE.md` (compute model, project valu
 hierarchy, code conventions, do-not list, recipes) and `README.md`.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis on the real archive.
+
+---
+
+## 2026-07-29 — §7.3 gap closed: the replication rule for a *fragile signal* main verdict
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.3 (replication-set rule — a fifth main-verdict case added). No change
+to §7.1, §7.2 or §7.4.
+
+**Why.** §7.2 (as rewritten 2026-07-08) maps every cell of the (A, B, C, D) space to exactly one
+of five combined verdicts, **Fragile signal** among them — it occupies 32 of the 128 cells,
+every cell in which a rejection exists and Test D returned *fragile*. §7.3 then enumerates the
+replication rule for **strong rejection**, **suggestive confirmation**, **suggestive null** and
+**inconclusive**, and is **silent on fragile signal**. The gap was found on 2026-07-29 while
+implementing §7.2/§7.3 (`gcpsig.supervised.combination`): the implementation could construct a
+main verdict for which the pre-registration specified no replication disposition, and rather
+than choose a default silently it raises. Left unamended, the rule would have to be decided
+after seeing whether it applied — the ordering pre-registration exists to forbid.
+
+**The amendment.** §7.3 gains the case:
+
+> If the main analysis reaches **fragile signal**, the conclusion stands as fragile signal.
+> The replication set is re-run and reported alongside but **cannot upgrade** it, consistent
+> with the rule's existing asymmetry; a replication set that itself reaches only fragile
+> signal or weaker is reported without further downgrade, and a replication set reaching
+> **clean null** on the headline tests is reported as a disconfirming companion, with the
+> conclusion still stated as fragile signal (Outcome 3) rather than reclassified.
+
+**Reason for this resolution rather than the alternatives.** Two were considered. (a) *Treat it
+like strong rejection* — require replication support or downgrade. Rejected: the verdict is
+already capped by Test D, and a second downgrade step would make Outcome 3 unreachable whenever
+the replication set is quiet, which is not what the D-gate cap is for. (b) *Reclassify to
+inconclusive when the replication set is null.* Rejected: Test-D fragility is a property of the
+**main** analysis's window-robustness, which the replication set does not bear on; reclassifying
+would let a second dataset relabel a first dataset's robustness diagnostic. The adopted rule
+keeps §7.3's stated asymmetry (downgrade or reopen, never upgrade) and keeps the D-gate the sole
+determinant of fragility.
+
+**Implementation.** `gcpsig.supervised.combination.final_verdict` currently raises on this case
+by design. It should be updated to return `(FRAGILE_SIGNAL, STANDS)` with the replication
+verdict reported, and its test updated from "raises" to the adopted rule.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-29 — §6.8.6 control corrected: the concentrated arm cannot be generator (ii)
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §6.8.6 (the gate-validation paragraph — the concentrated arm's generator;
+and a new admissibility note on network size). The gate's own structure — four axes, pre-named
+subsets, R_s, the ≤10 % admissibility, the trigger/survive logic — is **unchanged**.
+
+**Why.** §6.8.6's gate-validation specifies a **subset-concentrated generator-(ii)** injection
+that must trigger the gate. Measured 2026-07-29 while building that control
+(`gcpsig.controls.genuineness_control`), the specified construction **cannot produce a rejection
+on the network-aggregate path**, in two independent ways:
+
+1. **Concentrated by window** (one calendar year, or a leverage-decile): the event sample becomes
+   a heterogeneous mixture — a few strongly-affected windows among many null ones — and the
+   *unbiased* MMD² goes **negative**: ES = −6.1×10², −1.5×10³, −1.6×10³ at ρ = 0.60, 0.75, 0.90,
+   growing more negative as the injection strengthens. There is no rejection for the gate to act on.
+2. **Concentrated by egg**, as a correlated **pair** (the minimal genuine generator-(ii)
+   structure, and the one leave-one-egg-out destroys completely): the aggregate barely moves —
+   full-set ES ≈ −0.4 at ρ = 0.95, against +2.9×10³ for the uniform arm at ρ = 0.30. A pair
+   contributes ≈ 2ρ/N to the aggregate's variance.
+
+Result 2 is **not** an artifact of the control. It is this study's own thesis: the aggregate path
+cannot see concentrated inter-egg structure (§sec:threats-aggregate; the XOR-cancellation
+critique). A generator-(ii) effect confined to ≤ 10 % of the network is therefore
+aggregate-invisible **by construction**, and the §6.8.6 trigger on the egg axis must in practice
+be driven by a **single-egg marginal anomaly** — generator (i)/(iii) territory — to which the
+aggregate *is* sensitive.
+
+**The amendment.** §6.8.6's gate-validation paragraph is corrected to read: the **uniform** arm
+remains a generator-(ii) injection (all eggs, all windows) and must **survive**; the
+**concentrated** arm is a **single-egg marginal anomaly** (generator (i)-type mean shift on one
+carrier egg, all windows) and must **trigger**, with the triggering subset required to be *that
+egg* rather than merely some admissible subset. Measured on the corrected construction: full-set
+ES +1.10×10¹; removing the carrier collapses it to −0.55; removing an uninvolved egg leaves
++1.21×10¹.
+
+**New note on network size (admissibility).** A single egg holds 1/N of the evidence, so the
+≤ 10 % admissibility clause makes the **egg axis inoperative for N < 10 active eggs** — LOEO is
+then diagnostic-only however concentrated the effect. This is a live constraint rather than a
+synthetic curiosity, since the GCP network shrank over the span; the active-egg count at the
+analysed epochs should be checked against it, and where N < 10 the gate's egg axis must be
+reported as non-triggering by construction rather than as having survived.
+
+**What is NOT changed.** The gate's structure and decision rule; the §9.2 floor as the
+attenuation reference; the four axes and their pre-named subsets. This amendment corrects only
+the *validation*'s generator and adds the network-size note.
+
+**Reason.** The specification as written names a construction that cannot exercise the thing it
+validates. Discovering that at analysis time would have meant either an unvalidated gate or a
+construction chosen after the fact; correcting it pre-lock, with the measurements recorded, keeps
+the control's own pre-registration intact.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

@@ -619,9 +619,11 @@ commitments:
       BUILT 2026-07-29. Encodes downgrade and reopen, and a test pins that the replication
       set can NEVER upgrade. GAP FOUND WHILE BUILDING: §7.3 enumerates strong rejection,
       suggestive confirmation, suggestive null and inconclusive — it does NOT say what a
-      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 can produce one.
-      final_verdict RAISES there rather than defaulting: choosing a default would invent a
-      pre-registered rule that was never registered. Needs an amendment.
+      FRAGILE SIGNAL main verdict does with the replication set, and §7.2 produces one in 32
+      of the 128 cells. final_verdict RAISES there rather than defaulting. AMENDMENT DRAFTED
+      2026-07-29 (fragile signal stands; replication reported, cannot upgrade) — PENDING PI
+      SIGN-OFF; until it is confirmed, final_verdict keeps raising and this entry stays
+      accurate as "the rule is not yet registered".
       Previously recorded as: A gate on the headline claim: it can DOWNGRADE a strong rejection.
       Like s1-combination-rule it is a pure function of two zone verdicts and needs no data,
       so its absence is not data-gating — it is simply unbuilt. The §4.3 three-way split
