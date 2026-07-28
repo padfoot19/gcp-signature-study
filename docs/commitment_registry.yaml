@@ -157,18 +157,27 @@ commitments:
       function and aggregation rule; c=1 the reference curve, a small pre-specified
       c-grid the robustness companion. Also a named read-from-results item ("whether and
       where some c>1 sharpens a peak").
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.phi.run_phi_sweep
+      - gcpsig.study2.gdelt.sweep.phi.PhiScaledProvider
+      - gcpsig.study2.gdelt.sweep.phi.PHI_C_GRID
+      - gcpsig.study2.gdelt.sweep.phi.level_block
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_phi.py
     wired_into: []
     note: >
-      NOT IMPLEMENTED in Study 2 (found by the 2026-07-28 audit). No `c` parameter exists
-      anywhere in sweep/ — engine, provider or statistic. Study 1 has the machinery
-      (gcpsig.paths.features.phi_weight / phi_weight_levels) but nothing in study2 uses
-      it. The proposal notes the whole family of curves "costs essentially nothing beyond
-      the single c=1 curve" (level reweighting of a precomputed level-blocked covariance),
-      so infeasibility is not the reason. This is the largest known gap: a whole
-      pre-committed swept axis, and one the results ledger promises to report on.
+      BUILT 2026-07-29 (docs/study2_sweep_diagnostics.md) after the commitment audit found
+      it absent — the largest gap the registry turned up, a whole pre-committed swept axis.
+      Implemented as a provider decorator reusing Study 1's `paths.features.phi_weight`
+      verbatim (a fixed scale is still a linear kernel, so the frozen engine, statistic and
+      lattice are untouched); c=1 is byte-identical to the unscaled sweep, and all scales
+      share one permutation ensemble by identical reseeding. NOT MMDAgg: no aggregated or
+      maximised-over-c p-value exists, which the proposal explicitly declines as the
+      confirmatory move. Grid values were NOT specified by the proposal ("a small,
+      pre-specified c-grid"), so Study 1's pre-registered {1.0, 1.5, 2.0, 3.0} is reused
+      rather than a second constant minted. Unwired because the production sweep driver
+      does not exist yet (archive-gated); retire to `implemented` when one calls it.
 
   # ---------------------------------------------------------------- ledger item 5
   - id: s2-05a-complement-baseline
