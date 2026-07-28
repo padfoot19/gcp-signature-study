@@ -175,9 +175,14 @@ commitments:
       share one permutation ensemble by identical reseeding. NOT MMDAgg: no aggregated or
       maximised-over-c p-value exists, which the proposal explicitly declines as the
       confirmatory move. Grid values were NOT specified by the proposal ("a small,
-      pre-specified c-grid"), so Study 1's pre-registered {1.0, 1.5, 2.0, 3.0} is reused
-      rather than a second constant minted. Unwired because the production sweep driver
-      does not exist yet (archive-gated); retire to `implemented` when one calls it.
+      pre-specified c-grid"), so PHI_C_GRID TRACKS Study 1's live constant
+      DEFAULT_C_GRID = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0), pinned equal by a test. It MUST
+      extend below 1: Study 1's sub-path calibration measured the pooled statistic diluted
+      by non-signal levels and recovered by down-weighting (0.40 -> 0.80 at tau=5), and
+      level 5 alone is 75% of Study 2's 1364 coordinates. The first draft of this entry
+      reused Study 1's PRE-amendment grid and lost the sub-1 points; corrected same day
+      (docs/study2_sweep_diagnostics.md 2026-07-29). Unwired because the production sweep
+      driver does not exist yet (archive-gated); retire to `implemented` when one calls it.
 
   # ---------------------------------------------------------------- ledger item 5
   - id: s2-05a-complement-baseline
