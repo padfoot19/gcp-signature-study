@@ -1,4 +1,4 @@
-r"""Does Test A lose an effect that is concentrated in a minority of event windows?
+r"""Does Test A lose an effect concentrated in a minority of event windows.
 
 Found incidentally on 2026-07-29 while building the §6.8.6 gate control: injecting an effect
 into a *subset of event windows* drove the **unbiased** MMD² **negative**, and more negative
