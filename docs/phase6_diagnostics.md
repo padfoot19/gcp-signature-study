@@ -997,3 +997,44 @@ generators, and the fixed-total convention scales magnitude as 1/√f which is i
 modelling choice — a different scaling would move the columns. The refutation is solid (no
 negatives across the whole grid); the power finding is directional and its magnitude is not
 calibrated against the §6.8.7 anchor.
+
+### 2026-07-29 (addendum) — the "erratic" reading was also wrong: it is monotone in n
+
+The section above called the negative MMD² "erratic, not systematic", on three single-seed
+reads at n = 16 / 24 / 40. Challenged and re-measured with **8 seeds per point** across
+n ∈ {12 … 48} at f = 0.25, ρ = 0.90:
+
+| n windows | seeds negative | mean MMD² | min | max |
+|---|---|---|---|---|
+| 12 | **5/8** | −5.53e3 | −3.53e4 | +1.22e4 |
+| 16 | 4/8 | −2.74e3 | −5.27e4 | +2.65e4 |
+| 20 | 3/8 | −1.41e3 | −2.63e4 | +1.90e4 |
+| 24 | 2/8 | +3.90e3 | −1.59e4 | +2.60e4 |
+| 28 | 2/8 | +7.46e3 | −3.64e3 | +2.25e4 |
+| 32 | 1/8 | +6.998e3 | −3.11e3 | +2.06e4 |
+| 40 | 1/8 | +7.83e3 | −1.16e3 | +1.60e4 |
+| 48 | **0/8** | +9.18e3 | +1.03e3 | +2.38e4 |
+
+**The negative rate falls monotonically from 5/8 to 0/8 and the mean crosses from strongly
+negative to strongly positive.** That is systematic in **sample size**, not erratic. The
+single-seed reads looked erratic only because the per-seed spread is ±3×10⁴ — an order of
+magnitude larger than the mean — so any one draw says almost nothing.
+
+**Corrected characterisation.** With a concentrated, high-magnitude effect and a **small
+event set**, the unbiased MMD² estimator is strongly **negative-biased and extremely
+high-variance**, resolving by n ≈ 48 in this geometry. It is neither a blind spot (the first
+hypothesis) nor noise-without-structure (the second).
+
+**Scope — where this does and does not bite.** Study 1's main set holds 500+ events, far
+above the regime where this appears, and the §6.8.6 leave-outs remove ≤ 10 %, so the
+analysed set stays large. The exposure is to **synthetic calibration and control runs at
+small event-set sizes** — including §6.8's injections and any §9.2-style set-level median
+computed on a small replication. Such runs should use event sets comfortably above the
+transition (n ≳ 48 here) or report MMD² summaries as biased low and highly variable.
+
+**Process note, recorded deliberately.** This finding has now been characterised three times
+— blind spot, then erratic noise, then small-n bias — and each correction came from
+measuring more rather than reasoning more. The first two readings were each drawn from a
+single seed per configuration. **One draw of a statistic whose per-seed spread exceeds its
+mean by an order of magnitude is not evidence**, and both earlier characterisations treated
+it as such.
