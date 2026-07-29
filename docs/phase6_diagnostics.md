@@ -947,3 +947,53 @@ stream) whenever Test A rejects, with the deficit-direction interpretation
 pre-committed; no routing change, no new constants. **B-proper** (sign-aware routing +
 its discrimination calibration arm) is recorded in the same amendment entry as
 considered-and-deferred on proportionality.
+
+---
+
+## 2026-07-29 — Test A under a heterogeneous event set: hypothesis REFUTED, a real cost found
+
+**Why run it.** Building the §6.8.6 gate control on 2026-07-29, a window-concentrated
+injection produced a **negative** unbiased MMD² that grew more negative as the injection
+strengthened (−6.1e2 / −1.5e3 / −1.6e3 at ρ = 0.60 / 0.75 / 0.90, n_windows = 24). The
+hypothesis that raised was serious: if a real effect confined to a minority of event windows
+reads as negative MMD², Test A has a **blind spot rather than an attenuation**, and §7.8's
+assumption set would be missing a sibling of A2 — stationarity *across the event set*.
+
+`scripts/study1_window_heterogeneity.py`; n_windows = 40, T = 60 s, 12 eggs, τ_s = 3, L = 5,
+linear kernel, B = 200.
+
+### The hypothesis is refuted
+Sweeping the carrying fraction f over both generators and both magnitude conventions,
+**every MMD² came out positive** — no inversion anywhere:
+
+| f | mean-shift, fixed per-window | mean-shift, fixed total | inter-egg, fixed total |
+|---|---|---|---|
+| 1.000 | +1.03e3 (p 0.005) | +1.03e3 (p 0.005) | +3.34e3 (p 0.005) |
+| 0.500 | +2.16e2 (p 0.005) | +1.49e3 (p 0.005) | +2.90e3 (p 0.005) |
+| 0.250 | +2.46e1 (p 0.020) | +2.64e3 (p 0.005) | +1.55e3 (**p 0.134**) |
+| 0.125 | +4.30e0 (p 0.169) | +7.40e3 (**p 0.045**) | +1.68e3 (**p 0.060**) |
+
+The original negative is **erratic, not systematic**. Holding f = 0.25 and ρ = 0.90 and
+varying only the window count: n = 16 → **+8.76e3**, n = 24 → **−1.36e3**, n = 40 →
+**+3.67e3**. There is no monotone pattern in n, so the earlier "more negative as the
+injection strengthens" was a within-one-configuration coincidence at n = 24 that does not
+survive changing the sample size. It is high estimator variance under extreme heterogeneity,
+not a sign flip. **Test A does not have the blind spot hypothesised.**
+
+### What the sweep did find, and it is not nothing
+**At fixed total effect, concentration degrades detection while inflating the point
+estimate.** Read the fixed-total columns: as f falls from 1.0 to 0.125 the mean-shift MMD²
+*rises* 1.03e3 → 7.40e3 while p *worsens* 0.005 → 0.045; inter-egg reaches p = 0.134 at
+f = 0.25 — a **failure to reject at α = 0.05 on the same total effect that rejects cleanly
+when distributed**. The permutation null's spread grows faster than the statistic, so a
+larger measured discrepancy is less significant.
+
+That is a genuine §7.8-relevant property: Test A is **less sensitive to a concentrated effect
+than to a distributed one of equal total magnitude**. Worth considering as a stated
+assumption alongside A1/A2 — but as a *power* characteristic, not the blind spot claimed.
+
+**Honest caveat.** Synthetic, one geometry (40 windows × 60 s × 12 eggs), B = 200, two
+generators, and the fixed-total convention scales magnitude as 1/√f which is itself a
+modelling choice — a different scaling would move the columns. The refutation is solid (no
+negatives across the whole grid); the power finding is directional and its magnitude is not
+calibrated against the §6.8.7 anchor.
