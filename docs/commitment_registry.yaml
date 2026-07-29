@@ -433,13 +433,26 @@ commitments:
       plausibly sustained N >= N_min eggs over a stretch yielding at least M event bins",
       with power computed parametrically as a function of egg count N rather than by
       reconstructing the time-varying network size.
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.execution.ExecutionCondition
+      - gcpsig.study2.gdelt.sweep.execution.evaluate
+      - gcpsig.study2.gdelt.sweep.execution.per_half_events
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_execution_and_stability.py
     wired_into: []
     note: >
-      NOT IMPLEMENTED, and the most consequential find of the end-to-end sweep: this is a
-      pre-registered GO/NO-GO GATE on running the study at all, not a readout. Nothing
+      CONDITION BUILT 2026-07-29; the POWER SURFACE that produces its two constants is NOT,
+      and deliberately so — the proposal says the condition "is stated as a condition rather
+      than a number because both inputs are currently pending: delta awaits Study 1, and the
+      network size awaits the restored archive". ExecutionCondition therefore REQUIRES n_min,
+      m and the provenance of both, with NO defaults: a gate that silently supplies its own
+      threshold passes itself. evaluate() never raises — the proposal calls this "a
+      pre-execution checkpoint and not a veto", so a shortfall is a disclosure, not a stop.
+      per_half_events surfaces the halving constraint (M is solved so each time-split half
+      stays informative). Retire to `implemented` when the (N_min, M) solve lands at §9-time
+      and a runner calls the gate.
+      Previously recorded as: a pre-registered GO/NO-GO GATE on running the study at all, not a readout. Nothing
       computes N_min, M, or the parametric power surface, and nothing checks the condition.
       Both inputs are pending anyway (effect size from Study 1; egg count from the archive),
       but the GATE ITSELF — the function that takes N and delta and returns N_min, and the
@@ -517,13 +530,24 @@ commitments:
       F4 — the arm's fourth pre-committed readout: "the stability of all three [envelope
       exceedance, peak co-location, template classification] across sibling functions and
       the time-split".
-    status: absent
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.structure.stability.f4_stability
+      - gcpsig.study2.gdelt.sweep.structure.stability.ArmReading
+      - gcpsig.study2.gdelt.sweep.structure.stability.StabilityReport
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_execution_and_stability.py
     wired_into: []
     note: >
-      F1-F3 are implemented in structure/readout.py; F4 is documented there as "the caller
-      re-runs and compares" — i.e. no function computes it. Now that the time-split exists
+      BUILT 2026-07-29, once the time-split existed to compare across. F4 is not a fifth
+      statistic — it is agreement of F1-F3 across re-runs — so it consumes already-computed
+      readings and keeps the frozen readouts the single source of each verdict. F2 reuses the
+      shared geometric bands, so "same place" means one thing across the arm, the split and
+      the contrasts. Pinned design choice: `unclassified` is NOT treated as agreement with
+      itself — two runs that both declined to classify have not demonstrated a stable
+      direction, they have twice declined to give one.
+      Previously recorded as: F1-F3 are implemented in structure/readout.py; F4 is documented
+      there as "the caller re-runs and compares" — i.e. no function computes it. Now that the time-split exists
       (s2-06) the F4 stability readout is buildable: run F1-F3 on each half and on each
       sibling function and report whether the three verdicts hold. Listed as absent rather
       than folded into s2-07a so that "three of the four pre-committed readouts exist" is
