@@ -123,6 +123,12 @@ The archive is partitioned into three disjoint sets, fixed at lock-in:
 
 The sample splits are immutable post-lock-in. The tuning set is not added to the main set under any circumstance.
 
+**Split asymmetry, and what it costs (recorded 2026-07-29).** The main:replication ratio is roughly 15:1, unlike the balanced contiguous halves of Study 2's time-split. The asymmetry is deliberate and follows from the studies' different inferential roles: Study 1 is **confirmatory** and spends a fixed, small power budget (~500 events at ~1/3 σ) on the main test, with the replication set acting as a one-directional safeguard that can downgrade or reopen but never upgrade; Study 2 is **exploratory** and rests its inference on replicated curve shape, so both of its halves must be able to carry the claim. Three consequences follow and are stated here rather than left implicit:
+
+1. **A quiet replication set is weak evidence of absence.** One year against fifteen may simply lack power, which is part of why §7.3 permits downgrade but never upgrade.
+2. **2015 is the terminal year, when the network was smallest**, so the replication set is likely the lowest-power year in the archive rather than a representative one. Where its active-egg count falls below ten, the §6.8.6 genuineness gate's egg axis is inoperative there by construction (a single egg then exceeds the ≤10 % admissibility cap) and must be reported as non-triggering by construction, not as having survived.
+3. **A single terminal year cannot average over eras.** Study 2's contiguous halves each span all seasons precisely so that season and slow secular drift cannot act as era confounds; the replication set has no such protection. A replication failure may therefore reflect an era or network-composition difference rather than a genuine disconfirmation, and must be read with that possibility explicit — particularly where it would downgrade a strong rejection under §7.3.
+
 ### 4.4 Sample size
 
 The main set contains the majority of the GCP's 500+ formal events. No power analysis is performed to set an event count threshold; the available number of events is fixed by the archive. Synthetic-injection power analysis (§9.2) determines the effect size at which the test achieves 80% power and reports observed effect sizes against this benchmark.
@@ -653,6 +659,8 @@ Inconclusive results are reported as such; no claim in either direction is made.
 ### 7.3 Replication-set rule
 
 If the main analysis reaches **strong rejection**, the replication set must show at least **suggestive confirmation** for strong rejection to stand as the final conclusion. Otherwise the conclusion is downgraded to suggestive confirmation. If the main analysis reaches suggestive confirmation, the replication set is reported alongside but does not upgrade the claim. For a main result of **suggestive null** or **inconclusive** (§7.2), the headline tests are likewise re-run on the replication set and reported alongside: the null/inconclusive conclusion (e.g. Outcome 2's full null, Outcome 11's insufficient resolution) stands as final only if the replication set does not itself reach suggestive confirmation, and a replication rejection reopens the result under §7.5.
+
+If the main analysis reaches **fragile signal**, the conclusion stands as fragile signal. The replication set is re-run and reported alongside but **cannot upgrade** it, consistent with this rule's asymmetry; a replication set that itself reaches only fragile signal or weaker is reported without further downgrade, and a replication set reaching **clean null** on the headline tests is reported as a disconfirming companion, with the conclusion still stated as fragile signal (Outcome 3) rather than reclassified. (Amendment 2026-07-29, closing a gap: §7.2's exhaustive table produces *fragile signal* in 32 of its 128 cells and this rule previously enumerated only the other four verdicts. Test-D fragility is a property of the **main** analysis's window-robustness, which the replication set does not bear on — hence report, do not reclassify.)
 
 ### 7.4 Named outcomes
 

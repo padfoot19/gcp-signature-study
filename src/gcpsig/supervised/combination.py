@@ -193,22 +193,15 @@ def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalSt
     tuple[Verdict, FinalStatus]
         The final verdict and how the replication set disposed of the main one.
 
-    Raises
-    ------
-    ValueError
-        For a **fragile signal** main verdict. §7.3 enumerates strong rejection, suggestive
-        confirmation, suggestive null and inconclusive, and does **not** say what a fragile
-        signal does with the replication set. Guessing would invent a pre-registered rule
-        that was never registered, so this raises and asks for an amendment instead — the
-        gap is real and belongs in ``docs/amendments.md``, not in this function.
+    - A **fragile signal** stands as fragile; the replication set is reported alongside and
+      cannot upgrade it. Added by the 2026-07-29 amendment, which closed a real gap: §7.2
+      produces this verdict in 32 of its 128 cells and §7.3 had enumerated only the other
+      four. The rule reports rather than reclassifies because **Test-D fragility is a
+      property of the main analysis's window-robustness**, which a second dataset does not
+      bear on.
     """
     if main is Verdict.FRAGILE_SIGNAL:
-        raise ValueError(
-            "§7.3 does not specify the replication rule for a fragile-signal main verdict "
-            "(it enumerates strong rejection, suggestive confirmation, suggestive null and "
-            "inconclusive). This is a genuine gap in the pre-registration and needs an "
-            "amendment, not a default chosen here."
-        )
+        return Verdict.FRAGILE_SIGNAL, FinalStatus.STANDS
     if main is Verdict.STRONG_REJECTION:
         if replication in _AT_LEAST_SUGGESTIVE:
             return Verdict.STRONG_REJECTION, FinalStatus.STANDS

@@ -1142,9 +1142,10 @@ would let a second dataset relabel a first dataset's robustness diagnostic. The 
 keeps §7.3's stated asymmetry (downgrade or reopen, never upgrade) and keeps the D-gate the sole
 determinant of fragility.
 
-**Implementation.** `gcpsig.supervised.combination.final_verdict` currently raises on this case
-by design. It should be updated to return `(FRAGILE_SIGNAL, STANDS)` with the replication
-verdict reported, and its test updated from "raises" to the adopted rule.
+**Implementation.** APPLIED 2026-07-29 on PI sign-off: §7.3 amended in
+`docs/pre_registration.md`; `gcpsig.supervised.combination.final_verdict` returns
+`(FRAGILE_SIGNAL, STANDS)` and its test asserts that **no** replication verdict — not even a
+strong rejection — moves it.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
@@ -1202,5 +1203,42 @@ the *validation*'s generator and adds the network-size note.
 validates. Discovering that at analysis time would have meant either an unvalidated gate or a
 construction chosen after the fact; correcting it pre-lock, with the measurements recorded, keeps
 the control's own pre-registration intact.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-29 — §4.3: the split asymmetry and its era-confound cost, stated
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §4.3 (an explanatory note appended). **No change to the splits
+themselves**, which remain immutable post-lock-in: Tuning 1998-08-01→1999-12-31, Main
+2000-01-01→2014-12-31, Replication 2015-01-01→2015-12-31.
+
+**Why.** The main:replication ratio is ~15:1, against the balanced contiguous halves of Study
+2's time-split, and §4.3 asserted the split without arguing it. The rationale is sound — Study 1
+is confirmatory and spends a fixed, small power budget on the main test, with the replication set
+acting as a one-directional safeguard, where Study 2 is exploratory and rests its inference on
+replicated curve shape so both halves must carry it — but an unargued asymmetry invites the
+reading that it was chosen for convenience. More importantly, three consequences were implicit
+and are now stated, because each bears on how a replication result must be read.
+
+**The note adds.** (1) A quiet replication set is weak evidence of absence — one year against
+fifteen may simply lack power, which is part of why §7.3 permits downgrade but never upgrade.
+(2) **2015 is the terminal year, when the network was smallest**, so the replication set is
+likely the lowest-power year in the archive rather than a representative one; where its
+active-egg count falls below ten, the §6.8.6 egg axis is inoperative there by construction and
+must be reported as non-triggering by construction rather than as having survived. (3) **A
+single terminal year cannot average over eras.** Study 2's contiguous halves each span all
+seasons precisely so season and slow secular drift cannot act as era confounds; the replication
+set has no such protection, so a replication failure may reflect an era or network-composition
+difference rather than a genuine disconfirmation — and must be read with that possibility
+explicit, particularly where it would downgrade a strong rejection under §7.3.
+
+**Reason.** This is a disclosure, not a design change. The splits are unchanged; what changes is
+that a reader — and the analyst at unblinding — can no longer take a quiet 2015 as a clean
+disconfirmation without confronting that 2015 is the archive's smallest, last and least
+representative year.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.

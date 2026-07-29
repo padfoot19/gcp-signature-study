@@ -620,10 +620,11 @@ commitments:
       set can NEVER upgrade. GAP FOUND WHILE BUILDING: §7.3 enumerates strong rejection,
       suggestive confirmation, suggestive null and inconclusive — it does NOT say what a
       FRAGILE SIGNAL main verdict does with the replication set, and §7.2 produces one in 32
-      of the 128 cells. final_verdict RAISES there rather than defaulting. AMENDMENT DRAFTED
-      2026-07-29 (fragile signal stands; replication reported, cannot upgrade) — PENDING PI
-      SIGN-OFF; until it is confirmed, final_verdict keeps raising and this entry stays
-      accurate as "the rule is not yet registered".
+      of the 128 cells. final_verdict RAISES there rather than defaulting. AMENDMENT RATIFIED AND
+      APPLIED 2026-07-29 (fragile signal stands; the replication set is reported and cannot
+      upgrade it, because Test-D fragility is a property of the MAIN analysis's
+      window-robustness). §7.3 amended, final_verdict implements it, and the test asserts no
+      replication verdict moves it.
       Previously recorded as: A gate on the headline claim: it can DOWNGRADE a strong rejection.
       Like s1-combination-rule it is a pure function of two zone verdicts and needs no data,
       so its absence is not data-gating — it is simply unbuilt. The §4.3 three-way split

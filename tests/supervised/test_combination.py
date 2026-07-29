@@ -194,7 +194,14 @@ def test_a_replication_rejection_reopens_a_null_or_inconclusive_main() -> None:
         assert final_verdict(main, Verdict.INCONCLUSIVE) == (main, FinalStatus.STANDS)
 
 
-def test_fragile_signal_raises_rather_than_inventing_a_rule() -> None:
-    """§7.3 does not cover it — guessing would invent an unregistered pre-registration."""
-    with pytest.raises(ValueError, match="does not specify"):
-        final_verdict(Verdict.FRAGILE_SIGNAL, Verdict.STRONG_REJECTION)
+def test_fragile_signal_stands_and_cannot_be_upgraded() -> None:
+    """The 2026-07-29 amendment: report the replication set, do not reclassify.
+
+    Test-D fragility is a property of the MAIN analysis's window-robustness, so no
+    replication verdict — not even a strong rejection — moves it.
+    """
+    for rep in Verdict:
+        assert final_verdict(Verdict.FRAGILE_SIGNAL, rep) == (
+            Verdict.FRAGILE_SIGNAL,
+            FinalStatus.STANDS,
+        )
