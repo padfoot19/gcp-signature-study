@@ -1242,3 +1242,41 @@ disconfirmation without confronting that 2015 is the archive's smallest, last an
 representative year.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-07-29 — §7.8: new A7, concentration across the event set
+
+**Status of analysis at time of revision:** none run — DRAFT, not OSF-locked.
+
+**Sections affected:** §7.8 (new assumption entry A7). No change to any test, threshold or
+outcome; this is a **scope disclosure**, and the label is A7 because A1–A6 are taken.
+
+**Why.** A2 covers concentration *within* a window and A4 the window-vs-registered-period
+sampling fraction. The third axis — concentration across the **set of events** — was
+unstated, and a measurement on 2026-07-29 (`docs/phase6_diagnostics.md`) showed it is not
+negligible: at **fixed total effect**, concentrating it into fewer event windows *degrades*
+the p-value while *inflating* the point estimate. Mean-shift MMD² rises 1.03×10³ → 7.40×10³
+as the carrying fraction falls 1.0 → 0.125 while p worsens 0.005 → 0.045; the inter-egg
+generator reaches **p = 0.134 at f = 0.25**, a failure to reject at α = 0.05 on the same
+total effect that rejects cleanly when distributed. The permutation null's spread grows
+faster than the statistic.
+
+**Consequence disclosed.** A full null (Outcome 2) is evidence against an effect present
+*across* the registered set, and weaker evidence against one concentrated in a minority of
+registered events. The §6.8.6 genuineness gate is the **complement, not a mitigation**: it
+asks whether a *detected* effect is carried by a ≤10 % subset; A7 says such an effect may
+not be detected at all, so the two failure modes do not overlap.
+
+**A calibration note carried in the same entry.** The measurement also found the unbiased
+MMD² **strongly negative-biased and high-variance below ≈48 event windows** (negative in 5/8
+seeds at n = 12, 0/8 at n = 48). The 500+-event main set is far above that regime, but
+**synthetic calibration runs are not automatically** — §6.8's injections and any §9.2-style
+set-level median computed on a small replication should sit comfortably above the transition
+or report their MMD² summaries as biased low.
+
+**Reason.** The finding arrived from measurement rather than design review, and the honest
+place for it is the assumption ledger the protocol already keeps for exactly this purpose.
+It changes no decision rule; it changes what a null is allowed to be read as.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
