@@ -64,7 +64,9 @@ coverage:
     - "Per-amendment reconciliation of the MEASURED results the amendments carry (provisional
        constants such as the §9.1 c-selection and the §9.2 threshold). Those are calibration
        outputs rather than commitments, but they pin values code may hard-code."
-  last_audit: "2026-07-29 (proposal_study2.tex swept end-to-end)"
+  last_audit: "2026-07-29 (proposal_study2.tex + proposal_v2.tex swept end-to-end;
+    pre_registration.md decision-rule surface; amendments.md enumerated; ledger item 8
+    audited artifact-by-artifact). No entry now carries `unaudited`."
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -373,25 +375,91 @@ commitments:
       per-paper network statements, asking the GCP team).
 
   # ---------------------------------------------------------------- ledger item 8
-  - id: s2-08-build-deferred-artifacts
+  # ledger item 8 — the five build-deferred artifacts, audited individually 2026-07-29.
+  # All five are recorded as deferred in gcp3_exploratory_design_notes.md §16, and the
+  # proposal is explicit that it "commits to constructing these artifacts; it does not
+  # require them built in advance of approval" — so an unbuilt one is `deferred`, not
+  # `absent`. Result of the audit: ONE of five is built.
+
+  - id: s2-08a-gcam-emotion-bundles
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 8; sec:families-deferred"
-    statement: "the five build-deferred artifacts, each frozen on GDELT-internal or theoretical grounds"
-    status: unaudited
+    source: "proposal_study2.tex sec:families-deferred (family 2); app:fam-emotion"
+    statement: "the GCAM emotion bundles — dictionary-category groupings of GCAM dimensions, fixed as a build-time artifact before any RNG contact"
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. `projection/gcam_dimensions.json` is the GCAM *dimension codebook*, not the
+      emotion-bundle grouping; `theme_bundles.py`'s BUNDLE_SCHEMA is Translation B's V1THEMES
+      artifact and unrelated. The naming near-collision is why the first audit pass left this
+      `unaudited`. App A records that bundle membership "is the principal researcher degree of
+      freedom", pinned to established dictionary categories — so this artifact carries more
+      definitional risk than the others and its freeze matters correspondingly more.
+
+  - id: s2-08b-source-geography-mapping
+    study: 2
+    source: "proposal_study2.tex sec:families-deferred (family 3)"
+    statement: "the source-geography domain-to-country mapping"
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. Only content-geography exists (`families/geography.py`). Design notes §16
+      records it as "build when convenient". Consequence worth noting: it is the missing half
+      of the CONTENT-vs-SOURCE-GEOGRAPHY contrast (s2-r3), which currently stands in
+      `geo_neff` vs `geo_neff_unfiltered` — the weakest of the five curve contrasts precisely
+      because this artifact does not exist.
+
+  - id: s2-08c-amounts-object-categorisation
+    study: 2
+    source: "proposal_study2.tex sec:families-deferred (family 5); app:fam-impact"
+    statement: "the AMOUNTS object categorisation"
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. `object_type` is CARRIED as a v1_counts field and participates in the KILL
+      dedup key, but that is the raw field, not the categorisation artifact that would group
+      AMOUNTS objects into classes. Distinguishing the two is what the individual audit
+      added: a grep for "object_type" hits and would have read as built.
+
+  - id: s2-08d-globaleventid-clustering
+    study: 2
+    source: "proposal_study2.tex sec:families-deferred (families 1 and 5)"
+    statement: "the GlobalEventID clustering that defines real-world events"
+    status: implemented
     symbols:
       - gcpsig.study2.gdelt.clustering.dedup_key.event_dedup_key
+      - gcpsig.study2.gdelt.clustering.dedup_key.FROZEN_DEDUP_KEY_CONFIG
     exercised_by:
       - tests/study2/gdelt/clustering/test_dedup_key.py
     wired_into:
       - src/gcpsig/study2/gdelt/clustering/cluster.py
     note: >
-      Partially audited 2026-07-29. GlobalEventID clustering: BUILT. AMOUNTS object
-      categorisation and ENHANCEDDATES anticipation: symbols found in projection/, not
-      verified as the frozen artifact. Crane-Sornette exo/endo: referenced in surprise.py,
-      build state unverified. GCAM emotion bundles: no `*bundle*` symbol found, but
-      projection/gcam_dimensions.json exists — naming may differ. Source-geography
-      domain->country: ABSENT (design notes §16, "build when convenient"). Each of the five
-      should become its own entry once checked.
+      THE ONE OF FIVE THAT IS BUILT. Frozen v1 2026-06-12, a parameter-free equivalence key
+      (no union-find), with the merge ratio and hand-audit recorded in
+      study2_clustering_diagnostics.md. Note the per-bin deduplicated COUNT it enables is
+      separately unwired (s2-02a), and the event-centric arcs it unlocks are exploratory
+      (arcs.py), so "the artifact is built" does not mean every consumer is live.
+
+  - id: s2-08e-exo-endo-and-anticipation
+    study: 2
+    source: "proposal_study2.tex sec:families-deferred (family 6); app:fam-surprise"
+    statement: "the Crane-Sornette exogenous/endogenous split together with the ENHANCEDDATES anticipation signal"
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. `families/surprise.py` names both in its docstring as the deferred
+      refinements it does not implement; the frozen v1 primary is the pre-window/gap
+      construction (s2-02d). The ENHANCEDDATES *anniversary filter* IS built (s2-02b) and is a
+      different thing from the *anticipation signal* — the filter removes commemorative
+      coverage, the signal would down-weight forecastable scheduled events. Design notes §16
+      lists the anticipation signal as "forward-looking, unique among families".
 
   # ------------------------------------------------- read-from-results ledger item 3
   - id: s2-r3-family-contrasts
