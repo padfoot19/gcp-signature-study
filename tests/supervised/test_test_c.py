@@ -22,7 +22,7 @@ Cover:
 
 - **Reproducibility**: same seed → identical AUCs.
 - **Nested-CV correctness**: the inner GridSearchCV explores the full
-  :data:`gcpsig.supervised.C_GRID`; outer-fold test indices partition
+  :data:`gcpsig.supervised.LOGISTIC_C_GRID`; outer-fold test indices partition
   the sample without overlap.
 - **MMD-independence**: ``gcpsig.supervised.test_c`` does not import
   anything from ``gcpsig.mmd.*``.
@@ -45,7 +45,7 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     TemporalCorrelationGenerator,
 )
-from gcpsig.supervised import C_GRID, TestCResult, run_test_c
+from gcpsig.supervised import LOGISTIC_C_GRID, TestCResult, run_test_c
 
 from .conftest import make_paths_from_generator
 
@@ -183,7 +183,7 @@ class TestApi:
 
     def test_c_grid_is_locked(self) -> None:
         # Sanity-check the locked C-grid value (pre-reg §6.3).
-        assert C_GRID == (0.01, 0.1, 1.0, 10.0, 100.0)
+        assert LOGISTIC_C_GRID == (0.01, 0.1, 1.0, 10.0, 100.0)
 
 
 # ---------------------------------------------------------------------------
@@ -368,7 +368,7 @@ class TestNestedCvCorrectness:
         # ``dict[str, Any]`` because sklearn's ``param_grid`` maps parameter
         # names to heterogeneous value-spaces (sequences, distributions,
         # objects); narrowing to a single value type is misleading here
-        # and breaks the ``tuple(grid["clf__C"]) == C_GRID`` assertion.
+        # and breaks the ``tuple(grid["clf__C"]) == LOGISTIC_C_GRID`` assertion.
         seen_grids: list[dict[str, Any]] = []
         original_fit = GridSearchCV.fit
 
@@ -392,7 +392,7 @@ class TestNestedCvCorrectness:
         assert seen_grids, "GridSearchCV was not invoked"
         for grid in seen_grids:
             assert "clf__C" in grid
-            assert tuple(grid["clf__C"]) == C_GRID
+            assert tuple(grid["clf__C"]) == LOGISTIC_C_GRID
 
     def test_outer_folds_partition_the_sample(self) -> None:
         """The 5 outer test sets must be disjoint and exhaustive."""

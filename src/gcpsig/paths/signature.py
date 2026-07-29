@@ -56,6 +56,39 @@ import numpy.typing as npt
 #: ``L = 5`` is the headline; ``L ∈ {4, 6}`` are robustness reports.
 LOCKED_DEPTHS: Final[frozenset[int]] = frozenset({4, 5, 6})
 
+#: The pre-registered φ-scaling grid (``docs/pre_registration.md`` §9.1, as amended
+#: 2026-07-11 to extend below 1). Pinned here as a named constant because it had existed
+#: **only as prose in a docstring** — and that prose was stale, still carrying the
+#: pre-amendment ``{1.0, 1.5, 2.0, 3.0}``. A constant that lives only in prose cannot be
+#: checked, and the identical failure produced a stale grid in Study 2 (corrected
+#: 2026-07-29). Kept equal to ``controls.runners.power_sweep.DEFAULT_C_GRID`` and to Study
+#: 2's ``PHI_C_GRID`` by test.
+#:
+#: Deliberately **not** enforced at the API boundary: unlike :data:`LOCKED_DEPTHS`, unit
+#: tests and synthetic-injection power curves legitimately probe a wider range, a decision
+#: this module already recorded. :func:`require_prereg_c` is the opt-in check for callers
+#: making the §9.1 *selection*, mirroring how the permutation floor guards the verdict layer
+#: rather than the primitive.
+LOCKED_PHI_C_GRID: Final[tuple[float, ...]] = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+
+
+def require_prereg_c(c: float, *, context: str) -> None:
+    """Check ``c`` against :data:`LOCKED_PHI_C_GRID` where the §9.1 selection is made.
+
+    Raises
+    ------
+    ValueError
+        If ``c`` is outside the pre-registered grid. Call this from code performing or
+        consuming the tuning-set selection; do not call it from exploratory sweeps, which
+        are entitled to a wider range.
+    """
+    if c not in LOCKED_PHI_C_GRID:
+        raise ValueError(
+            f"{context}: c = {c} is outside the pre-registered §9.1 grid "
+            f"{list(LOCKED_PHI_C_GRID)}. Exploratory sweeps may use any c; the §9.1 "
+            "selection may not."
+        )
+
 
 def _validate_path(path: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
     """Coerce ``path`` to a contiguous ``float64`` 2-D array.
@@ -205,10 +238,10 @@ def phi_scaled_signature(
         Truncation depth in ``LOCKED_DEPTHS``.
     c
         Scaling parameter. Selected on the tuning set per §9.1
-        from the pre-registered grid ``c ∈ {1.0, 1.5, 2.0, 3.0}``;
-        the API does not enforce membership in that grid because
-        unit tests and synthetic-injection power curves probe a
-        wider range.
+        from :data:`LOCKED_PHI_C_GRID`; the API does not enforce
+        membership because unit tests and synthetic-injection power
+        curves probe a wider range — use :func:`require_prereg_c`
+        where the §9.1 selection itself is made.
 
     Returns
     -------

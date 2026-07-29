@@ -77,7 +77,11 @@ from gcpsig.paths.signature import (
 #: selects from this grid; the choice is locked because the grid
 #: density is a hyperparameter that would otherwise be amenable to
 #: post-hoc tuning.
-C_GRID: Final[tuple[float, ...]] = (0.01, 0.1, 1.0, 10.0, 100.0)
+#: Regularisation grid for Test C's logistic classifier — the scikit-learn ``C``, i.e. the
+#: INVERSE regularisation strength. Renamed from ``C_GRID`` 2026-07-29: that name collided
+#: with the φ-scaling grid ``c`` of §9.1, and a reader checking "is the φ grid pinned?" could
+#: find this, conclude yes, and be wrong. Nothing here relates to φ-scaling.
+LOGISTIC_C_GRID: Final[tuple[float, ...]] = (0.01, 0.1, 1.0, 10.0, 100.0)
 
 
 @dataclass(frozen=True)
@@ -199,7 +203,7 @@ def _per_fold_auc_via_nested_cv(
 
     Both loops are ``StratifiedKFold(shuffle=True, random_state=…)``
     so the split sequence is fully determined by ``seed``. The inner
-    loop is a ``GridSearchCV`` over :data:`C_GRID` scored by
+    loop is a ``GridSearchCV`` over :data:`LOGISTIC_C_GRID` scored by
     ``roc_auc``; the outer loop scores the inner-loop's best estimator
     on the held-out test fold with :func:`roc_auc_score`.
 
@@ -244,7 +248,7 @@ def _per_fold_auc_via_nested_cv(
         )
         grid = GridSearchCV(
             pipeline,
-            param_grid={"clf__C": list(C_GRID)},
+            param_grid={"clf__C": list(LOGISTIC_C_GRID)},
             cv=inner_cv,
             scoring="roc_auc",
             n_jobs=1,

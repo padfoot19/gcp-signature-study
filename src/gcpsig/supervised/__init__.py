@@ -47,7 +47,7 @@ from gcpsig.supervised.test_a import (
 )
 from gcpsig.supervised.test_b import TestBResult, run_test_b, run_test_b_on_features
 from gcpsig.supervised.test_c import (
-    C_GRID,
+    LOGISTIC_C_GRID,
     TestCResult,
     run_test_c,
     run_test_c_on_features,
@@ -68,8 +68,8 @@ from gcpsig.supervised.test_e import (
 )
 
 __all__ = [
-    "C_GRID",
     "LOCKED_WINDOW_SIZES_SECONDS",
+    "LOGISTIC_C_GRID",
     "PERTURBATION_LABELS",
     "POWER_ALPHA",
     "POWER_THRESHOLD",

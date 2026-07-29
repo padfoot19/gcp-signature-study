@@ -761,16 +761,28 @@ commitments:
     study: 1
     source: "CLAUDE.md test specification; docs/pre_registration.md"
     statement: "phi-scaling grid c in {1.0, 1.5, 2.0, 3.0}, selected on the tuning set pre-unblinding"
-    status: unaudited
+    status: implemented
     symbols:
+      - gcpsig.paths.signature.LOCKED_PHI_C_GRID
+      - gcpsig.paths.signature.require_prereg_c
       - gcpsig.paths.features.phi_weight
-      - gcpsig.paths.features.phi_weight_levels
     exercised_by:
+      - tests/paths/test_phi_c_grid.py
       - tests/paths/test_features.py
     wired_into:
       - src/gcpsig/supervised/test_a.py
     note: >
-      Audited 2026-07-29 — SPLIT VERDICT. The machinery is implemented and wired
+      RESOLVED 2026-07-29. LOCKED_PHI_C_GRID = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0) is now a pinned
+      constant matching §9.1 AS AMENDED, with require_prereg_c as an opt-in guard for the
+      selection (deliberately not enforced at the API boundary — this module already recorded
+      that tests and power curves legitimately probe wider, and the permutation floor sets the
+      same precedent of guarding the verdict layer, not the primitive). A test pins agreement
+      across all three definitions — Study 1's constant, power_sweep.DEFAULT_C_GRID and Study
+      2's PHI_C_GRID — so they cannot desync. The prose the grid used to live in was itself
+      STALE, still carrying the pre-amendment {1.0, 1.5, 2.0, 3.0}: the identical failure that
+      produced Study 2's stale grid. `C_GRID` renamed to `LOGISTIC_C_GRID` to end the
+      collision. Prior audit read:
+      The machinery is implemented and wired
       (`phi_weight` / `phi_scaled_signature`, used by supervised/test_a.py). But the
       pre-registered GRID {1.0, 1.5, 2.0, 3.0} is **not a pinned constant anywhere** — it
       appears only as prose in a `paths/signature.py` docstring, so nothing stops a run
