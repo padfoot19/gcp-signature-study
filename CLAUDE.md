@@ -185,7 +185,7 @@ These Study-1 recipes run on a single machine; total wall-clock for `just reprod
 - `docs/pre_registration.md` — pre-registered analytical protocol (OSF mirror).
 - `docs/amendments.md` — log of post-registration changes with date, reason, and modification.
 - `docs/preregistration_design_notes.md` — pre-lock decision log for `pre_registration.md`: decisions made under uncertainty and reasoning for under-specified points while the protocol is in DRAFT status (pre-OSF-lock). Analogous to `phase{N}_diagnostics.md` for implementation phases. Post-lock changes go to `docs/amendments.md` per §13, not here.
-- GCP raw archive — `https://noosphere.princeton.edu/extract.html` (GPL-licensed).
+- GCP raw archive — `https://global-mind.org/extract.html` (GPL-licensed). The project's live host is `global-mind.org`; `noosphere.princeton.edu` is a legacy name that no longer resolves. The data CGI behind the extract form has returned 404 since 2026-05-06 (`docs/freeze_provenance.md` §2).
 
 ## Project values
 

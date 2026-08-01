@@ -66,8 +66,22 @@ that the project was blind to everything.
 | **2026-05-04** | Repository begins | `git log --reverse`: first commit `aac943c` "Initial scaffold". The repo **postdates the outage by a month.** |
 | **2026-05-06** | Bulk download implemented to GCP's published wget protocol; **both endpoint families return HTTP 404**, re-verified twice in-session | `docs/phase1_diagnostics.md` §"Bulk archive download", recording the response and the `Apache/2.4.52 (Ubuntu)` server banner. Contemporaneous, dated. |
 | **2026-06-06 →** | *All* Study-2 salience design begins | `git log -- docs/gcp3_exploratory_design_notes.md`: first commit `74fb8c3` (2026-06-06). Families frozen through June; content-novelty frozen **2026-07-07** (§17). Every one postdates both the outage and the verified 404s. |
-| **2026-08-01** | `noosphere.princeton.edu` — the archive host — **no longer resolves in DNS at all** | Re-checkable in one line: `getent hosts noosphere.princeton.edu` returns nothing, while `getent hosts princeton.edu` resolves and `curl https://github.com` returns 200 — so this is the host being withdrawn, not a local network or sandbox artefact. Stronger than the 2026-05-06 404s: a 404 is a server declining a path; an absent DNS record is the name itself gone. **Limits:** DNS absence can be transient or a misconfiguration, and it says nothing about whether the 1998–2026 *data* survives elsewhere (see §6). |
+| **2026-08-01** | The archive front end is **live and materially unchanged since May**; the data CGI still **404s** — a stable condition ~3 months on | `https://global-mind.org/` returns 200 and still carries the outage notice quoted in row 1 *verbatim*. `/extract.html` is served, and its form still targets `cgi-bin/eggdatareq.pl`, which returns **HTTP 404** behind `Apache/2.4.52 (Ubuntu) Server at global-mind.org Port 443` — **the same server banner recorded on 2026-05-06** in `phase1_diagnostics.md`. So this is the *same* condition re-verified after ~3 months, not a new one. Re-checkable: `curl -sS -o /dev/null -w '%{http_code}' 'https://global-mind.org/cgi-bin/eggdatareq.pl?z=1&year=1998&month=8&day=21&stime=00%3A00%3A00&etime=23%3A59%3A59&gzip=Yes&idate=Yes'`. |
 | ongoing | The code **cannot** silently consume RNG data | `ArchiveGatedSignatureProvider` and `ArchiveGatedCorrelationProvider` *raise* rather than return placeholder values; archive-dependent tests carry `xfail` markers naming the reason. A run that needed real signatures fails loudly. |
+
+**Retraction, 2026-08-01 (same day, before any external use).** The 2026-08-01 row above
+first read *"`noosphere.princeton.edu` no longer resolves in DNS at all"*, and inferred
+decommissioning from it (commit `987ef42`). **That inference was wrong and is withdrawn.**
+`noosphere.princeton.edu` is a **legacy** hostname; the project's live host is
+`global-mind.org`, which this repository had already been using since at least 2026-05-05
+(`phase1_diagnostics.md`, that date's entry, which names `global-mind.org` explicitly). The
+legacy name's absence from DNS is a **migration artefact and carries no evidential weight
+about the archive's fate.** The error was checking a stale URL — `CLAUDE.md` still pointed
+at `noosphere.princeton.edu`, now corrected — and reading significance into its absence
+without first checking the host the repo actually uses. Recorded rather than silently fixed
+because a provenance file that quietly edits its own bad inferences is worth less than one
+that shows them being caught; and because the failure mode (trusting an internal stale
+reference over a live check) is the same one this file exists to guard against.
 
 **The structural point:** the salience side (GDELT) was fully available and was pulled and
 inspected; the outcome side (GCP RNG) was never obtainable at all. The design is therefore
@@ -184,15 +198,24 @@ If the archive does not return, every archive-gated item in this repository is b
 **permanently**, not temporarily, and that changes what the deliverable is. Better to
 confront that now than to discover it as a slow disappointment.
 
-**Update 2026-08-01 — the evidence has moved further against restoration.** The host
-`noosphere.princeton.edu` no longer resolves in DNS (§2, with the re-check command and its
-limits). In May the endpoints returned 404s, which is a live server declining a path; the
-name is now simply absent, which is what decommissioning looks like. This still does not
-establish that the 1998–2026 data is lost — a withdrawn public front end is not the same as
-a destroyed archive, and the recovery routes in §6 above (Wayback of the data directories,
-per-paper published statements, asking the GCP team directly) are unaffected and now more
-clearly the *only* routes. What it does settle is that waiting for restoration is not a
-plan.
+**Update 2026-08-01 — re-verified after ~3 months; the position stands, on weaker grounds
+than first written.** An earlier version of this paragraph argued the evidence had "moved
+further against restoration" because `noosphere.princeton.edu` had left DNS. **That was
+withdrawn the same day** — see the retraction under §2; the legacy hostname's absence is a
+migration artefact and means nothing here.
+
+What the re-check actually shows is *stability*: `global-mind.org` is live, the outage
+notice is unchanged, `/extract.html` and the data-tools documentation are all still served,
+and `cgi-bin/eggdatareq.pl` still returns 404 behind the same Apache banner recorded on
+2026-05-06. Nearly three months of an unchanged front end with a dead data endpoint is
+consistent with the notice's own wording — *linked features* ended — and gives no sign of
+restoration in progress.
+
+That is corroboration, not proof. A maintained site is if anything mildly *encouraging* for
+recovery prospects: someone is still keeping the pages up, which makes "ask the GCP team
+directly" (§6, route iv) a live route rather than a formality. The operative conclusion is
+unchanged and is the modest one — **do not plan around restoration** — while the recovery
+routes above stay open and now look like the only ones.
 
 ---
 

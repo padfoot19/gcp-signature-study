@@ -348,7 +348,7 @@ These tests are **expected to fail** until the implementation passes the milesto
 
 ### 10.4 Network-dependent tests
 
-Any test requiring `noosphere.princeton.edu` is marked `@pytest.mark.network` and skipped by default; run explicitly with `pytest -m network`. CI does not run network tests.
+Any test requiring `global-mind.org` (formerly `noosphere.princeton.edu`) is marked `@pytest.mark.network` and skipped by default; run explicitly with `pytest -m network`. CI does not run network tests.
 
 ## 11. Open questions remaining (substantially reduced)
 

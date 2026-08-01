@@ -102,7 +102,7 @@ The named outcomes in §7.4 and the hypothesis tests in §2 constitute the **con
 
 ### 4.1 Data source
 
-The full GCP raw archive (1998-08-01 through 2015-12-31), downloaded from `https://noosphere.princeton.edu/extract.html` under the GPL licence. The associated Hypothesis Registry of formal events is downloaded from the same source.
+The full GCP raw archive (1998-08-01 through 2015-12-31), downloaded from `https://global-mind.org/extract.html` under the GPL licence (host corrected 2026-08-01; the legacy `noosphere.princeton.edu` no longer resolves — a hostname correction, not a protocol change). The associated Hypothesis Registry of formal events is downloaded from the same source.
 
 ### 4.2 Inclusion and exclusion
 
