@@ -1,6 +1,7 @@
 # Freeze provenance — what was fixed before the outcome data could be seen
 
-**Status: evidence record, assembled 2026-07-28. Not a claim of result.**
+**Status: evidence record, assembled 2026-07-28; last reconciled 2026-08-01. Not a claim of
+result.**
 
 Pre-registration answers the question *"could these choices have been tuned to the
 answer?"* with a promise. This project can answer it with a **fact**: the GCP outcome data
@@ -10,6 +11,35 @@ that, and — more importantly — states precisely where it stops.
 It exists now rather than later because the evidence is **perishable**. Contemporaneous
 404s, dated diagnostics and a public outage notice are cheap to assemble today and
 progressively harder to reconstruct once the situation changes.
+
+### How this file is maintained
+
+It holds two kinds of claim, and they take **opposite** maintenance rules.
+
+**Historical facts** — the repository postdating the outage, the dated 404s, the family
+freeze dates — are true forever once true. **They are append-only.** Editing one destroys
+the very evidence the file exists to preserve. A correction to a historical row is made
+*beside* it with a date, never over it (§3 is the worked example: the fixture contradiction
+stays visible, and its resolution is stamped rather than substituted).
+
+**Present-tense status** — how many commits are unpushed, whether `pre_registration.md` is
+still DRAFT, whether the archive is reachable — **decays**. Left alone it does not stay
+neutral; it silently becomes false, and by this file's own §3 argument, one stale claim
+invites a reader to discount the historical rows that actually matter. So status claims are
+written **anchored to the date they were true**, with the current position beside them.
+
+**Status is refreshed on a trigger, not at convenience.** The triggers are the events this
+file is about: a push, an OSF or other external timestamp, a change in archive
+reachability, or a change in `pre_registration.md`'s lock state. This matters because the
+decay is not symmetric — some stale claims (like an unpushed-commit count) understate the
+record and would be pleasant to update, while others do the reverse. Refreshing only the
+flattering ones is a bias with a respectable-looking cover story, so the rule fires on
+events rather than on whoever notices.
+
+Note what this file does **not** do: it is an *index* to evidence, not the evidence. The
+witnesses are server-side git timestamps, the third-party outage notice, and any external
+registration — none of which this document can manufacture. Maintaining it buys
+credibility, not provenance. Provenance comes from §5.
 
 ---
 
@@ -36,6 +66,7 @@ that the project was blind to everything.
 | **2026-05-04** | Repository begins | `git log --reverse`: first commit `aac943c` "Initial scaffold". The repo **postdates the outage by a month.** |
 | **2026-05-06** | Bulk download implemented to GCP's published wget protocol; **both endpoint families return HTTP 404**, re-verified twice in-session | `docs/phase1_diagnostics.md` §"Bulk archive download", recording the response and the `Apache/2.4.52 (Ubuntu)` server banner. Contemporaneous, dated. |
 | **2026-06-06 →** | *All* Study-2 salience design begins | `git log -- docs/gcp3_exploratory_design_notes.md`: first commit `74fb8c3` (2026-06-06). Families frozen through June; content-novelty frozen **2026-07-07** (§17). Every one postdates both the outage and the verified 404s. |
+| **2026-08-01** | `noosphere.princeton.edu` — the archive host — **no longer resolves in DNS at all** | Re-checkable in one line: `getent hosts noosphere.princeton.edu` returns nothing, while `getent hosts princeton.edu` resolves and `curl https://github.com` returns 200 — so this is the host being withdrawn, not a local network or sandbox artefact. Stronger than the 2026-05-06 404s: a 404 is a server declining a path; an absent DNS record is the name itself gone. **Limits:** DNS absence can be transient or a misconfiguration, and it says nothing about whether the 1998–2026 *data* survives elsewhere (see §6). |
 | ongoing | The code **cannot** silently consume RNG data | `ArchiveGatedSignatureProvider` and `ArchiveGatedCorrelationProvider` *raise* rather than return placeholder values; archive-dependent tests carry `xfail` markers naming the reason. A run that needed real signatures fails loudly. |
 
 **The structural point:** the salience side (GDELT) was fully available and was pulled and
@@ -90,9 +121,15 @@ file. What it does and does not touch:
   design — the proposal freezes the spokes "on GDELT-internal or theoretical grounds" —
   but it means "blind" without qualification would be false.
 - **Not an external timestamp.** Local commit dates are author-settable (`git commit
-  --date`). Only *pushed* commits carry a server-side time the author cannot forge, and as
-  of writing **3 commits are unpushed**. Study 1's `pre_registration.md` is still DRAFT and
-  not OSF-locked, so no independent registry yet witnesses any of it.
+  --date`). Only *pushed* commits carry a server-side time the author cannot forge.
+  *As of 2026-07-28, **3 commits were unpushed**; as of **2026-08-01** the repository is
+  pushed through `1cdbd33`, so every commit named in this file now carries a server-side
+  timestamp.* That closes §5 item 2 for the present state — it does **not** upgrade the
+  claim, because a push witnesses when the server first saw a commit, not when its content
+  was authored. Study 1's `pre_registration.md` remains **DRAFT — not yet submitted to
+  OSF** (its own header, verified 2026-08-01), and `configs/registered.yaml` does not yet
+  exist, so **no independent registry witnesses any of it.** §5 item 3 is still open and is
+  still the highest-value item in this file.
 - **Not a guarantee about future conduct.** It says what was impossible until now, not what
   discipline will hold once data becomes available.
 
@@ -106,10 +143,22 @@ file. What it does and does not touch:
    rest on a quotation of a page that may later differ.
 2. **Push.** For a project whose defence is "fixed before we could look," pushing is an
    *evidentiary* act, not a backup: it converts a forgeable local date into a server-side
-   timestamp. Unpushed work is unwitnessed work.
+   timestamp. Unpushed work is unwitnessed work. **Current as of 2026-08-01: pushed through
+   `1cdbd33`, nothing outstanding.** This item is never permanently "done" — it re-opens
+   with the next commit, which is why it is a trigger for refreshing §4 rather than a task
+   to tick off.
 3. **Get one external timestamp of the frozen artifacts.** An OSF registration (or any
    trusted timestamping of the spec hashes) turns "our git history says so" into something
    a sceptic need not take on trust. This is the single highest-value item in this file.
+   **Open as of 2026-08-01.** Note that it is the only item here that raises the *ceiling*
+   on what this file can claim; items 1 and 2 protect the evidence that already exists,
+   whereas this one adds a witness the author cannot influence at all.
+
+**Triggers for refreshing the dated status claims in §4** (per "How this file is
+maintained", above): a push; an OSF or other external timestamp; a change in archive
+reachability; a change in `pre_registration.md`'s lock state. Refresh on the event, not on
+noticing — several of these claims are self-critical, and updating only the ones that have
+turned flattering would bias the record while looking like diligence.
 
 ---
 
@@ -134,6 +183,16 @@ counts and apply here at larger scope).
 If the archive does not return, every archive-gated item in this repository is blocked
 **permanently**, not temporarily, and that changes what the deliverable is. Better to
 confront that now than to discover it as a slow disappointment.
+
+**Update 2026-08-01 — the evidence has moved further against restoration.** The host
+`noosphere.princeton.edu` no longer resolves in DNS (§2, with the re-check command and its
+limits). In May the endpoints returned 404s, which is a live server declining a path; the
+name is now simply absent, which is what decommissioning looks like. This still does not
+establish that the 1998–2026 data is lost — a withdrawn public front end is not the same as
+a destroyed archive, and the recovery routes in §6 above (Wayback of the data directories,
+per-paper published statements, asking the GCP team directly) are unaffected and now more
+clearly the *only* routes. What it does settle is that waiting for restoration is not a
+plan.
 
 ---
 
