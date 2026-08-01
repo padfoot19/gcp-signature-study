@@ -64,13 +64,16 @@ file. What it does and does not touch:
 - **Study 1: one day of roughly ten thousand**, used for parser validation. It cannot
   inform where an effect sits, and the Phase-1 gate it serves (reproducing the published
   Stouffer Z = 7.31) is a *format and pipeline* check that no single day can satisfy.
-- **It does, however, contradict two written rules.** `CLAUDE.md` states fixtures are
-  "small synthetic arrays only; **never** raw GCP data" and the do-not list says "do not
-  commit raw GCP data." The repository violates both, deliberately and from day one.
-  **Action:** either amend `CLAUDE.md` to carve out a named format fixture with its
-  rationale, or move the file out of the repo and regenerate a synthetic equivalent. An
-  unreconciled rule is worse than either, because it makes every *other* rule look
-  decorative. Left open here rather than resolved unilaterally.
+- **It contradicted two written rules, and that is now reconciled.** `CLAUDE.md` stated
+  fixtures were "small synthetic arrays only; **never** raw GCP data" and its do-not list
+  said "do not commit raw GCP data." The repository violated both, deliberately and from
+  day one. **Resolved 2026-08-01** by the first of the two options recorded here: the file
+  is *kept*, and `CLAUDE.md` now carries a named carve-out ("The one real-data fixture")
+  giving the rationale — a synthetic equivalent would be generated from our own reading of
+  the CSV spec, so it could only confirm that the parser agrees with its writer, never
+  catch a format we had misread — together with the scope limit that no second exception
+  is added without the same written treatment. Recorded because an unreconciled rule is
+  worse than either option: it makes every *other* rule look decorative.
 
 ---
 
