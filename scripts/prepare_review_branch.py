@@ -60,6 +60,51 @@ def git(*args: str, check: bool = True) -> str:
     return result.stdout.strip()
 
 
+def _restore_named_module(failing: str, source: str) -> str:
+    """Restore the module a Python import error names, and return its path."""
+    match = re.search(r"from '([\w.]+)'|No module named '([\w.]+)'", failing)
+    if not match:
+        raise SystemExit(f"cannot parse import failure, resolve by hand:\n  {failing}")
+    name = match.group(1) or match.group(2)
+    path = Path("src") / (name.replace(".", "/") + ".py")
+    if not path.exists() and (Path("src") / name.replace(".", "/")).is_dir():
+        path = Path("src") / name.replace(".", "/") / "__init__.py"
+    print(f"    closure: restoring {path}")
+    git("checkout", source, "--", str(path))
+    return str(path)
+
+
+def resolve_collect_closure(test_paths: list[str], source: str, limit: int = 12) -> list[str]:
+    """Close the *test* imports too — a test that cannot be collected looks like a defect.
+
+    Missed on the first run of this script: the source closure was resolved but
+    ``tests/mmd/test_prereg_permutations.py`` still imported a Study 2 module that was not on
+    the branch, so pytest aborted collection entirely. A reviewer seeing that reasonably
+    concludes the branch is broken.
+    """
+    restored: list[str] = []
+    for _ in range(limit):
+        probe = subprocess.run(
+            [".venv/bin/python", "-m", "pytest", "--collect-only", "-q", *test_paths],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return restored
+        lines = [
+            ln
+            for ln in probe.stdout.splitlines()
+            if "ModuleNotFoundError" in ln or "cannot import name" in ln
+        ]
+        if not lines:
+            raise SystemExit(
+                f"pytest collection fails for a non-import reason:\n{probe.stdout[-1500:]}"
+            )
+        restored.append(_restore_named_module(lines[0], source))
+    raise SystemExit("collection closure did not converge; resolve by hand")
+
+
 def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> list[str]:
     """Restore whatever the surface imports until it imports cleanly.
 
@@ -84,16 +129,7 @@ def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> 
                 break
         if failing is None:
             return restored
-        match = re.search(r"from '([\w.]+)'|No module named '([\w.]+)'", failing)
-        if not match:
-            raise SystemExit(f"cannot parse import failure, resolve by hand:\n  {failing}")
-        name = match.group(1) or match.group(2)
-        path = Path("src") / (name.replace(".", "/") + ".py")
-        if not path.exists() and (Path("src") / name.replace(".", "/")).is_dir():
-            path = Path("src") / name.replace(".", "/") / "__init__.py"
-        print(f"    import closure: restoring {path}")
-        git("checkout", source, "--", str(path))
-        restored.append(str(path))
+        restored.append(_restore_named_module(failing, source))
     raise SystemExit("import closure did not converge; resolve by hand")
 
 
@@ -174,10 +210,17 @@ def main() -> int:
     git("checkout", "-q", "-b", args.name, args.base)
 
     print(f"[2/6] bringing {len(args.path)} path(s) to their {args.source} state")
-    git("checkout", args.source, "--", *args.path)
+    # pyproject carries the ruff/mypy rulesets. Without it the branch lints CURRENT source
+    # under the BASE's config and invents failures: the first run of this script reported 8
+    # RUF002 errors for `x` and `sigma` in docstrings, ignored on main since 2026-05.
+    config = [c for c in ("pyproject.toml", ".ruff.toml", "setup.cfg") if Path(c).exists()]
+    git("checkout", args.source, "--", *args.path, *config)
 
-    print("[3/6] resolving the import closure")
+    print("[3/6] resolving the import + collection closure")
     resolve_import_closure(args.imports, args.source)
+    tests = [p for p in args.path if p.startswith("tests")]
+    if tests:
+        resolve_collect_closure(tests, args.source)
 
     git("add", "-A")
     files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
