@@ -41,6 +41,10 @@ from pathlib import Path
 #: fails in ways that look like defects. This is the ``commitment_registry.yaml`` lesson.
 _DATA_REF = re.compile(r"""["'`]((?:docs|configs|tests/fixtures)/[\w./-]+\.\w+)["'`]""")
 
+#: A path on a line matching this is being *read*, not merely cited — the distinction between
+#: a module that breaks on the branch and a docstring whose citation dangles.
+_READ_CALL = re.compile(r"\b(Path|open|read_text|read_bytes|load|read_table|loadtxt)\s*\(")
+
 #: Anything matching these must not leave the machine. Checked before the branch is handed over.
 _SECRET = re.compile(
     r"(password|passwd|secret|api[_-]?key|BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa|AKIA[0-9A-Z]{16})",
@@ -93,17 +97,34 @@ def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> 
     raise SystemExit("import closure did not converge; resolve by hand")
 
 
-def check_data_refs(files: list[str]) -> list[str]:
-    """Report data files the surface reads but does not carry (the registry-yaml lesson)."""
-    missing: list[str] = []
+def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
+    """Split references to absent files into ``(blocking, advisory)``.
+
+    **Blocking** — the code *opens* the file, so the module raises on the branch and the
+    reviewer reports a defect that does not exist on ``main``. This is exactly what happened
+    with ``commitments.py`` and ``docs/commitment_registry.yaml``: the giveaway is a read-like
+    call on the line, ``Path("docs/…")``, not the docstring mentions of the same path.
+
+    **Advisory** — a docstring or comment *cites* the file. Nothing breaks, but a reviewer who
+    follows the citation to check a claim finds nothing there, which is how the stale-ledger
+    problem wasted effort on the first branch. Worth knowing, not worth blocking: pulling in
+    every cited diagnostics doc would balloon the diff for context most reviews will not read.
+    """
+    blocking: list[str] = []
+    advisory: list[str] = []
     for name in files:
         path = Path(name)
         if not path.is_file() or path.suffix != ".py":
             continue
-        for ref in set(_DATA_REF.findall(path.read_text(encoding="utf-8", errors="ignore"))):
-            if ref not in files and not Path(ref).exists():
-                missing.append(f"{name} reads {ref}, which is not on the branch")
-    return missing
+        for i, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            for ref in _DATA_REF.findall(line):
+                if ref in files or Path(ref).exists():
+                    continue
+                if _READ_CALL.search(line):
+                    blocking.append(f"{name}:{i} OPENS {ref}, which is not on the branch")
+                else:
+                    advisory.append(f"{name}:{i} cites {ref} (not on the branch)")
+    return blocking, advisory
 
 
 def check_secrets(files: list[str]) -> list[str]:
@@ -164,7 +185,8 @@ def main() -> int:
     print("[4/6] checking the surface is a faithful subset of", args.source)
     drifted = git("diff", "--name-only", args.source, "--", *files).splitlines()
     problems: list[str] = [f"differs from {args.source}: {f}" for f in drifted if f]
-    problems += check_data_refs(files)
+    blocking, advisory = check_data_refs(files)
+    problems += blocking
 
     print("[5/6] scanning for secrets")
     problems += [f"SECRET? {h}" for h in check_secrets(files)]
@@ -175,7 +197,15 @@ def main() -> int:
             print(f"    {p}")
         return 1
 
-    print("[6/6] surface")
+    if advisory:
+        print(f"\n  ADVISORY — {len(advisory)} dangling citation(s); a reviewer following one")
+        print("  finds nothing. Harmless unless the review turns on checking those claims:")
+        for a in advisory[:6]:
+            print(f"    {a}")
+        if len(advisory) > 6:
+            print(f"    ... and {len(advisory) - 6} more")
+
+    print("\n[6/6] surface")
     print(git("diff", "--cached", "--stat", args.base))
     print(f"\n  branch {args.name} is staged at base {args.base}: {len(files)} files.")
     print("  Next: run the gates, then commit with a hand-written brief for the reviewer.")
