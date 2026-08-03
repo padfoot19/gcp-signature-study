@@ -54,13 +54,45 @@ def digest_array(value: Any) -> str:
     Non-contiguous arrays are copied first, so a view and its materialised equal are
     reported the same — layout is an implementation detail, content is not. Python scalars
     are digested through their ``numpy`` equivalent so ``int`` and ``np.int64`` agree.
+
+    Raises
+    ------
+    ValueError
+        If the array has ``object`` dtype. ``tobytes()`` on an object array serialises the
+        **pointers**, not the values, so the digest would vary run to run and mean nothing —
+        and it would do so *quietly*, which is the one failure a verification harness must
+        never have. String columns reach here easily via
+        ``pyarrow.Column.to_numpy(zero_copy_only=False)``; use :func:`digest_sequence`.
+        (Caught 2026-08-03 by the golden-reference gate, on its first run.)
     """
     arr = np.ascontiguousarray(value)
+    if arr.dtype == object:
+        raise ValueError(
+            "digest_array received an object-dtype array — its bytes are pointers, not "
+            "values, so the digest would be meaningless and unstable. Use digest_sequence()."
+        )
     h = hashlib.sha256()
     # dtype.str carries byte order (e.g. "<i8"), so endianness cannot collide with content
     h.update(arr.dtype.str.encode("ascii"))
     h.update(repr(arr.shape).encode("ascii"))
     h.update(arr.tobytes())
+    return h.hexdigest()
+
+
+def digest_sequence(values: Sequence[Any]) -> str:
+    """SHA-256 over a sequence of Python values — the path for strings and other objects.
+
+    Each element is rendered with :func:`repr` and followed by a delimiter that ``repr``
+    output cannot contain unescaped, so a two-element sequence cannot collide with a
+    one-element sequence whose text happens to span the join. ``None`` is given its own
+    marker so it is distinguishable from the string ``"None"``, and the length is folded in
+    first so a prefix cannot collide with the whole.
+    """
+    h = hashlib.sha256()
+    h.update(f"seq[{len(values)}]".encode("ascii"))
+    for value in values:
+        h.update(b"\x00null\x00" if value is None else repr(value).encode("utf-8"))
+        h.update(b"\x00\x01")
     return h.hexdigest()
 
 

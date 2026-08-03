@@ -12,6 +12,7 @@ from gcpsig.audit.byte_identity import (
     compare_digests,
     digest_array,
     digest_fields,
+    digest_sequence,
 )
 from gcpsig.audit.commitments import (
     Commitment,
@@ -29,5 +30,6 @@ __all__ = [
     "compare_digests",
     "digest_array",
     "digest_fields",
+    "digest_sequence",
     "load_registry",
 ]

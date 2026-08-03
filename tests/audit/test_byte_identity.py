@@ -19,6 +19,7 @@ from gcpsig.audit.byte_identity import (
     compare_digests,
     digest_array,
     digest_fields,
+    digest_sequence,
 )
 
 
@@ -152,3 +153,46 @@ def test_failure_names_every_changed_field_and_counts_the_rest() -> None:
 
 def test_passing_is_silent() -> None:
     assert_same_digests(digest_fields(_struct(), FIELDS), digest_fields(_struct(), FIELDS))
+
+
+# ----------------------------------------------------------- object arrays (found 2026-08-03)
+#
+# The golden-reference gate's first run produced run-to-run-unstable digests. The cause was
+# digest_array on an object-dtype array: tobytes() there serialises POINTERS, not values. That
+# is the one failure a verification harness must not have — a meaningless digest that looks
+# like a real one. digest_array now refuses; digest_sequence is the path for such data.
+
+
+def test_object_arrays_are_refused_not_silently_digested() -> None:
+    strings = np.array(["a", "b", "c"], dtype=object)
+    with pytest.raises(ValueError, match="pointers, not"):
+        digest_array(strings)
+
+
+def test_the_refusal_premise_object_bytes_really_are_unstable() -> None:
+    """Documents *why* the refusal exists: equal object arrays have different bytes."""
+    a = np.array([f"value-{i}" for i in range(8)], dtype=object)
+    b = np.array([f"value-{i}" for i in range(8)], dtype=object)
+    assert (a == b).all()  # equal by value
+    assert a.tobytes() != b.tobytes()  # but not by bytes — these are addresses
+
+
+def test_digest_sequence_is_stable_and_value_based() -> None:
+    a = [f"value-{i}" for i in range(8)]
+    b = [f"value-{i}" for i in range(8)]
+    assert digest_sequence(a) == digest_sequence(b)
+
+
+def test_digest_sequence_distinguishes_none_from_the_string_none() -> None:
+    assert digest_sequence([None]) != digest_sequence(["None"])
+    assert digest_sequence([None, "x"]) != digest_sequence(["x", None])
+
+
+def test_digest_sequence_does_not_collide_across_element_boundaries() -> None:
+    """``["a", "b"]`` must not hash like a single element that spans the join."""
+    assert digest_sequence(["a", "b"]) != digest_sequence(["ab"])
+    assert digest_sequence(["a", "b"]) != digest_sequence(["a\x00b"])
+
+
+def test_digest_sequence_length_is_part_of_the_digest() -> None:
+    assert digest_sequence(["a"]) != digest_sequence(["a", "a"])

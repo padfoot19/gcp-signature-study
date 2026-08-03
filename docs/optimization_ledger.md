@@ -114,12 +114,25 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Open items
 
 1. **The mid-scale bridge run** (above) — the highest-value outstanding verification.
-2. **A frozen golden reference in CI.** The existing suites compare two paths *inside the
-   current code*, and that has demonstrably failed twice: mutation testing showed all 108
-   family and 59 L2 tests stayed green under reversed name-id order (row 6) and under the
-   restored int64 widening (row 7). A shared-cause fault passes both paths. The fix is a
-   committed golden digest that is not recomputed. `gcpsig.audit.byte_identity` is the
-   mechanism; the golden artifact and its regeneration policy do not exist yet.
+2. ~~**A frozen golden reference in CI.**~~ **Built 2026-08-03** —
+   `tests/study2/gdelt/l2/test_golden_reference.py` + `golden/l2_reference.json`: 49 L2 column
+   digests plus 10 corpus digests, over a deterministic 130-day synthetic corpus that reaches
+   the perennial-baseline path, the geid maps' duplicate/null handling, and all three bin
+   statuses. Regeneration is `GCPSIG_REGENERATE_GOLDEN=1` and is an auditable act, not a way
+   to green a red test.
+
+   **A correction to what this item originally claimed.** It said the existing suites had
+   "demonstrably failed twice" on rows 6 and 7. That conflated two different things. Those two
+   mutations are **output-neutral** — id order does not survive into any result because every
+   `gkg_breadth` reduction is order-independent, and the widening is value-preserving — so an
+   output gate *correctly* passes them, as measured. They are representation regressions, held
+   by internal-invariant tests (`test_intern.py`, `test_reach_views_stay_narrow`, the
+   allocation ceiling), not by this one.
+
+   The gate's real value was demonstrated separately: perturbing the robust-z scale constant
+   (`1.4826` → `1.4827`) in `families/base.py`, a helper **both** assembly paths call, left all
+   12 L2 chunk-equivalence tests green while the golden failed. That is the shared-cause blind
+   spot, and it is genuine — just not the example originally cited.
 3. **Enumerate the scale-dependent risks per row** rather than guarding them ad hoc.
 4. **Re-examine row 2's no-amendment judgement** before any write-up.
 5. **Audit sizing claims in docstrings.** `novelty_io` asserted "~10⁷ articles, ~30 MB"
