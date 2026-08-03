@@ -1,0 +1,185 @@
+"""Assemble a review branch: one diff containing exactly the surface to be reviewed.
+
+Most of this repository's code is not a recent change, so `git diff main` shows nothing to
+review. A review branch is therefore built *backwards*: base at a commit that predates the
+files, bring them to their current state, and the resulting diff is the surface.
+
+**Why this is a script and not a checklist.** The first review branch (2026-08-03) was
+assembled by hand and shipped two defects that cost real review budget:
+
+* ``src/gcpsig/audit/commitments.py`` went in without ``docs/commitment_registry.yaml``, so
+  the reviewer correctly reported a module that raises ``FileNotFoundError`` — a finding
+  that was true on the branch and false on ``main``. **One of five findings wasted.**
+* The ledger and the diagnostics it cites were left at their base versions, so a reviewer
+  following a citation would have found the evidence missing.
+
+Both are mechanical and are now checked below. The general rule they share: *a review branch
+must be a faithful subset of ``main``, not a variant of it*, because a finding against a
+variant is a finding about nothing.
+
+Usage::
+
+    python scripts/prepare_review_branch.py \\
+        --name review/study1-decision-surface \\
+        --base aac943c \\
+        --path src/gcpsig/mmd --path src/gcpsig/supervised/combination.py \\
+        --import gcpsig.mmd.permutation
+
+Leaves the branch checked out and staged, and does **not** commit: the framing of a review
+branch's commit message is the brief given to the reviewer, and that is worth writing by hand.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+#: Referenced-data patterns. A module that reads a file needs that file on the branch, or it
+#: fails in ways that look like defects. This is the ``commitment_registry.yaml`` lesson.
+_DATA_REF = re.compile(r"""["'`]((?:docs|configs|tests/fixtures)/[\w./-]+\.\w+)["'`]""")
+
+#: Anything matching these must not leave the machine. Checked before the branch is handed over.
+_SECRET = re.compile(
+    r"(password|passwd|secret|api[_-]?key|BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa|AKIA[0-9A-Z]{16})",
+    re.IGNORECASE,
+)
+
+
+def git(*args: str, check: bool = True) -> str:
+    """Run git and return stdout."""
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    if check and result.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} failed:\n{result.stderr}")
+    return result.stdout.strip()
+
+
+def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> list[str]:
+    """Restore whatever the surface imports until it imports cleanly.
+
+    A file set chosen by topic is rarely closed under import — the first review branch needed
+    two extra modules (``families/surprise.py``, ``l2/load.py``) before ``l2.chunked`` would
+    load. Rather than guess, ask Python: import, read the failure, restore the named module,
+    repeat. A branch that cannot import produces findings about missing symbols, which are
+    findings about the branch rather than the code.
+    """
+    restored: list[str] = []
+    for _ in range(limit):
+        failing = None
+        for module in modules:
+            probe = subprocess.run(
+                [".venv/bin/python", "-c", f"import {module}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if probe.returncode != 0:
+                failing = probe.stderr.strip().splitlines()[-1]
+                break
+        if failing is None:
+            return restored
+        match = re.search(r"from '([\w.]+)'|No module named '([\w.]+)'", failing)
+        if not match:
+            raise SystemExit(f"cannot parse import failure, resolve by hand:\n  {failing}")
+        name = match.group(1) or match.group(2)
+        path = Path("src") / (name.replace(".", "/") + ".py")
+        if not path.exists() and (Path("src") / name.replace(".", "/")).is_dir():
+            path = Path("src") / name.replace(".", "/") / "__init__.py"
+        print(f"    import closure: restoring {path}")
+        git("checkout", source, "--", str(path))
+        restored.append(str(path))
+    raise SystemExit("import closure did not converge; resolve by hand")
+
+
+def check_data_refs(files: list[str]) -> list[str]:
+    """Report data files the surface reads but does not carry (the registry-yaml lesson)."""
+    missing: list[str] = []
+    for name in files:
+        path = Path(name)
+        if not path.is_file() or path.suffix != ".py":
+            continue
+        for ref in set(_DATA_REF.findall(path.read_text(encoding="utf-8", errors="ignore"))):
+            if ref not in files and not Path(ref).exists():
+                missing.append(f"{name} reads {ref}, which is not on the branch")
+    return missing
+
+
+def check_secrets(files: list[str]) -> list[str]:
+    """A review branch leaves the machine. Scan before it does."""
+    hits: list[str] = []
+    for name in files:
+        path = Path(name)
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            if _SECRET.search(line) and "tokenize" not in line:
+                hits.append(f"{name}:{i}: {line.strip()[:80]}")
+    return hits
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--name", required=True, help="branch name to create")
+    parser.add_argument("--base", required=True, help="commit to base the branch at")
+    parser.add_argument("--path", action="append", default=[], help="file or dir (repeatable)")
+    parser.add_argument(
+        "--import",
+        dest="imports",
+        action="append",
+        default=[],
+        help="module that must import on the branch (repeatable)",
+    )
+    parser.add_argument("--source", default="main", help="branch to take content from")
+    args = parser.parse_args()
+
+    if git("status", "--porcelain", "--untracked-files=no").strip():
+        dirty = [
+            ln
+            for ln in git("status", "--porcelain").splitlines()
+            if "scheduled_tasks.lock" not in ln
+        ]
+        if dirty:
+            raise SystemExit("working tree is dirty; commit or stash first:\n" + "\n".join(dirty))
+
+    print(f"[1/6] branching {args.name} at {args.base}")
+    git("branch", "-D", args.name, check=False)
+    git("checkout", "-q", "-b", args.name, args.base)
+
+    print(f"[2/6] bringing {len(args.path)} path(s) to their {args.source} state")
+    git("checkout", args.source, "--", *args.path)
+
+    print("[3/6] resolving the import closure")
+    resolve_import_closure(args.imports, args.source)
+
+    git("add", "-A")
+    files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
+
+    print("[4/6] checking the surface is a faithful subset of", args.source)
+    drifted = git("diff", "--name-only", args.source, "--", *files).splitlines()
+    problems: list[str] = [f"differs from {args.source}: {f}" for f in drifted if f]
+    problems += check_data_refs(files)
+
+    print("[5/6] scanning for secrets")
+    problems += [f"SECRET? {h}" for h in check_secrets(files)]
+
+    if problems:
+        print("\n  PROBLEMS — fix before handing this to a reviewer:")
+        for p in problems:
+            print(f"    {p}")
+        return 1
+
+    print("[6/6] surface")
+    print(git("diff", "--cached", "--stat", args.base))
+    print(f"\n  branch {args.name} is staged at base {args.base}: {len(files)} files.")
+    print("  Next: run the gates, then commit with a hand-written brief for the reviewer.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
