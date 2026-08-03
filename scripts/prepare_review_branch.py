@@ -1,4 +1,4 @@
-"""Assemble a review branch: one diff containing exactly the surface to be reviewed.
+r"""Assemble a review branch: one diff containing exactly the surface to be reviewed.
 
 Most of this repository's code is not a recent change, so `git diff main` shows nothing to
 review. A review branch is therefore built *backwards*: base at a commit that predates the
@@ -107,7 +107,7 @@ def check_data_refs(files: list[str]) -> list[str]:
 
 
 def check_secrets(files: list[str]) -> list[str]:
-    """A review branch leaves the machine. Scan before it does."""
+    """Scan the surface for credentials — a review branch leaves the machine."""
     hits: list[str] = []
     for name in files:
         path = Path(name)
@@ -124,6 +124,7 @@ def check_secrets(files: list[str]) -> list[str]:
 
 
 def main() -> int:
+    """Assemble the branch, run the pre-flight checks, and report the surface."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True, help="branch name to create")
     parser.add_argument("--base", required=True, help="commit to base the branch at")
