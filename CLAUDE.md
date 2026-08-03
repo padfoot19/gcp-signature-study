@@ -180,6 +180,7 @@ These Study-1 recipes run on a single machine; total wall-clock for `just reprod
 ## Reference documents
 
 - `docs/commitment_registry.yaml` — every pre-committed protocol item mapped to the code that implements, exercises and *composes* it. CI-gated by `tests/audit/test_commitment_registry.py`. **Add an entry when a commitment is made, not when it is built**; `absent` entries are the backlog. The gate fails on false claims, never on honest, annotated absence.
+- `docs/optimization_ledger.md` — every performance change to code computing pre-committed quantities, with its **claim class** (byte-identical / ≤ULP / accepted-risk), the evidence, and the *scale* that evidence was gathered at. **Add a row when a performance change lands.** A change that provably cannot alter output cannot have been steered toward an answer — but only if that is verified and collected in one place.
 - `docs/freeze_provenance.md` — evidence record for *what was fixed before the outcome data could be seen* (the GCP archive was inaccessible for the repository's whole life), its stated limits, and the one disclosed real-data fixture. Read before making any blinding / pre-registration claim in a write-up.
 - `docs/proposal_v2.pdf` — research proposal, binding specification.
 - `docs/pre_registration.md` — pre-registered analytical protocol (OSF mirror).

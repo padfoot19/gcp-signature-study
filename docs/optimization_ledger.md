@@ -1,0 +1,140 @@
+# Optimization ledger — every performance change, and what certifies it
+
+**Status: live record. Add a row when a performance change lands, not later.**
+
+Study 2's full-span assembly did not fit the available hardware, and closing that gap took
+a sequence of representation changes to code that computes pre-committed quantities. This
+file collects them in one place, with the *class* of claim each makes and the evidence that
+backs it.
+
+## Why this file exists
+
+The methodological pitch of this project is that the analysis is fixed in advance and not
+steered toward an answer. A sceptic reading a long history of "we changed the code so it
+would fit" is entitled to ask whether the numbers moved. The answer is stronger than a
+promise about conduct:
+
+> **A change that provably cannot alter output cannot have been steered toward an answer.**
+
+That is a claim about mathematics, not about intentions — but it only carries weight if it
+is *verified and collected*. Spread across eight dated diagnostics sections and thirty
+commit messages, it reads as assertion. That is the gap this file closes.
+
+The companion rule, which the whole arc has followed and which should stay explicit:
+**the compute was made to fit the frozen measure; the measure was never changed to fit the
+compute.** Every entry below changes *representation* — container type, dtype width,
+when memory is freed, what is held versus streamed. None changes what is computed. Where
+one changes a *numerical realisation* (row 2), it is labelled as such and is not silent.
+
+## How to read the claim class
+
+| class | meaning |
+|---|---|
+| **byte-identical** | Output bytes are unchanged. Verified, not argued — the evidence column says how. |
+| **≤ULP** | Values may differ in the last floating-point unit. A real numerical change; must be justified and disclosed. |
+| **accepted-risk** | Introduces a new, quantified failure mode that did not exist before. |
+| **scope** | Changes *what is computed* (e.g. a series excluded from a run), not how. Not an equivalence claim at all. |
+
+And the evidence *scale*, which matters more than it looks — see "The honest gap" below:
+
+| scale | meaning |
+|---|---|
+| **fixture** | Verified on synthetic data, typically hundreds of bins. |
+| **real-sub** | Verified on real archive data over a sub-span. |
+| **full** | Verified at the scale the result is actually computed at. |
+
+---
+
+## The ledger
+
+| # | date | change | claim | evidence | scale | residual risk |
+|---|---|---|---|---|---|---|
+| 1 | 2026-07-23 | **Chunked L2 assembly** (`c0a6044`) — iterate time-chunks instead of loading the span; a chunk owns a `bin_index` range and reads a 1-day halo. | byte-identical | Per-phase equivalence vs `assemble_l2`; order-sensitive `N_eff` entropy sum reproduced exactly; prebuilt geid maps passed to families verbatim. | fixture | Chunk-boundary spillover is tiny-but-nonzero (guard ≤5%; measured 0.0000%). |
+| 2 | 2026-07-24 | **`gkg_breadth` aggregate rework** (`a08b7c9`) — O(k) order-statistic baseline replacing per-window-bin `np.median`; surges computed once for all three arms; reach as int32 COO triples + `name→int` vocab. | byte-identical **for `max_share`**; **≤ULP** for the two surge-sum arms | `test_gkg_breadth.py` pins the perennial-baseline path against an independent O(window) reference for all three arms. Sorted-sum measured 0 difference on the fixture. | fixture | See "Row 2 in full" below — this is the one row that is not a pure equivalence. |
+| 3 | 2026-07-26 | **accumulate / checkpoint / finalize split** (`c025a60`) — `assemble_l2_chunked = finalize_l2(accumulate_l2_chunked(...))`; geid maps freed before finalization; checkpoint drops the vocab and carries `n_names`. | byte-identical | Round-trip through disk for all 20 series + reach; stub-vocab reload reproduces the arms. | fixture | Vocab-dropping relies on the surge pass reading ids only — true by construction, tested. |
+| 4 | 2026-07-29 | **Array-backed geid maps** (`3ac4de1`) — `dict` → sorted arrays + `searchsorted`. | byte-identical | Stable sort preserves original row order within ties, so run-ends select exactly the winners `dict.update` would leave; verified against a real dict. | fixture | Null handling ("no entry") is explicit and tested. |
+| 5 | 2026-07-29 | **Shared key column across the two geid maps** (`7450949`) — 24 → 16 B/key. | byte-identical | Re-verified against **two independent dicts** over interleaved duplicates and nulls; a test asserts the arrays are the *same object*, so a copy regresses loudly. | fixture | — |
+| 6 | 2026-07-29 | **Array-backed name interner** (`bde0733`) — run-wide `dict[str,int]` → sorted 128-bit BLAKE2b digest table, 20 B/name. Measured 4.8×. | byte-identical **+ accepted-risk** | `test_intern.py`: ids vs the `dict.setdefault` reference over 25 merges; digests pinned to literals; two `test_attention.py` tests for id→name association and cross-chunk recurrence. | real-sub (6 real GKG weeks reproduced the prior baseline digit-for-digit) | **A 128-bit digest collision silently merges two names' reach.** p ≈ 10⁻²¹ at 5×10⁸ names. Within-batch collisions raise; new-vs-existing collisions are undetectable by construction. |
+| 7 | 2026-08-01 | **`_finalize_reach` stays int32** (`b0aa1eb`) — drop the int64/float64 widening; `consume=` frees chunk arrays during concat; sort scratch `del`'d; `_searchsorted_matched` casts the needle not the haystack. | byte-identical | 18/18 column digests captured **before** the change and re-checked after. Four mutations each caught by exactly one purpose-written test. | fixture | Reduce path is dtype-agnostic via `float()` per element — verified, not assumed. |
+| 8 | 2026-08-02 | **`NoveltyInputs` checkpoint** (`74a4ab3`) — persist the collapse so it is paid once. | byte-identical | 8 round-trip tests asserting **digests** (not `==`), incl. NaN and `-0.0` survival, mmap mode, meta-last refusal, dtype pinning. | fixture | Checkpoint is a new artifact; a stale one silently serves old inputs. Mitigated by `format` versioning, not by content hashing. |
+| 9 | 2026-08-03 | **Loader peak reduction** — `del article_bins` once its int64 copy exists; walk the sort order in blocks instead of one `order.tolist()`. ~213 → ~171 GB. | byte-identical | Parametrized over `_ORDER_BLOCK ∈ {1,2,3,7,10⁹}` vs the single-block reference, by digest. Two mutations (short slice, wrong stride) each fail 4 of 5 cases. | fixture *(real-sub capture in progress)* | Block boundaries are where an off-by-one would corrupt CSR offsets **quietly** — arrays stay well-formed and the right length. Hence the parametrization. |
+
+---
+
+## Row 2 in full — the one deliberate numerical change
+
+`total_surge_sum` and `top_decile_surge_sum` now sum their surges in **sorted order**. This
+is a real ≤1 ULP change and is recorded as a **documented re-freeze** rather than an
+equivalence.
+
+It is defensible in the direction that matters. The *previous* order was the iteration
+order of a Python `set`, which is hash-seed dependent — so the old behaviour was **not
+reproducible across processes**. Sorting made a non-deterministic quantity deterministic.
+Measured impact on the fixture was exactly 0, because the surges are small integer and
+half-integer values that sum exactly regardless of order.
+
+The measure itself — "sum of positive surges / A(b)" — is unchanged; only its numerical
+realisation is. That was judged not to warrant a `proposal_study2` amendment
+(`docs/study2_l2_diagnostics.md`, 2026-07-24). **That judgement should be re-examined
+before any write-up**, since it is the single place where a pre-committed statistic's
+computed value could differ from what the pre-registration's plain reading implies.
+
+---
+
+## The honest gap — verification scale
+
+Look down the **scale** column: almost every row says *fixture*.
+
+We proved old == new on hundreds of bins, then ran on 389,856. The equivalences are
+**structural** — dtype width, container type, iteration order — and structural equivalences
+hold independent of *n*. But the failure modes that *are* scale-dependent are exactly the
+ones a fixture cannot show:
+
+- **Integer overflow.** Guarded where identified: `MAX_NAME_ID` in the interner, int64
+  `article_offsets` (values reach 5.4×10⁹ > 2³¹), int32 bins against a 389,856-row spine.
+  These guards were added case by case; they have **not** been systematically enumerated.
+- **Float accumulation length.** Longer sums accumulate differently. Row 2 is the only
+  place a summation order changed, and it is disclosed.
+
+And there is a sharper problem underneath:
+
+> **We can never re-run the unoptimized code at full span** — it does not fit, which is why
+> it was optimized. So "the optimization did not change the full-span result" is currently
+> **unfalsifiable**.
+
+A sceptic can say that fairly, and the answer should not be a shrug. The cheap remedy is a
+**mid-scale bridge run**: one span large enough to be non-trivial and small enough that
+*both* implementations fit — say six months of L2 — compared byte-for-byte. That converts an
+extrapolation from ~300 bins to 389,856 bins into two measured points with a defensible
+interpolation between them. Row 6 has a partial version of this already (6 real GKG weeks);
+doing it deliberately and once, across the pipeline, would close the gap.
+
+---
+
+## Open items
+
+1. **The mid-scale bridge run** (above) — the highest-value outstanding verification.
+2. **A frozen golden reference in CI.** The existing suites compare two paths *inside the
+   current code*, and that has demonstrably failed twice: mutation testing showed all 108
+   family and 59 L2 tests stayed green under reversed name-id order (row 6) and under the
+   restored int64 widening (row 7). A shared-cause fault passes both paths. The fix is a
+   committed golden digest that is not recomputed. `gcpsig.audit.byte_identity` is the
+   mechanism; the golden artifact and its regeneration policy do not exist yet.
+3. **Enumerate the scale-dependent risks per row** rather than guarding them ad hoc.
+4. **Re-examine row 2's no-amendment judgement** before any write-up.
+5. **Audit sizing claims in docstrings.** `novelty_io` asserted "~10⁷ articles, ~30 MB"
+   against a real 5.8×10⁸ and 10.8 GB — a 58× error that licensed a design. That one was
+   caught and corrected (`74a4ab3`); the others have not been checked.
+6. **The cluster environment is not the pinned environment.** It is a hand-built 19-package
+   venv missing declared dependencies (`pyyaml`, `tqdm` were both absent). Results computed
+   in an environment that does not match `pyproject.toml` weaken the reproducibility claim in
+   `CLAUDE.md`. Nothing has broken, because the pipeline modules do not import them — but the
+   discrepancy is unquantified.
+
+## References
+
+- `docs/study2_l2_diagnostics.md` — the dated measurement record for rows 1–7, 9.
+- `docs/study2_translation_b_measure_diagnostics.md` — rows 8–9.
+- `src/gcpsig/audit/byte_identity.py` — the capture-before / verify-after harness.
+- `docs/freeze_provenance.md` — what was fixed before the outcome data could be seen, and
+  the limits of that claim.
