@@ -149,7 +149,7 @@ def resolve_typecheck_closure(source: str, limit: int = 12) -> list[str]:
     raise SystemExit("type-check closure did not converge; resolve by hand")
 
 
-def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> list[str]:
+def resolve_import_closure(modules: list[str], source: str, limit: int = 30) -> list[str]:
     """Restore whatever the surface imports until it imports cleanly.
 
     A file set chosen by topic is rarely closed under import — the first review branch needed
@@ -246,6 +246,14 @@ def main() -> int:
     )
     parser.add_argument("--source", default="main", help="branch to take content from")
     parser.add_argument(
+        "--closure-limit",
+        type=int,
+        default=30,
+        help="max modules the import closure may restore before giving up (default 30). The "
+        "cap is a runaway guard, not a budget: raise it when the closure size is known and "
+        "acceptable, lower it to force an early signal.",
+    )
+    parser.add_argument(
         "--no-closure",
         action="store_true",
         help="ship a READING surface: skip the import/collection/type closures. Use when the "
@@ -297,7 +305,7 @@ def main() -> int:
         print("[3/6] SKIPPING the closures — reading surface, will not import")
     else:
         print("[3/6] resolving the import + collection closure")
-        resolve_import_closure(args.imports, args.source)
+        resolve_import_closure(args.imports, args.source, limit=args.closure_limit)
         tests = [p for p in args.path if p.startswith("tests")]
         if tests:
             resolve_collect_closure(tests, args.source)
