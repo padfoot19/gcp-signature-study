@@ -232,8 +232,16 @@ def main() -> int:
     git("checkout", args.source, "--", *args.path, *config)
 
     for drop in args.exclude:
-        git("rm", "-rq", "--ignore-unmatch", drop, check=False)
-        print(f"    excluded {drop}")
+        # -f is required: the path was staged by the checkout above, so git refuses to remove
+        # "staged content different from HEAD" without it. Without -f this failed SILENTLY
+        # (check=False) and the exclusion was a no-op that took a rebuild to notice.
+        before = git("diff", "--cached", "--name-only", args.base)
+        git("rm", "-rqf", "--ignore-unmatch", drop)
+        after = git("diff", "--cached", "--name-only", args.base)
+        removed = len(before.splitlines()) - len(after.splitlines())
+        if removed <= 0:
+            raise SystemExit(f"--exclude {drop} removed nothing; check the path")
+        print(f"    excluded {drop} ({removed} file(s))")
 
     print("[3/6] resolving the import + collection closure")
     resolve_import_closure(args.imports, args.source)
