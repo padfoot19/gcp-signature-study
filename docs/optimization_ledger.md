@@ -57,7 +57,7 @@ And the evidence *scale*, which matters more than it looks — see "The honest g
 | 6 | 2026-07-29 | **Array-backed name interner** (`bde0733`) — run-wide `dict[str,int]` → sorted 128-bit BLAKE2b digest table, 20 B/name. Measured 4.8×. | byte-identical **+ accepted-risk** | `test_intern.py`: ids vs the `dict.setdefault` reference over 25 merges; digests pinned to literals; two `test_attention.py` tests for id→name association and cross-chunk recurrence. | real-sub (6 real GKG weeks reproduced the prior baseline digit-for-digit) | **A 128-bit digest collision silently merges two names' reach.** p ≈ 10⁻²¹ at 5×10⁸ names. Within-batch collisions raise; new-vs-existing collisions are undetectable by construction. |
 | 7 | 2026-08-01 | **`_finalize_reach` stays int32** (`b0aa1eb`) — drop the int64/float64 widening; `consume=` frees chunk arrays during concat; sort scratch `del`'d; `_searchsorted_matched` casts the needle not the haystack. | byte-identical | 18/18 column digests captured **before** the change and re-checked after. Four mutations each caught by exactly one purpose-written test. | fixture | Reduce path is dtype-agnostic via `float()` per element — verified, not assumed. |
 | 8 | 2026-08-02 | **`NoveltyInputs` checkpoint** (`74a4ab3`) — persist the collapse so it is paid once. | byte-identical | 8 round-trip tests asserting **digests** (not `==`), incl. NaN and `-0.0` survival, mmap mode, meta-last refusal, dtype pinning. | fixture | Checkpoint is a new artifact; a stale one silently serves old inputs. Mitigated by `format` versioning, not by content hashing. |
-| 9 | 2026-08-03 | **Loader peak reduction** — `del article_bins` once its int64 copy exists; walk the sort order in blocks instead of one `order.tolist()`. ~213 → ~171 GB. | byte-identical | Parametrized over `_ORDER_BLOCK ∈ {1,2,3,7,10⁹}` vs the single-block reference, by digest. Two mutations (short slice, wrong stride) each fail 4 of 5 cases. | fixture *(real-sub capture in progress)* | Block boundaries are where an off-by-one would corrupt CSR offsets **quietly** — arrays stay well-formed and the right length. Hence the parametrization. |
+| 9 | 2026-08-03 | **Loader peak reduction** — `del article_bins` once its int64 copy exists; walk the sort order in blocks instead of one `order.tolist()`. Full span **~210 → ~183 GB**, and **21.9 → 12.6 h**. | byte-identical | **All 7 `NoveltyInputs` digests identical on 5,897,163 real articles** (jobs 976712 / 976752, same 30-day span, only the loader differing). Plus parametrized over `_ORDER_BLOCK ∈ {1,2,3,7,10⁹}` vs the single-block reference; two mutations (short slice, wrong stride) each fail 4 of 5 cases. | **real-sub** | Block boundaries are where an off-by-one would corrupt CSR offsets **quietly** — arrays stay well-formed and the right length. Hence the parametrization. |
 
 ---
 
@@ -78,6 +78,40 @@ realisation is. That was judged not to warrant a `proposal_study2` amendment
 (`docs/study2_l2_diagnostics.md`, 2026-07-24). **That judgement should be re-examined
 before any write-up**, since it is the single place where a pre-committed statistic's
 computed value could differ from what the pre-registration's plain reading implies.
+
+---
+
+## Row 9 measured — and two predictions that missed, in opposite directions
+
+The reduction was verified on real data by running the *same* 30-day span through the old and
+new loaders as two cluster jobs (976712, 976752), with only the deployed loader differing:
+
+| | before | after | |
+|---|---|---|---|
+| all 7 `NoveltyInputs` digests | — | **identical** | byte-identity holds on 5.9 M real articles |
+| peak RSS | 2.336 GB | **2.057 GB** | −12 % |
+| loader wall | 802.9 s | **464.4 s** | −42 % |
+
+**Runtime: predicted "essentially the same", actual 1.73× faster.** The reasoning was that
+neither change touches the per-article read loop, which dominates. True, but it missed that
+`order.tolist()` *allocates 5.9 M Python int objects*, and that allocation is expensive
+enough to be a large fraction of the total. Materialising a big list is not free just because
+it is one line.
+
+**Memory: predicted 15–20 %, actual 12 %.** ``del`` frees *live* bytes, but CPython's
+allocator retains arenas rather than returning them to the OS, so RSS falls by less than the
+live-memory saving — about 66 % of it here. RSS is nonetheless the right number to plan
+against, because it is what the cgroup limit measures.
+
+**Full-span projection, refit.** Two real points (5.9 M articles → 2.336 GB; 23.9 M →
+8.88 GB) separate the fixed cost from the per-article cost: **363.5 B/article + 0.193 GB
+fixed** before, **316.2 B/article** after. At 578 M articles that is **~210 → ~183 GB**, and
+**21.9 → 12.6 h**. The earlier "~213 → ~171 GB" understated the post-fix figure by ~12 GB
+because it assumed the full live-memory saving reached RSS.
+
+Recorded because the pattern is now three-for-three: every extrapolation in this ledger that
+rested on a single measurement or an unmeasured assumption has missed. The ones that held
+were fitted to two or more real points.
 
 ---
 
