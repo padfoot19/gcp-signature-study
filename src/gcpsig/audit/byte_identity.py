@@ -1,0 +1,111 @@
+"""Byte-identity harness — pin a computed structure before a refactor, verify it after.
+
+Three reworks in this project have had to prove that a *performance* change altered no
+output byte: the name interner (``families/intern.py``), ``_finalize_reach``'s int32 rework
+(``docs/study2_l2_diagnostics.md``, 2026-08-01), and the ``load_novelty_inputs`` array
+rework. Each time the capture was hand-rolled. This is that capture, written once.
+
+Why a digest rather than a stored copy
+--------------------------------------
+The structures are large — a real ``NoveltyInputs`` over the full span is ~20 GB — so the
+reference cannot be an artifact. A per-field SHA-256 is a few hundred bytes, is safe to
+commit, and is exactly as strong for the question being asked (*did anything change?*).
+
+Why **bytes** and not values
+----------------------------
+Byte comparison is deliberately **stricter** than ``==``, and both directions matter here:
+
+* ``NaN != NaN``, so a value comparison silently passes over a field that is all-``NaN``
+  in one version and all-``NaN`` in the other **for different reasons**. Bytes catch a
+  changed NaN payload; more importantly they do not *hide* the field.
+* ``-0.0 == 0.0`` but the bytes differ, and ``np.int32(1)`` equals ``np.int64(1)`` while
+  the dtypes differ. A refactor that changes a dtype or a sign of zero has changed the
+  artifact even where arithmetic is unaffected, and the reviewer should be told.
+
+The dtype string (which encodes byte order) and the shape are folded into the digest, so a
+reshape or an endianness change cannot collide with the data bytes.
+
+Usage
+-----
+Capture with the **old** code still present — after it is deleted, "before" is
+unreproducible::
+
+    before = digest_fields(old_result, FIELDS)     # commit / record this
+    ...                                            # do the rework
+    after = digest_fields(new_result, FIELDS)
+    assert_same_digests(before, after, label="NoveltyInputs, 2020 sub-span")
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+
+#: Digest of a field that is absent from the object (distinct from any real value).
+MISSING: str = "<missing>"
+
+
+def digest_array(value: Any) -> str:
+    """SHA-256 over ``dtype`` + ``shape`` + the raw buffer of an array or scalar.
+
+    Non-contiguous arrays are copied first, so a view and its materialised equal are
+    reported the same — layout is an implementation detail, content is not. Python scalars
+    are digested through their ``numpy`` equivalent so ``int`` and ``np.int64`` agree.
+    """
+    arr = np.ascontiguousarray(value)
+    h = hashlib.sha256()
+    # dtype.str carries byte order (e.g. "<i8"), so endianness cannot collide with content
+    h.update(arr.dtype.str.encode("ascii"))
+    h.update(repr(arr.shape).encode("ascii"))
+    h.update(arr.tobytes())
+    return h.hexdigest()
+
+
+def digest_fields(obj: Any, fields: Sequence[str]) -> dict[str, str]:
+    """Digest each named attribute of ``obj``; absent attributes map to :data:`MISSING`.
+
+    Absence is recorded rather than raised so that a field *removed* by a refactor shows up
+    as a diff in :func:`assert_same_digests` instead of as an error at capture time — the
+    failure should name the field, not the harness.
+    """
+    return {
+        name: (digest_array(getattr(obj, name)) if hasattr(obj, name) else MISSING)
+        for name in fields
+    }
+
+
+def compare_digests(
+    before: Mapping[str, str], after: Mapping[str, str]
+) -> tuple[list[str], list[str]]:
+    """Return ``(changed, unchanged)`` field names, both sorted.
+
+    Fields present in only one mapping count as changed — a refactor that renames a field
+    has changed the structure even if every byte of the data survived.
+    """
+    names = set(before) | set(after)
+    changed = sorted(n for n in names if before.get(n, MISSING) != after.get(n, MISSING))
+    unchanged = sorted(n for n in names if n not in changed)
+    return changed, unchanged
+
+
+def assert_same_digests(
+    before: Mapping[str, str], after: Mapping[str, str], *, label: str = "structure"
+) -> None:
+    """Raise :class:`AssertionError` naming every field whose bytes moved.
+
+    The message lists the changed fields with both digests and states how many were
+    verified unchanged — a diff that says only "not equal" sends the reader back to the
+    debugger, and the count is what makes a *passing* run meaningful rather than vacuous.
+    """
+    changed, unchanged = compare_digests(before, after)
+    if not changed:
+        return
+    lines = [f"{label}: {len(changed)} field(s) changed, {len(unchanged)} unchanged:"]
+    lines += [
+        f"  {name}: {before.get(name, MISSING)[:16]} -> {after.get(name, MISSING)[:16]}"
+        for name in changed
+    ]
+    raise AssertionError("\n".join(lines))
