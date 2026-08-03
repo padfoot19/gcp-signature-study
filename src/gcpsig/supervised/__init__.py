@@ -28,44 +28,104 @@ References
 - ``docs/phase3_diagnostics.md``.
 """
 
-from gcpsig.supervised.combination import (
-    Corroboration,
-    FinalStatus,
-    Verdict,
-    Zone,
-    combined_verdict,
-    corroboration_class,
-    final_verdict,
-    zone_of,
-)
-from gcpsig.supervised.test_a import (
-    LOCKED_WINDOW_SIZES_SECONDS,
-    KernelName,
-    TestAResult,
-    run_test_a,
-    run_test_a_on_features,
-)
-from gcpsig.supervised.test_b import TestBResult, run_test_b, run_test_b_on_features
-from gcpsig.supervised.test_c import (
-    LOGISTIC_C_GRID,
-    TestCResult,
-    run_test_c,
-    run_test_c_on_features,
-)
-from gcpsig.supervised.test_d import (
-    PERTURBATION_LABELS,
-    DecisionZone,
-    TestDResult,
-    run_test_d,
-)
-from gcpsig.supervised.test_e import (
-    POWER_ALPHA,
-    POWER_THRESHOLD,
-    TestEEventInput,
-    TestEInterpretation,
-    TestEResult,
-    run_test_e,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Preserved verbatim so mypy and IDEs resolve these exactly as before; at runtime the
+    # names come from ``__getattr__`` below, which imports the submodule on first access.
+    from gcpsig.supervised.combination import (
+        Corroboration,
+        FinalStatus,
+        Verdict,
+        Zone,
+        combined_verdict,
+        corroboration_class,
+        final_verdict,
+        zone_of,
+    )
+    from gcpsig.supervised.test_a import (
+        LOCKED_WINDOW_SIZES_SECONDS,
+        KernelName,
+        TestAResult,
+        run_test_a,
+        run_test_a_on_features,
+    )
+    from gcpsig.supervised.test_b import TestBResult, run_test_b, run_test_b_on_features
+    from gcpsig.supervised.test_c import (
+        LOGISTIC_C_GRID,
+        TestCResult,
+        run_test_c,
+        run_test_c_on_features,
+    )
+    from gcpsig.supervised.test_d import (
+        PERTURBATION_LABELS,
+        DecisionZone,
+        TestDResult,
+        run_test_d,
+    )
+    from gcpsig.supervised.test_e import (
+        POWER_ALPHA,
+        POWER_THRESHOLD,
+        TestEEventInput,
+        TestEInterpretation,
+        TestEResult,
+        run_test_e,
+    )
+
+#: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
+#: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "Corroboration": ("combination", "Corroboration"),
+    "DecisionZone": ("test_d", "DecisionZone"),
+    "FinalStatus": ("combination", "FinalStatus"),
+    "KernelName": ("test_a", "KernelName"),
+    "LOCKED_WINDOW_SIZES_SECONDS": ("test_a", "LOCKED_WINDOW_SIZES_SECONDS"),
+    "LOGISTIC_C_GRID": ("test_c", "LOGISTIC_C_GRID"),
+    "PERTURBATION_LABELS": ("test_d", "PERTURBATION_LABELS"),
+    "POWER_ALPHA": ("test_e", "POWER_ALPHA"),
+    "POWER_THRESHOLD": ("test_e", "POWER_THRESHOLD"),
+    "TestAResult": ("test_a", "TestAResult"),
+    "TestBResult": ("test_b", "TestBResult"),
+    "TestCResult": ("test_c", "TestCResult"),
+    "TestDResult": ("test_d", "TestDResult"),
+    "TestEEventInput": ("test_e", "TestEEventInput"),
+    "TestEInterpretation": ("test_e", "TestEInterpretation"),
+    "TestEResult": ("test_e", "TestEResult"),
+    "Verdict": ("combination", "Verdict"),
+    "Zone": ("combination", "Zone"),
+    "combined_verdict": ("combination", "combined_verdict"),
+    "corroboration_class": ("combination", "corroboration_class"),
+    "final_verdict": ("combination", "final_verdict"),
+    "run_test_a": ("test_a", "run_test_a"),
+    "run_test_a_on_features": ("test_a", "run_test_a_on_features"),
+    "run_test_b": ("test_b", "run_test_b"),
+    "run_test_b_on_features": ("test_b", "run_test_b_on_features"),
+    "run_test_c": ("test_c", "run_test_c"),
+    "run_test_c_on_features": ("test_c", "run_test_c_on_features"),
+    "run_test_d": ("test_d", "run_test_d"),
+    "run_test_e": ("test_e", "run_test_e"),
+    "zone_of": ("combination", "zone_of"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a re-export on first access, then cache it in the module globals (PEP 562)."""
+    try:
+        module, attribute = _EXPORTS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    value = getattr(importlib.import_module(f".{module}", __name__), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Keep tab-completion and ``dir()`` working despite the lazy resolution."""
+    return sorted(__all__)
+
 
 __all__ = [
     "LOCKED_WINDOW_SIZES_SECONDS",

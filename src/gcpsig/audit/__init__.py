@@ -6,20 +6,60 @@
   it after, by per-field digest rather than by storing an artifact.
 """
 
-from gcpsig.audit.byte_identity import (
-    MISSING,
-    assert_same_digests,
-    compare_digests,
-    digest_array,
-    digest_fields,
-    digest_sequence,
-)
-from gcpsig.audit.commitments import (
-    Commitment,
-    RegistryReport,
-    check_registry,
-    load_registry,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Preserved verbatim so mypy and IDEs resolve these exactly as before; at runtime the
+    # names come from ``__getattr__`` below, which imports the submodule on first access.
+    from gcpsig.audit.byte_identity import (
+        MISSING,
+        assert_same_digests,
+        compare_digests,
+        digest_array,
+        digest_fields,
+        digest_sequence,
+    )
+    from gcpsig.audit.commitments import (
+        Commitment,
+        RegistryReport,
+        check_registry,
+        load_registry,
+    )
+
+#: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
+#: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "Commitment": ("commitments", "Commitment"),
+    "MISSING": ("byte_identity", "MISSING"),
+    "RegistryReport": ("commitments", "RegistryReport"),
+    "assert_same_digests": ("byte_identity", "assert_same_digests"),
+    "check_registry": ("commitments", "check_registry"),
+    "compare_digests": ("byte_identity", "compare_digests"),
+    "digest_array": ("byte_identity", "digest_array"),
+    "digest_fields": ("byte_identity", "digest_fields"),
+    "digest_sequence": ("byte_identity", "digest_sequence"),
+    "load_registry": ("commitments", "load_registry"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a re-export on first access, then cache it in the module globals (PEP 562)."""
+    try:
+        module, attribute = _EXPORTS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    value = getattr(importlib.import_module(f".{module}", __name__), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Keep tab-completion and ``dir()`` working despite the lazy resolution."""
+    return sorted(__all__)
+
 
 __all__ = [
     "MISSING",

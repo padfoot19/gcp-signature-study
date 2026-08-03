@@ -21,63 +21,141 @@ References
   steps), §10 (contingencies for calibration failure).
 """
 
-from gcpsig.controls.runners._verdict import (
-    VERDICT_SCHEMA_VERSION,
-    VerdictPayload,
-    write_verdict,
-)
-from gcpsig.controls.runners.aggregator import (
-    KNOWN_CONTROL_IDS,
-    PREREGISTERED_DEFAULTS,
-    SEVERITY_BLOCKING,
-    SEVERITY_REFUSAL,
-    SEVERITY_WARNING,
-    LockInVerdict,
-    aggregate_verdicts,
-)
-from gcpsig.controls.runners.block_length import (
-    BlockLengthResult,
-    calibrate_block_length,
-)
-from gcpsig.controls.runners.phase4_anomaly_scan import (
-    Phase4AnomalyScanResult,
-    run_phase4_anomaly_scan,
-    write_phase4_anomaly_scan_verdict,
-)
-from gcpsig.controls.runners.phase4_enrichment_control import (
-    CONTROL_ID as PHASE4_ENRICHMENT_CONTROL_ID,
-)
-from gcpsig.controls.runners.phase4_enrichment_control import (
-    DiurnalityResult,
-    Phase4EnrichmentControlResult,
-    PositiveControlResult,
-    TypeIResult,
-    run_phase4_diurnality_diagnostic,
-    run_phase4_enrichment_control,
-    run_phase4_positive_control,
-    run_phase4_type_i_control,
-    write_phase4_enrichment_control_verdict,
-)
-from gcpsig.controls.runners.power_sweep import (
-    OUTCOME8_CONTROL_ID,
-    Outcome8ControlResult,
-    PowerSweepResult,
-    run_outcome8_control,
-    run_power_sweep,
-    write_outcome8_control_verdict,
-    write_power_sweep_verdict,
-)
-from gcpsig.controls.runners.uniformity import (
-    UniformityResult,
-    run_pseudorandom_control,
-    run_shuffled_event_control,
-    write_uniformity_verdict,
-)
-from gcpsig.controls.runners.xor_ablation import (
-    XorAblationResult,
-    run_xor_ablation,
-    write_xor_ablation_verdict,
-)
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Preserved verbatim so mypy and IDEs resolve these exactly as before; at runtime the
+    # names come from ``__getattr__`` below, which imports the submodule on first access.
+    from gcpsig.controls.runners._verdict import (
+        VERDICT_SCHEMA_VERSION,
+        VerdictPayload,
+        write_verdict,
+    )
+    from gcpsig.controls.runners.aggregator import (
+        KNOWN_CONTROL_IDS,
+        PREREGISTERED_DEFAULTS,
+        SEVERITY_BLOCKING,
+        SEVERITY_REFUSAL,
+        SEVERITY_WARNING,
+        LockInVerdict,
+        aggregate_verdicts,
+    )
+    from gcpsig.controls.runners.block_length import (
+        BlockLengthResult,
+        calibrate_block_length,
+    )
+    from gcpsig.controls.runners.phase4_anomaly_scan import (
+        Phase4AnomalyScanResult,
+        run_phase4_anomaly_scan,
+        write_phase4_anomaly_scan_verdict,
+    )
+    from gcpsig.controls.runners.phase4_enrichment_control import (
+        CONTROL_ID as PHASE4_ENRICHMENT_CONTROL_ID,
+    )
+    from gcpsig.controls.runners.phase4_enrichment_control import (
+        DiurnalityResult,
+        Phase4EnrichmentControlResult,
+        PositiveControlResult,
+        TypeIResult,
+        run_phase4_diurnality_diagnostic,
+        run_phase4_enrichment_control,
+        run_phase4_positive_control,
+        run_phase4_type_i_control,
+        write_phase4_enrichment_control_verdict,
+    )
+    from gcpsig.controls.runners.power_sweep import (
+        OUTCOME8_CONTROL_ID,
+        Outcome8ControlResult,
+        PowerSweepResult,
+        run_outcome8_control,
+        run_power_sweep,
+        write_outcome8_control_verdict,
+        write_power_sweep_verdict,
+    )
+    from gcpsig.controls.runners.uniformity import (
+        UniformityResult,
+        run_pseudorandom_control,
+        run_shuffled_event_control,
+        write_uniformity_verdict,
+    )
+    from gcpsig.controls.runners.xor_ablation import (
+        XorAblationResult,
+        run_xor_ablation,
+        write_xor_ablation_verdict,
+    )
+
+#: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
+#: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "BlockLengthResult": ("block_length", "BlockLengthResult"),
+    "DiurnalityResult": ("phase4_enrichment_control", "DiurnalityResult"),
+    "KNOWN_CONTROL_IDS": ("aggregator", "KNOWN_CONTROL_IDS"),
+    "LockInVerdict": ("aggregator", "LockInVerdict"),
+    "OUTCOME8_CONTROL_ID": ("power_sweep", "OUTCOME8_CONTROL_ID"),
+    "Outcome8ControlResult": ("power_sweep", "Outcome8ControlResult"),
+    "PHASE4_ENRICHMENT_CONTROL_ID": ("phase4_enrichment_control", "CONTROL_ID"),
+    "PREREGISTERED_DEFAULTS": ("aggregator", "PREREGISTERED_DEFAULTS"),
+    "Phase4AnomalyScanResult": ("phase4_anomaly_scan", "Phase4AnomalyScanResult"),
+    "Phase4EnrichmentControlResult": ("phase4_enrichment_control", "Phase4EnrichmentControlResult"),
+    "PositiveControlResult": ("phase4_enrichment_control", "PositiveControlResult"),
+    "PowerSweepResult": ("power_sweep", "PowerSweepResult"),
+    "SEVERITY_BLOCKING": ("aggregator", "SEVERITY_BLOCKING"),
+    "SEVERITY_REFUSAL": ("aggregator", "SEVERITY_REFUSAL"),
+    "SEVERITY_WARNING": ("aggregator", "SEVERITY_WARNING"),
+    "TypeIResult": ("phase4_enrichment_control", "TypeIResult"),
+    "UniformityResult": ("uniformity", "UniformityResult"),
+    "VERDICT_SCHEMA_VERSION": ("_verdict", "VERDICT_SCHEMA_VERSION"),
+    "VerdictPayload": ("_verdict", "VerdictPayload"),
+    "XorAblationResult": ("xor_ablation", "XorAblationResult"),
+    "aggregate_verdicts": ("aggregator", "aggregate_verdicts"),
+    "calibrate_block_length": ("block_length", "calibrate_block_length"),
+    "run_outcome8_control": ("power_sweep", "run_outcome8_control"),
+    "run_phase4_anomaly_scan": ("phase4_anomaly_scan", "run_phase4_anomaly_scan"),
+    "run_phase4_diurnality_diagnostic": (
+        "phase4_enrichment_control",
+        "run_phase4_diurnality_diagnostic",
+    ),
+    "run_phase4_enrichment_control": ("phase4_enrichment_control", "run_phase4_enrichment_control"),
+    "run_phase4_positive_control": ("phase4_enrichment_control", "run_phase4_positive_control"),
+    "run_phase4_type_i_control": ("phase4_enrichment_control", "run_phase4_type_i_control"),
+    "run_power_sweep": ("power_sweep", "run_power_sweep"),
+    "run_pseudorandom_control": ("uniformity", "run_pseudorandom_control"),
+    "run_shuffled_event_control": ("uniformity", "run_shuffled_event_control"),
+    "run_xor_ablation": ("xor_ablation", "run_xor_ablation"),
+    "write_outcome8_control_verdict": ("power_sweep", "write_outcome8_control_verdict"),
+    "write_phase4_anomaly_scan_verdict": (
+        "phase4_anomaly_scan",
+        "write_phase4_anomaly_scan_verdict",
+    ),
+    "write_phase4_enrichment_control_verdict": (
+        "phase4_enrichment_control",
+        "write_phase4_enrichment_control_verdict",
+    ),
+    "write_power_sweep_verdict": ("power_sweep", "write_power_sweep_verdict"),
+    "write_uniformity_verdict": ("uniformity", "write_uniformity_verdict"),
+    "write_verdict": ("_verdict", "write_verdict"),
+    "write_xor_ablation_verdict": ("xor_ablation", "write_xor_ablation_verdict"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a re-export on first access, then cache it in the module globals (PEP 562)."""
+    try:
+        module, attribute = _EXPORTS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    value = getattr(importlib.import_module(f".{module}", __name__), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Keep tab-completion and ``dir()`` working despite the lazy resolution."""
+    return sorted(__all__)
+
 
 __all__ = [
     "KNOWN_CONTROL_IDS",

@@ -47,21 +47,63 @@ References
 - ``docs/phase2_diagnostics.md`` (Phase 2 design notes).
 """
 
-from gcpsig.paths.signature import (
-    LOCKED_DEPTHS,
-    phi_scaled_signature,
-    signature_levels,
-    truncated_signature,
-    word_index,
-)
-from gcpsig.paths.transforms import (
-    cumulative_sum,
-    lead_lag,
-    network_average,
-    time_augment,
-    z_score,
-)
-from gcpsig.paths.window import Window, build_window
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    # Preserved verbatim so mypy and IDEs resolve these exactly as before; at runtime the
+    # names come from ``__getattr__`` below, which imports the submodule on first access.
+    from gcpsig.paths.signature import (
+        LOCKED_DEPTHS,
+        phi_scaled_signature,
+        signature_levels,
+        truncated_signature,
+        word_index,
+    )
+    from gcpsig.paths.transforms import (
+        cumulative_sum,
+        lead_lag,
+        network_average,
+        time_augment,
+        z_score,
+    )
+    from gcpsig.paths.window import Window, build_window
+
+#: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
+#: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "LOCKED_DEPTHS": ("signature", "LOCKED_DEPTHS"),
+    "Window": ("window", "Window"),
+    "build_window": ("window", "build_window"),
+    "cumulative_sum": ("transforms", "cumulative_sum"),
+    "lead_lag": ("transforms", "lead_lag"),
+    "network_average": ("transforms", "network_average"),
+    "phi_scaled_signature": ("signature", "phi_scaled_signature"),
+    "signature_levels": ("signature", "signature_levels"),
+    "time_augment": ("transforms", "time_augment"),
+    "truncated_signature": ("signature", "truncated_signature"),
+    "word_index": ("signature", "word_index"),
+    "z_score": ("transforms", "z_score"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve a re-export on first access, then cache it in the module globals (PEP 562)."""
+    try:
+        module, attribute = _EXPORTS[name]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from None
+    value = getattr(importlib.import_module(f".{module}", __name__), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Keep tab-completion and ``dir()`` working despite the lazy resolution."""
+    return sorted(__all__)
+
 
 __all__ = [
     "LOCKED_DEPTHS",
