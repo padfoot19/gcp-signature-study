@@ -125,11 +125,16 @@ doing it deliberately and once, across the pipeline, would close the gap.
 5. **Audit sizing claims in docstrings.** `novelty_io` asserted "~10⁷ articles, ~30 MB"
    against a real 5.8×10⁸ and 10.8 GB — a 58× error that licensed a design. That one was
    caught and corrected (`74a4ab3`); the others have not been checked.
-6. **The cluster environment is not the pinned environment.** It is a hand-built 19-package
-   venv missing declared dependencies (`pyyaml`, `tqdm` were both absent). Results computed
-   in an environment that does not match `pyproject.toml` weaken the reproducibility claim in
-   `CLAUDE.md`. Nothing has broken, because the pipeline modules do not import them — but the
-   discrepancy is unquantified.
+6. ~~**The cluster environment is not the pinned environment.**~~ **Closed 2026-08-03.**
+   Recorded at `docs/environments/cluster-atlas-gcpsig-env.md` rather than rebuilt — rebuilding
+   would have destroyed the provenance of a 66 h result. It is functionally complete: no module
+   under `src/gcpsig/study2/` imports any absent package, and five of the "missing" declared
+   deps (`rasterio`, `matplotlib`, `seaborn`, `tqdm`, `rich`) are imported nowhere in `src/` at
+   all — a `pyproject.toml` accuracy issue, still open. The real defect was **version drift**:
+   every equivalence here was verified on numpy 2.4.4 while the results were computed on 2.4.6.
+   Development is now aligned to the cluster, and the drift was *measured* — all three
+   `gkg_breadth` arms at two baseline windows give **6/6 identical digests** across the two
+   numpy versions, so nothing in this ledger moves because of it.
 
 ## References
 

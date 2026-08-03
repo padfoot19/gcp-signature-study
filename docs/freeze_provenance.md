@@ -1,6 +1,6 @@
 # Freeze provenance — what was fixed before the outcome data could be seen
 
-**Status: evidence record, assembled 2026-07-28; last reconciled 2026-08-01. Not a claim of
+**Status: evidence record, assembled 2026-07-28; last reconciled 2026-08-03. Not a claim of
 result.**
 
 Pre-registration answers the question *"could these choices have been tuned to the
@@ -219,8 +219,64 @@ routes above stay open and now look like the only ones.
 
 ---
 
+## 7. The optimization arc — what we saw, and when
+
+Between 2026-07-23 and 2026-08-03 the Study-2 pipeline was rewritten repeatedly for memory:
+nine representation changes, four OOM-killed cluster runs, and a 66-hour assembly that
+finally succeeded. A sceptic is entitled to ask the obvious question — **the code was changed
+over and over while runs were producing output; how do we know the changes were not steered
+by what the output showed?**
+
+The answer has two independent parts, and the second is the stronger.
+
+**There was nothing to steer toward.** The steering worry is that an intermediate *result*
+influenced a choice. Study 2's result is an association between GDELT salience and GCP RNG
+behaviour, and the RNG side has never been obtainable (§1, §2). Every number seen during this
+arc was on the salience side or was pure engineering telemetry:
+
+- salience distributions and ranges (e.g. `sal_gkg_breadth ∈ [0.011, 1.0]`), and per-series
+  defined / empty / missing bin counts;
+- the six-state absent-bin taxonomy's histogram;
+- peak RSS, wall-clock, µs-per-triple, articles-per-day, queue states.
+
+None of these is, or is a proxy for, the outcome. **No quantity linking salience to an RNG
+outcome has ever been computed, because the input to compute it does not exist.** A decision
+cannot be steered by a result nobody has seen.
+
+**And the changes provably could not move the numbers anyway.** This is the part that does
+not rely on describing our own conduct. Each change is recorded in
+`docs/optimization_ledger.md` with the *class* of claim it makes and the evidence that
+certifies it. A change that provably cannot alter output cannot have been steered toward an
+answer — that is a statement about mathematics, not about intentions.
+
+**With two disclosed exceptions**, both in that ledger and both material to this claim:
+
+1. `total_surge_sum`'s summation order changed, a genuine ≤1 ULP difference. It is defensible
+   in the direction that matters — the previous order was Python-hash-seed dependent and
+   therefore *not reproducible across processes* — but it is a numerical change, not an
+   equivalence, and the judgement that it needs no protocol amendment is flagged there for
+   re-examination.
+2. The name interner introduced a ~10⁻²¹ digest-collision risk that exact string comparison
+   did not carry.
+
+**And with one structural limit.** Most equivalences were verified at *fixture* scale and
+then run at 389,856 bins. The unoptimized code can never be re-run at full span — it does not
+fit, which is why it was optimized — so "the optimization did not change the full-span result"
+is, at present, **unfalsifiable**. The ledger names this and proposes the remedy (a mid-scale
+run where both implementations fit). Stated here because a reader assessing this file's
+central claim should not have to find it in an engineering log.
+
+The environment those results were computed in is recorded at
+`docs/environments/cluster-atlas-gcpsig-env.md`, including the one version drift found
+between it and the environment where the equivalences were verified — measured, and shown to
+change nothing.
+
+---
+
 ## References
 
+- `docs/optimization_ledger.md` — every performance change, its claim class, and its evidence.
+- `docs/environments/cluster-atlas-gcpsig-env.md` — the environment that produced the results.
 - `docs/proposal_study2.tex` — `sec:preregistration` (the fixed-in-advance list),
   `sec:data-gdelt` (the span bounded above by the archive's close on 3 April 2026).
 - `docs/phase1_diagnostics.md` — the dated 404 verification (2026-05-06).
