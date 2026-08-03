@@ -246,6 +246,14 @@ def main() -> int:
     )
     parser.add_argument("--source", default="main", help="branch to take content from")
     parser.add_argument(
+        "--no-closure",
+        action="store_true",
+        help="ship a READING surface: skip the import/collection/type closures. Use when the "
+        "closure is the whole codebase — gcpsig's package __init__ files re-export eagerly, so "
+        "any sweep submodule transitively pulls ~19k lines against an 8k review limit. The "
+        "branch will NOT import; say so in the brief or the reviewer reports it as a defect.",
+    )
+    parser.add_argument(
         "--exclude",
         action="append",
         default=[],
