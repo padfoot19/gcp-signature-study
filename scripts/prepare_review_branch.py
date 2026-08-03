@@ -285,12 +285,15 @@ def main() -> int:
             raise SystemExit(f"--exclude {drop} removed nothing; check the path")
         print(f"    excluded {drop} ({removed} file(s))")
 
-    print("[3/6] resolving the import + collection closure")
-    resolve_import_closure(args.imports, args.source)
-    tests = [p for p in args.path if p.startswith("tests")]
-    if tests:
-        resolve_collect_closure(tests, args.source)
-    resolve_typecheck_closure(args.source)
+    if args.no_closure:
+        print("[3/6] SKIPPING the closures — reading surface, will not import")
+    else:
+        print("[3/6] resolving the import + collection closure")
+        resolve_import_closure(args.imports, args.source)
+        tests = [p for p in args.path if p.startswith("tests")]
+        if tests:
+            resolve_collect_closure(tests, args.source)
+        resolve_typecheck_closure(args.source)
 
     git("add", "-A")
     files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
