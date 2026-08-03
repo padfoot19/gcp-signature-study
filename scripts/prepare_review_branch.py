@@ -102,6 +102,15 @@ def resolve_collect_closure(test_paths: list[str], source: str, limit: int = 12)
                 f"pytest collection fails for a non-import reason:\n{probe.stdout[-1500:]}"
             )
         restored.append(_restore_named_module(lines[0], source))
+        if len(restored) >= 6:
+            raise SystemExit(
+                f"collection closure pulled in {len(restored)} modules and is still going:\n  "
+                + "\n  ".join(restored)
+                + "\n\nThat is a signal, not an obstacle: a test on this surface reaches far "
+                "outside it, so including it would drag an unrelated subsystem into the diff "
+                "and blur the review. Drop it with --exclude and review it with the subsystem "
+                "it belongs to."
+            )
     raise SystemExit("collection closure did not converge; resolve by hand")
 
 
@@ -194,6 +203,12 @@ def main() -> int:
         help="module that must import on the branch (repeatable)",
     )
     parser.add_argument("--source", default="main", help="branch to take content from")
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        help="path to drop from the surface after copying (repeatable)",
+    )
     args = parser.parse_args()
 
     if git("status", "--porcelain", "--untracked-files=no").strip():
@@ -215,6 +230,10 @@ def main() -> int:
     # RUF002 errors for `x` and `sigma` in docstrings, ignored on main since 2026-05.
     config = [c for c in ("pyproject.toml", ".ruff.toml", "setup.cfg") if Path(c).exists()]
     git("checkout", args.source, "--", *args.path, *config)
+
+    for drop in args.exclude:
+        git("rm", "-rq", "--ignore-unmatch", drop, check=False)
+        print(f"    excluded {drop}")
 
     print("[3/6] resolving the import + collection closure")
     resolve_import_closure(args.imports, args.source)
