@@ -114,6 +114,34 @@ def resolve_collect_closure(test_paths: list[str], source: str, limit: int = 12)
     raise SystemExit("collection closure did not converge; resolve by hand")
 
 
+def resolve_typecheck_closure(source: str, limit: int = 12) -> list[str]:
+    """Close ``TYPE_CHECKING``-only imports, which a runtime probe cannot see.
+
+    ``paths/features.py`` imports ``Window`` under ``if TYPE_CHECKING``: Python never executes
+    it, so the runtime closure passes, and then mypy fails on a module that is not there. A
+    branch whose type-check is red for a reason that does not exist on ``main`` invites exactly
+    the wasted finding this script was written to prevent.
+    """
+    restored: list[str] = []
+    for _ in range(limit):
+        probe = subprocess.run(
+            [".venv/bin/python", "-m", "mypy", "src", "tests"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        missing = re.findall(
+            r"(?:Skipping analyzing|Cannot find implementation or library stub for module named)"
+            r'\s+"([\w.]+)"',
+            probe.stdout,
+        )
+        internal = [m for m in missing if m.startswith("gcpsig.")]
+        if not internal:
+            return restored
+        restored.append(_restore_named_module(f"No module named '{internal[0]}'", source))
+    raise SystemExit("type-check closure did not converge; resolve by hand")
+
+
 def resolve_import_closure(modules: list[str], source: str, limit: int = 12) -> list[str]:
     """Restore whatever the surface imports until it imports cleanly.
 
@@ -248,6 +276,7 @@ def main() -> int:
     tests = [p for p in args.path if p.startswith("tests")]
     if tests:
         resolve_collect_closure(tests, args.source)
+    resolve_typecheck_closure(args.source)
 
     git("add", "-A")
     files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
