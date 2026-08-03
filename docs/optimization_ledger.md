@@ -60,7 +60,7 @@ And the evidence *scale*, which matters more than it looks — see "The honest g
 | 9 | 2026-08-03 | **Loader peak reduction** — `del article_bins` once its int64 copy exists; walk the sort order in blocks instead of one `order.tolist()`. Full span **~210 → ~183 GB**, and **21.9 → 12.6 h**. | byte-identical | **All 7 `NoveltyInputs` digests identical on 5,897,163 real articles** (jobs 976712 / 976752, same 30-day span, only the loader differing). Plus parametrized over `_ORDER_BLOCK ∈ {1,2,3,7,10⁹}` vs the single-block reference; two mutations (short slice, wrong stride) each fail 4 of 5 cases. | **real-sub** | Block boundaries are where an off-by-one would corrupt CSR offsets **quietly** — arrays stay well-formed and the right length. Hence the parametrization. |
 | 10 | 2026-08-04 | **Lazy package re-exports** (`e404ddb`) — all 18 package `__init__.py` files resolve re-exports on first access (PEP 562 `__getattr__`) instead of importing every submodule at load. | byte-identical | **626 exported names across 18 packages resolve to the identical object** before and after (module+qualname, addresses stripped, set order normalised). Golden reference unchanged; full suite 1,722 passed. | full | Changes *when* a submodule is imported. Import-time side effects would move — there are none, and the 626-name check would catch a resolution change. |
 | 11 | 2026-08-04 | **`acquisition/span.py`** (`7fea6ee`) — `DEFAULT_START` / `DEFAULT_END` moved out of the acquisition *driver* into a dependency-free leaf, so `binning/grid.py` stops importing it. | byte-identical | `SPAN_START`, `SPAN_END`, `n_bins = 389,856`, `EXPECTED_N_BINS`, `BIN_SECONDS` all identical. Suite green. | full | `span.py` must stay a leaf: anything imported there is inherited by `binning.grid`, hence by nearly everything. |
-| 12 | 2026-08-04 | **`acquisition/streams.py`** (`7fea6ee`) — `Stream` / `SliceStatus` / `TERMINAL_STATUSES` moved out of `schemas.py` (whose bulk is pyarrow schema construction). | byte-identical | Enum members and values identical, and `Stream` is the **same object** via `schemas`, `streams` and `bin_manifest` — a duplicated enum would make `isinstance` silently diverge. | full | Kept on design merit; **it did not deliver the closure win it was built for** — see below. |
+| 12 | 2026-08-04 | ~~**`acquisition/streams.py`**~~ (`7fea6ee`, **REVERTED `83fbb88`**) — `Stream` / `SliceStatus` moved out of `schemas.py`. | n/a — backed out | — | — | Predicted −294 lines of closure; delivered **+34**. Reverted rather than kept: a change that does not do what it was built for should come out, not be worked around. |
 
 ---
 
@@ -79,7 +79,7 @@ byte-identity evidence regardless of why a change was made.
 Study 2 sweep review closure from **16,973 → 3,907 lines**, which is what made that review
 surface importable rather than read-only.
 
-**Row 12 did not pay, and the record should say so.** I predicted the enum extraction would
+**Row 12 did not pay, and was reverted (`83fbb88`).** I predicted the enum extraction would
 save ~294 lines of closure. It cost **34** (3,873 → 3,907): `streams.py` adds a module while
 `schemas.py` still arrives by a route I had not traced — `sweep.universe → l2.schema →
 binning.bin_manifest → acquisition.cache → acquisition.schemas`. I checked which modules
@@ -88,10 +88,17 @@ behind the 496 GB loader estimate (row 9's entry) and the "runtime will be uncha
 prediction: **check the transitive consequence, not the direct one.**
 
 Breaking the next layer needs `ManifestRow` extracted too (12 importers), which would reveal
-whatever `cache.py` pulls after that. That is the one-more-layer trap; it was stopped here,
-and the Study 2 review surface was fitted under its limit by excluding `sweep/roster.py` and
-`sweep/analytic.py` instead — which leaves those two **unreviewed**, a real coverage gap
-rather than a formality.
+whatever `cache.py` pulls after that. That is the one-more-layer trap, and it was stopped here.
+
+**It was first kept anyway, on "design merit", and that was the wrong call.** The Study 2
+review surface then came to 8,004 changed lines against an 8,000 limit, and the reflex was to
+trim *elsewhere* to make room — which would have cost coverage of another module to
+accommodate one that bought nothing. Backing row 12 out fixed both problems at once. The rule
+worth keeping: **a change that does not deliver what it was built for comes out; it does not
+get worked around.**
+
+The surface is still fitted by excluding `sweep/roster.py` and `sweep/analytic.py`, which
+leaves those two **unreviewed** — a real coverage gap rather than a formality.
 
 ## Row 2 in full — the one deliberate numerical change
 
