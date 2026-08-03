@@ -1,7 +1,7 @@
 """Shared MMD + permutation harness.
 
 Statistic-agnostic infrastructure for the pre-registered MMD-style
-two-sample tests. Phase 3 (Tests A, B, D, E), Phase 5 (matrix-level
+two-sample tests. Phase 3 (Tests A, B, D), Phase 5 (matrix-level
 MMD) and the Phase 6 controls all consume this module; nothing in
 here knows about signatures, paths, or events.
 

@@ -1114,10 +1114,22 @@ hierarchy, code conventions, do-not list, recipes) and `README.md`.
 to §7.1, §7.2 or §7.4.
 
 **Why.** §7.2 (as rewritten 2026-07-08) maps every cell of the (A, B, C, D) space to exactly one
-of five combined verdicts, **Fragile signal** among them — it occupies 32 of the 128 cells,
+of five combined verdicts, **Fragile signal** among them — it occupies 23 of the 128 cells,
 every cell in which a rejection exists and Test D returned *fragile*. §7.3 then enumerates the
 replication rule for **strong rejection**, **suggestive confirmation**, **suggestive null** and
 **inconclusive**, and is **silent on fragile signal**. The gap was found on 2026-07-29 while
+**Erratum, 2026-08-03.** This entry, §7.3 and the `final_verdict` docstring first put the
+fragile-signal count at **32**; the correct figure is **23** and all three now say so. The
+§7.2 table's own rows give 7 + 5 + 4 + 7 = 23, an exhaustive enumeration of
+`combined_verdict` over the 4×4×4×2 space gives `{strong 7, suggestive_confirmation 16,
+fragile 23, suggestive_null 8, inconclusive 74} = 128`, and `test_combination.py` already
+asserted the per-row counts that sum to 23. 32 is the §7.2 table's A-zone marginal — each
+A-zone contributes 32 of the 128 cells — so the wrong figure was a neighbouring number from
+the same table. **The amendment's rule is unaffected**: it was and remains "fragile signal
+stands; the replication set is reported alongside and cannot upgrade it", and the
+implementation matched it throughout. Only the arithmetic in the justification was wrong.
+Found by external review, 2026-08-03.
+
 implementing §7.2/§7.3 (`gcpsig.supervised.combination`): the implementation could construct a
 main verdict for which the pre-registration specified no replication disposition, and rather
 than choose a default silently it raises. Left unamended, the rule would have to be decided

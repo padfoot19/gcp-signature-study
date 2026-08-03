@@ -41,6 +41,13 @@ from pathlib import Path
 #: fails in ways that look like defects. This is the ``commitment_registry.yaml`` lesson.
 _DATA_REF = re.compile(r"""["'`]((?:docs|configs|tests/fixtures)/[\w./-]+\.\w+)["'`]""")
 
+#: Markdown cites its companions in backticks or bare, without quotes. A doc that asserts
+#: something about a file not on the branch is how the 2026-08-03 Study 1 review spent a
+#: finding: amendments.md claims edits "are in CLAUDE.md and README.md", neither of which was
+#: on the surface, so the reviewer correctly reported a claim that is false on the branch and
+#: true on main.
+_DOC_REF = re.compile(r"`?\b((?:CLAUDE|README)\.md|(?:docs|configs)/[\w./-]+\.\w+)`?")
+
 #: A path on a line matching this is being *read*, not merely cited — the distinction between
 #: a module that breaks on the branch and a docstring whose citation dangles.
 _READ_CALL = re.compile(r"\b(Path|open|read_text|read_bytes|load|read_table|loadtxt)\s*\(")
@@ -178,6 +185,12 @@ def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
     with ``commitments.py`` and ``docs/commitment_registry.yaml``: the giveaway is a read-like
     call on the line, ``Path("docs/…")``, not the docstring mentions of the same path.
 
+    Markdown is scanned too, and everything it cites is advisory: a document that asserts
+    something about a file absent from the branch reads as false to a reviewer who checks.
+    That is how the Study 1 review spent a finding on ``amendments.md`` claiming edits "are in
+    ``CLAUDE.md`` and ``README.md``" — true on ``main``, unverifiable on a branch carrying
+    neither.
+
     **Advisory** — a docstring or comment *cites* the file. Nothing breaks, but a reviewer who
     follows the citation to check a claim finds nothing there, which is how the stale-ledger
     problem wasted effort on the first branch. Worth knowing, not worth blocking: pulling in
@@ -187,10 +200,11 @@ def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
     advisory: list[str] = []
     for name in files:
         path = Path(name)
-        if not path.is_file() or path.suffix != ".py":
+        if not path.is_file() or path.suffix not in (".py", ".md"):
             continue
+        pattern = _DATA_REF if path.suffix == ".py" else _DOC_REF
         for i, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
-            for ref in _DATA_REF.findall(line):
+            for ref in pattern.findall(line):
                 if ref in files or Path(ref).exists():
                     continue
                 if _READ_CALL.search(line):

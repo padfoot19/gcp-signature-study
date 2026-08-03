@@ -195,8 +195,10 @@ def final_verdict(main: Verdict, replication: Verdict) -> tuple[Verdict, FinalSt
 
     - A **fragile signal** stands as fragile; the replication set is reported alongside and
       cannot upgrade it. Added by the 2026-07-29 amendment, which closed a real gap: §7.2
-      produces this verdict in 32 of its 128 cells and §7.3 had enumerated only the other
-      four. The rule reports rather than reclassifies because **Test-D fragility is a
+      produces this verdict in 23 of its 128 cells and §7.3 had enumerated only the other
+      four. (The amendment first said 32; corrected 2026-08-03 — the 128-cell enumeration
+      in ``test_combination.py`` gives 23, and 32 is the A-zone marginal from the §7.2
+      table. The rule is unaffected; only its stated motivation was miscounted.) The rule reports rather than reclassifies because **Test-D fragility is a
       property of the main analysis's window-robustness**, which a second dataset does not
       bear on.
     """

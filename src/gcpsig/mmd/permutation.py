@@ -17,8 +17,11 @@ null in the family of exchangeable distributions.
 The harness is deliberately statistic-agnostic: callers pass any
 ``(X, Y) -> float`` callable as ``statistic_func``, so this same
 permutation engine drives Test A (linear or RBF MMD), Test B
-(per-level MMD), Test E (Test A on event subsets), the Phase 6
-controls, and any future statistic that fits the same shape.
+(per-level MMD), the Phase 6 controls, and any future statistic that
+fits the same shape. (Test E was listed here until 2026-08-03; it was
+removed from the protocol by the 2026-06-01 amendment — see
+``pre_registration.md`` §6.5 — and the harness never referenced it in
+code, only in this docstring.)
 
 References
 ----------

@@ -12,7 +12,7 @@ Provides the two kernels used by the pre-registered MMD test
 The functions are sample-shape-agnostic: a "sample" is a row of a
 2-D ``float64`` array of shape ``(n, d)``. Nothing here knows about
 signatures, paths, or events — that decoupling is what lets the
-same harness drive Phase 3 (Tests A, B, D, E), the Phase 6 controls,
+same harness drive Phase 3 (Tests A, B, D), the Phase 6 controls,
 and the Phase 5 matrix-level MMD without circular imports.
 
 References
