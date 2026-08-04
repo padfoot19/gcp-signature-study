@@ -177,6 +177,37 @@ def resolve_import_closure(modules: list[str], source: str, limit: int = 30) -> 
     raise SystemExit("import closure did not converge; resolve by hand")
 
 
+def restore_pins_unstaged(source: str, base: str) -> list[str]:
+    """Put the environment pins back in the working tree *without* staging them.
+
+    A review branch is based at a commit that predates ``uv.lock``, so checking the branch
+    out **deletes** it. A plain ``uv run`` then finds no lockfile, silently re-resolves the
+    entire dependency graph, and writes a new one over the developer's. That is not
+    hypothetical: the 2026-08-04 families branch was gated against numpy 2.5.1 / pyarrow
+    25.0.0 instead of the pinned 2.4.4 / 24.0.0 (122 changed lock lines, 161 -> 167
+    packages), which produced an ``unused-ignore`` mypy failure that does not exist on
+    ``main`` — and it was written into the reviewer's brief as fact before being caught.
+
+    Same failure class as bringing ``pyproject.toml`` forward above, one level down:
+    without the config the branch lints under the *base's rules*; without the lock it runs
+    under a *different environment*. The difference is that the lock must not be staged —
+    ``uv.lock`` is 2,900 lines against an 8,000-line review limit, and no one reviews it.
+
+    Restoring it unstaged also makes the residue loud rather than silent: git refuses to
+    switch away while an untracked file would be overwritten, so the branch cannot be left
+    behind quietly. Delete it before switching back.
+    """
+    restored: list[str] = []
+    for lock in ("uv.lock", "poetry.lock", "requirements.txt"):
+        tracked_now = git("ls-tree", "--name-only", source, "--", lock)
+        at_base = git("ls-tree", "--name-only", base, "--", lock)
+        if tracked_now and not at_base:
+            git("checkout", source, "--", lock)
+            git("reset", "-q", base, "--", lock)  # drop from the index; leave the bytes
+            restored.append(lock)
+    return restored
+
+
 def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
     """Split references to absent files into ``(blocking, advisory)``.
 
@@ -314,6 +345,9 @@ def main() -> int:
     git("add", "-A")
     files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
 
+    # After `add -A`, or the pins would be staged into the reviewed diff.
+    pins = restore_pins_unstaged(args.source, args.base)
+
     print("[4/6] checking the surface is a faithful subset of", args.source)
     drifted = git("diff", "--name-only", args.source, "--", *files).splitlines()
     problems: list[str] = [f"differs from {args.source}: {f}" for f in drifted if f]
@@ -340,6 +374,11 @@ def main() -> int:
     print("\n[6/6] surface")
     print(git("diff", "--cached", "--stat", args.base))
     print(f"\n  branch {args.name} is staged at base {args.base}: {len(files)} files.")
+    if pins:
+        print(f"\n  Restored unstaged (NOT in the diff): {', '.join(pins)}.")
+        print("  Run the gates with `uv run --no-sync` so uv cannot re-resolve; a plain")
+        print("  `uv run` here rewrites your lockfile and gates the branch against an")
+        print("  environment main was never verified under. Delete before switching back.")
     print("  Next: run the gates, then commit with a hand-written brief for the reviewer.")
     return 0
 
