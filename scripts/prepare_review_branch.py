@@ -223,6 +223,49 @@ def restore_pins_unstaged(source: str, base: str) -> list[str]:
     return restored
 
 
+def reconcile_stale(source: str, requested: list[str]) -> tuple[list[str], list[str]]:
+    """Make every file on the branch match ``source``, or be absent.
+
+    **The gap this closes, and what it cost.** The faithful-subset check below compares only
+    the files in the *diff*. A file that exists at the base and was never brought forward is
+    invisible to it — so it ships at its scaffold state while the check reports "OK". On the
+    2026-08-03 base that is **13 files**, and it produced both outcomes of the first external
+    review of the anomaly surface:
+
+    * The reviewer reported a compute-model contradiction across ``CLAUDE.md``, ``README.md``
+      and ``docs/amendments.md``. All three were correct on ``main`` and stale on the branch;
+      the finding was true of the branch and false of the codebase. One finding wasted.
+    * ``src/gcpsig/acquisition/__init__.py`` shipped **empty** (0 lines against 129 on main).
+      That file is the lazy PEP 562 package that re-exports the event registry — the exact
+      circumvention route the brief named as the review's first priority. With it empty, the
+      blinding guard could not be attacked through a package re-export at all, so the most
+      important question on the surface was unfalsifiable rather than answered.
+
+    Staleness is strictly worse than absence: an absent file is an honest subset, a stale one
+    is a variant that reads as current. So each divergent file is either brought forward or
+    deleted, and both lists are printed — never silently left as-is.
+
+    The split is by consequence, not by taste. **Code and config are forwarded**: a stale
+    module breaks imports or, worse, hides a mechanism the review is meant to probe. **Docs
+    under ``docs/`` are dropped** unless explicitly requested: they are the ones that invited
+    a false finding, they are large (``amendments.md`` alone is 1,294 lines), and a reviewer
+    who cannot see a document cannot be misled by an old one.
+    """
+    divergent = [f for f in git("diff", "--name-only", "--diff-filter=M", source).splitlines() if f]
+    forwarded: list[str] = []
+    dropped: list[str] = []
+    for path in divergent:
+        if any(path == r or path.startswith(f"{r.rstrip('/')}/") for r in requested):
+            continue  # explicitly asked for; the checkout above already made it current
+        if path.startswith("docs/"):
+            git("rm", "-qf", "--ignore-unmatch", path)
+            dropped.append(path)
+        else:
+            git("checkout", source, "--", path)
+            forwarded.append(path)
+    return forwarded, dropped
+
+
 def check_data_refs(files: list[str], *, source: str) -> tuple[list[str], list[str]]:
     """Split references to absent files into ``(blocking, advisory)``.
 
@@ -360,6 +403,15 @@ def main() -> int:
         if removed <= 0:
             raise SystemExit(f"--exclude {drop} removed nothing; check the path")
         print(f"    excluded {drop} ({removed} file(s))")
+
+    # Before the closure, so it resolves against current code rather than scaffold stubs.
+    forwarded, dropped = reconcile_stale(args.source, args.path)
+    if forwarded or dropped:
+        print(f"[2b/6] reconciling {len(forwarded) + len(dropped)} file(s) stale at the base")
+        for f in forwarded:
+            print(f"    forwarded (was at base state): {f}")
+        for f in dropped:
+            print(f"    dropped (stale doc, not requested): {f}")
 
     if args.no_closure:
         print("[3/6] SKIPPING the closures — reading surface, will not import")
