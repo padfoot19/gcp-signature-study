@@ -141,11 +141,22 @@ def resolve_typecheck_closure(source: str, limit: int = 12) -> list[str]:
             text=True,
             check=False,
         )
+        text = probe.stdout + probe.stderr
         missing = re.findall(
             r"(?:Skipping analyzing|Cannot find implementation or library stub for module named)"
             r'\s+"([\w.]+)"',
-            probe.stdout + probe.stderr,
+            text,
         )
+        # `from pkg import submodule` against a PEP 562 lazy package reports as a missing
+        # ATTRIBUTE, not a missing module — mypy cannot see through `__getattr__`. Since the
+        # lazy-init refactor made that import form ubiquitous, this is now the common shape
+        # of an unclosed type-check closure: `binning/bin_manifest.py` importing
+        # `from ...binning import grid` produced exactly it.
+        missing += [
+            f"{pkg}.{attr}"
+            for pkg, attr in re.findall(r'Module "([\w.]+)" has no attribute "(\w+)"', text)
+            if pkg.startswith("gcpsig.")
+        ]
         internal = [m for m in missing if m.startswith("gcpsig.")]
         if not internal:
             return restored
