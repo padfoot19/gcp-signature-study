@@ -1,0 +1,130 @@
+# The gates CLAUDE.md says run in CI — which, until 2026-08-04, nothing ran.
+#
+# Two defects reached `main` in the week before this file existed, both of the kind a
+# gate catches for free and a person does not:
+#
+#   * `scripts/make_init_lazy.py` failed `ruff format --check` and D401 from the commit
+#     that added it (e404ddb) until it was noticed by accident days later.
+#   * The pinned environment silently diverged: `uv.lock` said numpy 2.4.4 / pandas
+#     3.0.2 while the cluster computing every reported result ran 2.4.6 / 3.0.3, and
+#     `docs/environments/cluster-atlas-gcpsig-env.md` asserted the two agreed.
+#
+# `uv sync --locked` below is the gate for the second: it fails if `uv.lock` is stale
+# with respect to `pyproject.toml` rather than quietly re-resolving, which is exactly
+# what a bare `uv sync`/`uv run` does.
+#
+# NOT run on `review/**`. Those branches are deliberately partial subsets of `main`
+# assembled by `scripts/prepare_review_branch.py`; most of the tree is absent by design
+# and a red X on them would mean nothing.
+
+name: gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches-ignore: ["review/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Development and cluster both run 3.11 (see docs/environments/). The lock resolves
+  # numpy 2.4.6 / pandas 3.0.3 on >= 3.11 and the 2.2.x / 2.3.x line on 3.10.
+  UV_PYTHON: "3.11"
+
+jobs:
+  gates:
+    name: gates (python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # --locked: fail on a stale lock instead of re-resolving it. This is the step
+      # that would have caught the numpy/pandas divergence.
+      - name: Install the pinned environment
+        run: uv sync --locked --extra dev
+
+      # Put the resolved environment in the run log, so every CI result carries the
+      # versions it was produced under — the same discipline docs/environments/ applies
+      # to the cluster, which exists because "not supposed to change" is not evidence.
+      - name: Record the environment
+        run: |
+          uv run --no-sync python -c "
+          import sys, importlib
+          print('python', sys.version.split()[0])
+          for pkg in ('numpy', 'scipy', 'pyarrow', 'pandas', 'iisignature', 'sklearn'):
+              try:
+                  print(pkg, importlib.import_module(pkg).__version__)
+              except Exception as exc:
+                  print(pkg, 'UNAVAILABLE', exc)
+          "
+
+      - name: ruff format
+        run: uv run --no-sync ruff format --check .
+
+      - name: ruff check
+        run: uv run --no-sync ruff check .
+
+      - name: mypy --strict
+        run: uv run --no-sync mypy src tests
+
+      # The integrity gates, run by name as well as inside the suite below. They are
+      # the ones whose failure invalidates an analysis rather than breaking a feature,
+      # so they should be legible in the run log without expanding the full suite.
+      - name: commitment registry
+        run: uv run --no-sync pytest tests/audit/test_commitment_registry.py -q
+
+      - name: blinding and anchor quarantine
+        run: uv run --no-sync pytest -m "blinding or quarantine" -q
+
+      # `not network` keeps CI hermetic: the one live-archive test targets an endpoint
+      # that has returned 404 since 2026-05-06 and is xfail(strict=False), so it can
+      # only add latency and flakiness here. Everything else runs, slow tests included.
+      - name: full test suite
+        run: uv run --no-sync pytest -q -m "not network"
+
+  # pyproject declares `requires-python = ">=3.10,<3.13"`. Nothing has ever verified the
+  # floor, and on 3.10 the lock resolves a different numeric stack (numpy 2.2.x, pandas
+  # 2.3.x, scipy 1.15.x). Non-blocking on purpose: this reports whether the declared
+  # range is real, and a failure here is a fact about the claim, not a broken build.
+  # If it fails, the honest fixes are to raise the floor to 3.11 or to fix 3.10 — not
+  # to delete this job.
+  python-floor:
+    name: declared floor (python 3.10, advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    env:
+      UV_PYTHON: "3.10"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install the pinned environment
+        run: uv sync --locked --extra dev
+
+      - name: Record the environment
+        run: |
+          uv run --no-sync python -c "
+          import sys, importlib
+          print('python', sys.version.split()[0])
+          for pkg in ('numpy', 'scipy', 'pyarrow', 'pandas'):
+              print(pkg, importlib.import_module(pkg).__version__)
+          "
+
+      - name: full test suite
+        run: uv run --no-sync pytest -q -m "not network"

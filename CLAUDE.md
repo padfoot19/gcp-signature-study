@@ -84,7 +84,7 @@ Optional — install only if extending to a supplementary analysis later:
 - **Time-reversal:** signatures of reversed paths satisfy a known sign / permutation relation. Tested on synthetic.
 - **Shuffle product identity:** S^I(X) · S^J(X) = Σ_{K ∈ I ⧢ J} S^K(X). Tested as an algebraic invariant.
 
-If pySigLib is installed, an optional cross-library check runs in CI; iisignature is treated as the reference if they disagree.
+**No cross-library check currently exists** — pySigLib's extras are commented out in `pyproject.toml` and no comparison test has been written, so the four identities above are the whole of the validation. If such a check is added, iisignature is the reference where they disagree. (Corrected 2026-08-04: this line previously said the check "runs in CI", which was never true.)
 
 ## Code conventions
 

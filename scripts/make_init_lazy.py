@@ -101,9 +101,7 @@ def _rewrite(path: Path) -> str:
         ):
             value = node.value
             if isinstance(value, ast.List):
-                all_entries = [
-                    e.value for e in value.elts if isinstance(e, ast.Constant)
-                ]
+                all_entries = [e.value for e in value.elts if isinstance(e, ast.Constant)]
 
     if not exports:
         raise SystemExit(f"{path}: no package-internal re-exports found; nothing to do")
@@ -131,12 +129,14 @@ def _verify(package: str, before: dict[str, str]) -> None:
         raise SystemExit(f"{package}: __all__ changed: {set(before) ^ set(after)}")
     drifted = {k for k in before if before[k] != after[k]}
     if drifted:
-        raise SystemExit(f"{package}: {len(drifted)} name(s) resolve differently: {sorted(drifted)}")
+        raise SystemExit(
+            f"{package}: {len(drifted)} name(s) resolve differently: {sorted(drifted)}"
+        )
     print(f"  {package}: {len(after)} exports resolve identically")
 
 
 def _identity(obj: object) -> str:
-    """A stable description of what a name resolves to (module + qualname, else repr)."""
+    """Describe what a name resolves to, stably (module + qualname, else repr)."""
     mod = getattr(obj, "__module__", None)
     qual = getattr(obj, "__qualname__", None)
     return f"{mod}.{qual}" if mod and qual else f"{type(obj).__name__}:{obj!r}"
@@ -153,7 +153,9 @@ def main() -> int:
         for package in args.targets:
             probe = subprocess.run(
                 [sys.executable, "-c", _SNAPSHOT % package],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             if probe.returncode != 0:
                 raise SystemExit(f"{package}: snapshot failed\n{probe.stderr}")
