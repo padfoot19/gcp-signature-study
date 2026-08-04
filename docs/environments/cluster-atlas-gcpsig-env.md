@@ -122,3 +122,57 @@ When re-recording, check the pins in `pyproject.toml` `[tool.uv]` and in the con
 in `scripts/hpc/README.md` at the same time. A number in this file that no longer matches
 those two places is the failure this section exists to prevent — the drift is silent, and
 the only thing that catches it is looking.
+
+---
+
+## 2026-08-04 — a human_impact divergence on CI, unexplained
+
+The first CI run this repository ever had reported two L2 digests differing from the golden
+reference — `sal_human_impact_max` and `sal_human_impact_p95` — with the other 47 fields and
+all 10 corpus digests matching. Recorded here because it is an environment-reproducibility
+question about a computed quantity, which is what this file is for, and because it is **not
+resolved**.
+
+### What was ruled out, and how
+
+| candidate | verdict | evidence |
+|---|---|---|
+| package versions | **excluded** | the workflow's environment-record step shows CI run 1 *and* run 2 on python 3.11.15, numpy 2.4.6, scipy 1.17.1, pyarrow 24.0.0, pandas 3.0.3, iisignature 0.24, sklearn 1.8.0 — byte-identical to development |
+| the corpus | **excluded** | all 10 corpus digests matched; 47 of 49 L2 fields matched |
+| golden stale w.r.t. the numpy bump | **excluded** | the golden *was* generated pre-bump (`76d0ca8` predates `dd988cb`), but run 2 and the local suite both pass against it under 2.4.6 — so the bump does not move human_impact |
+| AVX2 / FMA3 dispatch | **excluded** | `NPY_DISABLE_CPU_FEATURES="AVX2 FMA3"` changes no digest locally |
+| `PYTHONHASHSEED` (set iteration in the dedup) | **excluded** | identical digests at seeds 0, 1, 42, 12345 |
+| AVX-512 SIMD `log1p` (the leading hypothesis) | **not supported** | the CI runner reported `AVX-512 ABSENT`, the same dispatch set as dev and cluster, and every probe layer came back byte-identical on all three |
+
+### Where it stands
+
+**One anomalous observation against roughly ten concordant ones** — the development machine
+(full suite, digest probes with and without AVX2, four hash seeds), the cluster (four runs),
+and CI run 2. An earlier note in this session called it "intermittently non-reproducible";
+that overstated a single divergence, and is corrected here.
+
+The cluster is **deterministic**: three consecutive runs of the same computation give
+identical digests (`bb4273c84b4f3e9a` / `4268c2cbf0ab2ed1` on the post-2026-08-04 corpus).
+
+Remaining candidates, which the evidence cannot separate: a rare genuine non-determinism, or
+a transient fault on that one Azure runner. `scripts/diagnostics/float_reproducibility_probe.py`
+is committed and runs on every CI job — non-fatal, before the lint gates — so the next
+divergent run captures its own environment instead of being reconstructed afterwards. Each
+push is another sample.
+
+### Consequence for the L2 regeneration (jobs 977075 / 977076)
+
+Both the 2026-08-02 artifact and the regenerated one are computed **on the cluster under
+numpy 2.4.6**, and the cluster is deterministic across runs. So `sal_human_impact_max` and
+`sal_human_impact_p95` should come out byte-identical between them.
+
+That makes them an **unplanned control**: the regeneration's expected signature is the three
+`gkg_breadth` arms identical, the six anniversary-affected series changed, and everything
+else identical. If the human_impact pair moves, that is evidence on this question at **full
+scale on real data** — far stronger than the 130-day synthetic corpus the golden gate uses,
+and not something that could be arranged deliberately at reasonable cost.
+
+**What this does not establish.** That the computation is reproducible in general. It says
+the two environments that matter — development and the cluster — agree with each other and
+with themselves, and that one run on a third environment did not. A sceptic is entitled to
+note that we cannot currently explain why.
