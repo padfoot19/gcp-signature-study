@@ -120,7 +120,7 @@ def require_prereg_permutations(
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PermutationResult:
     """Result bundle from :func:`permutation_test`.
 

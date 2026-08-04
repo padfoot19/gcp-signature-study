@@ -98,7 +98,7 @@ TestEInterpretation = Literal[
 ]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class TestEEventInput:
     """One event input to Test E.
 

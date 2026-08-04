@@ -90,7 +90,7 @@ METRIC_NAMES: Final[tuple[str, str, str]] = (
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class ArtefactWindow:
     """Per-window archive-integrity inputs for §6.9.4.
 

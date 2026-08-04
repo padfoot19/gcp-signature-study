@@ -62,7 +62,7 @@ from gcpsig.paths.signature import signature_levels, truncated_signature
 PHASE5_DEPTH: Final[int] = 5
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class KernelMatrices:
     """The Phase-5 kernel matrix and its per-level components for one window.
 

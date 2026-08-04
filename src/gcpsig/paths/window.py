@@ -38,9 +38,19 @@ from gcpsig.paths.transforms import (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Window:
     """A windowed slice of cleaned trial sums.
+
+    ``eq=False`` because NumPy-array equality returns an array, which is incompatible
+    with the dataclass-generated ``__eq__`` — the same reason the four sibling
+    array-carrying dataclasses set it (``anomaly/variance_norm.py``, ``anomaly/scan.py``
+    ×2, ``anomaly/score.py``). ``Window`` was the sole omission until 2026-08-04: the
+    generated ``__eq__`` raised ``ValueError`` on ambiguous array truth and ``__hash__``
+    raised ``TypeError``, so ``w1 == w2``, ``hash(w)`` and ``w in windows`` all failed.
+    Latent — nothing compared or hashed a ``Window`` — but ``supervised/test_d.py``
+    already builds perturbed copies via ``with_start_offset``, so the comparison was one
+    ``assert`` away.
 
     Attributes
     ----------

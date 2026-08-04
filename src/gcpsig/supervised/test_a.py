@@ -69,7 +69,7 @@ LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 36
 KernelName = Literal["linear", "rbf"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class TestAResult:
     """Result bundle from :func:`run_test_a`.
 

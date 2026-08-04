@@ -89,7 +89,7 @@ CARRIER_EGG: Final[int] = 0
 CONTROL_PERMUTATIONS: Final[int] = 50
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class InjectedArchive:
     """Synthetic event/baseline windows with a known injection layout."""
 

@@ -67,7 +67,7 @@ from gcpsig.paths.signature import LOCKED_DEPTHS, signature_levels
 LOCKED_WINDOW_SIZES_SECONDS: Final[frozenset[int]] = frozenset({60, 300, 900, 3600})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class TestBResult:
     """Result bundle from :func:`run_test_b`.
 

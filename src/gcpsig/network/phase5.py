@@ -87,7 +87,7 @@ SUMMARY_NAMES: Final[tuple[str, str, str]] = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class _WindowSummary:
     """Per-window products feeding the event-vs-baseline contrast."""
 

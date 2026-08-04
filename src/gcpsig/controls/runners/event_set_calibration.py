@@ -174,7 +174,7 @@ _N_CHANNELS: Final[int] = 4
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class LevelPermResult:
     """Per-level linear-MMD² observed values and permutation draws.
 

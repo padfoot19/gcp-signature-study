@@ -50,7 +50,7 @@ _FILENAME_RE: Final[re.Pattern[str]] = re.compile(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class RawDayData:
     """Structured representation of one parsed GCP daily file.
 
