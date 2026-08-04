@@ -94,6 +94,45 @@ jobs:
       - name: full test suite
         run: uv run --no-sync pytest -q -m "not network"
 
+  # The check CLAUDE.md's "Library hierarchy" promises: pySigLib as an optional cross-check
+  # on iisignature, iisignature the reference where they disagree. Its own job because the
+  # extra pulls torch and the CUDA runtime (+27 packages) that the gates above must not
+  # install — the locked protocol's environment stays free of them.
+  #
+  # This is a *secondary* guard. iisignature is validated by mathematical identities
+  # (Chen, shuffle, time-reversal, Brownian), because two libraries can share a misreading
+  # of a convention and agreement would then confirm nothing. What it does cover is the
+  # hazard no single-library test can: Study 1 computes d=4, L=5 signatures on CPU via
+  # iisignature and Study 2 computes the same frozen configuration on GPU via pySigLib, so
+  # a word-ordering or level-0 disagreement would split the two studies silently.
+  cross-library:
+    name: cross-library check (pySigLib vs iisignature)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install with the cross-library extra
+        run: uv sync --locked --extra dev --extra crosslib
+
+      - name: Record both backends
+        run: |
+          uv run --no-sync python -c "
+          import iisignature, pysiglib
+          print('iisignature', iisignature.__version__)
+          print('pysiglib', pysiglib.__version__)
+          print('pysiglib CUDA build:', pysiglib.BUILT_WITH_CUDA)
+          "
+
+      # Not `-m` selected: the module skips itself via importorskip when pySigLib is
+      # absent, so naming the file is what makes "it actually ran here" visible in the log.
+      - name: cross-library signature agreement
+        run: uv run --no-sync pytest tests/paths/test_cross_library.py -q
+
   # pyproject declares `requires-python = ">=3.10,<3.13"`. Nothing has ever verified the
   # floor, and on 3.10 the lock resolves a different numeric stack (numpy 2.2.x, pandas
   # 2.3.x, scipy 1.15.x). Non-blocking on purpose: this reports whether the declared

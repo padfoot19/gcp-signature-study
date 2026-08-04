@@ -144,6 +144,23 @@ dev = [
     "pypdf >= 4.0"
 ]
 
+# Cross-library validation — pySigLib as an optional check on iisignature's output.
+#
+# Rationale (CLAUDE.md requires one for any new dependency). Study 1 computes signatures
+# on the CPU via iisignature; Study 2 computes the *same frozen configuration*
+# (d = 4, L = 5, dim = 1364) on the GPU via pySigLib. If the two libraries order words
+# differently, or disagree on whether the level-0 scalar is present, the two studies
+# silently compute different feature vectors from one specification — a convention
+# mismatch that no single-library identity test (Chen, shuffle, time-reversal) can see.
+# `tests/paths/test_cross_library.py` is that check; iisignature remains the reference.
+#
+# Isolated on purpose: pySigLib pulls torch and the CUDA runtime (+27 packages in the
+# lock). `uv sync --extra dev` installs none of them, and adding this extra moved no
+# pinned version — numpy 2.4.6, pandas 3.0.3, scipy 1.17.1, pyarrow 24.0.0 and
+# iisignature 0.24 are all unchanged (verified 2026-08-04 before it was added).
+# NOT part of the locked protocol: nothing under `src/` imports pySigLib.
+crosslib = ["pysiglib >= 3.1, < 4"]
+
 # Supplementary methods — for an optional untruncated PDE-kernel
 # extension. NOT part of the locked protocol. Listed here so they can
 # be installed reproducibly if a future supplementary analysis is added,

@@ -84,7 +84,9 @@ Optional — install only if extending to a supplementary analysis later:
 - **Time-reversal:** signatures of reversed paths satisfy a known sign / permutation relation. Tested on synthetic.
 - **Shuffle product identity:** S^I(X) · S^J(X) = Σ_{K ∈ I ⧢ J} S^K(X). Tested as an algebraic invariant.
 
-**No cross-library check currently exists** — pySigLib's extras are commented out in `pyproject.toml` and no comparison test has been written, so the four identities above are the whole of the validation. If such a check is added, iisignature is the reference where they disagree. (Corrected 2026-08-04: this line previously said the check "runs in CI", which was never true.)
+A cross-library check runs in CI as a **secondary** guard — `tests/paths/test_cross_library.py`, installed via the `crosslib` extra and its own CI job. iisignature is the reference where the two disagree. It is secondary because two libraries implementing the same recursion can share a misreading of a convention, so agreement alone would confirm nothing; the identities above remain the primary validation. What it does cover is the one hazard they cannot see: **Study 1 computes `d = 4, L = 5` signatures on the CPU via iisignature and Study 2 computes the same frozen configuration on the GPU via pySigLib**, so a word-ordering or level-0 disagreement would silently split the two studies. The check is guarded against becoming vacuous — a `TestCheckHasPower` case fails if the tolerance is widened enough to stop catching a reordering.
+
+> *History (2026-08-04):* this line previously claimed such a check ran in CI. It never did — no comparison test existed and there was no CI at all. Both are now true; the sentence was made accurate before it was made true again.
 
 ## Code conventions
 

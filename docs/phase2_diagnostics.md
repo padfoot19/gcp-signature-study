@@ -411,3 +411,65 @@ shuffle test). Pinning this here so a future re-read of the
 diagnostics file shows that the signature chunk reached its
 final form via two passes — initial implementation, then a
 later verification-only audit.
+
+---
+
+## 2026-08-04 — Cross-library check: pySigLib vs iisignature
+
+`CLAUDE.md` had claimed since the initial scaffold that "if pySigLib is installed, an
+optional cross-library check runs in CI." No such test existed, and there was no CI. The
+sentence was first corrected to say so, then made true: `tests/paths/test_cross_library.py`,
+the `crosslib` extra, and a dedicated CI job.
+
+**What was measured.** iisignature 0.24 against pySigLib 3.1.0, over 48 configurations —
+four path families (`gaussian`, `brownian`, `line`, `cumsum-drift`) × `d ∈ {2, 3, 4, 7}` ×
+`L ∈ {4, 5, 6}`. Statistic: `max|reference − candidate| / max|reference|`.
+
+| | worst scale-relative deviation |
+|---|---|
+| all 48 configurations | **2.646e-15** |
+| Study 2 frozen config (`d=4, L=5`, dim 1364), gaussian | 1.18e-15 |
+| same, `cumsum-drift` (largest magnitudes, max\|a\| ≈ 4e3) | 5.18e-16 |
+
+Both libraries emit `sum(d**n for n in 1..L)` entries in the same word order with the
+level-0 scalar dropped; pySigLib's `scalar_term=True` adds exactly one leading `1.0`.
+So the two agree at float64 round-off, and `_TOL = 1e-11` (~4000× headroom) was set from
+this rather than guessed.
+
+**Why the statistic is not elementwise `np.allclose`.** Signature entries within one vector
+span many orders of magnitude — level-`n` components decay roughly like `1/n!` — so an
+elementwise relative tolerance is dominated by near-zero entries where relative error is
+meaningless. Deviation relative to the vector's scale is the quantity that matters for a
+feature vector consumed whole.
+
+**Detection power, measured not assumed.** Against `d=4, L=5`:
+
+| mutation | deviation | verdict at 1e-11 |
+|---|---|---|
+| agreement (baseline) | 6.32e-16 | pass |
+| level-2 block reversed | 7.08e-02 | **fail** |
+| two adjacent level-2 words transposed | 3.05e-02 | **fail** |
+| one entry perturbed 1e-10 relative | 1.00e-10 | **fail** |
+| one entry perturbed 1e-11 relative | 1.00e-11 | pass (at the boundary, as designed) |
+
+Mutation-testing the check itself: forcing `scalar_term=True` (the level-0 convention bug)
+fails **52 of 53** tests; widening `_TOL` to 1.0 to make the comparison vacuous fails
+`TestCheckHasPower::test_tolerance_detects_realistic_faults`. The check cannot be quietly
+neutered by loosening its own tolerance.
+
+**What this does NOT establish.** It is a *secondary* guard and is documented as one. Two
+libraries implementing the same textbook recursion can share a misreading of the
+convention, in which case agreement confirms nothing — the mathematical identities (Chen,
+shuffle, time-reversal, Brownian reference) remain the primary validation of iisignature,
+exactly as `CLAUDE.md` "Cross-validation strategy" says. What the check *does* cover is the
+hazard those identities structurally cannot: Study 1 computes `d=4, L=5` signatures on the
+CPU via iisignature while Study 2 computes the same frozen configuration on the GPU via
+pySigLib, so a word-ordering or level-0 disagreement would split the two studies silently.
+It also does not test pySigLib's **CUDA** path — CI runs the CPU build, and the GPU build is
+what Study 2 will actually use. Agreement on CPU is necessary, not sufficient, for that.
+
+**Dependency note.** The `crosslib` extra pulls torch and the CUDA runtime (+27 packages in
+`uv.lock`). Verified before adding: it moves no pinned version — numpy 2.4.6, pandas 3.0.3,
+scipy 1.17.1, pyarrow 24.0.0, iisignature 0.24 all unchanged — and `uv sync --extra dev`
+installs none of them. Nothing under `src/` imports pySigLib; the locked protocol is
+untouched.
