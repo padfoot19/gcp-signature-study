@@ -99,15 +99,19 @@ def resolve_collect_closure(test_paths: list[str], source: str, limit: int = 12)
         )
         if probe.returncode == 0:
             return restored
+        # stdout AND stderr: a conftest that fails to import aborts pytest before the
+        # normal report, and that message goes to **stderr**. Reading stdout alone made a
+        # plain missing module ("No module named 'gcpsig.controls.synthetic'" from
+        # tests/supervised/conftest.py) surface as "fails for a non-import reason", sending
+        # the operator to debug a closure the resolver could have closed itself.
+        output = probe.stdout + probe.stderr
         lines = [
             ln
-            for ln in probe.stdout.splitlines()
+            for ln in output.splitlines()
             if "ModuleNotFoundError" in ln or "cannot import name" in ln
         ]
         if not lines:
-            raise SystemExit(
-                f"pytest collection fails for a non-import reason:\n{probe.stdout[-1500:]}"
-            )
+            raise SystemExit(f"pytest collection fails for a non-import reason:\n{output[-1500:]}")
         restored.append(_restore_named_module(lines[0], source))
         if len(restored) >= 6:
             raise SystemExit(
@@ -140,7 +144,7 @@ def resolve_typecheck_closure(source: str, limit: int = 12) -> list[str]:
         missing = re.findall(
             r"(?:Skipping analyzing|Cannot find implementation or library stub for module named)"
             r'\s+"([\w.]+)"',
-            probe.stdout,
+            probe.stdout + probe.stderr,
         )
         internal = [m for m in missing if m.startswith("gcpsig.")]
         if not internal:
