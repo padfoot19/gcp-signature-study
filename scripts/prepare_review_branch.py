@@ -223,7 +223,9 @@ def restore_pins_unstaged(source: str, base: str) -> list[str]:
     return restored
 
 
-def reconcile_stale(source: str, requested: list[str]) -> tuple[list[str], list[str]]:
+def reconcile_stale(
+    source: str, requested: list[str], excluded: list[str]
+) -> tuple[list[str], list[str]]:
     """Make every file on the branch match ``source``, or be absent.
 
     **The gap this closes, and what it cost.** The faithful-subset check below compares only
@@ -257,6 +259,8 @@ def reconcile_stale(source: str, requested: list[str]) -> tuple[list[str], list[
     for path in divergent:
         if any(path == r or path.startswith(f"{r.rstrip('/')}/") for r in requested):
             continue  # explicitly asked for; the checkout above already made it current
+        if path in excluded:
+            continue  # --exclude is the operator's decision and outranks reconciliation
         if path.startswith("docs/") or _is_orphan_package_init(path):
             # Orphan package inits are dropped, not forwarded. A lazy PEP 562 `__init__`
             # names its whole package under `TYPE_CHECKING`, so forwarding one whose modules
@@ -418,7 +422,7 @@ def main() -> int:
         print(f"    excluded {drop} ({removed} file(s))")
 
     # Before the closure, so it resolves against current code rather than scaffold stubs.
-    forwarded, dropped = reconcile_stale(args.source, args.path)
+    forwarded, dropped = reconcile_stale(args.source, args.path, args.exclude)
     if forwarded or dropped:
         print(f"[2b/6] reconciling {len(forwarded) + len(dropped)} file(s) stale at the base")
         for f in forwarded:
