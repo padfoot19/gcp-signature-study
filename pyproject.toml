@@ -34,8 +34,8 @@ iisignature = ["numpy", "setuptools"]
 #
 # These are constraints, not dependencies: they bound the resolution without changing
 # what the project declares it needs (`numpy >= 1.24`, `pandas >= 2.0` below). The
-# marker is required because `requires-python` still admits 3.10, for which numpy 2.4.x
-# does not build; 3.10 keeps resolving to the 2.2.x line.
+# `python_version` marker is redundant now the floor is 3.11 and is kept only so the
+# constraint stays correct if the floor is ever lowered again.
 #
 # Moving to 2.4.6 is evidence-backed, not assumed: the 2.4.4 -> 2.4.6 bump was checked
 # byte-for-byte across all three `gkg_breadth` arms at two baseline windows, 6/6
@@ -55,7 +55,7 @@ name = "gcpsig"
 version = "0.1.0"
 description = "Signature-based reanalysis of the Global Consciousness Project data archive (1998–2015)"
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.11,<3.13"
 license = { text = "MIT" }
 authors = [
     { name = "Your Name", email = "your.email@u.nus.edu" },
@@ -75,7 +75,6 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Scientific/Engineering :: Mathematics",
@@ -308,7 +307,7 @@ indent-style = "space"
 # ──────────────────────────────────────────────────────────────────────
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 # Local stub packages for libraries with partial / placeholder upstream
 # stubs. ``stubs/pyarrow-stubs/`` covers ``pyarrow.parquet`` (the four

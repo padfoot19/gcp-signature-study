@@ -90,7 +90,7 @@ A cross-library check runs in CI as a **secondary** guard — `tests/paths/test_
 
 ## Code conventions
 
-- **Python 3.10+.** Study 1's locked method (truncated sig-MMD via iisignature) runs on CPU; Study 2 uses GPU at scale (`proposal_study2.tex` §Compute). Compute is provisioned for accuracy, not constrained to any target machine.
+- **Python 3.11+.** The floor was 3.10 until 2026-08-04, when CI's advisory job showed the claim was false: `ProcessPoolExecutor(max_tasks_per_child=…)` in the staged reducer is 3.11-only and fails 16 tests on 3.10, while three `type: ignore[call-overload]` comments had been silencing the same fact for mypy. Raising the floor changed no installed version. Study 1's locked method (truncated sig-MMD via iisignature) runs on CPU; Study 2 uses GPU at scale (`proposal_study2.tex` §Compute). Compute is provisioned for accuracy, not constrained to any target machine.
 - **Type hints everywhere;** `mypy --strict` in CI.
 - **Formatting:** `ruff format` and `ruff check --fix`. No exceptions.
 - **Docstrings:** NumPy style. Functions implementing a published method include a `References` section citing the source (e.g. Chevyrev & Oberhauser 2022 in the MMD module, Alden et al. 2025 for φ-scaling, Morrill et al. 2021 for lead-lag).
