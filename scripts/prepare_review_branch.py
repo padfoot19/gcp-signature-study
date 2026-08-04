@@ -208,7 +208,7 @@ def restore_pins_unstaged(source: str, base: str) -> list[str]:
     return restored
 
 
-def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
+def check_data_refs(files: list[str], *, source: str) -> tuple[list[str], list[str]]:
     """Split references to absent files into ``(blocking, advisory)``.
 
     **Blocking** — the code *opens* the file, so the module raises on the branch and the
@@ -237,6 +237,20 @@ def check_data_refs(files: list[str]) -> tuple[list[str], list[str]]:
         for i, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             for ref in pattern.findall(line):
                 if ref in files or Path(ref).exists():
+                    continue
+                # Absent on the SOURCE too, so the branch reproduces main exactly and a
+                # reviewer sees the behaviour they would see there. Blocking on this would
+                # be the mirror of the bug this check exists to stop: that one reported a
+                # branch as broken when main was fine, this one would demand a file be
+                # added that main does not have — making the branch a variant. The live
+                # instance is `configs/registered.yaml`, absent pre-lock **by design**
+                # (CLAUDE.md); demanding it would mean inventing pre-registered
+                # hyperparameters to satisfy a lint.
+                if not git("ls-tree", "--name-only", source, "--", ref, check=False):
+                    advisory.append(
+                        f"{name}:{i} references {ref}, absent here AND on {source} "
+                        "— pre-existing, not a branch defect"
+                    )
                     continue
                 if _READ_CALL.search(line):
                     blocking.append(f"{name}:{i} OPENS {ref}, which is not on the branch")
@@ -351,7 +365,7 @@ def main() -> int:
     print("[4/6] checking the surface is a faithful subset of", args.source)
     drifted = git("diff", "--name-only", args.source, "--", *files).splitlines()
     problems: list[str] = [f"differs from {args.source}: {f}" for f in drifted if f]
-    blocking, advisory = check_data_refs(files)
+    blocking, advisory = check_data_refs(files, source=args.source)
     problems += blocking
 
     print("[5/6] scanning for secrets")
