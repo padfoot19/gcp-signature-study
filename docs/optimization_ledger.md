@@ -184,6 +184,49 @@ doing it deliberately and once, across the pipeline, would close the gap.
 
 ---
 
+## Golden-reference regenerations
+
+The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
+justification is recorded here. One regeneration so far.
+
+### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
+
+**Claim class: not applicable — this is a correctness fix, not an optimization.** Recorded here
+because the gate's regeneration policy points at this file, and a golden that moves without a
+written reason is worth nothing.
+
+An external review found the §4 anniversary filter missing from `coverage_volume_salience`, the
+shared `attention_substrate` (hence velocity / persistence / surprise) and
+`material_conflict_share_salience` — full account in `docs/study2_families_diagnostics.md`
+(2026-08-04). Two changes moved the golden:
+
+1. **The corpus.** Every mention previously had `event_time_date == mention_time_date`, making
+   the filter a no-op and the gate structurally blind to the bug class it had just missed for
+   three weeks. ~12% of mentions are now commemorative, drawn from a **separate generator** so
+   the GKG side is untouched — verified: of 10 corpus digests only `mentions.event_time_date`
+   moved.
+2. **The code fix**, which on a corpus of purely contemporaneous mentions is a no-op. Confirmed
+   before the corpus changed: the fix alone left all 49 digests green.
+
+Net: **8 of 49 L2 digests changed** — `sal_attn_volume`, `sal_attn_breadth`, `sal_geo_neff`,
+`sal_severity_matconf`, `sal_severity_matconf_dediurn` and the three `state_` companions. The
+other 41 are unchanged, which is the check that the corpus edit was surgical.
+
+**A limit of the gate, and its repair.** `sal_attn_substrate_a`, `sal_attn_velocity` and
+`sal_surprise` were all-NaN on the old corpus and `sal_attn_persistence` all-zero — four digests
+that could not respond to any code change. Cause: **constant input**, not sparsity. Every bin
+held a near-identical ~3 records, so the trailing robust z had MAD = 0 and the substrate was
+undefined; the three operators are pure functions of it. The corpus now runs 32 contiguous bins
+a day with records cycling 1–5 and a two-day burst, and `test_every_salience_column_can_respond`
+asserts no salience column is all-NaN or all-zero. Assemble cost 19.0 s → 26.3 s.
+
+**Verified end to end:** with the source fix reverted, the gate now reports **14 fields changed,
+35 unchanged** — the seven affected series and their `state_` companions, with `attn_breadth`,
+`geo_neff` and the three `gkg_breadth` arms correctly unmoved. The same experiment against the
+old corpus moved 3.
+
+---
+
 ## Open items
 
 1. **The mid-scale bridge run** (above) — the highest-value outstanding verification.
