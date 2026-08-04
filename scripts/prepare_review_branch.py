@@ -257,13 +257,26 @@ def reconcile_stale(source: str, requested: list[str]) -> tuple[list[str], list[
     for path in divergent:
         if any(path == r or path.startswith(f"{r.rstrip('/')}/") for r in requested):
             continue  # explicitly asked for; the checkout above already made it current
-        if path.startswith("docs/"):
+        if path.startswith("docs/") or _is_orphan_package_init(path):
+            # Orphan package inits are dropped, not forwarded. A lazy PEP 562 `__init__`
+            # names its whole package under `TYPE_CHECKING`, so forwarding one whose modules
+            # are absent hands mypy 16 errors about a package the review never touches —
+            # measured on the anomaly surface with `controls/` and `supervised/`. Deleting
+            # it leaves a namespace package, which imports fine and is an honest absence.
             git("rm", "-qf", "--ignore-unmatch", path)
             dropped.append(path)
         else:
             git("checkout", source, "--", path)
             forwarded.append(path)
     return forwarded, dropped
+
+
+def _is_orphan_package_init(path: str) -> bool:
+    """Report whether a package ``__init__.py`` has no other file of its package here."""
+    p = Path(path)
+    if p.name != "__init__.py":
+        return False
+    return not any(q.name != "__init__.py" for q in p.parent.rglob("*.py"))
 
 
 def check_data_refs(files: list[str], *, source: str) -> tuple[list[str], list[str]]:
@@ -430,7 +443,13 @@ def main() -> int:
     pins = restore_pins_unstaged(args.source, args.base)
 
     print("[4/6] checking the surface is a faithful subset of", args.source)
-    drifted = git("diff", "--name-only", args.source, "--", *files).splitlines()
+    # Only files PRESENT on the branch can diverge from it. A deleted file is an honest
+    # subset, and `git diff` reports deletions, so comparing the raw staged list flagged
+    # every doc `reconcile_stale` had just dropped.
+    present = [f for f in files if Path(f).is_file()]
+    drifted = (
+        git("diff", "--name-only", args.source, "--", *present).splitlines() if present else []
+    )
     problems: list[str] = [f"differs from {args.source}: {f}" for f in drifted if f]
     blocking, advisory = check_data_refs(files, source=args.source)
     problems += blocking
