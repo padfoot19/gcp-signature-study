@@ -431,7 +431,8 @@ def main() -> int:
         for f in forwarded:
             print(f"    forwarded (was at base state): {f}")
         for f in dropped:
-            print(f"    dropped (stale doc, not requested): {f}")
+            why = "orphan package init" if f.endswith("__init__.py") else "stale doc"
+            print(f"    dropped ({why}, not requested): {f}")
 
     if args.no_closure:
         print("[3/6] SKIPPING the closures — reading surface, will not import")
