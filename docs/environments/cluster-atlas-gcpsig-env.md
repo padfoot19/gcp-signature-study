@@ -90,7 +90,35 @@ the aligned versions.
 
 Development and cluster now agree on python, numpy, scipy, pyarrow and pandas.
 
+### 2026-08-04 — that agreement was not durable, and is now
+
+The alignment recorded above lived in one machine's `.venv`, not in the repository.
+`uv.lock` still pinned numpy 2.4.4 / pandas 3.0.2, so **`uv sync` silently reverted it** —
+the sentence above was false for anyone who synced, including the machine that wrote it.
+Found by accident: `uv sync --locked` on 2026-08-04 put development back on 2.4.4 / 3.0.2.
+
+Two changes make the agreement reproducible instead of transient:
+
+- **`pyproject.toml` `[tool.uv] constraint-dependencies`** now hold numpy at 2.4.6 and
+  pandas at 3.0.3 for Python ≥ 3.11, and `uv.lock` was re-resolved onto them (two package
+  versions moved; `iisignature` 0.24, `pyarrow` 24.0.0 and `scipy` 1.17.1 unchanged). The
+  move is the one already verified 6/6 byte-identical above, not a fresh assumption.
+- **`scripts/hpc/README.md`** pins the conda fallback (`numpy=2.4.6 pandas=3.0.3
+  pyarrow=24.0.0`) and uses `uv sync --locked`. That fallback is how the divergence arose:
+  it bypasses `uv.lock` completely, and it was written unpinned, so it installed whatever
+  conda-forge served that day — in the environment that computes every reported result.
+
+**What this still does not do.** Nothing *enforces* any of it: there is no CI in this
+repository (no `.github/workflows`, no pre-commit), so `uv sync --locked`, the conda pins
+and the numbers in this file are checked only when a person checks them. The table above
+remains the sole record of what the cluster actually had, and it is still recorded by hand.
+
 ## Keeping this current
 
 Re-record when the cluster environment changes, and **before** any run whose output is
 reported. Recording after the fact is what this file exists to stop.
+
+When re-recording, check the pins in `pyproject.toml` `[tool.uv]` and in the conda recipe
+in `scripts/hpc/README.md` at the same time. A number in this file that no longer matches
+those two places is the failure this section exists to prevent — the drift is silent, and
+the only thing that catches it is looking.

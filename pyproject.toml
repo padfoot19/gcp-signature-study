@@ -24,6 +24,28 @@ build-backend = "hatchling.build"
 [tool.uv.extra-build-dependencies]
 iisignature = ["numpy", "setuptools"]
 
+[tool.uv]
+# Hold the numeric core at the versions the *cluster* runs — the environment that
+# produced the full-span Study 2 L2 and that every reported result is computed in
+# (`docs/environments/cluster-atlas-gcpsig-env.md`). Without this the lock drifted to
+# numpy 2.4.4 / pandas 3.0.2 while the cluster ran 2.4.6 / 3.0.3, so `uv sync` silently
+# *undid* the alignment that file records — the agreement lived in one machine's venv,
+# not in the repository, and any sync reverted it.
+#
+# These are constraints, not dependencies: they bound the resolution without changing
+# what the project declares it needs (`numpy >= 1.24`, `pandas >= 2.0` below). The
+# marker is required because `requires-python` still admits 3.10, for which numpy 2.4.x
+# does not build; 3.10 keeps resolving to the 2.2.x line.
+#
+# Moving to 2.4.6 is evidence-backed, not assumed: the 2.4.4 -> 2.4.6 bump was checked
+# byte-for-byte across all three `gkg_breadth` arms at two baseline windows, 6/6
+# identical SHA-256 (same doc, "The drift that actually matters"). Re-verify before
+# moving these again.
+constraint-dependencies = [
+    "numpy==2.4.6; python_version >= '3.11'",
+    "pandas==3.0.3; python_version >= '3.11'",
+]
+
 # ──────────────────────────────────────────────────────────────────────
 # Project metadata
 # ──────────────────────────────────────────────────────────────────────

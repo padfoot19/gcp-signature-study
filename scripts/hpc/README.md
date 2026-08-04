@@ -44,7 +44,7 @@ cd $HOME/gcp-signature-reanalysis            # already on main — has everythin
 # uv manages its own Python 3.11 + all deps (needs internet → login node only)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env                  # adds uv to PATH
-uv sync                                       # creates .venv on shared $HOME
+uv sync --locked                              # creates .venv on shared $HOME
 
 # sanity (offline-safe): the two CLIs import and parse args
 uv run python -m gcpsig.study2.gdelt.streaming.stage --help
@@ -65,10 +65,24 @@ acquisition deps are needed — the Study-1 analysis libs (`iisignature`, `sklea
 
 ```bash
 module load miniconda/4.12      # or anaconda3
-conda create -y -p ~/gcpsig-env -c conda-forge python=3.11 pyarrow pandas
+# Versions are pinned to match uv.lock and the recorded cluster environment
+# (docs/environments/cluster-atlas-gcpsig-env.md). Do NOT drop the pins: this path
+# bypasses uv.lock entirely, so an unpinned `conda create` resolves whatever
+# conda-forge serves that day. That is how the cluster came to run numpy 2.4.6 /
+# pandas 3.0.3 while the lock still said 2.4.4 / 3.0.2 — a divergence no gate in
+# this repository could have detected, in the environment that computes every
+# reported result. If a pin cannot be satisfied here, re-record the environment
+# file rather than silently taking what conda offers.
+conda create -y -p ~/gcpsig-env -c conda-forge \
+    python=3.11 numpy=2.4.6 pandas=3.0.3 pyarrow=24.0.0
 ~/gcpsig-env/bin/pip install requests click
 ~/gcpsig-env/bin/pip install -e ~/gcp-signature-reanalysis --no-deps
 ~/gcpsig-env/bin/python -m gcpsig.study2.gdelt.streaming.stage --help   # sanity
+
+# Confirm the pins actually took (conda will happily solve around a conflict):
+~/gcpsig-env/bin/python -c \
+  "import numpy,pandas,pyarrow;print(numpy.__version__,pandas.__version__,pyarrow.__version__)"
+# expect: 2.4.6 3.0.3 24.0.0
 ```
 
 Then point the driver at it (the scripts run `$VENV/bin/python` directly, so a conda
