@@ -417,7 +417,10 @@ def main() -> int:
         git("rm", "-rqf", "--ignore-unmatch", drop)
         after = git("diff", "--cached", "--name-only", args.base)
         removed = len(before.splitlines()) - len(after.splitlines())
-        if removed <= 0:
+        # A path present only at the BASE is not in the staged diff, so removing it *adds*
+        # a deletion and the count rises rather than falls. Success is "the file is gone
+        # from the branch", which covers a staged file and a base-state one alike.
+        if removed <= 0 and Path(drop).exists():
             raise SystemExit(f"--exclude {drop} removed nothing; check the path")
         print(f"    excluded {drop} ({removed} file(s))")
 
