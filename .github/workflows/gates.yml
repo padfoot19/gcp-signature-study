@@ -70,6 +70,16 @@ jobs:
                   print(pkg, 'UNAVAILABLE', exc)
           "
 
+      # TEMPORARY DIAGNOSTIC (2026-08-04). CI reported sal_human_impact_max and
+      # sal_human_impact_p95 differing from the golden reference while the other 47 fields
+      # and all 10 corpus digests matched — on an environment recorded above as identical to
+      # the dev machine's, and with the dev machine and the NUS cluster agreeing with each
+      # other. This prints the same layered probe those two machines already produced, so
+      # the first differing line localises the cause. `|| true` so a diagnostic can never
+      # be the thing that fails the build. Remove once the divergence is explained.
+      - name: float-reproducibility probe (diagnostic, non-fatal)
+        run: uv run --no-sync python scripts/diagnostics/float_reproducibility_probe.py || true
+
       - name: ruff format
         run: uv run --no-sync ruff format --check .
 
