@@ -39,7 +39,7 @@ from gcpsig.supervised import (
     run_test_d,
 )
 
-from .conftest import NarrowSignalDayGenerator
+from .conftest import SUB_FLOOR_TEST, NarrowSignalDayGenerator
 
 
 def _emit(
@@ -140,6 +140,7 @@ class TestApi:
             depth=4,
             c_phi=0.05,
             B=100,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
         assert isinstance(res, TestDResult)
@@ -176,6 +177,7 @@ class TestApi:
             depth=4,
             c_phi=0.05,
             B=50,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=5,
         )
         assert res.unperturbed_result.T_seconds == 60
@@ -203,6 +205,7 @@ class TestApi:
                 depth=4,
                 c_phi=0.05,
                 B=10,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -217,6 +220,7 @@ class TestApi:
                 depth=4,
                 c_phi=0.05,
                 B=10,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -243,6 +247,7 @@ class TestReproducibility:
             depth=4,
             c_phi=0.05,
             B=100,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=999,
         )
         r2 = run_test_d(
@@ -251,6 +256,7 @@ class TestReproducibility:
             depth=4,
             c_phi=0.05,
             B=100,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=999,
         )
         assert r1.unperturbed_result.mmd_squared == r2.unperturbed_result.mmd_squared
@@ -292,6 +298,7 @@ class TestRobustnessUnderSignal:
             depth=4,
             c_phi=0.05,
             B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=22,
         )
         # δ = 0.5σ, n = 12 events × 12 baselines, B = 200 →
@@ -334,6 +341,7 @@ class TestRobustnessUnderNull:
             depth=4,
             c_phi=0.05,
             B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=32,
         )
         # Under the null we expect indeterminate or clean_null.
@@ -409,6 +417,7 @@ class TestFragilityDetection:
             depth=4,
             c_phi=0.05,
             B=300,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
         # Unperturbed: signal in window → expect rejection (clean

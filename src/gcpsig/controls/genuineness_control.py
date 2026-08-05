@@ -153,6 +153,12 @@ def effect_size(
         kernel="linear",
         B=CONTROL_PERMUTATIONS,
         seed=seed,
+        # §7.8 genuineness gate: a CONTROL comparing MMD² across
+        # leave-one-egg-out / leave-one-window-out refits. It reads an
+        # effect-size ratio, never a p-value, so the permutation floor does
+        # not apply — and CONTROL_PERMUTATIONS is small by design because the
+        # gate re-runs it once per egg and per window.
+        exploratory_reason="§7.8 genuineness control — effect-size gate, no p-value",
     )
     return float(result.mmd_squared)
 

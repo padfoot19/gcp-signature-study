@@ -467,6 +467,11 @@ def _run_substrate(
                 T_seconds=T_seconds,
                 c_phi=c_phi,
                 B=B,
+                # XOR-ablation CONTROL: re-runs Test B on synthetic substrate under
+                # XOR-on vs XOR-off to show the cancellation critique is detectable. It
+                # reads the level-contribution SHAPE, not a pre-registered verdict, and
+                # the sweep re-runs it across a grid — so sub-floor B is deliberate.
+                exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
                 seed=test_b_seed,
             )
         else:
@@ -494,6 +499,8 @@ def _run_substrate(
                 T_seconds=T_seconds,
                 c_phi=c_phi,
                 B=B,
+                # Same control, sub-window (m > 1) construction — see the sibling call.
+                exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
                 seed=test_b_seed,
             )
         if is_marginal_bias:

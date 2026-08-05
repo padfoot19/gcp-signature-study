@@ -166,3 +166,62 @@ def test_malformed_registry_fails_loudly(tmp_path: Path) -> None:
     registry.write_text(yaml.safe_dump({"commitments": []}))
     with pytest.raises(ValueError, match="non-empty list"):
         load_registry(registry)
+
+
+def _study_scope_registry(tmp_path: Path, wired: list[str]) -> Path:
+    """A one-entry `study: 1` registry wired into the given real repo paths."""
+    registry = tmp_path / "reg.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {"audited_sources": ["x"], "not_audited": ["y"]},
+                "commitments": [
+                    {
+                        "id": "s1-example",
+                        "study": 1,
+                        "source": "test",
+                        "statement": "a Study 1 commitment",
+                        "status": "implemented",
+                        "symbols": ["gcpsig.mmd.permutation.require_prereg_permutations"],
+                        "exercised_by": ["tests/audit/test_commitment_registry.py"],
+                        "wired_into": wired,
+                    }
+                ],
+            }
+        )
+    )
+    return registry
+
+
+def test_a_commitment_wired_only_into_the_other_study_is_a_violation(tmp_path: Path) -> None:
+    """A `study: 1` entry composed only into Study 2 code must fail the gate.
+
+    This is the shape of the 2026-08-05 external-review finding, encoded so it cannot recur
+    silently. `s1-permutation-count` — the B >= 10,000 floor, a CLAUDE.md do-not-list item —
+    was `study: 1`, `status: implemented`, with both `wired_into` paths under
+    `src/gcpsig/study2/`. Every check the gate had at the time passed: the files existed and
+    each genuinely referenced the symbol. So CI affirmed a Study 1 commitment was live while
+    the confirmatory study was the one place the floor was not enforced.
+
+    Uses the real files rather than fixtures, so the test also fails if that wiring is ever
+    removed — the negative case has to be genuinely negative for the positive one to mean
+    anything.
+    """
+    only_study2 = _study_scope_registry(
+        tmp_path,
+        ["src/gcpsig/study2/gdelt/sweep/phi.py", "src/gcpsig/study2/gdelt/sweep/split.py"],
+    )
+    report = check_registry(only_study2)
+    assert any("wired ONLY into study 2" in v for v in report.violations), report.violations
+    # The other checks must pass, or the violation above could be incidental.
+    assert not any("wired_into file missing" in v for v in report.violations)
+    assert not any("references none of its symbols" in v for v in report.violations)
+
+    # The rule is "at least one path in its own study", not "all paths": a commitment may
+    # legitimately also be wired into shared or cross-study code.
+    both = _study_scope_registry(
+        tmp_path,
+        ["src/gcpsig/study2/gdelt/sweep/phi.py", "src/gcpsig/supervised/test_a.py"],
+    )
+    report = check_registry(both)
+    assert not any("wired ONLY" in v for v in report.violations), report.violations

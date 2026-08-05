@@ -28,7 +28,7 @@ from gcpsig.controls.synthetic import (
 from gcpsig.mmd import B_PREREG
 from gcpsig.supervised import TestAResult, run_test_a
 
-from .conftest import make_paths_from_generator
+from .conftest import SUB_FLOOR_TEST, make_paths_from_generator
 
 
 def _null_pair(
@@ -94,6 +94,7 @@ class TestApi:
             c_phi=1.0,
             kernel="linear",
             B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=1,
         )
         assert isinstance(res, TestAResult)
@@ -118,6 +119,7 @@ class TestApi:
                 c_phi=1.0,
                 kernel="linear",
                 B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -132,6 +134,7 @@ class TestApi:
                 c_phi=1.0,
                 kernel="linear",
                 B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -146,6 +149,7 @@ class TestApi:
                 c_phi=1.0,
                 kernel="laplace",  # type: ignore[arg-type]
                 B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -160,6 +164,7 @@ class TestApi:
                 c_phi=1.0,
                 kernel="linear",
                 B=10,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -175,6 +180,7 @@ class TestReproducibility:
             c_phi=1.0,
             kernel="linear",
             B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
         r2 = run_test_a(
@@ -185,6 +191,7 @@ class TestReproducibility:
             c_phi=1.0,
             kernel="linear",
             B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
         np.testing.assert_array_equal(r1.permutation_distribution, r2.permutation_distribution)
@@ -212,6 +219,7 @@ class TestNullUniformity:
                 c_phi=0.05,
                 kernel="linear",
                 B=300,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=500 + k,
             )
             p_vals[k] = res.p_value
@@ -243,6 +251,7 @@ class TestSignalRejection:
             c_phi=0.05,
             kernel="linear",
             B=500,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=seed_offset,
         )
         assert res.p_value < 0.05, (
@@ -276,6 +285,7 @@ class TestPowerMonotonicity:
                     c_phi=0.05,
                     kernel="linear",
                     B=300,
+                    exploratory_reason=SUB_FLOOR_TEST,
                     seed=200 + k,
                 )
                 if res.p_value <= alpha:
@@ -306,6 +316,7 @@ class TestLinearRbfAgreement:
             c_phi=0.05,
             kernel="linear",
             B=500,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=99,
         )
         r_rbf = run_test_a(
@@ -316,6 +327,7 @@ class TestLinearRbfAgreement:
             c_phi=0.05,
             kernel="rbf",
             B=500,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=99,
         )
         assert r_lin.p_value < 0.05, f"linear p={r_lin.p_value}"

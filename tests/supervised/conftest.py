@@ -177,3 +177,19 @@ def signal_to_noise_per_event(
     cumsum_signal = network_bias_per_second * signal_duration_seconds
     cumsum_noise = math.sqrt(window_duration_seconds)
     return cumsum_signal / cumsum_noise
+
+
+#: The reason string every sub-floor call in ``tests/supervised/`` passes to the
+#: ``B >= B_PREREG`` guard (``gcpsig.mmd.permutation.require_prereg_permutations``).
+#:
+#: Defined once, and deliberately *not* hidden behind a fixture or an autouse patch. The
+#: guard's design rejects a bare ``allow_small=True`` because it is "cheap to pass and
+#: invisible afterwards"; an autouse fixture would be worse still, since it would opt every
+#: test out silently and permanently. Naming the constant at each call site keeps the opt-out
+#: explicit and greppable while letting the justification be written properly once:
+#:
+#: these tests exercise the *behaviour* of Tests A/B/D — schema, error paths, level
+#: decomposition, perturbation consistency — none of which depends on the permutation count.
+#: B is small purely so the suite runs in minutes rather than hours. No test here produces a
+#: pre-registered verdict, which is the thing the floor protects.
+SUB_FLOOR_TEST = "unit test — behaviour under test does not depend on the permutation count"

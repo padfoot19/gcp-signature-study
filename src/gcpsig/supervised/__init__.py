@@ -1,18 +1,30 @@
 """Phase 3 — supervised tests on event vs matched-baseline paths.
 
-Implements the five pre-registered Phase 3 tests
-(``docs/pre_registration.md`` §§6.1–6.5):
+Implements the four pre-registered Phase 3 tests
+(``docs/pre_registration.md`` §§6.1–6.4):
 
 - :func:`run_test_a` (Test A) — primary truncated-signature MMD.
 - :func:`run_test_b` (Test B) — level-decomposed MMD with
   max-statistic FWER across signature levels.
+- :func:`run_test_c` (Test C) — signature-feature classification
+  under nested cross-validation.
 - :func:`run_test_d` (Test D) — window-robustness perturbation
   analysis: re-runs Test A under 12 boundary perturbations and
   reports decision-zone consistency.
 
-Test E (experimenter selection) lands in the next chunk. Test C
-(signature feature classification) is independent of the MMD
-harness and lands last.
+**Test E was removed from the protocol** by the 2026-06-01
+amendment (§6.5): the May–Spottiswoode experimenter disparity is
+more parsimoniously read as a selection-*order* effect, and any
+salience ranking would import a mechanism assumption inconsistent
+with this study's mechanism-agnosticism. §6.5 states the positive
+fact that "no experimenter-conditioned statistic is computed", so
+``test_e.py`` and its exports were deleted on 2026-08-05 to make
+that true of the code as well as the document. It had survived the
+amendment as importable dead code — ``from gcpsig.supervised import
+run_test_e`` still returned a working callable computing the
+removed Δ = MMD²_Nelson − MMD²_other statistic — while this
+docstring claimed it "lands in the next chunk". Found by external
+review; see ``docs/pre_registration.md`` §6.5 and §13.
 
 By construction this module **uses event labels** — that is the
 defining boundary between Phase 3 and Phase 4 (anomaly,
@@ -66,14 +78,6 @@ if TYPE_CHECKING:
         TestDResult,
         run_test_d,
     )
-    from gcpsig.supervised.test_e import (
-        POWER_ALPHA,
-        POWER_THRESHOLD,
-        TestEEventInput,
-        TestEInterpretation,
-        TestEResult,
-        run_test_e,
-    )
 
 #: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
@@ -85,15 +89,10 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "LOCKED_WINDOW_SIZES_SECONDS": ("test_a", "LOCKED_WINDOW_SIZES_SECONDS"),
     "LOGISTIC_C_GRID": ("test_c", "LOGISTIC_C_GRID"),
     "PERTURBATION_LABELS": ("test_d", "PERTURBATION_LABELS"),
-    "POWER_ALPHA": ("test_e", "POWER_ALPHA"),
-    "POWER_THRESHOLD": ("test_e", "POWER_THRESHOLD"),
     "TestAResult": ("test_a", "TestAResult"),
     "TestBResult": ("test_b", "TestBResult"),
     "TestCResult": ("test_c", "TestCResult"),
     "TestDResult": ("test_d", "TestDResult"),
-    "TestEEventInput": ("test_e", "TestEEventInput"),
-    "TestEInterpretation": ("test_e", "TestEInterpretation"),
-    "TestEResult": ("test_e", "TestEResult"),
     "Verdict": ("combination", "Verdict"),
     "Zone": ("combination", "Zone"),
     "combined_verdict": ("combination", "combined_verdict"),
@@ -106,7 +105,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "run_test_c": ("test_c", "run_test_c"),
     "run_test_c_on_features": ("test_c", "run_test_c_on_features"),
     "run_test_d": ("test_d", "run_test_d"),
-    "run_test_e": ("test_e", "run_test_e"),
     "zone_of": ("combination", "zone_of"),
 }
 
@@ -131,8 +129,6 @@ __all__ = [
     "LOCKED_WINDOW_SIZES_SECONDS",
     "LOGISTIC_C_GRID",
     "PERTURBATION_LABELS",
-    "POWER_ALPHA",
-    "POWER_THRESHOLD",
     "Corroboration",
     "DecisionZone",
     "FinalStatus",
@@ -141,9 +137,6 @@ __all__ = [
     "TestBResult",
     "TestCResult",
     "TestDResult",
-    "TestEEventInput",
-    "TestEInterpretation",
-    "TestEResult",
     "Verdict",
     "Zone",
     "combined_verdict",
@@ -156,6 +149,5 @@ __all__ = [
     "run_test_c",
     "run_test_c_on_features",
     "run_test_d",
-    "run_test_e",
     "zone_of",
 ]

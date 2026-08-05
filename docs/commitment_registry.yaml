@@ -781,6 +781,38 @@ commitments:
       that when s1-combination-rule is built, the outcome mapping it feeds is taken from
       §7.4 (as further amended 2026-06-24, 2026-06-25 and 2026-07-19) rather than the tree.
 
+  - id: s1-test-c-label-permutation
+    study: 1
+    source: "docs/pre_registration.md §6.3 (as amended); §7.2 zone-mapping table; Appendix A"
+    statement: >
+      Test C reports a LABEL-PERMUTATION p-value — B = 10,000 permutations of the
+      event/non-event labels, each recomputing the full nested-5x5-CV AUC, with
+      p = (1 + #{AUC_perm >= AUC_obs}) / (B + 1) — and is zoned against an AUC EFFECT FLOOR
+      equal to the AUC achieved at the §9.2 80%-power injection.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      Found by external review 2026-08-05, and NOT previously registered — which is the
+      finding behind the finding: this registry exists to make un-built commitments visible
+      as `absent`, and this one was invisible because no entry existed at all. `TestCResult`
+      (src/gcpsig/supervised/test_c.py) exposes `full_signature_auc`, its t-CI, per-level
+      AUCs and `chance_consistent`; it has NO p-value and NO floor comparison.
+
+      This blocks the §7.2 combination, not merely Test C: `combination.py::zone_of` takes a
+      p-value its own docstring names as "Test C's label-permutation p on the nested-CV AUC",
+      so a caller wiring the combined verdict has no non-fabricating way to produce Test C's
+      Zone. Note also that `TestCResult`'s docstring still calls `chance_consistent` "the
+      pre-reg §6.3 decision criterion", which the amendment demoted to the descriptive null
+      summary — the docstring names the wrong quantity as decisive.
+
+      Deliberately left ABSENT rather than built today. It is the pre-registered computation
+      (nested 5x5 CV x 10,000 permutations, embarrassingly parallel across permutations) and
+      the floor's value is anchor-gated at §9-time, so building it now would fix a number the
+      protocol says is set by the §9.2 calibration run. Must land before OSF lock-in and
+      before any Phase 3-5 run on the real archive.
+
   - id: s1-permutation-count
     study: 1
     source: "CLAUDE.md test specification; docs/pre_registration.md Appendix A"
@@ -793,6 +825,9 @@ commitments:
     exercised_by:
       - tests/mmd/test_prereg_permutations.py
     wired_into:
+      - src/gcpsig/supervised/test_a.py
+      - src/gcpsig/supervised/test_b.py
+      - src/gcpsig/supervised/test_d.py
       - src/gcpsig/study2/gdelt/sweep/split.py
       - src/gcpsig/study2/gdelt/sweep/phi.py
     note: >
@@ -806,6 +841,30 @@ commitments:
       and unit test, and a guard everyone routinely bypasses stops being a signal. The
       opt-out is a REASON STRING, not a boolean, checked at runtime — greppable,
       self-documenting, and awkward to write thoughtlessly.
+
+      CORRECTED 2026-08-05, external review. The 2026-07-29 enforcement covered STUDY 2 ONLY:
+      both `wired_into` files were Study 2, while this entry is `study: 1` and marked
+      `implemented`. Study 1's own pre-registered permutation tests — `run_test_a`,
+      `run_test_b`, `run_test_d` — still guarded only `B < 1`, so the confirmatory study was
+      the one place the floor was NOT enforced. The guard now runs at those five entry points
+      (both `_on_features` variants included). The engine `permutation_test` remains
+      unguarded for the reason given above.
+
+      The evidence was in this file the whole time: a `study: 1` commitment whose every
+      `wired_into` path began `src/gcpsig/study2/`. The CI gate checks that the listed files
+      exist, not that they belong to the study the commitment names — CLOSED 2026-08-05 by
+      `_wired_into_own_study` in src/gcpsig/audit/commitments.py, which now fails a
+      commitment wired only into the other study.
+
+      OUTSTANDING — verdict-layer defence in depth. The guard sits at the layer that
+      CREATES a floored p-value (`run_test_a/b/d`), which is where the failure path runs.
+      It cannot catch a verdict ASSEMBLED from results computed elsewhere: `combined_verdict`
+      takes `Zone` values, never `B`, so a caller holding a sub-floor `TestAResult` can zone
+      it by hand and combine it. `TestAResult.B` exists (src/gcpsig/supervised/test_a.py),
+      so the check is available — but s1-combination-rule is `implemented_unwired`, and
+      putting a guard in code nothing calls trades a live guard for a promised one, which is
+      the exact trap this registry exists to surface. Add it WHEN that entry is wired, not
+      before.
 
   - id: s1-truncation-depths
     study: 1
@@ -822,8 +881,10 @@ commitments:
     note: >
       Verified 2026-07-29 and BETTER than assumed: `LOCKED_DEPTHS = frozenset({4, 5, 6})`
       is a pinned constant *with an enforcing guard* (`if depth not in LOCKED_DEPTHS:
-      raise`). This is the pattern the other pre-committed constants should follow — cf.
-      s1-permutation-count, where B=10,000 is committed in prose and enforced nowhere.
+      raise`). This is the pattern the other pre-committed constants should follow, and
+      s1-permutation-count now follows it — for Study 2 since 2026-07-29 and for Study 1
+      since 2026-08-05. (This note previously said B=10,000 was "enforced nowhere"; that was
+      stale for Study 2 from 07-29 and accidentally accurate for Study 1 until 08-05.)
 
   - id: s1-phi-scaling-c-grid
     study: 1

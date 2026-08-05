@@ -57,6 +57,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
+from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 from gcpsig.paths.features import N_CHANNELS, phi_weight_levels
 from gcpsig.paths.signature import LOCKED_DEPTHS, signature_levels
@@ -199,6 +200,7 @@ def run_test_b(
     c_phi: float,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
 ) -> TestBResult:
     """Run Test B (level-decomposed MMD with max-statistic FWER).
 
@@ -240,6 +242,9 @@ def run_test_b(
     distribution of per-level statistics under H₀, and that
     requires shared permutation state across levels.
     """
+    require_prereg_permutations(
+        B, context="Test B — level-decomposed MMD verdict", exploratory_reason=exploratory_reason
+    )
     if depth not in LOCKED_DEPTHS:
         raise ValueError(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
@@ -273,6 +278,7 @@ def run_test_b_on_features(
     c_phi: float,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
     n_channels: int = N_CHANNELS,
 ) -> TestBResult:
     """Run Test B on precomputed **raw** (c = 1) §5.1 feature matrices.
@@ -286,6 +292,11 @@ def run_test_b_on_features(
     (asserted in the test suite). ``T_seconds`` is metadata and is not
     validated against the locked set.
     """
+    require_prereg_permutations(
+        B,
+        context="Test B — level-decomposed MMD verdict (feature path)",
+        exploratory_reason=exploratory_reason,
+    )
     if depth not in LOCKED_DEPTHS:
         raise ValueError(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "

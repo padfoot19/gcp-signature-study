@@ -27,7 +27,7 @@ from gcpsig.supervised import (
     run_test_b_on_features,
 )
 
-from .conftest import make_paths_from_generator
+from .conftest import SUB_FLOOR_TEST, make_paths_from_generator
 
 
 def _whole_window_raw(paths: list[npt.NDArray[np.float64]], depth: int) -> npt.NDArray[np.float64]:
@@ -53,7 +53,15 @@ class TestTestAFeaturesEntry:
     def test_matches_path_api(self, c_phi: float, kernel: KernelName) -> None:
         event, baseline = _event_baseline_paths(depth=4)
         via_paths = run_test_a(
-            event, baseline, depth=4, T_seconds=60, c_phi=c_phi, kernel=kernel, B=400, seed=7
+            event,
+            baseline,
+            depth=4,
+            T_seconds=60,
+            c_phi=c_phi,
+            kernel=kernel,
+            B=400,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=7,
         )
         via_features = run_test_a_on_features(
             _whole_window_raw(event, 4),
@@ -63,6 +71,7 @@ class TestTestAFeaturesEntry:
             c_phi=c_phi,
             kernel=kernel,
             B=400,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=7,
         )
         assert via_features.mmd_squared == pytest.approx(via_paths.mmd_squared, rel=1e-12)
@@ -79,7 +88,15 @@ class TestTestAFeaturesEntry:
         bad = np.zeros((8, 100))
         with pytest.raises(ValueError):
             run_test_a_on_features(
-                bad, bad, depth=4, T_seconds=60, c_phi=1.0, kernel="linear", B=10, seed=0
+                bad,
+                bad,
+                depth=4,
+                T_seconds=60,
+                c_phi=1.0,
+                kernel="linear",
+                B=10,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
             )
 
     def test_rejects_bad_depth(self) -> None:
@@ -93,6 +110,7 @@ class TestTestAFeaturesEntry:
                 c_phi=1.0,
                 kernel="linear",
                 B=10,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
 
@@ -101,7 +119,16 @@ class TestTestBFeaturesEntry:
     @pytest.mark.parametrize("c_phi", [1.0, 0.5, 2.0])
     def test_matches_path_api(self, c_phi: float) -> None:
         event, baseline = _event_baseline_paths(depth=4)
-        via_paths = run_test_b(event, baseline, depth=4, T_seconds=60, c_phi=c_phi, B=400, seed=9)
+        via_paths = run_test_b(
+            event,
+            baseline,
+            depth=4,
+            T_seconds=60,
+            c_phi=c_phi,
+            B=400,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=9,
+        )
         via_features = run_test_b_on_features(
             _whole_window_raw(event, 4),
             _whole_window_raw(baseline, 4),
@@ -109,6 +136,7 @@ class TestTestBFeaturesEntry:
             T_seconds=60,
             c_phi=c_phi,
             B=400,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=9,
         )
         assert via_features.level_mmd_squared == via_paths.level_mmd_squared

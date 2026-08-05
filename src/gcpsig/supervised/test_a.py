@@ -56,6 +56,7 @@ from gcpsig.mmd import (
     permutation_test,
     rbf_mmd_squared,
 )
+from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import N_CHANNELS, phi_weight
 from gcpsig.paths.signature import LOCKED_DEPTHS, phi_scaled_signature
 
@@ -155,6 +156,7 @@ def run_test_a(
     kernel: KernelName,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
 ) -> TestAResult:
     """Run Test A on a pair of event / baseline path samples.
 
@@ -200,6 +202,11 @@ def run_test_a(
         fail, the kernel name is unrecognised, ``B < 1``, or
         either path sample is empty.
     """
+    require_prereg_permutations(
+        B,
+        context="Test A — truncated sig-MMD primary verdict",
+        exploratory_reason=exploratory_reason,
+    )
     if T_seconds not in LOCKED_WINDOW_SIZES_SECONDS:
         raise ValueError(
             f"T_seconds must be one of {sorted(LOCKED_WINDOW_SIZES_SECONDS)} per "
@@ -267,6 +274,7 @@ def run_test_a_on_features(
     kernel: KernelName,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
     n_channels: int = N_CHANNELS,
 ) -> TestAResult:
     """Run Test A on precomputed **raw** (c = 1) §5.1 feature matrices.
@@ -284,6 +292,11 @@ def run_test_a_on_features(
     the result bundle and is **not** validated against the locked set
     (the features are precomputed; Test D consumes off-grid durations).
     """
+    require_prereg_permutations(
+        B,
+        context="Test A — truncated sig-MMD primary verdict (feature path)",
+        exploratory_reason=exploratory_reason,
+    )
     if depth not in LOCKED_DEPTHS:
         raise ValueError(
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "

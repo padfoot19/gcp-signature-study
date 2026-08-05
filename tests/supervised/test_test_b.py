@@ -35,7 +35,7 @@ from gcpsig.controls.synthetic import (
 )
 from gcpsig.supervised import TestBResult, run_test_a, run_test_b
 
-from .conftest import make_paths_from_generator
+from .conftest import SUB_FLOOR_TEST, make_paths_from_generator
 
 
 def _null_pair(
@@ -67,7 +67,16 @@ def _null_pair(
 class TestApi:
     def test_result_dataclass_shape(self) -> None:
         ev, ba = _null_pair(n_event=15, n_baseline=15, n_seconds=60, n_eggs=4, seed_offset=0)
-        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=1)
+        res = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=1,
+        )
         assert isinstance(res, TestBResult)
         assert res.B == 200
         assert res.depth == 4
@@ -82,24 +91,69 @@ class TestApi:
     def test_locked_depth_rejected(self) -> None:
         ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=1)
         with pytest.raises(ValueError, match="depth must be one of"):
-            run_test_b(ev, ba, depth=3, T_seconds=60, c_phi=0.05, B=50, seed=0)
+            run_test_b(
+                ev,
+                ba,
+                depth=3,
+                T_seconds=60,
+                c_phi=0.05,
+                B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
 
     def test_locked_window_size_rejected(self) -> None:
         ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=2)
         with pytest.raises(ValueError, match="T_seconds must be one of"):
-            run_test_b(ev, ba, depth=4, T_seconds=120, c_phi=0.05, B=50, seed=0)
+            run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=120,
+                c_phi=0.05,
+                B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
 
     def test_minimum_sample_size(self) -> None:
         ev, ba = _null_pair(n_event=1, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=3)
         with pytest.raises(ValueError, match="at least 2 paths"):
-            run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=50, seed=0)
+            run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=0.05,
+                B=50,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
 
 
 class TestReproducibility:
     def test_same_seed_byte_identical(self) -> None:
         ev, ba = _null_pair(n_event=10, n_baseline=10, n_seconds=60, n_eggs=4, seed_offset=10)
-        r1 = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=42)
-        r2 = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=200, seed=42)
+        r1 = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=42,
+        )
+        r2 = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=42,
+        )
         np.testing.assert_array_equal(
             r1.permutation_distribution_max, r2.permutation_distribution_max
         )
@@ -130,7 +184,16 @@ class TestAlgebraicIdentity:
             n_eggs=4,
             seed_offset=seed_offset,
         )
-        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=c_phi, B=10, seed=0)
+        res = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=c_phi,
+            B=10,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=0,
+        )
         per_level_sum = sum(res.level_mmd_squared.values())
         # Float64 precision; relative tolerance is more meaningful
         # than absolute since MMD² magnitudes vary by orders of
@@ -149,9 +212,19 @@ class TestAlgebraicIdentity:
             c_phi=c_phi,
             kernel="linear",
             B=10,
+            exploratory_reason=SUB_FLOOR_TEST,
             seed=0,
         )
-        rb = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=c_phi, B=10, seed=0)
+        rb = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=c_phi,
+            B=10,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=0,
+        )
         scale = max(abs(ra.mmd_squared), abs(rb.total_mmd_squared), 1e-12)
         assert abs(ra.mmd_squared - rb.total_mmd_squared) / scale < 1e-10, (
             f"Test A linear MMD² ({ra.mmd_squared}) != Test B total "
@@ -183,6 +256,7 @@ class TestNullUniformity:
                 T_seconds=60,
                 c_phi=0.05,
                 B=200,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=300 + k,
             )
             for n in (1, 2, 3, 4):
@@ -218,6 +292,7 @@ class TestFwerCalibration:
                 T_seconds=60,
                 c_phi=0.05,
                 B=200,
+                exploratory_reason=SUB_FLOOR_TEST,
                 seed=500 + k,
             )
             # Family rejection: any level's FWER-adjusted p ≤ α.
@@ -277,7 +352,16 @@ class TestXorAblation:
             n_eggs=5,
             seed=601,
         )
-        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=500, seed=602)
+        res = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=500,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=602,
+        )
         assert res.level_p_values_unadjusted[1] < 0.05, (
             f"Marginal bias not detected at level 1: "
             f"p={res.level_p_values_unadjusted[1]:.4f}; "
@@ -299,7 +383,16 @@ class TestXorAblation:
             n_eggs=5,
             seed=701,
         )
-        res = run_test_b(ev, ba, depth=4, T_seconds=60, c_phi=0.05, B=500, seed=702)
+        res = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=500,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=702,
+        )
         higher_level_p = min(res.level_p_values_unadjusted[n] for n in (2, 3, 4))
         assert higher_level_p < 0.05, (
             f"AR(1) temporal correlation not detected at any level ≥ 2: "

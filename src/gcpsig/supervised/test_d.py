@@ -56,6 +56,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.window import Window
 from gcpsig.supervised.test_a import (
@@ -195,6 +196,7 @@ def _run_one_test_a(
     B: int,
     seed: int | None,
     sub_window_tau: int | None,
+    exploratory_reason: str | None = None,
 ) -> TestAResult:
     """Build paths from windows + factory and run Test A.
 
@@ -256,6 +258,10 @@ def _run_one_test_a(
         kernel=kernel,
         B=B,
         seed=seed,
+        # run_test_d has already applied the floor to this same B; passing the caller's
+        # reason through stops the inner entry point re-raising on a legitimately
+        # sub-floor Test D run. Not a second opt-out: it is the same decision, once.
+        exploratory_reason=exploratory_reason,
     )
 
 
@@ -267,6 +273,7 @@ def run_test_d(
     c_phi: float,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> TestDResult:
     """Run Test D (window-robustness perturbation analysis).
@@ -320,6 +327,9 @@ def run_test_d(
     window only; window-fragility is a separate concern from
     kernel-choice fragility.
     """
+    require_prereg_permutations(
+        B, context="Test D — window-robustness verdict", exploratory_reason=exploratory_reason
+    )
     if not event_windows:
         raise ValueError("event_windows must contain at least one window")
 
@@ -355,6 +365,7 @@ def run_test_d(
         B=B,
         seed=unperturbed_seed,
         sub_window_tau=sub_window_tau,
+        exploratory_reason=exploratory_reason,
     )
 
     perturbation_results: dict[str, TestAResult] = {}
@@ -369,6 +380,7 @@ def run_test_d(
             B=B,
             seed=perturbation_seeds[label],
             sub_window_tau=sub_window_tau,
+            exploratory_reason=exploratory_reason,
         )
 
     zone_unperturbed = _decision_zone(unperturbed_result.p_value)

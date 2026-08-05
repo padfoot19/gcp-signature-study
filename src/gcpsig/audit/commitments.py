@@ -147,6 +147,36 @@ def _symbol_resolves(dotted: str) -> bool:
     return hasattr(module, attribute)
 
 
+#: Study 2's code lives under this prefix; everything else under ``src/gcpsig/`` is Study 1
+#: or shared. Crude, but it is the actual layout and it is what the registry's ``study``
+#: field means.
+_STUDY2_PREFIX = "src/gcpsig/study2/"
+
+
+def _wired_into_own_study(entry: Commitment) -> bool:
+    """Report whether at least one ``wired_into`` path belongs to the entry's own study.
+
+    **Why this check exists.** ``s1-permutation-count`` — the B >= 10,000 floor, a
+    CLAUDE.md do-not-list item — sat at ``study: 1``, ``status: implemented``, with both
+    ``wired_into`` paths under ``src/gcpsig/study2/``. Every other check passed: the files
+    existed, and each genuinely referenced the symbol. So the registry asserted a Study 1
+    commitment was composed while the confirmatory study was the one place the floor was
+    *not* enforced, and CI agreed. Found by external review on 2026-08-05, not by this gate.
+
+    A commitment may legitimately be wired into shared code (``mmd/``, ``paths/``) as well,
+    which is why the rule is "at least one path in its own study" rather than "all paths".
+
+    References
+    ----------
+    - ``docs/commitment_registry.yaml`` — ``s1-permutation-count``, note dated 2026-08-05.
+    """
+    if not entry.wired_into:
+        return True
+    if entry.study == 2:
+        return any(p.startswith(_STUDY2_PREFIX) for p in entry.wired_into)
+    return any(not p.startswith(_STUDY2_PREFIX) for p in entry.wired_into)
+
+
 def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
     """Whether ``source_file`` mentions any symbol's leaf name.
 
@@ -225,6 +255,14 @@ def check_registry(path: Path | None = None) -> RegistryReport:
                     f"{entry.id}: wired_into {module_path} references none of its symbols "
                     "— the composition claim is not true"
                 )
+
+        if entry.wired_into and not _wired_into_own_study(entry):
+            other = 2 if entry.study == 1 else 1
+            report.violations.append(
+                f"{entry.id}: study {entry.study} commitment is wired ONLY into study "
+                f"{other} code — {list(entry.wired_into)}. The composition claim is true "
+                "of the wrong study."
+            )
 
     return report
 
