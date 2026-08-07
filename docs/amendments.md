@@ -1292,3 +1292,524 @@ place for it is the assumption ledger the protocol already keeps for exactly thi
 It changes no decision rule; it changes what a null is allowed to be read as.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-08-07 — `proposal_study2.tex`: three stale propagations corrected, plus errata (multi-agent document review)
+
+**Status of analysis at time of revision:** no Study-2 real-RNG analysis has been run. The
+GCP archive CGI has returned 404 since 2026-05-06, and the per-bin signature provider is
+still archive-gated (`ArchiveGatedSignatureProvider` raises; the genuine
+`ArchiveSubpathSignatureProvider` is built but has never seen archive data). The GDELT L2 is
+assembled and the Translation-B novelty checkpoint is in flight, but **no RNG contact has
+occurred**, so nothing below could have been steered by an outcome. Pre-registration remains
+in DRAFT, not OSF-locked.
+
+**Origin:** a three-axis review of `proposal_study2.tex` (mathematical consistency, logical
+coherence, completeness) run 2026-08-07 against the papers, the sibling binding documents,
+`commitment_registry.yaml`, and the diagnostics record. Full findings:
+`docs/proposal_study2_review_2026-08-07.md`. This entry records only the edits applied; the
+design questions the review raised are still open and are listed at the end.
+
+**Sections affected:** `proposal_study2.tex` §`sec:pipeline-sig` (L172), §`sec:pipeline-phi`
+(L183–L189), §`sec:boundary-commit` (L258, L270), §`sec:pipeline-rest` (L180),
+§`sec:instrument-z` (L105), §`sec:compute` (L217), App. B `app:sig-readout` (L427),
+App. B.3 `app:sig-construction` (L467–L469), App. C `app:gdelt` (L493), App. D `app:bench`
+(L505). No other document changes; no code changes.
+
+### Class 1 — propagation of amendments already made elsewhere (no new protocol decision)
+
+These three items were decided earlier, on synthetic or tuning-set evidence, and recorded in
+Study 1's binding documents and in the code. They had never reached the sole *binding*
+Study-2 document, which therefore specified something the project had already superseded.
+
+**1. The per-bin signature object.**
+*Original:* the truncated path signature of the whole 900-second bin ("the retrospective
+study's object reused without modification").
+*Amended:* the **sub-path expected signature** — the bin is partitioned into $m=900/\tau_s$
+disjoint $\tau_s$-second sub-windows (headline $\tau_s^\ast=3$ s, so $m=300$; robustness rung
+$\tau_s=15$ s, so $m=60$), the cumulative sum is restarted at each sub-window boundary, and
+the per-bin feature is the coordinatewise mean of the $m$ sub-path signatures. Dimension
+unchanged at 1364. The whole-bin ($m=1$) construction is retained as a descriptive
+supplementary echo with no confirmatory role.
+*Reason:* this is the route-(c) amendment of **2026-07-11** (`pre_registration.md` §5.1;
+`amendments.md` same date), made because whole-window Test A measured **flat at α across the
+entire calibration bracket** — no power at any signature level or any φ-scaling. The code has
+implemented the amended construction since 2026-07-18
+(`gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider`, whose docstring already
+said "never the retired whole-bin signature"). **Only the proposal was stale.** The 2026-07-11
+entry's cascade note named `gcp3_exploratory_design_notes.md` and the provider, but not
+`proposal_study2.tex` — see the process note below.
+*Invisible to numeric checks:* $d=4$, $L=5$ and $\dim=1364$ are all unchanged by the
+amendment, which is why the staleness survived earlier audits.
+
+**2. The φ-scaling grid: values stated, and the axis made two-sided.**
+*Original:* "a small, pre-specified $c$-grid" — named five times across 563 lines, its values
+given nowhere — and a one-sided read-out question, "does some $c>1$ sharpen it?", repeated in
+the read-from-results ledger.
+*Amended:* the grid is stated literally as $c\in\{0.25, 0.5, 1.0, 1.5, 2.0, 3.0\}$ in both
+§`sec:pipeline-phi` and the pre-committed ledger; the read-out question becomes $c\neq1$ with
+the **predicted** sharpening direction stated as $c<1$; the ledger item now asks for the
+direction as well as the location.
+*Reason:* the sub-1 extension is load-bearing and was already measured. Study 1's tuning-set
+power peaks at $c=0.5$ (0.86) against 0.79 at $c=1$, falling monotonically above
+(0.54 / 0.35 / 0.18), and Study 2's own harness reproduces it on a planted level-2 effect
+(Z = 53.9 / **172.6** / 49.3 / 4.9 / 2.5 / 2.5 across the grid — $c=0.5$ is 3.5× $c=1$).
+Level 5 alone is $4^5=1024$ of the 1364 coordinates, so $c>1$ spends nearly all the weight on
+the noisiest levels. The one-sided text also contradicted §`sec:pipeline-structure`, which
+holds the axis at unity *because* the upper levels are dominated by per-egg magnitude; the
+amended text reconciles the two, making the axis the test of that reading rather than an
+assumption of it. `commitment_registry.yaml` `s2-04b` had already recorded that the proposal
+failed to specify the grid, and that a first draft of that entry reused Study 1's
+**pre-amendment** grid and lost the sub-1 points — the same failure this text invited.
+
+**3. MMDAgg attribution.**
+*Original:* "The retrospective study … \emph{aggregates} the resulting tests across a grid of
+scales (the MMDAgg construction)."
+*Amended:* Study 1 selects and **locks a single** $c$ before unblinding and reports at that
+scale; MMDAgg (Schrab et al. 2023) is a separate construction that neither study adopts;
+Study 2 sweeps $c$ as a reported axis.
+*Reason:* corrected in `adversarial_review_response.md` on **2026-07-14** and never
+propagated. The false premise mattered: §`sec:pipeline-phi`'s whole rationale was framed as
+"declining" an aggregation Study 1 does not perform.
+
+### Class 2 — disclosure of a real difference that was being described as sameness
+
+**4. The MMD estimator.** §`app:sig-construction` and `eq:mmd` define
+$\mathrm{MMD}^2=\lVert\mu_E-\mu_N\rVert^2$ — the **biased** (V-statistic) mean-embedding
+estimator — while `proposal_v2.tex` §Test A and `pre_registration.md` §6.1 both specify the
+**unbiased** U-statistic, and this document claimed the object was "reused without
+modification". The estimators are not monotone transforms of one another under label
+permutation (the biased form retains $\sum_b\lVert x(b)\rVert^2$, which varies across
+relabellings), so they do not in general give the same $p$-value.
+*Amended:* the difference is now stated explicitly, with its reason — the biased form's null
+carries the closed-form floor $\mu_{\mathrm{null}}=(1/a+1/b)\operatorname{tr}\Sigma$ on which
+the entire Tier-1 analytic scan depends, and the unbiased estimator, being null-centred,
+supplies no such floor. The "reused unmodified" claim is now scoped to the *feature map*.
+*This is a disclosure, not a change:* the estimator in the code and in App. B is unchanged.
+
+### Class 3 — errata (factual corrections, no protocol content)
+
+- **Bin count.** "some 385,000 bins" → **389,856**, the frozen `EXPECTED_N_BINS`, in four
+  places (§`sec:compute`, App. D, and the two Gram-size statements as ~390k). The document's
+  own stated span gives it exactly: 2015-02-19 → 2026-04-03 = 4,061 days × 96 = 389,856.
+- **GDELT field name.** App. C `\texttt{V2.1LOCATIONS}` → **`V2ENHANCEDLOCATIONS`**. The
+  `V2.1` prefix is real for `DATE`, `COUNTS`, `ALLNAMES`, `AMOUNTS` and `ENHANCEDDATES` but
+  not for locations; verified against the GKG 2.1 codebook. This was the *only* incorrect
+  GDELT field name found in the document.
+- **Threshold-grid range.** The grid was pre-committed as "log-spaced, eighty points" with no
+  endpoints; now stated as **(0.2, 50]%** in both the body and the ledger, matching
+  `default_lattice()` and the 2026-06-23 amendment above. This matters for the read-out laws:
+  the linear-profile peak at $\alpha=\tfrac12$ sits exactly on the upper edge.
+- **`-\log p` direction.** The text said $-\log p$ "floors at $1/(B{+}1)$"; it is $p$ that
+  floors there, so $-\log p$ **ceilings** at $\log(B{+}1)$. The conclusion (a strong peak
+  clips to a plateau) was already right.
+- **Missing braces.** `\mathrm{MMD}^2(\alpha)=D(\alpha)^2\lVert v\rVert^2/\alpha^2(1-\alpha)^2`
+  typesets as $\dots\alpha^{-2}(1-\alpha)^{2}$; bracketed to
+  $/\bigl[\alpha^2(1-\alpha)^2\bigr]$. Everything downstream already used the correct form.
+
+**Why none of this is analytical flexibility.** Class 1 records decisions taken earlier on
+synthetic and tuning-set evidence and already implemented in code; Class 2 discloses an
+existing difference rather than introducing one; Class 3 corrects errors against external
+authorities (the codebook, the frozen constant, arithmetic). No decision rule, threshold,
+statistic or family definition changed, and no RNG data has been observed. The φ-grid edit
+*narrows* latitude rather than widening it, by pinning values that were previously unstated.
+
+**Process note — why this was needed at all.** All three Class-1 items were propagation
+failures with the same shape: the amendment was recorded, the code was updated, the
+*non-binding* design notes were updated, and the **sole binding Study-2 document** was not.
+The 2026-07-11 entry's "Sections affected" field named
+`docs/gcp3_exploratory_design_notes.md` and the provider; it did not name
+`proposal_study2.tex`. Going forward, **every amendment entry's "Sections affected" field
+must either name `proposal_study2.tex` explicitly or state that there is no Study-2
+cascade.** Study 2 has no pre-registration to absorb amendments, so an unpropagated change
+does not sit harmlessly in a second document — it becomes a live specification error in the
+only document that binds. A separate `study2_amendments.md` was considered and rejected: the
+failure mode here is a *split* record, and a second log would require dual entry at exactly
+the point where propagation already fails.
+
+**Still open (design decisions, not applied here).** The review raised items that require a
+protocol decision rather than a correction, and they are deliberately left unchanged: the
+contrast statistic and replication tolerance for the deliverable; multiplicity control across
+the swept configurations; whether the aggregate sweep or the correlation arm is the
+XOR-responsive channel; roster-epoch strata for the aggregate sweep; the RBF companion's
+σ / D / seed; tie-breaking at the top-k% cut; the RNG-side bin-inclusion rule; and whether the
+percentile universe under the time-split is per-half or global. Each is recorded in
+`docs/proposal_study2_review_2026-08-07.md`.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static
+checks on the edited `.tex` pass (braces 1167/1167, inline math delimiters even, 15/15
+equation environments, 0 undefined refs). **Not compiled** — no TeX toolchain in this
+environment; user compiles and reviews.
+
+---
+
+## 2026-08-07 (second entry) — `proposal_study2.tex`: the XOR channel corrected, and four built-and-calibrated commitments written into the binding text
+
+**Status of analysis at time of revision:** unchanged from the entry above — no RNG contact.
+The archive CGI has returned 404 since 2026-05-06; the per-bin provider is archive-gated.
+Pre-registration remains in DRAFT.
+
+**Origin:** the second half of the 2026-08-07 review (`docs/proposal_study2_review_2026-08-07.md`),
+covering the items that entry deferred as "design decisions, not applied here". On
+inspection **three of the four were not open decisions at all** — they were built, measured
+and calibrated in code, and merely absent from the binding document. That finding is the
+substance of this entry.
+
+**Sections affected:** `proposal_study2.tex` §`sec:pipeline-structure`, §`sec:pipeline-z`,
+§`sec:pipeline-phi`, §`sec:families-contrasts`, §`sec:threats-cross`, §`sec:boundary-split`,
+§`sec:boundary-commit`. No code changes; no other document changes. **Study-2 cascade: this
+entry is itself the cascade** (see the process note in the preceding entry).
+
+### Class 1 — a claim corrected against the pre-registration
+
+**1. The XOR-responsive channel.**
+*Original:* "The signature is built on the network-aggregate path, whose second level encodes
+the inter-egg correlation structure --- precisely the quantity the marginal-bias cancellation
+does not address."
+*Amended:* the cancellation is stated at its true scope — **marginal *and* aggregate**, since
+unsynchronised masks make a shared influence cancel in each egg's marginal and therefore in
+the $\mathbf{1}$-projected network aggregate — and what survives is **sign-balanced pairwise
+structure, hence aggregate-invisible**. The **cross-egg correlation-structure arm**
+(§`sec:pipeline-structure`) is now named as the XOR-responsive channel, and the arm's own
+subsection says so; the aggregate sweep is described as retaining sensitivity only to
+inter-egg correlation that is not common-mode in origin.
+*Reason:* `pre_registration.md:378` states the cancellation extends "to **each egg's
+marginal, and hence to the network aggregate, to first order**", and `:380` that the
+surviving deterministic-mask pairwise correlations are "sign-balanced … and hence
+**aggregate-invisible**". The proposal's claim was the opposite of its own programme's
+binding analysis. It also contradicted this document's own §`sec:pipeline-structure`, which
+already described the arm as reading "the cross-egg correlation structure **that the
+aggregate discards**".
+*Scope:* this is a correction of a stated claim and a relabelling of which instrument answers
+which critique. **No statistic, threshold, sweep axis or family definition changed**, and the
+arm's compute cost is unchanged — it already runs on the same lattice, strata and
+permutation null. The arm remains secondary in the sense of being a second readout on one
+frozen sweep; it is now stated to be primary *on the XOR question specifically*.
+
+### Class 2 — commitments already built and calibrated, now written into the binding text
+
+Each of these existed in code, with dated calibration evidence, and was absent from the
+document. Writing them down removes latitude rather than adding it.
+
+**2. The per-curve verdict is the sup-envelope.** §`sec:pipeline-z` now states that the
+headline verdict is $\sup_k\lvert Z(k)\rvert$ against the null curves' suprema, computed on
+shared draws (one relabelling read at every threshold), that the single-draw nesting is what
+makes the envelope inherit the sweep's $k$-autocorrelation exactly, and that it is level-$\alpha$
+to leading order with an $O(1/B)$ self-inclusion asymmetry. §`sec:pipeline-phi`'s sentence
+"collapsing the grid to a single calibrated $p$-value is the confirmatory move" is scoped to
+the **$c$-axis**, since as written it read as declining multiplicity control over $k$ as well.
+*Already built:* `gcpsig.study2.gdelt.sweep.engine` computes `sup_obs` / `sup_null`; its
+level-$\alpha$ property is pinned by `test_sup_envelope_is_level_alpha`.
+
+**3. The contrasts are calibrated on shared draws, and carry pre-committed directions.**
+§`sec:families-contrasts` now states that the same permutation draws are applied across all
+salience functions — valid and free because the functions are different orderings of the same
+bins — so any contrast inherits an exact joint null; and that sharing draws is what preserves
+the strong between-function dependence that independent draws would destroy, understating a
+difference's null spread. The six contrasts' **directions** are stated, including that
+human-impact-against-attention is **inverted** (a strong impact curve is evidence *against*
+the consciousness reading).
+*Already built:* `gcpsig.study2.gdelt.sweep.contrasts` (2026-07-29) encodes all six with a
+`direction` field precisely so the inverted reading cannot be lost after unblinding. The
+commitment audit had found the contrasts outside the 8-item ledger; they are now in it.
+
+**4. The replication criterion is operational.** §`sec:boundary-split` now pins: the cut is
+the **median of defined bins** (deterministic, no post-hoc boundary, halves stay contiguous);
+**ranking is per-half**; detection is each half's own sup-envelope; and location agreement is
+$\lvert\log_{10}(k_1/k_2)\rvert\le\mathbf{0.25}$ on the **$Z$-curve**, not the magnitude curve.
+The reasoning is recorded because it runs against the obvious convention: App. B proves the
+raw discrepancy is monotone in $\alpha$ for a tail-concentrated effect, so its `argmax` returns
+wherever the detection floor bit — measured, an effect planted at 8 % localised at 0.71 % and
+1.00 % across the two halves. The $Z$-curve's interior peak is partly artefactual for
+*interpretation* but is exactly right for *replication*, both halves carrying the same
+artefact. The scale-free tolerance replaced equal geometric bands and was set by
+**size-matching** at equal null agreement (0.210 vs 0.217), so power was bought by shape not
+leniency: mean planted-grid power 0.687 → 0.837. Measured false-positive rate of the
+conjunction: **0.0000 (0/400)**.
+Curve **shape** is reported as a diagnostic and explicitly does **not** gate the verdict — it
+was measured to reject genuine replications (a clean planted peak still counts as 2–3
+prominent regions, stably at B = 300/1000/3000, so it is curve wiggle rather than removable
+noise). Tightening it into a gate is flagged as a future amendment, not an oversight.
+*Already built:* `sweep/split.py` (`LOCATION_LOG10_TOLERANCE = 0.25`, amended 2026-07-28 on
+`split_calibration.py` evidence recorded in `study2_sweep_diagnostics.md`).
+
+**5. Ledger completeness.** §`sec:boundary-commit` gains items for the sup-envelope verdict,
+the contrast set with directions, the replication criterion, the content-novelty spoke, the
+unsupervised anomaly-scan complement, and the RBF companion. The last two were in **neither**
+the ledger **nor** `commitment_registry.yaml` (zero grep hits for either), which is why the
+registry's "absent 0" census did not surface them: a registry records what was entered, so a
+commitment never entered cannot register as absent. The signature-object item also gains the
+$\tau_s$ sub-path parameters from the preceding entry.
+
+**The pattern worth recording.** Four of the five items above were *already decided, already
+implemented, and in three cases already calibrated with measured evidence* — they were simply
+never written into the one document that binds Study 2. This is the same failure mode as the
+preceding entry's three propagation defects, and it is now the dominant defect class for
+Study 2: not wrong decisions, but correct decisions that never reached the binding text. The
+"Sections affected must name `proposal_study2.tex`" rule adopted above is aimed squarely at
+it. A reader auditing this study from the proposal alone would, before these two entries,
+have found a specification materially weaker than the study actually being run.
+
+**Still open after this entry** (genuine gaps, nothing built to propagate): the RBF
+companion's $\sigma$, feature count $D$ and seed; tie-breaking at the top-$k\%$ cut and the
+general unrankable-bin rule; the RNG-side bin-inclusion rule (minimum seconds, minimum active
+eggs, $N(t)=0$); the Event-side anniversary filter's fields; $N_{\mathrm{eff}}$ for the egg
+roster and the matrix participation ratio; roster-epoch strata for the aggregate sweep; the
+Tier-2 validation ladder's thresholds; and the all-null reporting rule. These need decisions
+or measurements, not transcription.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static
+checks pass (braces 1215/1215, inline math delimiters even, 15/15 equation and 2/2 itemize
+environments, 0 undefined refs). **Not compiled** — no TeX toolchain in this environment.
+
+---
+
+## 2026-08-07 (third entry) — `proposal_study2.tex`: the remaining open items closed — four decisions, two propagations, six mathematical corrections
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Archive CGI 404 since
+2026-05-06; per-bin provider archive-gated. Pre-registration in DRAFT.
+
+**Origin:** the "still open" list from the second 2026-08-07 entry. As before, each item was
+checked against the code *first*. Two more turned out to be already built; four were genuine
+decisions and were taken; six were mathematical corrections carried over from the review's
+math axis.
+
+**Sections affected:** `proposal_study2.tex` §`sec:instrument-z`, §`sec:data-gcp`,
+§`sec:families-layers`, §`sec:pipeline-z`, §`sec:pipeline-rest`, §`sec:pipeline-structure`,
+§`sec:compute`, §`sec:future`, App. B (`app:sig-readout`), App. B.3
+(`app:sig-construction`), App. D. No code changes. **Study-2 cascade: this entry is the
+cascade.**
+
+### Class 1 — two more already-built rules, written into the binding text
+
+**1. The rankable universe (the "unrankable bin" rule).** §`sec:families-layers` now states
+the six-state per-(bin × family) taxonomy: only \textsc{defined} bins enter a family's
+ranking, selection and permutation null; \textsc{missing}, \textsc{error}, \textsc{empty},
+\textsc{undefined-present} and \textsc{no-baseline} are excluded, retained for provenance,
+and never scored zero. Also states the consequence the document had not drawn — that the
+universe differs per family by construction, which is why the split cut is the median of a
+family's *defined* bins.
+*Already built:* `sweep/universe.py` (the DEFINED-only contract) and `l2/schema.py`
+(`SalienceState`, six states, "mutually exclusive and never collapsed"). This closes the
+forward reference at App. A.7's "exactly as any other unrankable bin", which previously
+pointed at a rule stated nowhere; it now carries a cross-reference.
+
+**2. The Event-side anniversary filter.** §`sec:families-layers` now gives the rule the
+document had left unnamed on the Event stream: keep a mention when
+`MentionTimeDate − EventTimeDate ≤ 3` days, one-sided (a negative lag is forward-looking
+coverage and is kept), and drop a mention missing either timestamp. **One limitation is now
+disclosed rather than left implicit:** because `EventTimeDate` records when GDELT *first
+coded* an event, commemorative coverage that GDELT codes as a fresh event rather than as a
+mention of the original carries a near-zero lag and passes the filter. The rule catches
+commemoration linked to its original event — the common case — and not commemoration that
+mints a new event record.
+*Already built:* `families/base.py::contemporaneous_mask`, `ANNIVERSARY_MAX_LAG_DAYS = 3.0`.
+
+### Class 2 — four decisions taken
+
+**3. Roster-epoch strata added to the aggregate sweep.** The 48 hour × weekend cells are now
+crossed with roster epoch, matching the correlation arm. *Reason:* the era-uniformity harness
+measured pooled Type-I at **0.41 against nominal 0.05** under planted era imbalance, closing
+to 0.04 with an era-augmented match; the split's contiguity protects against *season*, not
+against roster composition. Epoch boundaries are finalised from egg up/down metadata alone,
+before RNG contact and independently of salience, and are shared with the arm. A
+degenerate-stratum rule is added with it: a cell too thin to admit a within-stratum
+permutation contributes to neither statistic nor null, is reported as excluded, and the
+excluded fraction is stated alongside every curve. This closes the gap that
+`adversarial_review_response.md:47` recorded and that was resolved only into Study 1's
+pre-registration §7.8-D2.
+
+**4. The RNG-side bin-inclusion rule.** A bin is scorable only with a complete 900-second
+grid and at least $N_{\min}$ reporting eggs, $N_{\min}$ being the egg-count floor of the
+§`sec:power` execution condition. Short bins are excluded, never imputed or scored at reduced
+egg count. *Reason:* symmetry with the GDELT side (a missing file is excluded, not scored
+zero — in both cases the alternative converts absent data into a rank position); it keeps the
+sub-path partition exact with no short trailing remainder; and it keeps
+$Z_{\mathrm{net}}=N(t)^{-1/2}\sum_i z_i$ well-conditioned, the normalisation being undefined
+at $N(t)=0$. `provider.py` had deliberately refused to make this call in the data layer,
+stating it "belongs to the frozen sweep spec, decided before unblinding" — this is that
+decision.
+
+**5. The all-null reporting rule.** §`sec:future` now opens with the outcome the section
+previously presupposed away. If no curve replicates, Study 2 reports a null on
+salience-organisation *as the finding*; the first handoff (what GCP 3.0 should confirm) is
+void, and manufacturing a selection from the least-flat curve is named as the move the design
+exists to prevent. The unsupervised complement then distinguishes the two nulls: *not
+associated* (anomalous structure exists but is not salience-ordered — bears on the
+instrument, leaves the phenomenon open) versus no anomalous structure at all (the stronger
+reading). Reported distinctly, neither presented as the other. This is what the project's
+honest-negative-reporting rule requires, and the machinery was already built.
+
+**6. $N_{\mathrm{eff}}$ for the egg roster — collision removed and defined.** The symbol was
+bound to two quantities: $\exp(H)$, the effective number of *countries* (family 3), and the
+effective *egg* count inside the arm's equicorrelation residual. The egg one is renamed
+$N_{\mathrm{egg}}(k)$ and defined as **the number of eggs contributing a valid series in every
+bin of the selection**, so the correlation matrix is a fixed-size object across that selection
+and $\lambda_{\max}$ and the off-diagonal mean stay comparable across $k$. It shrinks as $k$
+grows and the selection spans more roster downtime, which is why it is reported alongside
+every curve rather than assumed constant.
+
+### Class 3 — six mathematical corrections
+
+- **The null-shape diagnostic is now conditional.** App. B claimed any measured $k$-dependence
+  of the permutation ensemble's shape is pure CLT failure "against a known flat baseline".
+  Under the matched design the baseline is **not** flat: salience is diurnally coupled to the
+  strata by construction, engaging the non-centrality term and Gaussianising the large-$k$
+  null. The coupling harness measured skew at $k=50\%$ falling $2.37\to0.48$ and excess
+  kurtosis $9.46\to0.33$. The reference is now the *computed* stratified shape; the flat
+  reading is retained only for the unstratified diagnostic runs where it holds. §`sec:pipeline-z`
+  updated to match.
+- **Tier reconciliation no longer assumes monotonicity.** "Agreement at the smallest $k$
+  certifies the analytic curve across the swept range" assumed the tier discrepancy is monotone
+  in $k$; it was measured worst *mid-grid* (a 7.5 % excursion near $k\approx23\%$) with the
+  small-$k$ end well behaved. The ladder now spans the grid and the curve is certified only
+  over the range its rungs bracket.
+- **The Tier-2 ladder is enumerated:** the peak, its two lattice neighbours, and eight
+  thresholds spaced geometrically across the grid including both endpoints — eleven permutation
+  points per curve, at $B\ge10{,}000$ stated as a floor.
+- **The read-out's scope is corrected to the mean.** "$D\equiv0$ … if salience carries no
+  information about the signature distribution" over-reached: the linear-kernel MMD on the mean
+  embedding tests equality of *expected* signatures, so a salience-dependent covariance change
+  at constant mean gives $D\equiv0$. The unnormalised truncated signature is not characteristic
+  in the sense of Chevyrev and Oberhauser, so beyond-mean dependence is the RBF companion's to
+  detect — and a flat linear curve beside a peaked RBF one is the signature of that case.
+- **The band is reconciled.** The body said the magnitude curve is drawn with its $\pm2\sigma_{\mathrm{null}}$
+  band while App. B derives the honest band as the wider $\pm2\sigma_1$. The body now specifies
+  $\pm2\sigma_1$, reducing to the null band where the drift is nil.
+- **The spectral-drift comparison is put in one set of units.** The Marchenko–Pastur drift is
+  in $\lambda_{\max}$ units while the cited $10^{-4}$–$10^{-3}$ is $\rho$; since a uniform
+  correlation raises the spectral radius by $(N-1)\rho$, the effect range is
+  $3\times10^{-3}$–$3\times10^{-2}$ at $N\approx30$. "Comparable to or larger than" becomes
+  "comparable to", with the factor-$(N-1)$ trap named. The design conclusion is unaffected.
+
+### Class 4 — the compute case restated honestly
+
+The per-configuration benchmarks behind the 14,000–85,000 CPU-hour figure were measured on
+the **superseded uniform 250-point lattice**, not the frozen 80-point log-spaced grid. Applying
+the document's own three-fold density argument brings the brute-force total to roughly 5,000
+CPU-hours — *inside* the ≈10,000-hour budget — and the true saving is larger, since log spacing
+concentrates points at small $k$ where the per-permutation gather is cheapest. §`sec:compute`
+and App. D now state the benchmark's provenance and drop the claim that the analytic scan is
+"mandatory" on budget grounds. The scan is justified by what it makes *possible* — re-running
+the whole sweep cheaply enough that the $\varphi$-axis, the siblings and both split halves are
+affordable together — which was always the stronger argument. The configuration count's
+composition is also corrected: it is functions × siblings × aggregation × baseline ×
+matched/unmatched, with the $\varphi$-grid riding along at negligible marginal cost, not
+multiplying the count as the previous wording implied.
+
+**Also fixed in passing:** the matched baseline was described two incompatible ways --- "drawn
+to match the event set's distribution" (a subsample) in §`sec:pipeline-rest` versus a
+stratum-size-weighted full complement in App. B.3. The body now says the complement under
+stratification with within-stratum permutation, which is what App. B's derivation assumes and
+what the engine computes. Under a drawn subsample the identity `eq:mmd-id` would not hold.
+
+**Still open after this entry.** The matrix participation ratio is named as one of the arm's
+three summaries but its convention is not given (the *vector* PR is pinned by its stated
+random-vector baseline of one third; the matrix one has no such anchor). The minimum pairwise
+overlap for a per-bin correlation under pairwise-complete estimation is unstated. Both need a
+decision. Separately, `\cite` is still unwired (0 commands against a 15-entry bibliography),
+and SigMahaKNN, Marchenko–Pastur and Study 1's proposal §3 are load-bearing but absent from
+the bibliography.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static
+checks pass (braces 1269/1269, inline math delimiters even, 15/15 equation and 2/2 itemize
+environments, 0 undefined refs). **Not compiled** — no TeX toolchain in this environment.
+
+---
+
+## 2026-08-07 (fourth entry) — `proposal_study2.tex`: participation-ratio conventions pinned, the overlap question dissolved, and the citation apparatus wired
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Archive CGI 404 since
+2026-05-06; per-bin provider archive-gated. Pre-registration in DRAFT.
+
+**Origin:** the "still open" list from the third 2026-08-07 entry — the last three items from
+`docs/proposal_study2_review_2026-08-07.md`. Two were again already-built conventions; one
+dissolved as a consequence of a decision taken in the third entry; the citation work was real.
+
+**Sections affected:** `proposal_study2.tex` §`sec:intro-gcp`, §`sec:instrument-sweep`,
+§`sec:data-gdelt`, §`sec:pipeline-structure`, §`sec:pipeline-phi`,
+§`sec:pipeline-unsupervised`, §`sec:threats-cross`, §`sec:future`, App. B, App. B.3, and the
+bibliography. No code changes. **Study-2 cascade: this entry is the cascade.**
+
+### 1. Both participation ratios defined, and disambiguated from each other
+
+The document used "participation ratio" for two different statistics without defining either.
+§`sec:pipeline-structure` now states both, and says which is which where they could be
+confused:
+
+- The **spectral** participation ratio, one of the arm's three matrix summaries:
+  $(\operatorname{tr}M)^2/\operatorname{tr}(M^2)=(\sum_i\lambda_i)^2/\sum_i\lambda_i^2$ — the
+  effective number of significant eigenvalues, $1$ under a dominant eigenvalue and $N$ under a
+  flat spectrum, computed from traces rather than through an eigendecomposition. This is
+  consistent with the document's own claim that white noise deflates it by $1+q(k)$: for a
+  Wishart with aspect ratio $q$, $N^2/[N(1+q)]=N/(1+q)$.
+- The **leading-eigenvector** participation ratio, the delocalisation discriminant:
+  $1/\sum_i v_i^4$ on the unit-norm dominant eigenvector — the statistic whose random-vector
+  baseline of one third already pinned it uniquely in the text.
+
+*Already built:* `network/statistics.py::participation_ratio` (the spectral one, `(tr M)²/tr(M²)`,
+Study 1's §6.7 triple, which the arm inherits "the same routines") and
+`network/statistics.py::leading_eigenvector_participation` (the exploratory §7.8 B1
+diagnostic, `1/IPR`).
+
+### 2. The minimum-pairwise-overlap question is dissolved, not answered
+
+The review asked for a minimum overlap rule for per-bin correlations under pairwise-complete
+estimation. **The RNG-side bin-inclusion rule adopted in the third entry removes the need for
+one.** A scorable bin carries a complete 900-second grid on every egg retained in it, so every
+pair within a bin is estimated on the same full 900 samples: the matrix is a complete-case
+object, there is no pairwise-complete correction to specify, and the positive-semidefiniteness
+that pairwise-complete estimation would jeopardise holds by construction. §`sec:pipeline-structure`
+now states this explicitly and cross-references the inclusion rule, so a reader does not have
+to reconstruct the implication.
+
+*Recorded because it is easy to lose:* this is a case where one decision closed a second open
+item. Had the inclusion rule gone the other way (tolerating partial seconds, the alternative
+offered), the overlap rule would have been mandatory and the arm would have needed a
+PSD-repair step.
+
+### 3. The citation apparatus
+
+The document contained **zero** `\cite` commands against a 15-entry bibliography; every
+attribution was inline prose, and three load-bearing sources were absent from the bibliography
+entirely. Now: **22 `\cite` commands, 18 entries, no dangling citations and no uncited
+entries.**
+
+Three entries added:
+- `shao2023` — Shao, Z., et al. (2023), *Dimensionless Anomaly Detection on Multivariate
+  Streams with Variance Norm and Path Signature*, arXiv:2006.03487 — the **SigMahaKNN** method,
+  which is the unsupervised complement's entire scoring rule and was named with no citation
+  despite the paper sitting in `docs/papers/`. *Author list given as "et al." deliberately:*
+  the PDF's text layer would not extract in this environment and the full list was not verified,
+  so it is recorded honestly rather than guessed. Worth completing from the PDF before
+  submission.
+- `marchenko1967` — Marchenko & Pastur (1967) — supplies the null spectral drift the
+  correlation arm is calibrated against.
+- `proposalv2` — Study 1's proposal, whose §3 defines the signature object this study reuses.
+  Previously referred to as "its proposal, §3", a cross-document pointer a reader of this
+  document alone could not resolve.
+
+Wired throughout: May & Spottiswoode, Bancel, Bancel & Nelson, Crane & Sornette, Schrab et al.,
+Chevyrev & Oberhauser, Alden et al., Gretton et al., Rahimi & Recht, Morrill et al., the two
+GDELT codebooks, Leetaru & Schrodt, Nelson, and Bourakna et al.
+
+**Defect found and fixed in this entry's own work:** the `proposalv2` bibliography entry was
+first written with a dropped apostrophe ("the retrospective studys proposal"), an artefact of
+Python implicit string concatenation in the insertion script. Corrected, and a scan for
+similar damage across the file returned only false positives. Noted because the same script
+pattern was used for the `\cite` wiring, and a silent character loss in a bibliography is
+exactly the kind of thing no integrity check catches.
+
+**Nothing from `docs/proposal_study2_review_2026-08-07.md` now remains unactioned.** Of the
+review's findings, the ones that survived scrutiny fell into three groups: genuine errors
+(corrected in entries one and three), decisions that were genuinely open (taken in entries two
+and three), and — the largest group by far — correct decisions already implemented in code that
+had never reached the binding document. The last group is the standing risk for this study, and
+the "Sections affected must name `proposal_study2.tex`" rule adopted in the first entry is the
+control against it.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static checks
+pass (braces 1302/1302, inline math delimiters even, 15/15 equation environments, 0 undefined
+refs, 0 dangling citations, 0 uncited entries). **Not compiled** — no TeX toolchain in this
+environment; user compiles and reviews.
