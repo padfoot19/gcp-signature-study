@@ -1,0 +1,294 @@
+"""Execute a slice of mutants and record whether the test suite kills each one.
+
+Status recorded per mutant:
+
+``killed``
+    At least one selected test FAILED. The suite has power against this defect.
+``survived``
+    Every selected test PASSED with the code deliberately broken.
+``no_tests``
+    No test covers this line at all. Not a survivor — an absence.
+``error``
+    Collection or import error; the mutation broke something structurally.
+``timeout``
+    Exceeded the per-mutant budget, usually an induced infinite loop.
+
+``survived`` is the finding that matters, but it is not automatically a test
+gap: a mutant can be semantically equivalent to the original, in which case no
+test could ever kill it. Survivors are adjudicated downstream.
+
+Isolation
+---------
+Each worker runs in its own copy of the repository, so a mutation can never leak
+into another worker or into the user's tree.
+
+The editable-install hazard
+---------------------------
+``gcpsig`` is installed editable and ``_editable_impl_gcpsig.pth`` hard-codes the
+*original* source path. Without ``PYTHONPATH`` pointing at the working copy, the
+tests import unmutated code, every mutant reports ``survived``, and the harness
+prints a flawless suite while measuring nothing. :func:`assert_import_provenance`
+makes that failure loud. Do not remove it.
+
+Usage
+-----
+    python scripts/mutation/run_slice.py --repo . --mutants out/mutants.jsonl \
+        --out out/results.jsonl --start 0 --count 200
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+COPY_IGNORE = shutil.ignore_patterns(
+    ".git",
+    "__pycache__",
+    "*.pyc",
+    ".venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "data",
+    "results",
+    "notebooks",
+)
+
+
+def apply_mutant(repo: Path, mutant: dict) -> str:
+    """Splice the mutant into the working copy; return the original file text."""
+    target = repo / mutant["file"]
+    src = target.read_text(encoding="utf-8")
+
+    offs, total = [0], 0
+    for line in src.splitlines(keepends=True):
+        total += len(line)
+        offs.append(total)
+
+    start = offs[mutant["line"] - 1] + mutant["col"]
+    end = offs[mutant["end_line"] - 1] + mutant["end_col"]
+
+    if src[start:end] != mutant["original"]:
+        raise ValueError(
+            f"span mismatch for {mutant['mid']}: "
+            f"expected {mutant['original']!r}, found {src[start:end]!r}"
+        )
+
+    target.write_text(src[:start] + mutant["mutated"] + src[end:], encoding="utf-8")
+    return src
+
+
+def select_tests(
+    mutant: dict, covmap: dict[str, list[str]], fallback_mirror: bool = True
+) -> list[str]:
+    """Test files that execute the mutated line."""
+    key = f"{mutant['file']}:{mutant['line']}"
+    if key in covmap:
+        return covmap[key]
+    if mutant["file"] in covmap:
+        return covmap[mutant["file"]]
+    if fallback_mirror:
+        # src/gcpsig/a/b.py -> tests/a/test_b.py (CLAUDE.md: tests mirror src layout)
+        parts = Path(mutant["file"]).parts
+        if len(parts) >= 3:
+            sub = Path(*parts[2:])
+            return [str(Path("tests") / sub.parent / f"test_{sub.name}")]
+    return []
+
+
+def _subprocess_env(repo: Path) -> dict[str, str]:
+    """Environment forcing imports to resolve inside the working copy."""
+    return dict(
+        os.environ,
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONPATH=str(repo / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+    )
+
+
+def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
+    """Run the selected tests against the mutated tree."""
+    existing = [t for t in tests if (repo / t).exists()]
+    if not existing:
+        return "no_tests", "no covering test file exists"
+
+    # No --timeout flag: pytest-timeout is not in the pinned environment, and the
+    # subprocess timeout below is the authority anyway.
+    cmd = [
+        sys.executable,
+        "-m",
+        "pytest",
+        *existing,
+        "-x",
+        "-q",
+        "--no-header",
+        "-p",
+        "no:cacheprovider",
+        "-m",
+        "not network",
+    ]
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=_subprocess_env(repo),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "timeout", f"exceeded {timeout}s"
+
+    tail = (proc.stdout or "")[-1500:]
+    if proc.returncode == 0:
+        return "survived", tail[-400:]
+    if proc.returncode == 1:
+        return "killed", tail[-600:]
+    if proc.returncode == 5:
+        return "no_tests", "pytest collected nothing"
+    return "error", tail[-600:]
+
+
+def assert_import_provenance(repo: Path) -> None:
+    """Abort unless ``import gcpsig`` resolves inside this working copy."""
+    proc = subprocess.run(
+        [sys.executable, "-c", "import gcpsig; print(gcpsig.__file__)"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=_subprocess_env(repo),
+        timeout=180,
+        check=False,
+    )
+    resolved = (proc.stdout or "").strip()
+    expected = str(repo.resolve())
+    if not resolved.startswith(expected):
+        raise SystemExit(
+            "ABORT: `import gcpsig` resolves to\n"
+            f"    {resolved}\n"
+            f"but this worker mutates\n    {expected}/src/gcpsig\n"
+            "Every mutant would report `survived` against unmutated code. "
+            "Fix PYTHONPATH / the editable install before running the campaign."
+        )
+    print(f"import provenance OK: {resolved}", flush=True)
+
+
+def _slim(mutant: dict) -> dict:
+    keys = ("mid", "file", "line", "operator", "family", "original", "mutated", "context")
+    return {k: mutant[k] for k in keys}
+
+
+def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
+    """Verify the harness reports ``killed`` for a real break and ``survived`` for a no-op.
+
+    Without this, a harness that silently fails to apply mutations reports a
+    flawless suite — the exact false reassurance this review exists to avoid.
+    """
+    print("=== harness self-check ===")
+    target = "src/gcpsig/mmd/statistic.py"
+    src = (repo / target).read_text(encoding="utf-8")
+    probe = {"file": target, "line": 1}
+    tests = select_tests(probe, covmap)
+    ok = True
+
+    status, _ = run_tests(repo, tests, timeout)
+    print(f"  unmutated tree -> {status}  (want: survived)")
+    ok &= status == "survived"
+
+    broken = src.replace("def linear_mmd_squared", "def linear_mmd_squared_DISABLED", 1)
+    if broken != src:
+        (repo / target).write_text(broken, encoding="utf-8")
+        try:
+            status, _ = run_tests(repo, tests, timeout)
+        finally:
+            (repo / target).write_text(src, encoding="utf-8")
+        print(f"  removed symbol -> {status}  (want: killed or error)")
+        ok &= status in {"killed", "error"}
+    else:
+        print("  removed symbol -> SKIPPED (symbol not found)")
+
+    print(f"=== self-check {'PASSED' if ok else 'FAILED'} ===")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    """Run one slice of the mutation campaign."""
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--repo", required=True, help="pristine source repo to copy")
+    ap.add_argument("--mutants", required=True)
+    ap.add_argument("--covmap", default=None)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--start", type=int, default=0)
+    ap.add_argument("--count", type=int, default=10**9)
+    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--workdir", default=None)
+    ap.add_argument("--selfcheck", action="store_true")
+    args = ap.parse_args()
+
+    with open(args.mutants, encoding="utf-8") as fh:
+        mutants = [json.loads(line) for line in fh]
+    sl = mutants[args.start : args.start + args.count]
+
+    covmap: dict[str, list[str]] = {}
+    if args.covmap and Path(args.covmap).exists():
+        with open(args.covmap, encoding="utf-8") as fh:
+            covmap = json.load(fh)
+
+    base = Path(args.workdir or tempfile.mkdtemp(prefix="mut-"))
+    repo = base / "repo"
+    if repo.exists():
+        shutil.rmtree(repo)
+    repo.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(args.repo, repo, ignore=COPY_IGNORE)
+
+    assert_import_provenance(repo)
+
+    if args.selfcheck:
+        return selfcheck(repo, covmap, args.timeout)
+
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    with open(args.out, "a", encoding="utf-8") as out:
+        for i, mutant in enumerate(sl):
+            tests = select_tests(mutant, covmap)
+            started = time.time()
+            try:
+                original = apply_mutant(repo, mutant)
+            except ValueError as exc:
+                out.write(
+                    json.dumps({**_slim(mutant), "status": "error", "detail": str(exc)}) + "\n"
+                )
+                out.flush()
+                continue
+            try:
+                status, detail = run_tests(repo, tests, args.timeout)
+            finally:
+                (repo / mutant["file"]).write_text(original, encoding="utf-8")
+
+            out.write(
+                json.dumps(
+                    {
+                        **_slim(mutant),
+                        "status": status,
+                        "detail": detail,
+                        "tests": tests,
+                        "seconds": round(time.time() - started, 2),
+                    }
+                )
+                + "\n"
+            )
+            out.flush()
+            if (i + 1) % 25 == 0:
+                print(f"  [{args.start + i + 1}] {status}  {mutant['mid']}", flush=True)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
