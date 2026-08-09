@@ -1813,3 +1813,57 @@ control against it.
 pass (braces 1302/1302, inline math delimiters even, 15/15 equation environments, 0 undefined
 refs, 0 dangling citations, 0 uncited entries). **Not compiled** — no TeX toolchain in this
 environment; user compiles and reviews.
+
+---
+
+## 2026-08-09 — Appendix A: the six family specs brought to the novelty spoke's standard (transcription only)
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Archive CGI 404
+since 2026-05-06; per-bin provider archive-gated. Pre-registration in DRAFT.
+
+**Origin:** the completeness reviewer singled out `app:fam-novelty` — the section added
+*last* — as the best-specified in the document and "the right template for fixing the other
+six", noting the seven are not specified to a uniform level of detail. This entry is that
+pass, done as an **audit-and-propagate**, not as a rewrite in novelty's shape: novelty is
+well-specified partly because it is different in kind (a distributional measure needing a
+seeded value-blind subsample), and imposing its structure on families with no random draw
+would add ceremony without removing latitude. What transfers is its *checklist* — exact
+field, aggregation, normalisation, degenerate-input behaviour — not its form.
+
+**Every item below was already pinned in code.** Each was audited against its module before
+being written down; nothing here is a new choice, and no decision was required. **Sections
+affected:** `proposal_study2.tex` App. A.1–A.6 (`app:fam-attention` through
+`app:fam-surprise`) and `app:fam-novelty`'s corpus sentence. No code changes.
+
+| # | Was | Now, from | Source |
+|---|-----|-----------|--------|
+| 1 | Volume primary given as "share-of-total **or** a ninety-day growth $z$-score" — a disjunction, and neither matched the body's "trailing-ninety-day robust $z$" | trailing-90-day robust $z$ (median-and-MAD); share-of-total demoted to logged sibling, with a note that the two are **not** rank-equivalent | `attention.py::coverage_volume_salience` → `trailing_robust_z` |
+| 2 | Geography's $p_c(b)$ "weighted by event-coding count" — not a GDELT field; `NumMentions`/`NumArticles`/`NumSources` give different entropies hence a different $N_{\mathrm{eff}}=\exp(H)$ | share of the bin's **mention rows** referencing country $c$, each WEB mention contributing one unit to its event's `ActionGeo_CountryCode` | `geography.py::content_geo_neff_salience` |
+| 3 | Severity "weighted by its Mentions-table coverage" — bin-local rows or the event's cumulative `NumMentions`? (they rank bins differently) | count of WEB mention rows **falling in the bin**; explicitly not lifetime `NumMentions` | `severity.py` |
+| 4 | Impact dedup key "count type, number, object, and location" — the codebook gives `V2.1COUNTS` **six** location subfields | `(count_type, number, object_type, country_code)`, with the finer subfields deliberately excluded (a toll re-reported with a more precise placename is the same toll) | `clustering/cluster.py::kill_dedup_max`, `FROZEN_DEDUP_KEY_CONFIG` |
+| 5 | Impact "maximum distinct (log) `KILL` count" left `log 0` undefined and never said whether a no-`KILL` bin scores zero or is excluded | $\log(1+\cdot)$, and the family is defined **only on `KILL`-bearing bins** — a bin with no casualty claim is \textsc{undefined-present}, not zero, since a zero floor would tie every quiet bin at the bottom and drag the median/MAD detrending onto it | `human_impact.py::_max_log_severity` |
+| 6 | Surprise's pre-window "about six hours" while its siblings ($\tau_v=4$, $\theta=2$, $g=1$) are exact | **twenty-four bins**, six hours | `surprise.py::PRE_WINDOW_BINS = 24` |
+| 7 | Top-decile mean undefined for small-$m$ bins; defended only by "with thousands of GKG articles per bin the decile is stable" — an average, not a floor. Rounding unstated | $k=\max(1,\lceil 0.1m\rceil)$ — defined for every non-empty bin, degenerating to the maximum as $m\to1$ | `families/base.py::_top_decile_mean` |
+| 8 | `declustered` applied to the GKG corpus at three sites, though the document states GKG has no `GlobalEventID` unit | scope corrected: declustering is an Event/Mentions operation; on a GKG family the record unit is the article and no event-level collapse occurs | `l2/schema.py`, family modules |
+
+**One term deleted rather than defined.** "The GKG coverage mask" was referenced twice as a
+known object and defined nowhere — and `grep` finds no referent in the code either
+(`coverage_mask` appears in no family or L2 module). It was a phantom: removed rather than
+given an invented definition, since defining it would have created exactly the code-vs-doc
+inconsistency this pass exists to close.
+
+**What was deliberately *not* changed.** The five build-deferred artifacts remain as they
+are. They are deferred by design and the review's own suggestion there was to state a
+*validation criterion* each must meet, not a definition — a design decision, not a
+transcription, and one that belongs with the artifacts' authors.
+
+**Why this is not analytical flexibility.** Every row above narrows what an analyst may do:
+each replaces a disjunction, an unnamed field, or an undefined edge case with the single
+behaviour the code already implements. No statistic, threshold, family definition or
+decision rule changed, and no RNG data has been observed. Where the document and the code
+disagreed (row 1, where the appendix contradicted the body), the code and the body agreed
+with each other and the appendix was the outlier.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static
+checks pass (braces 1319/1319, math delimiters even, 0 undefined refs, 0 dangling
+citations). **Not compiled** — no TeX toolchain in this environment.
