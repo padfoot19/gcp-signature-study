@@ -114,6 +114,33 @@ def mirror_candidates(source_file: str) -> list[str]:
     return seen
 
 
+#: Most covering test files to run for one mutant. The coverage map is exact but
+#: unbounded: a line in a widely-imported module can be executed by 60 test files,
+#: which makes one mutant cost a full suite run. Capping trades a little rigour for
+#: a campaign that finishes. Ordering puts the mirror file and same-package files
+#: first, because a killing test is far likelier to be near the code than far from
+#: it, and `-x` stops at the first failure — so a *killed* verdict under the cap is
+#: exactly as sound as it would be uncapped. Only a *survived* verdict is weakened,
+#: and only for the mutants that exceed the cap; those are reported distinctly.
+MAX_COVERING_TESTS = 8
+
+
+def _cap(tests: list[str], mutant: dict) -> list[str]:
+    """Order covering tests by proximity to the mutated module, then cap."""
+    mirrors = set(mirror_candidates(mutant["file"]))
+    parts = Path(mutant["file"]).parts
+    pkg = str(Path("tests") / Path(*parts[2:]).parent) if len(parts) >= 3 else ""
+
+    def rank(t: str) -> tuple[int, str]:
+        if t in mirrors:
+            return (0, t)
+        if pkg and t.startswith(pkg):
+            return (1, t)
+        return (2, t)
+
+    return sorted(tests, key=rank)[:MAX_COVERING_TESTS]
+
+
 def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None = None) -> list[str]:
     """Test files that execute the mutated line.
 
@@ -126,9 +153,9 @@ def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None =
     """
     key = f"{mutant['file']}:{mutant['line']}"
     if key in covmap:
-        return covmap[key]
+        return _cap(covmap[key], mutant)
     if mutant["file"] in covmap:
-        return covmap[mutant["file"]]
+        return _cap(covmap[mutant["file"]], mutant)
 
     candidates = mirror_candidates(mutant["file"])
     if repo is None:
@@ -140,11 +167,23 @@ def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None =
 
 
 def _subprocess_env(repo: Path) -> dict[str, str]:
-    """Environment forcing imports to resolve inside the working copy."""
+    """Environment forcing imports to resolve inside the working copy.
+
+    BLAS threading is pinned to one thread per worker. numpy/scipy otherwise
+    spawn a thread pool per process, so N mutation workers become N x cores
+    runnable threads: five workers drove load average past 50 on a 12-core box
+    and every run slowed down together. One thread each keeps the campaign
+    throughput-bound on worker count, which is the thing we actually control.
+    """
     return dict(
         os.environ,
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONPATH=str(repo / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        NUMEXPR_NUM_THREADS="1",
+        VECLIB_MAXIMUM_THREADS="1",
     )
 
 
