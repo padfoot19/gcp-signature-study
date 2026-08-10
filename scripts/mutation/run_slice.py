@@ -85,21 +85,57 @@ def apply_mutant(repo: Path, mutant: dict) -> str:
     return src
 
 
-def select_tests(
-    mutant: dict, covmap: dict[str, list[str]], fallback_mirror: bool = True
-) -> list[str]:
-    """Test files that execute the mutated line."""
+def mirror_candidates(source_file: str) -> list[str]:
+    """Mirror a source path onto its plausible test files, widest match last.
+
+    CLAUDE.md states tests mirror the ``src/gcpsig/`` layout, but the mapping is
+    not literal: a private module ``_verdict.py`` is tested by ``test_verdict.py``,
+    not ``test__verdict.py``. Getting that wrong reports "no test reaches this
+    line" for a module that is in fact tested — a fabricated finding, which is
+    worse than a missed one in an audit whose whole purpose is trustworthiness.
+
+    The directory fallback is deliberately broad. Selecting too many tests costs
+    time; selecting too few invents survivors.
+    """
+    parts = Path(source_file).parts
+    if len(parts) < 3:
+        return []
+    sub = Path(*parts[2:])
+    stem = sub.name.removesuffix(".py")
+    out = [
+        str(Path("tests") / sub.parent / f"test_{stem}.py"),
+        str(Path("tests") / sub.parent / f"test_{stem.lstrip('_')}.py"),
+        str(Path("tests") / sub.parent),  # whole mirrored package
+    ]
+    seen: list[str] = []
+    for c in out:
+        if c not in seen:
+            seen.append(c)
+    return seen
+
+
+def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None = None) -> list[str]:
+    """Test files that execute the mutated line.
+
+    A coverage map, when supplied, is exact and every entry runs. The mirror
+    fallback is a heuristic: it resolves to the *narrowest* candidate that
+    actually exists, so the broad directory sweep fires only when no specific
+    mirror file is present. Because a mirror can miss a killing test in another
+    file, ``survived`` under mirror selection is an *upper bound* on weakness and
+    is re-checked against the coverage map before anything is reported.
+    """
     key = f"{mutant['file']}:{mutant['line']}"
     if key in covmap:
         return covmap[key]
     if mutant["file"] in covmap:
         return covmap[mutant["file"]]
-    if fallback_mirror:
-        # src/gcpsig/a/b.py -> tests/a/test_b.py (CLAUDE.md: tests mirror src layout)
-        parts = Path(mutant["file"]).parts
-        if len(parts) >= 3:
-            sub = Path(*parts[2:])
-            return [str(Path("tests") / sub.parent / f"test_{sub.name}")]
+
+    candidates = mirror_candidates(mutant["file"])
+    if repo is None:
+        return candidates[:1]
+    for cand in candidates:
+        if (repo / cand).exists():
+            return [cand]
     return []
 
 
@@ -195,7 +231,7 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
     target = "src/gcpsig/mmd/statistic.py"
     src = (repo / target).read_text(encoding="utf-8")
     probe = {"file": target, "line": 1}
-    tests = select_tests(probe, covmap)
+    tests = select_tests(probe, covmap, repo)
     ok = True
 
     status, _ = run_tests(repo, tests, timeout)
@@ -256,7 +292,7 @@ def main() -> int:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "a", encoding="utf-8") as out:
         for i, mutant in enumerate(sl):
-            tests = select_tests(mutant, covmap)
+            tests = select_tests(mutant, covmap, repo)
             started = time.time()
             try:
                 original = apply_mutant(repo, mutant)
