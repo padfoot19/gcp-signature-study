@@ -42,7 +42,12 @@ PROJECT="${PROJECT:-gcp_gdelt_probe}"
 case "$PHASE" in
   timeouts)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=24 ;;
   uncapped)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=12 ;;
-  fullsuite) MEM="${MEM:-8gb}";  WALL="${WALL:-72:00:00}"; DEF_SHARDS=48 ;;
+  # fullsuite sizing is walltime-bound, not memory-bound. Every input is a
+  # KNOWN survivor, so `-x` early-exit helps less than usual and the per-mutant
+  # cap (14400s) is the number that matters: 96 shards x 21 mutants x 4h = 84h
+  # worst case, inside a 120h walltime. The earlier 48/72h default was 164h of
+  # work in a 72h window — shards would have been killed mid-flight.
+  fullsuite) MEM="${MEM:-8gb}";  WALL="${WALL:-120:00:00}"; DEF_SHARDS=96 ;;
 esac
 [[ -n "${2:-}" ]] || NSHARDS="$DEF_SHARDS"
 
