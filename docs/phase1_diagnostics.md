@@ -52,13 +52,31 @@ the Stouffer reproduction algorithm.
    trip. Cost: one extra exception path; benefit: catches malformed files
    loudly. (Spec §13 anti-patterns flag silent acceptance as a hazard.)
 
-6. **Trailing empty fields on a type-13 line are padded with NaN.** Some
-   late-day rows in the 1998-08-21 fixture omit the final field entirely
-   when egg 1003 has gone offline (e.g. `13,903743999,,104,101,101,`). The
+6. **Trailing empty fields on a type-13 line are padded with NaN.** The
    parser pads to `n_eggs` with `NaN`, treating "field absent" as equivalent
    to "field empty". Consistent with the spec's empty-equals-null rule, but
    worth flagging because some CSV writers truncate empties whereas others
    emit `,,`.
+
+   > *Correction (2026-08-12).* This item previously cited the 1998-08-21
+   > fixture as its evidence — "some late-day rows … omit the final field
+   > entirely when egg 1003 has gone offline (e.g. `13,903743999,,104,101,101,`)".
+   > The fixture shows the opposite. **All 86,400 type-13 rows have exactly
+   > seven fields; none is truncated.** The eight short rows in the file are
+   > the type-10/11 metadata header at lines 0–7, not data. And the row quoted
+   > above is real but was misread: its raw bytes are
+   > `13,903743999,,104,101,101,` — the trailing comma means the seventh field
+   > is *present and empty*, which is the `,,` case, not the absent case. So
+   > this file is evidence that the GCP writer emits empties rather than
+   > truncating them.
+   >
+   > The padding behaviour may still be correct — other days may truncate, and
+   > the spec's empty-equals-null rule is not in doubt. What is not true is
+   > that this fixture demonstrates it. `parse.py:333-334`, the padding branch,
+   > is consequently reached by **no test in the suite** (coverage-map
+   > confirmed). Either a synthetic truncated row should exercise it, or the
+   > branch should be documented as defensive-only. Found by the test
+   > provenance audit; see `docs/test_provenance_audit.md` §5.
 
 7. **Unknown record-type codes raise `ValueError`.** The format spec lists
    only codes 10–13. Anything else is treated as a hard format violation.
