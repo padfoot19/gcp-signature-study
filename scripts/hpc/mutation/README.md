@@ -25,7 +25,7 @@ selection.
 ```bash
 ssh e1353371@atlas8                       # or @atlas9
 cd $HOME/gcp-signature-reanalysis
-git fetch && git checkout review/test-provenance
+git fetch --tags && git checkout audit-baseline-2026-08-12   # the audited tree, NOT a later branch
 uv sync --locked --extra dev              # dev extra: the campaign runs pytest
 uv run python scripts/mutation/run_slice.py --repo . \
     --mutants /dev/null --out /dev/null --selfcheck
