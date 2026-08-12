@@ -1,0 +1,93 @@
+# Mutation campaign on NUS Atlas
+
+Closes the three compute-bound caveats left by the laptop campaign
+(`docs/test_provenance_audit.md` §9). Mutation testing is embarrassingly parallel
+and needs no internet, so it fits the compute nodes exactly — unlike the GDELT
+acquisition next door, nothing here has to run on the login node.
+
+## What is actually left to do
+
+The laptop already ran **all 8,570 mutants** and settled 6,643 of them. The
+cluster is not repeating that work. It is deciding the part wall clock prevented:
+
+| Phase | Mutants | Why it is unsettled | What the run buys |
+|---|---:|---|---|
+| `timeouts` | 576 | covering tests exceeded the 180 s cap | Decides them. They are currently **excluded from the 71.0% kill rate**, which is the largest open caveat in the report. |
+| `uncapped` | 173 | survived while their covering set exceeded `MAX_COVERING_TESTS = 8` | Runs the **full** covering set, upgrading a capped `survived` to an unqualified one. |
+| `fullsuite` | 1,928 | survived their *covering* tests only | Runs every survivor against the **entire suite**. Turns "survived its covering tests" into "survived every test in the project" — and lets a survivor be called an equivalent mutant on evidence rather than judgement. |
+
+Killed mutants are never re-run. `-x` stops at the first failure, so a kill under
+the cap is exactly as sound as an uncapped one; only `survived` is weakened by
+selection.
+
+## One-time setup (login node — it has internet)
+
+```bash
+ssh e1353371@atlas8                       # or @atlas9
+cd $HOME/gcp-signature-reanalysis
+git fetch && git checkout review/test-provenance
+uv sync --locked --extra dev              # dev extra: the campaign runs pytest
+uv run python scripts/mutation/run_slice.py --repo . \
+    --mutants /dev/null --out /dev/null --selfcheck
+```
+
+**Do not skip the self-check.** `gcpsig` is installed editable and
+`_editable_impl_gcpsig.pth` hard-codes an absolute source path. If that path wins
+the import race, every mutant reports `survived` against unmutated code and the
+campaign prints a flawless suite while measuring nothing. This happened on the
+first laptop run. `assert_import_provenance` now aborts loudly, and the
+self-check confirms the harness can tell a real break from a no-op before you
+spend any node hours.
+
+Then set `#PBS -P <YOUR_PROJECT_CODE>` in `mutation_slice.pbs`.
+
+## Running
+
+```bash
+# On the login node, from the repo root.
+export OUTDIR=/hpctmp/$USER/mutation
+mkdir -p $OUTDIR
+cp -r ~/gcpsig-review/cov $OUTDIR/            # the exact coverage map
+uv run python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR
+
+./scripts/hpc/mutation/run_mutation.sh timeouts   12
+./scripts/hpc/mutation/run_mutation.sh uncapped    8
+./scripts/hpc/mutation/run_mutation.sh fullsuite  24   # the expensive one
+```
+
+Each call submits one PBS job array; subjob *i* takes shard *i* of that phase.
+Phases are independent and can run concurrently if the queue allows.
+
+Results land in `$OUTDIR/results/<phase>_<shard>.jsonl`, the same schema
+`run_slice.py` writes everywhere else, so `final_report.py` merges them without
+special handling.
+
+## Sizing
+
+Measured on the laptop: median 2.8 s per mutant, p90 ≈ 190 s, with BLAS pinned to
+one thread per worker. The pinning matters — without it five workers produced
+roughly fifty runnable threads and load average above 50 on a 12-core box, and
+throughput was *worse* than with one worker. `mutation_slice.pbs` exports the
+pinning; do not remove it.
+
+`fullsuite` is the one to plan around. Worst case is one full suite run (~2.5 h)
+per mutant, though `-x` means a killed mutant usually exits in seconds — and on
+this phase every input is a known survivor, so expect the pessimistic end. At 24
+shards × 24 h that is 576 node-hours for 1,928 mutants; if the queue is tight,
+truncate the array rather than the timeout. Each phase file is sorted
+highest-consequence-first (Study 1 core, then the salience families and sweep),
+so a partial array still returns the mutants that matter.
+
+## Merging back
+
+Copy `$OUTDIR/results/*.jsonl` into `~/gcpsig-review/` alongside the existing
+passes. `final_report.py` resolves disagreements by pass order and never
+downgrades a kill:
+
+```bash
+python scripts/mutation/final_report.py ~/gcpsig-review
+```
+
+Then update `docs/test_provenance_audit.md` §1 and §9 — the kill rate will move
+once 576 timeouts become decided, and the "survivors are not automatically test
+gaps" caveat weakens substantially once every survivor has faced the whole suite.

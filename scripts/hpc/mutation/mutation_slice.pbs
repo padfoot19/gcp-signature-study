@@ -1,0 +1,116 @@
+#!/bin/bash
+# ===========================================================================
+# One slice of the mutation campaign on a compute node (NUS Atlas, PBS Pro).
+#
+# The laptop campaign already ran all 8,570 mutants and settled 6,643 of them.
+# What it could NOT settle was bounded by wall clock, and each bound is a caveat
+# in docs/test_provenance_audit.md §9. This job exists to remove all three:
+#
+#   PHASE=timeouts   576 mutants whose covering tests exceeded the laptop's 180 s
+#                    cap. They are currently EXCLUDED from the kill rate, which is
+#                    the largest open caveat in the report. A long budget decides
+#                    them.
+#   PHASE=uncapped   394 mutants whose covering set exceeded MAX_COVERING_TESTS=8
+#                    on the laptop. Their `survived` verdict is weakened by the
+#                    cap; here the cap is lifted (MAX_COVERING_TESTS=0) and the
+#                    full covering set runs.
+#   PHASE=fullsuite  every surviving mutant re-run against the ENTIRE suite, not
+#                    merely its covering tests. Turns "survived its covering
+#                    tests" into "survived every test in the project" — the
+#                    strongest statement available, and the one that settles
+#                    equivalent-mutant adjudication properly.
+#
+# Mutation testing is embarrassingly parallel and needs no internet, so it suits
+# the compute nodes exactly. Run as a job ARRAY: each subjob takes one shard of
+# the mutant list by its PBS_ARRAY_INDEX.
+#
+# Edit the project code below to your own. Variables come in through `qsub -v`:
+#   REPO OUTDIR PHASE NSHARDS [VENV] [TIMEOUT] [WORKERS]
+# ===========================================================================
+#PBS -P <YOUR_PROJECT_CODE>
+# ncpus>=12 is required by the `parallel` queue (an 8-core request is rejected),
+# and par12 nodes are 12-core, so 12 is the most schedulable slot. Memory is
+# modest: each worker holds one pytest process, and BLAS is pinned to one thread
+# per worker below — without that pinning five workers produced ~50 runnable
+# threads and load average above 50 on a 12-core box, measured on the laptop.
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N gcpsig_mutation
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PHASE:?PHASE not set (timeouts|uncapped|fullsuite)}"
+NSHARDS="${NSHARDS:-12}"
+VENV="${VENV:-$REPO/.venv}"
+WORKERS="${WORKERS:-12}"
+
+# Timeouts are per-phase because the phases differ by orders of magnitude in
+# cost. `fullsuite` runs the whole ~2.5 h suite per mutant in the worst case, so
+# it gets the largest budget; `timeouts` needs enough headroom that a genuine
+# hang is distinguishable from a merely slow test.
+case "$PHASE" in
+  timeouts)  TIMEOUT="${TIMEOUT:-3600}"  ;;
+  uncapped)  TIMEOUT="${TIMEOUT:-1800}"  ;;
+  fullsuite) TIMEOUT="${TIMEOUT:-14400}" ;;
+  *) echo "PHASE must be timeouts|uncapped|fullsuite, got '$PHASE'" >&2; exit 2 ;;
+esac
+
+IDX="${PBS_ARRAY_INDEX:-0}"
+
+cd "$REPO"
+# shellcheck disable=SC1091
+source "$VENV/bin/activate" 2>/dev/null || true
+PY="${PY:-$VENV/bin/python}"
+
+echo "=== mutation slice ==============================================="
+echo "  phase     : $PHASE"
+echo "  shard     : $IDX / $NSHARDS"
+echo "  timeout   : ${TIMEOUT}s"
+echo "  repo      : $REPO"
+echo "  node      : $(hostname)"
+echo "  started   : $(date -Is)"
+echo "=================================================================="
+
+MUTANTS="$OUTDIR/phase_${PHASE}.jsonl"
+[[ -f "$MUTANTS" ]] || { echo "missing $MUTANTS — run prepare_phases.py first" >&2; exit 3; }
+
+SHARD="$OUTDIR/shards/${PHASE}_${IDX}.jsonl"
+mkdir -p "$OUTDIR/shards" "$OUTDIR/results"
+"$PY" - "$MUTANTS" "$SHARD" "$IDX" "$NSHARDS" <<'PY'
+import json, sys
+src, dst, idx, n = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+with open(src) as fh, open(dst, "w") as out:
+    for i, line in enumerate(fh):
+        if line.strip() and i % n == idx:
+            out.write(line)
+PY
+echo "  shard size: $(wc -l < "$SHARD")"
+
+# `fullsuite` deliberately passes no covmap: with none supplied and the mirror
+# fallback disabled by FULL_SUITE=1, run_slice selects the whole tests/ tree.
+COVMAP_ARG=()
+if [[ "$PHASE" != "fullsuite" ]]; then
+  COVMAP_ARG=(--covmap "$OUTDIR/cov/covmap.json")
+fi
+
+# Lifting the cap is what makes the `uncapped` phase mean anything.
+export GCPSIG_MAX_COVERING_TESTS
+case "$PHASE" in
+  uncapped)  GCPSIG_MAX_COVERING_TESTS=0 ;;   # 0 = no cap
+  *)         GCPSIG_MAX_COVERING_TESTS=8 ;;
+esac
+[[ "$PHASE" == "fullsuite" ]] && export GCPSIG_FULL_SUITE=1
+
+"$PY" scripts/mutation/run_slice.py \
+  --repo "$REPO" \
+  --mutants "$SHARD" \
+  "${COVMAP_ARG[@]}" \
+  --out "$OUTDIR/results/${PHASE}_${IDX}.jsonl" \
+  --workdir "${TMPDIR:-/hpctmp/$USER}/mut_${PHASE}_${IDX}" \
+  --timeout "$TIMEOUT"
+
+echo "=== finished $(date -Is) ========================================="

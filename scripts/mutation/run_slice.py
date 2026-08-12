@@ -122,7 +122,17 @@ def mirror_candidates(source_file: str) -> list[str]:
 #: it, and `-x` stops at the first failure — so a *killed* verdict under the cap is
 #: exactly as sound as it would be uncapped. Only a *survived* verdict is weakened,
 #: and only for the mutants that exceed the cap; those are reported distinctly.
-MAX_COVERING_TESTS = 8
+#: ``GCPSIG_MAX_COVERING_TESTS=0`` lifts the cap entirely. Cluster runs do this:
+#: with enough cores the cap is unnecessary, and lifting it is what upgrades a
+#: capped ``survived`` into an unqualified one.
+MAX_COVERING_TESTS = int(os.environ.get("GCPSIG_MAX_COVERING_TESTS", "8"))
+
+#: ``GCPSIG_FULL_SUITE=1`` ignores selection entirely and runs the whole ``tests/``
+#: tree against every mutant. Prohibitively slow on one machine — roughly 2.5 h per
+#: mutant — but it is the only way to turn "survived its covering tests" into
+#: "survived every test in the project", which is also what settles equivalent-mutant
+#: adjudication instead of leaving it to judgement.
+FULL_SUITE = os.environ.get("GCPSIG_FULL_SUITE", "") not in ("", "0", "false")
 
 
 def _cap(tests: list[str], mutant: dict) -> list[str]:
@@ -138,7 +148,8 @@ def _cap(tests: list[str], mutant: dict) -> list[str]:
             return (1, t)
         return (2, t)
 
-    return sorted(tests, key=rank)[:MAX_COVERING_TESTS]
+    ordered = sorted(tests, key=rank)
+    return ordered if MAX_COVERING_TESTS <= 0 else ordered[:MAX_COVERING_TESTS]
 
 
 def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None = None) -> list[str]:
@@ -150,7 +161,13 @@ def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None =
     mirror file is present. Because a mirror can miss a killing test in another
     file, ``survived`` under mirror selection is an *upper bound* on weakness and
     is re-checked against the coverage map before anything is reported.
+
+    Under :data:`FULL_SUITE` no selection happens at all — the entire suite runs,
+    so a ``survived`` verdict carries no selection caveat whatsoever.
     """
+    if FULL_SUITE:
+        return ["tests"]
+
     key = f"{mutant['file']}:{mutant['line']}"
     if key in covmap:
         return _cap(covmap[key], mutant)
