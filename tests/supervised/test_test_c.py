@@ -394,19 +394,91 @@ class TestNestedCvCorrectness:
             assert "clf__C" in grid
             assert tuple(grid["clf__C"]) == LOGISTIC_C_GRID
 
-    def test_outer_folds_partition_the_sample(self) -> None:
-        """The 5 outer test sets must be disjoint and exhaustive."""
-        # This mirrors what StratifiedKFold guarantees but exercises
-        # the same random_state derivation Test C uses internally.
-        n = 30  # 15 events + 15 baselines as in _null_pair
-        y = np.array([1] * 15 + [0] * 15)
-        outer_cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-        test_indices: list[np.ndarray] = []
-        for _, test_idx in outer_cv.split(np.zeros((n, 1)), y):
-            test_indices.append(test_idx)
-        all_test = np.concatenate(test_indices)
-        assert len(all_test) == n
-        assert len(np.unique(all_test)) == n  # partition (disjoint and exhaustive)
+    def test_outer_folds_partition_the_sample(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The outer test sets Test C *actually uses* are disjoint and exhaustive.
+
+        History (2026-08-12). This test used to build its own
+        ``StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`` and assert
+        the partition property on that — testing scikit-learn, with **zero lines
+        of gcpsig executed**, so no mutation of ``test_c.py`` could fail it. Its
+        docstring claimed it "exercises the same random_state derivation Test C
+        uses internally", which was untrue: the source derives its seeds from the
+        ``seed`` argument, not from a hardcoded 42. See
+        ``docs/test_provenance_audit.md`` §2.1.
+
+        It now captures the splitters Test C really constructs, following the
+        ``GridSearchCV.fit`` capture pattern used above, and additionally pins
+        the **inner child-seed rule** ``seed + 1 + fold_index`` — documented in a
+        source comment as the reason inner partition order does not depend on
+        outer-fold iteration order, and previously untested.
+        """
+        captured: list[dict[str, Any]] = []
+        original_split = StratifiedKFold.split
+
+        def capturing_split(self, X, y=None, groups=None):  # type: ignore[no-untyped-def]
+            folds = list(original_split(self, X, y, groups))
+            captured.append(
+                {
+                    "n_splits": self.n_splits,
+                    "random_state": self.random_state,
+                    "test_sets": [np.asarray(test).copy() for _, test in folds],
+                    "n_samples": len(np.asarray(y)),
+                }
+            )
+            yield from folds
+
+        monkeypatch.setattr(StratifiedKFold, "split", capturing_split)
+
+        seed, depth, n_outer, n_inner = 0, 4, 3, 2  # distinct fold counts separate the loops
+        ev, ba = _null_pair(seed_offset=9)
+        run_test_c(
+            ev,
+            ba,
+            depth=depth,
+            c_phi=0.05,
+            seed=seed,
+            n_outer_folds=n_outer,
+            n_inner_folds=n_inner,
+        )
+
+        outer = [c for c in captured if c["n_splits"] == n_outer]
+        inner = [c for c in captured if c["n_splits"] == n_inner]
+        assert outer, "the outer StratifiedKFold was never split"
+        assert inner, "the inner StratifiedKFold was never split"
+
+        # Partition, on every outer split Test C actually performed — not on a
+        # splitter the test built for itself.
+        for run in outer:
+            all_test = np.concatenate(run["test_sets"])
+            n_samples = run["n_samples"]
+            assert len(all_test) == n_samples, "outer test sets do not cover the sample"
+            assert len(np.unique(all_test)) == n_samples, "outer test sets overlap"
+            assert sorted(all_test.tolist()) == list(range(n_samples))
+
+        # Outer seeds: the full-signature run uses `seed`; level n uses
+        # `seed + 1000·n`. The source comment gives the reason — it "keeps each
+        # level's CV split sequence independent of the full-signature run" — and
+        # nothing tested it. Collapsing the offset would silently correlate every
+        # level's folds with the headline run's.
+        expected_outer_seeds = {seed} | {seed + 1_000 * level for level in range(1, depth + 1)}
+        assert {c["random_state"] for c in outer} == expected_outer_seeds, (
+            "per-level CV seeds do not follow the documented seed + 1000·level rule"
+        )
+
+        # Inner seeds: within each outer run, `outer_seed + 1 + fold_index` — what
+        # makes the inner partition independent of outer-fold iteration order,
+        # also per a source comment, also previously untested.
+        observed_inner = {c["random_state"] for c in inner}
+        expected_inner = {
+            outer_seed + 1 + fold for outer_seed in expected_outer_seeds for fold in range(n_outer)
+        }
+        # Equality, not subset. A subset check passes when the seeds *collapse* —
+        # dropping `+ fold_index` yields {1, 1001, …}, still a subset of the
+        # expected set — which is precisely the defect this is meant to catch.
+        assert observed_inner == expected_inner, (
+            "inner folds do not use the documented seed + 1 + fold_index derivation; "
+            f"missing {sorted(expected_inner - observed_inner)}"
+        )
 
 
 # ---------------------------------------------------------------------------
