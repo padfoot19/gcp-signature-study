@@ -35,6 +35,7 @@ from gcpsig.controls.synthetic import (
     SignBalancedInterEggGenerator,
     TemporalCorrelationGenerator,
     VarianceInflationGenerator,
+    _balanced_sign_vector,
 )
 
 
@@ -280,6 +281,66 @@ def _z_units(x: np.ndarray) -> np.ndarray:
     return (x.astype(np.float64) - TRIAL_THEORETICAL_MEAN) / math.sqrt(TRIAL_THEORETICAL_VARIANCE)
 
 
+class TestBalancedSignVector:
+    """``Σ sᵢ = 0`` exactly — the property generator (v) exists to have.
+
+    Why this class exists. Generator (v) is the §6.8 Outcome-8
+    positive-detection control, and its whole point is that the common factor
+    **cancels** in the network aggregate. That cancellation is ``Σ sᵢ = 0`` and
+    nothing else. Yet ``_balanced_sign_vector`` had no direct test: the property
+    was probed only through the distributional assertions below, whose
+    tolerances were wide enough to absorb a broken generator. The audit
+    rescaled the positive loadings ×1.1 and ×1.25 — giving Σlᵢ = +0.22 and
+    +0.55, so the factor demonstrably no longer cancels — and **all four
+    assertions still passed**. See ``docs/test_provenance_audit.md`` §3.6.
+
+    These assertions are exact. A sign vector is integers-and-zero; there is no
+    Monte-Carlo noise to hide behind and therefore no tolerance to widen.
+    """
+
+    @pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 8, 12, 13, 37, 64])
+    def test_sum_is_exactly_zero(self, n: int) -> None:
+        assert _balanced_sign_vector(n).sum() == 0.0, (
+            f"Σsᵢ ≠ 0 at n={n}: the common factor would not cancel and generator "
+            f"(v) would be an amplifying generator (ii), not the Outcome-8 control."
+        )
+
+    @pytest.mark.parametrize("n", [1, 2, 3, 4, 5, 8, 12, 13, 37, 64])
+    def test_entries_are_plus_one_minus_one_and_at_most_one_zero(self, n: int) -> None:
+        signs = _balanced_sign_vector(n)
+        assert signs.shape == (n,)
+        assert set(np.unique(signs)) <= {-1.0, 0.0, 1.0}
+        n_pos = int((signs == 1.0).sum())
+        n_neg = int((signs == -1.0).sum())
+        n_zero = int((signs == 0.0).sum())
+        assert n_pos == n_neg, f"unequal ±1 counts at n={n}: {n_pos} vs {n_neg}"
+        # Exactly one zero-loading egg iff the count is odd; that egg is why the
+        # odd-N case keeps unit marginal variance rather than 1−ρ.
+        assert n_zero == (n % 2), f"expected {n % 2} zero entries at n={n}, got {n_zero}"
+        assert n_pos + n_neg + n_zero == n
+
+    def test_the_generator_actually_uses_a_balanced_vector(self) -> None:
+        """The property must reach the generator, not merely exist in a helper.
+
+        Recovers the loadings from the realised covariance: for
+        ``z = l·common + √(1−l²)·ε`` the cross-covariance of egg *i* with the
+        aggregate is dominated by ``lᵢ·Σlⱼ``, so a balanced vector drives the
+        summed loading to zero. Asserting on the *aggregate variance identity*
+        with a tolerance derived from Monte-Carlo SE (see below) is the
+        observable form of ``Σlᵢ = 0``.
+        """
+        rho, n, n_seconds = 0.4, 10, 200_000
+        z = _z_units(SignBalancedInterEggGenerator(rho=rho).generate(n_seconds, n, seed=17))
+        # Balanced: aggregate variance per egg is (1−ρ). Any net loading adds
+        # (Σlᵢ)²/n on top, so this is a direct read on the cancellation.
+        observed = z.sum(axis=1).var() / n
+        se = (1.0 - rho) * math.sqrt(2.0 / n_seconds)
+        assert abs(observed - (1.0 - rho)) < 6.0 * se, (
+            f"aggregate variance {observed:.4f} is more than 6 MC SE ({se:.5f}) from "
+            f"the cancelled value {1.0 - rho}; the loadings do not sum to zero."
+        )
+
+
 class TestSignBalancedInterEggGenerator:
     """Generator (v) — the §6.8 Outcome-8 positive-detection control (amendment 2026-06-24)."""
 
@@ -308,7 +369,17 @@ class TestSignBalancedInterEggGenerator:
         assert abs(offdiag.mean() - (-rho / (n - 1))) < 0.02
         # The factor cancels in the network sum → aggregate variance (1−ρ)·null
         # (deflated), NOT amplified as for the all-positive (ii) generator.
-        assert abs(z.sum(axis=1).var() / n - (1.0 - rho)) < 0.05
+        #
+        # Tolerance derived, not chosen. At N = 200,000 the Monte-Carlo SE of a
+        # variance estimate is (1−ρ)·√(2/N) ≈ 0.0022 (ρ=0.3) / 0.0016 (ρ=0.5),
+        # and the balanced generator lands within 0.0008 of the target. The old
+        # 0.05 was 23–32 SE wide, and that is exactly how much room it left: the
+        # audit rescaled the positive loadings by ×1.25 (Σlᵢ = +1.0, so the
+        # common factor no longer cancels) and measured a deviation of 0.0483 —
+        # inside 0.05 by 3%, so the assertion passed on a generator whose
+        # defining property was broken. 0.01 is ~5 SE, safe against noise, and
+        # catches a ×1.1 imbalance (measured deviation 0.027).
+        assert abs(z.sum(axis=1).var() / n - (1.0 - rho)) < 0.01
 
     @pytest.mark.parametrize("rho,n", [(0.3, 8), (0.5, 16)])
     def test_spectral_identity_with_inter_egg(self, rho: float, n: int) -> None:
