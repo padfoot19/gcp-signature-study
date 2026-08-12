@@ -488,6 +488,159 @@ def test_reproduce_stouffer_z_on_synthetic_registry_returns_consistent_report(
     assert math.isfinite(report.z_value)
 
 
+class TestToleranceGateDecides:
+    """The §9 pass criterion ``abs(z − target) < tolerance`` must be able to say No.
+
+    Why this class exists. The only tests that exercised the Phase-1 gate were
+    ``test_reproduce_stouffer_z_full_archive_target_7_31`` and its 2004 sibling,
+    both ``xfail(strict=False)`` against a ``data/processed`` that does not exist:
+    they XFAIL in under two seconds having computed nothing. The archive being
+    unavailable is disclosed and legitimate. The consequence was not — the
+    predicate at ``validate.py:573`` was *executed* by the suite (coverage reports
+    the line green) while **all five of its mutants survived**, including
+    ``<`` → ``>``, which inverts the gate so it passes precisely when Z is far
+    from target. See ``docs/test_provenance_audit.md`` §3.1.
+
+    No archive is needed to fix that. The gate is a comparison, and a comparison
+    can be pinned on any Z at all. These tests take the Z produced by the existing
+    synthetic Recipe-#1 fixture and probe the predicate at four points around it.
+
+    Note on provenance: the *observed* Z here comes from the implementation, which
+    would make it a circular oracle for the Z computation. It is not used that way.
+    ``test_reproduce_stouffer_z_on_synthetic_registry_returns_consistent_report``
+    covers the composition; what these tests pin is the comparison applied to it,
+    and each assertion is derived from the pre-registered rule
+    ``abs(z − target) < tolerance``, not from any recorded output.
+    """
+
+    @staticmethod
+    def _observed(tmp_path: Path) -> tuple[float, EventRegistry]:
+        """Build the synthetic Recipe-#1 scenario and return its Z and registry."""
+        base = datetime(2012, 5, 5, 12, 0, 0, tzinfo=timezone.utc)
+        rows: list[dict[str, object]] = []
+        for second in range(20):
+            ts = base + pd.Timedelta(seconds=second)
+            for egg in (1, 28, 37):
+                rows.append(
+                    {
+                        "timestamp": ts,
+                        "egg_id": egg,
+                        "trial_sum": 100.0 + 5.0 * math.sin(0.1 * second + egg),
+                        "out_of_bound": False,
+                        "rotten": False,
+                    }
+                )
+        _write_synthetic_year_parquet(tmp_path, 2012, rows)
+        event = _make_event(
+            7, recipe="Stouffer Z Meanshift", windows=[(base, base + pd.Timedelta(seconds=19))]
+        )
+        registry = EventRegistry(events=(event,))
+        # A tolerance wide enough that the gate cannot fail: this call reads Z, it
+        # does not test the gate.
+        probe = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=0.0, tolerance=1e9
+        )
+        assert math.isfinite(probe.z_value), "fixture must produce a finite Z to probe around"
+        return probe.z_value, registry
+
+    def test_passes_when_z_hits_the_target(self, tmp_path: Path) -> None:
+        """Zero deviation is inside any positive tolerance.
+
+        Kills ``<`` → ``>`` (0 is not > tol) and ``-`` → ``+`` (|2z| exceeds the
+        tolerance for any Z the fixture produces).
+        """
+        z, registry = self._observed(tmp_path)
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=z, tolerance=0.05
+        )
+        assert report.tolerance_passed, f"z={z} against target={z} must pass"
+
+    def test_rejects_a_target_far_from_z(self, tmp_path: Path) -> None:
+        """A deviation of 100σ-worth of tolerance is outside it.
+
+        This is the assertion whose absence let the gate be inverted. Kills
+        ``<`` → ``>`` and ``and`` → ``or`` — under ``or`` the finite-Z branch
+        short-circuits to True regardless of the deviation.
+        """
+        z, registry = self._observed(tmp_path)
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=z + 5.0, tolerance=0.05
+        )
+        assert not report.tolerance_passed, f"z={z} against target={z + 5.0} must fail"
+
+    def test_rejects_a_target_far_below_z(self, tmp_path: Path) -> None:
+        """Deviation is a magnitude, so the sign of the miss cannot rescue it.
+
+        Kills ``drop-abs``: without ``abs`` a large *negative* deviation compares
+        as less than the tolerance and the gate wrongly passes.
+        """
+        z, registry = self._observed(tmp_path)
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=z + 5.0, tolerance=0.05
+        )
+        assert not report.tolerance_passed
+        below = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=z - 5.0, tolerance=0.05
+        )
+        assert not below.tolerance_passed, "a Z far BELOW target must fail exactly as one above"
+
+    def test_the_boundary_is_exclusive(self, tmp_path: Path) -> None:
+        """§9 says ``< tolerance``, not ``<=``; a deviation exactly at it fails.
+
+        Kills ``<`` → ``<=``.
+        """
+        z, registry = self._observed(tmp_path)
+        target = z - 0.05
+        # Take the tolerance from the realised deviation rather than the nominal
+        # 0.05: `z - (z - 0.05)` need not be exactly 0.05 in binary floating point,
+        # and a boundary test that lands a few ULPs off the boundary tests nothing.
+        exact_deviation = abs(z - target)
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path,
+            registry=registry,
+            target_z=target,
+            tolerance=exact_deviation,
+        )
+        assert not report.tolerance_passed, "a deviation equal to the tolerance is not inside it"
+
+    def test_a_nan_z_never_passes(self, tmp_path: Path) -> None:
+        """No supported event means no Z, and no Z is not a pass.
+
+        The registry holds only an unsupported recipe, so ``composite_z`` sees an
+        empty list. Without the ``not isnan`` guard the comparison against NaN is
+        False anyway, but the guard is what makes that a *decision* rather than an
+        accident of IEEE semantics.
+        """
+        base = datetime(2012, 5, 5, 12, 0, 0, tzinfo=timezone.utc)
+        # Real rows, so the parquet has a schema; the registry then holds only an
+        # unsupported recipe, leaving `composite_z` an empty list to compose.
+        rows: list[dict[str, object]] = [
+            {
+                "timestamp": base,
+                "egg_id": egg,
+                "trial_sum": 100.0,
+                "out_of_bound": False,
+                "rotten": False,
+            }
+            for egg in (1, 28, 37)
+        ]
+        _write_synthetic_year_parquet(tmp_path, 2012, rows)
+        registry = EventRegistry(
+            events=(
+                _make_event(
+                    99,
+                    recipe="Variance Sig Avg 10 min epochs",
+                    windows=[(base, base + pd.Timedelta(seconds=1))],
+                ),
+            )
+        )
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=7.31, tolerance=1e9
+        )
+        assert math.isnan(report.z_value)
+        assert not report.tolerance_passed, "NaN must never satisfy the gate, at any tolerance"
+
+
 def test_reproduce_stouffer_z_through_date_filters_late_events(tmp_path: Path) -> None:
     """``through_date`` excludes events whose last window ends after the cutoff."""
     rows: list[dict[str, object]] = []
