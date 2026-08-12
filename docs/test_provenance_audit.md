@@ -1,0 +1,427 @@
+# Test provenance audit — 2026-08-12
+
+An audit of whether this repository's test suite constrains its code or merely
+accompanies it.
+
+**Motivation.** Every test here was written by an AI agent, in the same session,
+immediately after that same agent wrote the code under test. In the requester's
+words: *"students setting their own final exam question paper, and then passing
+with flying colours."* No part of the suite had ever been checked against an
+oracle it did not itself author.
+
+Two instruments were used, because neither is sufficient alone:
+
+1. **Mutation testing** — 8,570 injected defects across 121 modules, measuring
+   whether the suite notices when the code is wrong.
+2. **Oracle provenance audit** — 1,531 test functions graded on *where the
+   expected value came from*, by thirteen independent reviewers.
+
+The second exists because the first is structurally blind to the failure mode
+that motivated the audit. A golden value recorded from the implementation is
+*killed* by every mutant that changes the output, scoring perfectly while
+validating nothing. Mutation testing cannot see that; only reading the oracle
+can.
+
+---
+
+## 1. The headline
+
+| | | |
+|---|---|---|
+| **Mutation kill rate** | **71.0%** | 4,715 / 6,643 decided mutants |
+| Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
+| Undecided (timeout) | 576 | excluded from the ratio |
+| **Tests with a real oracle (A/B)** | **1,023** | **67%** |
+| Weak oracle (C) | 469 | 31% |
+| **Circular or vacuous (D/F)** | **33** | **2%** |
+
+**The crude worry is not borne out.** Tests that simply assert whatever the code
+produced are 2% of the suite. Where the project claims a mathematical oracle it
+usually has one: the shuffle-product test builds its expected value from an
+independent recursive Reutenauer implementation; `network/test_statistics.py`
+derives identity, equicorrelation and rank-1-block spectra in closed form; the
+MMD estimator is checked against a brute-force double loop; the permutation
+p-value `(1 + #ge)/(B + 1)` is both correct and genuinely pinned.
+
+**The real problem is the 31%, and it is not randomly distributed.**
+
+---
+
+## 2. The systemic finding
+
+Thirteen reviewers, working independently on disjoint shards, converged on one
+sentence in different words:
+
+> **The suite is rigorous on pure functions and self-referential at the joints.**
+
+The `controls_runners` reviewer put it most precisely: *"composed runners are only
+ever run in the state that passes, and their verdict booleans are asserted True
+and never False."*
+
+This follows mechanically from how the code was written. Write `f`, then test `f`
+against Chen, or Gretton, or Yor — a reference you can look up. Wire `f` into `g`
+into `h`, and there is no reference to look up, so the test degrades into "call it
+and check the shape."
+
+The consequence is that **the suite is strongest where a bug is least
+consequential and weakest at the gates that decide whether a result is
+reportable.**
+
+### 2.1 Four mechanisms behind the weak tests
+
+Each was found independently in more than one shard.
+
+**Fixtures that route execution past the code under test.** The most damaging,
+because coverage looks fine. In `tests/supervised`, the only test asserting on
+`level_share` uses a fixture with `total_mmd_squared = -0.0141`; a negative total
+takes the `else` at `test_b.py:387`, so the live share computation at `:381` never
+executes — 52 surviving mutants from that one cause, including the level
+off-by-one. In `tests/anomaly`, only 9 of 76 enrichment tests enter the bootstrap
+resample loop (13 return early on `events=[]`). In `families`, all 53
+`_top_decile_mean` calls have k=1, so family #2's frozen primary operator never
+averages. In `l2`, the corpus substrate lands on a lattice of spacing
+1/MAD_SCALE, so rescaling maps lattice points onto lattice points and 1.349
+becomes exactly 2.0 — which strict `>` rejects, leaving elevated bins at 70 → 70.
+
+**Tests that never call project code.** `paths/test_signature.py:284`
+(time-reversal) exercises `iisignature` directly and deletes the arrays it builds;
+`supervised/test_test_c.py:397` builds its own sklearn `StratifiedKFold`. Both are
+counted as project validation while touching zero `gcpsig` lines.
+
+**Assertions that bound only the non-rejecting direction.** `TestFwerCalibration`
+asserts `family_rate <= 0.12`, which passes if every adjusted p-value is 1.0.
+`uniformity.py`'s gate is exercised only on N(0.5, 0.03), five times its critical
+value.
+
+**Boundaries probed near, never at.** `gcam.py:397` admits `wc:-1`; `gcam.py:363`
+drops `abs` and stores `-1e300` as `-inf`; `bin_manifest.py:233` likewise. The
+`binning` reviewer named this as its shard's systemic pattern.
+
+---
+
+## 3. Findings that touch pre-registered commitments
+
+These are separated from ordinary test debt because they bear on protocol
+compliance, not code quality. **18 tests carry a `spec_contradiction` flag.**
+
+### 3.1 The Phase-1 gate predicate is unconstrained
+
+`acquisition/validate.py:573` decides whether the project reproduced GCP's
+published Stouffer Z = 7.31:
+
+```python
+tolerance_passed = not math.isnan(z_value) and abs(z_value - target_z) < tolerance
+```
+
+The coverage map confirms this line **is executed** by `tests/acquisition/test_validate.py`.
+All five of its mutants survive — including `<` → `>`, which inverts the gate so it
+passes precisely when Z is far from target; `-` → `+`; and the removal of `abs`.
+
+The test that would exercise it, `test_reproduce_stouffer_z_full_archive_target_7_31`,
+is `xfail(strict=False)` against a nonexistent `data/processed`: it XFAILs in 1.8
+seconds having computed nothing. Blocked-by-data is honestly disclosed. The
+untested predicate is not — and it could have been tested on a synthetic report
+with a known Z at any time, needing no archive.
+
+This is the review's signature case: **the line has coverage.** `pytest --cov`
+with `fail_under = 80` reports it green. Only mutation testing separates
+"executed" from "checked".
+
+### 3.2 The tests defend a divergence from pre-registration §6.6
+
+| Source | Says |
+|---|---|
+| `pre_registration.md:248` | holdout windows **remain** in the ranked corpus and top-k enrichment, "no holdout-vs-corpus exclusion — **matching `gcpsig.anomaly`**" |
+| `scan.py:451-453` | `if t in holdout_set: continue` — dropped before scoring |
+| `phase4_diagnostics.md:345-350` | "Decision 3 — no holdout exclusion **in the Scorer**… the §6.6 **'exclude holdout from scoring'** discipline lives in the chunk-3 scan driver" |
+
+Reconstructed: §6.6 once said "exclude holdout from scoring" and `scan.py`
+implemented it faithfully. §6.6 was later rewritten to say the opposite, asserting
+it matches `gcpsig.anomaly`. The code never moved. No entry in
+`docs/amendments.md` covers holdout scope.
+
+`test_scan.py:202` and `:489` pin the exclusion, so the suite guarantees the
+mismatch is never discovered by accident.
+
+*Ambiguity worth recording:* "matching `gcpsig.anomaly`" may have been written
+about the scorer primitive (`score.py`), which genuinely has no exclusion. But
+"ranked corpus" and "top-k enrichment" are driver-level concepts, so the natural
+reading describes the driver, under which it is false.
+
+### 3.3 A second contradiction: cleaning bounds
+
+`pre_registration.md:110` defines out-of-bound as `> 145 or < 55` (strict);
+`clean.py:406` and `test_clean.py:60` both pin `>=`/`<=`. `phase1_acquisition_spec.md`
+§6.1 states the narrowing "is logged in amendments.md if and only if…" — it isn't.
+Magnitude is negligible (~2 trials archive-wide, zero in the fixture); the paper
+trail is owed regardless.
+
+### 3.4 Study 2's blinding boundary is not a guard
+
+CLAUDE.md: *"Blinding is structural, not conventional. Modules under
+`src/gcpsig/anomaly/` must not have any import path that reaches the event
+registry. A pytest test enforces this."*
+
+**For Study 1 this holds.** `tests/anomaly/test_blinding_boundary.py` is a genuine
+transitive import walk; a probe harness confirmed it catches a 3-hop indirect leak
+`scan.py → controls.leakhelper → registry`. Three bypasses pass — `importlib` and
+cross-package relative imports (both disclosed in its docstring) and an eager
+import in a **parent package `__init__.py`** (undisclosed: the walk never adds
+ancestor packages).
+
+**For Study 2 it does not.** `tests/study2/gdelt/anomaly/test_blinding_boundary.py`
+is an **AST token scan with no transitivity**. A bypass harness caught the control
+and then passed **11 of 11 bypasses**: `getattr`, `__dict__`, `vars`, `asdict`,
+`attrgetter`, cross-package field read, `importlib`, and all four idiomatic sibling
+imports including plain `from gcpsig.study2.gdelt.anomaly import enrichment`.
+Line 88 excludes `__init__.py`, which references the unblinder via PEP-562 laziness
+that no test pins.
+
+The `controls` anchor quarantine (§7.8-D3) is transitive like Study 1's, but has
+the same ancestor-package hole, closed today only by untested PEP-562 laziness.
+
+### 3.5 Frozen constants that nothing pins
+
+- **`ANNIVERSARY_MAX_LAG_DAYS = 3.0`** can be set to `399.0` *or* `0.0` with all 59
+  golden digests unmoved. The corpus draws commemorative lags from
+  `integers(400, 4000)`, so Δ is only an on/off switch and its pre-committed value
+  is unconstrained anywhere in [0, 400).
+- **`PERSISTENCE_GAP 1 → 4`** and **`values > theta` → `>=`**: likewise unmoved.
+- **`DEFAULT_START` / `DEFAULT_END`** (`acquisition/span.py:33-34`) — the analysed
+  span — have every mutant surviving, with no test pinning them or tying them to
+  `binning.grid`.
+- **`LOCATION_LOG10_TOLERANCE = 0.25`** was selected by `location_rule_calibration`,
+  which has **zero callers repo-wide** and scores 0 killed / 39 survived. The
+  provenance of a locked value rests on dead, untested code.
+- **The §6.8.6 10% cap** is circular: asserted as `ADMISSIBLE_SHARE ± 0.001`
+  against the constant imported from the module under test; the 0.10 → 0.11 mutant
+  survives.
+
+### 3.6 The Outcome-8 control's defining property is unverified
+
+Generator (v)'s whole point is Σlᵢ = 0, so the common factor cancels in the
+aggregate. `test_synthetic.py:300` is supposed to pin it. Rescaling the positive
+loadings ×1.1 and ×1.25 (Σlᵢ = +0.22, +0.55, cancellation genuinely broken) leaves
+**all four assertions passing**. `_balanced_sign_vector` has no direct test.
+
+### 3.7 The XOR response contains no XOR
+
+`controls/runners/xor_ablation.py` performs no XOR operation, and its source
+comment at `:470` claiming "XOR-on vs XOR-off" is false. `TestPerLevelXor` in
+`tests/supervised` likewise contains no XOR. Both are the project's answer to
+Bancel's cancellation critique.
+
+Related, and the sharpest single mutation result in the review: **`engine.py:78`,
+`:209`, `:210` — every `np.abs` mutant survives, because no fixture anywhere
+produces a negative-going Z.** The reviewer constructed one (top-30% bins pinned
+to the grand mean) and measured `sup|Z| = 2.78` versus `sup(Z) = −0.99`, with the
+peak moving 7.8% → 46.6%. The sup-envelope's two-sidedness and `peak_index` are
+untested **in exactly the deflationary direction the XOR critique concerns.**
+
+### 3.8 The Phase-4 Type-I control cannot fail
+
+`phase4_enrichment_control.py:325` computes the Type-I rate as
+`np.mean(np.asarray(p_shuffled_event) < alpha)`. On a boolean array `np.median`
+returns 0.0 unless *more than half* the reps are false positives, so the
+`mean`→`median` mutant survives. Verified numerically: **a 41.7% Type-I rate — 42×
+nominal — still yields `ti_se = 0.0 ≤ tol` and `passed = True`.** Line 324 and the
+`and`→`or` at 335 also survive. `test_null_path_type_i_within_nominal:129` asserts
+`measured_fp_rate == null_substrate_type_i`, a tautology: both names are `ti_ns`.
+**No test anywhere makes `TypeIResult.passed` False.**
+
+`run_era_uniformity_check` (§7.8-D2) returns `ks_pooled`, `ks_block`, `type_i_*`
+and **no test reads any of them**; `p < alpha` → `p > alpha` survives.
+
+`uniformity.py`'s §6.8.1/§6.8.2 gate has measured blindness: at the pre-registered
+n=200 a permutation test with **double** the nominal Type-I passes ~80% of the
+time; at the end-to-end test's n=50 a 5× inflation passes ~28%. That end-to-end
+test never reads `result.passed`.
+
+---
+
+## 4. Goldens generated by the implementation
+
+**56 tests** carry the `golden_from_implementation` flag. Two were proven rather
+than inferred, by regenerating the fixture and comparing digests:
+
+- **`tests/fixtures/registry_sample.json`** —
+  `json.dumps(registry_to_json(parse_registry_html(html)), indent=2) + "\n"`
+  reproduces it byte-for-byte (md5 `2afc6453…`), same commit as the parser.
+  `test_html_parser_output_matches_canonical_json_exactly:58` is a pure D. The
+  other 43 registry tests read the *real scraped HTML* and survive as A/B.
+- **`tests/study2/gdelt/l2/test_golden_reference.py:265`** — regenerating with the
+  test's own expression reproduced the committed file byte-for-byte (md5
+  `a2c27a63…`), confirmed by commit `76d0ca8`.
+
+**What a recorded golden still buys, stated precisely:** real regression value
+against unintended change — `MAD_SCALE 1.4826 → 1.0` moves 15 of 20 salience
+digests while all 12 chunk-equivalence tests stay green. What it cannot buy is any
+protection against a bug present on the day it was recorded. §3.5 lists three
+constants it lets through.
+
+A third case is subtler. **`study2/gdelt/acquisition/synthetic.py` is a structural
+mirror of the parser**: all three generators fill *exactly* the position set
+`schemas.COLUMNS` reads — 31 positions, zero filled-but-ignored, zero
+read-but-blank — and it imports `EXPECTED_NCOLS` from the module under test. Same
+commit, `242f863`. A codebook-derived generator could not know which subset this
+project keeps, so the parse tests are round-trips through one number written twice.
+The reviewer closed the hole out of band by downloading real GDELT CDN slices
+(`20151113223000.{export,mentions,gkg}`) and verifying all 31 positions, the
+61/16/27 widths, `;`-delimited V1THEMES, 7-field V1.5TONE, `wc:`-prefixed GCAM, and
+that idx6 is the V2.1 counts variant. Its verdict:
+
+> **"The code is right; the tests could not have told anyone."**
+
+---
+
+## 5. Claims weaker than the documents that cite them
+
+**The byte-identical L1 claim.** `scripts/hpc/README.md` cites
+`test_split_matches_coupled.py` as proof that the split fetch/reduce pipeline
+produces L1 byte-identical to the coupled one — the claim that makes the entire
+cluster run a build-record deviation rather than a protocol change. The test does
+compare real bytes, but over 5 parquet files totalling 53,506 bytes, **of which
+exactly one — 10,173 bytes, one row — is L1**, backing a claim about 152 GiB
+across 20,220 partitions. Per the coverage map it reaches 145 lines of
+`reduce_staged.py` and **zero that `test_reduce_staged.py` does not already
+reach**. It exercises no resume, no chunk sequence, no raw-deletion assertion
+(`delete_raw` defaults True and runs unchecked), no `use_masterfilelist`, and no
+EMPTY/ERROR path — where staging ERROR is a real divergence, since
+`reduce_staged.py:269` writes no row where the coupled pipeline writes one.
+`_manifest_status` projects to status alone, so `n_rows_parsed`, `n_kept`,
+`n_bytes` and `http_status` are never compared despite the docstring promising
+"same manifest outcomes."
+
+**A stale binding document caused a real past failure and is still stale.**
+`CLAUDE.md:51` states the φ grid as c ∈ {1.0, 1.5, 2.0, 3.0}; the code,
+`amendments.md:901`, and `test_phi_c_grid.py:21` all say (0.25 … 3.0). Study 2's
+grid was once silently copied from Study 1's pre-amendment values and "failed
+confidently, not loudly". `test_phi.py` now catches a stale grid — but
+`test_the_frozen_grid_contains_the_reference_and_only_positive_scales` **passes on
+it**, which the reviewer named the false-confidence test.
+
+**A diagnostics claim refuted by the file it cites.** `phase1_diagnostics.md` item
+6 cites `basketdata-1998-08-21.csv` as evidence that "late-day rows omit the final
+field", justifying the padding branch at `parse.py:333-334`. All 86,400 rows have
+exactly 7 fields, and no test reaches that branch.
+
+**Fixes that shipped without regression tests.** Of the three documented binning
+defect waves, `8b1b0f2` and `2f4e474` have real provenance; **`8b88fe8` added zero
+tests** for its four binning fixes — including `assign_bins` counting a corrupt
+1430 date as bin 94. `test_assign.py` is untouched since `411159d`, its `_dt64`
+helper forces `datetime64[ns]` (the one dtype where the guard cannot fire), and the
+`TypeError` body at `assign.py:72-76` has no coverage repo-wide. Separately,
+`structure/readout.py:83`'s `abs()` was added after external review found
+`G_z = −100` classified as `T_global`, and has no regression test.
+
+---
+
+## 6. What this review got wrong
+
+Recorded because an audit that hides its own errors is worth what it says the
+tests are worth.
+
+**The first-pass mutation numbers were systematically pessimistic and I reported
+them before correcting.** Test selection initially used a mirror heuristic
+(`src/gcpsig/a/b.py` ↔ `tests/a/test_b.py`), which records a mutant killed by a
+test in another file as `survived`. Correcting against an exact coverage map moved
+the kill rate **53.2% → 71.0%** and reversed several module verdicts:
+
+| Module | first pass | corrected |
+|---|---|---|
+| `paths/features.py` | 36% ("weakest in the project") | **100%** |
+| `network/phase5.py` | 49% | **100%** |
+| `sweep/provider.py` | 0% | 92% |
+| `streaming/reduce_staged.py` | 7.6% ("weakest module") | 42% |
+| `phase4_enrichment_control.py` | 22% | 41% |
+
+**A worked example of the same error at finding level.** I reported that mutating
+`MAD_SCALE` survives the whole suite. It does not — `l2/test_golden_reference.py`
+catches it. My claim came from the mirror pass, which never ran the `l2` tests. The
+real finding turned out narrower and more interesting (§3.5).
+
+**`power_sweep.py:1809` was not a defect.** I reported `max`→`min` as a live bug in
+the φ-scaling `c` selection rule. The value is used only in an f-string failure
+message; selection happens at `tied_sorted[0]` on `:1830`. Effectively an
+equivalent mutant.
+
+**An early reclassification rate of "65%" was quoted from n=23.** The true rate
+over 2,060 re-runs is 23.3% ± 1.8%.
+
+**The subprocess-coverage caveat was smaller than implied.** Pool-worker bodies run
+in forkserver subprocesses where `coverage` sees only the `def` line. That accounts
+for **38 of 1,323** unreached mutants (2.9%), not a material share; the adjusted
+figure is 1,285.
+
+**The harness itself failed silently on first run.** `gcpsig` is installed editable
+and `_editable_impl_gcpsig.pth` hard-codes the original source path, so the copied
+tree's tests imported unmutated code and every mutant reported `survived` — a
+harness with zero power printing a perfect score. A self-check caught it;
+`assert_import_provenance` now aborts loudly on recurrence. A separate bug had the
+mirror rule mapping `_verdict.py` to `test__verdict.py`, reporting 19 modules as
+untested when their tests plainly existed.
+
+---
+
+## 7. How much to trust the reviewers
+
+Each A/B grade was required to name a concrete source mutation the test would
+catch. These were then executed against the real suite.
+
+**837 predictions; 568 landed on a line carrying a generated mutant; 535 — 94% —
+were supported.** Per-shard refutation counts ran from 0 (`anomaly`, 58/58) to 10
+(`study2_sweep`, 74/84).
+
+Two limits. "Supported" means *a* mutant at that line was killed by the suite, not
+necessarily by the specific test named — weaker than the ideal, since another test
+may be doing the work. And 269 predictions targeted lines the generator produced no
+mutant for (string content, exception types, structural edits), so they are
+unchecked rather than confirmed.
+
+Reviewers also refuted themselves. The `controls_core` reviewer graded
+`test_synthetic.py:484` a B, predicted it would catch a broken (timestamp, egg_id)
+pairing, ran the mutant (`np.tile`→`np.repeat` at `synthetic.py:908`), watched it
+pass, and downgraded to C.
+
+---
+
+## 8. What this review does not establish
+
+- **It does not show the code is wrong.** Every finding is about whether a test
+  *would notice* a defect, not whether one is present. Where the code was checked
+  against an external source it was generally correct — most pointedly the GDELT
+  parser (§4) and the GCAM codebook selection, re-derived against GDELT's published
+  codebook including its sha256.
+- **576 mutants are undecided.** Their mutation made covering tests exceed a 180 s
+  budget; that proves reachability, not that an assertion would have caught a wrong
+  value. Counting them as kills would flatter the suite.
+- **Survivors are not automatically test gaps.** An equivalent mutant is
+  semantically identical to the original and unkillable by any test. Adjudication
+  was per-survivor by the shard reviewers, not automatic.
+- **Grades are per test function.** A weak test in a well-covered area may be
+  harmless; a weak one on a gate may not. §3 exists because the grade alone does
+  not carry that distinction.
+- **The suite was audited as it stood on branch `review/test-provenance`**, with
+  uncommitted working-tree edits present in `clustering/cluster.py`,
+  `projection/fields.py`, `projection/gcam.py` and their tests.
+
+---
+
+## 9. Reproduction
+
+```bash
+python scripts/mutation/inventory.py    tests              out/inventory.jsonl
+python scripts/mutation/generate.py     src/gcpsig .       out/mutants.jsonl
+python scripts/mutation/covmap.py       --repo . --out out/cov --shard 0 --of 4
+python scripts/mutation/covmap.py       --repo . --out out/cov --merge
+python scripts/mutation/run_slice.py    --repo . --mutants out/mutants.jsonl \
+                                        --covmap out/cov/covmap.json --out out/results.jsonl
+python scripts/mutation/final_report.py out
+```
+
+`run_slice.py --selfcheck` verifies the harness distinguishes a real break from a
+no-op before any campaign is trusted. Wall clock for the full campaign was roughly
+14 hours on 12 cores with BLAS pinned to one thread per worker; per-mutant median
+2.8 s.
+
+Per-test grades, one JSONL per shard, are at `~/gcpsig-review/audit/`.
