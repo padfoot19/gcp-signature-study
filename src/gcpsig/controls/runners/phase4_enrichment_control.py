@@ -206,6 +206,46 @@ def _type_i_tolerance(alpha: float, n_reps: int) -> float:
     return alpha + 3.0 * float(np.sqrt(alpha * (1.0 - alpha) / max(1, n_reps)))
 
 
+def _type_i_verdict(
+    p_null_substrate: Sequence[float],
+    p_shuffled_event: Sequence[float],
+    *,
+    alpha: float,
+    n_reps: int,
+) -> tuple[float, float, float, bool]:
+    """Empirical Type-I rates for both arms, the tolerance, and the pass verdict.
+
+    Extracted from :func:`run_phase4_type_i_control` verbatim so the gate can be
+    exercised on p-value vectors chosen by a test. It previously lived inline,
+    reachable only by running the full control — which always produces a
+    calibrated null, so no test ever saw it return ``False``. The audit found
+    that a 41.7% Type-I rate (42x nominal) still returned ``passed=True`` under a
+    ``mean``->``median`` mutation, and that no test anywhere made this verdict
+    False. See ``docs/test_provenance_audit.md`` §3.8.
+
+    Pure extraction: same expressions, same order, same types. It cannot change
+    what the control reports.
+
+    Returns
+    -------
+    tuple[float, float, float, bool]
+        ``(type_i_null_substrate, type_i_shuffled_event, tolerance, passed)``.
+    """
+    ti_ns = float(np.mean(np.asarray(p_null_substrate) < alpha))
+    ti_se = float(np.mean(np.asarray(p_shuffled_event) < alpha))
+    tol = _type_i_tolerance(alpha, n_reps)
+    # The enrichment overlap statistic is *discrete*, so the (1 + #ge)/(B + 1)
+    # p-value is **super-uniform** (conservative) under the null rather than
+    # continuous-uniform — a K-S test against continuous Uniform(0, 1)
+    # over-rejects on the discrete lattice. The operative calibration property
+    # is therefore Type-I <= nominal (both arms); the K-S p is retained as a
+    # reported supplementary diagnostic, not a hard gate. Paired with the
+    # positive control's demonstrated power, Type-I <= nominal is the full
+    # "calibrated and powered" picture.
+    passed = bool(ti_ns <= tol and ti_se <= tol)
+    return ti_ns, ti_se, tol, passed
+
+
 # ---------------------------------------------------------------------------
 # Type-I (null-path) control
 # ---------------------------------------------------------------------------
@@ -321,18 +361,9 @@ def run_phase4_type_i_control(
 
     ks_ns = ks_uniformity_test(np.asarray(p_null_substrate))
     ks_se = ks_uniformity_test(np.asarray(p_shuffled_event))
-    ti_ns = float(np.mean(np.asarray(p_null_substrate) < alpha))
-    ti_se = float(np.mean(np.asarray(p_shuffled_event) < alpha))
-    tol = _type_i_tolerance(alpha, n_reps)
-    # The enrichment overlap statistic is *discrete*, so the (1 + #ge)/(B + 1)
-    # p-value is **super-uniform** (conservative) under the null rather than
-    # continuous-uniform — a K-S test against continuous Uniform(0, 1)
-    # over-rejects on the discrete lattice. The operative calibration property
-    # is therefore Type-I <= nominal (both arms); the K-S p is retained as a
-    # reported supplementary diagnostic, not a hard gate. Paired with the
-    # positive control's demonstrated power, Type-I <= nominal is the full
-    # "calibrated and powered" picture.
-    passed = bool(ti_ns <= tol and ti_se <= tol)
+    ti_ns, ti_se, _tol, passed = _type_i_verdict(
+        p_null_substrate, p_shuffled_event, alpha=alpha, n_reps=n_reps
+    )
     return TypeIResult(
         null_substrate_ks_p=float(ks_ns.p_value),
         shuffled_event_ks_p=float(ks_se.p_value),

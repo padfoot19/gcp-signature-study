@@ -12,6 +12,7 @@ the suite runs in seconds; the pre-registered production defaults are larger.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,8 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     Phase4EnrichmentControlResult,
     PositiveControlResult,
     TypeIResult,
+    _type_i_tolerance,
+    _type_i_verdict,
     run_phase4_diurnality_diagnostic,
     run_phase4_enrichment_control,
     run_phase4_positive_control,
@@ -128,6 +131,147 @@ class TestTypeI:
         assert r.shuffled_event_type_i <= r.alpha + 0.1
         assert r.measured_fp_rate == r.null_substrate_type_i
         assert r.passed
+
+
+class TestTypeIVerdictCanFail:
+    """The §6.8.5(a) gate must be able to return ``passed=False``.
+
+    Why this class exists. ``TestTypeI`` above runs the real control, which
+    always produces a calibrated null — so no test in the suite had ever seen
+    this verdict be False, and the audit found the gate could not detect gross
+    miscalibration. Under a ``mean``->``median`` mutation of the rate, a **41.7%
+    empirical Type-I rate — 42x nominal — still returned ``passed=True``**,
+    because on a boolean array the median is 0.0 unless more than half the reps
+    are false positives. The ``and``->``or`` mutation and both arms' rate
+    expressions survived for the same reason. See
+    ``docs/test_provenance_audit.md`` §3.8.
+
+    A control exercised only on data that passes is not a control. These tests
+    drive :func:`_type_i_verdict` with p-value vectors chosen to sit either side
+    of the tolerance, so the gate's *decision* is pinned rather than its
+    behaviour on one healthy sample.
+    """
+
+    ALPHA = 0.05
+    N_REPS = 40
+
+    @classmethod
+    def _rates(cls, n_below: int) -> list[float]:
+        """A p-value vector with exactly ``n_below`` values under ``ALPHA``."""
+        below = [cls.ALPHA / 2.0] * n_below
+        above = [0.5] * (cls.N_REPS - n_below)
+        return below + above
+
+    def test_tolerance_is_alpha_plus_three_standard_errors(self) -> None:
+        """Hand-derived from the binomial SE, not read off the implementation.
+
+        Pins the shape of the threshold: dropping the ``sqrt``, flipping
+        ``alpha * (1 - alpha)`` to a quotient, or changing the 3 all move it.
+        """
+        expected = 0.05 + 3.0 * math.sqrt(0.05 * 0.95 / 40)
+        assert _type_i_tolerance(self.ALPHA, self.N_REPS) == pytest.approx(expected, rel=1e-12)
+        # SE shrinks as 1/sqrt(n), so more reps must tighten the tolerance.
+        assert _type_i_tolerance(self.ALPHA, 4 * self.N_REPS) < _type_i_tolerance(
+            self.ALPHA, self.N_REPS
+        )
+
+    def test_a_calibrated_null_passes(self) -> None:
+        """A rate at nominal is inside tolerance — the gate is not simply always False."""
+        p = self._rates(2)  # 2/40 = 0.05 = alpha
+        ti_ns, ti_se, tol, passed = _type_i_verdict(p, p, alpha=self.ALPHA, n_reps=self.N_REPS)
+        assert ti_ns == pytest.approx(0.05)
+        assert ti_se == pytest.approx(0.05)
+        assert passed, f"rate 0.05 must sit inside tolerance {tol}"
+
+    def test_the_audited_42x_inflation_fails(self) -> None:
+        """The exact scenario that slipped through: 41.7% Type-I, 42x nominal.
+
+        Kills ``mean``->``median`` — on a boolean array the median of a vector
+        with fewer than half its entries True is 0.0, which trivially clears any
+        tolerance.
+        """
+        p = self._rates(17)  # 17/40 = 0.425
+        ti_ns, _ti_se, tol, passed = _type_i_verdict(p, p, alpha=self.ALPHA, n_reps=self.N_REPS)
+        assert ti_ns == pytest.approx(0.425)
+        assert ti_ns > tol
+        assert not passed, "a 42x-nominal false-positive rate must fail the gate"
+
+    @pytest.mark.parametrize("bad_arm", ["null_substrate", "shuffled_event"])
+    def test_either_arm_alone_is_enough_to_fail(self, bad_arm: str) -> None:
+        """Both arms gate; one healthy arm must not rescue a broken one.
+
+        Kills ``and``->``or``, under which a single passing arm carries the verdict.
+        """
+        good = self._rates(2)
+        bad = self._rates(17)
+        p_ns, p_se = (bad, good) if bad_arm == "null_substrate" else (good, bad)
+        _ti_ns, _ti_se, _tol, passed = _type_i_verdict(
+            p_ns, p_se, alpha=self.ALPHA, n_reps=self.N_REPS
+        )
+        assert not passed, f"a broken {bad_arm} arm must fail even with the other arm clean"
+
+    def test_the_rate_counts_p_below_alpha_not_above(self) -> None:
+        """Direction of the rate comparison, pinned at both extremes.
+
+        Kills ``<``->``>`` in the rate expressions: an all-significant vector has
+        rate 1.0 and an all-null vector has rate 0.0, not the reverse.
+        """
+        all_below = [self.ALPHA / 2.0] * self.N_REPS
+        all_above = [0.9] * self.N_REPS
+        ti_all_sig, _, _, passed_sig = _type_i_verdict(
+            all_below, all_below, alpha=self.ALPHA, n_reps=self.N_REPS
+        )
+        ti_none_sig, _, _, passed_none = _type_i_verdict(
+            all_above, all_above, alpha=self.ALPHA, n_reps=self.N_REPS
+        )
+        assert ti_all_sig == pytest.approx(1.0)
+        assert ti_none_sig == pytest.approx(0.0)
+        assert not passed_sig, "every rep a false positive cannot be a calibrated null"
+        assert passed_none
+
+    def test_alpha_is_the_boundary_the_rate_is_measured_against(self) -> None:
+        """A p-value exactly at alpha is not below it — the comparison is strict.
+
+        Both arms are asserted: an earlier version checked only the first return
+        value, which left the shuffled-event arm's ``<``->``<=`` mutant alive.
+        """
+        at_alpha = [self.ALPHA] * self.N_REPS
+        ti_ns, ti_se, _tol, _passed = _type_i_verdict(
+            at_alpha, at_alpha, alpha=self.ALPHA, n_reps=self.N_REPS
+        )
+        assert ti_ns == pytest.approx(0.0), "p == alpha is not p < alpha (null-substrate arm)"
+        assert ti_se == pytest.approx(0.0), "p == alpha is not p < alpha (shuffled-event arm)"
+
+    def test_the_pass_boundary_is_inclusive(self) -> None:
+        """A rate sitting exactly on the tolerance passes: the rule is ``<=``, not ``<``.
+
+        Needs a configuration where the tolerance is exactly attainable as ``k/n``.
+        ``alpha = 0.5`` with ``n_reps = 9`` gives
+        ``0.5 + 3*sqrt(0.25/9) = 0.5 + 0.5 = 1.0`` exactly, so nine p-values below
+        0.5 land the rate precisely on it. Away from such a point the two
+        operators are indistinguishable, which is why the earlier tests left both
+        ``<=``->``<`` mutants alive.
+        """
+        alpha, n_reps = 0.5, 9
+        assert _type_i_tolerance(alpha, n_reps) == 1.0, "boundary construction must be exact"
+        all_below = [0.1] * n_reps
+        ti_ns, ti_se, tol, passed = _type_i_verdict(
+            all_below, all_below, alpha=alpha, n_reps=n_reps
+        )
+        assert ti_ns == 1.0
+        assert ti_se == 1.0
+        assert tol == 1.0
+        assert passed, "a rate exactly at the tolerance is within it"
+
+    def test_zero_reps_cannot_divide_by_zero(self) -> None:
+        """The ``max(1, n_reps)`` floor is a real guard, not decoration.
+
+        Pins the degenerate call the floor exists for. Without it the SE divides
+        by zero; with the floor raised to 2 the tolerance is a different number.
+        """
+        expected = 0.05 + 3.0 * math.sqrt(0.05 * 0.95 / 1)
+        assert _type_i_tolerance(0.05, 0) == pytest.approx(expected, rel=1e-12)
+        assert math.isfinite(_type_i_tolerance(0.05, 0))
 
 
 class TestComposedAndDeterminism:
