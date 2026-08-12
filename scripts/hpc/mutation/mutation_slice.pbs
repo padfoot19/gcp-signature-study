@@ -100,6 +100,23 @@ echo "  node      : $(hostname)"
 echo "  started   : $(date -Is)"
 echo "=================================================================="
 
+# Scratch lives on /hpctmp, not the node-local $TMPDIR.
+#
+# The `serial` queue packs many 1-core jobs onto one node, each subjob copies the
+# repository, and `fullsuite` runs the WHOLE suite — which leans hard on pytest's
+# `tmp_path`. Node-local /var/tmp filled, and pytest then died at import with
+# "FileNotFoundError: No usable temporary directory" before printing a byte: 1,349
+# mutants recorded as errors in ~3s each. The covering-subset phases never hit it
+# because they create far fewer temp files.
+#
+# /hpctmp has ~390 TB free and is shared, so it is slower per I/O but cannot run
+# out from under a long-running array. TMPDIR is redirected too, or pytest keeps
+# using the node-local one for its own fixtures.
+SCRATCH="/hpctmp/$USER/mutscratch/${PHASE}_${IDX}"
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp"
+export TMPDIR="$SCRATCH/tmp"
+trap 'rm -rf "$SCRATCH"' EXIT
+
 MUTANTS="$OUTDIR/phase_${PHASE}.jsonl"
 [[ -f "$MUTANTS" ]] || { echo "missing $MUTANTS — run prepare_phases.py first" >&2; exit 3; }
 
@@ -143,7 +160,7 @@ esac
   --mutants "$SHARD" \
   ${COVMAP_ARG[@]+"${COVMAP_ARG[@]}"} \
   --out "$OUTDIR/results/${PHASE}_${IDX}.jsonl" \
-  --workdir "${TMPDIR:-/hpctmp/$USER}/mut_${PHASE}_${IDX}" \
+  --workdir "$SCRATCH/repo_copy" \
   --timeout "$TIMEOUT"
 
 echo "=== finished $(date -Is) ========================================="
