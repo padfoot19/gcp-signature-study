@@ -25,7 +25,7 @@ esac
 
 REPO="${REPO:-$HOME/gcp-signature-reanalysis}"
 OUTDIR="${OUTDIR:-/hpctmp/$USER/mutation}"
-VENV="${VENV:-$REPO/.venv}"
+MUT_VENV="${MUT_VENV:-${VENV:-$REPO/.venv}}"
 # Passed on the command line so a deployed tag needs no edit to its PBS header.
 PROJECT="${PROJECT:-gcp_gdelt_probe}"
 
@@ -82,7 +82,7 @@ JOBID=$(qsub \
   -J "0-$((NSHARDS - 1))" \
   -N "mut_${PHASE}" \
   -o "$OUTDIR/logs/" \
-  -v "REPO=$REPO,OUTDIR=$OUTDIR,PHASE=$PHASE,NSHARDS=$NSHARDS,VENV=$VENV" \
+  -v "REPO=$REPO,OUTDIR=$OUTDIR,PHASE=$PHASE,NSHARDS=$NSHARDS,MUT_VENV=$MUT_VENV" \
   "$REPO/scripts/hpc/mutation/mutation_slice.pbs")
 
 echo "submitted: $JOBID"

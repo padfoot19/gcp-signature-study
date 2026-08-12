@@ -25,7 +25,7 @@
 # the mutant list by its PBS_ARRAY_INDEX.
 #
 # Edit the project code below to your own. Variables come in through `qsub -v`:
-#   REPO OUTDIR PHASE NSHARDS [VENV] [TIMEOUT] [WORKERS]
+#   REPO OUTDIR PHASE NSHARDS MUT_VENV [TIMEOUT] [WORKERS]
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 # ONE core, and a small memory footprint. Both are measured, not assumed, and
@@ -63,8 +63,14 @@ set -euo pipefail
 : "${OUTDIR:?OUTDIR not set}"
 : "${PHASE:?PHASE not set (timeouts|uncapped|fullsuite)}"
 NSHARDS="${NSHARDS:-12}"
-VENV="${VENV:-$REPO/.venv}"
 WORKERS="${WORKERS:-12}"
+# MUT_VENV, not VENV. PBS applies `qsub -v` FIRST and the job shell then sources
+# ~/.bashrc, which on this account exports `VENV=$HOME/gcpsig-env` for the GDELT
+# acquisition work. That silently overwrote the value passed in, so every subjob
+# ran under an interpreter with no pytest installed — 1,920 mutants recorded as
+# `killed` in 0.09s each, having run nothing at all. Any variable this script
+# takes from the caller must use a name the login profile does not also set.
+MUT_VENV="${MUT_VENV:-$REPO/.venv}"
 
 # Timeouts are per-phase because the phases differ by orders of magnitude in
 # cost. `fullsuite` runs the whole ~2.5 h suite per mutant in the worst case, so
@@ -81,14 +87,15 @@ IDX="${PBS_ARRAY_INDEX:-0}"
 
 cd "$REPO"
 # shellcheck disable=SC1091
-source "$VENV/bin/activate" 2>/dev/null || true
-PY="${PY:-$VENV/bin/python}"
+source "$MUT_VENV/bin/activate" 2>/dev/null || true
+PY="$MUT_VENV/bin/python"
 
 echo "=== mutation slice ==============================================="
 echo "  phase     : $PHASE"
 echo "  shard     : $IDX / $NSHARDS"
 echo "  timeout   : ${TIMEOUT}s"
 echo "  repo      : $REPO"
+echo "  python    : $PY"
 echo "  node      : $(hostname)"
 echo "  started   : $(date -Is)"
 echo "=================================================================="

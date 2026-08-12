@@ -238,18 +238,46 @@ def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
     except subprocess.TimeoutExpired:
         return "timeout", f"exceeded {timeout}s"
 
-    tail = (proc.stdout or "")[-1500:]
+    # Capture BOTH streams. Recording only stdout hid a compute-node failure in
+    # which pytest exited 1 in 0.09s having printed nothing at all: `detail` came
+    # back empty, so 1,121 mutants were logged `killed` with no evidence that a
+    # single test had run. A verdict with no diagnostic attached is not a verdict,
+    # and `killed` is the direction that flatters the suite.
+    out = proc.stdout or ""
+    err = proc.stderr or ""
+    tail = out[-1200:]
+    if err.strip():
+        tail = f"{tail}\n--- stderr ---\n{err[-800:]}"
+
     if proc.returncode == 0:
-        return "survived", tail[-400:]
+        return "survived", tail[-600:]
     if proc.returncode == 1:
-        return "killed", tail[-600:]
+        # pytest exits 1 for "tests failed", but also prints a summary when it
+        # does. Exit 1 with no stdout means it never got as far as running
+        # anything, which is an error in the harness or environment, not a kill.
+        if not out.strip():
+            return "error", f"exit 1 with empty stdout (nothing ran){tail}"
+        return "killed", tail[-800:]
     if proc.returncode == 5:
         return "no_tests", "pytest collected nothing"
-    return "error", tail[-600:]
+    return "error", tail[-800:]
 
 
 def assert_import_provenance(repo: Path) -> None:
-    """Abort unless ``import gcpsig`` resolves inside this working copy."""
+    """Abort unless the interpreter can run the suite against THIS working copy.
+
+    Two separate things must hold, and the second was learned the hard way.
+
+    1. ``import gcpsig`` must resolve inside the copy, or mutations are applied
+       to a file nobody imports.
+    2. ``pytest`` must be importable **by this same interpreter**. Checking (1)
+       alone is not enough: ``PYTHONPATH`` makes ``import gcpsig`` succeed in
+       *any* Python, so the provenance check passed on a cluster interpreter
+       that had no pytest at all. Every mutant then came back ``killed`` in
+       0.09s having run nothing — 1,920 of them — because pytest exited 1
+       before printing a byte. A guard that validates the input while ignoring
+       the tool is worse than no guard, since it manufactures confidence.
+    """
     proc = subprocess.run(
         [sys.executable, "-c", "import gcpsig; print(gcpsig.__file__)"],
         cwd=repo,
@@ -269,7 +297,29 @@ def assert_import_provenance(repo: Path) -> None:
             "Every mutant would report `survived` against unmutated code. "
             "Fix PYTHONPATH / the editable install before running the campaign."
         )
-    print(f"import provenance OK: {resolved}", flush=True)
+
+    probe = subprocess.run(
+        [sys.executable, "-c", "import pytest; print(pytest.__version__)"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env=_subprocess_env(repo),
+        timeout=180,
+        check=False,
+    )
+    if probe.returncode != 0:
+        raise SystemExit(
+            f"ABORT: {sys.executable} cannot import pytest\n"
+            f"    {(probe.stderr or '').strip()[:300]}\n"
+            "Every mutant would exit 1 before running a test and be recorded as "
+            "`killed`. Point the campaign at an interpreter with the dev extra "
+            "installed."
+        )
+    print(
+        f"import provenance OK: {resolved}\n"
+        f"pytest {(probe.stdout or '').strip()} via {sys.executable}",
+        flush=True,
+    )
 
 
 def _slim(mutant: dict) -> dict:
