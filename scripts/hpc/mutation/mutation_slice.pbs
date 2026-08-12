@@ -27,7 +27,7 @@
 # Edit the project code below to your own. Variables come in through `qsub -v`:
 #   REPO OUTDIR PHASE NSHARDS [VENV] [TIMEOUT] [WORKERS]
 # ===========================================================================
-#PBS -P <YOUR_PROJECT_CODE>
+#PBS -P gcp_gdelt_probe
 # ncpus>=12 is required by the `parallel` queue (an 8-core request is rejected),
 # and par12 nodes are 12-core, so 12 is the most schedulable slot. Memory is
 # modest: each worker holds one pytest process, and BLAS is pinned to one thread

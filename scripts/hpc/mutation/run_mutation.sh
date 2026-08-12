@@ -26,6 +26,8 @@ esac
 REPO="${REPO:-$HOME/gcp-signature-reanalysis}"
 OUTDIR="${OUTDIR:-/hpctmp/$USER/mutation}"
 VENV="${VENV:-$REPO/.venv}"
+# Passed on the command line so a deployed tag needs no edit to its PBS header.
+PROJECT="${PROJECT:-gcp_gdelt_probe}"
 
 MUTANTS="$OUTDIR/phase_${PHASE}.jsonl"
 if [[ ! -f "$MUTANTS" ]]; then
@@ -50,6 +52,7 @@ echo "outdir  : $OUTDIR"
 mkdir -p "$OUTDIR/logs" "$OUTDIR/results" "$OUTDIR/shards"
 
 JOBID=$(qsub \
+  -P "$PROJECT" \
   -J "0-$((NSHARDS - 1))" \
   -N "mut_${PHASE}" \
   -o "$OUTDIR/logs/" \
