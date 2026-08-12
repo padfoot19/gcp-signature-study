@@ -398,6 +398,20 @@ pass, and downgraded to C.
 - **Survivors are not automatically test gaps.** An equivalent mutant is
   semantically identical to the original and unkillable by any test. Adjudication
   was per-survivor by the shard reviewers, not automatic.
+- **32 mutants (0.4%) are undecided on the cluster, by decision.** They error
+  there with `span mismatch`, and all 32 sit in the three files that carried
+  uncommitted working-tree edits at audit time — `projection/fields.py` (20),
+  `families/human_impact.py` (6), `projection/gcam.py` (6). The mutant list was
+  generated from the working tree; the cluster runs tag
+  `audit-baseline-2026-08-12`, which is committed state only, so the recorded
+  character spans land on different bytes there. `apply_mutant` compares
+  `src[start:end]` against the recorded original and refuses to splice on
+  disagreement — the guard working rather than failing: without it the harness
+  would have applied *some other* mutation while recording this one. Their
+  laptop verdicts, taken against the tree this report describes, stand.
+  Re-tagging so the cluster could decide them would change the audited tree and
+  defeat the purpose the tag exists to serve, so they are knowingly left
+  (decision recorded 2026-08-12).
 - **Grades are per test function.** A weak test in a well-covered area may be
   harmless; a weak one on a gate may not. §3 exists because the grade alone does
   not carry that distinction.
