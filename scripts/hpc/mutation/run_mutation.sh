@@ -29,6 +29,23 @@ VENV="${VENV:-$REPO/.venv}"
 # Passed on the command line so a deployed tag needs no edit to its PBS header.
 PROJECT="${PROJECT:-gcp_gdelt_probe}"
 
+# Memory is the scheduling bottleneck here, so it is sized from measurement
+# rather than rounded up "to be safe" — an oversized request just queues longer.
+# Worst measured peak RSS for a single pytest process is 840 MB (the whole
+# tests/study2/gdelt/l2 directory); the covering-test subsets these phases run
+# are smaller. `fullsuite` runs the entire suite in one process, so it gets
+# headroom and a longer wall clock.
+#
+# Every phase is ncpus=1 because run_slice.py is sequential within a shard, which
+# also puts all of them on `serial` — max 1 cpu / 15 gb / 720 h, and the queue
+# that actually schedules on this cluster.
+case "$PHASE" in
+  timeouts)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=24 ;;
+  uncapped)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=12 ;;
+  fullsuite) MEM="${MEM:-8gb}";  WALL="${WALL:-72:00:00}"; DEF_SHARDS=48 ;;
+esac
+[[ -n "${2:-}" ]] || NSHARDS="$DEF_SHARDS"
+
 MUTANTS="$OUTDIR/phase_${PHASE}.jsonl"
 if [[ ! -f "$MUTANTS" ]]; then
   echo "missing $MUTANTS" >&2
@@ -47,12 +64,16 @@ N=$(wc -l < "$MUTANTS")
 echo "phase   : $PHASE"
 echo "mutants : $N"
 echo "shards  : $NSHARDS  (~$(( (N + NSHARDS - 1) / NSHARDS )) per subjob)"
+echo "request : serial, ncpus=1, mem=$MEM, walltime=$WALL"
 echo "outdir  : $OUTDIR"
 
 mkdir -p "$OUTDIR/logs" "$OUTDIR/results" "$OUTDIR/shards"
 
 JOBID=$(qsub \
   -P "$PROJECT" \
+  -q serial \
+  -l "select=1:ncpus=1:mem=$MEM" \
+  -l "walltime=$WALL" \
   -J "0-$((NSHARDS - 1))" \
   -N "mut_${PHASE}" \
   -o "$OUTDIR/logs/" \

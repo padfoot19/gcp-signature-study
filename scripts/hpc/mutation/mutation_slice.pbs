@@ -28,13 +28,31 @@
 #   REPO OUTDIR PHASE NSHARDS [VENV] [TIMEOUT] [WORKERS]
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
-# ncpus>=12 is required by the `parallel` queue (an 8-core request is rejected),
-# and par12 nodes are 12-core, so 12 is the most schedulable slot. Memory is
-# modest: each worker holds one pytest process, and BLAS is pinned to one thread
-# per worker below — without that pinning five workers produced ~50 runnable
-# threads and load average above 50 on a 12-core box, measured on the laptop.
-#PBS -q parallel
-#PBS -l select=1:ncpus=12:mem=32gb
+# ONE core, and a small memory footprint. Both are measured, not assumed, and
+# both matter because memory is the scheduling bottleneck on this cluster.
+#
+# `run_slice.py` is strictly sequential inside a shard: a plain `for` loop with
+# one `subprocess.run` per mutant, no pool and no threads. A shard therefore
+# occupies exactly one core no matter how many are reserved, so the original
+# `ncpus=12` request reserved eleven idle cores and forced the job onto the
+# contended `parallel` queue for nothing.
+#
+# Measured peak RSS of one pytest process (laptop, same suite):
+#     test_event_set_calibration.py   203 MB
+#     test_test_c.py                  201 MB
+#     test_enrichment.py              336 MB
+#     test_golden_reference.py        534 MB
+#     whole tests/study2/gdelt/l2/    840 MB   <- worst single directory
+# The covering-test subsets the `timeouts` and `uncapped` phases run are smaller
+# than a whole directory, so the 4 GB queue default is already generous.
+# `fullsuite` runs the entire suite in one process and gets more headroom, set
+# by the driver.
+#
+# `serial` accepts ncpus<=1, mem<=15gb, walltime<=720h — an exact fit, and it is
+# the queue that actually schedules here (58 jobs running while `parallel` had
+# work merely queued). The driver overrides -q/-l per phase, so tune there.
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
 #PBS -l walltime=24:00:00
 #PBS -j oe
 #PBS -N gcpsig_mutation
