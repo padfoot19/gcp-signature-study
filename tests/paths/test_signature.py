@@ -282,39 +282,50 @@ class TestTimeReversal:
     """
 
     def test_one_d_linear_path(self) -> None:
-        # A 1-D path embedded in 2-D as (t, x(t)) so iisignature accepts it
-        # and we can read off the level-n signature of the *x* component
-        # via the appropriate word index.
-        # Use a simple linear x: x(t) = v · t. The reversed path has
-        # x̃(t) = v · (1 - t). We compare the signature of x and x̃ as 1-D
-        # paths embedded as (t, x).
-        v = 4.0
-        n = 11
-        t = np.linspace(0.0, 1.0, n)
-        x = v * t
-        x_reversed = v * (1.0 - t)
-        forward = np.column_stack([t, x])
-        backward = np.column_stack([t, x_reversed])
+        """Time-reversal and the closed form, both routed through ``gcpsig``.
+
+        History (2026-08-12). This test previously called ``iisignature.sig``
+        directly, built two 2-D embeddings it never used, and ``del``'d them
+        with the comment "retained as documentation only". It therefore
+        executed **zero lines of gcpsig** and no mutation anywhere in
+        ``src/gcpsig/`` could make it fail — a test of a third-party library
+        counted as project validation, and one of the four identities CLAUDE.md
+        names as this project's validation strategy. See
+        ``docs/test_provenance_audit.md`` §2.1.
+
+        The mathematics is unchanged; only the call path is. Both oracles are
+        external to the implementation: the closed form ``Δⁿ/n!`` for a 1-D
+        linear path, and the reversal rule ``S^n(X̃) = (−1)ⁿ S^n(X)``.
+        """
+        displacement = 4.0
         depth = 4
-        # Strip the time channel by computing a 1-D signature directly:
-        # iisignature requires d ≥ 1 with shape (n, d). Use the 1-D path
-        # (x_t) as a 2-D array of shape (n, 1).
-        sig_fwd_1d = iisignature.sig(x.reshape(-1, 1), depth)
-        sig_bwd_1d = iisignature.sig(x_reversed.reshape(-1, 1), depth)
-        # For 1-D path with displacement Δ, level-n signature is Δ^n / n!.
-        # Reversed displacement is −Δ; level-n is (−Δ)^n / n! = (−1)^n · level-n forward.
+        t = np.linspace(0.0, 1.0, 11)
+        # A genuine 1-D path of shape (n, 1) — the reversal identity is stated
+        # for the underlying series, not for a time-augmented embedding.
+        forward = (displacement * t).reshape(-1, 1)
+        backward = (displacement * (1.0 - t)).reshape(-1, 1)
+
+        levels_fwd = signature_levels(forward, depth)
+        levels_bwd = signature_levels(backward, depth)
+        assert len(levels_fwd) == depth
+        assert len(levels_bwd) == depth
+
         for n_level in range(1, depth + 1):
-            np.testing.assert_allclose(
-                sig_bwd_1d[n_level - 1],
-                ((-1) ** n_level) * sig_fwd_1d[n_level - 1],
-                rtol=1e-9,
-                atol=1e-12,
-            )
-        # And the analytical value:
-        for n_level in range(1, depth + 1):
-            expected = v**n_level / math.factorial(n_level)
-            assert sig_fwd_1d[n_level - 1] == pytest.approx(expected, rel=1e-9)
-        del forward, backward  # 2-D embeddings retained as documentation only
+            fwd = levels_fwd[n_level - 1]
+            bwd = levels_bwd[n_level - 1]
+            # A 1-D path has exactly one word per level.
+            assert fwd.shape == (1,)
+            # Analytical: level n of a 1-D path with displacement Δ is Δⁿ/n!.
+            expected = displacement**n_level / math.factorial(n_level)
+            assert float(fwd[0]) == pytest.approx(expected, rel=1e-9, abs=1e-12)
+            # Reversal: displacement negates, so level n scales by (−1)ⁿ.
+            assert float(bwd[0]) == pytest.approx(((-1) ** n_level) * expected, rel=1e-9, abs=1e-12)
+
+        # The flat API must agree with the per-level decomposition, so the
+        # identity constrains `truncated_signature` too and not only its
+        # level-splitting wrapper.
+        flat_fwd = truncated_signature(forward, depth)
+        np.testing.assert_allclose(flat_fwd, np.concatenate(levels_fwd), rtol=1e-12, atol=1e-15)
 
     def test_multivariate_naive_sign_flip_does_not_hold(self) -> None:
         # Sanity check that the multivariate identity is *not* the trivial
