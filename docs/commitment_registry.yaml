@@ -141,21 +141,115 @@ commitments:
     wired_into:
       - src/gcpsig/study2/gdelt/families/attention.py
 
+  - id: s2-02e-tie-rule-at-the-threshold
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers, "Ties at the threshold" (cross-cutting rules,
+      sec:boundary-commit item 2)
+    statement: >
+      the top-k% cut is a RANK operation and several families produce exact ties BY
+      CONSTRUCTION (persistence is zero for any non-elevated bin, the material-conflict
+      share is zero with no qualifying coverage, a bin with no casualty count has no impact
+      score). Where a tie straddles the cut, bins are admitted in ASCENDING BIN INDEX until
+      the quota is filled — arbitrary in substance and deliberately so; what matters is that
+      it is deterministic, fixed in advance, and independent of the RNG series, so E_k is a
+      function of the salience data alone and is reproducible across runs.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.sweep.universe.salience_order
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_universe.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/sweep/engine.py
+      - src/gcpsig/study2/gdelt/sweep/analytic.py
+    note: >
+      REGISTERED 2026-08-13, and it was UNREGISTERED and UNTESTED until then despite being
+      pre-committed and load-bearing. The whole implementation was `kind="stable"` inside an
+      inline `np.argsort` repeated at four call sites: a stable sort preserves input order
+      among equal keys and `bins` is ascending, so tied bins enter lowest-index-first.
+      Nothing named the rule, nothing tested it, and changing one keyword would have
+      substituted an arbitrary rule silently — measured, on a scattered 40,000-bin tie group,
+      252 bins change membership in E_k. Now one named function with the rule quoted in its
+      docstring, called from all four sites, with three tests: the property itself, a
+      power check against an unstable sort, and a 1-ULP nudge demonstrating that a <=ULP
+      claim on SALIENCE is a different kind of claim from one on a statistic (the ordering
+      is the sweep's only discontinuous step). Found by asking whether the optimization
+      ledger's <=ULP rows could bite on a low-probability target; the answer was no for the
+      statistic (7+ orders of margin, measured) and yes-in-principle here.
+
   # ---------------------------------------------------------------- ledger item 3
   - id: s2-03-signature-object
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 3"
-    statement: "four-channel lift, depth L=5, dimension 1364, linear kernel as reference"
+    source: >
+      proposal_study2.tex sec:boundary-commit item 3; App B sig-construction ("the
+      construction, signature object and kernel alike, is the one used by the retrospective
+      study (its proposal S3, as amended 2026-07-11)"); sec:pipeline-structure ("the three
+      summary statistics inherited from the retrospective study's network battery (the same
+      routines)")
+    statement: >
+      four-channel lift, depth L=5, dimension 1364, linear kernel as reference — and this
+      object is INHERITED FROM STUDY 1, not independently re-derived: Study 2 computes its
+      per-bin feature by calling Study 1's `subpath_expected_signature` at Study 1's
+      `SUBPATH_TAU_HEADLINE`, scales it with Study 1's `phi_weight`, and the S15 arm reduces
+      with Study 1's `gcpsig.network.statistics` routines. Study 2 nonetheless pre-commits to
+      d=1364 and L=5 in its OWN ledger, so the two commitments must be kept equal
+      deliberately rather than by one silently following the other.
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.sweep.provider.SIGNATURE_DIM
       - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
       - gcpsig.study2.gdelt.sweep.statistic.MmdReducer
+      - gcpsig.paths.signature.HEADLINE_DEPTH
+      - gcpsig.paths.signature.truncated_signature_dim
+      - gcpsig.paths.features.SUBPATH_TAU_HEADLINE
+      - gcpsig.network.statistics.offdiagonal_mean
+      - gcpsig.network.statistics.spectral_radius
+      - gcpsig.network.statistics.participation_ratio
+      - gcpsig.network.statistics.leading_eigenvector_participation
     exercised_by:
       - tests/study2/gdelt/sweep/test_archive_provider.py
       - tests/study2/gdelt/sweep/test_statistic.py
+      - tests/study2/gdelt/sweep/test_provider.py
     wired_into:
       - src/gcpsig/study2/gdelt/sweep/engine.py
+      - src/gcpsig/study2/gdelt/sweep/provider.py
+      - src/gcpsig/study2/gdelt/sweep/phi.py
+      - src/gcpsig/study2/gdelt/sweep/structure/reducers.py
+    note: >
+      THE INHERITANCE SURFACE WAS REGISTERED 2026-08-14, having been real, load-bearing and
+      invisible to this registry until then. Study 2's instrument IS Study 1's instrument;
+      that is the programme's design, but it means a Study 1 amendment can reach Study 2
+      silently. It already did once: Study 2's phi-grid was seeded from Study 1's
+      PRE-amendment values, lost the sub-1 points, and left the axis able to explore only the
+      direction that degrades an XOR-predicted level-2 effect — it "failed confidently, not
+      loudly" (docs/study2_sweep_diagnostics.md 2026-07-29).
+      .
+      The surface now sits at three enforcement tiers. TIER 1, shared by import and unable to
+      desync: tau_s, `subpath_expected_signature`, `phi_weight`, and the network-battery
+      summaries. TIER 2, copied with an equality guard that fires on divergence: the phi-grid
+      (`test_the_grid_tracks_study_ones`), and — added with this entry — d=1364 and L=5
+      (`test_the_signature_dimension_still_matches_study_ones_geometry`,
+      `test_the_phi_depth_still_matches_study_ones_headline_depth`). TIER 3, copied with no
+      guard: NONE remaining. Two constants sat in tier 3 until 2026-08-14, `SIGNATURE_DIM`
+      and `PHI_DEPTH`, both bare literals derived nowhere.
+      .
+      A DELIBERATE NON-CHOICE, recorded because the obvious fix is wrong: d and L are NOT
+      derived from Study 1. Deriving would make Study 2 follow a Study 1 amendment silently,
+      breaking Study 2's own item-3 pre-commitment exactly as quietly as a stale literal
+      breaks the link. The guards are equality CHECKS so a divergence fails loudly and the
+      amendment becomes a decision. Study 1's `HEADLINE_DEPTH` had to be named for this —
+      it previously existed only as a comment on `LOCKED_DEPTHS`, and an unnamed
+      pre-registered value cannot be tracked by anything downstream.
+      .
+      WHAT MAY AND MAY NOT FLOW, since this is where a future implementer could do real
+      damage. DESIGN choices flow freely S1 -> S2: they are pre-registered, selected on
+      synthetic injections, and frozen before unblinding, with the anchors quarantined in
+      `gcpsig.controls.anchor` by a CI test (pre_registration D3). ONE RESULT flows, Study 1's
+      per-event effect size delta, and only through `s2-09-execution-condition`, which
+      demands provenance and has no defaults. NO REAL-DATA VERDICT flows at all. Tuning
+      Study 2's instrument on what Study 1 *found* would move an import from D3's sensitivity
+      side to its evidence side, and would do so on the branch where it is least defensible:
+      if Study 1 nulls, that transfers a tuning derived from an absence.
 
   # ---------------------------------------------------------------- ledger item 4
   - id: s2-04a-threshold-grid
@@ -213,6 +307,45 @@ commitments:
       driver does not exist yet (archive-gated); retire to `implemented` when one calls it.
 
   # ---------------------------------------------------------------- ledger item 5
+  - id: s2-04c-rbf-companion-rff
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit ("the RBF companion as a labelled robustness
+      arm, reported separately from the linear-kernel headline"); sec:pipeline-rest;
+      App B sig-construction (the random-Fourier map)
+    statement: >
+      the RBF kernel is carried as a LABELLED ROBUSTNESS ARM reported separately from the
+      linear headline, computed via random Fourier features — an explicit finite map
+      z(x) = sqrt(2/D) cos(Wx + beta) with omega ~ N(0, sigma^-2 I) — because the study-scale
+      RBF Gram (390k x 390k, ~1 TB) cannot be formed. The map returns the RBF test to the
+      mean-embedding form, so the frozen engine, statistic and lattice apply unchanged.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.rff.RFF_DIMENSION
+      - gcpsig.study2.gdelt.sweep.rff.RFF_SEED
+      - gcpsig.study2.gdelt.sweep.rff.SIGMA_SUBSAMPLE
+      - gcpsig.study2.gdelt.sweep.rff.rff_map
+      - gcpsig.study2.gdelt.sweep.rff.rff_length_scale
+      - gcpsig.study2.gdelt.sweep.rff.RffProvider
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_rff.py
+    wired_into: []
+    note: >
+      REGISTERED 2026-08-13, and the finding behind the finding is that it had NO ENTRY —
+      the arm is pre-committed in sec:boundary-commit but was invisible to this registry,
+      the same failure mode as s1-test-c-label-permutation. Found while costing the arm for
+      an HPC allocation, when it turned out its cost could not be estimated at all because
+      D was specified NOWHERE — not in the proposal, not in the code. D is now frozen at
+      4096 by calibration against the exact RBF curve (docs/study2_sweep_diagnostics.md
+      2026-08-13): every D >= 512 recovered a planted peak location across five independent
+      frequency draws, so fidelity was the tie-break, and 4096 is the first grid point whose
+      error against the exact curve (5.6%) falls inside the 5-7% band the project already
+      certifies for the Tier-1 analytic scan. Two further constants the map needs — the
+      frequency seed and the sigma subsample — are frozen alongside it, since leaving either
+      loose would have replaced one unpinned constant with two. UNWIRED: the map exists and
+      is tested, but no runner yet sweeps the arm end-to-end and reports it beside the
+      linear curve; that is the remaining work, and it is archive-gated like the rest.
+
   - id: s2-05a-complement-baseline
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 5"
