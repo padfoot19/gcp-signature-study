@@ -27,6 +27,7 @@ independent quadratic-form computation derived from
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.anomaly import variance_norm
@@ -409,3 +410,84 @@ class TestReproducibility:
         d_a = score_query(fit_variance_norm(corpus), query)
         d_b = score_query(fit_variance_norm(corpus), query)
         assert np.array_equal(d_a, d_b)
+
+
+# ---------------------------------------------------------------------------
+# The hoisted kernel against the form it replaced (optimization_ledger row 16)
+# ---------------------------------------------------------------------------
+
+
+def _score_query_pre_row16(
+    state: VarianceNormState,
+    query: npt.NDArray[np.floating],
+    *,
+    subspace_threshold: float = SUBSPACE_THRESHOLD,
+    zero_tolerance: float = ZERO_TOLERANCE,
+) -> npt.NDArray[np.float64]:
+    """The pre-row-16 kernel, verbatim: everything rebuilt inside the per-query call."""
+    centred_query = np.asarray(query, dtype=np.float64) - state.mean
+    Z = state.centred_corpus - centred_query  # noqa: N806
+    V = state.right_singular_vectors  # noqa: N806
+    W = Z @ V  # noqa: N806
+    Z_proj = W @ V.T  # noqa: N806
+    norms = np.linalg.norm(Z, axis=1)
+    residuals = np.linalg.norm(Z - Z_proj, axis=1)
+    out = np.array((W * W) @ (1.0 / (state.singular_values**2)), dtype=np.float64, copy=True)
+    safe_norms = np.where(norms < zero_tolerance, 1.0, norms)
+    out[residuals > subspace_threshold * safe_norms] = np.inf
+    out[norms < zero_tolerance] = 0.0
+    return out
+
+
+@pytest.mark.parametrize(
+    "corpus_kind", ["generic", "rank_deficient", "near_duplicate_rows", "collinear"]
+)
+def test_hoisted_kernel_matches_the_form_it_replaced(corpus_kind: str) -> None:
+    """Row 16 moved the corpus half of the projection out of the per-query loop.
+
+    Algebraically exact — ``(C − q) @ V = C@V − q@V`` — but it changes the arithmetic, so
+    it is checked against the old form over corpora chosen to stress the three branches.
+    """
+    rng = np.random.default_rng(11)
+    n, m = 200, 40
+    if corpus_kind == "generic":
+        corpus = rng.standard_normal((n, m))
+    elif corpus_kind == "rank_deficient":
+        corpus = rng.standard_normal((n, m // 4)) @ rng.standard_normal((m // 4, m))
+    elif corpus_kind == "near_duplicate_rows":
+        corpus = np.repeat(rng.standard_normal((n // 8, m)), 8, axis=0)
+        corpus += 1e-9 * rng.standard_normal((n, m))
+    else:  # collinear — every row a multiple of one direction
+        corpus = np.outer(rng.standard_normal(n), rng.standard_normal(m))
+    state = fit_variance_norm(corpus)
+
+    for _ in range(12):
+        query = rng.standard_normal(m)
+        got, want = score_query(state, query), _score_query_pre_row16(state, query)
+        assert np.array_equal(np.isinf(got), np.isinf(want)), "out-of-subspace branch moved"
+        assert np.array_equal(got == 0.0, want == 0.0), "zero branch moved"
+        finite = np.isfinite(got) & np.isfinite(want)
+        if finite.any():
+            np.testing.assert_allclose(got[finite], want[finite], rtol=1e-9, atol=1e-12)
+
+
+def test_hoisted_kernel_matches_when_the_query_sits_on_a_corpus_point() -> None:
+    """The case the identity form gets wrong, and the reason for the exact-recompute guard.
+
+    ``‖C−q‖² = ‖C‖² − 2C·q + ‖q‖²`` cancels catastrophically when the query coincides with
+    a corpus row, turning a true ~0 into ~sqrt(eps·‖C‖²) — which trips the out-of-subspace
+    test and returns +inf where the answer is 0. This regime is exactly where the zero
+    branch lives, so it must be checked directly: an adversarial corpus is not enough, the
+    QUERY has to be near-coincident.
+    """
+    rng = np.random.default_rng(12)
+    corpus = rng.standard_normal((40, 6)) * 30.0  # large scale => more cancellation
+    state = fit_variance_norm(corpus)
+
+    for i in (0, 17, 39):
+        for scale in (0.0, 1e-17, 1e-16):
+            query = corpus[i] + scale * rng.standard_normal(6)
+            got, want = score_query(state, query), _score_query_pre_row16(state, query)
+            assert got[i] == 0.0, f"zero branch missed at row {i}, noise {scale}"
+            assert np.array_equal(np.isinf(got), np.isinf(want))
+            assert np.array_equal(got == 0.0, want == 0.0)

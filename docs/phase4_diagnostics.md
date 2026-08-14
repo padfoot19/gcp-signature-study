@@ -1736,3 +1736,69 @@ pseudorandom-wiring debt stays machine-enforced via `_audit_synthetic_stand_in`
 - **0.01** — the one remaining **stated-not-derived** constant; its status is
   disclosed and its **measured FP rate from the null-path control** is reported
   against nominal 0.01 as a calibration check (not a re-derivation).
+
+---
+
+## 2026-08-14 — the scan's scoring kernel was ~1,900× its own estimate
+
+**How this surfaced.** The HPC allocation audit carried Phase 4's kNN scoring at 213
+core-hours across three rungs, labelled *"derived from a FLOP count rather than a run"* —
+the one line in the Study-1 budget flagged as never having been measured. Measuring it
+gave **135,335 core-hours for a single pass**.
+
+**Why the estimate was wrong.** It counted `n·m` flops per query. `score_query` actually
+computes
+
+```
+Z = state.centred_corpus - centred_query   # (n, m)
+W = Z @ V                                  # n·m·k
+Z_proj = W @ V.T                           # n·k·m
+```
+
+— `2·n·m·k` per query. The omitted factor is the rank `k ≈ 1364`, which is where the
+1,900× lives. At the production corpus that is 91.9 s to score **one** window, against
+5.3 M windows.
+
+**The fix is the same defect this project has now found four times.** `Z = C − q`, so
+`W = (C−q)@V = C@V − q@V`: the `C@V` half is the same matrix for every query in the scan.
+Hoisted into `fit_variance_norm` as `corpus_projection`, alongside `corpus_sq_norms` and
+`corpus_perp_sq_norms`. Per-query cost becomes `O(n·m + n·k)`.
+
+| | per query at n_corpus = 530,000 | one scoring pass |
+|---|---|---|
+| as written | 91.93 s | 135,335 core-hr |
+| hoisted | **3.70 s** | **5,449 core-hr** |
+
+**25×.** Memory doubles — `corpus_projection` is a second 5.8 GB beside the centred corpus
+at archive scale — which is the trade and is disclosed in `optimization_ledger.md` row 16.
+
+### The bug the change introduced, and what caught it
+
+Computing `‖C−q‖²` from the identity `‖C‖² − 2C·q + ‖q‖²` cancels catastrophically when the
+query sits **on** a corpus point: a true ~0 becomes ~`sqrt(eps·‖C‖²)`, which trips the
+out-of-subspace test and returns `+inf` where the answer is `0`. That is precisely the
+regime the zero branch exists to catch.
+
+It was caught by `TestZeroBranch::test_within_tolerance_of_corpus_point_returns_zero` —
+**an existing test, not the adversarial fixture written for this change.** That fixture
+made the *corpus* near-duplicate and swept queries offset by 0.3, so it never placed a
+query near-coincident with a point and reported "0 branch flips" across three regimes. The
+lesson is specific and worth keeping: *an adversarial fixture has to be adversarial in the
+dimension the failure lives in*, and here that was the query, not the corpus.
+
+Mitigated by an exact recomputation for rows below a cancellation floor. The suspect set is
+the query's near-neighbours, so the `(n_suspect, m)` temporary costs nothing.
+
+### What this does not fix
+
+`score_batch` still loops in Python over queries, and its docstring defers batching to
+*"chunk 3's scan driver"* — but `run_scan` loops `for t in starts:` and there is **no
+chunking constant anywhere in `scan.py`**. That batching was never built. It would turn
+5.3 M BLAS-2 calls into chunked BLAS-3, and is the obvious next step; the remaining 3.70 s
+per query is memory-bandwidth-bound on `(n, k)` temporaries, so the headroom is real.
+
+**Budget consequence.** Phase 4's line moves from 253 to ~16,400 core-hours for three
+rungs — larger than the whole Study-1 bucket was. The allocation request needs re-cutting.
+
+**Related.** `docs/optimization_ledger.md` row 16; rows 13–15 for the three earlier
+instances of the same pattern in Study 2's sweep.

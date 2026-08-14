@@ -192,6 +192,21 @@ class VarianceNormState:
     feature_dim: int
     numerical_rank: int
 
+    #: ``C @ V`` — the centred corpus in the corpus column span, shape ``(n, k)``.
+    #:
+    #: Query-**independent**, and that is the whole point. ``score_query`` formerly built
+    #: ``W = (C − q) @ V`` and ``Z_proj = W @ Vᵀ`` inside the per-query call, at ``2·n·m·k``
+    #: flops *per query*. Since ``(C − q) @ V = C@V − q@V``, the ``C@V`` half is the same
+    #: matrix for every query in the scan — 5.3 M of them at archive scale
+    #: (``docs/optimization_ledger.md`` row 16).
+    corpus_projection: npt.NDArray[np.float64]
+    #: ``‖C_i‖²`` per corpus row — lets ``‖C_i − q‖`` come from an identity rather than an
+    #: ``(n, m)`` temporary built per query.
+    corpus_sq_norms: npt.NDArray[np.float64]
+    #: ``‖C_i − C_i V Vᵀ‖²``, the out-of-span residual energy per corpus row. Equal to
+    #: ``corpus_sq_norms − ‖(C@V)_i‖²`` because the two components are orthogonal.
+    corpus_perp_sq_norms: npt.NDArray[np.float64]
+
 
 def fit_variance_norm(
     corpus: npt.NDArray[np.floating],
@@ -287,6 +302,14 @@ def fit_variance_norm(
     sigma_tilde = np.ascontiguousarray(s[:k], dtype=np.float64)
     v_tilde = np.ascontiguousarray(vt[:k].T, dtype=np.float64)  # shape (m, k)
 
+    corpus_projection = centred @ v_tilde
+    corpus_sq_norms = np.einsum("ij,ij->i", centred, centred)
+    # Orthogonal decomposition: ‖C_i‖² = ‖(CV)_i‖² + ‖C_i − (CV)_i Vᵀ‖². Clipped at zero
+    # because the subtraction can land a hair below it when a row lies wholly in the span.
+    corpus_perp_sq_norms = np.maximum(
+        corpus_sq_norms - np.einsum("ij,ij->i", corpus_projection, corpus_projection), 0.0
+    )
+
     return VarianceNormState(
         mean=mu,
         centred_corpus=centred,
@@ -295,6 +318,9 @@ def fit_variance_norm(
         n_corpus=n,
         feature_dim=m,
         numerical_rank=k,
+        corpus_projection=corpus_projection,
+        corpus_sq_norms=corpus_sq_norms,
+        corpus_perp_sq_norms=corpus_perp_sq_norms,
     )
 
 
@@ -393,16 +419,48 @@ def score_query(
         raise ValueError("query contains non-finite entries")
 
     centred_query = y - state.mean
-    # Z has shape (n, m); row i is corpus[i] − query.
-    Z = state.centred_corpus - centred_query  # noqa: N806 (matches Shao's matrix notation)
     V = state.right_singular_vectors  # noqa: N806 — (m, k)
     sigma = state.singular_values  # (k,)
 
-    # Project each row onto the corpus column span.
-    W = Z @ V  # noqa: N806 — (n, k), rows are V^T z_i
-    Z_proj = W @ V.T  # noqa: N806 — (n, m), reconstruction
-    norms = np.linalg.norm(Z, axis=1)
-    residuals = np.linalg.norm(Z - Z_proj, axis=1)
+    # The query-independent halves were paid for once at fit time (row 16). Everything
+    # below is O(n·m + n·k) per query, where the previous form was O(n·m·k) — it built
+    # `Z = C − q` and reconstructed `Z @ V @ Vᵀ` for all n rows on every call.
+    query_projection = centred_query @ V  # (k,)
+    corpus_dot_query = state.centred_corpus @ centred_query  # (n,)
+    query_sq = float(centred_query @ centred_query)
+    query_proj_sq = float(query_projection @ query_projection)
+
+    # W_i = Vᵀ(C_i − q) = (CV)_i − Vᵀq
+    W = state.corpus_projection - query_projection  # noqa: N806 — (n, k)
+
+    # ‖C_i − q‖² by identity, avoiding an (n, m) temporary per query.
+    norms_sq = state.corpus_sq_norms - 2.0 * corpus_dot_query + query_sq
+    # The out-of-span parts are orthogonal to the span, so (C_perp)_i·q_perp reduces to
+    # C_i·q − (CV)_i·(Vᵀq): the span components cancel exactly.
+    perp_dot = corpus_dot_query - state.corpus_projection @ query_projection
+    residuals_sq = state.corpus_perp_sq_norms - 2.0 * perp_dot + (query_sq - query_proj_sq)
+
+    # THE IDENTITY IS UNSAFE EXACTLY WHERE THE ZERO BRANCH LIVES. ``a² − 2ab + b²`` cancels
+    # catastrophically when the query sits *on* a corpus point — the regime the zero branch
+    # exists to catch — turning a true ~0 into ~sqrt(eps·‖C‖²), which then trips the
+    # out-of-subspace test and returns +inf where the answer is 0. Caught by
+    # ``TestZeroBranch::test_within_tolerance_of_corpus_point_returns_zero``, and NOT by the
+    # adversarial fixture written for this change, which made the CORPUS near-duplicate but
+    # never placed a query near-coincident with a point.
+    #
+    # So: identity for the bulk, exact recomputation for the few rows close enough to the
+    # query that cancellation could decide a branch. The suspect set is the query's
+    # near-neighbours, so the ``(n_suspect, m)`` temporary costs nothing.
+    cancellation_floor = 8.0 * float(np.finfo(np.float64).eps) * (state.corpus_sq_norms + query_sq)
+    suspect = norms_sq < np.maximum(cancellation_floor, (16.0 * zero_tolerance) ** 2)
+    if bool(np.any(suspect)):
+        delta = state.centred_corpus[suspect] - centred_query
+        norms_sq[suspect] = np.einsum("ij,ij->i", delta, delta)
+        delta_perp = delta - (delta @ V) @ V.T
+        residuals_sq[suspect] = np.einsum("ij,ij->i", delta_perp, delta_perp)
+
+    norms = np.sqrt(np.maximum(norms_sq, 0.0))
+    residuals = np.sqrt(np.maximum(residuals_sq, 0.0))
     inv_sigma_sq = 1.0 / (sigma * sigma)
     in_subspace = (W * W) @ inv_sigma_sq  # (n,)
 
