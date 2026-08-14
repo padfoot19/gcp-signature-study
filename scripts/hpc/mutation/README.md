@@ -91,3 +91,47 @@ python scripts/mutation/final_report.py ~/gcpsig-review
 Then update `docs/test_provenance_audit.md` §1 and §9 — the kill rate will move
 once 576 timeouts become decided, and the "survivors are not automatically test
 gaps" caveat weakens substantially once every survivor has faced the whole suite.
+
+---
+
+## Campaign state (2026-08-14)
+
+Recorded here because it is operational detail that would otherwise live only in
+a chat transcript.
+
+**Completed phases**, merged into the headline:
+
+| Phase | Job | Result |
+|---|---|---|
+| `timeouts` | 979296[] | 576/576 — 570 killed, 6 error. Closed the largest §9 caveat. |
+| `uncapped` | 979297[] | 173/173 — 147 survivors reclassified killed. |
+
+Kill rate moved 71.0% → **75.6%** (5,432 / 7,187) after merging those two.
+Their result files were pulled to `~/gcpsig-review/` on the laptop.
+
+**`fullsuite`** — job `979382[]`, 96 shards, results in
+`/hpctmp/e1353371/mutation/results/fullsuite_*.jsonl`.
+
+- `fullsuite_keep.jsonl` holds 393 legitimate verdicts preserved from an earlier
+  attempt (979356[]) that hit the /var/tmp exhaustion; the re-run covers only the
+  remaining 1,535. Both must be merged.
+- `phase_fullsuite.jsonl` was **swapped** to the 1,535-mutant re-run set. The
+  original 1,928 list is `phase_fullsuite_ORIGINAL.jsonl`.
+- 42 mutants error with `span mismatch` — the disclosed uncommitted-working-tree
+  drift (`gcam.py`, `fields.py`, `human_impact.py`). Decision: leave them; laptop
+  verdicts stand. See `docs/test_provenance_audit.md` §9.
+
+**Headline finding of the phase:** ~19% of covering-test survivors are killed by
+the whole suite; the other ~81% survive it too. The selection artifact is modest,
+so the surviving population is largely genuine — real gaps or equivalent mutants.
+
+**To finish:** copy `results/fullsuite_*.jsonl` (including `_keep`) into
+`~/gcpsig-review/`, extend `PASS2` in `scripts/mutation/final_report.py` to read
+them, re-run it, then update `docs/test_provenance_audit.md` §1 and §9 — the
+survivor caveat in §9 is what this phase retires.
+
+**Still requiring a decision from the maintainer**, not an engineering fix: the
+four spec contradictions in §3 — §6.6 holdout scope, the `>=`/`>` cleaning
+bounds, `human_impact`'s retracted claim, and `xor_ablation`'s false source
+comment. Each needs a ruling on whether the code or the protocol is authoritative
+before any patch is written.
