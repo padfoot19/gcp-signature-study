@@ -56,6 +56,17 @@ import numpy.typing as npt
 #: ``L = 5`` is the headline; ``L ∈ {4, 6}`` are robustness reports.
 LOCKED_DEPTHS: Final[frozenset[int]] = frozenset({4, 5, 6})
 
+#: The headline truncation depth (``docs/pre_registration.md`` §6.1: "The **L = 5** result
+#: is the headline; L = 4 and L = 6 are reported as robustness checks").
+#:
+#: Named because it was previously only a *comment* on :data:`LOCKED_DEPTHS`, while its
+#: counterpart :data:`gcpsig.paths.features.SUBPATH_TAU_HEADLINE` was a named constant —
+#: and Study 2 hard-codes a matching ``5`` that nothing tied back here. An unnamed
+#: pre-registered value cannot be tracked by anything downstream, which is how Study 2's
+#: φ-grid once drifted onto Study 1's superseded values and failed confidently rather than
+#: loudly (``docs/study2_sweep_diagnostics.md`` 2026-07-29).
+HEADLINE_DEPTH: Final[int] = 5
+
 #: The pre-registered φ-scaling grid (``docs/pre_registration.md`` §9.1, as amended
 #: 2026-07-11 to extend below 1). Pinned here as a named constant because it had existed
 #: **only as prose in a docstring** — and that prose was stale, still carrying the
@@ -115,6 +126,23 @@ def _validate_depth(depth: int) -> None:
             f"depth must be one of {sorted(LOCKED_DEPTHS)} per "
             f"docs/pre_registration.md §6.1; got depth={depth}"
         )
+
+
+def truncated_signature_dim(n_channels: int, depth: int) -> int:
+    """Dimension of the depth-``depth`` truncated signature of a ``n_channels``-dim path.
+
+    ``Σ_{n=1}^{depth} n_channels**n`` — level ``n`` contributes ``n_channels**n`` entries
+    and level 0 is dropped. At the locked ``(4, 5)`` this is the frozen **1364**.
+
+    Public because the same sum was being recomputed inline at four sites across both
+    studies, each of which would have to be found and changed by hand if the geometry ever
+    moved. One formula, one home, so a downstream constant can be *checked against* it.
+    """
+    if n_channels < 1:
+        raise ValueError(f"n_channels must be >= 1; got {n_channels}")
+    if depth < 1:
+        raise ValueError(f"depth must be >= 1; got {depth}")
+    return sum(n_channels**n for n in range(1, depth + 1))
 
 
 def _level_offsets(d: int, depth: int) -> list[tuple[int, int]]:
