@@ -186,25 +186,42 @@ def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None =
     file, ``survived`` under mirror selection is an *upper bound* on weakness and
     is re-checked against the coverage map before anything is reported.
 
+    The mirror file is **always** added to a coverage-map selection, never replaced
+    by it. A coverage map is exact only about the tests that existed when it was
+    built, and it is built once per campaign — so a test written *afterwards* for
+    the very line under test is invisible to it, and the mutant it kills is
+    reported ``survived``. That is not hypothetical: during Tier 2 the map listed
+    only ``test_outcome8_control.py`` for ``_interp_threshold_crossing``, a new
+    ``TestInterpThresholdCrossing`` was added to ``test_power_sweep.py``, and the
+    harness scored 0 of 17 on mutants that a direct run killed 17 of 17. The bias
+    runs against newly-written tests specifically, which is exactly backwards for a
+    campaign whose purpose is to check whether new tests add anything.
+
+    Adding the mirror can only turn ``survived`` into ``killed`` — it never removes
+    a test — so it cannot flatter a verdict, only correct one.
+
     Under :data:`FULL_SUITE` no selection happens at all — the entire suite runs,
     so a ``survived`` verdict carries no selection caveat whatsoever.
     """
     if FULL_SUITE:
         return ["tests"]
 
-    key = f"{mutant['file']}:{mutant['line']}"
-    if key in covmap:
-        return _cap(covmap[key], mutant)
-    if mutant["file"] in covmap:
-        return _cap(covmap[mutant["file"]], mutant)
-
+    mirror: list[str] = []
     candidates = mirror_candidates(mutant["file"])
     if repo is None:
-        return candidates[:1]
-    for cand in candidates:
-        if (repo / cand).exists():
-            return [cand]
-    return []
+        mirror = candidates[:1]
+    else:
+        for cand in candidates:
+            if (repo / cand).exists():
+                mirror = [cand]
+                break
+
+    key = f"{mutant['file']}:{mutant['line']}"
+    mapped = covmap.get(key) or covmap.get(mutant["file"])
+    if mapped is not None:
+        selected = _cap(mapped, mutant)
+        return selected + [m for m in mirror if m not in selected]
+    return mirror
 
 
 def _subprocess_env(repo: Path) -> dict[str, str]:

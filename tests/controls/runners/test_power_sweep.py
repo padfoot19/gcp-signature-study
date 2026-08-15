@@ -208,10 +208,12 @@ class TestInterpThresholdCrossing:
     def test_never_reaching_target_returns_none(self) -> None:
         assert _interp_threshold_crossing([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], 0.9) is None
 
-    # Left alive knowingly: the `y == y_prev` branch and its mutants. The loop returns at
-    # the *first* index where `y >= target`, so every earlier point is strictly below it
-    # — which makes `y_prev < target <= y`, and `y == y_prev` unreachable. It also means
-    # the division below it can never be by zero. Testing it is not possible.
+    # The `y == y_prev` guard can never fire: the loop returns at the *first* index
+    # where `y >= target`, so every earlier point is strictly below it, giving
+    # `y_prev < target <= y`. That also proves the division below it is never by zero.
+    # The branch is dead, but the *condition* is still live — inverting it to `!=` makes
+    # it always true and returns `x_prev` instead of interpolating, which the cases above
+    # catch. Dead code and an untestable mutant are not the same thing.
 
 
 # ---------------------------------------------------------------------------
