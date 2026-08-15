@@ -16,6 +16,7 @@ from gcpsig.controls.runners.power_sweep import (
     PowerSweepResult,
     _check_synthetic_injection,
     _compute_effect_size_threshold,
+    _interp_threshold_crossing,
     _se_of_difference,
     _select_c_with_tie_break,
     run_power_sweep,
@@ -179,6 +180,38 @@ class TestEffectSizeThreshold:
         )
         assert threshold == 0.05
         assert reason is None
+
+
+class TestInterpThresholdCrossing:
+    """The interpolation itself, reached only through the callers above until now.
+
+    `_compute_effect_size_threshold` exercises this indirectly on grids whose crossing
+    sits comfortably between two points, so the endpoint conventions — what happens at
+    a value *exactly* on target, and at the first grid point — were unconstrained.
+    Expected values are computed by hand from the linear form, not recorded.
+    """
+
+    def test_interpolates_linearly_between_the_bracketing_points(self) -> None:
+        # Crossing 0.25 between (1.0, 0.0) and (2.0, 1.0) sits a quarter of the way.
+        assert _interp_threshold_crossing([1.0, 2.0], [0.0, 1.0], 0.25) == pytest.approx(1.25)
+        # Asymmetric spacing: (10, 0.2) to (30, 0.6), target 0.5 → 3/4 of the way.
+        assert _interp_threshold_crossing([10.0, 30.0], [0.2, 0.6], 0.5) == pytest.approx(25.0)
+
+    def test_a_value_exactly_on_target_counts_as_reaching_it(self) -> None:
+        # `y >= target`, so the second point lands the crossing exactly on its own x.
+        assert _interp_threshold_crossing([1.0, 2.0], [0.0, 0.5], 0.5) == pytest.approx(2.0)
+
+    def test_the_first_grid_point_is_returned_without_extrapolating(self) -> None:
+        """Already above target at the floor: report the floor, never extrapolate below."""
+        assert _interp_threshold_crossing([4.0, 8.0], [0.9, 0.95], 0.5) == 4.0
+
+    def test_never_reaching_target_returns_none(self) -> None:
+        assert _interp_threshold_crossing([1.0, 2.0, 3.0], [0.1, 0.2, 0.3], 0.9) is None
+
+    # Left alive knowingly: the `y == y_prev` branch and its mutants. The loop returns at
+    # the *first* index where `y >= target`, so every earlier point is strictly below it
+    # — which makes `y_prev < target <= y`, and `y == y_prev` unreachable. It also means
+    # the division below it can never be by zero. Testing it is not possible.
 
 
 # ---------------------------------------------------------------------------

@@ -19,6 +19,8 @@ import pytest
 
 from gcpsig.controls.runners.event_set_calibration import (
     LevelPermResult,
+    ReplicateOutcome,
+    _aggregate_point,
     fast_linear_level_permutation_test,
     fast_rbf_permutation_test,
     interpolate_crossing,
@@ -145,6 +147,97 @@ class TestFastLinearLevelPermutation:
             fast_linear_level_permutation_test(X, Y, offsets=[(0, 5)], B=10, seed=0)
 
 
+class TestFastPathGuardBoundaries:
+    """Both fast paths validate their inputs, and every boundary was free.
+
+    The equivalence tests above are the load-bearing ones and they are strong — the
+    permutation streams match the reference draw-by-draw. But they all pass comfortably
+    legal inputs, so the guards around them were never approached from either side:
+    ``B >= 1`` could become ``B >= 2``, ``n >= 2 and m >= 2`` could become ``n >= 2 or
+    m >= 2``, and nothing would fail. The ``or`` matters most — under ``and`` a sample
+    of one is accepted whenever the *other* sample is large enough, and the unbiased
+    MMD² estimator divides by ``n(n-1)``.
+    """
+
+    @staticmethod
+    def _ok(rows: int, cols: int = 3) -> npt.NDArray[np.float64]:
+        return _RNG.standard_normal((rows, cols))
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda x, y, b: fast_rbf_permutation_test(x, y, B=b, seed=0),
+            lambda x, y, b: fast_linear_level_permutation_test(
+                x, y, offsets=[(0, 3)], B=b, seed=0
+            ),
+        ],
+        ids=["rbf", "linear"],
+    )
+    def test_one_permutation_is_legal_and_zero_is_not(self, call: Any) -> None:
+        x, y = self._ok(4), self._ok(4)
+        assert call(x, y, 1) is not None
+        with pytest.raises(ValueError, match="B must be"):
+            call(x, y, 0)
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda x, y: fast_rbf_permutation_test(x, y, B=4, seed=0),
+            lambda x, y: fast_linear_level_permutation_test(x, y, offsets=[(0, 3)], B=4, seed=0),
+        ],
+        ids=["rbf", "linear"],
+    )
+    def test_two_rows_is_the_smallest_legal_sample_on_each_side(self, call: Any) -> None:
+        assert call(self._ok(2), self._ok(2)) is not None
+        # Each side is checked independently: a singleton is refused even when the
+        # other sample is comfortably large, which is what the `or` buys.
+        with pytest.raises(ValueError, match="n ≥ 2 and m ≥ 2"):
+            call(self._ok(1), self._ok(9))
+        with pytest.raises(ValueError, match="n ≥ 2 and m ≥ 2"):
+            call(self._ok(9), self._ok(1))
+
+    def test_each_shape_condition_is_checked_independently(self) -> None:
+        """The linear path's shape guard is a three-way ``or``; under ``and`` it is dead."""
+        good = self._ok(4)
+        with pytest.raises(ValueError, match="2-D with equal feature dim"):
+            fast_linear_level_permutation_test(
+                _RNG.standard_normal(4), good, offsets=[(0, 3)], B=4, seed=0
+            )
+        with pytest.raises(ValueError, match="2-D with equal feature dim"):
+            fast_linear_level_permutation_test(
+                good, _RNG.standard_normal(4), offsets=[(0, 3)], B=4, seed=0
+            )
+        with pytest.raises(ValueError, match="2-D with equal feature dim"):
+            fast_linear_level_permutation_test(
+                good, self._ok(4, cols=5), offsets=[(0, 3)], B=4, seed=0
+            )
+
+    def test_a_permutation_tying_the_observed_counts_toward_the_p_value(self) -> None:
+        """The ``(1 + #{null >= obs}) / (B + 1)`` convention, at the tie.
+
+        Ties need a fixture built for them. Merely reusing the same *composition* is not
+        enough — a permutation that picks the same multiset in a different order sums the
+        Gram blocks in a different order and lands an ulp away, so the equality never
+        fires. Two identical two-row samples are small enough that draws reproduce the
+        observed index set exactly, and 38 of the 60 below do.
+
+        Under ``>`` instead of ``>=`` all 38 are discarded and the p-value for two
+        *identical* samples falls from 1.0 to 0.38 — the most anti-conservative
+        direction a p-value can move, and undetectable by any of the equivalence tests
+        above because the reference implementation would have to be mutated in step.
+        """
+        identical = np.array([[0.0], [1.0]])
+        b = 60
+        res = fast_rbf_permutation_test(identical, identical.copy(), B=b, seed=0)
+        ties = int(np.sum(res.permutation_distribution == res.observed))
+        assert ties > 0, "fixture must actually produce ties, or this proves nothing"
+        n_ge = int(np.sum(res.permutation_distribution >= res.observed))
+        assert res.p_value == pytest.approx((1 + n_ge) / (b + 1))
+        assert res.p_value == pytest.approx(1.0), (
+            "two identical samples: every draw ties, so nothing exceeds the observed"
+        )
+
+
 class TestFastRbfPermutation:
     def test_matches_reference(self) -> None:
         X = _RNG.standard_normal((6, 3)) + 0.6
@@ -242,12 +335,143 @@ class TestPhase5SetLevelEquality:
         assert fast_joint.observed == pytest.approx(ref.joint_headline.observed, rel=1e-9)
 
 
+def _outcome(test_a_p: float, p5_joint_p: float | None) -> ReplicateOutcome:
+    """A ReplicateOutcome carrying only the fields `_aggregate_point` reads for the table."""
+    return ReplicateOutcome(
+        test_a_p=test_a_p,
+        test_a_mmd=0.1,
+        level_mmds=(0.05, 0.05),
+        p5_joint_p=p5_joint_p,
+        p5_joint_mmd=0.2,
+        p5_summary_ps=(0.5, 0.5, 0.5),
+    )
+
+
+class TestAgreementTable:
+    """The 2x2 agreement counts, driven by chosen p-values rather than by a run.
+
+    `_aggregate_point` was reachable only through the full calibration, which always
+    produces a well-separated grid — so the three ``and`` conjunctions that build the
+    table, the arithmetic that fills its last cell, and the strictness of ``p < alpha``
+    were all free. Every one of those mutations keeps the counts non-negative and
+    plausible-looking, which is the problem: the table is *reported*, so a wrong cell
+    reads as a finding about Test A and Phase 5 disagreeing.
+    """
+
+    ALPHA = 0.05
+
+    def test_the_table_matches_a_hand_specified_case(self) -> None:
+        outcomes = [
+            _outcome(0.01, 0.01),  # both reject
+            _outcome(0.01, 0.01),  # both reject
+            _outcome(0.01, 0.90),  # Test A only
+            _outcome(0.90, 0.01),  # Phase 5 only
+            _outcome(0.90, 0.90),  # neither
+            _outcome(0.90, 0.90),  # neither
+        ]
+        r = _aggregate_point(0.3, outcomes, alpha=self.ALPHA, with_phase5=True)
+        assert (r.n_both_reject, r.n_test_a_only, r.n_phase5_only, r.n_neither) == (2, 1, 1, 2)
+
+    def test_the_four_cells_partition_the_replicates(self) -> None:
+        """``n_neither`` is a subtraction, so it is the cell that can go quietly wrong."""
+        outcomes = [
+            _outcome(a, p)
+            for a in (0.01, 0.90)
+            for p in (0.01, 0.90)
+            for _ in range(3)  # 12 replicates, 3 in each cell
+        ]
+        r = _aggregate_point(0.3, outcomes, alpha=self.ALPHA, with_phase5=True)
+        cells = (r.n_both_reject, r.n_test_a_only, r.n_phase5_only, r.n_neither)
+        assert cells == (3, 3, 3, 3)
+        assert sum(cells) == r.n_replicates == 12
+
+    def test_rejection_is_strict_at_alpha(self) -> None:
+        """``p == alpha`` is not a rejection, on either arm or in the summary powers."""
+        outcomes = [_outcome(self.ALPHA, self.ALPHA) for _ in range(4)]
+        r = _aggregate_point(0.3, outcomes, alpha=self.ALPHA, with_phase5=True)
+        assert r.test_a_power == 0.0
+        assert r.phase5_joint_power == 0.0
+        assert (r.n_both_reject, r.n_test_a_only, r.n_phase5_only, r.n_neither) == (0, 0, 0, 4)
+        summary = _aggregate_point(
+            0.3, [_outcome(0.9, 0.9)] * 4, alpha=0.5, with_phase5=True
+        ).phase5_summary_powers
+        assert summary == (0.0, 0.0, 0.0), "summary p == alpha must not count as a rejection"
+
+    def test_a_missing_phase5_p_value_is_not_a_rejection(self) -> None:
+        """The ``is not None and`` guard: under ``or``, a missing p-value rejects."""
+        outcomes = [_outcome(0.01, None), _outcome(0.90, None)]
+        r = _aggregate_point(0.3, outcomes, alpha=self.ALPHA, with_phase5=True)
+        assert r.phase5_joint_power == 0.0
+        assert (r.n_both_reject, r.n_test_a_only, r.n_phase5_only, r.n_neither) == (0, 1, 0, 1)
+
+
+class TestWilsonInterval:
+    """Check the interval against its defining equation, not against its own algebra.
+
+    Containment and the clamps — all the previous test asserted — leave every
+    coefficient inside `wilson_ci` free: the ``z²/n``, the ``2n``, the ``4n²`` and the
+    leading ``1.0`` can each be perturbed and the interval still brackets ``p̂``.
+
+    The Wilson bounds are *defined* as the two values of ``p`` at which the score
+    statistic equals ``z``:
+
+        (p̂ − p)² = z² · p(1 − p) / n
+
+    Asserting that is an independent oracle rather than a restatement of the
+    implementation: it comes from the definition of the interval, and the closed form
+    in the source is one particular way of solving it. Any change to that algebra
+    produces endpoints that no longer satisfy the equation they are meant to solve.
+    """
+
+    @pytest.mark.parametrize(("k", "n"), [(8, 10), (1, 20), (17, 40), (150, 300), (3, 7)])
+    def test_both_endpoints_solve_the_score_equation(self, k: int, n: int) -> None:
+        z = 1.959963984540054
+        lo, hi = wilson_ci(k, n, z=z)
+        assert 0.0 < lo < hi < 1.0, "fixture must not be clamped, or the equation is void"
+        p_hat = k / n
+        for bound in (lo, hi):
+            assert (p_hat - bound) ** 2 == pytest.approx(z * z * bound * (1.0 - bound) / n)
+
+    def test_the_width_responds_to_the_confidence_level(self) -> None:
+        narrow = wilson_ci(8, 10, z=1.0)
+        wide = wilson_ci(8, 10, z=2.5)
+        assert wide[0] < narrow[0] and narrow[1] < wide[1]
+
+    def test_saturated_counts_clamp_only_the_saturated_end(self) -> None:
+        """The free end of a clamped interval was never checked, and it is not trivial.
+
+        At k = 0 the point estimate is 0 but the upper bound is not: the Wilson centre is
+        pulled toward 1/2 by the ``z²/2n`` continuity term, which is exactly the part of
+        the formula the clamp assertions cannot see.
+        """
+        z = 1.959963984540054
+        lo, hi = wilson_ci(0, 10, z=z)
+        assert lo == pytest.approx(0.0, abs=1e-12)
+        assert (0.0 - hi) ** 2 == pytest.approx(z * z * hi * (1.0 - hi) / 10)
+        lo_full, hi_full = wilson_ci(10, 10, z=z)
+        assert hi_full == pytest.approx(1.0, abs=1e-12)
+        assert (1.0 - lo_full) ** 2 == pytest.approx(z * z * lo_full * (1.0 - lo_full) / 10)
+
+    def test_a_single_trial_is_legal_and_an_empty_sample_is_not(self) -> None:
+        """``n = 1`` is the boundary, and only the rejected side of it was covered.
+
+        With the guard tested at ``n = 0`` alone, tightening it to ``n <= 1`` refuses a
+        perfectly well-defined one-trial interval and nothing fails.
+        """
+        lo, hi = wilson_ci(1, 1)
+        assert 0.0 < lo < 1.0
+        assert hi == pytest.approx(1.0)
+        assert wilson_ci(0, 1)[0] == pytest.approx(0.0, abs=1e-12)
+        with pytest.raises(ValueError, match="n must be"):
+            wilson_ci(0, 0)
+
+    # Left alive knowingly: scaling the ``1.0`` in ``min(1.0, centre + half)``. The
+    # Wilson upper bound is analytically at most 1 — at k = n it is exactly 1 — so that
+    # clamp only ever absorbs floating-point error, and no input distinguishes a ceiling
+    # of 1.0 from one of 1.1 by more than an ulp. It is a defensive clamp, not a rule.
+
+
 class TestHelpers:
-    def test_wilson_ci_contains_point_estimate(self) -> None:
-        lo, hi = wilson_ci(8, 10)
-        assert lo < 0.8 < hi
-        assert wilson_ci(0, 10)[0] == pytest.approx(0.0, abs=1e-12)
-        assert wilson_ci(10, 10)[1] == pytest.approx(1.0, abs=1e-12)
 
     def test_interpolate_crossing_midpoint(self) -> None:
         rho, at_floor = interpolate_crossing([1e-4, 1e-2], [0.3, 0.9], target=0.6)
