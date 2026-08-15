@@ -120,6 +120,22 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
 - 42 mutants error with `span mismatch` — the disclosed uncommitted-working-tree
   drift (`gcam.py`, `fields.py`, `human_impact.py`). Decision: leave them; laptop
   verdicts stand. See `docs/test_provenance_audit.md` §9.
+- **Shard 5 crashed** at mutant 10 of 16 rather than finishing. A stale
+  `gcam.py:591` (the deployed file is 543 lines) reached past the end of the
+  offset table and raised `IndexError`, which the loop did not catch. Six of the
+  seven lost mutants were in six unrelated files and were fine; only queue
+  position killed them. Harness fixed in `82e9ce9` — every drift condition now
+  raises `ValueError` and scores `error`, and anything else unanticipated scores
+  `harness_error` without stopping the shard. The seven were re-run as job
+  `979843[]` from `/hpctmp/e1353371/mutation_lost7`, same `$REPO` and therefore
+  the same source as the rest of the phase; merge its
+  `results/fullsuite_*.jsonl` in as `fullsuite_lost_*.jsonl`.
+
+  The general lesson, worth keeping: a shard is a queue of independent
+  experiments, so a per-item failure must never be able to cancel the items
+  behind it. This one was visible because it left a traceback. The variant that
+  would not have been — a mutated file left in place, contaminating every
+  mutant after it — is closed by the same commit.
 
 **Headline finding of the phase:** ~19% of covering-test survivors are killed by
 the whole suite; the other ~81% survive it too. The selection artifact is modest,
