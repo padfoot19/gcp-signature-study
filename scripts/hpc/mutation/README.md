@@ -106,7 +106,7 @@ a chat transcript.
 | `timeouts` | 979296[] | 576/576 — 570 killed, 6 error. Closed the largest §9 caveat. |
 | `uncapped` | 979297[] | 173/173 — 147 survivors reclassified killed. |
 
-Kill rate moved 71.0% → **75.6%** (5,432 / 7,187) after merging those two.
+Kill rate moved 71.0% → **75.3%** (5,432 / 7,213) after merging those two.
 Their result files were pulled to `~/gcpsig-review/` on the laptop.
 
 **`fullsuite`** — job `979382[]`, 96 shards, results in
@@ -137,14 +137,35 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
   would not have been — a mutated file left in place, contaminating every
   mutant after it — is closed by the same commit.
 
-**Headline finding of the phase:** ~19% of covering-test survivors are killed by
-the whole suite; the other ~81% survive it too. The selection artifact is modest,
-so the surviving population is largely genuine — real gaps or equivalent mutants.
+**Headline finding of the phase:** 18.3% of covering-test survivors are killed by
+the whole suite (345 / 1,885); the other 81.7% survive it too. The selection
+artifact is modest, so the surviving population is largely genuine — real gaps or
+equivalent mutants.
 
-**To finish:** copy `results/fullsuite_*.jsonl` (including `_keep`) into
-`~/gcpsig-review/`, extend `PASS2` in `scripts/mutation/final_report.py` to read
-them, re-run it, then update `docs/test_provenance_audit.md` §1 and §9 — the
-survivor caveat in §9 is what this phase retires.
+## Campaign complete (2026-08-15)
+
+All 1,928 `fullsuite` mutants decided; nothing left on the queue. Results were
+pulled to `~/gcpsig-review/fullsuite/` (and `fullsuite/lost7/`), and
+`final_report.py` now reads all five passes via its `PASSES` table — `PASS2` no
+longer needs extending, the paths are wired in.
+
+| After pass | Kill rate | Decided |
+|---|---|---|
+| coverage-exact | 71.0% | 4,715 / 6,643 |
+| `timeouts` | 73.3% | 5,285 / 7,213 |
+| `uncapped` | 75.3% | 5,432 / 7,213 |
+| `fullsuite` | **79.5%** | **5,733 / 7,213** |
+
+`docs/test_provenance_audit.md` §1, §6, §8 and §9 were updated to match
+(`12bfa12`). Cost: 1,123 core-hours for `fullsuite`, median 37.8 min per mutant.
+
+One merge rule is load-bearing and easy to get wrong — I did, first time. A
+cluster `error` (49 of them, from the disclosed working-tree drift) must **not**
+overwrite a decided laptop verdict, or those mutants leave the denominator and
+the rate flatters itself. But pass 2 *must* be allowed to overwrite `survived`
+with `no_tests`, because it re-selected tests from scratch and the mirror
+heuristic's survivors were artifacts. One global rule cannot do both; see
+`_supersedes`.
 
 **Still requiring a decision from the maintainer**, not an engineering fix: the
 four spec contradictions in §3 — §6.6 holdout scope, the `>=`/`>` cleaning
