@@ -20,7 +20,10 @@ Statuses, and what each is evidence of:
 ``survived``  every covering test passed with the code deliberately broken
 ``no_tests``  no test executes the line — an absence, not a failure to notice
 ``timeout``   the mutation made covering tests hang; reachable, but undecided
-``error``     the mutation broke something structurally
+``error``     the recorded span is not in the deployed source (generation drift)
+``harness_error``  the harness itself failed on this mutant; says nothing about
+              the suite, and is kept a separate word from ``error`` so a defect
+              in this tooling can never be mistaken for a defect in the code
 
 Timeouts are excluded from the headline ratio rather than scored either way: an
 induced infinite loop proves the line is reachable, not that an assertion would

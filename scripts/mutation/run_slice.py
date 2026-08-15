@@ -63,14 +63,38 @@ COPY_IGNORE = shutil.ignore_patterns(
 
 
 def apply_mutant(repo: Path, mutant: dict) -> str:
-    """Splice the mutant into the working copy; return the original file text."""
+    """Splice the mutant into the working copy; return the original file text.
+
+    Every way the recorded span can fail to exist in the deployed source raises
+    ``ValueError``, and that uniformity is the point. Mutants are generated
+    against one checkout and applied against another, so drift is expected and
+    is a per-mutant `error`, not a shard-level failure.
+
+    The bounds check below is not defensive padding. Without it a line number
+    past EOF reached ``offs[line - 1]`` and raised ``IndexError``, which the
+    caller did not catch: on the Atlas fullsuite array, shard 5 hit a stale
+    ``gcam.py:591`` at mutant 10 of 16 and the traceback took the loop with it.
+    One mutant had genuinely drifted; the six behind it were in six unrelated
+    files and were lost to nothing but position in the queue.
+    """
     target = repo / mutant["file"]
-    src = target.read_text(encoding="utf-8")
+    try:
+        src = target.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"unreadable source for {mutant['mid']}: {exc}") from exc
 
     offs, total = [0], 0
     for line in src.splitlines(keepends=True):
         total += len(line)
         offs.append(total)
+
+    nlines = len(offs) - 1
+    for key in ("line", "end_line"):
+        if not 1 <= mutant[key] <= nlines:
+            raise ValueError(
+                f"{key} {mutant[key]} out of range for {mutant['file']} "
+                f"({nlines} lines) applying {mutant['mid']}"
+            )
 
     start = offs[mutant["line"] - 1] + mutant["col"]
     end = offs[mutant["end_line"] - 1] + mutant["end_col"]
@@ -398,33 +422,36 @@ def main() -> int:
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "a", encoding="utf-8") as out:
         for i, mutant in enumerate(sl):
-            tests = select_tests(mutant, covmap, repo)
             started = time.time()
+            # A shard is a queue of independent experiments, so one mutant must
+            # never be able to cancel the ones behind it. `error` stays reserved
+            # for the recognised condition (the span is not in this source);
+            # anything else the harness did not anticipate is recorded distinctly
+            # as `harness_error` so it can never be quietly read as a survivor.
+            # Both are outside DECIDED in final_report.py and so score neither way.
+            original: str | None = None
             try:
+                tests = select_tests(mutant, covmap, repo)
                 original = apply_mutant(repo, mutant)
-            except ValueError as exc:
-                out.write(
-                    json.dumps({**_slim(mutant), "status": "error", "detail": str(exc)}) + "\n"
-                )
-                out.flush()
-                continue
-            try:
                 status, detail = run_tests(repo, tests, args.timeout)
+                record = {**_slim(mutant), "status": status, "detail": detail, "tests": tests}
+            except ValueError as exc:
+                record = {**_slim(mutant), "status": "error", "detail": str(exc)}
+            except Exception as exc:  # broad on purpose: not dying here IS the fix
+                record = {
+                    **_slim(mutant),
+                    "status": "harness_error",
+                    "detail": f"{type(exc).__name__}: {exc}",
+                }
             finally:
-                (repo / mutant["file"]).write_text(original, encoding="utf-8")
+                # Guaranteed even on the unexpected path: a mutated file left in
+                # place would silently contaminate every mutant after it.
+                if original is not None:
+                    (repo / mutant["file"]).write_text(original, encoding="utf-8")
 
-            out.write(
-                json.dumps(
-                    {
-                        **_slim(mutant),
-                        "status": status,
-                        "detail": detail,
-                        "tests": tests,
-                        "seconds": round(time.time() - started, 2),
-                    }
-                )
-                + "\n"
-            )
+            status = record["status"]
+            record["seconds"] = round(time.time() - started, 2)
+            out.write(json.dumps(record) + "\n")
             out.flush()
             if (i + 1) % 25 == 0:
                 print(f"  [{args.start + i + 1}] {status}  {mutant['mid']}", flush=True)
