@@ -16,6 +16,7 @@ from gcpsig.controls.runners.power_sweep import (
     PowerSweepResult,
     _check_synthetic_injection,
     _compute_effect_size_threshold,
+    _se_of_difference,
     _select_c_with_tie_break,
     run_power_sweep,
     write_power_sweep_verdict,
@@ -24,6 +25,57 @@ from gcpsig.controls.runners.power_sweep import (
 # ---------------------------------------------------------------------------
 # §9.1 selection logic on constructed deterministic grids
 # ---------------------------------------------------------------------------
+
+
+class TestStandardErrorOfTheDifference:
+    """The width of the §9.1 tie band, checked against its closed form.
+
+    `_se_of_difference` had no test of its own. It is not an internal detail: it sets
+    how wide the 2-SE band around the argmax is, and therefore which ``c`` values count
+    as tied — and the tie rule returns the *smallest* tied ``c``, so the band's width
+    decides the selected φ-scaling parameter that gets locked into
+    ``configs/registered.yaml``. All three of its square roots could be deleted without
+    a single test failing.
+
+    The expected values here are computed from the binomial form in the docstring, not
+    recorded from a run.
+    """
+
+    def test_matches_the_binomial_closed_form(self) -> None:
+        # p = 0.5, n = 100: each SE is sqrt(0.25/100) = 0.05, well above the floor.
+        assert _se_of_difference(0.5, 0.5, 100) == pytest.approx(0.05 * math.sqrt(2.0))
+        # Asymmetric: sqrt(0.25/100) = 0.05 against sqrt(0.16/100) = 0.04.
+        assert _se_of_difference(0.5, 0.8, 100) == pytest.approx(math.hypot(0.05, 0.04))
+
+    def test_the_floor_is_one_rejection_at_n(self) -> None:
+        """At p̂ ∈ {0, 1} the binomial SE is zero and the floor must take over.
+
+        The floor is written ``sqrt(1 / n²)`` rather than ``1 / n`` — the same value, but
+        the square root is what the mutation deletes, turning a floor of 1/100 into one
+        of 1/10000 and making two saturated estimates look a hundred times more
+        distinguishable than the harness can actually resolve.
+        """
+        assert _se_of_difference(1.0, 1.0, 100) == pytest.approx((1.0 / 100.0) * math.sqrt(2.0))
+        assert _se_of_difference(0.0, 1.0, 50) == pytest.approx((1.0 / 50.0) * math.sqrt(2.0))
+
+    def test_the_band_width_decides_the_tie_set(self) -> None:
+        """The consequence: a wrong SE selects a different pre-registered ``c``.
+
+        At n = 200 with the argmax at 0.80, the analytic 2-SE band reaches to roughly
+        0.717 — so 0.75 is inside it and 0.65 is not. Without the square roots the band
+        collapses to the floor and both drop out, changing the selected ``c`` from 1.0
+        to 2.0.
+        """
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=(1.0, 1.5, 2.0),
+            type_i_by_c={1.0: 0.04, 1.5: 0.04, 2.0: 0.04},
+            power_at_selection_delta={1.0: 0.75, 1.5: 0.65, 2.0: 0.80},
+            n_simulations_per_cell=200,
+            alpha_type_i=0.05,
+        )
+        assert reason is None
+        assert tie_set == (1.0, 2.0), "0.75 is within 2 SE of 0.80; 0.65 is not"
+        assert selected == 1.0
 
 
 class TestSelectionLogic:
