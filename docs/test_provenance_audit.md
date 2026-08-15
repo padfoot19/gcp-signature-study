@@ -505,3 +505,91 @@ for the 345 that die, and the rest pay the entire suite. (The `timeouts` and
 recovered here; both are small beside `fullsuite`.)
 
 Per-test grades, one JSONL per shard, are at `~/gcpsig-review/audit/`.
+
+---
+
+## 10. Tier 2 — adjudicating the survivors (in progress, 2026-08-15)
+
+The `fullsuite` phase established that the 1,480 survivors are not a selection
+artifact (§1). What it cannot say is which of them are **test gaps** and which
+are **equivalent mutants** — semantically identical to the original and unkillable
+by any test. That distinction is per-survivor judgement, and this section records
+both the policy and the running result.
+
+### The triage that ordered the work
+
+Survivors were mapped onto the symbols named in `docs/commitment_registry.yaml`,
+because a survivor on a pre-committed decision rule is a different kind of problem
+from one on a progress message. **34 sit directly on registry symbols** — a lower
+bound, since the registry names primary functions and not the helpers they call.
+Those were adjudicated first.
+
+### What the closed gaps had in common
+
+Three patterns account for nearly all of them, and none is an isolated oversight.
+
+**Boundaries are tested from far away.** Guards are exercised with values deep
+inside the rejected region — an epoch index of `-1000`, a diurnal label of exactly
+`N_DIURNAL_STRATA` — which proves the guard fires but not *where*. Widening
+`epoch < 0` to `epoch < -1` still rejects -1000, so nothing notices that -1 has
+become legal. Where a rejected case is uniform (`min` and `max` coincide), reading
+the wrong statistic is invisible too.
+
+**`abs()` is everywhere and pinned nowhere.** The codebase uses `abs()`
+deliberately for two-sidedness — `|G_z|`, `|Z| ≥ floor`, `|S − μ̂₀|`, `|ρ|` — and
+the fixtures are uniformly one-sided positive. Every one of those `abs()` calls
+could be deleted with the suite green. The sharpest instance: `classify_direction`
+took its `abs()` in response to an external review that found `G_z = −100`
+classified as `T_global`, and **nothing was added to hold the fix**.
+
+**Estimator scale is invisible to invariant-style tests.** Every dCor assertion in
+the suite — `dCor(x, x) == 1`, affine invariance, `< 0.4` for independent data — is
+invariant under squaring, so returning `dCor²` as `dCor` passed. Likewise
+`_se_of_difference`, which sets the width of the 2-SE band that selects the
+pre-registered φ-scaling `c`, had no test at all: all twenty mutants on its four
+lines survived.
+
+### The equivalent mutants, and why they are left alive
+
+**61 `frozen=True` → `frozen=False` flips survive project-wide. 52 are left alive
+deliberately.** A dataclass constructed per call and discarded is unaffected by
+`frozen`; nothing mutates it, so the flip changes no observable behaviour. Writing
+52 `pytest.raises(FrozenInstanceError)` tests would add ~4 points of kill rate and
+no ability to detect a real defect — which is the ornamental testing this audit
+exists to identify, so it is not done. The seven **module-level singletons** are a
+different case: every caller shares the object, so one stray assignment rewrites a
+pre-committed definition process-wide with no traceback. Two are named in the
+commitment registry. `tests/audit/test_frozen_artifacts.py` discovers them by AST,
+so a new unfrozen shared artifact fails on arrival, and carries a power test so a
+broken scan cannot pass vacuously.
+
+Also left alive, and documented where they live: two mutants on
+`augment_strata_with_epoch`'s `composite.min() < info.min` and two on
+`split_by_time`'s `universe.n - midpoint < 1`. Both branches are unreachable and
+the code says so. Killing them would mean testing an impossibility.
+
+### Result so far
+
+Measured by re-running the affected survivors, not asserted:
+
+| Module | survivors closed |
+|---|---|
+| `sweep/structure/readout.py` | 8 / 8 |
+| `sweep/split.py` | 15 / 17 (2 equivalent) |
+| `sweep/roster.py` | 7 / 13 |
+| `anomaly/enrichment.py` | 34 / 65 |
+| `controls/runners/power_sweep.py` | 10 / 97 |
+
+**74 survivors closed by 21 tests.** The leverage comes from the fact that a test
+written for one boundary usually kills its neighbours: three tests on
+`_se_of_difference` killed all twenty of its mutants.
+
+`contrasts.py` and `dedup_key.py` show 0 in a covmap-driven re-run because the
+coverage map predates `tests/audit/test_frozen_artifacts.py`; verified directly,
+the two classes backing shared singletons do die and the three backing none do not.
+The stale-covmap caveat applies to any re-measurement made before the map is
+regenerated.
+
+**Not yet adjudicated:** the remaining ~1,400 survivors, dominated by
+`const:int±1` (686, many of them plausibly equivalent) and by
+`controls/runners/`, which holds 393 of the total.
