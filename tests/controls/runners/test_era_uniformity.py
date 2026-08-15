@@ -131,3 +131,66 @@ class TestEraUniformityRunner:
             run_era_uniformity_check(era_scales=(1.0, -1.0), c_phi=0.5)
         with pytest.raises(ValueError, match="weight vectors"):
             run_era_uniformity_check(era_scales=(1.0, 1.1), event_era_weights=(1.0,), c_phi=0.5)
+
+
+class TestTypeIRateCounting:
+    """The empirical Type-I rate this control exists to report, and its alpha boundary.
+
+    The runner returns both the p-values and the rate computed from them, but nothing
+    tied the two together — so the counting rule could double-count, invert, or become
+    inclusive at ``alpha`` while every existing assertion (p-values in range, worker
+    invariance, era-match share) held. The rate is the control's output: Phase 6 gates
+    the real-data analysis on it.
+    """
+
+    def test_the_rate_follows_the_returned_p_values(self) -> None:
+        r = run_era_uniformity_check(n_workers=1, alpha=0.5, **_TINY)  # type: ignore[arg-type]
+        n = len(r.p_pooled)
+        assert 0 < sum(p < 0.5 for p in r.p_pooled) < n, "fixture must not be all-or-nothing"
+        assert r.type_i_pooled == pytest.approx(sum(p < 0.5 for p in r.p_pooled) / n)
+        assert r.type_i_block == pytest.approx(sum(p < 0.5 for p in r.p_block) / n)
+
+    def test_a_p_value_exactly_at_alpha_does_not_reject(self) -> None:
+        """Strictness needs a p-value sitting on alpha, which only a second run can give.
+
+        Permutation p-values live on the (1 + k)/(B + 1) lattice, so an arbitrary alpha
+        never lands on one. Running once to read the p-values and again with alpha set
+        to the largest of them puts exactly one observation on the boundary.
+        """
+        base = run_era_uniformity_check(n_workers=1, **_TINY)  # type: ignore[arg-type]
+        n = len(base.p_pooled)
+        # Both arms count independently, so both need their own boundary run — pinning
+        # only the pooled one leaves the block arm's comparison free.
+        for arm in ("pooled", "block"):
+            values: tuple[float, ...] = getattr(base, f"p_{arm}")
+            edge = max(values)
+            assert values.count(edge) == 1, f"{arm} fixture needs a unique maximum"
+            at_edge = run_era_uniformity_check(n_workers=1, alpha=edge, **_TINY)  # type: ignore[arg-type]
+            assert getattr(at_edge, f"p_{arm}") == values, "alpha must not feed back into p"
+            assert getattr(at_edge, f"type_i_{arm}") == pytest.approx((n - 1) / n)
+
+    def test_a_single_era_and_a_single_replicate_are_legal(self) -> None:
+        """Only the rejected side of each size guard was covered."""
+        single = {**_TINY, "era_scales": (1.0,), "n_replicates": 1}
+        r = run_era_uniformity_check(n_workers=1, **single)  # type: ignore[arg-type]
+        assert len(r.p_pooled) == 1
+        with pytest.raises(ValueError, match="era_scales is empty"):
+            run_era_uniformity_check(**{**_TINY, "era_scales": ()})  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="n_replicates must be"):
+            run_era_uniformity_check(**{**_TINY, "n_replicates": 0})  # type: ignore[arg-type]
+
+    def test_the_default_era_weights_are_unity(self) -> None:
+        r = run_era_uniformity_check(n_workers=1, **_TINY)  # type: ignore[arg-type]
+        assert r.config_echo["event_era_weights"] == [1.0, 1.0]
+        assert r.config_echo["baseline_era_weights"] == [1.0, 1.0]
+
+    def test_an_explicit_seed_is_the_one_used(self) -> None:
+        """``seed is None`` selects the project default; inverting it ignores the caller."""
+        a = run_era_uniformity_check(n_workers=1, **{**_TINY, "seed": 11})  # type: ignore[arg-type]
+        b = run_era_uniformity_check(n_workers=1, **{**_TINY, "seed": 12})  # type: ignore[arg-type]
+        assert a.p_pooled != b.p_pooled, "two different seeds must not produce one result"
+
+    # Left alive knowingly: the three mutants on ``if n_workers <= 1``. That branch picks
+    # serial execution over a process pool and the runner is worker-invariant by design —
+    # the test above asserts it — so every perturbation of the threshold changes only how
+    # long the control takes, never what it reports. They are equivalent mutants.

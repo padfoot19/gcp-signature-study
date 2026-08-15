@@ -167,9 +167,7 @@ class TestFastPathGuardBoundaries:
         "call",
         [
             lambda x, y, b: fast_rbf_permutation_test(x, y, B=b, seed=0),
-            lambda x, y, b: fast_linear_level_permutation_test(
-                x, y, offsets=[(0, 3)], B=b, seed=0
-            ),
+            lambda x, y, b: fast_linear_level_permutation_test(x, y, offsets=[(0, 3)], B=b, seed=0),
         ],
         ids=["rbf", "linear"],
     )
@@ -335,7 +333,11 @@ class TestPhase5SetLevelEquality:
         assert fast_joint.observed == pytest.approx(ref.joint_headline.observed, rel=1e-9)
 
 
-def _outcome(test_a_p: float, p5_joint_p: float | None) -> ReplicateOutcome:
+def _outcome(
+    test_a_p: float,
+    p5_joint_p: float | None,
+    summary_ps: tuple[float, float, float] = (0.5, 0.5, 0.5),
+) -> ReplicateOutcome:
     """A ReplicateOutcome carrying only the fields `_aggregate_point` reads for the table."""
     return ReplicateOutcome(
         test_a_p=test_a_p,
@@ -343,7 +345,7 @@ def _outcome(test_a_p: float, p5_joint_p: float | None) -> ReplicateOutcome:
         level_mmds=(0.05, 0.05),
         p5_joint_p=p5_joint_p,
         p5_joint_mmd=0.2,
-        p5_summary_ps=(0.5, 0.5, 0.5),
+        p5_summary_ps=summary_ps,
     )
 
 
@@ -396,6 +398,16 @@ class TestAgreementTable:
             0.3, [_outcome(0.9, 0.9)] * 4, alpha=0.5, with_phase5=True
         ).phase5_summary_powers
         assert summary == (0.0, 0.0, 0.0), "summary p == alpha must not count as a rejection"
+
+    def test_the_summary_powers_count_p_below_alpha(self) -> None:
+        """Direction, not just the boundary — equality at alpha hides an inverted test.
+
+        The case above sits every summary p exactly on alpha, where ``<`` and ``>`` agree.
+        Split summaries put each of the three components on a different side.
+        """
+        outcomes = [_outcome(0.9, 0.9, summary_ps=(0.01, 0.99, 0.01)) for _ in range(4)]
+        r = _aggregate_point(0.3, outcomes, alpha=self.ALPHA, with_phase5=True)
+        assert r.phase5_summary_powers == (1.0, 0.0, 1.0)
 
     def test_a_missing_phase5_p_value_is_not_a_rejection(self) -> None:
         """The ``is not None and`` guard: under ``or``, a missing p-value rejects."""
@@ -472,7 +484,6 @@ class TestWilsonInterval:
 
 
 class TestHelpers:
-
     def test_interpolate_crossing_midpoint(self) -> None:
         rho, at_floor = interpolate_crossing([1e-4, 1e-2], [0.3, 0.9], target=0.6)
         assert not at_floor
