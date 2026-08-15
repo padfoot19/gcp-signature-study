@@ -28,12 +28,31 @@ can.
 
 | | | |
 |---|---|---|
-| **Mutation kill rate** | **71.0%** | 4,715 / 6,643 decided mutants |
+| **Mutation kill rate** | **79.5%** | 5,733 / 7,213 decided mutants |
 | Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
-| Undecided (timeout) | 576 | excluded from the ratio |
+| Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
 | Weak oracle (C) | 469 | 31% |
 | **Circular or vacuous (D/F)** | **33** | **2%** |
+
+The kill rate is quoted after the three cluster phases that removed the
+compute-bound caveats this report originally carried. Each pass is strictly
+stronger than the last on the mutants it touches, and the rate rose monotonically
+as the limits came off:
+
+| After pass | Kill rate | Decided | What it removed |
+|---|---|---|---|
+| coverage-exact | 71.0% | 4,715 / 6,643 | — (laptop campaign) |
+| `timeouts` | 73.3% | 5,285 / 7,213 | the 180 s budget; 570 of 576 killed |
+| `uncapped` | 75.3% | 5,432 / 7,213 | the 8-covering-test cap; 147 more killed |
+| **`fullsuite`** | **79.5%** | **5,733 / 7,213** | covering-test selection entirely |
+
+`fullsuite` is the one that answers the obvious objection to all of this — that a
+"survivor" might merely be a mutant whose killer lives in a test file the
+selection missed. Every survivor was re-run against the **entire** suite. Only
+18.3% of them died (345 / 1,885), so selection was not manufacturing survivors:
+the remaining **1,480 are genuine** — real gaps or equivalent mutants, and
+separating those two is per-survivor work, not a number.
 
 **The crude worry is not borne out.** Tests that simply assert whatever the code
 produced are 2% of the suite. Where the project claims a mathematical oracle it
@@ -327,13 +346,20 @@ them before correcting.** Test selection initially used a mirror heuristic
 test in another file as `survived`. Correcting against an exact coverage map moved
 the kill rate **53.2% → 71.0%** and reversed several module verdicts:
 
-| Module | first pass | corrected |
-|---|---|---|
-| `paths/features.py` | 36% ("weakest in the project") | **100%** |
-| `network/phase5.py` | 49% | **100%** |
-| `sweep/provider.py` | 0% | 92% |
-| `streaming/reduce_staged.py` | 7.6% ("weakest module") | 42% |
-| `phase4_enrichment_control.py` | 22% | 41% |
+| Module | first pass | coverage-exact | settled (all passes) |
+|---|---|---|---|
+| `paths/features.py` | 36% ("weakest in the project") | 100% | **100%** |
+| `network/phase5.py` | 49% | 100% | **100%** |
+| `sweep/provider.py` | 0% | 92% | **92%** |
+| `streaming/reduce_staged.py` | 7.6% ("weakest module") | 42% | **46%** |
+| `phase4_enrichment_control.py` | 22% | 41% | **61%** |
+
+The last column is after the cluster phases. The direction is the point: every
+correction to this measurement, at every stage, moved it *upward*. A cheap
+instrument on this problem is biased against the suite, not for it — which is the
+opposite of the bias an audit like this most needs to guard against, and worth
+stating plainly since the audit's own credibility rests on which way its errors
+went.
 
 **A worked example of the same error at finding level.** I reported that mutating
 `MAD_SCALE` survives the whole suite. It does not — `l2/test_golden_reference.py`
@@ -392,26 +418,47 @@ pass, and downgraded to C.
   against an external source it was generally correct — most pointedly the GDELT
   parser (§4) and the GCAM codebook selection, re-derived against GDELT's published
   codebook including its sha256.
-- **576 mutants are undecided.** Their mutation made covering tests exceed a 180 s
-  budget; that proves reachability, not that an assertion would have caught a wrong
-  value. Counting them as kills would flatter the suite.
+- ~~**576 mutants are undecided.**~~ **Retired 2026-08-15.** The `timeouts`
+  cluster phase gave each a 1 h budget: 570 killed, 6 error. Nothing is now
+  excluded from the ratio for want of compute. This was the largest caveat the
+  report carried, and it resolved overwhelmingly toward *killed* — the suite was
+  being under-credited, not over-credited, by the laptop's 180 s cap.
 - **Survivors are not automatically test gaps.** An equivalent mutant is
   semantically identical to the original and unkillable by any test. Adjudication
-  was per-survivor by the shard reviewers, not automatic.
-- **32 mutants (0.4%) are undecided on the cluster, by decision.** They error
-  there with `span mismatch`, and all 32 sit in the three files that carried
-  uncommitted working-tree edits at audit time — `projection/fields.py` (20),
-  `families/human_impact.py` (6), `projection/gcam.py` (6). The mutant list was
-  generated from the working tree; the cluster runs tag
-  `audit-baseline-2026-08-12`, which is committed state only, so the recorded
-  character spans land on different bytes there. `apply_mutant` compares
+  was per-survivor by the shard reviewers, not automatic. What the `fullsuite`
+  phase settles is the *other* half of this caveat — a survivor is no longer
+  suspected of having a killer in some unselected test file, since every survivor
+  was re-run against the whole suite (§1). The equivalent-mutant question is
+  untouched by that and remains open.
+- **49 mutants (0.6%) are undecided on the cluster, by decision** — 32 at first
+  writing, the union across all three phases once each had run. They error there
+  with `span mismatch`, and all sit in the three files that carried uncommitted
+  working-tree edits at audit time — `projection/fields.py` (33),
+  `projection/gcam.py` (10), `families/human_impact.py` (6). The mutant list was
+  generated from the working tree; the cluster runs committed state only, so the
+  recorded character spans land on different bytes there. `apply_mutant` compares
   `src[start:end]` against the recorded original and refuses to splice on
   disagreement — the guard working rather than failing: without it the harness
   would have applied *some other* mutation while recording this one. Their
-  laptop verdicts, taken against the tree this report describes, stand.
-  Re-tagging so the cluster could decide them would change the audited tree and
-  defeat the purpose the tag exists to serve, so they are knowingly left
-  (decision recorded 2026-08-12).
+  laptop verdicts, taken against the tree this report describes, stand, and
+  `final_report.py` enforces that: a cluster `error` may not overwrite a decided
+  laptop verdict, or these 49 would vanish from the denominator and flatter the
+  rate. Re-tagging so the cluster could decide them would change the audited tree
+  and defeat the purpose the tag exists to serve, so they are knowingly left
+  (decision recorded 2026-08-12, count updated 2026-08-15).
+- **One shard died rather than finishing, and it was luck that it was visible.**
+  `fullsuite` shard 5 hit a drifted line past the end of the deployed file,
+  raised `IndexError` where the loop caught only `ValueError`, and took the
+  remaining six mutants with it — six mutants in six unrelated files, lost to
+  queue position alone. They were recovered (job `979843[]`, all six survived the
+  whole suite) and the harness was fixed. The reason it belongs in *this* section
+  rather than a changelog: the same fragility had a silent form. Had the
+  exception come from anywhere between splicing the mutation in and restoring the
+  file, the loop would have carried a mutated file into every subsequent mutant
+  and produced plausible numbers instead of a traceback. Nothing in the campaign
+  would have caught that. Both are closed by `82e9ce9`, but the audit should
+  record that the instrument was one exception type away from a failure mode it
+  could not self-detect.
 - **Grades are per test function.** A weak test in a well-covered area may be
   harmless; a weak one on a gate may not. §3 exists because the grade alone does
   not carry that distinction.
@@ -433,9 +480,28 @@ python scripts/mutation/run_slice.py    --repo . --mutants out/mutants.jsonl \
 python scripts/mutation/final_report.py out
 ```
 
+The three cluster phases that produced the §1 table run on Atlas as PBS job
+arrays, one shard per subjob:
+
+```bash
+python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR
+scripts/hpc/mutation/run_mutation.sh timeouts  24   # 1 h budget per mutant
+scripts/hpc/mutation/run_mutation.sh uncapped  12   # MAX_COVERING_TESTS=0
+scripts/hpc/mutation/run_mutation.sh fullsuite 96   # whole suite per mutant
+```
+
+`final_report.py` merges all five passes in order, each under an explicit
+override policy (`PASSES` in that file). Operational detail — job IDs, the
+preserved-verdict file, the shard-5 incident — is in
+`scripts/hpc/mutation/README.md`.
+
 `run_slice.py --selfcheck` verifies the harness distinguishes a real break from a
-no-op before any campaign is trusted. Wall clock for the full campaign was roughly
-14 hours on 12 cores with BLAS pinned to one thread per worker; per-mutant median
-2.8 s.
+no-op before any campaign is trusted. Wall clock for the laptop campaign was
+roughly 14 hours on 12 cores with BLAS pinned to one thread per worker; per-mutant
+median 2.8 s. `fullsuite` cost **1,123 core-hours** across 1,928 mutants, median
+37.8 min each — every input is a known survivor, so `-x` early exit fires only
+for the 345 that die, and the rest pay the entire suite. (The `timeouts` and
+`uncapped` result records predate the `seconds` field, so their cost is not
+recovered here; both are small beside `fullsuite`.)
 
 Per-test grades, one JSONL per shard, are at `~/gcpsig-review/audit/`.

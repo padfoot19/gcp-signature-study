@@ -41,10 +41,53 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-PASS1 = ("results_%d.jsonl",)
-PASS2 = ("recheck_res_%d.jsonl", "rc2_res_%d.jsonl", "rc3_res_%d.jsonl")
-PASS2_EXTRA = ("recheck_res_zero.jsonl",)
 DECIDED = ("killed", "survived")
+
+# Passes in the order they were run, each strictly stronger than the last on the
+# mutants it touches. Later passes overwrite earlier ones only under the rule in
+# `_supersedes`.
+#
+#   1 mirror          tests guessed from the source path
+#   2 coverage-exact  tests that actually execute the mutated line
+#   3 timeouts        the 576 the laptop could not finish, on a 1 h budget
+#   4 uncapped        the 394 whose covering set exceeded MAX_COVERING_TESTS=8
+#   5 fullsuite       every remaining survivor against the ENTIRE suite
+#
+# Passes 3-5 ran on Atlas; see scripts/hpc/mutation/README.md. `fullsuite`
+# arrives in three places because it was run in three submissions: the 96-shard
+# array, the 393 verdicts preserved from the /var/tmp-exhausted attempt, and the
+# 7 recovered after shard 5 crashed (job 979843[]).
+# The final field is the override policy, and the two are not interchangeable.
+#
+# "reselect" — this pass chose its tests from scratch and better, so its verdict
+# replaces the earlier one outright (kills excepted). Pass 2 must be this: a
+# mirror-heuristic `survived` for a line the mirror test never executes is an
+# artifact, and pass 2 correctly rewrites it to `no_tests`. Blocking that
+# rewrite leaves 1,145 phantom survivors in the denominator.
+#
+# "refine" — this pass reuses the same coverage-exact selection and only removes
+# a limit, so it may sharpen a verdict but never un-decide one. See _supersedes.
+PASSES: tuple[tuple[str, tuple[str, ...], int, str], ...] = (
+    ("mirror", ("results_%d.jsonl",), 6, "reselect"),
+    (
+        "coverage-exact",
+        ("recheck_res_%d.jsonl", "rc2_res_%d.jsonl", "rc3_res_%d.jsonl", "recheck_res_zero.jsonl"),
+        6,
+        "reselect",
+    ),
+    ("timeouts", ("hpc_results/timeouts_%d.jsonl",), 24, "refine"),
+    ("uncapped", ("hpc_results/uncapped_%d.jsonl",), 12, "refine"),
+    (
+        "fullsuite",
+        (
+            "fullsuite/fullsuite_%d.jsonl",
+            "fullsuite/fullsuite_keep.jsonl",
+            "fullsuite/lost7/fullsuite_%d.jsonl",
+        ),
+        96,
+        "refine",
+    ),
+)
 
 
 def _load(root: Path, patterns: tuple[str, ...], n: int = 6) -> dict[str, dict]:
@@ -64,21 +107,54 @@ def _load(root: Path, patterns: tuple[str, ...], n: int = 6) -> dict[str, dict]:
     return out
 
 
-def merge(root: Path) -> tuple[dict[str, dict], Counter]:
-    """Authoritative status per mutant, plus the pass1 -> pass2 transitions."""
-    first = _load(root, PASS1)
-    second = _load(root, PASS2)
-    second.update(_load(root, PASS2_EXTRA))
+def _supersedes(was: str | None, now: str, policy: str) -> bool:
+    """Decide whether a later pass's verdict replaces an earlier one.
 
-    final = dict(first)
-    transitions: Counter = Counter()
-    for mid, rec in second.items():
-        was = first.get(mid, {}).get("status")
-        # Killing is monotone in the test set: never downgrade a kill.
-        if was == "killed":
+    A ``killed`` verdict is never revisited, under either policy. Killing is
+    monotone in the test set, so a mutant killed by a subset stays killed
+    however a later pass selected its tests.
+
+    Beyond that the policies differ, and the difference is load-bearing in both
+    directions:
+
+    ``reselect`` replaces anything else. Pass 2 rewrote 1,145 mirror-heuristic
+    ``survived`` verdicts to ``no_tests`` — those lines have no covering test at
+    all, and keeping them as survivors would have inflated the denominator with
+    mutants no test could ever have caught.
+
+    ``refine`` additionally refuses to un-decide. The cluster phases report
+    ``error`` when the recorded span is absent from the *deployed* checkout — 43
+    of them, from the disclosed working-tree drift in `gcam.py` and `fields.py`.
+    That is a fact about which source the cluster had, not about the tests, so
+    the laptop verdict stands rather than being deleted from the denominator.
+    """
+    if was is None:
+        return True
+    if was == "killed":
+        return False
+    if policy == "reselect":
+        return True
+    return now in DECIDED or was not in DECIDED
+
+
+def merge(root: Path) -> tuple[dict[str, dict], dict[str, Counter]]:
+    """Authoritative status per mutant, plus each pass's transitions."""
+    final: dict[str, dict] = {}
+    transitions: dict[str, Counter] = {}
+
+    for name, patterns, n, policy in PASSES:
+        loaded = _load(root, patterns, n)
+        if not loaded:
             continue
-        transitions[(was, rec["status"])] += 1
-        final[mid] = rec
+        moves: Counter = Counter()
+        for mid, rec in loaded.items():
+            was = final.get(mid, {}).get("status")
+            if not _supersedes(was, rec["status"], policy):
+                continue
+            if was is not None:
+                moves[(was, rec["status"])] += 1
+            final[mid] = rec
+        transitions[name] = moves
     return final, transitions
 
 
@@ -103,11 +179,14 @@ def main(root_arg: str) -> None:
     print(f"  undecided (timeout)  : {overall['timeout']}")
     print()
 
-    print("=== corrections applied by the coverage-exact pass ===")
-    for (was, now), n in sorted(transitions.items(), key=lambda kv: -kv[1]):
-        if was != now:
+    for name, moves in transitions.items():
+        real = {k: v for k, v in moves.items() if k[0] != k[1]}
+        if not real:
+            continue
+        print(f"=== corrections applied by the {name} pass ===")
+        for (was, now), n in sorted(real.items(), key=lambda kv: -kv[1]):
             print(f"   {was!s:9s} -> {now:9s} {n:5d}")
-    print()
+        print()
 
     by_family: dict[str, Counter] = defaultdict(Counter)
     for r in records:
