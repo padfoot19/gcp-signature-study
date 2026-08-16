@@ -1892,10 +1892,23 @@ consequently survived another five weeks carrying three separate errors. **43 of
 are transcription** — `src/gcpsig/` implements the current protocol in every case checked, so no
 analysis is invalidated and nothing is re-run.
 
-**Sections affected:** `proposal_v2.tex` §3.4, §3.6, §5.1.2, §5.1.3 (Test A), §5.1.6 (Phase 6
-injection), §6.1, §7.1, §7.3, §7.4, Outcomes 1/8/12, and the §8 decision-tree figure and caption.
-Also `pre_registration.md` §7.4 Outcome 8 (object erratum, below) and
-`commitment_registry.yaml` (`s1-phi-scaling-c-grid`). **No code changes.**
+**Sections affected:** `proposal_v2.tex` §3.4, §3.6, §5.1 (the *Phase 2*, *Phase 3 / Test A* and
+*Phase 6* subsubsections), §6.1, §7.1, §7.2 (Outcomes 1, 8, 12), §7.3, §7.4, and the §8
+decision-tree figure and caption. Also `pre_registration.md` §7.4 Outcome 8 (object erratum,
+below) and `commitment_registry.yaml` (`s1-phi-scaling-c-grid`). **No code changes.**
+
+> **Numbering correction (same day).** This field first read "§5.1.2, §5.1.3, §5.1.6". Those
+> numbers do not exist: `\titleformat{\subsubsection}` in the preamble sets an empty number
+> field, so the Phase headings under §5.1 are **unnumbered** and must be named, not numbered.
+> Corrected on the spot because it is the same defect this entry is about — an entry that names
+> a section which does not exist is no more findable than one that names none, which is exactly
+> why the 2026-07-08 cascade at line 509 failed. Six cross-references introduced by the pass
+> itself were broken the same way and were fixed in `proposal_v2.tex`: `\S5.1.7` (×2, the
+> unnumbered battery subsubsection) and bare `\S9.1`/`\S9.2` (×5), which resolve inside the
+> proposal to §9 *Methods to make Analysis Robust to Skeptics* — a section with no calibration
+> content — rather than to the pre-registration's calibration sections. All pre-registration
+> references in the proposal are now explicitly qualified as such; audited to zero bare
+> out-of-document references.
 
 | # | Was | Now | Authority |
 |---|-----|-----|-----------|
@@ -1958,3 +1971,151 @@ item (the proposal has no calibration section at all) and is deliberately out of
 environment; `docs/proposal_v2.pdf` is **not** rebuilt here — its internal CreationDate is
 2026-06-06, predating both its own commit and the .tex's previous edit, and it should be
 regenerated once the remaining tiers land.)
+
+---
+
+## 2026-08-16 (second entry) — the four design decisions D1–D4, and a correction to a widely-cited GCP statistic
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Origin.** The 2026-08-16 review triage (`docs/proposal_v2_review_2026-08-16.md` §6) isolated the
+only four findings that required a decision rather than transcription. All four were put to the
+principal investigator and decided. This entry records the decisions and their implementation.
+
+**Sections affected:** `pre_registration.md` §5.1 (Phase-5 inputs erratum), §7.4 (new Outcome 13),
+§7.8 (new D4), §12.1 (new — the multiple-comparison ledger defined); `proposal_v2.tex` §2.2, §5.2
+(table row and the experimenter-disparity note), §7.2 (new Outcome 13), §7.6 (goal-oriented scope
+limit), §8 (two new tree edges, caption enumeration, governance note retired). **No code changes.**
+
+---
+
+### D4 — the May–Spottiswoode experimenter statistic does not test the experimenter hypothesis
+
+This is the substantive finding of the pass, and it runs against the sceptical literature rather
+than for it. The proposal cited May & Spottiswoode (2011) for a Nelson-versus-others disparity
+"significant at p ≈ 5 × 10⁻⁴". **The citation is faithful** — they report "the *Z* of the
+difference was 3.29 (p = 4.97 × 10⁻⁴)". **The statistic is not a test of the stated hypothesis.**
+
+Reconstructed exactly: (Z₁ − Z₂)/√2 = (5.91 − 1.26)/√2 = **3.288**, one-sided p = 5.0 × 10⁻⁴.
+That refers the difference of two Stouffer *Z*'s to the null in which **both groups are null**.
+Under the null actually at issue — equal *per-event* effect μ in both groups, whatever its value —
+the two Stouffer *Z*'s have unequal expectations by construction:
+
+  E[Z₁ − Z₂] = μ(√n₁ − √n₂) = μ(√234 − √66) = **7.17 μ**
+
+so *any* common real effect drives the statistic away from zero through the sample-size imbalance
+alone, with no experimenter difference required. The test of equal per-event effect compares
+Z₁/√n₁ = 0.386 against Z₂/√n₂ = 0.155 with SE = √(1/n₁ + 1/n₂) = 0.139, giving **z = 1.66,
+two-sided p = 0.097** — a factor of ~192 in p, and not significant at conventional thresholds.
+
+*Provenance:* arithmetic done in-session against the source PDF
+(`docs/papers/may_spottiswoode_2011_identifying_source_of_psi.pdf`, text extracted with `pypdf`);
+the reconstruction reproduces both of M&S's published figures to rounding, which is what
+establishes that (Z₁−Z₂)/√2 is the statistic they used.
+
+**Consequence for §5.2, and the decision.** The section previously *asserted* a selection-order
+explanation ("The disparity **is** then a selection-order artefact... not a property of the
+experimenter"), and the summary table stated it as a verdict. Two problems, both now fixed: the
+explanation presupposes a real salience-graded effect, which is the proposition under test, so it
+cannot discharge a sceptical objection without circularity; and the disparity it explains is not
+established in the first place. §5.2 now states what M&S computed, why it does not bear on the
+experimenter hypothesis, gives the correct test, and demotes the selection-order reading to an
+explicitly untested hypothesis. The table cell is a description, no longer a verdict.
+
+**The stated reason for declining a salience-ranked test is also replaced.** The old reason — that
+any salience metric would "smuggle in an assumption about the effect's mechanism" — is a bar this
+project does not hold: the companion GDELT study is precisely a frozen, pre-committed
+salience-ranked design. The honest reason is narrower and is now given: adding a ranking axis to a
+*confirmatory* protocol after the fact is a new researcher degree of freedom. A frozen salience
+axis belongs in a design built around one, and is cross-referenced there.
+
+---
+
+### D1 — the goal-oriented / DAT alternative is declared out of scope
+
+Bancel (2017), the source of the XOR critique this design largely answers, concludes not "no
+anomaly" but a **goal-oriented (GO)** effect akin to Decision Augmentation Theory (May,
+Spottiswoode & Utts 1995). That is a competing hypothesis, not a selection critique, and the
+label-free Phase-4 scan does not address it: under GO the anomaly appears in whatever statistic a
+motivated investigator computes, including this study's, so removing analyst latitude in *scoring*
+does not remove the analyst. Repository-wide grep confirmed the hypothesis appears **only** as a
+description of Bancel's position — in no battery coordinate, named outcome, or scope assumption.
+
+Decided: **disclose as an explicit scope limit** rather than attempt a test. New
+`pre_registration.md` §7.8-**D4** and a matching §7.6 passage in the proposal state that **no
+outcome of this protocol discriminates the target hypothesis from GO** — Outcome 1's pattern is
+predicted by both, and so is a full null, so the design is uninformative against it *in both
+directions*. GO is excluded from the §6.9 battery because it fails inclusion criterion (ii), a
+physical-causal pathway to RNG hardware; that filter was written for mundane confounds and the
+exclusion had never been disclosed as a scope limit. Binding reporting consequence: "survives the
+battery" means *survives the mundane-mechanism battery* and must not be written as excluding GO.
+
+Note the superlative this repairs. Outcome 1 previously called its pattern "the strongest possible
+independent confirmation of the central claim" — unsupportable when the most-cited alternative in
+the literature predicts the same pattern. (That clause was already removed by the first
+2026-08-16 entry, for the unrelated direction-disclosure reason; the justification is recorded here.)
+
+---
+
+### D2 — a thirteenth outcome, and the two tree branches that were missing
+
+The §8 tree claimed to exhaust the protocol's structural discriminations. Two reachable patterns
+reached no leaf.
+
+1. **Robust rejection with no dominant level.** The Test-B node drew two edges where §7.6 defines
+   three; the "neither dominant" case is named in both documents and is *likely*, level 5 being the
+   noisiest coordinate. Pure documentation — edge added.
+2. **Phase-4 enrichment without a Phase-3 rejection.** Covered by no named outcome, so it routed to
+   §7.5 as post-hoc exploratory — while the label-*using* positive (Outcome 1) kept a pre-committed
+   interpretation. That inverts the evidential hierarchy the proposal itself asserts, since Phase 4
+   is the arm whose positive is argued to be "substantially stronger than the GCP's existing
+   evidence".
+
+Decided: **fix both, including naming the outcome.** New **Outcome 13 — label-free enrichment
+without supervised rejection**, added to `pre_registration.md` §7.4 first and then to the proposal
+and the tree. Its pre-committed reading is that the two arms differ in their comparison sets (Phase
+4 unmatched over the whole archive; Phase 3 matched on time-of-day, day-of-week, egg count and
+season), so the parsimonious explanation is archive structure the matching removes. The
+pre-committed diagnostic is the time-of-day-preserving block bootstrap (§6.6 / §6.8.5): failure to
+survive it ⇒ reported as archive-structure-driven, not event-linked; survival ⇒ escalated to a
+reported anomaly with the disagreement stated, battery applied, and the §7.8-D4 caveat attached.
+The §8 exhaustiveness claim is softened to "the principal structural discriminations... §7.1
+governs any pattern it does not draw."
+
+---
+
+### D3 — the multiple-comparison ledger is defined, not deleted
+
+**Correction to the review.** The completeness agent called this a phantom object on the Study-2
+"GKG coverage mask" precedent, and the triage recommended deletion. That was wrong, and the
+recommendation inverted: the term is used as a live concept in three documents
+(`pre_registration.md` §6.7; `preregistration_design_notes.md` twice) and everything consigned to
+it is real. What was missing was a **definition** — no document said what the ledger is, what
+enters it, or what happens to entries at reporting time.
+
+Decided: **define it in the pre-registration.** New §12.1 states the purpose (disclosure of
+multiplicity in one place), what enters (every analysis the document labels exploratory, at the
+moment it is so labelled), what is done with entries (reported with uncorrected *p* **and** the
+ledger's total entry count; **no entry gates any §7.4 outcome**, which is what makes uncorrected
+reporting defensible; no promotion to confirmatory without an amendment; null entries reported too,
+since a ledger listing only interesting exploratory findings defeats its purpose), and where it
+lives. The proposal's one use now points at the definition.
+
+---
+
+**Cross-reference hygiene, and a correction to the previous entry.** The first 2026-08-16 entry's
+"Sections affected" field named §5.1.2 / §5.1.3 / §5.1.6 — numbers that **do not exist**, since
+`\titleformat{\subsubsection}` sets an empty number field and the Phase headings are unnumbered.
+Corrected in place, with a note, because it is the same defect that entry is about. An audit of the
+proposal then found **six broken cross-references introduced by the Tier-0 pass itself**: `\S5.1.7`
+(×2, the unnumbered battery subsubsection) and bare `\S9.1`/`\S9.2` (×5), which resolve *inside the
+proposal* to §9 *Methods to make Analysis Robust to Skeptics* — a section with no calibration
+content — rather than to the pre-registration's calibration sections. All are fixed and every
+pre-registration reference in the proposal is now explicitly qualified as one. **Audited to zero
+unqualified out-of-document references.** The §8 governance note's instruction to mentally correct
+the caption enumeration from {1,4,6,8} is retired, the caption itself now being correct.
+
+**Status:** DRAFT. Compiles — `latexmk` exit 0, braces 750/750, math delimiters even,
+`\begin`/`\end` 29/29, one undefined reference (`sec:calibration`, the pre-existing Tier-2 gap).
+Outcome counts consistent at thirteen across both documents, zero leftover "twelve".
+`tests/audit/` + `test_phi_c_grid.py` 71 passed.
