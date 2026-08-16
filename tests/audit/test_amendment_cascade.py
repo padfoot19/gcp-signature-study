@@ -1,0 +1,196 @@
+"""The amendment-cascade gate, run as a test so CI enforces it.
+
+Every other gate in this project checks the code. This one checks the *log*: that each
+amendment says what it did to the binding proposals, and that what it says is true of a real
+place in them.
+
+It exists because of a specific, dated failure. The 2026-07-08 entry recorded a cascade into
+`proposal_v2.tex` as discharged, citing §8 — but the text it claimed to supersede was in
+§7.3, and the erratum it pointed at said nothing about the matter. The claim survived five
+weeks and the sentence it was supposed to fix carried three separate errors the whole time.
+An entry that names the wrong place is worse than one that names none, because it stops
+anyone looking again.
+
+The power tests below are the point of this file. A gate that cannot demonstrate it would
+catch the thing it was written for is decoration, so each check is exercised against a
+construction of the failure it targets, and against the near-miss that must *not* trip it.
+
+See :mod:`gcpsig.audit.amendments` for what the gate deliberately does not check.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from gcpsig.audit.amendments import (
+    GRANDFATHERED,
+    PROPOSAL_PATHS,
+    AmendmentEntry,
+    check_all,
+    check_disclosure,
+    check_quoted_text,
+    check_section_refs,
+    load_entries,
+    normalise,
+    numbered_sections,
+    section_texts,
+)
+
+
+def _entry(body: str, heading: str = "2099-01-01 — synthetic entry") -> AmendmentEntry:
+    return AmendmentEntry(heading=heading, body=body, line=0)
+
+
+# --------------------------------------------------------------------------------------
+# The gate
+# --------------------------------------------------------------------------------------
+
+
+def test_every_amendment_discloses_its_cascade() -> None:
+    """THE GATE: every post-rule entry names a binding proposal, or states there is none."""
+    failures = check_all()
+    assert not failures, "\n" + "\n".join(failures)
+
+
+def test_the_log_parses_into_entries() -> None:
+    """A parser that silently matched nothing would make the gate vacuous."""
+    entries = load_entries()
+    assert len(entries) > 30
+    assert all(entry.heading.strip() for entry in entries)
+
+
+# --------------------------------------------------------------------------------------
+# Power: does the gate actually catch what it was written for?
+# --------------------------------------------------------------------------------------
+
+
+def test_catches_a_quote_attributed_to_the_wrong_section() -> None:
+    """The 2026-07-08 failure, in the shape it actually took.
+
+    Note what makes this the hard case: **§8 exists**. Validating section numbers alone
+    passes this entry. Only comparing the quote against the section's contents catches it.
+    """
+    failures = check_quoted_text(
+        _entry('proposal_v2.tex §8\'s "This is the reconciliation cell" is superseded.')
+    )
+    assert failures, "a quote attributed to the wrong section was not caught"
+    assert "§7.3" in failures[0], f"should say where the text really is: {failures[0]}"
+
+
+def test_accepts_a_quote_attributed_to_the_right_section() -> None:
+    """The near-miss: the same quote, correctly placed, must not trip the check."""
+    assert not check_quoted_text(
+        _entry('proposal_v2.tex §7.3\'s "This is the reconciliation cell" is superseded.')
+    )
+
+
+def test_catches_a_section_number_that_does_not_exist() -> None:
+    """The error the 2026-08-16 Tier-0 entry made: numbering an unnumbered subsubsection."""
+    failures = check_section_refs(
+        _entry("**Sections affected:** `proposal_v2.tex` §5.1.2 and §5.1.6.")
+    )
+    assert len(failures) == 2, f"expected both bad refs, got {failures}"
+    assert "5.1.2" in failures[0]
+
+
+def test_accepts_section_numbers_that_do_exist() -> None:
+    assert not check_section_refs(
+        _entry("**Sections affected:** `proposal_v2.tex` §5.1, §7.3 and §8.")
+    )
+
+
+def test_catches_silent_non_disclosure() -> None:
+    """An entry that changes the protocol and never mentions the proposal at all."""
+    reason = check_disclosure(
+        _entry("**Sections affected:** `pre_registration.md` §6.1.\n\nBody text.")
+    )
+    assert reason is not None and "no binding proposal" in reason
+
+
+def test_catches_a_missing_field_entirely() -> None:
+    reason = check_disclosure(_entry("**Summary.** Something changed.\n\nBody text."))
+    assert reason == "no 'Sections affected' field"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "**Sections affected:** `pre_registration.md` §6.1. No Study-2 cascade.",
+        "**Sections affected:** `pre_registration.md` §6.1. No cascade.",
+        "**Sections affected:** `proposal_v2.tex` §7.3.",
+        "**Sections affected:** `proposal_study2.tex` App. A.1.",
+    ],
+)
+def test_disclosure_is_satisfied_by_either_route(field: str) -> None:
+    """Naming a proposal *or* stating no cascade both discharge the rule."""
+    assert check_disclosure(_entry(field + "\n\nBody.")) is None
+
+
+def test_attribution_does_not_blame_the_wrong_document() -> None:
+    """A mixed field must not charge `pre_registration.md`'s sections to the proposal.
+
+    Without per-document attribution this field would report §6.8.7 — a real
+    pre-registration section, and not a proposal one — as a bad proposal reference.
+    """
+    entry = _entry(
+        "**Sections affected:** `pre_registration.md` §6.8.7 and §7.8; "
+        "`proposal_v2.tex` §7.3.\n\nBody."
+    )
+    assert not check_section_refs(entry)
+
+
+# --------------------------------------------------------------------------------------
+# The grandfather list is an exemption, so it needs its own guards
+# --------------------------------------------------------------------------------------
+
+
+def test_grandfathered_headings_all_still_exist() -> None:
+    """The list may only shrink. A heading that no longer matches is a stale exemption."""
+    headings = {entry.heading for entry in load_entries()}
+    stale = sorted(GRANDFATHERED - headings)
+    assert not stale, "grandfathered headings no longer in the log:\n  " + "\n  ".join(stale)
+
+
+def test_grandfathering_covers_only_pre_rule_entries() -> None:
+    """The rule was adopted 2026-08-16; nothing from that date on may be exempt.
+
+    A date cutoff was rejected as the exemption *mechanism* precisely because a future entry
+    could carry an old date; this asserts the converse, that the explicit list has not been
+    grown to cover new work.
+    """
+    late = sorted(h for h in GRANDFATHERED if h[:10] >= "2026-08-16")
+    assert not late, "post-rule entries must not be grandfathered:\n  " + "\n  ".join(late)
+
+
+def test_the_post_rule_entries_are_actually_being_checked() -> None:
+    """Guards against the gate passing because every entry happens to be exempt."""
+    checked = [e for e in load_entries() if not e.is_grandfathered]
+    assert len(checked) >= 5, f"only {len(checked)} entries under the rule — is it vacuous?"
+
+
+# --------------------------------------------------------------------------------------
+# The parsing primitives the checks rest on
+# --------------------------------------------------------------------------------------
+
+
+def test_subsubsections_are_not_numbered() -> None:
+    """The premise of the section-number check: `\\titleformat` blanks their number field."""
+    numbers = numbered_sections(PROPOSAL_PATHS["proposal_v2.tex"])
+    assert "5.1" in numbers
+    assert "5.1.2" not in numbers, "a three-level number implies numbered subsubsections"
+
+
+def test_section_texts_resolve_siblings_separately() -> None:
+    """§7.3 and §8 must be distinct spans, or the wrong-section check cannot fire."""
+    texts = section_texts(PROPOSAL_PATHS["proposal_v2.tex"])
+    assert "7.3" in texts and "8" in texts
+    needle = normalise("This is the reconciliation cell")
+    assert needle in normalise(texts["7.3"])
+    assert needle not in normalise(texts["8"])
+
+
+def test_normalise_survives_notation_drift() -> None:
+    """The log writes for humans; the source writes LaTeX. Both must reduce to one form."""
+    assert normalise("\\emph{three} of the five --- Phase 3 tests") == normalise(
+        "three of the five Phase 3 tests"
+    )

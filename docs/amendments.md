@@ -2267,3 +2267,64 @@ and P2. The document compiles with **zero undefined references**, labels and ref
 at four each, braces 936/936, math delimiters even, `\begin`/`\end` 32/32; `tests/audit/` 67 passed.
 Remaining open, and recorded as backlog rather than done: the CI check in `tests/audit/` that would
 fail an amendment entry naming neither the binding proposal nor "no cascade" (first entry, §5.3).
+
+---
+
+## 2026-08-16 (sixth entry) — the cascade rule gains its CI gate
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Sections affected:** none. This is tooling, not protocol: no change to `proposal_v2.tex`,
+`proposal_study2.tex` or `pre_registration.md`, and **no cascade** in either direction.
+
+**What this closes.** The first entry of 2026-08-16 adopted the rule that every amendment's
+"Sections affected" field must name the binding proposal or state that there is no cascade, and
+recorded the CI enforcement as *"backlog, not as done"*. It is now built:
+`src/gcpsig/audit/amendments.py`, gated by `tests/audit/test_amendment_cascade.py`.
+
+**What it checks, in the order the failures actually occurred.**
+
+1. **Disclosure** — the field names a binding proposal, or the entry states no cascade. This
+   catches silence: an entry that leaves a reader unable to tell whether the cascade was
+   considered and dismissed, or forgotten.
+2. **Section validity** — every `§N.M` the entry attributes to `proposal_v2.tex` is a section
+   that exists there. Attribution is per-document, so a field spanning `pre_registration.md`
+   *and* the proposal does not charge one document's sections to the other. This catches the
+   error the Tier-0 entry made earlier today: `§5.1.2`/`§5.1.3`/`§5.1.6`, which are unnumbered
+   subsubsections.
+3. **Quote localisation** — when an entry quotes the proposal and names the section the quote is
+   in, the quote must actually be in that section, compared after normalising away LaTeX,
+   punctuation, case and spacing so a human-written quote can be matched against LaTeX source.
+
+**Check 3 is the one aimed at the 2026-07-08 failure, and checks 1–2 would not have caught it.**
+That entry cited `proposal_v2.tex §8` — and **§8 exists**. A gate that validated only disclosure
+and section numbers would have passed it without complaint. What was wrong was the pairing of a
+real section with text living in §7.3, and only comparing the quote against the section's contents
+detects that. The gate now reports exactly that: *"attributes the quote … to §8, but that section
+does not contain it; it is in §7.3."*
+
+**Verified by mutation, not by assertion.** Four failures were reintroduced into a copy of the log
+and all four were caught: a stripped field, a non-existent section number, a quote attributed to
+the wrong section (the 2026-07-08 shape), and an entry naming no proposal. The test file carries
+the same four as power tests, each paired with the near-miss that must *not* trip it — a gate that
+cannot demonstrate it catches its target is decoration.
+
+**The grandfather list, and why it is a list.** Thirty entries predate the rule and are exempt,
+pinned by exact heading in `GRANDFATHERED`. A date cutoff was rejected deliberately: it would
+silently exempt any future entry carrying an old date, whereas an explicit list only ever shrinks.
+Two guards keep the exemption honest — every pinned heading must still exist in the log (a stale
+exemption fails), and nothing dated 2026-08-16 or later may appear in it. A third asserts that at
+least five entries are actually under the rule, so the gate cannot pass by exempting everything.
+Editing a grandfathered entry's heading removes its exemption, which is intended: a rewritten entry
+is a new claim.
+
+**Limits, stated.** The gate checks disclosure and reference validity, not correctness — it cannot
+tell whether a propagation was done *well*, only that the entry points at a real place. Numeric
+section checking covers `proposal_v2.tex` only, since `proposal_study2.tex` is referenced by label
+rather than by number. This is the same asymmetry `gcpsig.audit.commitments` takes: fail on broken
+claims, never on honest absence.
+
+**Status:** `ruff` clean, `mypy --strict` reports no errors in either new file, `tests/audit/`
+86 passed (was 67). Four pre-existing `mypy` errors in `tests/audit/test_frozen_artifacts.py` and
+`tests/controls/runners/test_uniformity.py` are untouched and predate this work — verified by
+re-running the check with the new files removed.
