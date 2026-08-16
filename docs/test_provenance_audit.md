@@ -586,7 +586,13 @@ Measured by re-running the affected survivors, not asserted:
 | `anomaly/enrichment.py` | 34 / 65 |
 | `controls/runners/event_set_calibration.py` | 85 / 93 |
 | `controls/runners/power_sweep.py` (helpers) | 31 / 31 |
+| `controls/runners/xor_ablation.py` | 74 / 82 |
+| `controls/runners/uniformity.py` | 66 / 101 |
 | `controls/runners/era_uniformity.py` | 20 / 24 |
+
+The `xor_ablation` and `uniformity` figures are whole-module, measured against a
+catalogue regenerated after the source edits, so they include mutants the original
+survivor list never flagged.
 
 The leverage is high because a test written for one boundary usually kills its
 neighbours: three tests on `_se_of_difference` killed all twenty of its mutants,
@@ -627,6 +633,30 @@ starker one. Its whole content is that substrate (ii) is read on levels 2..depth
 widening the range to include level 1, which lets the blindness under test count
 as a detection, was not caught by anything.
 
-**Not yet adjudicated:** the remaining survivors, dominated by `const:int±1`
-(686, many plausibly equivalent), the expensive integration runners in
-`controls/runners/`, and `study2/gdelt` outside the modules above.
+### What was found in the Phase-6 controls, beyond the counts
+
+Three findings there are about the protocol rather than about testing technique.
+
+**`B = 10,000` was not pinned.** `CLAUDE.md`'s do-not list states plainly: *do not use
+B < 10,000 for any pre-registered permutation test.* `TestPreRegDefaults` pinned the
+module constants but not the defaults in `run_xor_ablation`'s **signature**, which is
+what a production call receives — so `B: int = 10_000` could have become 9,999 with the
+suite green. The rule was enforced by convention, not by the suite.
+
+**The two XOR substrates could have shared a randomness stream.** Their indices enter
+the `SeedSequence` entropy vector precisely so they do not, and nothing asserted the
+indices differ — so collapsing them, which makes the ablation compare a run against
+itself, passed.
+
+**The reported summary statistics were interchangeable.** `mean`, `median`,
+`fraction_below_0.05` and `fraction_below_0.01` are written into the verdict artifact
+and read by whoever judges the control, but the only test used an evenly spaced grid
+where mean and median are both ≈ 0.5, with ±0.02 tolerance on the fractions.
+
+**Not yet adjudicated:** the remaining survivors. 525 of them are scientific code and
+are under parallel adjudication (six chunks; brief at
+`~/gcpsig-review/TIER2_BRIEFING.md`, reports under `~/gcpsig-review/tier2/`). The
+~292 in `study2/gdelt/streaming/` and `acquisition/` are deliberately deprioritised:
+their output is verified byte-for-byte by other means (md5-checked L1/L2 artifacts,
+0.0000% spillover), so a defect there surfaces as data corruption rather than a
+silently wrong answer, and mutation coverage is the weaker instrument for them.
