@@ -495,6 +495,12 @@ override policy (`PASSES` in that file). Operational detail — job IDs, the
 preserved-verdict file, the shard-5 incident — is in
 `scripts/hpc/mutation/README.md`.
 
+**Regenerate `mutants.jsonl` after any edit to `src/`.** Mutants are recorded as
+character spans, so an insertion shifts every span below it and the harness
+reports `error` for all of them — 40 of 82 in `xor_ablation.py` after Tier 2
+extracted one function from it. Generation is an AST pass over the whole tree
+and takes about a second, so there is no reason to work from a stale catalogue.
+
 `run_slice.py --selfcheck` verifies the harness distinguishes a real break from a
 no-op before any campaign is trusted. Wall clock for the laptop campaign was
 roughly 14 hours on 12 cores with BLAS pinned to one thread per worker; per-mutant
