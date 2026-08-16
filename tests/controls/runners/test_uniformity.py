@@ -75,6 +75,37 @@ class TestKSVerdictOnConstructedPValues:
         # Discreteness recorded for review.
         assert summary["permutation_discreteness_grid"] == pytest.approx(1.0 / (10_000 + 1.0))
 
+    def test_each_summary_statistic_is_the_one_it_claims_to_be(self) -> None:
+        """Exact values on a skewed sample, where mean and median come apart.
+
+        The case above uses an evenly spaced grid and loose bounds, so it cannot
+        distinguish the summary fields from one another: mean and median are both
+        ~0.5 there, and ``abs(fraction - 0.05) < 0.02`` accommodates a fair amount of
+        wrong. Every one of these fields is written into the verdict artifact and read
+        by a human deciding whether the control passed, so each should be the
+        statistic its key names.
+
+        The vector below is deliberately skewed — nine values crowded low, one high —
+        so mean (0.208) and median (0.03) are far apart, and both thresholds sit on a
+        data point so the strictness of ``<`` shows.
+        """
+        p_values = np.array([0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.4, 0.5, 0.965])
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=p_values,
+            alpha=0.05,
+            config_echo={"B": 999},
+            rule="constructed",
+        )
+        summary = result.criterion["summary"]
+        assert summary["n_simulations"] == 10
+        assert summary["mean"] == pytest.approx(0.208)
+        assert summary["median"] == pytest.approx(0.045)
+        # Strictly below: 0.05 and 0.01 are both present and must not be counted.
+        assert summary["fraction_below_0.05"] == pytest.approx(0.5)
+        assert summary["fraction_below_0.01"] == pytest.approx(0.1)
+        assert summary["permutation_discreteness_grid"] == pytest.approx(1.0 / 1000.0)
+
 
 # ---------------------------------------------------------------------------
 # Phase-5 arm of the K-S verdict (constructed p-value vectors)

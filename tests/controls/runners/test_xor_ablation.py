@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,11 +12,15 @@ import pytest
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.xor_ablation import (
+    _SUBSTRATE_INDEX_MARGINAL_BIAS,
+    _SUBSTRATE_INDEX_TEMPORAL_CORR,
     CONTROL_ID,
+    DEFAULT_ALPHA,
     DEFAULT_AR_RHO,
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
     DEFAULT_REJECTION_RATE_THRESHOLD,
     XorAblationResult,
+    _seed_for_substrate_sim,
     _substrate_rejected,
     _xor_verdict,
     run_xor_ablation,
@@ -262,6 +267,66 @@ class TestPreRegDefaults:
         assert DEFAULT_REJECTION_RATE_THRESHOLD == 0.80
         assert DEFAULT_MARGINAL_BIAS_P_OFFSET == 0.05
         assert DEFAULT_AR_RHO == 0.5
+
+    def test_the_signature_defaults_are_pinned_too(self) -> None:
+        """The module constants were pinned; the defaults in the signature were not.
+
+        These are the values a production invocation actually gets, and one of them
+        is a standing prohibition: CLAUDE.md's do-not list says *do not use
+        B < 10,000 for any pre-registered permutation test*. Nothing checked it here
+        — ``B: int = 10_000`` could become 9_999 with the suite green — so the rule
+        was enforced by convention rather than by the suite.
+        """
+        defaults = {
+            p.name: p.default
+            for p in inspect.signature(run_xor_ablation).parameters.values()
+            if p.default is not inspect.Parameter.empty
+        }
+        assert defaults["B"] == 10_000, "pre-registered permutation count"
+        assert defaults["depth"] == 5
+        assert defaults["T_seconds"] == 900
+        assert defaults["n_simulations"] == 200
+        assert defaults["n_event_paths"] == 20
+        assert defaults["n_baseline_paths"] == 20
+        assert defaults["alpha"] == DEFAULT_ALPHA == 0.05
+
+    def test_the_two_substrates_draw_from_independent_seed_streams(self) -> None:
+        """Distinct substrate indices, and distinct entropy — the point of having them.
+
+        ``_SUBSTRATE_INDEX_MARGINAL_BIAS`` and ``_SUBSTRATE_INDEX_TEMPORAL_CORR`` enter
+        the SeedSequence entropy vector so the two substrates get independent
+        randomness. Nothing asserted they differ, so collapsing them to the same value
+        — which makes both substrates replay one stream, and the ablation compare a
+        run against itself — left the suite green.
+        """
+        assert _SUBSTRATE_INDEX_MARGINAL_BIAS != _SUBSTRATE_INDEX_TEMPORAL_CORR
+        common = {"master_seed": 12345, "control_salt": 999, "sim_index": 0}
+        mb = _seed_for_substrate_sim(substrate_index=_SUBSTRATE_INDEX_MARGINAL_BIAS, **common)
+        tc = _seed_for_substrate_sim(substrate_index=_SUBSTRATE_INDEX_TEMPORAL_CORR, **common)
+        assert not np.array_equal(
+            mb.generate_state(8, dtype=np.uint32), tc.generate_state(8, dtype=np.uint32)
+        ), "the two substrates must not share a randomness stream"
+
+    def test_the_construction_echo_tracks_the_sub_window_setting(self) -> None:
+        """``sub_window_tau`` picks m=1 vs m>1, and both the echo and the branch read it.
+
+        The sub-path construction validates ``T_seconds`` against the pre-registered
+        set in `pre_registration.md` §5.3, which the whole-window path does not — so
+        this case needs a legal window length rather than the minimal one used above.
+        That asymmetry is itself worth having a test walk through.
+        """
+        geometry = {**_MINIMAL, "T_seconds": 60}
+        whole = run_xor_ablation(sub_window_tau=None, **geometry)  # type: ignore[arg-type]
+        assert whole.config_echo["sub_window_tau"] is None
+        assert "m=1" in whole.config_echo["construction"]
+        sub = run_xor_ablation(sub_window_tau=10, **geometry)  # type: ignore[arg-type]
+        assert sub.config_echo["sub_window_tau"] == 10
+        assert "tau_s=10s" in sub.config_echo["construction"]
+
+    # Left alive knowingly: the `generate_state(1, dtype=np.uint32)[0]` family. For a
+    # given SeedSequence the first word of `generate_state(2)` equals the only word of
+    # `generate_state(1)`, and for a one-element array `[0]` and `[-1]` are the same
+    # element — so those mutants cannot change the value drawn. They are equivalent.
 
 
 # ---------------------------------------------------------------------------
