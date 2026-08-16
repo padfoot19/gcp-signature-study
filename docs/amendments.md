@@ -2224,3 +2224,46 @@ labels and refs matching exactly at four each, braces 924/924, math delimiters e
 `\begin`/`\end` 32/32. `tests/audit/` 67 passed. Remaining from the review: **Tier 3 errata only.**
 `docs/proposal_v2.pdf` is still not rebuilt (internal CreationDate 2026-06-06) and should be
 regenerated once Tier 3 lands.
+
+---
+
+## 2026-08-16 (fifth entry) — `proposal_v2.tex` Tier 3 errata, and the PDF rebuilt from committed source
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Origin.** Tier 3 of `docs/proposal_v2_review_2026-08-16.md` §4 — the errata band. Three of the
+listed items had already been absorbed (the Python floor in Tier 0; Outcomes 1 and 3's threshold
+contradictions in Tier 1), leaving the corrections below. **No code changes. No Study-2 cascade.**
+
+**Sections affected:** `proposal_v2.tex` §2.1, §3.1, §3.3, §3.5, §4, §5.1 (*Phase 2*, *Phase 4*),
+Key References; and `docs/proposal_v2.pdf` (rebuilt). No `pre_registration.md` change.
+
+| # | Was | Now | Basis |
+|---|-----|-----|-------|
+| 1 | Alden et al. (2025) attributed to "Alden, Z., **Cass, T., & Salvi, C.**" | **Alden, Horvath & Issa** | The only wrong instance in the repository — all six code modules and `phase3_diagnostics.md` were already correct. The likely origin is visible two entries below it in the same bibliography: Cass and Salvi *are* genuine coauthors of Salvi et al. (2021), the adjacent signature-kernel paper. |
+| 2 | "Nelson, R. (**2015**) … *JSE* **29(2)**" for *Coherent Consciousness and Reduced Randomness: Correlations on September 11, 2001* | **Nelson, R. D. (2002), *JSE* 16(4), 549–570** | Web-verified. Wrong by thirteen years on a paper analysing September 2001 — and the erroneous 2015 would place it after the archive period it analyses. |
+| 3 | "$\sim$550 billion bits across all eggs over 17 years" | $\sim$4 × 10¹², with the derivation shown | Contradicted the document's own numbers: 5.6 M trials/day × 200 bits × 17 y is ~7 × 10¹² at 2015 network size, ~4 × 10¹² integrated over growth from 4 eggs. The stated figure was low by roughly an order of magnitude. |
+| 4 | **Six** bibliography entries never cited in the body | all cited where they belong: **Gretton et al. (2012)** at the MMD definition (the canonical MMD reference, previously absent from a proposal whose primary test is an MMD), **Lyons (1998)** and **Chevyrev & Kormilitzin (2016)** in the signature preliminaries, **Cochrane et al. (2021)** alongside Shao for the SigMahaKNN lineage, and **Nelson et al. (2002)** / **Nelson (2002)** where the GCP's own published results are described | audit now returns zero uncited |
+| 5 | truncation depth written as $N$ in the level-decomposition equation and Test B, and as $L$ everywhere else — while $N$ also denotes the active-egg count | $L$ throughout, with $N$ explicitly reserved for the egg count | self-consistency |
+| 6 | the Alden GARCH result cited as "cut Type II error from >90% to 0%" without its scaling | the scaling is stated: **$c = 5.5$** — verified from the source PDF ("*When a scaling of 5.5 was applied, the probability of a Type 2 error occurring dropped to 0.0%*"). It lies **outside this study's grid**, nearly twice its upper endpoint, and points the *opposite* way from the $c = 0.5$ our own calibration selected. The citation now says what it does and does not transfer | `docs/papers/alden_2025_phi_signature_mmd.pdf` §4.2, Fig. 7 |
+| 7 | Phase 4's reason for skipping φ-scaling given as Mahalanobis invariance, stated as **exact**, with the assumption-free rationale second | the two reasons in the order the implementation gives them: **first** keeping the unblinding boundary clean (routing a Phase-3 tuning hyperparameter through the Phase-4 variance norm would couple structural blinding to another test's power); **second, and explicitly weaker**, the invariance — which holds in the *asymptotic, full-rank limit*, while the truncated SVD interacts with scaling in finite samples | `src/gcpsig/anomaly/variance_norm.py:26–41`, which says exactly this and ranks the arguments in this order |
+| 8 | "Per-egg paths (for Phase 5 only)" described as the input to pairwise signature kernels | the two objects Phase 5 actually consumes, matching the `pre_registration.md` §5.1 erratum made earlier today: the de-meaned per-second z-increments for the primary $M_b$, and the per-egg paths for the exploratory and lagged-kernel arms | §5.1, §6.7 |
+
+**Deliberately not changed.** The title page still reads `[Author Name]` and `April 2026`. Both are
+the author's to set: putting a name on a research proposal, and dating it, are declarations rather
+than errata, and neither affects the science. Flagged here so the omission is on the record rather
+than overlooked at submission.
+
+**`docs/proposal_v2.pdf` rebuilt.** The committed PDF had internal `CreationDate` **2026-06-06** —
+older than its own commit (2026-06-12) and older than the `.tex`'s previous edit (2026-07-14), so
+it was missing two generations of source changes plus every protocol change since. It is now
+regenerated from the committed source with `latexmk -pdf` in-repo: 33 pages, 528 KB, `CreationDate`
+2026-08-16, byte-identical to the build output. The committed PDF is reproducible from the
+committed `.tex` again, which it demonstrably was not before.
+
+**Status of the review as a whole: COMPLETE.** All four tiers and all four decisions are closed —
+47 distinct defects from 113 raw findings, plus the 4 decisions and the proposal-only exposures P1
+and P2. The document compiles with **zero undefined references**, labels and refs matching exactly
+at four each, braces 936/936, math delimiters even, `\begin`/`\end` 32/32; `tests/audit/` 67 passed.
+Remaining open, and recorded as backlog rather than done: the CI check in `tests/audit/` that would
+fail an amendment entry naming neither the binding proposal nor "no cascade" (first entry, §5.3).
