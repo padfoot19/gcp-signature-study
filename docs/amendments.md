@@ -2119,3 +2119,54 @@ the caption enumeration from {1,4,6,8} is retired, the caption itself now being 
 `\begin`/`\end` 29/29, one undefined reference (`sec:calibration`, the pre-existing Tier-2 gap).
 Outcome counts consistent at thirteen across both documents, zero leftover "twelve".
 `tests/audit/` + `test_phi_c_grid.py` 71 passed.
+
+---
+
+## 2026-08-16 (third entry) — `proposal_v2.tex` Tier 1: fifteen substantive corrections
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Origin.** Tier 1 of `docs/proposal_v2_review_2026-08-16.md` §2 — the substantive-but-not-blocking
+band. Three of the fifteen (§2.3 five decision zones, §2.7 the experimenter p-value, §2.14 Test A's
+headline cell) were already closed by the Tier-0 and D1–D4 passes; the remaining twelve are here.
+As before, every item is transcription from `pre_registration.md` or a code constant. **No code
+changes.**
+
+**Sections affected:** `proposal_v2.tex` §3.2, §3.3, §3.5, §4, §5.1 (*Phase 4*, *Phase 5*,
+*Phase 6*, *Alternative-Mechanism Battery*), §6.2, §7.2 (Outcomes 1, 2, 3, 6, 7), §7.4, §7.5, §7.6.
+No `pre_registration.md` change. **No Study-2 cascade.**
+
+| # | Was | Now | Authority |
+|---|-----|-----|-----------|
+| 2.1 | Phase 5's primary object was the retired pairwise **signature-kernel Gram**; §3.5 promised to report "the matrix diagonal, the individual-egg variances" from it | the **per-second cross-egg correlation matrix M_b**, with the retirement reason stated (the raw kernel responds more to per-egg *magnitude* than to inter-egg correlation — the Outcome-1-vs-6 confusion Phase 5 exists to resolve — and even the cosine-normalised level-1 kernel has a spectrum pegged at λ_max ≈ N, PR ≈ 1, blinding Outcome 8). §3.5's diagonal promise corrected: `M_b`'s diagonal is identically 1, so per-egg variances are read from the variance series, not the matrix | §6.7 |
+| 2.2 | §3.2 asserted the signature kernel "can distinguish between any two distinct probability distributions on path space" | scoped: path space is not locally compact and Chevyrev & Oberhauser introduce the tensor normalisation Λ precisely to obtain this for the *robust* signature; the locked statistic is truncated at finite L, so separation holds asymptotically in L | §7.8-D1; C&O 2022 §1.1 |
+| 2.4 | §6.2 priced a Goursat-PDE kernel on 1-minute-downsampled paths, "48–96 GPU-hours on an A100", "well within reach of a single GPU workstation" | rewritten for the method actually locked: no PDE, no path-level Gram; bulk truncated-signature computation dominates and the sub-path construction raises the signature count by **~300×** at the headline T; the 1-minute downsampling would have discarded exactly the structure τ_s exists to capture; and the single-workstation target is **retired** — compute is bounded only by the institutional allocation | §5.1, §6.1; compute-model amendment 2026-07-22 |
+| 2.5 | §4 pointed at `noosphere.princeton.edu` and asserted the archive "is publicly available" | the live host, plus a stated **access status**: hosting failed 2026-04-03, the data CGI has returned 404 since 2026-05-06 and still did on 2026-08-01. Turned from a defect into what it actually is — the protocol was fixed while the outcome data was *inaccessible*, a stronger blinding condition than pre-registration alone provides | `freeze_provenance.md` §2 |
+| 2.6 | Phase 4 "is immune to **every** form of event-selection bias" | narrowed to *window-* and *statistic-*selection bias, with the limit named: the enrichment statistic takes the curated registry as ground truth, so the scan **inherits, and cannot audit, the registry's curation history** | §7.8-D3(ii) |
+| 2.8 | "relative share of level n" treated as a percentage | the estimator **is** unbiased (the review's doubt was misplaced — `mmd/statistic.py` confirms), and that is exactly why a share is not confined to [0, 1]: unbiased for a non-negative quantity, it can go negative. Shares are read only conditional on a clean rejection; negative level estimates are reported, not clipped or renormalised | `mmd/statistic.py:1–18` |
+| 2.9 | battery had **four** primary tests | **five** — the mask-family-resolved pairwise coordinate is primary and Outcome-8-scoped, and is the *only* coordinate that can attribute a base Outcome 8, the other four stratifying the aggregate that Outcome 8 is defined by being invisible to | §6.9.9 |
+| 2.10 | Test B's family-wise control stated **backwards** — Bonferroni primary, max-statistic as a contingency | max-statistic permutation is the **locked default**; Bonferroni's independence assumption never held, the level statistics being correlated by construction | §6.2 |
+| 2.11 | mundane-mechanism attribution cited "Outcomes 10 or 11" | Outcomes 9 or 10 | §7.4 |
+| 2.12 | Outcome 1 keyed to "p < 0.01 under multiple window sizes **and kernel scalings**"; Outcome 3 defined by a p-band; Outcomes 6/7 gated by vague "spuriousness / stratification diagnostics" that §5.1 *Phase 6* did not actually contain | O1 keyed to the §7.3 clean-rejection zone (p **and** effect size), with the note that only **one** c is selected and locked so "across kernel scalings" is not available as a criterion; O3 re-based on the structural route (a fragile Test D **caps** any rejection, however clean); O6/O7 keyed to the mechanical **genuineness gate** — pre-named ≤10% subsets, calibrated floor — plus O7's second route via the device-family coordinate. **The gate is now actually specified in Phase 6**, where the text had claimed it was | §7.4, §6.8.6, §7.7 |
+| 2.13 | §7.6 listed **four** scope assumptions; Outcome 2 concluded a full null "would strongly support the sceptical view" | the four are labelled the principal *signal-shape* assumptions, against **fourteen** numbered items in §7.8 (A1–A7, B1, C1–C2, D1–D4). Outcome 2's inference is bounded as the protocol bounds it: evidence against a *window-concentrated* effect, close to uninformative against a uniform-field reading, and **weaker** against an effect carried by a minority of events — measured, since the permutation null's spread grows faster than the statistic as the carrying fraction falls | §7.8-A4, §7.8-A7 |
+| 2.15 | "exact finite-sample Type-I error control at any α"; "consistent against any fixed alternative" | Type-I is *bounded*, the test super-uniform, exact only when α(B+1) ∈ ℤ — at B = 10,000, α = 0.005 it is conservative; and exchangeability is itself not fully met (era/epoch). Consistency restated for the truncated, sub-path-averaged statistic, blind by construction to lags in (τ_s, T] | §7.8-D2, §7.8-A5 |
+
+**A review finding that did not survive contact (2.8).** The math reviewer flagged Test A's
+"unbiased sig-MMD²" as suspect, by analogy with Study 2, whose proposal was corrected to disclose a
+*biased* V-statistic. Study 1 is not Study 2 here: `src/gcpsig/mmd/statistic.py` implements and
+documents the unbiased quadratic-time estimator, and `pre_registration.md` §6.1 specifies it. The
+word was right. What the finding *did* surface correctly is the consequence — an unbiased estimator
+of a non-negative quantity can return negative values, which makes a per-level percentage share
+ill-posed — and that is what has been written in.
+
+**Exposure P2 closed.** The review's Part 5 listed "report the Phase-5 matrix diagonal / individual-
+egg variances" as a proposal-only commitment now *unimplementable*, `M_b` having a unit diagonal.
+Resolved in §3.5 by naming the right source for the per-egg variances rather than dropping the
+commitment: both terms of the variance decomposition are still verified, from two objects instead
+of one.
+
+**Status:** DRAFT. Compiles — `latexmk` exit 0, braces 814/814, math delimiters even,
+`\begin`/`\end` 29/29, one undefined reference (`sec:calibration`, the Tier-2 gap, unchanged).
+Cross-reference audit: **zero** unqualified out-of-document references. `tests/audit/` 67 passed.
+Remaining from the review: Tier 2 (14 completeness transcriptions, of which `sec:calibration` is
+the largest) and Tier 3 (errata).
