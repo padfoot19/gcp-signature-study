@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.xor_ablation import (
     CONTROL_ID,
     DEFAULT_AR_RHO,
@@ -192,6 +193,64 @@ class TestRequiredKwargs:
             run_xor_ablation(c_phi=1.0, n_event_paths=1, n_baseline_paths=8)
         with pytest.raises(ValueError, match="n_event_paths"):
             run_xor_ablation(c_phi=1.0, n_event_paths=8, n_baseline_paths=1)
+
+
+_MINIMAL: dict[str, object] = {
+    "c_phi": 1.0,
+    "n_simulations": 1,
+    "B": 10,
+    "depth": 4,
+    "T_seconds": 30,
+    "n_event_paths": 2,
+    "n_baseline_paths": 2,
+    "n_eggs_per_window": 3,
+}
+
+
+class TestValidationAcceptsTheSmallestLegalInputs:
+    """The accepted side of every guard, which the rejection tests cannot reach.
+
+    ``run_xor_ablation`` is validated only with inputs that must be refused, so each
+    boundary can be tightened by one without a failure: ``n_simulations >= 2``,
+    ``n_event_paths >= 3``, a threshold that stops just short of 1. A control that
+    refuses a legal configuration fails closed rather than open, but it still fails,
+    and Phase 6 gates the real-data analysis.
+
+    A run at this geometry costs about a second, so the accepted side is cheap to
+    assert directly rather than by proxy.
+    """
+
+    def test_the_minimal_geometry_runs(self) -> None:
+        result = run_xor_ablation(**_MINIMAL)  # type: ignore[arg-type]
+        assert 0.0 <= result.marginal_bias_level_1_rejection_rate <= 1.0
+
+    def test_a_threshold_of_exactly_one_is_accepted(self) -> None:
+        """``0 < threshold <= 1`` is half-open at the top, so 1.0 is inside it."""
+        result = run_xor_ablation(rejection_rate_threshold=1.0, **_MINIMAL)  # type: ignore[arg-type]
+        assert result.config_echo["rejection_rate_threshold"] == 1.0
+        # ...and anything past 1 is out, including values close enough that a
+        # loosened bound would still swallow them.
+        with pytest.raises(ValueError, match="rejection_rate_threshold"):
+            run_xor_ablation(rejection_rate_threshold=1.05, **_MINIMAL)  # type: ignore[arg-type]
+
+    def test_an_alpha_just_under_one_is_accepted(self) -> None:
+        result = run_xor_ablation(alpha=0.99, **_MINIMAL)  # type: ignore[arg-type]
+        assert result.config_echo["alpha"] == 0.99
+
+    def test_the_default_seed_path_is_exercised(self) -> None:
+        """``seed=None`` must take the RNG_SEED branch, not fall through to ``int(None)``.
+
+        Every other call here passes no seed either, but they all raise before the
+        seed is resolved — so the default branch was never executed by a test that
+        reached it.
+        """
+        without = run_xor_ablation(**_MINIMAL)  # type: ignore[arg-type]
+        explicit = run_xor_ablation(seed=RNG_SEED, **_MINIMAL)  # type: ignore[arg-type]
+        assert without.marginal_bias_level_1_rejection_rate == pytest.approx(
+            explicit.marginal_bias_level_1_rejection_rate
+        ), "omitting the seed must be the same as passing RNG_SEED"
+        other = run_xor_ablation(seed=RNG_SEED + 1, **_MINIMAL)  # type: ignore[arg-type]
+        assert other.config_echo["seed"] != without.config_echo["seed"]
 
 
 class TestPreRegDefaults:
