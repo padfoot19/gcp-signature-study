@@ -2170,3 +2170,57 @@ of one.
 Cross-reference audit: **zero** unqualified out-of-document references. `tests/audit/` 67 passed.
 Remaining from the review: Tier 2 (14 completeness transcriptions, of which `sec:calibration` is
 the largest) and Tier 3 (errata).
+
+---
+
+## 2026-08-16 (fourth entry) — `proposal_v2.tex` Tier 2: fourteen completeness transcriptions, and the calibration section that was never written
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Origin.** Tier 2 of `docs/proposal_v2_review_2026-08-16.md` §3 — the band where the proposal was
+not *wrong* but not *executable*: procedures named without the detail needed to perform them. Every
+item's answer already existed in `pre_registration.md` or a code constant, so this is transcription
+throughout. **No code changes. No Study-2 cascade.**
+
+**Sections affected:** `proposal_v2.tex` §4, §5.1 (*Overview*, *Phase 1*, *Phase 2*, *Phase 3*,
+*Phase 4*), **§5.3 (new)**, §7.3, §7.5, §9. No `pre_registration.md` change.
+
+**The largest gap: there was no calibration section.** `\ref{sec:calibration}` had been dangling —
+§7.5 opened *"The calibration studies in Section~\ref{sec:calibration} will verify this before any
+main-set analysis is run"*, rendering as "Section ??", and the whole of pre-reg §9 had no
+counterpart anywhere in the proposal. So the document's contingency framework was conditioned on
+calibrations it never described, and every threshold the decision rules depend on — the φ-scaling
+selection, the effect-size floor, the block length, the battery power gates — appeared as bare
+references to values fixed elsewhere. New **§5.3** transcribes all four, including the two-pass
+φ-selection with its two-standard-error tie rule and the smallest-*c* tie-break, the event-set-level
+derivation of the effect-size threshold, the ACF-based block length, and the battery's 80%-power
+demotion rule. *Placement note:* added as §5.3 rather than as a new top-level section, deliberately
+— a new §7 would have renumbered §7.x through §9, breaking roughly fifteen cross-references
+corrected earlier the same day.
+
+| # | Was | Now | Authority |
+|---|-----|-----|-----------|
+| 3.1 | tuning/main set used five times as defined objects, never defined; only the replication set named | the locked three-way split as a table (Tuning 1998-08-01–1999-12-31 / Main 2000–2014 / Replication 2015), immutable, tuning never merged — plus the three-point asymmetry disclosure, including that where 2015's active-egg count falls below ten the genuineness gate's egg axis is inoperative **by construction** and must be reported as such rather than as survived | §4.3 |
+| 3.2 | `\ref{sec:calibration}` dangling; no calibration content at all | new §5.3, as above | §9 |
+| 3.3 | Phases 1, 2 and 3 had no gate and no failure branch, though §7.5 asserts the contingency framework is complete | Phase 1: reproduce Z = 7.31 within rounding tolerance, failure ⇒ **Phase 1 hold** + amendment. Phase 2: Brownian references (level-1 expectation 0, level-2 diagonal T/2, Lévy area per Yor) **and** the Chen, shuffle and time-reversal identities. Phase 3: a new §7.5 contingency, and the only one with **no exploratory fallback** — Test A is the primary and every rejection verdict requires it, so an uncalibrated Test A halts the protocol rather than being demoted | `CLAUDE.md` phase table; §11; §6.8 |
+| 3.4 | baseline matching named four criteria, gave no tolerance, count or failure rule | ±1 h, same day-of-week, ±2 eggs, ±45 days; **ten** baselines per event; fewer ⇒ sensitivity stratum; **zero** ⇒ event excluded from the headline contrast rather than matched on a relaxed criterion | §4.5 |
+| 3.5 | Phase 4's scan parameters all absent; null left as "a hypergeometric **or** bootstrap test" | T = 900 s, stride 300 s, the *same* sub-path feature as the supervised tests, k = 50 with a 10% holdout variance norm; enrichment at top k = 500 against a **block bootstrap** (B = 10,000) — not a hypergeometric, which would assume an independence the score series lacks — with the time-of-day-preserving variant where diurnality is found, and conjunctive criteria (p < 0.01 **and** precision ≥ 10× base rate) | §6.6 |
+| 3.6 | Test C had no p-value and no effect floor, so could not be zoned; Test D produced a curve and no verdict | Test C gains its label-permutation p (B = 10,000) and an AUC floor at the 80%-power injection; Test D gains the binary rule — robust iff the p-value stays in the **same decision zone** across all twelve perturbations — and is stated as a gate, not a counted test | §6.3, §6.4 |
+| 3.7 | event-window definition, override table and T-window placement all absent | registry values with **no modification**; the schema-versioned, commit-pinned override table for unparseable registry HTML (parse repair only); T-windows centred on the registered midpoint | §5.2, §5.3 |
+| 3.8 | egg roster characterised only as a count | roster drift stated as a design constraint — count and identity both vary with calendar time, matching fixes the count but not identity or era, hence the disclosed cross-era exchangeability limitation; active-egg-count sensitivity strata given | §4.1, §4.5 |
+| 3.9 | Phase 1 said **remove** out-of-bound trials | **flag but retain**, per GCP convention, with exclusion as a sensitivity variant — the proposal contradicted both the protocol and its own §4 table | §4.2 |
+| 3.10 | replication rule covered four of the five possible main verdicts | all five, including the **fragile signal** case it omitted — which occupies 23 of the 128 combination cells. Test-D fragility is a property of the *main* analysis's window robustness, which the replication set does not bear on, so a replication clean null is reported as a disconfirming companion, not a reclassification | §7.3 |
+| 3.11 | "event labels will be withheld from the analyst" during path construction, signature computation and the scan | the two limits stated: **Phase 3 is not blinded** (it uses labels by construction), and the structural guard inspects the *static* import graph, making it an **accident guard, not an adversarial sandbox**. What carries the weight is the access record, not the guard | §3.2 |
+| 3.12 | "all code, intermediate results... will be released", enumerating nothing; §9 cited as home of the honest-reporting commitment, which it did not contain | the deliverable enumerated item by item (including the per-event Stouffer-Z comparison table and the full multiple-comparison ledger), plus an explicit honest-reporting bullet — "inconclusive" is a valid outcome, a null keeps its scope bounds, and where a result is fragile the fragility *is* the finding | `CLAUDE.md` project values; §12.1 |
+| 3.13 | §5.1's overview called Phases 3–5 "supervised two-sample testing, level decomposition, and unsupervised anomaly scanning" — two Phase-3 tests and Phase 4, with **Phase 5 dropped entirely** | the three phases named correctly, plus the gate-or-amend rule stated up front | self-evident |
+| 3.14 | robustness analyses scattered, never assembled | the five-item robustness set reported as standard: depth {4,5,6}, Test D's full curve, both kernels, out-of-bound retained/excluded, and active-egg-count strata | §8 |
+
+**Exposure P1 closed.** The review's Part 5 flagged the per-event side-by-side Stouffer-Z table as a
+proposal-only commitment, unmirrored anywhere — "the first thing a sceptic will ask for". It is now
+an enumerated deliverable in §9 rather than a promise made once in passing.
+
+**Status:** DRAFT. The document now compiles with **zero undefined references** — `latexmk` exit 0,
+labels and refs matching exactly at four each, braces 924/924, math delimiters even,
+`\begin`/`\end` 32/32. `tests/audit/` 67 passed. Remaining from the review: **Tier 3 errata only.**
+`docs/proposal_v2.pdf` is still not rebuilt (internal CreationDate 2026-06-06) and should be
+regenerated once Tier 3 lands.
