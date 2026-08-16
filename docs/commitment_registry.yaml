@@ -1022,7 +1022,7 @@ commitments:
   - id: s1-phi-scaling-c-grid
     study: 1
     source: "CLAUDE.md test specification; docs/pre_registration.md"
-    statement: "phi-scaling grid c in {1.0, 1.5, 2.0, 3.0}, selected on the tuning set pre-unblinding"
+    statement: "phi-scaling grid c in {0.25, 0.5, 1.0, 1.5, 2.0, 3.0} (extended below 1 by amendment 2026-07-11), selected on the tuning set pre-unblinding"
     status: implemented
     symbols:
       - gcpsig.paths.signature.LOCKED_PHI_C_GRID

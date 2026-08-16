@@ -1867,3 +1867,94 @@ with each other and the appendix was the outlier.
 **Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. Static
 checks pass (braces 1319/1319, math delimiters even, 0 undefined refs, 0 dangling
 citations). **Not compiled** — no TeX toolchain in this environment.
+
+---
+
+## 2026-08-16 — `proposal_v2.tex`: the Tier-0 propagation, and the cascade failure that made it necessary
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Archive CGI 404 since
+2026-05-06. Pre-registration in DRAFT.
+
+**Origin.** A four-agent review of `docs/proposal_v2.tex` (mathematical consistency, logical
+coherence, completeness, currency/cascade) returned 113 findings, deduplicated to 47 distinct
+defects and triaged in `docs/proposal_v2_review_2026-08-16.md`. This entry records **Tier 0** —
+the eight items where the proposal had gone past "out of date" into one of three failure modes:
+it specified parameters the code **refuses to execute**, stated a decision rule the protocol has
+ruled **unevaluable**, or made a claim the protocol has **corrected**.
+
+**The cascade failure.** The proposal was last edited 2026-07-14; the protocol was amended 30
+times and changed a further 9 times with no amendment entry at all. It absorbed two of those.
+Worse, one cascade was *recorded as done and was not done*: the 2026-07-08 entry above states
+(line 509) that "proposal_v2.tex **§8**'s '≥ three of the five Phase 3 tests' is superseded (see
+the S4 erratum)". The text is in **§7.3**, not §8; §8 already carried an unrelated governance
+note dated the same day; and the S4 erratum says nothing about combination rules. The sentence
+consequently survived another five weeks carrying three separate errors. **43 of the 47 defects
+are transcription** — `src/gcpsig/` implements the current protocol in every case checked, so no
+analysis is invalidated and nothing is re-run.
+
+**Sections affected:** `proposal_v2.tex` §3.4, §3.6, §5.1.2, §5.1.3 (Test A), §5.1.6 (Phase 6
+injection), §6.1, §7.1, §7.3, §7.4, Outcomes 1/8/12, and the §8 decision-tree figure and caption.
+Also `pre_registration.md` §7.4 Outcome 8 (object erratum, below) and
+`commitment_registry.yaml` (`s1-phi-scaling-c-grid`). **No code changes.**
+
+| # | Was | Now | Authority |
+|---|-----|-----|-----------|
+| 1 | Test A φ-grid `c ∈ {1.5, 2.0, 3.0}` — narrower even than the retired pre-amendment grid, and **not containing the selected c = 0.5** | `c ∈ {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}` | `signature.py:83`; §9.1 |
+| 2 | §3.4 argued the φ-kernel's rationale as "`c > 1` amplifies the higher-order terms" | the measured power-by-`c` curve `{0.25: 0.26, 0.5: 0.86, 1.0: 0.79, 1.5: 0.54, 2.0: 0.35, 3.0: 0.18}`, falling monotonically above 0.5; *down*-weighting is what helps | amendment 2026-07-11 |
+| 3 | Depths `L = 2, 3, 4, 5, 6`; no headline cell; no kernel roles | `L ∈ {4, 5, 6}`; headline **L = 5, T = 900 s, linear**; RBF as robustness; 24 reported combinations; the `(1 + #{·})/(B+1)` p-value | §6.1; `signature.py:57,124` |
+| 4 | §5.1.2 specified one whole-window signature per window — the construction §6.8.3 measured as **failing** its power gate (0.04 at ρ_w, ρ\* nonexistent) | the τ_s\* = 3 s **sub-path expected signature**: cumsum restarted per sub-window, coordinatewise mean over m sub-paths, whole-window demoted to descriptive echo, with the measured *why* | §5.1 amendment 2026-07-11 |
+| 5 | Lead-lag "produces a 2D path" | 4-channel path, column order `(τ_lead, S_lead, τ_lag, S_lag)`, dimension `Σ 4ⁿ` = **1364 at L = 5** | §5.1 step 4 |
+| 6 | §3.6: each egg XORs against "an **independent** mask", so inter-egg covariance is "algebraically removed at the hardware" | masks are **deterministic** (PEAR `1010`, Orion `01`, Mindsong 560-bit); cancellation is **marginal/aggregate, not pairwise**; the deterministic-periodic-mask relative-phase route survives, is sign-balanced, aggregate-invisible and **instrumental** | §6.9 correction 2026-07-08 |
+| 7 | §3.6's disjunction: a correlational signal is post-XOR **or** non-common-mode | **three** sources — the third being an ordinary common-mode modulation re-expressed through fixed relative mask phases, tested by the §6.9.9 coordinate | §6.9 preamble; §6.9.9 |
+| 8 | §7.4 level rule: level-1 share > 60% ⇒ directional, < 40% ⇒ correlational | the **level-2 / level-5** calibrated cuts; level-1 share ≈ 0 for *both* mechanisms under the sub-path construction, so the old rule's directional branch was unreachable and its correlation branch fired for the wrong reason | §7.6, amendment 2026-07-14 |
+| 9 | Outcome 12 defined on "the **level-1** (mean) contribution dominant" — **unreachable as written** | top-level (level-5) dominant with level-2 absent, plus the asymmetric-confidence note | §7.6, §7.4 |
+| 10 | §8 tree edge `L1 dom.`, and both abbreviation keys | `L5 dom.`, keys reworded to the §7.4 rule | §7.6 |
+| 11 | §7.3: "at least three of the **five** Phase 3 tests" (a Test-E fossil — E removed 2026-06-01; only four exist; C and D were **uncountable as written**) | the two-step verdict over three zoned tests {A, B, C} and the binary Test-D gate, with P/Q/Z corroboration classes and the D-fragile cap | §7.2; §7.1 |
+| 12 | §7.3 listed "three zones" and gave four — a result with `p ≥ 0.20` and an effect-size CI **excluding** zero fell in no zone | five zones, the fifth being the power/estimation-tension cell, treated as indeterminate for combination | §7.1 (`amendments.md:501`) |
+| 13 | Phase 6 injected "**Four** known effects" | five — generator (v), sign-balanced inter-egg correlation, is Outcome 8's only positive-detection control | §6.8, amendment 2026-06-24 |
+| 14 | Injection magnitude "ρ spanning ... (≈ 1/3 σ)" — a per-**event** Z read as a per-**second** correlation | the GCP-scale bracket `[ξ₀ = 4.26×10⁻⁵, ρ_w(30, 900 s) = 5.4×10⁻⁴]`, with an explicit erratum: the retired anchor omits `√(T₀/2)` and converts at N = 6, overstating ρ_w by ≈ 123× and ξ₀ by ≈ **1,573×** | §6.8.7, amendment 2026-07-10 |
+| 15 | §6.1 software stack made **pySigLib** "primary library" and **sigkernel** "Primary tool for Test A", with iisignature a "baseline for cross-validation of pySigLib outputs" | **iisignature primary**; the GPU/PDE stack supplementary and reported separately; plus the identity-based validation strategy (Chen, shuffle, time-reversal, Brownian) and why cross-library agreement is only a secondary guard | `CLAUDE.md` Library hierarchy and do-not list |
+| 16 | Outcome 8 on the retired signature-kernel matrix, "null **or** weak", novelty **unqualified** | `M_b`; "in the null zone (§7.3)"; and three binding qualifications — the §6.9.9 instrumental route runs *before* any novelty claim, the detection-margin caveat, and the 2026-07-18 set-scale finding that the clean O8 window is **absent** | §7.4 Outcome 8; §6.9.9 |
+| 17 | Outcome 1 made no direction disclosure | the signed aggregate-shift statistic *S* with its two one-sided p-values is reported whenever the set-level Test A rejects; a deficit-direction rejection is not claimed as confirmation | amendment 2026-07-19 |
+| 18 | Python 3.10+ | 3.11+ | floor raised 2026-08-04 |
+
+**Two Tier-1 items pulled forward** (rows 12 and 13). The fifth decision zone and generator (v)
+are Tier 1 in the triage, but the Tier-0 fixes depend on them: the new combination rule's **Z**
+class references the gap cell, and Outcome 8's correction references its positive-detection
+control. Leaving them would have produced text referring to objects the document does not define.
+
+**Companion erratum in `pre_registration.md` §7.4 Outcome 8.** Fixing row 16 surfaced a
+contradiction *inside* the binding protocol: §6.7 makes `M_b` the Phase-5 primary matrix and
+explains why the signature Gram was retired (its spectrum is pegged by the shared
+time-augmentation and drift channels — λ_max ≈ N, PR ≈ 1 for every window — so it cannot see the
+spectral structure Outcome 8 is defined by), while §7.4 Outcome 8 still described the primary
+rejection as coming from "the pairwise signature-kernel matrix". §6.7 is the test specification
+and governs. The clause is corrected with a dated inline erratum. **No protocol change** — two
+sections of the same document are brought into agreement, and the §6.8(v) control was already
+stated on `M_b`. The remaining "pairwise signature kernel" mentions (§5.1, §7.8-A1, §7.8 lagged
+supplementary) are correct as written: the exploratory `D⁽²⁾` arm and the lagged-kernel
+supplementary do use signature kernels.
+
+**A correction to the review's own finding.** The reviewing agents reported Outcome 8's
+"genuinely novel" claim as *retracted*. It is not — `pre_registration.md` §7.4 uses the same
+words. The defect is that the proposal's claim is **unqualified**, where the protocol routes a
+base Outcome 8 through the §6.9.9 mask-family coordinate before novelty is asserted. Fixed by
+adding the routing, not by deleting the claim. Recorded because a review finding that overstates
+its own severity is the kind of thing that propagates if left uncorrected.
+
+**Process change adopted.** The 2026-08-07 Study-2 review established that every amendment
+entry's "Sections affected" field must either name the binding proposal explicitly or state that
+there is no cascade. **That rule is hereby extended to `proposal_v2.tex`.** The 2026-07-08 failure
+above is the argument for it: an entry that names the wrong section is worse than one that names
+none, because it records the cascade as discharged. A CI check in `tests/audit/` that fails when
+an entry names neither is the natural enforcement and is **not yet built** — recorded as backlog,
+not as done.
+
+**Status:** DRAFT — pre-registration not yet OSF-locked; recorded for provenance. The document
+**compiles**: `latexmk -pdf` exit 0, 483 KB, braces 701/701, math delimiters even, `\begin`/`\end`
+29/29, and exactly one undefined reference — `sec:calibration`, which is a pre-existing Tier-2
+item (the proposal has no calibration section at all) and is deliberately out of Tier-0 scope.
+`tests/audit/` 67 passed. (Unlike the 2026-08-09 entry, a TeX toolchain is now available in this
+environment; `docs/proposal_v2.pdf` is **not** rebuilt here — its internal CreationDate is
+2026-06-06, predating both its own commit and the .tex's previous edit, and it should be
+regenerated once the remaining tiers land.)

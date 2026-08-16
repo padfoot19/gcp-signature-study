@@ -29,3 +29,6 @@ htmlcov/
 .vscode/
 .idea/
 *.swp
+
+# Multi-agent document-review working files (results — never commit)
+.review-wip/
