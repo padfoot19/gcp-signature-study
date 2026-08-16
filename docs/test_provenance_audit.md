@@ -578,18 +578,49 @@ Measured by re-running the affected survivors, not asserted:
 | `sweep/split.py` | 15 / 17 (2 equivalent) |
 | `sweep/roster.py` | 7 / 13 |
 | `anomaly/enrichment.py` | 34 / 65 |
-| `controls/runners/power_sweep.py` | 10 / 97 |
+| `controls/runners/event_set_calibration.py` | 85 / 93 |
+| `controls/runners/power_sweep.py` (helpers) | 31 / 31 |
+| `controls/runners/era_uniformity.py` | 20 / 24 |
 
-**74 survivors closed by 21 tests.** The leverage comes from the fact that a test
-written for one boundary usually kills its neighbours: three tests on
-`_se_of_difference` killed all twenty of its mutants.
+The leverage is high because a test written for one boundary usually kills its
+neighbours: three tests on `_se_of_difference` killed all twenty of its mutants,
+and five on `wilson_ci` killed thirty-four of thirty-five.
 
-`contrasts.py` and `dedup_key.py` show 0 in a covmap-driven re-run because the
-coverage map predates `tests/audit/test_frozen_artifacts.py`; verified directly,
-the two classes backing shared singletons do die and the three backing none do not.
-The stale-covmap caveat applies to any re-measurement made before the map is
-regenerated.
+### The measurement was wrong before it was right
 
-**Not yet adjudicated:** the remaining ~1,400 survivors, dominated by
-`const:int±1` (686, many of them plausibly equivalent) and by
-`controls/runners/`, which holds 393 of the total.
+The first version of this table under-reported, and the cause is worth recording
+because it is a defect in the *instrument*, not in the suite.
+
+**A coverage map is exact only about the tests that existed when it was built**,
+and it is built once per campaign. Every test written during Tier 2 lands in a
+file the map does not associate with the line under test, so selection routes the
+mutant elsewhere and the harness reports `survived`. Measured: the map lists only
+`test_outcome8_control.py` for `_interp_threshold_crossing`; Tier 2 added
+`TestInterpThresholdCrossing` to `test_power_sweep.py`; the harness scored **0 of
+17** where a direct run of the actual test file scored **17 of 17**.
+
+The bias falls specifically on newly-written tests — backwards for a campaign
+whose purpose is to check whether new tests add anything. `select_tests` now
+always unions the mirror file into a coverage-map selection, which can only turn
+`survived` into `killed` and so cannot flatter a verdict. Re-measured under the
+fix, the same 31 mutants score 31 killed. The `fullsuite` headline in §1 is
+unaffected: it runs the whole suite and does no selection at all.
+
+The `contrasts.py` and `dedup_key.py` zeros reported earlier were the same
+artifact.
+
+### A pattern in the Phase-6 controls
+
+Two of them — the Phase-4 Type-I gate (§3.8) and the XOR ablation — had their
+**defining property computed inline inside an expensive runner**, reachable only
+through inputs that always produce the expected answer. In both cases no test
+could make the verdict wrong, and in both the fix was the same: extract the rule
+verbatim so it can be exercised on values a test chooses. The XOR case is the
+starker one. Its whole content is that substrate (ii) is read on levels 2..depth
+*only*, because an XOR-cancelling structure is invisible to level 1 — and
+widening the range to include level 1, which lets the blindness under test count
+as a detection, was not caught by anything.
+
+**Not yet adjudicated:** the remaining survivors, dominated by `const:int±1`
+(686, many plausibly equivalent), the expensive integration runners in
+`controls/runners/`, and `study2/gdelt` outside the modules above.
