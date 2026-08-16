@@ -15,6 +15,7 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
     DEFAULT_REJECTION_RATE_THRESHOLD,
     XorAblationResult,
+    _substrate_rejected,
     _xor_verdict,
     run_xor_ablation,
     write_xor_ablation_verdict,
@@ -90,6 +91,66 @@ class TestXorVerdictLogic:
 # ---------------------------------------------------------------------------
 
 
+class TestSubstrateRejectionRule:
+    """The level asymmetry that *is* the ablation.
+
+    Substrate (i), a marginal bias, is visible at level 1 and is read there.
+    Substrate (ii), an XOR-cancelling structure, is invisible to level 1 by
+    construction — that blindness is the Bancel (2017) critique this control
+    answers — so it is read on levels 2..depth only.
+
+    Until now the rule lived inline in `_run_substrate`, reachable only by running
+    the whole control, and no test constrained it. The mutation campaign widened
+    ``range(2, depth + 1)`` to ``range(1, depth + 1)`` — which lets the very
+    blindness under test count as a detection, destroying the control's meaning —
+    and the suite stayed green. Narrowing it to start at 3, or to stop a level
+    short, likewise passed.
+
+    Every case below is a p-value map chosen so that a single level carries the
+    signal, which is what makes the range boundaries visible at all.
+    """
+
+    ALPHA = 0.05
+    DEPTH = 4
+
+    def _ps(self, significant_level: int | None) -> dict[int, float]:
+        ps = dict.fromkeys(range(1, self.DEPTH + 1), 0.9)
+        if significant_level is not None:
+            ps[significant_level] = 0.001
+        return ps
+
+    def test_marginal_bias_reads_level_one_only(self) -> None:
+        assert _substrate_rejected(
+            self._ps(1), is_marginal_bias=True, depth=self.DEPTH, alpha=self.ALPHA
+        )
+        # A level-2 signal is not what substrate (i) claims, so it must not reject.
+        assert not _substrate_rejected(
+            self._ps(2), is_marginal_bias=True, depth=self.DEPTH, alpha=self.ALPHA
+        )
+
+    def test_the_xor_substrate_ignores_level_one(self) -> None:
+        """The load-bearing case: level 1 alone must never reject substrate (ii)."""
+        assert not _substrate_rejected(
+            self._ps(1), is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
+        ), "an XOR structure is level-1 blind; reading level 1 defeats the ablation"
+
+    @pytest.mark.parametrize("level", [2, 3, 4])
+    def test_the_xor_substrate_reads_every_level_from_two_to_depth(self, level: int) -> None:
+        """Both ends of the range: level 2 must be included and level ``depth`` reached."""
+        assert _substrate_rejected(
+            self._ps(level), is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
+        )
+
+    def test_rejection_is_strict_at_alpha(self) -> None:
+        at_alpha = dict.fromkeys(range(1, self.DEPTH + 1), self.ALPHA)
+        assert not _substrate_rejected(
+            at_alpha, is_marginal_bias=True, depth=self.DEPTH, alpha=self.ALPHA
+        )
+        assert not _substrate_rejected(
+            at_alpha, is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
+        )
+
+
 class TestRequiredKwargs:
     def test_c_phi_required(self) -> None:
         with pytest.raises(TypeError, match="c_phi"):
@@ -106,6 +167,31 @@ class TestRequiredKwargs:
     def test_threshold_validated(self) -> None:
         with pytest.raises(ValueError, match="rejection_rate_threshold"):
             run_xor_ablation(c_phi=1.0, rejection_rate_threshold=0.0)
+
+    def test_the_alpha_and_threshold_bounds_are_exclusive_and_half_open(self) -> None:
+        """``0 < alpha < 1`` and ``0 < threshold <= 1`` — the ends, not just the middle.
+
+        Only one side of each was covered, so the bounds could move: alpha = 1.0 must
+        be refused and a threshold of exactly 1.0 must be accepted, and neither was
+        pinned.
+        """
+        with pytest.raises(ValueError, match="alpha"):
+            run_xor_ablation(c_phi=1.0, alpha=1.0)
+        with pytest.raises(ValueError, match="alpha"):
+            run_xor_ablation(c_phi=1.0, alpha=0.0)
+        with pytest.raises(ValueError, match="rejection_rate_threshold"):
+            run_xor_ablation(c_phi=1.0, rejection_rate_threshold=1.5)
+        # 1.0 is inside the half-open interval, so it must get past validation and
+        # fail later (or not at all) — never on the threshold check.
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_xor_ablation(c_phi=1.0, rejection_rate_threshold=1.0, n_event_paths=1)
+
+    def test_each_path_count_is_checked_independently(self) -> None:
+        """Under ``and`` instead of ``or``, one path is accepted if the other is fine."""
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_xor_ablation(c_phi=1.0, n_event_paths=1, n_baseline_paths=8)
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_xor_ablation(c_phi=1.0, n_event_paths=8, n_baseline_paths=1)
 
 
 class TestPreRegDefaults:

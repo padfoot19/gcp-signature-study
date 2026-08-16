@@ -410,6 +410,35 @@ def write_xor_ablation_verdict(
 # ---------------------------------------------------------------------------
 
 
+def _substrate_rejected(
+    level_p_values_unadjusted: Mapping[int, float],
+    *,
+    is_marginal_bias: bool,
+    depth: int,
+    alpha: float,
+) -> bool:
+    """Whether one Test-B result counts as a rejection for its substrate.
+
+    This asymmetry **is** the ablation. Substrate (i), a marginal bias, is visible
+    at level 1 and is read there. Substrate (ii), an XOR-cancelling structure, is
+    invisible to level 1 by construction — that is the Bancel (2017) critique the
+    control answers — so it is read on levels 2..``depth`` only, and including
+    level 1 there would let the very blindness under test pass as a detection.
+
+    Extracted from :func:`_run_substrate` verbatim so the rule can be exercised on
+    p-value maps chosen by a test. It previously lived inline, reachable only by
+    running the full control, and the mutation campaign found that widening the
+    range to ``range(1, depth + 1)`` — which destroys the ablation's logic — was
+    not caught by any test. See ``docs/test_provenance_audit.md`` §3.7, §10.
+
+    Pure extraction: same expressions, same comparison, same order.
+    """
+    if is_marginal_bias:
+        return level_p_values_unadjusted[1] < alpha
+    higher_levels = [level_p_values_unadjusted[n] for n in range(2, depth + 1)]
+    return min(higher_levels) < alpha
+
+
 def _run_substrate(
     *,
     substrate_index: int,
@@ -503,12 +532,12 @@ def _run_substrate(
                 exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
                 seed=test_b_seed,
             )
-        if is_marginal_bias:
-            rejected = result.level_p_values_unadjusted[1] < alpha
-        else:
-            higher_levels = [result.level_p_values_unadjusted[n] for n in range(2, depth + 1)]
-            rejected = min(higher_levels) < alpha
-        if rejected:
+        if _substrate_rejected(
+            result.level_p_values_unadjusted,
+            is_marginal_bias=is_marginal_bias,
+            depth=depth,
+            alpha=alpha,
+        ):
             n_rejected += 1
     return n_rejected / n_simulations
 

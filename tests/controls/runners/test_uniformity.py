@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -13,6 +14,7 @@ from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
     UniformityResult,
+    _control_id_int,
     _ks_verdict,
     run_pseudorandom_control,
     run_shuffled_event_control,
@@ -100,6 +102,31 @@ class TestPhase5Arm:
         assert np.isnan(result.phase5_joint_ks_p_value)
         assert result.criterion["phase5"]["ran"] is False
 
+    @pytest.mark.parametrize("present", ["joint", "d2"])
+    def test_one_stream_alone_is_still_not_run(self, present: str) -> None:
+        """Both streams or neither — the arm needs both to mean anything.
+
+        The cases either side of this one supply both streams or neither, so the two
+        ``and`` conjunctions that gate the arm were free: under ``or`` a single stream
+        marks the arm as having run, and the missing one is then read as an empty
+        array — a Phase-5 verdict computed from half the evidence, recorded as though
+        it were whole.
+        """
+        streams = {"phase5_joint_p_values": None, "phase5_d2_p_values": None}
+        streams[f"phase5_{present}_p_values"] = self._uniform()  # type: ignore[assignment]
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._uniform(),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            **streams,  # type: ignore[arg-type]
+        )
+        assert result.criterion["phase5"]["ran"] is False
+        assert result.phase5_passed is False
+        assert result.phase5_joint_p_values.shape == (0,)
+        assert result.phase5_d2_p_values.shape == (0,)
+
     def test_both_streams_uniform_phase5_passes(self) -> None:
         result = _ks_verdict(
             control_id=PSEUDORANDOM_CONTROL_ID,
@@ -162,6 +189,94 @@ class TestRequiredKwargs:
                 n_event_paths=2,
                 n_baseline_paths=2,
             )
+
+    def test_a_single_day_window_is_not_an_inverted_range(self) -> None:
+        """``end < start`` — equal dates are legal, and only the rejected side was tested.
+
+        A one-day event window is a perfectly ordinary input, and tightening the guard
+        to ``end <= start`` would refuse it with a message about the end preceding the
+        start. The call is expected to get past validation and fail on the *next*
+        guard, not this one.
+        """
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_shuffled_event_control(
+                c_phi=1.0,
+                event_dates=(date(1998, 8, 21), date(1998, 8, 21)),
+                n_simulations=2,
+                B=10,
+                depth=4,
+                T_seconds=60,
+                n_event_paths=1,
+                n_baseline_paths=2,
+            )
+
+    def test_each_path_count_is_checked_independently(self) -> None:
+        """Under ``and`` instead of ``or``, a singleton passes if the other side is fine."""
+        common = {
+            "c_phi": 1.0,
+            "n_simulations": 2,
+            "B": 10,
+            "depth": 4,
+            "T_seconds": 60,
+        }
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_pseudorandom_control(n_event_paths=1, n_baseline_paths=8, **common)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="n_event_paths"):
+            run_pseudorandom_control(n_event_paths=8, n_baseline_paths=1, **common)  # type: ignore[arg-type]
+
+    def test_a_single_simulation_is_legal(self) -> None:
+        """``n_simulations >= 1``: only the rejected side of the boundary was covered."""
+        with pytest.raises(ValueError, match="n_simulations"):
+            run_pseudorandom_control(c_phi=1.0, n_simulations=0, B=10, depth=4, T_seconds=60)
+        result = run_pseudorandom_control(
+            c_phi=1.0,
+            n_simulations=1,
+            B=10,
+            depth=4,
+            T_seconds=60,
+            n_event_paths=2,
+            n_baseline_paths=2,
+        )
+        assert result.p_values.size == 1
+
+
+class TestControlIdHash:
+    """The seeding salt: stable, and inside the 31-bit range its docstring promises.
+
+    `_control_id_int` feeds `SeedSequence` entropy, so it is part of the single-seed
+    reproducibility discipline — the same control id must produce the same salt on
+    every run and every machine. Nothing tested it, so the byte count and the mask
+    could both change: taking three bytes instead of four, or masking with
+    0x80000000, still yields a plausible-looking integer.
+
+    The expected value is recomputed here from the docstring's specification rather
+    than recorded from a run, so this is a conformance check and not a golden.
+    """
+
+    @pytest.mark.parametrize("control_id", ["phase6-pseudorandom", "phase6-shuffled-event", "x"])
+    def test_matches_the_specified_construction(self, control_id: str) -> None:
+        digest = hashlib.sha256(control_id.encode("utf-8")).digest()
+        expected = int.from_bytes(digest[:4], byteorder="big") & 0x7FFFFFFF
+        assert _control_id_int(control_id) == expected
+        assert 0 <= _control_id_int(control_id) < 2**31
+
+    def test_distinct_controls_get_distinct_salts(self) -> None:
+        ids = ["phase6-pseudorandom", "phase6-shuffled-event", "phase6-xor-ablation"]
+        assert len({_control_id_int(i) for i in ids}) == len(ids)
+
+    def test_a_control_id_with_the_high_bit_set_is_masked_down(self) -> None:
+        """Find an id whose raw first four bytes exceed 2**31, so the mask has to act.
+
+        Without such a case the mask is untested: for roughly half of all inputs the
+        high bit is already clear and any mask leaves the value alone.
+        """
+        for i in range(1000):
+            candidate = f"probe-{i}"
+            raw = int.from_bytes(hashlib.sha256(candidate.encode()).digest()[:4], "big")
+            if raw >= 2**31:
+                assert _control_id_int(candidate) == raw - 2**31
+                return
+        pytest.fail("no probe id with the high bit set — the search is broken, not the mask")
 
 
 # ---------------------------------------------------------------------------
