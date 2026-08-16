@@ -2249,10 +2249,12 @@ Key References; and `docs/proposal_v2.pdf` (rebuilt). No `pre_registration.md` c
 | 7 | Phase 4's reason for skipping φ-scaling given as Mahalanobis invariance, stated as **exact**, with the assumption-free rationale second | the two reasons in the order the implementation gives them: **first** keeping the unblinding boundary clean (routing a Phase-3 tuning hyperparameter through the Phase-4 variance norm would couple structural blinding to another test's power); **second, and explicitly weaker**, the invariance — which holds in the *asymptotic, full-rank limit*, while the truncated SVD interacts with scaling in finite samples | `src/gcpsig/anomaly/variance_norm.py:26–41`, which says exactly this and ranks the arguments in this order |
 | 8 | "Per-egg paths (for Phase 5 only)" described as the input to pairwise signature kernels | the two objects Phase 5 actually consumes, matching the `pre_registration.md` §5.1 erratum made earlier today: the de-meaned per-second z-increments for the primary $M_b$, and the per-egg paths for the exploratory and lagged-kernel arms | §5.1, §6.7 |
 
-**Deliberately not changed.** The title page still reads `[Author Name]` and `April 2026`. Both are
-the author's to set: putting a name on a research proposal, and dating it, are declarations rather
-than errata, and neither affects the science. Flagged here so the omission is on the record rather
-than overlooked at submission.
+**Left to the author, and since resolved.** The title page read `[Author Name]` and `April 2026`.
+Both were left alone here rather than guessed at: putting a name on a research proposal, and dating
+it, are declarations rather than errata, and neither affects the science. Flagged so the omission
+would not be overlooked at submission. *Resolved the same day:* the author set the byline to
+**Prayas Rautray** and kept `April 2026` as the version date. The PDF below was rebuilt again after
+that change, so the committed artifact carries it.
 
 **`docs/proposal_v2.pdf` rebuilt.** The committed PDF had internal `CreationDate` **2026-06-06** —
 older than its own commit (2026-06-12) and older than the `.tex`'s previous edit (2026-07-14), so
