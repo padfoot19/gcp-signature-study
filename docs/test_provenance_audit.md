@@ -26,9 +26,17 @@ can.
 
 ## 1. The headline
 
+> **Correction, 2026-08-17.** This section reported **79.5%** for five days. The true
+> figure is **75.3%**. The `fullsuite` pass contributed nothing, and the +301 kills
+> credited to it came from a job whose compute nodes had run out of `/var/tmp`: pytest
+> could not create its `tmp_path` roots, exited 1 with a full traceback, and the harness
+> scored every one of those runs `killed`. Details in "The `fullsuite` pass was
+> contaminated" below. The error ran in the direction that flatters the suite, and it
+> was mine.
+
 | | | |
 |---|---|---|
-| **Mutation kill rate** | **79.5%** | 5,733 / 7,213 decided mutants |
+| **Mutation kill rate** | **75.3%** | 5,432 / 7,213 decided mutants |
 | Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
@@ -44,15 +52,49 @@ as the limits came off:
 |---|---|---|---|
 | coverage-exact | 71.0% | 4,715 / 6,643 | — (laptop campaign) |
 | `timeouts` | 73.3% | 5,285 / 7,213 | the 180 s budget; 570 of 576 killed |
-| `uncapped` | 75.3% | 5,432 / 7,213 | the 8-covering-test cap; 147 more killed |
-| **`fullsuite`** | **79.5%** | **5,733 / 7,213** | covering-test selection entirely |
+| **`uncapped`** | **75.3%** | **5,432 / 7,213** | the 8-covering-test cap; 147 more killed |
+| `fullsuite` | 75.3% | 5,432 / 7,213 | covering-test selection entirely — **no change** |
 
-`fullsuite` is the one that answers the obvious objection to all of this — that a
-"survivor" might merely be a mutant whose killer lives in a test file the
-selection missed. Every survivor was re-run against the **entire** suite. Only
-18.3% of them died (345 / 1,885), so selection was not manufacturing survivors:
-the remaining **1,480 are genuine** — real gaps or equivalent mutants, and
-separating those two is per-survivor work, not a number.
+### The `fullsuite` pass was contaminated
+
+`fullsuite` exists to answer the obvious objection: that a "survivor" might merely be a
+mutant whose killer lives in a test file the selection missed. Every survivor was re-run
+against the entire suite.
+
+It first ran as Atlas job **979356**, which exhausted the compute nodes' `/var/tmp`.
+pytest could not create its `tmp_path` roots, failed, exited 1 with a full traceback —
+and `run_tests` scored exit-1-with-output as `killed`. 393 of those verdicts were
+preserved into the merge as "legitimate". They are not.
+
+The two populations cannot both be right:
+
+| Source | killed | survived | kill rate |
+|---|---|---|---|
+| preserved from 979356 (`/var/tmp` exhausted) | 310 | 83 | **78.9%** |
+| clean re-run, 979382 + 979843 | 35 | 1,451 | **2.4%** |
+
+The tell is runtime. Reaching a genuine failure means running much of a ~40 minute
+suite; the clean run produced **no kill faster than 60 seconds**. The contaminated run
+produced 109 under 60 seconds and 81 under 30 — the signature of pytest dying during
+setup. Quarantining the preserved file and re-merging, the clean `fullsuite` pass
+changes **zero** verdicts: all 35 of its kills were already dead from earlier passes.
+
+**What this does to the conclusion.** The headline falls from 79.5% to 75.3%. But the
+substantive finding is *strengthened*, not weakened: the whole suite kills essentially
+none of the covering-test survivors beyond what the covering tests already killed. So
+selection was not manufacturing survivors at all — the ~1,480 are more solidly genuine
+than the contaminated number suggested.
+
+**How it was caught.** Not by me. A Tier 2 agent working an unrelated chunk noticed that
+two identical mutations on adjacent lines of always-1-D arrays had been scored
+differently by the campaign — one killed at 482 s, one survived at 2,365 s — re-ran the
+kill, found it did not reproduce, and recommended sweeping short-runtime kills before
+the rate was quoted. That one observation, offered as an aside at the end of a report
+about something else, is what unpicked the headline.
+
+`run_slice.py` now refuses to score an environment fault as a kill
+(`_infrastructure_failure`). Runtime is deliberately *not* a criterion — a fast kill is
+legitimate when a mutant breaks an early import — only the fault signature is.
 
 **The crude worry is not borne out.** Tests that simply assert whatever the code
 produced are 2% of the suite. Where the project claims a mathematical oracle it
@@ -425,11 +467,12 @@ pass, and downgraded to C.
   being under-credited, not over-credited, by the laptop's 180 s cap.
 - **Survivors are not automatically test gaps.** An equivalent mutant is
   semantically identical to the original and unkillable by any test. Adjudication
-  was per-survivor by the shard reviewers, not automatic. What the `fullsuite`
-  phase settles is the *other* half of this caveat — a survivor is no longer
-  suspected of having a killer in some unselected test file, since every survivor
-  was re-run against the whole suite (§1). The equivalent-mutant question is
-  untouched by that and remains open.
+  was per-survivor by the shard reviewers, not automatic. The `fullsuite` phase
+  settles the *other* half of this caveat — a survivor is no longer suspected of
+  having a killer in some unselected test file, since every survivor was re-run
+  against the whole suite and essentially none died (§1, after removing the
+  contaminated verdicts). The equivalent-mutant question is untouched by that and
+  is what Tier 2 (§10) addresses.
 - **49 mutants (0.6%) are undecided on the cluster, by decision** — 32 at first
   writing, the union across all three phases once each had run. They error there
   with `span mismatch`, and all sit in the three files that carried uncommitted

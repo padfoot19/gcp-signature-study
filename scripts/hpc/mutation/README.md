@@ -137,10 +137,15 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
   would not have been — a mutated file left in place, contaminating every
   mutant after it — is closed by the same commit.
 
-**Headline finding of the phase:** 18.3% of covering-test survivors are killed by
-the whole suite (345 / 1,885); the other 81.7% survive it too. The selection
-artifact is modest, so the surviving population is largely genuine — real gaps or
-equivalent mutants.
+**Headline finding of the phase — CORRECTED 2026-08-17.** Essentially *none* of
+the covering-test survivors are killed by the whole suite. The clean re-run scored
+35 kills in 1,486 mutants (2.4%), and all 35 were already dead from earlier passes,
+so `fullsuite` changed zero verdicts. The 18.3% originally reported here came from
+verdicts preserved out of job 979356, whose nodes had exhausted `/var/tmp`: pytest
+could not create `tmp_path`, exited 1 with a traceback, and the harness scored that
+`killed`. Those verdicts are quarantined (`fullsuite_keep.jsonl.QUARANTINED`) and
+`run_slice.py` now refuses to score an environment fault as a kill. Selection was
+not manufacturing survivors at all.
 
 ## Campaign complete (2026-08-15)
 
@@ -154,7 +159,7 @@ longer needs extending, the paths are wired in.
 | coverage-exact | 71.0% | 4,715 / 6,643 |
 | `timeouts` | 73.3% | 5,285 / 7,213 |
 | `uncapped` | 75.3% | 5,432 / 7,213 |
-| `fullsuite` | **79.5%** | **5,733 / 7,213** |
+| `fullsuite` | **75.3%** | **5,432 / 7,213** — no change; see the correction above |
 
 `docs/test_provenance_audit.md` §1, §6, §8 and §9 were updated to match
 (`12bfa12`). Cost: 1,123 core-hours for `fullsuite`, median 37.8 min per mutant.

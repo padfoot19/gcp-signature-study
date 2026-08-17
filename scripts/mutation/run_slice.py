@@ -47,6 +47,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Final
 
 COPY_IGNORE = shutil.ignore_patterns(
     ".git",
@@ -298,10 +299,55 @@ def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
         # anything, which is an error in the harness or environment, not a kill.
         if not out.strip():
             return "error", f"exit 1 with empty stdout (nothing ran){tail}"
+        infra = _infrastructure_failure(out, err)
+        if infra is not None:
+            return "error", f"environment failure, not a kill: {infra}\n{tail[-600:]}"
         return "killed", tail[-800:]
     if proc.returncode == 5:
         return "no_tests", "pytest collected nothing"
     return "error", tail[-800:]
+
+
+#: Failures of the machine, not of the code under test. pytest exits 1 for these
+#: exactly as it does for a real assertion failure, and prints plenty of output, so
+#: neither the exit code nor the empty-stdout guard separates them.
+_INFRASTRUCTURE_SIGNATURES: Final = (
+    "could not create numbered dir",  # tmpdir root exhausted / unwritable
+    "No usable temporary directory",
+    "No space left on device",
+    "OSError: [Errno 28]",
+    "Cannot allocate memory",
+    "MemoryError",
+    "Read-only file system",
+)
+
+
+def _infrastructure_failure(out: str, err: str) -> str | None:
+    """Name the environment fault in a failing run, or ``None`` if it looks genuine.
+
+    This exists because of a measured, headline-sized error. The Atlas ``fullsuite``
+    array first ran as job 979356, which exhausted the compute nodes' ``/var/tmp``;
+    pytest then failed to create its ``tmp_path`` roots and exited 1 with a full
+    traceback. Every one of those runs was recorded ``killed``. 393 of those verdicts
+    were preserved into the merge as "legitimate", and they carried **310 kills at a
+    78.9% rate** — against **35 kills at 2.4%** in the clean re-run of the same
+    population. The contaminated set alone moved the campaign headline from 75.3% to
+    79.5%.
+
+    The tell was runtime: the clean run produced **no kill faster than 60 seconds**,
+    because reaching a genuine failure means running a large part of a ~40 minute
+    suite. The contaminated run produced 109 kills under 60 seconds and 81 under 30.
+
+    So: an environment fault must never score as a kill. It is the one direction that
+    flatters the suite, and the audit's whole value is that its errors do not run that
+    way. Runtime is deliberately *not* used as a criterion here — a fast kill is
+    legitimate when the mutant breaks an early import — only the fault signature is.
+    """
+    blob = f"{out}\n{err}"
+    for sig in _INFRASTRUCTURE_SIGNATURES:
+        if sig in blob:
+            return sig
+    return None
 
 
 def assert_import_provenance(repo: Path) -> None:
