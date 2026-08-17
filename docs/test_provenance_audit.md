@@ -36,7 +36,8 @@ can.
 
 | | | |
 |---|---|---|
-| **Mutation kill rate** | **75.3%** | 5,432 / 7,213 decided mutants |
+| **Mutation kill rate, as audited** | **75.3%** | 5,432 / 7,213 decided mutants |
+| **After Tier 2 strengthening** | **82.6%** | 5,961 / 7,213 — measured, §10 |
 | Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
