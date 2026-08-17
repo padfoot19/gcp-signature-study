@@ -442,3 +442,56 @@ class TestFragilityDetection:
             "is_robust should be False under narrow signal injection; "
             f"consistency={res.decision_zone_consistency}"
         )
+
+
+#: §7.1 (``docs/pre_registration.md``): "Clean rejection | p < 0.005", "Marginal |
+#: 0.005 <= p < 0.05", "Indeterminate | 0.05 <= p < 0.20", "Clean null | p >= 0.20".
+#: Half-open upward, so a p sitting exactly on a boundary takes the upper zone.
+_SECTION_7_1_ZONES = [
+    (0.0, "clean_rejection"),
+    (0.0049, "clean_rejection"),
+    (0.005, "marginal"),
+    (0.03, "marginal"),
+    (0.0499, "marginal"),
+    (0.05, "indeterminate"),
+    (0.19, "indeterminate"),
+    (0.1999, "indeterminate"),
+    (0.20, "clean_null"),
+    (0.21, "clean_null"),
+    (1.0, "clean_null"),
+]
+
+
+class TestDecisionZoneBoundaries:
+    """Test D's private transcription of the §7.1 zone table, against §7.2's.
+
+    ``_decision_zone`` re-implements the §7.1 boundaries with inline literals while
+    ``supervised.combination.zone_of`` implements the same table from named
+    constants. Test D's whole verdict is "does the perturbed p land in the same
+    zone as the unperturbed one", so a boundary that has drifted between the two
+    transcriptions moves ``is_robust`` without moving anything else — and no test
+    called ``_decision_zone`` at all.
+
+    Asserting agreement with ``zone_of`` is stronger than re-listing the numbers:
+    it is a consistency identity between the two places the project reads §7.1,
+    and it survives a legitimate amendment to the boundaries provided both are
+    amended together.
+    """
+
+    @pytest.mark.parametrize(("p_value", "zone"), _SECTION_7_1_ZONES)
+    def test_literal_section_7_1_boundaries(self, p_value: float, zone: str) -> None:
+        from gcpsig.supervised.test_d import _decision_zone
+
+        assert _decision_zone(p_value) == zone
+
+    @pytest.mark.parametrize(("p_value", "zone"), _SECTION_7_1_ZONES)
+    def test_agrees_with_the_section_7_2_transcription(self, p_value: float, zone: str) -> None:
+        from gcpsig.supervised.combination import Zone, zone_of
+        from gcpsig.supervised.test_d import _decision_zone
+
+        # Test D classifies by p alone (see the DecisionZone note): the effect-size
+        # qualifiers are deferred to §9.2, so the comparison fixes them to the
+        # settings under which the two tables coincide.
+        combined = zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False)
+        assert combined is Zone(zone)
+        assert _decision_zone(p_value) == combined.value

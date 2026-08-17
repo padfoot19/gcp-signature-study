@@ -128,6 +128,21 @@ class TestTimeAugment:
         np.testing.assert_array_equal(out[:, 0], np.array([0.0, 0.5]))
         np.testing.assert_array_equal(out[:, 1:], x)
 
+    def test_2d_non_square_shape_and_columns(self) -> None:
+        """Rows and channels must be distinguishable — the square fixture above is not.
+
+        The output buffer is allocated as ``(n, arr.shape[1] + 1)``. With a 2x2
+        fixture ``arr.shape[0]`` and ``arr.shape[1]`` are the same number, so a
+        row/channel mix-up in that allocation is invisible. Three seconds of four
+        eggs separates them, and is also the shape the Phase-2 pipeline actually
+        feeds this function.
+        """
+        x = np.arange(12.0).reshape(3, 4)
+        out = time_augment(x, T=3.0)
+        assert out.shape == (3, 5)
+        np.testing.assert_array_equal(out[:, 0], np.array([0.0, 1.0 / 3.0, 2.0 / 3.0]))
+        np.testing.assert_array_equal(out[:, 1:], x)
+
     def test_time_in_unit_half_open(self) -> None:
         # τ ∈ [0, 1) when n == T.
         x = np.zeros(60)

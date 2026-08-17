@@ -31,6 +31,7 @@ Cover:
 from __future__ import annotations
 
 import ast
+import math
 from pathlib import Path
 from typing import Any
 
@@ -561,4 +562,218 @@ class TestFeaturesEntryEquivalence:
                 c_phi=1.0,
                 seed=1,
                 n_channels=4,
+            )
+
+
+# ---------------------------------------------------------------------------
+# Internals that the public result cannot constrain
+# ---------------------------------------------------------------------------
+
+
+class TestPhiLevelStacking:
+    """The ``c^n`` level weighting, asserted where it is computed.
+
+    ``_stack_level_signatures`` docstrings a contract it shares with
+    ``paths.signature.phi_scaled_signature`` — "the φ weight ``c^n`` is applied at
+    the level block (consistent with :func:`phi_scaled_signature`)" — and nothing
+    checked it. That claim is the one CLAUDE.md warns about by name: a duplicated
+    implementation of a pre-registered formula, free to drift from its twin. It
+    cannot be reached through ``run_test_c``'s result either, for the reason
+    recorded in ``docs/phase3_diagnostics.md``: the CV pipeline standardises every
+    column, which absorbs any per-level rescaling before it reaches an AUC.
+    So the weighting has to be asserted here or nowhere.
+    """
+
+    @staticmethod
+    def _paths() -> list[npt.NDArray[np.float64]]:
+        rng = np.random.default_rng(20260817)
+        return [rng.standard_normal((25, 3)).cumsum(axis=0) for _ in range(4)]
+
+    @pytest.mark.parametrize("c_phi", [1.0, 0.5, 2.0])
+    def test_level_blocks_are_the_raw_levels_times_c_to_the_n(self, c_phi: float) -> None:
+        """Independent oracle: recompute ``c^n · S^{(n)}`` from ``signature_levels``."""
+        from gcpsig.paths.signature import signature_levels
+        from gcpsig.supervised.test_c import _stack_level_signatures
+
+        depth = 4
+        paths = self._paths()
+        out = _stack_level_signatures(paths, depth=depth, c_phi=c_phi)
+        assert set(out) == set(range(1, depth + 1)), (
+            "levels are keyed 1..depth; a stray key would silently change what a "
+            "downstream per-level loop iterates over"
+        )
+        for n in range(1, depth + 1):
+            expected = np.vstack(
+                [signature_levels(p, depth)[n - 1][None, :] * c_phi**n for p in paths]
+            )
+            np.testing.assert_allclose(out[n], expected, rtol=0, atol=0)
+
+    @pytest.mark.parametrize("c_phi", [0.5, 2.0])
+    def test_levels_concatenate_to_the_phi_scaled_signature(self, c_phi: float) -> None:
+        """The consistency the docstring claims, between the two things Test C stacks."""
+        from gcpsig.supervised.test_c import _stack_level_signatures, _stack_phi_signatures
+
+        depth = 4
+        paths = self._paths()
+        flat = _stack_phi_signatures(paths, depth=depth, c_phi=c_phi)
+        levels = _stack_level_signatures(paths, depth=depth, c_phi=c_phi)
+        rejoined = np.hstack([levels[n] for n in range(1, depth + 1)])
+        np.testing.assert_allclose(rejoined, flat, rtol=0, atol=0)
+
+
+class TestSummaryCi:
+    """The per-fold Student-t CI — the interval the §6.3 decision rule reads.
+
+    ``chance_consistent`` is ``ci_lo <= 0.5 <= ci_hi``, so this helper *is* Test C's
+    verdict, and it had no direct test. Every existing assertion is either a
+    containment check (satisfied by a CI that is too wide) or a same-seed
+    comparison (satisfied by any CI at all), which leaves the dispersion estimate,
+    the degrees of freedom and the half-width unconstrained.
+
+    The oracle is the construction named in ``docs/phase3_diagnostics.md``
+    ("AUC CI construction: per-fold t-CI"), ``mean ± t(0.975, K − 1) · sd / √K``,
+    computed by hand here from a published t critical value rather than from scipy —
+    so the assertion does not re-derive the interval the same way the source does.
+    """
+
+    #: t(0.975, 4), the two-sided 95 % critical value at 4 degrees of freedom.
+    #: Standard table value (e.g. Abramowitz & Stegun 26.7); K = 5 outer folds.
+    T_CRIT_4_DF = 2.776445
+
+    def test_matches_the_hand_computed_t_interval(self) -> None:
+        from gcpsig.supervised.test_c import _summary_ci
+
+        # Chosen so mean = 0.6 exactly and the interval sits strictly inside (0, 1):
+        # neither clip is active, so a wrong half-width cannot hide behind max/min.
+        fold_aucs = np.array([0.6, 0.7, 0.5, 0.8, 0.4])
+        sd = math.sqrt(0.1 / 4.0)  # Σ(x−x̄)² = 0.10, ddof = 1 → /4
+        half_width = self.T_CRIT_4_DF * sd / math.sqrt(5.0)
+
+        mean, (lo, hi) = _summary_ci(fold_aucs)
+        assert mean == pytest.approx(0.6, abs=1e-12)
+        assert lo == pytest.approx(0.6 - half_width, abs=1e-6)
+        assert hi == pytest.approx(0.6 + half_width, abs=1e-6)
+        assert 0.0 < lo < hi < 1.0, "clipping must not be masking the half-width"
+
+    def test_dispersion_is_the_sample_sd_not_the_population_sd(self) -> None:
+        """``ddof = 1``: with K folds the estimate has K − 1 degrees of freedom.
+
+        A population SD would shrink every Test C interval by ``√((K−1)/K)`` — 11 %
+        at K = 5 — making ``chance_consistent`` read False more often than the
+        pre-registered construction says it should.
+        """
+        from gcpsig.supervised.test_c import _summary_ci
+
+        fold_aucs = np.array([0.6, 0.7, 0.5, 0.8, 0.4])
+        _, (lo, hi) = _summary_ci(fold_aucs)
+        population_half_width = self.T_CRIT_4_DF * math.sqrt(0.1 / 5.0) / math.sqrt(5.0)
+        assert (hi - lo) / 2.0 != pytest.approx(population_half_width, abs=1e-6)
+        assert (hi - lo) / 2.0 == pytest.approx(
+            self.T_CRIT_4_DF * math.sqrt(0.1 / 4.0) / math.sqrt(5.0), abs=1e-6
+        )
+
+    def test_degenerate_folds_return_a_point_interval(self) -> None:
+        from gcpsig.supervised.test_c import _summary_ci
+
+        mean, (lo, hi) = _summary_ci(np.array([0.75, 0.75, 0.75]))
+        assert (mean, lo, hi) == (0.75, 0.75, 0.75)
+
+    def test_a_single_fold_has_no_ci(self) -> None:
+        """K = 1 gives ``ddof = 1`` a zero denominator; it must raise, not emit NaN.
+
+        The guard is ``k < 2``; relaxed to ``k < 1`` the function returns a
+        ``(nan, nan)`` interval, and ``nan <= 0.5 <= nan`` is False — a silent
+        "not chance-consistent" verdict from one fold's worth of data.
+        """
+        from gcpsig.supervised.test_c import _summary_ci
+
+        with pytest.raises(ValueError, match="at least 2 folds"):
+            _summary_ci(np.array([0.7]))
+
+
+class TestFeaturesEntryValidation:
+    """The features entry's own guards, none of which its tests reached.
+
+    ``test_rejects_mismatched_dimension`` above passes two ``(8, 100)`` matrices —
+    equal to each other and both 2-D — so it is rejected by the *later*
+    ``feature dim … does not match n_channels`` check, never by the shape guard on
+    the line before. And the fold-count guard was only ever satisfied, never
+    located: nothing ran at ``min(n_event, n_baseline) == n_outer_folds``, and
+    nothing ran with unbalanced classes, so ``min`` and ``max`` were
+    interchangeable there.
+    """
+
+    #: Σ_{n=1}^{4} 2^n — the feature dim for n_channels = 2 at depth 4.
+    DIM = 30
+
+    def _features(self, n_rows: int, dim: int | None = None) -> npt.NDArray[np.float64]:
+        rng = np.random.default_rng(4242 + n_rows)
+        return rng.standard_normal((n_rows, self.DIM if dim is None else dim))
+
+    def test_unequal_feature_dimensions_rejected_by_the_shape_guard(self) -> None:
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        with pytest.raises(ValueError, match="equal feature dim"):
+            run_test_c_on_features(
+                self._features(8),
+                self._features(8, dim=20),
+                depth=4,
+                c_phi=1.0,
+                seed=1,
+                n_channels=2,
+                n_outer_folds=2,
+                n_inner_folds=2,
+            )
+
+    def test_non_2d_input_rejected_by_the_shape_guard(self) -> None:
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        with pytest.raises(ValueError, match="equal feature dim"):
+            run_test_c_on_features(
+                self._features(8),
+                self._features(8).reshape(8, self.DIM, 1),
+                depth=4,
+                c_phi=1.0,
+                seed=1,
+                n_channels=2,
+                n_outer_folds=2,
+                n_inner_folds=2,
+            )
+
+    def test_exactly_n_outer_folds_per_class_is_accepted(self) -> None:
+        """The smallest legal sample size. ``<`` must not be ``<=``."""
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        res = run_test_c_on_features(
+            self._features(5),
+            self._features(5),
+            depth=4,
+            c_phi=1.0,
+            seed=3,
+            n_channels=2,
+            n_outer_folds=5,
+            n_inner_folds=2,
+        )
+        assert res.n_events == 5
+        assert res.n_baselines == 5
+
+    def test_the_smaller_class_is_what_the_fold_guard_reads(self) -> None:
+        """Unbalanced classes: ``min``, not ``max``, decides whether K-fold can run.
+
+        With ``max`` the guard passes and StratifiedKFold fails later with its own
+        message, so the pre-registered explanation of *why* the run is impossible is
+        replaced by an sklearn internal.
+        """
+        from gcpsig.supervised.test_c import run_test_c_on_features
+
+        with pytest.raises(ValueError, match=r"min\(n_event, n_baseline\) = 3 < n_outer_folds = 5"):
+            run_test_c_on_features(
+                self._features(3),
+                self._features(12),
+                depth=4,
+                c_phi=1.0,
+                seed=3,
+                n_channels=2,
+                n_outer_folds=5,
+                n_inner_folds=2,
             )

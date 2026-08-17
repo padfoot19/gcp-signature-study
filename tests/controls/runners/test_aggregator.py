@@ -1093,3 +1093,51 @@ class TestPhase4EnrichmentControlMarker:
             "synthetic_stand_in" in x and PHASE4_ENRICHMENT_CONTROL_ID in x
             for x in _refusals(verdict)
         )
+
+
+class TestValuesEqualTypeMismatch:
+    """A config value of the wrong *type* must read as unequal, not crash the audit.
+
+    ``_values_equal`` is the comparator the whole config audit runs on, and every
+    case it is exercised through has matching types on both sides — a float against
+    a float, a list against a list. Its two ``isinstance(...) and isinstance(...)``
+    guards exist for the mixed case, and with ``and`` weakened to ``or`` the
+    mismatched half enters a branch that cannot handle it: ``float("linear")``
+    raises ValueError, ``len(5)`` raises TypeError. The aggregator would die inside
+    the audit instead of reporting the deviation — and a config audit that crashes
+    on a bad config is strictly worse than one that fails it, because the refusal
+    entry is the artefact a reader acts on.
+
+    A recorded value whose type has drifted is exactly the scenario the audit
+    exists for: JSON has no schema, so a runner writing ``"0.05"`` or a scalar
+    where a grid belongs is a live possibility.
+    """
+
+    @pytest.mark.parametrize(
+        ("actual", "expected"),
+        [
+            ("0.05", 0.05),  # float expected, string recorded
+            (None, 0.05),
+            ({"a": 1}, 0.05),
+            (5, [1.0, 2.0]),  # sequence expected, scalar recorded
+            ("1.0,2.0", (1.0, 2.0)),
+            (None, (1.0, 2.0)),
+            ([1.0, 2.0], 0.05),  # and the mirror image of each
+            (0.05, [1.0, 2.0]),
+        ],
+    )
+    def test_mismatched_types_are_unequal_and_do_not_raise(
+        self, actual: Any, expected: Any
+    ) -> None:
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        assert _values_equal(actual, expected) is False
+
+    def test_matching_types_still_compare_leniently(self) -> None:
+        """The guards must not have been widened into always-False either."""
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        assert _values_equal(0.05000000000000001, 0.05) is True
+        assert _values_equal([1.0, 2.0], (1.0, 2.0)) is True
+        assert _values_equal("linear", "linear") is True
+        assert _values_equal([1.0, 2.0, 3.0], (1.0, 2.0)) is False

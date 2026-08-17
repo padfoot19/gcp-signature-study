@@ -89,3 +89,40 @@ def test_the_gate_discriminates_two_sided() -> None:
     assert trigger.axis is Axis.EGG_IDENTITY
     assert trigger.name == f"egg-{CARRIER_EGG}", "must trigger on the CARRIER, not any subset"
     assert result.discriminates
+
+
+def test_the_tertile_axes_hold_a_third_of_the_windows_and_cannot_trigger() -> None:
+    """Axes 1 and 4 are diagnostic-only, and the ``// 3`` is what makes them so.
+
+    §6.8.6 requires all four axes to run, and the gate refuses a report missing one —
+    but the network-composition and instrumental axes are included as *context*:
+    ``run_gate_on_archive`` builds them as tertiles precisely so their event-window
+    share (~33 %) sits above the 10 % admissibility cap and above both robustness
+    reads, making them structurally unable to trigger the O6/O7 verdict.
+
+    Nothing asserted that. The share is a computed quantity written into every
+    ``SubsetResult`` the report carries, and a divisor change moves it silently: at
+    ``// 10`` the share becomes 0.1, admissible, and a diagnostic axis could decide
+    the gate. So this pins the share itself and the inadmissibility it buys, at all
+    three of the caps §6.8.6 reports.
+    """
+    from gcpsig.controls.genuineness import ADMISSIBLE_SHARE, ROBUSTNESS_SHARES
+    from gcpsig.controls.genuineness_control import run_gate_on_archive
+
+    n_windows = 12
+    archive = build_injected_archive(
+        concentrated=False, n_windows=n_windows, n_seconds=30, n_eggs=6
+    )
+    report = run_gate_on_archive(archive, es_floor=0.5 * effect_size(archive))
+
+    tertiles = [s for s in report.subsets if s.name.endswith("-tertile-1")]
+    assert {s.axis for s in tertiles} == {Axis.NETWORK_COMPOSITION, Axis.INSTRUMENTAL}
+    assert len(tertiles) == 2
+    for subset in tertiles:
+        assert subset.event_window_share == pytest.approx((n_windows // 3) / n_windows)
+        assert subset.event_window_share == pytest.approx(1.0 / 3.0, abs=0.02)
+        for cap in (ADMISSIBLE_SHARE, *ROBUSTNESS_SHARES):
+            assert not subset.is_admissible(share_cap=cap), (
+                f"{subset.name} is admissible at cap {cap}: a diagnostic-only axis "
+                "could trigger the §6.8.6 gate"
+            )

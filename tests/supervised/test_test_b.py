@@ -28,14 +28,22 @@ import numpy.typing as npt
 import pytest
 from scipy import stats
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     MarginalBiasGenerator,
     TemporalCorrelationGenerator,
 )
-from gcpsig.supervised import TestBResult, run_test_a, run_test_b
+from gcpsig.paths.signature import truncated_signature
+from gcpsig.supervised import TestBResult, run_test_a, run_test_b, run_test_b_on_features
+from gcpsig.supervised.test_b import _resolve_rng
 
 from .conftest import SUB_FLOOR_TEST, make_paths_from_generator
+
+
+def _raw_features(paths: list[npt.NDArray[np.float64]], *, depth: int) -> npt.NDArray[np.float64]:
+    """Stack raw (c = 1) whole-window signatures — the features entry's input."""
+    return np.vstack([truncated_signature(p, depth)[None, :] for p in paths])
 
 
 def _null_pair(
@@ -129,6 +137,127 @@ class TestApi:
                 exploratory_reason=SUB_FLOOR_TEST,
                 seed=0,
             )
+
+
+class TestPermutationCountFloor:
+    """``B >= 1`` located from both sides, on both entry points.
+
+    ``require_prereg_permutations`` runs first and enforces the pre-registered
+    ``B >= 10,000`` — so the ``B < 1`` guard behind it is reachable only on a
+    declared sub-floor run, and it is the *only* thing standing between an
+    exploratory call and ``B = 0``, whose p-value is ``(1 + 0) / (0 + 1) = 1``
+    for every level: a permutation test with no permutations, reported as if it
+    had run. No test passed ``B = 0`` or ``B = 1``, so the guard could have moved
+    to ``B < 0`` (accepting zero) or ``B < 2`` (rejecting the smallest legal
+    value) unnoticed. CLAUDE.md's do-not list names B specifically.
+    """
+
+    @pytest.mark.parametrize("entry", ["paths", "features"])
+    def test_zero_permutations_rejected(self, entry: str) -> None:
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=30, n_eggs=3, seed_offset=41)
+        with pytest.raises(ValueError, match="B must be ≥ 1"):
+            if entry == "paths":
+                run_test_b(
+                    ev,
+                    ba,
+                    depth=4,
+                    T_seconds=60,
+                    c_phi=1.0,
+                    B=0,
+                    exploratory_reason=SUB_FLOOR_TEST,
+                    seed=0,
+                )
+            else:
+                run_test_b_on_features(
+                    _raw_features(ev, depth=4),
+                    _raw_features(ba, depth=4),
+                    depth=4,
+                    T_seconds=60,
+                    c_phi=1.0,
+                    B=0,
+                    exploratory_reason=SUB_FLOOR_TEST,
+                    seed=0,
+                )
+
+    @pytest.mark.parametrize("entry", ["paths", "features"])
+    def test_one_permutation_accepted(self, entry: str) -> None:
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=30, n_eggs=3, seed_offset=42)
+        if entry == "paths":
+            res = run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=1.0,
+                B=1,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
+        else:
+            res = run_test_b_on_features(
+                _raw_features(ev, depth=4),
+                _raw_features(ba, depth=4),
+                depth=4,
+                T_seconds=60,
+                c_phi=1.0,
+                B=1,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
+        assert res.B == 1
+        assert res.permutation_distribution_max.shape == (1,)
+        # The p-value lattice at B = 1 has exactly two points, 1/2 and 2/2.
+        assert set(res.level_p_values.values()) <= {0.5, 1.0}
+
+
+class TestResolveRngPolicy:
+    """The default-seed policy, which nothing asserted.
+
+    ``_resolve_rng`` is a deliberate duplicate of ``mmd.permutation._resolve_rng``
+    (Test B owns its own permutation loop), and its whole content is the branch on
+    ``seed is None``. Inverting that branch makes an explicit seed silently ignored
+    *and* makes the ``seed=None`` default non-deterministic — the exact opposite of
+    both documented behaviours, and a direct breach of CLAUDE.md's single-seed rule.
+    Every existing test passes an explicit seed and compares a run against itself,
+    which cannot tell the two branches apart.
+    """
+
+    @staticmethod
+    def _draws(rng: np.random.Generator) -> npt.NDArray[np.float64]:
+        return rng.random(8)
+
+    def test_explicit_seed_is_honoured_and_sizes_do_not_enter(self) -> None:
+        # If the explicit branch were bypassed, (n, m) would key the stream and
+        # these two would differ; if it were taken with the sizes folded in, the
+        # first pair would differ too.
+        np.testing.assert_array_equal(
+            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(7, 40, 40))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(7, 5, 11)), self._draws(_resolve_rng(8, 5, 11))
+        )
+
+    def test_default_seed_is_deterministic_and_keyed_on_the_sample_sizes(self) -> None:
+        np.testing.assert_array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 11))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 5, 12))
+        )
+        assert not np.array_equal(
+            self._draws(_resolve_rng(None, 5, 11)), self._draws(_resolve_rng(None, 6, 11))
+        )
+
+    def test_the_default_stream_is_not_an_explicit_seed_stream(self) -> None:
+        """``seed=None`` derives from ``RNG_SEED``; it is not ``default_rng(None)``.
+
+        Two independent ``default_rng(None)`` generators agree with probability ~0,
+        so this assertion is what separates "deterministic default" from "fresh
+        entropy every call" — the failure mode that would make a permutation test
+        unreproducible while every same-seed test still passed.
+        """
+        expected = np.random.default_rng(np.random.SeedSequence(entropy=[RNG_SEED, 5, 11]))
+        np.testing.assert_array_equal(self._draws(_resolve_rng(None, 5, 11)), self._draws(expected))
 
 
 class TestReproducibility:

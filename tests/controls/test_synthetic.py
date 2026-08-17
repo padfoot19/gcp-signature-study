@@ -171,6 +171,25 @@ class TestMarginalBiasGenerator:
         with pytest.raises(ValueError, match=r"\[-0\.5, 0\.5\]"):
             MarginalBiasGenerator(p_offset=-0.6)
 
+    def test_the_offset_bound_sits_at_exactly_plus_minus_one_half(self) -> None:
+        """Locate ±0.5, rather than merely rejecting something well past it.
+
+        ``±0.6`` is rejected by any bound between 0.5 and 0.6, so the case above
+        does not pin where the interval ends. The value is not arbitrary: the
+        Bernoulli rate is ``0.5 + p_offset``, so ±0.5 is exactly where the rate
+        leaves ``[0, 1]``. Past it ``rng.binomial`` raises its own error, and a
+        control substrate that fails inside numpy instead of at construction gives
+        a much worse diagnostic.
+        """
+        with pytest.raises(ValueError, match=r"\[-0\.5, 0\.5\]"):
+            MarginalBiasGenerator(p_offset=0.51)
+        with pytest.raises(ValueError, match=r"\[-0\.5, 0\.5\]"):
+            MarginalBiasGenerator(p_offset=-0.51)
+        # The endpoints themselves are legal: rate 1.0 and rate 0.0 are degenerate
+        # but well-defined, and the guard is inclusive.
+        assert (MarginalBiasGenerator(p_offset=0.5).generate(4, 2, seed=1) == 200.0).all()
+        assert (MarginalBiasGenerator(p_offset=-0.5).generate(4, 2, seed=1) == 0.0).all()
+
 
 # ---------------------------------------------------------------------------
 # TemporalCorrelationGenerator
@@ -209,6 +228,29 @@ class TestTemporalCorrelationGenerator:
             for j in range(i + 1, 4):
                 r = np.corrcoef(x[:, i], x[:, j])[0, 1]
                 assert abs(r) < 0.05, f"egg pair ({i},{j}) corr {r:.4f}"
+
+    @pytest.mark.parametrize("rho", [0.0, 0.5, 0.9])
+    def test_the_initial_value_is_drawn_from_the_stationary_marginal(self, rho: float) -> None:
+        """``Y₀ ~ N(0, 50)``, so the variance is already 50 at ``t = 0``.
+
+        The AR(1) is stationary only if the initial draw uses the stationary
+        *standard deviation* ``√50``; passing the variance instead gives ``Y₀`` a
+        variance of 2500 and the substrate is no longer the null-marginal process
+        §6.8.4 case (ii) requires. Every other test here averages over 20,000-50,000
+        seconds, where one bad row moves the pooled variance by ~0.05 against a
+        tolerance of 2.0 — structurally invisible.
+
+        Reading it needs replication *across* realisations rather than along time,
+        so this samples 40,000 independent eggs and compares row 0 with rows 1-2.
+        Monte-Carlo SE on each row variance is ``50·√(2/40000) ≈ 0.35``.
+        """
+        x = TemporalCorrelationGenerator(rho=rho).generate(3, 40_000, seed=11).astype(np.float64)
+        for t in range(3):
+            row_var = float(x[t].var())
+            assert abs(row_var - TRIAL_THEORETICAL_VARIANCE) < 2.0, (
+                f"row {t} variance {row_var:.2f} is not the stationary {TRIAL_THEORETICAL_VARIANCE}"
+            )
+            assert abs(float(x[t].mean()) - TRIAL_THEORETICAL_MEAN) < 0.5
 
     def test_rho_out_of_range_rejected(self) -> None:
         with pytest.raises(ValueError, match="rho"):
@@ -491,6 +533,36 @@ class TestSharedVolatilityGenerator:
         )
         assert abs(x.mean() - TRIAL_THEORETICAL_MEAN) < 0.2
         assert abs(x.var(axis=0).mean() - TRIAL_THEORETICAL_VARIANCE) < 1.5
+
+    @pytest.mark.parametrize("omega", [0.6, 1.2])
+    def test_the_log_normal_centring_holds_the_marginal_variance_at_the_null(
+        self, omega: float
+    ) -> None:
+        """``σ(t)² = exp(η − ω²/2)`` so ``E[σ²] = 1`` — the whole point of generator (iv).
+
+        The §6.8 (iv) substrate must inject *nonlinear* coupling with **null
+        marginals**; if the centring is wrong the marginal variance drifts off 50
+        and the control stops separating (iv) from (iii), the variance-inflation
+        generator, which is exactly the Outcome-1-vs-6 discrimination §6.8 asks
+        Phase 5 to demonstrate.
+
+        The existing moment test runs at ``ω = 0.6`` with a ±1.5 tolerance, and a
+        10 % slip in either exponent moves the variance by only 1.0 / 0.9 there —
+        inside the tolerance. The defect scales as ``exp(κ·ω²)`` while the
+        Monte-Carlo SE grows far more slowly, so the second dispersion is what
+        separates a mis-centred σ from noise: at ``ω = 1.2`` the same slips give
+        54.1 and 46.5 against an SE of ≈ 0.4.
+        """
+        x = (
+            SharedVolatilityGenerator(sigma_log_sd=omega)
+            .generate(200_000, 6, seed=7)
+            .astype(np.float64)
+        )
+        observed = float(x.var(axis=0).mean())
+        assert abs(observed - TRIAL_THEORETICAL_VARIANCE) < 1.5, (
+            f"omega={omega}: marginal variance {observed:.3f} is off the null "
+            f"{TRIAL_THEORETICAL_VARIANCE}; E[sigma^2] is not 1"
+        )
 
     def test_zero_dispersion_has_no_coupling(self) -> None:
         x = (

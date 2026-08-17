@@ -559,3 +559,22 @@ class TestWordIndex:
             word_index((1, 1, 1, 1, 1), d=2, depth=4)
         with pytest.raises(ValueError, match=r"1\.\.2"):
             word_index((3,), d=2, depth=4)
+
+    def test_channel_index_below_one_is_rejected(self) -> None:
+        """The lower half of the ``1..d`` contract, which the case above cannot see.
+
+        ``word_index((3,), d=2, …)`` exercises only ``i > d``; the guard is
+        ``i < 1 or i > d``, and weakening the first half to ``i < 0`` leaves every
+        existing case still rejected. Words are 1-indexed channels, so ``0`` is
+        exactly the slip a 0-indexed caller makes — and unguarded it does not raise,
+        it returns ``(0 - 1) · d^0 = -1``, silently addressing the wrong end of the
+        flat signature array.
+        """
+        with pytest.raises(ValueError, match=r"1\.\.2"):
+            word_index((0,), d=2, depth=4)
+        with pytest.raises(ValueError, match=r"1\.\.2"):
+            word_index((1, 0), d=2, depth=4)
+        with pytest.raises(ValueError, match=r"1\.\.3"):
+            word_index((-1,), d=3, depth=4)
+        # ...and the smallest legal channel index still resolves.
+        assert word_index((1,), d=2, depth=4) == 0

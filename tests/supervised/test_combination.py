@@ -43,6 +43,52 @@ TABLE: dict[tuple[Zone, Corroboration, bool], tuple[Verdict, int]] = {
 }
 
 
+def test_zone_boundary_constants_carry_the_literal_section_7_1_values() -> None:
+    """Pin the three boundaries as literals, not as whichever value the module holds.
+
+    Every boundary assertion below references ``P_CLEAN`` / ``P_MARGINAL`` /
+    ``P_INDETERMINATE`` symbolically, so rescaling all three moves the test with
+    the code and the suite stays green — the only literal p-values used (0.001,
+    0.03, 0.1, 0.9) sit far enough inside each band to survive a 10 % shift. These
+    are pre-registered decision thresholds; §7.1 states them as numbers, and
+    changing one is an amendment, not a refactor.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.1 zone table: "Clean rejection | p < 0.005",
+      "Marginal | 0.005 <= p < 0.05", "Indeterminate | 0.05 <= p < 0.20",
+      "Clean null | p >= 0.20".
+    """
+    assert P_CLEAN == 0.005
+    assert P_MARGINAL == 0.05
+    assert P_INDETERMINATE == 0.20
+
+
+@pytest.mark.parametrize(
+    ("p_value", "expected"),
+    [
+        # Straddling each §7.1 boundary from both sides, at literals close enough
+        # that a boundary which had moved by 10 % would land on the wrong zone.
+        (0.0049, Zone.CLEAN_REJECTION),
+        (0.005, Zone.MARGINAL),
+        (0.0051, Zone.MARGINAL),
+        (0.0499, Zone.MARGINAL),
+        (0.05, Zone.INDETERMINATE),
+        (0.0501, Zone.INDETERMINATE),
+        (0.1999, Zone.INDETERMINATE),
+        (0.20, Zone.CLEAN_NULL),
+        (0.2001, Zone.CLEAN_NULL),
+    ],
+)
+def test_zone_boundaries_are_half_open_upward_at_the_literal_values(
+    p_value: float, expected: Zone
+) -> None:
+    """A p exactly on a boundary takes the *upper* zone (§7.1's half-open intervals)."""
+    assert (
+        zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False) is expected
+    )
+
+
 def test_zone_boundaries_match_section_7_1() -> None:
     hi, lo = True, False
     assert (

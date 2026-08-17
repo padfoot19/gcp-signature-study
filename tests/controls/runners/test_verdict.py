@@ -190,6 +190,73 @@ class TestGitCommitResolution:
         loaded = json.loads(path.read_text())
         assert loaded["git_commit"] == GIT_COMMIT_UNAVAILABLE
 
+    def test_repo_root_is_what_the_resolution_is_rooted_at(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``repo_root`` must be used when given; ``path.parent`` only as the fallback.
+
+        The case above passes ``repo_root=tmp_path`` and writes into ``tmp_path`` —
+        the two candidate roots are the *same directory*, so it cannot tell whether
+        ``repo_root`` was honoured or silently ignored. That matters: ``repo_root``
+        exists so a runner writing its verdict outside the tree still records the
+        tree's commit, and inverting the branch would stamp every such artefact
+        ``unavailable`` while this suite stayed green. Provenance is the verdict
+        file's entire job (``docs/freeze_provenance.md``).
+
+        The resolver is stubbed rather than driven by a real repository because the
+        argument routing is the claim under test, and because a git-dependent
+        assertion is not reproducible in a checkout without ``.git``.
+        """
+        from gcpsig.controls.runners import _verdict
+
+        seen: list[Path] = []
+
+        def _record(root: Path) -> str:
+            seen.append(root)
+            return "resolved-sha"
+
+        monkeypatch.setattr(_verdict, "_resolve_git_commit", _record)
+
+        declared_root = tmp_path / "repo"
+        declared_root.mkdir()
+        elsewhere = tmp_path / "artefacts"
+        elsewhere.mkdir()
+        path = elsewhere / "v.json"
+
+        write_verdict(
+            _toy_result(),
+            path,
+            control_id="§9.3",
+            timestamp=_fixed_timestamp(),
+            repo_root=declared_root,
+        )
+        assert seen == [declared_root], f"resolution was rooted at {seen}, not {declared_root}"
+        assert json.loads(path.read_text())["git_commit"] == "resolved-sha"
+
+    def test_the_verdict_directory_is_the_fallback_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With no ``repo_root``, resolution falls back to the verdict file's directory."""
+        from gcpsig.controls.runners import _verdict
+
+        seen: list[Path] = []
+
+        def _record(root: Path) -> str:
+            seen.append(root)
+            return "resolved-sha"
+
+        monkeypatch.setattr(_verdict, "_resolve_git_commit", _record)
+
+        elsewhere = tmp_path / "artefacts"
+        elsewhere.mkdir()
+        write_verdict(
+            _toy_result(),
+            elsewhere / "v.json",
+            control_id="§9.3",
+            timestamp=_fixed_timestamp(),
+        )
+        assert seen == [elsewhere]
+
 
 # ---------------------------------------------------------------------------
 # Input validation

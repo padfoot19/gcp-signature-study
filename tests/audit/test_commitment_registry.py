@@ -168,6 +168,107 @@ def test_malformed_registry_fails_loudly(tmp_path: Path) -> None:
         load_registry(registry)
 
 
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"coverage": {"audited_sources": ["x"]}},  # a mapping, but no 'commitments' key
+        ["not", "a", "mapping"],
+        "a bare string",
+        None,
+    ],
+    ids=["mapping-without-key", "list", "string", "empty"],
+)
+def test_a_document_without_a_commitments_key_fails_loudly(
+    tmp_path: Path, document: object
+) -> None:
+    """The other half of the malformed-registry guard, which had no case.
+
+    ``test_malformed_registry_fails_loudly`` supplies ``{"commitments": []}`` — a
+    dict *with* the key — so it is caught by the second check, never the first.
+    The first check is ``not isinstance(document, dict) or "commitments" not in
+    document``; weakened to ``and``, a mapping missing the key sails past it and
+    dies on ``document["commitments"]`` with a ``KeyError`` instead of the
+    ValueError the docstring promises. That matters because the caller
+    (``check_registry``) is a CI gate: a structured failure is a failed gate, and
+    an unexpected KeyError is a broken one.
+    """
+    registry = tmp_path / "reg.yaml"
+    registry.write_text(yaml.safe_dump(document))
+    with pytest.raises(ValueError, match="expected a mapping with a 'commitments' key"):
+        load_registry(registry)
+
+
+def _one_entry_registry(tmp_path: Path, *, entry_id: str, wired: list[str]) -> Path:
+    """A one-entry `study: 1` `implemented` registry wired into the given repo paths."""
+    registry = tmp_path / f"{entry_id}.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {"audited_sources": ["x"], "not_audited": ["y"]},
+                "commitments": [
+                    {
+                        "id": entry_id,
+                        "study": 1,
+                        "source": "test",
+                        "statement": "s",
+                        "status": "implemented",
+                        "symbols": ["gcpsig.audit.commitments.check_registry"],
+                        "exercised_by": ["tests/audit/test_commitment_registry.py"],
+                        "wired_into": wired,
+                    }
+                ],
+            }
+        )
+    )
+    return registry
+
+
+def test_the_wiring_check_is_not_satisfied_by_any_dotted_text(tmp_path: Path) -> None:
+    """``wired_into`` must look for the symbol's *leaf name*, not for the dot.
+
+    ``_references_any`` splits each dotted symbol with ``rpartition(".")`` and
+    searches for element ``[2]`` — the leaf. Element ``[1]`` is the separator, so a
+    one-character slip turns the search into ``"." in text``, which is true of
+    essentially every Python file: the composition check would pass unconditionally
+    and the registry's central claim ("this commitment is actually wired into
+    production code") would stop being checked at all.
+
+    Two things kept that invisible. ``test_implemented_requires_a_real_composition``
+    points ``wired_into`` at a path under ``tmp_path``, but ``wired_into`` is
+    resolved against the **repo root** — so that entry is rejected as
+    ``wired_into file missing`` and ``_references_any`` is never called; its
+    assertion (``"wired_into" in violation``) matches the missing-file message just
+    as happily. And its stand-in module is the single line ``# mentions nothing``,
+    which contains no dot, so even reached the slipped predicate would be False
+    there — for the wrong reason.
+
+    This entry names a **real repository file** that genuinely does not mention
+    ``check_registry`` and is full of dots.
+    """
+    registry = _one_entry_registry(
+        tmp_path, entry_id="claims-wiring-it-lacks", wired=["src/gcpsig/config.py"]
+    )
+    report = check_registry(registry)
+    assert not report.ok
+    assert any("references none of its symbols" in v for v in report.violations), (
+        f"the composition claim is false but the gate accepted it: {report.violations}"
+    )
+
+
+def test_the_wiring_check_passes_when_the_leaf_name_is_present(tmp_path: Path) -> None:
+    """The positive half: a module that does mention the leaf is accepted.
+
+    Without this, the check above would also be satisfied by a predicate that
+    returned False unconditionally — which disables the gate in the other
+    direction, by making every composition claim a violation.
+    """
+    registry = _one_entry_registry(
+        tmp_path, entry_id="genuinely-wired", wired=["src/gcpsig/audit/commitments.py"]
+    )
+    report = check_registry(registry)
+    assert report.ok, f"a true composition claim was rejected: {report.violations}"
+
+
 def _study_scope_registry(tmp_path: Path, wired: list[str]) -> Path:
     """A one-entry `study: 1` registry wired into the given real repo paths."""
     registry = tmp_path / "reg.yaml"

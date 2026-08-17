@@ -175,6 +175,24 @@ class TestActiveEggPolicy:
         assert np.isnan(window.trial_sums[:30, col2]).all()
         assert np.isfinite(window.trial_sums[30:, col2]).all()
 
+    def test_window_with_no_rows_at_all_has_zero_egg_columns(self, null_archive_dir: Path) -> None:
+        """The no-rows branch: ``egg_ids`` and the array width must agree.
+
+        The archive covers 2020-01-01 only, so a mid-year window finds the year file
+        (no ``FileNotFoundError``) but no rows, and ``build_window`` takes the
+        ``df.empty`` shortcut. Nothing exercised that branch, so the column count it
+        allocates was unconstrained — and a width other than ``len(egg_ids)`` would
+        put every downstream consumer (``network_average``, ``valid_mask``
+        normalisation) on an array whose columns do not correspond to eggs.
+        """
+        t_start = datetime(2020, 6, 15, 12, 0, 0, tzinfo=timezone.utc)
+        window = build_window(null_archive_dir, t_start, 60)
+        assert window.egg_ids == ()
+        assert window.trial_sums.shape == (60, len(window.egg_ids))
+        assert window.valid_mask.shape == (60, len(window.egg_ids))
+        assert window.trial_sums.shape == (60, 0)
+        assert window.valid_mask.shape == (60, 0)
+
 
 # ---------------------------------------------------------------------------
 # Cross-day window
@@ -450,6 +468,21 @@ class TestWithDurationScale:
         # 2 * 0.1 = 0.2 → rounds to 0 → must reject.
         with pytest.raises(ValueError, match="non-positive"):
             w0.with_duration_scale(0.1)
+
+    def test_accepts_scale_that_rounds_to_one_second(self, null_archive_dir: Path) -> None:
+        """One second is the smallest legal scaled duration and must be accepted.
+
+        The rejection case above rounds to 0, which a guard reading ``<= 1`` would
+        also reject — so it locates the bound only from one side. ``build_window``
+        itself accepts ``duration_seconds = 1`` (its own guard is ``<= 0``), so the
+        two must agree on where "non-positive" starts.
+        """
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(null_archive_dir, t_start, 2)
+        w_scaled = w0.with_duration_scale(0.5)
+        assert w_scaled.duration_seconds == 1
+        assert w_scaled.trial_sums.shape == (1, len(w_scaled.egg_ids))
+        np.testing.assert_array_equal(w_scaled.trial_sums, w0.trial_sums[:1])
 
     def test_rejects_when_parquet_dir_is_none(self) -> None:
         w = Window(
