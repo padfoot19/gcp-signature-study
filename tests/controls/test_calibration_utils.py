@@ -58,6 +58,21 @@ class TestKSUniformityTest:
         with pytest.raises(ValueError, match=r"\[0, 1\]"):
             ks_uniformity_test([0.1, 0.5, 1.5])
 
+    def test_the_range_is_closed_at_both_ends(self) -> None:
+        """``[0, 1]`` means inclusive, and only the far side of it was tested.
+
+        1.5 is rejected by any plausible bound, so the guard could tighten to an open
+        interval and nothing would fail — yet a permutation p-value of exactly 1.0 is
+        the ordinary outcome when no draw exceeds the observed statistic, and it would
+        then be refused as out of range. The rejected side needs values that sit just
+        outside, not far outside.
+        """
+        ok = ks_uniformity_test([0.0, 0.25, 0.5, 0.75, 1.0])
+        assert math.isfinite(ok.statistic)
+        for bad in ([0.1, 0.5, -1e-12], [0.1, 0.5, 1.0 + 1e-12]):
+            with pytest.raises(ValueError, match=r"\[0, 1\]"):
+                ks_uniformity_test(bad)
+
     def test_non_finite_rejected(self) -> None:
         with pytest.raises(ValueError, match="non-finite"):
             ks_uniformity_test([0.1, float("nan"), 0.3])
@@ -112,6 +127,38 @@ class TestPowerCurve:
         with pytest.raises(KeyError):
             result.power_at(0.3)
 
+    def test_the_lookup_tolerance_is_inclusive(self) -> None:
+        """``abs(d - delta) <= atol`` — exact hits and misses never reach the boundary.
+
+        Every existing lookup passes a grid value verbatim, so the comparison could
+        become strict without failing. The tolerance exists because callers hold
+        floats that have been through arithmetic; a match at exactly ``atol`` is the
+        case it is there to serve.
+        """
+        result = PowerCurveResult(
+            deltas=(0.0, 0.1, 0.5), powers=(0.04, 0.50, 0.90), n_simulations=100, alpha=0.05
+        )
+        assert result.power_at(0.1 + 1e-9, atol=1e-9) == 0.50
+        with pytest.raises(KeyError, match="not in evaluated grid"):
+            result.power_at(0.1 + 2e-9, atol=1e-9)
+
+    def test_monotonicity_is_inclusive_at_the_tolerance(self) -> None:
+        """``nxt < prev - tolerance`` — a dip of exactly ``tolerance`` is forgiven.
+
+        The existing case uses a "huge dip" and a generous tolerance, so the rule
+        holds under any perturbation of the comparison. §6.8.3's acceptance rule turns
+        on this exact bound, and the default 0.05 is calibrated as two standard errors
+        at n = 400 — which only means anything if the bound is where it says it is.
+        """
+        at_bound = PowerCurveResult(
+            deltas=(0.0, 0.1), powers=(0.50, 0.45), n_simulations=400, alpha=0.05
+        )
+        assert at_bound.is_monotonic_increasing(tolerance=0.05)
+        just_past = PowerCurveResult(
+            deltas=(0.0, 0.1), powers=(0.50, 0.45 - 1e-9), n_simulations=400, alpha=0.05
+        )
+        assert not just_past.is_monotonic_increasing(tolerance=0.05)
+
     def test_reproducibility_same_seed(self) -> None:
         def reject_with_prob_delta(delta: float, rng: np.random.Generator) -> bool:
             return bool(rng.random() < delta)
@@ -153,6 +200,34 @@ class TestPowerCurve:
     def test_non_positive_n_simulations_rejected(self) -> None:
         with pytest.raises(ValueError, match="n_simulations"):
             power_curve(lambda d, rng: True, [0.5], n_simulations=0)
+
+    def test_one_simulation_is_legal_and_the_count_starts_at_zero(self) -> None:
+        """Two things the existing cases cannot see, on the same call.
+
+        The size guard was only ever tripped, never satisfied at its boundary, so
+        ``n_simulations <= 0`` could tighten to ``<= 1`` and refuse a legal
+        single-simulation curve.
+
+        And the rejection counter's initial value was free. Every power assertion in
+        this file is a range or a comparison — "recovers a known rejection
+        probability" to within Monte-Carlo error, monotonicity, reproducibility — and
+        all of them tolerate a count that starts at 1 instead of 0. A deterministic
+        test function makes the power exact, so the accumulator has nowhere to hide.
+        """
+        always = power_curve(lambda d, rng: True, [0.5], n_simulations=1, seed=0)
+        assert always.powers == (1.0,)
+        never = power_curve(lambda d, rng: False, [0.5], n_simulations=1, seed=0)
+        assert never.powers == (0.0,), "an accumulator starting anywhere but 0 shows here"
+        # A half-rejecting function pins the divisor as well as the origin.
+        calls = {"n": 0}
+
+        def alternate(_d: float, _rng: object) -> bool:
+            calls["n"] += 1
+            return calls["n"] % 2 == 0
+
+        half = power_curve(alternate, [0.5], n_simulations=4, seed=0)
+        assert half.powers == (0.5,)
+        assert half.n_simulations == 4
 
 
 # ---------------------------------------------------------------------------

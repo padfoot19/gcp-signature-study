@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import pytest
 
@@ -65,3 +66,43 @@ class TestBracketGrid:
     def test_rejects_tiny_grid(self) -> None:
         with pytest.raises(ValueError):
             bracket_grid(n_eggs=30, T_w_seconds=900.0, n_log_points=1)
+
+    def test_two_log_points_is_the_smallest_legal_grid(self) -> None:
+        """Only the rejected side of ``n_log_points >= 2`` was covered.
+
+        Two log points is exactly the bracket endpoints, which is a degenerate but
+        well-defined §9.2 grid; tightening the guard to ``< 3`` would refuse it and
+        nothing failed.
+        """
+        grid = bracket_grid(n_eggs=30, T_w_seconds=900.0, n_log_points=2)
+        rho_w = rho_window_equivalent(30, 900.0)
+        assert len(grid) == 4  # both endpoints + both anchors, no collisions
+        assert grid[0] == pytest.approx(GCP_ANCHOR_XI0 / 3.0, rel=1e-12)
+        assert grid[-1] == pytest.approx(3.0 * rho_w, rel=1e-12)
+
+    def test_the_grid_stays_strictly_increasing_across_geometries(self) -> None:
+        """The property the dedup pass exists to guarantee, asserted where it holds.
+
+        The near-duplicate filter at `anchor.py:116` carries eight surviving mutants
+        and **none of them is killable**: the branch never fires. Searched
+        exhaustively over ``n_log_points`` 2..59 at the headline geometry and 2..39
+        across ``n_eggs`` in {10, 30, 50, 100} x ``T_w`` in {60, 300, 900, 3600} —
+        roughly 600 combinations, zero collisions. The anchors ξ₀ and ρ_w simply do
+        not land within 1e-9 relative of a geomspace point, so the filter is
+        defensive rather than live.
+
+        That is an empirical finding, not a proof: an exact coincidence needs the log
+        spacing to divide the anchor offset exactly, which is not impossible, only
+        absent everywhere it was looked for. So instead of contorting a test around a
+        dead branch, this asserts the invariant the branch is there to protect — the
+        grid comes back strictly increasing — which stays true whether or not a future
+        geometry makes the filter fire.
+        """
+        for n_eggs in (10, 30, 65, 100):
+            for t_w in (60.0, 300.0, 900.0, 3600.0):
+                for n_log in (2, 5, 9, 17):
+                    grid = bracket_grid(n_eggs=n_eggs, T_w_seconds=t_w, n_log_points=n_log)
+                    assert all(b > a for a, b in pairwise(grid)), (
+                        f"grid not strictly increasing at N={n_eggs}, T_w={t_w}, n={n_log}"
+                    )
+                    assert len(grid) == n_log + 2, "a collision here would need the dedup pass"
