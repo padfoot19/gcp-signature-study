@@ -12,9 +12,11 @@ from gcpsig.alternatives.day_of_week import (
     EXPLORATORY,
     DayOfWeekResult,
     StratumEffect,
+    _bootstrap_ci,
     run_day_of_week_analysis,
 )
 from gcpsig.controls.synthetic import BinomialNullGenerator
+from gcpsig.mmd import linear_mmd_squared
 from gcpsig.paths.window import Window
 
 # 2000-01-03 is a Monday; offsets 0..6 walk Mon..Sun.
@@ -90,6 +92,135 @@ class TestStructure:
                 _baselines(8),
                 scheme="fortnightly",  # type: ignore[arg-type]
             )
+
+
+class TestStratification:
+    """Which events land in which stratum — the thing this analysis *is*."""
+
+    def test_the_weekend_is_saturday_and_sunday(self) -> None:
+        # One event per weekday, so the split is countable: Mon–Fri are the five
+        # weekday events and Sat–Sun the two weekend ones (`_weekday_index` is
+        # datetime.weekday(), Monday = 0 … Sunday = 6, so the boundary is `>= 5`).
+        # Nothing previously asserted a stratum's membership at all — only names,
+        # ordering and "not None" — so Friday could be filed as a weekend day, or
+        # Saturday as a weekday, with the whole suite still green. For a
+        # stratification whose one job is to show whether the effect tracks the
+        # working week, that is the confound going unmeasured.
+        result = run_day_of_week_analysis(
+            [_window(1000 + d, d) for d in range(7)],
+            _baselines(6),
+            depth=4,
+            c_phi=1.0,
+            n_boot=50,
+            seed=42,
+        )
+        assert [(s.name, s.n_events) for s in result.strata] == [("weekday", 5), ("weekend", 2)]
+
+    def test_seven_way_strata_hold_only_their_own_day(self) -> None:
+        # Seven events, one per day: each stratum holds exactly its own. The
+        # existing seven-way test checks the names and the count of strata, both of
+        # which survive inverting the membership mask (`== d` → `!= d`) — under
+        # which every stratum would instead hold the six events of the *other*
+        # days, and the "Monday effect" reported would be the not-Monday effect.
+        result = run_day_of_week_analysis(
+            [_window(1000 + d, d) for d in range(7)],
+            _baselines(6),
+            depth=4,
+            c_phi=1.0,
+            scheme="seven_way",
+            n_boot=50,
+            seed=42,
+        )
+        assert [s.n_events for s in result.strata] == [1] * 7
+
+    def test_headline_contrast_agrees_with_the_weekday_weekend_strata(self) -> None:
+        # Under the weekday/weekend scheme the reported strata and the headline
+        # contrast are the same computation written twice (lines 180–184 and
+        # 188–190), so they must agree exactly. Without this, the contrast's own
+        # copy of the boundary is unpinned: it could split the week at a different
+        # day from the strata beside it in the same result object.
+        result = run_day_of_week_analysis(
+            [_window(1000 + d, d) for d in range(7)],
+            _baselines(6),
+            depth=4,
+            c_phi=1.0,
+            n_boot=50,
+            seed=42,
+        )
+        weekday, weekend = result.strata
+        assert weekday.mmd_squared is not None
+        assert weekend.mmd_squared is not None
+        assert result.weekday_mmd_squared == weekday.mmd_squared
+        assert result.weekend_mmd_squared == weekend.mmd_squared
+        assert result.weekday_weekend_difference == pytest.approx(
+            weekday.mmd_squared - weekend.mmd_squared
+        )
+
+
+class TestBootstrapCI:
+    def test_identical_events_collapse_the_ci_onto_the_point_estimate(self) -> None:
+        # Every event in a stratum identical ⇒ every resample is the same matrix ⇒
+        # the bootstrap distribution is a point, and that point is the stratum's
+        # MMD². Two identical Saturday events and three identical Monday events
+        # also sit on the `n < 2` boundary from the legal side: `<= 2` and `< 3`
+        # suppress the two-event stratum's CI and `> 2` suppresses the three-event
+        # one. No previous assertion required a CI to exist — `test_determinism`
+        # compares the CI lists across two runs, which holds just as well when both
+        # are [None, None].
+        events = [_window(77, 5), _window(77, 5)] + [_window(88, 0) for _ in range(3)]
+        result = run_day_of_week_analysis(
+            events, _baselines(6), depth=4, c_phi=1.0, n_boot=100, seed=9
+        )
+        assert [(s.name, s.n_events) for s in result.strata] == [("weekday", 3), ("weekend", 2)]
+        for stratum in result.strata:
+            assert stratum.mmd_squared is not None
+            assert stratum.ci95_low == pytest.approx(stratum.mmd_squared)
+            assert stratum.ci95_high == pytest.approx(stratum.mmd_squared)
+
+    def test_ci_is_an_interval_when_the_events_differ(self) -> None:
+        # The complement: with events that vary, the 2.5th and 97.5th percentiles
+        # are distinct and bracket a non-empty interval. Replacing either
+        # percentile by its complement returns the same number twice.
+        events = [_window(1000 + k, 5) for k in range(4)] + [_window(2000 + k, 0) for k in range(4)]
+        result = run_day_of_week_analysis(
+            events, _baselines(6), depth=4, c_phi=1.0, n_boot=400, seed=9
+        )
+        for stratum in result.strata:
+            assert stratum.ci95_low is not None
+            assert stratum.ci95_high is not None
+            assert stratum.ci95_low < stratum.ci95_high
+
+    def test_bootstrap_draws_every_event_with_equal_probability(self) -> None:
+        """Resampling is uniform over the stratum's events, first and last included.
+
+        Called on the private helper because the property is about the resampling
+        scheme and feature rows cannot be dictated through a Window.
+
+        Oracle, computed by hand. Ten one-row features, nine of them identical and
+        one extreme, against a fixed baseline: a resample's MMD² depends only on
+        ``k``, how often the extreme row is drawn, and is increasing in it. Under
+        uniform resampling ``k ~ Binomial(10, 1/10)``, so ``P(k ≥ 3) = 7.0% > 2.5%
+        ≥ P(k ≥ 4) = 1.3%`` and the 97.5th percentile is exactly the MMD² of the
+        three-copy resample, which the test builds explicitly.
+
+        Both placements are needed: excluding the first row (``integers(1, n)``)
+        only shows up when the extreme is first, and reaching index −1
+        (``integers(-1, n)``) aliases onto the last row and doubles its weight,
+        which only shows up when the extreme is last (``k ~ Binomial(10, 2/11)``
+        lifts the bound to the four-copy resample).
+        """
+        ordinary = np.zeros((1, 2))
+        extreme = np.array([[10.0, 0.0]])
+        baseline = np.zeros((3, 2))
+        expected_low = linear_mmd_squared(np.vstack([ordinary] * 10), baseline)
+        expected_high = linear_mmd_squared(np.vstack([extreme] * 3 + [ordinary] * 7), baseline)
+        for rows in (
+            [extreme] + [ordinary] * 9,
+            [ordinary] * 9 + [extreme],
+        ):
+            lo, hi = _bootstrap_ci(np.vstack(rows), baseline, n_boot=4000, seed=11)
+            assert lo == pytest.approx(expected_low)
+            assert hi == pytest.approx(expected_high)
 
 
 class TestExploratoryNoVerdict:
