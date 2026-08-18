@@ -133,6 +133,27 @@ class TestMeanShiftGenerator:
         with pytest.raises(ValueError, match="out-of-range"):
             MeanShiftGenerator(delta_sigma=100.0)
 
+    def test_the_rate_bound_sits_exactly_where_p_leaves_zero_one(self) -> None:
+        """``delta_sigma = 100`` proves the guard fires but not where it is.
+
+        The guard is ``-0.5 <= p_offset <= 0.5``, i.e. ``p = 0.5 + p_offset`` must stay
+        in ``[0, 1]``; a bound loosened to ``-0.55`` still rejects 100. The error
+        message states the implied limit ``|delta_sigma| <= 0.5·200/√50``, so that limit
+        is the independent oracle: at it, ``p`` is exactly 0 or 1 and the draw is
+        degenerate but well defined; one ulp past it, ``p`` leaves the simplex.
+        """
+        limit = 0.5 * 200.0 / math.sqrt(50.0)
+        for sign in (+1.0, -1.0):
+            edge = sign * limit
+            assert abs(edge * math.sqrt(50.0) / 200.0) == 0.5, "the edge must land on the bound"
+            assert MeanShiftGenerator(delta_sigma=edge).delta_sigma == edge
+            beyond = math.nextafter(edge, sign * math.inf)
+            # Checked on the offset, not on ``0.5 + offset``: the sum rounds the last
+            # ulp away and would report a fixture sitting on the bound as inside it.
+            assert abs(beyond * math.sqrt(50.0) / 200.0) > 0.5, "fixture must clear the bound"
+            with pytest.raises(ValueError, match="out-of-range"):
+                MeanShiftGenerator(delta_sigma=beyond)
+
     def test_reproducibility(self) -> None:
         a = MeanShiftGenerator(delta_sigma=0.2).generate(80, 2, seed=11)
         b = MeanShiftGenerator(delta_sigma=0.2).generate(80, 2, seed=11)
@@ -262,6 +283,27 @@ class TestTemporalCorrelationGenerator:
         a = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
         b = TemporalCorrelationGenerator(rho=0.4).generate(100, 2, seed=13)
         np.testing.assert_array_equal(a, b)
+
+    @pytest.mark.parametrize("n_seconds", [1, 2, 3])
+    def test_the_series_is_a_prefix_of_every_longer_one(self, n_seconds: int) -> None:
+        """The ``n_seconds > 1`` guard skips the recursion; at ``n_seconds = 2`` it is free.
+
+        ``y`` is allocated with ``np.empty``, so the guard is not merely an
+        optimisation: every row it skips is returned uninitialised. Only
+        ``n_seconds = 1`` may skip it, and no test ran a series shorter than 3, so
+        tightening it to ``> 2`` would hand a two-second window whatever happened to
+        be in that memory — silently, since the marginal-moment tests all average over
+        tens of thousands of seconds.
+
+        The oracle is internal consistency rather than a recorded array: the draws are
+        causal in ``t`` and the innovation block is filled row-major from the same
+        stream, so a length-n series must equal the first n rows of a longer one at the
+        same seed.
+        """
+        short = TemporalCorrelationGenerator(rho=0.4).generate(n_seconds, 3, seed=13)
+        long = TemporalCorrelationGenerator(rho=0.4).generate(5, 3, seed=13)
+        assert short.shape == (n_seconds, 3)
+        np.testing.assert_array_equal(short, long[:n_seconds])
 
 
 # ---------------------------------------------------------------------------

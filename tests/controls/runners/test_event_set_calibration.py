@@ -17,10 +17,19 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_DEPTH,
+    DEFAULT_M_EVENTS,
+    DEFAULT_N_BASELINE_PER_EVENT,
+    DEFAULT_N_CAL,
+    DEFAULT_T_SECONDS,
     LevelPermResult,
     ReplicateOutcome,
     _aggregate_point,
+    _replicate_seed_seq,
+    _ReplicateSpec,
+    _run_replicate,
     fast_linear_level_permutation_test,
     fast_rbf_permutation_test,
     interpolate_crossing,
@@ -547,6 +556,150 @@ class TestBracketCurve:
         )
 
 
+class TestBracketCurveVerdictFields:
+    """``monotonic`` and the replicate-count guard: two reported things nobody read.
+
+    ``monotonic`` goes straight into the §6.8.3 acceptance decision (``run_event_set_
+    calibration`` ANDs it into ``gate_power_at_rho_w_passed``) and every curve above
+    happens to be increasing, so both the comparison and its tolerance were free.
+    """
+
+    def test_a_flat_curve_is_monotone_at_zero_tolerance(self) -> None:
+        """Non-decreasing, not increasing: equal successive powers must pass.
+
+        With ``monotonic_tolerance = 0.0`` the rule reduces to ``nxt >= prev``, and a
+        flat stretch is the only input where ``>=`` and ``>`` disagree. Two adjacent
+        sub-detection rungs give exactly that, and the powers are asserted equal so the
+        fixture cannot silently become an increasing one.
+        """
+        r = run_bracket_curve(
+            c_phi=1.0,
+            grid=[1e-4, 1.5e-4],
+            n_replicates=4,
+            with_phase5=False,
+            seed=7,
+            n_workers=1,
+            monotonic_tolerance=0.0,
+            **_TINY,
+        )
+        powers = [pt.test_a_power for pt in r.points]
+        assert powers[0] == powers[1], "fixture must be flat, or this proves nothing"
+        assert r.monotonic
+
+    def test_a_drop_of_exactly_the_tolerance_is_still_monotone(self) -> None:
+        """The tolerance is inclusive — ``nxt >= prev - tol`` — which is the §6.8.3 rule.
+
+        Power lives on the ``k / n_replicates`` lattice, so a drop can land exactly on
+        the tolerance: four replicates give quarters, and a 0.25 → 0.00 step against a
+        tolerance of 0.25 sits on the line. Both numbers are dyadic, so ``prev - tol``
+        is exact and the comparison is not decided by rounding.
+        """
+        kwargs: dict[str, Any] = {
+            "c_phi": 1.0,
+            "grid": [1e-4, 1.5e-4],
+            "n_replicates": 4,
+            "with_phase5": False,
+            "seed": 5,
+            "n_workers": 1,
+            **_TINY,
+        }
+        powers = [
+            pt.test_a_power for pt in run_bracket_curve(monotonic_tolerance=0.0, **kwargs).points
+        ]
+        assert powers[1] == powers[0] - 0.25, "fixture must drop by exactly one quarter"
+        assert not run_bracket_curve(monotonic_tolerance=0.0, **kwargs).monotonic
+        assert run_bracket_curve(monotonic_tolerance=0.25, **kwargs).monotonic
+
+    def test_one_replicate_is_legal_and_zero_is_not(self) -> None:
+        """Only the accepted side of ``n_replicates >= 1`` was ever exercised.
+
+        Loosened to ``>= 0`` the curve divides by an empty replicate list; the guard is
+        what turns that into a message.
+        """
+        r = run_bracket_curve(
+            c_phi=1.0, grid=[0.8], n_replicates=1, with_phase5=False, seed=5, n_workers=1, **_TINY
+        )
+        assert r.points[0].n_replicates == 1
+        with pytest.raises(ValueError, match="n_replicates must be"):
+            run_bracket_curve(
+                c_phi=1.0,
+                grid=[0.8],
+                n_replicates=0,
+                with_phase5=False,
+                seed=5,
+                n_workers=1,
+                **_TINY,
+            )
+
+
+class TestPhase5ArmInsideTheReplicate:
+    """The replicate's Phase-5 arm against ``run_phase5``, end to end.
+
+    ``TestPhase5SetLevelEquality`` proves the *ingredients* match — but it rebuilds the
+    call itself, with its own literal child-seed index and its own summary ordering, so
+    it cannot see the engine using a different index or packing the three summaries in
+    a different order. The module docstring makes the stronger claim ("the Phase-5
+    joint replicates ``run_phase5``'s seed derivation so its p-values match the
+    reference run exactly"), and that claim is what this checks: the same windows fed
+    to the reference must give the same four p-values, in the same slots.
+
+    The fixture is chosen so the three summary p-values are **pairwise distinct**. At
+    a stronger injection all three sit on the lattice floor together, and a fixture
+    where every value is equal cannot tell an ordering from a permutation of it — which
+    is exactly how the ordering came to be untested.
+    """
+
+    SEED, RHO, M, K, T, N_EGGS, B = 29, 0.02, 5, 2, 60, 6, 200
+
+    def test_the_replicate_reproduces_run_phase5_exactly(self) -> None:
+        spec = _ReplicateSpec(
+            master_seed=self.SEED,
+            arm=1,
+            rho=self.RHO,
+            c_phi=1.0,
+            replicate=0,
+            m_events=self.M,
+            n_baseline_per_event=self.K,
+            T_seconds=self.T,
+            n_eggs=self.N_EGGS,
+            depth=4,
+            B=self.B,
+            chunk_size=64,  # one chunk, so the reference needs a single spawn
+            with_phase5=True,
+        )
+        out = _run_replicate(spec)
+
+        ev_seq, bl_seq, _ta_seq, p5_seq = _replicate_seed_seq(spec).spawn(4)
+        common: dict[str, Any] = {
+            "injection": "inter_egg_correlation",
+            "T_seconds": self.T,
+            "n_eggs_per_window": self.N_EGGS,
+        }
+        ev_windows = _generate_windows(
+            magnitude=self.RHO, n_paths=self.M, seed_seq=ev_seq.spawn(1)[0], **common
+        )
+        bl_windows = _generate_windows(
+            magnitude=0.0, n_paths=self.M * self.K, seed_seq=bl_seq.spawn(1)[0], **common
+        )
+        ref = run_phase5(
+            ev_windows,
+            bl_windows,
+            depth=4,
+            B=self.B,
+            seed=int(p5_seq.generate_state(1, dtype=np.uint32)[0]),
+        )
+
+        ref_summaries = (
+            ref.offdiagonal_mean.headline.p_value,
+            ref.spectral_radius.headline.p_value,
+            ref.participation_ratio.headline.p_value,
+        )
+        assert len(set(ref_summaries)) == 3, "fixture must separate the three summaries"
+        assert out.p5_summary_ps == ref_summaries
+        assert out.p5_joint_p == ref.joint_headline.p_value
+        assert out.p5_joint_mmd == pytest.approx(ref.joint_headline.observed, rel=1e-9)
+
+
 class TestSelectionAndThreshold:
     def test_selection_runs_and_reports_all_cs(self) -> None:
         sel = run_c_selection(
@@ -578,6 +731,61 @@ class TestSelectionAndThreshold:
         # Scaled and unscaled shares differ when c ≠ 1 (c-dependence made visible).
         assert batch.median_level_shares_scaled != batch.median_level_shares_unscaled
         assert batch.mmd_iqr[0] <= batch.median_mmd <= batch.mmd_iqr[1]
+
+    def test_the_per_c_rates_count_actual_rejections(self) -> None:
+        """``rejections[c] += 1`` — the increment nothing read back.
+
+        ``power_by_c`` and ``type_i_by_c`` are the §9.1 selection's two inputs: the
+        constrained argmax picks c by comparing them. Zero the increment and every
+        rate reads 0.0 — a perfectly plausible-looking column, and one that makes the
+        Type-I constraint vacuously satisfied for every c.
+
+        ``alpha`` forces the answer without a fixture search. Every p-value lies in
+        ``[1 / (B + 1), 1]``, so above 1 all replicates reject and both rates are
+        exactly 1.0; below the lattice floor none does and both are exactly 0.0. The
+        two runs bracket the counter from each side, so an offset in either direction
+        shows.
+        """
+        common: dict[str, Any] = {
+            "rho_selection": 0.5,
+            "c_grid": [1.0, 2.0],
+            "n_replicates": 2,
+            "alpha_type_i": 1.0,
+            "seed": 7,
+            "n_workers": 1,
+            **_TINY,
+        }
+        every = run_c_selection(alpha=1.5, **common)
+        assert dict(every.power_by_c) == {1.0: 1.0, 2.0: 1.0}
+        assert dict(every.type_i_by_c) == {1.0: 1.0, 2.0: 1.0}
+        none = run_c_selection(alpha=1.0 / (_TINY["B"] + 1.0), **common)
+        assert dict(none.power_by_c) == {1.0: 0.0, 2.0: 0.0}
+        assert dict(none.type_i_by_c) == {1.0: 0.0, 2.0: 0.0}
+
+    @pytest.mark.parametrize(
+        "runner",
+        [
+            lambda **kw: run_c_selection(rho_selection=0.5, c_grid=[1.0], n_replicates=2, **kw),
+            lambda **kw: run_threshold_batch(rho=0.6, c_phi=1.0, n_replicates=2, **kw),
+        ],
+        ids=["selection", "threshold"],
+    )
+    def test_the_default_seed_is_the_project_seed_and_an_explicit_one_is_used(
+        self, runner: Any
+    ) -> None:
+        """``RNG_SEED if seed is None else seed``, from both branches.
+
+        Every existing call passes an explicit seed, so the ``is None`` test was never
+        taken and inverting it would go unnoticed here — while in production, where the
+        scripts call these runners without a seed, it raises. ``CLAUDE.md`` makes
+        ``gcpsig.config.RNG_SEED`` the single source of truth for the default, so the
+        two calls below must agree, and a different seed must not.
+        """
+        base: dict[str, Any] = {"n_workers": 1, **_TINY}
+        implicit = runner(**base)
+        explicit = runner(seed=RNG_SEED, **base)
+        assert implicit == explicit
+        assert runner(seed=RNG_SEED + 1, **base) != explicit
 
 
 class TestOrchestrator:
@@ -630,6 +838,107 @@ class TestLevelPermResultApi:
         # c = 1 → plain sum; c = 2 → 4·1 + 16·2 + 64·3.
         assert res.statistic_at_c(1.0) == pytest.approx(6.0)
         assert res.statistic_at_c(2.0) == pytest.approx(4 + 32 + 192)
+
+    def test_p_value_at_c_counts_the_tie_and_divides_by_b_plus_one(self) -> None:
+        """``p_value_at_c`` is a second, independent copy of the Phipson–Smyth rule.
+
+        ``TestFastPathGuardBoundaries`` pins the ``>=`` and the ``(1 + k) / (B + 1)``
+        of ``fast_rbf_permutation_test``, and ``as_permutation_result`` is covered by
+        the reference-equality tests — but this method spells the same two lines out
+        again, and it is the one the Phase-5 per-summary arm and the whole §9.1 c-scan
+        call. Both were free.
+
+        Constructed rather than run: three permutations, one below the observed, one
+        tying it exactly, one above. The count is then arithmetic, not a recording —
+        ``(1 + 2) / (3 + 1)``. Dropping the tie gives 0.50, and any drift in the
+        numerator shows up directly.
+        """
+        res = LevelPermResult(
+            level_observed=np.asarray([1.0, 2.0]),
+            level_permuted=np.asarray([[1.0, 2.0], [0.0, 0.0], [3.0, 4.0]]),
+            n=5,
+            m=5,
+            B=3,
+        )
+        # c = 1: observed 3.0 against draws [3.0, 0.0, 7.0] — one tie, one above.
+        assert res.statistic_at_c(1.0) == 3.0
+        assert res.p_value_at_c(1.0) == pytest.approx(3.0 / 4.0)
+        # c = 2 rescales both sides by the same level weights, so the ordering — and
+        # therefore the count — is unchanged: the tie is a property of the partition.
+        assert res.statistic_at_c(2.0) == 4.0 * 1.0 + 16.0 * 2.0
+        assert res.p_value_at_c(2.0) == pytest.approx(3.0 / 4.0)
+        # The two spellings of the same rule must agree.
+        assert res.p_value_at_c(1.0) == res.as_permutation_result(1.0).p_value
+
+    def test_a_p_value_can_reach_one_but_never_exceed_it(self) -> None:
+        """Every draw at or above the observed → p = 1 exactly, the maximum.
+
+        The numerator's leading ``1.0`` is what makes the smallest attainable p-value
+        ``1 / (B + 1)`` rather than 0; inflate it and the p-value at total agreement
+        leaves the unit interval, which no range assertion elsewhere would catch
+        because every other fixture sits well inside it.
+        """
+        res = LevelPermResult(
+            level_observed=np.asarray([1.0]),
+            level_permuted=np.asarray([[1.0], [2.0], [3.0], [4.0]]),
+            n=3,
+            m=3,
+            B=4,
+        )
+        assert res.p_value_at_c(1.0) == 1.0
+        floor = LevelPermResult(
+            level_observed=np.asarray([9.0]),
+            level_permuted=np.asarray([[1.0], [2.0], [3.0], [4.0]]),
+            n=3,
+            m=3,
+            B=4,
+        )
+        assert floor.p_value_at_c(1.0) == pytest.approx(1.0 / 5.0)
+
+
+class TestPreRegisteredCalibrationGeometry:
+    """The §6.8.7 defaults, and the seeding scheme's one structural requirement.
+
+    The module's ``DEFAULT_*`` constants are the geometry the §9.1/§9.2 calibration
+    actually runs at, and `scripts/study1_event_set_calibration.py` hands them straight
+    to ``argparse`` as CLI defaults — so a production run inherits them without any
+    caller naming a value. Nothing pinned them: every test here passes ``_TINY``
+    explicitly, which is exactly why the defaults were invisible.
+    """
+
+    def test_the_geometry_matches_the_pre_registration(self) -> None:
+        """Pre-reg §6.8.7 / the §12 constants table fix each of these.
+
+        N_cal is the one with a stated reason — "era-typical" active-egg count, quoted
+        in §7.8-D3 as an instrument constant read off archive metadata — so it is the
+        assertion that survives a legitimate amendment of the others.
+        """
+        assert DEFAULT_N_CAL == 30  # §6.8.7: "N_cal = 30 (era-typical)"
+        assert DEFAULT_M_EVENTS == 450  # §6.8.7: nominal M of the 512-event scrape
+        assert DEFAULT_N_BASELINE_PER_EVENT == 10  # §4.5 matched baselines per event
+        assert DEFAULT_T_SECONDS == 900  # §6.1 headline window duration
+        assert DEFAULT_DEPTH == 5  # §6.1 headline truncation depth L = 5
+
+    def test_the_arm_slots_are_pairwise_distinct(self) -> None:
+        """Two arms sharing a slot silently share their draws.
+
+        The slot values themselves are arbitrary — only their distinctness is a
+        requirement, and it is the one the module docstring's seeding scheme rests on:
+        the per-replicate ``SeedSequence`` is ``[master, ARM_SLOT, ρ, c, replicate]``,
+        so a collision makes two arms measured at the same (ρ, c, replicate) *the same
+        simulation*. The Type-I column and the threshold batch would then be estimated
+        on identical draws while reading as independent, and nothing about the numbers
+        would look wrong.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        slots = {
+            name: getattr(esc, name)
+            for name in dir(esc)
+            if name.startswith("_ARM_") and isinstance(getattr(esc, name), int)
+        }
+        assert len(slots) >= 7, "every arm must be represented, or this proves nothing"
+        assert len(set(slots.values())) == len(slots), f"colliding arm slots: {slots}"
 
 
 class TestSubpathFeatureIntegration:

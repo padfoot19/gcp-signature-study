@@ -393,6 +393,7 @@ class TestAllPass:
     def test_outcome8_power_control_surfacing(self) -> None:
         """The §6.8(v) control's per-run status is surfaced non-blockingly."""
         from gcpsig.controls.runners.aggregator import (
+            _OUTCOME_NAMES,
             _warning_entries_for_outcome8_power_control,
         )
         from gcpsig.controls.runners.power_sweep import OUTCOME8_CONTROL_ID
@@ -421,6 +422,55 @@ class TestAllPass:
         assert "no clean window" in failed[0]
         # Outcome 8 not reachable → nothing surfaced.
         assert _warning_entries_for_outcome8_power_control({8: False}, {}) == []
+        # The warning names the outcome it is about. The "8" in the text is a literal
+        # while the name is a lookup, so the two can drift apart: a warning reading
+        # "outcome 8 (Apparent signal traced to instrumental confounds)" is Outcome 7's
+        # name on Outcome 8's row, and a reader acting on the lock-in report would be
+        # reading about the wrong outcome.
+        assert _OUTCOME_NAMES[8] in failed[0]
+        assert _OUTCOME_NAMES[8] in absent[0]
+
+    @pytest.mark.parametrize(
+        ("entries_for", "reachable", "control_id_of"),
+        [
+            (
+                "_warning_entries_for_outcome8_power_control",
+                {8: True},
+                "gcpsig.controls.runners.power_sweep:OUTCOME8_CONTROL_ID",
+            ),
+            (
+                "_warning_entries_for_phase4_control",
+                {1: True},
+                "gcpsig.controls.runners.aggregator:PHASE4_ENRICHMENT_CONTROL_ID",
+            ),
+        ],
+        ids=["outcome8", "phase4"],
+    )
+    def test_a_verdict_without_a_passed_flag_does_not_read_as_cleared(
+        self, entries_for: str, reachable: dict[int, bool], control_id_of: str
+    ) -> None:
+        """``result.get("passed", False)`` is fail-safe, and only its non-default arm ran.
+
+        Both surfacing helpers read a verdict envelope written by a *separate* run and
+        parsed back from JSON, so a truncated, older or hand-edited artifact whose
+        ``result`` block has no ``passed`` key is exactly what the default exists for.
+        Flipped to ``True`` that artifact clears the control silently — the one
+        direction that matters, because these helpers exist to stop a reachable outcome
+        looking fully gated when its control has not demonstrated anything. Every
+        existing fixture supplies the key explicitly, so the default was never read.
+        """
+        import importlib
+
+        from gcpsig.controls.runners import aggregator as agg
+
+        module_path, attr = control_id_of.split(":")
+        control_id = getattr(importlib.import_module(module_path), attr)
+        entries = getattr(agg, entries_for)(reachable, {control_id: {"result": {}}})
+        assert len(entries) == 1
+        assert entries[0].startswith("WARNING:")
+        assert "did not pass" in entries[0]
+        # An empty envelope is the same story one level up.
+        assert len(getattr(agg, entries_for)(reachable, {control_id: {}})) == 1
 
     def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path

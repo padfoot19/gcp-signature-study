@@ -6,6 +6,7 @@ import json
 import math
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, ClassVar
 
 import pytest
 
@@ -17,6 +18,8 @@ from gcpsig.controls.runners.power_sweep import (
     _check_synthetic_injection,
     _compute_effect_size_threshold,
     _interp_threshold_crossing,
+    _run_cell,
+    _run_phase5_cell,
     _se_of_difference,
     _select_c_with_tie_break,
     run_power_sweep,
@@ -380,6 +383,95 @@ class TestEndToEndSmallSweep:
         # Echo round-trip.
         assert result.B == 400
         assert result.n_simulations_per_cell == 12
+
+
+# ---------------------------------------------------------------------------
+# The per-cell counting rules (the numbers every grid above is made of)
+# ---------------------------------------------------------------------------
+
+
+class TestCellRejectionCounting:
+    """``_run_cell`` and ``_run_phase5_cell`` turn p-values into the rejection rates
+    that every power grid, every Type-I column and every threshold crossing in this
+    module is built from — and nothing read either rule back. The sweeps above assert
+    that a strong injection has high power and a null has low power, which is true
+    whatever the counter starts at and whichever way the comparison at ``alpha`` falls.
+
+    Both rules are pinned here against a hand-computed answer rather than a recorded
+    one, by choosing ``alpha`` so the outcome is forced: below every attainable
+    p-value the rate must be exactly 0, above 1 it must be exactly 1.
+    """
+
+    CELL: ClassVar[dict[str, Any]] = {
+        "injection": "inter_egg_correlation",
+        "depth": 4,
+        "T_seconds": 40,
+        "B": 20,
+        "n_event_paths": 6,
+        "n_baseline_paths": 6,
+        "n_eggs_per_window": 8,
+        "n_simulations": 1,
+        "master_seed": 5,
+    }
+
+    def test_rejection_is_strict_at_alpha(self) -> None:
+        """``p < alpha``, at a p-value that sits exactly on alpha.
+
+        No fixed alpha lands on the Phipson–Smyth lattice ``(1 + k) / (B + 1)`` by
+        accident, but its *floor* is knowable without running anything: ``k >= 0``, so
+        the smallest p-value any permutation test here can return is ``1 / (B + 1)``,
+        reached when no draw matches the observed. A well-separated injection reaches
+        it, and the run at ``2 / (B + 1)`` below proves this one does — otherwise the
+        strict case would be vacuous. At ``alpha = 1 / (B + 1)`` the two spellings
+        disagree, and ``<=`` is the anti-conservative direction.
+        """
+        floor = 1.0 / (20 + 1.0)
+        strong: dict[str, Any] = dict(self.CELL, c=1.0, magnitude_event=0.9, magnitude_baseline=0.0)
+        assert _run_cell(alpha_rejection=2.0 * floor, **strong).rejection_rate == 1.0, (
+            "fixture must actually sit on the lattice floor, or the next case is vacuous"
+        )
+        assert _run_cell(alpha_rejection=floor, **strong).rejection_rate == 0.0
+
+    def test_the_rate_is_the_fraction_of_rejections(self) -> None:
+        """The counter's zero point: ``n_reject`` starts empty and ends at n.
+
+        With ``alpha`` above 1 every simulation rejects and the rate is exactly 1.0;
+        with ``alpha`` below the lattice floor none does and it is exactly 0.0. Any
+        offset in the count shows up immediately at both ends.
+        """
+        cell: dict[str, Any] = dict(
+            self.CELL, c=1.0, magnitude_event=0.2, magnitude_baseline=0.0, n_simulations=3
+        )
+        assert _run_cell(alpha_rejection=1.5, **cell).rejection_rate == 1.0
+        assert _run_cell(alpha_rejection=1e-9, **cell).rejection_rate == 0.0
+
+    def test_every_phase5_summary_counter_starts_at_zero(self) -> None:
+        """Four independent counters, and only the aggregate behaviour was ever checked.
+
+        ``_run_phase5_cell`` returns one rate per M_b summary plus the joint, and the
+        Outcome-8 discrimination reads the per-summary entries individually. Each is
+        seeded from its own literal ``0`` in the counts dict, so one of them can carry a
+        constant offset while the other three and the joint stay right — and a rate of
+        ``1/n`` under a null reads as an ordinary Monte-Carlo fluctuation, not a bug.
+        """
+        cell: dict[str, Any] = {
+            "injection": "inter_egg_correlation",
+            "magnitude": 0.0,
+            "depth": 4,
+            "T_seconds": 40,
+            "B": 20,
+            "n_event_paths": 4,
+            "n_baseline_paths": 4,
+            "n_eggs_per_window": 4,
+            "n_simulations": 2,
+            "master_seed": 5,
+        }
+        keys = {"offdiagonal_mean", "spectral_radius", "participation_ratio", "joint"}
+        none_reject = _run_phase5_cell(alpha_rejection=1e-9, **cell)
+        assert set(none_reject) == keys
+        assert all(rate == 0.0 for rate in none_reject.values())
+        all_reject = _run_phase5_cell(alpha_rejection=1.5, **cell)
+        assert all(rate == 1.0 for rate in all_reject.values())
 
 
 # ---------------------------------------------------------------------------

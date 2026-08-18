@@ -78,6 +78,54 @@ class TestBlockRestrictedPermutation:
             )
 
 
+class TestBlockRestrictedGuardBoundaries:
+    """Every size guard on the block-restricted null, from both sides.
+
+    The exactness test above is the load-bearing one, but it runs a single
+    comfortable geometry (M = 4, k = 2, B = 25), so none of the four guards was
+    ever approached: ``B >= 1`` could become ``B >= 2``, ``n_blocks >= 2`` could
+    become ``n_blocks >= 3``, ``k >= 1`` could become ``k >= 2``, and the
+    three-way shape ``or`` could become an ``and`` — and nothing would fail.
+    ``test_input_validation`` covers the rejected side of two of them and no
+    legal side at all, which locates no bound: refusing ``M = 1`` is equally
+    consistent with a floor of 2 and a floor of 3.
+    """
+
+    @staticmethod
+    def _ok(rows: int, cols: int = 6) -> np.ndarray:
+        return _RNG.normal(size=(rows, cols))
+
+    def test_the_smallest_legal_geometry_is_accepted(self) -> None:
+        """One permutation, two blocks, one baseline per block — all legal."""
+        res = block_restricted_level_permutation_test(
+            self._ok(2), self._ok(2), offsets=[(0, 3), (3, 6)], B=1, seed=3
+        )
+        assert res.level_permuted.shape == (1, 2)
+        assert res.n == 2 and res.m == 2
+
+    def test_the_tightest_violating_sizes_are_rejected(self) -> None:
+        """``B = 0`` and an empty baseline pool (``k = 0``) are the values next door."""
+        with pytest.raises(ValueError, match="B must be"):
+            block_restricted_level_permutation_test(self._ok(4), self._ok(8), offsets=[(0, 6)], B=0)
+        # Y with zero rows divides 4 blocks exactly, so it reaches the k guard.
+        with pytest.raises(ValueError, match="at least one baseline"):
+            block_restricted_level_permutation_test(
+                self._ok(4), np.zeros((0, 6)), offsets=[(0, 6)], B=5
+            )
+
+    def test_a_feature_dim_mismatch_is_rejected_on_its_own(self) -> None:
+        """The shape guard is a three-way ``or``; under ``and`` only this clause is live.
+
+        Both operands are 2-D here, so the first two clauses are false: an ``and``
+        lets the call through to fail later on a broadcast, with a message that says
+        nothing about the feature dimension.
+        """
+        with pytest.raises(ValueError, match="equal feature dim"):
+            block_restricted_level_permutation_test(
+                self._ok(4), self._ok(8, cols=5), offsets=[(0, 6)], B=5
+            )
+
+
 class TestEraImbalanceAudit:
     def test_shares_hand_computed(self) -> None:
         event_eras = np.array([0, 1, 2], dtype=np.int64)
@@ -89,6 +137,18 @@ class TestEraImbalanceAudit:
     def test_shape_validation(self) -> None:
         with pytest.raises(ValueError, match="row mismatch"):
             era_imbalance_audit(np.zeros(3, dtype=np.int64), np.zeros((2, 4), dtype=np.int64))
+
+    def test_each_rank_condition_is_checked_independently(self) -> None:
+        """``ndim`` is a two-way ``or``; under ``and`` neither clause can fire alone.
+
+        A 2-D event vector with a 2-D pool passes the row check and then broadcasts
+        into a silently wrong ``(M, k)`` share matrix rather than raising — the audit
+        would report a number, and the number would be meaningless.
+        """
+        with pytest.raises(ValueError, match="expected shapes"):
+            era_imbalance_audit(np.zeros((3, 1), dtype=np.int64), np.zeros((3, 2), dtype=np.int64))
+        with pytest.raises(ValueError, match="expected shapes"):
+            era_imbalance_audit(np.zeros(3, dtype=np.int64), np.zeros(3, dtype=np.int64))
 
 
 _TINY = {
@@ -131,6 +191,17 @@ class TestEraUniformityRunner:
             run_era_uniformity_check(era_scales=(1.0, -1.0), c_phi=0.5)
         with pytest.raises(ValueError, match="weight vectors"):
             run_era_uniformity_check(era_scales=(1.0, 1.1), event_era_weights=(1.0,), c_phi=0.5)
+
+    def test_a_zero_era_scale_is_rejected_by_this_guard(self) -> None:
+        """``-1.0`` proves the guard fires but not where: ``s < 0`` still rejects it.
+
+        Zero is the value the guard exists for — a variance scale of 0 is a
+        degenerate era, not a negative one. Relaxed to ``s < 0.0`` the scenario is
+        accepted here and dies much later inside the generator, with a message
+        about ``variance_scale`` rather than about the scenario the caller wrote.
+        """
+        with pytest.raises(ValueError, match="era scales must be positive"):
+            run_era_uniformity_check(era_scales=(0.0,), c_phi=0.5)
 
 
 class TestTypeIRateCounting:

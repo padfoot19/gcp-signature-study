@@ -8,6 +8,8 @@ would fire on exactly the effects it exists to certify.
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from gcpsig.controls.genuineness import (
@@ -124,3 +126,42 @@ def test_weakest_admissible_is_reported_even_when_surviving() -> None:
 def test_non_positive_full_effect_is_rejected() -> None:
     with pytest.raises(ValueError, match="es_full must be positive"):
         genuineness_gate(_all_axes(), es_full=0.0, es_floor=FLOOR)
+
+
+def test_the_admissibility_cap_is_the_ten_percent_the_spec_names() -> None:
+    """Every other assertion here reads the cap symbolically, so its value was free.
+
+    ``test_admissibility_is_measured_at_the_boundary_not_assumed`` builds both of its
+    fixtures out of ``ADMISSIBLE_SHARE`` itself, so the constant can be moved anywhere
+    and that test still passes — the boundary travels with it. §6.8.6 fixes the number
+    and states its reason: the cap is the leverage-**decile** boundary ("the smallest
+    pre-named window-fraction that still holds enough windows to estimate ES_without_s
+    stably"), which is why it is one tenth and not, say, one eighth. A decile that is
+    not 10 % is not a decile, so the reason and the literal move together.
+    """
+    assert ADMISSIBLE_SHARE == 0.10
+    assert ADMISSIBLE_SHARE == pytest.approx(1.0 / 10.0), "the cap is the decile boundary"
+
+
+def test_a_subset_landing_exactly_on_the_floor_survives() -> None:
+    """§6.8.6's rule is strict: triggers on ``ES_without_s < floor``, survives on ``>=``.
+
+    The existing fixtures sit at ``FLOOR * 0.5`` and ``FLOOR * 1.01``, so the trigger
+    line could shift by an epsilon in either direction unnoticed. Equality is the one
+    input that separates the two spellings, and it is not a contrived one: the spec
+    writes the survive arm as "ES_without_s ≥ the §9.2 floor for every admissible
+    subset", so a subset resting exactly on its own detection floor must *not* dissolve
+    the rejection. Both readings are exercised — the whole-report verdict and the
+    named triggering subset, which is chosen by the same comparison.
+    """
+    on_floor = _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, FLOOR)
+    report = genuineness_gate(_all_axes(egg=on_floor), es_full=FULL, es_floor=FLOOR)
+    assert report.verdict is GateVerdict.SURVIVED
+    assert report.triggering_subset is None
+    # ...and it is still the weakest admissible subset, so it was seen, not skipped.
+    assert report.weakest_admissible is on_floor
+    # One ulp below the floor is below the floor.
+    just_below = _subset(Axis.EGG_IDENTITY, "egg-042", 0.04, math.nextafter(FLOOR, 0.0))
+    assert just_below.es_without < FLOOR, "fixture must actually sit below the line"
+    triggered = genuineness_gate(_all_axes(egg=just_below), es_full=FULL, es_floor=FLOOR)
+    assert triggered.verdict is GateVerdict.TRIGGERED
