@@ -32,6 +32,7 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     MarginalBiasGenerator,
+    MeanShiftGenerator,
     TemporalCorrelationGenerator,
 )
 from gcpsig.paths.signature import truncated_signature
@@ -526,4 +527,53 @@ class TestXorAblation:
         assert higher_level_p < 0.05, (
             f"AR(1) temporal correlation not detected at any level ≥ 2: "
             f"per-level p={res.level_p_values_unadjusted}"
+        )
+
+
+class TestLevelShareIsComputed:
+    """Exercise the live share branch — §2.1's single largest coverage cause.
+
+    The audit traced 52 surviving mutants to one fixture: the only test asserting on
+    ``level_share`` used data whose ``total_mmd_squared`` was negative, which takes the
+    ``else`` at `test_b.py:387` and sets every share to 0.0. The real computation at
+    `:381` had never run, so its division could invert, its level index could shift, and
+    the guard above it could point the wrong way, all invisibly.
+
+    A negative finite-sample total is the *normal* outcome under H₀ — the unbiased MMD²
+    estimator is signed — so reaching the live branch needs a planted effect, not a
+    different seed.
+    """
+
+    @staticmethod
+    def _shifted_pair() -> tuple[list, list]:
+        ev = make_paths_from_generator(
+            MeanShiftGenerator(delta_sigma=1.5), n_paths=12, n_seconds=60, n_eggs=4, seed=31_000
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(), n_paths=12, n_seconds=60, n_eggs=4, seed=32_000
+        )
+        return ev, ba
+
+    def test_shares_are_the_per_level_fractions_of_a_positive_total(self) -> None:
+        ev, ba = self._shifted_pair()
+        res = run_test_b(
+            ev,
+            ba,
+            depth=4,
+            T_seconds=60,
+            c_phi=0.05,
+            B=200,
+            exploratory_reason=SUB_FLOOR_TEST,
+            seed=5,
+        )
+        total = res.total_mmd_squared
+        assert total > 0.0, "fixture must reach the live branch, not the H0 else"
+        # Keys are 1-based levels; each share is that level's fraction of the total.
+        for level in (1, 2, 3, 4):
+            assert res.level_share[level] == pytest.approx(
+                res.level_mmd_squared[level] / total, rel=1e-12
+            )
+        assert sum(res.level_share.values()) == pytest.approx(1.0, rel=1e-12)
+        assert res.level_share[1] != pytest.approx(res.level_share[4]), (
+            "a degenerate fixture with equal shares could not see an index shift"
         )

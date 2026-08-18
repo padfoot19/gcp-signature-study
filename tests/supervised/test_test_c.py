@@ -777,3 +777,48 @@ class TestFeaturesEntryValidation:
                 n_outer_folds=5,
                 n_inner_folds=2,
             )
+
+
+class TestFeasibilityGuardBoundaries:
+    """The inner-CV and feature-dimension guards, approached from both sides.
+
+    The outer-fold guard was closed earlier in this audit. These two sit immediately
+    below it and were never located: nothing ran at exactly the boundary, so `<` and
+    `<=` were interchangeable, and nothing produced a zero-width feature matrix.
+
+    The inner guard's arithmetic matters because it is a *prediction* about what the
+    outer split will leave: `min_class * (K - 1) // K` is the smallest per-class count
+    the inner CV will see. Floor division is the conservative direction, and true
+    division would over-estimate it and let an infeasible configuration through to an
+    sklearn error instead of the pre-registered message.
+    """
+
+    @staticmethod
+    def _paths(n: int, seed: int) -> list:
+        return make_paths_from_generator(
+            BinomialNullGenerator(), n_paths=n, n_seconds=60, n_eggs=4, seed=seed
+        )
+
+    def test_the_inner_fold_guard_sits_where_floor_division_puts_it(self) -> None:
+        # 6 per class, K = 5 outer: inner training set holds 6*4//5 = 4 per class.
+        # 4 inner folds is feasible; 5 is not, and true division (4.8) would say it is.
+        ev, ba = self._paths(6, 41_000), self._paths(6, 42_000)
+        common: dict[str, object] = {"depth": 4, "c_phi": 0.05, "n_outer_folds": 5, "seed": 3}
+        assert run_test_c(ev, ba, n_inner_folds=4, **common) is not None  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="inner 5-fold CV requires"):
+            run_test_c(ev, ba, n_inner_folds=5, **common)  # type: ignore[arg-type]
+
+    def test_a_zero_channel_path_is_refused_upstream(self) -> None:
+        """``X_full.shape[1] < 1`` is unreachable, and this records why.
+
+        The only way to reach a zero-width feature matrix is a zero-channel path, and
+        `truncated_signature` refuses that first with its own message. So the guard in
+        `run_test_c` is a second line of defence behind a stricter one, and both of its
+        mutants are equivalent — there is no input that distinguishes them.
+
+        What is worth pinning is that the refusal happens at all, and says something
+        useful about the cause rather than dying inside sklearn.
+        """
+        empty = [np.zeros((60, 0)) for _ in range(15)]
+        with pytest.raises(ValueError, match="at least 1 channel"):
+            run_test_c(empty, empty, depth=4, c_phi=0.05, seed=3)
