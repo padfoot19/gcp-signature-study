@@ -221,6 +221,196 @@ def test_parse_missing_type12_raises(tmp_path: Path) -> None:
         load_raw_day(path)
 
 
+@pytest.mark.parametrize("missing_field", [1, 2, 3, 4])
+def test_parse_missing_required_type11_field_names_that_field(
+    tmp_path: Path, missing_field: int
+) -> None:
+    """Each of type-11 fields 1-4 is required, and the message names the absent one.
+
+    ``load_raw_day`` documents ``ValueError`` "if a required record (type-11
+    fields 1-4 ...) is missing", but no fixture in the suite had a truncated
+    header, so the ``for required_field in (1, 2, 3, 4)`` check was never
+    evaluated against an absent field. Any single entry could have been dropped
+    from that tuple and the only symptom would have been a ``KeyError``
+    traceback out of ``_to_int`` a few lines later instead of the documented
+    ``ValueError`` — the file would still be rejected, but for the wrong reason
+    and with no indication of which header field is missing.
+    """
+    header = {
+        1: '11,1,1,"Eggs reporting"',
+        2: '11,2,978307200,"Start time"',
+        3: '11,3,978307200,"End time"',
+        4: '11,4,1,"Seconds of data"',
+    }
+    path = tmp_path / "basketdata-2001-01-01.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                *[line for field, line in sorted(header.items()) if field != missing_field],
+                '12,"gmtime",,1',
+                "13,978307200,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match=f"missing type-11 field {missing_field}"):
+        load_raw_day(path)
+
+
+def test_parse_type11_record_without_its_description_column_is_accepted(tmp_path: Path) -> None:
+    """``11,<field>,<value>`` — three columns — is the shortest legal type-11 record.
+
+    The parser reads only columns 2 and 3 of a type-11 line; the quoted
+    description ("Eggs reporting", ...) is a human comment it never looks at.
+    Every basket file in the suite (including the 1998-08-21 archive fixture,
+    whose type-11 lines carry 4 or 5 columns) sat well clear of that boundary,
+    so the ``len(row) < 3`` guard could have been widened to ``< 4`` — rejecting
+    a legal record as truncated — with nothing to notice.
+    """
+    path = tmp_path / "basketdata-2001-01-07.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                "11,1,1",
+                "11,2,978825600",
+                "11,3,978825601",
+                "11,4,2",
+                '12,"gmtime",,1',
+                "13,978825600,,100",
+                "13,978825601,,99",
+                "",
+            ]
+        )
+    )
+    raw = load_raw_day(path)
+    assert raw.egg_ids == (1,)
+    assert raw.seconds_of_data == 2
+    assert raw.start_unix == 978_825_600
+    assert raw.end_unix == 978_825_601
+
+
+def test_parse_type11_record_missing_its_value_column_raises(tmp_path: Path) -> None:
+    """Two columns is one short of legal: ``11,4`` carries a field number but no value.
+
+    The tightest violating case for the same guard the previous test pins from
+    the legal side.
+    """
+    path = tmp_path / "basketdata-2001-01-08.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,978912000,"Start time"',
+                '11,3,978912000,"End time"',
+                "11,4",
+                '12,"gmtime",,1',
+                "13,978912000,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="type-11 record has fewer than 3 columns"):
+        load_raw_day(path)
+
+
+def test_parse_type13_row_with_no_trial_columns_is_all_null(tmp_path: Path) -> None:
+    """``13,<epoch>,`` — three columns — is a second in which every egg reported null.
+
+    Trailing trial fields are padded with ``NaN`` (§4.2: "Empty fields denote
+    null trials"); three columns is the limit of that padding, and no fixture
+    exercised it, leaving the ``len(row) < 3`` guard free to tighten to
+    ``<= 3`` and reject the all-null second outright.
+    """
+    path = tmp_path / "basketdata-2001-01-09.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,2,"Eggs reporting"',
+                '11,2,978998400,"Start time"',
+                '11,3,978998401,"End time"',
+                '11,4,2,"Seconds of data"',
+                '12,"gmtime",,1,28',
+                "13,978998400,,100,99",
+                "13,978998401,",
+                "",
+            ]
+        )
+    )
+    raw = load_raw_day(path)
+    assert raw.trial_sums.shape == (2, 2)
+    np.testing.assert_array_equal(raw.trial_sums[0], np.array([100.0, 99.0], dtype=np.float32))
+    assert bool(np.isnan(raw.trial_sums[1]).all())
+    assert raw.null_count == 2
+
+
+def test_parse_type13_row_without_the_human_timestamp_column_raises(tmp_path: Path) -> None:
+    """``13,<epoch>`` — two columns — is short of the three the format guarantees."""
+    path = tmp_path / "basketdata-2001-01-10.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,979084800,"Start time"',
+                '11,3,979084800,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979084800",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="type-13 record has fewer than 3 columns"):
+        load_raw_day(path)
+
+
+@pytest.mark.parametrize(
+    ("skew_seconds", "accepted"),
+    [(-2, False), (-1, True), (0, True), (1, True), (2, False)],
+)
+def test_parse_human_readable_timestamp_tolerance_is_exactly_one_second(
+    tmp_path: Path, skew_seconds: int, accepted: bool
+) -> None:
+    """Column 3 may disagree with the epoch by one second in either direction, not two.
+
+    ``load_raw_day`` documents rejection "by more than one second". The only
+    disagreeing fixture in the suite was a *positive* one-hour skew, which
+    locates neither end of the tolerance: the bound could have moved to 0 or 2
+    seconds unnoticed, and the ``abs()`` that makes the check two-sided could
+    have been dropped, because no fixture put column 3 *behind* the epoch.
+    """
+    epoch = 1_234_567_890
+    human = datetime.fromtimestamp(epoch + skew_seconds, tz=timezone.utc).strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+    path = tmp_path / "basketdata-2009-02-16.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                f'11,2,{epoch},"Start time"',
+                f'11,3,{epoch},"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                f'13,{epoch},"{human}",100',
+                "",
+            ]
+        )
+    )
+    if accepted:
+        raw = load_raw_day(path)
+        assert int(raw.timestamps[0]) == epoch
+        assert raw.trial_sums[0, 0] == 100.0
+    else:
+        with pytest.raises(ValueError, match="disagrees with epoch"):
+            load_raw_day(path)
+
+
 def test_parse_eggs_reporting_mismatch_raises(tmp_path: Path) -> None:
     path = tmp_path / "basketdata-2001-01-03.csv"
     path.write_text(

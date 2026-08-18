@@ -11,6 +11,7 @@ archive is currently under repair (``docs/phase1_diagnostics.md``,
 from __future__ import annotations
 
 import gzip
+import json
 import time
 from datetime import date
 from pathlib import Path
@@ -24,7 +25,13 @@ from gcpsig.acquisition.download import (
     YEAR_MANIFEST_URL_TEMPLATE,
     DownloadReport,
     download_archive,
+    download_event_registry,
     parse_year_manifest,
+)
+from gcpsig.acquisition.registry import (
+    REGISTRY_HTML_URL,
+    parse_registry_html,
+    registry_to_json,
 )
 
 # ---------------------------------------------------------------------------
@@ -316,6 +323,117 @@ def test_download_archive_continues_when_year_manifest_404s(
     assert report.n_requested == 1
     assert report.n_downloaded == 1
     assert any("manifest" in rec.message.lower() for rec in caplog.records)
+
+
+def test_year_manifest_is_retried_on_5xx_and_then_succeeds(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """The *manifest* fetch retries too — only the daily fetch had a retry test.
+
+    ``_fetch_text`` and ``_download_one`` each carry their own
+    ``for attempt in range(max_retries + 1)`` loop, and only the daily one was
+    ever exercised across a retry. With the manifest loop shortened, a year
+    whose manifest 503s once is dropped entirely: ``n_requested`` falls to 0 and
+    the run reports a clean success having downloaded nothing, because
+    ``_enumerate_daily_urls`` swallows the failure with a warning.
+    """
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        [
+            {"status_code": 503},
+            {"status_code": 503},
+            {"text": _manifest_html_for(2010, [day]), "status_code": 200},
+        ],
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=_gzipped_payload(),
+    )
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+        max_retries=2,
+        initial_backoff=0.0,
+    )
+    assert report.n_requested == 1
+    assert report.n_downloaded == 1
+
+
+def test_year_manifest_404_is_not_retried(
+    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A 404 manifest is a definitive absence: one request, no backoff, no retries.
+
+    ``_fetch_text`` documents "retry-on-5xx semantics", and 404 is routed out of
+    the retry path by its own branch. The existing manifest-404 test asserts only
+    that *a* warning mentioning "manifest" was logged — which both branches emit
+    — so with the 404 branch disabled the request is retried
+    ``max_retries`` times with exponential backoff against a resource known to be
+    absent, and the test still passes. Since 2026-05-06 every request this
+    project makes to the archive returns 404 (``docs/freeze_provenance.md`` §2),
+    so that path is the live one.
+    """
+    manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=2010)
+    requests_mock.get(manifest_url, status_code=404)
+
+    with caplog.at_level("WARNING", logger="gcpsig.acquisition.download"):
+        report = download_archive(
+            start_date=date(2010, 1, 1),
+            end_date=date(2010, 1, 1),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=3,
+            initial_backoff=0.0,
+        )
+
+    assert report.n_requested == 0
+    assert [req.url for req in requests_mock.request_history] == [manifest_url]
+    assert any("not found" in rec.message for rec in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# download_event_registry — the other public entry point in this module
+# ---------------------------------------------------------------------------
+
+
+def test_download_event_registry_writes_html_archive_and_json_sidecar(
+    tmp_path: Path, fixtures_dir: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Smoke test for the second public function in this module, which had none.
+
+    ``download_event_registry`` is in the Phase-1 spec §5 public surface and is
+    exported from ``gcpsig.acquisition``, but no test called it — so the body
+    size cap it reads (``_REGISTRY_MAX_BYTES``) was never evaluated on any
+    response, and a cap corrupted to a few dozen *bytes* would have rejected
+    every registry the project can download without a single test noticing.
+    """
+    html = (fixtures_dir / "registry_sample.html").read_text()
+    requests_mock.get(REGISTRY_HTML_URL, text=html)
+    json_path = tmp_path / "registry.json"
+
+    returned = download_event_registry(json_path)
+
+    assert returned == json_path
+    assert (tmp_path / "registry.html").read_text() == html
+    sidecar = json.loads(json_path.read_text())
+    assert sidecar == registry_to_json(parse_registry_html(html))
+    assert len(sidecar["events"]) == 11
+
+
+def test_download_event_registry_raises_on_non_200(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """A non-200 status is a ``RuntimeError`` naming the status, and writes nothing."""
+    requests_mock.get(REGISTRY_HTML_URL, status_code=503)
+    json_path = tmp_path / "registry.json"
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        download_event_registry(json_path)
+    assert not json_path.exists()
+    assert not (tmp_path / "registry.html").exists()
 
 
 def test_download_archive_rate_limit_paces_total_run(

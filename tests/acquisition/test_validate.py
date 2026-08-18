@@ -223,6 +223,35 @@ def test_chi2_to_equivalent_chi2_600_preserves_p_value() -> None:
     assert p_raw == pytest.approx(p_600, rel=1e-9)
 
 
+def test_chi2_to_equivalent_chi2_600_preserves_p_value_at_one_degree_of_freedom() -> None:
+    """The conversion holds at df = 1, the smallest df an event can legitimately have.
+
+    The only conversion fixture ran at df = 1000, a thousand steps away from the
+    ``df <= 0`` guard, so the guard could have been loosened to ``df <= 1``
+    without a test noticing. A one-second event window (Recipe #1 counts one df
+    per second with a valid egg) would then convert to a chi² of 0.0 — p = 1,
+    the strongest possible null contribution — and be composed into the
+    cumulative Z as if it were a measured result.
+    """
+    chi2_raw, df_raw = 20.0, 1
+    chi2_600 = chi2_to_equivalent_chi2_600(chi2_raw, df_raw)
+    assert chi2_600 > 0.0
+    p_raw = stats.chi2.sf(chi2_raw, df_raw)
+    p_600 = stats.chi2.sf(chi2_600, 600)
+    assert p_raw == pytest.approx(p_600, rel=1e-9)
+
+
+def test_chi2_to_equivalent_chi2_600_returns_zero_for_non_positive_df() -> None:
+    """df ≤ 0 is "no data", which converts to 0.0 — not to ``chi2.sf(x, 0)`` = NaN.
+
+    The tightest violating value for the same guard: ``scipy`` returns NaN for a
+    zero-df survival function, so without the early return the conversion
+    propagates NaN into the composite chi² and the cumulative Z becomes NaN.
+    """
+    assert chi2_to_equivalent_chi2_600(20.0, 0) == 0.0
+    assert chi2_to_equivalent_chi2_600(0.0, 0) == 0.0
+
+
 def test_composite_z_matches_direct_chi2_sf_isf_on_two_events() -> None:
     """``composite_z`` returns ``norm.isf(chi2.sf(sum, 600 * N))``."""
     chi2_600s = [620.0, 555.0]
@@ -438,6 +467,45 @@ def test_evaluate_event_no_data_records_excluded_reason(tmp_path: Path) -> None:
     assert evaluation.chi2_raw is None
     assert evaluation.excluded_reason is not None
     assert "no parquet rows" in evaluation.excluded_reason
+
+
+def test_evaluate_event_zero_df_recipe_is_excluded_not_scored_as_chi2_zero(
+    tmp_path: Path,
+) -> None:
+    """A window with rows but no usable df is *excluded*, never composed as chi² = 0.
+
+    ``_recipe_2_chi2`` returns ``(0.0, 0)`` for any window shorter than one
+    900-second block, and that unit behaviour is pinned — but nothing pinned
+    what ``evaluate_event`` does with it. The ``df == 0`` branch was reachable
+    only through Recipe #2 (Recipe #1 cannot produce df = 0: ``pivot_table``
+    drops all-NaN rows and columns, so every row the loader returns has at
+    least one valid egg), and no test routed a short window through Recipe #2.
+    Dropping the branch turns the event into a *supported* one contributing
+    ``chi2_600 = 0.0``, i.e. p = 1 — an event with no data would pull the
+    cumulative Z down instead of standing aside from it.
+    """
+    base = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    rows: list[dict[str, object]] = [
+        {
+            "timestamp": base + pd.Timedelta(seconds=second),
+            "egg_id": 1,
+            "trial_sum": 100.0 + second,
+            "out_of_bound": False,
+            "rotten": False,
+        }
+        for second in range(100)  # < RECIPE_2_BLOCK_SECONDS, so n_blocks == 0
+    ]
+    _write_synthetic_year_parquet(tmp_path, 2010, rows)
+    event = _make_event(7, recipe="Sum Variance", windows=[(base, base + pd.Timedelta(seconds=99))])
+
+    evaluation = evaluate_event(event, tmp_path)
+
+    assert evaluation.kind is RecipeKind.RECIPE_2
+    assert evaluation.chi2_raw is None
+    assert evaluation.df_raw is None
+    assert evaluation.chi2_600_equivalent is None
+    assert evaluation.excluded_reason is not None
+    assert "no valid seconds" in evaluation.excluded_reason
 
 
 # ---------------------------------------------------------------------------

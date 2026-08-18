@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from datetime import date
 from pathlib import Path
@@ -416,6 +417,52 @@ def test_clean_archive_empty_raw_dir_writes_no_files(tmp_path: Path) -> None:
     assert report.years == ()
     assert report.days_processed == 0
     assert list(out_dir.iterdir()) == []
+
+
+def test_same_day_present_as_both_csv_and_csv_gz_is_processed_once(tmp_path: Path) -> None:
+    """When both forms of a day are on disk the ``.csv.gz`` wins and the day is not doubled.
+
+    ``download_archive`` stores ``.csv.gz``; a decompressed copy alongside it is
+    an ordinary accident of manual inspection. ``clean_archive`` documents the
+    preference and de-duplicates, but no fixture had ever put both forms in the
+    raw directory, so the de-duplication branch was never taken: with it
+    disabled the day is appended twice and every second of it lands in the
+    yearly parquet twice over — silently doubling that day's weight in the
+    Phase-1 Stouffer Z, with a row count and a sidecar that both look plausible.
+
+    The two files carry *different* trial sums so the assertion also fixes which
+    of the two won, not merely that one of them did.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    day = date(2006, 3, 9)
+    start_unix = 1_141_862_400  # 2006-03-09T00:00:00 UTC
+
+    csv_path = _write_day(
+        raw_dir,
+        day=day,
+        start_unix=start_unix,
+        egg_ids=(1,),
+        rows=[["101"], ["102"]],
+    )
+    # Same day, gzipped, with distinguishable values.
+    gz_source = _write_day(
+        tmp_path,
+        day=day,
+        start_unix=start_unix,
+        egg_ids=(1,),
+        rows=[["111"], ["112"]],
+    )
+    with gzip.open(raw_dir / f"{csv_path.name}.gz", "wt", encoding="utf-8", newline="") as fh:
+        fh.write(gz_source.read_text())
+
+    report = clean_archive(raw_dir, out_dir)
+
+    assert report.days_processed == 1
+    df = _read_year(out_dir, 2006).sort_values("timestamp").reset_index(drop=True)
+    assert len(df) == 2
+    assert df["trial_sum"].astype(int).tolist() == [111, 112]
 
 
 def test_egg_ids_are_sorted_within_each_timestamp(tmp_path: Path) -> None:
