@@ -134,13 +134,21 @@ class TestPowerCurve:
         become strict without failing. The tolerance exists because callers hold
         floats that have been through arithmetic; a match at exactly ``atol`` is the
         case it is there to serve.
+
+        The offsets are **dyadic**, and that is the whole point. My first attempt used
+        ``0.1 + 1e-9`` against ``atol=1e-9``, where the realised difference is
+        9.999999994736442e-10 — just *inside* the tolerance, so ``<`` and ``<=`` agree
+        and the mutant survived. Landing exactly on the bound needs values that are
+        exact in binary: ``1.0 + 2**-20`` differs from ``1.0`` by precisely ``2**-20``.
         """
+        atol = 2.0**-20
         result = PowerCurveResult(
-            deltas=(0.0, 0.1, 0.5), powers=(0.04, 0.50, 0.90), n_simulations=100, alpha=0.05
+            deltas=(0.0, 1.0, 2.0), powers=(0.04, 0.50, 0.90), n_simulations=100, alpha=0.05
         )
-        assert result.power_at(0.1 + 1e-9, atol=1e-9) == 0.50
+        assert abs((1.0 + atol) - 1.0) == atol, "the fixture must sit exactly on the bound"
+        assert result.power_at(1.0 + atol, atol=atol) == 0.50
         with pytest.raises(KeyError, match="not in evaluated grid"):
-            result.power_at(0.1 + 2e-9, atol=1e-9)
+            result.power_at(1.0 + 2.0 * atol, atol=atol)
 
     def test_monotonicity_is_inclusive_at_the_tolerance(self) -> None:
         """``nxt < prev - tolerance`` — a dip of exactly ``tolerance`` is forgiven.
