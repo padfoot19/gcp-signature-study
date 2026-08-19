@@ -21,6 +21,7 @@ import requests_mock as rm_module
 
 from gcpsig.acquisition.download import (
     DAILY_URL_TEMPLATE,
+    DEFAULT_RATE_LIMIT_BPS,
     DEFAULT_USER_AGENT,
     YEAR_MANIFEST_URL_TEMPLATE,
     DownloadReport,
@@ -606,3 +607,315 @@ def test_live_archive_2010_01_01_returns_valid_gzipped_csv(tmp_path: Path) -> No
     with gzip.open(target, "rt", encoding="utf-8") as fh:
         head = fh.read(200)
     assert head.startswith(("10,", "11,")), f"unexpected file header: {head[:40]!r}"
+
+
+# ---------------------------------------------------------------------------
+# The one constant here that comes from outside the project
+# ---------------------------------------------------------------------------
+
+
+def test_default_rate_limit_is_gcps_documented_125_kb_per_second() -> None:
+    """``--limit-rate=125k`` from https://global-mind.org/wget.html, in bytes/s.
+
+    Both URL templates above are pinned literally against the same page; the
+    rate GCP asks bulk users to hold to was not. No test can exercise the
+    default rate — doing so would make the suite download at 125 KB/s — so the
+    constant is reachable only by assertion, and all five of its mutants
+    survived, including ``125 * 1024 → 125 / 1024``. That one turns a
+    ``Final[int]`` into 0.12 and makes ``expected_elapsed = bytes / rate`` a
+    thousand times too large: every real download would pace itself into
+    effectively never finishing, and the archive host would see a client that
+    ignores the rate it published.
+    """
+    assert DEFAULT_RATE_LIMIT_BPS == 125 * 1024
+    assert DEFAULT_RATE_LIMIT_BPS == 128_000
+    assert isinstance(DEFAULT_RATE_LIMIT_BPS, int)
+
+
+# ---------------------------------------------------------------------------
+# Resume threshold — at the boundary, not a kilobyte either side of it
+# ---------------------------------------------------------------------------
+
+
+def test_resume_skips_a_file_of_exactly_min_size_bytes(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """ "at least this many bytes is considered complete" — ``>=``, so equality skips.
+
+    The two resume fixtures sit at 2048 bytes (skip) and 9 bytes (re-download),
+    a kilobyte either side of the threshold, so ``>=`` could tighten to ``>``
+    and both still pass. Tightened, a file whose size lands exactly on the
+    threshold is re-downloaded on every resume — harmless once, but the resume
+    path exists so that a 17-year bulk pull can be restarted, and a day that
+    never counts as complete never stops being fetched.
+
+    ``min_size_bytes`` is passed explicitly so this tests the comparison rather
+    than the value of the default.
+    """
+    day = date(2010, 1, 1)
+    threshold = 2048
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=b"REPLACED",
+    )
+    target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
+    target.write_bytes(b"x" * threshold)
+    assert target.stat().st_size == threshold, "fixture must land exactly on the boundary"
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+        min_size_bytes=threshold,
+    )
+
+    assert report.n_skipped == 1
+    assert report.n_downloaded == 0
+    assert target.read_bytes() == b"x" * threshold
+
+
+def test_download_archive_creates_a_nested_output_directory(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """ "Destination directory. Created if missing" — including its parents.
+
+    The default is ``Path("data/raw")``, so on a fresh checkout the first call
+    has to create ``data/`` on the way. Every fixture passed ``tmp_path``
+    itself, which already exists, leaving ``parents=True`` free to flip.
+    """
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=_gzipped_payload(),
+    )
+    out_dir = tmp_path / "data" / "raw"
+    assert not out_dir.parent.exists()
+
+    report = download_archive(start_date=day, end_date=day, output_dir=out_dir, rate_limit_bps=0)
+
+    assert report.n_downloaded == 1
+    assert (out_dir / f"basketdata-{day.isoformat()}.csv.gz").exists()
+
+
+def test_report_elapsed_seconds_is_a_duration_not_a_clock_reading(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """``elapsed = monotonic() - started``; the sign was never checked.
+
+    ``time.monotonic()``'s zero is arbitrary (seconds since boot on Linux), so
+    ``- started`` → ``+ started`` still yields a plausible-looking positive
+    float — roughly twice the machine's uptime — and no assertion in the file
+    looks at ``elapsed_seconds`` at all. The oracle here is the test's own
+    wall clock, which is independent of the module's.
+    """
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=_gzipped_payload(),
+    )
+
+    before = time.perf_counter()
+    report = download_archive(start_date=day, end_date=day, output_dir=tmp_path, rate_limit_bps=0)
+    wall = time.perf_counter() - before
+
+    assert report.elapsed_seconds >= 0.0
+    assert report.elapsed_seconds <= wall + 0.5
+
+
+# ---------------------------------------------------------------------------
+# Retry schedule and rate-limit pacing, on a clock the test controls
+# ---------------------------------------------------------------------------
+
+
+class _FakeClock:
+    """A monotonic clock that advances only when something sleeps.
+
+    Substituted for the ``time`` module inside ``gcpsig.acquisition.download``,
+    so ``monotonic()`` and ``sleep()`` in that module resolve here. ``sleep``
+    reproduces the real one's rejection of a negative duration — that rejection
+    is the observable difference for the ``sleep_for > 0`` guard.
+    """
+
+    def __init__(self, tick: float = 0.0) -> None:
+        self.now = 1_000.0
+        self.tick = tick
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        self.now += self.tick
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+def test_retry_backoff_doubles_and_stops_after_max_retries(
+    tmp_path: Path, requests_mock: rm_module.Mocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Initial retry delay in seconds; doubled after each subsequent retry attempt."
+
+    Every existing retry test passes ``initial_backoff=0.0``, which makes the
+    whole backoff schedule unobservable: ``*= 2`` could become ``/= 2``,
+    ``*= 3`` or ``*= 1`` and nothing would change. The attempt *count* was
+    equally free — ``range(max_retries + 1)`` could drop to ``range(max_retries)``
+    (one fetch fewer than promised) and ``attempt >= max_retries`` could become
+    ``attempt >`` (one extra backoff sleep after the final attempt, against a
+    host we have already failed against three times).
+
+    Oracle: the docstring's own rule. With ``max_retries = 2`` and an initial
+    backoff of 0.25 s, a permanently failing endpoint gets 3 requests and
+    2 sleeps, of 0.25 s and 0.5 s.
+    """
+    clock = _FakeClock()
+    monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
+    day = date(2010, 1, 1)
+    daily_url = DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(daily_url, status_code=503)
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+        max_retries=2,
+        initial_backoff=0.25,
+    )
+
+    assert report.n_failed == 1
+    assert [req.url for req in requests_mock.request_history].count(daily_url) == 3
+    assert clock.sleeps == [0.25, 0.5]
+
+
+def test_rate_limiter_sleeps_one_chunk_worth_of_time_per_chunk(
+    tmp_path: Path, requests_mock: rm_module.Mocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pacing is ``expected − actual``; the existing test only bounds it below.
+
+    ``test_download_archive_rate_limit_paces_total_run`` asserts
+    ``elapsed >= 0.8``, so every corruption that makes the limiter sleep *more*
+    passes it — including ``expected_elapsed - actual_elapsed`` →
+    ``expected + actual``, which compounds: each chunk's sleep includes all the
+    time already slept, so the transfer's wall clock grows geometrically in the
+    number of chunks instead of linearly in the bytes.
+
+    On a clock that advances only when the code sleeps, the schedule has a
+    closed form: after chunk *k* the transfer owes ``k·C/R`` seconds and has
+    spent ``(k−1)·C/R``, so every sleep is exactly ``C/R``.
+    """
+    clock = _FakeClock()
+    monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
+    day = date(2010, 1, 1)
+    chunk, rate, n_chunks = 512, 4096, 8
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=b"x" * (chunk * n_chunks),
+    )
+
+    download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=rate,
+        chunk_size=chunk,
+    )
+
+    assert clock.sleeps == [chunk / rate] * n_chunks
+    assert sum(clock.sleeps) == pytest.approx((chunk * n_chunks) / rate)
+
+
+def test_rate_limiting_applies_at_the_slowest_positive_rate(
+    tmp_path: Path, requests_mock: rm_module.Mocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ "Set to 0 to disable" — so 1 byte per second is enabled, not disabled.
+
+    ``rate_limit_bps > 0`` could widen to ``> 1`` and the only configuration
+    that would notice is the smallest positive one. Three bytes at 1 B/s is a
+    three-second transfer, which is instant on a clock the test owns.
+    """
+    clock = _FakeClock()
+    monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=b"abc",
+    )
+
+    download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=1,
+        chunk_size=1,
+    )
+
+    assert clock.sleeps == [1.0, 1.0, 1.0]
+
+
+def test_rate_limiter_never_sleeps_a_negative_duration(
+    tmp_path: Path, requests_mock: rm_module.Mocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ceiling the transfer never approaches must produce no sleep at all.
+
+    ``if sleep_for > 0`` is the guard that keeps a *negative* remainder — the
+    transfer is already behind the pace it was allowed — out of ``time.sleep``,
+    which rejects negative durations. Every fixture ran at a rate slow enough
+    that the remainder was always positive, so the guard could widen to
+    ``sleep_for > -1`` and crash the download on the first chunk of any
+    transfer that outruns its ceiling.
+
+    Here the clock ticks a millisecond per reading and the ceiling is 1 TB/s,
+    so the remainder is negative on every chunk.
+    """
+    clock = _FakeClock(tick=1e-3)
+    monkeypatch.setattr("gcpsig.acquisition.download.time", clock)
+    day = date(2010, 1, 1)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
+        text=_manifest_html_for(2010, [day]),
+    )
+    payload = b"y" * 2048
+    requests_mock.get(
+        DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+        content=payload,
+    )
+
+    report = download_archive(
+        start_date=day,
+        end_date=day,
+        output_dir=tmp_path,
+        rate_limit_bps=10**12,
+        chunk_size=512,
+    )
+
+    assert report.n_downloaded == 1
+    assert report.n_failed == 0
+    assert clock.sleeps == []
+    assert (tmp_path / f"basketdata-{day.isoformat()}.csv.gz").read_bytes() == payload

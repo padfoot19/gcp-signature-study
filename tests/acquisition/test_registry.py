@@ -764,3 +764,266 @@ def test_real_overrides_file_applied_to_synthetic_pre_override_registry() -> Non
     assert {e.id for e in post.events} == {25, 351}
     remaining = {err.raw_num for err in post.parse_errors}
     assert remaining == {"19", "20", "72"}
+
+
+# ---------------------------------------------------------------------------
+# Window overrides — the values, not just the counts
+# ---------------------------------------------------------------------------
+
+
+class TestOverrideWindowsCarryTheirActualTimes:
+    """The override windows are what slice the archive; nothing pinned their values.
+
+    Why this class exists. Both override tests
+    (``test_load_window_overrides_synthetic_two_event_file`` and
+    ``test_real_overrides_file_resolves_to_509_events_3_errors_against_live_html``)
+    assert only ``len(overrides[id].windows)``. That leaves
+    ``windows.append((fromisoformat(pair[0]), fromisoformat(pair[1])))`` free to
+    read the same element twice: ``(end, end)``, ``(start, start)``, or
+    ``(pair[-1], pair[1])`` all produce exactly the counts those tests check,
+    and all three collapse the window to zero length. A zero-length event
+    window loads no rows, so ``evaluate_event`` stands the event aside — the
+    manual overrides exist precisely to *rescue* events #25 and #351 from being
+    dropped, and this defect would silently drop them again.
+    """
+
+    @staticmethod
+    def _overrides(tmp_path: Path) -> dict[int, WindowOverride]:
+        path = _write_overrides_file(
+            tmp_path / "overrides.json",
+            {
+                "schema_version": 1,
+                "overrides": [
+                    {
+                        "id": 351,
+                        "windows": [
+                            ["2010-11-12T04:00:00+00:00", "2010-11-12T04:59:59+00:00"],
+                            ["2010-11-13T04:00:00+00:00", "2010-11-13T04:59:59+00:00"],
+                        ],
+                        "rationale": "test",
+                    }
+                ],
+            },
+        )
+        return load_window_overrides(path)
+
+    def test_each_window_keeps_its_own_start_and_end(self, tmp_path: Path) -> None:
+        overrides = self._overrides(tmp_path)
+        assert overrides[351].windows == (
+            (
+                datetime(2010, 11, 12, 4, 0, 0, tzinfo=timezone.utc),
+                datetime(2010, 11, 12, 4, 59, 59, tzinfo=timezone.utc),
+            ),
+            (
+                datetime(2010, 11, 13, 4, 0, 0, tzinfo=timezone.utc),
+                datetime(2010, 11, 13, 4, 59, 59, tzinfo=timezone.utc),
+            ),
+        )
+
+    def test_no_window_is_degenerate(self, tmp_path: Path) -> None:
+        """The property the count assertions were standing in for."""
+        for start, end in self._overrides(tmp_path)[351].windows:
+            assert end > start
+
+
+class TestOverrideFileValidation:
+    """The malformed-override guards, each with a fixture that violates it alone.
+
+    Every guard here is an ``or`` of two conditions and every existing override
+    fixture is well-formed, so each ``or`` could become an ``and`` — satisfying
+    both conditions at once is the only way the surviving guard still fires.
+    The three failure modes that opens are: a ``KeyError`` escaping where the
+    module contracts a ``ValueError`` naming the file and index; an empty
+    ``"windows": []`` accepted, giving an event with no window at all; and a
+    three-element window entry silently truncated to its first two.
+    """
+
+    def test_entry_missing_only_windows_is_a_valueerror(self, tmp_path: Path) -> None:
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {"schema_version": 1, "overrides": [{"id": 25, "rationale": "t"}]},
+        )
+        with pytest.raises(ValueError, match="missing required 'id' or 'windows'"):
+            load_window_overrides(path)
+
+    def test_entry_missing_only_id_is_a_valueerror(self, tmp_path: Path) -> None:
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {
+                "schema_version": 1,
+                "overrides": [
+                    {"windows": [["2010-01-01T00:00:00+00:00", "2010-01-01T00:00:01+00:00"]]}
+                ],
+            },
+        )
+        with pytest.raises(ValueError, match="missing required 'id' or 'windows'"):
+            load_window_overrides(path)
+
+    def test_empty_windows_list_is_rejected(self, tmp_path: Path) -> None:
+        """``"windows": []`` is a list, so only the emptiness test can catch it."""
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {"schema_version": 1, "overrides": [{"id": 25, "windows": [], "rationale": "t"}]},
+        )
+        with pytest.raises(ValueError, match="must be a non-empty list"):
+            load_window_overrides(path)
+
+    def test_three_element_window_entry_is_rejected_not_truncated(self, tmp_path: Path) -> None:
+        """A list of the wrong length is still a list; only the length test catches it."""
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {
+                "schema_version": 1,
+                "overrides": [
+                    {
+                        "id": 25,
+                        "windows": [
+                            [
+                                "2010-01-01T00:00:00+00:00",
+                                "2010-01-01T00:00:01+00:00",
+                                "2010-01-01T00:00:02+00:00",
+                            ]
+                        ],
+                        "rationale": "t",
+                    }
+                ],
+            },
+        )
+        with pytest.raises(ValueError, match="must be \\[start, end\\]"):
+            load_window_overrides(path)
+
+    def test_include_status_is_optional(self, tmp_path: Path) -> None:
+        """Omitting ``include_status`` means "keep the parsed event's" — not an error.
+
+        The guard reads ``status_raw is not None and (...)``; inverted to
+        ``is None`` it rejects every override that leaves the field out, which
+        is the common case for an override that only replaces windows.
+        """
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {
+                "schema_version": 1,
+                "overrides": [
+                    {
+                        "id": 25,
+                        "windows": [["2010-01-01T00:00:00+00:00", "2010-01-01T00:00:01+00:00"]],
+                        "rationale": "t",
+                    }
+                ],
+            },
+        )
+        assert load_window_overrides(path)[25].include_status is None
+
+    def test_unknown_include_status_string_is_rejected(self, tmp_path: Path) -> None:
+        """A string that is not one of the three verdicts must not pass through."""
+        path = _write_overrides_file(
+            tmp_path / "o.json",
+            {
+                "schema_version": 1,
+                "overrides": [
+                    {
+                        "id": 25,
+                        "windows": [["2010-01-01T00:00:00+00:00", "2010-01-01T00:00:01+00:00"]],
+                        "include_status": "probably",
+                        "rationale": "t",
+                    }
+                ],
+            },
+        )
+        with pytest.raises(ValueError, match="invalid include_status"):
+            load_window_overrides(path)
+
+
+# ---------------------------------------------------------------------------
+# Registry JSON sidecar validation
+# ---------------------------------------------------------------------------
+
+
+def _event_json(**overrides: object) -> dict[str, object]:
+    """A minimal well-formed registry-event dict, with fields overridable."""
+    base: dict[str, object] = {
+        "id": 1,
+        "asterisk": False,
+        "description": "Embassy",
+        "windows": [["1998-08-07T07:15:00+00:00", "1998-08-07T10:14:59+00:00"]],
+        "resolution": "1-sec",
+        "recipe": "Stouffer Z Meanshift",
+        "statistic": "Chisquare 600 df weight",
+        "include_status": "accepted",
+        "include_note": None,
+        "is_excluded": False,
+    }
+    base.update(overrides)
+    return base
+
+
+class TestRegistryJsonSidecarValidation:
+    """The ``or`` guards in the JSON reader, each violated one condition at a time.
+
+    ``registry_sample.json`` is well-formed, so every ``or`` in
+    ``_registry_from_json`` / ``_event_from_json`` had both conditions false on
+    every input the suite ever supplied and could become an ``and``. The
+    consequential one is ``include_status``: with ``and``, a *string* that is
+    not one of the three verdicts sails through the isinstance test and is cast
+    straight onto the ``EventRecord``. ``include_status`` is what
+    ``reproduce_stouffer_z`` reads to decide whether an event is considered at
+    all, so an unrecognised verdict silently becomes "not rejected".
+    """
+
+    def test_object_without_an_events_key_is_a_valueerror(self) -> None:
+        with pytest.raises(ValueError, match="must be an object with an 'events' array"):
+            _registry_from_json({"schema_version": 2})
+
+    def test_unknown_include_status_string_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="invalid include_status"):
+            _registry_from_json({"events": [_event_json(include_status="maybe")]})
+
+    def test_three_element_window_entry_is_rejected_not_truncated(self) -> None:
+        with pytest.raises(ValueError, match="2-element lists"):
+            _registry_from_json(
+                {
+                    "events": [
+                        _event_json(
+                            windows=[
+                                [
+                                    "1998-08-07T07:15:00+00:00",
+                                    "1998-08-07T10:14:59+00:00",
+                                    "1998-08-07T11:00:00+00:00",
+                                ]
+                            ]
+                        )
+                    ]
+                }
+            )
+
+
+# ---------------------------------------------------------------------------
+# Time-of-day sub-token hour bound
+# ---------------------------------------------------------------------------
+
+
+def test_time_of_day_subtoken_accepts_hour_23_and_rejects_hour_24() -> None:
+    """23 is the last legal hour; the guard is ``> 23``, and both sides need a fixture.
+
+    Every Begin/End sub-token in the fixtures resolves to a small hour, so
+    ``hour > 23`` was never the deciding comparison. Tightened to ``>= 23`` (or
+    ``> 22``) it rejects the whole event whenever a window is expressed as a
+    late-evening time-of-day — and ``23:xx:xx`` is how the registry writes an
+    event running to the end of a day, which is a large fraction of them.
+    Loosened to ``> 24`` the diagnostic is replaced by ``datetime.replace``'s
+    own "hour must be in 0..23", losing the line number and the sub-token.
+    """
+    legal = (
+        "48|late window|"
+        "2000-05-04 04:00:00; 23:30:00|"
+        "2000-05-04 04:19:59; 23:59:59|"
+        "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes\n"
+    )
+    registry = parse_registry_text(legal)
+    second_window = registry.events[0].windows[1]
+    assert second_window[0] == datetime(2000, 5, 4, 23, 30, 0, tzinfo=timezone.utc)
+    assert second_window[1] == datetime(2000, 5, 4, 23, 59, 59, tzinfo=timezone.utc)
+
+    illegal = legal.replace("23:30:00", "24:30:00")
+    with pytest.raises(ValueError, match="out-of-range hour"):
+        parse_registry_text(illegal)

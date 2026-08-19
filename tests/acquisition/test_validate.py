@@ -32,6 +32,7 @@ from gcpsig.acquisition import (
     reproduce_stouffer_z,
     route_recipe,
 )
+from gcpsig.acquisition._gcp_format import TRIAL_SIZE
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.validate import (
     RECIPE_2_BLOCK_SECONDS,
@@ -815,3 +816,228 @@ def test_reproduce_stouffer_z_2004_cutoff_target_4_02() -> None:
         tolerance=0.10,
     )
     assert report.tolerance_passed, report
+
+
+# ---------------------------------------------------------------------------
+# Locked recipe constants — literal pins
+# ---------------------------------------------------------------------------
+
+
+class TestRecipeConstantsAreLiterallyTheRecipePages:
+    """The two locked constants every chi² in Phase 1 is built from.
+
+    Why this class exists. Every test in this file reaches these two constants
+    *through the module*: ``_z()`` divides by ``THEORETICAL_STD``, the Recipe-#2
+    fixtures size themselves in units of ``RECIPE_2_BLOCK_SECONDS``. A symbolic
+    reference moves with the constant, so ``900 → 899`` and
+    ``sqrt(50) → sqrt(55)`` both survived the whole suite: expected and actual
+    were computed from the same corrupted number. There is no arithmetic
+    identity that can catch that — only an external value can, and both values
+    are external, published, and locked.
+    """
+
+    def test_block_length_is_the_recipe_pages_fifteen_minutes(self) -> None:
+        """Recipe #2 is defined at "15-minute resolution"; that is 900 seconds.
+
+        Asserting the *reason* (15 × 60) as well as the value, so a legitimate
+        change of block length has to change the stated minutes too.
+        """
+        assert RECIPE_2_BLOCK_SECONDS == 900
+        assert RECIPE_2_BLOCK_SECONDS == 15 * 60
+
+    def test_theoretical_moments_are_the_200_bit_fold(self) -> None:
+        """mean = 100, var = 50 — recipe page step 3, and Binomial(200, ½).
+
+        The independent oracle is the trial physics rather than the recipe
+        page's prose: a trial sum is 200 XOR-folded fair bits, so its mean is
+        ``n p`` and its variance ``n p (1 − p)`` with ``n = TRIAL_SIZE`` and
+        ``p = ½``. ``TRIAL_SIZE`` is validated against every real file by the
+        type-10 check in ``parse._check_format_meta``, which makes this a chain
+        from the archive's own bytes to the z-score's denominator.
+        """
+        assert THEORETICAL_MEAN == 100.0
+        assert THEORETICAL_MEAN == TRIAL_SIZE * 0.5
+        assert THEORETICAL_STD == math.sqrt(50.0)
+        assert THEORETICAL_STD**2 == pytest.approx(TRIAL_SIZE * 0.5 * 0.5, rel=1e-15)
+
+
+# ---------------------------------------------------------------------------
+# chi² → 600-df conversion at the underflow tail
+# ---------------------------------------------------------------------------
+
+
+def test_chi2_to_equivalent_chi2_600_saturates_rather_than_returning_inf() -> None:
+    """Past the double-precision tail the conversion must stay finite.
+
+    ``chi2_to_equivalent_chi2_600`` documents a log-survival fallback "so the
+    conversion does not collapse to infinity", but every existing fixture sat
+    at a p-value scipy can represent (the smallest was ``sf(20, 1) ≈ 8e-6``),
+    so the fallback was never entered and ``if p > 0`` could be widened to
+    ``p >= 0`` — or to ``p > -1`` — with nothing to notice. Widened, an event
+    whose chi² underflows the tail converts to ``+inf``, and one ``inf`` in
+    ``chi2_600_values`` makes the cumulative Z ``inf`` for the whole archive.
+
+    The fixture asserts it actually reaches the branch before testing it.
+    """
+    chi2_raw, df_raw = 5000.0, 600
+    assert float(stats.chi2.sf(chi2_raw, df_raw)) == 0.0, "fixture must underflow the tail"
+
+    saturated = chi2_to_equivalent_chi2_600(chi2_raw, df_raw)
+
+    assert math.isfinite(saturated)
+    # Monotone against the largest input that does *not* underflow: saturation
+    # is a ceiling, not a reset.
+    representable = chi2_to_equivalent_chi2_600(2000.0, 600)
+    assert float(stats.chi2.sf(2000.0, 600)) > 0.0
+    assert saturated > representable
+
+
+# ---------------------------------------------------------------------------
+# Event-window loading — paths no existing fixture composes
+# ---------------------------------------------------------------------------
+
+
+def test_evaluate_event_scores_a_one_second_one_egg_window(tmp_path: Path) -> None:
+    """The smallest window that carries data is measured, not discarded.
+
+    ``evaluate_event`` stands an event aside when ``arr.size == 0``. The only
+    fixtures on either side of that guard were an empty directory (size 0) and
+    a 5 × 2 window (size 10), so the guard could tighten to ``arr.size == 1``
+    — and ``_load_event_arrays``'s companion filter to ``arr.size > 1`` —
+    while every test passed. Both corruptions silently *exclude* an event that
+    has data, which is the same failure the ``chi2_600 = 0.0`` bug had in the
+    other direction: the cumulative Z is composed over the wrong set of events.
+
+    Oracle: one second, one egg, chi² = z² by hand.
+    """
+    base = datetime(2010, 3, 1, tzinfo=timezone.utc)
+    trial = 110.0
+    _write_synthetic_year_parquet(
+        tmp_path,
+        2010,
+        [
+            {
+                "timestamp": base,
+                "egg_id": 28,
+                "trial_sum": trial,
+                "out_of_bound": False,
+                "rotten": False,
+            }
+        ],
+    )
+    event = _make_event(3, recipe="Stouffer Z Meanshift", windows=[(base, base)])
+
+    evaluation = evaluate_event(event, tmp_path)
+
+    assert evaluation.excluded_reason is None
+    assert evaluation.df_raw == 1
+    assert evaluation.chi2_raw == pytest.approx(_z(trial) ** 2, rel=1e-6)
+    assert evaluation.chi2_600_equivalent is not None
+
+
+def test_evaluate_event_concatenates_windows_along_time_not_along_eggs(
+    tmp_path: Path,
+) -> None:
+    """Recipe step 2 concatenates the *seconds* of each window, per reg.
+
+    Every ``EventRecord`` built anywhere in this file has exactly one window,
+    and with one block ``np.concatenate(aligned, axis=0)`` and ``axis=1`` are
+    the same operation — so the axis was free to flip. On a two-window event
+    they are not the same at all: ``axis=1`` lays the second window's eggs
+    beside the first window's, so seconds drawn from two different times get
+    Stouffer-combined into one per-second Z, and the df halves. 34 of the
+    registry's events carry more than one window (the "concatenate for each
+    reg" clause exists for them), so this is not a corner.
+
+    Oracle: the algebraic identity ``chi²(W₁ ⧺ W₂) = chi²(W₁) + chi²(W₂)``
+    that ``test_recipe_1_concatenation_matches_per_window_then_concat``
+    already establishes at the array level — asserted here through the loader.
+    """
+    eggs = (1, 28, 37)
+    starts = [
+        datetime(2010, 7, 1, 0, 0, 0, tzinfo=timezone.utc),
+        datetime(2010, 7, 2, 0, 0, 0, tzinfo=timezone.utc),
+    ]
+    rows: list[dict[str, object]] = []
+    per_window: list[list[list[float]]] = []
+    for w_idx, start in enumerate(starts):
+        block: list[list[float]] = []
+        for second in range(5):
+            ts = start + pd.Timedelta(seconds=second)
+            values = [100.0 + (w_idx + 1) * (e_idx + 1) + second for e_idx in range(len(eggs))]
+            for egg, value in zip(eggs, values, strict=True):
+                rows.append(
+                    {
+                        "timestamp": ts,
+                        "egg_id": egg,
+                        "trial_sum": value,
+                        "out_of_bound": False,
+                        "rotten": False,
+                    }
+                )
+            block.append(values)
+        per_window.append(block)
+    _write_synthetic_year_parquet(tmp_path, 2010, rows)
+
+    event = _make_event(
+        11,
+        recipe="Stouffer Z Meanshift",
+        windows=[(start, start + pd.Timedelta(seconds=4)) for start in starts],
+    )
+
+    evaluation = evaluate_event(event, tmp_path)
+
+    chi2_a, df_a = _recipe_1_chi2(np.array(per_window[0]))
+    chi2_b, df_b = _recipe_1_chi2(np.array(per_window[1]))
+    assert df_a == df_b == 5
+    assert evaluation.df_raw == 10, "two 5-second windows concatenate to 10 seconds of df"
+    assert evaluation.chi2_raw is not None
+    assert evaluation.chi2_raw == pytest.approx(chi2_a + chi2_b, rel=1e-6)
+
+
+def test_evaluate_event_window_spanning_a_year_boundary_reads_both_years(
+    tmp_path: Path,
+) -> None:
+    """A New Year's Eve window must not lose the half that falls in January.
+
+    ``_load_window_array`` collects one frame per year the window touches and
+    then joins them — but the join is a conditional expression, and no fixture
+    ever gave it more than one frame, so ``len(frames) > 1`` could become
+    ``< 1`` (or ``> 2``) and the function would silently return only
+    ``frames[0]``: the first year, the second discarded. New Year events are
+    among the registry's most-cited, and every one of them straddles the
+    boundary this guard governs.
+
+    Oracle: four consecutive seconds are written, two either side of midnight;
+    Recipe #1 counts one df per second with a valid egg, so df must be 4.
+    """
+    boundary = datetime(2011, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    seconds = [boundary + pd.Timedelta(seconds=offset) for offset in (-2, -1, 0, 1)]
+    for ts in seconds:
+        _write_synthetic_year_parquet(
+            tmp_path,
+            ts.year,
+            [
+                {
+                    "timestamp": other,
+                    "egg_id": 1,
+                    "trial_sum": 100.0 + other.second + 1,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for other in seconds
+                if other.year == ts.year
+            ],
+        )
+    assert (tmp_path / "2010.parquet").exists() and (tmp_path / "2011.parquet").exists()
+
+    event = _make_event(13, recipe="Stouffer Z Meanshift", windows=[(seconds[0], seconds[-1])])
+
+    evaluation = evaluate_event(event, tmp_path)
+
+    assert evaluation.df_raw == 4, "two seconds in 2010 and two in 2011 both count"
+    expected_chi2, _ = _recipe_1_chi2(
+        np.array([[100.0 + ts.second + 1] for ts in seconds], dtype=np.float64)
+    )
+    assert evaluation.chi2_raw is not None
+    assert evaluation.chi2_raw == pytest.approx(expected_chi2, rel=1e-6)

@@ -487,3 +487,229 @@ def test_egg_ids_are_sorted_within_each_timestamp(tmp_path: Path) -> None:
         first_second["trial_sum"].to_numpy(),
         np.array([100, 95, 110], dtype=np.float32),
     )
+
+
+# ---------------------------------------------------------------------------
+# §6.2 — the rotten window's own edges, and its timezone
+# ---------------------------------------------------------------------------
+
+
+def test_rotten_window_is_half_open_start_inclusive_end_exclusive(tmp_path: Path) -> None:
+    """``[start_utc, end_utc)`` — the second at ``start`` is masked, the one at ``end`` is not.
+
+    ``RottenEggPeriod`` documents an inclusive start and an exclusive end, but
+    every rotten fixture used a window months wide around a three-second day,
+    so neither edge was ever the deciding comparison: ``ts >= start`` could
+    loosen to ``>`` and ``ts < end`` tighten to ``<=`` with all four rotten
+    tests still green. Either corruption moves a second between "masked" and
+    "measured", and a masked second is a ``NaN`` the Phase-1 z-score drops.
+
+    The window here is exactly one second wide and lands on real data, so each
+    comparison decides one row.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    start_unix = 1_050_364_800  # 2003-04-15T00:00:00 UTC
+    _write_day(
+        raw_dir,
+        day=date(2003, 4, 15),
+        start_unix=start_unix,
+        egg_ids=(100,),
+        rows=[["98"], ["99"], ["101"]],
+    )
+    spec = tmp_path / "rotten.json"
+    spec.write_text(
+        json.dumps(
+            [
+                {
+                    "egg_id": 100,
+                    # [second 1, second 2) — one second wide, both edges on data.
+                    "start_utc": "2003-04-15T00:00:01",
+                    "end_utc": "2003-04-15T00:00:02",
+                }
+            ]
+        )
+    )
+
+    report = clean_archive(raw_dir, out_dir, rotten_egg_spec=spec)
+
+    df = _read_year(out_dir, 2003).sort_values("timestamp").reset_index(drop=True)
+    assert report.rotten_egg_seconds == 1
+    assert df["rotten"].tolist() == [False, True, False]
+    assert df.loc[0, "trial_sum"] == 98
+    assert pd.isna(df.loc[1, "trial_sum"])
+    assert df.loc[2, "trial_sum"] == 101
+
+
+def test_rotten_spec_offset_timestamps_are_converted_not_relabelled(tmp_path: Path) -> None:
+    """``+05:00`` in the spec means five hours earlier in UTC, not the same clock face.
+
+    ``_parse_iso_utc`` branches on ``parsed.tzinfo is None``: naive timestamps
+    are *assumed* UTC (``replace``), offset-carrying ones are *converted*
+    (``astimezone``). Every rotten fixture in the suite is naive, so inverting
+    the branch swapped the two treatments with nothing to notice — and the
+    swapped ``replace`` on an offset timestamp shifts the whole rotten window
+    by the offset, masking the wrong seconds of the archive.
+
+    Written with an explicit ``+05:00`` rather than a naive string so the
+    assertion does not depend on the machine's local timezone.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    _write_day(
+        raw_dir,
+        day=date(2003, 4, 15),
+        start_unix=1_050_364_800,  # 2003-04-15T00:00:00 UTC
+        egg_ids=(100,),
+        rows=[["98"], ["99"], ["101"]],
+    )
+    spec = tmp_path / "rotten.json"
+    # 05:00:00+05:00 == 00:00:00Z; 05:00:02+05:00 == 00:00:02Z. Masks seconds
+    # 0 and 1 of the day. Read as a bare relabelling it would be 05:00Z, four
+    # hours after the last row, and would mask nothing.
+    spec.write_text(
+        json.dumps(
+            [
+                {
+                    "egg_id": 100,
+                    "start_utc": "2003-04-15T05:00:00+05:00",
+                    "end_utc": "2003-04-15T05:00:02+05:00",
+                }
+            ]
+        )
+    )
+
+    report = clean_archive(raw_dir, out_dir, rotten_egg_spec=spec)
+
+    df = _read_year(out_dir, 2003).sort_values("timestamp").reset_index(drop=True)
+    assert report.rotten_egg_seconds == 2
+    assert df["rotten"].tolist() == [True, True, False]
+
+
+def test_rotten_spec_zero_length_window_is_rejected(tmp_path: Path) -> None:
+    """``end_utc == start_utc`` is the tightest violation of ``end > start``.
+
+    The existing negative fixture puts the end a month *before* the start, which
+    proves the guard fires but not where: ``end <= start`` could relax to
+    ``end < start`` and still reject it. Relaxed, a zero-length window is
+    accepted and then masks nothing at all (the mask is ``ts >= start & ts <
+    end``, empty when they coincide) — a rotten egg silently left in the data,
+    which is the direction that inflates rather than deflates the Z.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    spec = tmp_path / "rotten.json"
+    spec.write_text(
+        json.dumps(
+            [
+                {
+                    "egg_id": 100,
+                    "start_utc": "2003-04-15T00:00:01",
+                    "end_utc": "2003-04-15T00:00:01",
+                }
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="end_utc <= start_utc"):
+        clean_archive(raw_dir, out_dir, rotten_egg_spec=spec)
+
+
+# ---------------------------------------------------------------------------
+# §7 — sidecar counters, on data that makes them non-zero
+# ---------------------------------------------------------------------------
+
+
+def test_out_of_bound_counter_is_accumulated_not_subtracted(tmp_path: Path) -> None:
+    """The §7 ``out_of_bound_trials`` counter has never been non-zero in any test.
+
+    ``test_out_of_bound_boundaries`` checks the parquet *column*; the
+    integration test checks the sidecar against ``df["out_of_bound"].sum()`` —
+    but the 1998-08-21 archive fixture contains no out-of-bound trial at all
+    (its trial sums span 66..132, inside [56, 144]), so that assertion compares
+    0 with 0. The accumulator could therefore run backwards (``-=``) and report
+    a *negative* count for the year with the whole suite green.
+
+    Oracle: the eight boundary values contain exactly four out-of-bound trials
+    (≤55: 54, 55; ≥145: 145, 146), counted here by hand rather than from the
+    column the counter is supposed to be independent of.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    boundary_values = [54, 55, 56, 99, 100, 144, 145, 146]
+    _write_day(
+        raw_dir,
+        day=date(2001, 1, 1),
+        start_unix=978_307_200,
+        egg_ids=(1,),
+        rows=[[str(v)] for v in boundary_values],
+    )
+
+    report = clean_archive(raw_dir, out_dir)
+
+    assert report.out_of_bound_trials == 4
+    assert report.years[0].out_of_bound_trials == 4
+    sidecar = json.loads((out_dir / "2001.metadata.json").read_text())
+    assert sidecar["out_of_bound_trials"] == 4
+
+
+def test_year_with_every_day_removed_writes_neither_parquet_nor_sidecar(
+    tmp_path: Path,
+) -> None:
+    """ "One parquet and one sidecar per year that has at least one retained day."
+
+    ``test_bad_days_spec_overrides_removed_set`` already covers the year where
+    every day is dropped, but asserts only that the *parquet* is absent — so
+    ``if days_processed > 0`` could widen to ``>= 0`` (or ``> -1``) and the run
+    would emit a ``{YYYY}.metadata.json`` describing a year it processed
+    nothing of, next to no parquet for it to describe.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "out"
+    _write_day(
+        raw_dir,
+        day=date(2010, 6, 15),
+        start_unix=1_276_560_000,
+        egg_ids=(1,),
+        rows=[["100"]],
+    )
+    spec = tmp_path / "bad_days.json"
+    spec.write_text(json.dumps({"removed": ["2010-06-15"], "short": []}))
+
+    report = clean_archive(raw_dir, out_dir, bad_days_spec=spec)
+
+    assert report.days_processed == 0
+    assert report.days_removed == 1
+    assert not (out_dir / "2010.parquet").exists()
+    assert not (out_dir / "2010.metadata.json").exists()
+    assert list(out_dir.iterdir()) == []
+
+
+def test_clean_archive_creates_a_nested_output_directory(tmp_path: Path) -> None:
+    """ "Destination directory; created if missing" — including its parents.
+
+    The default is ``Path("data/processed")``, two levels deep, so on a fresh
+    checkout the very first ``clean_archive()`` call has to create ``data/`` on
+    the way. Every fixture passed a one-level ``tmp_path / "out"`` whose parent
+    already existed, leaving ``parents=True`` free to flip to ``False``.
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    out_dir = tmp_path / "data" / "processed"
+    assert not out_dir.parent.exists()
+    _write_day(
+        raw_dir,
+        day=date(2007, 2, 3),
+        start_unix=1_170_460_800,
+        egg_ids=(1,),
+        rows=[["100"], ["99"]],
+    )
+
+    report = clean_archive(raw_dir, out_dir)
+
+    assert report.days_processed == 1
+    assert (out_dir / "2007.parquet").exists()

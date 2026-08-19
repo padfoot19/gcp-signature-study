@@ -579,3 +579,66 @@ def test_parse_synthetic_gzipped_input_round_trips(tmp_path: Path) -> None:
     assert raw.trial_sums[1, 0] == 98.0
     assert np.isnan(raw.trial_sums[1, 1])
     assert raw.null_count == 1
+
+
+def test_parse_type10_record_without_its_description_column_still_validates_trial_size(
+    tmp_path: Path,
+) -> None:
+    """``10,4,199`` — three columns — is the shortest legal type-10 record, and it is still checked.
+
+    The type-11 and type-13 versions of this boundary are pinned above; the
+    type-10 one was not, and it is the one that matters most. Every basket file
+    in the suite — the 1998-08-21 archive fixture included — writes type-10 with
+    four columns (``10,4,200,"Trial size"``), so the ``len(row) < 3`` early
+    return in ``_check_format_meta`` never fired and could be widened to
+    ``<= 3`` or ``< 4`` with nothing to notice. Widened, a file whose type-10
+    line omits the human-readable label skips the ``TRIAL_SIZE`` check
+    altogether — and 200 bits per trial is exactly what licenses the mean of
+    100 and variance of 50 that every Phase-1 z-score divides by. A silently
+    unvalidated trial size is a silently wrong cumulative Z.
+    """
+    path = tmp_path / "basketdata-2001-01-10.csv"
+    path.write_text(
+        "\n".join(
+            [
+                "10,4,199",  # three columns: field number, value, no label
+                '11,1,1,"Eggs reporting"',
+                '11,2,979084800,"Start time"',
+                '11,3,979084800,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979084800,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="trial size is 199"):
+        load_raw_day(path)
+
+
+def test_parse_type10_record_missing_its_value_column_is_ignored(tmp_path: Path) -> None:
+    """``10,4`` carries a field number but no value; the guard's job is to let it pass.
+
+    The tightest case on the other side of the same ``len(row) < 3`` guard. The
+    docstring says other type-10 fields are "accepted-and-ignored"; a truncated
+    field-4 line must be too, rather than raising ``IndexError`` off the end of
+    the row — which is what happens if the guard tightens to ``len(row) < 2``.
+    """
+    path = tmp_path / "basketdata-2001-01-11.csv"
+    path.write_text(
+        "\n".join(
+            [
+                "10,4",  # two columns: nothing to validate
+                '11,1,1,"Eggs reporting"',
+                '11,2,979171200,"Start time"',
+                '11,3,979171200,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979171200,,100",
+                "",
+            ]
+        )
+    )
+    raw = load_raw_day(path)
+    assert raw.egg_ids == (1,)
+    assert raw.seconds_of_data == 1
