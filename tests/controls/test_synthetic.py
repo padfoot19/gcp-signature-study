@@ -631,6 +631,31 @@ class TestSharedVolatilityGenerator:
         with pytest.raises(ValueError, match="n_seconds"):
             SharedVolatilityGenerator(sigma_log_sd=0.5).generate(0, 2)
 
+    def test_zero_dispersion_is_exactly_the_independent_null(self) -> None:
+        """σ-dispersion 0 must *be* the null, not merely look like it.
+
+        ``test_zero_dispersion_has_no_coupling`` averages correlations over
+        200,000 seconds, so it cannot see whether the ``omega > 0.0`` branch was
+        taken: drawing ``normal(0, 0)`` produces an all-zero ``eta`` too, and the
+        only trace is that it consumes a block of the seeded stream before the
+        innovations are drawn. Every coupling statistic is invariant to that
+        shift; the realised array is not.
+
+        At ``sigma_log_sd = 0`` the construction reduces to ``σ(t) ≡ 1``, i.e.
+        ``X = 100 + √50 · ε`` with ``ε`` the first block of standard normals —
+        which is exactly what generator (iii) emits at ``variance_scale = 1``,
+        the case its own docstring calls "the independent null". Two generators
+        that both document a reduction to the same null, at the same seed, must
+        land on the same array; if either quietly burns entropy first, they do
+        not.
+        """
+        shared = SharedVolatilityGenerator(sigma_log_sd=0.0).generate(64, 4, seed=99)
+        inflation = VarianceInflationGenerator(variance_scale=1.0).generate(64, 4, seed=99)
+        np.testing.assert_array_equal(shared, inflation)
+        # Not vacuous: a non-zero dispersion does move off the null.
+        dispersed = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(64, 4, seed=99)
+        assert not np.array_equal(dispersed, inflation)
+
 
 # ---------------------------------------------------------------------------
 # PseudoArchiveEmitter

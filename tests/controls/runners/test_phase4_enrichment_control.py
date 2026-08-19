@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from gcpsig.controls.runners._verdict import write_verdict
@@ -382,3 +383,157 @@ def test_import_after_anomaly_does_not_cycle() -> None:
     from gcpsig.controls.runners import run_phase4_enrichment_control
 
     assert callable(run_phase4_enrichment_control)
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions: the synthetic-series builders
+#
+# Everything above drives the control end-to-end. That is the right shape for
+# the *verdict* logic, but it leaves the series builders reachable only through
+# inputs whose expected answer is a pass/fail flag, so their arithmetic could
+# move without changing any verdict. The helpers are pure and importable, so
+# they are pinned here directly.
+# ---------------------------------------------------------------------------
+
+
+class TestScoreFrameConstruction:
+    """``_score_frame``: time ordering and the diurnal modulation's shape."""
+
+    def test_window_starts_ascend_at_exactly_the_stride(self) -> None:
+        """The frame is a *time-ordered* series, not merely a set of stamps.
+
+        Every consumer downstream assumes it. ``run_rank`` sorts by score but
+        keeps the row's timestamp; ``bootstrap_enrichment_null`` resamples
+        *consecutive rows* as a block, which is only a moving-block bootstrap if
+        row order is time order; and the ToD-preserving null reshapes the series
+        into ``(n_days, 288)`` by position. Reverse the stamps and all three keep
+        running — the p-values stay on their lattice, the Type-I rate stays
+        nominal — while "block" quietly means "block of a time-reversed series".
+        """
+        import numpy as np
+
+        from gcpsig.controls.runners.phase4_enrichment_control import _EPOCH, _score_frame
+
+        stride = 300
+        frame = _score_frame(12, stride_seconds=stride, rng=np.random.default_rng(0))
+        starts = frame["window_start"]
+        assert starts.iloc[0] == pd.Timestamp(_EPOCH)
+        deltas = starts.diff().dropna().unique()
+        assert list(deltas) == [pd.Timedelta(seconds=stride)]
+        assert starts.is_monotonic_increasing
+
+    def test_diurnal_modulation_is_a_24_hour_sine_of_the_requested_amplitude(self) -> None:
+        """The modulation added at ``diurnal_amp = a`` is exactly ``a·sin(2πk/288)``.
+
+        Isolated by differencing two frames built from the same seed, so the
+        iid noise cancels and what is left is the deterministic term alone. The
+        end-to-end diurnality assertions only ask whether the diagnostic
+        *promotes* the ToD-preserving null, which a modulation of the wrong
+        period or the wrong amplitude still achieves.
+        """
+        import numpy as np
+
+        from gcpsig.controls.runners.phase4_enrichment_control import (
+            _WINDOWS_PER_DAY,
+            _score_frame,
+        )
+
+        n, amp = 3 * _WINDOWS_PER_DAY, 0.75
+        plain = _score_frame(n, stride_seconds=300, rng=np.random.default_rng(4))
+        diurnal = _score_frame(n, stride_seconds=300, rng=np.random.default_rng(4), diurnal_amp=amp)
+        added = diurnal["score"].to_numpy() - plain["score"].to_numpy()
+        clock = np.arange(n) % _WINDOWS_PER_DAY
+        expected = amp * np.sin(2.0 * np.pi * clock / _WINDOWS_PER_DAY)
+        np.testing.assert_allclose(added, expected, atol=1e-12)
+        # …and it really is 24 h periodic: three identical days.
+        np.testing.assert_allclose(
+            added[:_WINDOWS_PER_DAY], added[_WINDOWS_PER_DAY : 2 * _WINDOWS_PER_DAY], atol=1e-12
+        )
+
+    def test_zero_amplitude_leaves_the_scores_untouched(self) -> None:
+        import numpy as np
+
+        from gcpsig.controls.runners.phase4_enrichment_control import _score_frame
+
+        plain = _score_frame(64, stride_seconds=300, rng=np.random.default_rng(4))
+        explicit_zero = _score_frame(
+            64, stride_seconds=300, rng=np.random.default_rng(4), diurnal_amp=0.0
+        )
+        np.testing.assert_array_equal(plain["score"].to_numpy(), explicit_zero["score"].to_numpy())
+
+
+class TestDiurnalGridConstants:
+    """``_WINDOWS_PER_DAY`` and ``_DIURNAL_PEAK``, pinned to their derivations.
+
+    Both are used in five places apiece — the modulation's period, the
+    ToD-preserving permutation grid's row length, the ToD-matched event
+    calendar's clock arithmetic, and the diurnality diagnostic's ACF lag — and
+    every existing assertion is a pass/fail verdict that a slightly-off grid
+    still produces (with a slightly less sensitive diagnostic, which is the
+    failure mode nobody notices).
+    """
+
+    def test_windows_per_day_is_the_locked_stride_derivation(self) -> None:
+        from gcpsig.anomaly.scan import STRIDE_SECONDS
+        from gcpsig.controls.runners.phase4_enrichment_control import _WINDOWS_PER_DAY
+
+        # Literal pin plus the reason for the value: one 24 h day at the locked
+        # 300 s scan stride. Asserting the derivation as well as the literal means
+        # a legitimate amendment to the stride moves both together, while a typo
+        # in either moves only one.
+        assert _WINDOWS_PER_DAY == 288
+        assert _WINDOWS_PER_DAY == 24 * 3600 // STRIDE_SECONDS
+
+    def test_diurnal_peak_is_the_argmax_of_the_modulation(self) -> None:
+        import numpy as np
+
+        from gcpsig.controls.runners.phase4_enrichment_control import (
+            _DIURNAL_PEAK,
+            _WINDOWS_PER_DAY,
+        )
+
+        # The constant's docstring states its job: "the sin() diurnal peak sits
+        # at _WINDOWS_PER_DAY // 4". That is a checkable claim about the very
+        # curve _score_frame adds, not a free parameter.
+        clock = np.arange(_WINDOWS_PER_DAY)
+        modulation = np.sin(2.0 * np.pi * clock / _WINDOWS_PER_DAY)
+        assert int(np.argmax(modulation)) == _DIURNAL_PEAK
+
+
+class TestPhipsonSmythP:
+    """The control's own copy of the ``(1 + #ge) / (B + 1)`` p-value.
+
+    ``_phipson_smyth_p`` duplicates ``enrichment._bootstrap_p_value`` (the
+    runner cannot import it at module load without a cycle). The enrichment copy
+    has a hand-computed test; this one had none, and it is the function whose
+    output the Type-I calibration is measured on — so an off-by-one in either
+    the numerator or the denominator would shift every p-value in the control's
+    own null distribution, uniformly, in a way a KS uniformity check on the
+    shifted values largely absorbs.
+    """
+
+    def test_formula_matches_hand_computed(self) -> None:
+        import numpy as np
+
+        from gcpsig.controls.runners.phase4_enrichment_control import _phipson_smyth_p
+
+        null_counts = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=np.int64)
+        # observed = 7 -> counts >= 7 are {7, 8, 9} -> 3 -> (1 + 3) / (10 + 1).
+        assert _phipson_smyth_p(7, null_counts) == pytest.approx(4 / 11)
+        # The floor: nothing in the null reaches the observed value.
+        assert _phipson_smyth_p(99, null_counts) == pytest.approx(1 / 11)
+        # The ceiling: every null value reaches it, so p = 1 exactly.
+        assert _phipson_smyth_p(0, null_counts) == pytest.approx(11 / 11)
+
+    def test_it_agrees_with_the_enrichment_module_it_duplicates(self) -> None:
+        import numpy as np
+
+        from gcpsig.anomaly.enrichment import _bootstrap_p_value
+        from gcpsig.controls.runners.phase4_enrichment_control import _phipson_smyth_p
+
+        rng = np.random.default_rng(0)
+        null_counts = rng.integers(0, 12, size=257).astype(np.int64)
+        for observed in (0, 3, 6, 11, 40):
+            assert _phipson_smyth_p(observed, null_counts) == _bootstrap_p_value(
+                observed, null_counts
+            )

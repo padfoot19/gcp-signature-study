@@ -145,6 +145,39 @@ class TestSelectionLogic:
 # ---------------------------------------------------------------------------
 
 
+class TestTieBandWidthIsTwoStandardErrors:
+    """The literal ``2.0`` in the §9.1 tie rule, which nothing had pinned.
+
+    ``TestStandardErrorOfTheDifference`` pins the *shape* of the standard error and shows
+    that a wrong SE picks a different c, but its fixture (0.75 and 0.65 against an argmax
+    of 0.80) clears both bands by a wide margin: 0.75 is inside 2 SE and inside 2.2 SE,
+    0.65 is outside both. So the multiplier itself was free, and it is the pre-registered
+    half of the rule — §9.1 says *two* standard errors, and the tie set decides which
+    φ-scaling parameter is locked into ``configs/registered.yaml``.
+
+    The fixture puts one candidate in the gap between the two bands. Both powers sit
+    exactly on the ``k / 200`` lattice, and the assertions below check that the fixture
+    lands where it is claimed to before relying on it.
+    """
+
+    def test_a_candidate_just_outside_two_se_is_not_tied(self) -> None:
+        n = 200
+        p, p_max = 0.71, 0.80
+        se = _se_of_difference(p, p_max, n)
+        gap = abs(p - p_max)
+        assert 2.0 * se < gap <= 2.2 * se, "fixture must sit between the 2.0 and 2.2 bands"
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=(1.0, 2.0),
+            type_i_by_c={1.0: 0.04, 2.0: 0.04},
+            power_at_selection_delta={1.0: p, 2.0: p_max},
+            n_simulations_per_cell=n,
+            alpha_type_i=0.05,
+        )
+        assert reason is None
+        assert tie_set == (2.0,), "0.71 is more than 2 SE below 0.80"
+        assert selected == 2.0, "a wider band would tie c=1.0 in and select it instead"
+
+
 class TestEffectSizeThreshold:
     def test_threshold_interpolated_between_grid_points(self) -> None:
         # Power crosses 0.80 between δ=0.1 (power 0.50) and δ=0.3 (power 0.95).
@@ -183,6 +216,27 @@ class TestEffectSizeThreshold:
         )
         assert threshold == 0.05
         assert reason is None
+
+    def test_a_curve_that_reaches_the_target_exactly_still_yields_a_threshold(self) -> None:
+        """Both comparisons against ``target_power``, at equality.
+
+        Power lives on the ``k / n_simulations`` lattice, so a cell landing exactly on
+        an 0.80 target is ordinary — 16 of 20 simulations rejecting. Every fixture above
+        clears or misses the target strictly, which leaves two independent spellings
+        free: the extrapolation guard (``all(p < target)``, which under ``<=`` declares a
+        curve that *reaches* the target to have never reached it) and the crossing scan
+        (``p >= target``, which under ``>`` walks off the end into the branch the source
+        itself labels a logic error). Both turn a successful §9.2 threshold into "no
+        threshold", which the aggregator reads as a calibration failure.
+        """
+        threshold, reason = _compute_effect_size_threshold(
+            sorted_deltas=[0.1, 0.3],
+            powers_at_c=[0.50, 0.80],
+            mean_mmds_at_c=[0.05, 0.30],
+            target_power=0.80,
+        )
+        assert reason is None
+        assert threshold == pytest.approx(0.30), "the crossing sits on the second point"
 
 
 class TestInterpThresholdCrossing:
@@ -265,6 +319,50 @@ class TestSyntheticInjection:
         assert "target_power" in reason
         assert p_at == 0.60
 
+    def test_a_drop_of_exactly_the_tolerance_is_still_monotone(self) -> None:
+        """``nxt < prev - tol`` is strict: a drop landing *on* the tolerance passes.
+
+        The §6.8.3 rule is non-decreasing *within* the tolerance, so the tolerance is
+        inclusive; under ``<=`` a curve that drops by exactly the allowance is declared
+        non-monotonic and the whole synthetic-injection gate fails. The three fixtures
+        above drop by far more or not at all.
+
+        All three numbers are dyadic (0.75, 0.5, 0.25), so ``prev - tol`` is exact and
+        the comparison is not decided by representation error — with 0.80/0.75/0.05 it
+        would be, and the test would pass for the wrong reason.
+        """
+        powers = [0.75, 0.5]
+        tol = 0.25
+        assert powers[1] == powers[0] - tol, "fixture must land exactly on the tolerance"
+        passed, _, monotonic, _ = _check_synthetic_injection(
+            sorted_deltas=[0.1, 0.5],
+            powers_at_c=powers,
+            monotonic_tolerance=tol,
+            target_delta_sigma=0.5,
+            target_power=0.5,
+        )
+        assert monotonic is True
+        assert passed is True
+
+    def test_power_exactly_at_the_target_passes(self) -> None:
+        """``p_at_target >= target_power`` at equality — the §6.8.3 power criterion.
+
+        The passing fixture above sits at 0.99 against a 0.80 target, where ``>=`` and
+        ``>`` agree. On the ``k / n_simulations`` lattice the equality case is the one
+        that decides marginal runs, and under ``>`` a curve that exactly meets the
+        pre-registered floor is reported as failing it.
+        """
+        passed, reason, _, p_at = _check_synthetic_injection(
+            sorted_deltas=[0.1, 0.5],
+            powers_at_c=[0.20, 0.80],
+            monotonic_tolerance=0.05,
+            target_delta_sigma=0.5,
+            target_power=0.80,
+        )
+        assert p_at == 0.80
+        assert passed is True
+        assert reason is None
+
 
 # ---------------------------------------------------------------------------
 # Input validation
@@ -306,6 +404,107 @@ class TestRunPowerSweepValidation:
     def test_invalid_injection_rejected(self) -> None:
         with pytest.raises(ValueError, match="injection must be"):
             run_power_sweep(injection="bogus")  # type: ignore[arg-type]
+
+
+class TestRunPowerSweepGuardBoundaries:
+    """The same guards, located rather than merely triggered.
+
+    Every rejection test above uses a value far outside the bound — ``n_event_paths=1``
+    against a floor of 2, ``ρ = 1.5`` against a ceiling of 1 — which proves the guard
+    fires but not *where*. A floor that had crept to 3, or a ceiling that had loosened
+    to 1.1, refuses those same inputs and nothing fails; and no test ever passed the
+    smallest legal value, so every floor could also have been tightened by one.
+
+    The technique is the one ``TestOutcome8ControlGuardBoundaries`` uses: the guards run
+    in declaration order, so a value that is legal for the guard under test is shown
+    legal by the call reaching the *next* guard and failing there with a different
+    message. That separates "this guard accepted it" from "the whole call happened to
+    succeed", and costs no simulation — every case below raises before the first cell.
+    """
+
+    @staticmethod
+    def _run(**over: Any) -> PowerSweepResult:
+        kwargs: dict[str, Any] = {
+            "c_grid": (1.0,),
+            "magnitude_grid": (0.05, 0.5),
+            "selection_magnitude": 0.5,
+            "target_magnitude": 0.5,
+            "depth": 4,
+            "T_seconds": 30,
+            "B": 10,
+        }
+        kwargs.update(over)
+        return run_power_sweep(**kwargs)
+
+    def test_one_simulation_per_cell_is_legal_and_zero_is_not(self) -> None:
+        """``n_simulations_per_cell >= 1``: one cell of one simulation is a legal sweep.
+
+        Tightened to ``>= 2`` it is refused; loosened to ``>= 0`` an empty cell reaches
+        ``_run_cell`` and the rejection rate is a division by zero.
+        """
+        with pytest.raises(ValueError, match="n_event_paths and n_baseline_paths"):
+            self._run(n_simulations_per_cell=1, n_event_paths=1)
+        with pytest.raises(ValueError, match="n_simulations_per_cell must be"):
+            self._run(n_simulations_per_cell=0, n_event_paths=1)
+
+    def test_two_paths_a_side_is_the_smallest_legal_sample(self) -> None:
+        """``>= 2`` on each side — the unbiased MMD² denominator ``n(n-1)``.
+
+        Both operands are set to the boundary at once, so either half tightening to
+        ``> 2`` fires.
+        """
+        with pytest.raises(ValueError, match="n_eggs_per_window"):
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=0)
+
+    def test_a_single_egg_window_is_legal_here_and_zero_is_not(self) -> None:
+        """``n_eggs_per_window >= 1``, deliberately looser than the Outcome-8 control's 2.
+
+        A one-egg network is degenerate for *inter-egg* structure — which is why
+        ``run_outcome8_control`` demands two — but this sweep also runs the mean-shift
+        arm, where one egg is meaningful, so the floor here is 1 and nothing had pinned
+        the difference.
+        """
+        with pytest.raises(ValueError, match="alpha_rejection and alpha_type_i"):
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=1, alpha_rejection=1.5)
+        with pytest.raises(ValueError, match="n_eggs_per_window must be"):
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=0, alpha_rejection=1.5)
+
+    @pytest.mark.parametrize("alpha", ["alpha_rejection", "alpha_type_i"])
+    def test_each_alpha_is_bounded_just_above_one(self, alpha: str) -> None:
+        """1.05, not 1.5 — and each α checked on its own.
+
+        A ceiling that had loosened to 1.1 still refuses 1.5, so only the tightest value
+        on the wrong side locates it. The two αs share one ``or``: under ``and`` an
+        out-of-range α passes whenever the *other* one is fine, which is every
+        production call. ``target_power`` is set out of range too, so the ``and`` mutant
+        and the loosened ceiling both fall through to the next guard and are named by
+        its message instead of this one.
+        """
+        with pytest.raises(ValueError, match="alpha_rejection and alpha_type_i"):
+            self._run(**{alpha: 1.05}, target_power=1.05)
+
+    def test_target_power_is_inclusive_at_one_and_bounded_just_above(self) -> None:
+        """``0 < target_power <= 1``: "every simulation rejects" is a legal, strict target."""
+        with pytest.raises(ValueError, match="target_power must lie"):
+            self._run(target_power=1.05, monotonic_tolerance=-1.0)
+        with pytest.raises(ValueError, match="monotonic_tolerance must be"):
+            self._run(target_power=1.0, monotonic_tolerance=-1.0)
+
+    def test_a_zero_monotonic_tolerance_is_legal(self) -> None:
+        """``>= 0``: zero tolerance is the strictest §6.8.3 rule, not an invalid one."""
+        with pytest.raises(ValueError, match=r"\[0, 1\)"):
+            self._run(monotonic_tolerance=0.0, magnitude_grid=(0.05, 1.05), target_magnitude=0.05)
+
+    def test_the_correlation_ceiling_is_located_just_above_one(self) -> None:
+        """ρ ∈ [0, 1) with 1.05 rather than 1.5, and 0.0 shown legal on the other side.
+
+        ``selection_magnitude`` is left off the grid so a loosened ceiling falls through
+        to the in-grid check and is named by that message instead.
+        """
+        with pytest.raises(ValueError, match=r"\[0, 1\)"):
+            self._run(magnitude_grid=(0.1, 1.05), selection_magnitude=0.7, target_magnitude=0.1)
+        with pytest.raises(ValueError, match="selection_magnitude"):
+            self._run(magnitude_grid=(0.0, 0.1), selection_magnitude=0.7, target_magnitude=0.1)
 
 
 # ---------------------------------------------------------------------------
@@ -445,6 +644,49 @@ class TestCellRejectionCounting:
         assert _run_cell(alpha_rejection=1.5, **cell).rejection_rate == 1.0
         assert _run_cell(alpha_rejection=1e-9, **cell).rejection_rate == 0.0
 
+    def test_the_mean_mmd_accumulates_with_the_right_sign(self) -> None:
+        """``mmd_sum += ...`` — the §9.2 threshold is read straight off this number.
+
+        ``mean_mmd_squared`` is the y-axis of the effect-size interpolation: the
+        pre-registered clean-rejection threshold *is* an interpolated value from
+        ``mean_mmd_grid``. Nothing read it back — the sweeps assert the grid's *keys*
+        and the rejection rates, never a value — so the accumulator could subtract and
+        the only symptom would be a negative threshold in the verdict JSON.
+
+        A well-separated pair has a strictly positive unbiased MMD², which is the
+        oracle here; under subtraction the mean is its negation.
+        """
+        strong: dict[str, Any] = dict(self.CELL, c=1.0, magnitude_event=0.9, magnitude_baseline=0.0)
+        assert _run_cell(alpha_rejection=0.05, **strong).mean_mmd_squared > 0.0
+
+    def test_phase5_rejection_is_strict_at_alpha(self) -> None:
+        """``p < alpha`` in the Phase-5 cell, at a p-value sitting exactly on alpha.
+
+        The counters test below forces its answer with an alpha above 1 and one below
+        the lattice floor, where ``<`` and ``<=`` cannot disagree. The floor itself,
+        ``1 / (B + 1)``, is where they do: a strong injection drives all four p-values
+        onto it, and the run at twice the floor proves this fixture does.
+        """
+        floor = 1.0 / (20 + 1.0)
+        cell: dict[str, Any] = {
+            "injection": "inter_egg_correlation",
+            "magnitude": 0.9,
+            "depth": 4,
+            "T_seconds": 40,
+            "B": 20,
+            "n_event_paths": 6,
+            "n_baseline_paths": 6,
+            "n_eggs_per_window": 8,
+            "n_simulations": 1,
+            "master_seed": 5,
+        }
+        at_floor = _run_phase5_cell(alpha_rejection=2.0 * floor, **cell)
+        assert all(rate == 1.0 for rate in at_floor.values()), (
+            "fixture must put every summary on the lattice floor, or this proves nothing"
+        )
+        strict = _run_phase5_cell(alpha_rejection=floor, **cell)
+        assert all(rate == 0.0 for rate in strict.values())
+
     def test_every_phase5_summary_counter_starts_at_zero(self) -> None:
         """Four independent counters, and only the aggregate behaviour was ever checked.
 
@@ -472,6 +714,68 @@ class TestCellRejectionCounting:
         assert all(rate == 0.0 for rate in none_reject.values())
         all_reject = _run_phase5_cell(alpha_rejection=1.5, **cell)
         assert all(rate == 1.0 for rate in all_reject.values())
+
+
+class TestVerdictFlagsOnBothBranches:
+    """The §10 booleans, from a real sweep, on both sides of the §9.1 selection.
+
+    ``phi_scaling_passed``, ``effect_size_threshold_passed``, ``synthetic_injection_passed``
+    and the ``monotonic`` entry in the criterion are what the aggregator reads to decide
+    whether Phase 6 passed. Two things were missing. The success flag was only ever
+    asserted on a *hand-constructed* ``PowerSweepResult`` in the verdict tests, never on
+    one a run produced — so the line that computes it from the threshold could be
+    inverted and only an end-to-end run would notice. And the whole ``else`` branch —
+    the four flags a §9.1 selection failure hard-codes to ``False`` — had never executed
+    at all: no test has ever made the selection fail.
+
+    Both branches are reached here in hundredths of a second, by choosing α rather than
+    by growing the geometry: an ``alpha_rejection`` of 0.99 makes the null cell reject
+    every time, so no c can satisfy a 0.001 Type-I constraint and selection fails; a
+    moderate α with a strong injection separates cleanly and it succeeds.
+    """
+
+    BASE: ClassVar[dict[str, Any]] = {
+        "depth": 4,
+        "T_seconds": 20,
+        "c_grid": (1.0,),
+        "magnitude_grid": (0.0, 0.9),
+        "selection_magnitude": 0.9,
+        "target_magnitude": 0.9,
+        "n_simulations_per_cell": 1,
+        "B": 10,
+        "n_event_paths": 2,
+        "n_baseline_paths": 2,
+        "n_eggs_per_window": 2,
+        "realistic_rho": 0.0,
+        "seed": 5,
+    }
+
+    def test_a_successful_sweep_reports_its_threshold_as_passed(self) -> None:
+        result = run_power_sweep(
+            alpha_rejection=0.5, alpha_type_i=0.9, target_power=0.5, **self.BASE
+        )
+        assert result.selection_failed is False
+        assert result.effect_size_threshold_for_clean_rejection is not None
+        assert result.effect_size_threshold_passed is True
+        assert result.synthetic_injection_passed is True
+        assert result.criterion["synthetic_injection"]["monotonic"] is True
+
+    def test_a_failed_selection_fails_every_downstream_gate(self) -> None:
+        """No c selected ⇒ no threshold, no injection verdict, no monotonicity claim.
+
+        Each of the four is a separate hard-coded ``False``. Flipping any one of them
+        reports a gate as *passed* on a run where §9.1 never chose a φ-scaling — the
+        single most consequential direction a calibration flag can move, and invisible
+        to every other test because the branch is unreachable from a healthy sweep.
+        """
+        result = run_power_sweep(alpha_rejection=0.99, alpha_type_i=0.001, **self.BASE)
+        assert result.type_i_by_c[1.0] > 0.001, "fixture must violate the Type-I constraint"
+        assert result.selection_failed is True
+        assert result.selected_c is None
+        assert result.phi_scaling_passed is False
+        assert result.effect_size_threshold_passed is False
+        assert result.synthetic_injection_passed is False
+        assert result.criterion["synthetic_injection"]["monotonic"] is False
 
 
 # ---------------------------------------------------------------------------

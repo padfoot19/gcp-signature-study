@@ -495,3 +495,83 @@ class TestDecisionZoneBoundaries:
         combined = zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False)
         assert combined is Zone(zone)
         assert _decision_zone(p_value) == combined.value
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions
+# ---------------------------------------------------------------------------
+
+
+class TestSeedAndConstructionBranches:
+    """``run_test_d``'s two ``is None`` switches, both of which invert silently."""
+
+    @staticmethod
+    def _fixture(tmp_path: Path) -> tuple[list[Window], Callable[[Window], list[Window]]]:
+        ev_archive = _emit(tmp_path / "events", generator=BinomialNullGenerator(), seed=1, n_days=4)
+        ba_archive = _emit(
+            tmp_path / "baselines", generator=BinomialNullGenerator(), seed=2, n_days=4
+        )
+        events = _windows(ev_archive, hour=12, duration_seconds=60, n_days=4)
+        baselines = _windows(ba_archive, hour=6, duration_seconds=60, n_days=4)
+        return events, _make_factory(events, baselines)
+
+    @staticmethod
+    def _signature(res: TestDResult) -> tuple[float, tuple[float, ...]]:
+        """Every p-value the run produced, unperturbed first."""
+        return (
+            res.unperturbed_result.p_value,
+            tuple(r.p_value for r in res.perturbation_results.values()),
+        )
+
+    def test_seed_none_is_reproducible_and_a_supplied_seed_is_used(self, tmp_path: Path) -> None:
+        """``if seed is None`` decides between "pass None down" and "spawn children".
+
+        Inverted, both halves break at once and in the worst possible way: the
+        default ``seed=None`` would reach ``SeedSequence(None)``, which draws **OS
+        entropy** and makes every Test D run irreproducible, while a *supplied*
+        seed would be discarded in favour of all-``None`` child seeds so two
+        different seeds give byte-identical output. Every existing fixture passes
+        an explicit seed and none compares two different ones through the whole
+        result, so neither half was covered. ``CLAUDE.md``: "One reproducibility
+        seed … all randomness flows through it."
+        """
+        events, factory = self._fixture(tmp_path)
+        kw = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 20,
+            "exploratory_reason": SUB_FLOOR_TEST,
+        }
+        default_a = run_test_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
+        default_b = run_test_d(events, factory, seed=None, **kw)  # type: ignore[arg-type]
+        assert self._signature(default_a) == self._signature(default_b), (
+            "the default seed path must be reproducible; SeedSequence(None) is not"
+        )
+        assert self._signature(run_test_d(events, factory, seed=7, **kw)) != self._signature(  # type: ignore[arg-type]
+            run_test_d(events, factory, seed=8, **kw)  # type: ignore[arg-type]
+        ), "a supplied seed must reach the permutation streams"
+
+    def test_whole_window_construction_is_selected_by_tau_none(self, tmp_path: Path) -> None:
+        """``if sub_window_tau is None`` picks the m = 1 §5.1 descriptive echo.
+
+        The whole-window branch is a documented, reachable configuration
+        (``sub_window_tau: int | None``) and no test ever passed ``None``, so the
+        switch could invert: ``None`` would be routed into the sub-path builder
+        (which needs an integer τ) and an integer τ into the whole-window builder,
+        silently swapping the confirmatory construction for the descriptive one.
+        """
+        events, factory = self._fixture(tmp_path)
+        kw = {
+            "depth": 4,
+            "c_phi": 0.05,
+            "B": 30,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 42,
+        }
+        whole = run_test_d(events, factory, sub_window_tau=None, **kw)  # type: ignore[arg-type]
+        subpath = run_test_d(events, factory, **kw)  # type: ignore[arg-type]
+        # Both are legal runs over the same 60 s windows…
+        assert whole.unperturbed_result.T_seconds == 60
+        assert subpath.unperturbed_result.T_seconds == 60
+        # …but they are different constructions, so different statistics.
+        assert whole.unperturbed_result.mmd_squared != subpath.unperturbed_result.mmd_squared

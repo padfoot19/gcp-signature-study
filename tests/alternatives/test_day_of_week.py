@@ -253,3 +253,95 @@ def test_real_archive_day_of_week() -> None:
     baselines = [build_window(parquet_dir, t0 + timedelta(days=60 + k), 900) for k in range(8)]
     result = run_day_of_week_analysis(events, baselines, depth=5, c_phi=1.0, n_boot=100)
     assert result.scheme == "weekday_weekend"
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions
+# ---------------------------------------------------------------------------
+
+
+class TestInputGuard:
+    """Both halves of ``not event_windows or not baseline_windows``.
+
+    No fixture ever passed an empty sequence, so the `or` could become an `and`
+    and a run with no events (or no baselines) would fall through to
+    ``stack_window_features`` instead of the module's own message. Both sides
+    are asserted; the `or` is only pinned when each half rejects on its own.
+    """
+
+    @pytest.mark.parametrize(
+        ("events", "baselines"),
+        [
+            ([], "baselines"),
+            ("events", []),
+            ([], []),
+        ],
+    )
+    def test_an_empty_side_is_rejected(self, events: object, baselines: object) -> None:
+        ev = _events_across_week(7) if events == "events" else []
+        bl = _baselines(4) if baselines == "baselines" else []
+        with pytest.raises(ValueError, match="at least one event and one baseline"):
+            run_day_of_week_analysis(ev, bl, depth=4, c_phi=1.0, n_boot=10, seed=1)
+
+
+class TestBootstrapCiLevel:
+    """The CI's *level*: 2.5 / 97.5, i.e. the "95 %" in "percentile 95 % CI".
+
+    ``test_bootstrap_draws_every_event_with_equal_probability`` pins the 97.5th
+    percentile exactly, by a hand-computed binomial-tail argument. The same
+    argument cannot reach the 2.5th: in that fixture the lowest bootstrap value
+    carries 35 % of the mass, so *any* lower level between 0 and 35 returns the
+    same number, and `2.5 → 2.75` is invisible.
+
+    So this one uses the other admissible oracle — a reference written from the
+    published definition (Efron's percentile interval is
+    ``[θ*_(α/2), θ*_(1−α/2)]``) — and puts the weight of the assertion on the
+    *level* rather than on the resampling: the mass strictly below ``lo`` is
+    2.5 % of the resamples, not 2.75 %. **What it does not establish:** that the
+    resampling itself is right. The reference below repeats the module's draw
+    recipe, so the two would agree on a wrong one; the resampling is pinned
+    independently by ``test_bootstrap_draws_every_event_with_equal_probability``.
+    """
+
+    def test_the_bounds_sit_at_the_two_and_a_half_percent_tails(self) -> None:
+        rng_rows = np.random.default_rng(3)
+        events = rng_rows.standard_normal((12, 6))
+        baseline = rng_rows.standard_normal((9, 6))
+        n_boot, seed = 4000, 11
+
+        lo, hi = _bootstrap_ci(events, baseline, n_boot=n_boot, seed=seed)
+        assert lo is not None and hi is not None
+
+        reference_rng = np.random.default_rng(seed)
+        stats = np.array(
+            [
+                linear_mmd_squared(
+                    events[reference_rng.integers(0, events.shape[0], size=events.shape[0])],
+                    baseline,
+                )
+                for _ in range(n_boot)
+            ]
+        )
+        assert len(np.unique(stats)) > n_boot // 2, (
+            "fixture drifted: the bootstrap distribution must be near-continuous, "
+            "or a shifted percentile level lands on the same value"
+        )
+        assert lo == pytest.approx(float(np.percentile(stats, 2.5)))
+        assert hi == pytest.approx(float(np.percentile(stats, 97.5)))
+        # The level itself: 2.5 % of the mass in each tail, so the interval is
+        # a 95 % one. 2.75 % would put 110 resamples below `lo`, not 100.
+        assert int((stats < lo).sum()) == round(0.025 * n_boot)
+        assert int((stats > hi).sum()) == round(0.025 * n_boot)
+
+    def test_a_single_event_row_has_no_ci(self) -> None:
+        # The helper's documented contract ("None bounds when the stratum has
+        # < 2 events"), asserted where it is written. `_effect` guards the same
+        # threshold before calling in, so production never reaches this branch —
+        # but the helper is called directly by the test above, and one row is
+        # the value that separates `n < 2` from `n < 1`.
+        assert _bootstrap_ci(np.zeros((1, 3)), np.zeros((4, 3)), n_boot=10, seed=1) == (
+            None,
+            None,
+        )
+        two = _bootstrap_ci(np.arange(6.0).reshape(2, 3), np.zeros((4, 3)), n_boot=10, seed=1)
+        assert two[0] is not None and two[1] is not None

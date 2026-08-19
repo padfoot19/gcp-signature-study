@@ -17,6 +17,7 @@ from gcpsig.alternatives.spectral_band import (
     run_spectral_band_analysis,
     window_band_powers,
 )
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.paths.window import Window
 
@@ -324,3 +325,83 @@ def test_real_archive_spectral_band() -> None:
     baselines = [build_window(parquet_dir, t0 + timedelta(days=30 + k), 900) for k in range(4)]
     result = run_spectral_band_analysis(events, baselines, n_boot=100)
     assert [b.name for b in result.bands] == ["low", "mid", "high"]
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions
+# ---------------------------------------------------------------------------
+
+
+class TestSeedContract:
+    """``seed=None`` derives from :data:`RNG_SEED`, and a supplied seed is used.
+
+    Every fixture in this file passes an explicit seed, and the two that vary it
+    (``test_determinism``, ``test_seed_zero_is_a_usable_base_seed``) pass the
+    *same* seed twice or a single value. So ``base_seed = RNG_SEED if seed is
+    None else seed`` could invert: the default path would fall through to
+    ``int(None)`` and a supplied seed would be silently replaced by
+    ``RNG_SEED``. That is the project's single-seed rule (``CLAUDE.md``:
+    "``gcpsig.config.RNG_SEED`` is the single source of truth") failing in both
+    directions at once — the same shape found live in
+    ``alternatives/timing_archive`` earlier in this audit.
+    """
+
+    def test_default_seed_is_rng_seed_and_a_supplied_seed_is_used(self) -> None:
+        ev = [_window(1), _window(2), _window(3)]
+        bl = [_window(11), _window(12), _window(13)]
+
+        def _cis(seed: int | None) -> list[tuple[float | None, float | None]]:
+            res = run_spectral_band_analysis(ev, bl, n_boot=200, seed=seed)
+            return [(b.difference_ci95_low, b.difference_ci95_high) for b in res.bands]
+
+        # The documented default: None derives from RNG_SEED, not OS entropy.
+        assert _cis(None) == _cis(RNG_SEED)
+        # …and the argument is not ignored.
+        assert _cis(1) != _cis(2)
+
+
+class TestDifferenceCiLevel:
+    """The CI's *level* — the "95 %" in "percentile 95 % CI".
+
+    ``test_bootstrap_draws_every_observation_with_equal_probability`` pins the
+    97.5th percentile exactly, by a hand-computed binomial-tail argument, and it
+    pins the 2.5th in the mirrored direction. Neither can separate 2.5 from a
+    nearby level: in that fixture the extreme order statistic carries 35 % of the
+    bootstrap mass, so every level between 0 and 35 returns the same number.
+
+    The oracle here is instead the published definition of Efron's percentile
+    interval, ``[θ*_(α/2), θ*_(1−α/2)]``, evaluated on the resample distribution,
+    with the weight of the assertion on the tail *masses*: 2.5 % of the
+    resamples fall below ``lo``, not 2.75 %. **What it does not establish:** that
+    the resampling itself is correct — the reference repeats the module's draw
+    recipe, so both would agree on a wrong one. That half is pinned by the
+    hand-computed test above.
+    """
+
+    def test_the_bounds_sit_at_the_two_and_a_half_percent_tails(self) -> None:
+        rng_rows = np.random.default_rng(5)
+        event_vals = rng_rows.standard_normal(15)
+        baseline_vals = rng_rows.standard_normal(11) + 0.4
+        n_boot, seed = 4000, 11
+
+        lo, hi = _difference_ci(event_vals, baseline_vals, n_boot=n_boot, seed=seed)
+        assert lo is not None and hi is not None
+
+        reference = np.random.default_rng(seed)
+        diffs = np.array(
+            [
+                event_vals[reference.integers(0, event_vals.size, size=event_vals.size)].mean()
+                - baseline_vals[
+                    reference.integers(0, baseline_vals.size, size=baseline_vals.size)
+                ].mean()
+                for _ in range(n_boot)
+            ]
+        )
+        assert len(np.unique(diffs)) > n_boot // 2, (
+            "fixture drifted: the resample distribution must be near-continuous, "
+            "or a shifted percentile level lands on the same value"
+        )
+        assert lo == pytest.approx(float(np.percentile(diffs, 2.5)))
+        assert hi == pytest.approx(float(np.percentile(diffs, 97.5)))
+        assert int((diffs < lo).sum()) == round(0.025 * n_boot)
+        assert int((diffs > hi).sum()) == round(0.025 * n_boot)

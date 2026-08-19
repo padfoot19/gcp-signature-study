@@ -233,3 +233,64 @@ class TestControlConstantsAndGuard:
     # range, so no test can separate 2**30 from 2**29 without asserting a recorded draw.
     # Likewise `frozen=True` at :92 — a per-call value object, covered by the
     # project-wide policy in tests/audit/test_frozen_artifacts.py.
+
+
+def test_tertile_axes_remove_about_a_third_and_never_nothing() -> None:
+    """Axes 1 and 4 must stay tertiles — the reason they are "diagnostic context only".
+
+    ``run_gate_on_archive`` justifies including the network-composition and
+    instrumental axes with a comment that fixes their size: "~33 % share, so they
+    cannot trigger". That share is ``max(1, n_windows // 3) / n_windows`` and
+    nothing asserted it. A floor of two instead of one makes the two axes remove
+    **half** a four-window archive — no longer a tertile, and no longer safely
+    below the removal share the gate treats as material, which is precisely the
+    property the comment is claiming. ``n_windows = 4`` is the discriminating
+    size: from six windows up, ``n_windows // 3`` already exceeds the floor and
+    the two versions coincide.
+
+    The ``max`` floor's other direction is left alive deliberately: dropping it to
+    ``max(0, ...)`` only changes the answer for ``n_windows <= 2``, and such an
+    archive cannot reach this function at all — the leave-one-year-out axis above
+    it hands a single window to the unbiased MMD² first and raises. Measured, not
+    assumed: ``build_injected_archive(n_windows=2, n_years=2)`` fails with
+    "unbiased MMD² requires n >= 2 and m >= 2".
+
+    Fixture sizing is deliberate and was itself a defect once. A first version of
+    this test used 20 s × 5-egg windows, where the injected effect size is so
+    noisy that its sign depends on the draw; ``genuineness_gate`` refuses a
+    non-positive ``es_full``, so the test passed on the current stream and failed
+    on any mutation that merely *reshuffled* it — reporting a kill that was about
+    the RNG, not about the code. 240 s × 16 eggs puts ``es_full`` at a measured
+    minimum of 4.3e3 over 200 consecutive seeds (200/200 positive), and the
+    precondition is now asserted explicitly so a future drift fails as itself
+    rather than as a spurious kill somewhere else.
+    """
+    for n_windows, n_years in ((4, 2), (12, 4)):
+        archive = build_injected_archive(
+            concentrated=False,
+            n_windows=n_windows,
+            n_seconds=240,
+            n_eggs=16,
+            n_years=n_years,
+            seed=20_260_819,
+        )
+        assert effect_size(archive) > 0.0, (
+            f"fixture precondition broken at n_windows={n_windows}: the gate requires a "
+            f"positive full-set effect size, so a non-positive one means this test is "
+            f"measuring the draw rather than the tertile arithmetic"
+        )
+        report = genuineness_control.run_gate_on_archive(archive, es_floor=0.0)
+        shares = {
+            subset.event_window_share
+            for subset in report.subsets
+            if subset.axis in (Axis.NETWORK_COMPOSITION, Axis.INSTRUMENTAL)
+        }
+        assert len(shares) == 1, f"the two tertile axes must remove the same slice: {shares}"
+        (share,) = shares
+        assert share > 0.0, (
+            f"n_windows={n_windows}: a tertile axis that removes nothing is not a subset"
+        )
+        assert share <= 1.0 / 3.0 + 1e-12, (
+            f"n_windows={n_windows}: tertile share {share} exceeds a third, so the axis "
+            f"is no longer the 'diagnostic context only' slice its comment claims"
+        )

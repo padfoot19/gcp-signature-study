@@ -351,7 +351,7 @@ class TestOutOfBoundDiagnostic:
         assert diag["baseline_out_of_bound_count"] == 0
         assert diag["rate_ratio_ci95"] == [None, None]
 
-    @pytest.mark.parametrize(("k_e", "k_b"), [(4, 2), (3, 1)])
+    @pytest.mark.parametrize(("k_e", "k_b"), [(4, 2), (3, 1), (1, 2)])
     def test_poisson_log_ci_matches_the_published_closed_form(self, k_e: int, k_b: int) -> None:
         # §6.9.4 "Reporting": the out-of-bound total is reported as a rate ratio
         # with a Poisson CI. The docstring names the method — exp(log RR ± 1.96
@@ -364,7 +364,10 @@ class TestOutOfBoundDiagnostic:
         # k_b = 1 is deliberate in the second case: `1.0 / k_b` and `1.0 * k_b`
         # coincide there, so that row pins the *k_b = 1* boundary of the CI guard
         # instead (a guard tightened to `k_b > 1` would report no CI at all), and
-        # the k_b = 2 row pins the reciprocal.
+        # the k_b = 2 row pins the reciprocal. The third row is its mirror: with
+        # k_e = 1 the *event* half of the same guard is at its boundary, which the
+        # first two rows leave free to tighten to `k_e > 1` and suppress the CI on
+        # every single-flag event set — the sparsest case the diagnostic exists for.
         n_seconds, n_eggs = 4, 2
         cells = [(i, j) for i in range(n_seconds) for j in range(n_eggs)]
         ev = [
@@ -552,3 +555,121 @@ def test_real_archive_timing_archive() -> None:
     result = run_timing_archive_test(events, baselines, B=1_000, seed=1)
     assert result.control_id == CONTROL_ID
     assert result.rejected in (True, False)
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions
+# ---------------------------------------------------------------------------
+
+
+class TestChurnAtItsShortestWindows:
+    """The two guards on the churn coordinate, at the values that decide them.
+
+    ``TestFeature`` uses a 4 × 2 window (churn 4/5), a fully-online 10 × 4 window
+    and a fully-offline 6 × 3 window. None of those sits at either guard:
+
+    - ``n_seconds >= 2`` is the "a difference needs two seconds" guard. At
+      ``n_seconds = 4`` it is indistinguishable from ``> 2`` or ``>= 3``, and a
+      window of exactly two seconds — one online→offline transition, the shortest
+      churn there is — would silently report zero churn.
+    - ``denom > 0`` protects the division. The fully-offline fixture pins
+      ``denom == 0``; nothing pinned ``0 < denom <= 1``, so the guard could tighten
+      to ``denom > 1`` and zero out the churn of every window whose
+      ``n_seconds × mean_active`` product is one or less.
+    """
+
+    def test_two_second_window_counts_its_single_transition(self) -> None:
+        # 2 s × 4 eggs, one egg drops out on the second second.
+        vm = np.array([[1, 1, 1, 1], [0, 1, 1, 1]], dtype=bool)
+        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        # transitions = 1; mean active = (4 + 3) / 2 = 3.5; denom = 2 × 3.5 = 7.
+        assert feat[2] == pytest.approx(1 / 7)
+
+    def test_churn_denominator_of_exactly_one_still_divides(self) -> None:
+        # 2 s × 1 egg, offline for the second second: mean active = 0.5, so
+        # denom = 2 × 0.5 = 1.0 exactly — the tightest denominator the guard
+        # must still admit.
+        vm = np.array([[1], [0]], dtype=bool)
+        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        assert feat[0] == pytest.approx(0.5)
+        assert feat[2] == pytest.approx(1.0)
+
+
+class TestInjectionRandomStream:
+    """The injector's consumption of the seeded stream, arm by arm.
+
+    ``test_injection_is_driven_by_its_seed`` pins that the seed argument is used
+    and that ``None`` routes to :data:`RNG_SEED`, but every one of its calls has
+    *both* arms switched on, so the ``extra_out_of_bound_rate > 0.0`` branch is
+    never skipped. Relaxing that condition to ``>= 0.0`` — always true, since the
+    rate is validated into ``[0, 1)`` — makes the injector draw and discard a full
+    ``(n_seconds, n_eggs)`` block per window even with the out-of-bound arm off.
+    The *first* window is unaffected, and no coarse statistic on the injected rates
+    can see the difference, so the check has to be against the stream itself.
+
+    What this does establish: with the out-of-bound arm off, window ``w`` is
+    knocked out by draws ``[w·S, (w+1)·S)`` of a single ``default_rng(seed)``
+    stream — one block per window, no hidden consumption. What it does *not*
+    establish: that this ordering is the right one. It is a determinism pin, in
+    the spirit of ``CLAUDE.md``'s "one reproducibility seed", not a correctness
+    oracle for the injection law (that is
+    ``test_out_of_bound_injection_hits_the_requested_rate``).
+    """
+
+    def test_out_of_bound_arm_off_consumes_one_block_per_window(self) -> None:
+        base = _null_windows(3, n_seconds=20, n_eggs=4, seed0=1)
+        rate, seed = 0.3, 17
+        injected = inject_event_correlated_missingness(
+            base, extra_missing_rate=rate, extra_out_of_bound_rate=0.0, seed=seed
+        )
+        reference = np.random.default_rng(seed)
+        for k, (original, got) in enumerate(zip(base, injected, strict=True)):
+            knock = reference.random(original.valid_mask.shape) < rate
+            np.testing.assert_array_equal(
+                got.valid_mask,
+                original.valid_mask & ~knock,
+                err_msg=f"window {k} was not knocked out by its own block of draws",
+            )
+        # Not vacuous: the injection actually removed cells.
+        assert injected[0].valid_mask.sum() < base[0].valid_mask.sum()
+
+
+class TestSubTestSeedRouting:
+    """Each of the five sub-tests must get its own permutation stream.
+
+    The module commits to this in the source ("Five deterministic child seeds:
+    joint-linear, joint-rbf, and one per metric") and
+    ``TestChildSeeds`` pins that :func:`_child_seeds` *produces* five distinct
+    seeds — but nothing checked that the five are then handed out one apiece.
+    Any index could be duplicated (joint-linear reading ``seeds[1]``, say) and
+    every existing assertion still holds: the p-values remain deterministic,
+    still move with the base seed, and still have the right null/alternative
+    behaviour. The consequence of a duplicate is that the RBF robustness arm
+    would be evaluated against the *same* permutation assignment as the linear
+    headline, so it would stop being an independent robustness check.
+
+    Spying on ``permutation_test`` is deliberate: the routing is only observable
+    at that seam, and the alternative (pinning a recorded p-value per sub-test)
+    would be an implementation-recorded oracle.
+    """
+
+    def test_five_distinct_child_seeds_are_handed_out_in_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.alternatives import timing_archive as _ta
+        from gcpsig.mmd import permutation_test as _real
+
+        seen: list[int] = []
+
+        def _spy(*args: object, **kwargs: object) -> object:
+            seen.append(int(kwargs["seed"]))  # type: ignore[call-overload]
+            return _real(*args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(_ta, "permutation_test", _spy)
+        run_timing_archive_test(
+            _null_windows(4, seed0=1), _null_windows(4, seed0=900), B=20, seed=11
+        )
+        assert seen == _child_seeds(11, 5), (
+            "the five sub-tests must consume the five child seeds one apiece, in "
+            "the documented order (joint-linear, joint-rbf, then one per metric)"
+        )

@@ -11,13 +11,15 @@ must match draw-by-draw, not merely statistically.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
 import pytest
+from scipy.stats import norm
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_DEPTH,
     DEFAULT_M_EVENTS,
@@ -27,6 +29,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     LevelPermResult,
     ReplicateOutcome,
     _aggregate_point,
+    _median_shares,
     _replicate_seed_seq,
     _ReplicateSpec,
     _run_replicate,
@@ -36,6 +39,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     run_bracket_curve,
     run_c_selection,
     run_event_set_calibration,
+    run_outcome8_verdict_discrimination,
     run_test_c_auc_floor,
     run_threshold_batch,
     scale_levels,
@@ -486,6 +490,22 @@ class TestWilsonInterval:
         with pytest.raises(ValueError, match="n must be"):
             wilson_ci(0, 0)
 
+    def test_the_default_confidence_level_is_95_percent(self) -> None:
+        """The ``z`` a production call actually receives, against its definition.
+
+        Every case above passes ``z=`` explicitly, and every *production* call —
+        ``test_a_power_ci``, ``phase5_joint_power_ci``, ``rejection_rate_ci`` — passes
+        none, so the signature default was the one number in this function nothing
+        constrained. It is not a free parameter: the docstring says "95% default", which
+        fixes it as the 0.975 standard-normal quantile. ``scipy.stats.norm.ppf`` is an
+        independent oracle for that quantile — it knows nothing about this module.
+        """
+        z_975 = float(norm.ppf(0.975))
+        assert wilson_ci(8, 10) == wilson_ci(8, 10, z=z_975)
+        # And the default is genuinely two-sided-95, not some neighbouring quantile:
+        # a 90% or 99% z would move the interval by far more than the tolerance.
+        assert wilson_ci(8, 10) != wilson_ci(8, 10, z=float(norm.ppf(0.95)))
+
     # Left alive knowingly: scaling the ``1.0`` in ``min(1.0, centre + half)``. The
     # Wilson upper bound is analytically at most 1 — at k = n it is exactly 1 — so that
     # clamp only ever absorbs floating-point error, and no input distinguishes a ceiling
@@ -507,6 +527,133 @@ class TestHelpers:
         assert rho == pytest.approx(1e-4)
 
 
+class TestInterpolateCrossingEdges:
+    """The crossing's guard, its equality cases and the bracket it interpolates over.
+
+    The three cases above are the happy path and they are blind in three ways that
+    matter for ρ\\*. The midpoint fixture puts the target *exactly* half way between the
+    two powers, so ``frac`` is 0.5 whatever expression computes it — including the
+    ``p_hi == p_lo`` fallback and a bracket that reads the same point twice. The
+    at-floor fixture clears the target strictly, so ``>=`` and ``>`` agree there. And
+    the length/emptiness guard was never called at all.
+
+    ρ\\* is the §9.1 selection point and the §9.2 threshold's injection magnitude, so a
+    crossing computed off the wrong bracket is not a cosmetic error.
+    """
+
+    def test_the_guard_rejects_an_empty_curve_and_a_length_mismatch(self) -> None:
+        """``!= or not rhos`` — under ``and`` neither case raises, both then IndexError."""
+        with pytest.raises(ValueError, match="equal-length and non-empty"):
+            interpolate_crossing([], [], target=0.8)
+        with pytest.raises(ValueError, match="equal-length and non-empty"):
+            interpolate_crossing([1e-4, 1e-3], [0.5], target=0.8)
+
+    def test_meeting_the_target_exactly_at_the_floor_reports_the_floor(self) -> None:
+        """``powers[0] >= target`` at equality — the ``at_grid_floor`` flag, not ρ\\*.
+
+        Power lives on the ``k / n_replicates`` lattice, so a first grid point sitting
+        exactly on an 0.80 target is the ordinary case, not a contrived one. Under ``>``
+        the crossing falls through to the interpolation branch, which returns the *same*
+        ρ (a zero-length interpolation) with ``at_grid_floor = False`` — so the value
+        agrees and only the flag lies. That flag is the whole "the true crossing lies at
+        or below the floor — reported, not extrapolated" disclosure.
+        """
+        rho, at_floor = interpolate_crossing([1e-4, 1e-3], [0.8, 0.9], target=0.8)
+        assert rho == pytest.approx(1e-4)
+        assert at_floor is True
+
+    def test_meeting_the_target_exactly_at_the_top_rung_is_still_a_crossing(self) -> None:
+        """``powers[i] >= target`` inside the scan, at the last grid point.
+
+        The floor case above returns before the loop, so the loop's own comparison needs
+        its own equality fixture — and it has to be the *top* rung, because anywhere else
+        the crossing lands on that grid point whichever way the comparison falls. At the
+        top there is nothing after it: under ``>`` the curve is reported as never having
+        reached the target at all, which in ``run_event_set_calibration`` is the
+        ``RuntimeError`` that abandons the whole §9.2 deliverable rather than a ρ\\*.
+        """
+        rho, at_floor = interpolate_crossing([1e-4, 1e-3, 1e-2], [0.2, 0.5, 0.8], target=0.8)
+        assert at_floor is False
+        assert rho == pytest.approx(1e-2, rel=1e-12), "the crossing is the top rung itself"
+
+    def test_the_bracket_is_the_two_points_that_straddle_the_target(self) -> None:
+        """A crossing that is *not* at the midpoint, on a grid with a third point.
+
+        Three things collapse onto 0.5 in the midpoint fixture and are separated here:
+        reading ``powers[i]`` instead of ``powers[i - 1]`` (which makes the two ends
+        equal and takes the 0.5 fallback), reading ``powers[i - 2]`` (which on a 2-point
+        grid is again the upper end, but on this one is the *last* point), and inverting
+        the ``p_hi == p_lo`` test (which takes the 0.5 fallback always).
+
+        The expected value is the log-linear interpolant computed by hand:
+        ``frac = (0.35 - 0.20) / (0.80 - 0.20) = 0.25`` between decades -4 and -2, i.e.
+        ``10 ** -3.5`` — deliberately not the midpoint ``10 ** -3``.
+        """
+        rho, at_floor = interpolate_crossing([1e-4, 1e-2, 1e-1], [0.2, 0.8, 0.95], target=0.35)
+        assert at_floor is False
+        assert rho == pytest.approx(10**-3.5, rel=1e-12)
+        assert rho != pytest.approx(10**-3.0, rel=1e-3), "must not be the log midpoint"
+
+
+class TestMedianShares:
+    """The §7.6 level-share convention, on the helper that implements it.
+
+    ``median_level_shares`` (per grid point) and ``median_level_shares_scaled`` /
+    ``_unscaled`` (per threshold batch) are the Test-B decomposition this module owes
+    §7.6, and every existing assertion about them is a *length* check — which is how
+    ``axis=0`` survived: the tiny fixtures use ``depth = 4`` with 4 replicates, so a
+    median taken across levels instead of across replicates returns a tuple of exactly
+    the same length. The fixture below is deliberately 5 replicates × 2 levels so the
+    two axes cannot be confused, and its per-level medians differ from its means.
+
+    Rows are chosen to exercise the ``totals > 0`` convention from both sides and at the
+    boundary: a positive row, a second positive row with a different split, a negative
+    row (the unbiased MMD² estimator can go negative under the null), a row summing to
+    exactly zero, and a lopsided positive row.
+    """
+
+    ROWS = np.asarray(
+        [
+            [1.0, 3.0],  # shares (0.25, 0.75)
+            [2.0, 2.0],  # shares (0.50, 0.50)
+            [-1.0, -1.0],  # total < 0  -> (0, 0) by the Test-B convention
+            [0.0, 0.0],  # total == 0  -> (0, 0); under `>=` this divides by zero
+            [9.0, 1.0],  # shares (0.90, 0.10)
+        ]
+    )
+
+    def test_the_shares_are_per_level_medians_over_replicates(self) -> None:
+        """Hand-computed column medians of the five share rows, not a recorded tuple.
+
+        The five level-1 shares are (0.25, 0.50, 0, 0, 0.90) → median 0.25; level-2 are
+        (0.75, 0.50, 0, 0, 0.10) → median 0.10. The means would be (0.33, 0.27), and a
+        median across levels would return five numbers instead of two.
+        """
+        shares = _median_shares(self.ROWS)
+        assert len(shares) == 2, "one share per level, not one per replicate"
+        assert shares == pytest.approx((0.25, 0.10))
+
+    def test_a_positive_row_is_normalised_to_shares(self) -> None:
+        """Shares sum to 1 — the property that separates a quotient from a product."""
+        single = _median_shares(np.asarray([[1.0, 3.0]]))
+        assert sum(single) == pytest.approx(1.0)
+        assert single == pytest.approx((0.25, 0.75))
+
+    def test_a_non_positive_total_gives_zero_shares_rather_than_a_division(self) -> None:
+        """``totals > 0.0``, at the boundary the negative rows cannot locate.
+
+        The convention (inherited from ``gcpsig.supervised.test_b``) is that a replicate
+        whose total MMD² is ≤ 0 contributes all-zero shares. Loosened to ``>= 0.0`` the
+        exactly-zero row is divided by its own zero total, which yields ``nan`` shares —
+        and a ``nan`` median poisons the whole reported tuple. A row of negatives alone
+        cannot see that: it is refused by both spellings.
+        """
+        zero_and_positive = np.asarray([[0.0, 0.0], [1.0, 3.0]])
+        shares = _median_shares(zero_and_positive)
+        assert all(np.isfinite(s) for s in shares)
+        assert shares == pytest.approx((0.125, 0.375))  # median of (0, 0.25), (0, 0.75)
+
+
 _TINY: dict[str, Any] = {
     "m_events": 4,
     "n_baseline_per_event": 2,
@@ -515,6 +662,21 @@ _TINY: dict[str, Any] = {
     "depth": 4,
     "B": 100,
     "chunk_size": 3,
+}
+
+#: Still small, but separated enough that every replicate's Test-A p-value lands on the
+#: Phipson–Smyth lattice floor ``1 / (B + 1)`` — the only place a fixed alpha can sit
+#: exactly on a permutation p-value, and therefore the only place the strictness of
+#: ``p < alpha`` is visible. ``_TINY`` is too small for that: at 4 event windows against
+#: 8 baselines the whole permutation distribution is coarse.
+_BIG: dict[str, Any] = {
+    "m_events": 8,
+    "n_baseline_per_event": 3,
+    "T_seconds": 60,
+    "n_eggs": 6,
+    "depth": 4,
+    "B": 100,
+    "chunk_size": 4,
 }
 
 
@@ -632,6 +794,67 @@ class TestBracketCurveVerdictFields:
             )
 
 
+class TestCurveLookupsAndCrossings:
+    """``power_at`` and ``phase5_rho_star`` — two read-outs only ever seen empty.
+
+    ``power_at`` is how ``run_event_set_calibration`` reads the §6.8.3 gate
+    (``power_at_rho_w``) and the anchor power (``power_at_xi0``), and the only existing
+    assertion about it is ``is None`` in the orchestrator test, where ρ_w is not a grid
+    point. A lookup that *never matches anything* passes that test perfectly — and so
+    does one that matches a neighbour, since nothing ever asks for a near-miss.
+    ``phase5_rho_star`` is in the same position: it is the Phase-5 80%-power crossing
+    the Outcome-8 discussion contrasts against, and no test has read it non-``None``.
+    """
+
+    KW: ClassVar[dict[str, Any]] = {
+        "grid": [1e-4, 0.8],
+        "n_replicates": 4,
+        "with_phase5": True,
+        "seed": 11,
+        "n_workers": 1,
+        "target_power": 0.5,
+        **_TINY,
+    }
+
+    def test_a_grid_point_is_found_and_a_near_miss_is_not(self) -> None:
+        """An exact hit returns the point's power; one part in 10⁶ away returns None.
+
+        The docstring calls this a lookup "at an exact grid point", and the guard is a
+        *relative* 1e-12 band around it. Both halves need a fixture: with only the
+        never-matches case covered, the subtraction could become an addition (nothing
+        ever matches) and with only the hit case covered the band could widen by twelve
+        orders of magnitude (a neighbour matches) — and the §6.8.3 gate would be read
+        off the wrong rung, or silently skipped as "not in the grid".
+        """
+        curve = run_bracket_curve(**self.KW)
+        weak, strong = curve.points
+        assert curve.power_at(1e-4) == weak.test_a_power
+        assert curve.power_at(0.8) == strong.test_a_power
+        assert curve.power_at(1e-4) is not None, "the hit path must return a value"
+        assert curve.power_at(1e-4 * (1.0 + 1e-6)) is None
+        assert curve.power_at(0.5) is None, "a magnitude absent from the grid"
+
+    def test_the_phase5_crossing_is_the_crossing_of_the_phase5_powers(self) -> None:
+        """``all(p is not None)`` — inverted, the Phase-5 crossing is never computed.
+
+        With the Phase-5 arm on, every point carries a float joint power, so the guard
+        is always true and its inversion is always false: ``phase5_rho_star`` silently
+        stays ``None`` for every curve. The value is checked against
+        ``interpolate_crossing`` applied to the curve's own reported Phase-5 powers —
+        the same rule the Test-A crossing already goes through.
+        """
+        curve = run_bracket_curve(**self.KW)
+        p5_powers = [pt.phase5_joint_power for pt in curve.points]
+        assert all(p is not None for p in p5_powers), "fixture must run the Phase-5 arm"
+        expected, _ = interpolate_crossing(
+            [pt.rho for pt in curve.points],
+            [float(p) for p in p5_powers if p is not None],
+            target=float(self.KW["target_power"]),
+        )
+        assert expected is not None, "fixture must cross the target, or this proves nothing"
+        assert curve.phase5_rho_star == pytest.approx(expected)
+
+
 class TestPhase5ArmInsideTheReplicate:
     """The replicate's Phase-5 arm against ``run_phase5``, end to end.
 
@@ -732,6 +955,90 @@ class TestSelectionAndThreshold:
         assert batch.median_level_shares_scaled != batch.median_level_shares_unscaled
         assert batch.mmd_iqr[0] <= batch.median_mmd <= batch.mmd_iqr[1]
 
+    def test_the_two_share_reports_are_the_same_numbers_at_c_equal_one(self) -> None:
+        """The §7.6 dual report: at c = 1 the "unscaled" column *is* the scaled one.
+
+        ``median_level_shares_unscaled`` exists to satisfy the 2026-07-07 obligation to
+        report the level shares at c = 1 alongside the c-scaled ones, and the only
+        existing assertion about it is that the two columns *differ* at c = 2 — which
+        stays true if the unscaled weights are computed at any c other than the scaled
+        one. Pinning the c = 1 case instead fixes what "unscaled" means: the two must
+        coincide exactly when the scaling is the identity.
+        """
+        batch = run_threshold_batch(
+            rho=0.6, c_phi=1.0, n_replicates=2, seed=13, n_workers=1, **_TINY
+        )
+        assert batch.median_level_shares_scaled == batch.median_level_shares_unscaled
+
+    def test_the_scaled_shares_follow_the_c_squared_n_law(self) -> None:
+        """Scaled vs unscaled shares, against the φ-scaling law rather than each other.
+
+        Level n of the signature is multiplied by cⁿ, so its MMD² is multiplied by c²ⁿ:
+        the scaled share vector is the unscaled one reweighted by ``c^{2n}`` and
+        renormalised. That law is the module's own documented premise (it is why one
+        permutation pass serves every c) and it is an oracle *independent* of the line
+        that applies the weights — under a division the reweighting runs the other way
+        and the top level, which carries essentially the whole vector here, collapses.
+
+        One replicate, so the median is the row itself and the law can be applied
+        elementwise without commuting a median through a nonlinear map.
+        """
+        c = 2.0
+        batch = run_threshold_batch(rho=0.6, c_phi=c, n_replicates=1, seed=13, n_workers=1, **_TINY)
+        unscaled = np.asarray(batch.median_level_shares_unscaled)
+        assert sum(unscaled) == pytest.approx(1.0), "fixture must have a positive total"
+        weights = np.asarray([c ** (2 * (n + 1)) for n in range(len(unscaled))])
+        expected = unscaled * weights / float((unscaled * weights).sum())
+        np.testing.assert_allclose(batch.median_level_shares_scaled, expected, rtol=1e-9)
+
+    def test_the_reported_iqr_is_the_quartile_pair(self) -> None:
+        """``mmd_iqr`` against the percentile definition, on a two-replicate batch.
+
+        The existing check is ``q25 <= median <= q75``, which any pair of percentiles
+        straddling the median satisfies. With two replicates the batch's own numbers
+        pin the pair exactly: the replicate seeds depend on the replicate *index*, so
+        the one-replicate run reproduces the two-replicate run's first replicate, and
+        the median of the pair recovers the second. Both quartiles are then linear
+        interpolations at a quarter and three quarters of the interval — the numpy
+        "linear" percentile convention, computed here from the definition.
+        """
+        kw: dict[str, Any] = {"rho": 0.6, "c_phi": 2.0, "seed": 13, "n_workers": 1, **_TINY}
+        first = run_threshold_batch(n_replicates=1, **kw).median_mmd
+        pair = run_threshold_batch(n_replicates=2, **kw)
+        second = 2.0 * pair.median_mmd - first  # median of two values is their mean
+        lo, hi = sorted((first, second))
+        assert lo < hi, "the two replicates must differ, or the quartiles are degenerate"
+        assert pair.mmd_iqr == pytest.approx((lo + 0.25 * (hi - lo), lo + 0.75 * (hi - lo)))
+
+    def test_the_threshold_batch_counts_rejections_strictly_below_alpha(self) -> None:
+        """``rejection_rate`` — the one §9.2 batch field no test had read back.
+
+        ``run_threshold_batch`` re-implements the rejection rule that ``_aggregate_point``
+        and ``run_c_selection`` each spell out separately, and its own copy was free in
+        all three ways at once: the increment, the direction, and the strictness. A rate
+        that reads 0.0 for every batch looks like an ordinary "the threshold injection
+        does not reject at α" finding.
+
+        The fixture puts every replicate exactly on the Phipson–Smyth lattice floor
+        ``1 / (B + 1)``, which is knowable without running anything and is checked
+        below before it is relied on. At ``alpha = 1 / (B + 1)`` the strict and
+        non-strict spellings disagree, and ``<=`` is the anti-conservative one.
+        """
+        floor = 1.0 / (_BIG["B"] + 1.0)
+        kw: dict[str, Any] = {
+            "rho": 0.9,
+            "c_phi": 1.0,
+            "n_replicates": 4,
+            "seed": 13,
+            "n_workers": 1,
+            **_BIG,
+        }
+        assert run_threshold_batch(alpha=2.0 * floor, **kw).rejection_rate == 1.0, (
+            "fixture must sit on the lattice floor, or the strict case below is vacuous"
+        )
+        assert run_threshold_batch(alpha=floor, **kw).rejection_rate == 0.0
+        assert run_threshold_batch(alpha=1.5, **kw).rejection_rate == 1.0
+
     def test_the_per_c_rates_count_actual_rejections(self) -> None:
         """``rejections[c] += 1`` — the increment nothing read back.
 
@@ -788,6 +1095,41 @@ class TestSelectionAndThreshold:
         assert runner(seed=RNG_SEED + 1, **base) != explicit
 
 
+class TestReplicateLevelDecomposition:
+    """``level_mmds`` against ``test_a_mmd``, inside one replicate.
+
+    A replicate reports the Test-A statistic twice: once as the scalar ``test_a_mmd``
+    (the weighted sum ``level_observed @ w``) and once as the per-level vector
+    ``level_mmds`` (the elementwise product ``level_observed * w``). The two are the
+    same numbers, so their sum is an identity the code must satisfy — and it is the only
+    thing that constrains the elementwise line, because the vector's only consumer is
+    ``_median_shares``, which *renormalises* and so cannot tell a product from a
+    quotient by scale alone. At c = 1 the weights are all 1 and the two spellings
+    coincide; every existing curve runs at c = 1.
+    """
+
+    @pytest.mark.parametrize("c", [0.5, 1.0, 2.0])
+    def test_the_level_vector_sums_to_the_reported_statistic(self, c: float) -> None:
+        spec = _ReplicateSpec(
+            master_seed=5,
+            arm=1,
+            rho=0.6,
+            c_phi=c,
+            replicate=0,
+            m_events=4,
+            n_baseline_per_event=2,
+            T_seconds=60,
+            n_eggs=4,
+            depth=4,
+            B=100,
+            chunk_size=3,
+            with_phase5=False,
+        )
+        out = _run_replicate(spec)
+        assert len(out.level_mmds) == spec.depth
+        assert sum(out.level_mmds) == pytest.approx(out.test_a_mmd, rel=1e-9)
+
+
 class TestOrchestrator:
     def test_end_to_end_tiny(self) -> None:
         result = run_event_set_calibration(
@@ -811,8 +1153,57 @@ class TestOrchestrator:
         assert result.power_at_rho_w is None
         assert result.gate_power_at_rho_w_passed is None
 
+    def test_the_final_curve_is_measured_at_the_selected_c(self) -> None:
+        """The pass-1 reuse branch, from the side where reuse is *wrong*.
+
+        When §9.1 selects c = 1 the orchestrator reuses the pass-1 curve, because that
+        curve already is the c = 1 curve — a pure optimisation, and one that makes the
+        branch invisible: re-running would produce a byte-identical result, so most
+        mutations of the test simply pay for a second curve. The branch only has
+        consequences when the selected c is *not* 1, and no test had ever selected one:
+        the existing end-to-end case offers ``c_grid = [1.0, 2.0]`` and the tie rule
+        returns the smallest tied c, which is 1.0.
+
+        ``c_grid = [0.5, 1.0]`` selects 0.5 instead — the case the 2026-07-11 amendment
+        expects in production, since the informative coordinates sit at levels 2/4 and
+        the grid was extended below 1 for exactly that reason. Dropping the ``abs`` (so
+        every c below 1 reads as "equal to 1") or inverting the comparison both then
+        hand back the c = 1 curve while the §9.2 threshold is computed at c = 0.5.
+        """
+        result = run_event_set_calibration(
+            grid=[1e-4, 0.8],
+            c_grid=[0.5, 1.0],
+            n_replicates_curve=3,
+            n_replicates_selection=3,
+            n_replicates_threshold=3,
+            alpha=0.2,
+            alpha_type_i=0.6,
+            target_power=0.5,
+            seed=3,
+            n_workers=1,
+            **_TINY,
+        )
+        assert result.selection.selected_c == 0.5, "fixture must select a c below 1"
+        assert result.pass1_curve.c_phi == 1.0
+        assert result.final_curve.c_phi == 0.5
+        assert result.threshold is not None and result.threshold.c_phi == 0.5
+
 
 class TestTestCFloor:
+    FLOOR_KW: ClassVar[dict[str, Any]] = {
+        "rho": 0.8,
+        "c_phi": 1.0,
+        "n_replicates": 1,
+        "m_events": 4,
+        "n_baseline_per_event": 1,
+        "T_seconds": 40,
+        "n_eggs": 4,
+        "depth": 4,
+        "chunk_size": 4,
+        "n_outer_folds": 2,
+        "n_inner_folds": 2,
+    }
+
     def test_reports_median_auc(self) -> None:
         floor = run_test_c_auc_floor(
             rho=0.6,
@@ -828,6 +1219,19 @@ class TestTestCFloor:
         )
         assert len(floor.aucs) == 2
         assert 0.0 <= floor.median_auc <= 1.0
+
+    def test_the_default_seed_is_the_project_seed_and_an_explicit_one_is_used(self) -> None:
+        """``RNG_SEED if seed is None else seed``, in the one arm that lacked the check.
+
+        The same two-branch test exists for the selection and threshold runners; the
+        Test-C floor was left out, and it is the arm most likely to be invoked without a
+        seed, since it takes no permutation budget and reads as a one-off diagnostic.
+        Inverted, an explicit seed is silently ignored (every run collapses onto
+        ``RNG_SEED``) and an unseeded run raises ``int(None)``.
+        """
+        implicit = run_test_c_auc_floor(**self.FLOOR_KW)
+        assert implicit == run_test_c_auc_floor(seed=RNG_SEED, **self.FLOOR_KW)
+        assert implicit != run_test_c_auc_floor(seed=RNG_SEED + 1, **self.FLOOR_KW)
 
 
 class TestLevelPermResultApi:
@@ -1021,10 +1425,6 @@ class TestOutcome8VerdictArm:
         assert default.config_echo["injection"] == "inter_egg_correlation"
 
     def test_wrapper_reports_bounds_and_routing_schema(self) -> None:
-        from gcpsig.controls.runners.event_set_calibration import (
-            run_outcome8_verdict_discrimination,
-        )
-
         result = run_outcome8_verdict_discrimination(
             c_phi=0.5,
             grid=[1e-4, 0.8],
@@ -1055,3 +1455,82 @@ class TestOutcome8VerdictArm:
         # ρ_w(4, 60 s) is not a grid member here → no routing tuple.
         assert result.routing_at_rho_w is None
         assert result.config_echo["c_phi"] == 0.5
+
+    def test_the_routing_table_and_the_window_verdict_when_rho_w_is_on_the_grid(self) -> None:
+        """The two Outcome-8 read-outs, from the side that populates them.
+
+        Everything the wrapper exists to report — the {1, 8} routing counts at ρ_w and
+        the ``clean_window_exists`` verdict — has only ever been observed *absent*: the
+        case above passes a grid that excludes ρ_w, so the lookup returns ``None``, and
+        that is exactly what a lookup which can never match anything returns too. Same
+        for the verdict: a rule that is False for every input agrees with the real one
+        on every fixture where the window happens to be empty.
+
+        Here ρ_w *is* a grid point (multiplying it by 1.0 is exact, which is how the
+        production grid ``ρ_w × (0.2, 0.5, 1, 3, …)`` contains it), and the two
+        thresholds are set so the detection pole lands strictly below the invisibility
+        pole: Phase 5 crosses a 0.3 target before Test A reaches 0.7 visibility, so a
+        clean window exists. Both are the *reported* outcome of the §6.8(v) control —
+        the production run found the window absent, and a control that can only ever
+        report "absent" is not evidence of anything.
+        """
+        rho_w = rho_window_equivalent(4, 60.0)
+        result = run_outcome8_verdict_discrimination(
+            c_phi=0.5,
+            grid=[rho_w, 0.8],
+            dual_c1_grid=[0.8],
+            n_replicates=2,
+            m_events=4,
+            n_baseline_per_event=2,
+            T_seconds=60,
+            n_eggs=4,
+            depth=4,
+            B=100,
+            chunk_size=3,
+            seed=17,
+            n_workers=1,
+            target_power=0.3,
+            deflation_visibility=0.7,
+        )
+        assert result.routing_at_rho_w is not None
+        assert sum(result.routing_at_rho_w) == 2, "the four cells partition the replicates"
+        at_rho_w = result.curve.points[0]
+        assert at_rho_w.rho == rho_w
+        assert result.routing_at_rho_w == (
+            at_rho_w.n_both_reject,
+            at_rho_w.n_test_a_only,
+            at_rho_w.n_phase5_only,
+            at_rho_w.n_neither,
+        )
+        # Detection below invisibility ⇒ a clean Outcome-8 window.
+        assert result.detection_rho is not None
+        assert result.deflation_rho is None or result.deflation_rho > result.detection_rho
+        assert result.clean_window_exists is True
+
+    def test_one_replicate_is_legal_and_zero_is_not(self) -> None:
+        """The wrapper's own ``n_replicates >= 1`` guard, at its boundary.
+
+        ``run_bracket_curve`` repeats this guard downstream with the same message, so
+        loosening the wrapper's copy changes nothing observable — but tightening it to
+        ``>= 2`` refuses a perfectly legal single-replicate run, and nothing here had
+        ever asked for one.
+        """
+        rho_w = rho_window_equivalent(4, 60.0)
+        kwargs: dict[str, Any] = {
+            "c_phi": 0.5,
+            "grid": [rho_w, 0.8],
+            "dual_c1_grid": [0.8],
+            "m_events": 4,
+            "n_baseline_per_event": 2,
+            "T_seconds": 60,
+            "n_eggs": 4,
+            "depth": 4,
+            "B": 100,
+            "chunk_size": 3,
+            "seed": 17,
+            "n_workers": 1,
+        }
+        single = run_outcome8_verdict_discrimination(n_replicates=1, **kwargs)
+        assert single.curve.points[0].n_replicates == 1
+        with pytest.raises(ValueError, match="n_replicates must be"):
+            run_outcome8_verdict_discrimination(n_replicates=0, **kwargs)

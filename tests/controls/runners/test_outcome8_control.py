@@ -9,12 +9,15 @@ discrimination structure (spectral identity (ii)≈(v)≫(iii); off-diagonal sig
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
 from gcpsig.controls.runners.power_sweep import (
     Outcome8ControlResult,
+    _aggregate_variance_ratio,
+    _route_outcome,
+    _run_phase5_effects,
     run_outcome8_control,
 )
 
@@ -157,6 +160,46 @@ class TestOutcome8ControlGuardBoundaries:
             with pytest.raises(ValueError, match="alpha_rejection"):
                 self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=4, **out_of_range)
 
+    def test_the_correlation_ceiling_is_located_just_above_one(self) -> None:
+        """ρ ∈ [0, 1) with 1.05 — 1.5 does not distinguish a ceiling that crept to 1.1.
+
+        ``variance_scale`` is set to an illegal 0.0 so a loosened ceiling falls through
+        to the *next* guard and is named by its message instead of this one.
+        """
+        with pytest.raises(ValueError, match=r"rho_grid values must lie"):
+            self._run(rho_grid=(0.1, 1.05), variance_scale=0.0)
+
+    def test_a_zero_variance_scale_is_refused(self) -> None:
+        """``variance_scale > 0`` at its boundary: 0.0 is not a variance scale.
+
+        Only negative values would be caught by a ``< 0`` guard, and no test passes one.
+        Zero would hand generator (iii) a degenerate all-constant window, whose
+        correlation matrix — and therefore the whole Outcome-6 arm of the discrimination
+        — is undefined. ``discrimination_rho`` is put off the grid so the loosened guard
+        is named by the following one.
+        """
+        with pytest.raises(ValueError, match="variance_scale must be positive"):
+            self._run(discrimination_rho=0.2, variance_scale=0.0)
+
+    def test_zero_simulations_per_cell_is_refused_by_name(self) -> None:
+        """``n_simulations_per_cell >= 1``: an empty cell divides by zero downstream.
+
+        Loosened to ``>= 0`` the guard stops naming the problem and the run reaches
+        ``_run_phase5_cell``, where every rate is ``counts[key] / 0``. The paired
+        ``n_event_paths=1`` shows the *next* guard is where a legal 0 would land.
+        """
+        with pytest.raises(ValueError, match="n_simulations_per_cell must be"):
+            self._run(n_simulations_per_cell=0, n_event_paths=1)
+
+    def test_two_eggs_is_the_smallest_legal_window(self) -> None:
+        """``n_eggs_per_window >= 2`` — the *accepted* side, which nothing had exercised.
+
+        The rejection at one egg is covered above; tightened to ``>= 3`` the minimum
+        inter-egg network is refused instead, and the existing tests all pass 8 or more.
+        """
+        with pytest.raises(ValueError, match="alpha_rejection"):
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, alpha_rejection=1.5)
+
     def test_a_curve_reaching_the_target_exactly_confirms(self) -> None:
         """``phase5_power[r] >= target_power`` — the confirming rho at equality.
 
@@ -183,3 +226,226 @@ class TestOutcome8ControlGuardBoundaries:
         assert r.phase5_power_grid[0.5] == 1.0, "fixture must sit exactly on the target"
         assert r.confirming_rho == 0.5
         assert r.per_summary_at_confirming, "the per-summary breakdown is read at that rho"
+
+
+class TestRouteOutcome:
+    """The {1, 6, 8} routing table, as a table.
+
+    ``_route_outcome`` is the rule the whole discrimination reduces to, and it was
+    reachable only through a full control run that always produces the three *expected*
+    signatures — so the three ``and``s were free, and so was every cell of the table
+    they do not visit. Under ``or`` in either of the last two branches the function
+    stops returning ``None``: an invisible generator with no structure routes to 6 or 8
+    rather than to "unclassified", and ``discrimination_routes`` would report a named
+    outcome for a signature the amendment does not name.
+
+    The expected column is the docstring's table, written out rather than run.
+    """
+
+    @pytest.mark.parametrize(
+        ("visible", "invisible", "structure", "expected"),
+        [
+            (True, False, True, 1),  # aggregate-visible inter-egg correlation
+            (True, False, False, 6),  # aggregate deviation without coordination
+            (False, True, True, 8),  # structured correlation, aggregate-invisible
+            (False, True, False, None),  # invisible and unstructured: unclassified
+            (False, False, True, None),  # dead band between the two ratio thresholds
+            (False, False, False, None),  # dead band, no structure
+            # Both thresholds satisfied at once (visible_ratio <= invisible_ratio):
+            # visibility wins, because it is tested first.
+            (True, True, True, 1),
+            (True, True, False, 6),
+        ],
+    )
+    def test_the_table_matches_the_documented_routing(
+        self, visible: bool, invisible: bool, structure: bool, expected: int | None
+    ) -> None:
+        assert (
+            _route_outcome(
+                aggregate_visible=visible,
+                aggregate_invisible=invisible,
+                has_structure=structure,
+            )
+            == expected
+        )
+
+
+class TestOutcome8WindowAndVerdict:
+    """The window bound and the overall verdict, on a run where they are *not* satisfied.
+
+    The two runs at the top of this file are the control passing: every conjunct true,
+    every route as expected. That leaves the conjunctions themselves unconstrained —
+    ``a and b`` and ``a or b`` agree whenever both sides hold — and it leaves two rules
+    with only one of their branches ever taken:
+
+    * ``confirming_rho`` is the *first* ρ whose Phase-5 power reaches the target. With a
+      single-ρ grid, or a grid where only one rung confirms, first and last coincide.
+    * ``window_nonempty`` requires the detection pole to sit *strictly below* the
+      invisibility pole. Under ``or`` it is true whenever a detection pole exists at all.
+
+    This fixture has two confirming rungs and puts the poles on top of each other: at
+    ρ = 0.4 generator (v) is already visible to Test A (rejection rate 1.0, far above
+    the 0.10 visibility level), so the aggregate is *not* invisible where Phase 5 first
+    detects — which is the shape of the 2026-07-18 production finding, an absent window,
+    reported rather than gated. The discrimination still passes, so the overall verdict
+    is the one place ``and`` and ``or`` disagree.
+    """
+
+    @staticmethod
+    def _run() -> Outcome8ControlResult:
+        return run_outcome8_control(
+            rho_grid=(0.4, 0.5),
+            discrimination_rho=0.4,
+            depth=4,
+            T_seconds=60,
+            B=60,
+            n_simulations_per_cell=1,
+            n_event_paths=8,
+            n_baseline_paths=8,
+            n_eggs_per_window=10,
+            target_power=1.0,
+            seed=3,
+        )
+
+    def test_the_confirming_rho_is_the_lowest_one_that_detects(self) -> None:
+        r = self._run()
+        assert r.phase5_power_grid == {0.4: 1.0, 0.5: 1.0}, "both rungs must confirm"
+        assert r.confirming_rho == 0.4
+
+    def test_an_already_visible_aggregate_leaves_no_window_and_fails_the_verdict(self) -> None:
+        r = self._run()
+        assert r.detection_threshold_rho == 0.4
+        assert r.deflation_upper_rho == 0.4, "Test A is already visible at the detection pole"
+        assert r.window_nonempty is False
+        assert r.aggregate_invisible_passed is False
+        assert r.conjunction_passed is False
+        # The other half of the verdict holds, so `and` vs `or` is decided here.
+        assert r.discrimination_passed is True
+        assert r.passed is False
+
+
+class TestOffDiagonalSignDiscrimination:
+    """The signed half of the discrimination, on a pair that cannot be oppositely signed.
+
+    ``offdiag_sign_passed`` asks for ``+`` from (ii) *and* ``−`` from (v). Under ``or``
+    either one alone suffices — and since (ii)'s off-diagonal effect is ``+ρ`` and (v)'s
+    is ``−ρ/(N−1)`` by construction, at every ρ > 0 both hold and the two spellings
+    agree on every fixture the file had.
+
+    At ρ = 0 the two generators *are* the same binomial null, drawn from the same seed
+    slot, so their measured effects are identical — whatever the noise. A pair of equal
+    numbers cannot be one-positive-and-one-negative, so the honest verdict on a null is
+    False; under ``or`` whichever sign the shared noise happens to take satisfies one
+    conjunct and the null passes a sign discrimination.
+    """
+
+    def test_a_null_injection_cannot_pass_the_sign_test(self) -> None:
+        r = run_outcome8_control(
+            rho_grid=(0.0, 0.5),
+            discrimination_rho=0.0,
+            depth=4,
+            T_seconds=60,
+            B=20,
+            n_simulations_per_cell=1,
+            n_event_paths=6,
+            n_baseline_paths=6,
+            n_eggs_per_window=8,
+            seed=3,
+        )
+        ii = r.per_summary_effects["inter_egg_correlation"]["offdiagonal_mean"]
+        v = r.per_summary_effects["sign_balanced"]["offdiagonal_mean"]
+        assert ii == v, "at rho=0 both generators are the same null draw"
+        assert ii != 0.0, "one of the two halves must hold, or `or` is not exercised"
+        assert r.offdiag_sign_passed is False
+
+
+class TestPhase5EffectsAreMeans:
+    """``_run_phase5_effects`` returns a mean per summary, not a sum.
+
+    Every call in the non-slow tests uses ``n_simulations_per_cell=1``, where dividing by
+    the count and multiplying by it are the same thing; the one call that does not is
+    behind ``@pytest.mark.slow`` and only asserts inequalities that survive a uniform
+    rescaling (the spectral-identity check compares the two effects to a *relative*
+    tolerance, so scaling both by n² leaves it satisfied).
+
+    A mean does not grow with the sample it averages. Three simulations of a strong,
+    well-determined effect must land within a few percent of one; the summed spelling
+    lands a factor of nine away.
+    """
+
+    KW: ClassVar[dict[str, Any]] = {
+        "injection": "inter_egg_correlation",
+        "magnitude": 0.6,
+        "T_seconds": 40,
+        "B": 10,
+        "n_event_paths": 4,
+        "n_baseline_paths": 4,
+        "n_eggs_per_window": 8,
+        "master_seed": 5,
+    }
+
+    def test_more_simulations_do_not_scale_the_effect(self) -> None:
+        one = _run_phase5_effects(n_simulations=1, **self.KW)
+        three = _run_phase5_effects(n_simulations=3, **self.KW)
+        assert set(one) == {"offdiagonal_mean", "spectral_radius", "participation_ratio"}
+        for key in one:
+            assert three[key] == pytest.approx(one[key], rel=0.2), (
+                f"{key}: averaging three simulations must not rescale the effect"
+            )
+
+
+class TestAggregateVarianceRatio:
+    """The deterministic ground truth behind the visibility axis, against its model.
+
+    ``_aggregate_variance_ratio`` is what decides ``aggregate_visible`` / ``aggregate_
+    invisible``, and therefore the whole {1, 6, 8} routing — the comment above the
+    routing call says as much ("validated on the *ground-truth* visibility"). Nothing
+    tested it directly; the only assertions are inequalities inside the slow control
+    run, at thresholds of 1.05 and 1.5.
+
+    The model is closed form. ``network_average`` is ``(1/√N) Σᵢ zᵢ``, so under the null
+    the aggregate has unit variance, under equicorrelation ρ it has ``1 + (N−1)ρ``, and
+    under the sign-balanced generator the coupling cancels in the sum and leaves
+    ``1 − ρ``. Those two expressions are the reason (ii) routes to Outcome 1 and (v) to
+    Outcome 8, and they are quoted throughout the module's own docstrings.
+    """
+
+    @pytest.mark.parametrize(
+        ("injection", "rho", "expected"),
+        [
+            ("inter_egg_correlation", 0.5, 1.0 + 9 * 0.5),  # 1 + (N-1)ρ
+            ("sign_balanced", 0.5, 1.0 - 0.5),  # 1 - ρ
+        ],
+    )
+    def test_matches_the_closed_form_for_the_two_relational_generators(
+        self, injection: str, rho: float, expected: float
+    ) -> None:
+        ratio = _aggregate_variance_ratio(
+            injection=injection,  # type: ignore[arg-type]
+            magnitude=rho,
+            T_seconds=200,
+            n_eggs_per_window=10,
+            master_seed=5,
+        )
+        assert ratio == pytest.approx(expected, rel=0.05)
+
+    def test_the_magnitude_is_part_of_the_seed_entropy(self) -> None:
+        """``round(magnitude * 1e6)`` — the entropy key that separates the arms.
+
+        Under a division every magnitude rounds to the same key 0, so every call in the
+        discrimination — (ii) at ρ, (iii) at its variance scale, (v) at ρ — draws the
+        *same* injected and null samples, and the three ratios that are meant to be
+        independent measurements share a denominator. Two magnitudes a millionth apart
+        make that visible: they differ by 5×10⁻⁷ in the generator, so under the collapsed
+        key their ratios would agree to about that, while independent draws at this
+        window length differ by percent.
+        """
+        kw: dict[str, Any] = {
+            "injection": "variance_inflation",
+            "T_seconds": 30,
+            "n_eggs_per_window": 6,
+            "master_seed": 5,
+        }
+        a = _aggregate_variance_ratio(magnitude=2.0, **kw)
+        b = _aggregate_variance_ratio(magnitude=2.000001, **kw)
+        assert abs(a - b) / a > 1e-3, "neighbouring magnitudes must be independent draws"

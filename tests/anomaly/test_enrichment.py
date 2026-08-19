@@ -1491,3 +1491,277 @@ class TestEndToEndChunk5b:
         assert isinstance(verdict.n_bootstrap_resamples, int)
         assert isinstance(verdict.verdict_zone, str)
         assert isinstance(verdict.config_echo, dict)
+
+
+# ---------------------------------------------------------------------------
+# Tier-2 mutation-audit additions
+#
+# Everything below was added while adjudicating surviving mutants in
+# ``src/gcpsig/anomaly/enrichment.py``. Each class names, in its
+# docstring, the thing the pre-existing fixtures could not see.
+# ---------------------------------------------------------------------------
+
+
+class TestHalfOpenBoundaryAwayFromCountEventOverlaps:
+    """The strict half-open overlap rule, at the two other places it is written.
+
+    ``TestCountEventOverlaps`` pins the boundary convention for
+    :func:`count_event_overlaps` (``test_boundary_event_start_equals_anomaly_end``
+    and its mirror). The *same* two inequalities are re-written by hand in
+    :func:`compute_base_rate` and again inside
+    :func:`bootstrap_enrichment_null`, and neither copy was exercised at
+    the boundary: ``TestComputeBaseRate.test_analytical_reference``
+    hand-counts with a ``_per_event`` helper that repeats the
+    implementation's own expression (so it moves with a mutated copy),
+    and every bootstrap fixture places its events strictly inside or
+    strictly outside a window.
+
+    Relaxing either copy to ``<=`` / ``>=`` would make an event whose
+    interval merely *abuts* an anomaly window count as an overlap —
+    inflating both the base rate and the bootstrap null. The module
+    docstring ("Both inequalities strict") and ``docs/pre_registration.md``
+    §6.6 fix the convention.
+    """
+
+    @staticmethod
+    def _one_window_scan() -> pd.DataFrame:
+        # Single anomaly window [00:00:00, 00:15:00) at the default
+        # WINDOW_SECONDS = 900.
+        return pd.DataFrame({"window_start": [_ts("2000-01-01T00:00:00")]})
+
+    def test_base_rate_event_start_equals_anomaly_end(self) -> None:
+        scan = self._one_window_scan()
+        abutting = EventWindow(
+            event_id=1,
+            start=_ts("2000-01-01T00:15:00"),  # == window end
+            end=_ts("2000-01-01T00:20:00"),
+        )
+        assert compute_base_rate(scan, [abutting]) == 0.0
+        # Sanity: nudging the event one second earlier does overlap, so
+        # the 0.0 above is the boundary rule and not a dead fixture.
+        overlapping = EventWindow(
+            event_id=1,
+            start=_ts("2000-01-01T00:14:59"),
+            end=_ts("2000-01-01T00:20:00"),
+        )
+        assert compute_base_rate(scan, [overlapping]) == 1.0
+
+    def test_base_rate_event_end_equals_anomaly_start(self) -> None:
+        scan = self._one_window_scan()
+        abutting = EventWindow(
+            event_id=1,
+            start=_ts("1999-12-31T23:50:00"),
+            end=_ts("2000-01-01T00:00:00"),  # == window start
+        )
+        assert compute_base_rate(scan, [abutting]) == 0.0
+        overlapping = EventWindow(
+            event_id=1,
+            start=_ts("1999-12-31T23:50:00"),
+            end=_ts("2000-01-01T00:00:01"),
+        )
+        assert compute_base_rate(scan, [overlapping]) == 1.0
+
+    def test_bootstrap_event_start_equals_anomaly_end(self) -> None:
+        scan = _scan_result_df(n=6)  # 300 s stride, scores = arange(6)
+        # Window 5 = [00:25:00, 00:40:00); the event starts exactly at
+        # its end and lies past every other window's end.
+        abutting = EventWindow(
+            event_id=1,
+            start=_ts("2000-01-01T00:40:00"),
+            end=_ts("2000-01-01T00:50:00"),
+        )
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            counts = bootstrap_enrichment_null(
+                scan, [abutting], block_length=6, n_resamples=8, top_k=1, seed=101
+            )
+        assert (counts == 0).all(), f"abutting event counted as an overlap: {counts}"
+
+    def test_bootstrap_event_end_equals_anomaly_start(self) -> None:
+        scan = _scan_result_df(n=6)
+        # Window 5 starts at 00:25:00; the event ends exactly there.
+        # It *does* overlap the earlier windows, but those never reach
+        # the top-1 slice (scores are arange, so window 5 is the top).
+        abutting = EventWindow(
+            event_id=1,
+            start=_ts("2000-01-01T00:10:00"),
+            end=_ts("2000-01-01T00:25:00"),
+        )
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            counts = bootstrap_enrichment_null(
+                scan, [abutting], block_length=6, n_resamples=8, top_k=1, seed=102
+            )
+        assert (counts == 0).all(), f"abutting event counted as an overlap: {counts}"
+
+
+class TestBlockIndexConstruction:
+    """The moving-block index array, pinned by a degenerate-but-legal fixture.
+
+    ``test_block_starts_in_valid_range`` claims to verify "no circular
+    wrap", but its event sits in 2099 and can never overlap anything, so
+    ``(out == 0).all()`` holds for *any* index array — including one full
+    of negative indices, which numpy silently wraps rather than raising.
+    Nothing else in the suite constrains how ``block_indices`` is built,
+    so the sampled start range and the ``repeat + tile`` expansion were
+    both free to move.
+
+    The fixture here removes the randomness instead of averaging over it:
+    when ``block_length == len(scan_result)`` there is exactly one legal
+    block decomposition (a single block starting at 0), so *every*
+    resample must reproduce the observed series, and therefore the
+    observed top-``k`` overlap count, exactly. That makes the identity
+    ``counts[b] == count_event_overlaps(top-k rows, events)`` an
+    inference-level property of the moving-block bootstrap rather than a
+    recorded output.
+    """
+
+    # Windows are [300 i, 300 i + 900) seconds from 2000-01-01T00:00:00Z.
+    # Event A's instant (1500 s) lies in windows {3, 4, 5};
+    # event C's instant (2100 s) lies in windows {5, 6, 7}.
+    _N = 8
+
+    @staticmethod
+    def _events() -> list[EventWindow]:
+        return [
+            EventWindow(
+                event_id=1,
+                start=_ts("2000-01-01T00:25:00"),
+                end=_ts("2000-01-01T00:25:01"),
+            ),
+            EventWindow(
+                event_id=3,
+                start=_ts("2000-01-01T00:35:00"),
+                end=_ts("2000-01-01T00:35:01"),
+            ),
+        ]
+
+    def test_full_length_block_is_the_identity_resample(self) -> None:
+        scan = _scan_result_df(n=self._N)  # scores = arange(8)
+        events = self._events()
+        # Independent oracle: the top-3 rows of the *unresampled* series
+        # are positions 5, 6, 7, and count_event_overlaps is separately
+        # pinned (including at the half-open boundary).
+        expected = count_event_overlaps(scan.iloc[[5, 6, 7]], events)
+        assert expected == 2, "fixture drifted: expected both events in the top-3 slice"
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            counts = bootstrap_enrichment_null(
+                scan,
+                events,
+                block_length=self._N,
+                n_resamples=40,
+                top_k=3,
+                seed=2026,
+            )
+        assert (counts == expected).all(), (
+            f"with block_length == series length the only legal resample is the "
+            f"identity, so every count must be {expected}; got {np.unique(counts)}"
+        )
+
+    def test_top_k_one_below_series_length_is_a_legal_configuration(self) -> None:
+        """``top_k = N - 1`` must select the N-1 highest-scoring windows.
+
+        This is the tightest ``top_k`` that still takes the
+        ``argpartition`` branch (``top_k = N`` short-circuits to an
+        all-true mask), and it is the only value at which an off-by-one
+        in the pivot index becomes observable rather than merely
+        probable: the pivot has to stay inside ``[0, N)``.
+        """
+        scan = _scan_result_df(n=self._N)
+        events = self._events()
+        expected = count_event_overlaps(scan.iloc[1:], events)
+        with _stdlib_warnings.catch_warnings():
+            _stdlib_warnings.simplefilter("ignore", UserWarning)
+            counts = bootstrap_enrichment_null(
+                scan,
+                events,
+                block_length=self._N,
+                n_resamples=8,
+                top_k=self._N - 1,
+                seed=2027,
+            )
+        assert (counts == expected).all(), (
+            f"top_k = N - 1 must select every window but the lowest-scoring one; "
+            f"expected {expected}, got {np.unique(counts)}"
+        )
+
+
+class TestConfigBlockLengthBounds:
+    """The config-file block length at its two decisive values.
+
+    ``TestCalibrationPendingError`` covers a missing file, a missing key
+    and a non-integer value, but never a value that is an integer and
+    *not* positive. So ``cursor <= 0`` could relax to ``cursor < 0``
+    (letting a calibrated block length of zero through, where it is
+    silently rounded up to one window by ``max(1, ...)`` in
+    :func:`compute_enrichment_verdict` rather than reported as a
+    calibration failure), or tighten to ``cursor <= 1`` (rejecting a
+    legal one-second block length), with nothing noticing either way.
+    """
+
+    def test_zero_block_length_in_config_is_a_calibration_failure(self, tmp_path: _Path) -> None:
+        config_path = tmp_path / "registered.yaml"
+        _write_config_with_block_length(config_path, block_length_seconds=0)
+        with pytest.raises(CalibrationPendingError, match="must be positive"):
+            compute_enrichment_verdict(
+                _scan_result_df(n=40),
+                events=[],
+                block_length_seconds=None,
+                config_path=config_path,
+                n_resamples=5,
+                top_k=5,
+            )
+
+    def test_smallest_positive_block_length_in_config_is_accepted(self, tmp_path: _Path) -> None:
+        config_path = tmp_path / "registered.yaml"
+        _write_config_with_block_length(config_path, block_length_seconds=1)
+        verdict = compute_enrichment_verdict(
+            _scan_result_df(n=40),
+            events=[],
+            block_length_seconds=None,
+            config_path=config_path,
+            n_resamples=5,
+            top_k=5,
+        )
+        assert verdict.block_length_seconds == 1
+        assert verdict.config_echo["config_source"] == "config_file"
+
+
+class TestVerdictZoneThresholdInclusivity:
+    """``precision_multiplier`` exactly at the pre-registered threshold.
+
+    ``TestVerdictZone`` drives the precision branch from 15.0 (above) and
+    5.0 (below); neither locates the comparison, so ``>=`` could weaken
+    to ``>``. The pre-registration states the rule as
+    "precision-at-``k`` **≥** 10 × base rate" (§6.6, Appendix A row
+    "Enrichment precision multiplier"), so equality must return
+    ``enriched``. The sibling cap comparison already has its
+    equality case (``test_descriptive_only_at_exact_cap``); this is the
+    missing half of that pair.
+
+    Written against the symbol rather than the literal so it survives a
+    legitimate amendment to the threshold's *value*; the value itself is
+    pinned literally by
+    :meth:`TestChunk5bConstants.test_precision_multiplier_threshold`.
+    """
+
+    def test_enriched_at_exact_precision_threshold(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        zone = _classify_verdict_zone(
+            p_value=0.005,
+            precision_multiplier=PRECISION_MULTIPLIER_THRESHOLD,
+            block_length_seconds=3600,
+        )
+        assert zone == "enriched"
+
+    def test_just_below_threshold_is_low_precision(self) -> None:
+        from gcpsig.anomaly.enrichment import _classify_verdict_zone
+
+        zone = _classify_verdict_zone(
+            p_value=0.005,
+            precision_multiplier=np.nextafter(PRECISION_MULTIPLIER_THRESHOLD, 0.0),
+            block_length_seconds=3600,
+        )
+        assert zone == "not_enriched_low_precision"
