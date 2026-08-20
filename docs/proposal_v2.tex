@@ -14,7 +14,7 @@
 \usepackage{xcolor}
 \usepackage{colortbl}
 \usepackage{titlesec}
-\usepackage[hidelinks]{hyperref}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
 \usepackage{parskip}
 \usepackage{comment}
 \usepackage{graphicx}
@@ -42,6 +42,13 @@ $\varphi$-Kernel MMD Testing, and Unsupervised Anomaly Detection}
 \begin{document}
 \maketitle
 \thispagestyle{empty}
+
+%% ---------- Table of contents ----------
+%% Depth 2 (sections + subsections): the subsubsections are styled unnumbered
+%% by \titleformat, so listing them would print numbers the body does not show.
+\setcounter{tocdepth}{2}
+\tableofcontents
+\newpage
 
 % ============================================================
 \section{Executive Summary}
