@@ -14,7 +14,7 @@
 \usepackage{xcolor}
 \usepackage{colortbl}
 \usepackage{titlesec}
-\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+\usepackage[hidelinks]{hyperref}
 \usepackage{parskip}
 \usepackage{comment}
 \usepackage{graphicx}
@@ -42,17 +42,6 @@ $\varphi$-Kernel MMD Testing, and Unsupervised Anomaly Detection}
 \begin{document}
 \maketitle
 \thispagestyle{empty}
-
-%% ---------- Table of contents ----------
-%% Depth 3, so the Phase 1-6 and battery headings are listed. They are set as
-%% \subsubsection* + explicit \addcontentsline rather than plain \subsubsection:
-%% \titleformat gives them an empty number argument, so an auto-generated entry
-%% would carry a \numberline the body heading does not show. Every subsubsection
-%% in this file is handled that way -- leave one unstarred and it alone prints a
-%% number in the contents.
-\setcounter{tocdepth}{3}
-\tableofcontents
-\newpage
 
 % ============================================================
 \section{Executive Summary}
@@ -195,9 +184,7 @@ The pseudorandom control dataset --- generated to mirror the structure of real d
 
 The analysis proceeds in six phases. Phases 1--2 are shared infrastructure; Phases 3--5 are the three independent statistical analyses (supervised two-sample testing, level decomposition, and unsupervised anomaly scanning); Phase 6 is validation. Each analytic phase is designed to answer a distinct question and to address a distinct sceptical objection.
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 1: Data Acquisition and Quality Assurance}
-\subsubsection*{Phase 1: Data Acquisition and Quality Assurance}
+\subsubsection{Phase 1: Data Acquisition and Quality Assurance}
 
 \begin{enumerate}[leftmargin=*,itemsep=2pt]
 \item Download the full GCP archive (1998--2015) via the web extract form or wget interface.
@@ -206,9 +193,7 @@ The analysis proceeds in six phases. Phases 1--2 are shared infrastructure; Phas
 \item Obtain the pseudorandom control dataset for parallel analysis.
 \end{enumerate}
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 2: Path Construction}
-\subsubsection*{Phase 2: Path Construction}
+\subsubsection{Phase 2: Path Construction}
 
 Transform tabular RNG data into multivariate paths suitable for signature computation. For each window of duration $T$ with $N$ active eggs:
 
@@ -222,9 +207,7 @@ Transform tabular RNG data into multivariate paths suitable for signature comput
 \item \textbf{Per-egg paths (for Phase 5 only).} The same construction applied to each egg individually yields the per-egg paths consumed by the Phase 5 network-correlation analysis, which applies pairwise signature kernels across eggs rather than a single high-dimensional signature, keeping dimension tractable. Phases 3--4 do not use the per-egg paths.
 \end{itemize}
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 3: Supervised Two-Sample Testing}
-\subsubsection*{Phase 3: Supervised Two-Sample Testing}
+\subsubsection{Phase 3: Supervised Two-Sample Testing}
 
 Extract (i) event network-aggregate paths from the time windows of the 500 formal events and (ii) matched baseline network-aggregate paths from non-event periods matched on time-of-day, day-of-week, number of active eggs, and seasonal period. Four complementary tests are then run on these paths.
 
@@ -238,25 +221,19 @@ Extract (i) event network-aggregate paths from the time windows of the 500 forma
 \item \textbf{Test D --- Window-robustness analysis.} Directly address the event-window criticism by repeating Test A under systematic boundary perturbations: shift start times by $\pm 1, \pm 5, \pm 15, \pm 30$ minutes and vary durations by $\pm 25\%$, $\pm 50\%$. Plot $\mathrm{MMD}^2$ and $p$-value as functions of perturbation. A genuine signal should produce a smooth, slowly varying curve centred on the registered window; a fragile artifact will show sharp sensitivity.
 \end{itemize}
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 4: Unsupervised Anomaly Scan}
-\subsubsection*{Phase 4: Unsupervised Anomaly Scan}
+\subsubsection{Phase 4: Unsupervised Anomaly Scan}
 
 The supervised tests in Phase 3 still depend on the GCP's event registry. To eliminate this dependency entirely, we perform an unsupervised anomaly scan of the full 17-year archive using the SigMahaKNN method (Shao et al., 2023): compute signatures of overlapping sliding windows; score each window by its variance-norm-weighted $k$-nearest-neighbour distance in signature feature space; rank all windows by anomaly score. This scan deliberately uses the standard signature features without the $\varphi$-scaling of Phase~3: a variance-normalized (Mahalanobis) score is invariant to the per-level rescaling that $\varphi$-scaling applies, so scaling would leave the anomaly ranking unchanged --- and tuning sensitivity toward any particular signature level would compromise the scan's assumption-free character.
 
 We then ask the inverse of the GCP's question: \emph{do the most anomalous windows in the RNG stream coincide with known global events?} Formally, we compute the precision-at-$k$ and recall-at-$k$ of the anomaly ranking against the registered event set, and test for enrichment of events among high-scoring windows via a hypergeometric or bootstrap test. This analysis is immune to every form of event-selection bias, because event labels are used only \emph{after} the anomaly scores are computed. A positive result under this protocol would be substantially stronger than the GCP's existing evidence; a null result would suggest that the supervised signal, if any, depends on the event set.
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 5: Cross-Egg Network-Correlation Analysis}
-\subsubsection*{Phase 5: Cross-Egg Network-Correlation Analysis}
+\subsubsection{Phase 5: Cross-Egg Network-Correlation Analysis}
 
 Because the Bancel--Nelson result identifies the GCP effect as excess pairwise correlation between eggs, we include an explicit network-structure analysis. For each event and control window, compute all pairwise signature kernels $k_{\text{sig}}(X_i, X_j)$ between egg paths and form the resulting kernel matrix. Summary statistics of this matrix --- off-diagonal mean, spectral radius, participation ratio --- become a fingerprint of network coordination. Sig-MMD is then applied at the \emph{matrix} level: does the distribution of inter-egg coordination matrices differ during events versus baseline? This is a signature-based generalisation of the GCP's own network-variance statistic, capable of detecting higher-order correlation structure the chi-square misses. This analysis uses the \emph{standard} (unscaled) kernel, not the $\varphi$-scaling of Phase 3: the pairwise correlation enters at level 1, where the cross-term is linear in the inter-egg correlation (its expectation is $T\rho$), so the factorial level-weighting of the standard kernel is already matched to it and $\varphi$-scaling would merely amplify high-level estimation noise. The Phase 6 injection checks this directly --- swept over the scaling, power should \emph{rise} for the network-path test of Phase 3 but \emph{fall} for this pairwise test.
 
 \textbf{Exploratory --- nature of the coupling.} The same pairwise kernel admits a level decomposition that diagnoses \emph{what kind} of coupling is present. Linear (Gaussian common-factor) coupling fixes the level-$n$ inter-egg cross-term to scale as $\rho^n$ by Wick pairing --- level 1 as $\rho$, level 2 as $\rho^2$ (since $\mathrm{Cov}(\sum_t z_i^2, \sum_t z_j^2) = 2T\rho^2$), and so on. This is a falsifiable prediction: we estimate $\hat\rho$ from level 1, predict the level-2+ contributions as $\propto \hat\rho^{\,n}$, and test the \emph{residual}. Two departures carry information invisible to both the level-1 summary statistics and the Test B aggregate decomposition: level-2+ structure \emph{in excess} of $\hat\rho^{\,n}$ signals higher-order joint dependence beyond the Bancel--Nelson linear picture, and a null level 1 alongside a present level 2 signals \emph{purely nonlinear} coupling (the fingerprint of a shared latent factor with zero linear correlation, e.g.\ a common volatility $z_i(t) = \sigma(t)\varepsilon_i(t)$, for which $\mathrm{Cov}(z_i, z_j) = 0$ but $\mathrm{Cov}(z_i^2, z_j^2) > 0$). This is the principled locus for the structure Outcome 8 anticipates. Because the higher-level signal is $O(\rho^n)$ and hence faint for the small $\rho$ at issue, the decomposition is \emph{exploratory} rather than confirmatory; it is computed from truncated signatures (cost comparable to Test B) and is added to the multiple-comparison ledger. Its power is calibrated on generator (ii) together with a nonlinear shared-volatility variant added to the injection battery. \textbf{Erratum (2026-07-14):} the raw per-level residual decomposition described here (estimate $\hat\rho$ from level 1, predict level-$n$ as $\propto \hat\rho^{\,n}$, test the residual) is superseded in the pre-registration by the per-second cross-egg correlation matrix $M_b$ (the linear locus) and the squared-increment matrix $D^{(2)}$ (the nonlinear locus); the $\hat\rho^{\,n}$-residual construction was found magnitude-dominated on the implemented paths and retired (see \texttt{docs/pre\_registration.md} \S6.7, amendment 2026-06-24).
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Phase 6: Controls and Validation}
-\subsubsection*{Phase 6: Controls and Validation}
+\subsubsection{Phase 6: Controls and Validation}
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
 \item \textbf{Pseudorandom control.} Run the entire pipeline on the GCP's algorithmic pseudorandom dataset. All tests should return null. Any deviation indicates a pipeline bug.
@@ -266,9 +243,7 @@ Because the Bancel--Nelson result identifies the GCP effect as excess pairwise c
 \item \textbf{Direct comparison with Stouffer $Z$.} Re-derive the GCP's original analysis on the same cleaned data and report sig-MMD and Stouffer $Z$ side-by-side for every event.
 \end{itemize}
 
-\phantomsection
-\addcontentsline{toc}{subsubsection}{Alternative-Mechanism Battery}
-\subsubsection*{Alternative-Mechanism Battery}
+\subsubsection{Alternative-Mechanism Battery}
 
 A distributional difference during events --- even one that is robust, reparameterisation-invariant, and unsupervisedly corroborated --- does not by itself identify the GCP's hypothesised cause. A signal of the kind Phases 3--5 detect could equally be produced by mundane physical mechanisms correlated with global events: electromagnetic interference from coordinated human electrical activity, instrumental artefacts in a subset of devices, or anomalies introduced by the data-handling layer itself. Establishing that a signal is \emph{not} attributable to these alternatives is a precondition for treating it as anything more exotic. We therefore pre-register an \textbf{alternative-mechanism battery}: a fixed set of secondary tests, each targeting a specific non-consciousness explanation, run whenever the primary analysis yields a rejection.
 
@@ -412,7 +387,7 @@ The following conditional interpretations apply \emph{only if} the primary tests
 
 \subsection{Contingencies for Pipeline Problems}
 
-The above decision criteria assume that Phases 3, 4, and 5 all produce well-calibrated test statistics on the tuning set. The Phase~6 calibration studies will verify this before any main-set analysis is run. In the event that a phase fails its calibration, the following contingencies apply:
+The above decision criteria assume that Phases 3, 4, and 5 all produce well-calibrated test statistics on the tuning set. The calibration studies in Section~\ref{sec:calibration} will verify this before any main-set analysis is run. In the event that a phase fails its calibration, the following contingencies apply:
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
 \item If \textbf{Phase 5} (matrix-level MMD) fails calibration --- for example, if permutation $p$-values are non-uniform under the null on the tuning set --- Phase 5 will be demoted from a primary phase to an exploratory supplementary analysis. Outcomes 1, 7, and any others depending on Phase 5 findings will be modified to drop the Phase 5 component, and the inter-egg coordination question will be discussed without a formal hypothesis test.
