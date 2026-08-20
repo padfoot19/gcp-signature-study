@@ -37,7 +37,7 @@ can.
 | | | |
 |---|---|---|
 | **Mutation kill rate, as audited** | **75.3%** | 5,432 / 7,213 decided mutants |
-| **After Tier 2 strengthening** | **86.1%** | 6,212 / 7,213 — measured, §10 |
+| **After Tier 2 strengthening** | **90.0%** | 6,492 / 7,213 — measured, §10 |
 | Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
@@ -620,31 +620,41 @@ the code says so. Killing them would mean testing an impossibility.
 
 ### Result
 
-**780 of the 1,691 resolvable survivors closed (46.1%)**, measured by re-running the
-entire original survivor population against the current tree rather than summing the
-chunk reports. The campaign kill rate moves from the audited 75.3% to **86.1%**
-(6,212 / 7,213).
+**Every survivor is now adjudicated.** 1,060 of the 1,690 resolvable survivors were
+closed (62.7%); the remaining 721 are argued equivalent in writing, module by module,
+in the twelve chunk reports under `~/gcpsig-review/tier2/`. The campaign kill rate
+moves from the audited 75.3% to **90.0%** (6,492 / 7,213), measured by re-running the
+entire original survivor population against the final tree rather than summing chunk
+reports.
 
 | Area | closed |
 |---|---|
 | `paths` | 4 / 4 |
+| `alternatives` | 101 / 123 |
 | `audit` | 4 / 5 |
-| `alternatives` | 86 / 123 |
-| `supervised` | 43 / 69 |
-| `controls` | 271 / 498 |
-| `study2` | 335 / 809 |
-| `acquisition` | 37 / 165 |
-| `anomaly` (Study 1 Phase 4) | 0 / 17 |
+| `anomaly` (Study 1 Phase 4) | 13 / 17 |
+| `controls` | 355 / 497 |
+| `supervised` | 45 / 69 |
+| `study2` | 448 / 809 |
+| `acquisition` | 90 / 165 |
 
-Coverage follows the priority order that was set deliberately: Study 1's locked
-method first, the Phase-6 controls next, the byte-verified acquisition pipeline last.
-`anomaly/` at 0/17 is the one area no chunk was ever assigned.
+Twelve chunks: nine worked by parallel agents against
+`~/gcpsig-review/TIER2_BRIEFING.md`, three worked directly. **No agent made a `src/`
+change.** The only two source edits in all of Tier 2 are the pure extractions
+described below, both made deliberately and both flagged.
 
-Eight chunks in total — six planned, two added after the contamination was found —
-five worked by parallel agents against `~/gcpsig-review/TIER2_BRIEFING.md`, three
-worked directly. **No chunk required a `src/` change**; the only two source edits in
-all of Tier 2 are the pure extractions described below, both made deliberately and
-both flagged.
+### How much to trust the equivalence rulings
+
+721 mutants are left alive on the argument that no test could kill them. That is a
+large claim, and one accident measured it: the chunk partition was **not disjoint**.
+91 mutants in chunk M had already been adjudicated by chunks A, B, C, E or I, and M
+worked them without knowing. All 91 had been ruled EQUIVALENT by the first reader.
+**Two independent agents, with no sight of each other's reasoning, agreed on 90 of
+91.**
+
+That is the only inter-rater measurement available here, it was unplanned, and it is
+the answer to the obvious sceptical question — whether "equivalent" was ever a polite
+word for "not attempted".
 
 ### Per-module detail
 
