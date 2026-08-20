@@ -394,7 +394,7 @@ The following conditional interpretations apply \emph{only if} the primary tests
 
 \subsection{Contingencies for Pipeline Problems}
 
-The above decision criteria assume that Phases 3, 4, and 5 all produce well-calibrated test statistics on the tuning set. The calibration studies in Section~\ref{sec:calibration} will verify this before any main-set analysis is run. In the event that a phase fails its calibration, the following contingencies apply:
+The above decision criteria assume that Phases 3, 4, and 5 all produce well-calibrated test statistics on the tuning set. The Phase~6 calibration studies will verify this before any main-set analysis is run. In the event that a phase fails its calibration, the following contingencies apply:
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
 \item If \textbf{Phase 5} (matrix-level MMD) fails calibration --- for example, if permutation $p$-values are non-uniform under the null on the tuning set --- Phase 5 will be demoted from a primary phase to an exploratory supplementary analysis. Outcomes 1, 7, and any others depending on Phase 5 findings will be modified to drop the Phase 5 component, and the inter-egg coordination question will be discussed without a formal hypothesis test.
