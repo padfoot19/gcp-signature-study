@@ -738,6 +738,30 @@ unaffected: it runs the whole suite and does no selection at all.
 The `contrasts.py` and `dedup_key.py` zeros reported earlier were the same
 artifact.
 
+### The child-seed routing, resolved by finding the right seam
+
+Chunk D flagged `timing_archive`'s five sub-tests — joint-linear, joint-RBF, and one per
+metric — as taking their permutation streams from `seeds[0..4]` with **nothing pinning
+which stream went where**. Routing joint-RBF to the linear headline's seed is not a
+validity problem (each test stays independently calibrated) but it would make the
+"robustness check" share a permutation assignment with the result it checks, which is
+less independent than the source's "child streams … spawned per sub-test" implies. D
+concluded it "needs a code assertion, not a test", since no output invariant
+distinguishes the routing and the only alternative oracle was a recorded p-value.
+
+A later chunk found the seam D had missed: **spy on `permutation_test` and record the
+seed each call receives.** `TestSubTestSeedRouting` asserts the five observed seeds equal
+`_child_seeds(base, 5)` in the documented order. Re-measured: **10 of the 11 mutants on
+those lines now die**, including all four D flagged. The survivor is
+`_child_seeds(seed, 5)` → `6` — `SeedSequence.spawn` is prefix-deterministic, so the
+first five children are the same whether you ask for five or six, and the mutant is
+equivalent. (`5 → 4` does die: `seeds[4]` then raises.)
+
+Worth recording as a method point. "No output invariant distinguishes it" was true and
+still did not mean untestable: the property lived at a *call boundary* rather than in a
+return value, and monkeypatching that boundary is a legitimate oracle rather than a
+contortion — the same move that closed `split_calibration`'s tallies.
+
 ### A pattern in the Phase-6 controls
 
 Two of them — the Phase-4 Type-I gate (§3.8) and the XOR ablation — had their

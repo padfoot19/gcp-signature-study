@@ -8,8 +8,10 @@ indexed by ``n ∈ {1, …, depth}``.
 
 Pipeline (per pre-registration §6.3)
 ------------------------------------
-1. For each path compute the φ-weighted truncated signature
-   ``S^{≤L}_φ`` via :func:`gcpsig.paths.signature.phi_scaled_signature`.
+1. For each path compute the **raw** truncated signature ``S^{≤L}`` — the
+   §5.1 feature vector. No φ-scaling: §6.3 uses "the §5.1 feature vectors",
+   and §5.1 defines that vector without φ, which is a §6.1 / Test A
+   construction. Removed 2026-08-21; see ``docs/amendments.md``.
 2. Stack into a feature matrix ``X ∈ R^{N × D}`` with labels
    ``y ∈ {0, 1}^N`` (1 = event, 0 = baseline).
 3. Run **nested cross-validation**:
@@ -68,8 +70,8 @@ from sklearn.preprocessing import StandardScaler
 from gcpsig.paths.signature import (
     LOCKED_DEPTHS,
     _level_offsets,
-    phi_scaled_signature,
     signature_levels,
+    truncated_signature,
 )
 
 #: Locked L2 regularisation grid per ``docs/pre_registration.md``
@@ -115,8 +117,6 @@ class TestCResult:
         Counts of the two classes in the input.
     depth
         Truncation depth ``L``. One of ``LOCKED_DEPTHS``.
-    c_phi
-        φ-scaling parameter (multiplies level-n features by ``c^n``).
     n_outer_folds, n_inner_folds
         Stratified-K-fold counts at each loop. Pre-reg §6.3 locks
         them to ``5 × 5``; the parameters are exposed so unit tests
@@ -131,29 +131,27 @@ class TestCResult:
     n_events: int
     n_baselines: int
     depth: int
-    c_phi: float
     n_outer_folds: int
     n_inner_folds: int
 
     __test__ = False
 
 
-def _stack_phi_signatures(
+def _stack_signatures(
     paths: Sequence[npt.NDArray[np.floating]],
     *,
     depth: int,
-    c_phi: float,
 ) -> npt.NDArray[np.float64]:
-    """Stack φ-weighted truncated signatures into a feature matrix.
+    """Stack the **raw** §5.1 truncated signatures into a feature matrix.
 
-    The same stacking primitive used by Test A; duplicated here so
-    Test C does not import from ``gcpsig.supervised.test_a`` (which
-    would re-introduce an indirect dependency on the MMD harness
-    through Test A's transitive imports).
+    No φ-scaling: §5.1 defines the per-window feature vector as the mean
+    truncated signature over the window's sub-paths, and §6.3 says Test C uses
+    "the §5.1 feature vectors". φ-scaling is a §6.1 construction belonging to
+    Test A's MMD statistic. See the 2026-08-21 amendment.
     """
     if not paths:
         raise ValueError("paths must contain at least one path")
-    feats = [phi_scaled_signature(p, depth, c_phi) for p in paths]
+    feats = [truncated_signature(p, depth) for p in paths]
     lengths = {f.shape[0] for f in feats}
     if len(lengths) != 1:
         raise ValueError(
@@ -166,22 +164,19 @@ def _stack_level_signatures(
     paths: Sequence[npt.NDArray[np.floating]],
     *,
     depth: int,
-    c_phi: float,
 ) -> dict[int, npt.NDArray[np.float64]]:
-    """Stack φ-weighted per-level signatures, returning one matrix per level.
+    """Stack the raw per-level signatures, returning one matrix per level.
 
-    Returns ``{n: X_n}`` where ``X_n`` has shape ``(n_paths, d^n)``
-    and each row is the level-n block of that path's
-    ``S^{≤depth}_φ``. The φ weight ``c^n`` is applied at the level
-    block (consistent with :func:`phi_scaled_signature`).
+    Returns ``{n: X_n}`` where ``X_n`` has shape ``(n_paths, d^n)`` and each row
+    is the level-n block of that path's raw ``S^{≤depth}``. No φ weight — see
+    :func:`_stack_signatures`.
     """
     if not paths:
         raise ValueError("paths must contain at least one path")
     per_path_levels = [signature_levels(p, depth) for p in paths]
     out: dict[int, npt.NDArray[np.float64]] = {}
     for n in range(1, depth + 1):
-        weight = float(c_phi) ** n
-        rows = [levels[n - 1] * weight for levels in per_path_levels]
+        rows = [levels[n - 1] for levels in per_path_levels]
         lengths = {r.shape[0] for r in rows}
         if len(lengths) != 1:
             raise ValueError(
@@ -288,7 +283,6 @@ def run_test_c_on_features(
     baseline_features: npt.NDArray[np.floating],
     *,
     depth: int,
-    c_phi: float,
     seed: int,
     n_channels: int = 4,
     n_outer_folds: int = 5,
@@ -301,13 +295,15 @@ def run_test_c_on_features(
     *mean* of sub-path signatures and therefore cannot be produced by
     the paths API. ``event_features`` / ``baseline_features`` are
     ``(n, D)`` stacks of unscaled feature vectors with
-    ``D = Σ_{n=1}^{depth} n_channels**n``; the φ level-weighting
-    (level-n block × c_phi**n, identical to
-    :func:`gcpsig.paths.signature.phi_scaled_signature`) and the
-    per-level slicing are applied here, so
-    :func:`run_test_c` on paths and this function on the corresponding
-    raw whole-window signatures produce identical results (asserted in
-    the test suite).
+    ``D = Σ_{n=1}^{depth} n_channels**n``; the per-level slicing is applied
+    here, so :func:`run_test_c` on paths and this function on the corresponding
+    raw whole-window signatures produce identical results (asserted in the test
+    suite).
+
+    **No φ-scaling.** §5.1's feature vector is the raw mean truncated signature
+    and §6.3 uses "the §5.1 feature vectors"; φ-scaling belongs to §6.1 and Test
+    A. Removed 2026-08-21 — see the amendment. The features this takes were
+    always described as raw, and are now used as such.
     """
     if depth not in LOCKED_DEPTHS:
         raise ValueError(
@@ -332,10 +328,7 @@ def run_test_c_on_features(
             f"min(n_event, n_baseline) = {min(n_event, n_baseline)} < n_outer_folds = "
             f"{n_outer_folds}; stratified K-fold would fail"
         )
-    weights = np.empty(ev.shape[1], dtype=np.float64)
-    for n_level, (start, end) in enumerate(offsets, start=1):
-        weights[start:end] = float(c_phi) ** n_level
-    X = np.vstack([ev, bl]) * weights[None, :]
+    X = np.vstack([ev, bl])
     y = np.asarray([1] * n_event + [0] * n_baseline, dtype=np.int_)
 
     fold_aucs = _per_fold_auc_via_nested_cv(
@@ -366,7 +359,6 @@ def run_test_c_on_features(
         n_events=n_event,
         n_baselines=n_baseline,
         depth=depth,
-        c_phi=float(c_phi),
         n_outer_folds=n_outer_folds,
         n_inner_folds=n_inner_folds,
     )
@@ -377,7 +369,6 @@ def run_test_c(
     baseline_paths: Sequence[npt.NDArray[np.floating]],
     *,
     depth: int,
-    c_phi: float,
     seed: int,
     n_outer_folds: int = 5,
     n_inner_folds: int = 5,
@@ -397,13 +388,6 @@ def run_test_c(
         Truncation depth ``L`` in ``LOCKED_DEPTHS = {4, 5, 6}``.
         Pre-reg §6.3 specifies ``L = 5`` for the headline run;
         tests are free to use smaller depths for speed.
-    c_phi
-        φ-scaling parameter applied at the level-block level
-        (``c^n`` multiplies the level-n features), consistent with
-        :func:`gcpsig.paths.signature.phi_scaled_signature`. Pre-reg
-        §6.3 does not enumerate φ-scaling explicitly; the
-        implementation follows Test A's convention (see
-        ``docs/phase3_diagnostics.md``).
     seed
         Required integer seed for the stratified K-fold splits.
         Unlike Test A's permutation harness, sklearn's
@@ -463,8 +447,8 @@ def run_test_c(
 
     X_full = np.vstack(
         [
-            _stack_phi_signatures(event_paths, depth=depth, c_phi=c_phi),
-            _stack_phi_signatures(baseline_paths, depth=depth, c_phi=c_phi),
+            _stack_signatures(event_paths, depth=depth),
+            _stack_signatures(baseline_paths, depth=depth),
         ]
     )
     if X_full.shape[1] < 1:
@@ -485,8 +469,8 @@ def run_test_c(
     )
     full_auc, full_ci = _summary_ci(full_fold_aucs)
 
-    event_levels = _stack_level_signatures(event_paths, depth=depth, c_phi=c_phi)
-    baseline_levels = _stack_level_signatures(baseline_paths, depth=depth, c_phi=c_phi)
+    event_levels = _stack_level_signatures(event_paths, depth=depth)
+    baseline_levels = _stack_level_signatures(baseline_paths, depth=depth)
     per_level_auc: dict[int, float] = {}
     per_level_auc_ci: dict[int, tuple[float, float]] = {}
     for level in range(1, depth + 1):
@@ -516,7 +500,6 @@ def run_test_c(
         n_events=n_event,
         n_baselines=n_baseline,
         depth=depth,
-        c_phi=c_phi,
         n_outer_folds=n_outer_folds,
         n_inner_folds=n_inner_folds,
     )

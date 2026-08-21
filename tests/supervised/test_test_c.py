@@ -115,10 +115,9 @@ def _signal_pair(
 class TestApi:
     def test_result_dataclass_shape(self) -> None:
         ev, ba = _null_pair()
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=1)
+        res = run_test_c(ev, ba, depth=4, seed=1)
         assert isinstance(res, TestCResult)
         assert res.depth == 4
-        assert res.c_phi == 0.05
         assert res.n_outer_folds == 5
         assert res.n_inner_folds == 5
         assert res.n_events == 15
@@ -131,30 +130,30 @@ class TestApi:
     def test_locked_depth_rejected(self) -> None:
         ev, ba = _null_pair()
         with pytest.raises(ValueError, match="depth must be one of"):
-            run_test_c(ev, ba, depth=3, c_phi=0.05, seed=0)
+            run_test_c(ev, ba, depth=3, seed=0)
 
     def test_empty_event_paths_rejected(self) -> None:
         _, ba = _null_pair()
         with pytest.raises(ValueError, match="event_paths must contain"):
-            run_test_c([], ba, depth=4, c_phi=0.05, seed=0)
+            run_test_c([], ba, depth=4, seed=0)
 
     def test_empty_baseline_paths_rejected(self) -> None:
         ev, _ = _null_pair()
         with pytest.raises(ValueError, match="baseline_paths must contain"):
-            run_test_c(ev, [], depth=4, c_phi=0.05, seed=0)
+            run_test_c(ev, [], depth=4, seed=0)
 
     def test_minimum_class_size_for_outer_folds(self) -> None:
         ev, ba = _null_pair(n_event=3, n_baseline=10)
         # 3-event class < 5-fold outer CV → expect rejection.
         with pytest.raises(ValueError, match="stratified 5-fold"):
-            run_test_c(ev, ba, depth=4, c_phi=0.05, seed=0)
+            run_test_c(ev, ba, depth=4, seed=0)
 
     def test_minimum_inner_fold_count_validated(self) -> None:
         ev, ba = _null_pair(n_event=5, n_baseline=5)
         # 5 outer folds → outer train of each class has 4 samples;
         # 4 < n_inner_folds=5 → expect rejection.
         with pytest.raises(ValueError, match="inner 5-fold"):
-            run_test_c(ev, ba, depth=4, c_phi=0.05, seed=0)
+            run_test_c(ev, ba, depth=4, seed=0)
 
     def test_n_outer_folds_below_two_rejected(self) -> None:
         ev, ba = _null_pair()
@@ -163,7 +162,6 @@ class TestApi:
                 ev,
                 ba,
                 depth=4,
-                c_phi=0.05,
                 seed=0,
                 n_outer_folds=1,
                 n_inner_folds=2,
@@ -176,7 +174,6 @@ class TestApi:
                 ev,
                 ba,
                 depth=4,
-                c_phi=0.05,
                 seed=0,
                 n_outer_folds=2,
                 n_inner_folds=1,
@@ -195,8 +192,8 @@ class TestApi:
 class TestReproducibility:
     def test_same_seed_same_aucs(self) -> None:
         ev, ba = _null_pair(seed_offset=5)
-        r1 = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
-        r2 = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
+        r1 = run_test_c(ev, ba, depth=4, seed=2026)
+        r2 = run_test_c(ev, ba, depth=4, seed=2026)
         assert r1.full_signature_auc == r2.full_signature_auc
         assert r1.full_signature_auc_ci == r2.full_signature_auc_ci
         for n in r1.per_level_auc:
@@ -213,7 +210,7 @@ class TestNullBehaviour:
     @pytest.mark.parametrize("seed_offset", [1, 2, 3])
     def test_chance_consistent_under_matched_null(self, seed_offset: int) -> None:
         ev, ba = _null_pair(seed_offset=seed_offset)
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=42 + seed_offset)
+        res = run_test_c(ev, ba, depth=4, seed=42 + seed_offset)
         lo, hi = res.full_signature_auc_ci
         assert lo <= 0.5 <= hi, (
             f"under matched null the AUC 95% CI must contain 0.5; "
@@ -235,7 +232,7 @@ class TestNullBehaviour:
         binding null statement.
         """
         ev, ba = _null_pair(seed_offset=4)
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=12345)
+        res = run_test_c(ev, ba, depth=4, seed=12345)
         aucs = np.array(
             [res.per_level_auc[n] for n in sorted(res.per_level_auc.keys())],
             dtype=np.float64,
@@ -256,7 +253,7 @@ class TestNullBehaviour:
 class TestSignalBehaviour:
     def test_signal_excludes_chance(self) -> None:
         ev, ba = _signal_pair(delta=0.5, n_event=15, n_baseline=15, seed_offset=1)
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=2026)
+        res = run_test_c(ev, ba, depth=4, seed=2026)
         lo, hi = res.full_signature_auc_ci
         assert lo > 0.5, (
             f"under delta=0.5 sigma signal the AUC 95% CI lower bound must exceed 0.5; "
@@ -305,7 +302,7 @@ class TestPerLevelXor:
             n_eggs=4,
             seed=60_000,
         )
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=7)
+        res = run_test_c(ev, ba, depth=4, seed=7)
         lo1, hi1 = res.per_level_auc_ci[1]
         assert res.per_level_auc[1] > 0.5
         assert lo1 > 0.5, (
@@ -337,7 +334,7 @@ class TestPerLevelXor:
             n_eggs=4,
             seed=80_000,
         )
-        res = run_test_c(ev, ba, depth=4, c_phi=0.05, seed=7)
+        res = run_test_c(ev, ba, depth=4, seed=7)
         any_higher_detected = any(
             res.per_level_auc_ci[n][0] > 0.5 and res.per_level_auc[n] > 0.5 for n in range(2, 5)
         )
@@ -385,7 +382,6 @@ class TestNestedCvCorrectness:
             ev,
             ba,
             depth=4,
-            c_phi=0.05,
             seed=0,
             n_outer_folds=2,
             n_inner_folds=2,
@@ -436,7 +432,6 @@ class TestNestedCvCorrectness:
             ev,
             ba,
             depth=depth,
-            c_phi=0.05,
             seed=seed,
             n_outer_folds=n_outer,
             n_inner_folds=n_inner,
@@ -536,12 +531,10 @@ class TestFeaturesEntryEquivalence:
         rng = np.random.default_rng(20260711)
         ev_paths = [rng.standard_normal((30, 4)).cumsum(axis=0) + 0.3 for _ in range(8)]
         bl_paths = [rng.standard_normal((30, 4)).cumsum(axis=0) for _ in range(8)]
-        via_paths = run_test_c(ev_paths, bl_paths, depth=4, c_phi=2.0, seed=99)
+        via_paths = run_test_c(ev_paths, bl_paths, depth=4, seed=99)
         ev_raw = np.vstack([truncated_signature(p, 4)[None, :] for p in ev_paths])
         bl_raw = np.vstack([truncated_signature(p, 4)[None, :] for p in bl_paths])
-        via_features = run_test_c_on_features(
-            ev_raw, bl_raw, depth=4, c_phi=2.0, seed=99, n_channels=4
-        )
+        via_features = run_test_c_on_features(ev_raw, bl_raw, depth=4, seed=99, n_channels=4)
         assert via_features.full_signature_auc == via_paths.full_signature_auc
         assert via_features.full_signature_auc_ci == via_paths.full_signature_auc_ci
         assert via_features.per_level_auc == via_paths.per_level_auc
@@ -559,7 +552,6 @@ class TestFeaturesEntryEquivalence:
                 rng.standard_normal((8, 100)),
                 rng.standard_normal((8, 100)),
                 depth=4,
-                c_phi=1.0,
                 seed=1,
                 n_channels=4,
             )
@@ -589,34 +581,38 @@ class TestPhiLevelStacking:
         rng = np.random.default_rng(20260817)
         return [rng.standard_normal((25, 3)).cumsum(axis=0) for _ in range(4)]
 
-    @pytest.mark.parametrize("c_phi", [1.0, 0.5, 2.0])
-    def test_level_blocks_are_the_raw_levels_times_c_to_the_n(self, c_phi: float) -> None:
-        """Independent oracle: recompute ``c^n · S^{(n)}`` from ``signature_levels``."""
+    @pytest.mark.parametrize("depth", [4, 5])
+    def test_level_blocks_are_the_raw_signature_levels(self, depth: int) -> None:
+        """Independent oracle: recompute each block from ``signature_levels``.
+
+        Since the 2026-08-21 amendment there is no φ weight — Test C stacks the raw
+        §5.1 levels — so the assertion is equality with ``signature_levels`` itself.
+        """
         from gcpsig.paths.signature import signature_levels
         from gcpsig.supervised.test_c import _stack_level_signatures
 
-        depth = 4
         paths = self._paths()
-        out = _stack_level_signatures(paths, depth=depth, c_phi=c_phi)
+        out = _stack_level_signatures(paths, depth=depth)
         assert set(out) == set(range(1, depth + 1)), (
             "levels are keyed 1..depth; a stray key would silently change what a "
             "downstream per-level loop iterates over"
         )
         for n in range(1, depth + 1):
-            expected = np.vstack(
-                [signature_levels(p, depth)[n - 1][None, :] * c_phi**n for p in paths]
-            )
+            expected = np.vstack([signature_levels(p, depth)[n - 1][None, :] for p in paths])
             np.testing.assert_allclose(out[n], expected, rtol=0, atol=0)
 
-    @pytest.mark.parametrize("c_phi", [0.5, 2.0])
-    def test_levels_concatenate_to_the_phi_scaled_signature(self, c_phi: float) -> None:
-        """The consistency the docstring claims, between the two things Test C stacks."""
-        from gcpsig.supervised.test_c import _stack_level_signatures, _stack_phi_signatures
+    def test_levels_concatenate_to_the_flat_feature_matrix(self) -> None:
+        """The consistency between the two things Test C stacks.
+
+        The flat matrix and the per-level blocks must be the same numbers in the same
+        order, or the headline AUC and the per-level AUCs describe different features.
+        """
+        from gcpsig.supervised.test_c import _stack_level_signatures, _stack_signatures
 
         depth = 4
         paths = self._paths()
-        flat = _stack_phi_signatures(paths, depth=depth, c_phi=c_phi)
-        levels = _stack_level_signatures(paths, depth=depth, c_phi=c_phi)
+        flat = _stack_signatures(paths, depth=depth)
+        levels = _stack_level_signatures(paths, depth=depth)
         rejoined = np.hstack([levels[n] for n in range(1, depth + 1)])
         np.testing.assert_allclose(rejoined, flat, rtol=0, atol=0)
 
@@ -718,7 +714,6 @@ class TestFeaturesEntryValidation:
                 self._features(8),
                 self._features(8, dim=20),
                 depth=4,
-                c_phi=1.0,
                 seed=1,
                 n_channels=2,
                 n_outer_folds=2,
@@ -733,7 +728,6 @@ class TestFeaturesEntryValidation:
                 self._features(8),
                 self._features(8).reshape(8, self.DIM, 1),
                 depth=4,
-                c_phi=1.0,
                 seed=1,
                 n_channels=2,
                 n_outer_folds=2,
@@ -748,7 +742,6 @@ class TestFeaturesEntryValidation:
             self._features(5),
             self._features(5),
             depth=4,
-            c_phi=1.0,
             seed=3,
             n_channels=2,
             n_outer_folds=5,
@@ -771,7 +764,6 @@ class TestFeaturesEntryValidation:
                 self._features(3),
                 self._features(12),
                 depth=4,
-                c_phi=1.0,
                 seed=3,
                 n_channels=2,
                 n_outer_folds=5,
@@ -803,7 +795,7 @@ class TestFeasibilityGuardBoundaries:
         # 6 per class, K = 5 outer: inner training set holds 6*4//5 = 4 per class.
         # 4 inner folds is feasible; 5 is not, and true division (4.8) would say it is.
         ev, ba = self._paths(6, 41_000), self._paths(6, 42_000)
-        common: dict[str, object] = {"depth": 4, "c_phi": 0.05, "n_outer_folds": 5, "seed": 3}
+        common: dict[str, object] = {"depth": 4, "n_outer_folds": 5, "seed": 3}
         assert run_test_c(ev, ba, n_inner_folds=4, **common) is not None  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="inner 5-fold CV requires"):
             run_test_c(ev, ba, n_inner_folds=5, **common)  # type: ignore[arg-type]
@@ -821,4 +813,4 @@ class TestFeasibilityGuardBoundaries:
         """
         empty = [np.zeros((60, 0)) for _ in range(15)]
         with pytest.raises(ValueError, match="at least 1 channel"):
-            run_test_c(empty, empty, depth=4, c_phi=0.05, seed=3)
+            run_test_c(empty, empty, depth=4, seed=3)

@@ -2500,3 +2500,97 @@ stale φ-grid in `CLAUDE.md`, which had already caused one real failure.
 and `test_clean.py` already implement and pin the amended rule.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-08-21 — §6.3 Test C: φ-scaling removed, restoring the literal §5.1 features
+
+**What changed.** `run_test_c` and `run_test_c_on_features` no longer take `c_phi`;
+`TestCResult` no longer carries it; `_stack_phi_signatures` became `_stack_signatures`
+and stacks the raw truncated signature. §6.3 now says explicitly that Test C uses the
+raw §5.1 vectors and that φ-scaling belongs to §6.1.
+
+**Why — the document, not the measurement.** The mutation audit found that all four
+φ-weighting mutants in `test_c.py` survive the whole suite, and measurement confirmed
+why: `run_test_c` returns a **bit-identical** AUC, CI and per-level AUC across the entire
+locked grid `c ∈ {0.25, 0.5, 1.0, 1.5, 2.0, 3.0}`, and at 7.5 and −1.0 besides
+(0.64444444444444449 throughout). The per-fold `StandardScaler` exactly absorbs a
+constant column rescaling, `(w·x − w·μ)/(w·σ) = (x − μ)/σ`, and L2 logistic regression is
+equivariant under a column sign flip.
+
+But inertness alone would only have justified *disclosure*. What justifies *removal* is
+that φ-scaling was never called for. **§5.1 defines the per-window feature vector as "the
+mean truncated signature over its m sub-paths"** — raw, dimension 1364 at L = 5, no φ in
+the definition. **§6.3 then says Test C uses "the §5.1 feature vectors".** The literal
+reading is the raw ones. `docs/phase3_diagnostics.md` had posed exactly this choice and
+taken the other branch, on the ground that "φ-scaling is part of the locked feature
+representation that all of Phase 3 shares" — a premise §5.1 contradicts.
+
+So this amendment does not move the protocol. It removes an unrequested transformation
+that the implementation had added, and brings the code **into** conformance with the
+pre-registration.
+
+**Consequences — none numerical.** Every Test C output is unchanged, necessarily: the
+parameter could not reach a reported number. The §9.2 AUC floor (provisional 0.558) is
+unaffected in value; what changes is its *description*, since it is no longer reported
+"at c = 0.5". Test A (§6.1) and Test B (§6.2) are untouched — φ-scaling remains theirs,
+and `LOCKED_PHI_C_GRID` continues to govern the §9.1 selection for them.
+
+**Why it is safe pre-lock.** The change cannot be a post-hoc steer: it is *provably*
+value-neutral for Test C, which is the same property that made the parameter pointless.
+The gain is in the record — one fewer degree of freedom described as if it mattered, and
+one fewer place where a reader must reconcile the code with §5.1.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-08-21 — §9 calibration: `chunk_size` was a silent seeding parameter
+
+**What changed.** `_simulate_group` now spawns its per-window seeds **once from the
+group's SeedSequence** and calls the trial-sum generator one window at a time. It
+previously spawned per *chunk* (`seed_seq.spawn(n_chunks)`).
+
+**Why.** `chunk_size` is a memory knob — it is defaulted (`DEFAULT_CHUNK_SIZE = 500`),
+named for batching, and is what anyone would lower on a large run. It was also, silently,
+part of the seed. Measured at one seed and one geometry (ρ = 1e-3, 12 windows, T = 60,
+6 eggs, L = 4), the feature-matrix checksum was:
+
+| `chunk_size` | 3 | 4 | 7 | 500 |
+|---|---|---|---|---|
+| checksum | 300435.5 | 46199.6 | 43865.0 | 22315.5 |
+
+Not a perturbation — different numbers entirely. Two couplings caused it. The chunk-level
+`spawn(n_chunks)` made every child stream a function of the chunk count; and in the null
+cells (`ρ = 0`, the flat draw) the generator asks for `count * n_eggs` columns at once, so
+a window's values also depended on how many windows shared its batch. Both are now
+impossible: `spawn` is prefix-deterministic, so window *i* draws child *i* whatever the
+chunking, and each window is drawn alone.
+
+Found by the mutation audit as a flagged aside — chunk J asked whether
+`DEFAULT_CHUNK_SIZE` "deserves a literal pin". It is not a tuning constant at all; it was
+part of the reproducibility tuple, and the module's determinism claim ("byte-identical
+replicate, independent of ``n_workers``") gave exactly the wrong reassurance by naming the
+parameter that was safe.
+
+**Scope: contained.** Only `_simulate_group` changed.
+`_generate_window_trial_sums` is untouched, so the §6.8.1/§6.8.2 uniformity controls that
+reuse it keep their byte-identical null-cell seeding. The relational generators were
+already batch-invariant (`spawn(n_paths)` is prefix-deterministic); only the flat null
+draw and the chunk-level spawn were at fault, and both live on the caller's side.
+
+**Consequential re-run.** Every §9 number moves: the bracket power curve, ρ\*, the §9.1
+c-selection, the §9.2 threshold and level-share distributions, the §6.8.4 re-verification,
+and the §9.2 AUC floor. **This costs nothing extra**: the 2026-08-19 sub-path amendment
+already commits to re-running that whole sequence, and this change lands before it. Doing
+it in the other order would have meant re-running twice.
+
+**Why it is safe pre-lock.** The change cannot be a steer toward an answer: it makes an
+engineering parameter *stop* affecting the result, which strictly reduces the latitude
+available. Pinned by `TestChunkSizeIsAMemoryKnob`, which checks both the relational and
+the null arm (they exercise different couplings) and the Phase-5 triples.
+
+**Performance.** No measurable cost — 200 windows in 0.13–0.18 s at chunk sizes 1, 50 and
+500; the signature computation dominates the draw.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

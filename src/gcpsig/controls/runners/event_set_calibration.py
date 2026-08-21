@@ -69,7 +69,10 @@ Per-replicate seeds derive as::
 spawned into (event-generation, baseline-generation, Test-A
 permutation, Phase-5) children. The 1e12 ρ-scaling keeps the §6.8.7
 bracket magnitudes (~1e-5 … 1e-3) collision-free. Same tuple ⇒
-byte-identical replicate, independent of ``n_workers``.
+byte-identical replicate, independent of ``n_workers`` **and of
+``chunk_size``** — the latter only since 2026-08-21, when per-chunk seeding was
+replaced by per-window seeding. Before that, the same tuple at a different
+``chunk_size`` produced entirely different numbers (see :func:`_simulate_group`).
 
 Computational budget
 --------------------
@@ -450,23 +453,46 @@ def _simulate_group(
     per window (:func:`gcpsig.network.statistics.matrix_summary_triple`
     of the per-second cross-egg correlation matrix), computed from the
     same trial sums in the same chunk pass.
+
+    ``chunk_size`` is a **memory knob only** — the output is byte-identical at
+    every chunk size, which the module's determinism claim implies and which
+    ``test_chunk_size_is_a_memory_knob_not_a_seeding_parameter`` pins.
+
+    That was not always so. Until 2026-08-21 the seeds were spawned *per chunk*
+    (``seed_seq.spawn(n_chunks)``), so the chunk count decided every child stream
+    and the same seed produced entirely different numbers at different chunk
+    sizes — measured checksums 300435 / 46200 / 43865 / 22315 at chunk sizes
+    3 / 4 / 7 / 500. The null cells compounded it: the flat draw asks for
+    ``count * n_eggs`` columns at once, so a window's values also depended on how
+    many windows shared its batch. Seeds are now spawned **per window** and the
+    generator is called one window at a time, which makes both couplings
+    impossible. See ``docs/amendments.md`` 2026-08-21.
     """
     sig_dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
     features = np.empty((n_windows, sig_dim), dtype=np.float64)
     triples = np.empty((n_windows, 3), dtype=np.float64) if with_triples else None
 
+    # Per-window, never per-chunk: SeedSequence.spawn is prefix-deterministic, so
+    # window i draws child i whatever the chunking. `chunk_size` then only bounds
+    # how many windows are held in flight.
+    window_seqs = seed_seq.spawn(n_windows)
     n_chunks = math.ceil(n_windows / chunk_size)
-    chunk_seqs = seed_seq.spawn(n_chunks)
     row = 0
-    for chunk_index in range(n_chunks):
+    for _chunk_index in range(n_chunks):
         count = min(chunk_size, n_windows - row)
-        trial_sums = _generate_window_trial_sums(
-            injection=injection,
-            magnitude=rho,
-            n_paths=count,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs,
-            seed_seq=chunk_seqs[chunk_index],
+        trial_sums = np.concatenate(
+            [
+                _generate_window_trial_sums(
+                    injection=injection,
+                    magnitude=rho,
+                    n_paths=1,
+                    T_seconds=T_seconds,
+                    n_eggs_per_window=n_eggs,
+                    seed_seq=window_seqs[row + j],
+                )
+                for j in range(count)
+            ],
+            axis=1,
         )
         for i in range(count):
             window_ts = trial_sums[:, i, :]
@@ -1442,11 +1468,14 @@ def run_test_c_auc_floor(
             sub_window_tau=sub_window_tau,
         )
         tc_seed = int(tc_seq.generate_state(1, dtype=np.uint32)[0])
+        # No c_phi: Test C uses the raw §5.1 feature vectors (amendment 2026-08-21).
+        # The §9.2 AUC floor is therefore c-independent, which is not a change of value
+        # — φ-scaling was provably inert here, absorbed by the per-fold StandardScaler —
+        # but is now a change of *record*: the floor is no longer reported "at c = 0.5".
         result = run_test_c_on_features(
             X_raw,
             Y_raw,
             depth=depth,
-            c_phi=c_phi,
             seed=tc_seed,
             n_channels=_N_CHANNELS,
             n_outer_folds=n_outer_folds,

@@ -887,7 +887,7 @@ class TestPhase5ArmInsideTheReplicate:
             n_eggs=self.N_EGGS,
             depth=4,
             B=self.B,
-            chunk_size=64,  # one chunk, so the reference needs a single spawn
+            chunk_size=64,
             with_phase5=True,
         )
         out = _run_replicate(spec)
@@ -898,12 +898,25 @@ class TestPhase5ArmInsideTheReplicate:
             "T_seconds": self.T,
             "n_eggs_per_window": self.N_EGGS,
         }
-        ev_windows = _generate_windows(
-            magnitude=self.RHO, n_paths=self.M, seed_seq=ev_seq.spawn(1)[0], **common
-        )
-        bl_windows = _generate_windows(
-            magnitude=0.0, n_paths=self.M * self.K, seed_seq=bl_seq.spawn(1)[0], **common
-        )
+
+        # Mirror `_simulate_group`'s seeding exactly: one child per window, drawn one
+        # window at a time. That is a deliberate coupling — this test's whole subject is
+        # whether the engine's derivation matches the reference's, so the reference has
+        # to be built the way the engine builds it. It moved with the 2026-08-21
+        # per-window seeding amendment, and it is *supposed* to fail if the derivation
+        # changes again without the reference following. `chunk_size` is now irrelevant
+        # to the result (see TestChunkSizeIsAMemoryKnob) and is left only as geometry.
+        def _windows(magnitude: float, n: int, seq: np.random.SeedSequence) -> list[Any]:
+            children = seq.spawn(n)
+            out_windows: list[Any] = []
+            for child in children:
+                out_windows.extend(
+                    _generate_windows(magnitude=magnitude, n_paths=1, seed_seq=child, **common)
+                )
+            return out_windows
+
+        ev_windows = _windows(self.RHO, self.M, ev_seq)
+        bl_windows = _windows(0.0, self.M * self.K, bl_seq)
         ref = run_phase5(
             ev_windows,
             bl_windows,
@@ -1072,7 +1085,12 @@ class TestSelectionAndThreshold:
     @pytest.mark.parametrize(
         "runner",
         [
-            lambda **kw: run_c_selection(rho_selection=0.5, c_grid=[1.0], n_replicates=2, **kw),
+            # rho = 0.02 with 4 replicates, not 0.5 with 2. At rho = 0.5 the effect is
+            # overwhelming: power pins at 1.0 and Type-I at 0.0 for every seed, so the
+            # whole result object is seed-independent and the final assertion below
+            # cannot fail. The saturation surfaced when the 2026-08-21 per-window
+            # seeding moved the draws, but the fixture had no resolution either way.
+            lambda **kw: run_c_selection(rho_selection=0.02, c_grid=[1.0], n_replicates=4, **kw),
             lambda **kw: run_threshold_batch(rho=0.6, c_phi=1.0, n_replicates=2, **kw),
         ],
         ids=["selection", "threshold"],
@@ -1194,7 +1212,12 @@ class TestTestCFloor:
         "rho": 0.8,
         "c_phi": 1.0,
         "n_replicates": 1,
-        "m_events": 4,
+        # 8, not 4. At m_events = 4 the 2-fold AUC has too few attainable values and
+        # saturates at exactly 0.5, so two different seeds return the same result and
+        # the "an explicit seed is actually used" assertion below cannot fail. That is
+        # a fixture with no resolution, not a passing test — it surfaced when the
+        # 2026-08-21 per-window seeding moved the draws onto the degenerate point.
+        "m_events": 8,
         "n_baseline_per_event": 1,
         "T_seconds": 40,
         "n_eggs": 4,
@@ -1534,3 +1557,68 @@ class TestOutcome8VerdictArm:
         assert single.curve.points[0].n_replicates == 1
         with pytest.raises(ValueError, match="n_replicates must be"):
             run_outcome8_verdict_discrimination(n_replicates=0, **kwargs)
+
+
+class TestChunkSizeIsAMemoryKnob:
+    """`chunk_size` must not reach a number. Until 2026-08-21 it did.
+
+    The module's determinism claim reads "Same tuple ⇒ byte-identical replicate,
+    independent of ``n_workers``" — true, and the wrong reassurance. ``n_workers`` was
+    safe; ``chunk_size`` was not, and it is the parameter a reader would change for
+    memory on a large run. Measured before the fix, at one seed and one geometry:
+    checksums 300435 / 46200 / 43865 / 22315 at chunk sizes 3 / 4 / 7 / 500. Not a
+    perturbation — different numbers entirely.
+
+    Two couplings caused it, and both are pinned here. `_simulate_group` spawned its
+    seeds *per chunk*, so the chunk count decided every child stream; and the null
+    cells' flat draw asks for ``count * n_eggs`` columns at once, so a window's values
+    depended on how many windows shared its batch. The null arm is therefore not a
+    duplicate of the relational one — it is the arm that exercises the second coupling.
+
+    Nothing in the suite could see this: every calibration test fixes one chunk size,
+    so the parameter was free.
+    """
+
+    GEOMETRY: ClassVar[dict[str, int]] = {"n_windows": 12, "T_seconds": 60, "n_eggs": 6, "depth": 4}
+
+    @pytest.mark.parametrize("rho", [1e-3, 0.0], ids=["relational", "null"])
+    def test_chunk_size_is_a_memory_knob_not_a_seeding_parameter(self, rho: float) -> None:
+        from gcpsig.controls.runners.event_set_calibration import _simulate_group
+
+        def run(chunk_size: int) -> np.ndarray:
+            feats, _ = _simulate_group(
+                rho=rho,
+                seed_seq=np.random.SeedSequence(20260821),
+                chunk_size=chunk_size,
+                with_triples=False,
+                **self.GEOMETRY,  # type: ignore[arg-type]
+            )
+            return feats
+
+        # 1 and 12 straddle the window count: every window its own chunk, and all in one.
+        reference = run(1)
+        assert np.isfinite(reference).all() and reference.any(), "fixture must produce signal"
+        for chunk_size in (3, 4, 7, 12, 500):
+            np.testing.assert_array_equal(
+                run(chunk_size),
+                reference,
+                err_msg=f"chunk_size={chunk_size} changed the output; it is a memory knob",
+            )
+
+    def test_the_triples_arm_is_chunk_invariant_too(self) -> None:
+        """Phase-5 M_b summaries are computed in the same chunk pass, so they inherit it."""
+        from gcpsig.controls.runners.event_set_calibration import _simulate_group
+
+        def run(chunk_size: int) -> np.ndarray:
+            _, triples = _simulate_group(
+                rho=1e-3,
+                seed_seq=np.random.SeedSequence(4242),
+                chunk_size=chunk_size,
+                with_triples=True,
+                **self.GEOMETRY,  # type: ignore[arg-type]
+            )
+            assert triples is not None
+            return triples
+
+        np.testing.assert_array_equal(run(5), run(1))
+        np.testing.assert_array_equal(run(500), run(1))

@@ -210,7 +210,7 @@ The relative share of each level — MMD²_{(n)} / MMD²_{≤L} — is reported 
 
 ### 6.3 Test C — Signature feature classification
 
-The §5.1 feature vectors at L = 5 (the τ_s-scale sub-path expected signatures; amendment 2026-07-11) are used as features for L2-regularised logistic regression. Performance is measured by AUC under nested 5 × 5 cross-validation. Chance-level performance (95% CI of AUC contains 0.5) constitutes evidence consistent with H₀ˢᵘᵖ.
+The §5.1 feature vectors at L = 5 (the τ_s-scale sub-path expected signatures; amendment 2026-07-11) are used as features for L2-regularised logistic regression — the **raw** vectors as §5.1 defines them, with **no φ-scaling**, which is a §6.1 construction belonging to Test A's MMD statistic (clarified 2026-08-21; see `docs/amendments.md`). Performance is measured by AUC under nested 5 × 5 cross-validation. Chance-level performance (95% CI of AUC contains 0.5) constitutes evidence consistent with H₀ˢᵘᵖ.
 
 Also reported: per-level AUC using only the level-n signature features for n ∈ {1, ..., 5}.
 

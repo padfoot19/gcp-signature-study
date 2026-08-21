@@ -938,7 +938,7 @@ for MMD².
 Files added:
 
 - `src/gcpsig/supervised/test_c.py` — `run_test_c`, `TestCResult`,
-  `C_GRID`, internal helpers (`_stack_phi_signatures`,
+  `C_GRID`, internal helpers (`_stack_signatures`,
   `_stack_level_signatures`, `_per_fold_auc_via_nested_cv`,
   `_summary_ci`).
 - `tests/supervised/test_test_c.py` — 20 tests covering API,
@@ -946,12 +946,14 @@ Files added:
   pattern, nested-CV correctness, and a structural assertion that
   `test_c.py` does not import from `gcpsig.mmd.*`.
 
-### φ-scaling on Test C features
+### φ-scaling on Test C features — **removed 2026-08-21**
 
-Pre-reg §6.3 reads "Truncated signatures S^{≤L}(X) at L = 5 are
-used as features for L2-regularised logistic regression" without
-explicitly mentioning φ-scaling. Test A (§6.1) does mandate φ-scaling
-of the signature features. Two readings of §6.3 are possible:
+**Current state: Test C uses the raw §5.1 feature vectors. There is no `c_phi`
+parameter.** What follows is the superseded reasoning and why it fell.
+
+Pre-reg §6.3 reads "The §5.1 feature vectors at L = 5 … are used as features for
+L2-regularised logistic regression" without mentioning φ-scaling. Test A (§6.1)
+does mandate φ-scaling of the signature features. Two readings were possible:
 
 (a) φ-scaling is part of the locked feature representation that
 all of Phase 3 shares — Test C inherits it implicitly.
@@ -959,33 +961,51 @@ all of Phase 3 shares — Test C inherits it implicitly.
 (b) φ-scaling is specifically a §6.1 / Test A construction;
 §6.3 means the raw truncated signature.
 
-The implementation follows (a) on three grounds:
+**The implementation followed (a). Reading (b) is correct, and (a) rested on three
+grounds of which one was refuted by measurement, one was vacuous, and one was
+irrelevant.**
 
-1. **Numerical conditioning.** Without φ-scaling, level-`n` of
-   the signature carries components of order `||X||^n / n!` —
-   wildly varying scales across levels. The pipeline already
-   applies `StandardScaler` inside the CV fold, which absorbs the
-   scale difference, so the *choice* of φ-scaling vs raw is
-   weight-grid-invariant for L2-regularised logreg in principle.
-   In practice the StandardScaler is fit per CV-fold and tiny
-   per-feature variance under the null is a numerical hazard;
-   φ-scaling pre-conditions the level structure before
-   standardisation.
-2. **Per-level interpretability.** Per-level AUC must be
-   reported (§6.3 second paragraph). The natural per-level
-   feature is the level-`n` block of `S^{≤L}_φ`, i.e.,
-   `c^n * S^{(n)}`. Reporting per-level AUC of the
-   *unscaled* level features would diverge from Test B's
-   per-level MMD² which uses φ-scaled levels. Consistency across
-   §6.2 (Test B) and §6.3 (Test C) is preferable.
-3. **Lock-in cost is zero.** The `c_phi` parameter feeds through
-   exactly the same way both tests use it; no new degree of
-   analytical freedom is introduced.
+1. **Numerical conditioning — refuted.** The ground conceded the invariance held
+   "in principle" and defended φ-scaling because "in practice the StandardScaler
+   is fit per CV-fold and tiny per-feature variance under the null is a numerical
+   hazard; φ-scaling pre-conditions the level structure before standardisation."
+   Measured: `run_test_c` on identical paths returned a **bit-identical**
+   `full_signature_auc`, CI and every `per_level_auc` at `c ∈ {0.25, 0.5, 1.0,
+   1.5, 2.0, 3.0}` — the whole locked grid — and at 7.5 and −1.0 besides. Not
+   close; equal to the last digit (0.64444444444444449 throughout).
+   Standardising a column exactly absorbs a constant rescaling of it,
+   `(w·x − w·μ)/(w·σ) = (x − μ)/σ`, and L2 logistic regression is equivariant
+   under a column sign flip, which is why even a negative `c` is absorbed. The
+   "in practice" hazard reaches nothing Test C reports.
 
-Documented here so a future reviewer who reads §6.3 as the literal
-"raw signature" can audit the choice. If the strict reading is ever
-required, the implementation needs only to set `c_phi = 1.0` at the
-call site — no code change.
+2. **Per-level interpretability — vacuous.** Per-level AUC is invariant to `c` for
+   the same reason, so consistency with Test B's φ-scaled levels held whether or
+   not the levels were scaled. It was a reason the choice was *harmless*, never a
+   reason to make it.
+
+3. **Lock-in cost is zero — true, and now cuts the other way.** If the parameter
+   costs nothing to carry, it also costs nothing to drop; and an inert parameter
+   recorded on `TestCResult` invites a reader to believe it did something.
+
+**What settled it was not the inertness but §5.1.** The measurement showed the
+scaling did nothing; the *document* shows it was never called for. §5.1 defines
+the per-window feature vector as "the **mean truncated signature** over its m
+sub-paths" — raw, dimension 1364 at L = 5, no φ anywhere in the definition. §6.3
+then says Test C uses "the §5.1 feature vectors". So reading (b) is the literal
+one, and removing φ-scaling brings the implementation **into** conformance with
+the pre-registration rather than away from it. Ground (a)'s premise — that
+φ-scaling is part of the shared locked representation — is contradicted by §5.1.
+
+**Consequences.** None numerically: every Test C output is unchanged, because the
+parameter was inert. The §9.2 AUC floor recorded in `pre_registration.md` §6.3
+(provisional 0.558) is unaffected in value; what changes is its *description*, as
+it is no longer reported "at c = 0.5". `run_test_c` and `run_test_c_on_features`
+no longer accept `c_phi`, and `TestCResult` no longer carries it. Test A and Test
+B are untouched — φ-scaling remains theirs, per §6.1.
+
+Found by the mutation audit: all four φ-weighting mutants in `test_c.py` survived
+the whole suite, because none of them could change an output
+(`docs/test_provenance_audit.md` §3.9).
 
 ### AUC CI construction: per-fold t-CI
 
