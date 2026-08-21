@@ -358,6 +358,291 @@ BUGS: tuple[Bug, ...] = (
 
 
 # ---------------------------------------------------------------------------
+# Round 2. Round 1 caught 14/14 and every prediction was "caught", so it
+# confirmed a prior instead of testing one — an experiment whose outcome you
+# correctly predict in full has no discriminating power. This round aims at the
+# places the audit itself recorded as thin: coverage the Tier-2 chunks
+# *declined* to add, reported summary fields nothing distinguishes, and numeric
+# changes small enough to sit inside a fixture's tolerance. Most predictions
+# here are "missed", which is what makes the round informative either way.
+#
+# A miss here is not automatically a suite failure. Some of these are genuinely
+# inconsequential, and the `harm` field says which; each miss is adjudicated
+# afterwards on whether it is worth closing, the same standard Tier 2 used.
+# ---------------------------------------------------------------------------
+
+ROUND2: tuple[Bug, ...] = (
+    Bug(
+        bug_id="B01",
+        target="study2/gdelt/streaming/reduce_staged.py (heartbeat)",
+        summary="log the progress heartbeat one item off its cadence",
+        bug_class="known-uncovered",
+        rationale="Chunk L found ~30 heartbeat-arithmetic survivors and deliberately "
+        "left them alive on the ground that a progress log is not a result. This "
+        "checks that the gap is where the report says it is.",
+        harm="None to any result — a progress line logs at the wrong moment. Included "
+        "to calibrate a *known* gap, not to find an unknown one.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/streaming/reduce_staged.py",
+                "            if config.delete_raw and res.status in TERMINAL_STATUSES:\n"
+                "                staged_raw_path(config.staging_root, row.stream, row.slice_dt).unlink(\n"
+                "                    missing_ok=True\n                )\n            n_done += 1\n"
+                "            if config.heartbeat_every and n_done % config.heartbeat_every == 0:",
+                "            if config.delete_raw and res.status in TERMINAL_STATUSES:\n"
+                "                staged_raw_path(config.staging_root, row.stream, row.slice_dt).unlink(\n"
+                "                    missing_ok=True\n                )\n            n_done += 1\n"
+                "            if config.heartbeat_every and n_done % config.heartbeat_every == 1:",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B02",
+        target="alternatives/spectral_band.py::_bootstrap_difference_ci",
+        summary="report a 90% bootstrap interval while still calling it 95%",
+        bug_class="reported-quantity",
+        rationale="Percentile levels are the easiest pair of numbers to mistype, and "
+        "the result is still a plausible-looking interval.",
+        harm="Every reported spectral-band difference CI is narrower than its label, so "
+        "an interval excluding zero would over-state the evidence.",
+        prediction="caught",
+        edits=(
+            (
+                "src/gcpsig/alternatives/spectral_band.py",
+                "    return float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))",
+                "    return float(np.percentile(diffs, 5.0)), float(np.percentile(diffs, 95.0))",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B03",
+        target="controls/runners/uniformity.py (summary)",
+        summary="count p-values *at* the threshold as below it",
+        bug_class="boundary",
+        rationale="`<` versus `<=` on a reported fraction is invisible on continuous "
+        "data — but permutation p-values live on the k/(B+1) lattice, so exact "
+        "equality with 0.05 is reachable rather than hypothetical.",
+        harm="Inflates the reported false-positive fraction of the uniformity control, "
+        "which is one of the numbers a reader judges the calibration by.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/controls/runners/uniformity.py",
+                '"fraction_below_0.05": float(np.mean(p_values < 0.05)),\n'
+                '        "fraction_below_0.01": float(np.mean(p_values < 0.01)),',
+                '"fraction_below_0.05": float(np.mean(p_values <= 0.05)),\n'
+                '        "fraction_below_0.01": float(np.mean(p_values <= 0.01)),',
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B04",
+        target="controls/runners/uniformity.py (summary)",
+        summary="swap the reported mean and median",
+        bug_class="reported-quantity",
+        rationale="The audit already recorded these four summary fields as mutually "
+        "indistinguishable under the only test that read them, because a uniform "
+        "grid puts mean and median both at ~0.5.",
+        harm="Two reported statistics carry each other's labels. Under a skewed null — "
+        "exactly the case the control exists to detect — they diverge, so the "
+        "swap hides the asymmetry it should reveal.",
+        prediction="caught",
+        edits=(
+            (
+                "src/gcpsig/controls/runners/uniformity.py",
+                '"mean": float(p_values.mean()),\n        "median": float(np.median(p_values)),',
+                '"mean": float(np.median(p_values)),\n        "median": float(p_values.mean()),',
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B05",
+        target="controls/runners/event_set_calibration.py::wilson_ci",
+        summary="drop the continuity term from the Wilson interval's centre",
+        bug_class="formula",
+        rationale="The `z^2/(2n)` shift is the part of the Wilson score interval people "
+        "forget, leaving what looks like a slightly odd Wald interval.",
+        harm="The reported power CI stops being a Wilson interval: its centre reverts "
+        "toward p-hat, so coverage degrades exactly where Wilson is chosen for — "
+        "small n and p near 0 or 1.",
+        prediction="caught",
+        edits=(
+            (
+                "src/gcpsig/controls/runners/event_set_calibration.py",
+                "    centre = (p_hat + z * z / (2 * n)) / denom",
+                "    centre = p_hat / denom",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B06",
+        target="study2/gdelt/l2/geid_map.py::from_pairs",
+        summary="use an unstable sort where the docstring promises last-row-wins",
+        bug_class="tie-break",
+        rationale='`kind="stable"` reads as a performance hint, so it is the kind of '
+        "argument that gets dropped. The docstring states the contract it "
+        "delivers — 'the last-occurring row for that key, exactly what "
+        "dict.update would have kept' — and nothing else enforces it.",
+        harm="For duplicate GEIDs the surviving row becomes arbitrary, so the "
+        "event->cluster map silently depends on sort internals rather than on "
+        "input order.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/l2/geid_map.py",
+                '        order = np.argsort(keys, kind="stable")\n'
+                "        sorted_keys, sorted_codes = keys[order], codes[order]\n"
+                "        run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
+                '        order = np.argsort(keys, kind="quicksort")\n'
+                "        sorted_keys, sorted_codes = keys[order], codes[order]\n"
+                "        run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B07",
+        target="study2/gdelt/families/base.py::trailing_robust_z",
+        summary="shorten the trailing baseline window by one bin",
+        bug_class="off-by-one",
+        rationale="`window_days * BINS_PER_DAY` versus that minus one is the classic "
+        "inclusive/exclusive confusion on a rolling span, and one bin in "
+        "~2,880 is invisible to inspection.",
+        harm="Every salience z is computed against a marginally different baseline. "
+        "Small, but it is a silent change to a pre-committed operator, and the "
+        "kind of drift that accumulates unnoticed across edits.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/families/base.py",
+                "    window = window_days * BINS_PER_DAY",
+                "    window = window_days * BINS_PER_DAY - 1",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B08",
+        target="study2/gdelt/families/base.py::trailing_robust_z",
+        summary="drop the 1.4826 MAD-to-sigma scale factor",
+        bug_class="constant-omission",
+        rationale="The factor looks like a magic number and its purpose (making the MAD "
+        "a consistent estimator of sigma for Gaussian data) is not obvious at "
+        "the call site.",
+        harm="Depends on the consumer, which is the point of including it: every z is "
+        "rescaled by a constant, so anything reading *ranks* is unaffected while "
+        "anything reading a z *threshold* is not. A miss here would say the "
+        "suite pins the ranking but not the scale.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/families/base.py",
+                "                z[idx[k]] = (gv[k] - median) / (mad * MAD_SCALE)",
+                "                z[idx[k]] = (gv[k] - median) / mad",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B09",
+        target="study2/gdelt/families/base.py::trailing_robust_z",
+        summary="accept a baseline one point shorter than the calibrated floor",
+        bug_class="boundary",
+        rationale="`< min_periods` versus `<= min_periods` on a guard is a coin-flip "
+        "when writing, and the diagnostics call MIN_PERIODS = 12 a calibrated "
+        "knee rather than a hard boundary.",
+        harm="Admits the degenerate-MAD regime the floor exists to exclude, which is "
+        "where spurious extreme |z| comes from — and extreme |z| is what the "
+        "sweep selects on.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/families/base.py",
+                "            if base.size < min_periods:",
+                "            if base.size < min_periods - 1:",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B10",
+        target="study2/gdelt/families/base.py::percentile_rank",
+        summary="break rank ties downward instead of averaging them",
+        bug_class="tie-break",
+        rationale='`method="average"` versus `"min"` is a defensible-looking choice '
+        "either way, and the docstring's '(ties averaged)' is the only thing "
+        "that says which.",
+        harm="Tied salience values get the lowest rank in their group rather than the "
+        "mean, shifting the percentile of every tied bin — and ties are common "
+        "in count-derived families where many bins share a small integer value.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/families/base.py",
+                'out[valid] = rankdata(finite, method="average") / finite.size',
+                'out[valid] = rankdata(finite, method="min") / finite.size',
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B11",
+        target="controls/runners/uniformity.py (per-simulation seeding)",
+        summary="give every simulation in a cell the same event draw",
+        bug_class="seeding",
+        rationale="Reusing a spawned child rather than taking a fresh one is what "
+        "happens when a loop is refactored and the derivation moves.",
+        harm="The uniformity control's n simulations stop being independent, so the "
+        "K-S test it reports is computed on n copies of a handful of draws — the "
+        "control that gates Phases 3-5 would pass or fail for the wrong reason.",
+        prediction="caught",
+        edits=(
+            (
+                "src/gcpsig/controls/runners/uniformity.py",
+                "        cell_sim_seq = _seed_for_cell_sim(\n"
+                "            master_seed=master_seed,\n"
+                "            c=float(control_salt),\n"
+                "            magnitude=0.0,\n"
+                "            sim_index=sim_index,\n"
+                "        )\n"
+                "        event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)\n"
+                "        event_paths = _generate_paths(",
+                "        cell_sim_seq = _seed_for_cell_sim(\n"
+                "            master_seed=master_seed,\n"
+                "            c=float(control_salt),\n"
+                "            magnitude=0.0,\n"
+                "            sim_index=sim_index,\n"
+                "        )\n"
+                "        event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)\n"
+                "        event_seq = _seed_for_cell_sim(\n"
+                "            master_seed=master_seed,\n"
+                "            c=float(control_salt),\n"
+                "            magnitude=0.0,\n"
+                "            sim_index=0,\n"
+                "        ).spawn(3)[0]\n"
+                "        event_paths = _generate_paths(",
+            ),
+        ),
+    ),
+    Bug(
+        bug_id="B12",
+        target="study2/gdelt/anomaly/scan.py (result ordering)",
+        summary="return scored bins in descending order",
+        bug_class="contract",
+        rationale="A sort direction is a one-word change and the dataclass only "
+        "documents the order in prose ('int64, ascending').",
+        harm="Scores stay correctly paired with their bins, so nothing is numerically "
+        "wrong — but any consumer relying on the documented ascending order "
+        "(a merge, a searchsorted, a positional join) silently misaligns.",
+        prediction="missed",
+        edits=(
+            (
+                "src/gcpsig/study2/gdelt/anomaly/scan.py",
+                '    order = np.argsort(scored_bins, kind="stable")',
+                '    order = np.argsort(scored_bins, kind="stable")[::-1]',
+            ),
+        ),
+    ),
+)
+
+
+# ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
@@ -431,10 +716,16 @@ def _first_failure(output: str) -> tuple[str, int]:
     return name, len(failures)
 
 
-def run(workers: int, timeout: int, out_path: Path, only: set[str] | None) -> None:
+def run(
+    workers: int,
+    timeout: int,
+    out_path: Path,
+    only: set[str] | None,
+    catalogue: tuple[Bug, ...],
+) -> None:
     """Apply each bug in turn, run the suite, record the verdict, restore the tree."""
     results: list[Result] = []
-    for bug in BUGS:
+    for bug in catalogue:
         if only and bug.bug_id not in only:
             continue
         print(f"[{bug.bug_id}] {bug.target} — {bug.summary}", flush=True)
@@ -466,7 +757,7 @@ def run(workers: int, timeout: int, out_path: Path, only: set[str] | None) -> No
         out_path.write_text(
             json.dumps(
                 {
-                    "catalogue": [asdict(b) for b in BUGS],
+                    "catalogue": [asdict(b) for b in catalogue],
                     "results": [asdict(r) for r in results],
                 },
                 indent=2,
@@ -487,6 +778,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--only", default="", help="comma-separated bug ids")
+    ap.add_argument("--round", choices=["1", "2", "all"], default="1")
     ap.add_argument(
         "--out",
         type=Path,
@@ -495,14 +787,15 @@ def main() -> None:
     )
     args = ap.parse_args()
 
+    catalogue = {"1": BUGS, "2": ROUND2, "all": BUGS + ROUND2}[args.round]
     if args.list or not args.run:
-        for bug in BUGS:
+        for bug in catalogue:
             print(f"{bug.bug_id}  [{bug.bug_class}]  {bug.target}")
             print(f"    {bug.summary}")
             print(f"    predicted: {bug.prediction}")
         return
     only = {s.strip() for s in args.only.split(",") if s.strip()} or None
-    run(args.workers, args.timeout, args.out, only)
+    run(args.workers, args.timeout, args.out, only, catalogue)
 
 
 if __name__ == "__main__":
