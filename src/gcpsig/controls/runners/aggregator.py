@@ -928,6 +928,18 @@ def _values_equal(actual: Any, expected: Any) -> bool:
     representations). Sequences compare element-wise under the same
     rule so a list-of-floats from JSON matches a tuple-of-floats from a
     runner constant. Anything else falls back to ``==``.
+
+    The two tolerance *digits* are incidental and deliberately unpinned: any
+    value in a wide band does the same job, so a test asserting ``1e-9`` rather
+    than ``1.1e-9`` would fix an arbitrary number. What is not incidental is the
+    band itself, which
+    ``TestValuesEqualToleranceBand`` pins — the tolerance must sit far **above**
+    the ~1 ulp (~1e-16 relative) noise it exists to absorb, and far **below** any
+    difference that could distinguish two pre-registered values, or the audit
+    would start reporting phantom deviations at one end and waving through a
+    substituted hyperparameter at the other. Both mutation chunks that reached
+    this line flagged it as their least confident equivalence; the band is the
+    answer to why it is one.
     """
     if actual is _MISSING:
         return False

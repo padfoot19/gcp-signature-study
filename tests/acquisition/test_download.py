@@ -162,6 +162,52 @@ def test_download_archive_fetches_manifest_then_daily_files(
             assert fh.read() == b"13,0,,100,99\n"
 
 
+def test_download_archive_orders_days_chronologically_not_lexicographically(
+    tmp_path: Path, requests_mock: rm_module.Mocker
+) -> None:
+    """Days are fetched in date order even when URL order disagrees.
+
+    ``_enumerate_daily_urls`` sorts its ``(date, url)`` pairs on the date. For
+    the live archive's URL scheme the two orders coincide — the zero-padded
+    ``YYYY-MM-DD`` in the filename sorts lexicographically — so sorting on the
+    URL instead would be indistinguishable on any real manifest. That
+    coincidence is a property of GCP's naming, not of our code, and nothing in
+    the module asserts it.
+
+    ``parse_year_manifest`` accepts an arbitrary href: it ``search``es for the
+    daily filename anywhere in the string and ``urljoin``s the whole thing, so
+    a manifest carrying a path component *before* the date is inside the
+    documented input domain. Here ``z/`` holds the earlier day and ``a/`` the
+    later one, which reverses the two orderings against each other.
+    """
+    manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=2010)
+    base = "https://global-mind.org/data/eggsummary/2010"
+    # Earlier date under the lexicographically later prefix, and vice versa.
+    subdirs = {date(2010, 1, 1): "z", date(2010, 1, 2): "a"}
+    links = "".join(
+        f'<a href="../2010/{sub}/basketdata-{d.isoformat()}.csv.gz">{d.isoformat()}</a>'
+        for d, sub in subdirs.items()
+    )
+    requests_mock.get(manifest_url, text=f"<html><body>{links}</body></html>")
+    payload = _gzipped_payload()
+    for d, sub in subdirs.items():
+        requests_mock.get(f"{base}/{sub}/basketdata-{d.isoformat()}.csv.gz", content=payload)
+
+    report = download_archive(
+        start_date=date(2010, 1, 1),
+        end_date=date(2010, 1, 2),
+        output_dir=tmp_path,
+        rate_limit_bps=0,
+    )
+
+    assert report.n_downloaded == 2
+    fetched = [r.url for r in requests_mock.request_history if r.url != manifest_url]
+    assert fetched == [
+        f"{base}/z/basketdata-2010-01-01.csv.gz",
+        f"{base}/a/basketdata-2010-01-02.csv.gz",
+    ]
+
+
 def test_download_archive_skips_existing_non_empty_files(
     tmp_path: Path, requests_mock: rm_module.Mocker
 ) -> None:

@@ -431,6 +431,36 @@ def test_parse_eggs_reporting_mismatch_raises(tmp_path: Path) -> None:
         load_raw_day(path)
 
 
+def test_parse_egg_ids_start_at_column_four_not_column_three(tmp_path: Path) -> None:
+    """The type-12 egg list begins at column 4; column 3 is never an egg ID.
+
+    ``docs/phase1_acquisition_spec.md`` §4 states the layout positionally —
+    "columns 4 onward are the egg IDs" — so the offset is fixed by the format,
+    not by column 3 happening to be blank. Every real file we hold leaves it
+    blank, and the ``cell != ""`` filter downstream means a one-column slice
+    error would be invisible on all of them. This probes the offset directly
+    with a *numeric* column 3, which the filter cannot absorb: reading from
+    column 3 would silently prepend 99 to the egg list, and every type-13 row
+    would then be attributed to the wrong egg.
+    """
+    path = tmp_path / "basketdata-2001-01-05.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,2,"Eggs reporting"',
+                '11,2,978652800,"Start time"',
+                '11,3,978652800,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",99,1,28',  # column 3 populated, not an egg ID
+                "13,978652800,,100,99",
+                "",
+            ]
+        )
+    )
+    assert load_raw_day(path).egg_ids == (1, 28)
+
+
 def test_parse_inconsistent_seconds_of_data_raises(tmp_path: Path) -> None:
     path = tmp_path / "basketdata-2001-01-04.csv"
     path.write_text(

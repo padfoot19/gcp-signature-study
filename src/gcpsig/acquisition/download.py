@@ -76,6 +76,18 @@ DEFAULT_RATE_LIMIT_BPS: Final[int] = 125 * 1024
 #: avoid per-chunk-sleep overhead dominating the wall clock.
 DEFAULT_CHUNK_SIZE: Final[int] = 8192
 
+# Everything above this line is fixed by GCP and is pinned by a test that
+# cites the source: the two URL templates, the ``--limit-rate=125k`` polite
+# rate, and (below) the identifying User-Agent. Everything from here to
+# ``DEFAULT_MIN_SIZE_BYTES`` is *our* engineering choice — the wget page
+# specifies no ``--tries``, timeout or chunk size, and the four items it does
+# specify are enumerated in ``docs/phase1_diagnostics.md`` §"Source-of-truth:
+# GCP's wget protocol", recorded while the page was still reachable — its
+# silence on the rest is evidence, not omission. These are therefore
+# deliberately not pinned: a mutation of any of them is equivalent, because no
+# external document fixes the digits and no real decision turns on ±1. Should
+# a source for one ever surface, cite it here and pin it the way the rate is.
+
 #: Per-request timeout in seconds.
 DEFAULT_TIMEOUT_SECONDS: Final[float] = 30.0
 

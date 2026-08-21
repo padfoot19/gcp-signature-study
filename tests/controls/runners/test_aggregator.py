@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -1143,6 +1144,64 @@ class TestPhase4EnrichmentControlMarker:
             "synthetic_stand_in" in x and PHASE4_ENRICHMENT_CONTROL_ID in x
             for x in _refusals(verdict)
         )
+
+
+class TestValuesEqualToleranceBand:
+    """The comparator's tolerance must absorb float noise and nothing larger.
+
+    ``rel_tol=1e-9`` / ``abs_tol=1e-12`` are not pre-registered numbers, and a
+    fixture separating ``1e-9`` from ``1.1e-9`` would need a pair differing by
+    1.05e-9 relative — a value the aggregator never sees. Asserting the digits
+    would therefore pin an arbitrary choice, which is why a ±10 % mutation of
+    either is a genuine equivalence rather than an untested line.
+
+    What the constants must satisfy is a *band*, and that is testable: wide
+    enough that JSON round-tripping a locked value never trips the audit, narrow
+    enough that a substituted hyperparameter always does. The gap between those
+    two is about seven orders of magnitude, which is the real reason ±10 %
+    cannot matter — and the reason a tolerance loosened to, say, 1e-3 would be
+    caught here rather than silently blinding the config audit.
+    """
+
+    @pytest.mark.parametrize("value", [0.05, 1.0, 0.25, 3.0, 300.0, 10000.0])
+    def test_json_round_trips_of_locked_values_are_absorbed(self, value: float) -> None:
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        round_tripped = json.loads(json.dumps(value))
+        assert _values_equal(round_tripped, value) is True
+        # And the adjacent representable floats either side, the worst noise can be.
+        assert _values_equal(math.nextafter(value, math.inf), value) is True
+        assert _values_equal(math.nextafter(value, -math.inf), value) is True
+
+    @pytest.mark.parametrize(
+        ("a", "b"),
+        [
+            (0.25, 0.5),  # adjacent φ-scaling grid points (LOCKED_PHI_C_GRID)
+            (0.5, 1.0),
+            (2.0, 3.0),
+            (0.05, 0.01),  # a significance level substituted for another
+            (10000.0, 1000.0),  # B = 10,000 downgraded an order of magnitude
+        ],
+    )
+    def test_differences_between_distinct_locked_values_are_never_absorbed(
+        self, a: float, b: float
+    ) -> None:
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        assert _values_equal(a, b) is False
+        assert _values_equal(b, a) is False
+
+    def test_the_tolerance_sits_between_float_noise_and_any_real_difference(self) -> None:
+        """The band stated as a band, so a loosened tolerance fails here first.
+
+        1e-6 relative is finer than any distinction the pre-registration draws
+        between two values, and coarser than any float noise: a tolerance that
+        absorbs it has stopped auditing.
+        """
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        assert _values_equal(0.05 * (1 + 1e-6), 0.05) is False
+        assert _values_equal(0.05 * (1 + 1e-13), 0.05) is True
 
 
 class TestValuesEqualTypeMismatch:

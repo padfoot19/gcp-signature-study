@@ -801,3 +801,146 @@ are under parallel adjudication (six chunks; brief at
 their output is verified byte-for-byte by other means (md5-checked L1/L2 artifacts,
 0.0000% spillover), so a defect there surfaces as data corruption rather than a
 silently wrong answer, and mutation coverage is the weaker instrument for them.
+
+## 11. The flagged calls, resolved (2026-08-21)
+
+Seven chunk reports ended with a "least confident calls" section — adjudications
+their author declined to close, each naming what would settle it. Those are worked
+through here. Three were **overturned** on evidence the chunk did not have, three
+were **confirmed** and given the justification they were missing, and one was a
+convention that several chunks had followed without anyone writing it down.
+
+Each verified kill below was checked the same way: apply the mutant to `src/`, run
+the named test, confirm it fails, restore. A verdict reached by reading is not
+recorded as a kill.
+
+### 11.1 Overturned — the equivalence did not hold
+
+**`parse.py` `row[3:] → row[2:]` (chunk K).** Chunk K called this equivalent because
+column 3 of the type-12 header is blank in the one real file we hold, and the
+`cell != ""` filter downstream absorbs it — while flagging that it rested on a single
+observation. The project's own restatement of the format settles it the other way:
+`docs/phase1_acquisition_spec.md` §4 reads *"columns 4 onward are the egg IDs"*, which
+fixes the offset **positionally**. Column 3 being blank is a fact about the sample, not
+the reason the slice starts at 4. So the mutant violates the documented format and the
+empty-string filter was hiding it rather than justifying it — a GAP.
+`test_parse_egg_ids_start_at_column_four_not_column_three` probes the offset with a
+*numeric* column 3, which the filter cannot absorb. The mutant does not raise: it
+fabricates a third egg and returns `[100.0, 99.0, nan]` for a two-egg file, misattributing
+every trial column. Chunk K's stated worry, confirmed live.
+
+**`acquire.py` flush schedule, three mutants (chunk M #1).** Chunk M asserted the
+*guarantee* (never more than `flush_every` slices unpersisted) rather than the *schedule*,
+which leaves every over-eager mutation alive on the reasoning that flushing more often
+cannot lose data. That reasoning is incomplete. `write_manifest` rewrites the manifest
+**whole**, so `flush_every` is a cost knob as much as a risk knob, and its docstring says
+*"persist the manifest after this many processed slices"* — a schedule. Under the `<=`
+mutant the condition holds on every iteration and the full manifest is rewritten once per
+pair: quadratic over the 1.17 M pairs of a real pull, which is not a cheaper cadence but
+an intractable one. A knob that flushes every slice whatever its value has stopped being
+a knob. The assertion is now `snapshots == [2, 4, 4]`, and all five counter mutants die —
+the three that were deliberately left alive plus the two already closed.
+
+**`arcs_validation.py:245` `replace=False → True` (chunk M #5).** Chunk M left it alive
+because at the frozen parameters a collision is rare rather than reliable, while noting
+it had applied the opposite bar three lines above at `244:82`. The inconsistency is the
+argument. Two tests now: one states the promise (`n_planted` arcs occupy distinct start
+bins), the other makes it deterministic — asking for more arcs than there are start
+positions must *raise* rather than silently stack them, which separates the two draws
+with certainty rather than by luck. Chunk M was right that the distinctness assertion
+alone is probabilistic; it caught the mutant at the seed used, but the over-subscription
+test is what closes it.
+
+### 11.2 Confirmed — but the reason was missing, not the verdict
+
+**`download.py`'s twelve operational tunables (chunk K).** Chunk K's condition was
+explicit: *"If GCP's `wget.html` specifies a `--tries` or timeout the way it specifies
+`--limit-rate`, [9]/[10] and [8] should be reclassified as GAP."* It does not.
+`docs/phase1_diagnostics.md` §"Source-of-truth: GCP's wget protocol" enumerates exactly
+four things taken from that page — daily URL, year manifest URL, the `--limit-rate=125k`
+polite rate, and the identifying User-Agent — and was written while the page was still
+reachable, so its silence on the rest is evidence rather than omission. The equivalences
+stand. The distinction is now marked in `download.py` itself, between the constants an
+external document fixes (pinned, with citations) and the ones we chose (deliberately
+unpinned), so the next auditor does not re-derive it.
+
+**`_values_equal`'s tolerances (chunks F and N, independently).** Both flagged
+`rel_tol=1e-9` / `abs_tol=1e-12` under 10 % scaling as their least confident equivalence,
+and both were right to leave them alive: separating `1e-9` from `1.1e-9` needs a pair
+differing by 1.05e-9 relative, which the aggregator never sees, so the fixture would pin
+an arbitrary digit. What was missing is that the digits being arbitrary is only defensible
+if the *band* is not. `TestValuesEqualToleranceBand` now pins the band — JSON round-trips
+and adjacent representable floats of every locked value are absorbed; differences between
+distinct pre-registered values (adjacent φ-grid points, a substituted α, B downgraded by
+an order of magnitude) never are. Verified to discriminate correctly: ±10 % on either
+constant still passes, while `1e-3` or `1e-16` fails. The gap between float noise and the
+finest real distinction is about seven orders of magnitude, which is the actual reason
+±10 % cannot matter.
+
+**`power_sweep.py:1353` (chunk J).** Chunk J closed this but called it the weakest gap in
+the chunk and offered to drop the test, on the grounds that a collapsed entropy key amounts
+to common random numbers — arguably benign. Two things say keep it. First, CRN cancels in a
+*paired* comparison, and this is not one: each ratio is read on its own against the fixed
+threshold 1, so a single unlucky null realisation would tilt every arm's verdict in the same
+direction at once, converting an independent per-arm risk into a common-mode one across the
+whole {1, 6, 8} routing. Second, `round(x * 1e6)` is not a local choice — it is the module's
+documented float-to-entropy resolution (module docstring, "Seeding scheme"; used again for
+the sweep's cell keys at `power_sweep.py:1629-1630`), so a millionth of separation is the
+finest difference the stated scheme promises to resolve. The test pins a stated convention,
+not an accident. Docstring re-aimed to cite it, and a second test added at the separations
+production actually uses, since a key that collapsed only at coarse separations would have
+passed the original.
+
+### 11.3 Stated rather than tested — the derivation had to exist first
+
+**`day_of_week.py:178` `base_seed + d` (chunk N).** Chunk N called this
+equivalent-*in-contract*: `- d` changes which stream each stratum gets while satisfying
+every documented property, so pinning `+` would fix an arbitrary implementation choice.
+Their prescription — *"state it in the docstring first, then test the stated rule"* — is
+what was done. The Notes table now gives the derivation (`base_seed + d` for weekday
+index `d`, `+ 100` / `+ 200` for the contrast arms) and says why the rule is worth
+stating: the CIs are reported numbers, so a reader holding the seed must be able to
+re-derive a named stratum's interval. Two properties are load-bearing (offsets pairwise
+distinct; the `d`-block disjoint from 100/200) and the rest is convention, and the
+docstring says which is which. `TestPerStratumSeedDerivation` then tests the stated rule
+against `_bootstrap_ci` directly; `- d`, `* d` and a constant offset all die.
+
+This also confirmed the wart chunk N noticed in passing: the headline contrast's
+`_effect` calls are recomputed after the strata, and only `.mmd_squared` survives from
+them — which is seed-independent. Their CIs are discarded and their seeds are consequently
+unpinnable, so two bootstraps run for nothing in the default scheme. Recorded at the site
+rather than optimised away: the module computes a reported quantity, so a change belongs
+in `docs/optimization_ledger.md`.
+
+**`run.py:577` `reduce_parallel and workers > 1` (chunk L #1).** Chunk L ruled equivalent
+on output-invariance and stood by it, while naming the second-order effect that nagged:
+under the mutant the dispatch never reaches `_run_mp`, so
+`test_reduce_parallel_matches_sequential` keeps its name and silently compares the
+sequential path *with itself* — "the exact species of ornamental coverage this audit
+exists to find." That is the finding, and it is worth more than the mutant. The fix is a
+guard inside the equivalence test: spy on `_run_mp`, assert the parallel arm reached it,
+*then* compare. A three-case dispatch table on `(reduce_parallel, workers)` was added
+alongside, per chunk L's own prescription. All three dispatch mutants now die — and the
+`< 1` variant is caught by the equivalence test itself, which is the guard working.
+
+### 11.4 The convention nobody had written down
+
+Chunks I, K and M each drew the same line independently: **an exception's type is
+behaviour; its message text is not.** Chunk K closed `registry.py` `[79]`/`[126]` because
+a `KeyError` escaping where the module contracts a `ValueError` is what a caller's
+`except ValueError` sees, and left `parse.py [65]` and `registry.py [105]` alive because
+both branches raise `ValueError` and only the wording differs. Chunk M followed the same
+rule on `timegrid.py:196` and `universe.py:68`. Chunk K flagged it as *"the one judgement
+call running through several adjudications here, and it is worth overruling as a set if
+you disagree with it."*
+
+Nobody disagrees — it is the right line, and it is now stated in `CLAUDE.md` so it is a
+convention rather than a coincidence three reviewers happened to share. The reason to
+prefer it: an exception type is part of the call contract and a caller can branch on it,
+whereas asserting message text pins prose and makes every clarifying reword a test
+failure. The consequence is deliberate and worth naming — the project's own diagnostic
+messages are often much better than the ones a mutant produces (`"slice stamp must be
+exactly 14 digits; got 'x'"` versus strptime's), and this rule declines to defend that
+quality in tests. Where a message genuinely carries contract — a value a caller parses,
+not prose a human reads — that is a reason to promote it to a typed field, not to pin the
+string.

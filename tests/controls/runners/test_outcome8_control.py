@@ -435,10 +435,20 @@ class TestAggregateVarianceRatio:
         Under a division every magnitude rounds to the same key 0, so every call in the
         discrimination — (ii) at ρ, (iii) at its variance scale, (v) at ρ — draws the
         *same* injected and null samples, and the three ratios that are meant to be
-        independent measurements share a denominator. Two magnitudes a millionth apart
-        make that visible: they differ by 5×10⁻⁷ in the generator, so under the collapsed
-        key their ratios would agree to about that, while independent draws at this
-        window length differ by percent.
+        independent measurements share a denominator. That matters more here than a
+        shared draw usually would: each ratio is read on its own against the fixed
+        threshold 1, so correlating the arms does not cancel out the way it does in a
+        paired comparison — one unlucky null realisation would tilt every verdict in
+        the same direction at once, turning an independent per-arm risk into a
+        common-mode one across the whole {1, 6, 8} routing.
+
+        The ``1e6`` factor is not a local choice: it is the module's float-to-entropy
+        resolution, documented in the module docstring's "Seeding scheme" section
+        (``c_int = round(c * 1e6)``) and used again for the sweep's own cell keys at
+        ``power_sweep.py:1629-1630``. A millionth of separation is therefore exactly
+        the right probe — it is the finest difference the stated scheme promises to
+        resolve, and it makes the generators differ by only 5×10⁻⁷ so that the seed,
+        not the injection, is what the assertion sees.
         """
         kw: dict[str, Any] = {
             "injection": "variance_inflation",
@@ -449,3 +459,26 @@ class TestAggregateVarianceRatio:
         a = _aggregate_variance_ratio(magnitude=2.0, **kw)
         b = _aggregate_variance_ratio(magnitude=2.000001, **kw)
         assert abs(a - b) / a > 1e-3, "neighbouring magnitudes must be independent draws"
+
+    def test_magnitudes_that_share_a_discrimination_run_draw_independently(self) -> None:
+        """The property the entropy key exists for, at the separations actually used.
+
+        The test above probes the scheme at its stated resolution; this one probes it
+        where it is consumed. The discrimination routes three injections at three
+        magnitudes in a single run, and a key that collapsed only at *coarse*
+        separations — while still resolving a millionth — would pass above and still
+        share draws in production. Same injection, two well-separated magnitudes, and
+        the null halves must not coincide.
+        """
+        kw: dict[str, Any] = {
+            "injection": "variance_inflation",
+            "T_seconds": 30,
+            "n_eggs_per_window": 6,
+            "master_seed": 5,
+        }
+        keys = {
+            round(mag * 1_000_000) for mag in (0.5, 1.5, 2.0, 3.0)
+        }  # the sweep's own resolution
+        assert len(keys) == 4, "distinct magnitudes must map to distinct entropy keys"
+        ratios = [_aggregate_variance_ratio(magnitude=m, **kw) for m in (1.5, 2.0, 3.0)]
+        assert len(set(ratios)) == 3

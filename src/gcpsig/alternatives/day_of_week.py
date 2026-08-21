@@ -140,6 +140,29 @@ def run_day_of_week_analysis(
         Bootstrap resamples for the per-stratum CI.
     seed
         Base seed; ``None`` derives from :data:`gcpsig.config.RNG_SEED`.
+
+    Notes
+    -----
+    **Per-stratum seed derivation.** Each stratum's bootstrap CI is drawn from
+    its own stream, offset from ``base_seed`` by a fixed amount that depends
+    only on which stratum it is:
+
+    ==========================  ====================
+    stratum                     bootstrap seed
+    ==========================  ====================
+    weekday index ``d`` (0–6)   ``base_seed + d``
+    ``"weekday"`` (Mon–Fri)     ``base_seed + 100``
+    ``"weekend"`` (Sat–Sun)     ``base_seed + 200``
+    ==========================  ====================
+
+    The offsets are stated here rather than left implicit because the CIs are
+    reported numbers: a reader given the seed must be able to re-derive the
+    interval for a named stratum without reading this function. Two properties
+    are load-bearing and the rest is convention — the offsets must be pairwise
+    distinct (a shared stream would correlate the CIs of strata that are then
+    compared against each other), and the ``d``-indexed block must not collide
+    with 100/200, so the seven-way arm and the weekday/weekend contrast draw
+    independently even though both run on the same call.
     """
     if not event_windows or not baseline_windows:
         raise ValueError("need at least one event and one baseline window")
@@ -185,6 +208,16 @@ def run_day_of_week_analysis(
 
     # The weekday/weekend contrast is the headline descriptive comparison
     # regardless of scheme.
+    #
+    # Only ``.mmd_squared`` survives from these two, and that is seed-independent
+    # (``_effect`` computes it before drawing) — so both bootstraps run and their CIs
+    # are discarded. Under the default scheme they also duplicate the identical calls
+    # above, which ``test_headline_contrast_agrees_with_the_weekday_weekend_strata``
+    # pins. Kept as-is because the ``seven_way`` scheme needs a contrast that is not
+    # among its strata; the cost is two wasted bootstraps in the common path, and the
+    # seeds here are consequently unpinned by any test. Noted rather than optimised:
+    # this module computes a reported quantity, so a change belongs in
+    # ``docs/optimization_ledger.md``.
     is_weekend = weekday_of >= 5
     weekday_eff = _effect("weekday", ~is_weekend, base_seed + 100)
     weekend_eff = _effect("weekend", is_weekend, base_seed + 200)

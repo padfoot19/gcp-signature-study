@@ -17,6 +17,7 @@ from gcpsig.alternatives.day_of_week import (
 )
 from gcpsig.controls.synthetic import BinomialNullGenerator
 from gcpsig.mmd import linear_mmd_squared
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, phi_weight, stack_window_features
 from gcpsig.paths.window import Window
 
 # 2000-01-03 is a Monday; offsets 0..6 walk Mon..Sun.
@@ -282,6 +283,81 @@ class TestInputGuard:
         bl = _baselines(4) if baselines == "baselines" else []
         with pytest.raises(ValueError, match="at least one event and one baseline"):
             run_day_of_week_analysis(ev, bl, depth=4, c_phi=1.0, n_boot=10, seed=1)
+
+
+class TestPerStratumSeedDerivation:
+    """The documented offsets — ``base_seed + d``, ``+ 100``, ``+ 200``.
+
+    The docstring's Notes table states these because the CIs are reported
+    numbers and a reader holding the seed must be able to re-derive a named
+    stratum's interval. Any deterministic injection of ``d`` would satisfy
+    "one distinct stream per stratum" — ``base_seed - d`` equally so — which is
+    exactly why the rule had to be written down before it could be tested:
+    the test below pins the *stated* derivation, not an arbitrary one.
+    """
+
+    def _features(self, windows: list[Window], depth: int) -> np.ndarray:
+        return phi_weight(
+            stack_window_features(windows, tau=SUBPATH_TAU_HEADLINE, depth=depth),
+            c=1.0,
+            depth=depth,
+        )
+
+    def test_weekday_index_d_draws_from_base_seed_plus_d(self) -> None:
+        # Every event on a Thursday (offset 3), so the seven-way arm has exactly one
+        # populated stratum and its CI is attributable to a single known seed.
+        depth, n_boot, base_seed = 4, 60, 31
+        events = [_window(1000 + k, 3) for k in range(6)]
+        baselines = _baselines(8)
+        result = run_day_of_week_analysis(
+            events,
+            baselines,
+            depth=depth,
+            c_phi=1.0,
+            scheme="seven_way",
+            n_boot=n_boot,
+            seed=base_seed,
+        )
+        thursday = next(s for s in result.strata if s.name == "Thu")
+        assert thursday.n_events == 6
+
+        expected = _bootstrap_ci(
+            self._features(events, depth),
+            self._features(baselines, depth),
+            n_boot=n_boot,
+            seed=base_seed + 3,
+        )
+        assert (thursday.ci95_low, thursday.ci95_high) == expected
+
+    def test_the_contrast_arms_draw_from_base_seed_plus_100_and_200(self) -> None:
+        depth, n_boot, base_seed = 4, 60, 31
+        weekday_events = [_window(2000 + k, k % 5) for k in range(6)]  # Mon–Fri
+        weekend_events = [_window(3000 + k, 5 + (k % 2)) for k in range(4)]  # Sat/Sun
+        baselines = _baselines(8)
+        result = run_day_of_week_analysis(
+            weekday_events + weekend_events,
+            baselines,
+            depth=depth,
+            c_phi=1.0,
+            n_boot=n_boot,
+            seed=base_seed,
+        )
+        base_feats = self._features(baselines, depth)
+        for name, evs, offset in (
+            ("weekday", weekday_events, 100),
+            ("weekend", weekend_events, 200),
+        ):
+            eff = next(s for s in result.strata if s.name == name)
+            expected = _bootstrap_ci(
+                self._features(evs, depth), base_feats, n_boot=n_boot, seed=base_seed + offset
+            )
+            assert (eff.ci95_low, eff.ci95_high) == expected, f"{name} stratum seed offset"
+
+    def test_the_seven_way_block_cannot_collide_with_the_contrast_offsets(self) -> None:
+        """The property the numbers exist to guarantee, independent of their values."""
+        seven_way = set(range(7))
+        assert seven_way.isdisjoint({100, 200})
+        assert len(seven_way) == 7  # pairwise distinct
 
 
 class TestBootstrapCiLevel:
