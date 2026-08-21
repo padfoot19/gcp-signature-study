@@ -210,13 +210,32 @@ about the scorer primitive (`score.py`), which genuinely has no exclusion. But
 "ranked corpus" and "top-k enrichment" are driver-level concepts, so the natural
 reading describes the driver, under which it is false.
 
-### 3.3 A second contradiction: cleaning bounds
+### 3.3 A second contradiction: cleaning bounds — **resolved 2026-08-21**
 
-`pre_registration.md:110` defines out-of-bound as `> 145 or < 55` (strict);
+`pre_registration.md:110` defined out-of-bound as `> 145 or < 55` (strict);
 `clean.py:406` and `test_clean.py:60` both pin `>=`/`<=`. `phase1_acquisition_spec.md`
-§6.1 states the narrowing "is logged in amendments.md if and only if…" — it isn't.
+§6.1 states the narrowing "is logged in amendments.md if and only if…" — it wasn't.
 Magnitude is negligible (~2 trials archive-wide, zero in the fixture); the paper
-trail is owed regardless.
+trail was owed regardless.
+
+**The obvious remedy would have introduced a defect.** Changing the code to match the
+binding document was the wrong move: checked against the source, GCP's own data page
+says *"All trialsums that deviate by 45 or more from the theoretical mean of 100 are
+removed and replaced by nulls"* (`global-mind.org/gcpdata.html`). "45 or more" is
+`|sum − 100| ≥ 45`, i.e. `≥ 145 or ≤ 55` — **exactly what the code does**. The
+pre-registration's paraphrase was the error, and it attached *"per GCP convention"* to a
+comparison GCP does not use. §5 is amended; the code is untouched.
+
+A second inaccuracy surfaced in the same sentence: GCP *removes* out-of-bound trials and
+replaces them with nulls, while this project *retains* and flags them, reporting the
+exclusion as a §8 sensitivity analysis. That is a defensible departure — an invisible
+pre-processing step becomes a reported robustness check — but it is a departure, not an
+instance of GCP's convention. The amended wording claims GCP's authority for the bound
+only.
+
+**Method note.** This is the one item in §3 where reading the primary source changed the
+answer rather than confirming it, and it is a caution about the rest: a contradiction
+between code and a binding document does not tell you which one is wrong.
 
 ### 3.4 Study 2's blinding boundary is not a guard
 

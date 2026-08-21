@@ -107,7 +107,7 @@ The full GCP raw archive (1998-08-01 through 2015-12-31), downloaded from `https
 ### 4.2 Inclusion and exclusion
 
 - Trials flagged as "rotten egg" by the GCP's published criteria are excluded.
-- Out-of-bound trials (trial sum > 145 or < 55) are flagged but retained, per GCP convention. A sensitivity analysis with these trials excluded is run as a robustness check (§8).
+- Out-of-bound trials (trial sum **≥ 145 or ≤ 55**, i.e. deviating from the theoretical mean of 100 by 45 or more) are flagged but **retained**. The bound is GCP's published rule verbatim (`global-mind.org/gcpdata.html`: "All trialsums that deviate by 45 or more from the theoretical mean of 100 are removed and replaced by nulls"); the *retention* is this project's deliberate departure from it, so that the exclusion is a reported sensitivity analysis (§8) rather than an invisible pre-processing step. Amended 2026-08-21 — see `docs/amendments.md`.
 - Null trials (network outages) are excluded; events with > 30% null trials in their window are flagged and excluded from the formal analysis but reported as a separate stratum.
 - Events without a clearly-specified start time, end time, or analysis recipe in the Hypothesis Registry are excluded.
 

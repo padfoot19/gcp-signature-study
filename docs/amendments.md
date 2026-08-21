@@ -2330,3 +2330,173 @@ claims, never on honest absence.
 86 passed (was 67). Four pre-existing `mypy` errors in `tests/audit/test_frozen_artifacts.py` and
 `tests/controls/runners/test_uniformity.py` are untouched and predate this work — verified by
 re-running the check with the new files removed.
+
+---
+
+## 2026-08-19 — §5.1 sub-path construction: the cumulative sum restarts at the sub-window's *first value*, so one increment per sub-window is discarded and the τ_s\* = 3 rationale does not hold
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Surfaced while measuring whether the route-(c) construction would make a better
+Phase-5 primary than M_b (`docs/phase5_diagnostics.md` 2026-08-19); the Phase-5 question is
+answered "no" there and is independent of this entry. Basis: three synthetic measurements
+recorded in `docs/phase6_diagnostics.md` (2026-08-19), harness
+`scripts/study1_subpath_origin_defect.py`.
+
+**Sections affected:** `pre_registration.md` §5.1 (the construction sentence and the τ_s\*
+rationale), §7.8-A5 (the disclosed blind band, off by one), §7.8-D3 exposure (d) (which offers the
+internal minimal-geometry argument for the headline sub-path scale as a mitigation for the
+risk that the Bancel blocking localisation is artifactual — that mitigation rests on the
+same false property and is weakened until the fix lands). **Cascade — `proposal_v2.tex` §5.1**: "the cumulative sum restarted at each sub-window
+boundary" is the same specification, and `proposal_v2.tex` §5.1: "three increments, the minimal
+nontrivial temporal geometry" is the same rationale.
+**Cascade — `proposal_study2.tex`**: `sec:pipeline-sig` and `app:sig` carry the same construction
+("with the cumulative sum *restarted* at each sub-window boundary"); Study 2 reuses the identical
+function and inherits the defect, but carries **no** lag-1/lag-2 rationale of its own, so only the
+construction sentence cascades there. Also: `docs/preregistration_design_notes.md` item 6 (the
+τ_s\*-selection discipline argument, which rests on the same rationale);
+`gcpsig.paths.features` module and constant docstrings.
+
+**The defect (measured).** `subpath_expected_signature` builds each sub-path as
+`lead_lag(time_augment(cumulative_sum(segment), T=tau))`, and `cumulative_sum` is `np.cumsum`,
+which starts at the segment's **first value**. The sub-path is therefore
+`[z₁, z₁+z₂, …, z₁+⋯+z_τ]` — τ points, **τ − 1 increments** — and a signature is
+translation-invariant, so the sub-window's first second sets an origin the signature immediately
+discards. It contributes nothing at any level:
+
+| τ_s | m | increments | seconds inert | ‖Δfeature‖ when every sub-window's 1st second is perturbed by +5 |
+|---|---|---|---|---|
+| 2 | 450 | 1 | 50.0% | 3.3×10⁻¹⁶ (fixed: 3.8×10²) |
+| **3** | **300** | **2** | **33.3%** | **2.8×10⁻¹⁶** (fixed: 4.0×10²) |
+| 5 | 180 | 4 | 20.0% | 3.6×10⁻¹⁵ (fixed: 4.5×10²) |
+| 15 | 60 | 14 | 6.7% | 2.8×10⁻¹⁴ (fixed: 1.4×10³) |
+| 60 | 15 | 59 | 1.7% | 8.0×10⁻¹³ (fixed: 8.5×10³) |
+
+This is exact invariance, not attenuation.
+
+**What it falsifies.** A sub-path with *k* increments carries lags 1…*k*−1. At τ_s\* = 3 the
+implementation has k = 2, so it carries **lag 1 only**. The rationale for choosing τ_s\* = 3 —
+stated in `pre_registration.md` §5.1, `proposal_v2.tex` §5.1, the 2026-07-11 amendment,
+`preregistration_design_notes.md` item 6 and `gcpsig.paths.features` — is that τ_s\* = 3 is
+"the smallest scale whose sub-paths carry both lag-1 and lag-2 dependence — three increments,
+the minimal nontrivial temporal geometry". **The construction does not have that property.**
+Measured on MA processes with autocorrelation at exactly one lag (θ = 0.30, N = 30, T = 900,
+400 windows/group, B = 2,000, linear-kernel two-sample MMD on the §5.1 feature):
+
+| process | current (k = 2) | fixed (k = 3) |
+|---|---|---|
+| lag-1 only (control) | p = 0.0005 | p = 0.0005 |
+| **lag-2 only** | **p = 0.7901** | **p = 0.0005** |
+| lag-3 only | p = 0.7421 | p = 0.6842 |
+
+Both constructions see lag 1, so this is not a general power deficit: the failure is specific to
+the claimed lag-2 reach, and the one-line fix recovers it at the p-floor.
+
+**§7.8-A5 is off by one, before and after the fix.** It discloses blindness "to dependence at
+lags in (τ_s, T]", which at τ_s = 3 claims lag 3 is covered. The lag-3 row above shows it is not,
+under *either* construction. The true band is **[τ_s − 1, T] as implemented** and **[τ_s, T] once
+fixed** — a k-increment sub-path is blind at lag k, not merely above it.
+
+**The change (§5.1).** *Original:* "cumulative sum **restarted per sub-window**", implemented as
+`cumulative_sum(segment)`. *Amended:* the cumulative sum is restarted **at the origin** — the
+sub-path is `[0, z₁, z₁+z₂, …, z₁+⋯+z_τ]`, τ + 1 points and **τ increments**, with the
+time augmentation over the sub-window running 0 → 1 inclusive rather than 0 → (τ−1)/τ. Every
+second of the window then enters the feature, and τ_s\* = 3 acquires the lag-1-and-lag-2 geometry
+its rationale claims. Dimension, depth, kernel, φ-scaling, permutation units and B are unchanged.
+One implementation changes (`gcpsig.paths.features.subpath_expected_signature`); every consumer
+routes through it — `stack_window_features`, the Phase-4 scan, `genuineness_control`,
+`xor_ablation`, `era_uniformity`, `event_set_calibration`, and Study 2's
+`ArchiveSubpathSignatureProvider`.
+
+**§7.8-A5 restated.** Blind by construction to dependence at lags in **[τ_s, T]**, τ_s\* = 3
+carrying lags 1 and 2. The τ_s = 15 robustness rung carries lags 1–14.
+
+**Reason.** A rationale that is false of the code is the defect class this log exists to catch,
+and it has a track record here (`docs/test_provenance_audit.md` §5). Three binding documents
+assert a temporal reach the construction demonstrably lacks; the disclosure of what it *cannot*
+see is simultaneously too generous. Correcting the documents alone was considered and rejected:
+it would leave a third of every window inert at the headline τ_s for no methodological reason,
+and would keep τ_s\* = 3 justified by a property only τ_s = 4 would have under the current code.
+Decisively, **the fix makes the existing rationale true without changing the existing choice**:
+under the origin-started construction τ_s = 2 gives two increments (lag 1 only) and τ_s = 3 gives
+three (lags 1 and 2), so τ_s\* = 3 is exactly "the smallest scale whose sub-paths carry both
+lag-1 and lag-2 dependence" as pre-registered. Re-documenting instead would have forced either a
+weaker re-justification of τ_s\* = 3 or a move of the headline to τ_s = 4 — a change to a locked
+constant, which is the more invasive of the two routes. Made pre-lock, from synthetic measurement
+only, before any real-archive analysis exists to be biased by it. **No new latitude:** τ_s\* = 3 and the τ_s = 15 rung are unchanged; this fixes the
+construction at those scales rather than reopening their selection.
+
+**Measured cost and benefit.** Set-level Test-A power at the anchor, both arms run on
+**identical draws** through the production event-set machinery (N = 30, T = 900, M = 450 events,
+10:1 baselines, τ_s = 3, L = 5, B = 2,000, n = 50 replicates/cell):
+
+| ρ | construction | c = 0.25 | c = 0.5 | c = 1.0 |
+|---|---|---|---|---|
+| ρ_w | current (k = 2) | 0.520 | 0.920 | 0.900 |
+| ρ_w | origin-started (k = 3) | 0.720 | 0.920 | 0.900 |
+| 0 (Type I) | current (k = 2) | 0.020 | 0.040 | 0.080 |
+| 0 (Type I) | origin-started (k = 3) | 0.060 | 0.040 | 0.040 |
+
+Type-I is clean on both arms (0.02–0.08 against a nominal 0.05; n = 50 gives SE ≈ 0.031, so
+every cell sits within ~1σ). **At the locked c = 0.5 the anchor power is unchanged**, which the
+algebra predicts: for a pure
+variance effect the level-2 diagonal SNR is δ·√(m/2), independent of how many increments each
+sub-path carries, so recovering the discarded second does not sharpen the netvar image. The gain
+sits at c = 0.25. **That power-neutrality is what makes the change safe to adopt pre-lock** — it
+cannot be a post-hoc power grab, because it does not move the headline. The justification is that
+the stated scope is false, not that the numbers improve.
+
+**Consequential re-run.** The §9 sequence re-runs under the amended construction — the bracket
+power curve, ρ\*, the §9.1 c-selection, the §9.2 threshold and level-share distributions, and the
+§6.8.4 re-verification. On the evidence above that re-run is expected to be **confirmatory at the
+locked c** rather than corrective: this measurement reproduces the recorded route-(c) figures
+(0.88 at c = 1, 0.96 at c = 0.5) within sampling error and finds the fix power-neutral there.
+Two earlier results were also measured under the defective construction and should be re-checked,
+though neither is expected to move: the §7.8-A6 τ_s = 15 pooled near-null (the defect costs 6.7%
+of the data at that rung, against 33.3% at the headline) and the §7.8-A5 AR arm (an AR(1) couples
+short and long lags, so its signal survives inside two increments).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The code change and the §9 re-run
+follow as separate commits; no analysis is run on the real archive.
+
+---
+
+## 2026-08-21 — §5 out-of-bound trials: the pre-registration was wrong, the code was right
+
+**What changed.** `pre_registration.md` §5 read *"Out-of-bound trials (trial sum > 145 or
+< 55) are flagged but retained, per GCP convention."* It now reads **≥ 145 or ≤ 55**, with
+the source quoted and the project's one genuine departure from GCP named separately.
+
+**Why.** The mutation audit (`docs/test_provenance_audit.md` §3.3) flagged a contradiction
+between the pre-registration's strict inequality and `clean.py:406`'s non-strict one, and
+noted that `phase1_acquisition_spec.md` §6.1 owes an amendment entry either way. The
+obvious remedy — change the code to match the binding document — would have introduced a
+defect. Checked against the source instead:
+
+> "All trialsums that deviate by 45 or more from the theoretical mean of 100 are removed
+> and replaced by nulls." — `global-mind.org/gcpdata.html`
+
+"Deviate by 45 **or more**" is `|sum − 100| ≥ 45`, i.e. `sum ≥ 145 or sum ≤ 55`. That is
+exactly `clean.py:406`. `phase1_acquisition_spec.md` §6.1's claim to use "the GCP
+procedure's exact rule" is correct and is now verified rather than asserted; the
+pre-registration's paraphrase was the error, and *"per GCP convention"* was attached to a
+comparison GCP does not use.
+
+**A second inaccuracy in the same sentence, now separated out.** GCP *removes* out-of-bound
+trials and replaces them with nulls. This project *retains* them, flags them, and reports
+the exclusion as a §8 sensitivity analysis. That is a defensible and arguably better
+choice — an invisible pre-processing step becomes a reported robustness check — but it is
+a departure from GCP, not an instance of it. The old wording claimed GCP's authority for
+both the bound and the handling; it was entitled to neither as written, and now claims it
+only for the bound.
+
+**Magnitude.** Negligible numerically: the strict/non-strict difference is the two boundary
+values themselves, roughly two trials archive-wide, and none in
+`tests/fixtures/basketdata-1998-08-21.csv`. The entry exists because
+`phase1_acquisition_spec.md` §6.1 requires it and because a binding document that
+misquotes its own cited source is a defect regardless of magnitude — the same class as the
+stale φ-grid in `CLAUDE.md`, which had already caused one real failure.
+
+**Consequential re-run.** None. No code changes; `clean.py`, `phase1_acquisition_spec.md`
+and `test_clean.py` already implement and pin the amended rule.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
