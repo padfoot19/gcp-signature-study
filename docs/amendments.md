@@ -2499,6 +2499,24 @@ stale φ-grid in `CLAUDE.md`, which had already caused one real failure.
 **Consequential re-run.** None. No code changes; `clean.py`, `phase1_acquisition_spec.md`
 and `test_clean.py` already implement and pin the amended rule.
 
+**Sections affected:** `proposal_v2.tex` §4 (Table: *Known artifacts*) and §4 (*Exclusion
+rules, stated exactly*), both of which stated the bound with **strict** inequalities
+(`$>145$ or $<55$`) and therefore inherited the same defect the pre-registration had.
+Both are amended to `$\geq 145$ or $\leq 55$` in this commit, and the second now also
+records the quoted GCP rule and names the retention as this project's departure rather
+than as "GCP convention" — the phrase that had made a departure read as compliance.
+`proposal_study2.tex`: no cascade (Study 2 does not consume GCP trial sums).
+
+**Note on how this was found.** The cascade was **not** disclosed when this entry was
+first written on 2026-08-21; the entry shipped in `2eb5529` with no *Sections affected*
+field at all, and `tests/audit/test_amendment_cascade.py` failed from that commit until
+this one. It surfaced only because the adversarial bug-injection campaign
+(`docs/test_provenance_audit.md` §13) ran the full suite to establish a clean baseline and
+found it red. The gate worked exactly as designed and caught a real undisclosed cascade —
+in an amendment written by the same audit that built the gate's rationale. Recorded here
+rather than silently repaired, because "the author forgot" is the failure mode the field
+exists to make impossible to forget.
+
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
 ---
@@ -2540,6 +2558,13 @@ and `LOCKED_PHI_C_GRID` continues to govern the §9.1 selection for them.
 value-neutral for Test C, which is the same property that made the parameter pointless.
 The gain is in the record — one fewer degree of freedom described as if it mattered, and
 one fewer place where a reader must reconcile the code with §5.1.
+
+**Sections affected:** none. `proposal_v2.tex` §5.1 already describes Test C as training
+"on the truncated-signature features" and never mentions φ-scaling for it — so the
+proposal was consistent with the amended pre-registration all along, and it is the *code*
+that was the outlier. Checked rather than assumed: the string "Test C" appears at
+`proposal_v2.tex` lines 272, 347, 387, 427 and 472, and none of them attaches φ to it.
+`proposal_study2.tex`: no cascade (Study 2 runs no Test C).
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
@@ -2592,5 +2617,12 @@ the null arm (they exercise different couplings) and the Phase-5 triples.
 
 **Performance.** No measurable cost — 200 windows in 0.13–0.18 s at chunk sizes 1, 50 and
 500; the signature computation dominates the draw.
+
+**Sections affected:** none. `chunk_size` is an implementation batching parameter of
+`gcpsig.controls.runners.event_set_calibration`; it appears in no binding document, and
+the fix removes its effect on output rather than changing any protocol quantity. The §9
+values it moves are *calibration outputs*, not committed constants — they are produced by
+the re-run the 2026-08-19 sub-path amendment already schedules, and neither
+`proposal_v2.tex` nor `proposal_study2.tex` quotes a number that this changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
