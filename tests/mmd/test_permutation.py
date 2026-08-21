@@ -21,6 +21,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.mmd.permutation import (
@@ -66,6 +67,70 @@ class TestPermutationResultDataclass:
     def test_b_prereg_constant(self) -> None:
         # Sanity: the locked permutation count exposed for callers.
         assert B_PREREG == 10_000
+
+
+class TestPhipsonSmythTieRule:
+    """Permutations that *tie* the observed statistic count toward the p-value.
+
+    ``docs/pre_registration.md`` §6.1 fixes the p-value as
+    ``(1 + #{T_perm ≥ T_obs}) / (B + 1)``, citing Phipson & Smyth (2010). The
+    published point of that formula is that the observed value is itself one of
+    the permutation outcomes, so it must be counted: with ``>`` in place of
+    ``≥`` the estimator is anti-conservative and no longer exact for finite
+    ``B``.
+
+    Every other test here compares the p-value against ``n_ge`` recomputed from
+    the module's *own* returned distribution, which cannot separate the two
+    rules — on a continuous statistic exact ties have probability zero, so both
+    give the same number on every fixture in this file. Verified: mutating the
+    comparison to ``>`` left all thirteen tests passing. A tie has to be
+    constructed deliberately, and a degenerate statistic is the honest way to do
+    it — every permutation then returns exactly ``T_obs``.
+
+    References
+    ----------
+    Phipson & Smyth (2010), "Permutation P-values Should Never Be Zero",
+    Stat. Appl. Genet. Mol. Biol. 9(1).
+    """
+
+    def test_a_statistic_tied_on_every_permutation_gives_p_equal_to_one(self) -> None:
+        rng = np.random.default_rng(11)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=2, delta=0.0)
+        B = 50
+
+        def constant_statistic(_a: npt.NDArray[np.float64], _b: npt.NDArray[np.float64]) -> float:
+            return 1.0
+
+        res = permutation_test(X, Y, constant_statistic, B=B, seed=3)
+        # All B permuted values equal the observed one, so all B tie.
+        assert np.all(res.permutation_distribution == res.observed)
+        # Counting ties: (1 + B) / (B + 1) = 1. Excluding them: 1 / (B + 1).
+        assert res.p_value == pytest.approx(1.0)
+        assert res.p_value != pytest.approx(1.0 / (B + 1))
+
+    def test_ties_are_counted_when_only_some_permutations_tie(self) -> None:
+        """The partial case, so the rule is pinned away from the degenerate one.
+
+        A statistic that reports a coarse *rank* rather than a real number puts a
+        controllable share of permutations exactly on the observed value. Whatever
+        that share is, counting it or not changes the p-value, and the count must
+        include it.
+        """
+        rng = np.random.default_rng(12)
+        X, Y = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
+        B = 60
+
+        def coarse_statistic(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
+            # Quantised hard enough that exact ties are common but not universal.
+            return float(np.round(linear_mmd_squared(a, b), 1))
+
+        res = permutation_test(X, Y, coarse_statistic, B=B, seed=4)
+        n_tied = int(np.sum(res.permutation_distribution == res.observed))
+        n_strictly_greater = int(np.sum(res.permutation_distribution > res.observed))
+        assert n_tied > 0, "fixture must actually produce ties, or it proves nothing"
+
+        assert res.p_value == pytest.approx((1 + n_strictly_greater + n_tied) / (B + 1))
+        assert res.p_value != pytest.approx((1 + n_strictly_greater) / (B + 1))
 
 
 class TestReproducibility:

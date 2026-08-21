@@ -944,3 +944,113 @@ exactly 14 digits; got 'x'"` versus strptime's), and this rule declines to defen
 quality in tests. Where a message genuinely carries contract — a value a caller parses,
 not prose a human reads — that is a reason to promote it to a typed field, not to pin the
 string.
+
+## 12. Spec conformance against the primary literature (2026-08-21)
+
+The mutation campaign asks whether a test can *fail*. This asks a different
+question: whether the code implements the **published method it cites**, or
+merely something self-consistent that we then validated against itself. Mutation
+testing is structurally blind to that — a coherent misreading of a paper passes
+every mutant, because every route agrees with every other route.
+
+Method: for each externally cited method, compare the implementation against the
+published definition, check whether the citation points at the right result, and
+then **test by mutation whether a divergence from the publication would be
+caught**. Verdicts reached by reading alone are marked as such.
+
+### 12.1 Conformant, and pinned by a test that would catch a divergence
+
+| Method | Source | Verdict |
+|---|---|---|
+| Unbiased MMD² | Gretton et al. 2012, Lemma 6 | Matches exactly: `1/(n(n−1))Σ_{i≠i'} + 1/(m(m−1))Σ_{j≠j'} − 2/(nm)Σ_{i,j}`. The cross term correctly uses all `nm` pairs. |
+| Median heuristic | Gretton et al. 2012 §8; C&O 2022 §7.1 | Median of pairwise **distances** (not squared distances) on the pooled sample. `test_known_sample` discriminates: `{0,1,4}` gives 3, the squared convention would give 9. |
+| φ feature weight `c^n` | pre-registration §6.1 | Pinned directly by `TestPhiScaling`. Verified: mutating **all four** independent φ sites coherently to `c^{2n}` — `signature.py:298`, `features.py:181`, `features.py:238`, `test_b.py:156` — still fails `test_c_two_scales_level_n_by_two_to_the_n`. The exponent does not rest on the routes agreeing with each other. |
+| Lead-lag layout | Morrill et al. 2021 §3.2 | Produces `(x₁,x₁), (x₂,x₁), (x₂,x₂), (x₃,x₂), …` of length `2n−1` with leads in `[0,d)` and lags in `[d,2d)` — the paper's literal `φ(x) ∈ S(R^{2d})`. Pinned by explicit expected arrays. |
+| Moving block bootstrap | Künsch 1989 | `⌈N/ℓ⌉` blocks, starts drawn uniformly with replacement from the `N−ℓ+1` positions `[0, N−ℓ]`, concatenated and truncated to `N`. Correct including the inclusive upper endpoint. |
+| Level additivity | pre-registration §6.2 | `Σ_n MMD²_(n) = MMD²_total` under the linear kernel, tested across three `c` values. |
+
+One citation is imprecise rather than wrong: `statistic.py:6` attaches "Gretton
+et al. 2012, eq. 3" to the *unbiased estimator*, but eq. 3 is the population
+quantity and Lemma 6 is the estimator. The `References` block below it gets this
+right ("§2 (Lemma 6, Eq. 3)"). Not corrected in code — the formula is right and
+the reference section is right — but noted so a reader checking the citation
+does not conclude the implementation drifted.
+
+### 12.2 Three gaps, each confirmed by mutation and now closed
+
+**The Phipson & Smyth tie rule was unpinned in Study 1.** The p-value is
+`(1 + #{T_perm ≥ T_obs}) / (B + 1)`, and the published point of that formula is
+that the observed value is one of the permutation outcomes, so it must be
+counted — with `>` the estimator is anti-conservative and no longer exact at
+finite `B`. **Mutating `≥` to `>` left all thirteen tests in
+`tests/mmd/test_permutation.py` passing.** The reason is instructive: the one
+test that checks the formula recomputes `n_ge` from the module's *own* returned
+distribution, and on a continuous statistic exact ties have probability zero, so
+both rules agree on every fixture in the file. A tie has to be built
+deliberately. `TestPhipsonSmythTieRule` now does it two ways — a degenerate
+statistic where every permutation ties (p must be 1, not `1/(B+1)`) and a
+quantised statistic where only some tie. Both kill the mutant.
+
+This one is worth dwelling on: **Study 2's sweep had exactly this rule found,
+named, centralised and tested** in `7b5fa6f` ("name, centralise and test the tie
+rule at the threshold"). The fix went in where the problem was noticed, not
+where the rule lives — and Study 1's *primary pre-registered test statistic* kept
+the hole for another six days. A convention fixed in one study is not fixed in
+the project.
+
+**The Alden reconciliation was argued in prose and never checked.** The
+pre-registration specifies φ-scaling at the **feature** level (`c^n`) followed by
+a vanilla MMD; Alden et al. (2025) §2.4/§3 define the φ-MMD as a level-*additive*
+sum `Σ_n φ(n)·Γ_n`. These are different formulas.
+`docs/phase3_diagnostics.md` reconciles them: under the **linear** kernel they
+coincide when `φ(n) = c^{2n}`, because the inner product squares the feature
+weight. That argument is what licenses citing Alden for a construction we do not
+implement literally, and nothing executed it. `TestPhiScaling` pins the feature
+weight and `TestAlgebraicIdentity` pins additivity, but additivity holds for
+*any* self-consistent weighting, so neither reaches the bridge.
+`TestAldenPhiMmdEquivalence` now computes Alden's side independently — per-level
+unbiased MMD² on **raw** blocks, weighted by `c^{2n}` — across the locked φ grid
+and both headline depths, plus a case asserting the squaring is load-bearing
+(unsquared `φ(n) = c^n` must *not* reproduce our statistic). The equivalence
+holds to float precision. It says nothing about the RBF kernel, where the two
+formulations genuinely differ and the pre-registration takes ours; the headline
+result is the linear one, which is where the equivalence lives.
+
+**Lead-lag was validated as a transcription, not as a method.** The layout tests
+pin our reading of Morrill's column ordering against itself, exactly and well.
+What they cannot see is the failure mode that matters: the literature carries
+several lead-lag variants (different lag depths, different orderings), and a
+self-consistent transcription of the *wrong* one satisfies every one of them.
+The transform exists because the level-2 signature of the transformed path
+exposes quadratic variation, which a plain signature cannot see —
+`S^{(1,2)} − S^{(2,1)} = Σ(x_{k+1} − x_k)²` — and that identity is
+convention-free. Now tested, along with its shuffle-product companion
+`S^{(1,2)} + S^{(2,1)} = (x_n − x₁)²`. Both were established numerically before
+being asserted.
+
+Honest scope: these two identity tests add **no mutation coverage** over the
+layout tests, which already pin `lead_lag` exactly. Their value is a different
+kind of assurance — checking the transform against the paper's *claim* rather
+than against our reading of the paper's notation. Measured against two real
+alternative conventions: a lead/lag swap fails 5 of 8 cases, a
+lag-by-zero variant fails 5 of 8. The `n = 2` and `n = 3` cases pass under both,
+being too short to separate them, which is why the parametrisation runs to
+`n = 20`.
+
+A correction the verification forced on this section's own first draft: the
+symmetric identity was written up as fixing the sign of the antisymmetric one.
+It does not — `S^{(1,2)} + S^{(2,1)}` is symmetric in the two channels and so is
+*invariant* under a lead/lag swap, which the mutation run showed directly (all
+five antisymmetry cases fail, all three symmetry cases pass). It is a control on
+the level-1 endpoints, not a second orientation check, and the docstring now says
+so.
+
+### 12.3 What this section does not establish
+
+It checks the methods the code **cites**. A method used without citation is
+outside its reach, and so is the question of whether the cited method is the
+right one for the problem — that is the proposal's argument, not the test
+suite's. It also rests on the published definitions as they are known to the
+reviewer; where a paper's own notation is ambiguous (Alden's φ indexing is the
+live example) the reconciliation is now executable, but the *reading* behind it
+is still a reading.

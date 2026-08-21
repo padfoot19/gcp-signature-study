@@ -195,3 +195,90 @@ class TestLinearAndRbfQualitativeAgreement:
         v_rbf = rbf_mmd_squared(X, Y)
         assert v_lin > 0.0
         assert v_rbf > 0.0
+
+
+class TestAldenPhiMmdEquivalence:
+    r"""Our construction *is* the cited paper's φ-MMD — the reconciliation, tested.
+
+    ``docs/pre_registration.md`` §6.1 specifies φ-scaling **at the feature
+    level** (weight signature level ``n`` by ``c^n``) followed by a vanilla
+    unbiased MMD on the weighted vector. Alden, Horvath & Issa (2025) §2.4 / §3
+    instead define the φ-MMD as a level-*additive* sum of weighted
+    contributions, ``MMD²_φ = Σ_n φ(n) · Γ_n``. These are different formulas,
+    and ``docs/phase3_diagnostics.md`` §"φ-MMD vs. linear-kernel-on-φ-features"
+    reconciles them in prose: for the **linear kernel** they coincide when
+    ``φ(n) = c^{2n}``, because the inner product squares the feature weight.
+
+    That reconciliation is what licenses citing Alden for a construction we do
+    not implement literally, and it was argued rather than checked. Nothing
+    tested it: ``TestPhiScaling`` pins the feature weight as ``c^n`` and
+    ``TestAlgebraicIdentity`` pins ``Σ_n MMD²_(n) = MMD²_total``, but additivity
+    holds for *any* self-consistent weighting, so both would survive a coherent
+    misreading of the paper. This computes Alden's side of the identity
+    independently — per-level unbiased MMD² on **raw** level blocks, weighted by
+    ``c^{2n}`` — and requires it to equal ours to float precision.
+
+    **What it does not establish:** that ``c^n`` is the right feature weight
+    (that is ``TestPhiScaling``'s job, against the pre-registration), nor
+    anything about the RBF kernel, where the two formulations genuinely differ
+    and the pre-registration takes ours. The headline test is the linear-kernel
+    one, which is exactly where the equivalence holds.
+
+    References
+    ----------
+    Alden, Horvath, Issa (2025), arXiv:2506.01718, §2.4, §3.
+    """
+
+    @staticmethod
+    def _raw_level_blocks(
+        rng: np.random.Generator, *, n_rows: int, n_channels: int, depth: int
+    ) -> list[npt.NDArray[np.float64]]:
+        """Raw (unweighted) per-level feature blocks, level n having ``d^n`` columns."""
+        return [rng.normal(size=(n_rows, n_channels**n)) for n in range(1, depth + 1)]
+
+    @pytest.mark.parametrize("c", [0.25, 0.5, 1.0, 1.5, 3.0])  # the locked φ grid
+    @pytest.mark.parametrize("depth", [4, 5])
+    def test_linear_mmd_on_phi_features_equals_level_additive_phi_mmd(
+        self, c: float, depth: int
+    ) -> None:
+        rng = np.random.default_rng(20 + depth)
+        n_channels = 2  # small, so depth 5 stays cheap; the identity is dimension-free
+        x_levels = self._raw_level_blocks(rng, n_rows=9, n_channels=n_channels, depth=depth)
+        y_levels = self._raw_level_blocks(rng, n_rows=7, n_channels=n_channels, depth=depth)
+
+        # Ours: concatenate raw levels, weight level n by c^n, one vanilla MMD.
+        X = np.hstack([blk * (c**n) for n, blk in enumerate(x_levels, start=1)])
+        Y = np.hstack([blk * (c**n) for n, blk in enumerate(y_levels, start=1)])
+        ours = linear_mmd_squared(X, Y)
+
+        # Alden's: per-level MMD² on the *raw* blocks, weighted by phi(n) = c^{2n}.
+        theirs = sum(
+            (c ** (2 * n)) * linear_mmd_squared(xb, yb)
+            for n, (xb, yb) in enumerate(zip(x_levels, y_levels, strict=True), start=1)
+        )
+
+        scale = max(abs(ours), abs(theirs), 1e-12)
+        assert abs(ours - theirs) / scale < 1e-10, (
+            f"feature-level c^n and level-additive phi(n)=c^{{2n}} disagree at "
+            f"c={c}, depth={depth}: {ours} vs {theirs}"
+        )
+
+    def test_the_squaring_is_load_bearing(self) -> None:
+        """``φ(n) = c^n`` (unsquared) must *not* reproduce our statistic.
+
+        Without this the test above would pass for the wrong reason if the
+        exponent relation were a no-op — it is only informative at ``c != 1``,
+        and this states that directly.
+        """
+        rng = np.random.default_rng(77)
+        depth, n_channels, c = 4, 2, 0.5
+        x_levels = self._raw_level_blocks(rng, n_rows=9, n_channels=n_channels, depth=depth)
+        y_levels = self._raw_level_blocks(rng, n_rows=7, n_channels=n_channels, depth=depth)
+        X = np.hstack([blk * (c**n) for n, blk in enumerate(x_levels, start=1)])
+        Y = np.hstack([blk * (c**n) for n, blk in enumerate(y_levels, start=1)])
+        ours = linear_mmd_squared(X, Y)
+        unsquared = sum(
+            (c**n) * linear_mmd_squared(xb, yb)
+            for n, (xb, yb) in enumerate(zip(x_levels, y_levels, strict=True), start=1)
+        )
+        assert abs(ours - unsquared) / max(abs(ours), abs(unsquared)) > 1e-3

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import iisignature
 import numpy as np
 import pytest
 
@@ -258,6 +259,66 @@ class TestLeadLag:
     def test_dtype_is_float64(self) -> None:
         out = lead_lag(np.array([1.0, 2.0], dtype=np.float32))
         assert out.dtype == np.float64
+
+    @pytest.mark.parametrize("n", [2, 3, 5, 9, 20])
+    def test_level_two_antisymmetry_is_the_quadratic_variation(self, n: int) -> None:
+        r"""The published *purpose* of the transform, not its published layout.
+
+        Morrill et al. 2021 introduce lead-lag because the level-2 signature of
+        the transformed path exposes the quadratic variation of the original
+        series, which a plain signature cannot see:
+
+        .. math::
+
+           S^{(1,2)}(\varphi(x)) - S^{(2,1)}(\varphi(x))
+             = \sum_k (x_{k+1} - x_k)^2.
+
+        Every other assertion in this class is a *transcription* check — the
+        explicit small examples and the block-ordering test pin our reading of
+        the paper's column layout against itself. They cannot catch the failure
+        mode that matters here: the literature carries several lead-lag variants
+        (different lag depths, different orderings), and a self-consistent
+        transcription of the *wrong* one would satisfy all of them. This
+        identity is convention-free — it holds for the lead-lag transform and
+        fails for a path that merely looks like one — which is the same reason
+        ``CLAUDE.md`` prefers mathematical identities over cross-implementation
+        agreement.
+
+        **What it does not establish:** any mutation coverage beyond the layout
+        tests, which already pin ``lead_lag`` exactly. Its value is that it
+        checks the transform against the paper's *claim* rather than our reading
+        of the paper's notation.
+        """
+        rng = np.random.default_rng(100 + n)
+        x = rng.normal(size=n)
+        sig = iisignature.sig(lead_lag(x), 2)
+        # Level 1 occupies the first 2 entries; level 2 is (11, 12, 21, 22).
+        _s11, s12, s21, _s22 = (float(v) for v in sig[2:6])
+        quadratic_variation = float(np.sum(np.diff(x) ** 2))
+        assert s12 - s21 == pytest.approx(quadratic_variation, rel=1e-10, abs=1e-12)
+
+    @pytest.mark.parametrize("n", [2, 5, 9])
+    def test_level_two_symmetry_is_the_squared_total_increment(self, n: int) -> None:
+        """The shuffle-product companion — a control on the identity above.
+
+        ``S^{(1,2)} + S^{(2,1)} = S^{(1)} · S^{(2)}`` is the shuffle identity, and
+        for a lead-lag path both channels share their first and last values, so
+        the product is ``(x_n - x_1)²``. This quantity is *symmetric* in the two
+        channels, so unlike the antisymmetric part it is invariant under swapping
+        leads with lags — measured, not assumed: under that swap all five
+        antisymmetry cases fail and all three of these still pass.
+
+        That invariance is what makes it useful as a control rather than a
+        second orientation check. It says the two channels carry the right
+        endpoints and the level-1 terms are right, which is the part of the
+        construction the quadratic-variation identity is insensitive to; the
+        orientation is pinned by the antisymmetric test on its own.
+        """
+        rng = np.random.default_rng(200 + n)
+        x = rng.normal(size=n)
+        sig = iisignature.sig(lead_lag(x), 2)
+        _s11, s12, s21, _s22 = (float(v) for v in sig[2:6])
+        assert s12 + s21 == pytest.approx(float((x[-1] - x[0]) ** 2), rel=1e-10, abs=1e-12)
 
 
 # ---------------------------------------------------------------------------
