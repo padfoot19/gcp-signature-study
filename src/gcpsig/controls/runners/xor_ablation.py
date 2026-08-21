@@ -496,9 +496,16 @@ def _run_substrate(
                 T_seconds=T_seconds,
                 c_phi=c_phi,
                 B=B,
-                # XOR-ablation CONTROL: re-runs Test B on synthetic substrate under
-                # XOR-on vs XOR-off to show the cancellation critique is detectable. It
-                # reads the level-contribution SHAPE, not a pre-registered verdict, and
+                # XOR-ablation CONTROL: re-runs Test B on two synthetic substrates chosen
+                # so that XOR *would* cancel one and not the other — a marginal bias (a
+                # common-mode level-1 effect, which the XOR step cancels) against a
+                # temporal correlation (which lives at level >= 2 and survives it). No XOR
+                # is computed anywhere in this module; the ablation is in the *choice of
+                # substrate*, and what it demonstrates is that the level decomposition
+                # separates the two. That is the answer to the cancellation critique, and
+                # it is worth stating precisely: an earlier version of this comment claimed
+                # an "XOR-on vs XOR-off" toggle that does not exist (audit §3.7).
+                # It reads the level-contribution SHAPE, not a pre-registered verdict, and
                 # the sweep re-runs it across a grid — so sub-floor B is deliberate.
                 exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
                 seed=test_b_seed,

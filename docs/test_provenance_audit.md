@@ -189,7 +189,7 @@ This is the review's signature case: **the line has coverage.** `pytest --cov`
 with `fail_under = 80` reports it green. Only mutation testing separates
 "executed" from "checked".
 
-### 3.2 The tests defend a divergence from pre-registration §6.6
+### 3.2 The tests defend a divergence from pre-registration §6.6 — **resolved 2026-08-21**
 
 | Source | Says |
 |---|---|
@@ -209,6 +209,17 @@ mismatch is never discovered by accident.
 about the scorer primitive (`score.py`), which genuinely has no exclusion. But
 "ranked corpus" and "top-k enrichment" are driver-level concepts, so the natural
 reading describes the driver, under which it is false.
+
+**Resolution.** The behaviour is kept and the citation is narrowed. §6.6 binds Study 1's
+Phase 4; `docs/proposal_study2.tex` is Study 2's binding document and fixes no holdout
+scope, so this is a design choice rather than a breach. It is also the stricter one:
+Study 2 residualizes per stratum, so a scored bin that had contributed to its own
+stratum's mean would be measured against a norm it helped set — negligible at Study 1's
+global geometry, not negligible for rare strata. What was actually defective was the
+**citation**: `HOLDOUT_FRACTION`'s comment claimed §6.6 wholesale while matching only the
+fraction. Both it and the module docstring now state which half they take and which half
+they depart from, and the divergence is recorded in
+`docs/study2_translation_a_diagnostics.md`. No test changed.
 
 ### 3.3 A second contradiction: cleaning bounds — **resolved 2026-08-21**
 
@@ -288,7 +299,12 @@ loadings ×1.1 and ×1.25 (Σlᵢ = +0.22, +0.55, cancellation genuinely broken)
 ### 3.7 The XOR response contains no XOR
 
 `controls/runners/xor_ablation.py` performs no XOR operation, and its source
-comment at `:470` claiming "XOR-on vs XOR-off" is false. `TestPerLevelXor` in
+comment claiming "XOR-on vs XOR-off" was false. **Corrected 2026-08-21**: the comment now
+says what the control does — it runs Test B on two substrates chosen so XOR *would* cancel
+one and not the other (a marginal bias, a common-mode level-1 effect, against a temporal
+correlation living at level ≥ 2), and the ablation is in the choice of substrate rather
+than in any toggle. That is a real answer to the cancellation critique; it was just not
+the answer the comment described. `TestPerLevelXor` in
 `tests/supervised` likewise contains no XOR. Both are the project's answer to
 Bancel's cancellation critique.
 
