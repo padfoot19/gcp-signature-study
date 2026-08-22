@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# ===========================================================================
+# Submit the §9 event-set calibration re-run to Atlas.
+#
+# Run this from the LOGIN node, in the cluster clone. It performs the deploy
+# checks here — where they cost seconds and the message is read immediately —
+# rather than leaving them to fail inside a job that queued for an hour first.
+# The PBS script repeats them, because the thing being guarded against (a
+# checkout predating the origin-restart fix, silently measuring the superseded
+# construction for ~20 h) is expensive enough to check twice.
+#
+#   ./scripts/hpc/calibration/run_calibration.sh              # submit
+#   DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh    # checks only
+#
+# Env overrides: OUTDIR CAL_VENV WORKERS WALLTIME NCPUS MEM PROJECT
+# ===========================================================================
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+cd "$REPO"
+
+OUTDIR="${OUTDIR:-$REPO/results/event_set_calibration}"
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+WORKERS="${WORKERS:-12}"
+NCPUS="${NCPUS:-12}"
+MEM="${MEM:-48gb}"
+WALLTIME="${WALLTIME:-72:00:00}"
+PROJECT="${PROJECT:-gcp_gdelt_probe}"
+EXPECT_SHA="${EXPECT_SHA:-ddbc581}"
+PBS="$REPO/scripts/hpc/calibration/study1_calibration.pbs"
+
+fail () { echo "ERROR: $*" >&2; exit 1; }
+
+echo "=== pre-submit checks ==========================================="
+
+# 1. The deploy guard. This is the one that matters: origin/main carried the
+#    origin-restart fix only hours before this script existed, so a cluster
+#    clone that has not been pulled is a live possibility.
+git rev-parse --git-dir >/dev/null 2>&1 || fail "not a git repository: $REPO"
+git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null || fail \
+  "HEAD ($(git rev-parse --short HEAD)) predates $EXPECT_SHA, the origin-restart fix.
+       This clone would measure the SUPERSEDED sub-path construction.
+       Fix: git fetch origin && git checkout main && git pull --ff-only"
+grep -q 'np.concatenate((\[0.0\], cumulative_sum(segment)))' src/gcpsig/paths/features.py || fail \
+  "the origin-restart line is missing from src/gcpsig/paths/features.py"
+echo "  HEAD          : $(git rev-parse --short HEAD)  $(git log -1 --format=%s)"
+echo "  origin-restart: present"
+
+# 2. A dirty tree means the artifacts cannot be attributed to a commit, which
+#    for a pre-registered calibration is a provenance failure rather than an
+#    inconvenience. Warn loudly; do not block (a stray editor file is common).
+DIRTY="$(git status --porcelain | wc -l)"
+if [ "$DIRTY" -ne 0 ]; then
+  echo "  WARNING: $DIRTY modified/untracked path(s) — artifacts will not be"
+  echo "           attributable to $(git rev-parse --short HEAD) alone:"
+  git status --short | sed 's/^/             /'
+fi
+
+# 3. The interpreter, and that it can import the package. `uv sync` on a fresh
+#    clone is the usual omission.
+[ -x "$CAL_VENV/bin/python" ] || fail "no interpreter at $CAL_VENV/bin/python (run: uv sync)"
+"$CAL_VENV/bin/python" -c 'import gcpsig, iisignature, numpy, sklearn' 2>/dev/null \
+  || fail "$CAL_VENV cannot import the package and its deps (run: uv sync)"
+echo "  python        : $($CAL_VENV/bin/python -V) at $CAL_VENV"
+
+# 4. Existing checkpoints. The stages resume past these, which is the intended
+#    behaviour on a resubmit and a silent no-op if it is not what you meant.
+mkdir -p "$OUTDIR"
+EXISTING="$(find "$OUTDIR" -maxdepth 1 -name '*.json' | wc -l)"
+if [ "$EXISTING" -ne 0 ]; then
+  echo "  NOTE: $EXISTING checkpoint(s) already in $OUTDIR — those stages will be"
+  echo "        SKIPPED, not recomputed. Delete a file to force it to re-run:"
+  find "$OUTDIR" -maxdepth 1 -name '*.json' -printf '          %f\n'
+fi
+
+echo "  queue         : parallel  ncpus=$NCPUS mem=$MEM walltime=$WALLTIME"
+echo "  workers       : $WORKERS"
+echo "  out-dir       : $OUTDIR"
+echo "  estimate      : ~245 core-hours measured => ~20 h at $NCPUS cores"
+echo "=================================================================="
+
+if [ "${DRY_RUN:-0}" != "0" ]; then
+  echo "DRY_RUN set — not submitting."
+  exit 0
+fi
+
+JOBID=$(qsub \
+  -P "$PROJECT" \
+  -l "select=1:ncpus=$NCPUS:mem=$MEM" \
+  -l "walltime=$WALLTIME" \
+  -v "REPO=$REPO,OUTDIR=$OUTDIR,CAL_VENV=$CAL_VENV,WORKERS=$WORKERS,EXPECT_SHA=$EXPECT_SHA" \
+  "$PBS")
+
+echo "submitted: $JOBID"
+echo "$(date -Is)  $JOBID  HEAD=$(git rev-parse HEAD)  outdir=$OUTDIR" >> "$REPO/scripts/hpc/calibration/submissions.log"
+echo
+echo "  watch:    qstat -f $JOBID | head -30"
+echo "  progress: tail -f $OUTDIR/run.log"
+echo "  collect:  rsync -av <cluster>:$OUTDIR/ ./results/event_set_calibration/"
+echo
+echo "Deliverables are the raw per-stage JSON plus run.log — ship those, not a"
+echo "summary: the per-grid-point CIs, the both/A-only/P5-only/neither routing"
+echo "counts and the threshold IQR are all needed for the diff against the"
+echo "superseded run, and a prose digest drops them."

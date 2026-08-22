@@ -1,0 +1,208 @@
+#!/bin/bash
+# ===========================================================================
+# The §6.8.7 / §9.1 / §9.2 event-set calibration re-run (NUS Atlas, PBS Pro).
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# Every §9 number is owed a recomputation for three independent reasons, all
+# landed on main before this script was written:
+#
+#   ddbc581  the §5.1 sub-path cumulative sum now restarts at the ORIGIN
+#            (amendment 2026-08-19). Under the old construction a sub-path
+#            depended only on its tau-1 later increments and discarded the
+#            sub-window's first second, so tau_s* = 3 did not carry the
+#            lag-1-and-lag-2 geometry its rationale claims. Every feature
+#            vector in Phase 3 moves.
+#   2eb5529  chunk_size was a silent seeding parameter; it is now a memory
+#            knob only. Every replicate's draw changes.
+#   2eb5529  phi-scaling removed from Test C as provably inert, so the §9.2
+#            AUC floor is no longer reported "at c = 0.5" — it is c-independent.
+#
+# The three land together deliberately: doing them in any other order would
+# have meant paying for this run more than once.
+#
+# SHAPE: ONE JOB, NOT AN ARRAY
+# ----------------------------
+# The stages are a dependency CHAIN, not a fan-out. `selection` needs rho*
+# from `curve`; `final-curve` needs the selected c; `threshold` needs both.
+# A job array over stages would run them against missing inputs. What IS
+# parallel is *within* a stage — the engine forks over replicates — so the
+# parallelism is `--workers`, and the job is a single sequential script.
+#
+# QUEUE
+# -----
+# `serial` is ncpus=1 only, which would leave --workers at 1. `parallel` has a
+# 12-core FLOOR (an 8-core request is rejected: "violates queue ... limits")
+# and its nodes are 12-core `par12`, so 12 cores = one full node = both the
+# minimum legal request and the most schedulable slot. The driver's pool is
+# single-node (ProcessPoolExecutor), so more nodes would not help.
+#
+# COST — measured, and 3.2x larger than the module docstring implies
+# ------------------------------------------------------------------
+# `event_set_calibration.py`'s "Computational budget" section says ~30-40
+# core-hours. That is an UNDER-estimate for this run: the probe behind it set
+# `with_phase5=False`, while `_stage_curve` calls `with_phase5=True`. Measured
+# at production geometry the real cost is ~313 core-s per replicate over ~2,800
+# replicates = ~245 core-hours, about 20 h on twelve cores. Walltime below is
+# budgeted well above that: the allocation is annual, CPU is ~$0.01/core-hr, so
+# over-asking is nearly free while a shortfall costs a resubmission.
+#
+# RESUMABLE
+# ---------
+# Each stage writes one JSON checkpoint to $OUTDIR and skips if it already
+# exists. A walltime kill is therefore recoverable by resubmitting unchanged;
+# delete a specific checkpoint to force that stage to recompute.
+#
+# Variables come in through `qsub -v`:
+#   REPO OUTDIR [CAL_VENV] [WORKERS] [EXPECT_SHA]
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N gcpsig_s1_calib
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+
+# CAL_VENV, not VENV. PBS applies `qsub -v` first and the job shell then sources
+# ~/.bashrc, which on this account exports VENV=$HOME/gcpsig-env for the GDELT
+# acquisition work. That collision silently replaced the interpreter during the
+# mutation campaign and 1,920 mutants "ran" under a python with no pytest. Any
+# variable this script takes from the caller must use a name the login profile
+# does not also set.
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+WORKERS="${WORKERS:-12}"
+
+# The commit that introduced the origin-restart fix. Anything at or descended
+# from it is fine; anything earlier measures the superseded construction.
+EXPECT_SHA="${EXPECT_SHA:-ddbc581}"
+
+# One BLAS thread per worker. The driver sets these to 2 via
+# `os.environ.setdefault`, which does NOT override a value already exported —
+# so setting 1 here wins. Twelve workers x two threads would be 24 threads on a
+# 12-core node, and the oversubscription costs more than the threading gains
+# (the engine's parallelism is across replicate processes, not inside BLAS).
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/run.log"
+
+# --- Deploy guard -------------------------------------------------------
+# The single most expensive failure available here is running ~20 h of compute
+# against a checkout that predates ddbc581, producing a full set of plausible
+# numbers for the superseded construction. The fix landed hours before this
+# script was written, so a stale clone on the cluster is a live possibility,
+# not a hypothetical. Refuse rather than warn.
+{
+  echo "=== §9 calibration re-run ======================================="
+  echo "  node        : $(hostname)"
+  echo "  started     : $(date -Is)"
+  echo "  repo        : $REPO"
+  echo "  python      : $PY"
+  echo "  workers     : $WORKERS"
+  echo "  out-dir     : $OUTDIR"
+  echo "  HEAD        : $(git rev-parse HEAD)"
+  echo "  HEAD subject: $(git log -1 --format=%s)"
+  echo "  describe    : $(git describe --always --dirty)"
+} | tee -a "$LOG"
+
+if ! git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null; then
+  echo "FATAL: HEAD is not at or after $EXPECT_SHA (the origin-restart fix)." | tee -a "$LOG"
+  echo "       This checkout would measure the SUPERSEDED sub-path construction." | tee -a "$LOG"
+  echo "       git fetch && git checkout main   # origin/main carries the fix" | tee -a "$LOG"
+  exit 3
+fi
+
+# Belt and braces: assert the fix is present in the source, not merely that the
+# commit is an ancestor. A dirty tree or a partial checkout could satisfy the
+# ancestry check and still compute the old construction.
+if ! grep -q 'np.concatenate((\[0.0\], cumulative_sum(segment)))' src/gcpsig/paths/features.py; then
+  echo "FATAL: the origin-restart line is absent from src/gcpsig/paths/features.py." | tee -a "$LOG"
+  exit 3
+fi
+{
+  echo "  origin-restart fix present:"
+  grep -n 'concatenate' src/gcpsig/paths/features.py | sed 's/^/    /'
+  echo "  working tree: $(git status --porcelain | wc -l) modified/untracked path(s)"
+  echo "=================================================================="
+} | tee -a "$LOG"
+
+# --- Locked parameters --------------------------------------------------
+# Every value below is already the driver's default. They are passed
+# EXPLICITLY anyway so the run is comparable line-for-line against the
+# superseded one rather than approximately so, and so a future change to a
+# default cannot silently move this run.
+#
+# B = 10,000 is the pre-registered permutation count and is not tunable here:
+# CLAUDE.md's do-not list forbids B < 10,000 for any pre-registered test.
+B=10000
+GEOM=(
+  --m-events   450     # M, the GCP-scale event set
+  --n-baseline 10      # 10:1 matched baselines per event
+  --n-eggs     30      # N at calibration scale
+  --t-seconds  900     # T* = 900 s
+  --tau        3       # tau_s* = 3 (amendment 2026-07-11)
+  --b          "$B"
+  --c-grid     0.25,0.5,1.0,1.5,2.0,3.0   # the amended locked phi grid
+  --n-replicates-curve     100
+  --n-replicates-selection 200
+  --n-replicates-threshold 200
+)
+if [ "$B" -lt 10000 ]; then
+  echo "FATAL: B=$B is below the pre-registered floor of 10,000." | tee -a "$LOG"
+  exit 4
+fi
+
+run_stage () {
+  local stage="$1"; shift
+  echo "--- stage: $stage  ($(date -Is)) ---" | tee -a "$LOG"
+  "$PY" scripts/study1_event_set_calibration.py \
+      --stage "$stage" \
+      --out-dir "$OUTDIR" \
+      --workers "$WORKERS" \
+      "${GEOM[@]}" "$@" 2>&1 | tee -a "$LOG"
+}
+
+# 1-5: curve -> selection -> final-curve -> threshold -> phase5-floor.
+run_stage all
+
+# 6: the §9.2 Test-C AUC floor. Explicit because `all` stops at stage 5.
+#    Post-2eb5529 Test C takes no c, so this floor is c-independent and must
+#    NOT be written up as "the floor at c = 0.5".
+run_stage testc-floor
+
+# 7: the §6.8(v) Outcome-8 routing re-measurement. Named in the route-(c)
+#    amendment as part of the §9 sequence, and it rides on Test A, which moved.
+run_stage o8-verdict
+
+# 8: §9.2 deliverable (e) — the DIRECTIONAL level-share arm. Separate script,
+#    and the easiest thing here to forget: the threshold stage produces level
+#    shares under generator (ii) only, while §7.6's routing rule needs the
+#    level-1 share under generator (i) as well. Without it the level-2/level-5
+#    cuts cannot be re-derived, and §7.6 needs a derivation rather than a
+#    substitution because the shares moved materially.
+echo "--- stage: level-share-directional  ($(date -Is)) ---" | tee -a "$LOG"
+"$PY" scripts/study1_level_share_directional.py \
+    --workers "$WORKERS" \
+    --b "$B" \
+    --out "$OUTDIR/level_share_directional.json" 2>&1 | tee -a "$LOG"
+
+{
+  echo "=================================================================="
+  echo "  finished : $(date -Is)"
+  echo "  artifacts:"
+  ls -la "$OUTDIR"/*.json | sed 's/^/    /'
+  echo
+  echo "  chunk_size as echoed by each stage (should be constant, and is a"
+  echo "  memory knob only post-2eb5529 — demonstrated here, not assumed):"
+  grep -ho '"chunk_size": *[0-9]*' "$OUTDIR"/*.json | sort | uniq -c | sed 's/^/    /'
+  echo "=================================================================="
+} | tee -a "$LOG"
