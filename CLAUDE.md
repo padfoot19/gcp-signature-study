@@ -138,6 +138,7 @@ The scope is exactly this file. Any *other* real GCP data stays out of the repos
 - **Do not** silently change a function's signature or output shape without updating the corresponding test.
 - **Do not** silently swap **Study 1's** locked signature backend — its pre-registered test spec is truncated-signature MMD via iisignature; a GPU/PDE-kernel variant lives in a clearly marked separate supplementary module and is reported separately. **Study 2 is GPU-provisioned by design** (`proposal_study2.tex` §Compute) — GPU/CUDA signature computation (e.g. pySigLib) is first-class there, not supplementary.
 - **Do not** add new dependencies without updating `pyproject.toml` and noting the rationale in the PR description.
+- **Do not** edit a `docs/*.tex` without rebuilding its `.pdf` in the same commit and refreshing the reading copy in `Downloads/files` (see "Building the LaTeX documents"). Both committed proposal PDFs went stale exactly this way.
 
 ## Working with this codebase
 
@@ -181,6 +182,15 @@ just reproduce-all
 ```
 
 These Study-1 recipes run on a single machine; total wall-clock for `just reproduce-all` is on the order of hours to a small number of days. Study 2's pipeline runs at scale on institutional cluster + GPU (`proposal_study2.tex` §Compute) and has its own reproduction interface.
+
+## Building the LaTeX documents
+
+`docs/proposal_v2.tex`, `docs/proposal_study2.tex` and `docs/route_c_report.tex` are built **locally**, with `latexmk -pdf`. Do not hand-copy them into Overleaf: that round-trip is what let both committed PDFs fall behind their sources (`proposal_v2.pdf` was missing two recorded amendments; `proposal_study2.pdf` was 30 pages against a 39-page source). Toolchain, package list and the measured Overleaf-equivalence result are in `docs/latex_toolchain_diagnostics.md`.
+
+Two rules, both because a document that disagrees with its own source is the defect class this project already has a track record with:
+
+1. **Rebuild the PDF in the same commit as the `.tex` edit.** The `.pdf` is tracked; a source change that leaves it stale is not a finished change. Check the final pass is clean — no `??` (unresolved `\ref`) and no `[?]` (unresolved `\cite`) in the built PDF; undefined-reference warnings in *earlier* passes are normal and are resolved by latexmk's rerun.
+2. **Refresh the reading copy.** On the local WSL workstation both proposal PDFs are mirrored at `C:\Users\ASUS\Downloads\files` (`/mnt/c/Users/ASUS/Downloads/files` from WSL) for reading outside the repo. Any agent that rebuilds a PDF must copy it there in the same session and verify the md5 against the committed blob. A stale reading copy is the same defect as a stale committed PDF, moved one directory over — and it is the copy that actually gets read. Skip only where that path does not exist (e.g. the HPC clone); do not create it there.
 
 ## Reference documents
 

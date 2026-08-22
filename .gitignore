@@ -24,6 +24,15 @@ htmlcov/
 # uv/pyenv local interpreter pin (machine-specific; created on the HPC checkout)
 .python-version
 
+# LaTeX build artifacts (the .tex and the built .pdf are tracked; nothing else is)
+*.aux
+*.fdb_latexmk
+*.fls
+*.out
+*.toc
+*.synctex.gz
+docs/*.log
+
 # OS / editor
 .DS_Store
 .vscode/
