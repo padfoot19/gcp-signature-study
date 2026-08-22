@@ -1102,3 +1102,75 @@ not §6.8 roster members; θ = 0.30 is a large autocorrelation chosen to make th
 decisive rather than to be GCP-realistic, so the lag rows establish *reach*, not *sensitivity at
 GCP scale*. What the invariance table establishes is exact and geometry-independent: it is an
 algebraic property of the construction, not a statistical estimate.
+
+## 2026-08-22 — The §9 re-run moved to Atlas, and the substitute environment was checked bitwise
+
+**Why this was measured.** The §9 calibration is owed a full recomputation for three
+reasons that all landed on main within a day of each other: `ddbc581` (the §5.1
+sub-path cumulative sum now restarts at the origin — every Phase-3 feature vector
+moves), and `2eb5529` twice over (`chunk_size` no longer seeds, so every replicate's
+draw changes; φ-scaling removed from Test C, so the §9.2 AUC floor is c-independent
+and must stop being reported "at c = 0.5"). At ~245 core-hours the run belongs on
+NUS compute — but the cluster could not be given the same environment as the
+development machine, and **"the versions match" is not the same claim as "the numbers
+match"**. §9 outputs feed locked values, so the substitution is a provenance question.
+
+**Why the environment could not be reproduced directly.** NUS Atlas runs **glibc 2.17**
+(RHEL 7 era) with system gcc 4.8.5. `uv sync` fails: `pyarrow==24.0.0` has no wheel
+this old system accepts and falls back to a Rust build. The pre-existing
+`~/gcpsig-env` does hold pyarrow 24.0.0, pandas 3.0.3, numpy 2.4.6 and scipy 1.17.1 —
+exactly the pinned versions — but its wheel tags are `cp311-cp311-linux_x86_64`, not
+manylinux, which is the tell: an earlier session compiled them from source on that
+machine. Adding `scikit-learn==1.8.0` and `iisignature==0.24` failed the same way, and
+there is no partial-run escape — `event_set_calibration.py:135` imports Test C at
+module load, so *every* stage needs sklearn, not only `testc-floor`. Available
+alternatives were poor: the `anaconda3` module is conda 4.3.34 on Python 3.6.1 (2017),
+and no container runtime is on PATH.
+
+**What was built instead.** A conda-forge environment via micromamba 2.9.0 — a static
+binary, so the glibc floor does not apply — at `~/gcpsig-mm`, pinned to the locked
+versions and to `libblas=*=*openblas` so the BLAS backend would not silently become
+MKL. `iisignature` is not on conda-forge and was pip-installed into it (the
+conda-forge toolchain builds it without complaint); `gcpsig` is installed editable
+against the cluster clone.
+
+**The measurement.** `scripts/hpc/calibration/numeric_probe.py` walks the path the
+calibration actually walks — synthetic generators → §5.1 sub-path expected signature →
+linear and RBF MMD² → permutation null at `RNG_SEED` — and compares arrays by SHA-256
+of their raw bytes, so agreement is bitwise rather than to a tolerance.
+
+| quantity | laptop (PyPI wheels) | Atlas (conda-forge) |
+|---|---|---|
+| `sig(event)` sha256 | `1488f6a54c32cbf0` | `1488f6a54c32cbf0` |
+| `sig(baseline)` sha256 | `429a684506afcfa1` | `429a684506afcfa1` |
+| linear MMD² | `-31178394177536` | `-31178394177536` |
+| RBF MMD² | `-0.034897392762722523` | `-0.034897392762722523` |
+| permutation p | `0.57711442786069655` | `0.57711442786069655` |
+| permutation distribution sha256 | `49ae54ef81117cf0` | `49ae54ef81117cf0` |
+| BLAS *label* | `scipy-openblas` | `blas` |
+
+Identical on every number. The BLAS label differs and is reported for honesty, but a
+label is not a result; the bytes are.
+
+**What this does *not* establish.** One geometry at one seed, and a small one: depth 4,
+twelve windows, 120 s, five eggs, B = 200. It would not catch a divergence appearing
+only at production scale (M = 450, T = 900 s, L = 5, B = 10,000), in a code path the
+probe does not touch — Test C's solver and the pooled Phase-5 Gram are both absent —
+or under a different worker count. It also says nothing about *timing*, only values.
+The claim it supports is the narrow one the decision needed: these two environments
+agree on this computation, bitwise, so moving the run does not itself move the answer.
+
+**The run.** Job `989811.venus01`, `parallel` queue, 12 cores / 48 GB / 72 h walltime,
+submitted 2026-08-22 from `04cb0cc`. Sequence: `--stage all` (curve → selection →
+final-curve → threshold → phase5-floor), then `testc-floor`, then `o8-verdict`, then
+`scripts/study1_level_share_directional.py` for the §9.2(e) generator-(i) arm that the
+threshold stage does not produce. Geometry passed explicitly although every value is a
+default, so the run is comparable line-for-line with the superseded one: M = 450, 10:1
+baselines, N = 30, T = 900 s, τ_s = 3, B = 10,000, the amended six-point φ grid, and
+replicates 100 / 200 / 200. Resumable — each stage skips on an existing checkpoint.
+
+**A sizing correction worth recording.** The module docstring's "≈ 30-40 core-hours" is
+an under-estimate by ~3.2×: the probe behind it set `with_phase5=False` while
+`_stage_curve` passes `True`. Measured at production geometry the cost is ~313
+core-seconds per replicate over ~2,800 replicates ≈ **245 core-hours**, about 20 h on
+twelve cores. The docstring figure should not be used for future scheduling.
