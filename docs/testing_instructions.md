@@ -1,0 +1,249 @@
+# Testing instructions
+
+How to write a test in this repository that is worth the line count.
+
+Every rule below was **earned** — each one names the incident that produced it,
+with the measurement where there is one. None of it is generic testing advice;
+generic advice is available elsewhere and did not catch any of these. The
+evidence sits in `docs/test_provenance_audit.md`: an oracle audit of every test
+(§2), a mutation campaign over 1,690 resolvable survivors (§10), a
+spec-conformance pass against the cited literature (§12), and two rounds of
+adversarial bug injection (§13).
+
+The audit's founding question was whether the suite was *"students setting their
+own final exam question paper, and then passing with flying colours."* Mostly
+it was not. Where it was, the pattern was almost never a missing test — it was a
+test that existed, ran, passed, and could not have failed.
+
+---
+
+## 1. Before writing the test: name the oracle
+
+Write down what tells you the expected value is right. There are only four
+acceptable answers, and they are not equally strong:
+
+| oracle | strength | example |
+|---|---|---|
+| a mathematical identity | strongest — convention-free | Chen's identity; `S¹²−S²¹ = Σ(Δx)²` for lead-lag |
+| an analytical reference | strong | Brownian level-2 diagonal `= T/2`; Wilson endpoints solving the score equation |
+| a published definition, quoted | strong | Gretton Lemma 6; Phipson & Smyth `(1+#≥)/(B+1)` |
+| a primary-source document | good, with limits | `basket_CSV_v2.html` column layout |
+
+If the answer is **"whatever the implementation currently returns"**, you are
+writing a change-detector, not a correctness test. That is sometimes the right
+thing — see §5 — but it must be labelled, because it will pass just as happily
+on a wrong answer as on a right one.
+
+**Cite the oracle in the test's docstring.** A future reader must be able to
+check your expected value without re-deriving it.
+
+---
+
+## 2. Assertions that cannot fail
+
+This is the single largest category the audit found, and the most damaging,
+because coverage tools and mutation scores both count these as covered.
+
+### 2.1 The name claims more than the body asserts
+
+The worst instance found, and the one that survived every earlier phase:
+
+```python
+def test_runs_and_passes_on_synthetic_null(self) -> None:
+    ...
+    # K-S verdict is computed; pass/fail is statistical not deterministic.
+    assert 0.0 <= result.ks_p_value <= 1.0     # no run can fail this
+```
+
+The §6.8.1 uniformity control — the gate for Phases 3–5 — was never checked to
+*pass*. Adversarial bug `B11` destroyed its per-simulation independence and the
+whole 2,499-test suite went green. Yet at those exact parameters the control
+separates the cases by **562×** (clean `ks_p = 0.0562`, broken `ks_p = 0.0001`).
+The instrument worked perfectly. Nothing read it.
+
+> **Rule.** Read your test's name back as a sentence and find the assertion that
+> makes it true. If there isn't one, the name is a lie or the test is missing
+> its point.
+
+Note the excuse in that comment, because it is seductive and it is wrong: "pass/
+fail is statistical not deterministic". The seed was **fixed**. The verdict was
+deterministic. It is non-deterministic only *across* seeds, which that test did
+not vary.
+
+### 2.2 Range assertions on a bounded quantity
+
+`assert 0.0 <= p <= 1.0` on a p-value, `assert auc >= 0.0`, `assert
+isinstance(result, Foo)` after a constructor that is typed. These are satisfied
+by construction. Assert the *value*, or a bound tight enough to separate right
+from wrong.
+
+### 2.3 Recomputing the formula from the module's own output
+
+```python
+n_ge = int(np.sum(res.permutation_distribution >= res.observed))
+assert res.p_value == pytest.approx((1 + n_ge) / (B + 1))
+```
+
+This looks like it pins Phipson & Smyth. It does not: on a continuous statistic
+exact ties have probability zero, so `>` and `>=` agree on every fixture. The
+tie rule was mutated to `>` and **all thirteen tests in the file passed**
+(§12.2). Ties had to be built deliberately — a degenerate statistic where every
+permutation ties, and a quantised one where only some do.
+
+> **Rule.** If your reference computation reads the module's output, ask what
+> input would make the two disagree, then supply that input.
+
+### 2.4 Saturated fixtures
+
+Parameters where the measured quantity is pinned at a boundary, so the
+assertion cannot discriminate:
+
+- `TestTestCFloor` at `m_events = 4` — AUC exactly 0.5 for every seed.
+- `TestSelectionAndThreshold[selection]` at `ρ = 0.5` — power 1.0, Type-I 0.0
+  for every seed.
+
+Both asserted "a different seed gives a different result". Neither could fail.
+Both were written **during this audit**, by reviewers who had just finished
+cataloguing this exact defect — which is how easy it is.
+
+> **Rule.** Before committing a fixture, perturb it. If the assertion holds for
+> every seed *and* for a deliberately broken implementation, the parameters are
+> saturated. Widen them and record why in the test, so nobody shrinks them back.
+
+---
+
+## 3. Self-consistency is not conformance
+
+Comparing two of our own code paths catches **divergence between them**. It says
+nothing about whether either matches the specification.
+
+- `test_features_entries::test_matches_path_api` compares the paths route
+  against the features route. It dies if you mutate one φ site — and passes if
+  you mutate all four coherently. Only `TestPhiScaling`, which asserts `c^n`
+  against the level structure directly, pins the exponent. (Measured: §12.1.)
+- `TestAlgebraicIdentity` pins `Σ_n MMD²_(n) = MMD²_total`. That holds for *any*
+  self-consistent weighting, so it could not reach the claim that reconciles our
+  construction with Alden's published φ-MMD. That bridge was argued in prose for
+  months and never executed (§12.2).
+- Cross-library agreement is explicitly **secondary** in `CLAUDE.md` for the
+  same reason: two libraries implementing the same recursion can share a
+  misreading of a convention.
+
+> **Rule.** For anything implementing a published method, at least one test must
+> compute the published side **independently** — not by calling our code a
+> second way.
+
+---
+
+## 4. Transcription tests vs. purpose tests
+
+Pinning a published *layout* checks that we copied it correctly. It cannot catch
+copying the wrong thing correctly.
+
+The lead-lag transform had excellent layout tests — explicit expected arrays,
+block ordering, multivariate cases. All of them confirm our reading of Morrill
+et al.'s column layout against itself. The literature carries several lead-lag
+variants, and a self-consistent transcription of the wrong one satisfies every
+one of those tests. What separates them is the identity the transform exists
+for: `S¹² − S²¹ = Σ(x_{k+1} − x_k)²`, which is convention-free.
+
+> **Rule.** When a construction has a *reason* — a property the paper introduces
+> it to deliver — test the property, not only the shape.
+
+---
+
+## 5. Golden references detect change, not wrongness
+
+A frozen snapshot compared against current output will flag a deliberate
+improvement exactly as loudly as a regression, and it can only ever say "this
+differs from what it used to be".
+
+In adversarial round 2, two bugs in `study2/gdelt/families/` were caught **only**
+by `test_l2_matches_the_frozen_golden_reference`: a trailing-window off-by-one
+and the dropped MAD→σ scale factor. The golden noticed the numbers moved. Nothing
+asserted the MAD consistency property the 1.4826 constant exists for.
+
+Goldens are legitimate for large composite artifacts where no closed form exists.
+When you use one:
+
+- Say in the docstring that it is a change-detector and what it does **not**
+  establish.
+- Pair it with at least one property assertion on the same output.
+- Never generate the golden from the implementation you are testing in the same
+  commit that introduces the behaviour.
+
+---
+
+## 6. Numerical and library traps that cost real time here
+
+**Tolerance boundaries are not where you think.** `0.1 + 1e-9` differs from `0.1`
+by `9.999999994736442e-10`, which is *inside* `atol=1e-9`. A test written to kill
+a tolerance mutant let it live. **Three independent reviewers hit this in the
+same week.** Use exactly-representable offsets — `1.0 + 2**-20` — when landing on
+a boundary.
+
+**Any negative reshape dimension is inferred.** `reshape(-2)` is byte-identical
+to `reshape(-1)`; numpy does not require the sentinel to be `-1`. A mutant
+flipping that constant is equivalent, not a gap.
+
+**Square fixtures hide row/column mix-ups.** A 2×2 array cannot distinguish
+`arr.shape[0]` from `arr.shape[1]`. `time_augment` was tested on one; the
+non-square case is what pins the allocation.
+
+**Probabilistic assertions pass by luck.** "Planted arcs occupy distinct start
+bins" caught a with-replacement mutant at seed 11 — by a birthday collision that
+would not recur. The deterministic companion (over-subscription must *raise*) is
+what actually closes it. State which of your assertions is which.
+
+**`argpartition` orders nothing beyond position k.** Off-by-one in the pivot is
+often invisible below numpy's introselect threshold (n ≈ 40), where it
+insertion-sorts and happens to fully order.
+
+---
+
+## 7. Process
+
+**Run the whole suite before committing, not the files you touched.** Three
+amendments written by this audit shipped without their `Sections affected`
+field, and `tests/audit/test_amendment_cascade.py` stayed red for three commits.
+The affected suites had been run; `tests/audit/` had not. It surfaced only
+because the adversarial campaign needed a clean baseline (§13.1).
+
+**Verify by re-running, not by reading.** The audit's own instrument was wrong
+four times — a stale coverage map under-crediting new tests, span drift after
+`src/` edits, `/var/tmp` exhaustion recorded as 310 kills, an uncaught
+`IndexError` killing six innocent mutants. Every one was caught by re-running;
+none by inspection. When you claim a test kills a bug, apply the bug, run the
+test, watch it fail, restore.
+
+**A convention fixed in one study is not fixed in the project.** The
+Phipson & Smyth tie rule was found, named, centralised and tested in Study 2's
+sweep (`7b5fa6f`). Study 1's *primary pre-registered statistic* kept the same
+hole for another six days, because the fix went where the problem was noticed
+rather than where the rule lives. When you fix a class of defect, grep for the
+class.
+
+**An environment fault is not a test result.** A node running out of `/var/tmp`
+made pytest fail, which the mutation harness scored as "the mutant was killed" —
+310 of 345 kills in one job, and the headline was wrong at 79.5 % for five days
+before being corrected to 75.3 %. Harnesses that infer a verdict from an exit
+code must distinguish infrastructure failure from a genuine assertion failure.
+
+**Exception type is behaviour; message text is not.** Assert the type — a caller
+can branch on it. Do not `match=` on wording merely to close a mutant: that pins
+prose and turns every clarifying reword into a failure. See `CLAUDE.md` for the
+full rule and its acknowledged cost.
+
+---
+
+## 8. What this document does not establish
+
+It is a list of the pitfalls **this exercise happened to find**. The adversarial
+campaign's own round-2 record is the argument for humility: predictions were
+wrong 7 times out of 12, and the areas identified as thin *by reading the audit
+report* were mostly not thin. Reading a report about a suite is a weaker source
+than reading the suite.
+
+Following every rule here does not make a test good. It makes it not bad in the
+specific ways already observed. The blind spots that remain are, by
+construction, the ones nobody thought to look for.
