@@ -6,8 +6,12 @@ feature vector is the **mean truncated signature over m = ⌊T/τ_s⌋
 disjoint τ_s-second sub-paths** of the window's network z-series — an
 m-sample estimate of the τ_s-scale *expected signature* (Chevyrev &
 Oberhauser) of the network increment law. Each sub-path is built by the
-same §5.1 steps 2–4: cumulative sum **restarted per sub-window**, time
-augmentation over the sub-window, lead-lag. The pre-amendment
+same §5.1 steps 2–4: cumulative sum **restarted at each sub-window's
+origin**, time augmentation over the sub-window, lead-lag. Restarting at
+the origin rather than at the segment's first value is what makes all
+τ_s seconds enter the feature — a signature is translation-invariant, so
+a sub-path beginning at z₁ carries only its τ_s − 1 later increments
+(amendment 2026-08-19). The pre-amendment
 whole-window construction is the m = 1 case (retained by §5.1 only as a
 descriptive supplementary echo).
 
@@ -59,6 +63,9 @@ N_CHANNELS: Final[int] = 4
 #: amendment, not tuning-selected: the smallest scale whose sub-paths
 #: carry both lag-1 and lag-2 dependence (three increments — minimal
 #: nontrivial temporal geometry) at maximal within-window replication.
+#: True of the construction only since the 2026-08-19 origin-restart
+#: amendment: before it a τ_s = 3 sub-path carried two increments and so
+#: spanned lag 1 alone (measured: lag-2 detection p = 0.79 → 0.0005).
 SUBPATH_TAU_HEADLINE: Final[int] = 3
 
 #: §5.1 robustness sub-path scale (seconds).
@@ -95,6 +102,14 @@ def subpath_expected_signature(
         The mean sub-path signature — same dimension as the
         whole-window signature (1364 at L = 5).
 
+    Notes
+    -----
+    Each sub-path is ``[0, z₁, z₁+z₂, …]`` — ``tau + 1`` points and
+    **``tau`` increments**, so it spans lags 1…``tau``−1 and every second
+    of the sub-window contributes. Starting the cumulative sum at ``z₁``
+    instead (the pre-2026-08-19 form) left ``tau − 1`` increments and made
+    the feature exactly invariant to the sub-window's first second.
+
     Raises
     ------
     ValueError
@@ -109,7 +124,12 @@ def subpath_expected_signature(
     total: npt.NDArray[np.float64] | None = None
     for j in range(m):
         segment = net_z[j * tau : (j + 1) * tau]
-        path = lead_lag(time_augment(cumulative_sum(segment), T=float(tau)))
+        # Cumulative sum restarted **at the origin**, not at the segment's first value:
+        # a signature is translation-invariant, so starting at z_1 would make the
+        # sub-path depend only on its tau-1 later increments and discard the
+        # sub-window's first second entirely (amendment 2026-08-19).
+        cumsum = np.concatenate(([0.0], cumulative_sum(segment)))
+        path = lead_lag(time_augment(cumsum, T=float(tau)))
         sig = truncated_signature(path, depth)
         total = sig if total is None else total + sig
     assert total is not None

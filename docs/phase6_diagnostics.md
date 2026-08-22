@@ -1038,3 +1038,67 @@ measuring more rather than reasoning more. The first two readings were each draw
 single seed per configuration. **One draw of a statistic whose per-seed spread exceeds its
 mean by an order of magnitude is not evidence**, and both earlier characterisations treated
 it as such.
+
+---
+
+## 2026-08-19 — The §5.1 sub-path feature is exactly invariant to each sub-window's first second
+
+**What was measured, and why it was looked at.** While testing whether the route-(c)
+construction would make a better Phase-5 pairwise matrix than M_b
+(`docs/phase5_diagnostics.md` 2026-08-19 — answer: no), the algebra of the level-1 sub-path
+coordinate came out as the *last* τ_s − 1 seconds of each sub-window rather than all τ_s of
+them. That is a property of the production feature, not of the Phase-5 port, so it was measured
+directly. Harness: `scripts/study1_subpath_origin_defect.py`.
+
+**The mechanism.** `subpath_expected_signature` builds each sub-path as
+`lead_lag(time_augment(cumulative_sum(segment), T=tau))`. `cumulative_sum` is `np.cumsum`, which
+starts at the segment's **first value**, so the sub-path is `[z₁, z₁+z₂, …]` — τ_s points, τ_s − 1
+increments. A signature is translation-invariant, so the first second sets an origin that the
+signature discards. Nothing is attenuated; the dependence is exactly zero.
+
+| τ_s | m | increments | seconds inert | ‖Δfeature‖, 1st second of every sub-window perturbed by +5 |
+|---|---|---|---|---|
+| 2 | 450 | 1 | 50.0% | 3.3×10⁻¹⁶ (origin-started: 3.8×10²) |
+| **3** | **300** | **2** | **33.3%** | **2.8×10⁻¹⁶** (origin-started: 4.0×10²) |
+| 5 | 180 | 4 | 20.0% | 3.6×10⁻¹⁵ (origin-started: 4.5×10²) |
+| 15 | 60 | 14 | 6.7% | 2.8×10⁻¹⁴ (origin-started: 1.4×10³) |
+| 60 | 15 | 59 | 1.7% | 8.0×10⁻¹³ (origin-started: 8.5×10³) |
+
+**The temporal reach, measured.** A sub-path with *k* increments carries lags 1…*k*−1. MA
+processes with autocorrelation at exactly one lag, `z(t) = (ε(t) + θ·ε(t−ℓ))/√(1+θ²)` (θ = 0.30,
+N = 30, T = 900, 400 windows per group, B = 2,000, linear-kernel two-sample MMD on the §5.1
+feature at τ_s = 3, L = 5):
+
+| process | current (k = 2) | origin-started (k = 3) |
+|---|---|---|
+| lag-1 only (control) | p = 0.0005 | p = 0.0005 |
+| **lag-2 only** | **p = 0.7901** | **p = 0.0005** |
+| lag-3 only | p = 0.7421 | p = 0.6842 |
+
+Both constructions detect lag 1, so this is not a general power deficit — the gap is specific to
+the lag-2 reach the τ_s\* = 3 rationale claims. p = 0.0005 is the B = 2,000 floor.
+
+The lag-3 row is a second finding: **§7.8-A5's disclosed blind band is off by one under both
+constructions.** It states blindness "at lags in (τ_s, T]", which at τ_s = 3 asserts lag 3 is
+covered; neither construction sees it. The true band is [τ_s − 1, T] as implemented and
+[τ_s, T] origin-started.
+
+**Set-level Test-A power at the anchor.** Through the production event-set calibration machinery
+(`_ReplicateSpec` / `_run_replicate_level`) at the geometry the route-(c) amendment used —
+N = 30, T = 900, M = 450 events, 10:1 baselines, τ_s = 3, L = 5, B = 2,000, n = 50 replicates per
+cell — with the construction swapped by patching the single function the runner calls, so the two
+arms run on **identical draws**:
+
+| ρ | construction | c = 0.25 | c = 0.5 | c = 1.0 |
+|---|---|---|---|---|
+| ρ_w | current (k = 2) | 0.520 | 0.920 | 0.900 |
+| ρ_w | origin-started (k = 3) | 0.720 | 0.920 | 0.900 |
+| 0 (Type I) | current (k = 2) | 0.020 | 0.040 | 0.080 |
+| 0 (Type I) | origin-started (k = 3) | 0.060 | 0.040 | 0.040 |
+
+**Caveats.** One geometry and one injection (generator (ii) at ρ_w); B = 2,000, not the
+pre-registered 10,000; the MA generators are synthetic constructs built for this question and are
+not §6.8 roster members; θ = 0.30 is a large autocorrelation chosen to make the lag battery
+decisive rather than to be GCP-realistic, so the lag rows establish *reach*, not *sensitivity at
+GCP scale*. What the invariance table establishes is exact and geometry-independent: it is an
+algebraic property of the construction, not a statistical estimate.

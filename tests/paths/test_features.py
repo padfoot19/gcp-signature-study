@@ -22,7 +22,10 @@ def _explicit(net: np.ndarray, tau: int, depth: int, m: int) -> np.ndarray:
             [
                 truncated_signature(
                     lead_lag(
-                        time_augment(cumulative_sum(net[j * tau : (j + 1) * tau]), T=float(tau))
+                        time_augment(
+                            np.concatenate(([0.0], cumulative_sum(net[j * tau : (j + 1) * tau]))),
+                            T=float(tau),
+                        )
                     ),
                     depth,
                 )
@@ -67,3 +70,37 @@ class TestSubpathExpectedSignature:
         sub = subpath_expected_signature(net, tau=3, depth=5)
         whole = truncated_signature(lead_lag(time_augment(cumulative_sum(net), T=60.0)), 5)
         assert sub.shape == whole.shape == (1364,)
+
+
+class TestEverySecondEntersTheFeature:
+    """The property the 2026-08-19 origin-restart amendment restored.
+
+    A signature is translation-invariant, so a sub-path whose cumulative sum starts at the
+    segment's *first value* depends only on the segment's later increments — the sub-window's
+    first second sets an origin and is then discarded, exactly and at every level. At the
+    headline τ_s\\* = 3 that silently removed a third of every window and left two increments
+    where §5.1's rationale ("three increments … both lag-1 and lag-2 dependence") claims three.
+    Measured before the fix: perturbing every sub-window's first second moved the 1364-dim
+    feature by 2.8e-16, and lag-2-only dependence went undetected at p = 0.79 (p = 0.0005
+    after). See ``docs/amendments.md`` 2026-08-19 and ``docs/phase6_diagnostics.md``.
+    """
+
+    @pytest.mark.parametrize("tau", [2, 3, 5, 15])
+    def test_first_second_of_every_sub_window_moves_the_feature(self, tau: int) -> None:
+        net = _RNG.standard_normal(900)
+        base = subpath_expected_signature(net, tau=tau, depth=4)
+        perturbed = net.copy()
+        perturbed[0::tau] += 5.0
+        moved = subpath_expected_signature(perturbed, tau=tau, depth=4)
+        assert np.abs(base - moved).max() > 1.0, (
+            f"tau={tau}: the feature is invariant to each sub-window's first second — "
+            "the cumulative sum is starting at the segment's first value again"
+        )
+
+    def test_sub_path_carries_tau_increments(self) -> None:
+        """Three increments at τ_s\\* = 3, which is what the §5.1 rationale asserts."""
+        segment = np.array([7.0, 2.0, -3.0])
+        path = time_augment(np.concatenate(([0.0], cumulative_sum(segment))), T=3.0)
+        increments = np.diff(path, axis=0)
+        assert increments.shape[0] == 3
+        np.testing.assert_allclose(increments[:, 1], segment, rtol=1e-12)
