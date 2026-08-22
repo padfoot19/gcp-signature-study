@@ -373,3 +373,192 @@ catches this without a run.
 2026-06-25 (the characterisation correction); `docs/pre_registration.md` §6.7,
 §7.4 (Outcome 8); `docs/gcp3_exploratory_design_notes.md` §15 (the M_b object,
 shared `structure/matrix.py::correlation_matrix`).
+
+---
+
+## 2026-08-19 — Is the route-(c) construction a better Phase-5 primary than M_b? Measured: no, at every locus
+
+**Question.** The 2026-06-24 retirement of the per-egg whole-window signature Gram and the
+2026-07-11 route-(c) amendment look like the same defect twice — a whole-window signature that
+wastes within-window replication. If route (c) rescued Tests A/B by partitioning the window into
+m = T/τ_s sub-paths, should the Phase-5 pairwise matrix be rebuilt the same way, with
+`k_sig⟨S_i, S_j⟩` computed at τ_s = 3 s instead of over the whole window? Answered here from
+algebra and from a 10,600-window synthetic calibration.
+
+**Answer.** No. The proposal is dominated at every locus, and the two readings of it fail
+differently: one is degenerate, the other re-triggers the def-2 gate that retired the raw Gram `K`
+on 2026-06-14. But the *reason* is worth having, because it is not the reason the question assumes.
+
+### Two readings, because "the signature over τ_s = 3 s" is ambiguous
+
+There are m = 300 sub-paths per window, so a per-egg feature must come from all of them:
+
+* **(a) average the features, then take the Gram** — `S̄_i = m⁻¹ Σ_k S(X_i^{(k)})`, then
+  `cos⟨S̄_i, S̄_j⟩`. The strict analogue of route (c), which averages features.
+* **(b) take the Gram on each sub-path, then average the matrices.** The more natural reading of
+  the sentence, and a much better object.
+
+Both were built and measured, alongside the centred variant **R** (the cross-egg *correlation* of
+sub-path signatures) that completes the 2×2.
+
+### The mathematics
+
+*Level 1 is the increment.* For the §5.1 per-egg path (cumsum → time-augment τ(k) = k/T →
+lead-lag), `S⁽¹⁾(P_i) = (a, ΔY_i, a, ΔY_i)` with `a = (T−1)/T ≈ 1` and `Var ΔY_i = T−1 = 899`.
+
+*The retired primary is a sign matrix — derived, not observed.* The `a²` terms are O(1/T), so
+`C⁽¹⁾ = ssᵀ + O(1/T)` with `s_i = sign(ΔY_i)`. A sign outer product has **λ_max = N and PR = 1
+exactly**, for every window and every ρ. That is the recorded pegging, in closed form. The
+off-diagonal mean survives because `E[s_i s_j] = (2/π) arcsin ρ` — first order in ρ, but
+sign-quantised, discarding all magnitude.
+
+*Reading (a) is worse than what it would replace.* With `u_i = W_i/a_τ`,
+`v = Var u = τ³/(T(τ−1)) = 0.015` at (τ_s, T) = (3, 900):
+
+    C̄⁽¹⁾_ij = 1 − (u_i − u_j)²/2 + O(u⁴)   ⇒   C̄⁽¹⁾ = 11ᵀ + O(v),  rank 1 again.
+
+The dominant common mode merely swaps identity — drift-sign `s` → constant `1` — and the
+ρ-dependence drops from **first** order to **second**: `offdiag = 1 − v(1−ρ)·χ²_{N−1}/(N−1)`, so
+`SNR = ρ√((N−1)/2)`. Averaging is a law-of-large-numbers device: `S̄_i → E[S(X^{(τ)})]`, *the same
+limit for every egg*. It drives the per-egg features together, which is exactly what a between-egg
+comparison cannot afford. This does **not** contradict route (c) in Test A: there the object of
+inference *is* a mean, compared *between conditions*, where the common μ cancels inside the MMD.
+Phase 5 compares *between eggs*, where the common μ is the whole numerator of the cosine.
+
+*The degrees-of-freedom law.* Let n_rep be the within-window replicates a construction retains per
+egg. For the off-diagonal mean, `SNR ≈ ρ·N·√(n_rep/2)`. M_b keeps n_rep = T = 900; every sub-path
+second-moment object keeps m = T/τ_s; `C⁽¹⁾` and reading (a) keep **1**, however long the window.
+Relative to M_b the sub-path family therefore sits at `√(m/T) = 1/√τ_s` — independent of L, kernel
+and ρ.
+
+*M_b is the boundary of the proposed family, exactly.* At τ_s = 2 the level-1 sub-path increment is
+`z_i(2k+2)` (the cumsum starts at the block's first value, so the increment is its *last* second),
+the τ coordinates are constant and vanish under centring, and therefore
+
+    R_L1(τ_s = 2)  ≡  M_b computed on the even seconds       [verified: max |Δ| = 2.2×10⁻¹⁶]
+    R_L1(τ_s = τ)  ≡  M_b on (τ−1)-second block sums, m of them   [max |Δ| = 3.3×10⁻¹⁶]
+
+So the proposal is a continuous family in τ_s with **M_b at its τ_s → 1 boundary**, and every
+τ_s > 1 is M_b with replicates discarded. No τ_s can beat it on contemporaneous per-second
+coupling — the regime the GCP hypothesis names (Bancel & Nelson 2008: "inter-RNG correlations on a
+1-second time scale").
+
+### The measurement
+
+N = 24, T = 900, τ_s = 3, L = 5 — the 2026-06-25 geometry, so the numbers are comparable.
+1,500 null + 600 per condition; per-summary SE ≈ 0.048. Harness:
+`scripts/study1_phase5_instrument_comparison.py` (modes `identity` / `pool` / `ladder` / `power` /
+`tau-sweep`), which carries the object definitions, the two new generators and every readout below.
+
+**Closed forms confirmed to ~1–9%:**
+
+| quantity | closed form | predicted | measured |
+|---|---|---|---|
+| M_b off-diag SNR / ρ | ρ·N·√(T/2) | 498 | 495 / 493 / 494 (ρ = .02/.05/.10) |
+| R_L1 off-diag SNR / ρ | ρ·N·√(m/2) | 288 | 277 / 280 / 279 |
+| R_L1 / M_b | 1/√τ_s | 0.577 | 0.561 / 0.567 / 0.565 |
+| Gbar_L1 null off-diag | 1 − τ³/(T(τ−1)) | 0.98500 | 0.98551 |
+| Gavg_L1 null off-diag | a_τ²/(a_τ²+τ−1) | 0.18182 | 0.18238 |
+| M_b null off-diag sd | √(2/(T·N(N−1))) | 0.002006 | 0.00203 |
+| C⁽¹⁾ λ_max, PR | N, 1 | 24, 1 | 23.05, 1.08 |
+
+**The τ_s ladder, measured directly** (ρ = 0.05, 800 windows/condition) — and note reading (a) is
+*flat* in τ_s, as n_rep = 1 requires:
+
+| τ_s | m | R_L1 / M_b | √(m/T) | Gbar_L1 / M_b |
+|---|---|---|---|---|
+| 2 | 450 | 0.683 | 0.707 | 0.008 |
+| 3 | 300 | 0.536 | 0.577 | 0.007 |
+| 5 | 180 | 0.441 | 0.447 | 0.008 |
+| 15 | 60 | 0.250 | 0.258 | 0.009 |
+| 60 | 15 | 0.119 | 0.129 | 0.016 |
+
+**Generator (ii), the effect the hypothesis names** — triple separation relative to M_b, at
+ρ = 0.02 / 0.05 / 0.10. Nothing reaches the incumbent; adding levels *costs* (the same dilution the
+φ-grid amendment documented for the aggregate sweep):
+
+| object | rel. M_b | |
+|---|---|---|
+| **M_b** | **1.000 / 1.000 / 1.000** | incumbent |
+| R_L1 | 0.468 / 0.489 / 0.457 | (b), centred |
+| R_L5_std | 0.382 / 0.353 / 0.327 | (b), centred, coordinate-standardised |
+| Gsub_L2 | 0.322 / 0.358 / 0.486 | (b), uncentred |
+| R_L2 | 0.269 / 0.255 / 0.268 | (b), centred |
+| R_L5 | 0.229 / 0.180 / 0.150 | (b), centred |
+| C1_whole | 0.013 / 0.013 / 0.012 | **retired 2026-06-24** |
+| Gbar_L1 | 0.009 / 0.005 / 0.004 | **(a)** |
+| Gbar_L5 | 0.004 / 0.002 / 0.001 | **(a)** |
+
+**Generator (iii) is the disqualifier.** Phase 5 exists to separate relational structure (Outcome 1)
+from individual-variance inflation (Outcome 6), so a primary **must** be blind to (iii). Joint-triple
+power, 30 event vs 300 baseline, B = 999, α = 0.05 (Type-I 0.010–0.075 for every object):
+
+| object | (ii) ρ=0.02 | (ii) ρ=0.05 | **(iii)** | (iv) |
+|---|---|---|---|---|
+| M_b | 1.000 | 1.000 | **0.060** | 1.000 |
+| R_L5_std | 1.000 | 1.000 | **0.045** | 1.000 |
+| R_L1 | 1.000 | 1.000 | **0.070** | 1.000 |
+| R_L5 | 1.000 | 1.000 | 0.710 | 1.000 |
+| R_L2 | 1.000 | 1.000 | **1.000** | 1.000 |
+| Gavg_L1 | 1.000 | 1.000 | **1.000** | 0.100 |
+| Gsub_L2 | 1.000 | 1.000 | **1.000** | 1.000 |
+| **Gbar_L5** | **0.030** | **0.050** | **1.000** | 1.000 |
+
+Two findings here, both new:
+
+1. **Reading (a) has the worst possible profile**: α-level on the relational effect it exists to
+   detect (0.030/0.050/0.085 across the ρ ladder) and **saturated on the non-relational one**. The
+   uncentred sub-path objects likewise fire 330–10,000× harder on (iii) than M_b does, and harder on
+   (iii) than on (ii). That is the **def-2 magnitude-domination failure verbatim** — the gate that
+   retired the raw Gram `K` on 2026-06-14 (+18σ on (iii) vs ≤ +0.6σ on (ii)) — reproduced by the
+   route-(c) form. Mechanism: `E[offdiag Gavg_L1] = a_τ²/(a_τ² + (τ−1)σ²)` depends on the per-egg
+   variance σ², so scaling every egg's variance moves the statistic with no correlation present.
+2. **Centring alone is not sufficient.** `R_L2` is centred and still rejects (iii) at power 1.000,
+   because pooling *raw* signature coordinates across levels weights them by variance and the levels
+   scale as σⁿ — so a variance change re-weights the pool. Only the coordinate-standardised
+   `R_L5_std` is genuinely scale-invariant (0.045). Any signature correlation matrix fielded here
+   must standardise per coordinate, or it re-inherits def-2 in a subtler form.
+
+**Where the proposal does win, and why it still loses.** M_b is contemporaneous by construction, so
+a purely lagged cross-egg coupling is its blind spot. Two new exploratory generators
+(`LaggedInterEggGenerator`, `PureLagInterEggGenerator` — pairwise lag-1 coupling with M_b exactly
+null; not §6.8 roster members). On pure lag-1 at ρ = 0.20, relative to M_b: R_L1 **32×**,
+Gavg_L1 27× — the sub-path objects genuinely see what M_b cannot. But the *targeted* comparator, the
+lag-1 cross-correlation matrix, scores **78×** — 2.4× better again, because it retains all T−1
+replicates where the τ_s-scale signature retains m.
+
+**Generator (iv), purely nonlinear.** D⁽²⁾ (the incumbent's nonlinear arm) 30.3× M_b; best signature
+object R_L2 8.6×. Same cause, same factor.
+
+### Verdict
+
+The route-(c) analogue is beaten in every regime — by M_b where M_b applies, and by the
+corresponding targeted per-second matrix where it does not — always for the same reason: the
+per-second matrix keeps all T within-window replicates, the τ_s-scale signature keeps T/τ_s.
+
+The coherence intuition behind the question is nevertheless right, and is **already satisfied** —
+just organised on a different axis than feature map. The project has two inferential objects, and
+each has one construction used consistently across both studies: *path law* → sub-path expected
+signature (Study-1 Tests A/B + Phase 4, Study-2 sweep); *cross-unit dependence* → per-second
+correlation matrix (Study-1 Phase 5, Study-2 §15, literally the same `correlation_matrix` code).
+Imposing the feature map across that boundary would unify the wrong axis.
+
+**Not a recommendation to change anything.** M_b stays. The one item worth carrying forward is
+`R_L5_std` as a possible *exploratory* arm — one statistic-free object covering contemporaneous
+(0.35× M_b), nonlinear (5.4× M_b) and lagged (1.8–4.9× M_b) coupling without naming the functional in
+advance, which is the project's own anti-analytical-flexibility argument. That is an argument for an
+additional arm, never for replacing a primary, and it is not proposed here.
+
+### What this does *not* establish
+
+* **One geometry.** N = 24, T = 900, τ_s = 3 (plus the τ_s ladder), L = 5. Production N = 65 is
+  not measured, and the spectral summaries are N-amplified.
+* **Above the anchor.** ρ ∈ {0.02, 0.05, 0.10}, well above §6.8.7's ρ_w = 6.85×10⁻⁴ (N = 24; 5.43×10⁻⁴ at N = 30, 2.46×10⁻⁴ at N = 65). The
+  *off-diagonal* ladder is measured ρ-linear (495/493/494) so it transfers; the *triple* separation
+  is superlinear in ρ and its ladder drifts (Gsub_L2 0.32 → 0.49 across the range). Power at the
+  anchor itself is not measured — every object saturates at these ρ.
+* **Resampled power.** The power table draws from one pool, so simulations share windows: it
+  compares objects on common draws, it is not an independent power estimate. B = 999, linear kernel
+  only; Phase 5's joint headline is RBF and pre-registered runs need B = 10,000.
+* **The lagged generators are new and unvalidated beyond their own moment checks**, and are not
+  §6.8 roster members.
