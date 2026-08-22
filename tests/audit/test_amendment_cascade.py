@@ -194,3 +194,35 @@ def test_normalise_survives_notation_drift() -> None:
     assert normalise("\\emph{three} of the five --- Phase 3 tests") == normalise(
         "three of the five Phase 3 tests"
     )
+
+
+@pytest.mark.parametrize("separator", ["'s ", ": ", "**: ", " — ", ", ", "\n"])
+def test_the_wrong_section_is_caught_through_any_separator(separator: str) -> None:
+    """Punctuation between the section reference and the quote must not defeat the check.
+
+    Written to match only whitespace and ``'s``, this check accepted the *same* wrong
+    attribution as :func:`test_catches_a_quote_attributed_to_the_wrong_section` as soon as it
+    was written with a colon or wrapped in Markdown bold — so it passed its own power test
+    while a one-character edit defeated it (found 2026-08-19 while drafting an amendment that
+    happened to use the bold-and-colon form).
+    """
+    failures = check_quoted_text(
+        _entry(f'proposal_v2.tex §8{separator}"This is the reconciliation cell" is superseded.')
+    )
+    assert failures, f"a wrong attribution separated by {separator!r} was not caught"
+    assert "§7.3" in failures[0]
+
+
+@pytest.mark.parametrize("separator", ["'s ", ": ", "**: ", " — "])
+def test_the_right_section_still_passes_through_any_separator(separator: str) -> None:
+    """The near-miss, in every separator shape the widened class admits."""
+    assert not check_quoted_text(
+        _entry(f'proposal_v2.tex §7.3{separator}"This is the reconciliation cell" is superseded.')
+    )
+
+
+def test_a_quote_beyond_a_blank_line_is_not_paired_with_the_section() -> None:
+    """The widening must not let a section reference capture an unrelated later quote."""
+    assert not check_quoted_text(
+        _entry('proposal_v2.tex §8.\n\nSeparately, "This is the reconciliation cell" appears.')
+    )

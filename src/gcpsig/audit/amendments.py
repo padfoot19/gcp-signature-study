@@ -295,10 +295,19 @@ def normalise(text: str) -> str:
     return re.sub(r"[^0-9a-z]+", "", without_commands.lower())
 
 
-#: `proposal_v2.tex §8's "..."` / `proposal_v2.tex §8 "..."` — a section paired with a quote.
+#: `proposal_v2.tex §8's "..."` / `proposal_v2.tex §8 "..."` / `proposal_v2.tex §8**: "..."`
+#: — a section paired with a quote.
+#:
+#: The separator class is deliberately wider than the shape the 2026-07-08 failure happened to
+#: take. Written to match only whitespace and ``'s``, the check accepted the *same* wrong
+#: attribution written with a colon or wrapped in Markdown bold — so it passed its own power
+#: test while a one-character edit defeated it (measured 2026-08-19, while drafting the §5.1
+#: sub-path-origin amendment). The class admits no letters and no `.`, and is bounded to 12
+#: characters, so a section reference cannot reach a quote that is not directly attributed
+#: to it — separated only by punctuation, markup or a line break.
 _QUOTED_CLAIM = re.compile(
     r"proposal_v2\.tex[^.\n]{0,40}?§\s?(?P<section>\d+(?:\.\d+)*)"
-    r"(?:'s)?\s*[\"“](?P<quote>[^\"”]{12,200})[\"”]"
+    r"(?:'s)?[\s:;,*_`\u2014\u2013-]{0,12}[\"“](?P<quote>[^\"”]{12,200})[\"”]"
 )
 
 #: Below this many characters a normalised quote is too generic to localise reliably.
