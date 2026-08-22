@@ -786,7 +786,7 @@ class TestFeasibilityGuardBoundaries:
     """
 
     @staticmethod
-    def _paths(n: int, seed: int) -> list:
+    def _paths(n: int, seed: int) -> list[npt.NDArray[np.float64]]:
         return make_paths_from_generator(
             BinomialNullGenerator(), n_paths=n, n_seconds=60, n_eggs=4, seed=seed
         )

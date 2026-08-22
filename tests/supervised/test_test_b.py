@@ -545,7 +545,7 @@ class TestLevelShareIsComputed:
     """
 
     @staticmethod
-    def _shifted_pair() -> tuple[list, list]:
+    def _shifted_pair() -> tuple[list[npt.NDArray[np.float64]], list[npt.NDArray[np.float64]]]:
         ev = make_paths_from_generator(
             MeanShiftGenerator(delta_sigma=1.5), n_paths=12, n_seconds=60, n_eggs=4, seed=31_000
         )

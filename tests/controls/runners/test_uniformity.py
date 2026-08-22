@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 from gcpsig.controls.runners.uniformity import (
@@ -143,15 +144,18 @@ class TestPhase5Arm:
         array — a Phase-5 verdict computed from half the evidence, recorded as though
         it were whole.
         """
-        streams = {"phase5_joint_p_values": None, "phase5_d2_p_values": None}
-        streams[f"phase5_{present}_p_values"] = self._uniform()  # type: ignore[assignment]
+        streams: dict[str, npt.NDArray[np.float64] | None] = {
+            "phase5_joint_p_values": None,
+            "phase5_d2_p_values": None,
+        }
+        streams[f"phase5_{present}_p_values"] = self._uniform()
         result = _ks_verdict(
             control_id=PSEUDORANDOM_CONTROL_ID,
             p_values=self._uniform(),
             alpha=0.05,
             config_echo={"B": 10_000},
             rule="constructed",
-            **streams,  # type: ignore[arg-type]
+            **streams,
         )
         assert result.criterion["phase5"]["ran"] is False
         assert result.phase5_passed is False

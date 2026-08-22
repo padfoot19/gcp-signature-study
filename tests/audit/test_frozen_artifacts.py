@@ -88,6 +88,8 @@ def _singletons() -> list[tuple[str, str, str]]:
         if not classes:
             continue
         module = path.relative_to(SRC).with_suffix("").as_posix().replace("/", ".")
+        target: ast.expr
+        value: ast.expr | None
         for node in tree.body:
             if isinstance(node, ast.Assign) and len(node.targets) == 1:
                 target, value = node.targets[0], node.value
@@ -125,7 +127,14 @@ def test_the_census_is_not_empty() -> None:
 def test_shared_artifacts_are_immutable(module: str, const: str, cls: str) -> None:
     obj = getattr(importlib.import_module(module), const)
     assert dataclasses.is_dataclass(obj), f"{module}.{const} is not a dataclass instance"
-    assert obj.__dataclass_params__.frozen, (
+    # `__dataclass_params__` is a CPython implementation detail and is absent from
+    # typeshed's DataclassInstance protocol, so this does not type-check even though
+    # is_dataclass() has narrowed obj. Reading the flag is deliberate: the behavioural
+    # alternative (setattr and expect FrozenInstanceError) would MUTATE a module-level
+    # singleton for every later test in the session if the class turned out unfrozen —
+    # which is precisely the failure this test exists to detect.
+    params = obj.__dataclass_params__  # type: ignore[union-attr]
+    assert params.frozen, (
         f"{module}.{const} is a shared module-level singleton, so its class {cls} must be "
         "frozen: one caller assigning to a field would rewrite it for every other caller, "
         "silently and without a traceback"
