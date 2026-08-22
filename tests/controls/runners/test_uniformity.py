@@ -318,16 +318,36 @@ class TestControlIdHash:
 @pytest.mark.slow
 class TestPseudorandomEndToEnd:
     def test_runs_and_passes_on_synthetic_null(self) -> None:
-        # The pseudorandom control is the null case for Test A —
-        # empirical p-values should be uniform and the K-S test
-        # should pass. With n=50 sims we can't quite resolve 0.05
-        # (K-S has weak power at small n), so we accept ks_p_value
-        # > 0.05; we mostly care that the runner is wired up.
+        """The pseudorandom control must actually *pass* on a synthetic null.
+
+        This test previously asserted only ``0.0 <= result.ks_p_value <= 1.0``,
+        which no run can fail, on the stated ground that "pass/fail is
+        statistical not deterministic". That reasoning does not apply here: the
+        seed is fixed, so the verdict is a deterministic function of the inputs.
+        It is only non-deterministic *across* seeds, and this test does not vary
+        the seed.
+
+        The cost of the vacuous assertion was measured, not guessed. The
+        adversarial injection campaign (``docs/test_provenance_audit.md`` §13)
+        broke per-simulation independence — every simulation in a cell drawing
+        the same event paths — and the whole 2,499-test suite passed. Yet at
+        *these very parameters* the control separates the two cases by 562×:
+        clean ``ks_p = 0.0562`` (passes), broken ``ks_p = 0.0001`` (fails). The
+        instrument worked perfectly; nothing read it. That is the failure this
+        audit exists to find, in the control that gates Phases 3-5.
+
+        ``n_simulations`` is raised 50 → 100 because the clean margin at 50 was
+        thin (``ks_p = 0.0562``, a hair above the 0.05 threshold), which is what
+        made asserting the verdict look brittle. At 100 the same seed gives
+        ``ks_p = 0.0875``. Both the boolean verdict and a numeric floor an order
+        of magnitude clear of the broken case are asserted, so a failure message
+        distinguishes "drifted slightly" from "collapsed".
+        """
         result = run_pseudorandom_control(
             c_phi=1.0,
             depth=4,
             T_seconds=60,
-            n_simulations=50,
+            n_simulations=100,
             B=500,
             n_event_paths=20,
             n_baseline_paths=20,
@@ -335,19 +355,30 @@ class TestPseudorandomEndToEnd:
         )
         assert isinstance(result, UniformityResult)
         assert result.control_id == PSEUDORANDOM_CONTROL_ID
-        assert result.n_simulations == 50
-        assert result.p_values.shape == (50,)
-        # K-S verdict is computed; pass/fail is statistical not deterministic.
-        assert 0.0 <= result.ks_p_value <= 1.0
-        # The fraction of p-values below 0.05 should sit near 0.05 (SE ≈ 0.03 at n=50).
+        assert result.n_simulations == 100
+        assert result.p_values.shape == (100,)
+
+        # The named claim: the control passes on a synthetic null.
+        assert result.passed is True, (
+            f"the pseudorandom control failed its own K-S check on a synthetic "
+            f"null (ks_p={result.ks_p_value:.4g}) — a calibration failure, not a "
+            "flaky test: the seed is fixed"
+        )
+        # And with margin. Measured: clean 0.0875 here, 0.0562 at n=50; a broken
+        # per-simulation seeding gives 0.0001. 0.01 sits between the regimes.
+        assert result.ks_p_value > 0.01, (
+            f"ks_p={result.ks_p_value:.4g} is in the range a dependence bug "
+            "produces, not the range an ordinary null does"
+        )
+        # The fraction of p-values below 0.05 should sit near 0.05 (SE ≈ 0.02 at n=100).
         frac = result.criterion["summary"]["fraction_below_0.05"]
         assert frac <= 0.20
-        # The Phase-5 arm ran and recorded both streams.
-        assert result.phase5_joint_p_values.shape == (50,)
-        assert result.phase5_d2_p_values.shape == (50,)
-        assert isinstance(result.phase5_passed, bool)
+        # The Phase-5 arm ran, recorded both streams, and also passed.
+        assert result.phase5_joint_p_values.shape == (100,)
+        assert result.phase5_d2_p_values.shape == (100,)
+        assert result.phase5_passed is True
         assert result.criterion["phase5"]["ran"] is True
-        assert 0.0 <= result.phase5_joint_ks_p_value <= 1.0
+        assert result.phase5_joint_ks_p_value > 0.01
 
 
 @pytest.mark.slow

@@ -1054,3 +1054,168 @@ suite's. It also rests on the published definitions as they are known to the
 reviewer; where a paper's own notation is ambiguous (Alden's φ indexing is the
 live example) the reconciliation is now executable, but the *reading* behind it
 is still a reading.
+
+## 13. Adversarial bug injection (2026-08-21/22)
+
+Mutation testing asks whether a test *can* fail, using mechanical single-token
+edits. This asks whether the suite would catch a bug **a competent person would
+actually write** — a wrong axis, a stale variable, a plausible-but-wrong
+normalisation, a leaked future value, a missing pipeline stage, a scope that
+should have been pooled. Several of those span two lines or two functions, so no
+single-token operator produces them, and a codebase can hold a high kill rate
+while remaining blind to every one.
+
+Two rounds, 26 bugs, each targeting a **reported or pre-committed quantity** and
+each written to survive review: shape-preserving, type-correct, superficially
+reasonable. Every bug carries a `prediction` recorded **before** the runner was
+executed, and each catalogue was committed before its results existed (`a51fabd`,
+`d2e09d6`), so neither could be tuned afterwards to flatter the suite. Each bug
+was applied to a clean tree, run against all 2,499 tests, and restored;
+`scripts/mutation/adversarial_bugs.py` holds the catalogue and the runner.
+
+### 13.1 The baseline run found the first defect, before any bug was injected
+
+Establishing a clean-tree baseline — so that a pre-existing failure could not
+masquerade as a caught bug — returned **red**.
+`tests/audit/test_amendment_cascade.py` had been failing since `2eb5529`, three
+commits earlier, because the three amendments in that commit shipped with no
+*Sections affected* field. Those were this audit's own amendments. The affected
+test suites had been run; `tests/audit/` had not.
+
+One of the three was a substantive cascade, not just a missing field.
+`proposal_v2.tex` stated the out-of-bound rule with **strict** inequalities in
+two places, inheriting exactly the error the amendment had just corrected in the
+pre-registration — GCP's published rule is "deviate by 45 or more", so a trial
+sum of exactly 145 is out of bound and the strict form silently retains it. The
+same sentence also attributed the *retention* to "GCP convention" when GCP
+replaces such trials with nulls and the retention is this project's deliberate
+departure; calling a departure compliance is the worse of the two errors. Fixed
+in `1dc158f` and disclosed inside the amendment rather than quietly repaired.
+
+The gate caught a real undisclosed cascade in an amendment written by the same
+audit that documented the gate's rationale. That is the strongest single piece
+of evidence in this report that the CI gates are load-bearing rather than
+decorative.
+
+### 13.2 Round 1 — 14/14 caught, and therefore uninformative
+
+| class | bug | verdict |
+|---|---|---|
+| semantic substitution | z-score by empirical rather than theoretical moments | caught |
+| off-by-one | time augmentation on `[0,1]` rather than `[0,1)` | caught |
+| formula | network average divided by `n` rather than `√n` | caught |
+| composition | cumulative sum dropped from the path pipeline | caught |
+| indexing | level-0 scalar included in the feature vector | caught |
+| statistical invalidity | permutation within samples rather than pooled | caught |
+| estimator substitution | biased V-statistic for the unbiased MMD² | caught |
+| scope | median heuristic over X only | caught |
+| formula | Stouffer per-second divided by `n` rather than `√n` | caught |
+| selection inversion | bootstrap top-k taking the k lowest | caught |
+| lookahead leakage | current bin included in its own trailing baseline | caught |
+| contract violation | holdout rows scored against the corpus they fit | caught |
+| inclusivity | bin index ceiled rather than floored | caught |
+| stale variable | `linear_gram(Xa, Xa)` in the cross term | caught |
+
+**All 14 predictions were "caught" and all 14 were caught, which makes the round
+close to worthless as evidence.** An experiment whose outcome you predict
+correctly in full has no discriminating power: it confirmed the prior that the
+core numeric paths are defended, and tested nothing. Recorded as a round that
+failed to be an experiment, rather than presented as a 100 % score.
+
+Three catches were informative about *how* the suite defends things, and those
+are the round's real output. Dropping the cumulative sum preserves shape and
+dtype, so only a semantic property test could see it — the catcher was
+`TestNullArchiveSanity::test_signal_archive_drifts_more_than_null`. Breaking the
+permutation pooling was caught by a **power** test rather than a calibration one,
+because the broken null makes every p-value ≈ 1 so nothing ever rejects. And the
+top-k inversion was caught by a test chunk N wrote during this audit.
+
+### 13.3 Round 2 — aimed at the thin areas, 10/12 caught
+
+Round 2 targeted where this report itself says coverage is thin: the heartbeat
+arithmetic chunk L explicitly declined to cover, summary fields §2 recorded as
+mutually indistinguishable, tie-breaks and boundaries documented only in prose,
+and numeric shifts small enough to sit inside a fixture's tolerance. Predictions
+were **8 missed / 4 caught**. The outcome was **2 missed / 10 caught** — seven of
+twelve predictions wrong, six of them in the suite's favour.
+
+That asymmetry is the round's main finding and it is a finding about the
+reviewer, not only the suite: **the areas identified as thin by reading this
+report were, with one exception, not thin.** Reading a report about a suite and
+reading the suite are different activities, and the report is the weaker source.
+Coverage added during Tier 2 accounted for four of the six surprises —
+`test_each_summary_statistic_is_the_one_it_claims_to_be`,
+`TestDifferenceCiLevel`, `test_last_row_wins_matches_dict_update` and
+`test_percentile_rank_ties_and_nan` all caught bugs predicted to slip.
+
+Two catches deserve a caveat rather than credit. The trailing-window off-by-one
+and the dropped MAD scale factor were both caught **only** by
+`test_l2_matches_the_frozen_golden_reference`. A golden snapshot detects
+*change*, not *wrongness*: it would have flagged a deliberate improvement
+identically, and it pins the MAD constant only in the sense that the frozen
+numbers moved — not by asserting the MAD-to-σ consistency the constant exists
+for. §4 of this report already names goldens as the weak oracle class; here they
+are doing load-bearing work in `study2/gdelt/families/`.
+
+### 13.4 The one real gap, and why it survived
+
+**`B01` (heartbeat cadence off by one) was missed, as predicted, and is left
+alive.** It shifts when a progress line is logged and changes no result. Chunk L
+declined to close ~30 such survivors on the ground that a progress log is not a
+result; this confirms the gap is exactly where the report says it is, and the
+judgement stands.
+
+**`B11` was missed and should not have been.** The bug gives every simulation in
+a cell the same event draw, destroying the per-simulation independence of the
+§6.8.1 uniformity control — the control that gates Phases 3-5. The full suite
+passed.
+
+The diagnosis is sharper than "no coverage", and it is measured. At the *exact
+parameters the existing test already used*, the control separates the two cases
+by **562×**: clean `ks_p = 0.0562` (passes), broken `ks_p = 0.0001` (fails). The
+instrument worked perfectly. **Nothing read it.** The test asserted
+
+```python
+# K-S verdict is computed; pass/fail is statistical not deterministic.
+assert 0.0 <= result.ks_p_value <= 1.0
+```
+
+— an assertion no run can fail — while being named
+`test_runs_and_passes_on_synthetic_null`. The stated reasoning does not hold:
+the seed is fixed, so the verdict is deterministic; it is non-deterministic only
+*across* seeds, which this test does not vary. What made the vacuous form look
+reasonable was a genuinely thin margin — `ks_p = 0.0562` at `n = 50` sits a hair
+above the 0.05 threshold — so asserting the verdict would have looked brittle.
+
+Closed by raising `n_simulations` 50 → 100, which moves the clean margin to
+`ks_p = 0.0875` on the same seed, and asserting both the boolean verdict and a
+numeric floor of 0.01 — an order of magnitude clear of the broken case in one
+direction and 8.75× clear of the clean case in the other, so a failure message
+distinguishes "drifted" from "collapsed". The Phase-5 arm's verdict was vacuous
+in the same way and is asserted too. Verified in both directions: clean passes,
+`B11` fails.
+
+This is the single most valuable result of the campaign, and it is worth being
+precise about why the earlier phases missed it. Mutation testing could not
+produce this bug — it is a five-line insertion across a seeding derivation, not
+a token flip. The Tier-2 survivor adjudication never reached it because no
+mutant landed there. And §2's oracle audit read the test's assertions without
+asking whether the *named* claim was among them. It took an injected defect
+aimed at a control's independence to expose that the control's own verdict was
+never checked.
+
+### 13.5 What this campaign does not establish
+
+Twenty-six bugs is a sample, and one chosen by the same person who wrote much of
+the recent test coverage — the round-2 prediction record (7 of 12 wrong) is
+direct evidence that this reviewer's model of the suite is unreliable, which
+cuts both ways: the blind spots that remain are, by construction, the ones not
+imagined here. A campaign of this shape cannot find a defect in a quantity
+nobody thought to attack.
+
+The attributions are also weaker than they look. Runs used `-x` under
+`pytest-xdist`, so the recorded "first failure" is whichever worker reported
+first, not the nearest or only catcher — verified on `A12`, where the recorded
+catcher was incidental and three tests including the correct
+`test_scan_holdout_is_fit_only` actually fired. Counts of *how many* tests catch
+each bug are therefore not available from this data.
