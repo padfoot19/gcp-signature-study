@@ -2626,3 +2626,81 @@ the re-run the 2026-08-19 sub-path amendment already schedules, and neither
 `proposal_v2.tex` nor `proposal_study2.tex` quotes a number that this changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+## 2026-08-22 — App A.5 human-impact: the max-vs-95th read-out is pre-committed, and one robustification claim is withdrawn
+
+**What changed.** Two edits to `proposal_study2.tex` App. A.5 (human-impact magnitude).
+A new paragraph, *Reading the primary against the 95th-percentile arm*, fixes in advance
+how the two arms are reported when they disagree. And the fourth recorded caveat, which
+said extraction noise "make[s] the maximum fragile, which the deduplication and the
+95th-percentile arm robustify", is corrected: **the deduplication does no such thing.**
+
+**Why the deduplication claim is wrong.** Removing repeated identical claims cannot change
+a maximum — the largest value is still present after the duplicates go. Verified against
+the shipped reducer rather than argued: `kill_dedup_max` returns the identical toll on a
+claim list containing 1,000 copies of one hyperbolic value and on the already-distinct set.
+The dedup is not useless — it is load-bearing for the summed arm and shapes the percentile
+arm, exactly as this appendix says elsewhere ("a thousand articles each reporting 'ten
+thousand dead' is not a hundred million") — but crediting it with robustifying the *max*
+put a safeguard in the reader's mind that was never there.
+
+**Why the read-out needed pre-committing.** The appendix commits to reporting the arm
+beside the primary but never says how a divergence is read, and the only operational
+guidance anywhere was a sentence in two docstrings — "a large max-vs-95th gap flags an
+outlier-driven bin" — which has now been removed as inoperable and never appeared in this
+binding document. Measured over the whole frozen span (379,667 KILL-bearing bins, using the
+family's own `kill_dedup_max` / `kill_dedup_percentile` rather than a paraphrase):
+
+| quantity | value |
+|---|---|
+| median primary − 95th arm | **8.29 log(1+·) units** (≈ 4,000×) |
+| p90 gap | 13.81 (≈ 10⁶×) |
+| bins with gap > 1 log unit | **97.31 %** |
+| Spearman ρ between the arms' per-bin salience | **+0.370** |
+| bins where the arms agree exactly | 768 of 379,667 |
+| bins with a single distinct KILL claim | **0** |
+
+A flag that fires on 97 % of bins partitions nothing, and the last row rules out the
+innocent explanation — the divergence is not an artefact of thin bins, since every bin
+carries at least two distinct KILL claims (median 122). What the numbers do support is a
+corpus-level statement, which is what the new paragraph commits to.
+
+**The rule.** Both arms reported for every window; the divergence reported as two scalars
+(median gap, rank correlation) and never as a per-bin filter; the maximum stays the
+designated primary; and where the two arms fall on opposite sides of the pre-registered
+decision threshold, the family's contribution is reported as *unresolved between arms* —
+not resolved toward either, not dropped, not re-thresholded. It introduces no new constant:
+the disagreement test is tied to the already-frozen decision threshold rather than to a
+fresh cutoff, because a new cutoff would itself be latitude.
+
+**What was NOT changed, and why.** The primary. §11 and this appendix fix the maximum, and
+it stays — on the merits, not the rules. Nothing measured distinguishes the arms' validity;
+swapping to the 95th percentile would trade one unvalidated choice for another and spend a
+pre-committed definition to buy nothing. One hypothesis that would have argued for a swap
+was tested and **rejected**: a maximum over *n* draws grows with *n*, so the primary could
+have been a covert volume proxy — precisely what this family is defined to be decoupled
+from. Against `sal_attn_volume` the primary scores Spearman **+0.197** and the arm **+0.170**
+— indistinguishable, where a volume-driven max would have to score far higher — and both are
+smaller in magnitude than `sal_attn_breadth` at **−0.281**, a column that is attention by
+definition. The trailing-90-day robust-*z* detrend removes the volume scaling.
+
+**Why it is safe pre-lock.** It strictly *reduces* latitude: without it, an analyst who sees
+the primary significant and the arm null (or the reverse) chooses after the fact. Bucket C
+has never run — the GCP RNG archive is still down — so no result has been seen, which is the
+line `study2_unblinding_discipline.md` draws ("post-lock changes are documented *before* the
+real run, never after seeing a result… the line is whether a result had been seen"). The
+measurement behind it is RNG-blind throughout: it reads only GDELT-derived L1 and
+`l2.parquet`.
+
+**What this does not establish.** Whether *either* arm tracks real events. There is no
+ground truth in this data and nothing here supplies one; the arms are shown to disagree, not
+ranked. The measurement is recorded in `study2_families_diagnostics.md` (2026-08-08), which
+states the same limit.
+
+**Sections affected:** `proposal_study2.tex` App. A.5 (human-impact magnitude) — both edits
+land there and the PDF is rebuilt in the same commit. No cascade to `proposal_v2.tex`: that
+is Study 1, which has no salience families. `docs/pre_registration.md` is Study-1-only and
+is likewise untouched. No `configs/registered.yaml` parameter changes — the rule adds no
+constant, and the decision threshold it defers to is already frozen.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
