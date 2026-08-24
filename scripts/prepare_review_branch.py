@@ -406,7 +406,13 @@ def main() -> int:
     # pyproject carries the ruff/mypy rulesets. Without it the branch lints CURRENT source
     # under the BASE's config and invents failures: the first run of this script reported 8
     # RUF002 errors for `x` and `sigma` in docstrings, ignored on main since 2026-05.
-    config = [c for c in ("pyproject.toml", ".ruff.toml", "setup.cfg") if Path(c).exists()]
+    #
+    # `stubs/` is the same failure one level down, and the type-check closure below cannot
+    # see it: that resolver only restores `gcpsig.*` modules, so a missing STUB package is
+    # invisible to it. pyproject sets `mypy_path = "stubs"`, so without the directory every
+    # pyarrow call in the surface becomes `no-untyped-call` — 11 errors on the paths branch
+    # (2026-08-24), none of which exist on main.
+    config = [c for c in ("pyproject.toml", ".ruff.toml", "setup.cfg", "stubs") if Path(c).exists()]
     git("checkout", args.source, "--", *args.path, *config)
 
     for drop in args.exclude:
