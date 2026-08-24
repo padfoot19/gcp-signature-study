@@ -42,6 +42,7 @@ import numpy as np
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners.power_sweep import Injection, _generate_window_trial_sums
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
 from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_b import run_test_b_on_features
@@ -50,6 +51,20 @@ DEPTH = 5
 T_SECONDS = 900
 N_EGGS = 30
 C_VALUES = (0.5, 1.0)
+
+#: Why this script may run below the pre-registered B floor.
+#:
+#: The quantity it reports is ``level_share``, which ``gcpsig.supervised.test_b`` computes as
+#: ``obs[n] / obs_total`` from the **observed** statistic alone (``test_b.py`` — the permutation
+#: draws feed only the p-values, never the shares). B therefore cannot move any number this
+#: script emits, and spending the floor on it buys nothing: measured at the §9 window geometry,
+#: B = 10,000 costs ~70 s per cell-replicate against ~4.8 s at B = 100, a 15x bill for an
+#: identical answer. The replicate count and the window counts are what buy precision here, and
+#: that is where the compute goes instead.
+SHARES_ARE_PERMUTATION_INDEPENDENT = (
+    "level shares are computed from the observed statistic only (test_b level_share = "
+    "obs[n]/obs_total); B affects the p-values, which this script does not report"
+)
 
 
 @dataclass(frozen=True)
@@ -103,7 +118,15 @@ def _one_sim(args: tuple[_Cell, int]) -> dict[str, list[float]]:
     out: dict[str, list[float]] = {}
     for c in C_VALUES:
         res = run_test_b_on_features(
-            ev, bl, depth=DEPTH, T_seconds=T_SECONDS, c_phi=c, B=cell.b, seed=tb_seed, n_channels=4
+            ev,
+            bl,
+            depth=DEPTH,
+            T_seconds=T_SECONDS,
+            c_phi=c,
+            B=cell.b,
+            seed=tb_seed,
+            n_channels=4,
+            exploratory_reason=(None if cell.b >= B_PREREG else SHARES_ARE_PERMUTATION_INDEPENDENT),
         )
         out[str(c)] = [res.level_share[n] for n in range(1, DEPTH + 1)]
     return out
@@ -128,6 +151,25 @@ def _run_cell(cell: _Cell, workers: int) -> dict[str, Any]:
         stacked = np.asarray([r[str(c)] for r in rows])  # (n_sim, depth)
         result[f"median_shares_c{c}"] = [round(float(x), 3) for x in np.median(stacked, axis=0)]
         result[f"level1_share_c{c}"] = round(float(np.median(stacked[:, 0])), 3)
+        # Dispersion, not just the median. The §7.6 cuts are set against these
+        # profiles, and a median alone cannot say whether a cut has margin: the
+        # 2026-08-24 re-derivation had to reason about a 1.3x directional headroom
+        # with no spread to check it against.
+        q10, q25, q75, q90 = (np.percentile(stacked, q, axis=0) for q in (10, 25, 75, 90))
+        result[f"iqr_shares_c{c}"] = [
+            [round(float(a), 3), round(float(b), 3)] for a, b in zip(q25, q75, strict=True)
+        ]
+        result[f"q10_q90_shares_c{c}"] = [
+            [round(float(a), 3), round(float(b), 3)] for a, b in zip(q10, q90, strict=True)
+        ]
+        # Level-5 is the coordinate the directional cut rides; carry its full spread.
+        # 4 dp, not 3: the directional shares are stable well inside the 3-dp
+        # rounding, and a spread reported as [0.595, 0.595] cannot be told from a
+        # genuinely degenerate one.
+        result[f"level5_min_max_c{c}"] = [
+            round(float(stacked[:, 4].min()), 4),
+            round(float(stacked[:, 4].max()), 4),
+        ]
     return result
 
 
@@ -177,7 +219,8 @@ def main() -> None:
         print(
             f"{r['label']:<26} L1-share c=0.5: {r['level1_share_c0.5']:+.3f}  "
             f"c=1: {r['level1_share_c1.0']:+.3f} | "
-            f"profile c=0.5 {r['median_shares_c0.5']}  c=1 {r['median_shares_c1.0']} "
+            f"profile c=0.5 {r['median_shares_c0.5']}  c=1 {r['median_shares_c1.0']} | "
+            f"L5 c=0.5 IQR {r['iqr_shares_c0.5'][4]} range {r['level5_min_max_c0.5']} "
             f"[{r['wall_seconds']:.0f}s]",
             flush=True,
         )
