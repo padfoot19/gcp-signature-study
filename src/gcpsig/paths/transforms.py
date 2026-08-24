@@ -215,6 +215,61 @@ def lead_lag(path: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
     return out
 
 
+def lift_to_path(
+    z_series: npt.NDArray[np.floating],
+    *,
+    T: float,  # noqa: N803 — symbol matches ``docs/pre_registration.md`` §5.1
+) -> npt.NDArray[np.float64]:
+    r"""Lift a z-increment series to the §5.1 4-channel path (steps 3-5).
+
+    Cumulative sum **restarted at the origin**, time augmentation over ``T``, then the
+    Morrill et al. 2021 lead-lag — the three steps every §5.1 path construction shares.
+
+    Parameters
+    ----------
+    z_series
+        1-D z-increment series of length ``n`` (a window's network series, one egg's
+        series, or one sub-window's slice).
+    T
+        Duration the time coordinate normalises against, in the same units as the
+        sampling cadence. Strictly positive.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(2n + 1, 4)``
+        Columns ``(τ_lead, S_lead, τ_lag, S_lag)``. The cumulative sum contributes
+        ``n + 1`` points — the origin plus one per second — so ``τ`` runs ``0 → n/T``
+        inclusive and all ``n`` increments enter the path.
+
+    Notes
+    -----
+    **Why this is one function and not three call sites.** A signature is
+    translation-invariant, so a path whose cumulative sum starts at ``z₁`` depends only on
+    the later increments: the series' first second sets an origin and is then discarded
+    exactly, at every level. The 2026-08-19 amendment fixed that for the sub-path feature
+    map and recorded that "one implementation changes ... every consumer routes through
+    it". That was **false**: ``Window.network_path``, ``Window.per_egg_paths`` and
+    ``controls.runners.power_sweep._synthetic_network_path`` each carried their own copy of
+    these three steps, and none of them was reached — the amendment landed in one of four
+    places and the divergence went unnoticed for five days (amendment 2026-08-24). Routing
+    every §5.1 lift through one function is what makes the next such split impossible
+    rather than merely unlikely.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.1 steps 3-5.
+    - ``docs/amendments.md`` 2026-08-19 (the origin restart), 2026-08-24 (its true scope).
+    - ``docs/phase2_diagnostics.md`` 2026-08-24 (the measurements: exact invariance at
+      1.9e-8 against a 2.1e6-scale feature, and the 6.9 % ``m = 1`` gap the restart closes
+      to zero).
+    """
+    arr = np.asarray(z_series, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"z_series must be 1-D (n_seconds,); got ndim={arr.ndim}")
+    from_origin = np.concatenate(([0.0], cumulative_sum(arr)))
+    return lead_lag(time_augment(from_origin, T=T))
+
+
 def network_average(
     z_scores: npt.NDArray[np.floating],
     valid_mask: npt.NDArray[np.bool_],

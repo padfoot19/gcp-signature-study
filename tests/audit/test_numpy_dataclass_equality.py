@@ -8,11 +8,18 @@ ambiguous``. ``frozen=True`` compounds it — the generated ``__hash__`` hashes 
 tuple, so ``hash(obj)`` raises ``TypeError: unhashable type: 'numpy.ndarray'``. Anything
 built on either (``in``, ``set``, ``dict`` keys, ``assertEqual``, ``sorted``) fails too.
 
-The fix is ``eq=False``, and this codebase already applied it four times —
-``anomaly/variance_norm.py``, ``anomaly/scan.py`` (twice) and ``anomaly/score.py``, the
-first of which documents why. ``paths/window.py``'s ``Window`` was the sole omission,
-found by external review on 2026-08-04 and latent because nothing had yet compared two
-windows.
+There are two fixes. ``eq=False`` leaves ``object``'s identity comparison in place, and
+this codebase applied it four times — ``anomaly/variance_norm.py``, ``anomaly/scan.py``
+(twice) and ``anomaly/score.py``, the first of which documents why. A hand-written
+``__eq__`` that compares the arrays properly is equally valid, and is what
+``paths/window.py`` and ``acquisition/parse.py`` now use: ``eq=False`` had made ``==``,
+``hash`` and ``in`` fall through to **identity**, so two instances built from byte-identical
+fields compared unequal — a loud error traded for a silently wrong answer (external review
+2026-08-25, finding F7). Which fix is right depends on whether comparing two instances is
+meaningful; what is never right is the generated method.
+
+``Window`` was the sole class missing *either* fix, found by external review on 2026-08-04
+and latent because nothing had yet compared two windows.
 
 **Why this test is roster-driven rather than a case for ``Window``.** Pinning the one
 instance would leave the next array-carrying dataclass free to repeat it, and the defect
@@ -110,24 +117,136 @@ def test_the_walk_finds_the_known_array_dataclasses() -> None:
         )
 
 
+def _is_dataclass_generated(func: Any) -> bool:
+    """Whether ``func`` was synthesised by ``@dataclass`` rather than written by hand.
+
+    ``dataclasses`` builds its methods with ``exec``, so the resulting code object carries
+    ``co_filename == "<string>"``; a hand-written method carries its real source path. This
+    is the discriminator the property actually needs — see the test below for why the
+    cheaper "is ``__eq__`` absent?" check was wrong.
+    """
+    code = getattr(func, "__code__", None)
+    return code is not None and code.co_filename == "<string>"
+
+
 @pytest.mark.parametrize(
     "name,cls", _array_carrying_dataclasses(), ids=[n for n, _ in _array_carrying_dataclasses()]
 )
 def test_array_dataclasses_disable_generated_equality(name: str, cls: type[Any]) -> None:
-    """``eq=False``, so ``__eq__`` is object identity rather than an ambiguous array truth.
+    """No array-carrying dataclass may use the ``@dataclass``-**generated** ``__eq__``.
 
-    Tested as "the class does not define ``__eq__`` in its own namespace", which is exactly
-    what ``eq=False`` produces — the dataclass machinery simply does not inject one, and
-    comparison falls through to ``object``'s identity. That is a more direct statement of
-    the property than reading the decorator text, and it also passes for a class that
-    hand-writes a correct ``__eq__``, which is a legitimate alternative.
+    Two ways to satisfy it: ``eq=False`` (the machinery injects nothing and comparison falls
+    through to ``object``'s identity), or a hand-written ``__eq__`` that compares the arrays
+    properly. Both are legitimate, and this docstring said so from the start — but until
+    2026-08-25 the assertion read ``"__eq__" not in vars(cls)``, which **fails** for the
+    hand-written case it claimed to allow. That is this file's own §2.1 defect: the body
+    asserted something narrower than the name and the docstring promised, and it surfaced
+    when ``Window`` and ``RawDayData`` gained real value equality (review finding F7 —
+    ``eq=False`` had left ``==``, ``hash`` and ``in`` silently using identity, so two windows
+    built from byte-identical fields compared unequal).
+
+    The check is now on *provenance* rather than presence, and the hand-written alternative
+    is no longer taken on trust: :func:`test_hand_written_equality_is_correct` exercises it.
     """
-    assert "__eq__" not in vars(cls), (
+    eq = vars(cls).get("__eq__")
+    assert eq is None or not _is_dataclass_generated(eq), (
         f"{name} carries a NumPy array field but lets @dataclass generate __eq__. "
         f"Comparing two instances raises ValueError on ambiguous array truth, and if the "
         f"class is frozen, hash() raises TypeError. Add eq=False, as "
-        f"anomaly/variance_norm.py does and documents."
+        f"anomaly/variance_norm.py does and documents — or hand-write __eq__ and register a "
+        f"factory in _HANDWRITTEN_EQ_FACTORIES so it is exercised."
     )
+
+
+def _two_equal_windows_and_a_different_one() -> tuple[Any, Any, Any]:
+    from datetime import datetime, timezone
+
+    from gcpsig.paths.window import Window
+
+    sums = np.full((4, 2), 100.0, dtype=np.float32)
+    sums[1, 0] = np.nan  # a null trial is part of a window's identity
+    common: dict[str, Any] = {
+        "t_start": datetime(2020, 1, 1, tzinfo=timezone.utc),
+        "duration_seconds": 4,
+        "egg_ids": (1, 2),
+        "valid_mask": np.ones((4, 2), dtype=bool),
+    }
+    other = sums.copy()
+    other[0, 0] = 99.0
+    return (
+        Window(trial_sums=sums.copy(), **common),
+        Window(trial_sums=sums.copy(), **common),
+        Window(trial_sums=other, **common),
+    )
+
+
+def _two_equal_days_and_a_different_one() -> tuple[Any, Any, Any]:
+    from datetime import date
+
+    from gcpsig.acquisition.parse import RawDayData
+
+    sums = np.full((3, 2), 100.0, dtype=np.float32)
+    sums[1, 0] = np.nan
+    common: dict[str, Any] = {
+        "day": date(2020, 1, 1),
+        "start_unix": 1_577_836_800,
+        "end_unix": 1_577_836_802,
+        "seconds_of_data": 3,
+        "egg_ids": (1, 2),
+        "timestamps": np.arange(1_577_836_800, 1_577_836_803, dtype=np.int64),
+        "day_type": "short",
+        "null_count": 1,
+    }
+    other = sums.copy()
+    other[0, 0] = 99.0
+    return (
+        RawDayData(trial_sums=sums.copy(), **common),
+        RawDayData(trial_sums=sums.copy(), **common),
+        RawDayData(trial_sums=other, **common),
+    )
+
+
+#: A hand-written ``__eq__`` is a legitimate alternative to ``eq=False`` — but only if it
+#: works, and the array fields are exactly where it is easy to get wrong. Each class that
+#: hand-writes one owes a factory returning ``(a, b, c)`` with ``a == b`` and ``a != c``.
+_HANDWRITTEN_EQ_FACTORIES: dict[str, Any] = {
+    "gcpsig.paths.window.Window": _two_equal_windows_and_a_different_one,
+    "gcpsig.acquisition.parse.RawDayData": _two_equal_days_and_a_different_one,
+}
+
+
+def test_every_hand_written_equality_is_registered() -> None:
+    """Guard the guard: a new hand-written ``__eq__`` must not slip past unexercised."""
+    unregistered = [
+        name
+        for name, cls in _array_carrying_dataclasses()
+        if (eq := vars(cls).get("__eq__")) is not None
+        and not _is_dataclass_generated(eq)
+        and name not in _HANDWRITTEN_EQ_FACTORIES
+    ]
+    assert not unregistered, (
+        f"{unregistered} hand-write __eq__ but have no factory in "
+        f"_HANDWRITTEN_EQ_FACTORIES, so nothing checks that it works. Add one."
+    )
+
+
+@pytest.mark.parametrize("name", sorted(_HANDWRITTEN_EQ_FACTORIES))
+def test_hand_written_equality_is_correct(name: str) -> None:
+    """The hand-written path must do what ``eq=False`` avoided *and* be right.
+
+    Three properties, all of which the generated ``__eq__`` fails: comparison returns a
+    plain ``bool`` rather than an array, equal content compares equal (with ``NaN`` in the
+    same cells — a null trial is content, so plain ``array_equal`` would say otherwise), and
+    differing content compares unequal. Hashing is checked where the class is frozen, since
+    that is the other half of what ``frozen=True`` promises.
+    """
+    a, b, c = _HANDWRITTEN_EQ_FACTORIES[name]()
+    assert isinstance(a == b, bool), f"{name}.__eq__ returned a non-bool — an array leaked"
+    assert a == b, f"{name}: byte-identical instances compare unequal"
+    assert a != c, f"{name}: differing content compares equal"
+    assert (a == "not one of these") is False, f"{name}: compares equal to an unrelated type"
+    if dataclasses.is_dataclass(type(a)) and getattr(type(a), "__hash__", None) is not None:
+        assert hash(a) == hash(b), f"{name}: equal instances hash differently"
 
 
 def test_the_failure_mode_is_real_not_theoretical() -> None:

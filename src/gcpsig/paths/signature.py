@@ -93,7 +93,20 @@ def require_prereg_c(c: float, *, context: str) -> None:
         consuming the tuning-set selection; do not call it from exploratory sweeps, which
         are entitled to a wider range.
     """
-    if c not in LOCKED_PHI_C_GRID:
+    # `bool` subclasses `int` and `True == 1.0`, so a plain membership test accepts it —
+    # and `configs/registered.yaml` is read by PyYAML, where an unquoted `phi_c: yes` / `on`
+    # / `true` parses to Python `True`. The gate would then pass, `float(True) ** n == 1.0`
+    # would silently execute the c = 1.0 configuration, and the recorded selection would
+    # read `True`. `np.bool_` is checked separately: it is NOT a subclass of `bool` under
+    # NumPy 2.x, and it too compares equal to 1.0.
+    if isinstance(c, bool | np.bool_):
+        raise ValueError(
+            f"{context}: c = {c!r} is a boolean, not a scaling parameter. It compares equal "
+            "to 1.0 and would silently select that configuration — quote the value in YAML "
+            "if 1.0 was meant."
+        )
+    value = float(c)
+    if value not in LOCKED_PHI_C_GRID:
         raise ValueError(
             f"{context}: c = {c} is outside the pre-registered §9.1 grid "
             f"{list(LOCKED_PHI_C_GRID)}. Exploratory sweeps may use any c; the §9.1 "
@@ -154,6 +167,12 @@ def _level_offsets(d: int, depth: int) -> list[tuple[int, int]]:
     """
     if d < 1:
         raise ValueError(f"channel dimension d must be ≥ 1; got d={d}")
+    # Without this, `depth <= 0` returns an EMPTY list rather than raising, and every caller
+    # that reads `offsets[-1]` to get the feature dimension fails with a bare
+    # `IndexError: list index out of range` instead of a shape-contract error. Reached
+    # through `features.phi_weight(..., depth=0)`.
+    if depth < 1:
+        raise ValueError(f"depth must be ≥ 1; got depth={depth}")
     offsets: list[tuple[int, int]] = []
     cursor = 0
     for n in range(1, depth + 1):

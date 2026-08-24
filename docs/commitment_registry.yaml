@@ -946,6 +946,66 @@ commitments:
       protocol says is set by the §9.2 calibration run. Must land before OSF lock-in and
       before any Phase 3-5 run on the real archive.
 
+  - id: s1-out-of-bound-sensitivity
+    study: 1
+    source: >
+      docs/proposal_v2.tex §8 (fixed robustness set, item 4) and docs/pre_registration.md §5
+      AS AMENDED by docs/amendments.md 2026-08-21 ("§5 out-of-bound trials: the
+      pre-registration was wrong, the code was right")
+    statement: >
+      out-of-bound trials (|sum - 100| >= 45) are RETAINED in the primary analysis and the
+      same analysis is additionally reported with them EXCLUDED — one of five sensitivity
+      analyses that accompany the primary results "whatever they show".
+    status: implemented_unwired
+    symbols:
+      - gcpsig.paths.window.Window.out_of_bound
+      - gcpsig.paths.window.Window.without_out_of_bound
+    exercised_by:
+      - tests/paths/test_window.py
+    wired_into: []
+    note: >
+      NOT previously registered, and until 2026-08-25 NOT RUNNABLE: build_window read three
+      columns and dropped the out_of_bound flag, so no Phase 3-5 window could tell which of
+      its trials were out-of-bound (external review finding F9). The gap was not theoretical
+      — gcpsig.alternatives.timing_archive needed the column for §6.9.4 and built its own
+      window type to carry it, which is what a missing field on the shared one looks like
+      from downstream. The primitive now exists and is tested; UNWIRED because nothing
+      composes the two arms into the §8 report, and no Phase-3 analysis has run (archive
+      gone). Retention remains the pre-registered DEFAULT — the excluded arm is the
+      sensitivity, not the primary, and it is the arm that matches GCP's own handling
+      ("removed and replaced by nulls"), which this project deliberately departs from.
+      Backlog: the other four arms of the §8 fixed set — depth L in {4,5,6}, Test D's window
+      perturbation curve, linear/RBF kernel, and active-egg-count stratification — are
+      likewise unregistered. They are not covered by this entry.
+
+  - id: s1-baseline-matching
+    study: 1
+    source: >
+      docs/pre_registration.md §4.5, AS AMENDED by docs/amendments.md 2026-08-25
+      ("§4.5 gains a fifth matching criterion: window coverage")
+    statement: >
+      each event's N_baseline = 10 baselines are drawn from non-event periods matching on
+      ALL FIVE of time-of-day (±1 h), day-of-week, active-egg count (±2), calendar season
+      (±45 d) and window coverage (±0.10) — with fewer-than-10 flagging a sensitivity
+      stratum and zero matches excluding the event from the headline contrast.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT previously registered at all, in any form — found while adding the coverage
+      criterion on 2026-08-25. §4.5 is the rule that makes every Phase-3 event-vs-baseline
+      contrast interpretable, and it had no entry, so the registry could not report it as
+      missing. The matching layer itself is unbuilt: §4.5 orchestration is deferred while
+      the archive is under repair, exactly as gcpsig.network.phase5 records for its own
+      baseline construction, and the supervised tests take already-matched windows from
+      their caller. Two things must be true when it IS built, and are recorded here because
+      neither is inferable from the tests that exist: the coverage criterion reads
+      gcpsig.paths.window.Window.coverage (a fact, NOT a threshold — no minimum coverage is
+      pre-registered anywhere and inventing one would be new latitude), and the count of
+      events dropping below 10 matches BECAUSE OF criterion 5 specifically is a reported
+      quantity, not a diagnostic to be discovered later.
+
   - id: s1-permutation-count
     study: 1
     source: "CLAUDE.md test specification; docs/pre_registration.md Appendix A"

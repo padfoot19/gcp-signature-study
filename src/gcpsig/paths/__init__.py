@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from gcpsig.paths.transforms import (
         cumulative_sum,
         lead_lag,
+        lift_to_path,
         network_average,
         time_augment,
         z_score,
@@ -79,6 +80,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "build_window": ("window", "build_window"),
     "cumulative_sum": ("transforms", "cumulative_sum"),
     "lead_lag": ("transforms", "lead_lag"),
+    "lift_to_path": ("transforms", "lift_to_path"),
     "network_average": ("transforms", "network_average"),
     "phi_scaled_signature": ("signature", "phi_scaled_signature"),
     "signature_levels": ("signature", "signature_levels"),
@@ -111,6 +113,7 @@ __all__ = [
     "build_window",
     "cumulative_sum",
     "lead_lag",
+    "lift_to_path",
     "network_average",
     "phi_scaled_signature",
     "signature_levels",

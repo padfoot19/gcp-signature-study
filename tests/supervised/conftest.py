@@ -29,10 +29,8 @@ from gcpsig.acquisition._gcp_format import (
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import TrialSumGenerator
 from gcpsig.paths.transforms import (
-    cumulative_sum,
-    lead_lag,
+    lift_to_path,
     network_average,
-    time_augment,
     z_score,
 )
 
@@ -72,8 +70,10 @@ def make_paths_from_generator(
     -------
     list[np.ndarray]
         ``n_paths`` paths, each of shape
-        ``(2 * n_seconds - 1, 4)`` and dtype ``float64`` —
-        the same shape contract as ``Window.network_path``.
+        ``(2 * n_seconds + 1, 4)`` and dtype ``float64`` —
+        the same shape contract as ``Window.network_path`` (the origin
+        restart adds one cumulative-sum point, hence two lead-lag rows;
+        amendment 2026-08-24).
     """
     parent = np.random.SeedSequence(seed)
     children = parent.spawn(n_paths)
@@ -84,9 +84,7 @@ def make_paths_from_generator(
         z = z_score(trial_sums)
         valid = np.ones_like(trial_sums, dtype=bool)
         net = network_average(z, valid)
-        cs = cumulative_sum(net)
-        augmented = time_augment(cs, T=float(n_seconds))
-        paths.append(lead_lag(augmented))
+        paths.append(lift_to_path(net, T=float(n_seconds)))
     return paths
 
 

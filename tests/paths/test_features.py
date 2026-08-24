@@ -8,9 +8,10 @@ import pytest
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
+    phi_weight,
     subpath_expected_signature,
 )
-from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
 
 _RNG = np.random.default_rng(20260711)
@@ -104,3 +105,52 @@ class TestEverySecondEntersTheFeature:
         increments = np.diff(path, axis=0)
         assert increments.shape[0] == 3
         np.testing.assert_allclose(increments[:, 1], segment, rtol=1e-12)
+
+
+class TestFeatureLayerDepthContract:
+    """``phi_weight`` validated through ``_level_offsets``, which had no depth guard (F11).
+
+    ``depth = 0`` produced an empty offset list and then
+    ``IndexError: list index out of range`` from ``offsets[-1][1]`` — a shape-contract
+    violation surfacing as a bare index error — and ``_level_offsets(4, -3)`` silently
+    returned ``[]``. Exercised here through ``phi_weight``, the public entry point, rather
+    than against ``_level_offsets`` directly: a guard is only real at the call site
+    (``docs/testing_instructions.md`` §2.5).
+    """
+
+    @pytest.mark.parametrize("depth", [0, -3])
+    def test_undescribable_depths_raise_a_value_error(self, depth: int) -> None:
+        """The public contract: a ``ValueError``, not an ``IndexError``.
+
+        This does **not** pin ``_level_offsets``' own guard — measured: deleting it leaves
+        this green, because ``_validate_feature_dim`` reaches ``truncated_signature_dim``
+        first and that raises the same type. Two guards, one exception type
+        (``docs/testing_instructions.md`` §2.6). The one below pins the other.
+        """
+        with pytest.raises(ValueError):
+            phi_weight(np.zeros((2, 4)), c=1.0, depth=depth)
+
+    @pytest.mark.parametrize("depth", [0, -3])
+    def test_level_offsets_rejects_the_depth_directly(self, depth: int) -> None:
+        """Deliberately against the primitive — here it *is* a call-site boundary.
+
+        ``_level_offsets`` is imported directly by ``controls.runners.event_set_calibration``,
+        ``controls.runners.era_uniformity`` and ``supervised.test_c``, each of which passes a
+        ``spec.depth`` through **without validating it**. For those three the primitive is
+        the only guard there is, so §2.5's "test the call site" is satisfied by testing it —
+        there is no other layer between them and the empty-offset-list ``IndexError``.
+        """
+        with pytest.raises(ValueError):
+            _level_offsets(4, depth)
+
+    def test_a_small_depth_is_still_allowed(self) -> None:
+        """Deliberately **not** restricted to the pre-registered ``{4, 5, 6}``.
+
+        This function re-weights an already-computed matrix rather than computing a
+        pre-registered object, and Study 2's sweep tests exercise it at ``depth = 1`` to
+        keep a fixture small — the same reasoning ``signature.LOCKED_PHI_C_GRID`` records
+        for not enforcing the c-grid at the primitive. Enforcement lives in
+        ``truncated_signature``, which every real feature passes through.
+        """
+        out = phi_weight(np.ones((2, 4)), c=2.0, depth=1)
+        np.testing.assert_allclose(out, np.full((2, 4), 2.0))

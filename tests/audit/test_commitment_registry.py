@@ -19,6 +19,7 @@ from gcpsig.audit.commitments import (
     BUILT_STATUSES,
     NOTE_REQUIRED_STATUSES,
     VALID_STATUSES,
+    _symbol_resolves,
     check_registry,
     format_report,
     load_registry,
@@ -326,3 +327,43 @@ def test_a_commitment_wired_only_into_the_other_study_is_a_violation(tmp_path: P
     )
     report = check_registry(both)
     assert not any("wired ONLY" in v for v in report.violations), report.violations
+
+
+class TestSymbolResolutionWalksDottedPaths:
+    """A commitment implemented as a *method* must be nameable as one.
+
+    Until 2026-08-25 ``_symbol_resolves`` split on the last dot only, so
+    ``pkg.mod.Class.member`` produced a module path of ``pkg.mod.Class``, which does not
+    import, and the symbol read as missing. The effect was pressure toward naming the
+    enclosing class — coarser than this gate's purpose, since a class resolving says nothing
+    about whether the promised method exists. Found while registering
+    ``s1-out-of-bound-sensitivity``, whose commitment *is* a method.
+    """
+
+    @pytest.mark.parametrize(
+        "dotted",
+        [
+            "gcpsig.paths.window",  # a module
+            "gcpsig.paths.window.Window",  # a class
+            "gcpsig.paths.window.Window.without_out_of_bound",  # a method
+            "gcpsig.paths.window.Window.out_of_bound",  # a dataclass field WITH a default
+            "gcpsig.paths.window.Window.trial_sums",  # a dataclass field WITHOUT one
+        ],
+    )
+    def test_real_symbols_resolve(self, dotted: str) -> None:
+        assert _symbol_resolves(dotted)
+
+    @pytest.mark.parametrize(
+        "dotted",
+        [
+            "gcpsig.paths.window.Window.no_such_method",
+            "gcpsig.paths.window.NoSuchClass",
+            "gcpsig.paths.window.Window.without_out_of_bound.no_such_attr",
+            "gcpsig.no_such_module.thing",
+            "",
+        ],
+    )
+    def test_absent_symbols_do_not_resolve(self, dotted: str) -> None:
+        """The half that matters: a resolver returning ``True`` for everything would make
+        the whole gate vacuous while every test above still passed."""
+        assert not _symbol_resolves(dotted)

@@ -950,3 +950,33 @@ class TestPreRegDefaults:
         assert DEFAULT_C_GRID == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
         assert DEFAULT_MAGNITUDE_GRID == (0.05, 0.1, 0.2, 0.35, 0.5)
         assert DEFAULT_INJECTION == "inter_egg_correlation"
+
+
+class TestSyntheticNetworkPathBitIdentity:
+    """``_synthetic_network_path`` claims bit-identity with ``Window.network_path``.
+
+    Nothing checked it, and the claim went false on 2026-08-19: the origin-restart
+    amendment reached ``paths/features.py`` while this function and both ``Window``
+    constructors kept their own copies of the §5.1 lift (amendment 2026-08-24). All four
+    now route through :func:`gcpsig.paths.transforms.lift_to_path`; this pins that they
+    still do.
+    """
+
+    def test_matches_window_network_path_byte_for_byte(self) -> None:
+        import numpy as np
+
+        from gcpsig.controls.runners.power_sweep import _synthetic_network_path
+        from gcpsig.paths.window import Window
+
+        rng = np.random.default_rng(20260824)
+        trial_sums = (rng.normal(size=(120, 5)) * 7.07 + 100.0).astype(np.float32)
+        window = Window(
+            t_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=120,
+            egg_ids=(1, 2, 3, 4, 5),
+            trial_sums=trial_sums,
+            valid_mask=np.ones_like(trial_sums, dtype=bool),
+        )
+        np.testing.assert_array_equal(
+            _synthetic_network_path(trial_sums, T=120.0), window.network_path()
+        )

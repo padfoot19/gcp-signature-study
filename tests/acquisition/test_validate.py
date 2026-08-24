@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -731,7 +732,11 @@ def test_reproduce_stouffer_z_through_date_filters_late_events(tmp_path: Path) -
     df_all = pd.DataFrame(rows)
     df_all["timestamp"] = pd.to_datetime(df_all["timestamp"], utc=True)
     for year, group in df_all.groupby(df_all["timestamp"].dt.year):
-        _write_synthetic_year_parquet(tmp_path, int(year), group.to_dict("records"))
+        # `to_dict("records")` is typed `list[dict[Hashable, Any]]` — a DataFrame's columns
+        # may be any hashable, and pandas-stubs cannot know ours are strings. The cast
+        # states what the construction three lines up already guarantees.
+        records = cast("list[dict[str, object]]", group.to_dict("records"))
+        _write_synthetic_year_parquet(tmp_path, int(year), records)
 
     pre = _make_event(
         1,

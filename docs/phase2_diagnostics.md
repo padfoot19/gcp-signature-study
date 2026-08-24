@@ -473,3 +473,422 @@ what Study 2 will actually use. Agreement on CPU is necessary, not sufficient, f
 scipy 1.17.1, pyarrow 24.0.0, iisignature 0.24 all unchanged — and `uv sync --extra dev`
 installs none of them. Nothing under `src/` imports pySigLib; the locked protocol is
 untouched.
+
+---
+
+## 2026-08-24 — The origin restart reached one of four implementations of the §5.1 lift
+
+Basis for `docs/amendments.md` 2026-08-24 (second entry). Surfaced by the external code
+review of `src/gcpsig/paths/` (`review/study1-paths-signature`, finding F1), verified
+independently before adoption. Everything below was measured in the pinned environment
+(numpy 2.4.6, iisignature 0.24, Python 3.11).
+
+### What was measured, and why these numbers and not others
+
+The 2026-08-19 entry recorded that the origin restart changed "one implementation" and that
+"every consumer routes through it". Four implementations of §5.1 steps 3–5 existed. The
+question this record answers is therefore two-part: **how much does the un-restarted lift
+discard**, and **is the whole-window echo the `m = 1` case the binding documents call it**.
+
+Geometry: the locked `T = 900` s window, headline depth `L = 5`, `N = 30` eggs — the §5.3
+production geometry, not a reduced fixture, because the quantity of interest scales with
+`1/T` and a short window would overstate it. Null trial sums, `Binomial(200, 0.5)` moments.
+**12 seeds**, reported as median with range, because the relative gap is draw-dependent and a
+single seed would read as a constant.
+
+Perturbation: **second 0 of every egg set to 200**, the maximum attainable trial sum. This is
+deliberately extreme. The claim under test is *exact invariance*, not sensitivity — an
+absurd perturbation that moves the feature by float noise is the evidence, and a realistic
+one would leave the reader unable to distinguish "discarded" from "small".
+
+### Result 1 — the window's first second was discarded exactly
+
+Signature scale for reference: median `max|S| = 2.1×10⁶`.
+
+| construction | ‖Δsig‖ pre-restart | range | ‖Δsig‖ post-restart |
+|---|---|---|---|
+| `Window.network_path` | 1.9×10⁻⁸ | 9×10⁻⁹ – 8×10⁻⁸ | 3.7×10⁸ |
+| `Window.per_egg_paths` (one egg) | 7.2×10⁻⁹ | 3×10⁻⁹ – 2×10⁻⁷ | 3.7×10⁶ |
+
+Sixteen orders of magnitude. This is float noise against a 2.1×10⁶-scale feature, i.e. exact
+invariance — the same signature the 2026-08-19 entry recorded for the sub-path map, and for
+the same reason: a signature is translation-invariant, so a path whose cumulative sum starts
+at `z₁` carries `T − 1` increments and its first second only sets an origin.
+
+### Result 2 — the whole-window echo was not the `m = 1` case
+
+Four documents call it that (`pre_registration.md` §5.1, `proposal_v2.tex` §5.1,
+`paths/features.py`, `supervised/test_d.py`). Measured gap between
+`truncated_signature(network_path())` and `subpath_expected_signature(net, tau=T)`, relative
+to `max|S|`:
+
+**median 6.9 %, range 2.9 – 15.9 %** over the same 12 seeds.
+
+Decomposing it: restoring the origin *alone* closes the gap to **exactly zero**
+(`np.array_equal` on the full 1364-dimensional feature). The τ-endpoint difference — the
+whole-window path's time channel stopping at `(T−1)/T` where the sub-path map reaches 1.0 —
+is **not a second, independent divergence**: it is the arithmetic shadow of the missing
+point. `T + 1` points spanning `T` seconds put the last τ at exactly 1. One defect, one line.
+
+That decomposition is the load-bearing measurement here, and it is why the fix was adopted
+rather than the documents corrected: the code was one point away from the construction four
+binding documents already specify.
+
+### What this does *not* establish
+
+- **It says nothing about the primary construction.** `subpath_expected_signature` is
+  byte-identical before and after the refactor (verified). The §9 gates, the `c = 0.5`
+  selection, ρ\*, the §9.2 threshold and the §7.6 level-share cuts were all measured on it and
+  are untouched; the 2026-08-24 (first entry) re-run stands.
+- **It does not show the un-restarted echo was materially wrong as a *report*.** One second in
+  900 is ~0.11 % of the increments. The 16-orders-of-magnitude gap demonstrates *invariance*,
+  not *materiality*, and reading it as severity would overstate the case. What was materially
+  wrong was the `m = 1` claim, at 6.9 %.
+- **It is measured on null synthetic data only.** No real-archive window entered any number
+  above; the archive has been inaccessible for the repository's life
+  (`docs/freeze_provenance.md` §2).
+- **The 12-seed range is a spread, not a confidence interval.** No distributional claim is
+  made about the 2.9 – 15.9 % gap; it is reported to stop a single seed being read as a
+  constant.
+
+### The defect this record exists to prevent recurring
+
+Not the missed edit — the **duplication that made it possible**: four copies of three lines,
+with no test comparing any two of them, so a green suite could not tell a fixed
+implementation from an unfixed one. All four now route through
+`gcpsig.paths.transforms.lift_to_path`. The guards added are at the **call sites**
+(`TestEverySecondEntersTheWindowPaths` exercises the two `Window` constructors, not
+`lift_to_path`), because a primitive with the property proves nothing about a constructor
+that does not call it — `docs/testing_instructions.md` §2.5, the rule this incident is now
+the second example of. Mutation-checked both ways: restoring `window.py`'s own copy of the
+lift fails 5 tests; removing the origin restart from `lift_to_path` fails 6.
+
+---
+
+## 2026-08-24 (second entry) — a window can be empty of data without being empty of eggs
+
+From the same review of `src/gcpsig/paths/` (findings F2, F3, F4). Three findings, one
+defect: **`egg_ids` is computed from the rows read, before the reindex onto the whole-second
+grid; `valid_mask` is computed after it.** When the two disagree the window reports active
+eggs while holding no measurement, and every guard in the codebase passes it through.
+
+### Why the existing guards do not catch it
+
+Both live consumers already refuse a window with no data, and **both test `egg_ids`**:
+
+| consumer | guard | behaviour |
+|---|---|---|
+| `gcpsig.anomaly.scan` | `if len(window.egg_ids) == 0: return None` | skip, counted in `n_skipped_windows` |
+| Study 2 sweep provider | `if not window.egg_ids: raise ValueError` | refuse — "no silent exclusion" |
+
+The review reported that "nothing downstream ever applies a minimum-coverage threshold".
+That is not quite right, and the correction matters: the guards are not *missing*, they are
+checking a quantity computed on the wrong side of the reindex.
+
+### Measured — a one-microsecond shift defeats both
+
+One-day pseudo-archive, three eggs, `T = 900` s, `t_start` at 12:00:00 versus 12:00:00.000001:
+
+| `t_start` | `egg_ids` | coverage | scan guard fires | provider guard fires | §5.1 feature |
+|---|---|---|---|---|---|
+| aligned | `(1, 2, 3)` | 1.00 | no | no | finite, 1364/1364 non-zero, max 3.553 |
+| **+1 µs** | `(1, 2, 3)` | **0.00** | **no** | **no** | finite, 62/1364 non-zero, max 1 |
+
+The second row is an outage entering the analysis as an observation, carrying the
+deterministic straight-line-in-τ signature that *every* zero-coverage window shares. If
+outages fall unevenly between event and baseline sets, the two-sample MMD separates the
+groups on data availability. Any event timestamp carrying microseconds reaches this —
+`datetime.fromisoformat` on a registry string with fractional seconds, a ns-precision
+`pd.Timestamp`, `datetime.now(timezone.utc)`.
+
+### Measured — the year boundary, second route to the same state
+
+Archive holds 2020 only; a 120 s window from 2020-12-31T23:59:00Z returned **without error**
+at `valid_mask.mean() == 0.50`, seconds 60–119 all NaN, `network_z_series()[60:]` exactly
+0.0 — the path simply flatlines. The docstring promised `FileNotFoundError` "if no
+{YYYY}.parquet file exists for any year the window touches" and the code raised only when
+*every* year was missing. New Year's Eve is a canonical GCP formal-event window.
+
+### The fixes, and the one they nearly introduced
+
+1. **`t_start` must lie on the whole-second grid** — checked in nanoseconds, since
+   `pd.Timestamp` subclasses `datetime` and carries precision `.microsecond` truncates.
+2. **Any missing year is fatal**, not just all of them.
+3. **The invariant is asserted**: active eggs with no valid measurement raises, catching any
+   *other* route to the disagreement rather than assuming the two above are exhaustive.
+
+The strict year check would have introduced an off-by-one: `years` ran to `t_end_utc.year`,
+so a window ending exactly at 2016-01-01T00:00:00Z would have demanded `2016.parquet` for a
+year it never reads — making the last window of the archive unbuildable, a fix worse than the
+defect. The interval is half-open, so the range now ends at `(t_start + duration - 1s).year`.
+
+The distinction the check must preserve, and does: a missing **file** is a gap in the
+archive; missing **rows** inside a year that is present is a genuine outage, and §5.1's
+z = 0 imputation is justified for the second and not the first. Verified both ways.
+
+### What this does *not* establish
+
+- **No coverage threshold is set.** `Window.coverage` was added as a *fact* — a window with
+  1 valid second in 900 still passes every guard here, and choosing a minimum would be a
+  §5.3 pre-registration matter, not an implementation choice. That question is open.
+- **No protocol quantity moves.** These are guards on inputs that previously produced
+  silently-wrong windows; no window that was admissible before is inadmissible now, on any
+  archive whose timestamps sit on the second grid.
+- **Synthetic archives only.** The real archive remains inaccessible
+  (`docs/freeze_provenance.md` §2), so whether it contains off-grid timestamps is untested.
+  The invariant will say so loudly if it does.
+
+### A test-design trap this round walked into
+
+The first version of the `t_start` tests asserted `pytest.raises(ValueError)` against a real
+archive — and **passed with the guard deleted**, because the zero-measurement invariant
+downstream raises `ValueError` too. All 47 tests stayed green under that mutant. Two guards
+that produce the same exception type are not distinguished by a test that asserts the type.
+The fix was to run the `t_start` tests against an **empty archive directory**, where the two
+outcomes differ by type: with the guard, `ValueError` before the archive is consulted;
+without it, `FileNotFoundError` from the year check — plus the mirror test that an *aligned*
+start does reach the year check, so a guard rejecting everything would not pass either. All
+four mutants (`t_start` guard, strict year check, half-open year range, invariant) are now
+killed.
+
+---
+
+## 2026-08-25 — four guards that were documented but not implemented
+
+Review findings F6, F7, F10, F11 from `review/study1-paths-signature`. All four are guards on
+contracts the code already stated; **no protocol quantity moves and no amendment is owed** —
+nothing that was admissible before is inadmissible now, and no computed value changes.
+
+| # | contract | what it did instead |
+|---|---|---|
+| F6 | `Window` arrays are `(duration_seconds, len(egg_ids))` | unenforced: `rows ≠ duration_seconds` silently rescaled the τ channel; `egg_ids` too long raised a bare `IndexError` from a NumPy column index |
+| F7 | `eq=False` "makes `w1 == w2`, `hash(w)`, `w in windows` stop failing" | left `object.__eq__`, so all three used **identity** — a loud error traded for a silently wrong answer |
+| F10 | `require_prereg_c` gates the §9.1 φ-grid | `bool` subclasses `int` and `True == 1.0`, so `require_prereg_c(True)` passed |
+| F11 | `phi_weight` is "row-for-row identical" to `phi_scaled_signature` | `_level_offsets` had no depth guard: `depth = 0` gave `IndexError`, `depth = -3` silently returned `[]` |
+
+**F6.** The dangerous case is not the one that crashes. With fewer rows than
+`duration_seconds`, `network_path` hands `time_augment` a `T` that disagrees with the series
+length, and τ is a **signature coordinate** — measured: 30 rows against
+`duration_seconds = 60` put τ at 0 → 0.483 rather than 0 → 1, moving every level of every
+feature. Hand-built windows (`parquet_dir=None`) are a documented path used by the §9 Phase-5
+calibration, so nothing upstream validates them.
+
+**F7.** Equality is now by content, with `equal_nan=True` — a null trial is part of a
+window's identity, so two windows with `NaN` in the same cells are the same window. `__hash__`
+covers the immutable metadata only: equal windows necessarily agree on it, so the contract
+holds, while hashing the arrays would mean `tobytes()` on ~100 kB per window and `NaN` has no
+single bit pattern, so a content hash could disagree with an `equal_nan=True` `__eq__`. The
+same fix was applied to `acquisition.parse.RawDayData`, which has the identical shape — the
+single change outside `paths/` in this round, made because nothing compares or hashes it, so
+nothing could break.
+
+**F10.** `configs/registered.yaml` is read by PyYAML, where an unquoted `phi_c: yes` / `on` /
+`true` parses to Python `True`. The gate passed, `float(True) ** n == 1.0` executed the
+c = 1.0 configuration, and the recorded selection read `True`. `np.bool_` is rejected
+separately: it is **not** a subclass of `bool` under NumPy 2.x, so an `isinstance(c, bool)`
+check alone would still admit `np.True_`.
+
+**F11, and the correction to the first attempt.** The obvious fix — enforcing the
+pre-registered `{4, 5, 6}` in `phi_weight` — was implemented, then **reverted**: it broke a
+Study-2 sweep test that legitimately exercises `depth = 1` on a small fixture. `phi_weight`
+re-weights an already-computed matrix rather than computing a pre-registered object, so the
+`{4, 5, 6}` restriction belongs where the depth is *chosen* (`truncated_signature`) — the same
+reasoning `LOCKED_PHI_C_GRID` already records for not enforcing the c-grid at the primitive.
+What was genuinely wrong is the shape contract, and that is what is now guarded.
+`truncated_signature_dim` — added earlier so the dimension formula would have "one home", and
+with **zero callers** — now backs `_validate_feature_dim` and `_level_weight_vector`.
+
+### §2.6 caught this round's own tests, twice
+
+Both times the trap was two guards raising the same type:
+
+- The `t_start` tests (2026-08-24) passed with their guard deleted, because the
+  zero-measurement invariant downstream also raised `ValueError`. That incident is what
+  `docs/testing_instructions.md` §2.6 was written from.
+- The F11 test then did it again, hours later: wiring `truncated_signature_dim` into
+  `_validate_feature_dim` put a *second* `ValueError` in front of `_level_offsets`, so
+  deleting the `_level_offsets` guard left the suite green. Split into two tests — one for
+  the public contract through `phi_weight`, one against `_level_offsets` directly, where the
+  primitive genuinely *is* a call-site boundary because `event_set_calibration`,
+  `era_uniformity` and `supervised.test_c` import it and pass `spec.depth` unvalidated.
+
+All five mutants now die: F6 shape (5 tests), F7 `Window` (2), F10 bool (2), F11 depth (2),
+F7 `RawDayData` (1).
+
+### An audit gate was changed, and why that is a correction rather than a weakening
+
+F7 broke `tests/audit/test_numpy_dataclass_equality.py`, which walks every dataclass in the
+package and asserts that array-carrying ones do not use the `@dataclass`-generated `__eq__`.
+Its assertion was `"__eq__" not in vars(cls)` — while its own docstring said the test "also
+passes for a class that hand-writes a correct `__eq__`, which is a legitimate alternative".
+It does not: presence, not provenance, was being tested. That is this codebase's §2.1 pattern
+(the body asserts something narrower than the name and docstring promise) inside the audit
+suite itself.
+
+Changing a gate to admit one's own change is the shape of a bad edit, so the reasoning is
+recorded in full. The gate's *stated purpose* is to keep the **generated** method out,
+because it raises on ambiguous array truth; a correct hand-written one was always allowed by
+that purpose and by the docstring. The assertion now checks provenance —
+`__code__.co_filename == "<string>"`, since `dataclasses` builds its methods with `exec`
+while a hand-written one carries its real source path — and the hand-written alternative is
+no longer taken on trust: each class using one owes a factory returning
+`(a, b, c)` with `a == b` and `a != c`, and a second guard fails if a hand-written `__eq__`
+appears without one. The result is strictly stronger than what it replaced, which asserted
+nothing about whether a hand-written `__eq__` worked.
+
+Verified by mutation both ways: dropping `eq=False` from `anomaly/variance_norm.py` still
+fails the gate (1 failure), and the behavioural checks fail if equality is made unconditional
+or if `NaN` handling is dropped.
+
+---
+
+## 2026-08-25 (second entry) — a pre-registered robustness arm that could not be run, and an assertion that could not fail
+
+Review findings F9 and F15, the last two on the `paths/` surface. **No protocol quantity
+moves and no amendment is owed**: F9 makes an already-pre-registered report *runnable*
+without changing what the primary analysis computes, and F15 is a test correction.
+
+### F9 — the §8 out-of-bound arm had no implementation path
+
+`pre_registration.md` §5 (as amended 2026-08-21) **retains** out-of-bound trials
+(`|sum − 100| ≥ 45`) in the primary analysis, and `proposal_v2.tex` §8 lists "out-of-bound
+trials — the primary analysis with them retained (default) and excluded" among five
+sensitivity analyses that accompany the primary results "whatever they show". `clean.py`
+stores the flag; `validate.py` exposes `exclude_out_of_bound` for the Phase-1 Stouffer-Z
+reproduction (correctly: GCP itself removes them, so reproducing GCP's number requires it).
+
+`build_window` selected three columns and dropped the flag, so **no Phase 3-5 window could
+tell which of its trials were out-of-bound** and the excluded arm could not be run at all.
+The docstring of `_read_window_rows` asserted the flags "are not needed downstream".
+
+The evidence that this was a real gap rather than a theoretical one: `alternatives/
+timing_archive.py` (§6.9.4) needs the column and carries **its own window type** to get it,
+with a comment about "localising the schema dependency" — which is what a missing field on
+the shared object looks like from downstream.
+
+*The fix.* `Window` carries `out_of_bound` (optional, `None` = never read, which `__eq__`
+treats as distinct from *nothing was flagged*), `build_window` populates it, and
+`Window.without_out_of_bound()` returns the excluded arm. Measured on a synthetic archive
+with ten planted flagged trials: primary coverage 1.0000 with the raw 147.0 values retained;
+excluded arm coverage 0.9444 with those cells `NaN` and dropped from `valid_mask`; the
+primary window unmutated; the two network z-series genuinely different. A window without
+flags **raises** rather than returning itself — silently returning `self` would report the
+primary analysis as the sensitivity arm.
+
+*What this does not do.* It does not change the primary analysis: retention remains the
+pre-registered default, and the excluded arm is the sensitivity. Nothing composes the two
+arms into the §8 report yet — registered `implemented_unwired` as
+`s1-out-of-bound-sensitivity`, which was **unregistered entirely** before this, like §4.5.
+The other four arms of the §8 fixed set are also unregistered and are named as backlog in
+that entry rather than quietly covered by it.
+
+### F15 — the Lévy-area "continuity check" was a tautology
+
+`assert abs(expected_var - bm_continuum) / bm_continuum < 1.0 / n_steps + 1e-9` with
+`expected_var = n(n−1)` and `bm_continuum = n²` reduces to `1/n < 1/n + 1e-9` — true at
+n = 2, 10, 300 and 10⁶. Both sides were arithmetic on the local `n_steps`; neither read
+`antisym`, `sample_var`, or anything `truncated_signature` produced. It sat at the end of
+the Brownian-reference test, one of the four validation identities `CLAUDE.md` names, where
+it read as a third check on the measured result.
+
+It now compares the **measured** variance against the continuum value. Its power is stated
+rather than assumed, and measured by mutation on `truncated_signature`: a **1.5× output
+scaling fails it; a 1.05× scaling does not** (variance moves ≈ 9,400, inside the 5σ ≈ 30,000
+band). So it adds the continuum *anchor*, not detection power — the check above it already
+catches everything it catches. It earns its place by stating the Brownian-limit relationship
+the class docstring claims, against a value the test actually computed.
+
+### The commitment gate could not name a method
+
+Registering F9's fix required naming `Window.without_out_of_bound`, and
+`gcpsig.audit.commitments._symbol_resolves` split on the last dot only — so
+`pkg.mod.Class.member` produced a module path of `pkg.mod.Class`, which does not import, and
+the symbol read as missing. The silent effect was pressure toward naming the enclosing
+class, which is coarser than the gate's purpose: a class resolving says nothing about
+whether the promised *method* exists. The resolver now walks the path (longest importable
+prefix, then attribute by attribute) and reads dataclass fields from
+`__dataclass_fields__`, so a field without a default resolves like one with.
+
+Pinned in both directions, because a resolver returning `True` for everything would make the
+entire registry gate vacuous while every positive test still passed. That negative half
+immediately earned itself: it caught a regression in the rewrite — the old code returned
+`False` for the empty string via `rpartition`, while walking the parts reached
+`import_module("")`, which raises `ValueError` rather than `ImportError` and would have
+escaped the handler.
+
+---
+
+## 2026-08-25 (third entry) — the type gate was not checking pandas, and lost its stubs from any other directory
+
+Review finding F5. A tooling finding, recorded with this round because that is where it was
+found. **No protocol quantity moves and no amendment is owed.**
+
+### The hole
+
+`pyproject.toml` listed `"pandas.*"` under `ignore_missing_imports`, and pandas 3.0.3 ships
+no `py.typed` — so the override was live and every pandas symbol was `Any` under `--strict`,
+across the eight modules that import it, including `paths/window.py`, `acquisition/clean.py`
+and `controls/synthetic.py`. `CLAUDE.md` states "`mypy --strict` in CI".
+
+Reproduced: a probe containing `df.pivot_table(..., aggfnc="first")` (misspelled keyword),
+`out.totally_not_a_method()` and `x: int = df.shape` passed with **zero errors**.
+
+### The fix, and what it cost
+
+Adopted `pandas-stubs` (the pandas team's own stub package) plus its stub dependency
+`types-python-dateutil`, both in the `dev` extra alongside the existing `types-requests`, and
+removed the `pandas.*` override. Measured before committing to it:
+
+- **Zero errors in `src/`.** The production code was already correct; nothing needed changing
+  to satisfy the stubs.
+- **The lockfile moved by exactly two lines** — the two stub packages. No runtime version
+  changed, which is the hazard `docs/optimization_ledger.md` and the review-branch script
+  both record (a re-resolve that silently gates the project against different numpy/pyarrow).
+  Stub-only packages have no runtime import, so a reproducer is unaffected.
+- **Five errors in `tests/`**, all resolved: one from `pq.read_table(...).to_pandas()` being
+  `Any` (fixed by typing `to_pandas` in our own pyarrow stub — see below); one from
+  `to_dict("records")` being `list[dict[Hashable, Any]]` (a `cast`, since a DataFrame's
+  columns may be any hashable and the stub cannot know ours are strings); and three
+  `Statement is unreachable`.
+
+Those three were worth chasing rather than silencing. They are a **stub modelling artifact,
+not a test defect**: pandas-stubs types a `.loc` scalar as a union of concrete types that
+omits the null types, so `assert pd.isna(df.loc[i, "col"])` narrows the value to `Never` and
+everything after it reads as dead. Rewritten to `assert df["col"].isna().loc[i]`, which types
+cleanly and was verified to give the identical answer on all four rows of a NaN-bearing
+fixture.
+
+### What it does and does not now catch
+
+Honest scope, measured on the probe:
+
+| planted error | caught |
+|---|---|
+| `x: int = df.shape` | yes |
+| calling a non-existent method | yes |
+| `reindex(indexx=...)`, `groupby(byy=...)` misspellings | yes |
+| `pivot_table(..., aggfnc="first")` | **no** |
+
+`pivot_table`'s stub declares `**kwargs: Any`, so unknown keywords pass there specifically —
+and `build_window` uses `pivot_table`. The hole is much smaller than it was, not closed.
+
+### The pyarrow stub gained one typed method
+
+`pq.read_table` was stubbed as returning `Any`, so `.to_pandas()` was `Any` and a helper
+declared `-> pd.DataFrame` silently returned it — the same class of hole one level down.
+`Table` is now a class with a typed `to_pandas` and an `Any` `__getattr__` fallback, matching
+the package-level stub's stated philosophy. Making it fully concrete was rejected: ~20 call
+sites use `.column`, `.schema`, `.to_pylist` and friends, and turning those from `Any` into
+errors is a different piece of work.
+
+### `mypy_path` was resolved against the working directory
+
+`mypy_path = "stubs"` is relative to the **cwd**, not the config file. Verified: running
+`mypy --config-file /abs/path/pyproject.toml <file>` from `/tmp` lost the pyarrow stubs and
+reported a `no-untyped-call` error that does not exist when the same command runs from the
+repo root. Now `$MYPY_CONFIG_FILE_DIR/stubs`, and verified identical from both directories.
+
+This matters beyond convenience: a reviewer or CI step invoking mypy from elsewhere would see
+phantom errors, which is exactly the wasted-finding class `scripts/prepare_review_branch.py`
+exists to prevent — and that script's own stubs fix, made earlier this round, would not have
+helped a reviewer who ran mypy from outside the branch directory.

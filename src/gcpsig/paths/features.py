@@ -49,8 +49,12 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.paths.signature import _level_offsets, truncated_signature
-from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+from gcpsig.paths.signature import (
+    _level_offsets,
+    truncated_signature,
+    truncated_signature_dim,
+)
+from gcpsig.paths.transforms import lift_to_path
 
 if TYPE_CHECKING:
     from gcpsig.paths.window import Window
@@ -127,9 +131,11 @@ def subpath_expected_signature(
         # Cumulative sum restarted **at the origin**, not at the segment's first value:
         # a signature is translation-invariant, so starting at z_1 would make the
         # sub-path depend only on its tau-1 later increments and discard the
-        # sub-window's first second entirely (amendment 2026-08-19).
-        cumsum = np.concatenate(([0.0], cumulative_sum(segment)))
-        path = lead_lag(time_augment(cumsum, T=float(tau)))
+        # sub-window's first second entirely (amendment 2026-08-19). `lift_to_path` is
+        # the one place that restart lives, shared with `Window.network_path` and
+        # `Window.per_egg_paths` — which is how the 2026-08-19 fix reached only this
+        # call site for five days (amendment 2026-08-24).
+        path = lift_to_path(segment, T=float(tau))
         sig = truncated_signature(path, depth)
         total = sig if total is None else total + sig
     assert total is not None
@@ -176,7 +182,7 @@ def stack_window_features(
 def _level_weight_vector(c: float, *, n_channels: int, depth: int) -> npt.NDArray[np.float64]:
     """Per-coordinate φ weight ``c^n`` (level n) for a flat feature vector."""
     offsets = _level_offsets(n_channels, depth)
-    weights = np.empty(offsets[-1][1], dtype=np.float64)
+    weights = np.empty(truncated_signature_dim(n_channels, depth), dtype=np.float64)
     for level, (start, end) in enumerate(offsets, start=1):
         weights[start:end] = float(c) ** level
     return weights
@@ -188,11 +194,25 @@ def _validate_feature_dim(
     n_channels: int,
     depth: int,
 ) -> npt.NDArray[np.float64]:
-    """Validate a ``(n, D)`` raw feature matrix against ``n_channels``/``depth``."""
+    """Validate a ``(n, D)`` raw feature matrix against ``n_channels``/``depth``.
+
+    ``depth`` is checked for being a *describable* depth (``≥ 1``, in
+    :func:`~gcpsig.paths.signature._level_offsets`) but deliberately **not** against the
+    pre-registered ``{4, 5, 6}``, for the reason :data:`~gcpsig.paths.signature.LOCKED_DEPTHS`
+    gives about ``c``: this function re-weights an already-computed feature matrix rather
+    than computing a pre-registered object, and unit tests legitimately exercise it at
+    ``depth = 1`` to keep a fixture small. Enforcement belongs where the §6.1 depth is
+    *chosen* — :func:`~gcpsig.paths.signature.truncated_signature`, which every real feature
+    passes through.
+
+    What was wrong before: ``depth = 0`` raised ``IndexError: list index out of range`` from
+    an empty offset list rather than a shape-contract error, and ``_level_offsets(4, -3)``
+    silently returned ``[]``.
+    """
     arr = np.asarray(features, dtype=np.float64)
     if arr.ndim != 2:
         raise ValueError(f"feature matrix must be 2-D (n, D); got shape {arr.shape}")
-    expected = _level_offsets(n_channels, depth)[-1][1]
+    expected = truncated_signature_dim(n_channels, depth)
     if arr.shape[1] != expected:
         raise ValueError(
             f"feature dim {arr.shape[1]} does not match n_channels={n_channels}, depth={depth} "
@@ -211,7 +231,10 @@ def phi_weight(
     """Apply φ level-weighting (level n × ``c^n``) to raw stacked features.
 
     Row-for-row identical to
-    :func:`gcpsig.paths.signature.phi_scaled_signature` applied per row.
+    :func:`gcpsig.paths.signature.phi_scaled_signature` applied per row, at every depth
+    where both are defined — that function additionally restricts ``depth`` to the
+    pre-registered ``{4, 5, 6}`` because it *computes* the signature, while this one only
+    re-weights one already computed.
     The shared weighting primitive for the supervised tests' features
     entries; ``c = 1`` returns the input unchanged.
     """

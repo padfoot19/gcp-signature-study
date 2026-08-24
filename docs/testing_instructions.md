@@ -160,6 +160,32 @@ entry point must be driven with input the guard is supposed to **reject**.
 
 ---
 
+### 2.6 Two guards, one exception type: asserting the type pins neither
+
+**The rule.** When a second guard downstream raises the *same* exception type for the same
+input, `pytest.raises(ThatType)` no longer tests the guard you named — it tests that
+*something* refused. Find an input, or a fixture, where the two guards differ by type, and
+assert against that. Then add the mirror case, so a guard that rejects *everything* fails too.
+
+**The incident (2026-08-24, `paths/window.py`).** `build_window` gained a guard rejecting a
+`t_start` off the whole-second grid, and separately an invariant refusing a window that
+reports active eggs while holding no measurement. Both raise `ValueError`. The tests for the
+first guard ran against a populated archive and asserted `pytest.raises(ValueError)` —
+**deleting the guard entirely left all 47 tests in the file green**, because the invariant
+caught the same input two hundred lines later and raised the same class. The tests looked
+like a specification of the guard and were a specification of nothing.
+
+The fix used *ordering* as the discriminator, not wording: run the same calls against an
+**empty archive directory**. With the guard, the request is rejected before the archive is
+consulted (`ValueError`); without it, execution reaches the year check and raises
+`FileNotFoundError`. A second test asserts that an *aligned* `t_start` does reach the year
+check, so a guard that rejected every input would fail as well. Both mutants now die.
+
+Note what this does **not** license: pinning the message with `match=` to tell the two apart.
+That trades one weak test for a brittle one (see the type-vs-message rule in `CLAUDE.md`).
+Reach for a fixture where the *types* differ, and only if none exists consider whether the
+distinction belongs in the type system rather than in prose.
+
 ## 3. Self-consistency is not conformance
 
 Comparing two of our own code paths catches **divergence between them**. It says

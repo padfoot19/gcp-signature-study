@@ -22,6 +22,7 @@ from gcpsig.paths.signature import (
     LOCKED_DEPTHS,
     _level_offsets,
     phi_scaled_signature,
+    require_prereg_c,
     signature_levels,
     truncated_signature,
     word_index,
@@ -521,12 +522,40 @@ class TestBrownianLevyArea:
             f"Discrepancy = {sample_var - expected_var:.0f}."
         )
 
-        # Continuity check: the Brownian-limit value Var(A_BM) = T²/4
-        # gives 22 500 for T = n_steps = 300. We expect A_2 ≈ 2·A_BM so
-        # the antisymmetric variance ≈ 4 · 22 500 = 90 000 ≈ n²:
+        # Continuity check, re-anchored 2026-08-25. The Brownian-limit value is
+        # Var(A_BM) = T²/4 = 22 500 at T = n_steps = 300, and A_2 ≈ 2·A_BM, so the
+        # antisymmetric variance should approach 4 · 22 500 = 90 000 = n².
+        #
+        # This assertion previously read
+        #     assert abs(expected_var - bm_continuum) / bm_continuum < 1.0/n_steps + 1e-9
+        # which is a TAUTOLOGY: expected_var = n(n−1) and bm_continuum = n², so the left
+        # side is exactly 1/n and the test reduces to `1/n < 1/n + 1e-9` — true for every
+        # n_steps, verified at n = 2, 10, 300 and 10⁶. Both sides were pure arithmetic on
+        # the local `n_steps`; neither read `antisym`, `sample_var`, or any value produced
+        # by `truncated_signature`. It sat at the end of the Brownian-reference test —
+        # one of the four validation identities CLAUDE.md names — where it read as a third
+        # check on the measured result (`docs/testing_instructions.md` §2, the
+        # assertion-that-cannot-fail pattern).
+        #
+        # It now compares the MEASURED variance against the continuum value. Be clear about
+        # what that buys: the continuum ANCHOR, not extra power. The tolerance is dominated
+        # by the same sampling error as the check above (5σ ≈ 30 000 against a
+        # deterministic discrete-vs-continuum gap of exactly n = 300), so its detection
+        # power is subsumed by that check. Measured by mutation on `truncated_signature`:
+        # a 1.5× output scaling fails it, a 1.05× scaling does NOT (variance moves 1.1×,
+        # ≈ 9 400, inside the 5σ band). It earns its place by stating the Brownian-limit
+        # relationship this class's docstring claims — against a value the test actually
+        # computed — rather than by catching anything the line above would miss.
         bm_continuum = float(n_steps**2)
-        # Our discrete-formula expected variance is within 1/n of the BM limit.
-        assert abs(expected_var - bm_continuum) / bm_continuum < 1.0 / n_steps + 1e-9
+        # The discrete formula sits exactly n below the continuum: n² − n(n−1) = n.
+        assert bm_continuum - expected_var == float(n_steps)
+        bm_tol = tol + (bm_continuum - expected_var)
+        assert abs(sample_var - bm_continuum) < bm_tol, (
+            f"Lévy-area variance {sample_var:.0f} differs from the Brownian continuum "
+            f"value {bm_continuum:.0f} by more than the sampling tolerance plus the "
+            f"O(1/n) discretisation gap ({bm_tol:.0f}). "
+            f"Discrepancy = {sample_var - bm_continuum:.0f}."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -578,3 +607,34 @@ class TestWordIndex:
             word_index((-1,), d=3, depth=4)
         # ...and the smallest legal channel index still resolves.
         assert word_index((1,), d=2, depth=4) == 0
+
+
+class TestRequirePreregCRejectsBooleans:
+    """``bool`` subclasses ``int`` and ``True == 1.0`` (review finding F10).
+
+    This function is the project's single enforcement point for the amended §9.1 φ-grid —
+    the same grid whose staleness already produced a silent Study-2 failure. A plain
+    membership test accepted ``True``, and ``configs/registered.yaml`` is read by PyYAML,
+    where an unquoted ``phi_c: yes`` / ``on`` / ``true`` parses to Python ``True``. The gate
+    would pass, ``float(True) ** n == 1.0`` would execute the c = 1.0 configuration, and the
+    recorded selection would read ``True``.
+    """
+
+    @pytest.mark.parametrize("value", [True, False, np.True_, np.False_])
+    def test_booleans_are_rejected(self, value: object) -> None:
+        with pytest.raises(ValueError):
+            require_prereg_c(value, context="probe")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("value", [0.5, 1, 1.0, np.float64(0.25), np.int64(3)])
+    def test_genuine_numerics_on_the_grid_are_accepted(self, value: object) -> None:
+        """The mirror: a guard that rejected every non-float would satisfy the case above.
+
+        ``np.bool_`` is checked separately in the implementation because it is **not** a
+        subclass of ``bool`` under NumPy 2.x — so a ``isinstance(c, bool)`` check alone would
+        let ``np.True_`` through while still passing this test.
+        """
+        require_prereg_c(value, context="probe")  # type: ignore[arg-type]
+
+    def test_off_grid_values_are_still_rejected(self) -> None:
+        with pytest.raises(ValueError):
+            require_prereg_c(0.7, context="probe")

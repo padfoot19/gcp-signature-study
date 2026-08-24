@@ -93,6 +93,37 @@ class RawDayData:
     day_type: DayType
     null_count: int
 
+    def __eq__(self, other: object) -> bool:
+        """Compare by content, which ``eq=False`` alone does not do.
+
+        ``eq=False`` avoids the array-truth-value error the generated ``__eq__`` would
+        raise, and leaves ``object.__eq__`` — so ``==``, ``hash`` and ``in`` silently fall
+        back to **identity** and two byte-identical parses of the same file compare unequal.
+        Nothing compares or hashes a ``RawDayData`` today; this closes the trap rather than
+        a live defect, and is the same fix applied to
+        :class:`gcpsig.paths.window.Window` (amendment 2026-08-25, review finding F7).
+
+        ``equal_nan=True``: a null trial is part of a day's content, and ``trial_sums``
+        carries ``NaN`` for every empty CSV field.
+        """
+        if not isinstance(other, RawDayData):
+            return NotImplemented
+        return (
+            self.day == other.day
+            and self.start_unix == other.start_unix
+            and self.end_unix == other.end_unix
+            and self.seconds_of_data == other.seconds_of_data
+            and self.egg_ids == other.egg_ids
+            and self.day_type == other.day_type
+            and self.null_count == other.null_count
+            and np.array_equal(self.timestamps, other.timestamps)
+            and np.array_equal(self.trial_sums, other.trial_sums, equal_nan=True)
+        )
+
+    def __hash__(self) -> int:
+        """Hash the scalar metadata only — see :meth:`Window.__hash__` for why not the arrays."""
+        return hash((self.day, self.start_unix, self.end_unix, self.seconds_of_data, self.egg_ids))
+
     @property
     def n_eggs(self) -> int:
         """Number of eggs reporting on this day."""

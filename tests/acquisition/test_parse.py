@@ -672,3 +672,47 @@ def test_parse_type10_record_missing_its_value_column_is_ignored(tmp_path: Path)
     raw = load_raw_day(path)
     assert raw.egg_ids == (1,)
     assert raw.seconds_of_data == 1
+
+
+class TestRawDayDataIdentity:
+    """``frozen=True, eq=False`` left ``object.__eq__`` in place (review finding F7).
+
+    The same shape as :class:`gcpsig.paths.window.Window`: the generated ``__eq__`` would
+    raise on the array fields' truth value, ``eq=False`` stopped that, and equality silently
+    became identity — so two byte-identical parses of the same file compared unequal and any
+    memo keyed on one would never hit. Nothing compares a ``RawDayData`` today; this closes
+    the trap rather than a live defect.
+    """
+
+    @staticmethod
+    def _day(**over: object) -> RawDayData:
+        sums = np.full((3, 2), 100.0, dtype=np.float32)
+        sums[1, 0] = np.nan
+        base: dict[str, object] = {
+            "day": date(2020, 1, 1),
+            "start_unix": 1_577_836_800,
+            "end_unix": 1_577_836_802,
+            "seconds_of_data": 3,
+            "egg_ids": (1, 2),
+            "timestamps": np.arange(1_577_836_800, 1_577_836_803, dtype=np.int64),
+            "trial_sums": sums,
+            "day_type": "short",
+            "null_count": 1,
+        }
+        base.update(over)
+        return RawDayData(**base)  # type: ignore[arg-type]
+
+    def test_equal_content_compares_equal_and_hashes_together(self) -> None:
+        a, b = self._day(), self._day()
+        assert a == b
+        assert hash(a) == hash(b)
+        assert len({a, b}) == 1
+
+    def test_differing_content_compares_unequal(self) -> None:
+        """Including a difference only in the arrays, which the metadata hash cannot see."""
+        other = np.full((3, 2), 100.0, dtype=np.float32)
+        other[1, 0] = np.nan
+        other[0, 0] = 99.0
+        assert self._day() != self._day(trial_sums=other)
+        assert self._day() != self._day(day_type="full")
+        assert self._day() != "not a day"

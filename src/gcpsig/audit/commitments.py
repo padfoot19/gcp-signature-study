@@ -136,15 +136,42 @@ def load_registry(path: Path | None = None) -> tuple[Commitment, ...]:
 
 
 def _symbol_resolves(dotted: str) -> bool:
-    """Whether ``pkg.mod.NAME`` imports and the attribute exists."""
-    module_path, _, attribute = dotted.rpartition(".")
-    if not module_path:
+    """Whether ``pkg.mod``, ``pkg.mod.NAME`` or ``pkg.mod.Class.member`` exists.
+
+    Walks the dotted path — longest importable module prefix first, then attribute by
+    attribute — rather than splitting on the last dot only. A commitment is very often
+    implemented as a *method*, and until 2026-08-25 this function could not resolve one:
+    ``gcpsig.paths.window.Window.without_out_of_bound`` split into a module path of
+    ``…window.Window``, which does not import. The effect was silent pressure toward naming
+    the enclosing class, which is coarser than the precision this gate exists to provide —
+    a class resolving says nothing about whether the promised *method* is there.
+
+    Dataclass fields are resolved from ``__dataclass_fields__`` as well as by ``hasattr``:
+    a field with a default exists as a class attribute while one without does not, and the
+    registry should not have to know which.
+    """
+    parts = dotted.split(".")
+    # An empty or malformed path is not a symbol. The previous implementation got this from
+    # `rpartition` returning an empty module path; walking the parts does not, and
+    # `import_module("")` raises ValueError rather than ImportError, so it would escape the
+    # handler below instead of reporting a missing symbol.
+    if not dotted or not all(parts):
         return False
-    try:
-        module = importlib.import_module(module_path)
-    except ImportError:
-        return False
-    return hasattr(module, attribute)
+    for split in range(len(parts), 0, -1):
+        try:
+            obj: Any = importlib.import_module(".".join(parts[:split]))
+        except ImportError:
+            continue
+        for attribute in parts[split:]:
+            fields = getattr(obj, "__dataclass_fields__", {})
+            if attribute in fields:
+                obj = fields[attribute]
+                continue
+            if not hasattr(obj, attribute):
+                return False
+            obj = getattr(obj, attribute)
+        return True
+    return False
 
 
 #: Study 2's code lives under this prefix; everything else under ``src/gcpsig/`` is Study 1

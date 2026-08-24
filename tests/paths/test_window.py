@@ -80,8 +80,10 @@ class TestBuildWindowValidation:
             )
 
     def test_missing_year_raises(self, null_archive_dir: Path) -> None:
-        # 2020 archive only → window in 2019 fails.
-        with pytest.raises(FileNotFoundError, match="No parquet"):
+        # 2020 archive only → window in 2019 fails. The `match=` was dropped when the
+        # message changed in 2026-08-24: the type is the contract a caller can branch on,
+        # the wording is not (CLAUDE.md, "An exception's type is behaviour").
+        with pytest.raises(FileNotFoundError):
             build_window(
                 null_archive_dir,
                 datetime(2019, 6, 1, 0, 0, 0, tzinfo=timezone.utc),
@@ -222,7 +224,7 @@ class TestWindowPaths:
             60,
         )
         path = window.network_path()
-        assert path.shape == (2 * 60 - 1, 4)
+        assert path.shape == (2 * 60 + 1, 4)
         assert path.dtype == np.float64
         assert np.isfinite(path).all()
 
@@ -235,7 +237,7 @@ class TestWindowPaths:
         paths = window.per_egg_paths()
         assert set(paths.keys()) == {1, 2, 3}
         for p in paths.values():
-            assert p.shape == (2 * 60 - 1, 4)
+            assert p.shape == (2 * 60 + 1, 4)
             assert p.dtype == np.float64
             assert np.isfinite(p).all()
 
@@ -253,16 +255,21 @@ class TestWindowPaths:
         tau_lag = path[:, 2]
         assert tau_lead.min() == 0.0
         assert tau_lag.min() == 0.0
-        assert tau_lead.max() < 1.0
-        assert tau_lag.max() < 1.0
-        assert tau_lead.max() == pytest.approx(59.0 / 60.0)
-        assert tau_lag.max() == pytest.approx(59.0 / 60.0)
+        # The origin restart (amendment 2026-08-24) gives 61 points over 60 seconds, so
+        # τ runs 0 → 1 *inclusive*: the window's own end, not the second before it. Under
+        # the pre-amendment construction this was 59/60, and that shortfall was the
+        # visible symptom of the discarded first second — one point missing, not a
+        # separate convention. `time_augment`'s own half-open [0, 1) note describes a
+        # series handed n points for T seconds, which is no longer what §5.1 hands it.
+        assert tau_lead.max() == pytest.approx(1.0)
+        assert tau_lag.max() == pytest.approx(1.0)
 
     def test_per_egg_path_endpoints_are_zero_at_start(self, null_archive_dir: Path) -> None:
         # Morrill block layout for input channels (τ, S):
-        # columns are (τ_lead, S_lead, τ_lag, S_lag). At j=0 the lead and lag
-        # both equal x_0 = (τ=0, S(0)=z(0)), so τ_lead and τ_lag are both 0
-        # but S_lead = S_lag = z(0) is generally non-zero.
+        # columns are (τ_lead, S_lead, τ_lag, S_lag). At j=0 lead and lag both equal
+        # x_0 = (τ=0, S(0)). Since the 2026-08-24 origin restart S(0) is the prepended
+        # origin, so all four columns are 0 at j=0 — before it, S(0) = z(0) was the
+        # egg's first second, which the signature then discarded.
         window = build_window(
             null_archive_dir,
             datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
@@ -270,9 +277,10 @@ class TestWindowPaths:
         )
         paths = window.per_egg_paths()
         for p in paths.values():
-            # τ_lead (col 0) and τ_lag (col 2) at the start are both 0.
-            assert p[0, 0] == 0.0
-            assert p[0, 2] == 0.0
+            assert p[0, 0] == 0.0  # τ_lead
+            assert p[0, 1] == 0.0  # S_lead — the origin
+            assert p[0, 2] == 0.0  # τ_lag
+            assert p[0, 3] == 0.0  # S_lag
 
 
 # ---------------------------------------------------------------------------
@@ -502,10 +510,399 @@ class TestNetworkZSeries:
     def test_network_path_built_from_z_series(self, null_archive_dir: Path) -> None:
         import numpy as np
 
-        from gcpsig.paths.transforms import cumulative_sum, lead_lag, time_augment
+        from gcpsig.paths.transforms import lift_to_path
 
         w = build_window(null_archive_dir, datetime(2020, 1, 1, 6, 0, tzinfo=timezone.utc), 60)
         net = w.network_z_series()
         assert net.shape == (60,)
-        rebuilt = lead_lag(time_augment(cumulative_sum(net), T=float(w.duration_seconds)))
+        rebuilt = lift_to_path(net, T=float(w.duration_seconds))
         np.testing.assert_allclose(rebuilt, w.network_path(), rtol=0.0, atol=0.0)
+
+
+# ---------------------------------------------------------------------------
+# The origin restart, on the two constructors the 2026-08-19 amendment missed
+# ---------------------------------------------------------------------------
+
+
+class TestEverySecondEntersTheWindowPaths:
+    """The property the 2026-08-24 amendment extended to ``window.py``.
+
+    ``tests/paths/test_features.py::TestEverySecondEntersTheFeature`` has guarded this for
+    the sub-path feature map since 2026-08-19. Nothing guarded the same property on
+    ``Window.network_path`` or ``Window.per_egg_paths``, which carry their own copy of the
+    §5.1 lift — so the amendment landed in one of four implementations and the divergence
+    survived five days and a full test suite. Measured before the extension (T = 900,
+    L = 5): slamming second 0 to the maximum trial value moved the network-path signature
+    by 8.1e-15 *relative* — exact invariance, not attenuation — against 7.0e+08 after.
+
+    These are the call sites, not the primitive: ``lift_to_path`` having the property
+    proves nothing about a constructor that does not call it.
+    """
+
+    def _sig(self, path: np.ndarray) -> np.ndarray:
+        from gcpsig.paths.signature import truncated_signature
+
+        return truncated_signature(path, 4)
+
+    def test_first_second_moves_the_network_path(self, null_archive_dir: Path) -> None:
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, tzinfo=timezone.utc), 60)
+        base = self._sig(w.network_path())
+        bumped = Window(
+            t_start=w.t_start,
+            duration_seconds=w.duration_seconds,
+            egg_ids=w.egg_ids,
+            trial_sums=np.concatenate([w.trial_sums[:1] + 40.0, w.trial_sums[1:]]),
+            valid_mask=w.valid_mask,
+        )
+        assert np.abs(base - self._sig(bumped.network_path())).max() > 1.0, (
+            "network_path is invariant to the window's first second — the cumulative sum "
+            "is starting at z(0) again instead of at the origin"
+        )
+
+    def test_first_second_moves_every_per_egg_path(self, null_archive_dir: Path) -> None:
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, tzinfo=timezone.utc), 60)
+        bumped = Window(
+            t_start=w.t_start,
+            duration_seconds=w.duration_seconds,
+            egg_ids=w.egg_ids,
+            trial_sums=np.concatenate([w.trial_sums[:1] + 40.0, w.trial_sums[1:]]),
+            valid_mask=w.valid_mask,
+        )
+        before, after = w.per_egg_paths(), bumped.per_egg_paths()
+        for egg_id in w.egg_ids:
+            moved = np.abs(self._sig(before[egg_id]) - self._sig(after[egg_id])).max()
+            assert moved > 1.0, f"egg {egg_id}: its own first second is inert ({moved:.2e})"
+
+    def test_network_path_is_exactly_the_m_equals_one_sub_path_case(
+        self, null_archive_dir: Path
+    ) -> None:
+        """The claim four binding documents make, now byte-identical rather than 7.8 % off.
+
+        ``pre_registration.md`` §5.1 and ``proposal_v2.tex`` §5.1 both call the
+        whole-window signature "the whole-window (m = 1) signature";
+        ``paths/features.py`` says the whole-window construction "is the m = 1 case"; and
+        ``supervised/test_d.py`` labels its own branch ``# Whole-window (m = 1)
+        construction``. Until 2026-08-24 the two differed by 7.8 % at T = 900, L = 5,
+        entirely because ``window.py`` had not received the origin restart.
+        """
+        from gcpsig.paths.features import subpath_expected_signature
+        from gcpsig.paths.signature import truncated_signature
+
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, tzinfo=timezone.utc), 60)
+        whole = truncated_signature(w.network_path(), 4)
+        m_one = subpath_expected_signature(w.network_z_series(), tau=60, depth=4)
+        np.testing.assert_array_equal(whole, m_one)
+
+
+# ---------------------------------------------------------------------------
+# The three routes to a window that is empty of data but not of eggs
+# ---------------------------------------------------------------------------
+
+
+class TestWindowCannotBeSilentlyEmpty:
+    """One defect with three faces, from the 2026-08-24 review of ``paths/``.
+
+    Both live consumers already guard against a window with no data — ``anomaly.scan``
+    skips and counts, Study 2's sweep provider refuses — and **both test ``egg_ids``**.
+    ``egg_ids`` is computed from the rows read, *before* the reindex onto the whole-second
+    grid; ``valid_mask`` comes from after it. When the two disagree the window reports
+    active eggs while holding nothing, and every guard in the codebase passes it through.
+
+    Measured before the fix: shifting ``t_start`` by **one microsecond** turned a
+    coverage-1.00 window into ``egg_ids=(1, 2, 3)`` at coverage 0.00, neither guard fired,
+    and the §5.1 feature came back finite with 62 of 1364 entries non-zero — the
+    deterministic straight-line-in-τ signature that every dead window shares. See
+    ``docs/phase2_diagnostics.md`` 2026-08-24.
+    """
+
+    @pytest.mark.parametrize("microseconds", [1, 1000, 500_000])
+    def test_sub_second_start_is_rejected(self, tmp_path: Path, microseconds: int) -> None:
+        """Deliberately run against an **empty** archive directory.
+
+        Against a real archive this passes whether or not the ``t_start`` guard exists,
+        because the zero-measurement invariant downstream also raises ``ValueError`` —
+        measured: removing the guard left all 47 tests in this file green. An empty
+        directory discriminates on *type* without pinning any message: with the guard the
+        request is rejected before the archive is consulted (``ValueError``); without it,
+        execution reaches the year check and raises ``FileNotFoundError``.
+        """
+        with pytest.raises(ValueError):
+            build_window(
+                tmp_path,
+                datetime(2020, 1, 1, 12, 0, 0, microseconds, tzinfo=timezone.utc),
+                60,
+            )
+
+    def test_sub_second_start_is_rejected_below_microsecond_resolution(
+        self, tmp_path: Path
+    ) -> None:
+        """``pd.Timestamp`` subclasses ``datetime`` and carries nanoseconds ``.microsecond``
+        truncates, so a ns-precision start would slip a ``microsecond``-only check."""
+        import pandas as pd
+
+        with pytest.raises(ValueError):
+            build_window(tmp_path, pd.Timestamp("2020-01-01T12:00:00.000000001Z"), 60)
+
+    def test_a_second_aligned_start_reaches_the_archive(self, tmp_path: Path) -> None:
+        """The other half of the discriminator: an aligned start must get *past* the guard.
+
+        Without this, a guard that rejected every ``t_start`` would satisfy the tests above.
+        Against the same empty directory an aligned start must reach the year check and
+        fail there instead.
+        """
+        with pytest.raises(FileNotFoundError):
+            build_window(tmp_path, datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc), 60)
+
+    def test_second_aligned_start_still_works(self, null_archive_dir: Path) -> None:
+        """The control: the guard must not reject the ordinary case."""
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc), 60)
+        assert w.egg_ids == (1, 2, 3)
+        assert w.coverage == 1.0
+
+    def test_window_straddling_an_absent_year_raises(self, null_archive_dir: Path) -> None:
+        """Half a window of imputed zeros, previously returned in silence.
+
+        The archive holds 2020 only. Before the fix this returned ``valid_mask.mean() ==
+        0.50`` with seconds 60-119 imputed to z = 0 — while the docstring promised
+        ``FileNotFoundError`` for exactly this. New Year's Eve is a canonical GCP formal
+        event, so the boundary is not a corner case here.
+        """
+        with pytest.raises(FileNotFoundError):
+            build_window(
+                null_archive_dir,
+                datetime(2020, 12, 31, 23, 59, 0, tzinfo=timezone.utc),
+                120,
+            )
+
+    def test_window_ending_exactly_at_the_boundary_does_not_raise(
+        self, null_archive_dir: Path
+    ) -> None:
+        """The off-by-one the strict check would otherwise introduce.
+
+        The interval is half-open, so a window ending at 2021-01-01T00:00:00Z never reads
+        2021. Demanding ``2021.parquet`` for it would make the last window of the archive
+        unbuildable — a fix worse than the defect.
+        """
+        w = build_window(
+            null_archive_dir, datetime(2020, 12, 31, 23, 59, 0, tzinfo=timezone.utc), 60
+        )
+        assert w.duration_seconds == 60
+
+    def test_a_present_year_with_no_rows_is_still_an_outage_not_an_error(
+        self, null_archive_dir: Path
+    ) -> None:
+        """The distinction the year check must preserve.
+
+        A missing archive **file** is a gap in the archive; missing **rows** inside a year
+        that is present is a genuine outage, and §5.1's z = 0 imputation is justified for
+        the second and not the first. The emitter writes 2020-01-01 only, so a mid-year
+        window finds the file and no rows.
+        """
+        w = build_window(null_archive_dir, datetime(2020, 6, 15, 12, 0, tzinfo=timezone.utc), 60)
+        assert w.egg_ids == ()
+        assert w.coverage == 0.0
+
+    def test_egg_ids_without_any_measurement_raises(self, null_archive_dir: Path) -> None:
+        """The invariant itself, reached by a route the ``t_start`` guard cannot close.
+
+        Here the *archive's* timestamps are off-grid rather than the request's: every row
+        is shifted 500 ms, so the rows are read (``egg_ids`` is populated) and then all
+        dropped by the reindex. This is the disagreement both live guards are blind to.
+        """
+        parquet_path = null_archive_dir / "2020.parquet"
+        df = pq.read_table(parquet_path).to_pandas()
+        df["timestamp"] = df["timestamp"] + timedelta(milliseconds=500)
+        pq.write_table(
+            pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False), parquet_path
+        )
+        with pytest.raises(ValueError):
+            build_window(null_archive_dir, datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc), 60)
+
+    def test_coverage_reports_the_measured_fraction(self, null_archive_dir: Path) -> None:
+        """``coverage`` is a fact, and must track the mask rather than the egg count."""
+        parquet_path = null_archive_dir / "2020.parquet"
+        df = pq.read_table(parquet_path).to_pandas()
+        t_start = datetime(2020, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+        kill = (
+            (df["timestamp"] >= t_start)
+            & (df["timestamp"] < t_start + timedelta(seconds=30))
+            & (df["egg_id"] == 2)
+        )
+        df.loc[kill, "trial_sum"] = np.nan
+        df.loc[kill, "rotten"] = True
+        pq.write_table(
+            pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False), parquet_path
+        )
+        w = build_window(null_archive_dir, t_start, 60)
+        assert w.egg_ids == (1, 2, 3)
+        # 30 of 180 cells nulled.
+        assert w.coverage == pytest.approx(1.0 - 30.0 / 180.0)
+
+
+class TestWindowContractAndIdentity:
+    """The two guards a hand-built ``Window`` never had (review findings F6, F7)."""
+
+    @staticmethod
+    def _fields(**over: object) -> dict[str, object]:
+        base: dict[str, object] = {
+            "t_start": datetime(2020, 1, 1, tzinfo=timezone.utc),
+            "duration_seconds": 30,
+            "egg_ids": (1, 2),
+            "trial_sums": np.full((30, 2), 100.0, dtype=np.float32),
+            "valid_mask": np.ones((30, 2), dtype=bool),
+        }
+        base.update(over)
+        return base
+
+    def test_the_valid_case_constructs(self) -> None:
+        """Without this, a guard rejecting everything would satisfy the cases below."""
+        assert Window(**self._fields()).duration_seconds == 30  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            pytest.param({"duration_seconds": 60}, id="rows_ne_duration"),
+            pytest.param({"egg_ids": (1, 2, 3)}, id="egg_ids_wider_than_array"),
+            pytest.param({"valid_mask": np.ones((30, 1), dtype=bool)}, id="mask_shape_mismatch"),
+            pytest.param({"trial_sums": np.zeros(30, dtype=np.float32)}, id="trial_sums_1d"),
+            pytest.param({"t_start": datetime(2020, 1, 1)}, id="naive_t_start"),
+        ],
+    )
+    def test_shape_contract_violations_raise(self, override: dict[str, object]) -> None:
+        """``rows != duration_seconds`` is the dangerous one: it does not crash.
+
+        ``network_path`` hands ``time_augment`` a ``T`` that disagrees with the series
+        length, so the τ channel — a signature coordinate — is silently rescaled and every
+        level of the feature moves. Measured before the guard: 30 rows against
+        ``duration_seconds=60`` put τ at 0 → 0.483 rather than 0 → 1.
+        """
+        with pytest.raises(ValueError):
+            Window(**self._fields(**override))  # type: ignore[arg-type]
+
+    def test_equal_content_compares_equal_and_hashes_together(self) -> None:
+        """``eq=False`` left ``object.__eq__``, so all three used identity.
+
+        A NaN is placed deliberately: a null trial is part of a window's identity, so two
+        windows with NaN in the same cells must be equal — plain ``array_equal`` would say
+        otherwise.
+        """
+        arr = np.full((30, 2), 100.0, dtype=np.float32)
+        arr[3, 1] = np.nan
+        a = Window(**self._fields(trial_sums=arr.copy()))  # type: ignore[arg-type]
+        b = Window(**self._fields(trial_sums=arr.copy()))  # type: ignore[arg-type]
+        assert a == b
+        assert hash(a) == hash(b)
+        assert a in [b]
+        assert len({a, b}) == 1
+
+    def test_differing_content_compares_unequal(self) -> None:
+        """The other side: equality must not have become unconditional."""
+        arr = np.full((30, 2), 100.0, dtype=np.float32)
+        other = arr.copy()
+        other[0, 0] = 99.0
+        a = Window(**self._fields(trial_sums=arr))  # type: ignore[arg-type]
+        assert a != Window(**self._fields(trial_sums=other))  # type: ignore[arg-type]
+        assert a != "not a window"
+
+    def test_a_re_sliced_window_equals_its_source(self, null_archive_dir: Path) -> None:
+        """The assertion the old docstring said was "one ``assert`` away", now true.
+
+        ``supervised/test_d.py`` builds perturbed copies via ``with_start_offset``. Under
+        identity semantics this was unconditionally ``False`` — reading as a genuine content
+        mismatch — while its negation passed vacuously and tested nothing.
+        """
+        w = build_window(null_archive_dir, datetime(2020, 1, 1, tzinfo=timezone.utc), 60)
+        assert w.with_start_offset(0) == w
+        assert w.with_start_offset(60) != w
+
+
+class TestOutOfBoundSensitivityArm:
+    """The §8 robustness arm that had no implementation path (review finding F9).
+
+    ``pre_registration.md`` §5 (as amended 2026-08-21) **retains** out-of-bound trials in the
+    primary analysis; ``proposal_v2.tex`` §8 lists "out-of-bound trials — the primary
+    analysis with them retained (default) and excluded" among five sensitivity analyses that
+    accompany the primary results "whatever they show". Until 2026-08-25 ``build_window``
+    read three columns and dropped the flag, so no Phase 3-5 window could tell which of its
+    trials were out-of-bound and the excluded arm could not be run at all. That the gap was
+    real rather than theoretical is shown by ``alternatives/timing_archive.py``, which needed
+    the column and built its own window type to carry it.
+    """
+
+    @staticmethod
+    def _archive_with_flagged_trials(archive_dir: Path) -> datetime:
+        """Plant out-of-bound trials the way the cleaner does: value kept, flag set."""
+        t0 = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        df = pq.read_table(archive_dir / "2020.parquet").to_pandas()
+        sel = (
+            (df["timestamp"] >= t0)
+            & (df["timestamp"] < t0 + timedelta(seconds=10))
+            & (df["egg_id"] == 2)
+        )
+        df.loc[sel, "trial_sum"] = 147.0  # |147 - 100| >= 45
+        df.loc[sel, "out_of_bound"] = True
+        pq.write_table(
+            pa.Table.from_pandas(df, schema=PARQUET_SCHEMA, preserve_index=False),
+            archive_dir / "2020.parquet",
+        )
+        return t0
+
+    def test_the_primary_analysis_retains_them(self, null_archive_dir: Path) -> None:
+        """The pre-registered default. Retention is the protocol, not an oversight."""
+        t0 = self._archive_with_flagged_trials(null_archive_dir)
+        w = build_window(null_archive_dir, t0, 60)
+        col = w.egg_ids.index(2)
+        assert w.out_of_bound is not None
+        assert w.out_of_bound.sum() == 10
+        assert np.allclose(w.trial_sums[:10, col], 147.0)
+        assert w.coverage == 1.0
+
+    def test_the_exclusion_arm_removes_them(self, null_archive_dir: Path) -> None:
+        t0 = self._archive_with_flagged_trials(null_archive_dir)
+        w = build_window(null_archive_dir, t0, 60)
+        col = w.egg_ids.index(2)
+        excluded = w.without_out_of_bound()
+        assert np.isnan(excluded.trial_sums[:10, col]).all()
+        assert not excluded.valid_mask[:10, col].any()
+        assert excluded.coverage == pytest.approx(1.0 - 10.0 / 180.0)
+
+    def test_the_exclusion_arm_does_not_mutate_the_primary(self, null_archive_dir: Path) -> None:
+        """A sensitivity arm that edited its input would corrupt the result it compares to."""
+        t0 = self._archive_with_flagged_trials(null_archive_dir)
+        w = build_window(null_archive_dir, t0, 60)
+        before = w.trial_sums.copy()
+        w.without_out_of_bound()
+        np.testing.assert_array_equal(w.trial_sums, before)
+
+    def test_the_two_arms_actually_differ(self, null_archive_dir: Path) -> None:
+        """Guard the guard: if the z-series matched, the arm would report nothing."""
+        t0 = self._archive_with_flagged_trials(null_archive_dir)
+        w = build_window(null_archive_dir, t0, 60)
+        assert not np.allclose(w.network_z_series(), w.without_out_of_bound().network_z_series())
+
+    def test_a_window_without_flags_refuses_rather_than_returning_itself(self) -> None:
+        """Silently returning ``self`` would report the primary as the sensitivity arm."""
+        w = Window(
+            t_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=2,
+            egg_ids=(1,),
+            trial_sums=np.zeros((2, 1), dtype=np.float32),
+            valid_mask=np.ones((2, 1), dtype=bool),
+        )
+        assert w.out_of_bound is None
+        with pytest.raises(ValueError):
+            w.without_out_of_bound()
+
+    def test_unread_flags_are_not_equal_to_no_flags_set(self) -> None:
+        """``None`` means "never read", which is not the same as "nothing was flagged"."""
+        common: dict[str, object] = {
+            "t_start": datetime(2020, 1, 1, tzinfo=timezone.utc),
+            "duration_seconds": 2,
+            "egg_ids": (1,),
+            "trial_sums": np.zeros((2, 1), dtype=np.float32),
+            "valid_mask": np.ones((2, 1), dtype=bool),
+        }
+        unread = Window(**common)  # type: ignore[arg-type]
+        clean = Window(**common, out_of_bound=np.zeros((2, 1), dtype=bool))  # type: ignore[arg-type]
+        assert unread != clean
+        assert clean == Window(**common, out_of_bound=np.zeros((2, 1), dtype=bool))  # type: ignore[arg-type]

@@ -109,10 +109,8 @@ from gcpsig.controls.synthetic import (
 )
 from gcpsig.network.phase5 import run_phase5
 from gcpsig.paths.transforms import (
-    cumulative_sum,
-    lead_lag,
+    lift_to_path,
     network_average,
-    time_augment,
     z_score,
 )
 from gcpsig.paths.window import Window
@@ -1770,15 +1768,18 @@ def _synthetic_network_path(
     Synthetic data has no NaN, so ``valid_mask`` is all True and the
     network-average normalisation count is ``n_eggs`` everywhere.
     Otherwise the pipeline is bit-identical to ``Window.network_path``
-    (§5.1: z-score → network-average → cumulative-sum →
-    time-augment → lead-lag).
+    (§5.1: z-score → network-average → origin-restarted cumulative-sum →
+    time-augment → lead-lag) — the last three steps being the shared
+    :func:`gcpsig.paths.transforms.lift_to_path`, so the two cannot
+    silently diverge again. They had: this function kept its own copy of
+    the lift and so missed the 2026-08-19 origin restart along with both
+    ``Window`` constructors (amendment 2026-08-24). The bit-identity claim
+    is now pinned by ``tests/controls/runners/test_power_sweep.py``.
     """
     z = z_score(trial_sums)
     mask = np.ones_like(z, dtype=bool)
     net = network_average(z, mask)
-    cumsum = cumulative_sum(net)
-    augmented = time_augment(cumsum, T=T)
-    return lead_lag(augmented)
+    return lift_to_path(net, T=T)
 
 
 # ---------------------------------------------------------------------------

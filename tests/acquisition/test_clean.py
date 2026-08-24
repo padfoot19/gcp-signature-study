@@ -96,7 +96,7 @@ def test_out_of_bound_does_not_flag_null(tmp_path: Path) -> None:
     clean_archive(raw_dir, out_dir)
     df = _read_year(out_dir, 2001).sort_values("timestamp").reset_index(drop=True)
     assert df["out_of_bound"].tolist() == [False, False, True]
-    assert pd.isna(df.loc[1, "trial_sum"])
+    assert df["trial_sum"].isna().loc[1]
     assert not df.loc[1, "rotten"]
 
 
@@ -233,10 +233,10 @@ def test_null_trials_preserved_as_nan_distinct_from_zero(tmp_path: Path) -> None
     report = clean_archive(raw_dir, out_dir)
     df = _read_year(out_dir, 2001).sort_values("timestamp").reset_index(drop=True)
     assert df.loc[0, "trial_sum"] == 100
-    assert pd.isna(df.loc[1, "trial_sum"])
+    assert df["trial_sum"].isna().loc[1]
     # A literal 0 trial sum is a legitimate value, NOT a null.
     assert df.loc[2, "trial_sum"] == 0.0
-    assert pd.isna(df.loc[3, "trial_sum"])
+    assert df["trial_sum"].isna().loc[3]
     assert report.null_trials == 2
 
 
@@ -538,7 +538,7 @@ def test_rotten_window_is_half_open_start_inclusive_end_exclusive(tmp_path: Path
     assert report.rotten_egg_seconds == 1
     assert df["rotten"].tolist() == [False, True, False]
     assert df.loc[0, "trial_sum"] == 98
-    assert pd.isna(df.loc[1, "trial_sum"])
+    assert df["trial_sum"].isna().loc[1]
     assert df.loc[2, "trial_sum"] == 101
 
 

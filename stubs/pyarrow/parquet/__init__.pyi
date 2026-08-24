@@ -19,9 +19,26 @@ real stubs for those — not to widen this file further.
 """
 
 import os
+import pandas as pd
 from typing import Any
 
 _PathLike = str | os.PathLike[str]
+
+class Table:
+    """Just enough of ``pa.Table`` to type ``to_pandas``, ``Any`` for the rest.
+
+    Same philosophy as the package-level ``__getattr__`` fallback: stub the surface that
+    otherwise leaks ``Any`` into a typed signature, leave everything else alone. Without
+    ``to_pandas`` typed, ``pq.read_table(...).to_pandas()`` is ``Any``, and a helper
+    declared ``-> pd.DataFrame`` silently returns it — which is the same class of hole as
+    the ``pandas.*`` ignore this stub was extended alongside (2026-08-25, review finding
+    F5). Making ``Table`` fully concrete was rejected: ~20 call sites use ``.column``,
+    ``.schema``, ``.to_pylist`` and friends, and turning those from ``Any`` into errors is
+    a different piece of work from closing the pandas hole.
+    """
+
+    def to_pandas(self) -> pd.DataFrame: ...
+    def __getattr__(self, name: str) -> Any: ...
 
 def read_table(
     source: _PathLike,
@@ -41,7 +58,7 @@ def read_table(
     decryption_properties: Any = ...,
     thrift_string_size_limit: int | None = ...,
     thrift_container_size_limit: int | None = ...,
-) -> Any: ...
+) -> Table: ...
 def write_table(
     table: Any,
     where: _PathLike,

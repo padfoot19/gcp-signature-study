@@ -5,10 +5,18 @@ slice of the cleaned per-year parquet, materialised as a dense
 ``(duration_seconds, n_eggs)`` matrix of trial sums plus a boolean
 ``valid_mask`` recording which entries were non-null pre-imputation.
 
-The two consumer entry points are ``Window.network_path()`` (used by
-Phases 3 and 4) and ``Window.per_egg_paths()`` (used by Phase 5).
+The two path entry points are ``Window.network_path()`` — the §5.1
+whole-window (``m = 1``) echo, which Phases 3 and 4 report descriptively
+alongside the sub-path feature map — and ``Window.per_egg_paths()``.
 Both produce ``float64`` piecewise-linear paths ready for
 ``iisignature``.
+
+``per_egg_paths`` no longer feeds the Phase-5 primary: the 2026-06-24
+amendment moved that to ``M_b`` and ``D⁽²⁾``, built from the per-second
+z-increments directly (``gcpsig.network.phase5``), and it retains no
+production caller. It is kept for the §6.7 exploratory coupling
+decomposition and the lagged-kernel supplementary, which
+``proposal_v2.tex`` §5.1 assigns to the per-egg paths.
 
 References
 ----------
@@ -30,12 +38,22 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from gcpsig.paths.transforms import (
-    cumulative_sum,
-    lead_lag,
+    lift_to_path,
     network_average,
-    time_augment,
     z_score,
 )
+
+
+def _flags_equal(left: npt.NDArray[np.bool_] | None, right: npt.NDArray[np.bool_] | None) -> bool:
+    """Compare two optional flag arrays, treating ``None`` as distinct from every array.
+
+    ``None`` means *the flag was never read*, which is a different state from *no trial was
+    flagged* — a window built before the column was carried cannot be said to agree with one
+    that read it and found nothing.
+    """
+    if left is None or right is None:
+        return left is None and right is None
+    return bool(np.array_equal(left, right))
 
 
 @dataclass(frozen=True, eq=False)
@@ -71,6 +89,16 @@ class Window:
     valid_mask
         Boolean array of the same shape; ``True`` where the
         corresponding ``trial_sums`` value is non-null.
+    out_of_bound
+        Boolean array of the same shape as ``trial_sums``, ``True`` where
+        the cleaned archive flagged the trial as out-of-bound
+        (``|sum − 100| ≥ 45``). ``None`` for windows built without the
+        flag — hand-constructed ones, and every window built before
+        2026-08-25, when ``build_window`` did not read the column at all.
+        Out-of-bound trials are **retained** in the primary analysis
+        (``docs/pre_registration.md`` §5, as amended 2026-08-21); this
+        field exists so the §8 fixed-robustness arm that excludes them is
+        runnable — see :meth:`without_out_of_bound`.
     parquet_dir
         Directory the window was sliced from. ``None`` for windows
         constructed by hand from in-memory arrays (e.g. some unit
@@ -87,6 +115,100 @@ class Window:
     trial_sums: npt.NDArray[np.float32]
     valid_mask: npt.NDArray[np.bool_]
     parquet_dir: Path | None = None
+    out_of_bound: npt.NDArray[np.bool_] | None = None
+
+    def __post_init__(self) -> None:
+        """Enforce the shape contract this docstring states.
+
+        Unenforced until 2026-08-25, and a violation was silent on one consumer and cryptic
+        on the other: with fewer rows than ``duration_seconds``, :meth:`network_path` hands
+        ``time_augment`` a ``T`` that does not match the series length, so the τ channel —
+        a real signature coordinate — is rescaled and every level of every feature moves
+        (measured: 30 rows against ``duration_seconds=60`` put τ at 0 → 0.483 instead of
+        0 → 1). With ``egg_ids`` longer than the array is wide, :meth:`per_egg_paths` raised
+        a bare ``IndexError`` from a NumPy column index rather than a contract error.
+        Hand-constructed windows are a documented path (``parquet_dir=None``) used by the §9
+        Phase-5 calibration, so nothing upstream validates these for them.
+        """
+        if self.t_start.tzinfo is None:
+            raise ValueError("t_start must be timezone-aware (use timezone.utc)")
+        if self.duration_seconds < 1:
+            raise ValueError(f"duration_seconds must be ≥ 1; got {self.duration_seconds}")
+        if self.trial_sums.ndim != 2 or self.valid_mask.ndim != 2:
+            raise ValueError(
+                f"trial_sums and valid_mask must be 2-D (n_seconds, n_eggs); got "
+                f"ndim={self.trial_sums.ndim} and {self.valid_mask.ndim}"
+            )
+        if self.trial_sums.shape != self.valid_mask.shape:
+            raise ValueError(
+                f"trial_sums shape {self.trial_sums.shape} does not match valid_mask shape "
+                f"{self.valid_mask.shape}"
+            )
+        if self.out_of_bound is not None and self.out_of_bound.shape != self.trial_sums.shape:
+            raise ValueError(
+                f"out_of_bound shape {self.out_of_bound.shape} does not match trial_sums "
+                f"shape {self.trial_sums.shape}"
+            )
+        expected = (self.duration_seconds, len(self.egg_ids))
+        if self.trial_sums.shape != expected:
+            raise ValueError(
+                f"trial_sums shape {self.trial_sums.shape} does not match "
+                f"(duration_seconds, len(egg_ids)) = {expected}"
+            )
+
+    def __eq__(self, other: object) -> bool:
+        """Compare by content, which ``eq=False`` alone does not do.
+
+        ``eq=False`` was set because the dataclass-generated ``__eq__`` returns an array for
+        the two array fields and then raises on its truth value. It stopped the exception —
+        and left ``object.__eq__`` in place, so ``==``, ``hash`` and ``in`` all fell back to
+        **identity**: two windows built from byte-identical fields compared unequal, and
+        ``supervised/test_d.py``'s ``with_start_offset`` copies would have read as a genuine
+        content mismatch (``assert w0.with_start_offset(0) == w0`` unconditionally False,
+        while its negation passed vacuously). A loud error had been traded for a silently
+        wrong answer.
+
+        ``equal_nan=True`` because a null trial is part of a window's identity: two windows
+        with ``NaN`` in the same cells are the same window.
+        """
+        if not isinstance(other, Window):
+            return NotImplemented
+        return (
+            self.t_start == other.t_start
+            and self.duration_seconds == other.duration_seconds
+            and self.egg_ids == other.egg_ids
+            and self.parquet_dir == other.parquet_dir
+            and np.array_equal(self.trial_sums, other.trial_sums, equal_nan=True)
+            and np.array_equal(self.valid_mask, other.valid_mask)
+            and _flags_equal(self.out_of_bound, other.out_of_bound)
+        )
+
+    def __hash__(self) -> int:
+        """Hash the immutable metadata only.
+
+        Equal windows necessarily agree on all four fields hashed here, so the hash contract
+        holds; unequal windows may collide, which is permitted and cheap to resolve. The
+        arrays are deliberately excluded: hashing them means ``tobytes()`` on ~100 kB per
+        window, and ``NaN`` has no single bit pattern, so a content hash could disagree with
+        an ``equal_nan=True`` ``__eq__`` on two windows this class considers identical.
+        """
+        return hash((self.t_start, self.duration_seconds, self.egg_ids, self.parquet_dir))
+
+    @property
+    def coverage(self) -> float:
+        """Fraction of ``(second, egg)`` cells carrying a real measurement.
+
+        ``0.0`` when there are no active eggs. This is a *fact about the window*, not a
+        policy. No admissibility threshold is applied anywhere in the codebase: the two live
+        consumers gate on ``egg_ids`` being non-empty
+        (:mod:`gcpsig.anomaly.scan` skips and counts, Study 2's sweep provider refuses), and
+        choosing a minimum coverage would be a §5.3 pre-registration matter, not an
+        implementation choice. It exists so a caller can ask, and so the zero-coverage
+        invariant in :func:`build_window` can report what it found.
+        """
+        if self.valid_mask.size == 0:
+            return 0.0
+        return float(self.valid_mask.mean())
 
     def network_z_series(self) -> npt.NDArray[np.float64]:
         """Masked network-average z-series (§5.1 steps 1-2).
@@ -109,20 +231,27 @@ class Window:
         1. Z-score each ``(second, egg)`` cell, imputing ``NaN`` as 0.
         2. Network-average across eggs using the *pre-imputation*
            measurement count for normalisation.
-        3. Cumulative sum along the time axis.
+        3. Cumulative sum **restarted at the origin** (amendment 2026-08-19,
+           extended here 2026-08-24), so all ``duration_seconds``
+           increments enter the path rather than
+           ``duration_seconds − 1``.
         4. Time-augment with ``τ(k) = k / duration_seconds``.
         5. Apply Morrill et al. 2021 lead-lag.
 
+        Steps 3-5 are :func:`gcpsig.paths.transforms.lift_to_path`, shared
+        with :meth:`per_egg_paths` and with the §5.1 sub-path feature map —
+        the whole-window path is then *exactly* the ``m = 1`` case of
+        :func:`gcpsig.paths.features.subpath_expected_signature`, which
+        ``docs/pre_registration.md`` §5.1 already calls it and which was
+        false by 7.8 % until the origin restart reached here.
+
         Returns
         -------
-        np.ndarray of float64, shape ``(2 · duration_seconds − 1, 4)``
+        np.ndarray of float64, shape ``(2 · duration_seconds + 1, 4)``
             The lead-lag path with columns
             ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
-        net = self.network_z_series()
-        cumsum = cumulative_sum(net)
-        augmented = time_augment(cumsum, T=float(self.duration_seconds))
-        return lead_lag(augmented)
+        return lift_to_path(self.network_z_series(), T=float(self.duration_seconds))
 
     def per_egg_paths(self) -> dict[int, npt.NDArray[np.float64]]:
         """Construct one lead-lag path per active egg, used by Phase 5.
@@ -130,24 +259,72 @@ class Window:
         Pipeline (per egg):
 
         1. Z-score the egg's trial sums, imputing ``NaN`` as 0.
-        2. Cumulative sum along time.
+        2. Cumulative sum **restarted at the origin**, so the egg's first
+           second enters its path (amendment 2026-08-19, extended here
+           2026-08-24).
         3. Time-augment with ``τ(k) = k / duration_seconds``.
         4. Apply Morrill et al. 2021 lead-lag.
+
+        Steps 2-4 are :func:`gcpsig.paths.transforms.lift_to_path`, shared
+        with :meth:`network_path`.
 
         Returns
         -------
         dict[int, np.ndarray]
             Mapping from ``egg_id`` to a float64 path of shape
-            ``(2 · duration_seconds − 1, 4)`` with columns
+            ``(2 · duration_seconds + 1, 4)`` with columns
             ``(τ_lead, S_lead, τ_lag, S_lag)`` (lead block then lag block).
         """
         z = z_score(self.trial_sums)
-        cumsum = cumulative_sum(z)
         t_total = float(self.duration_seconds)
         return {
-            int(egg_id): lead_lag(time_augment(cumsum[:, j], T=t_total))
-            for j, egg_id in enumerate(self.egg_ids)
+            int(egg_id): lift_to_path(z[:, j], T=t_total) for j, egg_id in enumerate(self.egg_ids)
         }
+
+    def without_out_of_bound(self) -> Window:
+        """Return a copy with out-of-bound trials excluded — the §8 sensitivity arm.
+
+        ``docs/pre_registration.md`` §5 (as amended 2026-08-21) retains out-of-bound trials
+        in the primary analysis and names their exclusion as a **fixed** robustness report:
+        ``proposal_v2.tex`` §8 lists "out-of-bound trials — the primary analysis with them
+        retained (default) and excluded" among the five sensitivity analyses that "accompany
+        the primary results whatever they show".
+
+        Until 2026-08-25 that report had no implementation path on any Phase 3-5 window:
+        ``_read_window_rows`` selected three columns and dropped the flag, so a window could
+        not tell which of its trials were out-of-bound. The evidence that the gap was real
+        rather than theoretical is that ``alternatives/timing_archive.py`` (§6.9.4) needed
+        the column and built its **own** window type to carry it.
+
+        Excluded trials become ``NaN`` and drop out of ``valid_mask``, so they are treated
+        exactly as a rotten-masked or missing trial is: §5.1 imputes them to z = 0 and the
+        network average's ``N(t)`` no longer counts them. That is GCP's own handling
+        ("removed and replaced by nulls"), which is why this arm and not the primary is the
+        one that matches GCP.
+
+        Raises
+        ------
+        ValueError
+            If :attr:`out_of_bound` is ``None`` — the flag was never read, so the exclusion
+            cannot be performed and silently returning ``self`` would report the primary
+            analysis as the sensitivity arm.
+        """
+        if self.out_of_bound is None:
+            raise ValueError(
+                "this window carries no out_of_bound flags, so the §8 exclusion arm cannot "
+                "be run on it; build it with build_window() from a cleaned archive"
+            )
+        trial_sums = self.trial_sums.copy()
+        trial_sums[self.out_of_bound] = np.nan
+        return Window(
+            t_start=self.t_start,
+            duration_seconds=self.duration_seconds,
+            egg_ids=self.egg_ids,
+            trial_sums=trial_sums,
+            valid_mask=self.valid_mask & ~self.out_of_bound,
+            parquet_dir=self.parquet_dir,
+            out_of_bound=self.out_of_bound,
+        )
 
     def with_start_offset(self, offset_seconds: int) -> Window:
         """Return a new window starting ``offset_seconds`` later.
@@ -257,10 +434,16 @@ def build_window(
     Raises
     ------
     ValueError
-        If ``t_start`` is naive or ``duration_seconds <= 0``.
+        If ``t_start`` is naive, is not on the whole-second grid, or
+        ``duration_seconds <= 0``; or if the window reports active
+        eggs while holding no valid measurement (see the invariant
+        below).
     FileNotFoundError
         If no ``{YYYY}.parquet`` file exists for any year the
-        window touches.
+        window touches. This was the documented contract before it
+        was the implemented one: until 2026-08-24 a window
+        straddling a year boundary with one file absent returned
+        half a window of imputed zeros and raised nothing.
 
     Notes
     -----
@@ -275,12 +458,30 @@ def build_window(
         raise ValueError("t_start must be timezone-aware (use timezone.utc)")
     if duration_seconds <= 0:
         raise ValueError(f"duration_seconds must be positive; got {duration_seconds}")
+    # The window is reindexed onto a whole-second grid below, so a sub-second start matches
+    # no archive row: every value is dropped and the window comes back fully imputed while
+    # still reporting its eggs as active. Measured: a **one-microsecond** shift turns a
+    # coverage-1.00 window into coverage 0.00, and neither of the two live zero-data guards
+    # fires, because both test `egg_ids` (computed before the reindex). `pd.Timestamp`
+    # subclasses `datetime` and carries nanoseconds that `.microsecond` truncates, so it is
+    # checked too. See `docs/phase2_diagnostics.md` 2026-08-24.
+    sub_second = t_start.microsecond * 1000 + int(getattr(t_start, "nanosecond", 0))
+    if sub_second:
+        raise ValueError(
+            f"t_start must lie on the whole-second grid; got {t_start.isoformat()} "
+            f"(+{sub_second} ns). The window is reindexed per second, so a sub-second start "
+            "silently matches no row and yields a fully-imputed window."
+        )
 
     t_start_utc = t_start.astimezone(timezone.utc)
     t_end_utc = t_start_utc + timedelta(seconds=duration_seconds)
 
     parquet_path = Path(parquet_dir)
-    years = range(t_start_utc.year, t_end_utc.year + 1)
+    # The interval is half-open, so the last second the window samples is `end - 1s`. Using
+    # `t_end_utc.year` would demand a {YYYY}.parquet for a year the window never reads —
+    # e.g. a window ending exactly at 2016-01-01T00:00:00Z would require 2016.parquet.
+    last_second = t_start_utc + timedelta(seconds=duration_seconds - 1)
+    years = range(t_start_utc.year, last_second.year + 1)
     tables: list[pa.Table] = []
     missing: list[int] = []
     for year in years:
@@ -289,11 +490,19 @@ def build_window(
             missing.append(year)
             continue
         tables.append(_read_window_rows(year_path, t_start_utc, t_end_utc))
-    if not tables:
+    # Any missing year is fatal, not just all of them. A window straddling a year boundary
+    # with one file absent used to return half a window of imputed zeros and no error, while
+    # this function's own docstring promised FileNotFoundError "if no {YYYY}.parquet file
+    # exists for any year the window touches". Measured: a 120 s window over the 2020/2021
+    # boundary against a 2020-only archive returned valid_mask.mean() == 0.50 silently. The
+    # z = 0 imputation is justified for *genuine* null trials (module docstring); absorbing a
+    # missing archive file into it is a different claim, and not one §5.1 makes. Missing
+    # *rows* inside a year that is present remain an outage and are still imputed.
+    if missing:
         raise FileNotFoundError(
-            f"No parquet files cover the window "
-            f"[{t_start_utc.isoformat()}, {t_end_utc.isoformat()}); "
-            f"missing year files: {missing} in {parquet_path}"
+            f"window [{t_start_utc.isoformat()}, {t_end_utc.isoformat()}) touches "
+            f"year(s) {missing} with no {{YYYY}}.parquet in {parquet_path}; "
+            "a partially-covered window would be silently filled with imputed zeros"
         )
 
     table = tables[0] if len(tables) == 1 else pa.concat_tables(tables)
@@ -310,6 +519,7 @@ def build_window(
             trial_sums=trial_sums,
             valid_mask=valid_mask,
             parquet_dir=parquet_path,
+            out_of_bound=np.zeros((duration_seconds, 0), dtype=bool),
         )
 
     has_value = df.groupby("egg_id")["trial_sum"].apply(lambda s: s.notna().any())
@@ -325,6 +535,7 @@ def build_window(
     if not active_egg_ids:
         trial_sums = np.empty((duration_seconds, 0), dtype=np.float32)
         valid_mask = np.zeros((duration_seconds, 0), dtype=bool)
+        out_of_bound = np.zeros((duration_seconds, 0), dtype=bool)
     else:
         pivot = df.pivot_table(
             index="timestamp",
@@ -335,6 +546,30 @@ def build_window(
         pivot = pivot.reindex(index=full_index, columns=list(active_egg_ids))
         trial_sums = pivot.to_numpy(dtype=np.float32, copy=True)
         valid_mask = ~np.isnan(trial_sums)
+        # Pivoted through int8 rather than bool: `reindex` introduces NaN for cells with no
+        # row, which a bool column cannot hold. A missing cell is not a flagged trial, so
+        # the fill is False.
+        flags = df.assign(_oob=df["out_of_bound"].astype("int8")).pivot_table(
+            index="timestamp", columns="egg_id", values="_oob", aggfunc="first"
+        )
+        flags = flags.reindex(index=full_index, columns=list(active_egg_ids))
+        out_of_bound = flags.fillna(0).to_numpy(dtype=np.int8, copy=True).astype(bool)
+        # `active_egg_ids` is computed from `df`, BEFORE the reindex onto the second grid;
+        # `valid_mask` comes from after it. The two can disagree, and when they do the
+        # window reports active eggs while holding no measurement at all — the one state in
+        # which both live zero-data guards (`if not window.egg_ids`) pass on an empty
+        # window, so the outage enters the analysis as an observation carrying the
+        # deterministic straight-line-in-tau signature. The sub-second `t_start` route is
+        # closed above; this catches any other route to the same disagreement rather than
+        # trusting that there is none.
+        if not valid_mask.any():
+            raise ValueError(
+                f"window [{t_start_utc.isoformat()}, {t_end_utc.isoformat()}) reports "
+                f"{len(active_egg_ids)} active egg(s) but holds no valid measurement after "
+                f"reindexing onto the whole-second grid ({df.shape[0]} row(s) read). "
+                "egg_ids is derived before the reindex, so the two disagree — the archive's "
+                "timestamps are not on the grid this window samples."
+            )
 
     return Window(
         t_start=t_start_utc,
@@ -343,6 +578,7 @@ def build_window(
         trial_sums=trial_sums,
         valid_mask=valid_mask,
         parquet_dir=parquet_path,
+        out_of_bound=out_of_bound,
     )
 
 
@@ -356,12 +592,18 @@ def _read_window_rows(
     Uses pyarrow's ``filters`` argument so day-level row groups
     written by ``clean.py`` and ``PseudoArchiveEmitter`` are
     skipped via parquet statistics. Returns columns
-    ``(timestamp, egg_id, trial_sum)`` only — the cleaning flags
-    are not needed downstream.
+    ``(timestamp, egg_id, trial_sum, out_of_bound)``.
+
+    The remaining cleaning flags are not needed downstream;
+    ``out_of_bound`` is, because the §8 fixed-robustness set reports
+    the primary analysis with out-of-bound trials retained **and**
+    excluded, and that arm cannot run on a window that does not know
+    which trials they were. Added 2026-08-25; this docstring
+    previously asserted that no cleaning flag was needed.
     """
     return pq.read_table(
         year_path,
-        columns=["timestamp", "egg_id", "trial_sum"],
+        columns=["timestamp", "egg_id", "trial_sum", "out_of_bound"],
         filters=[
             ("timestamp", ">=", t_start_utc),
             ("timestamp", "<", t_end_utc),

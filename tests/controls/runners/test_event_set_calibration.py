@@ -755,13 +755,21 @@ class TestBracketCurveVerdictFields:
         the tolerance: four replicates give quarters, and a 0.25 → 0.00 step against a
         tolerance of 0.25 sits on the line. Both numbers are dyadic, so ``prev - tol``
         is exact and the comparison is not decided by rounding.
+
+        The seed is a *fixture*, not a result: it selects a curve with the drop this test
+        needs to see. It was re-tuned from 5 to 1 when the 2026-08-24 origin-restart
+        amendment reached the whole-window echo this curve runs on (``sub_window_tau``
+        defaults to ``None``) and seed 5 went flat at 0.0. The
+        ``powers[1] == powers[0] - 0.25`` assertion below is what keeps the re-tune
+        honest: it fails loudly rather than letting the test pass vacuously on a curve
+        that no longer drops.
         """
         kwargs: dict[str, Any] = {
             "c_phi": 1.0,
             "grid": [1e-4, 1.5e-4],
             "n_replicates": 4,
             "with_phase5": False,
-            "seed": 5,
+            "seed": 1,
             "n_workers": 1,
             **_TINY,
         }

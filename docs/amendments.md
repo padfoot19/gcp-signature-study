@@ -2346,9 +2346,13 @@ recorded in `docs/phase6_diagnostics.md` (2026-08-19), harness
 rationale), §7.8-A5 (the disclosed blind band, off by one), §7.8-D3 exposure (d) (which offers the
 internal minimal-geometry argument for the headline sub-path scale as a mitigation for the
 risk that the Bancel blocking localisation is artifactual — that mitigation rests on the
-same false property and is weakened until the fix lands). **Cascade — `proposal_v2.tex` §5.1**: "the cumulative sum restarted at each sub-window
-boundary" is the same specification, and `proposal_v2.tex` §5.1: "three increments, the minimal
-nontrivial temporal geometry" is the same rationale.
+same false property and is weakened until the fix lands). **Cascade — `proposal_v2.tex` §5.1**: the same specification is stated there, and
+`proposal_v2.tex` §5.1: "three increments, the minimal nontrivial temporal geometry" is the same
+rationale. **Discharged 2026-08-24 (second entry)** — until then every binding document still
+carried the pre-amendment wording; §5.1 now reads "the cumulative sum restarted at each
+sub-window's" own origin, and the A5 blind band is closed at τ_s in both documents (that band
+is `pre_registration.md` §7.8-A5; `proposal_v2.tex` states it in prose at §3.3 and §5.1, both
+corrected).
 **Cascade — `proposal_study2.tex`**: `sec:pipeline-sig` and `app:sig` carry the same construction
 ("with the cumulative sum *restarted* at each sub-window boundary"); Study 2 reuses the identical
 function and inherits the defect, but carries **no** lag-1/lag-2 rationale of its own, so only the
@@ -2406,6 +2410,13 @@ One implementation changes (`gcpsig.paths.features.subpath_expected_signature`);
 routes through it — `stack_window_features`, the Phase-4 scan, `genuineness_control`,
 `xor_ablation`, `era_uniformity`, `event_set_calibration`, and Study 2's
 `ArchiveSubpathSignatureProvider`.
+
+> **Correction (2026-08-24, second entry).** The sentence above is **false**. Three further
+> implementations of the same §5.1 lift existed — `Window.network_path`, `Window.per_egg_paths`
+> and `power_sweep._synthetic_network_path` — and none of them routed through
+> `subpath_expected_signature`, so none received this fix. They stayed pre-amendment for five
+> days through a green suite. See the 2026-08-24 (second entry) for the measurements and the
+> collapse of all four onto one shared `paths.transforms.lift_to_path`.
 
 **§7.8-A5 restated.** Blind by construction to dependence at lags in **[τ_s, T]**, τ_s\* = 3
 carrying lags 1 and 2. The τ_s = 15 robustness rung carries lags 1–14.
@@ -2769,3 +2780,185 @@ synthetic measurement only, before any real-archive analysis exists to be biased
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis is run on the real
 archive.
+
+---
+
+## 2026-08-24 (second entry) — the §5.1 origin restart reached one of four implementations: both `Window` constructors and the synthetic counterpart kept the pre-amendment lift
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Surfaced by the external code review of `src/gcpsig/paths/` (finding F1,
+`review/study1-paths-signature`), verified independently before adoption. Basis: the
+measurements tabulated below, recorded in `docs/phase2_diagnostics.md` (2026-08-24).
+
+**Sections affected:** `pre_registration.md` §5.1 (the whole-window echo sentence — a
+clarification, not a specification change: this entry corrects the *implementation* to the
+construction §5.1 already specifies, and makes true a claim §5.1 already makes).
+**Cascade — `proposal_v2.tex` §5.1:** the same clarification; **discharged in this commit.**
+**Cascade — `proposal_study2.tex`: none of its own** — Study 2 reuses
+`subpath_expected_signature`, which this entry leaves byte-identical (verified), and never
+called the whole-window or per-egg constructors.
+
+Discharging the above surfaced a larger outstanding item, also closed here: **the 2026-08-19
+cascade had never been discharged in any binding document.** Five sentences across four
+documents still specified the *pre-amendment* lift — `pre_registration.md` §5.1 ("restarted
+per sub-window") and §7.8-A5 (the band written "(τ_s, T]" rather than "[τ_s, T]"),
+`proposal_v2.tex` §5.1 and §3.3, and `proposal_study2.tex` `sec:pipeline-sig` and `app:sig`.
+All are corrected in this commit. The 2026-08-19 entry now records the discharge, and carries
+a correction of its own false scope claim.
+
+**The defect (measured).** The 2026-08-19 entry states, of the origin restart: "One
+implementation changes (`gcpsig.paths.features.subpath_expected_signature`); every consumer
+routes through it". **That was false.** Three further implementations of the same §5.1
+steps existed, none of them reached:
+
+| implementation | role | received the 2026-08-19 restart |
+|---|---|---|
+| `paths.features.subpath_expected_signature` | the §5.1 sub-path feature map (primary) | yes |
+| `paths.window.Window.network_path` | the whole-window (`m = 1`) echo | **no** |
+| `paths.window.Window.per_egg_paths` | §6.7 exploratory coupling, lagged-kernel supplementary | **no** |
+| `controls.runners.power_sweep._synthetic_network_path` | the synthetic counterpart of the above | **no** |
+
+Each built its path as `cumulative_sum(z)`, starting at `z₁`. A signature is
+translation-invariant, so those paths carry `T − 1` increments and the window's (or the
+egg's) **first second sets an origin the signature then discards**. Measured at the locked
+`T = 900`, `L = 5`, `N = 30`, over 12 seeds, perturbing second 0 of every egg to the maximum
+trial value 200 (signature scale for reference: median `max|S| = 2.1×10⁶`):
+
+| construction | ‖Δsig‖ before | ‖Δsig‖ after |
+|---|---|---|
+| `network_path` | 1.9×10⁻⁸ (range 9×10⁻⁹ – 8×10⁻⁸) | 3.7×10⁸ |
+| `per_egg_paths` (one egg) | 7.2×10⁻⁹ (range 3×10⁻⁹ – 2×10⁻⁷) | 3.7×10⁶ |
+
+This is exact invariance at float noise, not attenuation — the same signature the
+2026-08-19 entry recorded for the sub-path map.
+
+**What it falsified.** Four documents call the whole-window construction the `m = 1` case of
+the sub-path map. `pre_registration.md` §5.1: "The whole-window (m = 1) signature — the
+pre-amendment construction — is additionally computed and reported";
+`proposal_v2.tex` §5.1: "The whole-window ($m = 1$) signature";
+`paths/features.py`'s module docstring: "The
+pre-amendment whole-window construction is the m = 1 case"; and `supervised/test_d.py`
+labels its own branch `# Whole-window (m = 1) construction`. **It was not the `m = 1`
+case.** The two differed by a median of **6.9 %** (range 2.9 – 15.9 % over the same 12
+seeds), entirely because one carried the origin restart and the other did not. It is now
+byte-identical — `np.array_equal` on the full 1364-dimensional feature, pinned by
+`tests/paths/test_window.py::TestEverySecondEntersTheWindowPaths::test_network_path_is_exactly_the_m_equals_one_sub_path_case`.
+
+**The change.** All four implementations now route through one new function,
+`gcpsig.paths.transforms.lift_to_path`, which is §5.1 steps 3–5 in a single place:
+origin-restarted cumulative sum, time augmentation over `T`, Morrill lead-lag. Consequences,
+all verified byte-for-byte:
+
+- `subpath_expected_signature` is **unchanged** — byte-identical to its pre-refactor output.
+  The primary construction, the §9 calibration and every Study-2 signature are untouched.
+- `network_path` and `per_egg_paths` gain one cumulative-sum point, so their paths go from
+  `(2T − 1, 4)` to `(2T + 1, 4)` and the time channel runs `0 → 1` inclusive rather than
+  `0 → (T−1)/T`. The old endpoint was the visible symptom of the missing point, not a
+  separate convention.
+- `_synthetic_network_path`'s standing bit-identity claim with `Window.network_path` is true
+  again, and is now pinned by a test rather than asserted in a docstring.
+- Dimension, depth, kernel, φ-scaling, permutation units and B are unchanged.
+
+**What does not need re-running.** The §9 gates, the c = 0.5 selection, ρ\*, the §9.2
+threshold and the §7.6 level-share cuts were all measured on the sub-path construction,
+which this entry leaves byte-identical; the 2026-08-24 (first entry) re-run stands. What
+moves is the **whole-window descriptive echo** — a supplementary report with no confirmatory
+role (§5.1) — and the whole-window arm of the calibration harness that mirrors it. One
+seed-tuned fixture in `tests/controls/runners/test_event_set_calibration.py` was re-tuned
+(seed 5 → 1) because its curve runs on that arm; its own `powers[1] == powers[0] - 0.25`
+assertion is what refused to let the re-tune pass vacuously.
+
+**The cascade, discharged.** `proposal_v2.tex` §5.1 called the echo "the pre-amendment
+construction". Under this entry that is true of the *partitioning* (`m = 1`, no sub-windows)
+but no longer of the *lift* (which now restarts at the origin), and a reader could reasonably
+have taken it to mean the literal pre-2026-07-11 output. Both §5.1 sentences now say which of
+the two they mean and state the byte-identity explicitly. Discharged, not merely declared:
+the wording is quoted back in this entry, the quote is machine-checked against §5.1 by
+`tests/audit/test_amendment_cascade.py`, and both PDFs were rebuilt from the corrected source
+in the same commit — because this log's own worst failure, the 2026-07-08 entry, was a
+cascade recorded as done that was not, and the second-worst is the one immediately above,
+declared and then left undone for five days.
+
+**Reason.** A rationale that is false of the code is the defect class this log exists to
+catch, and the 2026-08-19 entry was itself written to catch exactly this shape — then
+mis-stated its own blast radius and left three of four implementations pre-amendment for five
+days, through a green suite. The root cause is not the missed edit but the duplication that
+made it possible: four copies of three lines, with no test comparing any two of them.
+Collapsing them to one function is what makes the next such split impossible rather than
+merely unlikely; extending the fix without collapsing them was considered and rejected as
+repairing the instance and leaving the mechanism. The guard that was missing has also been
+added at the *call sites* — `TestEverySecondEntersTheWindowPaths` exercises the two `Window`
+constructors, not `lift_to_path`, because a primitive with the property proves nothing about
+a constructor that does not call it (`docs/testing_instructions.md` §2.5). Restoring
+`window.py`'s own copy of the lift now fails 5 tests; removing the origin restart from
+`lift_to_path` fails 6.
+
+---
+
+## 2026-08-25 — §4.5 gains a fifth matching criterion: window coverage
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Arising from the 2026-08-24 review of `src/gcpsig/paths/` (findings F2–F4) and
+the fix recorded in `docs/amendments.md` 2026-08-24 (second entry). Basis: the measurements
+in `docs/phase2_diagnostics.md` (2026-08-24, second entry).
+
+**Sections affected:** `pre_registration.md` §4.5 (criterion 5, its rationale, and the
+"all four" → "all five" quantifier in both places), and the §4.5 exchangeability-scope
+sentence. **Cascade — `proposal_v2.tex` §5.1** (the baseline-matching paragraph, which
+restates the criteria in prose) **and §7.2** (Outcome 13, which restates the matched
+covariates when contrasting Phase 3 with the unmatched Phase-4 ranking): **both discharged
+in this commit**, PDF rebuilt, reading copy refreshed. **Cascade — `proposal_study2.tex`:
+none** — Study 2 does not use §4.5; its own matching is the frozen 48-stratum rule
+(`sec:boundary-commit`), which this entry does not touch.
+
+**The change.** *Original:* four matching criteria — time-of-day ±1 h, day-of-week,
+active-egg count ±2, calendar season ±45 d. *Amended:* a fifth — **window coverage within
+±0.10**, where coverage is the fraction of (second, active-egg) cells in the window carrying
+a non-null trial sum (`gcpsig.paths.window.Window.coverage`). The drawing rule, N_baseline =
+10, the fewer-than-10 sensitivity stratum and the zero-matches exclusion are unchanged and
+now range over five criteria rather than four.
+
+**Why a matched covariate and not a threshold.** Two measured facts, neither assumed:
+
+1. **Criterion 3 is not a proxy for how much data a window holds.** The active-egg set is
+   computed from the rows read; the measurement grid is built afterwards. A one-microsecond
+   shift in the window start produced **three active eggs at coverage 0.00**, and both live
+   zero-data guards — which test `egg_ids` — passed it through. That route is now closed at
+   source, but the criterion it discredits is the one §4.5 relies on.
+2. **Low coverage does not attenuate the feature.** The §5.1 network average divides by
+   √N(t) using the *pre-imputation* count, so each second keeps variance ≈ 1 however few eggs
+   report. Measured level-2 energy against full coverage: **1.05× at 0.80, 1.01× at 0.50,
+   1.01× at 0.20, 0.61× at 0.05** — flat until whole seconds have no reporting egg (20.7 % of
+   seconds at coverage 0.05). A low-coverage window is a noisier estimate at the same scale,
+   not a shrunken one.
+
+Together these say the hazard is **imbalance** between event and baseline sets, not low
+coverage as such — differential availability could separate the two groups on data
+availability rather than signal. Matching removes exactly that; a minimum-coverage threshold
+would not, and would additionally drop event windows on a data-dependent criterion — the
+analytical latitude this protocol exists to foreclose. A threshold also could not be
+calibrated: the archive has been inaccessible for the project's life
+(`docs/freeze_provenance.md` §2).
+
+**What it costs, disclosed.** A fifth criterion shrinks the baseline pool multiplicatively,
+and by how much is **unmeasurable pre-unblinding** for the same reason. ±0.10 is a judgment
+chosen to be non-binding for ordinarily-complete windows while still keeping a degraded
+window from being contrasted against intact ones; it is not a calibrated value and §4.5 now
+says so in those words. The mitigation is pre-committed reporting rather than a second
+judgment: **the number of events whose matched-baseline count falls below 10 because of
+criterion 5 specifically is reported alongside the headline**, so a revision would have a
+measured basis. The existing escape hatches already carry the rest — fewer than 10 matches
+flags a sensitivity stratum, zero matches excludes the event and reports it under §10.
+
+**Registry.** §4.5 had **no `commitment_registry.yaml` entry at all** before this — an
+unregistered pre-committed protocol item, and the matching layer is unbuilt (the §4.5
+orchestration is deferred while the archive is under repair, as `gcpsig.network.phase5`
+records for its own baseline construction). Registered here as `s1-baseline-matching`,
+status `absent`, per CLAUDE.md's rule that an entry is added when the commitment is made
+rather than when it is built.
+
+**Reason.** The criteria list exists to make event and baseline windows exchangeable in
+every respect the design can control. Data availability is such a respect, it was not
+controlled, and the covariate that looked as though it controlled it demonstrably does not.
+Adding it now — before any matching code exists, and with the archive still inaccessible —
+is the one moment at which the choice cannot be informed by its effect on a result.
