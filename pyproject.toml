@@ -140,6 +140,15 @@ dev = [
     "ipykernel >= 6.27",
     "requests-mock >= 1.11",     # mocked HTTP for download_archive tests
     "types-requests >= 2.31",    # type stubs for requests
+    # Type stubs for pandas. pandas ships no `py.typed`, so without these the
+    # `pandas.*` ignore_missing_imports override below made every pandas symbol
+    # `Any` under --strict — measured: a probe with a misspelled `pivot_table`
+    # keyword, a call to a non-existent method and `x: int = df.shape` passed with
+    # zero errors, while CLAUDE.md claimed "mypy --strict in CI". Stub-only
+    # packages: no runtime import, no effect on a reproducer.
+    # `types-python-dateutil` is pandas-stubs' own stub dependency.
+    "pandas-stubs >= 2.2",
+    "types-python-dateutil >= 2.9",
     "pypdf >= 4.0"
 ]
 
@@ -313,7 +322,13 @@ strict = true
 # stubs. ``stubs/pyarrow-stubs/`` covers ``pyarrow.parquet`` (the four
 # functions the project calls) so call sites don't carry inline
 # ``# type: ignore[no-untyped-call]``; see ``docs/cleanup_diagnostics.md``.
-mypy_path = "stubs"
+# `$MYPY_CONFIG_FILE_DIR` rather than a bare "stubs": mypy resolves a relative
+# `mypy_path` against the WORKING DIRECTORY, not the config file, so running
+# `mypy --config-file /abs/path/pyproject.toml` from anywhere else silently lost the
+# stubs below and reported `no-untyped-call` on every pyarrow call — errors that do
+# not exist when the same command runs from the repo root (review finding F5,
+# 2026-08-25).
+mypy_path = "$MYPY_CONFIG_FILE_DIR/stubs"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -339,7 +354,6 @@ module = [
     "matplotlib.*",
     "scipy.*",
     "sklearn.*",
-    "pandas.*",
     "pyarrow.*",
     "tqdm.*",
     "bs4.*",
