@@ -156,7 +156,8 @@ def genuineness_gate(
         The Test-A headline effect size on the full evidence.
     es_floor
         The §9.2 clean-rejection threshold. Anchor-gated: its *value* is locked at §9-time
-        (provisional pre-lock 8.28e-5), which is why it is a parameter rather than a constant
+        (provisional pre-lock 2.587e-4, re-measured 2026-08-24 under the origin-restart
+        construction; was 8.28e-5), which is why it is a parameter rather than a constant
         here — the gate's structure is fixed, the floor's value is not yet.
     share_cap
         The admissibility boundary (default :data:`ADMISSIBLE_SHARE`).

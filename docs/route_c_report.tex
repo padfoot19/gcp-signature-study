@@ -56,6 +56,24 @@ described here was made pre-lock, on the basis of measurements taken before any 
 analysis existed to be biased by it.
 \end{minipage}}
 
+\vspace{0.6em}
+\noindent\fcolorbox{accentred}{white}{%
+\begin{minipage}{0.97\textwidth}
+\small\textbf{Addendum, 24 August 2026 --- the calibration numbers below are superseded.}
+This report is left as written: it is a dated record of the July~2026 measurement, and rewriting its
+figures would falsify that record. Two later corrections moved them. (i)~The 2026-08-19 amendment
+found that \texttt{cumulative\_sum(segment)} restarted each sub-window at its \emph{first value};
+because a signature is translation-invariant, the feature was exactly invariant to each
+sub-window's first second, so $\tau_s^{*}=3$ carried two increments, not the three its rationale
+claims. (ii)~The \S9.1 Type-I arm was enlarged from 200 to 2{,}000 replicates after the smaller arm
+excluded the highest-power $c$ on an estimate whose standard error was $0.0154$. Re-run under both
+corrections (Atlas job 990257, 2026-08-24): $c = 0.5$ still selected, $\rho^{*} = 4.11\times10^{-4}$,
+threshold $2.59\times10^{-4}$, power at $\rho_w$ $= 1.00$. The threshold is a squared distance in a
+feature space whose scale changed, so it is not comparable with the $8.28\times10^{-5}$ quoted
+below. Current values live in the pre-registration \S9.1/\S9.2 and
+\texttt{docs/phase6\_diagnostics.md}.
+\end{minipage}}
+
 \section{The one-paragraph version}
 
 After correcting a mis-derived effect-size anchor, our locked primary test turned out to have

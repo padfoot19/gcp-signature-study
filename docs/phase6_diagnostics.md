@@ -1174,3 +1174,87 @@ an under-estimate by ~3.2×: the probe behind it set `with_phase5=False` while
 `_stage_curve` passes `True`. Measured at production geometry the cost is ~313
 core-seconds per replicate over ~2,800 replicates ≈ **245 core-hours**, about 20 h on
 twelve cores. The docstring figure should not be used for future scheduling.
+
+---
+
+## 2026-08-24 — The §9 re-sequence under the origin-restart construction: c = 0.5 holds, and the Type-I gate was flipping on noise
+
+**Why this ran.** The 2026-08-19 §5.1 amendment (sub-path cumulative sum restarted at the origin)
+owed a §9 re-run: every calibrated quantity is derived from the feature the amendment changed.
+Three jobs on NUS Atlas, all at the pre-registered geometry (N = 30, T = 900 s, M = 450 events,
+10:1 baselines, τ_s\* = 3, L = 5, B = 10,000, the locked six-point c-grid), all self-verifying the
+fix in their logs (`grep -n concatenate src/gcpsig/paths/features.py`):
+
+| job | stages | wall | cput | outcome |
+|---|---|---|---|---|
+| 989811 | all + testc-floor + o8-verdict + directional shares | 6.3 h | 68 core-h | **selected c = 1.0** — see below |
+| 990058 | selection only, Type-I arm n = 2,000 | 7.4 h | 88 core-h | **selected c = 0.5** |
+| 990257 | final-curve → threshold → phase5-floor, + testc-floor, + o8-verdict, at c = 0.5 | 11.2 h | 128 core-h | the authoritative set |
+
+**The Type-I gate was deciding the locked hyperparameter on Monte Carlo noise.** Job 989811 selected
+c = 1.0 — not because power moved, but because c = 0.5 (the *highest*-power point, 0.915) was
+disqualified by a Type-I estimate of 0.080 against the `≤ 0.05` gate. At n = 200 that estimate has
+SE = 0.0154, so 0.080 is 1.95σ above the gate; an independent 200-replicate run measured the same
+quantity at 0.025. At n = 2,000 (SE = 0.0049) every c collapses to 0.043–0.050 — all at or below
+nominal, as a super-uniform permutation test requires — and c = 0.5 is admissible and uniquely best.
+
+| c | power (n = 2,000) | Type-I (n = 2,000) | Type-I (n = 200) |
+|---|---|---|---|
+| 0.25 | 0.4365 | 0.0460 | 0.065 |
+| **0.5** | **0.9180** | **0.0500** | **0.080** |
+| 1.0 | 0.8175 | 0.0430 | 0.040 |
+| 1.5 | 0.6485 | 0.0435 | 0.040 |
+| 2.0 | 0.5255 | 0.0455 | 0.040 |
+| 3.0 | 0.4140 | 0.0445 | 0.035 |
+
+**The fragility is structural, not a sample-size problem.** c = 0.5's Type-I is 0.0500 — 100
+rejections in 2,000 — passing by one rejection. More replicates cannot fix it: the permutation test
+is super-uniform, so its true Type-I converges *onto* α and the estimate sits on the boundary by
+construction. The gate wants a rule change (compare an upper confidence bound, or set the threshold
+above α), recorded as a disclosed fragility in §9.1 rather than silently patched.
+
+**The authoritative numbers (job 990257, c = 0.5).**
+
+| deliverable | pre-fix (2026-07-13) | this run |
+|---|---|---|
+| §9.1 selected c | 0.5 (tie {0.5, 1.0}) | **0.5** (tie {0.5}, n = 2,000) |
+| §9.2(b) ρ\* | 4.33×10⁻⁴ | **4.114×10⁻⁴** |
+| §9.2(a)(d) power at ξ₀ / ρ_w | 0.10 / 0.95 | **0.050 / 1.000** |
+| §9.2(c) threshold | 8.28×10⁻⁵ | **2.587×10⁻⁴** (IQR [1.75, 3.57]×10⁻⁴, rejection 0.835) |
+| §9.2(e) shares, c = 0.5 | (−.05, .68, .04, .27, .01) | **(−.019, .473, .076, .382, .043)** |
+| §9.2(e) shares, c = 1 | (−.00, .11, .03, .74, .11) | **(−.0004, .045, .032, .646, .271)** |
+| §6.7 Phase-5 ρ\* / floor | — | **2.714×10⁻⁴ / 2.239×10⁻³** (joint power 0.80) |
+| §7.2 Test-C AUC floor | 0.558 | **0.540** (c-independent since 2026-08-21) |
+
+The §6.8.3 gate passes: ρ\* = 4.114×10⁻⁴ ≤ ρ_w = 5.429×10⁻⁴, curve monotone, ξ₀ sub-detection.
+
+**The threshold's 3.1× rise is a change of ruler.** It is a squared distance in the feature space,
+and the origin restart takes every sub-path from τ_s−1 to τ_s increments. Sensitivity moved the
+*other* way: ρ\* fell and power at ρ_w rose to 1.00. The threshold must be replaced wholesale
+wherever it is quoted, never described as a shift.
+
+**Outcome 8: the flip was an artefact of the wrong c.** Job 989811 reported "clean O8 window exists
+= True" (detection 3.8174×10⁻³ < deflation 3.8279×10⁻³, a 0.3% margin) — contradicting the recorded
+2026-07-18 finding. At the correct c = 0.5 (job 990257): detection 3.7733×10⁻³ > deflation
+1.6288×10⁻³, **clean window ABSENT**, reproducing 2026-07-18 (3.82×10⁻³ vs 1.93×10⁻³). The verdict
+pinned in §6.8, the 2026-07-19 B-lite amendment and `adversarial_review_response.md` **stands**.
+
+**§7.6 cuts re-derived, not substituted.** Level-1 share stays ≈ 0 for both mechanisms, so the
+2026-07-14 retirement of the level-1 rule holds. But the correlational level-5 share is now
+0.043–0.050, sitting *on* the old ≲ 0.05 cut — the correlation branch would have been decided by
+noise. Measured separation at c = 0.5: correlational L2 0.463–0.473 / L5 0.043–0.050; directional
+L2 0.001–0.019 / L5 0.594–0.856. New cuts: correlation L2 ≳ 0.25 ∧ L5 ≲ 0.15; directional L5 ≳ 0.45
+∧ L2 ≲ 0.10 — disjoint, ≈ 3× headroom on the correlation side, ≈ 1.3× on the directional. *Caveat:*
+the correlational arm rests on 200 replicates at B = 10,000, the directional arm on 15; the
+directional cut should be re-measured at §9 replicate scale before lock.
+
+**An unplanned cross-validation.** A local run of the same stages (2026-08-21, superseded because it
+predated the per-window seeding of `2eb5529`) shares no random numbers with job 990257 — different
+seeding scheme, machine and worker count. It agrees anyway: ρ\* 4.100 vs 4.114×10⁻⁴, threshold 2.437
+vs 2.587×10⁻⁴, shares c = 0.5 (−.023, .472, .076, .399, .043) vs (−.019, .473, .076, .382, .043).
+Two independent RNG streams landing within ~1–6%, and to three decimals on most level-share
+coordinates, is evidence that neither carries a systematic error.
+
+**Artifacts.** `results/study1_sec9_2026-08-24/` (JSON per stage plus the job log), copied from
+Atlas `~/gcp-signature-reanalysis/results/calibration_c05_final/`. `results/` is gitignored, so the
+values above are the committed record.

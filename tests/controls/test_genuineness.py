@@ -21,8 +21,11 @@ from gcpsig.controls.genuineness import (
     genuineness_gate,
 )
 
-FLOOR = 8.28e-5  # provisional pre-lock §9.2 value
-FULL = 3.0e-4
+# Provisional pre-lock §9.2 value, re-measured 2026-08-24 under the origin-restart
+# construction (was 8.28e-5). FULL is scaled with it so the FULL/FLOOR ratio these
+# tests exercise (~3.6x) is unchanged — the gate's logic is relational, not absolute.
+FLOOR = 2.587e-4
+FULL = 9.37e-4
 
 
 def _subset(axis: Axis, name: str, share: float, es: float) -> SubsetResult:

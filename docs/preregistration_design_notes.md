@@ -202,3 +202,33 @@ These join the earlier-noted gigahertz-sampling argument; together they form the
 **The reading.** The φ-weight on level n is exactly cⁿ (`gcpsig.paths.features`), and level-n signature terms are n-homogeneous — S⁽ⁿ⁾(cX) = cⁿ·S⁽ⁿ⁾(X) — so choosing c is choosing the **amplitude at which the path's geometry is read**; in the linear MMD², level n then carries weight c²ⁿ (c = 0.5 suppresses each successive level 4×). The selection is therefore a statement about where the physics lives: the GCP-scale effect is a weak second-moment perturbation whose signature images sit at level 2 (σ²) and level 4 (σ⁴), while the top levels carry only the sampling noise of high-order geometric functionals — the same noise that drove the 2026-07-10 whole-window median MMD² negative. **c < 1 is the denoising direction**: it concentrates the statistic's variance budget on the degrees the effect can reach. Both ends fail on the measured curve: c > 1 aims at fine high-order geometry that is pure noise at bracket scale (power 0.86 → 0.18 monotone above 0.5), and c → 0 collapses the statistic onto level 1 — null for a variance effect — hence 0.26 at c = 0.25. c = 0.5 is the interior balance point where levels 2/4 dominate both the level-1 side and the level-3/5 noise. The measured §7.6 level shares are this re-weighting in action (level-2-dominant at c = 0.5: (−0.05, 0.68, 0.04, 0.27, 0.01); level-4-dominant at c = 1: (−0.00, 0.11, 0.03, 0.74, 0.11)).
 
 **Guards (why the story is honest).** c was selected by the pre-committed §9.1 two-pass procedure — the interpretation *explains* the selection, it did not drive it; the unscaled c = 1 dual is reported everywhere alongside (the 2026-07-07 obligation), so nothing depends on the down-weighting; and the scaled kernel applies to the Phase-3 network-path tests only — Phases 4 and 5 use the standard kernel (§9.1).
+
+---
+
+## 2026-08-24 — Both 2026-07-17 entries above: numbers re-measured, conclusions unchanged
+
+The two entries above are left as written — they record decisions taken on the evidence available in
+July, and rewriting their figures would misrepresent what was known when the decisions were made.
+Two later corrections moved the numbers they quote, and neither changed what they concluded.
+
+*What moved.* (i) The 2026-08-19 amendment restarted each sub-window's cumulative sum at the origin;
+before it the §5.1 feature was exactly invariant to each sub-window's first second. (ii) The §9.1
+Type-I arm went from 200 to 2,000 replicates. Re-run under both (Atlas job 990257): power-by-c
+{0.25: 0.44, 0.5: 0.92, 1.0: 0.82, 1.5: 0.65, 2.0: 0.53, 3.0: 0.41} against the
+{0.25: 0.26, 0.5: 0.86, 1.0: 0.79, 1.5: 0.54, 2.0: 0.35, 3.0: 0.18} quoted above; level shares
+c = 0.5 (−0.02, 0.47, 0.08, 0.38, 0.04) and c = 1 (−0.00, 0.05, 0.03, 0.65, 0.27) against the
+(−0.05, 0.68, 0.04, 0.27, 0.01) / (−0.00, 0.11, 0.03, 0.74, 0.11) quoted above.
+
+*What did not.* c = 0.5 is still selected, still by the pre-committed two-pass procedure, and the
+physical reading holds in the same form: power still decays monotonically above c = 0.5 (0.92 → 0.41
+across the grid), c → 0 still collapses onto a level that is null for a variance effect (0.44 at
+c = 0.25), and the level shares are still level-2-dominant at c = 0.5 and level-4-dominant at c = 1.
+The τ_s\* = 3 monotonicity argument is likewise unaffected in direction.
+
+*One thing the re-run added, which the entries could not have known.* At n = 200 the Type-I estimate
+has SE 0.0154, and a 200-replicate arm put c = 0.5's Type-I at 0.080 — excluding the highest-power c
+and selecting c = 1.0. At n = 2,000 every c sits at or below 0.05. The selection was being decided by
+Monte Carlo noise at the gate, which no entry above anticipated; the residual fragility (c = 0.5's
+Type-I is exactly 0.0500) is disclosed in the pre-registration §9.1 result block.
+
+---

@@ -2704,3 +2704,68 @@ is likewise untouched. No `configs/registered.yaml` parameter changes — the ru
 constant, and the decision threshold it defers to is already frozen.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-08-24 — §9 re-sequence discharged under the origin-restart construction; §9.1 Type-I arm enlarged to n = 2,000; §7.6 cuts re-derived
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+Basis: three NUS Atlas jobs (989811, 990058, 990257) at the pre-registered geometry, B = 10,000,
+recorded with their measured values in `docs/phase6_diagnostics.md` (2026-08-24); artifacts under
+`results/study1_sec9_2026-08-24/`.
+
+**Sections affected:** `pre_registration.md` §9.1 (result block; Type-I arm size and the disclosed
+gate fragility), §9.2 (result block, all five deliverables), §5.1 (the measured power figures in the
+route-(c) rationale), §6.8 item 3 (the gate result), §7.2 (the Test-C AUC floor value, now
+c-independent), §7.6 (the level-share cuts — re-derived, not substituted). **Cascade —
+`proposal_v2.tex` §3.4**: "The tuning-set sweep (pre-registration \S9.1) measured set-level power"
+carries the power-by-c set, updated; **`proposal_v2.tex` §5.1** carries the ρ_w power figures and the
+ρ\*/threshold pair, updated, and the PDF is rebuilt in this change. **No `proposal_study2.tex`
+cascade:** Study 2 shares the §5.1 feature but not the Study-1 §9 calibration, and quotes none of
+these values. Also: `docs/route_c_report.tex` (dated 17 July 2026 — a superseding **addendum**, not a
+rewrite, since it is a record of that measurement); `docs/preregistration_design_notes.md` (dated
+pointer added to the two 2026-07-17 entries, likewise not rewritten).
+
+**1. The re-run the 2026-08-19 amendment owed is complete.** Every §9 deliverable is re-derived under
+the amended construction. **The selected c is unchanged at 0.5**, ρ\* = 4.114×10⁻⁴ ≤ ρ_w, the curve
+is monotone, ξ₀ remains sub-detection (0.050) and power at ρ_w rose to 1.000. The §6.8.3 gate passes.
+
+**2. The §9.1 Type-I arm is enlarged from 200 to 2,000 replicates.** This is an implementation
+change, not a protocol change — §9.1 fixes the *rule* (maximise power subject to Type-I < 0.05, 2-SE
+tie, smallest c) and never fixed the replicate count. It is recorded here because it changed an
+outcome. At n = 200 the Type-I estimate has SE = 0.0154; a 200-replicate arm put c = 0.5's Type-I at
+0.080, disqualifying the **highest-power** point and selecting c = 1.0, while an independent
+200-replicate run measured the same quantity at 0.025. At n = 2,000 (SE = 0.0049) every c sits at
+0.043–0.050. The locked value is the one the protocol always intended; the smaller arm was resolving
+noise.
+
+**3. Disclosed fragility — the gate itself, not its estimate.** c = 0.5's Type-I is exactly 0.0500,
+100 rejections in 2,000, passing a `≤ 0.05` gate by one rejection. Replicates cannot fix this: the
+permutation test is super-uniform, so its true Type-I converges *onto* α and the estimate sits on the
+boundary by construction. This is recorded as a disclosed fragility in §9.1 and **not** patched here —
+changing the comparison (to an upper confidence bound, or a threshold above α) is a change to a
+pre-registered decision rule and is left for a decision of its own.
+
+**4. §7.6 cuts re-derived.** Level-1 share remains ≈ 0 for both mechanisms, so the 2026-07-14
+retirement of the level-1 rule is unaffected. The correlational level-5 share is now 0.043–0.050,
+which sat **on** the old ≲ 0.05 cut, leaving the correlation branch to be decided by noise. Measured
+separation at c = 0.5 — correlational L2 0.463–0.473 / L5 0.043–0.050, directional L2 0.001–0.019 /
+L5 0.594–0.856 — supports *correlation* L2 ≳ 0.25 ∧ L5 ≲ 0.15 and *directional* L5 ≳ 0.45 ∧
+L2 ≲ 0.10: disjoint, with ≈ 3× and ≈ 1.3× headroom. The directional arm rests on 15 replicates
+against the correlational arm's 200 and should be re-measured at §9 scale before lock.
+
+**5. Outcome 8 unchanged — an intermediate result that did not survive.** Job 989811, run at the
+incorrect c = 1.0, reported the clean O8 window as *present* on a 0.3% margin, contradicting the
+2026-07-18 finding pinned in §6.8, the 2026-07-19 B-lite amendment and
+`docs/adversarial_review_response.md`. At the correct c = 0.5 the window is **absent** (detection
+3.7733×10⁻³ > deflation 1.6288×10⁻³), reproducing 2026-07-18. Nothing in those documents changes;
+this is recorded so the intermediate reading is not mistaken for a finding.
+
+**Reason.** A calibrated quantity derived from a feature that has changed is not a calibrated
+quantity. The re-run discharges that; the Type-I arm was enlarged because the smaller one was
+demonstrably selecting on noise; §7.6 was re-derived because substituting numbers into a rule whose
+margins had vanished would have preserved the words and lost the discrimination. Made pre-lock, from
+synthetic measurement only, before any real-archive analysis exists to be biased by it.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. No analysis is run on the real
+archive.
