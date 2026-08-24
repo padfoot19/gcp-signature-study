@@ -110,6 +110,54 @@ cataloguing this exact defect — which is how easy it is.
 > every seed *and* for a deliberately broken implementation, the parameters are
 > saturated. Widen them and record why in the test, so nobody shrinks them back.
 
+### 2.5 The test exercises the validator, not the path that calls it
+
+A guard can be perfect, fully tested, and **never invoked**. The test is green
+either way, so nothing distinguishes a wired guard from an unwired one.
+
+This appeared **twice in a single review round** (2026-08-22), in code written the
+same week:
+
+```python
+# gcam.py — the guard
+def load_frozen_dimensions() -> tuple[GcamDimension, ...]:
+    data = json.loads(_config_path().read_text())
+    dims = tuple(...)
+    _verify_frozen_config(data, dims)     # <- delete this line
+    return dims
+
+# the test
+def test_the_frozen_config_must_agree_with_itself() -> None:
+    gcam._verify_frozen_config(good, dims)          # calls the FUNCTION
+    with pytest.raises(ValueError, match="column_order"):
+        gcam._verify_frozen_config({**good, ...}, dims)
+```
+
+Delete the call site and every assertion still passes — the test never goes
+through `load_frozen_dimensions`. The same shape held for
+`_validate_theme_flag_bits` in `fields.py`. Both validators were deletable from
+their loaders with a **2,510-test suite fully green**.
+
+What exposed it was mutating the **call site** rather than the function. A
+function-level mutation (`return` early, invert a comparison) kills the direct
+test and looks like coverage. Only removing the *call* asks the question that
+matters: does the guard run on the path production takes?
+
+This is the same failure the commitment registry exists for at protocol level —
+"a tested primitive with no caller reads as covered" — reappearing at function
+level, where no registry is watching.
+
+> **Rule.** For every guard, write one test that drives the **real entry point**
+> against a deliberately bad input, not just the validator against a bad
+> argument. And when mutating, mutate the call site: delete the invocation, not
+> the implementation. If the suite stays green, the guard is decoration.
+
+Note the near-miss that makes this worth its own rule: a test that *does* call
+the real loader is not automatically enough. `test_the_committed_theme_config_
+passes_its_own_validation` calls `load_theme_flag_bits()` — but the committed
+config is valid, so removing the validation changed nothing it could see. The
+entry point must be driven with input the guard is supposed to **reject**.
+
 ---
 
 ## 3. Self-consistency is not conformance

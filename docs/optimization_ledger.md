@@ -286,6 +286,51 @@ old corpus moved 3.
    `gkg_breadth` arms at two baseline windows give **6/6 identical digests** across the two
    numpy versions, so nothing in this ledger moves because of it.
 
+## Declined — measured, priced, and not taken (added 2026-08-24)
+
+A ledger of changes taken is half the record. An optimisation that was *offered*, measured,
+and refused belongs here too: without it the next reader finds a review recommending a 41%
+speedup, no row explaining its absence, and reasonably assumes it was overlooked.
+
+| offered | claimed | measured saving across the full span | outcome |
+|---|---|---|---|
+| `gcam._fill` prefix filter (`token.startswith(("c15.","c5.","v19.","wc:"))`) | 10.1% | 1.0–1.8 core-hr | **declined** |
+| fuse `build_theme_table` / `build_bundle_table` into one prologue + split | 41% of the pair, ×3 passes | 3.19 core-hr | **declined**; its correctness half taken |
+
+**Together: about five cents** at $0.01/core-hr. That is the whole argument. CLAUDE.md is
+explicit that compute here is "bounded only by the compute access NUS provides", and this
+file's own framing is that *the compute was made to fit the frozen measure* — neither of
+these makes anything fit, so nothing is owed to them.
+
+Two findings from measuring them that generalise past these two cases:
+
+**A speedup can be a property of the data, not of the change.** The prefilter measured
+**+24.8%** at a 3% frozen-hit rate, **+11.6%** at 12%, and **−5.5% — slower** — at 40%. A
+single-number claim hides that entirely. Worse, the real hit rate is **not recoverable**:
+route A never persists the raw V2GCAM string, so the denominator is gone. The numerator is
+measurable (117,168 real records, median 38 of 295 frozen dims populated), but pairing it
+with the codebook gives ~10% only under uniform triggering, which is false. So the change's
+*sign* on the real corpus is unknown, and no amount of re-benchmarking can settle it.
+
+**"Faster" and "byte-identical" are separate claims and must be checked separately.** The
+prefilter skips a token before `partition(":")`, so a malformed token stops being counted:
+`n_malformed` differed on **300 of 300** records, while the matrix and `word_count` were
+identical on all 300. A change that is byte-identical in the output you thought to check
+can still move one you did not.
+
+> **Rule.** Before implementing an offered optimisation, price it: measured saving ×
+> occurrences × unit cost. Then check byte-identity of *every* output it touches, not the
+> headline one. If the saving is negligible, decline it and record the measurement — a
+> declined row is evidence the option was considered, which silence is not.
+
+The theme-builder fusion is the case worth studying, because declining it was not the whole
+answer. Its real value was never speed: the two builders ran the **same record-selection
+guard, hand-copied**, while one's docstring asserted it covered "the identical record set"
+the other counts. That identity was prose over two loops. Taking the refactor
+(`iter_binned_theme_records`, byte-identical, verified on a 4,000-record edge-case corpus)
+and leaving the fusion captures the correctness benefit at no cost. An optimisation
+proposal is sometimes a correctness finding wearing a stopwatch — read it for both.
+
 ## References
 
 - `docs/study2_l2_diagnostics.md` — the dated measurement record for rows 1–7, 9.
