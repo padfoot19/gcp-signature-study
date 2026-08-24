@@ -37,15 +37,24 @@
 # minimum legal request and the most schedulable slot. The driver's pool is
 # single-node (ProcessPoolExecutor), so more nodes would not help.
 #
-# COST — measured, and 3.2x larger than the module docstring implies
-# ------------------------------------------------------------------
-# `event_set_calibration.py`'s "Computational budget" section says ~30-40
-# core-hours. That is an UNDER-estimate for this run: the probe behind it set
-# `with_phase5=False`, while `_stage_curve` calls `with_phase5=True`. Measured
-# at production geometry the real cost is ~313 core-s per replicate over ~2,800
-# replicates = ~245 core-hours, about 20 h on twelve cores. Walltime below is
-# budgeted well above that: the allocation is annual, CPU is ~$0.01/core-hr, so
-# over-asking is nearly free while a shortfall costs a resubmission.
+# COST — ~6 h measured; two prior estimates both missed, in opposite directions
+# ---------------------------------------------------------------------------
+# The 2026-08-22 run (job 989811.venus01, all four phases) took **6 h 18 m** on
+# twelve cores — 16:07:19 to 22:25:18, so roughly **76 core-hours**. Use that
+# number, not either estimate that preceded it:
+#
+#   ~30-40 core-hours   `event_set_calibration.py`'s "Computational budget"
+#                       docstring. Low by ~2x. Its probe set `with_phase5=False`
+#                       while `_stage_curve` passes `True`.
+#   ~245 core-hours     the correction to the above (~313 core-s/replicate over
+#                       ~2,800 replicates). High by ~3x.
+#
+# Both came from extrapolating a per-replicate probe, and neither survived
+# contact — which is the point worth carrying forward: for this driver, measure
+# the whole run rather than scaling a unit cost. Walltime below stays at 72 h
+# regardless. The allocation is annual and CPU is ~$0.01/core-hr, so over-asking
+# is nearly free while a shortfall costs a resubmission, and the four phases are
+# not equally predictable — `o8-verdict` alone took 1 h 55 m of the 6 h 18 m.
 #
 # RESUMABLE
 # ---------
@@ -96,9 +105,9 @@ mkdir -p "$OUTDIR"
 LOG="$OUTDIR/run.log"
 
 # --- Deploy guard -------------------------------------------------------
-# The single most expensive failure available here is running ~20 h of compute
-# against a checkout that predates ddbc581, producing a full set of plausible
-# numbers for the superseded construction. The fix landed hours before this
+# The single most expensive failure available here is running the full ~6 h
+# against a checkout that predates ddbc581, producing a complete and entirely
+# plausible set of numbers for the superseded construction. The fix landed hours before this
 # script was written, so a stale clone on the cluster is a live possibility,
 # not a hypothetical. Refuse rather than warn.
 {
@@ -201,8 +210,15 @@ echo "--- stage: level-share-directional  ($(date -Is)) ---" | tee -a "$LOG"
   echo "  artifacts:"
   ls -la "$OUTDIR"/*.json | sed 's/^/    /'
   echo
-  echo "  chunk_size as echoed by each stage (should be constant, and is a"
-  echo "  memory knob only post-2eb5529 — demonstrated here, not assumed):"
-  grep -ho '"chunk_size": *[0-9]*' "$OUTDIR"/*.json | sort | uniq -c | sed 's/^/    /'
+  # Post-2eb5529 chunk_size is a memory knob and cannot move a number. This
+  # prints what the run actually recorded — it does NOT demonstrate that claim.
+  # Only `o8_verdict.json` carries the field (checked on the 2026-08-22 run: one
+  # of seven stage files), so a "constant across stages" tally over a single
+  # value would be an assertion that cannot fail, which is the defect class
+  # docs/testing_instructions.md §2 exists to catch. The knob's invariance is
+  # pinned properly by TestChunkSizeIsAMemoryKnob, not here.
+  echo "  chunk_size, where any stage records it (o8-verdict only, as of"
+  echo "  2026-08-22 — this reports the value, it does not verify invariance):"
+  grep -ho '"chunk_size": *[0-9]*' "$OUTDIR"/*.json | sort -u | sed 's/^/    /'
   echo "=================================================================="
 } | tee -a "$LOG"
