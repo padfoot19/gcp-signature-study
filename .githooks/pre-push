@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# The three fast gates from .github/workflows/gates.yml, run before the push instead of
+# after it. They take seconds; the CI round-trip that reports the same failure takes a
+# minute plus an email, and by the time it arrives the next push has usually already gone.
+#
+# Why this exists. Of the first 21 `gates` runs, 8 failed. Four were an environment
+# divergence (AVX-512 kernels — see docs/environments/cluster-atlas-gcpsig-env.md), which
+# no local check could have caught. The other four were these gates, and every one of them
+# fired TWICE, because a second push landed before the first red email was read:
+#
+#   2026-08-22  32553215153, 32553985761   mypy src tests   (identical errors)
+#   2026-08-25  32800656534, 32828683394   ruff check .     (identical error)
+#
+# Both slipped through the same gap: `pytest` gets run before a push, `ruff check .` and
+# `mypy src tests` over the WHOLE tree do not. The 2026-08-25 pair was one unsorted import
+# block in `stubs/pyarrow/parquet/__init__.pyi` — outside `src/` and `tests/`, so a
+# narrower check would have missed it too.
+#
+# Deliberately NOT the test suite: that is ~18 minutes, which is a thing you disable rather
+# than wait for. This is the subset that is fast enough to always run.
+#
+#   enable   git config core.hooksPath .githooks
+#   disable  git config --unset core.hooksPath
+#   bypass   git push --no-verify
+set -uo pipefail
+
+# CI runs on pushes to main only; review/** branches are deliberately partial subsets of
+# the tree (scripts/prepare_review_branch.py), so these gates would fail on them for
+# reasons the codebase does not have. Match CI's trigger exactly.
+pushing_main=0
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    [ "$remote_ref" = "refs/heads/main" ] && pushing_main=1
+done
+[ "$pushing_main" -eq 1 ] || exit 0
+
+if ! command -v uv >/dev/null 2>&1; then
+    echo "pre-push: uv not found — skipping the gates. CI will still run them." >&2
+    exit 0
+fi
+
+status=0
+for gate in "ruff format --check ." "ruff check ." "mypy src tests"; do
+    printf 'pre-push: %s ... ' "$gate"
+    # shellcheck disable=SC2086  # word splitting is how the gate string becomes argv
+    if output=$(uv run --no-sync $gate 2>&1); then
+        echo "ok"
+    else
+        echo "FAILED"
+        echo "$output" | tail -20
+        status=1
+    fi
+done
+
+if [ "$status" -ne 0 ]; then
+    cat >&2 <<'MSG'
+
+pre-push: refusing the push — CI would fail on this in about a minute.
+          Fix it, or bypass with `git push --no-verify` if you mean to.
+MSG
+fi
+exit "$status"
