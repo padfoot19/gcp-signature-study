@@ -186,6 +186,40 @@ That trades one weak test for a brittle one (see the type-vs-message rule in `CL
 Reach for a fixture where the *types* differ, and only if none exists consider whether the
 distinction belongs in the type system rather than in prose.
 
+### 2.7 The experiment ran where the cause could not appear
+
+The same defect one level up: not an assertion that cannot fail, but a
+*measurement* that cannot come out the other way.
+
+On 2026-08-04 a CI run reported two L2 salience digests differing from the golden
+reference. The leading hypothesis was numpy's AVX-512 SIMD kernels for `log1p`. A
+diagnostic probe was written, committed, and run — and it reported `AVX-512
+ABSENT`. The hypothesis was recorded as **not supported** and the divergence filed
+as "a transient fault on that one Azure runner".
+
+`ubuntu-latest` draws from a mixed pool. The refuting run had landed on a host
+with no AVX-512 to dispatch to, so it could not have exhibited the mechanism
+whether or not the mechanism was real. What it actually established is that a
+non-AVX-512 runner agrees with the other non-AVX-512 machines. Three weeks and
+three more red runs later — two microarchitectures, identical divergent digests —
+the hypothesis was exactly right (`docs/environments/cluster-atlas-gcpsig-env.md`,
+2026-08-25).
+
+The same table carried a second one. `NPY_DISABLE_CPU_FEATURES="AVX2 FMA3"`
+"changes no digest locally" — true, and vacuous: numpy 2.4 dispatches on target
+*levels* (`X86_V3`, `X86_V4`, …), so those two feature names disable nothing on
+this build. The knob was never turned, and nothing said so.
+
+> **Rule.** Before recording a negative result, state what the run would have
+> looked like if the hypothesis were **true**. If you cannot, or if the answer is
+> "the same", you have not tested it. For anything hardware-, version- or
+> environment-dependent, that means checking the machine *has* the property in
+> question, and that the knob you turned is connected to something.
+
+The cheap version of this rule is one line of output: the probe now prints its
+dispatch set and any suppression in force, so a future negative result carries the
+evidence that it was capable of being positive.
+
 ## 3. Self-consistency is not conformance
 
 Comparing two of our own code paths catches **divergence between them**. It says
@@ -245,6 +279,12 @@ When you use one:
 - Pair it with at least one property assertion on the same output.
 - Never generate the golden from the implementation you are testing in the same
   commit that introduces the behaviour.
+- **Say which machine it is true on.** Byte-identity of anything built on `log`,
+  `exp`, `log1p` or a float reduction is a property of the code *and* the
+  instruction set — one ULP between numpy's AVX-512 and AVX2 kernels is enough to
+  change every byte of a digest. The L2 golden gate spent three weeks failing
+  intermittently for this reason and nothing else (§2.7). Pin the dispatch, or the
+  gate is partly a CPU detector and a red run tells you nothing about the code.
 
 ---
 

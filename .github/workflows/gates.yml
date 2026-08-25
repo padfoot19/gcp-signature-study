@@ -38,6 +38,23 @@ env:
   # numpy 2.4.6 / pandas 3.0.3 on >= 3.11 and the 2.2.x / 2.3.x line on 3.10.
   UV_PYTHON: "3.11"
 
+  # Pin numpy's SIMD dispatch so the golden-reference gate measures the code and not the
+  # runner's CPU. `ubuntu-latest` draws from a mixed pool: on an AVX-512 host numpy 2.4.6
+  # dispatches `log1p`, `log` and `exp` to kernels that differ from the AVX2 ones by one
+  # ULP, which moves the four L2 salience fields built on them and fails a byte-identity
+  # gate that has nothing wrong with it. Three runs proved it (30979626850 Ice Lake,
+  # 31084653842 Sapphire Rapids, 32710651344 Ice Lake — the same four fields, the same
+  # digests, on two different microarchitectures). These are numpy 2.4's *dispatch-target*
+  # names, not feature names; disabling "AVX2 FMA3" is silently a no-op on this build,
+  # which is why an earlier investigation wrongly excluded dispatch. Development, the NUS
+  # cluster and the non-AVX-512 runners all sit at X86_V3, so this pins CI to the same
+  # kernel set the golden was generated under.
+  #
+  # This makes the gate ISA-independent. It does NOT make the pipeline ISA-independent:
+  # those four series genuinely differ in their last bits between the two kernel sets.
+  # docs/environments/cluster-atlas-gcpsig-env.md, 2026-08-24, has the measurement.
+  NPY_DISABLE_CPU_FEATURES: "X86_V4 AVX512_ICL AVX512_SPR"
+
 jobs:
   gates:
     name: gates (python 3.11)
@@ -70,13 +87,14 @@ jobs:
                   print(pkg, 'UNAVAILABLE', exc)
           "
 
-      # TEMPORARY DIAGNOSTIC (2026-08-04). CI reported sal_human_impact_max and
-      # sal_human_impact_p95 differing from the golden reference while the other 47 fields
-      # and all 10 corpus digests matched — on an environment recorded above as identical to
-      # the dev machine's, and with the dev machine and the NUS cluster agreeing with each
-      # other. This prints the same layered probe those two machines already produced, so
-      # the first differing line localises the cause. `|| true` so a diagnostic can never
-      # be the thing that fails the build. Remove once the divergence is explained.
+      # The probe that explained the 2026-08-04 golden-reference divergence, kept because
+      # it is now what makes the pin above auditable rather than assumed. It prints the
+      # dispatch set and the suppression in force, so every run records which numpy kernels
+      # produced its numbers instead of leaving that to be reconstructed afterwards.
+      #
+      # Added 2026-08-04 as a temporary diagnostic; it ran for three weeks before a runner
+      # divergent enough to answer the question turned up, which is the argument for
+      # leaving it in. `|| true` so a diagnostic can never be the thing that fails a build.
       - name: float-reproducibility probe (diagnostic, non-fatal)
         run: uv run --no-sync python scripts/diagnostics/float_reproducibility_probe.py || true
 
