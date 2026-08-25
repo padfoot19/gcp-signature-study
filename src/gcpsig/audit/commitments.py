@@ -35,6 +35,7 @@ References
 from __future__ import annotations
 
 import importlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -217,6 +218,121 @@ def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
     return any(symbol.rpartition(".")[2] in text for symbol in symbols)
 
 
+#: The pre-registration is Study 1's real commitment surface. ``proposal_v2.tex``
+#: delegates to it explicitly ("Full test specifications, decision and calibration rules
+#: ... are fixed in the pre-registration"), which is why the section-scope gate below is
+#: over this file and not the proposal.
+PRE_REGISTRATION_PATH: Final[Path] = Path("docs/pre_registration.md")
+
+#: A numbered heading: ``## 5. Variables`` or ``### 6.8.7 ...``. The optional period after
+#: the number is what distinguishes a top-level section from a subsection in this document.
+_SECTION_HEADING: Final[re.Pattern[str]] = re.compile(r"^#{2,4}\s+(\d+(?:\.\d+)*)\.?\s", re.M)
+
+#: Names of binding documents a registry entry may cite. A ``§`` is attributed to the most
+#: recently named document, the same rule ``gcpsig.audit.amendments`` uses — an entry may
+#: legitimately cite ``proposal_v2.tex §8`` and ``pre_registration.md §5`` in one string,
+#: and attributing the first to the pre-registration would invent coverage that is not there.
+_CITED_DOCS: Final[tuple[str, ...]] = (
+    "pre_registration.md",
+    "proposal_v2.tex",
+    "proposal_study2.tex",
+    "amendments.md",
+)
+
+
+def numbered_prereg_sections(path: Path | None = None) -> frozenset[str]:
+    """Every numbered section heading in the pre-registration."""
+    resolved = (_repo_root() / PRE_REGISTRATION_PATH) if path is None else path
+    return frozenset(_SECTION_HEADING.findall(resolved.read_text(encoding="utf-8")))
+
+
+def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
+    """Pre-registration sections this entry cites, by nearest-preceding-document rule."""
+    text = f"{entry.source} {entry.statement} {entry.note}"
+    markers = [
+        (m.start(), m.group(0)) for d in _CITED_DOCS for m in re.finditer(re.escape(d), text)
+    ]
+    markers.sort()
+    cited: set[str] = set()
+    for ref in re.finditer(r"§\s?(\d+(?:\.\d+)*)", text):
+        owner = None
+        for pos, name in markers:
+            if pos < ref.start():
+                owner = name
+            else:
+                break
+        if owner == "pre_registration.md":
+            cited.add(ref.group(1))
+    return frozenset(cited)
+
+
+def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:
+    """Every pre-registration section is classified, and reconciled ones are covered.
+
+    The registry's ``coverage`` block has always carried an honest prose scope statement —
+    "NOT yet reconciled section-by-section: §5 variables, §6.1-6.7 test specs, ...". Prose
+    cannot fail, so it could drift from the registry it describes and nothing would say so.
+    This is its machine-checked counterpart, and it enforces two things:
+
+    1. **Every numbered section is classified** as ``reconciled`` or ``unreconciled``. A
+       section added to the protocol later must be classified before the gate passes, so
+       protocol growth cannot silently escape the registry's own scope statement.
+    2. **Every ``reconciled`` section is cited by at least one Study-1 entry.** Reconciling
+       a section is a claim that its commitments are registered; this holds that claim.
+
+    **The honest limit, and it is the important one:** this cannot find a commitment sitting
+    in a section nobody has reconciled. §4.5 (baseline matching) and the §8 out-of-bound
+    robustness arm were both unregistered for months inside sections that were candidly
+    listed as unreconciled — this gate would have passed throughout. It catches the *second*
+    occurrence, not the first: once a section is reconciled, losing its coverage fails. What
+    finds the first is reading the document, which stays an agent's job.
+
+    Deliberately not a violation: an ``unreconciled`` section that *does* have an entry.
+    Registering a commitment ahead of a full section sweep is exactly the behaviour the
+    registry's "add an entry when a commitment is made" rule asks for.
+    """
+    resolved = (_repo_root() / REGISTRY_PATH) if path is None else path
+    document: Any = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+    scope = (document.get("coverage") or {}).get("section_scope")
+    if not isinstance(scope, dict):
+        return [f"{resolved}: coverage.section_scope is missing or not a mapping"]
+
+    reconciled = set(scope.get("reconciled") or [])
+    unreconciled: set[str] = set()
+    for sections in (scope.get("unreconciled") or {}).values():
+        unreconciled.update(sections or [])
+
+    failures: list[str] = []
+    overlap = reconciled & unreconciled
+    if overlap:
+        failures.append(f"sections classified both ways: {sorted(overlap)}")
+
+    actual = numbered_prereg_sections(prereg)
+    classified = reconciled | unreconciled
+    unclassified = actual - classified
+    if unclassified:
+        failures.append(
+            f"pre_registration.md sections in no scope list: {sorted(unclassified)} — "
+            "classify each as reconciled or unreconciled"
+        )
+    phantom = classified - actual
+    if phantom:
+        failures.append(
+            f"scope lists name sections absent from pre_registration.md: {sorted(phantom)}"
+        )
+
+    covered: set[str] = set()
+    for entry in load_registry(path):
+        if entry.study == 1:
+            covered |= prereg_sections_cited(entry)
+    uncovered = reconciled - covered
+    if uncovered:
+        failures.append(
+            f"sections declared reconciled but cited by no Study-1 entry: {sorted(uncovered)}"
+        )
+    return failures
+
+
 def check_registry(path: Path | None = None) -> RegistryReport:
     """Check every claim in the registry against the codebase.
 
@@ -229,6 +345,13 @@ def check_registry(path: Path | None = None) -> RegistryReport:
     root = _repo_root()
     commitments = load_registry(path)
     report = RegistryReport()
+    if path is None:
+        # Only for the real registry. `check_section_scope` compares a registry's scope
+        # lists against `docs/pre_registration.md`, and a synthetic registry built in a
+        # tmp_path has no pre-registration to be scoped against — running it there would
+        # measure a fixture against this project's actual protocol, which is meaningless.
+        # CI reaches it because `test_registry_claims_all_check_out` calls with no path.
+        report.violations.extend(check_section_scope())
 
     seen: set[str] = set()
     for entry in commitments:

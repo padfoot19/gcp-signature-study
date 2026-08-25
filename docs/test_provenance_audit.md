@@ -1219,3 +1219,68 @@ first, not the nearest or only catcher — verified on `A12`, where the recorded
 catcher was incidental and three tests including the correct
 `test_scan_holdout_is_fit_only` actually fired. Counts of *how many* tests catch
 each bug are therefore not available from this data.
+
+---
+
+## 2026-08-25 — the call-site deletion operator, and a section-scope gate
+
+Two additions from the multi-agent review design (`docs/review_process.md`). Both target
+defect classes this audit already named but could not measure.
+
+### The mutation harness had no call-site deletion operator
+
+`scripts/mutation/generate.py` visited `BinOp`, `Compare`, `BoolOp`, `Constant`, `AugAssign`
+and `Call` — every operator mutated an expression's **value**. None removed a statement-level
+invocation. So the class `docs/testing_instructions.md` §2.5 is *named after* — a guard tested
+through the validator rather than through the path that calls it — was structurally
+unmeasurable: mutating inside the guard is caught by the validator's own tests, and the call
+site was invisible. That class appeared twice in one review round, and again on 2026-08-25.
+
+Added `_Collector.visit_Expr`: an `ast.Expr` whose value is a `Call` becomes `pass`. Filed
+under **`generic`**, not `domain`, deliberately — statement deletion is a textbook operator,
+which is the property the module docstring claims for that family.
+
+**Measured on `src/gcpsig/paths/` immediately:** 336 mutants, 6 from the new operator, 3 of
+them the target shape (`_validate_depth(depth)` at three call sites).
+
+Adjudicating those three is the calibration worth recording:
+
+| call site | mutant | verdict |
+|---|---|---|
+| `truncated_signature` | 6 tests fail | **killed** |
+| `signature_levels` | 180 pass | **equivalent** — calls `truncated_signature`, which validates again |
+| `phi_scaled_signature` | 180 pass | **equivalent** — same |
+
+So the operator fires on the right class and produces survivors needing adjudication, at 2 of
+3 equivalent in this sample. The equivalence has a familiar shape: a second guard downstream
+raising the same exception type masks the deleted one — §2.6 in a third form, after the
+`t_start` and `_level_offsets` cases the same week.
+
+### `commitment_registry.yaml` gained a machine-checked scope statement
+
+The `coverage` block carried an honest prose scope statement — *"NOT yet reconciled
+section-by-section: §5 variables, §6.1-6.7 test specs, §9 calibration rules …"*. Prose cannot
+fail, so it could drift from the registry it describes with nothing to say so.
+
+`gcpsig.audit.commitments.check_section_scope` now enforces two things over
+`docs/pre_registration.md`'s **64** numbered sections:
+
+1. every section is classified `reconciled` (13) or `unreconciled` (51) — so a section added
+   to the protocol later must be classified before the gate passes;
+2. every `reconciled` section is cited by at least one Study-1 entry, with citations
+   attributed by nearest preceding document name (an entry may cite `proposal_v2.tex §8` and
+   `pre_registration.md §5` in one string, and counting the first would invent coverage).
+
+Seven power tests, including the near-miss that must **not** trip: an `unreconciled` section
+that *does* carry an entry is fine — registering ahead of a sweep is exactly what the
+registry's "add an entry when a commitment is made" rule asks for.
+
+**Honest limit, and it is the important one.** This cannot find a commitment inside a section
+nobody reconciled. §4.5 (baseline matching) and the §8 out-of-bound arm were both unregistered
+for months inside sections candidly listed as unreconciled, and this gate would have passed
+throughout. It catches the *second* occurrence, never the first. Finding the first is reading
+the document.
+
+The gate runs only for the real registry (`path is None`): a synthetic registry in a
+`tmp_path` has no pre-registration to be scoped against, and running it there would measure a
+fixture against the project's actual protocol.

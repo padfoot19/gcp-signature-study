@@ -41,3 +41,10 @@ docs/*.log
 
 # Multi-agent document-review working files (results — never commit)
 .review-wip/
+
+# Claude Code session state — never commit. `.claude/agents/` IS committed (the review
+# lens definitions are project infrastructure, versioned so a mis-scoped brief becomes a
+# fixable artifact rather than a repeated mistake); everything else here is per-machine.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/RESUME.md

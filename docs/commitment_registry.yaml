@@ -67,6 +67,39 @@ coverage:
   last_audit: "2026-07-29 (proposal_study2.tex + proposal_v2.tex swept end-to-end;
     pre_registration.md decision-rule surface; amendments.md enumerated; ledger item 8
     audited artifact-by-artifact). No entry now carries `unaudited`."
+  section_scope:
+    # Machine-checked counterpart to `not_audited` above; see
+    # `gcpsig.audit.commitments.check_section_scope`. Every numbered section of
+    # docs/pre_registration.md must appear in exactly one list here, so a section added
+    # to the protocol later cannot silently escape this scope statement. Sections listed
+    # as `reconciled` must each be cited by at least one Study-1 entry below.
+    #
+    # HONEST LIMIT: this cannot find a commitment inside a section nobody reconciled.
+    # §4.5 and the §8 out-of-bound arm were both unregistered for months in sections
+    # candidly listed as unreconciled, and this gate would have passed throughout. It
+    # catches the SECOND occurrence — once reconciled, losing coverage fails.
+    reconciled: ["4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2"]
+    unreconciled:
+      "container headings — any commitment they carry lives in a numbered subsection":
+        ["1", "2", "3", "4", "6", "7", "12"]
+      "narrative, motivation and threat-model prose; carries no pre-committed rule":
+        ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code":
+        ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7"]
+      "the §6.9 mundane-origin battery — nine exploratory/primary tests, none yet reconciled":
+        ["6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8", "6.9.9"]
+      "event registry, inclusion rules and window grid":
+        ["4.1", "4.2", "4.4"]
+      "variables — the remainder of §5 beyond the path construction":
+        ["5.2", "5.3"]
+      "inference criteria not covered by the 2026-07-29 decision-rule pass":
+        ["7.1", "7.5", "7.6", "7.8"]
+      "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
+        ["8"]
+      "calibration rules beyond §9.1/§9.2":
+        ["9.3", "9.4"]
+      "process sections — contingencies, reproducibility, amendment procedure":
+        ["10", "11", "12.1", "13"]
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -945,6 +978,45 @@ commitments:
       the floor's value is anchor-gated at §9-time, so building it now would fix a number the
       protocol says is set by the §9.2 calibration run. Must land before OSF lock-in and
       before any Phase 3-5 run on the real archive.
+
+  - id: s1-path-lift-single-implementation
+    study: 1
+    source: >
+      docs/pre_registration.md §5.1 steps 3-5, AS AMENDED by docs/amendments.md 2026-08-19
+      (cumulative sum restarted at the origin) and 2026-08-24 second entry (the restart had
+      reached one of four implementations)
+    statement: >
+      the §5.1 lift — origin-restarted cumulative sum, time augmentation over T, Morrill
+      lead-lag — has ONE implementation, gcpsig.paths.transforms.lift_to_path, and every
+      construction of a §5.1 path routes through it.
+    status: implemented
+    symbols:
+      - gcpsig.paths.transforms.lift_to_path
+      - gcpsig.paths.window.Window.network_path
+      - gcpsig.paths.window.Window.per_egg_paths
+      - gcpsig.paths.features.subpath_expected_signature
+      - gcpsig.controls.runners.power_sweep._synthetic_network_path
+    exercised_by:
+      - tests/paths/test_window.py
+      - tests/paths/test_features.py
+      - tests/controls/runners/test_power_sweep.py
+    wired_into:
+      - src/gcpsig/paths/window.py
+      - src/gcpsig/paths/features.py
+      - src/gcpsig/controls/runners/power_sweep.py
+    note: >
+      Registered 2026-08-25 to make a COMPOSITION claim CI-checked rather than asserted.
+      The 2026-08-19 amendment stated "one implementation changes ... every consumer routes
+      through it"; three further implementations existed and stayed pre-amendment for five
+      days through a green suite. Listing all four consumers as symbols and their modules as
+      wired_into means the existing registry gate re-asserts every push that each still
+      exists and still references the lift — which is exactly the check that was missing.
+      HONEST LIMIT, and it is severe: this gate proves the four named consumers are present,
+      NOT that a fifth does not exist. A copy written with np.cumsum and inlined slicing
+      references none of these symbols and is invisible here. One such copy is known —
+      scripts/study1_phase5_instrument_comparison.py::build_subpaths — and scripts/ is
+      outside every review branch, outside CI's `mypy src tests`, and outside the mutation
+      harness's src root. Finding the (n+1)th implementation remains an agent's job.
 
   - id: s1-out-of-bound-sensitivity
     study: 1

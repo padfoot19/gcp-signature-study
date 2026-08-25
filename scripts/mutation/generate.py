@@ -291,6 +291,34 @@ class _Collector(ast.NodeVisitor):
             self._emit(node, new, f"augassign:{type(node.op).__name__}->{repl}", "generic")
         self.generic_visit(node)
 
+    def visit_Expr(self, node: ast.Expr) -> None:
+        """Delete a statement-level call: ``f(x)`` -> ``pass``.
+
+        The **call-site deletion** operator. Every other operator here mutates an
+        expression's *value*; this one removes an invocation whose return value is
+        discarded — which is exactly the shape of a guard
+        (``_validate_depth(depth)``, ``require_prereg_c(c, ...)``,
+        ``check_manifest_complete(...)``).
+
+        Why it exists: ``docs/testing_instructions.md`` §2.5 names this defect class —
+        a guard that is tested through the validator rather than through the path that
+        calls it, so deleting the *call* leaves the suite green while the validator's own
+        tests still pass. That rule was written after the class appeared **twice in a
+        single review round**, and again on 2026-08-25. No operator in this generator
+        could produce it: the guard's body is untouched, so mutating inside it is caught
+        by the validator's own tests, and the call site was invisible.
+
+        Filed under ``generic`` rather than ``domain`` deliberately. Statement deletion is
+        a textbook operator, not one chosen to flatter this codebase, which is the
+        property the module docstring claims for the generic family.
+
+        ``pass`` rather than an empty string because the call may be the only statement in
+        its block, where deletion would be a syntax error rather than a mutant.
+        """
+        if isinstance(node.value, ast.Call):
+            self._emit(node, "pass", "stmt:drop-call", "generic")
+        self.generic_visit(node)
+
     def visit_Call(self, node: ast.Call) -> None:
         """Domain-aware mutations: keyword flips, stat swaps, dropped wrappers."""
         for i, kw in enumerate(node.keywords):

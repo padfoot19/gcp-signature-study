@@ -164,10 +164,32 @@ class PureLagInterEggGenerator:
 def build_subpaths(z: Array, tau: int = DEFAULT_TAU) -> Array:
     """``(T, N)`` per-second z -> ``(N, m, 2*tau-1, 4)`` lead-lag sub-paths.
 
-    Vectorised, and byte-identical to
-    :func:`gcpsig.paths.features.subpath_expected_signature`'s per-sub-window
-    pipeline (cumsum restarted per sub-window, ``time_augment`` with ``T=tau``,
-    lead-lag), applied per egg rather than to the network average.
+    Vectorised, applied per egg rather than to the network average.
+
+    **This is the PRE-AMENDMENT construction, deliberately frozen.** The cumulative sum
+    starts at the segment's first value (``np.cumsum(seg, axis=2)``, no origin prepend), so
+    a sub-path carries ``tau - 1`` increments and ``2*tau - 1`` rows, with tau running
+    ``0 -> (tau-1)/tau``. ``gcpsig.paths.transforms.lift_to_path`` prepends the origin and
+    yields ``tau`` increments and ``2*tau + 1`` rows (amendment 2026-08-19, extended to all
+    four implementations 2026-08-24).
+
+    It is not updated because this script IS the harness behind
+    ``docs/phase5_diagnostics.md`` 2026-08-19 ("Is the route-(c) construction a better
+    Phase-5 primary than M_b? Measured: no, at every locus"), run the same day the amendment
+    landed. Changing the construction would silently invalidate a dated measurement rather
+    than re-derive it.
+
+    **What that costs, stated rather than buried:** the 2026-08-19 conclusion was measured on
+    a route-(c) instrument missing one increment per sub-window — a third of the data at
+    tau = 3. Whether route-(c) under the *amended* lift would still lose to M_b is
+    **unmeasured**. Re-running is the only way to know; until then the conclusion is
+    "pre-amendment route-(c) is not better", not "route-(c) is not better".
+
+    Until 2026-08-25 this docstring claimed, in the present tense, to be "byte-identical to
+    subpath_expected_signature's per-sub-window pipeline". That was false after 2026-08-19,
+    and it is the fifth implementation of the §5.1 lift — the one
+    ``docs/commitment_registry.yaml``'s ``s1-path-lift-single-implementation`` entry cannot
+    see, because it inlines the arithmetic and references none of the tracked symbols.
     """
     n_seconds, n_eggs = z.shape
     m = n_seconds // tau

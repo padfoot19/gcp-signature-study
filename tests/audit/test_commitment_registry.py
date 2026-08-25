@@ -21,6 +21,7 @@ from gcpsig.audit.commitments import (
     VALID_STATUSES,
     _symbol_resolves,
     check_registry,
+    check_section_scope,
     format_report,
     load_registry,
 )
@@ -367,3 +368,147 @@ class TestSymbolResolutionWalksDottedPaths:
         """The half that matters: a resolver returning ``True`` for everything would make
         the whole gate vacuous while every test above still passed."""
         assert not _symbol_resolves(dotted)
+
+
+# ---------------------------------------------------------------------------
+# Section scope — the machine-checked counterpart to the prose `not_audited` block
+# ---------------------------------------------------------------------------
+
+
+def _scope_fixture(
+    tmp_path: Path,
+    *,
+    reconciled: list[str],
+    unreconciled: dict[str, list[str]],
+    headings: list[str],
+    cites: str = "docs/pre_registration.md §7.2",
+) -> tuple[Path, Path]:
+    """Write a registry + pre-registration pair for the section-scope gate."""
+    prereg = tmp_path / "pre_registration.md"
+    prereg.write_text("\n\n".join(f"## {h}. Section {h}\n\nbody" for h in headings))
+    registry = tmp_path / "reg.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {
+                    "audited_sources": ["x"],
+                    "not_audited": ["y"],
+                    "section_scope": {"reconciled": reconciled, "unreconciled": unreconciled},
+                },
+                "commitments": [
+                    {
+                        "id": "s1-probe",
+                        "study": 1,
+                        "source": cites,
+                        "statement": "s",
+                        "status": "absent",
+                        "symbols": [],
+                        "exercised_by": [],
+                        "wired_into": [],
+                        "note": "n",
+                    }
+                ],
+            }
+        )
+    )
+    return registry, prereg
+
+
+def test_section_scope_accepts_a_fully_classified_registry(tmp_path: Path) -> None:
+    """The control: a guard rejecting everything would satisfy the four cases below."""
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_an_unclassified_section_is_a_violation(tmp_path: Path) -> None:
+    """The protocol-growth case: a section added later must be classified.
+
+    This is the gate's real power. It does not find the *first* unregistered commitment —
+    §4.5 and the §8 out-of-bound arm both sat unregistered inside candidly-unreconciled
+    sections for months — but a new section cannot silently escape the scope statement.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2", "7.9"],  # 7.9 added to the protocol, classified nowhere
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("in no scope list" in f and "7.9" in f for f in failures)
+
+
+def test_a_reconciled_section_with_no_citing_entry_is_a_violation(tmp_path: Path) -> None:
+    """Declaring a section reconciled is a claim; this holds it."""
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2", "6.1"],  # 6.1 claimed reconciled, nothing cites it
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "6.1", "7.2"],
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("cited by no Study-1 entry" in f and "6.1" in f for f in failures)
+
+
+def test_a_section_classified_both_ways_is_a_violation(tmp_path: Path) -> None:
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1", "7.2"]},
+        headings=["1", "7.2"],
+    )
+    assert any("both ways" in f for f in check_section_scope(registry, prereg))
+
+
+def test_a_scope_list_naming_an_absent_section_is_a_violation(tmp_path: Path) -> None:
+    """Catches a renumbered or deleted section leaving a stale classification behind."""
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1", "4.9"]},  # 4.9 is not in the document
+        headings=["1", "7.2"],
+    )
+    assert any(
+        "absent from pre_registration.md" in f for f in check_section_scope(registry, prereg)
+    )
+
+
+def test_an_unreconciled_section_with_an_entry_is_not_a_violation(tmp_path: Path) -> None:
+    """The near-miss that must NOT trip.
+
+    Registering a commitment ahead of a full section sweep is exactly what the registry's
+    "add an entry when a commitment is made, not when it is built" rule asks for. Flagging
+    it would punish the behaviour the registry wants.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=[],
+        unreconciled={"not yet swept": ["1", "7.2"]},
+        headings=["1", "7.2"],
+        cites="docs/pre_registration.md §7.2",
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_a_section_cited_for_another_document_does_not_count_as_coverage(
+    tmp_path: Path,
+) -> None:
+    """Attribution is by nearest preceding document, not by bare `§` proximity.
+
+    An entry may legitimately cite `proposal_v2.tex §8` and `pre_registration.md §5` in one
+    source string — `s1-out-of-bound-sensitivity` does. Counting the first as
+    pre-registration coverage would invent coverage that is not there.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+        cites="docs/proposal_v2.tex §7.2 (the proposal's section, not the protocol's)",
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("cited by no Study-1 entry" in f and "7.2" in f for f in failures)
