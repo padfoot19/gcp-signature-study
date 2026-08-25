@@ -656,6 +656,37 @@ class TestSharedVolatilityGenerator:
         dispersed = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(64, 4, seed=99)
         assert not np.array_equal(dispersed, inflation)
 
+    def test_common_random_numbers_hold_across_omega(self) -> None:
+        """The other half of the same design, and the two constrain each other.
+
+        A sweep over ``omega`` at a fixed seed wants **common random numbers**: two arms
+        that differ only in ``omega`` must differ only by the volatility effect, not by a
+        re-randomisation. ``omega = 0`` and ``omega = 1e-12`` are mathematically
+        indistinguishable — ``sigma`` is 1 to ~24 decimals — so their realised arrays must
+        agree to float noise.
+
+        This was **not** true, and the test above is why it was easy to miss. Guarding the
+        ``eta`` draw with ``if omega > 0.0`` bought the null-alignment that test pins,
+        because ``rng.normal(scale=0.0)`` returns zeros but still advances the stream. It
+        cost this: measured 27.4 trial-sum units between the two arms above. Deleting the
+        guard — the fix the 2026-08-25 review proposed — restores this property and breaks
+        the one above; only drawing the innovations first satisfies both. Neither test alone
+        pins the construction, which is the point of having both
+        (``docs/phase6_diagnostics.md`` 2026-08-25).
+        """
+        a = SharedVolatilityGenerator(sigma_log_sd=0.0).generate(64, 4, seed=42)
+        b = SharedVolatilityGenerator(sigma_log_sd=1e-12).generate(64, 4, seed=42)
+        assert np.abs(a.astype(np.float64) - b.astype(np.float64)).max() < 1e-6, (
+            "omega = 0 and omega = 1e-12 produced different samples — the eta draw is "
+            "consuming stream entropy before the innovations again"
+        )
+
+    def test_a_real_omega_still_changes_the_sample(self) -> None:
+        """Guard the guard: a generator ignoring ``omega`` entirely would pass the above."""
+        a = SharedVolatilityGenerator(sigma_log_sd=0.0).generate(64, 4, seed=42)
+        c = SharedVolatilityGenerator(sigma_log_sd=0.5).generate(64, 4, seed=42)
+        assert np.abs(a.astype(np.float64) - c.astype(np.float64)).max() > 1.0
+
 
 # ---------------------------------------------------------------------------
 # PseudoArchiveEmitter

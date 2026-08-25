@@ -78,6 +78,16 @@ class RawDayData:
         ``"full"`` for a complete 86,400-second day, ``"short"`` for fewer
         seconds, ``"removed"`` if the date is in ``BAD_DAYS_REMOVED`` (the
         cleaning module is responsible for skipping removed days).
+
+        **Scope:** this label reflects the archive-level *default*
+        ``BAD_DAYS_REMOVED``, never a per-run override.
+        ``clean_archive(bad_days_spec=...)`` governs which days are actually
+        skipped, and with an override that omits a default-bad day the two
+        differ: the day is kept and still labelled ``"removed"`` here. That is
+        a difference of question, not a contradiction — but it was undocumented
+        (review finding F8, 2026-08-25). Nothing outside this module reads
+        ``day_type``, which is why the label was not threaded through the
+        override rather than annotated.
     null_count
         Total number of ``NaN`` entries in ``trial_sums`` (sum across all
         eggs and seconds).
@@ -176,6 +186,7 @@ def load_raw_day(path: Path | str) -> RawDayData:
     egg_ids: tuple[int, ...] | None = None
     timestamps: list[int] = []
     trial_rows: list[list[float]] = []
+    saw_trial_size = False
 
     with _open_basket_file(path) as fh:
         reader = csv.reader(fh)
@@ -188,7 +199,7 @@ def load_raw_day(path: Path | str) -> RawDayData:
                 raise ValueError(f"{path}:{line_no}: invalid record-type code {row[0]!r}") from exc
 
             if rec_type == RECORD_FORMAT_META:
-                _check_format_meta(row, path, line_no)
+                saw_trial_size |= _check_format_meta(row, path, line_no)
                 continue
             if rec_type == RECORD_DAY_META:
                 _consume_day_meta(row, type11_values, path, line_no)
@@ -207,6 +218,16 @@ def load_raw_day(path: Path | str) -> RawDayData:
 
     if egg_ids is None:
         raise ValueError(f"{path}: no type-12 egg-header record found")
+    # A file with NO type-10 trial-size record at all also parsed as success, so the
+    # constant the entire z-scale rests on could go unasserted simply by being absent —
+    # while `load_raw_day`'s own docstring lists "if the type-10 Trial size field is not
+    # 200" among its ValueError conditions, and type-11 fields 1-4 are already required
+    # below. The real archive carries `10,4,200,"Trial size"`.
+    if not saw_trial_size:
+        raise ValueError(
+            f"{path}: no type-10 field-{_TYPE10_FIELD_TRIAL_SIZE} (trial size) record found; "
+            f"the {TRIAL_SIZE}-trial fold is what (x - 100)/sqrt(50) assumes"
+        )
     for required_field in (1, 2, 3, 4):
         if required_field not in type11_values:
             raise ValueError(f"{path}: missing type-11 field {required_field}")
@@ -314,27 +335,44 @@ def _parse_egg_header(row: list[str], path: Path, line_no: int) -> tuple[int, ..
         raise ValueError(f"{path}:{line_no}: type-12 record contains non-integer egg ID") from exc
 
 
-def _check_format_meta(row: list[str], path: Path, line_no: int) -> None:
-    """Validate the type-10 ``Trial size`` field if present.
+def _check_format_meta(row: list[str], path: Path, line_no: int) -> bool:
+    """Validate the type-10 ``Trial size`` field; report whether this row *was* it.
 
     The GCP basket format documents four type-10 fields, of which only field 4
     (``Trial size``) carries a constant the downstream normalisation depends
     on (theoretical mean 100, variance 50 are derived from a 200-bit XOR
     fold). Other type-10 fields are accepted-and-ignored.
+
+    **Both early returns here used to be silent** (review finding F13, 2026-08-25): a
+    short row returned, and an unparseable field number was swallowed by
+    ``except ValueError: return``. So ``10,,200,"Trial size"`` — or any malformed type-10
+    line — parsed as success, and the *only* validation of ``TRIAL_SIZE == 200`` was
+    skipped without a word, while every other malformed field in this parser raises with
+    ``{path}:{line_no}`` context. Its sibling :func:`_consume_day_meta` raises on exactly
+    these two conditions. On a file with a different fold width, ``z_score``'s hard-coded
+    ``(x − 100)/√50`` would mis-scale every z, network average and signature for that day
+    with no diagnostic.
     """
-    if len(row) < 3:
-        return
-    try:
-        field_no = int(row[1])
-    except ValueError:
-        return
+    if len(row) < 2:
+        raise ValueError(f"{path}:{line_no}: type-10 record has fewer than 2 columns")
+    field_no = _to_int(row[1], path, f"line {line_no} type-10 field-number")
     if field_no != _TYPE10_FIELD_TRIAL_SIZE:
-        return
+        # Fields 1-3 stay accepted-and-ignored whether or not they carry a value column,
+        # which is what protects `row[2]` from an IndexError on a truncated line. The
+        # length check is deliberately deferred past this point so that leniency applies
+        # only where nothing depends on the value.
+        return False
+    if len(row) < 3:
+        raise ValueError(
+            f"{path}:{line_no}: type-10 field-{_TYPE10_FIELD_TRIAL_SIZE} (trial size) "
+            "record has no value column, so the trial size cannot be checked"
+        )
     trial_size = _to_int(row[2], path, f"line {line_no} type-10 trial size")
     if trial_size != TRIAL_SIZE:
         raise ValueError(
             f"{path}:{line_no}: type-10 trial size is {trial_size}, expected {TRIAL_SIZE}"
         )
+    return True
 
 
 def _parse_trial_row(

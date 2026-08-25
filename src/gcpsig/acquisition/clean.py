@@ -279,7 +279,16 @@ def _load_bad_days_removed(spec: Path | str | None) -> frozenset[date]:
         raise ValueError(
             f"{spec_path}: bad-days spec must be a JSON object, got {type(raw).__name__}"
         )
-    removed_raw = raw.get("removed", [])
+    # `raw.get("removed", [])` made an ABSENT key mean "remove nothing" rather than
+    # "keep the default", contradicting the docstring above ("its `removed` list, **if
+    # present**, replaces the default"). A caller passing a spec only to override the
+    # informational `short` list therefore silently re-admitted the four known-bad 1998
+    # days into the cleaned parquet, where they flow into the Phase-1 Stouffer-Z gate —
+    # which would then fail with no pointer to the cause (review finding F8, 2026-08-25).
+    # An explicit empty list still means "remove nothing"; only absence means "default".
+    if "removed" not in raw:
+        return BAD_DAYS_REMOVED
+    removed_raw = raw["removed"]
     if not isinstance(removed_raw, list):
         raise ValueError(f"{spec_path}: 'removed' must be a list of YYYY-MM-DD strings")
     removed: set[date] = set()
@@ -320,6 +329,15 @@ def _process_year(
     """Stream one year of daily files into a single parquet + sidecar JSON."""
     parquet_path = out_dir / f"{year}.parquet"
     metadata_path = out_dir / f"{year}.metadata.json"
+    # Written under a temporary name and renamed only on success. `finally: writer.close()`
+    # FINALISES the parquet footer, so a year that raised mid-stream previously left a
+    # valid, readable, silently TRUNCATED `{YYYY}.parquet` containing only the days written
+    # before the failure — and `build_window` on one of the lost days then took the
+    # zero-active-egg path and returned quietly. The only signal was the absence of
+    # `{YYYY}.metadata.json` (written after the try/finally, so skipped), which nothing
+    # checks. A re-run overwrites the file, but an interrupted run that is never noticed
+    # deleted days from the analysed archive with no trace (review finding F12, 2026-08-25).
+    partial_path = out_dir / f"{year}.parquet.partial"
 
     days_processed = 0
     days_removed = 0
@@ -352,11 +370,22 @@ def _process_year(
             active_eggs.update(raw.egg_ids)
 
             if writer is None:
-                writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)
+                writer = pq.ParquetWriter(partial_path, PARQUET_SCHEMA)
             writer.write_table(day_table)
-    finally:
+    except BaseException:
+        # BaseException, not Exception: a KeyboardInterrupt mid-year is exactly the
+        # "interrupted run that is never noticed" this guards against.
         if writer is not None:
             writer.close()
+        partial_path.unlink(missing_ok=True)
+        raise
+    else:
+        if writer is not None:
+            writer.close()
+    # The rename is the commit point: `{year}.parquet` either does not exist or holds every
+    # day the run processed. `Path.replace` is atomic within a filesystem.
+    if writer is not None:
+        partial_path.replace(parquet_path)
 
     summary = YearSummary(
         year=year,

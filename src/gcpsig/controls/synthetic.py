@@ -541,12 +541,29 @@ class SharedVolatilityGenerator:
         _validate_shape(n_seconds, n_eggs)
         rng = np.random.default_rng(seed)
         omega = self.sigma_log_sd
-        if omega > 0.0:
-            eta = rng.normal(0.0, omega, size=(n_seconds, 1))
-        else:
-            eta = np.zeros((n_seconds, 1), dtype=np.float64)
-        sigma = np.exp(0.5 * (eta - 0.5 * omega * omega))  # σ(t), shared across eggs
+        # Innovations are drawn FIRST, and the `if omega > 0.0` guard around the eta draw is
+        # gone. Both halves of that are load-bearing, and they pull in opposite directions
+        # unless the order changes (review finding F14, 2026-08-25):
+        #
+        # * `rng.normal(scale=0.0)` returns zeros but still ADVANCES the stream. Guarding it
+        #   made omega = 0 consume a different stream position from every omega > 0 arm at
+        #   the same seed — measured 27.4 trial-sum units between omega = 0 and
+        #   omega = 1e-12, which are mathematically indistinguishable. Common random numbers
+        #   were lost precisely at the null reference point.
+        # * Simply deleting the guard, as the review proposed, breaks the *other* property:
+        #   at omega = 0 this construction reduces to sigma ≡ 1, i.e. exactly what
+        #   `VarianceInflationGenerator(variance_scale=1.0)` emits, and
+        #   `test_zero_dispersion_is_exactly_the_independent_null` pins that the two land on
+        #   the same array. An unguarded eta draw burns a block of entropy first, so they no
+        #   longer do.
+        #
+        # Drawing the innovations from stream position 0 satisfies both: they are identical
+        # across every omega, and omega = 0 still coincides with the independent null.
+        # Measured: null-alignment True and CRN gap 0.0 under this order, against
+        # True/27.4 for the guard and False/0.0 for deleting it.
         innovations = rng.standard_normal((n_seconds, n_eggs))
+        eta = rng.normal(0.0, omega, size=(n_seconds, 1))
+        sigma = np.exp(0.5 * (eta - 0.5 * omega * omega))  # σ(t), shared across eggs
         z = sigma * innovations
         sums = TRIAL_THEORETICAL_MEAN + _TRIAL_THEORETICAL_STD * z
         return sums.astype(np.float32, copy=False)
@@ -796,6 +813,12 @@ class PseudoArchiveEmitter:
         """Emit one ``{YYYY}.parquet`` with the day_specs in calendar order."""
         parquet_path = out_dir / f"{year}.parquet"
         metadata_path = out_dir / f"{year}.metadata.json"
+        # Same commit-by-rename as `acquisition.clean._write_year`, and for the same reason:
+        # `finally: writer.close()` finalises the footer, so a failure mid-year left a valid,
+        # readable, silently truncated year file (review finding F12, 2026-08-25). It matters
+        # here too — a truncated pseudo-archive is a *control* that quietly covers fewer days
+        # than the calibration it gates believes it does.
+        partial_path = out_dir / f"{year}.parquet.partial"
 
         days_processed = 0
         total_seconds = 0
@@ -822,15 +845,22 @@ class PseudoArchiveEmitter:
                     trial_sums=trial_sums,
                 )
                 if writer is None:
-                    writer = pq.ParquetWriter(parquet_path, PARQUET_SCHEMA)
+                    writer = pq.ParquetWriter(partial_path, PARQUET_SCHEMA)
                 writer.write_table(table)
                 days_processed += 1
                 total_seconds += SECONDS_PER_DAY
                 total_egg_seconds += SECONDS_PER_DAY * len(self.egg_ids)
                 out_of_bound_trials += oob_count
-        finally:
+        except BaseException:
             if writer is not None:
                 writer.close()
+            partial_path.unlink(missing_ok=True)
+            raise
+        else:
+            if writer is not None:
+                writer.close()
+        if writer is not None:
+            partial_path.replace(parquet_path)
 
         metadata = {
             "year": year,

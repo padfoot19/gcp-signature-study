@@ -646,25 +646,148 @@ def test_parse_type10_record_without_its_description_column_still_validates_tria
         load_raw_day(path)
 
 
-def test_parse_type10_record_missing_its_value_column_is_ignored(tmp_path: Path) -> None:
-    """``10,4`` carries a field number but no value; the guard's job is to let it pass.
+def test_parse_type10_trial_size_record_without_a_value_raises(tmp_path: Path) -> None:
+    """``10,4`` carries the trial-size field number and no value — that must NOT pass.
 
-    The tightest case on the other side of the same ``len(row) < 3`` guard. The
-    docstring says other type-10 fields are "accepted-and-ignored"; a truncated
-    field-4 line must be too, rather than raising ``IndexError`` off the end of
-    the row — which is what happens if the guard tightens to ``len(row) < 2``.
+    This test previously asserted the opposite, and its own docstring shows how: it argued
+    that because "other type-10 fields are accepted-and-ignored", a truncated **field-4**
+    line must be too. Those are different claims. Fields 1-3 carry nothing the parser
+    depends on; field 4 carries the ``200``-trial fold that ``(x - 100)/sqrt(50)`` assumes,
+    and a line omitting it is exactly the case where the constant cannot be checked.
+    Accepting it silently skipped the only validation of ``TRIAL_SIZE`` in the codebase
+    (review finding F13, 2026-08-25).
+
+    The ``IndexError`` the old guard protected against is still handled — see
+    ``test_parse_truncated_non_trial_size_type10_field_is_ignored``, which keeps that
+    leniency where it belongs.
     """
     path = tmp_path / "basketdata-2001-01-11.csv"
     path.write_text(
         "\n".join(
             [
-                "10,4",  # two columns: nothing to validate
+                "10,4",  # the trial-size field number, with nothing to validate
                 '11,1,1,"Eggs reporting"',
                 '11,2,979171200,"Start time"',
                 '11,3,979171200,"End time"',
                 '11,4,1,"Seconds of data"',
                 '12,"gmtime",,1',
                 "13,979171200,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError):
+        load_raw_day(path)
+
+
+def test_parse_truncated_trial_size_line_raises_even_when_a_good_one_exists(
+    tmp_path: Path,
+) -> None:
+    """Discriminates the field-4 length guard from the missing-record guard.
+
+    Both raise ``ValueError``, so a test that merely asserts the type cannot tell them
+    apart — measured: bypassing the field-4 length check left every test in this file
+    green, because the missing-record check fired instead and raised the same class
+    (``docs/testing_instructions.md`` §2.6, the third instance this round).
+
+    The discriminator is structural, not textual: a **valid** ``10,4,200`` line is present,
+    so ``saw_trial_size`` is already true and the missing-record guard cannot fire. If the
+    truncated line is still rejected, it is the field-4 length guard doing it.
+    """
+    path = tmp_path / "basketdata-2001-01-13.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',  # valid — the missing-record guard cannot fire
+                "10,4",  # truncated: no value to check
+                '11,1,1,"Eggs reporting"',
+                '11,2,979344000,"Start time"',
+                '11,3,979344000,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979344000,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError):
+        load_raw_day(path)
+
+
+def test_parse_type10_record_with_no_field_number_raises(tmp_path: Path) -> None:
+    """A one-column ``10`` line: the ``len(row) < 2`` guard, which nothing else reaches.
+
+    Its sibling :func:`_consume_day_meta` raises on the same condition for type-11; this
+    parser used to ``return`` instead, so a malformed type-10 line was silently accepted
+    while every other malformed field raises with ``{path}:{line_no}`` context.
+    """
+    path = tmp_path / "basketdata-2001-01-14.csv"
+    path.write_text(
+        "\n".join(
+            [
+                "10",  # no field number at all
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,979430400,"Start time"',
+                '11,3,979430400,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979430400,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError):
+        load_raw_day(path)
+
+
+def test_parse_file_with_no_trial_size_record_at_all_raises(tmp_path: Path) -> None:
+    """Nothing required a type-10 trial-size record to exist.
+
+    So the constant the entire z-scale rests on could go unasserted simply by being absent,
+    while ``load_raw_day``'s own docstring lists "if the type-10 Trial size field is not
+    200" among its ``ValueError`` conditions and type-11 fields 1-4 are already required.
+    On a file with a different fold width, ``z_score``'s hard-coded ``(x - 100)/sqrt(50)``
+    would mis-scale every z, network average and signature for that day with no diagnostic.
+    """
+    path = tmp_path / "basketdata-2001-01-15.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,1,10,"Samples per record"',  # type-10 present, but never field 4
+                '11,1,1,"Eggs reporting"',
+                '11,2,979516800,"Start time"',
+                '11,3,979516800,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979516800,,100",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError):
+        load_raw_day(path)
+
+
+def test_parse_truncated_non_trial_size_type10_field_is_ignored(tmp_path: Path) -> None:
+    """The leniency the old test was reaching for, kept where it is correct.
+
+    ``10,3`` is a truncated *Records per packet* line — nothing downstream reads it, and it
+    must not raise ``IndexError`` off the end of the row. A well-formed field-4 record is
+    present, so the trial size is still verified.
+    """
+    path = tmp_path / "basketdata-2001-01-12.csv"
+    path.write_text(
+        "\n".join(
+            [
+                "10,3",  # truncated, but not the field anything depends on
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                '11,2,979257600,"Start time"',
+                '11,3,979257600,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1',
+                "13,979257600,,100",
                 "",
             ]
         )

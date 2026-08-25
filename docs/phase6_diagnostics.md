@@ -1258,3 +1258,60 @@ coordinates, is evidence that neither carries a systematic error.
 **Artifacts.** `results/study1_sec9_2026-08-24/` (JSON per stage plus the job log), copied from
 Atlas `~/gcp-signature-reanalysis/results/calibration_c05_final/`. `results/` is gitignored, so the
 values above are the committed record.
+
+---
+
+## 2026-08-25 — generator (iv): the ω = 0 guard and common random numbers pull against each other
+
+Review finding F14, carried over from `review/study1-paths-signature`. **No protocol
+quantity moves and no amendment is owed**; the §6.8 gate results stand, for the reason in
+"blast radius" below.
+
+### The finding as reported, and why its fix would have been wrong
+
+The review observed that `SharedVolatilityGenerator.generate` guarded its `eta` draw with
+`if omega > 0.0`, that `rng.normal(scale=0.0)` returns zeros **but still advances the
+stream**, and that the ω = 0 null arm therefore drew its innovations from a different stream
+position than every ω > 0 arm at the same seed. All true — measured 27.4 trial-sum units
+between ω = 0 and ω = 1e-12, which are mathematically indistinguishable (σ ≡ 1 to ~24
+decimals). Its proposed fix: *"Deleting the branch (letting `rng.normal(0.0, omega, ...)`
+run) fixes it."*
+
+Deleting the branch breaks a different, **documented and tested** property.
+`test_zero_dispersion_is_exactly_the_independent_null` pins that at ω = 0 this construction
+reduces to σ ≡ 1 — exactly what `VarianceInflationGenerator(variance_scale=1.0)` emits — so
+the two generators must land on the same array at the same seed. Its docstring states the
+mechanism explicitly: an unguarded `eta` draw "consumes a block of the seeded stream before
+the innovations are drawn ... Every coupling statistic is invariant to that shift; the
+realised array is not." The guard was there on purpose.
+
+### Measured, all three options
+
+| draw order | ω = 0 == independent null | ‖ω = 0 − ω = 1e-12‖ |
+|---|---|---|
+| `if omega > 0` guard (original) | **True** | 27.4 |
+| guard deleted (as reviewed) | False | **0.0** |
+| **innovations drawn first** | **True** | **0.0** |
+
+Drawing the innovations from stream position 0 satisfies both: they are identical across
+every ω, and ω = 0 still coincides with the independent null. Adopted.
+
+Both properties are now pinned, and the pair is mutually constraining — verified by
+mutation, each alternative kills a *different* test: restoring the guard kills
+`test_common_random_numbers_hold_across_omega`; deleting it kills
+`test_zero_dispersion_is_exactly_the_independent_null`. Neither test alone specifies the
+construction, which is why both exist.
+
+### Blast radius: none
+
+Generator (iv) is **not in `power_sweep`'s `Injection` literal** — the sweep supports (i)
+`mean_shift`, (ii) `inter_egg_correlation`, (iii) `variance_inflation` and (v)
+`sign_balanced`. `SharedVolatilityGenerator` has no caller in `src/` at all; it is exercised
+only by its own tests, pending the §6.7 exploratory nonlinear-coupling decomposition it is
+specified to calibrate. So the ω-sweep whose common random numbers the finding describes
+does not yet exist, no recorded §6.8 number changes, and the reordering costs nothing while
+pre-empting the problem for whoever builds that sweep.
+
+Worth stating plainly: had the sweep existed, the review's fix would have traded a real
+defect for a different one, and the test that would have caught it was already in the
+repository.

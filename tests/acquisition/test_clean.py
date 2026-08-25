@@ -713,3 +713,74 @@ def test_clean_archive_creates_a_nested_output_directory(tmp_path: Path) -> None
 
     assert report.days_processed == 1
     assert (out_dir / "2007.parquet").exists()
+
+
+def test_bad_days_spec_without_a_removed_key_keeps_the_default(tmp_path: Path) -> None:
+    """An absent ``removed`` key means "keep the default", not "remove nothing".
+
+    ``raw.get("removed", [])`` made the two indistinguishable, so a caller supplying a spec
+    only to override the informational ``short`` list silently re-admitted the four
+    known-bad 1998 days into the cleaned parquet — where they flow into the Phase-1
+    Stouffer-Z gate, which would then fail with no pointer to the cause (review finding F8,
+    2026-08-25). An explicit empty list still means "remove nothing"; the two cases are now
+    distinguished.
+    """
+    from gcpsig.acquisition._gcp_format import BAD_DAYS_REMOVED
+    from gcpsig.acquisition.clean import _load_bad_days_removed
+
+    absent = tmp_path / "no_removed_key.json"
+    absent.write_text(json.dumps({"short": ["1998-08-11"]}))
+    assert _load_bad_days_removed(absent) == BAD_DAYS_REMOVED
+
+    explicit_empty = tmp_path / "empty_removed.json"
+    explicit_empty.write_text(json.dumps({"removed": []}))
+    assert _load_bad_days_removed(explicit_empty) == frozenset()
+
+    override = tmp_path / "override.json"
+    override.write_text(json.dumps({"removed": ["2001-01-01"]}))
+    assert _load_bad_days_removed(override) == frozenset({date(2001, 1, 1)})
+
+
+def test_a_failed_year_leaves_no_readable_parquet(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """``finally: writer.close()`` finalised the footer, so a crash left a truncated file.
+
+    Valid, readable, and silently short — containing only the days written before the
+    failure. The only signal was the absence of ``{YYYY}.metadata.json``, which nothing
+    checks, and ``build_window`` on one of the lost days then took the zero-active-egg path
+    and returned quietly (review finding F12, 2026-08-25).
+    """
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    for i, day in enumerate((date(2001, 1, 1), date(2001, 1, 2), date(2001, 1, 3))):
+        _write_day(
+            raw_dir,
+            day=day,
+            start_unix=978_307_200 + i * 86_400,
+            egg_ids=(1,),
+            rows=[["100"], ["101"]],
+        )
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    # Imported from `parse`, not read off `clean` — `clean` re-imports the name but does
+    # not re-export it, so `clean_module.load_raw_day` is an implementation detail mypy
+    # correctly refuses. The monkeypatch target is still the name `clean` looks up.
+    from gcpsig.acquisition.parse import load_raw_day as real_load_raw_day
+
+    calls = {"n": 0}
+
+    def failing(path: Path) -> object:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise RuntimeError("injected failure on the third day")
+        return real_load_raw_day(path)
+
+    monkeypatch.setattr("gcpsig.acquisition.clean.load_raw_day", failing)
+    with pytest.raises(RuntimeError, match="injected"):
+        clean_archive(raw_dir, out_dir)
+
+    assert not (out_dir / "2001.parquet").exists(), (
+        "a failed year left a readable {YYYY}.parquet — it is truncated, and nothing "
+        "downstream can tell"
+    )
+    assert not (out_dir / "2001.parquet.partial").exists(), "the partial file was not cleaned up"

@@ -838,3 +838,80 @@ per-event-validation test against published Z values for #80 (and a
 spot-check on #4 against any published number we can find) is the
 right first acceptance step before the cumulative Z 7.31 reproduction
 is attempted in earnest.
+
+---
+
+## 2026-08-25 — three defects the `paths/` review found here without looking
+
+Review findings F8, F12, F13, carried over from `review/study1-paths-signature`, where
+`acquisition/` was import closure the brief told the reviewer **not** to review. They
+surfaced anyway, which is the reason `acquisition/` is the next named review surface rather
+than a later one. **No protocol quantity moves and no amendment is owed** — all three
+enforce contracts the code already stated.
+
+### F8 — an absent key meant "remove nothing", not "keep the default"
+
+`_load_bad_days_removed` read `raw.get("removed", [])`, so a spec JSON *without* a
+`"removed"` key returned the empty set — while the docstring said its `removed` list "**if
+present**, replaces the default". A caller supplying a spec only to override the
+informational `short` list therefore silently re-admitted the four known-bad 1998 days
+(1998-08-05..08, "mostly null trials") into the cleaned parquet, where they flow into the
+Phase-1 Stouffer-Z gate. That gate would then fail with no pointer to the cause. Absence and
+an explicit empty list are now distinguished.
+
+*Second half, resolved by documentation rather than code.* `load_raw_day` computes
+`day_type="removed"` from the module-level `BAD_DAYS_REMOVED` regardless of any override, so
+with a spec that omits a default-bad day, the day is kept and still labelled `"removed"`.
+`day_type` is **read nowhere outside `parse.py`** (verified), so threading the override
+through would add a parameter for no behavioural gain. The docstring now states the scope:
+the label answers "is this day bad by archive-level default", `clean_archive`'s
+`removed_days` answers "is it skipped in this run". Different questions, not a contradiction
+— but it was undocumented.
+
+### F12 — a failed year left a valid, readable, truncated parquet
+
+`finally: writer.close()` **finalises the footer**. A year that raised mid-stream left
+`{YYYY}.parquet` containing only the days written before the failure, readable by
+`pq.read_table` with no indication of truncation. The only signal was the absence of
+`{YYYY}.metadata.json` — written after the try/finally, so skipped — and nothing checks it.
+`build_window` on one of the lost days then took the zero-active-egg branch and returned
+quietly. A re-run overwrites the file, but an interrupted run that is never noticed deleted
+days from the analysed archive with no trace.
+
+Now written under `{YYYY}.parquet.partial` and renamed on success, so the year file either
+does not exist or holds every day the run processed; `Path.replace` is atomic within a
+filesystem. `except BaseException`, not `Exception`, because a `KeyboardInterrupt` mid-year
+is exactly the interrupted run this guards. `controls/synthetic.py`'s
+`PseudoArchiveEmitter` had the identical shape and gets the identical fix — a truncated
+pseudo-archive is a *control* quietly covering fewer days than the calibration it gates
+believes.
+
+### F13 — the only check on `TRIAL_SIZE == 200` could be skipped three ways
+
+`_check_format_meta` returned silently on a short row and swallowed
+`except ValueError: return` on an unparseable field number, while its sibling
+`_consume_day_meta` raises on both. Nothing required a type-10 record to exist at all. So
+`10,,200,"Trial size"`, a one-column `10`, or a file with no type-10 field-4 line parsed as
+success — and `load_raw_day`'s own docstring lists "if the type-10 Trial size field is not
+200" among its `ValueError` conditions. On a file with a different fold width, `z_score`'s
+hard-coded `(x − 100)/√50` would mis-scale every z, network average and signature for that
+day with no diagnostic.
+
+The leniency is kept exactly where it is correct: fields 1-3 are still accepted-and-ignored
+whether or not they carry a value, which is what protects `row[2]` from an `IndexError`.
+Truncation is fatal only for field 4 — the one carrying a value anything depends on. An
+existing test asserted the opposite and its docstring shows how it went wrong: it argued
+that because "other type-10 fields are accepted-and-ignored", a truncated **field-4** line
+must be too. Those are different claims.
+
+### §2.6 bit for the third time this round
+
+The first version of the F13 tests left **all three mutants alive**. Every guard raises
+`ValueError`, and the missing-record check masks the field-4 length check: bypass the
+latter, and `saw_trial_size` stays false, so the former fires and `pytest.raises(ValueError)`
+still passes. The fix is structural, not textual — the discriminating fixture carries a
+**valid** `10,4,200` line alongside the truncated one, so the missing-record guard cannot
+fire and only the field-4 guard can explain a rejection.
+
+Mutation results after: F8 1 test, F12 17, F13 one test per guard (three guards, three
+distinct kills).
