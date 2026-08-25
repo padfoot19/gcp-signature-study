@@ -987,8 +987,9 @@ commitments:
       reached one of four implementations)
     statement: >
       the §5.1 lift — origin-restarted cumulative sum, time augmentation over T, Morrill
-      lead-lag — has ONE implementation, gcpsig.paths.transforms.lift_to_path, and every
-      construction of a §5.1 path routes through it.
+      lead-lag — has ONE implementation under src/, gcpsig.paths.transforms.lift_to_path,
+      and every construction of a §5.1 path IN LIBRARY CODE routes through it. Frozen
+      pre-amendment lifts in scripts/ are disclosed exceptions, enumerated in the note.
     status: implemented
     symbols:
       - gcpsig.paths.transforms.lift_to_path
@@ -1013,10 +1014,23 @@ commitments:
       exists and still references the lift — which is exactly the check that was missing.
       HONEST LIMIT, and it is severe: this gate proves the four named consumers are present,
       NOT that a fifth does not exist. A copy written with np.cumsum and inlined slicing
-      references none of these symbols and is invisible here. One such copy is known —
-      scripts/study1_phase5_instrument_comparison.py::build_subpaths — and scripts/ is
-      outside every review branch, outside CI's `mypy src tests`, and outside the mutation
-      harness's src root. Finding the (n+1)th implementation remains an agent's job.
+      references none of these symbols and is invisible here. scripts/ is outside every
+      review branch, outside CI's `mypy src tests`, and outside the mutation harness's src
+      root. Finding the (n+1)th implementation remains an agent's job.
+      .
+      The statement above said "every construction" UNQUALIFIED when first written on
+      2026-08-25 — which was false the moment it was committed, and is the same shape as the
+      claim this entry exists to prevent, one directory over. Found the next day by the
+      claim-audit lens (docs/scripts_review_2026-08-25.md, C5). The disclosed frozen
+      pre-amendment lifts, all in scripts/ and all deliberate:
+      .
+        - study1_phase5_instrument_comparison.py::build_subpaths (sub-path, per egg)
+        - study1_phase5_instrument_comparison.py:246 (whole-window per-egg, feeds C1_whole)
+        - study1_subpath_origin_defect.py::current_subpath_expected_signature (the arm the
+          2026-08-19 amendment measured against)
+      .
+      Each backs a dated measurement a binding document cites; changing them would
+      invalidate the citation rather than re-derive it.
 
   - id: s1-out-of-bound-sensitivity
     study: 1

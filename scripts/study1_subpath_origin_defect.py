@@ -59,7 +59,6 @@ from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
 )
 from gcpsig.mmd import linear_mmd_squared, permutation_test
-from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.paths.transforms import lead_lag, network_average, time_augment, z_score
 
@@ -68,13 +67,50 @@ _STD = float(np.sqrt(TRIAL_THEORETICAL_VARIANCE))
 TAUS = (2, 3, 5, 15, 60)
 
 
+def current_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) -> Array:
+    """Return the **pre-amendment** construction — this script's frozen "current" arm.
+
+    The sub-path is ``[z_1, z_1+z_2, …]``: ``tau`` points, ``tau − 1`` increments, so a
+    translation-invariant signature cannot see the sub-window's first second.
+
+    **Why this is inlined rather than imported.** Until 2026-08-25 the "current" arm called
+    :func:`gcpsig.paths.features.subpath_expected_signature` directly. That was correct when
+    this harness ran on 2026-08-19 — and stopped being correct hours later, when the
+    amendment this script is the *sole recorded basis for*
+    (``docs/amendments.md`` 2026-08-19: "Basis: three synthetic measurements … harness
+    ``scripts/study1_subpath_origin_defect.py``") changed that function to restart at the
+    origin. From then on both arms called the same code: the script silently compared the
+    fix against itself, printed the *fixed* number in the "current" column, and printed a
+    hard-coded conclusion asserting exact invariance directly beneath a table showing
+    ``4.04e+02``. Re-running it could not reproduce ``docs/phase6_diagnostics.md``
+    (2026-08-19), and nothing said so.
+
+    Freezing the pre-amendment construction here is the same treatment
+    ``scripts/study1_phase5_instrument_comparison.py::build_subpaths`` was given on
+    2026-08-25, and for the same reason: a harness whose recorded output is cited by a
+    binding document must keep computing what it computed, or the citation is to nothing.
+    """
+    n_seconds = int(net_z.shape[0])
+    m = n_seconds // tau
+    total: Array | None = None
+    for j in range(m):
+        segment = net_z[j * tau : (j + 1) * tau]
+        path = lead_lag(time_augment(np.cumsum(segment), T=float(tau)))
+        sig = truncated_signature(path, depth)
+        total = sig if total is None else total + sig
+    assert total is not None
+    return np.asarray(total / m, dtype=np.float64)
+
+
 def fixed_subpath_expected_signature(net_z: Array, *, tau: int, depth: int) -> Array:
     """Restart each sub-window's cumulative sum at the **origin** — the candidate fix.
 
-    Identical to :func:`gcpsig.paths.features.subpath_expected_signature` except
-    that the sub-path is ``[0, z_1, z_1+z_2, …]`` rather than
-    ``[z_1, z_1+z_2, …]``, so it has ``tau`` increments instead of ``tau − 1``
-    and every second of the sub-window enters the feature.
+    Identical to :func:`current_subpath_expected_signature` except that the sub-path is
+    ``[0, z_1, z_1+z_2, …]`` rather than ``[z_1, z_1+z_2, …]``, so it has ``tau``
+    increments instead of ``tau − 1`` and every second of the sub-window enters the
+    feature. This is what ``gcpsig.paths.features.subpath_expected_signature`` became on
+    2026-08-19; it is kept inline so the comparison this script exists to make does not
+    depend on the library staying still.
     """
     n_seconds = int(net_z.shape[0])
     m = n_seconds // tau
@@ -103,11 +139,11 @@ def run_invariance(depth: int = 5) -> None:
         f"{'|d feature| when 1st second of each sub-window is perturbed':>62}"
     )
     for tau in TAUS:
-        base = subpath_expected_signature(net, tau=tau, depth=depth)
+        base = current_subpath_expected_signature(net, tau=tau, depth=depth)
         perturbed = net.copy()
         perturbed[0::tau] += 5.0
         delta = float(
-            np.abs(base - subpath_expected_signature(perturbed, tau=tau, depth=depth)).max()
+            np.abs(base - current_subpath_expected_signature(perturbed, tau=tau, depth=depth)).max()
         )
         fixed_base = fixed_subpath_expected_signature(net, tau=tau, depth=depth)
         fixed_delta = float(
@@ -158,7 +194,7 @@ def _lag_features(args: tuple[int, int, float, int, int, int]) -> tuple[Array, A
         trial_sums = _lag_only_trial_sums(n_seconds, n_eggs, lag=lag, theta=theta, seed=seed)
     net = _net_z(trial_sums)
     return (
-        subpath_expected_signature(net, tau=3, depth=depth),
+        current_subpath_expected_signature(net, tau=3, depth=depth),
         fixed_subpath_expected_signature(net, tau=3, depth=depth),
     )
 
@@ -215,6 +251,18 @@ _ARM_SLOT = 11
 C_GRID = (0.25, 0.5, 1.0)
 
 
+def _patch_current() -> None:
+    """Point the calibration engine at the frozen PRE-amendment construction.
+
+    Explicit since 2026-08-25. The "current" arm used to leave the engine alone and pick up
+    whatever ``event_set_calibration`` imported — which became the fixed construction on
+    2026-08-19, making both arms identical and the comparison vacuous.
+    """
+    import gcpsig.controls.runners.event_set_calibration as esc
+
+    esc.subpath_expected_signature = current_subpath_expected_signature  # type: ignore[assignment]
+
+
 def _patch_fixed() -> None:
     import gcpsig.controls.runners.event_set_calibration as esc
 
@@ -246,7 +294,7 @@ def run_power(
         f"{'rho':<14}{'construction':<16}" + "".join(f"{'power c=' + str(c):>16}" for c in C_GRID)
     )
     for label, rho in (("rho_w", rho_w), ("0 (type I)", 0.0)):
-        for arm, init in (("current", None), ("fixed", _patch_fixed)):
+        for arm, init in (("current", _patch_current), ("fixed", _patch_fixed)):
             specs = [
                 _ReplicateSpec(
                     master_seed=20_260_819,
