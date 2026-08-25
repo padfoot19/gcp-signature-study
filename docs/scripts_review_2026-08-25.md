@@ -74,16 +74,80 @@ recorded table *exactly* —
 | 3.1 | `study2_geometric_grid_measurement.py:11-12` names `uniform_lattice()` as **both** the geometric 80-point grid and the uniform 250-point grid — self-contradictory, and the first half is false (`default_lattice() == geometric_lattice(80)`). `amendments.md:159` and the script's own line 142 are right. | open [V] |
 | 3.2 | `study1_subpath_signature_exploration.py:5` cites `event_set_calibration._subpath_mean_signature`, which does not exist — renamed to `paths.features.subpath_expected_signature`. | open [M] |
 
+## 3b. Generic pass — `/code-review max`, 15 findings, all adjudicated `[V]`
+
+Ran after the claim lens, briefed to skip what the lens already found and pointed at the
+boundary/invariant class no lens covers. Its ten parallel finder agents were killed by a
+session limit and never reported; **all 15 findings are the orchestrator's own passes.** It
+also ran `mypy --strict` on `scripts/` for the first time (15 errors, two load-bearing).
+
+**Every one of the 15 was independently re-verified and confirmed. Error rate 0%.**
+
+### Tier 0 — blocking
+
+**3b.1 Two harnesses seed from `hash(cell.label)`, which Python salts per process.**
+`study1_level_share_directional.py:109` and `study1_xor_ablation_subpath_reverification.py:91`
+build `SeedSequence([cell.seed, hash(cell.label) & 0xFFFFFFFF, sim_index])`. Measured across
+three interpreters: **4073632705 / 3444751376 / 370299166**. `PYTHONHASHSEED` is pinned
+nowhere in the repo. So `--seed` does not determine the draws.
+
+`pre_registration.md:717` sets the locked §7.6 **directional cut — level-5 ≳ 0.45 ∧ level-2
+≲ 0.10** — from the first script's output. A binding pre-registered threshold currently rests
+on a measurement that cannot be re-derived from its stated seed. This also violates CLAUDE.md's
+"One reproducibility seed … all randomness flows through it".
+
+Second-order, on spawn/forkserver (macOS, Windows, Python 3.14 on Linux): each pool worker
+salts independently, so replicates of one cell are seeded from different streams *within* a
+run, breaking the paired design the xor-ablation script exists to measure.
+
+**Fixing it changes the numbers**, so the §7.6 directional cut must be re-measured. The
+pre-registration already flags that arm for re-measurement on precision grounds (15 replicates
+against the correlational arm's 200); the two now bundle.
+
+### Tier 1 — substantive
+
+| # | Defect | Authority |
+|---|---|---|
+| 3b.2 | `level_share` degenerate replicates pooled into the §7.6 median. `test_b.py:380-387` returns all-zero shares when `obs_total <= 0`, commenting "only hit under H₀" — an assumption the caller must not violate. `study1_level_share_directional.py:131` reads it unconditionally, `:152` medians, and never counts degenerates. At weak cells a majority can be degenerate, giving a "profile" of zeros — which is what §7.6 concludes ("level-1 share ≈ 0"). | `supervised/test_b.py:380` |
+| 3b.3 | `verify_gpw_raster.py` computes a SHA-256 and never compares it. Checks accept **any** raster with EPSG:4326, 8640×4320, float32, 2.5-arcmin and a global sum in `[6.5e9, 8.0e9]` — which admits the GPW 2010 (6.9e9) and 2020 (7.8e9) rasters. The one discriminating datum is computed and discarded; the digest is already in the provenance doc. **The two lenses disagreed here and both were right on their own question:** the docstring is literally accurate ("Exits 0 iff every check passes", SHA not listed among them), so the claim lens correctly found no false claim; the capability defect is real regardless. | `verify_gpw_raster.py:96`; provenance doc line 29 |
+| 3b.4 | Phase-5 type-I column draws event and baseline independently from the **same** null pool. Expected **6 of 30** event rows are byte-identical duplicates of baseline rows, straddling the observed split while permutations may co-locate them — so `obs` is biased low and the recorded type-I rates understate. | `study1_phase5_instrument_comparison.py:487` |
+| 3b.5 | `knee()` returns `FLOORS[-1]` when **no** floor passes, and `main()` prints it as though it did — a failure reported as a pass, on the recorded provenance for the locked `MIN_PERIODS = 12`. Also returns the first passing floor, not the first sustained one. | `study2_min_periods_calibration.py:169` |
+| 3b.6 | Tier-1 k-floor is `.min()` over a boolean mask — the smallest k passing *anywhere*, not the smallest above which the criterion holds; and it raises `ValueError` on empty. The sibling `study2_standardisation_calibration.py:102 _sustained_floor` does it correctly and returns `None`. | `study2_analytic_tier1_validation.py:98` |
+| 3b.7 | `study1_event_set_calibration.py` writes a `result: null` sentinel on the phase5-floor skip path; the `path.exists()` resume guard then skips that stage **permanently**, including after the curve is recomputed and does find a crossing. Checkpoints are also written non-atomically (`path.write_text`) while resume trusts mere existence, so a kill mid-write leaves a truncated JSON that the next run treats as complete. `gcpsig.study2.gdelt.streaming.atomicio` already provides the pattern. | `:211`, `:106` |
+
+### Tier 2
+
+`_GEOM` populated in the parent with a pool created without `initializer` (`:531` vs the
+correct `:380-381` in the same file) — works only under `fork`; the τ grid written twice
+(`:530`, `:556`) while the printer indexes the worker's row positionally; `--seed` never
+reaching `default_rng(7)` in `study2_geometric_grid_measurement.py`; the `lag` mode drawing
+its null from Binomial and its alternative from Gaussian-MA, so any rejection is not
+attributable to lag structure alone; `make_init_lazy._verify` raising `NameError` for any
+importer (`importlib` imported only under `__main__`); and six Study-2 scripts defaulting
+`--seed` to a literal while all five Study-1 scripts use `RNG_SEED`.
+
 ## 4. What this round got wrong
+
+
 
 Per `docs/review_process.md` §6. Baseline to beat: 13% wrong findings on the generic pass.
 
-**Nothing yet — but the sample is not yet complete.** Of 8 findings, 4 were adjudicated by
-independent re-run (1.1, 2.2, 2.4, and 3.1's symbol check); all 4 held. The remaining 4 are
-carried at `[V]`/`[A]` on the agent's evidence and have not been re-derived by the
-orchestrator. **This section is not yet a measurement**, and saying so is the point of having
-it — a review that reports 0% error before adjudicating everything is reporting its own
-incompleteness as a result.
+**Measured: 0 of 23 findings wrong.** Baseline from the `paths/` round was 2 of 15 = 13%.
+
+Claim lens: 8 findings, 4 re-run independently, all held; 4 carried on the agent's evidence.
+Generic pass: 15 findings, **all 15 independently re-verified, all confirmed**.
+
+Two caveats that stop this being a clean win for the process. First, the generic pass was
+briefed with everything the claim lens had already found and everything already fixed — a
+reviewer told where not to look has an easier job than the `paths/` reviewer had. Second, one
+finding (3b.3) is a genuine disagreement between the two lenses rather than an error by
+either: they answered different questions about the same code, and both answers were right.
+That is an argument for running both, not for scoring one.
+
+The `paths/` round's 13% both came from proposing a change without checking dependents. The
+`Dependents checked:` field introduced afterwards was carried by the claim lens; the generic
+pass proposed fixes without it and still scored 0, so the field is not yet demonstrated to be
+what made the difference.
 
 One process note the lens raised about its own brief: it read governance documents from the
 `main` checkout, where they are simply present, so the `git show <sha>:` discipline was
