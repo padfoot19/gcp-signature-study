@@ -19,8 +19,9 @@ real stubs for those — not to widen this file further.
 """
 
 import os
-import pandas as pd
 from typing import Any
+
+import pandas as pd
 
 _PathLike = str | os.PathLike[str]
 
