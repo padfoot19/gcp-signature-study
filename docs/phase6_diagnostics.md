@@ -1438,3 +1438,48 @@ not obviously enough to notice.
 `ThresholdBatchResult` each carry `n_degenerate_shares`. The tuple return is deliberate: the
 count cannot be dropped by forgetting to ask for it. The pooling convention is **unchanged**
 and now pinned by a test, because dropping the zeros would move the recorded §9.2 profile.
+
+---
+
+## 2026-08-25 (third entry) — the window-heterogeneity sweep runs again, and no longer reproduces "every MMD² positive"
+
+`scripts/study1_window_heterogeneity.py` could not run at all between 2026-07-29 and today:
+the `B >= 10,000` floor landed `9ed5540` (2026-07-29) and this script runs at B = 200, so its
+documented `Usage::` aborted with `ProtocolViolationError`. It now carries an
+`exploratory_reason` — the recorded reading is the **sign of the observed MMD²**, which the
+permutation count cannot move (`/code-review max` 2026-08-25).
+
+Re-run at the script's current defaults, post-2026-08-19 origin-restart construction:
+
+| f | mean-shift, per-window | mean-shift, fixed total | inter-egg, per-window | inter-egg, fixed total |
+|---|---|---|---|---|
+| 1.000 | +1.55e4 | +1.55e4 | +2.34e4 | +2.34e4 |
+| 0.750 | +8.19e3 | +1.57e4 | +1.46e4 | +2.38e4 |
+| 0.500 | +3.07e3 | +2.41e4 | +6.23e3 | +1.95e4 |
+| 0.250 | +6.21e2 | +7.25e4 | +1.33e3 | +1.23e4 |
+| 0.125 | +1.35e2 | +2.25e5 | **−8.96e1** | **−1.62e3** |
+
+**Two negatives**, both `inter_egg` at f = 0.125 (5 of 40 windows carrying). The 2026-07-29
+entry above records **+1.68e3** for that cell and states "every MMD² came out positive — no
+inversion anywhere".
+
+### What this does and does not mean — read before acting on it
+
+**It is not a refutation of that entry's conclusion.** The 2026-07-29 analysis anticipated
+exactly this observation and argued past it: it recorded a negative at n = 24 (−1.36e3),
+showed no monotone pattern in window count (16 → +8.76e3, 24 → −1.36e3, 40 → +3.67e3), and
+concluded "high estimator variance under extreme heterogeneity, not a sign flip". Negatives at
+the most extreme f are consistent with that reading.
+
+**But its specific stated claim is no longer reproduced**, and two things changed underneath
+it: the §5.1 lift was amended on 2026-08-19, and the script's own f grid has changed (the
+record sweeps 1.0/0.5/0.25/0.125; it now sweeps 1.0/0.75/0.5/0.25/0.125), so this is not a
+like-for-like re-run and no conclusion should be drawn from the comparison alone.
+
+**Open, not resolved.** Deciding whether §7.8 is missing a stationarity-across-the-event-set
+sibling of A2 needs the n-sweep the 2026-07-29 entry used, re-run under the amended
+construction at the recorded geometry (n_windows = 40, T = 60 s, 12 eggs, B = 200). That is a
+measurement, not a reading of this table. Same class as the route-(c) Phase-5 conclusion
+flagged in `scripts/study1_phase5_instrument_comparison.py`: **a recorded conclusion whose
+harness has since been amended underneath it**, where the honest status is "unmeasured", not
+"still true" or "refuted".

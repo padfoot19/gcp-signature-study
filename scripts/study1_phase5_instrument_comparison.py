@@ -484,8 +484,26 @@ def run_power(path: Path, *, n_event: int, n_baseline: int, B: int, n_sim: int) 
             source = null if cond == "null" else data[cond]
             rejections = 0
             for _ in range(n_sim):
-                event = source[rng.choice(len(source), n_event, replace=False)][:, idx]
-                baseline = null[rng.choice(len(null), n_baseline, replace=False)][:, idx]
+                if source is null:
+                    # TYPE-I COLUMN: both groups come from the same pool, so they must be
+                    # drawn as ONE sample without replacement and split. Two independent
+                    # draws put an expected n_event*n_baseline/len(null) = 30*300/1500 = 6
+                    # of the 30 event rows into the baseline group as byte-identical
+                    # duplicates. Each such pair straddles the observed split while
+                    # permutations are free to co-locate it, so the duplicated rows inflate
+                    # the cross term of `_mmd_batch` for the OBSERVED split only: `obs` is
+                    # systematically smaller than a typical permuted value, p-values are
+                    # inflated, and the measured false-positive rate is biased DOWNWARD —
+                    # the direction that makes an instrument look better calibrated than it
+                    # is. Found by `/code-review max` 2026-08-25.
+                    picks = rng.choice(len(null), n_event + n_baseline, replace=False)
+                    event = null[picks[:n_event]][:, idx]
+                    baseline = null[picks[n_event:]][:, idx]
+                else:
+                    # Power columns: `source` and `null` are disjoint arrays, so independent
+                    # draws cannot collide and the split-once form would be wrong here.
+                    event = source[rng.choice(len(source), n_event, replace=False)][:, idx]
+                    baseline = null[rng.choice(len(null), n_baseline, replace=False)][:, idx]
                 pooled = np.vstack([event, baseline])
                 sd = pooled.std(0, ddof=1)
                 sd[sd == 0] = 1.0

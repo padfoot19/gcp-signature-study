@@ -34,6 +34,7 @@ from gcpsig.controls.synthetic import (
     InterEggCorrelationGenerator,
     MeanShiftGenerator,
 )
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import subpath_expected_signature
 from gcpsig.supervised.test_a import run_test_a_on_features
 
@@ -78,8 +79,34 @@ def run(
         else:
             w = np.asarray(null.generate(T, N_EGGS, seed=int(rng.integers(1 << 30))), float)
         ev.append(w)
+    #: Why this diagnostic may run below the pre-registered B floor.
+    #:
+    #: The recorded reading is the **sign of MMD²** — `docs/phase6_diagnostics.md`: "every
+    #: MMD² came out positive — no inversion anywhere". MMD² is the *observed* statistic, so
+    #: the permutation count cannot move it, and the hypothesis under test (does a
+    #: minority-carried effect inverse to a negative MMD²?) is answered by the sign alone.
+    #: The p column is printed for orientation and is not the finding. Marked rather than
+    #: silently sub-floor: the guard's design point is that sub-floor runs stay VISIBLE, and
+    #: until 2026-08-25 this script's documented Usage:: simply aborted with
+    #: ProtocolViolationError (the floor landed 9ed5540, after this ran).
     r = run_test_a_on_features(
-        _feats(ev), _feats(bl), depth=DEPTH, T_seconds=T, c_phi=1.0, kernel="linear", B=B, seed=seed
+        _feats(ev),
+        _feats(bl),
+        depth=DEPTH,
+        T_seconds=T,
+        c_phi=1.0,
+        kernel="linear",
+        B=B,
+        seed=seed,
+        exploratory_reason=(
+            None
+            if B >= B_PREREG
+            else (
+                "window-heterogeneity diagnostic: the recorded reading is the SIGN of the "
+                "observed MMD^2, which the permutation count cannot move; p is printed for "
+                "orientation only"
+            )
+        ),
     )
     return float(r.mmd_squared), float(r.p_value)
 

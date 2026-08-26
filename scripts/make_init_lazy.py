@@ -29,8 +29,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import importlib
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 _TEMPLATE = '''{docstring}
@@ -123,7 +126,7 @@ def _rewrite(path: Path) -> str:
 
 def _verify(package: str, before: dict[str, str]) -> None:
     """Assert every ``__all__`` name still resolves to the same object."""
-    module = importlib.import_module(package)  # type: ignore[name-defined]
+    module = importlib.import_module(package)
     after = {name: _identity(getattr(module, name)) for name in module.__all__}
     if set(before) != set(after):
         raise SystemExit(f"{package}: __all__ changed: {set(before) ^ set(after)}")
@@ -146,20 +149,54 @@ def main() -> int:
     """Rewrite the named ``__init__.py`` files, or verify a package's exports."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("targets", nargs="+", help="__init__.py paths, or packages with --verify")
-    parser.add_argument("--verify", action="store_true", help="compare exports against HEAD")
+    parser.add_argument(
+        "--verify", action="store_true", help="compare exports against HEAD (via a temp worktree)"
+    )
     args = parser.parse_args()
 
     if args.verify:
-        for package in args.targets:
-            probe = subprocess.run(
-                [sys.executable, "-c", _SNAPSHOT % package],
+        # The baseline is captured from a throwaway git worktree at HEAD. Before
+        # 2026-08-25 the snapshot subprocess ran in the CURRENT tree, so `--verify`
+        # compared the tree to itself and could not fail on the drift it names —
+        # demonstrated with a package whose `alpha` resolved to `beta`: it reported
+        # "2 exports resolve identically" and exited 0. Eighteen of twenty-three
+        # `__init__.py` under `src/gcpsig/` were rewritten by this tool, and this was
+        # the only stated check on the transform.
+        with tempfile.TemporaryDirectory() as tmp:
+            add = subprocess.run(
+                ["git", "worktree", "add", "--detach", "-q", tmp, "HEAD"],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            if probe.returncode != 0:
-                raise SystemExit(f"{package}: snapshot failed\n{probe.stderr}")
-            _verify(package, dict(line.split("\t", 1) for line in probe.stdout.splitlines()))
+            if add.returncode != 0:
+                raise SystemExit(f"cannot create a HEAD worktree for the baseline\n{add.stderr}")
+            try:
+                env = {**os.environ, "PYTHONPATH": str(Path(tmp) / "src")}
+                for package in args.targets:
+                    probe = subprocess.run(
+                        [sys.executable, "-c", _SNAPSHOT % package],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        cwd=tmp,
+                        env=env,
+                    )
+                    if probe.returncode != 0:
+                        raise SystemExit(f"{package}: HEAD snapshot failed\n{probe.stderr}")
+                    baseline = dict(
+                        line.split("\t", 1) for line in probe.stdout.splitlines() if "\t" in line
+                    )
+                    if not baseline:
+                        raise SystemExit(
+                            f"{package}: HEAD snapshot produced no exports — the baseline would "
+                            "be empty and the comparison vacuous"
+                        )
+                    _verify(package, baseline)
+            finally:
+                subprocess.run(
+                    ["git", "worktree", "remove", "--force", tmp], capture_output=True, check=False
+                )
         return 0
 
     for target in args.targets:
@@ -169,7 +206,9 @@ def main() -> int:
     return 0
 
 
-#: Run in a subprocess against the *pre-rewrite* tree to capture the baseline.
+#: Run in a subprocess inside a git worktree at HEAD — that worktree is what makes this
+#: the *pre-rewrite* tree. `PYTHONPATH` points at the worktree's `src/` so the import
+#: resolves there rather than through the editable install of the working tree.
 _SNAPSHOT = """
 import importlib
 m = importlib.import_module(%r)
@@ -180,6 +219,4 @@ for n in m.__all__:
 """
 
 if __name__ == "__main__":
-    import importlib
-
     sys.exit(main())

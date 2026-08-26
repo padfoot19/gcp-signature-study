@@ -44,6 +44,18 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+#: SHA-256 of the exact raster used at lock-in, from
+#: ``docs/auxiliary/gpw_v4_2015_unwpp_provenance.md``. Checked, not merely printed:
+#: every other check here — EPSG 4326, 8640x4320, one float32 band, a nodata sentinel,
+#: 2.5 arc-minute resolution, a global sum in [6.5e9, 8.0e9] — is satisfied by the GPW
+#: v4.11 **2010** (sum 6.9e9) and **2020** (7.8e9) count rasters as well as by the 2015
+#: one. The digest is the only datum that discriminates the vintage, and until 2026-08-25
+#: it was computed and discarded while the script printed "OK: all checks passed"
+#: (`/code-review max`). Set to None only if the frozen raster is ever re-pinned, and
+#: update the provenance record in the same commit.
+EXPECTED_SHA256: str = "c5cfb61df2b783ef320e54c9ec2cccec9b023c245210e6b2d7d187e61f35ec96"
+
+
 def verify(path: Path) -> list[str]:
     """Check ``path`` against the GPW v4.11 count spec; return failure messages.
 
@@ -93,7 +105,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {path} does not exist", file=sys.stderr)
         return 2
 
-    print(f"SHA-256: {sha256(path)}")
+    digest = sha256(path)
+    print(f"SHA-256: {digest}")
+    # Identity FIRST, before `verify` touches the file with rasterio. If this is the wrong
+    # file, that is the answer, and it is also the only check that survives the file not
+    # being a readable raster at all — `verify` raises on that rather than returning a
+    # failure, so a later placement would simply never run.
+    if digest != EXPECTED_SHA256:
+        print(f"FAIL: {path}")
+        print(
+            f"  - SHA-256 {digest} != the frozen raster's {EXPECTED_SHA256} — this is a "
+            "DIFFERENT file. The remaining checks are NOT discriminating: EPSG 4326, "
+            "8640x4320, one float32 band, 2.5 arc-minute and a global sum in "
+            "[6.5e9, 8.0e9] all pass for the GPW v4.11 2010 (6.9e9) and 2020 (7.8e9) "
+            "count rasters too."
+        )
+        return 1
     failures = verify(path)
     if failures:
         print("FAIL — GPW raster does not match the locked spec:", file=sys.stderr)

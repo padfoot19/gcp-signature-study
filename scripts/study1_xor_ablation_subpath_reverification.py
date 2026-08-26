@@ -57,6 +57,7 @@ from gcpsig.controls.synthetic import (
     TemporalCorrelationGenerator,
     TrialSumGenerator,
 )
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
 
@@ -119,6 +120,17 @@ def _one_sim(args: tuple[_Cell, int]) -> list[bool]:
             c_phi=1.0,
             B=cell.B,
             seed=tb_seed,
+            exploratory_reason=(
+                None
+                if cell.B >= B_PREREG
+                else (
+                    "§6.8.4 XOR-ablation re-verification: a DIRECTIONAL criterion — does "
+                    "(i) reject at level 1 and (ii) at some level >= 2 — not a "
+                    "pre-registered verdict. B = 1,000 puts the p-lattice floor at 1/1001, "
+                    "two orders below alpha = 0.05, so the criterion is resolved; the "
+                    "recorded quantity is WHICH levels reject, not a precise rate"
+                )
+            ),
         )
     else:
         result = run_test_b_on_features(
@@ -133,6 +145,17 @@ def _one_sim(args: tuple[_Cell, int]) -> list[bool]:
             c_phi=1.0,
             B=cell.B,
             seed=tb_seed,
+            exploratory_reason=(
+                None
+                if cell.B >= B_PREREG
+                else (
+                    "§6.8.4 XOR-ablation re-verification: a DIRECTIONAL criterion — does "
+                    "(i) reject at level 1 and (ii) at some level >= 2 — not a "
+                    "pre-registered verdict. B = 1,000 puts the p-lattice floor at 1/1001, "
+                    "two orders below alpha = 0.05, so the criterion is resolved; the "
+                    "recorded quantity is WHICH levels reject, not a precise rate"
+                )
+            ),
         )
     return [result.level_p_values_unadjusted[n] < ALPHA for n in range(1, cell.depth + 1)]
 
