@@ -174,6 +174,26 @@ def _lag_only_trial_sums(
     ``theta/(1+theta^2)``. A sub-path spanning ``k`` increments sees lags
     ``1..k-1``; at tau_s = 3 the current construction spans lag 1 only, the
     fixed construction spans lags 1 and 2.
+
+    **Scope limitation, disclosed 2026-08-25 (`/code-review max`).** ``run_lag`` draws its
+    ALTERNATIVE from this MA family but its NULL (``theta == 0``) from
+    ``BinomialNullGenerator`` — discrete Binomial(200, 0.5) trial sums against a continuous
+    Gaussian MA process. At depth 5 the upper levels are sensitive to higher moments and to
+    lattice support, so an *absolute* rejection is not attributable to lag structure alone.
+    This function's own ``theta = 0.0`` case reduces exactly to iid standard normals — the
+    family's own null — and would remove the mismatch with a one-word change.
+
+    It is NOT changed, for the same reason ``current_subpath_expected_signature`` is frozen:
+    the recorded lag table (``docs/amendments.md`` 2026-08-19 — lag-1 control p = 0.0005 on
+    both arms, lag-2 0.7901 vs 0.0005, lag-3 0.7421 vs 0.6842) was measured with this null,
+    and switching generators would stop the harness reproducing it. Re-running at
+    n = 400 / B = 2,000 is the alternative, and that is a decision, not a cleanup.
+
+    Why the recorded reading survives the limitation: the load-bearing quantity is the
+    **arm-to-arm contrast** at a fixed null, which a common mismatch cannot manufacture. And
+    if the Binomial-vs-Gaussian difference were driving rejections, lag-2-current would
+    reject too — it does not (p = 0.7901). The limitation bounds what an absolute p means
+    here; it does not undermine the contrast the amendment rests on.
     """
     rng = np.random.default_rng(seed)
     eps = rng.standard_normal((n_seconds + lag, n_eggs))

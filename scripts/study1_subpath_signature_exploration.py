@@ -2,7 +2,7 @@
 
 Measures whether the candidate primary-statistic redesign — per window,
 the mean truncated signature over disjoint τ-second sub-paths
-(:func:`gcpsig.controls.runners.event_set_calibration._subpath_mean_signature`,
+(:func:`gcpsig.paths.features.subpath_expected_signature`,
 an m = T/τ-sample estimate of the τ-scale expected signature; the locked
 whole-window construction is the m = 1 case) — has set-level power at the
 §6.8.7 bracket, where the locked construction measured flat-at-α

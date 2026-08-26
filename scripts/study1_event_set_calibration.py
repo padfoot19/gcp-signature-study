@@ -71,6 +71,7 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.study2.gdelt.streaming.atomicio import write_bytes_atomic
 
 
 def _jsonable(obj: Any) -> Any:
@@ -103,7 +104,12 @@ def _write(path: Path, payload: Any, *, stage: str, t0: float, args: argparse.Na
         "result": _jsonable(payload),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=2))
+    # Atomic: the six resume guards below trust mere file EXISTENCE, and the documented
+    # production usage is `--stage all` backgrounded with multi-hour stages. A SIGKILL, OOM
+    # or walltime kill during a plain `write_text` leaves a truncated JSON that the next run
+    # skips as complete, and `_read(...)["result"][...]` then raises JSONDecodeError — losing
+    # the resume rather than repairing it (`/code-review max` 2026-08-25).
+    write_bytes_atomic(json.dumps(doc, indent=2).encode("utf-8"), path)
     print(f"[{stage}] wrote {path} ({doc['wall_seconds']} s)")
 
 
@@ -202,13 +208,38 @@ def _stage_threshold(args: argparse.Namespace, out: Path, final_curve: Path, sel
 
 def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) -> Path:
     path = out / "phase5_floor.json"
-    if path.exists():
-        print("[phase5-floor] checkpoint exists, skipping")
-        return path
     p5_rho = _read(final_curve)["result"]["phase5_rho_star"]
+    if path.exists():
+        existing = _read(path)
+        if existing.get("skipped_because") is None:
+            print("[phase5-floor] checkpoint exists, skipping")
+            return path
+        # A CONDITIONAL skip: re-evaluate the condition rather than trusting the file's
+        # existence. The old sentinel made the skip permanent — an operator who deleted
+        # `curve_pass1_c1.json`, re-ran with more replicates and now HAD a crossing would
+        # silently never compute the §6.7 joint-RBF floor, and the run would report "done."
+        # (`/code-review max` 2026-08-25).
+        if p5_rho is None:
+            print("[phase5-floor] still no Phase-5 crossing; the recorded skip stands")
+            return path
+        print("[phase5-floor] the curve now has a crossing; recomputing the skipped stage")
     if p5_rho is None:
         print("[phase5-floor] Phase-5 power never crosses target inside the bracket; skipping")
-        path.write_text(json.dumps({"stage": "phase5-floor", "result": None}))
+        # Carries `config` like every real checkpoint — the bare sentinel had none, so any
+        # reader touching `["config"]` raised KeyError — and `skipped_because`, which is what
+        # makes the skip re-checkable above rather than permanent.
+        write_bytes_atomic(
+            json.dumps(
+                {
+                    "stage": "phase5-floor",
+                    "config": {"seed": args.seed, "curve": str(final_curve)},
+                    "skipped_because": "phase5_rho_star is None in the final curve",
+                    "result": None,
+                },
+                indent=2,
+            ).encode("utf-8"),
+            path,
+        )
         return path
     t0 = time.time()
     result = run_bracket_curve(

@@ -126,7 +126,54 @@ attributable to lag structure alone; `make_init_lazy._verify` raising `NameError
 importer (`importlib` imported only under `__main__`); and six Study-2 scripts defaulting
 `--seed` to a literal while all five Study-1 scripts use `RNG_SEED`.
 
+## 3c. Disposition — all 23 findings closed 2026-08-27
+
+Every finding from both lenses is now fixed or disclosed. Commits `60a461e`, `4cc53e8`,
+`44f6843`, `ca8f449` and this one.
+
+**Fixed (14).** The origin-defect harness comparing the fix against itself; the registry's
+unqualified "every construction"; `hash(label)` seeding in two harnesses; all-zero shares
+medianed into the §7.6 cut and again in `_median_shares`; `--verify` comparing the tree to
+itself; `importlib` scoped under `__main__`; `knee()` reporting a failure as a pass; the
+Tier-1 k-floor taking the first pass rather than the sustained one; the GPW SHA computed and
+discarded; type-I duplicate rows; `derive_bin_status` missing `slice_file_present`; two
+B-floor aborts; non-atomic checkpoints plus a permanently-skipping sentinel; `_GEOM`
+fork-dependence and the twice-written τ grid; `--seed` not reaching the permutation RNG; two
+dangling or self-contradictory doc references.
+
+**Disclosed rather than changed (3), each because changing it would stop a harness
+reproducing a recorded table:**
+
+* the `lag` mode's null drawn from `BinomialNullGenerator` against a Gaussian-MA
+  alternative — the recorded reading is the arm-to-arm contrast at a **common** null, which
+  a shared mismatch cannot manufacture, and lag-2-current does not reject (p = 0.7901),
+  which is what a mismatch-driven rejection would have to;
+* the second frozen pre-amendment lift in the phase5 harness, which produced the recorded
+  `C1_whole`;
+* six Study-2 `--seed` defaults pinned to literals rather than `RNG_SEED`, each the value
+  its recorded calibration ran under.
+
+**Two fixes were designed to preserve reproduction rather than merely be correct:** the
+`--seed` threading in the grid measurement uses `seed + 7`, so the default reproduces
+`default_rng(7)` byte-for-byte while the flag now works; and `knee()` reproduces the
+recorded knee = 8.
+
+### One item this round opened and did not close
+
+With the heterogeneity sweep runnable again it no longer reproduces the 2026-07-29 claim
+"every MMD² came out positive" — two negatives at f = 0.125 where the record shows +1.68e3.
+Status: **unmeasured**, not refuted (`docs/phase6_diagnostics.md` 2026-08-25 third entry).
+That entry's conclusion is defended by a variance argument this does not overturn, and the
+comparison is not like-for-like.
+
+This is the **third** recorded conclusion whose harness was amended underneath it, after the
+route-(c) Phase-5 primary and the lag table. The 2026-08-19 §5.1 amendment moved a
+construction that at least three dated measurements depend on, and none was re-run at the
+time. That is the pattern worth carrying forward, not the individual items.
+
 ## 4. What this round got wrong
+
+
 
 
 

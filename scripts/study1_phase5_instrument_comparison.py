@@ -187,9 +187,18 @@ def build_subpaths(z: Array, tau: int = DEFAULT_TAU) -> Array:
 
     Until 2026-08-25 this docstring claimed, in the present tense, to be "byte-identical to
     subpath_expected_signature's per-sub-window pipeline". That was false after 2026-08-19,
-    and it is the fifth implementation of the §5.1 lift — the one
+    and it is one of the §5.1 lift implementations that
     ``docs/commitment_registry.yaml``'s ``s1-path-lift-single-implementation`` entry cannot
     see, because it inlines the arithmetic and references none of the tracked symbols.
+
+    **This file contains TWO frozen pre-amendment lifts, not one.** The second is the
+    whole-window per-egg lift in ``candidate_matrices`` — ``lead_lag(time_augment(cumsum,
+    ...))`` with no origin prepend, ``2T − 1`` rows — which builds ``C1_whole`` and
+    ``K_whole_cos``. It is frozen on the same grounds and for the same reason: it produced
+    the ``C1_whole`` row recorded in ``docs/phase5_diagnostics.md``. The original disclosure
+    named only ``build_subpaths`` and said "the fifth implementation", a singular count that
+    omitted it (`/code-review max` 2026-08-25). The file's standard is to say so; it now
+    does.
     """
     n_seconds, n_eggs = z.shape
     m = n_seconds // tau
@@ -344,6 +353,20 @@ def _specs(n_eggs: int) -> dict[str, dict[str, object]]:
 
 _ACTIVE: dict[str, object] = {}
 _GEOM: dict[str, int] = {}
+
+
+#: The tau grid the sweep measures. ONE definition: `run_tau_sweep` reads it for the
+#: printed labels and `_tau_window` iterates it to build each row, and the printer indexes
+#: that row POSITIONALLY (`snr[1 + 3 * i + j]`). Written out twice until 2026-08-25, so
+#: adding a tau to one copy — or reordering either — would have attributed every
+#: construction's SNR to the wrong tau_s with no error, on the measurement backing the
+#: sqrt(T/tau_s) law (`/code-review max`).
+TAU_SWEEP_GRID: tuple[int, ...] = (2, 3, 5, 15, 60)
+
+
+def _init_geom(n_eggs: int, tau: int) -> None:
+    """Pool initializer for the tau sweep — see `_init` for the spec-carrying variant."""
+    _GEOM.update({"n_eggs": n_eggs, "tau": tau})
 
 
 def _init(spec: str, n_eggs: int, tau: int) -> None:
@@ -545,10 +568,17 @@ def run_identity(n_eggs: int = 8) -> None:
 
 def run_tau_sweep(n: int, *, n_eggs: int, rho: float, workers: int) -> None:
     """Measure directly whether per-window SNR scales as ``sqrt(T/tau_s)``."""
-    taus = (2, 3, 5, 15, 60)
-    _GEOM.update({"n_eggs": n_eggs, "tau": DEFAULT_TAU})
+    taus = TAU_SWEEP_GRID
     jobs = [(0.0, 30_000_000 + i) for i in range(n)] + [(rho, 31_000_000 + i) for i in range(n)]
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    # `initializer=` rather than mutating `_GEOM` in the parent and hoping the child sees
+    # it. It only did under `fork`: macOS and Windows default to `spawn`, and Python 3.14
+    # changed Linux's default to `forkserver`, where the child re-imports the module with
+    # `_GEOM = {}` and every task raises `KeyError: 'n_eggs'` — a BrokenProcessPool for the
+    # whole sweep. `run_pool` in this same file already did it correctly
+    # (`/code-review max` 2026-08-25).
+    with ProcessPoolExecutor(
+        max_workers=workers, initializer=_init_geom, initargs=(n_eggs, DEFAULT_TAU)
+    ) as pool:
         rows = np.asarray(list(pool.map(_tau_window, jobs, chunksize=8)))
     null, alt = rows[:n], rows[n:]
     snr = (alt.mean(0) - null.mean(0)) / null.std(0, ddof=1)
@@ -571,7 +601,7 @@ def _tau_window(args: tuple[float, int]) -> list[float]:
     generator = BinomialNullGenerator() if rho == 0.0 else InterEggCorrelationGenerator(rho=rho)
     z = z_score(generator.generate(T_SECONDS, n_eggs, seed=seed))
     row = [offdiagonal_mean(correlation_matrix(z.T))]
-    for tau in (2, 3, 5, 15, 60):
+    for tau in TAU_SWEEP_GRID:
         subpaths = build_subpaths(z, tau=tau)
         m = subpaths.shape[1]
         sigs = np.asarray(
