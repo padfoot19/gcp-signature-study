@@ -1,0 +1,332 @@
+"""The measurement-cascade gate, run as a test so CI enforces it.
+
+`tests/audit/test_amendment_cascade.py` checks that an amendment says what it did to the
+binding *documents*. This file checks the other half of the same cascade — what it did to the
+*measurements* — which had no gate at all until 2026-08-27, and cost three recorded conclusions
+before anyone noticed.
+
+The incident it exists for is the 2026-08-19 §5.1 amendment. It named the Phase-5 route-(c)
+measurement and declared it "independent of this entry"; route (c) **is** the construction the
+entry amends, so the measurement was downstream of it, not independent. Two further recorded
+results ran on the same changed construction and were never mentioned. Nothing was re-run.
+
+That is the same shape as the 2026-07-08 document failure: the work was **booked as
+not-needed**, and a claim of discharge is what stops anyone looking again.
+
+The power tests below are the point of this file. Each check is exercised against a
+construction of the failure it targets *and* against the near-miss that must not trip it,
+because a gate that cannot demonstrate it would catch its own incident is decoration.
+
+See :mod:`gcpsig.audit.measurement_cascade` for what this gate deliberately does not check —
+in particular that it cannot tell whether the list of affected measurements is **complete**,
+and why both mechanical routes to that were rejected.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from gcpsig.audit.amendments import AmendmentEntry, load_entries
+from gcpsig.audit.measurement_cascade import (
+    DISPOSITIONS,
+    PINNED,
+    RULE_ADOPTED,
+    check_all,
+    check_disclosure,
+    check_dispositions,
+    check_measurement_refs,
+    check_unclassified_citations,
+    citations,
+    diagnostics_entries,
+    measurements_field,
+)
+
+
+def _entry(body: str, heading: str = "2099-01-01 — synthetic entry") -> AmendmentEntry:
+    return AmendmentEntry(heading=heading, body=body, line=0)
+
+
+def _field(text: str) -> AmendmentEntry:
+    return _entry(f"**Measurements affected:** {text}\n\nBody text.")
+
+
+# --------------------------------------------------------------------------------------
+# The gate
+# --------------------------------------------------------------------------------------
+
+
+def test_every_amendment_discloses_its_measurement_cascade() -> None:
+    """THE GATE: every entry under the rule says what it did to the measurements."""
+    failures = check_all()
+    assert not failures, "\n" + "\n".join(failures)
+
+
+# --------------------------------------------------------------------------------------
+# Power: the incident, in the shape it actually took
+# --------------------------------------------------------------------------------------
+
+
+def test_catches_an_entry_that_never_mentions_its_measurements() -> None:
+    """The plain half of the 2026-08-19 failure: two measurements simply not named."""
+    reason = check_disclosure(_entry("**Sections affected:** `proposal_v2.tex` §5.1.\n\nBody."))
+    assert reason == "no 'Measurements affected' field"
+
+
+def test_catches_a_downstream_measurement_cited_only_in_prose() -> None:
+    """The sharp half: the Phase-5 citation, written where no reviewer walks.
+
+    This is the check with real teeth. The entry *did* mention the measurement — in a
+    subordinate clause, with its disposition ("is independent of this entry") attached as an
+    aside. Requiring every dated citation to appear in the field is what converts that from
+    prose into an enumerable claim.
+    """
+    entry = _entry(
+        "**Measurements affected:** `docs/phase6_diagnostics.md` 2026-08-19 — basis.\n\n"
+        "Surfaced while measuring route (c) (`docs/phase5_diagnostics.md` 2026-08-19); "
+        "the Phase-5 question is answered there and is independent of this entry."
+    )
+    failures = check_unclassified_citations(entry)
+    assert len(failures) == 1, failures
+    assert "phase5_diagnostics.md 2026-08-19" in failures[0]
+
+
+def test_a_citation_declared_in_the_field_is_not_reported_again() -> None:
+    """The near-miss: the same prose citation, once the field declares it, must pass."""
+    entry = _entry(
+        "**Measurements affected:** `docs/phase5_diagnostics.md` 2026-08-19 — unmeasured.\n\n"
+        "Surfaced while measuring route (c) (`docs/phase5_diagnostics.md` 2026-08-19)."
+    )
+    assert not check_unclassified_citations(entry)
+
+
+def test_catches_a_measurement_named_without_a_verdict() -> None:
+    """Naming a measurement and saying nothing about it looks like disclosure and is not."""
+    failures = check_dispositions(_field("`docs/phase5_diagnostics.md` 2026-08-19."))
+    assert len(failures) == 1, failures
+    assert "no disposition" in failures[0]
+
+
+def test_one_verdict_cannot_cover_a_list() -> None:
+    """A disposition is scoped to its own citation, not to everything that follows it.
+
+    Without per-citation scoping, "A, B and C — re-run" would discharge all three on one
+    word, which is exactly the bulk claim the 2026-08-24 §9 entry had to make honestly and
+    the kind a future entry could make dishonestly.
+    """
+    failures = check_dispositions(
+        _field(
+            "`docs/phase5_diagnostics.md` 2026-08-19 — re-run. "
+            "`docs/phase6_diagnostics.md` 2026-07-29."
+        )
+    )
+    assert len(failures) == 1, failures
+    assert "phase6_diagnostics.md 2026-07-29" in failures[0]
+
+
+@pytest.mark.parametrize("disposition", sorted(DISPOSITIONS))
+def test_every_disposition_in_the_vocabulary_discharges_a_citation(disposition: str) -> None:
+    """Including ``unmeasured`` — see the module docstring for why that one is load-bearing."""
+    assert not check_dispositions(
+        _field(f"`docs/phase5_diagnostics.md` 2026-08-19 — {disposition}.")
+    )
+
+
+def test_unmeasured_is_an_accepted_verdict() -> None:
+    """Stated separately from the parametrised sweep because it is the design decision.
+
+    A gate accepting only ``re-run`` and ``unaffected`` would push an author toward claiming
+    the second when the truth is neither — which is the failure it was built to prevent,
+    wearing a green tick. Proposal §7.3 makes "inconclusive" reportable; this is its analogue.
+    """
+    assert "unmeasured" in DISPOSITIONS
+    assert not check_dispositions(
+        _field("`docs/phase6_diagnostics.md` 2026-07-29 — **unmeasured**, harness amended.")
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Power: references that name a plausible place which does not hold the thing
+# --------------------------------------------------------------------------------------
+
+
+def test_catches_a_date_that_is_not_an_entry_in_that_file() -> None:
+    """The 2026-07-08 shape, transposed: a real file, a date it does not carry."""
+    failures = check_measurement_refs(_field("`docs/phase5_diagnostics.md` 1999-12-31 — re-run."))
+    assert len(failures) == 1, failures
+    assert "not a dated entry" in failures[0]
+
+
+def test_accepts_a_date_that_is_an_entry_in_that_file() -> None:
+    assert not check_measurement_refs(_field("`docs/phase5_diagnostics.md` 2026-08-19 — re-run."))
+
+
+def test_catches_a_diagnostics_file_that_does_not_exist() -> None:
+    failures = check_measurement_refs(_field("`docs/phase9_diagnostics.md` 2026-08-19 — re-run."))
+    assert len(failures) == 1 and "does not exist" in failures[0]
+
+
+def test_catches_a_qualifier_that_names_the_wrong_entry_of_a_day() -> None:
+    """Three entries share 2026-08-25 in `phase6_diagnostics.md`; the qualifier must resolve.
+
+    Validating the date alone would accept "(fourth entry)" on a day with three, which is a
+    reference precise enough to look checked and wrong enough to mislead.
+    """
+    failures = check_measurement_refs(
+        _field("`docs/phase6_diagnostics.md` 2026-08-25 (fourth entry) — re-run.")
+    )
+    assert len(failures) == 1, failures
+    assert "third entry" in failures[0], f"should list the day's real entries: {failures[0]}"
+
+
+def test_accepts_a_qualifier_that_names_a_real_entry_of_a_day() -> None:
+    assert not check_measurement_refs(
+        _field("`docs/phase6_diagnostics.md` 2026-08-25 (third entry) — unmeasured.")
+    )
+
+
+def test_stating_there_are_no_affected_measurements_discharges_the_rule() -> None:
+    """Honest absence must pass, or the gate manufactures citations."""
+    for text in ("None.", "No measurements affected.", "No measurement cascade."):
+        assert check_disclosure(_field(text)) is None, text
+
+
+def test_an_empty_field_does_not_discharge_the_rule() -> None:
+    """The near-miss to the line above: a field with neither a citation nor an absence."""
+    reason = check_disclosure(_field("Considered."))
+    assert reason is not None and "states no absence" in reason
+
+
+# --------------------------------------------------------------------------------------
+# The parsing primitives the checks rest on
+# --------------------------------------------------------------------------------------
+
+
+def test_a_citation_split_across_a_line_break_is_still_found() -> None:
+    """These entries wrap at ~95 chars, so this is the common shape, not the exotic one.
+
+    Written to forbid newlines inside a citation, the pattern silently missed the first real
+    field written against this gate — the 2026-08-24 §9 entry, whose file reference ends a
+    line and whose date begins the next. It reported "names no dated diagnostics entry" about
+    a field that named one.
+    """
+    assert citations("`docs/phase6_diagnostics.md`\n2026-08-24 — basis.") == [
+        ("phase6_diagnostics.md", "2026-08-24", None)
+    ]
+
+
+def test_the_pattern_finds_the_real_citations_in_the_live_log() -> None:
+    """`docs/testing_instructions.md` §2.8: exercise the pattern on the document it scans.
+
+    Every other test here feeds the pattern a fixture written by the same hand that wrote the
+    pattern, in the shape the pattern expects. That is §3's problem in miniature, and it has
+    already cost this file once: forbidding newlines inside a citation passed thirty-two tests
+    and then missed the first real field written against it, because the log wraps at ~95
+    characters and a citation straddles the break.
+
+    The gate above cannot substitute for this. `check_disclosure` accepts a field that names no
+    citation *if* it states an absence — and one live field legitimately contains the words "No
+    other recorded measurement", so a wholly broken pattern could still leave that entry green.
+    This asserts identity and count, which no absence phrase can satisfy.
+    """
+    fields = {
+        entry.heading[:10]: measurements_field(entry)
+        for entry in load_entries()
+        if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
+    }
+    found = {date: citations(field or "") for date, field in fields.items()}
+
+    assert found["2026-08-19"] == [
+        ("phase6_diagnostics.md", "2026-08-19", None),
+        ("phase5_diagnostics.md", "2026-08-19", None),
+        ("phase6_diagnostics.md", "2026-07-29", None),
+    ], "the incident entry's three measurements must parse out of the log as written"
+    assert found["2026-08-24"] == [("phase6_diagnostics.md", "2026-08-24", None)], (
+        "this is the citation that straddles a line break in the log — the one the "
+        "newline-forbidding pattern silently missed"
+    )
+    assert all(found.values()), f"an entry's field parsed to no citations: {found}"
+
+
+def test_a_citation_does_not_reach_across_a_blank_line() -> None:
+    """The converse: a blank line ends the paragraph, and with it the citation's scope."""
+    assert not citations("`docs/phase6_diagnostics.md`\n\n2026-08-24 — basis.")
+
+
+def test_a_citation_does_not_reach_into_the_next_sentence() -> None:
+    """A date in the following sentence is not this file's date."""
+    assert not citations("See `docs/phase6_diagnostics.md`. The run of 2026-08-24 was slow.")
+
+
+def test_the_date_before_the_file_is_found_too() -> None:
+    """Both orders occur in the log; only matching one would make the body check leaky."""
+    assert citations("the 2026-08-24 entry of `docs/phase6_diagnostics.md`") == [
+        ("phase6_diagnostics.md", "2026-08-24", None)
+    ]
+
+
+def test_the_same_measurement_cited_twice_counts_once() -> None:
+    text = (
+        "`docs/phase5_diagnostics.md` 2026-08-19 and again `docs/phase5_diagnostics.md` 2026-08-19"
+    )
+    assert len(citations(text)) == 1
+
+
+def test_the_field_ends_at_the_paragraph_break() -> None:
+    """Or the body check would read the field's own citations back as unclassified prose."""
+    field = measurements_field(_entry("**Measurements affected:** None.\n\nLater prose."))
+    assert field is not None and "Later prose" not in field
+
+
+def test_diagnostics_headings_parse_with_and_without_qualifiers() -> None:
+    """The premise of the qualifier check: both heading shapes are in use."""
+    entries = diagnostics_entries("phase6_diagnostics.md")
+    assert ("2026-08-25", None) in entries
+    assert ("2026-08-25", "third entry") in entries
+
+
+def test_a_missing_diagnostics_file_yields_no_entries_rather_than_raising() -> None:
+    assert diagnostics_entries("phase9_diagnostics.md") == set()
+
+
+# --------------------------------------------------------------------------------------
+# The pin list is a backlog, so it needs the same guards the grandfather list has
+# --------------------------------------------------------------------------------------
+
+
+def test_pinned_headings_all_still_exist() -> None:
+    """A pin that no longer matches an entry is a stale exemption. The list only shrinks."""
+    headings = {entry.heading for entry in load_entries()}
+    stale = sorted(PINNED.keys() - headings)
+    assert not stale, "pinned headings no longer in the log:\n  " + "\n  ".join(stale)
+
+
+def test_no_entry_is_pinned_from_before_the_rule() -> None:
+    """Pins are for entries the rule reaches. One from before it is noise, not an exemption."""
+    early = sorted(h for h in PINNED if h[:10] < RULE_ADOPTED)
+    assert not early, "pins below the rule date:\n  " + "\n  ".join(early)
+
+
+def test_every_pin_states_what_is_owed() -> None:
+    """A pin without a reason is indistinguishable from an analysed entry, which is the point.
+
+    ``commitment_registry.yaml``'s ``absent`` entries take the same shape: the backlog is
+    written down, so nobody has to remember it, and an unanalysed entry cannot read as done.
+    """
+    for heading, reason in PINNED.items():
+        assert "Owed:" in reason or "OWED:" in reason, f"pin states no debt: {heading[:60]}"
+
+
+def test_the_rule_is_actually_checking_entries() -> None:
+    """Guards against the gate passing because every entry in range happens to be pinned.
+
+    The threshold is deliberately low. Only three entries are live today, and saying so
+    honestly is better than a number chosen to look reassuring — but zero would mean the gate
+    is measuring nothing, and that must fail.
+    """
+    live = [
+        entry
+        for entry in load_entries()
+        if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
+    ]
+    assert len(live) >= 3, f"only {len(live)} entries under the rule — is it vacuous?"
+    assert all(measurements_field(entry) is not None for entry in live)

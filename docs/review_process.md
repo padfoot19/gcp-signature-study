@@ -117,6 +117,12 @@ lenses hit independently carries more weight than one that appears once.
 A persona finds a defect once; an audit test finds it forever. After each round, promote the
 recurring class into `tests/audit/`, which CI runs **by name**.
 
+The `scripts/` round's recurring class was not a code defect at all: **a recorded conclusion
+whose harness was amended underneath it**, three times off one amendment. It became
+`tests/audit/test_measurement_cascade.py`. Note what that gate does *not* claim — it makes the
+affected-measurement list enumerable, not complete — and note that it fired on the very
+amendment entry that adopted it, which is the cheapest power test a gate ever gets.
+
 Every new gate must **kill a constructed instance** of the defect it targets, and must carry a
 power test proving its own discovery step is not vacuous — the pattern
 `test_the_walk_finds_the_known_array_dataclasses` already uses. A roster-driven gate whose
@@ -147,6 +153,14 @@ pass, and "we added more reviewers" is not evidence.
 - **Ledgers with no CI gate** — `optimization_ledger.md`, `freeze_provenance.md`,
   `study2_unblinding_discipline.md`. Only `amendments.md` and `commitment_registry.yaml` are
   machine-checked.
+- **Measurements an amendment invalidated but nobody re-ran.** Closed as a *disclosure* rule on
+  2026-08-27 (`tests/audit/test_measurement_cascade.py`) after it produced three recorded
+  conclusions off one amendment. Still a blind spot in the part that matters: the gate checks
+  that the list is *declared*, never that it is *complete*, and both mechanical discovery routes
+  were rejected for cause — import closure would have missed the sharpest case, since the
+  Phase-5 harness inlines its own copy of the lift instead of importing it. **Treat "which
+  recorded measurements does this surface feed?" as a standing question for the reviewer**, and
+  work `PINNED` down.
 - **Sections nobody has reconciled** — `commitment_registry.yaml`'s
   `coverage.section_scope.unreconciled` lists 51 of 64 pre-registration sections. The gate
   catches the *second* occurrence of a missing commitment there, never the first.

@@ -171,6 +171,25 @@ route-(c) Phase-5 primary and the lag table. The 2026-08-19 §5.1 amendment move
 construction that at least three dated measurements depend on, and none was re-run at the
 time. That is the pattern worth carrying forward, not the individual items.
 
+**Closed 2026-08-27, as a disclosure rule** (`tests/audit/test_measurement_cascade.py`;
+amendment 2026-08-27). Every entry from 2026-08-19 on now carries a `**Measurements
+affected:**` field with a per-measurement disposition, and any dated diagnostics entry cited
+*anywhere* in an amendment must appear in it — prose is where this failure hid. `unmeasured`
+is an accepted verdict, so the rule cannot pressure an author into claiming `unaffected`.
+
+Two things this closure is not. It does **not** check that the list is complete — that is the
+analysis, and both mechanical discovery routes were rejected, import closure because it would
+have missed the sharpest case (the Phase-5 harness inlines its own lift rather than importing
+it). And it would **not** have caught the 2026-08-19 error, which would have been written as
+`unaffected`; what it changes is that the claim sits in a field a reviewer walks. The three
+items themselves stay open at their honest status: two `unmeasured`, one disclosed.
+
+Backfilling also surfaced the entry's sharpest sentence, which nobody had read against the
+change it sits in: *"the Phase-5 question is answered 'no' there and **is independent of this
+entry**"*. Route (c) **is** the amended construction. A false discharge, same shape as the
+2026-07-08 document failure that motivated the other gate — the work was booked as not needing
+doing, which is what stops anyone looking again.
+
 ## 4. What this round got wrong
 
 

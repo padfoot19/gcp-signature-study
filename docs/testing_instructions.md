@@ -220,6 +220,44 @@ The cheap version of this rule is one line of output: the probe now prints its
 dispatch set and any suppression in force, so a future negative result carries the
 evidence that it was capable of being positive.
 
+### 2.8 The pattern was tested against fixtures you wrote, not the document you scan
+
+A gate whose discovery step is a **pattern over a real document** — a regex across
+`amendments.md`, a heading walk over `*_diagnostics.md` — inherits its author's
+assumptions about how that document is written. The synthetic fixture and the
+pattern come from the same mind, so the fixture is written in the shape the pattern
+expects. It is §3's problem in miniature: agreement between two things you wrote.
+
+**Twice, in one project, on the same file.**
+
+*2026-08-19.* `_QUOTED_CLAIM` in `gcpsig.audit.amendments` was written to match a
+section reference followed by whitespace or `'s`. It passed its own power test —
+which used exactly that separator. Writing the same wrong attribution with a colon,
+or wrapping it in Markdown bold, defeated it. Found while drafting an amendment that
+happened to use the bold-and-colon form; a one-character edit walked past the gate.
+
+*2026-08-27.* `_CITATION` in `gcpsig.audit.measurement_cascade` forbade newlines
+between a filename and its date. Thirty-two tests passed. Then the first real
+"Measurements affected" field was written into the log, which wraps at ~95
+characters — the filename ended one line, the date began the next — and the gate
+reported "names no dated diagnostics entry" about a field that named one.
+
+Note the second one's timing, because it is the load-bearing part: **the pattern was
+broken for the whole interval in which no real instance existed.** The gate's own
+real-document check could not fire, because the document had nothing to find. Every
+green run in that window measured the fixtures alone.
+
+> **Rule.** A pattern that scans a real document must be exercised **against that
+> document**, on an instance written the way the document actually writes them —
+> wrapped, punctuated and marked up as it really is. Do not accept your own
+> single-line fixture as coverage. And when a gate lands before its first real
+> instance, say so in the commit: until one exists, the real-document check passes
+> vacuously, and the fixtures are all the evidence there is.
+
+The cheap version is one assertion: pull a **known real instance** out of the live
+document and assert the pattern finds it, so the coverage is the document's
+formatting rather than your memory of it.
+
 ## 3. Self-consistency is not conformance
 
 Comparing two of our own code paths catches **divergence between them**. It says

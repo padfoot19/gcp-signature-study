@@ -2360,6 +2360,30 @@ construction sentence cascades there. Also: `docs/preregistration_design_notes.m
 τ_s\*-selection discipline argument, which rests on the same rationale);
 `gcpsig.paths.features` module and constant docstrings.
 
+**Measurements affected:** *(added 2026-08-27, when the measurement-cascade rule was adopted;
+see the correction below — this entry is the incident that rule exists for.)*
+`docs/phase6_diagnostics.md` 2026-08-19 — **basis**, the three synthetic measurements this
+entry rests on; note its lag-1/lag-2/lag-3 table draws its null from `BinomialNullGenerator`
+against a Gaussian-MA alternative, disclosed 2026-08-27 in
+`scripts/study1_subpath_origin_defect.py` and load-bearing only for the arm-to-arm contrast at
+a common null.
+`docs/phase5_diagnostics.md` 2026-08-19 — **unmeasured**. Route (c) *is* the construction this
+entry amends, so the Phase-5 comparison ran on the pre-amendment lift; its harness froze a copy
+rather than importing it, which is why nothing broke. The supportable claim narrows to
+"pre-amendment route (c) is not better than M_b".
+`docs/phase6_diagnostics.md` 2026-07-29 — **unmeasured**, the window-heterogeneity sweep. Re-run
+2026-08-25 (third entry) it no longer reproduces its "every MMD² came out positive"; that re-run
+is not like-for-like (the f grid changed too), so it refutes nothing and confirms nothing.
+
+> **Correction (2026-08-27).** The status paragraph above says of the Phase-5 measurement that
+> "the Phase-5 question is answered 'no' there and **is independent of this entry**". That is
+> **false**, and it is the sharpest instance of the failure this log now gates for. The route-(c)
+> arm of that comparison is the amended construction; the measurement is downstream of this
+> entry, not independent of it. The claim was not a slip of scope — it *booked the question as
+> not-needing-work*, which is what stops anyone looking again, exactly as the 2026-07-08 entry's
+> false discharge did for the document cascade. It stood six days, and was found by the
+> `scripts/` review round rather than by any gate. See the 2026-08-27 entry.
+
 **The defect (measured).** `subpath_expected_signature` builds each sub-path as
 `lead_lag(time_augment(cumulative_sum(segment), T=tau))`, and `cumulative_sum` is `np.cumsum`,
 which starts at the segment's **first value**. The sub-path is therefore
@@ -2737,6 +2761,18 @@ these values. Also: `docs/route_c_report.tex` (dated 17 July 2026 — a supersed
 rewrite, since it is a record of that measurement); `docs/preregistration_design_notes.md` (dated
 pointer added to the two 2026-07-17 entries, likewise not rewritten).
 
+**Measurements affected:** *(added 2026-08-27 with the measurement-cascade rule; transcription
+of what this entry already establishes, not a new claim.)* `docs/phase6_diagnostics.md`
+2026-08-24 — **basis**, jobs 989811 / 990058 / 990257. The §9 deliverables measured under the
+pre-amendment construction are **re-run** here rather than re-read: the bracket power curve,
+ρ\*, the §9.1 c-selection, the §9.2 threshold and level-share distributions and the §6.8.4
+re-verification are all re-derived, which discharges the re-run the 2026-08-19 entry owed.
+Their prior record is `docs/route_c_report.tex` (17 July 2026), superseded by addendum as the
+Sections-affected field states — a report rather than a dated `docs/*_diagnostics.md` entry,
+so it lies outside this field's reference check. Two results the 2026-08-19 entry named as
+owing a re-check remain **unmeasured**: the §7.8-A6 τ_s = 15 pooled near-null and the §7.8-A5
+AR arm. Neither is expected to move, and neither has been run.
+
 **1. The re-run the 2026-08-19 amendment owed is complete.** Every §9 deliverable is re-derived under
 the amended construction. **The selected c is unchanged at 0.5**, ρ\* = 4.114×10⁻⁴ ≤ ρ_w, the curve
 is monotone, ξ₀ remains sub-detection (0.050) and power at ρ_w rose to 1.000. The §6.8.3 gate passes.
@@ -2974,6 +3010,12 @@ OSF-locked. Found by `/code-review max` on the `scripts/` surface (triage:
 `scripts/study1_level_share_directional.py`, output
 `results/level_share_directional_reseeded.json`.
 
+**Measurements affected:** *(added 2026-08-27 with the measurement-cascade rule; transcription.)*
+`docs/phase6_diagnostics.md` 2026-08-25 — **basis**, the re-measurement itself. The cut's prior
+derivation — the 2026-08-24 entry above, §7.6 item 4, whose directional arm rested on 15
+replicates — is **re-run** here at 200 under a seed that determines its draws, and the cut is
+unchanged. No other recorded measurement used this harness.
+
 **Sections affected:** `pre_registration.md` §7.6 — the **provenance** of the directional
 cut, not its value. The cut is unchanged, so no threshold, rule or decision zone moves.
 **Cascade — `proposal_v2.tex`: none.** It states no numeric level-share threshold (the only
@@ -3025,3 +3067,101 @@ resolved.
 a sceptical reader, from one chosen after seeing the answer. That the value turned out
 unchanged is fortunate, not exculpatory: the entry exists so the record shows the cut was
 re-derived under a seed that determines it, and shows what the harness could not have detected.
+
+---
+
+## 2026-08-27 — the *other* half of the cascade: an amendment must now say what it did to the measurements, and CI checks it
+
+**Status of analysis at time of revision:** unchanged — no RNG contact. Pre-registration in DRAFT.
+
+**Sections affected:** none. This is tooling and log discipline, not protocol: no change to
+`proposal_v2.tex`, `proposal_study2.tex` or `pre_registration.md`, and **no cascade** in either
+direction.
+
+**Measurements affected:** none *by this change* — adopting a disclosure rule alters no
+construction, so it disturbs no recorded number. The measurements named in the incident table
+below belong to the **2026-08-19** entry's cascade and carry their verdicts in its field;
+repeated here because naming a measurement in an amendment obliges you to say where it stands:
+`docs/phase5_diagnostics.md` 2026-08-19 — **unmeasured**; `docs/phase6_diagnostics.md`
+2026-07-29 — **unmeasured**; `docs/phase6_diagnostics.md` 2026-08-19 — **basis** there.
+
+*(This field's first draft said only "none", and the gate rejected it — the entry cited two
+measurements in its incident table and declared none. The escape it invited, a "just
+referring to it" exemption, was considered and refused: an author could reach it by writing
+narrative, which is the shape the 2026-08-19 failure already took. Duplicating a verdict is
+cheap; a hole in the check is not. Recorded because a gate catching its own adoption entry is
+the only power test that arrives for free.)*
+
+**What this closes — and it is a hole, not a gap.** The 2026-08-16 (sixth entry) rule asks
+whether an amendment updated the binding **documents**. Nothing asked what it did to the
+**measurements**. That is not a smaller question. A change to a *construction* silently
+invalidates every number already recorded in a dated `docs/*_diagnostics.md` entry that ran on
+the old one — and those numbers stay on the page reading as current, because a document cascade
+being discharged says nothing about them.
+
+**The incident, dated.** The 2026-08-19 §5.1 amendment restarted the sub-path cumulative sum at
+the origin. At least three recorded results were produced by the construction it replaced:
+
+| measurement | what the 2026-08-19 entry said | true status |
+|---|---|---|
+| `docs/phase5_diagnostics.md` 2026-08-19 — is route (c) a better Phase-5 primary than M_b? | *"the Phase-5 question is answered 'no' there and **is independent of this entry**"* | **false.** Route (c) *is* the amended construction |
+| `docs/phase6_diagnostics.md` 2026-07-29 — the window-heterogeneity sweep's "every MMD² came out positive" | not mentioned | **unmeasured.** Re-run 2026-08-25 it no longer reproduces |
+| the lag-1/2/3 table in the entry itself | presented as the falsification evidence | null generator does not match its alternative (disclosed 2026-08-27) |
+
+None was re-run when the amendment landed. The first is the sharpest, and it is worth naming
+why: it has the **same shape as the 2026-07-08 failure** that motivated the document gate. The
+work was not forgotten — it was *booked as not needing doing*. A false discharge is worse than
+silence in both halves of the cascade, for the same reason: it stops anyone looking again. It
+stood six days and was found by a code-review round on `scripts/`, not by any gate.
+
+**The rule.** Every entry dated **2026-08-19 or later** carries a `**Measurements affected:**`
+field naming each dated `docs/*_diagnostics.md` entry the change disturbs, with a disposition —
+or stating there are none. Enforced by `src/gcpsig/audit/measurement_cascade.py`, gated by
+`tests/audit/test_measurement_cascade.py`.
+
+The rule is dated to **the amendment that created the pattern, not to the fix**. Dating it to
+today would have exempted precisely the entries with a live cascade, which is the one outcome
+that would make adopting it pointless.
+
+**What it checks.**
+
+1. **Disclosure** — the field exists and either names measurements or states there are none.
+2. **Reference validity** — each `docs/*_diagnostics.md` named exists, and each date resolves to
+   a real `## <date>` entry there. Where a day carries several entries, a `(third entry)`
+   qualifier is validated against that day's actual entries. This is the 2026-07-08 shape
+   transposed: a reference precise enough to look checked and wrong enough to mislead.
+3. **Disposition** — each named measurement carries a verdict, scoped to its own citation so one
+   word cannot discharge a list.
+4. **Classification of every dated citation** — a measurement cited anywhere in the entry must
+   appear in the field. This is the check with teeth: the Phase-5 citation *was* in the
+   2026-08-19 entry, in a subordinate clause, with its verdict attached as an aside. The rule
+   converts that from prose into an enumerable claim.
+
+**`unmeasured` is an accepted verdict, deliberately.** The honest status of a conclusion whose
+harness was amended underneath it is neither "still true" nor "refuted". A gate accepting only
+`re-run` and `unaffected` would manufacture pressure to claim the second when the truth is the
+fourth — the failure it was built to prevent, wearing a green tick. This is proposal §7.3's
+"inconclusive is a valid outcome" applied to the log.
+
+**What it cannot do, stated so a pass is not over-read.** It cannot tell whether the list is
+**complete**; finding every measurement a construction feeds *is* the analysis. Two mechanical
+discovery routes were considered and rejected with cause. Import closure from the changed symbol
+would have **missed the sharpest case** — the Phase-5 harness inlines its own copy of the lift
+rather than importing it — and a discovery step that fails on its own motivating incident is
+decoration. Git-history staleness (did the harness change after the measurement's date?) fires on
+every typo fix, and nothing mechanical separates a semantic change from a cosmetic one. So this
+gate would **not** have caught the 2026-08-19 error: that entry would have written `unaffected`
+and been wrong. What it would have done is put the claim in a field a reviewer walks, and forced
+the other two measurements to be named or the field to assert there were none. That is the same
+bargain the document gate takes, and it is the one available here.
+
+**Backfill, and the backlog.** Three entries under the rule now carry the field. The 2026-08-19
+entry's is a **correction**, not a retro-fit — it carries a false claim about a measurement,
+which is a defect whatever date the rule bears — and it is marked as one. The 2026-08-24 and
+2026-08-25 entries' fields are transcriptions of what those entries already establish. Six
+further entries in range are **pinned** in `PINNED`, each with what is owed written out, on the
+`commitment_registry.yaml` principle that a written-down backlog cannot read as done. One is
+live and should be worked next: **2026-08-21 §9 calibration `chunk_size`** changed which draws
+happen, so every §9 calibration recorded before it ran on different numbers.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
