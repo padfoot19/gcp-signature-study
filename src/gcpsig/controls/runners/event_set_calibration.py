@@ -688,17 +688,39 @@ def interpolate_crossing(
     return None, False
 
 
-def _median_shares(level_rows: npt.NDArray[np.float64]) -> tuple[float, ...]:
-    """Median per-level share across replicates (Test-B convention).
+def _median_shares(level_rows: npt.NDArray[np.float64]) -> tuple[tuple[float, ...], int]:
+    r"""Median per-level share across replicates, **and** the degenerate count.
 
-    Per ``gcpsig.supervised.test_b``: shares are 0.0 for a replicate
-    whose total MMD² is ≤ 0 (the unbiased estimator can be negative).
+    Per ``gcpsig.supervised.test_b``: shares are 0.0 for a replicate whose total
+    MMD² is ≤ 0 (the unbiased estimator can be negative). Those all-zero rows are
+    still pooled into the median — that is the Test-B convention and is retained,
+    because changing it would move recorded numbers.
+
+    What changed on 2026-08-25 is that the count is **returned rather than
+    discarded**, so a caller cannot report a share profile without also reporting
+    how many replicates contributed nothing but zeros to it. The tuple return is
+    deliberate: the count cannot be dropped by forgetting to ask for it.
+
+    Why it matters, measured. At the §9.2 threshold operating point (rho* = 4.11e-4,
+    M = 450 events at 10:1, 100 replicates) the rate is **1%** and the medians move
+    only in the fourth decimal — harmless. But the rate is a property of the
+    operating point, not of the code: the same construction at a weak cell
+    (ρ_w, 80 vs 80 windows) ran **36% degenerate** with a level-5 share range of
+    [−3.66, 14.20]. ``run_bracket_curve`` sweeps grid points *below* ρ\*, where
+    nothing currently says which regime it is in.
+
+    References
+    ----------
+    - ``docs/phase6_diagnostics.md`` 2026-08-25 (both measurements).
+    - ``docs/scripts_review_2026-08-25.md`` — the sibling defect in
+      ``scripts/study1_level_share_directional.py``, found first.
     """
     totals = level_rows.sum(axis=1)
     shares = np.zeros_like(level_rows)
     positive = totals > 0.0
     shares[positive] = level_rows[positive] / totals[positive, None]
-    return tuple(float(v) for v in np.median(shares, axis=0))
+    n_degenerate = int(level_rows.shape[0] - positive.sum())
+    return tuple(float(v) for v in np.median(shares, axis=0)), n_degenerate
 
 
 # ---------------------------------------------------------------------------
@@ -716,6 +738,10 @@ class GridPointResult:
     test_a_power_ci: tuple[float, float]
     median_test_a_mmd: float
     median_level_shares: tuple[float, ...]
+    #: Replicates whose total MMD² was ≤ 0 and so contributed an all-zero share
+    #: vector to the median above. Reported, not hidden: a profile over 64 of 100
+    #: replicates is a different object from one over 100.
+    n_degenerate_shares: int
     phase5_joint_power: float | None
     phase5_joint_power_ci: tuple[float, float] | None
     median_phase5_joint_mmd: float | None
@@ -778,6 +804,10 @@ class ThresholdBatchResult:
     mmd_iqr: tuple[float, float]
     median_level_shares_scaled: tuple[float, ...]
     median_level_shares_unscaled: tuple[float, ...]
+    #: Replicates contributing an all-zero share vector (total MMD² ≤ 0). Identical
+    #: for both share tuples — the c-weights are strictly positive, so scaling
+    #: cannot change the sign of a total.
+    n_degenerate_shares: int
     B: int
 
 
@@ -901,6 +931,7 @@ def _aggregate_point(
     a_reject = [o.test_a_p < alpha for o in outcomes]
     k_a = sum(a_reject)
     level_rows = np.asarray([o.level_mmds for o in outcomes], dtype=np.float64)
+    _shares = _median_shares(level_rows)
 
     if with_phase5:
         p5_reject = [o.p5_joint_p is not None and o.p5_joint_p < alpha for o in outcomes]
@@ -921,7 +952,8 @@ def _aggregate_point(
             test_a_power=k_a / n,
             test_a_power_ci=wilson_ci(k_a, n),
             median_test_a_mmd=float(np.median([o.test_a_mmd for o in outcomes])),
-            median_level_shares=_median_shares(level_rows),
+            median_level_shares=_shares[0],
+            n_degenerate_shares=_shares[1],
             phase5_joint_power=k_p5 / n,
             phase5_joint_power_ci=wilson_ci(k_p5, n),
             median_phase5_joint_mmd=float(np.median(joint_mmds)),
@@ -937,7 +969,8 @@ def _aggregate_point(
         test_a_power=k_a / n,
         test_a_power_ci=wilson_ci(k_a, n),
         median_test_a_mmd=float(np.median([o.test_a_mmd for o in outcomes])),
-        median_level_shares=_median_shares(level_rows),
+        median_level_shares=_shares[0],
+        n_degenerate_shares=_shares[1],
         phase5_joint_power=None,
         phase5_joint_power_ci=None,
         median_phase5_joint_mmd=None,
@@ -1380,9 +1413,11 @@ def run_threshold_batch(
     mmds = np.asarray([r.statistic_at_c(c_phi) for r in level_results], dtype=np.float64)
     rejections = sum(1 for r in level_results if r.p_value_at_c(c_phi) < alpha)
     scaled_rows = np.asarray([r.level_observed * w_scaled for r in level_results], dtype=np.float64)
+    _scaled_shares = _median_shares(scaled_rows)
     unscaled_rows = np.asarray(
         [r.level_observed * w_unscaled for r in level_results], dtype=np.float64
     )
+    _unscaled_shares = _median_shares(unscaled_rows)
     q25, q75 = (float(v) for v in np.percentile(mmds, [25.0, 75.0]))
     return ThresholdBatchResult(
         rho=float(rho),
@@ -1392,8 +1427,9 @@ def run_threshold_batch(
         rejection_rate_ci=wilson_ci(rejections, n_replicates),
         median_mmd=float(np.median(mmds)),
         mmd_iqr=(q25, q75),
-        median_level_shares_scaled=_median_shares(scaled_rows),
-        median_level_shares_unscaled=_median_shares(unscaled_rows),
+        median_level_shares_scaled=_scaled_shares[0],
+        median_level_shares_unscaled=_unscaled_shares[0],
+        n_degenerate_shares=_scaled_shares[1],
         B=B,
     )
 

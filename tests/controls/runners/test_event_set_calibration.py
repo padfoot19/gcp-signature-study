@@ -629,13 +629,13 @@ class TestMedianShares:
         (0.75, 0.50, 0, 0, 0.10) → median 0.10. The means would be (0.33, 0.27), and a
         median across levels would return five numbers instead of two.
         """
-        shares = _median_shares(self.ROWS)
+        shares = _median_shares(self.ROWS)[0]
         assert len(shares) == 2, "one share per level, not one per replicate"
         assert shares == pytest.approx((0.25, 0.10))
 
     def test_a_positive_row_is_normalised_to_shares(self) -> None:
         """Shares sum to 1 — the property that separates a quotient from a product."""
-        single = _median_shares(np.asarray([[1.0, 3.0]]))
+        single = _median_shares(np.asarray([[1.0, 3.0]]))[0]
         assert sum(single) == pytest.approx(1.0)
         assert single == pytest.approx((0.25, 0.75))
 
@@ -649,7 +649,7 @@ class TestMedianShares:
         cannot see that: it is refused by both spellings.
         """
         zero_and_positive = np.asarray([[0.0, 0.0], [1.0, 3.0]])
-        shares = _median_shares(zero_and_positive)
+        shares = _median_shares(zero_and_positive)[0]
         assert all(np.isfinite(s) for s in shares)
         assert shares == pytest.approx((0.125, 0.375))  # median of (0, 0.25), (0, 0.75)
 
@@ -1630,3 +1630,59 @@ class TestChunkSizeIsAMemoryKnob:
 
         np.testing.assert_array_equal(run(5), run(1))
         np.testing.assert_array_equal(run(500), run(1))
+
+
+class TestDegenerateShareCount:
+    """The count `_median_shares` now returns alongside the profile.
+
+    A replicate whose total MMD² is ≤ 0 contributes an all-zero share vector to the median.
+    That convention is inherited from `gcpsig.supervised.test_b` and is retained — changing
+    it would move recorded numbers. What changed on 2026-08-25 is that the count is
+    **returned rather than discarded**, so a caller cannot report a share profile without
+    also reporting how many replicates contributed nothing but zeros to it.
+
+    Measured at the §9.2 threshold operating point the rate is 1% and the medians move only
+    in the fourth decimal; at a weak cell (80 vs 80 windows) the sibling harness ran 36%
+    degenerate with a level-5 share range of [−3.66, 14.20]. The rate is a property of the
+    operating point, not of the code, which is exactly why it has to be reported rather than
+    assumed small (`docs/phase6_diagnostics.md` 2026-08-25).
+    """
+
+    def test_counts_every_non_positive_total(self) -> None:
+        rows = np.asarray(
+            [
+                [1.0, 3.0],  # total  4.0  → contributes a real profile
+                [-2.0, 1.0],  # total -1.0  → degenerate
+                [0.0, 0.0],  # total  0.0  → degenerate (the boundary is `> 0`, not `>=`)
+                [2.0, 2.0],  # total  4.0
+            ],
+            dtype=np.float64,
+        )
+        shares, n_degenerate = _median_shares(rows)
+        assert n_degenerate == 2
+        assert len(shares) == 2
+
+    def test_reports_zero_when_every_replicate_is_healthy(self) -> None:
+        """The other side: a count that is always non-zero would be as useless as none."""
+        rows = np.asarray([[1.0, 3.0], [2.0, 2.0]], dtype=np.float64)
+        assert _median_shares(rows)[1] == 0
+
+    def test_the_zero_rows_are_still_pooled_into_the_median(self) -> None:
+        """Pinning the convention, so a future reader does not "fix" it and move a number.
+
+        Three healthy rows at share (0.25, 0.75) and two degenerate rows give a median of
+        (0.25, 0.75) — the zeros are in the sample and drag the median toward 0 as soon as
+        they are the majority. Dropping them here would change the §9.2 correlational
+        profile the pre-registration records.
+        """
+        rows = np.asarray(
+            [[1.0, 3.0], [1.0, 3.0], [1.0, 3.0], [-1.0, 0.0], [-1.0, 0.0]], dtype=np.float64
+        )
+        shares, n_degenerate = _median_shares(rows)
+        assert n_degenerate == 2
+        assert shares == pytest.approx((0.25, 0.75))
+
+        majority_degenerate = np.asarray([[1.0, 3.0], [-1.0, 0.0], [-1.0, 0.0]], dtype=np.float64)
+        pooled, n_deg = _median_shares(majority_degenerate)
+        assert n_deg == 2
+        assert pooled == pytest.approx((0.0, 0.0)), "zeros must still dominate the median"

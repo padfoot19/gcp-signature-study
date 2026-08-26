@@ -1376,3 +1376,65 @@ degeneracy is unknown; it uses a different harness and was not touched here.
 from the observed statistic alone (`test_b.py:381`), so B cannot move it — verified separately,
 shares bit-identical to 17 s.f. at B = 100 / 1,000 / 5,000 while p moved 0.1683 → 0.0994. The
 run carries `exploratory_reason` accordingly.
+
+---
+
+## 2026-08-25 (second entry) — the §9.2 threshold stage carries the same share degeneracy; measured at 1%
+
+Follow-up to the entry above, which left this open: §7.6's *correlational* numbers come from
+the §9.2 threshold stage, a different harness from the directional one, and its exposure to
+the all-zero-share degeneracy was unmeasured.
+
+### It has the defect, independently reimplemented
+
+`controls.runners.event_set_calibration._median_shares` does not call
+`supervised.test_b.level_share` — it reimplements the convention, and its docstring says so:
+"shares are 0.0 for a replicate whose total MMD² is ≤ 0". It then medians over **every** row
+including those zeros, with no count. Two call sites: the bracket-curve path and the §9.2
+threshold path, the latter being the source of the recorded correlational profile.
+
+### Measured — and it is harmless *here*
+
+Probe at the §9.2 operating point: ρ\* = 4.11e-4, c = 0.5, M = 450 events at 10:1 baselines,
+T = 900, N = 30, L = 5, τ_s = 3, **100 replicates**, 1,591 s on 10 workers.
+
+| | |
+|---|---|
+| degenerate (total MMD² ≤ 0) | **1 / 100 = 1.0%** |
+| total MMD² min / median / max | −3.654e-03 / 3.294e-02 / 1.163e-01 |
+| median shares, zeros pooled (as computed today) | `[-0.0004, 0.0478, 0.0323, 0.6547, 0.2550]` |
+| median shares, degenerates dropped | `[-0.0004, 0.0481, 0.0329, 0.6549, 0.2576]` |
+
+**The medians move in the fourth decimal. No recorded number changes and no re-derivation is
+needed.** B was set to 2 rather than 10,000 deliberately: degeneracy depends only on the
+observed MMD², not on the permutation count, so this measures the true rate at 1/5000th the
+cost — the same reasoning `SHARES_ARE_PERMUTATION_INDEPENDENT` records.
+
+**Why it is 1% here and 36% at the weak cell.** Sample size, not luck: §9.2 estimates the
+unbiased MMD² from 450 events against 4,500 baselines, where the directional harness's weak
+contrast cell used 80 against 80. The rate is a property of the operating point. That is
+precisely why the count is now *reported* rather than assumed small — `run_bracket_curve`
+sweeps grid points **below** ρ\*, where nothing currently says which regime it is in.
+
+### A false alarm avoided, recorded because the trap is easy to re-enter
+
+The raw probe returned L2 = 0.048, L5 = 0.255, against §7.6's recorded correlational
+L2 0.463–0.473 / L5 0.043–0.050. Read directly that contradicts the pre-registration and fails
+the correlation cut (level-2 ≳ 0.25 ∧ level-5 ≲ 0.15) on both coordinates.
+
+It does not. The threshold stage builds its replicate specs at **`c_phi = 1.0`** and applies
+the φ-weighting afterwards as `level_observed * _c_weights(c, depth)`, where the weights are
+**c^(2n)** — quadratic, because MMD² is quadratic in the features. Rescaling the measurement
+gives `[-0.0161, 0.4820, 0.0814, 0.4126, 0.0402]`: **L2 = 0.482, L5 = 0.040**, reproducing the
+recorded ranges. The pre-registration is correct.
+
+Two traps in one: `level_observed` is the **c = 1** per-level MMD² and the spec's `c_phi` is
+not what scales it; and a `c^n` weighting instead of `c^(2n)` gives L2 = 0.185 — wrong, but
+not obviously enough to notice.
+
+### The change
+
+`_median_shares` now returns `(shares, n_degenerate)`, and `GridPointResult` and
+`ThresholdBatchResult` each carry `n_degenerate_shares`. The tuple return is deliberate: the
+count cannot be dropped by forgetting to ask for it. The pooling convention is **unchanged**
+and now pinned by a test, because dropping the zeros would move the recorded §9.2 profile.
