@@ -2962,3 +2962,66 @@ every respect the design can control. Data availability is such a respect, it wa
 controlled, and the covariate that looked as though it controlled it demonstrably does not.
 Adding it now — before any matching code exists, and with the archive still inaccessible —
 is the one moment at which the choice cannot be informed by its effect on a result.
+
+---
+
+## 2026-08-25 — §7.6's directional cut rested on a harness whose seed did not determine its draws; re-measured, the cut is unchanged
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by `/code-review max` on the `scripts/` surface (triage:
+`docs/scripts_review_2026-08-25.md` §3b.1), verified independently before adoption. Basis:
+`docs/phase6_diagnostics.md` (2026-08-25), harness
+`scripts/study1_level_share_directional.py`, output
+`results/level_share_directional_reseeded.json`.
+
+**Sections affected:** `pre_registration.md` §7.6 — the **provenance** of the directional
+cut, not its value. The cut is unchanged, so no threshold, rule or decision zone moves.
+**Cascade — `proposal_v2.tex`: none.** It states no numeric level-share threshold (the only
+`0.45` in the file is `0.45em` in the author block) because it delegates by design:
+`proposal_v2.tex` §5.1 — "Full test specifications, decision and calibration rules, and
+auxiliary-data provenance are fixed in the pre-registration." **Cascade —
+`proposal_study2.tex`: none**; Study 2 has no level-share cut.
+
+**The defect.** `study1_level_share_directional.py` derived replicate seeds as
+`SeedSequence([cell.seed, hash(cell.label) & 0xFFFFFFFF, sim_index])`. Python salts string
+hashing per interpreter process, and `PYTHONHASHSEED` is pinned nowhere in the repository, so
+the same label produced **4073632705 / 3444751376 / 370299166** across three runs. `--seed`
+therefore did not determine the draws, and §7.6's locked directional cut — level-5 ≳ 0.45 ∧
+level-2 ≲ 0.10 — was set from a measurement that could not be re-derived from its stated seed.
+This also violated CLAUDE.md's "One reproducibility seed … all randomness flows through it",
+which exists so permutation results mean something.
+
+`study1_xor_ablation_subpath_reverification.py` carried the identical construction, affecting
+the §6.8.4 XOR re-verification and the §7.8-A5 AR-loss sweep. Both are now seeded from a
+process-stable `blake2b` digest (`_label_seed`), verified identical across three interpreters.
+
+**A second defect, fixed in the same commit because re-measuring without it would have baked
+the artefact in.** `supervised.test_b` returns an all-zero share vector when the unbiased
+total is non-positive, and its docstring says the field "is intended for headline cases where
+the total is positive (rejecting H₀)". The harness read it unconditionally and medianed it in.
+It now drops such replicates, counts them, prints the count, and reports "no profile" rather
+than a zero profile when every replicate is degenerate.
+
+**Result: the cut is unchanged.** Re-measured at 200 replicates — §9 scale, matching the
+correlational arm — the directional cells give L2 0.019 / 0.001 and L5 **0.594 / 0.856**,
+reproducing §7.6's recorded directional L2 0.001–0.019 / L5 0.594–0.856 **exactly**. Both
+clear the locked cut with margin. §7.6's separate caveat, that the directional arm rested on 15
+replicates against the correlational arm's 200, is discharged: at 200 the answer is identical.
+
+**Why the cut survived, stated because the comfortable reading is wrong.** The directional L5
+IQR is [0.594, 0.595] — essentially zero spread, because those cells are dominated by the
+injection magnitude rather than sampling noise. The salted seed happened to land on the one
+measurement insensitive to it. "The defect was harmless" is the wrong lesson; the harness could
+not have told us either way, and it demonstrably bites elsewhere — the weak correlational
+contrast cell returned **72 of 200 (36%) degenerate replicates** with an L5 range of
+[−3.66, 14.20], previously medianed in as zeros.
+
+**Consequential re-run.** None required. §7.6's *correlational* numbers come from the §9.2
+threshold stage (200 replicates at B = 10,000), a different harness that was not touched here
+and whose exposure to the same degeneracy is **unknown** — recorded as open rather than
+resolved.
+
+**Reason.** A binding threshold whose provenance cannot be re-derived is indistinguishable, to
+a sceptical reader, from one chosen after seeing the answer. That the value turned out
+unchanged is fortunate, not exculpatory: the entry exists so the record shows the cut was
+re-derived under a seed that determines it, and shows what the harness could not have detected.

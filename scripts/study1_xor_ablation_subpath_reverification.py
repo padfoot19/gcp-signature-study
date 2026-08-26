@@ -35,6 +35,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 
 import argparse
+import hashlib
 import json
 import math
 import time
@@ -85,10 +86,21 @@ def _event_generator(cell: _Cell) -> TrialSumGenerator:
     return TemporalCorrelationGenerator(rho=cell.param)
 
 
+#: Stable per-label seed component. **Not** ``hash(label)``: Python salts string hashing
+#: per interpreter process (``PYTHONHASHSEED`` is unset here and pinned nowhere), so the
+#: same label yielded 4073632705 / 3444751376 / 370299166 across three runs and ``--seed``
+#: did not determine the draws at all. `docs/pre_registration.md` §7.6 sets a locked cut
+#: from this harness, so the measurement behind a binding threshold could not be
+#: re-derived. Found by `/code-review max` 2026-08-25; see `docs/amendments.md` 2026-08-25.
+def _label_seed(label: str) -> int:
+    """Return a process-stable 32-bit seed component for ``label``."""
+    return int.from_bytes(hashlib.blake2b(label.encode(), digest_size=4).digest(), "big")
+
+
 def _one_sim(args: tuple[_Cell, int]) -> list[bool]:
     """Per-level rejection flags (unadjusted p < ALPHA) for one replicate."""
     cell, sim_index = args
-    ss = np.random.SeedSequence([cell.seed, hash(cell.label) & 0xFFFFFFFF, sim_index])
+    ss = np.random.SeedSequence([cell.seed, _label_seed(cell.label), sim_index])
     event_seq, baseline_seq, tb_seq = ss.spawn(3)
     tb_seed = int(tb_seq.generate_state(1, dtype=np.uint32)[0])
     ev_gen = _event_generator(cell)

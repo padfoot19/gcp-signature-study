@@ -1315,3 +1315,64 @@ pre-empting the problem for whoever builds that sweep.
 Worth stating plainly: had the sweep existed, the review's fix would have traded a real
 defect for a different one, and the test that would have caught it was already in the
 repository.
+
+---
+
+## 2026-08-25 — §7.6 directional cut re-measured after a seeding defect; the cut is unchanged
+
+Harness `scripts/study1_level_share_directional.py` at `--n-replicates 200 --workers 8`,
+T = 900, N = 30, n_event = n_baseline = 80, τ_s = 3, L = 5, B = 100, ρ_w = 5.429e-04.
+Output: `results/level_share_directional_reseeded.json`. Wall: 460 s on 12 local cores.
+
+### Why it was re-run
+
+`/code-review max` (2026-08-25) found the replicate seeds derived from `hash(cell.label)`.
+Python salts string hashing per interpreter process and `PYTHONHASHSEED` is pinned nowhere,
+so the same label gave **4073632705 / 3444751376 / 370299166** across three runs: `--seed` did
+not determine the draws. `pre_registration.md` §7.6 sets the locked directional cut from this
+harness, so a binding threshold rested on a measurement not re-derivable from its stated seed.
+
+A second defect had to be fixed in the same run or it would have been baked into the result:
+`supervised/test_b` returns an **all-zero share vector** when the unbiased total is
+non-positive — its docstring says the field "is intended for headline cases where the total is
+positive" — and this harness read it unconditionally and medianed it in.
+
+### Result — the cut holds, at the recorded values
+
+| cell (c = 0.5) | L2 | L5 | L5 IQR | L5 range | degenerate |
+|---|---|---|---|---|---|
+| `(i)mean_shift_0.5σ` | 0.019 | **0.594** | [0.594, 0.595] | [0.5917, 0.5968] | 0/200 |
+| `(i)mean_shift_1.0σ` | 0.001 | **0.856** | [0.856, 0.856] | [0.8557, 0.8570] | 0/200 |
+| `(ii)inter_egg_ρ_w` | 0.394 | 0.042 | [−0.038, 0.120] | [−3.659, 14.198] | **72/200** |
+| `(ii)inter_egg_5×ρ_w` | 0.451 | 0.050 | [0.046, 0.056] | [0.0353, 0.102] | 0/200 |
+
+Against the locked directional cut **level-5 ≳ 0.45 ∧ level-2 ≲ 0.10**: both directional cells
+clear it with margin. The recorded ranges — directional L2 0.001–0.019 / L5 0.594–0.856
+(`pre_registration.md` §7.6) — are **reproduced exactly**. No cut moves.
+
+This simultaneously discharges §7.6's other open caveat, that the directional arm rested on 15
+replicates against the correlational arm's 200. At 200 the answer is identical.
+
+### What this does *not* establish, and it matters
+
+**The cut survived because it was never seed-sensitive — that is luck, not safety.** The
+directional L5 IQR is [0.594, 0.595]: essentially zero replicate-to-replicate spread, because
+these cells are dominated by the injection magnitude rather than by sampling noise. The salted
+hash was a real defect that happened to land on the one measurement insensitive to it. Read as
+"the defect was harmless" it would be the wrong lesson; the correct one is that the harness
+could not have told us either way.
+
+**The degeneracy is severe where the signal is weak.** `(ii)inter_egg_ρ_w` returned
+**72 of 200 (36%) degenerate replicates**, with an L5 range of [−3.66, 14.20]. Those were
+previously medianed in as `[0,0,0,0,0]`. Two limits on reading that: this script's `(ii)` cells
+are **contrast only** — §7.6's correlational numbers come from the §9.2 threshold stage at
+B = 10,000, a different harness — and the reseed and the filter changed together, so neither
+can be attributed the shift alone.
+
+**The correlational arm has not been re-measured.** Whether the §9.2 stage suffers the same
+degeneracy is unknown; it uses a different harness and was not touched here.
+
+**B = 100, not the pre-registered floor.** Legitimate and unchanged: `level_share` is computed
+from the observed statistic alone (`test_b.py:381`), so B cannot move it — verified separately,
+shares bit-identical to 17 s.f. at B = 100 / 1,000 / 5,000 while p moved 0.1683 → 0.0994. The
+run carries `exploratory_reason` accordingly.

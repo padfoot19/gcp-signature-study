@@ -30,6 +30,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 
 import argparse
+import hashlib
 import json
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -103,10 +104,21 @@ def _subpath_features(
     return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
 
 
+#: Stable per-label seed component. **Not** ``hash(label)``: Python salts string hashing
+#: per interpreter process (``PYTHONHASHSEED`` is unset here and pinned nowhere), so the
+#: same label yielded 4073632705 / 3444751376 / 370299166 across three runs and ``--seed``
+#: did not determine the draws at all. `docs/pre_registration.md` §7.6 sets a locked cut
+#: from this harness, so the measurement behind a binding threshold could not be
+#: re-derived. Found by `/code-review max` 2026-08-25; see `docs/amendments.md` 2026-08-25.
+def _label_seed(label: str) -> int:
+    """Return a process-stable 32-bit seed component for ``label``."""
+    return int.from_bytes(hashlib.blake2b(label.encode(), digest_size=4).digest(), "big")
+
+
 def _one_sim(args: tuple[_Cell, int]) -> dict[str, list[float]]:
     """Per-level shares (c=0.5 and c=1) for one replicate."""
     cell, sim_index = args
-    ss = np.random.SeedSequence([cell.seed, hash(cell.label) & 0xFFFFFFFF, sim_index])
+    ss = np.random.SeedSequence([cell.seed, _label_seed(cell.label), sim_index])
     ev_seq, bl_seq, tb_seq = ss.spawn(3)
     ev = _subpath_features(
         injection=cell.injection, magnitude=cell.magnitude, n_windows=cell.n_event, seed_seq=ev_seq
@@ -129,6 +141,15 @@ def _one_sim(args: tuple[_Cell, int]) -> dict[str, list[float]]:
             exploratory_reason=(None if cell.b >= B_PREREG else SHARES_ARE_PERMUTATION_INDEPENDENT),
         )
         out[str(c)] = [res.level_share[n] for n in range(1, DEPTH + 1)]
+        # Carried so `_run_cell` can drop degenerate replicates. `test_b` returns an
+        # all-zero share vector whenever the unbiased total is non-positive, and its
+        # docstring says the field "is intended for headline cases where the total is
+        # positive (rejecting H0)" — an assumption this harness was violating. A negative
+        # unbiased MMD^2 is a live regime at the weak cells, so a majority of replicates
+        # there could emit [0,0,0,0,0] and the median would report a "profile" of zeros
+        # with level-1 share ~ 0 — which is what §7.6 concludes. Found by
+        # `/code-review max` 2026-08-25.
+        out[f"total_{c}"] = [float(res.total_mmd_squared)]
     return out
 
 
@@ -148,7 +169,17 @@ def _run_cell(cell: _Cell, workers: int) -> dict[str, Any]:
         "wall_seconds": round(time.time() - t0, 1),
     }
     for c in C_VALUES:
-        stacked = np.asarray([r[str(c)] for r in rows])  # (n_sim, depth)
+        kept = [r for r in rows if r[f"total_{c}"][0] > 0.0]
+        n_degenerate = len(rows) - len(kept)
+        result[f"n_degenerate_c{c}"] = n_degenerate
+        if not kept:
+            # Every replicate degenerate: report it rather than emitting a zero profile
+            # that reads as a measured one.
+            result[f"median_shares_c{c}"] = None
+            result[f"level1_share_c{c}"] = None
+            result[f"iqr_shares_c{c}"] = None
+            continue
+        stacked = np.asarray([r[str(c)] for r in kept])  # (n_kept, depth)
         result[f"median_shares_c{c}"] = [round(float(x), 3) for x in np.median(stacked, axis=0)]
         result[f"level1_share_c{c}"] = round(float(np.median(stacked[:, 0])), 3)
         # Dispersion, not just the median. The §7.6 cuts are set against these
@@ -216,12 +247,23 @@ def main() -> None:
     for cell in cells:
         r = _run_cell(cell, args.workers)
         results.append(r)
+        if r["median_shares_c0.5"] is None:
+            print(
+                f"{r['label']:<26} ALL {r['n_sim']} replicates degenerate "
+                f"(unbiased MMD^2 <= 0) — no profile [{r['wall_seconds']:.0f}s]",
+                flush=True,
+            )
+            continue
+        # The degenerate count is printed, not hidden: a profile median over 4 of 15
+        # replicates is a different object from one over 15, and §7.6 sets a locked cut
+        # against these numbers.
+        degen = f" drop {r['n_degenerate_c0.5']}/{r['n_sim']}" if r["n_degenerate_c0.5"] else ""
         print(
             f"{r['label']:<26} L1-share c=0.5: {r['level1_share_c0.5']:+.3f}  "
             f"c=1: {r['level1_share_c1.0']:+.3f} | "
             f"profile c=0.5 {r['median_shares_c0.5']}  c=1 {r['median_shares_c1.0']} | "
-            f"L5 c=0.5 IQR {r['iqr_shares_c0.5'][4]} range {r['level5_min_max_c0.5']} "
-            f"[{r['wall_seconds']:.0f}s]",
+            f"L5 c=0.5 IQR {r['iqr_shares_c0.5'][4]} range {r['level5_min_max_c0.5']}"
+            f"{degen} [{r['wall_seconds']:.0f}s]",
             flush=True,
         )
     args.out.parent.mkdir(parents=True, exist_ok=True)
