@@ -2534,6 +2534,13 @@ stale φ-grid in `CLAUDE.md`, which had already caused one real failure.
 **Consequential re-run.** None. No code changes; `clean.py`, `phase1_acquisition_spec.md`
 and `test_clean.py` already implement and pin the amended rule.
 
+**Measurements affected:** none. *(added 2026-08-27, working the measurement-cascade backlog.)* No code changed: this entry corrects the
+pre-registration's paraphrase to match `clean.py:406`, which already used the non-strict
+comparison and is untouched. A recorded number can only have been produced by the code, and the
+code never implemented the strict rule the document described — so there is no figure computed
+under `> 145 / < 55` anywhere to invalidate. `docs/phase1_diagnostics.md` describes the flagging
+behaviour rather than reporting a count from it, and describes the non-strict form.
+
 **Sections affected:** `proposal_v2.tex` §4 (Table: *Known artifacts*) and §4 (*Exclusion
 rules, stated exactly*), both of which stated the bound with **strict** inequalities
 (`$>145$ or $<55$`) and therefore inherited the same defect the pre-registration had.
@@ -2594,6 +2601,24 @@ value-neutral for Test C, which is the same property that made the parameter poi
 The gain is in the record — one fewer degree of freedom described as if it mattered, and
 one fewer place where a reader must reconcile the code with §5.1.
 
+**Measurements affected:** *(added 2026-08-27, working the measurement-cascade backlog.)* `docs/phase3_diagnostics.md` 2026-05-13 —
+**unaffected**, and this is the rare case where that is *proved* rather than argued. Every
+Test-C number recorded there was measured with φ-scaling on; `run_test_c` returns a
+**bit-identical** `full_signature_auc`, CI and every `per_level_auc` across the whole locked
+grid c ∈ {0.25 … 3.0} and at 7.5 and −1.0 besides — 0.64444444444444449 throughout — because
+the per-fold `StandardScaler` exactly absorbs a constant column rescaling. Removing an inert
+transformation cannot move a recorded value.
+
+The §9.2 Test-C AUC **floor** is the one thing that moves, and it moves as a matter of *record*
+rather than of value: it may no longer be reported "at c = 0.5", since it is now c-independent.
+It is **re-run** in the 2026-08-24 §9 re-sequence regardless, for the 2026-08-19 lift.
+
+*(Recorded while working this entry: the bit-identity measurement that justifies the removal has
+no dated entry of its own. It sits in a `### φ-scaling on Test C features — removed 2026-08-21`
+subsection of the 2026-05-13 Test-C entry, three months out of place. That is a deviation from
+the project's own measurement-record discipline — a measured run that steered a decision belongs
+in a dated section — and it is why the citation above names a May date for an August result.)*
+
 **Sections affected:** none. `proposal_v2.tex` §5.1 already describes Test C as training
 "on the truncated-signature features" and never mentions φ-scaling for it — so the
 proposal was consistent with the amended pre-registration all along, and it is the *code*
@@ -2652,6 +2677,38 @@ the null arm (they exercise different couplings) and the Phase-5 triples.
 
 **Performance.** No measurable cost — 200 windows in 0.13–0.18 s at chunk sizes 1, 50 and
 500; the signature computation dominates the draw.
+
+**Measurements affected:** *(added 2026-08-27, working this entry off the measurement-cascade
+backlog; the enumeration below is new work, not transcription.)*
+`docs/phase6_diagnostics.md` 2026-07-10 — **superseded**. The §6.8.7 bracket power curve
+production run (commit 8e9ce61, 8.9 h + 1.7 h) is the **only** recorded measurement produced by
+`_simulate_group` under the per-chunk spawn; every number in it moves. It was already off the
+books before this change: its findings were the §6.8.3 gate FAIL and "ρ\* does not exist within
+the bracket", which the 2026-07-11 route-(c) amendment was written to resolve.
+`docs/phase6_diagnostics.md` 2026-08-24 — **re-run**, where the replacement numbers live. The
+§9 sequence is re-derived there under both this change and the 2026-08-19 lift, so it is not a
+like-for-like re-measurement of chunking alone and no comparison across the two should be read
+as isolating this one. The §9 record live when this landed was `docs/route_c_report.tex` (17
+July 2026), re-run in the same sequence — a report, not a dated `docs/*_diagnostics.md` entry,
+so it lies outside this field's reference check.
+`docs/phase6_diagnostics.md` 2026-08-22 — **unaffected**, by mechanism rather than by
+expectation: the bitwise laptop-vs-Atlas probe is
+`scripts/hpc/calibration/numeric_probe.py`, whose imports reach `controls.synthetic`,
+`mmd.permutation`, `mmd.statistic` and `paths.features` directly and never
+`controls.runners.event_set_calibration`. No chunking is on its path, so its sha256 agreements
+stand as recorded. (Checked 2026-08-27 from its import list — the entry *names* `chunk_size` as
+one of three reasons the §9 re-run was owed, which is what makes it worth stating that the probe
+itself is not among the things owing one.)
+**The §6.8.1/§6.8.2 uniformity controls are unaffected, and this is now verified rather than
+asserted.** The entry's containment claim rests on `_generate_window_trial_sums` being untouched;
+it is defined in `power_sweep.py`, not in this module, and is byte-identical across `2eb5529`
+(sha256 `dc11f5f5f9f7d51b`, 56 lines on both sides). `power_sweep` spawns per *path*
+(`spawn(n_paths)`, prefix-deterministic) and has no chunk-level spawn anywhere. Neither control
+has a dated diagnostics measurement of its own to cite.
+
+*(One note for anyone reading the commit rather than the entry: `2eb5529` also changed
+`run_test_c_auc_floor`. That hunk belongs to the **φ-scaling** amendment above, which shares the
+commit. "Only `_simulate_group` changed" is true of this amendment and not of that commit.)*
 
 **Sections affected:** none. `chunk_size` is an implementation batching parameter of
 `gcpsig.controls.runners.event_set_calibration`; it appears in no binding document, and
@@ -2731,6 +2788,15 @@ measurement behind it is RNG-blind throughout: it reads only GDELT-derived L1 an
 ground truth in this data and nothing here supplies one; the arms are shown to disagree, not
 ranked. The measurement is recorded in `study2_families_diagnostics.md` (2026-08-08), which
 states the same limit.
+
+**Measurements affected:** *(added 2026-08-27, working the measurement-cascade backlog.)* `docs/study2_families_diagnostics.md` 2026-08-08 —
+**basis**, the full-span max-vs-95th gap measurement (379,667 KILL-bearing bins) both edits rest
+on. No recorded number is disturbed: what is withdrawn is a **claim about** the deduplication
+("robustifies the max"), not a figure computed under it, and the reducer is unchanged —
+`kill_dedup_max` returns the identical toll on a list of 1,000 copies of one value and on the
+already-distinct set, which is what makes the claim false rather than merely unsupported. The
+read-out paragraph is new and pre-commits how future results are read, so it invalidates nothing
+behind it.
 
 **Sections affected:** `proposal_study2.tex` App. A.5 (human-impact magnitude) — both edits
 land there and the PDF is rebuilt in the same commit. No cascade to `proposal_v2.tex`: that
@@ -2825,6 +2891,30 @@ archive.
 OSF-locked. Surfaced by the external code review of `src/gcpsig/paths/` (finding F1,
 `review/study1-paths-signature`), verified independently before adoption. Basis: the
 measurements tabulated below, recorded in `docs/phase2_diagnostics.md` (2026-08-24).
+
+**Measurements affected:** *(added 2026-08-27, working the measurement-cascade backlog; the
+enumeration is new work — the entry's own "What does not need re-running" covers the §9 side,
+not the whole-window and per-egg side, which is where this fix actually lands.)*
+`docs/phase2_diagnostics.md` 2026-08-24 — **basis**, the ‖Δsig‖ and 6.9 %-divergence tables.
+`docs/phase5_diagnostics.md` 2026-06-14 — **unmeasured**. It records the measurement that
+retired the raw full-depth kernel `K` as Phase-5 primary — "+18σ for generator (iii)" against
+"≤ +0.6σ for generator (ii)" — measured through `Window.per_egg_paths`, i.e. the pre-amendment
+lift. The conclusion is a ~30× separation and the amended lift moves the feature by a median
+6.9 %, so it is very unlikely to move; that is a reason to expect it to survive, **not** a
+re-run, and the honest status is neither still-true nor refuted.
+`docs/phase6_diagnostics.md` 2026-07-10 — **superseded**, on the whole-window arm as well as the
+chunking one (see the 2026-08-21 `chunk_size` entry, which supersedes the same measurement by a
+different route). The §6.8.7 run's whole-window construction is `_synthetic_network_path`, the
+fourth implementation this entry fixes; the re-derivation is the 2026-08-24 (first entry)
+re-sequence.
+Two things are **not** on this list, and both are worth stating because each looks as though it
+should be. `docs/phase5_diagnostics.md` 2026-08-19 — the route-(c) instrument comparison — is
+**unaffected** *by this entry*: its whole-window arm is a frozen copy inlined in
+`scripts/study1_phase5_instrument_comparison.py`, not a call to `Window.per_egg_paths`, so the
+collapse onto `lift_to_path` never reached it — it is `unmeasured` for the 2026-08-19 entry's
+reason instead, recorded there. And Study 2 has no entry here at all: it reuses
+`subpath_expected_signature`, which this change leaves byte-identical, and never called either
+`Window` constructor.
 
 **Sections affected:** `pre_registration.md` §5.1 (the whole-window echo sentence — a
 clarification, not a specification change: this entry corrects the *implementation* to the
@@ -2937,6 +3027,17 @@ a constructor that does not call it (`docs/testing_instructions.md` §2.5). Rest
 OSF-locked. Arising from the 2026-08-24 review of `src/gcpsig/paths/` (findings F2–F4) and
 the fix recorded in `docs/amendments.md` 2026-08-24 (second entry). Basis: the measurements
 in `docs/phase2_diagnostics.md` (2026-08-24, second entry).
+
+**Measurements affected:** *(added 2026-08-27, working the measurement-cascade backlog.)*
+`docs/phase2_diagnostics.md` 2026-08-24 (second entry) — **basis**, the empty-window
+measurements this criterion arises from. Nothing else: no §4.5 matching has ever been performed — the
+matching layer is **unbuilt**, registered `status: absent` as `s1-baseline-matching` in
+`docs/commitment_registry.yaml`, deferred while the archive is under repair, and the supervised
+tests take already-matched windows from their caller. There is no matched baseline set anywhere
+in the record for a fifth criterion to change. This is the cheapest disposition a criterion
+addition can have, and it is available only because the criterion was added before the code —
+which is the point this entry already makes about *when* such a choice cannot be informed by its
+effect on a result.
 
 **Sections affected:** `pre_registration.md` §4.5 (criterion 5, its rationale, and the
 "all four" → "all five" quantifier in both places), and the §4.5 exchangeability-scope
@@ -3155,13 +3256,35 @@ and been wrong. What it would have done is put the claim in a field a reviewer w
 the other two measurements to be named or the field to assert there were none. That is the same
 bargain the document gate takes, and it is the one available here.
 
-**Backfill, and the backlog.** Three entries under the rule now carry the field. The 2026-08-19
-entry's is a **correction**, not a retro-fit — it carries a false claim about a measurement,
-which is a defect whatever date the rule bears — and it is marked as one. The 2026-08-24 and
-2026-08-25 entries' fields are transcriptions of what those entries already establish. Six
-further entries in range are **pinned** in `PINNED`, each with what is owed written out, on the
-`commitment_registry.yaml` principle that a written-down backlog cannot read as done. One is
-live and should be worked next: **2026-08-21 §9 calibration `chunk_size`** changed which draws
-happen, so every §9 calibration recorded before it ran on different numbers.
+**Backfill, and the backlog — worked to zero the same day.** All **ten** entries under the rule
+carry the field; `PINNED` is empty. The 2026-08-19 entry's is a **correction**, not a retro-fit —
+it carries a false claim about a measurement, which is a defect whatever date the rule bears —
+and it is marked as one. Six entries were pinned when the gate landed and were worked off within
+the hour, which is worth recording for calibration: the pin list was drafted expecting most to
+need real analysis, and most did not. Four resolved to a mechanism that could be *checked*:
+
+- **out-of-bound** — no code changed, so no number could have been produced under the rule the
+  document wrongly described;
+- **Test C φ-scaling** — the removed transformation is provably inert (bit-identical AUC across
+  the whole locked grid), so no recorded value can move;
+- **App A.5** — what was withdrawn is a claim *about* the reducer, not a figure computed with it,
+  and the reducer is unchanged;
+- **§4.5 coverage** — the matching layer is unbuilt (`s1-baseline-matching`, `status: absent`),
+  so there is no matched set anywhere in the record for a fifth criterion to change.
+
+Two needed the analysis the pin promised. **`chunk_size`** disturbs exactly one recorded
+measurement (the 2026-07-10 §6.8.7 production run) and provably not the 2026-08-22 bitwise
+environment probe, whose imports never reach the calibration runner. **The four-implementations
+entry** reaches two more that its own "What does not need re-running" section does not cover,
+because that section answers the §9 question and the fix lands on the whole-window and per-egg
+side: the 2026-06-14 Phase-5 kernel retirement (`unmeasured`) and the whole-window arm of the
+2026-07-10 run (`superseded`).
+
+**Two defects the backfill exposed, neither of them the cascade itself.** The bit-identity
+measurement justifying the φ-scaling removal has **no dated entry of its own** — it sits in a
+subsection of the 2026-05-13 Test-C entry, three months out of place, against this project's own
+rule that a measured run steering a decision goes in a dated section. And the §4.5 entry cited
+its basis measurement in prose while its first draft of this field said "none"; the gate caught
+it. That is the fourth-check design working on exactly the shape it was written for.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.

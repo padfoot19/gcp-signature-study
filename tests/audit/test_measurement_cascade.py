@@ -228,23 +228,37 @@ def test_the_pattern_finds_the_real_citations_in_the_live_log() -> None:
     other recorded measurement", so a wholly broken pattern could still leave that entry green.
     This asserts identity and count, which no absence phrase can satisfy.
     """
-    fields = {
-        entry.heading[:10]: measurements_field(entry)
+    found = {
+        entry.heading: citations(measurements_field(entry) or "")
         for entry in load_entries()
         if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
     }
-    found = {date: citations(field or "") for date, field in fields.items()}
 
-    assert found["2026-08-19"] == [
+    def one(prefix: str) -> list[tuple[str, str, str | None]]:
+        matches = [v for k, v in found.items() if k.startswith(prefix)]
+        assert len(matches) == 1, f"{prefix!r} matched {len(matches)} entries"
+        return matches[0]
+
+    # Keyed on the full heading, not the date: two entries share 2026-08-24, and keying on
+    # the date silently collapsed them into one — the second overwrote the first, and the
+    # assertion below then compared the wrong entry's citations. Found by this test failing
+    # once the backlog was worked down and the second 2026-08-24 entry came under the rule.
+    assert one("2026-08-19") == [
         ("phase6_diagnostics.md", "2026-08-19", None),
         ("phase5_diagnostics.md", "2026-08-19", None),
         ("phase6_diagnostics.md", "2026-07-29", None),
     ], "the incident entry's three measurements must parse out of the log as written"
-    assert found["2026-08-24"] == [("phase6_diagnostics.md", "2026-08-24", None)], (
+    assert one("2026-08-24 — ") == [("phase6_diagnostics.md", "2026-08-24", None)], (
         "this is the citation that straddles a line break in the log — the one the "
         "newline-forbidding pattern silently missed"
     )
-    assert all(found.values()), f"an entry's field parsed to no citations: {found}"
+    assert one("2026-08-25 — §4.5") == [("phase2_diagnostics.md", "2026-08-24", "second entry")], (
+        "a qualified citation must carry its qualifier through the parse"
+    )
+    empty = [k for k, v in found.items() if not v]
+    assert empty == [
+        "2026-08-21 — §5 out-of-bound trials: the pre-registration was wrong, the code was right"
+    ], f"unexpected entries with no citation: {empty}"
 
 
 def test_a_citation_does_not_reach_across_a_blank_line() -> None:
@@ -294,7 +308,16 @@ def test_a_missing_diagnostics_file_yields_no_entries_rather_than_raising() -> N
 
 
 def test_pinned_headings_all_still_exist() -> None:
-    """A pin that no longer matches an entry is a stale exemption. The list only shrinks."""
+    """A pin that no longer matches an entry is a stale exemption. The list only shrinks.
+
+    **Vacuous while `PINNED` is empty, which it is, and which is the goal state.** Said out
+    loud rather than left for someone to discover: the backlog was worked to zero on
+    2026-08-27, so this and the two guards below iterate nothing. They arm the moment a pin
+    is added, which is when a stale or debtless one could appear — but until then they are
+    decoration, and `docs/testing_instructions.md` §2.1 is clear that a green suite cannot
+    tell the difference. `test_the_rule_is_actually_checking_entries` is the one carrying
+    real weight here.
+    """
     headings = {entry.heading for entry in load_entries()}
     stale = sorted(PINNED.keys() - headings)
     assert not stale, "pinned headings no longer in the log:\n  " + "\n  ".join(stale)
@@ -319,14 +342,16 @@ def test_every_pin_states_what_is_owed() -> None:
 def test_the_rule_is_actually_checking_entries() -> None:
     """Guards against the gate passing because every entry in range happens to be pinned.
 
-    The threshold is deliberately low. Only three entries are live today, and saying so
-    honestly is better than a number chosen to look reassuring — but zero would mean the gate
-    is measuring nothing, and that must fail.
+    This is the check that is *not* vacuous. `PINNED` was emptied on 2026-08-27, so all ten
+    entries under the rule are live and every one carries a field the gate reads. The floor
+    is set to that count rather than to a comfortable margin: pinning an entry to silence a
+    failure now trips this, which is exactly the pressure the pin mechanism must be under if
+    it is to stay a backlog rather than become an exemption list.
     """
     live = [
         entry
         for entry in load_entries()
         if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
     ]
-    assert len(live) >= 3, f"only {len(live)} entries under the rule — is it vacuous?"
+    assert len(live) >= 10, f"only {len(live)} entries under the rule — has one been pinned away?"
     assert all(measurements_field(entry) is not None for entry in live)

@@ -159,8 +159,10 @@ pass, and "we added more reviewers" is not evidence.
   that the list is *declared*, never that it is *complete*, and both mechanical discovery routes
   were rejected for cause — import closure would have missed the sharpest case, since the
   Phase-5 harness inlines its own copy of the lift instead of importing it. **Treat "which
-  recorded measurements does this surface feed?" as a standing question for the reviewer**, and
-  work `PINNED` down.
+  recorded measurements does this surface feed?" as a standing question for the reviewer.**
+  `PINNED` was worked to zero on 2026-08-27, so all ten entries under the rule are live — which
+  also means its three pin-guard tests are now vacuous by construction, and only
+  `test_the_rule_is_actually_checking_entries` carries weight there.
 - **Sections nobody has reconciled** — `commitment_registry.yaml`'s
   `coverage.section_scope.unreconciled` lists 51 of 64 pre-registration sections. The gate
   catches the *second* occurrence of a missing commitment there, never the first.

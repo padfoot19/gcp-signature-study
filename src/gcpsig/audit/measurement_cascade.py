@@ -142,39 +142,7 @@ _DIAGNOSTICS_HEADING = re.compile(r"(?m)^## (?P<date>\d{4}-\d{2}-\d{2})(?:\s*\((
 #: Entries at or after :data:`RULE_ADOPTED` whose measurement cascade has not been analysed.
 #: This is the backlog. Every line states what is owed, so an unanalysed entry cannot pass as
 #: an analysed one. The list only ever shrinks.
-PINNED: Final[dict[str, str]] = {
-    "2026-08-21 — §5 out-of-bound trials: the pre-registration was wrong, the code was right": (
-        "document-only correction; the code was already right, so no measurement moved. "
-        "Owed: confirm no §8 sensitivity figure was computed under the strict inequality."
-    ),
-    "2026-08-21 — §6.3 Test C: φ-scaling removed, restoring the literal §5.1 features": (
-        "the entry proves the Test-C output is bit-identical across the whole locked c grid, "
-        "so every recorded Test-C number is provably unaffected. Owed: transcribe that into "
-        "the field naming the phase3 entries it covers."
-    ),
-    "2026-08-21 — §9 calibration: `chunk_size` was a silent seeding parameter": (
-        "THE LIVE ONE. This changed which draws happen, so every §9 calibration recorded "
-        "before it ran on different numbers. Owed: enumerate the affected phase6 entries and "
-        "say whether each was re-run in the 2026-08-24 §9 re-sequence."
-    ),
-    "2026-08-22 — App A.5 human-impact: the max-vs-95th read-out is pre-committed, and one "
-    "robustification claim is withdrawn": (
-        "read-out rule plus a withdrawn claim; the entry's own measurement is its basis. "
-        "Owed: confirm no App A.5 figure was reported under the withdrawn claim."
-    ),
-    "2026-08-24 (second entry) — the §5.1 origin restart reached one of four implementations: "
-    "both `Window` constructors and the synthetic counterpart kept the pre-amendment lift": (
-        "needs analysis, not transcription: three further lift sites changed, so the "
-        "downstream set is every measurement built on `Window.network_path`, "
-        "`Window.per_egg_paths` or `power_sweep._synthetic_network_path` — which reaches the "
-        "Phase-5 M_b work and the power sweep. Owed: that enumeration."
-    ),
-    "2026-08-25 — §4.5 gains a fifth matching criterion: window coverage": (
-        "adds a criterion rather than changing a construction, so no prior measurement is "
-        "invalidated. Owed: confirm no recorded matching was performed under the four-criterion "
-        "rule in a way the fifth would change."
-    ),
-}
+PINNED: Final[dict[str, str]] = {}
 
 
 def _entries_under_rule(path: Path | None = None) -> list[AmendmentEntry]:
