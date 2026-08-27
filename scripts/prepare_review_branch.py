@@ -450,7 +450,30 @@ def main() -> int:
             resolve_collect_closure(tests, args.source)
         resolve_typecheck_closure(args.source)
 
+    # Files the working tree carries that `--source` does not track at all — another agent's
+    # uncommitted work, a scratch file, a build artifact the base's .gitignore does not cover.
+    # `add -A` would stage them, and then two things go wrong: step [4/6] reports each as
+    # "differs from <source>" (true, and about nothing), and — the one that actually cost
+    # something — the branch is left staged-but-uncommitted by design, so the obvious cleanup
+    # `git reset --hard` DELETES them, since they are in the index and not in HEAD. That
+    # destroyed two uncommitted documents and a settings file on 2026-08-27; they were
+    # recoverable only because `add -A` had written them to the object store first.
+    tracked_by_source = set(git("ls-tree", "-r", "--name-only", args.source).splitlines())
+    foreign = [
+        f
+        for f in git("ls-files", "--others", "--exclude-standard").splitlines()
+        if f and f not in tracked_by_source
+    ]
+
     git("add", "-A")
+    if foreign:
+        # Unstage them again: untracked is where they were and where they must stay.
+        git("reset", "-q", "--", *foreign)
+        print(f"    left untracked (not in {args.source}): {len(foreign)} file(s)")
+        for f in foreign[:8]:
+            print(f"      {f}")
+        if len(foreign) > 8:
+            print(f"      … and {len(foreign) - 8} more")
     files = [f for f in git("diff", "--cached", "--name-only", args.base).splitlines() if f]
 
     # After `add -A`, or the pins would be staged into the reviewed diff.
