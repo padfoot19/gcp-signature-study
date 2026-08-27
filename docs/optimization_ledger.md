@@ -296,6 +296,9 @@ speedup, no row explaining its absence, and reasonably assumes it was overlooked
 |---|---|---|---|
 | `gcam._fill` prefix filter (`token.startswith(("c15.","c5.","v19.","wc:"))`) | 10.1% | 1.0–1.8 core-hr | **declined** |
 | fuse `build_theme_table` / `build_bundle_table` into one prologue + split | 41% of the pair, ×3 passes | 3.19 core-hr | **declined**; its correctness half taken |
+| hoist the duplicate `z_score(window.trial_sums)` out of `_second_moment_offdiag` (Phase 5) | 17.1% of per-window cost | 2.4 s at 5,000 windows | **declined** |
+| replace `linear_mmd_squared`'s n×n Gram with the O(n·d) sum form | 34–150× per evaluation | ~25 core-hr across Test A's locked grid | **declined** |
+| hoist the pool-invariant σ and pooled Gram out of `permutation_test`'s draw loop (RBF) | 22× per draw | 6.11 → 0.275 core-hr per configuration | **declined** |
 
 **Together: about five cents** at $0.01/core-hr. That is the whole argument. CLAUDE.md is
 explicit that compute here is "bounded only by the compute access NUS provides", and this
@@ -323,6 +326,26 @@ can still move one you did not.
 > headline one. If the saving is negligible, decline it and record the measurement — a
 > declined row is evidence the option was considered, which silence is not.
 
+> **Rule.** An algebraic identity is not a numerical one. A reformulation that is exact in ℝ
+> can lose most of its significant digits in float64, and the cancellation-prone form is
+> usually the one that looks like the obvious win. `‖a‖² + ‖b‖² − 2⟨a,b⟩` has now cost this
+> project twice: it turned a true `0` into `+inf` in the Phase-4 variance-norm hoist (row 16,
+> caught by a test nobody wrote for the change), and it gives up four orders of agreement in
+> the RBF pooled-Gram hoist — **1.7 × 10⁻¹¹**, against **6 × 10⁻¹⁵** for the cancellation-free
+> linear form measured beside it the same afternoon. So: derive the claim class from a
+> *measurement*, never from the algebra. `byte-identical` has to be shown, and `≤ULP` has to
+> be shown at the scale the code will actually run — a hoist that is arithmetically obvious is
+> not thereby numerically free.
+>
+> **Grep will not find this shape.** The form spreads over four lines and uses `einsum`, so a
+> regex for `**2 + **2 - 2*` returns nothing — searching that way missed
+> `mmd/kernels.py:29-33`, which had been computing `rbf_gram` this way all along, under Test
+> A's reported RBF arm. Look for the *shape* (two self-inner-products and a cross term
+> combined), not the spelling. A catalogue of the six other instability classes, each checked
+> against an exact reference, is in `docs/phase3_diagnostics.md` (2026-08-20) — all clean,
+> with the measured error terms recorded so the next reader inherits the numbers instead of
+> re-deriving them.
+
 The theme-builder fusion is the case worth studying, because declining it was not the whole
 answer. Its real value was never speed: the two builders ran the **same record-selection
 guard, hand-copied**, while one's docstring asserted it covered "the identical record set"
@@ -330,6 +353,49 @@ the other counts. That identity was prose over two loops. Taking the refactor
 (`iter_binned_theme_records`, byte-identical, verified on a 4,000-record edge-case corpus)
 and leaving the fusion captures the correctness benefit at no cost. An optimisation
 proposal is sometimes a correctness finding wearing a stopwatch — read it for both.
+
+**A base rate over the sites already opened is not evidence about the next one**
+(2026-08-20). `docs/phase4_diagnostics.md` and the compute audit had found the same
+recompute defect four times, and the audit's open items flagged Phase 5's network battery as
+"the one remaining per-window loop that has never been opened", noting that three of the four
+had been found by opening such loops. Opening it found one instance --- `_second_moment_offdiag`
+(`phase5.py:172`) recomputes the `z_score(window.trial_sums)` its caller `_summarise_window`
+already computed at `phase5.py:191`. Measured at the upper-bound roster (T = 900, N = 65):
+`z_score` 478 µs against a 2,796 µs per-window total, so **17.1%** --- and **2.4 s at 5,000
+windows, $0.000007**. Declined on the pricing rule above.
+
+The more useful finding is why the prior did not hold. The four defects all had an expensive
+object rebuilt *inside* a repeated loop; Phase 5 has none, because `_summarise_window` runs
+once per window (`phase5.py:295-296`) and the B = 10,000 permutation tests then operate on the
+`(n, 3)` summary triples --- the 1.8 ms of correlation-matrix and eigendecomposition work never
+re-enters the loop. Phase 5 was already structured the way the other four had to be repaired
+into. Three finds described the sites that had been opened, not the population.
+
+**The loop the audit named was not the only loop** (same day, on pricing the phase rather
+than only reading it). `run_phase5` spends **22.19 core-hr per configuration** at n_event =
+500, n_baseline = 5,000, B = 10,000 — and 19.17 of that is the RBF arm, because
+`permutation_test` calls the statistic afresh on every draw and `_rbf_statistic` therefore
+rebuilds both the median-heuristic σ and the full pooled Gram 10,000 times. Neither can
+change under a label permutation: `median_heuristic_sigma` is computed on `Z = X ∪ Y`, and
+the docstring says so itself — *"recomputed per call, pool-invariant"*. `linear_mmd_squared`
+compounds it by building an n×n Gram for a **linear** kernel, where the unbiased estimator
+reduces to `‖Σx‖² − Σ‖x‖²` in O(n·d).
+
+This is the shared Study 1 engine, not a Phase 5 defect: `supervised/test_a.py:340` — the
+pre-registered primary — routes through the same two functions. Costed at Test A's real
+shapes (d = 1364 at the headline depth): linear **1.54 core-hr** per configuration, RBF
+**6.46**, so the ~550 core-hr planning line for Phases 1/2/5 and the remaining Phase-3 tests
+is tight rather than wrong. Both fixes are declined above on price — together they save on
+the order of a dollar — but the *reason for measuring* was never the dollar. Four defects
+were found by measuring; this phase was skipped on the argument that being 2× wrong would
+cost $5, and that argument prices the compute correctly while pricing the measurement at
+zero. Twenty minutes of benchmarking a line nobody intended to measure found two more.
+
+One caveat on the RBF hoist, recorded because it is the same trap as row 16: reading the
+pooled Gram off `‖a‖² + ‖b‖² − 2⟨a,b⟩` agrees with the current statistic to only
+**1.7 × 10⁻¹¹** relative, against **6 × 10⁻¹⁵** for the Gram-free linear form. The
+cancellation-prone identity is exactly what turned a true 0 into `+inf` in the Phase-4
+hoist. A hoist that is arithmetically obvious is not thereby numerically free.
 
 ## References
 

@@ -1156,3 +1156,79 @@ two boundary conditions.
   extended to a three-way classification (Nelson / other /
   baseline), the AUC metric would have to switch to one-vs-rest
   or pairwise, which is a separate amendment.
+
+## 2026-08-20 — Floating-point stability catalogue across the pre-committed statistics
+
+Prompted by the second appearance of `‖a‖² + ‖b‖² − 2⟨a,b⟩` in one afternoon (Phase-4
+variance-norm hoist, `optimization_ledger.md` row 16; and the RBF pooled-Gram hoist declined
+the same day). The question was whether the form is present elsewhere in code computing
+pre-committed quantities. It is — once, in shipped code — and the sweep also cleared five
+other classes. Recorded here so nobody re-derives it; the rule it produced is in
+`optimization_ledger.md`.
+
+**Scope.** `mmd/`, `network/`, `anomaly/`, `paths/`, and Study 2's `sweep/structure/`. Each
+item verified by measurement against an exact or cancellation-free reference, not by reading.
+
+| class | verdict | measurement |
+|---|---|---|
+| squared-distance expansion | **1 unguarded** | `mmd/kernels.py:29-33`, below |
+| variance as `E[X²] − E[X]²` | clean | no occurrence |
+| `log`/`exp` on small arguments | clean | no occurrence; `log1p` already used where it belongs |
+| `sqrt` of a difference | clean | all are `sqrt(1−ρ)` / `sqrt(p(1−p)/n)`, bounded in [0,1] |
+| naive summation over n² | clean | `np.sum` vs `math.fsum` on a 6,400-entry Gram: **1.2 × 10⁻¹⁶** relative (naive O(n) accumulation would be ~1.4 × 10⁻¹²; NumPy's pairwise summation is doing its job) |
+| spectral summaries | clean | `participation_ratio` works from traces, not an eigendecomposition — its docstring already says this is for steadiness; `spectral_radius` uses `eigvalsh` |
+| near-zero denominators | clean by guard | `cosine_normalise` raises on a non-positive diagonal; `correlation_matrix` delegates to `np.corrcoef` (two-pass) |
+| Study 2 structure reducers | clean | no arithmetic of their own — all four summaries imported from `network.statistics`, so they inherit exactly the above |
+
+### The one finding: `pairwise_squared_distances`
+
+`mmd/kernels.py:29-33` computes `sq = xx[:,None] + yy[None,:] − 2·XYᵀ`, clipped at zero. It
+feeds `rbf_gram` → `rbf_mmd_squared` → **Test A's RBF robustness arm**, a reported
+pre-registered result. Unlike the two `variance_norm.py` sites it carries no cancellation
+guard.
+
+Measured on real Study-1 objects — 60 sub-path expected signatures, `τ_s = 3`, depth 5,
+d = 1364, with `‖x‖² ∈ [54, 168]` and median true distance² of 11.1:
+
+| quantity | value |
+|---|---|
+| diagonal, true value **0** | **6.25 × 10⁻¹³** (the cancellation-free form gives exactly `0.0`) |
+| off-diagonal, max relative error | **2.26 × 10⁻¹³** |
+
+**Not acted on.** Roughly 10³ × machine epsilon, against a target of 7.31σ — there is no
+reading of this that changes a verdict. Two things are recorded rather than fixed:
+
+- the diagonal is **not exactly zero**, and the unbiased MMD subtracts `trace(K)`. Harmless at
+  this magnitude, but it is a silent assumption rather than an identity;
+- the error scales as **‖x‖² / ‖x−y‖²**, so it grows as points approach each other. Here that
+  ratio is ~15. In a near-duplicate regime it diverges — which is precisely where the Phase-4
+  `+inf` lived. Anyone reusing this kernel where the samples can nearly coincide should
+  re-measure rather than inherit this verdict.
+
+### `offdiagonal_mean` — a real cancellation, quantified and benign here
+
+`network/statistics.py` computes `(A.sum() − trace(A)) / (n(n−1))`. For a correlation matrix
+the trace is exactly N while the off-diagonal sum is `N(N−1)ρ`, so the two are near-equal
+**exactly when ρ is small** — the regime under test. Depth of cancellation is
+`log₁₀(trace / off-diagonal sum)`. Measured at N = 65 against a reference that sums only the
+off-diagonal entries with `math.fsum`:
+
+| true ρ | relative error | digits lost |
+|---|---|---|
+| 10⁻² | 1.7 × 10⁻¹⁶ | 0.2 |
+| 10⁻⁴ | 7.7 × 10⁻¹⁵ | 2.2 |
+| 10⁻⁶ | 1.1 × 10⁻¹¹ | 4.2 |
+| 10⁻⁹ | 1.1 × 10⁻⁸ | 7.2 |
+| 10⁻¹² | 1.4 × 10⁻⁵ | 10.2 |
+
+At the inter-egg correlations this project is powered to detect the error is 10⁻¹⁵–10⁻¹¹, so
+it is not acted on. It becomes marginal below ρ ≈ 10⁻⁹, which is far under what N = 65 and
+these sample sizes can resolve. The row is here so that a future arm at larger N, smaller ρ,
+or a longer effective sample knows the error term is `ε · trace / (off-diagonal sum)` and can
+check whether it still has the digits it needs.
+
+### What this does not cover
+
+Conditioning of the *leading eigenvector* in `leading_eigenvector_participation` — that is
+ill-posed when the top two eigenvalues are near-degenerate, which is a property of the
+quantity rather than of its formulation, and is not a cancellation question. Unmeasured.
