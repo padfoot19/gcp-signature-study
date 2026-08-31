@@ -17,6 +17,7 @@ import yaml
 
 from gcpsig.audit.commitments import (
     BUILT_STATUSES,
+    E1_SURFACE_CEILING,
     NOTE_REQUIRED_STATUSES,
     VALID_STATUSES,
     _symbol_resolves,
@@ -382,8 +383,15 @@ def _scope_fixture(
     unreconciled: dict[str, list[str]],
     headings: list[str],
     cites: str = "docs/pre_registration.md §7.2",
+    e1_surface: dict[str, object] | None = None,
 ) -> tuple[Path, Path]:
-    """Write a registry + pre-registration pair for the section-scope gate."""
+    """Write a registry + pre-registration pair for the section-scope gate.
+
+    ``e1_surface`` defaults to putting every unreconciled section in ``no_rules`` with
+    ``remaining: 0``, which is a valid partition. That keeps the pre-existing scope tests
+    testing what they were written to test; the burn-down assertions get their own fixtures
+    below rather than riding along on someone else's.
+    """
     prereg = tmp_path / "pre_registration.md"
     prereg.write_text("\n\n".join(f"## {h}. Section {h}\n\nbody" for h in headings))
     registry = tmp_path / "reg.yaml"
@@ -393,7 +401,24 @@ def _scope_fixture(
                 "coverage": {
                     "audited_sources": ["x"],
                     "not_audited": ["y"],
-                    "section_scope": {"reconciled": reconciled, "unreconciled": unreconciled},
+                    "section_scope": {
+                        "reconciled": reconciled,
+                        "unreconciled": unreconciled,
+                        "e1_surface": e1_surface
+                        if e1_surface is not None
+                        else {
+                            # Conservative default: assume an unreconciled section MAY carry
+                            # rules. Filing them under `no_rules` instead would forbid the
+                            # very thing the registry permits — registering a commitment
+                            # ahead of a full section sweep — and broke
+                            # `test_an_unreconciled_section_with_an_entry_is_not_a_violation`.
+                            "carries_commitments": sorted(
+                                {x for v in unreconciled.values() for x in (v or [])}
+                            ),
+                            "no_rules": [],
+                            "remaining": len({x for v in unreconciled.values() for x in (v or [])}),
+                        },
+                    },
                 },
                 "commitments": [
                     {
@@ -475,6 +500,158 @@ def test_a_scope_list_naming_an_absent_section_is_a_violation(tmp_path: Path) ->
     assert any(
         "absent from pre_registration.md" in f for f in check_section_scope(registry, prereg)
     )
+
+
+# ---------------------------------------------------------------------------
+# The E1 burn-down — the bound that makes review terminate
+# ---------------------------------------------------------------------------
+
+
+def _burn_down_fixture(tmp_path: Path, surface: dict[str, object]) -> tuple[Path, Path]:
+    return _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"why": ["6.1", "10"]},
+        headings=["7.2", "6.1", "10"],
+        e1_surface=surface,
+    )
+
+
+def test_burn_down_accepts_an_exact_partition(tmp_path: Path) -> None:
+    registry, prereg = _burn_down_fixture(
+        tmp_path,
+        {"carries_commitments": ["6.1"], "no_rules": ["10"], "remaining": 1},
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_burn_down_catches_a_section_in_neither_list(tmp_path: Path) -> None:
+    """The check that makes the count mean anything.
+
+    Without it a section leaves the burn-down by being unclassified, so ``remaining`` falls
+    without any reconciliation having happened — a bound that shrinks by omission is not a
+    bound. This is the same failure shape as a roster-driven gate whose roster silently
+    narrows, which is this project's most-rediscovered defect.
+    """
+    registry, prereg = _burn_down_fixture(
+        tmp_path,
+        {"carries_commitments": ["6.1"], "no_rules": [], "remaining": 1},
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("in neither list" in f and "10" in f for f in failures), failures
+
+
+def test_burn_down_catches_a_partition_naming_a_section_that_is_not_unreconciled(
+    tmp_path: Path,
+) -> None:
+    """The converse of the neither-list check, and it survived a mutation without this.
+
+    A partition that names a *reconciled* section — or one absent from the protocol — would
+    inflate ``remaining`` with sections that are not on the surface at all, making the
+    burn-down look larger than it is and its progress look slower. Found by mutating
+    ``extra`` to the empty set: every other burn-down test still passed.
+    """
+    registry, prereg = _burn_down_fixture(
+        tmp_path,
+        {
+            "carries_commitments": ["6.1", "7.2"],  # 7.2 is reconciled, not unreconciled
+            "no_rules": ["10"],
+            "remaining": 2,
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("not unreconciled" in f and "7.2" in f for f in failures), failures
+
+
+def test_burn_down_catches_a_count_that_disagrees_with_its_list(tmp_path: Path) -> None:
+    registry, prereg = _burn_down_fixture(
+        tmp_path,
+        {"carries_commitments": ["6.1"], "no_rules": ["10"], "remaining": 7},
+    )
+    assert any("remaining=7" in f for f in check_section_scope(registry, prereg))
+
+
+def test_burn_down_catches_a_count_above_the_ceiling(tmp_path: Path) -> None:
+    """The bound may only decrease; growing it must require editing the pinned constant."""
+    sections = [f"6.{i}" for i in range(1, E1_SURFACE_CEILING + 3)]
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"why": sections},
+        headings=["7.2", *sections],
+        e1_surface={
+            "carries_commitments": sections,
+            "no_rules": [],
+            "remaining": len(sections),
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("exceeds E1_SURFACE_CEILING" in f for f in failures), failures
+
+
+def test_burn_down_catches_a_no_rules_section_that_is_a_commitment_source(
+    tmp_path: Path,
+) -> None:
+    """A section declared to carry no rules cannot be what a commitment derives from.
+
+    If it is, the section was misfiled and the E1 surface has been under-counted — the
+    burn-down would report fewer sections remaining than actually carry rules.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"why": ["6.1", "10"]},
+        headings=["7.2", "6.1", "10"],
+        cites="docs/pre_registration.md §10",
+        e1_surface={"carries_commitments": ["6.1"], "no_rules": ["10"], "remaining": 1},
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("carry no rules" in f and "10" in f for f in failures), failures
+
+
+def test_a_no_rules_section_merely_discussed_in_a_note_is_not_misfiled(
+    tmp_path: Path,
+) -> None:
+    """The near-miss, and the reason the check reads ``source`` rather than the whole entry.
+
+    ``prereg_sections_cited`` scans ``source``, ``statement`` and ``note``. That looser set is
+    correct for "a reconciled section must be cited somewhere" and wrong for this restrictive
+    check: a section *discussed* in a note has not been filed against. Measured on the gate's
+    first run — ``s1-permutation-count`` mentions §6 in prose about the §6.9 battery, and the
+    loose set reported a misfiling that does not exist.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"why": ["6.1", "10"]},
+        headings=["7.2", "6.1", "10"],
+        cites="docs/pre_registration.md §7.2",
+        e1_surface={"carries_commitments": ["6.1"], "no_rules": ["10"], "remaining": 1},
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_the_real_registry_declares_the_burn_down(tmp_path: Path) -> None:
+    """Power: the shipped registry must actually carry the block, not just the fixtures.
+
+    Guards the case where every assertion above passes on synthetic data while the real
+    registry has no ``e1_surface`` at all — `docs/testing_instructions.md` §2.8.
+    """
+    import yaml as _yaml
+
+    scope = _yaml.safe_load(
+        (Path(__file__).resolve().parents[2] / "docs" / "commitment_registry.yaml").read_text(
+            encoding="utf-8"
+        )
+    )["coverage"]["section_scope"]
+    surface = scope["e1_surface"]
+    bearing = set(surface["carries_commitments"])
+    unreconciled = {x for v in scope["unreconciled"].values() for x in (v or [])}
+    assert surface["remaining"] == len(bearing) <= E1_SURFACE_CEILING
+    assert bearing | set(surface["no_rules"]) == unreconciled
+    # The two E2s the 2026-08-27 mmd/ round found both sat in unreconciled sections; if they
+    # are not on the surface list, the list is not describing the thing it claims to.
+    assert {"6.7", "6.9.4"} <= bearing
 
 
 def test_an_unreconciled_section_with_an_entry_is_not_a_violation(tmp_path: Path) -> None:

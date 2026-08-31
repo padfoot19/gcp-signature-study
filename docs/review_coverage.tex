@@ -1,0 +1,152 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=1.6cm]{geometry}
+\usepackage{xcolor}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{forest}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage[colorlinks=true,urlcolor=blue!60!black]{hyperref}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+
+\definecolor{done}{HTML}{1B7F3B}      % reviewed as a named surface
+\definecolor{carried}{HTML}{B8860B}   % present on a branch as a dependency only
+\definecolor{todo}{HTML}{B22222}      % never on any review branch
+\definecolor{na}{HTML}{808080}
+
+\newcommand{\chip}[2]{\textcolor{#1}{\rule{7pt}{7pt}}\;#2}
+\newcommand{\D}[2]{\textcolor{done}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
+\newcommand{\C}[2]{\textcolor{carried}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
+\newcommand{\T}[2]{\textcolor{todo}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
+
+\begin{document}
+
+{\Large\bfseries Code-review coverage --- \texttt{src/gcpsig/} and \texttt{scripts/}}\\[2pt]
+{\small Regenerated 2026-08-27, after the \texttt{mmd/} round closed. \textbf{A snapshot, not a
+live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
+PDF. \textbf{Status is derived from each branch's file \emph{tree}, never from its name:} the
+2026-08-24 revision wrongly called \texttt{sweep/} unreviewed because
+\texttt{review/study2-sweep-inference} did not say so in its title.}\\[6pt]
+
+{\small
+\chip{done}{\textbf{Reviewed}\,--- the named surface of a review}\qquad
+\chip{carried}{\textbf{Carried}\,--- on a review branch as an import dependency, never the focus}\qquad
+\chip{todo}{\textbf{Unreviewed}\,--- never on any review branch}
+}
+
+\vspace{10pt}
+\begin{forest}
+  for tree={
+    font=\ttfamily\small, grow'=0, child anchor=west, parent anchor=south,
+    anchor=west, calign=first, edge={draw=black!35},
+    edge path={\noexpand\path [draw, \forestoption{edge}]
+      (!u.south west)+(9pt,0) |- (.child anchor)\forestoption{edge label};},
+    before typesetting nodes={if n=1{insert before={[,phantom]}}{}},
+    fit=band, s sep=1.5pt, l sep=12pt,
+  }
+  [\textbf{src/gcpsig/}, font=\ttfamily\bfseries
+    [\textbf{study2/gdelt/} \; {\scriptsize\textcolor{na}{Study 2 --- exploratory}}, font=\ttfamily\bfseries
+      [\D{projection/}{1,920 --- 15 findings + 4 cut items, all closed}]
+      [\D{binning/}{1,496 --- 14 findings closed}]
+      [\D{families/}{3,619 --- six salience families}]
+      [\D{sweep/}{4,213 --- swept axes vs the proposal}]
+      [\D{sweep/structure/}{the §15 correlation arm}]
+      [\T{streaming/}{3,982 --- produced the 152\,GiB L1; runs again}]
+      [\T{l2/}{2,904 --- chunked assembly; built l2.parquet}]
+      [\T{acquisition/}{2,503 --- the GDELT pull + slice manifest}]
+      [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
+      [\T{anomaly/}{1,181 --- Translation A's RNG scan}]
+    ]
+    [\textbf{Study 1}, font=\ttfamily\bfseries
+      [\D{anomaly/}{2,919 --- blinded scan + the AST guard}]
+      [\D{supervised/}{2,043 --- Tests A--D and the decision surface}]
+      [\D{paths/}{1,683 --- 2026-08-25, 15 findings, on-surface closed}]
+      [\D{mmd/}{858 --- 2026-08-27, 20 findings; 124/125 mutants killed}]
+      [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
+      [\C{acquisition/}{3,167 --- carried on several branches}]
+      [\C{network/}{850 --- carried; \S6.7 verdict layer}]
+      [\T{alternatives/}{985 --- the §6.9 arms; \S6.9.4 is a \emph{primary} test}]
+      [\T{audit/}{1,295 --- the gates themselves; grew from 851, unreviewed}]
+    ]
+    [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
+      [\D{scripts/}{5,029 --- 2026-08-27, 23 findings}]
+    ]
+  ]
+\end{forest}
+
+\vspace{4pt}
+{\footnotesize\textcolor{na}{Line counts are top-level \texttt{.py} in each directory.
+``Carried'' means the files were present on a review branch so a reviewer \emph{could} read
+them, but the branch's stated surface was elsewhere --- treat it as weaker evidence than
+\textbf{Reviewed}, not as coverage.}}
+
+\vspace{12pt}
+{\large\bfseries What the last round produced --- \texttt{mmd/}, 2026-08-27}\\[4pt]
+{\small
+The most instrumented round so far, and the only one where a generic pass ran \emph{after} the
+mutation harness and the lenses had already closed everything they could see.
+
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Instrument} & \textbf{Yield} & \textbf{Note}\\
+\midrule
+mutation harness & 21 survivors $\to$ \textbf{1} & 124/125 killed; the one left is provably equivalent\\
+claims + commitments (inline) & 6 findings & incl.\ two verdict layers with no $B$ floor\\
+\texttt{/code-review xhigh} & 14 findings & 12 real, 2 duplicates\\
+\bottomrule
+\end{tabular}\\[6pt]
+
+\textbf{The generic pass earned its slot.} Four of its findings changed a reported number, and
+none was reachable by the other instruments: a non-finite statistic returned
+$p = 1/(B{+}1)$ --- the \emph{smallest attainable} p-value --- from data carrying no
+information; the $\sigma$ fallback fires on \texttt{median == 0}, needing only half the pairs to
+coincide, which silently collapses the \S6.1 robustness arm and the \S6.7 RBF \emph{headline};
+\texttt{RNG\_SEED} could be cut out of the default seed path with all 81 tests green; and the
+test sold as the defence against p-value off-by-ones never read \texttt{p\_value}.
+
+\textbf{Two findings were duplicates, and the cause was the brief} --- it named the
+pre-registration and the registry but not \texttt{optimization\_ledger.md}, where both had
+already been measured, priced and \textbf{declined} on 2026-08-24. Error rate 2/14
+$\approx$ 14\%, against the 13\% baseline from \texttt{paths/}.
+}
+
+\vspace{10pt}
+{\large\bfseries Keeping this current}\\[4pt]
+{\small
+\textbf{Regenerate when a round \emph{completes}} --- when a red or amber entry turns green and
+the next branch has not yet been built. Not after each fix: a round is not finished because its
+findings are closed, and a half-updated coverage map is worse than a frankly stale one. The
+trigger is the gap between rounds, which is also the only moment the answer is stable.
+
+Rebuild with \texttt{latexmk -pdf} in \texttt{docs/}, commit the \texttt{.pdf} in the same
+commit as the \texttt{.tex}, and refresh the reading copy at
+\texttt{/mnt/c/Users/ASUS/Downloads/files}, verifying the md5 against the committed blob. Until
+2026-08-27 this file lived \emph{only} in that directory --- untracked, and with a \texttt{.tex}
+already newer than its own \texttt{.pdf}, which is the staleness \texttt{CLAUDE.md} exists to
+prevent, one directory over.
+}
+
+\vspace{10pt}
+{\large\bfseries Before the next round}\\[4pt]
+{\small
+\textbf{1.} Suite green \quad \textbf{2.} Commit \quad \textbf{3.} Push \quad
+\textbf{4.} \textbf{Rebuild the review branch from current \texttt{main}}\\[3pt]
+Step 4 is the real gate, and it bit twice on 2026-08-27 alone: the \texttt{mmd/} branch was
+built, then invalidated by its own fix commits, and had to be rebuilt before the generic pass
+could run without re-reporting six closed findings.\\[6pt]
+\textbf{Suggested next surface: \texttt{study2/gdelt/streaming/}} (3,982 lines) --- the largest
+unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
+\texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]
+\textbf{But consider \texttt{audit/} (1,295) first, on grounds of leverage rather than size.}
+It holds the gates that police everything else --- the commitment registry, both halves of the
+amendment cascade, and the $B$-floor wiring gate added on 2026-08-27 --- and \emph{none of them
+has ever been reviewed}. It grew 851\,$\to$\,1,295 lines while unreviewed. A defect there is
+invisible by construction: every other gate reports green through it.\\[6pt]
+\textbf{Amber is not coverage.} \texttt{controls/} (2,135) gates Phases 3--5 and has only ever
+been carried as a dependency. \texttt{alternatives/} is red and contains \S6.9.4, one of the
+five \emph{primary} battery tests --- a fact its directory name actively hides, and which cost
+a wrong adjudication on 2026-08-27 before the protocol was checked.
+}
+
+\end{document}

@@ -100,6 +100,45 @@ coverage:
         ["9.3", "9.4"]
       "process sections — contingencies, reproducibility, amendment procedure":
         ["10", "11", "12.1", "13"]
+
+    # ------------------------------------------------------------------ the E1 burn-down
+    # `unreconciled` above says WHY each section is unreconciled. This partitions the same
+    # sections by whether they can hide an E1/E2 at all — the number that decides whether
+    # code review can ever end (docs/finding_taxonomy.md).
+    #
+    # `check_section_scope` asserts this is an EXACT partition of `unreconciled`, so a
+    # section cannot escape by being in neither, and that `remaining` matches
+    # `carries_commitments`. `E1_SURFACE_CEILING` in gcpsig.audit.commitments pins the
+    # count so it can only ever go DOWN — the discipline GRANDFATHERED and PINNED already use.
+    #
+    # Reconciling a section either finds an E1/E2 or proves none is there. Either way this
+    # list shrinks, which is what makes the burn-down terminate.
+    e1_surface:
+      # Sections that pin a rule — a threshold, a construction, a decision criterion, an
+      # inclusion filter. THIS IS THE REMAINING E1/E2 SURFACE.
+      #
+      # Evidence it is the right list: the 2026-08-27 `mmd/` round produced two E2s, at
+      # §6.7 and §6.9.4, and BOTH are below. The protocol was right and nobody had read it
+      # against the code.
+      carries_commitments:
+        ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7",
+         "6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8",
+         "6.9.9",
+         "4.1", "4.2", "4.4",
+         "5.2", "5.3",
+         "7.1", "7.5", "7.6", "7.8",
+         "8",
+         "9.3", "9.4"]
+      # Sections carrying no rule BY THEIR OWN LABELS above: container headings whose
+      # commitments live in numbered subsections, narrative and threat-model prose, and
+      # process sections. A commitment found in one of these is misfiled, not discovered —
+      # the gate fails if a registry entry cites one.
+      no_rules:
+        ["1", "2", "3", "4", "6", "7", "12",
+         "1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4",
+         "10", "11", "12.1", "13"]
+      # Must equal len(carries_commitments). Pinned in code so it can only decrease.
+      remaining: 30
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding

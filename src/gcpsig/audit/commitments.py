@@ -266,6 +266,18 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
     return frozenset(cited)
 
 
+#: The E1/E2 surface: how many *commitment-bearing* pre-registration sections remain
+#: unreconciled against the code. This is the denominator that decides whether code review
+#: converges (`docs/finding_taxonomy.md`) — E1 is drawn from the protocol, which is finite
+#: and frozen, so reconciling sections drives it to zero.
+#:
+#: **It may only ever decrease.** Lowering it requires editing this line, which is the same
+#: discipline `GRANDFATHERED` and `PINNED` use in :mod:`gcpsig.audit.amendments`: a bound
+#: that can be raised silently is not a bound. Reconciling a section either finds an E1/E2
+#: or proves none is there; both outcomes shrink it.
+E1_SURFACE_CEILING: Final[int] = 30
+
+
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:
     """Every pre-registration section is classified, and reconciled ones are covered.
 
@@ -330,7 +342,95 @@ def check_section_scope(path: Path | None = None, prereg: Path | None = None) ->
         failures.append(
             f"sections declared reconciled but cited by no Study-1 entry: {sorted(uncovered)}"
         )
+    failures.extend(_check_e1_surface(scope, unreconciled, path))
     return failures
+
+
+def _check_e1_surface(
+    scope: dict[str, Any], unreconciled: set[str], path: Path | None
+) -> list[str]:
+    """Check the burn-down: the E1/E2 surface is partitioned, counted, and shrinking.
+
+    ``unreconciled`` says *why* each section is unreconciled. ``e1_surface`` partitions the
+    same sections by whether they can hide an E1/E2 **at all** — which is the number that
+    decides whether review converges, since E1 is drawn from a protocol that is finite and
+    frozen while E3 and E4 are drawn from unbounded pools (`docs/finding_taxonomy.md`).
+
+    Four checks, and the first is the one that makes the rest mean anything:
+
+    1. **Exact partition.** ``carries_commitments`` and ``no_rules`` together must be exactly
+       ``unreconciled``, with no overlap. Without this a section escapes the burn-down by
+       being in neither list, and the count would shrink by omission rather than by work.
+    2. **``remaining`` matches** ``len(carries_commitments)`` — the number cannot drift from
+       the list it counts.
+    3. **The ceiling only decreases**, pinned by :data:`E1_SURFACE_CEILING` in code.
+    4. **No ``no_rules`` section is cited by a commitment.** Those sections are declared to
+       carry no rule; if one turns out to hold a registered commitment it was *misfiled*, and
+       the burn-down has been under-counting its own surface.
+    """
+    surface = scope.get("e1_surface")
+    if not isinstance(surface, dict):
+        return ["coverage.section_scope.e1_surface is missing or not a mapping"]
+
+    bearing = set(surface.get("carries_commitments") or [])
+    no_rules = set(surface.get("no_rules") or [])
+    failures: list[str] = []
+
+    both = bearing & no_rules
+    if both:
+        failures.append(
+            f"e1_surface: sections in both carries_commitments and no_rules: {sorted(both)}"
+        )
+    missing = unreconciled - (bearing | no_rules)
+    if missing:
+        failures.append(
+            f"e1_surface: unreconciled sections in neither list: {sorted(missing)} — "
+            "a section must not escape the burn-down by being unclassified"
+        )
+    extra = (bearing | no_rules) - unreconciled
+    if extra:
+        failures.append(f"e1_surface: names sections that are not unreconciled: {sorted(extra)}")
+
+    declared = surface.get("remaining")
+    if declared != len(bearing):
+        failures.append(
+            f"e1_surface: remaining={declared} but carries_commitments has {len(bearing)}"
+        )
+    if isinstance(declared, int) and declared > E1_SURFACE_CEILING:
+        failures.append(
+            f"e1_surface: remaining={declared} exceeds E1_SURFACE_CEILING="
+            f"{E1_SURFACE_CEILING}. The burn-down may only shrink; if a section was newly "
+            "found to carry commitments, say so and raise the ceiling deliberately"
+        )
+
+    # Deliberately scoped to each entry's `source` field, NOT to `prereg_sections_cited`,
+    # which also scans `statement` and `note`. That looser set is right for the permissive
+    # check above ("a reconciled section must be cited *somewhere*") and wrong here, where
+    # the check is restrictive: a section merely *discussed* in a note has not been filed
+    # against. Measured on first run — `s1-permutation-count` mentions §6 in prose about the
+    # §6.9 battery, and the loose set reported a misfiling that does not exist.
+    filed: set[str] = set()
+    for entry in load_registry(path):
+        if entry.study == 1:
+            filed |= _sections_in_source(entry)
+    misfiled = no_rules & filed
+    if misfiled:
+        failures.append(
+            f"e1_surface: sections declared to carry no rules are the stated source of a "
+            f"commitment: {sorted(misfiled)} — misfiled, and the E1 surface is under-counted"
+        )
+    return failures
+
+
+def _sections_in_source(entry: Commitment) -> set[str]:
+    """Pre-registration sections named in an entry's ``source`` field alone.
+
+    ``source`` is where a commitment declares what it derives from; ``note`` is discussion.
+    Only the first is a filing claim.
+    """
+    if "pre_registration.md" not in entry.source:
+        return set()
+    return {m.group(1) for m in re.finditer(r"§\s?(\d+(?:\.\d+)*)", entry.source)}
 
 
 def check_registry(path: Path | None = None) -> RegistryReport:

@@ -34,6 +34,13 @@ git rev-parse main          # record once per round; every doc quote carries thi
 git show main:docs/amendments.md
 ```
 
+**Name every ledger that has already adjudicated something on the surface.** The `mmd/` brief
+listed `pre_registration.md`, `commitment_registry.yaml` and the round's own write-up, and
+omitted `optimization_ledger.md` — where two of the generic pass's fourteen findings had
+already been measured, priced and **declined** on 2026-08-24. The reviewer re-derived a 22×
+measurement the ledger records as 22×. That section exists to prevent exactly that, and it
+cannot work if the brief does not point at it. Cost: 2 findings of a 14-finding budget.
+
 The doc is then current by construction, so the staleness hazard that motivated
 `reconcile_stale`'s `docs/` drop cannot recur.
 
@@ -137,6 +144,69 @@ compare prose to an assertion, so "this gate asserts something narrower than its
 claims" has no gate — the only instrument is mutating the gate itself. Guard-input-provenance
 (the `egg_ids` class) needs to know which variables are semantically paired, which is the
 analysis itself; it belongs in the generic reviewer's brief as a hint, not in CI.
+
+## 5a. Classify every finding, and report E1 as the headline
+
+Each finding in a write-up carries a class from `docs/finding_taxonomy.md` — E1 protocol, E2
+conformance, E3 robustness, E4 verification, E5 record. The round's headline convergence number
+is its **E1 count**, not its total.
+
+This exists because the totals were producing the wrong feeling. The `mmd/` round found 20
+things and **11 were E4** — tests that could not fail. None of those made a reported number
+wrong; they made one unguarded. Counted together with E1 they read as "the science is still
+broken", which was not what the evidence said. Measured trend across rounds: E1 went
+**4 → 1 → 1 → 0 → 0** (`docs/finding_census_2026-08.md`).
+
+**Know the E1 exposure before the round starts.** Check which of the surface's pre-registration
+sections are in `commitment_registry.yaml`'s `e1_surface.carries_commitments`; that is where an
+E1 or E2 can be, and it is knowable in advance. The `mmd/` round's two E2s were at §6.7 and
+§6.9.4 — both on that list. The protocol was right and nobody had read it against the code.
+
+**A surface is E1-closed** when all its sections are reconciled and the round yields 0 E1.
+Re-reviewing an E1-closed surface should yield E3 and E4 only. If it yields an E1, that is a
+genuine surprise and worth stopping for.
+
+### The burn-down is what makes this terminate
+
+`e1_surface.carries_commitments` is the ~30 commitment-bearing sections still unreconciled —
+the whole remaining E1/E2 surface. `E1_SURFACE_CEILING` in `gcpsig.audit.commitments` pins the
+count so it can only decrease, and `check_section_scope` asserts the partition is exact so a
+section cannot leave by being unclassified rather than by being worked.
+
+Reconciling a section either finds an E1/E2 or proves none is there. Both shrink the bound.
+That is the difference between review that ends and review that does not, and it is why the
+containers and narrative prose are separated out: 21 of the 51 unreconciled sections carry no
+rule *by their own labels*, so counting them was making the job look 70% larger than it is.
+
+## 5b. Regenerate the coverage map when the round *completes*
+
+`docs/review_coverage.tex` → `review_coverage.pdf` is the one-page picture of which surfaces
+have been reviewed, which were only carried as a dependency, and which have never been on a
+branch at all.
+
+**The trigger is a status change, not a fix.** Regenerate when a red or amber entry turns
+green — i.e. a surface has been fully reviewed and its findings closed — *and the next branch
+has not yet been built*. Deliberately not after each finding is fixed: a round is not finished
+because its findings are closed, and a coverage map updated mid-round claims a surface is done
+while its own write-up is still open. The gap between rounds is also the only moment the
+answer is stable, since building the next branch immediately re-opens the question.
+
+So the sequence at the end of a round is: suite green → commit → push → **regenerate the
+coverage map** → rebuild the next review branch.
+
+Rebuild with `latexmk -pdf` in `docs/`, commit the `.pdf` in the same commit as the `.tex`,
+and refresh `/mnt/c/Users/ASUS/Downloads/files`, verifying the md5 — the same rule CLAUDE.md
+sets for the proposals. Until 2026-08-27 this file lived **only** in that reading directory,
+untracked, with a `.tex` already newer than its own `.pdf`: the exact staleness the LaTeX rule
+exists to prevent, sitting one directory outside the repo where the rule could not reach it.
+
+Two things it must keep doing, both learned the hard way:
+
+- **Derive status from each branch's file *tree*, never from its name.** The 2026-08-24
+  revision called `sweep/` unreviewed because `review/study2-sweep-inference` did not say so
+  in its title.
+- **Amber is not coverage.** "Carried" means a reviewer *could* have read the file, not that
+  anyone did. `controls/` gates Phases 3–5 and has only ever been amber.
 
 ## 6. Record what the round got wrong
 
