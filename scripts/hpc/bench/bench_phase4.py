@@ -11,6 +11,7 @@ So this measures s/query across a range that brackets BOTH figures, and reports
 whether the cost is linear in n. Linearity is the assumption the correction
 rests on, and extrapolating it is what produced the original 1,900x error.
 """
+
 from __future__ import annotations
 
 import gc
@@ -21,14 +22,14 @@ import types
 
 import numpy as np
 
-D = 1364          # 4-channel lift, depth 5
+D = 1364  # 4-channel lift, depth 5
 REPS = 5
 CORRECTED, ASSUMED = 157_788, 530_000
 SIZES = [10_000, 40_000, 80_000, CORRECTED, 300_000, ASSUMED]
 # MAXN lets the small end run in the 15gb serial queue while the full range waits for
 # parallel (resources_min.ncpus=12). The corrected n is what settles the budget; the
 # assumed n only verifies the figure already in it.
-_MAXN = int(__import__('os').environ.get('MAXN', '0'))
+_MAXN = int(__import__("os").environ.get("MAXN", "0"))
 if _MAXN:
     SIZES = [n for n in SIZES if n <= _MAXN]
 
@@ -41,13 +42,16 @@ def _stub_iisignature_if_absent() -> None:
         m = types.ModuleType("iisignature")
 
         def _raise(name: str):
-            raise RuntimeError(f"iisignature.{name} reached in a benchmark that computes no signature")
+            raise RuntimeError(
+                f"iisignature.{name} reached in a benchmark that computes no signature"
+            )
 
         m.__getattr__ = _raise  # type: ignore[attr-defined]
         sys.modules["iisignature"] = m
 
 
 def measure(n: int, rng: np.random.Generator) -> dict:
+    """Time the fit and per-query cost of the Phase-4 scan at corpus size ``n``."""
     corpus = rng.normal(size=(n, D))
     t0 = time.perf_counter()
     state = fit_variance_norm(corpus)
@@ -55,7 +59,7 @@ def measure(n: int, rng: np.random.Generator) -> dict:
     del corpus
     gc.collect()
 
-    score_query(state, rng.normal(size=D))                      # warm
+    score_query(state, rng.normal(size=D))  # warm
     t0 = time.perf_counter()
     for _ in range(REPS):
         score_query(state, rng.normal(size=D))
@@ -75,26 +79,40 @@ rows: list[dict] = []
 for n in SIZES:
     r = measure(n, rng)
     rows.append(r)
-    tag = "  <- CORRECTED" if n == CORRECTED else ("  <- ASSUMED (in budget)" if n == ASSUMED else "")
-    print(f"n={r['n']:>8,} k={r['k']:>5} fit {r['fit_s']:8.1f}s "
-          f"score {r['s_per_query']*1e3:9.2f} ms/q "
-          f"({r['s_per_query']/r['n']*1e9:6.2f} ns/row){tag}", flush=True)
+    tag = (
+        "  <- CORRECTED" if n == CORRECTED else ("  <- ASSUMED (in budget)" if n == ASSUMED else "")
+    )
+    print(
+        f"n={r['n']:>8,} k={r['k']:>5} fit {r['fit_s']:8.1f}s "
+        f"score {r['s_per_query'] * 1e3:9.2f} ms/q "
+        f"({r['s_per_query'] / r['n'] * 1e9:6.2f} ns/row){tag}",
+        flush=True,
+    )
 
 # linearity: cost per corpus row should be flat if O(n)
 per_row = [r["s_per_query"] / r["n"] for r in rows]
 slope, icpt = np.polyfit([r["n"] for r in rows], [r["s_per_query"] for r in rows], 1)
 pred = [slope * r["n"] + icpt for r in rows]
-resid = max(abs(p - r["s_per_query"]) / r["s_per_query"] for p, r in zip(pred, rows))
-print(f"\nper-row ns: min {min(per_row)*1e9:.2f} max {max(per_row)*1e9:.2f} "
-      f"spread {max(per_row)/min(per_row):.2f}x")
-print(f"linear fit: {slope*1e9:.3f} ns/row + {icpt*1e3:.2f} ms fixed | max residual {resid*100:.1f}%")
+resid = max(abs(p - r["s_per_query"]) / r["s_per_query"] for p, r in zip(pred, rows, strict=True))
+print(
+    f"\nper-row ns: min {min(per_row) * 1e9:.2f} max {max(per_row) * 1e9:.2f} "
+    f"spread {max(per_row) / min(per_row):.2f}x"
+)
+print(
+    f"linear fit: {slope * 1e9:.3f} ns/row + {icpt * 1e3:.2f} ms fixed | max residual {resid * 100:.1f}%"
+)
 
 WINDOWS = {"corrected": 1_577_878, "assumed": 5_300_000}
 for r in rows:
     if r["n"] in (CORRECTED, ASSUMED):
         w = WINDOWS["corrected"] if r["n"] == CORRECTED else WINDOWS["assumed"]
-        print(f"  pass at n={r['n']:,}: {w:,} queries x {r['s_per_query']:.3f} s "
-              f"= {w*r['s_per_query']/3600:,.0f} core-hr  (x3 rungs = {w*r['s_per_query']/1200:,.0f})")
+        print(
+            f"  pass at n={r['n']:,}: {w:,} queries x {r['s_per_query']:.3f} s "
+            f"= {w * r['s_per_query'] / 3600:,.0f} core-hr  (x3 rungs = {w * r['s_per_query'] / 1200:,.0f})"
+        )
 
-json.dump({"rows": rows, "slope_s_per_row": float(slope), "intercept_s": float(icpt)},
-          open(sys.argv[1], "w"), indent=1)
+json.dump(
+    {"rows": rows, "slope_s_per_row": float(slope), "intercept_s": float(icpt)},
+    open(sys.argv[1], "w"),
+    indent=1,
+)
