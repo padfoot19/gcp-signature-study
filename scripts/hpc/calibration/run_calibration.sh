@@ -41,10 +41,30 @@ git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null || fail \
   "HEAD ($(git rev-parse --short HEAD)) predates $EXPECT_SHA, the origin-restart fix.
        This clone would measure the SUPERSEDED sub-path construction.
        Fix: git fetch origin && git checkout main && git pull --ff-only"
-grep -q 'np.concatenate((\[0.0\], cumulative_sum(segment)))' src/gcpsig/paths/features.py || fail \
-  "the origin-restart line is missing from src/gcpsig/paths/features.py"
+#    Behavioural, not a grep for a source line: that form went stale in silence
+#    when 7330123 lifted the construction into paths/transforms.py, and cost
+#    job 994638 a false FATAL on 2026-08-31. This asserts the property the
+#    amendment restored, which survives any refactor that keeps the semantics.
+"${PYTHON:-python3}" - <<'PYEOF' || fail \
+  "the sub-path feature is invariant to each sub-window's first second —
+       this clone computes the SUPERSEDED (pre-2026-08-19) construction"
+import sys
+
+import numpy as np
+
+from gcpsig.paths.features import subpath_expected_signature
+
+net = np.random.default_rng(0).standard_normal(900)
+TAU = 3
+base = subpath_expected_signature(net, tau=TAU, depth=4)
+perturbed = net.copy()
+perturbed[0::TAU] += 5.0
+moved = subpath_expected_signature(perturbed, tau=TAU, depth=4)
+delta = float(np.abs(base - moved).max())
+print(f"  origin-restart: max|delta| = {delta:.4g} (need > 1.0)")
+sys.exit(0 if delta > 1.0 else 1)
+PYEOF
 echo "  HEAD          : $(git rev-parse --short HEAD)  $(git log -1 --format=%s)"
-echo "  origin-restart: present"
 
 # 2. A dirty tree means the artifacts cannot be attributed to a commit, which
 #    for a pre-registered calibration is a provenance failure rather than an

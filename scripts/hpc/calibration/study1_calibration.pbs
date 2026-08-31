@@ -130,16 +130,45 @@ if ! git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null; then
   exit 3
 fi
 
-# Belt and braces: assert the fix is present in the source, not merely that the
-# commit is an ancestor. A dirty tree or a partial checkout could satisfy the
-# ancestry check and still compute the old construction.
-if ! grep -q 'np.concatenate((\[0.0\], cumulative_sum(segment)))' src/gcpsig/paths/features.py; then
-  echo "FATAL: the origin-restart line is absent from src/gcpsig/paths/features.py." | tee -a "$LOG"
+# Belt and braces: assert the CONSTRUCTION is the amended one, not merely that
+# the commit is an ancestor — a dirty tree or a partial checkout could satisfy
+# ancestry and still compute the old lift.
+#
+# BEHAVIOURAL, NOT TEXTUAL. This was a grep for a source line in
+# `paths/features.py` until 2026-08-31, when it went stale in silence: commit
+# 7330123 lifted the construction into `paths/transforms.py` and renamed its
+# local, so the grep matched nothing and job 994638 died seven seconds in on a
+# FATAL that was false. A guard that names a line is coupled to where the line
+# lives; this one asserts the PROPERTY the 2026-08-19 amendment restored —
+# perturbing every sub-window's first second must move the feature — which no
+# refactor can invalidate without invalidating the construction itself. It is
+# the same oracle as `TestEverySecondEntersTheFeature`.
+if GUARD_OUT="$("$PY" - <<'PYEOF' 2>&1
+import sys
+
+import numpy as np
+
+from gcpsig.paths.features import subpath_expected_signature
+
+net = np.random.default_rng(0).standard_normal(900)
+TAU = 3
+base = subpath_expected_signature(net, tau=TAU, depth=4)
+perturbed = net.copy()
+perturbed[0::TAU] += 5.0
+moved = subpath_expected_signature(perturbed, tau=TAU, depth=4)
+delta = float(np.abs(base - moved).max())
+print(f"  origin-restart behavioural check: max|delta| = {delta:.4g} (need > 1.0)")
+sys.exit(0 if delta > 1.0 else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: the sub-path feature is invariant to each sub-window's first second." | tee -a "$LOG"
+  echo "       This checkout computes the SUPERSEDED (pre-2026-08-19) construction." | tee -a "$LOG"
   exit 3
 fi
 {
-  echo "  origin-restart fix present:"
-  grep -n 'concatenate' src/gcpsig/paths/features.py | sed 's/^/    /'
   echo "  working tree: $(git status --porcelain | wc -l) modified/untracked path(s)"
   echo "=================================================================="
 } | tee -a "$LOG"
