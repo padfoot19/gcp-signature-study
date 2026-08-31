@@ -1,0 +1,18 @@
+#!/bin/bash
+#PBS -N p4_scale_s
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=15gb
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#PBS -o phase4_scale_serial.log
+# The small end of the same sweep, in the queue that is actually free. 15gb is the serial
+# cap; n=157,788 peaks near 9 GB (corpus + centred + discarded thin-SVD U + workspace +
+# projection at 1.72 GB each). n=300,000 and 530,000 do not fit and wait for job 993503.
+set -euo pipefail
+cd "$PBS_O_WORKDIR"
+export PYTHONPATH="$PBS_O_WORKDIR/src:${PYTHONPATH:-}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+export MAXN=157788
+echo "host $(hostname)  started $(date -Is)  MAXN=$MAXN"
+~/gcpsig-env/bin/python scripts/hpc/bench/bench_phase4.py phase4_scaling_serial.json
+echo "finished $(date -Is)"

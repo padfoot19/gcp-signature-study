@@ -1,0 +1,20 @@
+#!/bin/bash
+#PBS -N phase4_scale
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=64gb
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -o phase4_scale.log
+# ncpus=12 because the parallel queue sets resources_min.ncpus=12; serial caps at 15gb,
+# too little for n=530,000. The WORK is single-threaded -- BLAS pinned to 1 below -- so the
+# numbers stay comparable with every other single-core figure in the audit. 11 cores idle.
+# 64gb because n=530,000 x d=1364 float64 is 5.8 GB per array and fit_variance_norm
+# holds the centred corpus, the discarded thin-SVD U, and corpus_projection at once.
+# Well under the 250gb that once queued for nine days (only 11 nodes carry that).
+set -euo pipefail
+cd "$PBS_O_WORKDIR"
+export PYTHONPATH="$PBS_O_WORKDIR/src:${PYTHONPATH:-}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+echo "host $(hostname)  started $(date -Is)"
+~/gcpsig-env/bin/python scripts/hpc/bench/bench_phase4.py phase4_scaling.json
+echo "finished $(date -Is)"

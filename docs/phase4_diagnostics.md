@@ -1802,3 +1802,66 @@ rungs — larger than the whole Study-1 bucket was. The allocation request needs
 
 **Related.** `docs/optimization_ledger.md` row 16; rows 13–15 for the three earlier
 instances of the same pattern in Study 2's sweep.
+
+## 2026-08-28 — the scan's window count was inherited, not derived; re-measured on Atlas
+
+**Why this was opened.** The HPC allocation carried Phase 4 at 5,449 core-hr/pass — 40 % of
+the whole request, and the justification for a re-run reserve of equal size. That figure is
+`5.3 M queries × 3.70 s/query at n_corpus = 530,000`. Tracing where 5.3 M came from found it
+was never derived.
+
+**The origin.** The chunk-1 memory note in this file (§ *Memory pressure at archive scale*,
+2026-05) states that "a 10 % holdout of the 15-year main set at 900 s / 300 s stride is on
+the order of **5 × 10⁵** windows". The arithmetic gives `(15 × 365.25 × 86400 − 900) / 300 + 1
+= 1,577,878` windows, so the holdout is **157,788** — the note is **3.17× high**. That 5 × 10⁵
+became `n_corpus = 530,000`, which at a 10 % holdout implies 5.3 M total windows, which set
+the pass cost. §6.6 confirms the holdout rule ("10 % of windows sampled uniformly from the
+main set") and the D2 limitation confirms the span (tuning set 1998–99 inside 1998–2015).
+
+**Why the error compounds.** `score_query` is `O(n·m + n·k)`, so the per-query cost is linear
+in corpus size. An over-counted window index therefore inflates the pass cost *twice* — more
+queries, each of them more expensive.
+
+### Measured — Atlas 993503 (parallel, `cnode-33-43-45`) and 993510 (serial, `cnode-33-43-49`)
+
+Harness `scripts/hpc/bench/bench_phase4.py`; `~/gcpsig-env` (Python 3.11.15, numpy 2.4.6);
+BLAS pinned to one thread; synthetic `N(0,1)` corpus at `d = 1364`.
+
+| n | 993503 ms/query | ns/row | 993510 ms/query | ns/row |
+|---|---|---|---|---|
+| 10,000 | 36.9 | 3,686 | 129.4 | 12,936 |
+| 40,000 | 300.1 | 7,502 | 518.4 | 12,959 |
+| 80,000 | 656.7 | 8,209 | 1,008.2 | 12,602 |
+| **157,788** (corrected) | **1,247.9** | 7,909 | **1,844.2** | 11,688 |
+| 300,000 | 2,716.3 | 9,054 | — | — |
+| **530,000** (assumed) | **4,820.2** | 9,095 | — | — |
+
+**Pass cost: 5,449 → 547–808 core-hr** (`1,577,878 × 1.248–1.844 s`); three rungs
+**16,347 → 1,641–2,425**. The allocation was re-cut on the conservative end.
+
+### Three things the measurement caught that extrapolation would not
+
+**The old per-query figure was itself wrong, in the other direction.** At n = 530,000 the
+measured cost is **4.82 s/query**, not the 3.70 s the budget carried — 1.30× *low*. So the
+two errors partly cancel: the naive correction (scale 3.70 s down by 3.36×) predicted an
+11.3× saving; the measured saving is **6.7×**.
+
+**Per-row cost is not constant.** It climbs 3,686 → 9,095 ns/row and plateaus above ~300k —
+small corpora fit cache, large ones are memory-bandwidth-bound. Production n = 157,788 sits
+**at the knee**. A linear extrapolation from either end would have been wrong.
+
+**The two jobs disagree by 1.48× on identical code at identical n.** `cnode-33-43-49` is a
+serial-queue node shared with up to 40 jobs per user; `cnode-33-43-45` was a 12-core parallel
+allocation. For a bandwidth-bound kernel the queue *is* an experimental variable. Consequences
+recorded elsewhere: `scripts/hpc/bench/sweep_scale.pbs` (which defaults to `-q serial`) now
+carries the caveat, and the structure arm's 6.18 core-hr/config — same kernel shape, needs
+~40 GB, so measurable only on a parallel node — is flagged in the allocation audit as the one
+figure that may be optimistic for the same reason.
+
+### What this does not establish
+
+The corpus is synthetic `N(0,1)`, so its numerical rank is full (`k = 1364`). Real signature
+features are correlated and plausibly lower-rank, which would make `corpus_projection` smaller
+and scoring cheaper still — so these numbers are an upper bound on the production cost, in the
+safe direction, but they are not a measurement of the production object. That needs the
+archive.
