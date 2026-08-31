@@ -111,10 +111,47 @@ findings about the project's most carefully built guard.
 | F5 | `PermutationResult`'s dataclass contract is unpinned — `frozen=True` -> `False` and `eq=False` -> `True` both survive. The `eq=False` is deliberate and load-bearing (the dataclass holds a numpy array, so a generated `__eq__` raises "truth value of an array is ambiguous"), and nothing records that in a test. | `[M]` |
 | F6 | `unbiased_mmd_squared_from_grams` rejecting `n = 1` is untested: `n < 2` -> `n < 1` survives. Tests do exercise `n = 2` (the `<= 2` and `2 -> 3` mutants were killed), so only the `n = 1` side is open. With the mutant, the estimator returns `nan` from `0/0` instead of raising. | `[M]` |
 
-**Equivalent mutants, not findings.** `statistic.py:71,72` mutate `K_xx.shape[0]` to
-`shape[1]`/`shape[-1]`. `_off_diagonal_sum` has already raised unless the matrix is square, so
-these are provably output-identical and no test can kill them. Recorded so a future campaign
-does not re-adjudicate them.
+**~~Equivalent mutants, not findings.~~ RETRACTED — see §6.** `statistic.py:71,72` mutate
+`K_xx.shape[0]` / `K_yy.shape[0]` to `shape[1]`/`shape[-1]`. This document first called them
+provably output-identical on the ground that `_off_diagonal_sum` has already raised unless the
+matrix is square. It has **not**: it runs *after* both shapes are read. All four are real, all
+four are now killed by the two non-square-block tests.
+
+## 3b. Disposition — all six findings closed, 21 mutation survivors to 0
+
+| | before | after |
+|---|---|---|
+| mutants generated | 123 | 118 (5 removed with dead code) |
+| survivors, broad test set | **21** | **0** |
+
+Seventeen were killed by new tests; four were **removed, not killed** — they lived on a branch
+that no longer exists (below). The distinction matters: deleting code that mutants survive on
+improves the number without improving the tests, and only the 17 are evidence of new coverage.
+
+**F1** — `test_known_value` re-pinned at σ = 2, plus a parametrised closed-form sweep and a
+monotonicity check. **F2** — the guard wired into `run_phase5` *and* `run_timing_archive_test`,
+with every calibration and test caller marked; both mutation-checked two ways.
+
+**F3** — the two `_validate_sample` guards exercised through `median_heuristic_sigma`, chosen
+because it is the only entry point where the guard is the sole defence.
+
+**F4 turned out to be dead code, not a missing test.** `if n_z < 2: return 1.0` in
+`median_heuristic_sigma` is **unreachable** — `_validate_sample` requires a row of each of `X`
+and `Y`, so `n_z ≥ 2` always — and also **redundant**: at `n_z = 1` the `σ ≤ 0 or non-finite`
+test below already returns `1.0`, so removal is behaviour-preserving even if the validator were
+relaxed. Four mutants lived there permanently, because no test can reach code no caller can
+reach. Removed with the invariant documented, `Dependents checked:` across all 27 references
+first. The test aimed at it, `test_fallback_when_pool_is_singleton`, built a **two**-point
+pool — a name claiming a condition its body did not construct (§2.1). Renamed, and the fallback
+is now pinned `== 1.0` exactly: that mutant still exists, on the *reachable* fallback at line
+213, and is killed.
+
+**F5** — `frozen=True` pinned, and `eq=False` pinned together with its reason (the dataclass
+holds a numpy array, so a generated `__eq__` raises on ambiguity).
+
+**F6 was half of what this document first claimed.** Only the **`m < 2`** side was untested;
+the `n` side is covered by a fixture that happens to put the small sample first. Verified: with
+the new test removed, `n < 2 or m < 1` passes all 25 remaining tests.
 
 ## 4. Claims verified — these are not findings
 
@@ -131,6 +168,43 @@ Recorded because a review that reports only defects gives no evidence it looked 
   `(1 + #ge)/(B + 1)`. Matches Phipson & Smyth and §6.1. Fancy indexing copies, so the permuted
   views cannot alias the pooled array.
 * **`require_prereg_permutations`.** Well tested — see §2.
+* **Cancellation in `pairwise_squared_distances`.** It uses `‖a‖² + ‖b‖² − 2⟨a,b⟩`, which
+  `docs/optimization_ledger.md` names as having cost this project **twice**. Measured at the
+  production feature map (d = 1364, L = 5, ‖S‖ ≈ 9–13): distinct null windows sit at relative
+  separations of **0.14–0.60**, where the relative error in `d²` is ~1e-13. The formula is
+  clear in the regime it actually runs in. The measurement was capable of finding the opposite
+  — at 1e-8 relative separation the error is **4.5**, i.e. the answer is meaningless there — so
+  this is a negative result that could have come out positive (§2.7). The clip to `≥ 0` makes
+  self-distances exactly zero.
+* **`_resolve_rng`'s default keys on `(n, m)`, not on the data**, so two different datasets of
+  the same shape share a permutation stream. Documented, with an explicit warning that callers
+  wanting independent streams must pass explicit seeds — and **every** production caller does:
+  `phase5` (4 sites), `timing_archive` (5), `test_a` (2), each from a `_child_seeds` fan-out
+  that is itself deterministic under `seed=None`. Checked rather than assumed.
+* **Headline and robustness share a child seed** (`seeds[col]`, `seeds[3]` in `phase5`). This is
+  a paired comparison on identical permutations, not a collision, and it matches the docstring's
+  "independent child streams **per sub-test**".
+
+## 4b. What is NOT covered by this round
+
+Stated because a round that lists only what it did leaves the reader to guess at the rest.
+
+1. **The generic `/code-review max` pass never ran.** It is user-invoked and cannot be launched
+   from here. `docs/review_process.md` §2 is explicit that it owns a class no lens covers —
+   boundary and invariant defects, a guard reading a quantity computed at a different pipeline
+   stage — which was **3 of 15 findings (20%)** on the `paths/` round. This round's lens work
+   does not substitute for it. Two boundary-shaped questions were checked by hand (`_resolve_rng`
+   and the shared child seed, both above); that is not the same as a sweep.
+2. **`tests/mmd/test_prereg_permutations.py` was excluded from the review branch** — it imports
+   the whole Study-2 sweep engine. It is the B-floor *enforcement* test, and §2 shows it doing
+   real work. Its **location** is the open question: a test in `tests/mmd/` whose actual surface
+   is `study2/gdelt/sweep/`. Carry it into that round.
+3. **`scripts/mutation/run_slice.py` accepts a `--workdir` under `--repo`**, so `copytree`
+   recurses into itself and the campaign dies partway with a `RecursionError`. Cost one full
+   campaign here. A two-line guard; not fixed in this round.
+4. Two range assertions on the p-value (`test_permutation.py:66,227`) are **redundant, not
+   vacuous** — `(1 + #ge)/(B + 1)` with `0 ≤ #ge ≤ B` lands in exactly the asserted interval, and
+   a stronger test recomputes the formula. Recorded so they are not re-flagged.
 
 ## 5. Preconditions, computed before spending anything
 
@@ -155,6 +229,24 @@ Baseline to beat: 2 of 15 (13%) wrong findings on the `scripts/` generic pass.
   `test_prereg_permutations.py` was dropped because it drags the Study-2 sweep engine into the
   closure. That is the right call for the *diff*, but it means the branch alone cannot show the
   B floor is tested. Recorded in the branch commit message so no reviewer reports it as a gap.
+* **One adjudication in §3 was wrong.** This document called the `statistic.py:71,72`
+  `shape[0]` mutants *equivalent* — "the matrix is already proven square, so `shape[0]` and
+  `shape[1]` cannot differ" — and recorded them so a future campaign would not re-adjudicate
+  them. **False.** Squareness is proven by `_off_diagonal_sum`, which runs *after* both shapes
+  are read, so a non-square block reaches those lines and gives a wrong answer rather than
+  raising. The `K_xx` test written for a different finding killed its pair immediately, which
+  is what exposed the error; the `K_yy` half is now closed too. An "equivalent mutant" verdict
+  is a claim that no test *can* kill it, and this one was made from a glance at the code rather
+  than from an attempt.
+* **A measurement in this round was contaminated, and nearly became a false test docstring.**
+  The first attempt to isolate which half of `n < 2 or m < 2` was untested reported **both**.
+  That was a stale `.pyc`: Python invalidates bytecode on **mtime and size**, and the mutants
+  were the same byte length as the original, so the interpreter ran the unmutated module and
+  reported `survived`. Clearing `__pycache__` between runs showed only the `m` half was open.
+  Had it stood, the test written for the `n` half would have asserted something already true —
+  the exact defect class this round was auditing. Recorded as
+  `docs/testing_instructions.md` §6; `scripts/mutation/run_slice.py` is immune by construction
+  (fresh workdir per mutant), so the campaign numbers are unaffected.
 * **Process cost, not a finding:** two mutation runs were lost before this one — the first to a
   scratchpad wipe, the second to a workdir placed *inside* the repo, so `copytree` recursed into
   itself. The harness should refuse a workdir under `--repo`; noted, not fixed here.

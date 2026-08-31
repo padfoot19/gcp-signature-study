@@ -353,6 +353,26 @@ insertion-sorts and happens to fully order.
 
 ---
 
+### A hand-rolled mutation check can silently test the *original* code
+
+Python invalidates a `__pycache__/*.pyc` on **mtime and size**, not content. A
+mutation that preserves byte length — `n < 2` to `n < 1`, `<` to `<=`, a digit
+swap, which is most of them — written within the filesystem's mtime granularity
+can leave the stale bytecode in place, so the interpreter runs the *unmutated*
+module and the check reports `survived`.
+
+Measured 2026-08-27 while adjudicating an `mmd/` finding: an ad-hoc loop that
+wrote a mutant, ran pytest, and restored the file reported that **both** halves of
+`if n < 2 or m < 2:` were untested. Clearing `__pycache__` between runs showed only
+the `m` half was. The false half would have become a test asserting something
+already true.
+
+> **Rule.** Clear `__pycache__` between writes when you mutate a file in place and
+> re-run in the same working tree. `find src tests -name __pycache__ -type d -exec
+> rm -rf {} +`. Or use `scripts/mutation/run_slice.py`, which copies the repo to a
+> fresh workdir per mutant and is immune by construction — the campaign results are
+> not affected by this, only hand-rolled checks are.
+
 ## 7. Process
 
 **Run the whole suite before committing, not the files you touched.** Three

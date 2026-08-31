@@ -105,6 +105,49 @@ class TestLinearMmdSquared:
         with pytest.raises(ValueError, match="n ≥ 2 and m ≥ 2"):
             linear_mmd_squared(X, Y)
 
+    def test_rejects_a_small_second_sample_too(self) -> None:
+        """The ``m < 2`` half of the same guard, which the test above cannot reach.
+
+        Measured 2026-08-27, with `__pycache__` cleared between runs: with this test
+        removed, mutating the guard to ``n < 2 or m < 1`` passes all 25 remaining tests.
+        Only the ``n`` half was exercised, by a fixture that happens to put the small sample
+        first. With the ``m`` half dead, ``m = 1`` divides by ``m(m-1) = 0``.
+
+        The cache note is not incidental — the first run of this measurement reported both
+        halves untested, which was an artefact of a stale ``.pyc``; see
+        ``docs/testing_instructions.md`` §6.
+        """
+        with pytest.raises(ValueError, match="n ≥ 2 and m ≥ 2"):
+            linear_mmd_squared(np.zeros((5, 3)), np.zeros((1, 3)))
+
+    def test_a_non_square_gram_block_is_rejected(self) -> None:
+        """`_off_diagonal_sum`'s squareness guard, through its public caller (§2.5).
+
+        Three mutants made that guard unable to fire (``shape[0] != shape[0]``,
+        ``shape[1] != shape[1]``, ``shape[-1] != shape[1]``) and all three survived, because
+        every fixture built its Grams from `linear_gram(X, X)` and so was square by
+        construction. `unbiased_mmd_squared_from_grams` exists precisely so callers can
+        supply their own blocks — Test B's max-statistic permutation reuses a level Gram —
+        so a caller-supplied non-square block is the reachable case. With the guard dead,
+        ``np.trace`` happily sums the main diagonal of a rectangle and the estimator returns
+        a number rather than raising.
+        """
+        with pytest.raises(ValueError, match="must be square"):
+            unbiased_mmd_squared_from_grams(np.ones((3, 4)), np.ones((3, 3)), np.ones((3, 3)))
+
+    def test_a_non_square_second_gram_block_is_rejected_too(self) -> None:
+        """The ``K_yy`` side of the same guard — symmetric, and separately reachable.
+
+        The 2026-08-27 review first adjudicated the ``shape[0]`` reads on both blocks as
+        *equivalent mutants* — "the matrix is already proven square, so ``shape[0]`` and
+        ``shape[1]`` cannot differ" — and that was **wrong**. Squareness is proven by
+        `_off_diagonal_sum`, which runs *after* both shapes are read, so a non-square block
+        reaches those lines. The ``K_xx`` test above killed its pair immediately, which is
+        what showed the adjudication was wrong; this test closes the ``K_yy`` half.
+        """
+        with pytest.raises(ValueError, match="must be square"):
+            unbiased_mmd_squared_from_grams(np.ones((3, 3)), np.ones((3, 4)), np.ones((3, 3)))
+
     def test_rejects_dimension_mismatch(self) -> None:
         X = np.zeros((5, 3))
         Y = np.zeros((5, 4))

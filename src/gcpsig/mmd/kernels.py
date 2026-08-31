@@ -168,12 +168,23 @@ def median_heuristic_sigma(
     -------
     float
         ``σ = median{ ‖z_i − z_j‖ : i < j, z ∈ Z }``. Falls back to
-        ``1.0`` if the pooled sample has fewer than two distinct
-        points (the only case in which the natural median is
-        undefined or zero); this fallback is never triggered on
-        the GCP pipeline because signature feature vectors are
-        never identical across windows, but it keeps the function
-        total for unit-test and synthetic edge cases.
+        ``1.0`` when the pooled sample has fewer than two *distinct*
+        points, i.e. when every pairwise distance is zero and the
+        natural median would collapse the kernel; this fallback is
+        never triggered on the GCP pipeline because signature feature
+        vectors are never identical across windows, but it keeps the
+        function total for unit-test and synthetic edge cases.
+
+        There is exactly **one** route to that fallback, the
+        ``σ ≤ 0 or non-finite`` test below. A second guard,
+        ``if n_z < 2: return 1.0``, stood above it until 2026-08-27 and
+        was both unreachable and redundant: :func:`_validate_sample`
+        requires ``≥ 1`` row of *each* of ``X`` and ``Y``, so
+        ``n_z = n + m ≥ 2`` always; and were the validator ever relaxed,
+        ``n_z = 1`` yields an empty distance set, ``np.median([]) = nan``,
+        and the finiteness test returns ``1.0`` anyway. Three mutants
+        lived on that branch permanently, because no test can reach code
+        no caller can reach.
 
     Notes
     -----
@@ -193,9 +204,7 @@ def median_heuristic_sigma(
             f"X and Y must share feature dimension; got X.shape={Xa.shape}, Y.shape={Ya.shape}"
         )
     Z = np.vstack([Xa, Ya])
-    n_z = Z.shape[0]
-    if n_z < 2:
-        return 1.0
+    n_z = Z.shape[0]  # ≥ 2 by _validate_sample; see Returns for why no guard here
     sq = pairwise_squared_distances(Z, Z)
     iu, ju = np.triu_indices(n_z, k=1)
     dists = np.sqrt(sq[iu, ju])

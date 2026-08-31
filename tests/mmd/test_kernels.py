@@ -144,6 +144,47 @@ class TestRbfGram:
             rbf_gram(X, Y, sigma=-1.0)
 
 
+class TestSampleValidationAtTheCallSites:
+    """`_validate_sample`'s two size guards, exercised through the public functions.
+
+    ``docs/testing_instructions.md`` §2.5: test a guard through the path that calls it, not
+    through the validator. Five mutants lived on these two lines
+    (``arr.shape[0] < 1`` -> ``< 0`` / ``shape[1] < 1``, ``arr.shape[1] < 1`` -> ``< 0``)
+    and survived the whole mmd-consuming suite, because nothing passed an empty sample to
+    anything.
+
+    **`median_heuristic_sigma` is the entry point these tests use, and the choice is the
+    point.** It is the only one of the four where the guard is the *sole* defence: with the
+    ``n < 1`` guard dead, `linear_gram` and `rbf_gram` return an empty ``(0, m)`` Gram and
+    `linear_mmd_squared` still raises — from the **second** guard in
+    `unbiased_mmd_squared_from_grams`, which is also a ``ValueError``, so a
+    ``pytest.raises(ValueError)`` there passes with the first guard removed (§2.6).
+    `median_heuristic_sigma` has no such second line: measured 2026-08-27, with the guard
+    dead it returns **2.03** — a perfectly plausible σ computed from one sample alone. A
+    silent wrong number, not a crash, feeding a pre-registered kernel.
+    """
+
+    @pytest.mark.parametrize("fn", [linear_gram, median_heuristic_sigma])
+    def test_an_empty_sample_is_rejected(self, fn: object) -> None:
+        good = np.ones((3, 4))
+        empty = np.empty((0, 4))
+        with pytest.raises(ValueError, match="at least one sample"):
+            fn(empty, good)  # type: ignore[operator]
+        with pytest.raises(ValueError, match="at least one sample"):
+            fn(good, empty)  # type: ignore[operator]
+
+    def test_an_empty_sample_is_rejected_by_rbf_gram(self) -> None:
+        with pytest.raises(ValueError, match="at least one sample"):
+            rbf_gram(np.empty((0, 4)), np.ones((3, 4)), sigma=1.0)
+
+    @pytest.mark.parametrize("fn", [linear_gram, median_heuristic_sigma])
+    def test_a_sample_with_no_features_is_rejected(self, fn: object) -> None:
+        """The `d < 1` guard — a ``(n, 0)`` array is 2-D, so the ndim check lets it through."""
+        featureless = np.empty((3, 0))
+        with pytest.raises(ValueError, match="at least one feature"):
+            fn(featureless, featureless)  # type: ignore[operator]
+
+
 class TestMedianHeuristic:
     def test_known_sample(self) -> None:
         # Pooled sample: rows {0, 1, 4}; pairwise |Δ| = {1, 4, 3};
@@ -161,10 +202,37 @@ class TestMedianHeuristic:
         s2 = median_heuristic_sigma(Y, X)
         assert s1 == pytest.approx(s2)
 
-    def test_fallback_when_pool_is_singleton(self) -> None:
+    def test_fallback_is_exactly_one_when_every_pooled_point_is_identical(self) -> None:
+        """The reachable fallback, pinned to its exact value.
+
+        Renamed from ``test_fallback_when_pool_is_singleton`` on 2026-08-27: the pool here
+        has **two** points, not one, so the old name claimed a condition the body did not
+        construct (``docs/testing_instructions.md`` §2.1). `_validate_sample` requires a row
+        of each of X and Y, so a singleton pool cannot be built at all — the branch that
+        name referred to was unreachable and has been removed.
+
+        ``== 1.0`` and not ``approx``: the fallback is a literal the docstring promises, so
+        the assertion should fail if it drifts to 1.1. It did not, before this — the
+        ``1.0 -> 1.1`` mutant survived the whole mmd-consuming suite.
+        """
         X = np.array([[1.0, 2.0]])
         Y = np.array([[1.0, 2.0]])
-        # Pooled pairwise distances: just one zero — falls back to 1.0
-        # rather than collapsing the kernel.
-        sigma = median_heuristic_sigma(X, Y)
-        assert sigma == 1.0
+        # Pooled pairwise distances: a single zero, so the median is zero and the
+        # `sigma <= 0` route returns the fallback rather than collapsing the kernel.
+        assert median_heuristic_sigma(X, Y) == 1.0
+
+    def test_three_identical_points_also_take_the_fallback(self) -> None:
+        """Not a singleton-pool artefact: any all-identical pool has median distance 0."""
+        X = np.array([[4.0], [4.0]])
+        Y = np.array([[4.0], [4.0]])
+        assert median_heuristic_sigma(X, Y) == 1.0
+
+    def test_a_pool_of_two_distinct_points_uses_their_distance(self) -> None:
+        """The boundary the fallback must NOT swallow — n_z = 2 with a real distance.
+
+        Pins the smallest pool that has a genuine median against the fallback taking it:
+        `n_z < 2` widened to `<= 2` would return 1.0 here instead of 3.0. That widening
+        survived every test until now, because the only two-point fixture had *identical*
+        points and so returned 1.0 either way — a saturated fixture (§2.4).
+        """
+        assert median_heuristic_sigma(np.array([[0.0]]), np.array([[3.0]])) == pytest.approx(3.0)

@@ -18,6 +18,7 @@ need a K-S calibration to verify (those live in
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 
 import numpy as np
@@ -67,6 +68,40 @@ class TestPermutationResultDataclass:
     def test_b_prereg_constant(self) -> None:
         # Sanity: the locked permutation count exposed for callers.
         assert B_PREREG == 10_000
+
+    def test_the_result_is_frozen(self) -> None:
+        """``frozen=True`` is unpinned otherwise — the mutant to ``False`` survived.
+
+        A result bundle a caller can mutate after the fact is a p-value a caller can edit
+        after the fact, which is the shape of latitude this project's whole apparatus exists
+        to remove.
+        """
+        rng = np.random.default_rng(0)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=2, delta=0.0)
+        res = permutation_test(X, Y, linear_mmd_squared, B=50, seed=1)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            res.p_value = 0.001  # type: ignore[misc]
+
+    def test_equality_is_identity_because_the_result_holds_an_array(self) -> None:
+        """``eq=False`` is deliberate and load-bearing, and nothing recorded that.
+
+        The dataclass carries ``permutation_distribution``, a numpy array. A generated
+        ``__eq__`` would compare it elementwise and return an array, so ``a == b`` raises
+        "truth value of an array with more than one element is ambiguous" — turning any
+        incidental equality check, an ``in`` test or an ``assertEqual``, into a crash.
+        ``eq=False`` falls back to identity, which is well-defined.
+
+        The ``eq=False -> True`` mutant survived the whole mmd-consuming suite. This test
+        pins the *reason*: two runs with the same seed produce equal p-values and must still
+        compare unequal, because they are different objects.
+        """
+        rng = np.random.default_rng(1)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=2, delta=0.0)
+        a = permutation_test(X, Y, linear_mmd_squared, B=50, seed=3)
+        b = permutation_test(X, Y, linear_mmd_squared, B=50, seed=3)
+        assert a.p_value == b.p_value, "same seed must give the same p-value"
+        assert a != b, "equality must be identity, not field-wise"
+        assert a == a
 
 
 class TestPhipsonSmythTieRule:
