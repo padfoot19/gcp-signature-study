@@ -74,6 +74,31 @@ def unbiased_mmd_squared_from_grams(
         raise ValueError(f"unbiased MMD² requires n ≥ 2 and m ≥ 2; got n={n}, m={m}")
     if K_xy.shape != (n, m):
         raise ValueError(f"K_xy shape {K_xy.shape} does not match (n={n}, m={m})")
+    # NOTE (2026-08-27) — `term_xx + term_yy - term_xy` is a cancellation site, and it is a
+    # SECOND one, distinct from the `‖a‖²+‖b‖²−2⟨a,b⟩` inside `pairwise_squared_distances`
+    # that `docs/optimization_ledger.md` already names. On features carrying a common offset
+    # μ, all three terms are O(‖μ‖²) while the answer is O(‖μx−μy‖²), so the relative error
+    # grows as ‖μ‖²/MMD². Linear-kernel MMD²_u is translation-invariant in exact arithmetic,
+    # so subtracting the pooled mean before forming the Grams removes the term outright.
+    #
+    # Measured (d = 1364, n = m = 60, longdouble reference):
+    #
+    #   ‖μ_pooled‖   direct rel. err   pooled-centred rel. err
+    #        1e+02          2.211e-10                 5.902e-16
+    #        1e+04          1.640e-05                 2.985e-15
+    #        1e+06          2.619e-02                 2.995e-15
+    #
+    # Centring is genuinely more accurate, not merely different — its error stays at machine
+    # epsilon whatever the offset. It is NOT applied, and the reason is not that the effect is
+    # imaginary: at ‖μ‖ = 1e6 the permutation p-value does flip (0.59136 → 0.56811, B = 300).
+    # It is that the production regime is nowhere near there. Real §5.1 features measure
+    # ‖S‖ ≈ 9–13, so ‖μ_pooled‖ ≈ 10 — five orders below the flip, with p-values identical at
+    # every scale up to 1e5. Changing the estimator would perturb the last digits of every
+    # MMD² already recorded, for a benefit that is currently zero, and the numerics of a
+    # pre-registered estimator are a protocol decision rather than a cleanup.
+    #
+    # `TestNoCancellationAtProductionScale` guards the premise rather than the conclusion: it
+    # fails if the feature scale ever moves far enough for this to matter.
     sum_xx = _off_diagonal_sum(K_xx)
     sum_yy = _off_diagonal_sum(K_yy)
     sum_xy = float(K_xy.sum())

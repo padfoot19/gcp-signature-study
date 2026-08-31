@@ -168,14 +168,33 @@ def median_heuristic_sigma(
     -------
     float
         ``σ = median{ ‖z_i − z_j‖ : i < j, z ∈ Z }``. Falls back to
-        ``1.0`` when the pooled sample has fewer than two *distinct*
-        points, i.e. when every pairwise distance is zero and the
-        natural median would collapse the kernel; this fallback is
-        never triggered on the GCP pipeline because signature feature
-        vectors are never identical across windows, but it keeps the
-        function total for unit-test and synthetic edge cases.
+        ``1.0`` when that median is **zero or non-finite**.
 
-        There is exactly **one** route to that fallback, the
+        Read the trigger literally, because it is wider than it looks
+        and this docstring got it wrong once. It is *not* "every
+        pairwise distance is zero" — a **median** of zero needs only
+        **half** the pairs to coincide, so a pool of 12 duplicated rows
+        and 2 distinct ones (three distinct points in all) takes the
+        fallback. Measured 2026-08-27; the claim it replaces, written
+        into this docstring the same day, said the fallback fired only
+        when the sample had "fewer than two distinct points", which is
+        false. A NaN anywhere in the pool also lands here, since
+        ``np.median`` propagates it and the finiteness test catches it.
+
+        **What the fallback costs, stated rather than buried.** On the
+        production feature map ``‖x‖ ≈ 7–13``, so ``σ = 1.0`` drives
+        every off-diagonal RBF entry to ≈ 0; ``MMD²`` collapses toward
+        zero and the §6.1 RBF robustness arm — and the §6.7 Phase-5 RBF
+        **headline** — reports a null with no power and no error. The
+        route to it in real data is a degenerate window set, not an
+        exotic input. The value is left at ``1.0`` rather than changed
+        here: σ selection is pre-registered ("σ from median heuristic",
+        §6.1) and its degenerate branch is a protocol decision, not a
+        cleanup. ``gcpsig.study2.gdelt.sweep.rff`` already guards the
+        same hazard on its own side, splitting its sample rather than
+        passing it twice, "dragging the median down".
+
+        There is exactly one route to it in the code, the
         ``σ ≤ 0 or non-finite`` test below. A second guard,
         ``if n_z < 2: return 1.0``, stood above it until 2026-08-27 and
         was both unreachable and redundant: :func:`_validate_sample`

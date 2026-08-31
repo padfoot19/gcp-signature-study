@@ -13,12 +13,29 @@ Coverage:
   same Gaussian, the empirical p-values of the linear and RBF
   MMD permutation tests should be uniform on [0, 1] under
   K-S at α = 0.05.
-- **Rank symmetry** (``test_observed_rank_uniform``): a separate
-  view of the same property — the rank of the observed statistic
-  within the permutation distribution should be uniform across
-  null pairs. Equivalent to the p-value test in expectation but
-  expressed in rank units, as a defence against off-by-one
-  bugs in the p-value formula.
+- **Rank symmetry** (``TestRankSymmetry``): a second view of the
+  same property on an independent seed tree — the rank of the
+  observed statistic within the permutation distribution should be
+  uniform across null pairs.
+
+  **It is not a defence against off-by-one bugs in the p-value
+  formula, and this docstring claimed it was until 2026-08-27.**
+  Two defects sat behind that claim. The test recomputed
+  ``(1 + n_ge) / (B + 1)`` from the returned distribution and never
+  read ``res.p_value``, so no change to the reported field could
+  reach it; that half is fixed and it now reads the field. But the
+  claim is unachievable even so — an off-by-one shifts every
+  p-value by ``1/(B + 1)`` = 0.002 at ``B = 500``, and a K-S test
+  over 100 pairs cannot resolve a 0.002 shift. Seeing it this way
+  would need of order 460,000 pairs. Both mutants,
+  ``n_ge / (B + 1)`` and ``(1 + n_ge) / B``, still pass after the
+  field fix. Measured, not argued.
+
+  The off-by-one **is** covered — by
+  ``TestPermutationResultDataclass::test_fields_and_p_value_formula``,
+  which asserts the exact arithmetic on one run. That is the right
+  instrument for an exact-arithmetic claim; a distributional test is
+  the wrong shape for it at any practical sample size.
 
 Both tests are unit-test scale (``B = 1000`` rather than the
 production ``B = 10_000``) so they run in a few seconds while
@@ -109,6 +126,7 @@ class TestTypeIUniformity:
             f"({N_PAIRS} pairs, B={B_UNIT})"
         )
 
+    @pytest.mark.slow  # 46.6 s measured — 55% of tests/mmd on its own
     def test_rbf_kernel_uniform(self) -> None:
         p_vals = _null_p_values(
             statistic_func=rbf_mmd_squared,
@@ -147,10 +165,17 @@ class TestRankSymmetry:
             Y = rng.normal(size=(20, 3))
             harness_seed = int(sub[1].generate_state(1, dtype=np.uint32)[0])
             res = permutation_test(X, Y, linear_mmd_squared, B=B, seed=harness_seed)
-            # Rank percentile via right-tail count plus one for
-            # the observed itself.
-            n_ge = int(np.sum(res.permutation_distribution >= res.observed))
-            ranks[k] = (1 + n_ge) / (B + 1)
+            # Read the REPORTED p-value, not a local re-derivation of it.
+            #
+            # Until 2026-08-27 this line recomputed `(1 + n_ge) / (B + 1)` from
+            # `res.permutation_distribution` — its own copy of the formula under test — and
+            # never touched `res.p_value`. The module docstring sells this class as "a
+            # defence against off-by-one bugs in the p-value formula", and it could not
+            # detect one: mutating the harness to `n_ge / (B + 1)` or `(1 + n_ge) / B` left
+            # it green, because the mutated field was never read. The off-by-one is covered
+            # by `test_fields_and_p_value_formula`; this test's own stated purpose was not.
+            # `docs/testing_instructions.md` §2.1. Found by `/code-review xhigh`.
+            ranks[k] = res.p_value
 
         ks_stat, ks_p = stats.kstest(ranks, "uniform")
         assert ks_p > KS_ALPHA, (
@@ -158,12 +183,20 @@ class TestRankSymmetry:
         )
 
 
-@pytest.mark.slow
 class TestProductionBPermutation:
     """Smoke test the harness still calibrates correctly at production ``B``.
 
     Uses ``B = B_PREREG = 10_000`` on a small number of pairs
     (10 pairs × 10k permutations ≈ 100k statistic evaluations).
+
+    **Unmarked since 2026-08-27, having carried ``@pytest.mark.slow`` on a 2.9 s runtime.**
+    The mark was justified by predicted *work* — the 100k evaluations above — not by measured
+    time, and the linear statistic on 20x3 samples is cheap enough that the prediction did not
+    materialise. Meanwhile ``test_rbf_kernel_uniform`` (46.6 s) and
+    ``TestPowerMonotonicity[rbf]`` (17.0 s) ran unmarked, so ``-m "not slow"`` deselected the
+    2.9 s test and kept 64 s of expensive ones — the marker actively misinformed the
+    selection it exists to serve. The registered meaning is "tests that take more than a few
+    seconds", which is a claim about the clock; marks now follow ``--durations``.
     The K-S p-value ceiling is loose (we have only 10 pairs)
     but a gross miscalibration would still surface.
     """

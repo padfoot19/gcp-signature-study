@@ -117,16 +117,38 @@ provably output-identical on the ground that `_off_diagonal_sum` has already rai
 matrix is square. It has **not**: it runs *after* both shapes are read. All four are real, all
 four are now killed by the two non-square-block tests.
 
-## 3b. Disposition — all six findings closed, 21 mutation survivors to 0
+## 3b. Disposition — all six findings closed, and the mutation count re-measured
 
-| | before | after |
-|---|---|---|
-| mutants generated | 123 | 118 (5 removed with dead code) |
-| survivors, broad test set | **21** | **0** |
+| | at §1 | after §3 | after §7 |
+|---|---|---|---|
+| mutants generated | 123 | 118 (5 removed with dead code) | **125** (the §7 guards add branches) |
+| survivors, broad test set | **21** | **0** | **1**, provably equivalent |
 
-Seventeen were killed by new tests; four were **removed, not killed** — they lived on a branch
-that no longer exists (below). The distinction matters: deleting code that mutants survive on
-improves the number without improving the tests, and only the 17 are evidence of new coverage.
+Seventeen of the original 21 were killed by new tests; four were **removed, not killed** — they
+lived on a branch that no longer exists (below). The distinction matters: deleting code that
+mutants survive on improves the number without improving the tests, and only the 17 are evidence
+of new coverage.
+
+**The final campaign was re-run after §7's fixes, and that mattered.** The `0` in the middle
+column measured code that no longer exists — §7 added a finiteness guard and a `B` invariant,
+i.e. new branches, so the figure could not simply be restated. Re-running found **two
+survivors, both in code written that same day**:
+
+* the guard's `or` → `and`, which lived because every test to that point put a NaN in the
+  *input*, making the observed statistic and every permutation statistic non-finite together —
+  so the two operators agree. Killed by a statistic that is finite on the observed partition and
+  NaN on every permuted one, which is the shape an unstable statistic actually takes: the
+  observed value looks ordinary and only the null is poisoned.
+* `shape[0]` → `shape[-1]` in `__post_init__`, identical on the 1-D array nothing enforced. An
+  `ndim != 1` check now runs two lines above it, which makes the mutant **equivalent** — and
+  equivalent *by a guard immediately above the read*, not by an assumption about callers. That
+  distinction is load-bearing: the identical "they cannot differ" reasoning was applied to
+  `statistic.py`'s shape reads earlier the same day and was **wrong**, because the squareness
+  that made them equal was established *after* the reads. The argument is recorded at the site
+  so a future campaign checks it rather than re-adjudicating the mutant.
+
+**125 mutants, 124 killed, 1 equivalent.** Reporting it as "0 survivors" would have been the
+easier sentence and a false one.
 
 **F1** — `test_known_value` re-pinned at σ = 2, plus a parametrised closed-form sweep and a
 monotonicity check. **F2** — the guard wired into `run_phase5` *and* `run_timing_archive_test`,
@@ -152,6 +174,78 @@ holds a numpy array, so a generated `__eq__` raises on ambiguity).
 **F6 was half of what this document first claimed.** Only the **`m < 2`** side was untested;
 the `n` side is covered by a fixture that happens to put the small sample first. Verified: with
 the new test removed, `n < 2 or m < 1` passes all 25 remaining tests.
+
+
+## 7. The generic pass — `/code-review xhigh`, 2026-08-27
+
+Run after §1–§6 were already closed, so this is a clean read on what the mutation harness and
+the inline lenses left behind. **14 findings; 12 real, 2 duplicates.** Every one below was
+re-verified here by measurement before being acted on.
+
+### The four that changed a reported number
+
+| # | defect | measurement |
+|---|---|---|
+| 1 | **A non-finite statistic yields the FLOOR p-value.** `nan >= nan` is False for every draw, so `n_ge = 0` and `p = 1/(B+1)` — maximal significance from data carrying no information. | one NaN in an 8×4 sample: `observed=nan, p_value=0.001` at B = 999, exactly the floor |
+| 2 | **The σ = 1.0 fallback trigger is `median == 0`, not "every distance is zero".** It needs only *half* the pairs to coincide. | 12 duplicate rows + 2 distinct (3 distinct points) → σ = 1.0; a NaN → σ = 1.0 |
+| 3 | **`RNG_SEED` could be severed from the default seed path with the suite green.** | deleting it from `SeedSequence(entropy=[RNG_SEED, n, m])` passed all 81 tests |
+| 14 | **`TestRankSymmetry` never read `res.p_value`**, though the module docstring sold it as the defence against p-value off-by-ones. | both off-by-one mutants passed |
+
+Finding 2 matters beyond its wording: at the production feature map ‖x‖ ≈ 7–13, σ = 1.0 drives
+every off-diagonal RBF entry to ≈ 0, so the §6.1 robustness arm — and the §6.7 Phase-5 RBF
+**headline** — return a null with no power and no error raised. The value is left at 1.0 and
+disclosed: σ selection is pre-registered, and its degenerate branch is a protocol decision.
+
+**Finding 14 was worse than reported, and the obvious fix did not fix it.** Making the test read
+`res.p_value` left both mutants passing: an off-by-one shifts every p-value by `1/(B+1)` = 0.002
+at B = 500, and a K-S test over 100 pairs cannot resolve that — it would need ~460,000. The
+claim is *unachievable by that test's design*, so the field read was fixed **and** the claim
+retracted, pointing at `test_fields_and_p_value_formula`, which asserts the exact arithmetic.
+A distributional test is the wrong instrument for an exact-arithmetic claim at any practical n.
+
+### The recurring defect finally has a gate
+
+Finding 6 named the mechanism behind §1's F2: the B floor is enforced by convention at each
+call site, and that opt-in has been missed three times (2026-07-29 Study-2-only; 2026-08-05
+missed §6.7; 2026-08-27 missed §6.9.4). The reviewer proposed inverting the API so callers opt
+*out*. Rejected — the honest default for a statistic-agnostic engine driven by every
+calibration is not to enforce, and inverting it would push an `exploratory_reason` through
+hundreds of legitimate sub-floor sites. Built `tests/audit/test_permutation_floor_wiring.py`
+instead: every `src/` module running permutations is guarded, or exempt with a reason **citing
+a protocol section** — because reasoning from the directory name is the mistake that produced
+it. Verified by removing Phase 5's guard: the gate fails.
+
+### Measured, then declined
+
+* **#4, the second cancellation site.** `term_xx + term_yy - term_xy` is a distinct site from
+  the one the ledger catalogues. Pooled centring is exact in ℝ and genuinely more accurate —
+  measured against a longdouble reference, its error stays at machine epsilon (≈3e-15) while
+  the direct form degrades as ‖μ‖²: **2.2e-10 at ‖μ‖ = 1e2, 1.6e-5 at 1e4, 2.6e-2 at 1e6**,
+  where the p-value does flip (0.59136 → 0.56811). Not applied: production sits at ‖μ‖ ≈ 10,
+  five orders below, and changing a pre-registered estimator's numerics would perturb the last
+  digits of every recorded MMD² for zero current benefit. `TestNoCancellationAtProductionScale`
+  guards the *premise* — it fails if the feature scale moves — with a §2.7 power test.
+* **#11, `cdist`.** Offered as an accuracy fix; measured as neither. **4.9× slower**, and no
+  more accurate (1.47e-15 ours vs 3.52e-15). It does return exact-zero self-distances where our
+  clip leaves positive residue growing as ‖x‖² (1.99e-13 at ‖x‖ = 10 → 5.86e-3 at 2.1e6) — but
+  σ co-scales via the median heuristic, so the RBF exponent `residue/(2σ²)` cancels and the RBF
+  diagonal is exactly `1.000000000000` at every scale tested. Recorded in the ledger with the
+  condition to re-open it: a *fixed* bandwidth would lose that protection.
+
+### Two were duplicates, and the cause was this round's brief
+
+Findings 7 and 9 — hoisting σ and reusing the pooled Gram out of the permutation loop — were
+**already measured, priced and declined** in `docs/optimization_ledger.md` on 2026-08-24
+("22× per draw"). The reviewer independently measured 22.9×: the same optimization, re-derived
+from scratch. That section exists precisely so "the next reader finds a review recommending a
+41% speedup, no row explaining its absence, and reasonably assumes it was overlooked" — it did
+its job, and the reviewer was never pointed at it. **The review branch's brief named
+`pre_registration.md`, `commitment_registry.yaml` and this document, and omitted the ledger.**
+Fixed in the brief; the general rule is that a surface's brief must name every ledger that has
+already adjudicated something on it.
+
+Error rate: 2 of 14 ≈ **14%**, against the 13% baseline from the `paths/` round — and caused by
+the brief rather than by the reviewer.
 
 ## 4. Claims verified — these are not findings
 
@@ -189,12 +283,10 @@ Recorded because a review that reports only defects gives no evidence it looked 
 
 Stated because a round that lists only what it did leaves the reader to guess at the rest.
 
-1. **The generic `/code-review max` pass never ran.** It is user-invoked and cannot be launched
-   from here. `docs/review_process.md` §2 is explicit that it owns a class no lens covers —
-   boundary and invariant defects, a guard reading a quantity computed at a different pipeline
-   stage — which was **3 of 15 findings (20%)** on the `paths/` round. This round's lens work
-   does not substitute for it. Two boundary-shaped questions were checked by hand (`_resolve_rng`
-   and the shared child seed, both above); that is not the same as a sweep.
+1. ~~The generic pass never ran.~~ **It ran — `/code-review xhigh`, 2026-08-27 — and §7 below
+   records what it found.** The prediction in this section held: it reached a class the
+   mutation harness and the lenses did not, and four of its findings changed a reported
+   number.
 2. **`tests/mmd/test_prereg_permutations.py` was excluded from the review branch** — it imports
    the whole Study-2 sweep engine. It is the B-floor *enforcement* test, and §2 shows it doing
    real work. Its **location** is the open question: a test in `tests/mmd/` whose actual surface
@@ -247,6 +339,25 @@ Baseline to beat: 2 of 15 (13%) wrong findings on the `scripts/` generic pass.
   the exact defect class this round was auditing. Recorded as
   `docs/testing_instructions.md` §6; `scripts/mutation/run_slice.py` is immune by construction
   (fresh workdir per mutant), so the campaign numbers are unaffected.
+* **This round wrote a false docstring, and the generic pass caught it.** The F4 fix removed
+  an unreachable branch from `median_heuristic_sigma` and, in the same edit, rewrote the
+  Returns section to say the fallback fires "when every pairwise distance is zero". That is
+  **wrong** — the trigger is `median == 0`, which needs only half the pairs to coincide, and a
+  NaN reaches it too. So a round auditing this surface for claims that outrun the code
+  introduced one, into the very function it had just simplified, and it stood for the hours
+  between the two passes. Removing dead code and describing live code are different acts, and
+  the second got the care due to the first.
+* **This round reported a cancellation check as clear, having checked the wrong level.** §4
+  records `pairwise_squared_distances` as measured-safe at the production feature map, which it
+  is. The generic pass then found the *same* cancellation one level up, in
+  `unbiased_mmd_squared_from_grams`, at **~25× the error the ledger had catalogued**. The check
+  was scoped to the function the ledger already named rather than to the pattern, so it
+  confirmed a known-clear site and missed the unknown one beside it. A verification is only as
+  good as its enumeration, and this one enumerated from a document rather than from the code.
+* **Two of the generic pass's 14 findings were duplicates because of this round's brief**, which
+  named the pre-registration, the registry and this document but not `optimization_ledger.md` —
+  where both had already been measured, priced and declined on 2026-08-24. Cost: two findings of
+  a 14-finding budget, and a re-derivation of a 22× measurement. The brief now names the ledger.
 * **Process cost, not a finding:** two mutation runs were lost before this one — the first to a
   scratchpad wipe, the second to a workdir placed *inside* the repo, so `copytree` recursed into
   itself. The harness should refuse a workdir under `--repo`; noted, not fixed here.

@@ -8,7 +8,7 @@ and report the empirical p-value
 
 .. math::
 
-   \\widehat{p} = \\frac{1 + \\#\\{T^{(b)} \\geq T_{\\mathrm{obs}}\\}}{B + 1}.
+   \widehat{p} = \frac{1 + \#\{T^{(b)} \geq T_{\mathrm{obs}}\}}{B + 1}.
 
 The ``+1`` numerator and ``B + 1`` denominator follow Phipson &
 Smyth (2010) and yield a valid (super-uniform) p-value under any
@@ -44,6 +44,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Final
 
 import numpy as np
 import numpy.typing as npt
@@ -55,7 +56,14 @@ from gcpsig.mmd.kernels import _validate_sample
 #: (``docs/pre_registration.md`` Appendix A). Re-exported here so
 #: production callers can write ``permutation_test(..., B=B_PREREG)``
 #: without rediscovering the constant.
-B_PREREG: int = 10_000
+B_PREREG: Final[int] = 10_000
+#: ``Final`` since 2026-08-27. It was a plain ``int`` while every other locked constant in
+#: the project — ``RNG_SEED`` (config.py), ``LOCKED_DEPTHS`` and ``LOCKED_PHI_C_GRID``
+#: (paths/signature.py) — was ``Final``. That matters more here than elsewhere: the guard
+#: reads this by module-global lookup at call time, so `gcpsig.mmd.permutation.B_PREREG = 10`
+#: in a notebook or conftest disabled the floor at all 11 call sites at once, and
+#: `mypy --strict` said nothing. This is the one constant whose guard and value share a
+#: mutable namespace.
 
 
 class ProtocolViolationError(ValueError):
@@ -147,6 +155,41 @@ class PermutationResult:
     p_value: float
     B: int
 
+    def __post_init__(self) -> None:
+        """Enforce the ``B == len(permutation_distribution)`` invariant the docstring claims.
+
+        That field is documented as "recorded as a separate field so callers can
+        sanity-check the harness used the configured count" — a claim with nothing behind it
+        until 2026-08-27. Any path that truncates or partially fills ``perm_stats`` (an
+        exception-tolerant loop, a resumed run) would otherwise produce a bundle reporting
+        ``B = 10_000`` over a shorter distribution, with the p-value denominator taken from
+        the wrong count and the bundle still describing itself as correct.
+        """
+        # `ndim` is checked as well as length, and not for tidiness: without it,
+        # `shape[0]` and `shape[-1]` are interchangeable on the 1-D array this always holds,
+        # so a mutant swapping them survives — measured 2026-08-27. The dataclass is public
+        # and constructible directly, so a 2-D distribution is reachable by a caller even
+        # though `permutation_test` never builds one, and it would make the length check
+        # read the wrong axis.
+        if self.permutation_distribution.ndim != 1:
+            raise ValueError(
+                "permutation_distribution must be 1-D (B,); got shape "
+                f"{self.permutation_distribution.shape}"
+            )
+        # With the `ndim != 1` guard directly above, `shape[0]` and `shape[-1]` are
+        # provably the same index here — a one-element tuple has one element. The mutant
+        # swapping them is therefore EQUIVALENT, and equivalent by a check two lines up
+        # rather than by an assumption about callers. That distinction is the point: the
+        # same "they cannot differ" reasoning was applied to `statistic.py`'s shape reads
+        # earlier on 2026-08-27 and was WRONG there, because the squareness that made them
+        # equal was established *after* the reads, not before. Stated so the next campaign
+        # can check the argument instead of re-adjudicating the mutant.
+        drawn = int(self.permutation_distribution.shape[0])
+        if drawn != self.B:
+            raise ValueError(
+                f"PermutationResult.B={self.B} disagrees with len(permutation_distribution)={drawn}"
+            )
+
 
 def _resolve_rng(
     seed: int | None,
@@ -210,11 +253,31 @@ def permutation_test(
         Observed statistic, full permutation distribution, empirical
         right-tail p-value ``(1 + #ge) / (B + 1)``, and ``B``.
 
+    Notes
+    -----
+    **The p-value's resolution is bounded by the sample, not by ``B``.** There are only
+    ``C(n + m, n)`` distinct pooled partitions, so with ``n = m = 5`` the null has at most
+    252 distinct values however large ``B`` is, while the reported p-value is quoted as
+    ``(1 + #ge) / (B + 1)`` and reads as if it resolved ``1/(B + 1)``. At the pre-registered
+    ``B = 10,000`` that is a quoted precision of 1e-4 against an achievable ~1/252 — and
+    :func:`require_prereg_permutations` positively *forces* the large ``B``.
+
+    This is disclosed rather than guarded, because the production geometries are nowhere
+    near saturation: §9's event-set calibration runs ``n = 450`` against ``m = 4,500``, and
+    Phase 5 runs window counts in the tens to hundreds, so ``C(n + m, n)`` exceeds ``B`` by
+    hundreds of orders of magnitude. The regime that would matter is a small-sample
+    exploratory run, where the honest reading of a p-value is the coarser grid. Raised by
+    `/code-review xhigh` 2026-08-27; `tests/mmd/test_permutation.py` already records the
+    ``C(10,5) = 252`` arithmetic for its own fixture sizing.
+
     Raises
     ------
     ValueError
         If ``B < 1``, or ``X``/``Y`` have inconsistent feature
-        dimensions, or either sample is empty.
+        dimensions, or either sample is empty, or the test statistic
+        is non-finite on the observed partition or on any permutation
+        (see the guard below for why that case is refused rather than
+        reported).
     """
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
@@ -239,6 +302,29 @@ def permutation_test(
         Xp = Z[indices[:n]]
         Yp = Z[indices[n:]]
         perm_stats[b] = float(statistic_func(Xp, Yp))
+
+    if not np.isfinite(observed) or not np.isfinite(perm_stats).all():
+        # A non-finite statistic does not merely give a wrong p-value — it gives the
+        # SMALLEST ATTAINABLE one. `nan >= nan` is False for every permutation, so
+        # `n_ge = 0` and `p = 1/(B + 1)`: maximal significance, reported silently, from
+        # data that carries no information at all. Measured 2026-08-27: one NaN
+        # coordinate in an 8x4 sample returns `observed=nan, p_value=0.001` at B = 999,
+        # exactly the floor. Nothing upstream catches it — `_validate_sample` does not
+        # test finiteness, and `np.maximum`/`np.exp`/`np.median` all propagate NaN
+        # without a warning, so even `filterwarnings = "error"` does not fire.
+        #
+        # Raising here rather than in `_validate_sample` is deliberate: this is the layer
+        # that turns a statistic into a reported verdict, it costs one pass over an array
+        # already in cache, and it also catches a non-finite statistic produced from
+        # perfectly finite inputs (overflow in a high-depth signature norm), which an
+        # input check never would.
+        n_bad = int((~np.isfinite(perm_stats)).sum())
+        raise ValueError(
+            f"non-finite test statistic: observed={observed!r}, "
+            f"{n_bad} of {B} permutation statistics non-finite. A non-finite statistic "
+            f"yields p = 1/(B+1), the smallest attainable p-value, so this is refused "
+            f"rather than reported. Check the feature matrices for NaN/inf."
+        )
 
     n_ge = int(np.sum(perm_stats >= observed))
     p_value = (1.0 + n_ge) / (B + 1.0)

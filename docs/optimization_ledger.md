@@ -299,6 +299,29 @@ speedup, no row explaining its absence, and reasonably assumes it was overlooked
 | hoist the duplicate `z_score(window.trial_sums)` out of `_second_moment_offdiag` (Phase 5) | 17.1% of per-window cost | 2.4 s at 5,000 windows | **declined** |
 | replace `linear_mmd_squared`'s n×n Gram with the O(n·d) sum form | 34–150× per evaluation | ~25 core-hr across Test A's locked grid | **declined** |
 | hoist the pool-invariant σ and pooled Gram out of `permutation_test`'s draw loop (RBF) | 22× per draw | 6.11 → 0.275 core-hr per configuration | **declined** |
+| replace `pairwise_squared_distances`'s expansion with `scipy.spatial.distance.cdist` | "retires the cancellation site", accuracy | **negative** — 4.9× *slower* | **declined** |
+
+**The `cdist` row is the odd one out — it was offered as an accuracy fix, and measured as
+neither.** `/code-review xhigh` (2026-08-27) proposed replacing the hand-rolled
+`‖a‖²+‖b‖²−2⟨a,b⟩` with `scipy.spatial.distance.cdist(..., "sqeuclidean")`, which forms the
+difference directly and carries no cancellation term. Measured at d = 1364, n = 60:
+
+| | max rel. error vs a longdouble reference | 20 reps, 40×1364 |
+|---|---|---|
+| ours | 1.47e-15 (at ‖x‖ = 2.1e6), 1.27e-15 (at ‖x‖ = 10) | **0.005 s** |
+| `cdist` | 3.52e-15, 3.27e-15 | 0.026 s |
+
+So it is **4.9× slower and not more accurate** on this metric. The one thing it does change is
+the self-distance diagonal, which `cdist` returns as exactly `0.0` while ours leaves positive
+residue the `np.maximum(sq, 0.0)` clip cannot remove — the clip only kills *negative* residue.
+That residue is real and grows as ‖x‖²: 1.99e-13 at ‖x‖ = 10, rising to 5.86e-3 at ‖x‖ = 2.1e6.
+
+It reaches nothing, and the reason is worth writing down rather than rediscovering. σ comes
+from the **median heuristic**, so it co-scales with ‖x‖; the RBF exponent is
+`residue / (2σ²)`, and the two scalings cancel. Measured: the RBF diagonal is exactly
+`1.000000000000` at ‖x‖ = 10, 1e3, 1e6 and 2.1e6 alike. A kernel with a *fixed* bandwidth
+would not have that protection — which is the condition to re-open this row under, and the
+reason it is recorded rather than dismissed.
 
 **Together: about five cents** at $0.01/core-hr. That is the whole argument. CLAUDE.md is
 explicit that compute here is "bounded only by the compute access NUS provides", and this

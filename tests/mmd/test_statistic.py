@@ -186,6 +186,64 @@ class TestLinearMmdSquared:
         assert v_with_const == pytest.approx(v_plain, abs=1e-10)
 
 
+class TestNoCancellationAtProductionScale:
+    """Guard the *premise* of the cancellation disclosure, not its conclusion.
+
+    `unbiased_mmd_squared_from_grams` forms `term_xx + term_yy - term_xy`, which loses
+    precision when the features carry a common offset μ: all three terms are O(‖μ‖²) while
+    the answer is O(‖μx−μy‖²). The site is disclosed rather than changed, because the
+    production regime sits five orders of magnitude below where it matters — real §5.1
+    features measure ‖S‖ ≈ 9–13.
+
+    That disclosure rests entirely on the feature scale, which is not a law of nature: a
+    change to the normalisation, a dropped standardisation, or an un-centred Study-2 feature
+    map would move it. So the test asserts the *premise*. If it starts failing, the right
+    response is not to widen the tolerance — it is to apply pooled centring, which is exact
+    in ℝ and measured at ~3e-15 relative error regardless of offset.
+
+    Found by `/code-review xhigh` 2026-08-27, which correctly identified this as a second
+    cancellation site distinct from the one `docs/optimization_ledger.md` catalogues.
+    """
+
+    @staticmethod
+    def _pooled_centred(X: npt.NDArray[np.float64], Y: npt.NDArray[np.float64]) -> float:
+        """Same value in exact arithmetic — linear MMD²_u is translation-invariant."""
+        pooled = np.vstack([X, Y]).mean(axis=0)
+        return linear_mmd_squared(X - pooled, Y - pooled)
+
+    def test_agreement_at_the_real_feature_scale(self) -> None:
+        """At ‖μ‖ ≈ 10 the two forms must agree far better than any decision needs."""
+        rng = np.random.default_rng(21)
+        d, n = 200, 40
+        mu = np.full(d, 10.0 / np.sqrt(d))
+        X = rng.normal(size=(n, d)) * 0.05 + mu
+        Y = rng.normal(size=(n, d)) * 0.05 + mu
+        direct = linear_mmd_squared(X, Y)
+        centred = self._pooled_centred(X, Y)
+        rel = abs(direct - centred) / abs(centred)
+        assert rel < 1e-8, (
+            f"cancellation at production scale is {rel:.2e}, far above the ~1e-12 measured "
+            "on 2026-08-27 — the feature scale has moved and pooled centring is now owed"
+        )
+
+    def test_the_guard_has_power(self) -> None:
+        """It must be able to fail: at ‖μ‖ = 1e6 the two forms genuinely diverge.
+
+        `docs/testing_instructions.md` §2.7 — state what the run would look like if the
+        hypothesis were true. Without this, `rel < 1e-8` could be passing because the
+        quantity is trivially zero rather than because the regime is safe.
+        """
+        rng = np.random.default_rng(22)
+        d, n = 200, 40
+        mu = np.full(d, 1e6 / np.sqrt(d))
+        X = rng.normal(size=(n, d)) * 0.05 + mu
+        Y = rng.normal(size=(n, d)) * 0.05 + mu
+        rel = abs(linear_mmd_squared(X, Y) - self._pooled_centred(X, Y)) / abs(
+            self._pooled_centred(X, Y)
+        )
+        assert rel > 1e-8, f"the comparison cannot detect cancellation at all; got {rel:.2e}"
+
+
 class TestRbfMmdSquared:
     def test_matches_from_gram_matrix_path(self) -> None:
         rng = np.random.default_rng(20)

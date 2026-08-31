@@ -221,6 +221,36 @@ class TestMedianHeuristic:
         # `sigma <= 0` route returns the fallback rather than collapsing the kernel.
         assert median_heuristic_sigma(X, Y) == 1.0
 
+    def test_the_fallback_needs_only_half_the_pairs_to_coincide(self) -> None:
+        """The real trigger is ``median == 0``, not "every distance is zero".
+
+        This pins the correction to a claim this docstring itself made and got wrong on
+        2026-08-27: the fallback was documented as firing only when the pool had "fewer
+        than two distinct points". A **median** of zero needs only half the pairs to
+        coincide. Here the pool holds three distinct points — twelve copies of one and two
+        others — and still takes the fallback, which no reading of the old wording admits.
+
+        Found by `/code-review xhigh` 2026-08-27. It matters beyond the wording: at the
+        production feature map ``‖x‖ ≈ 7–13``, σ = 1.0 sends every off-diagonal RBF entry
+        to ≈ 0, so the §6.1 robustness arm and the §6.7 Phase-5 RBF headline return a null
+        with no power and no error raised.
+        """
+        duplicated = np.ones((12, 3))
+        distinct = np.array([[5.0, 5.0, 5.0], [9.0, 9.0, 9.0]])
+        pool_x = np.vstack([duplicated, distinct])
+        assert len(np.unique(np.vstack([pool_x, distinct[:1]]), axis=0)) == 3
+        assert median_heuristic_sigma(pool_x, distinct[:1]) == 1.0
+
+    def test_a_minority_of_coincident_pairs_does_not_take_the_fallback(self) -> None:
+        """The near-miss: below half, the median is a real distance and must be returned.
+
+        Without this, ``median == 0`` could be widened to ``mean == 0`` or to "any zero
+        distance" and the test above would not notice.
+        """
+        pool = np.array([[0.0], [0.0], [10.0], [20.0], [30.0]])
+        sigma = median_heuristic_sigma(pool, np.array([[40.0]]))
+        assert sigma > 0.0 and sigma != 1.0
+
     def test_three_identical_points_also_take_the_fallback(self) -> None:
         """Not a singleton-pool artefact: any all-identical pool has median distance 0."""
         X = np.array([[4.0], [4.0]])

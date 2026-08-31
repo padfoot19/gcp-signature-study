@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import warnings
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import (
     B_PREREG,
     PermutationResult,
@@ -102,6 +104,119 @@ class TestPermutationResultDataclass:
         assert a.p_value == b.p_value, "same seed must give the same p-value"
         assert a != b, "equality must be identity, not field-wise"
         assert a == a
+
+
+class TestNonFiniteStatisticIsRefused:
+    """A non-finite statistic must not be reported — it produces the FLOOR p-value.
+
+    Found by `/code-review xhigh` 2026-08-27, verified before adoption. This is the worst
+    failure shape available to a permutation test: it is not noise, and it is not a wrong
+    answer in a random direction. ``nan >= nan`` is False for every draw, so ``n_ge = 0``
+    and ``p = 1/(B + 1)`` — the *smallest attainable* p-value, i.e. maximal significance,
+    from data carrying no information. Measured before the fix: one NaN in an 8x4 sample
+    returned ``observed=nan, p_value=0.001`` at B = 999, exactly the floor.
+
+    Nothing upstream caught it. `_validate_sample` does not test finiteness, and
+    ``np.maximum``/``np.exp``/``np.median`` propagate NaN silently, so pytest's
+    ``filterwarnings = "error"`` never fired either.
+    """
+
+    def test_a_nan_in_the_input_is_refused_not_reported(self) -> None:
+        rng = np.random.default_rng(0)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=4, delta=0.0)
+        X[0, 0] = np.nan
+        with pytest.raises(ValueError, match="non-finite test statistic"):
+            permutation_test(X, Y, linear_mmd_squared, B=99, seed=1)
+
+    def test_an_inf_in_the_input_is_refused(self) -> None:
+        """``inf`` reaches the guard too — but only once numpy's warning is allowed through.
+
+        The two non-finite routes are not alike, and the difference is the reason this guard
+        exists. An ``inf`` makes numpy emit ``RuntimeWarning: invalid value encountered in
+        reduce``, which this suite's ``filterwarnings = "error"`` turns into a failure before
+        the guard is reached. A **NaN** emits nothing at all — ``np.maximum``, ``np.exp`` and
+        ``np.median`` all propagate it in silence — so in production, where warnings are not
+        errors, the NaN path is the one that reaches a reported p-value unannounced.
+
+        Warnings are suppressed here deliberately, to exercise the production path rather
+        than the test-harness one.
+        """
+        rng = np.random.default_rng(1)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=4, delta=0.0)
+        Y[3, 2] = np.inf
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with pytest.raises(ValueError, match="non-finite test statistic"):
+                permutation_test(X, Y, linear_mmd_squared, B=99, seed=1)
+
+    def test_the_nan_route_emits_no_warning_at_all(self) -> None:
+        """Why an input check or a warning filter is not a substitute for the guard.
+
+        If NaN warned, ``filterwarnings = "error"`` would already have caught this class and
+        the floor-p-value bug could not have survived. It does not warn, which is exactly
+        why it did.
+        """
+        rng = np.random.default_rng(4)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=4, delta=0.0)
+        X[0, 0] = np.nan
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            value = linear_mmd_squared(X, Y)
+        assert np.isnan(value)
+        assert caught == [], f"NaN unexpectedly warned: {[str(w.message) for w in caught]}"
+
+    def test_a_non_finite_statistic_from_finite_inputs_is_also_refused(self) -> None:
+        """The case an input check would miss, which is why the guard sits at this layer.
+
+        The statistic is caller-supplied and arbitrary; it can go non-finite on inputs that
+        are perfectly well-formed. Validating X and Y would not see this.
+        """
+        rng = np.random.default_rng(2)
+        X, Y = _gaussian_pair(rng, n=6, m=6, d=3, delta=0.0)
+        with pytest.raises(ValueError, match="non-finite test statistic"):
+            permutation_test(X, Y, lambda a, b: float("nan"), B=99, seed=1)
+
+    def test_a_statistic_finite_on_the_observed_but_not_on_a_permutation_is_refused(
+        self,
+    ) -> None:
+        """The ``or`` in the guard, which every other test here leaves untested.
+
+        All the cases above put a NaN in the *input*, which makes the observed statistic and
+        every permutation statistic non-finite together — so ``A or B`` and ``A and B`` agree
+        and a mutant swapping them survives. Measured 2026-08-27: it did.
+
+        This separates them. The statistic is finite on the original partition and NaN on
+        every permuted one, which is the shape a genuinely unstable statistic takes: the
+        observed value looks perfectly ordinary and the null is quietly poisoned.
+        """
+        rng = np.random.default_rng(6)
+        X, Y = _gaussian_pair(rng, n=6, m=6, d=3, delta=0.0)
+        original = (X.tobytes(), Y.tobytes())
+
+        def unstable(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
+            if (a.tobytes(), b.tobytes()) == original:
+                return 1.0
+            return float("nan")
+
+        with pytest.raises(ValueError, match="non-finite test statistic"):
+            permutation_test(X, Y, unstable, B=99, seed=1)
+
+    def test_the_result_rejects_a_non_one_dimensional_distribution(self) -> None:
+        """Pins the `ndim` half of the invariant — `shape[0]` vs `shape[-1]` otherwise tie."""
+        with pytest.raises(ValueError, match="must be 1-D"):
+            PermutationResult(
+                observed=0.0,
+                permutation_distribution=np.zeros((4, 4)),
+                p_value=0.5,
+                B=4,
+            )
+
+    def test_finite_statistics_still_pass(self) -> None:
+        """The near-miss: the guard must not reject an ordinary run."""
+        rng = np.random.default_rng(3)
+        X, Y = _gaussian_pair(rng, n=8, m=8, d=4, delta=0.0)
+        res = permutation_test(X, Y, linear_mmd_squared, B=99, seed=1)
+        assert np.isfinite(res.observed)
 
 
 class TestPhipsonSmythTieRule:
@@ -189,19 +304,52 @@ class TestReproducibility:
         assert not np.array_equal(r1.permutation_distribution, r2.permutation_distribution)
 
     def test_default_seed_stable_for_matched_shapes(self) -> None:
+        """``seed=None`` must be reproducible: same input, same stream, twice.
+
+        This asserted only ``.shape == (200,)`` on two runs until 2026-08-27 — two
+        assertions no seeding policy can fail, on a test named for the seeding policy. Its
+        own comment called it "a weak but non-trivial check"; it was weak and it was
+        trivial. Found by `/code-review xhigh` (`docs/testing_instructions.md` §2.1).
+        """
         rng = np.random.default_rng(4)
-        X1, Y1 = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
-        X2, Y2 = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
-        r1 = permutation_test(X1, Y1, linear_mmd_squared, B=200)
-        r2 = permutation_test(X2, Y2, linear_mmd_squared, B=200)
-        # Different input data → different observed/p, but the
-        # *permutation index stream* (and therefore the relative
-        # ranks) is keyed on the shapes alone via the
-        # SeedSequence(entropy=[RNG_SEED, n, m]) policy. A weak
-        # but non-trivial check: both runs should populate the
-        # full distribution without exception.
-        assert r1.permutation_distribution.shape == (200,)
-        assert r2.permutation_distribution.shape == (200,)
+        X, Y = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
+        a = permutation_test(X, Y, linear_mmd_squared, B=200)
+        b = permutation_test(X, Y, linear_mmd_squared, B=200)
+        assert np.array_equal(a.permutation_distribution, b.permutation_distribution)
+        assert a.p_value == b.p_value
+
+    def test_the_default_stream_actually_derives_from_rng_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """CLAUDE.md's single-source-of-truth claim, held to account.
+
+        "One reproducibility seed. ``gcpsig.config.RNG_SEED`` is the single source of truth.
+        All randomness — permutation tests, train/test splits, window sampling, anomaly-scan
+        bootstrap — flows through it."
+
+        Nothing on this surface tested that. Measured 2026-08-27: replacing
+        ``SeedSequence(entropy=[RNG_SEED, n, m])`` with ``entropy=[n, m]`` — severing the
+        project's declared seed from the default path entirely — passed all 81 tests in
+        ``tests/mmd``. This test perturbs ``RNG_SEED`` itself and requires the stream to
+        move, which is the only way to show the constant is load-bearing rather than
+        merely mentioned.
+        """
+        rng = np.random.default_rng(5)
+        X, Y = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
+        baseline = permutation_test(X, Y, linear_mmd_squared, B=200)
+
+        with monkeypatch.context() as patched:
+            patched.setattr("gcpsig.mmd.permutation.RNG_SEED", RNG_SEED + 1)
+            perturbed = permutation_test(X, Y, linear_mmd_squared, B=200)
+
+        assert not np.array_equal(
+            baseline.permutation_distribution, perturbed.permutation_distribution
+        ), "changing RNG_SEED left the default permutation stream identical — it is not wired in"
+
+        restored = permutation_test(X, Y, linear_mmd_squared, B=200)
+        assert np.array_equal(
+            baseline.permutation_distribution, restored.permutation_distribution
+        ), "the perturbation leaked past the test"
 
 
 class TestEdgeCases:
@@ -239,6 +387,7 @@ class TestEdgeCases:
             permutation_test(X, Y, linear_mmd_squared, B=10, seed=0)
 
 
+@pytest.mark.slow  # rbf arm 17.0 s measured
 class TestPowerMonotonicity:
     @pytest.mark.parametrize("kernel_name", ["linear", "rbf"])
     def test_rejection_rate_nondecreasing(self, kernel_name: str) -> None:
