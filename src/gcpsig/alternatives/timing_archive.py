@@ -69,6 +69,7 @@ from gcpsig.mmd import (
     linear_mmd_squared,
     permutation_test,
     rbf_mmd_squared,
+    require_prereg_permutations,
 )
 
 #: Verdict identifier for the §6.9.4 battery test.
@@ -275,6 +276,7 @@ def run_timing_archive_test(
     alpha: float = DEFAULT_ALPHA,
     B: int = B_PREREG,  # noqa: N803 — pre-reg symbol
     seed: int | None = None,
+    exploratory_reason: str | None = None,
 ) -> TimingArchiveResult:
     """Run the §6.9.4 timing/archive-integrity test.
 
@@ -291,7 +293,26 @@ def run_timing_archive_test(
     seed
         Base seed; ``None`` derives from :data:`gcpsig.config.RNG_SEED`. Child
         streams are spawned per sub-test for deterministic p-values.
+    exploratory_reason
+        Non-``None`` marks the call as deliberately below the pre-registered floor.
+        Pass a reason, never a placeholder.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If ``B`` is below the floor and no ``exploratory_reason`` was given. §6.9.4 is
+        one of the **five primary** battery tests (§6.9 "Battery composition"), reported
+        "with equal prominence to the §6.1–§6.7 headline tests", and is the sole trigger
+        for Outcome 10 — so it is a reportable verdict layer in the sense
+        :func:`~gcpsig.mmd.permutation.require_prereg_permutations` means. The default
+        ``B = B_PREREG`` was already correct; what was missing until 2026-08-27 was
+        anything stopping a caller from lowering it.
     """
+    require_prereg_permutations(
+        B,
+        context="§6.9.4 timing/archive-integrity verdict (primary battery test)",
+        exploratory_reason=exploratory_reason,
+    )
     if len(event_windows) < 2 or len(baseline_windows) < 2:
         raise ValueError("need ≥2 event and ≥2 baseline windows for the unbiased MMD²")
     if not 0.0 < alpha < 1.0:

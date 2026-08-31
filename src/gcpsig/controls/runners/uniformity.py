@@ -558,6 +558,8 @@ def _run_phase5_null_simulations(
             depth=depth,
             B=B,
             seed=phase5_seed,
+            exploratory_reason="§6.8.1/§6.8.2 uniformity control — a null p-value stream feeding a "
+            "K-S test, not a reported Phase-5 verdict",
         )
         joint_p[sim_index] = float(result.joint_headline.p_value)
         d2_p[sim_index] = float(result.second_moment.result.p_value)

@@ -1549,6 +1549,8 @@ def _run_phase5_cell(
             depth=depth,
             B=B,
             seed=phase5_seed,
+            exploratory_reason="§9/§6.8 power-sweep calibration replicate — a rejection-rate cell, "
+            "not a reported Phase-5 verdict",
         )
         p_values = result.primary_p_values
         for key in counts:
@@ -1605,7 +1607,14 @@ def _run_phase5_effects(
             seed_seq=baseline_seq,
         )
         phase5_seed = int(phase5_seq.generate_state(1, dtype=np.uint32)[0])
-        result = run_phase5(event_windows, baseline_windows, B=B, seed=phase5_seed)
+        result = run_phase5(
+            event_windows,
+            baseline_windows,
+            B=B,
+            seed=phase5_seed,
+            exploratory_reason="§9/§6.8 power-sweep calibration replicate — a rejection-rate cell, "
+            "not a reported Phase-5 verdict",
+        )
         summaries = {
             "offdiagonal_mean": result.offdiagonal_mean,
             "spectral_radius": result.spectral_radius,

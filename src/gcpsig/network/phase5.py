@@ -67,6 +67,7 @@ from gcpsig.mmd import (
     linear_mmd_squared,
     permutation_test,
     rbf_mmd_squared,
+    require_prereg_permutations,
 )
 from gcpsig.network.matrix import PHASE5_DEPTH
 from gcpsig.network.statistics import (
@@ -247,6 +248,7 @@ def run_phase5(
     depth: int = PHASE5_DEPTH,
     B: int,
     seed: int | None = None,
+    exploratory_reason: str | None = None,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -268,6 +270,11 @@ def run_phase5(
         Base seed. ``None`` derives from :data:`gcpsig.config.RNG_SEED`.
         Independent child streams are spawned per sub-test so the reported
         p-values are deterministic.
+    exploratory_reason
+        Non-``None`` marks the call as deliberately below the pre-registered
+        ``B_PREREG`` floor — calibration runs and unit tests. Pass a reason,
+        never a placeholder; see
+        :func:`gcpsig.mmd.permutation.require_prereg_permutations`.
 
     Returns
     -------
@@ -281,7 +288,18 @@ def run_phase5(
         If either side has fewer than two windows, ``B < 1``, or any window has
         fewer than two active eggs (propagated from
         :func:`gcpsig.network.statistics.correlation_matrix`).
+    ProtocolViolationError
+        If ``B`` is below the pre-registered floor and no ``exploratory_reason``
+        was given. §6.7 specifies "the same MMD framework (B = 10,000
+        permutations)"; until 2026-08-27 that was documented here and enforced
+        nowhere, so a production Phase-5 run at ``B = 200`` would have been
+        accepted while flooring its achievable p-value at ``1/201``.
     """
+    require_prereg_permutations(
+        B,
+        context="Phase 5 — cross-egg network-correlation verdict (§6.7)",
+        exploratory_reason=exploratory_reason,
+    )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
     n_event = len(event_windows)

@@ -26,6 +26,7 @@ from gcpsig.alternatives.timing_archive import (
     write_timing_archive_verdict,
 )
 from gcpsig.config import RNG_SEED
+from gcpsig.mmd.permutation import ProtocolViolationError
 
 
 def _flagged_window(
@@ -68,6 +69,14 @@ def _null_windows(
 # ---------------------------------------------------------------------------
 # Adapter input + feature extraction
 # ---------------------------------------------------------------------------
+
+
+#: Every call below runs under the pre-registered floor. §6.9.4 is one of the five
+#: PRIMARY battery tests (§6.9 "Battery composition"), reported with equal prominence to
+#: the §6.1–§6.7 headline tests and the sole trigger for Outcome 10, so `run_timing_archive_test`
+#: enforces `B_PREREG` from 2026-08-27. Unit tests are the legitimate sub-floor case the
+#: reason string exists to make visible.
+_SUB_FLOOR = "unit test — structure, seeding and decision routing, not a reported verdict"
 
 
 class TestArtefactWindow:
@@ -149,7 +158,7 @@ class TestRunTimingArchive:
         # the joint MMD does not reject (Type-I).
         ev = _null_windows(16, seed0=100)
         bl = _null_windows(20, seed0=500)
-        result = run_timing_archive_test(ev, bl, B=500, seed=42)
+        result = run_timing_archive_test(ev, bl, B=500, seed=42, exploratory_reason=_SUB_FLOOR)
         assert isinstance(result, TimingArchiveResult)
         assert result.control_id == CONTROL_ID
         assert result.rejected is False
@@ -166,7 +175,9 @@ class TestRunTimingArchive:
         ev_injected = inject_event_correlated_missingness(
             ev, extra_missing_rate=0.15, extra_out_of_bound_rate=0.02, seed=7
         )
-        result = run_timing_archive_test(ev_injected, bl, B=500, seed=42)
+        result = run_timing_archive_test(
+            ev_injected, bl, B=500, seed=42, exploratory_reason=_SUB_FLOOR
+        )
         assert result.rejected is True
         assert result.joint_linear_p < 0.05
         # All three coordinates are lifted by the injection; the event means
@@ -181,7 +192,7 @@ class TestRunTimingArchive:
     def test_per_metric_breakdown_present(self) -> None:
         ev = _null_windows(12, seed0=1)
         bl = _null_windows(12, seed0=900)
-        result = run_timing_archive_test(ev, bl, B=300, seed=3)
+        result = run_timing_archive_test(ev, bl, B=300, seed=3, exploratory_reason=_SUB_FLOOR)
         assert len(result.per_metric_p) == 3
         assert all(0.0 < p <= 1.0 for p in result.per_metric_p)
         assert set(result.criterion["per_metric"]) == set(METRIC_NAMES)
@@ -189,8 +200,8 @@ class TestRunTimingArchive:
     def test_determinism_under_seed(self) -> None:
         ev = _null_windows(10, seed0=1)
         bl = _null_windows(10, seed0=900)
-        a = run_timing_archive_test(ev, bl, B=400, seed=11)
-        b = run_timing_archive_test(ev, bl, B=400, seed=11)
+        a = run_timing_archive_test(ev, bl, B=400, seed=11, exploratory_reason=_SUB_FLOOR)
+        b = run_timing_archive_test(ev, bl, B=400, seed=11, exploratory_reason=_SUB_FLOOR)
         assert a.joint_linear_p == b.joint_linear_p
         assert a.joint_rbf_p == b.joint_rbf_p
         assert a.per_metric_p == b.per_metric_p
@@ -199,7 +210,7 @@ class TestRunTimingArchive:
         ev = _null_windows(1, seed0=1)
         bl = _null_windows(5, seed0=900)
         with pytest.raises(ValueError, match="≥2 event and ≥2 baseline"):
-            run_timing_archive_test(ev, bl, B=100)
+            run_timing_archive_test(ev, bl, B=100, exploratory_reason=_SUB_FLOOR)
 
     def test_one_baseline_window_rejected(self) -> None:
         # The mirror of the case above. Only the *event* side of the `or` was ever
@@ -207,7 +218,26 @@ class TestRunTimingArchive:
         # (`< 2` → `< 1`) without a failure — and m = 1 makes the unbiased MMD²'s
         # 1/(m(m-1)) term a division by zero.
         with pytest.raises(ValueError, match="≥2 event and ≥2 baseline"):
-            run_timing_archive_test(_null_windows(5, seed0=1), _null_windows(1, seed0=900), B=100)
+            run_timing_archive_test(
+                _null_windows(5, seed0=1),
+                _null_windows(1, seed0=900),
+                B=100,
+                exploratory_reason=_SUB_FLOOR,
+            )
+
+    def test_sub_floor_b_is_rejected_without_a_reason(self) -> None:
+        """§6.9.4 is a PRIMARY battery test, so the B floor applies to it.
+
+        Found by the 2026-08-27 `mmd/` review (F2, second instance). The default was already
+        `B = B_PREREG`; what was missing was anything stopping a caller from lowering it.
+        §6.9 "Battery composition" names §6.9.1–§6.9.4 and §6.9.9 as the five primary tests,
+        "reported with equal prominence to the §6.1–§6.7 headline tests", and §6.9.4 is the
+        sole trigger for Outcome 10 — so a floored p-value here reaches a reported outcome.
+        """
+        with pytest.raises(ProtocolViolationError):
+            run_timing_archive_test(
+                _null_windows(4, seed0=1), _null_windows(4, seed0=900), B=200, seed=1
+            )
 
     def test_two_windows_per_side_is_the_smallest_legal_run(self) -> None:
         # The docstring's stated minimum ("≥ 2 on each side — the unbiased MMD²
@@ -215,7 +245,11 @@ class TestRunTimingArchive:
         # cannot tell `< 2` from `<= 2` or from `< 3`: the guard could have been
         # tightened to reject its own documented minimum and nothing would fail.
         result = run_timing_archive_test(
-            _null_windows(2, seed0=100), _null_windows(2, seed0=500), B=50, seed=5
+            _null_windows(2, seed0=100),
+            _null_windows(2, seed0=500),
+            B=50,
+            seed=5,
+            exploratory_reason=_SUB_FLOOR,
         )
         assert result.n_event_windows == 2
         assert result.n_baseline_windows == 2
@@ -228,17 +262,17 @@ class TestRunTimingArchive:
         ev, bl = _null_windows(4, seed0=1), _null_windows(4, seed0=900)
         for bad in (1.0, 0.0):
             with pytest.raises(ValueError, match="alpha must lie in"):
-                run_timing_archive_test(ev, bl, alpha=bad, B=50)
+                run_timing_archive_test(ev, bl, alpha=bad, B=50, exploratory_reason=_SUB_FLOOR)
 
     def test_permutation_count_floor(self) -> None:
         # B = 1 is the documented floor and must run; B = 0 must not. (Unit-test
         # scale only — CLAUDE.md's B ≥ 10,000 prohibition governs pre-registered
         # runs, and the default here is the locked B_PREREG.)
         ev, bl = _null_windows(4, seed0=1), _null_windows(4, seed0=900)
-        result = run_timing_archive_test(ev, bl, B=1, seed=5)
+        result = run_timing_archive_test(ev, bl, B=1, seed=5, exploratory_reason=_SUB_FLOOR)
         assert result.B == 1
         with pytest.raises(ValueError, match="B must be ≥ 1"):
-            run_timing_archive_test(ev, bl, B=0)
+            run_timing_archive_test(ev, bl, B=0, exploratory_reason=_SUB_FLOOR)
 
     def test_rejection_is_strict_at_alpha(self) -> None:
         # §6.9.4's rule is "reject iff p < alpha", strictly. Permutation p-values
@@ -247,15 +281,19 @@ class TestRunTimingArchive:
         # the p-value off a run, then re-run with α set to exactly that value: the
         # strict rule must *not* reject.
         ev, bl = _null_windows(6, seed0=100), _null_windows(6, seed0=500)
-        observed = run_timing_archive_test(ev, bl, B=200, seed=1)
+        observed = run_timing_archive_test(ev, bl, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
         p = observed.joint_linear_p
         assert p == pytest.approx((1 + round(p * 201 - 1)) / 201)  # on the lattice
-        at_p = run_timing_archive_test(ev, bl, B=200, seed=1, alpha=p)
+        at_p = run_timing_archive_test(
+            ev, bl, B=200, seed=1, alpha=p, exploratory_reason=_SUB_FLOOR
+        )
         assert at_p.joint_linear_p == p
         assert at_p.rejected is False
         assert at_p.verdict.startswith("not supported")
         # …and a hair above it does reject, so the test is not passing vacuously.
-        just_above = run_timing_archive_test(ev, bl, B=200, seed=1, alpha=p + 1e-9)
+        just_above = run_timing_archive_test(
+            ev, bl, B=200, seed=1, alpha=p + 1e-9, exploratory_reason=_SUB_FLOOR
+        )
         assert just_above.rejected is True
 
 
@@ -345,7 +383,7 @@ class TestOutOfBoundDiagnostic:
         # No out-of-bound flags anywhere -> rate ratio degenerate, CI None.
         ev = _null_windows(4, seed0=1, p_oob=0.0)
         bl = _null_windows(4, seed0=900, p_oob=0.0)
-        result = run_timing_archive_test(ev, bl, B=200, seed=1)
+        result = run_timing_archive_test(ev, bl, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
         diag = result.out_of_bound_diagnostic
         assert diag["event_out_of_bound_count"] == 0
         assert diag["baseline_out_of_bound_count"] == 0
@@ -489,8 +527,8 @@ class TestChildSeeds:
         # seed, which is what makes `test_determinism_under_seed` meaningful rather
         # than vacuous.
         ev, bl = _null_windows(8, seed0=1), _null_windows(8, seed0=900)
-        a = run_timing_archive_test(ev, bl, B=300, seed=11)
-        b = run_timing_archive_test(ev, bl, B=300, seed=12)
+        a = run_timing_archive_test(ev, bl, B=300, seed=11, exploratory_reason=_SUB_FLOOR)
+        b = run_timing_archive_test(ev, bl, B=300, seed=12, exploratory_reason=_SUB_FLOOR)
         assert a.joint_linear_statistic == pytest.approx(b.joint_linear_statistic)
         assert (a.joint_linear_p, a.joint_rbf_p) != (b.joint_linear_p, b.joint_rbf_p)
 
@@ -504,7 +542,7 @@ class TestVerdictJSON:
     def test_serialises_without_permutation_arrays(self, tmp_path: Path) -> None:
         ev = _null_windows(6, seed0=1)
         bl = _null_windows(6, seed0=900)
-        result = run_timing_archive_test(ev, bl, B=200, seed=1)
+        result = run_timing_archive_test(ev, bl, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
         path = tmp_path / "timing_archive.json"
         write_timing_archive_verdict(
             result,
@@ -552,7 +590,9 @@ def test_real_archive_timing_archive() -> None:
 
     events = [_artefact(t0 + timedelta(hours=k)) for k in range(2)]
     baselines = [_artefact(t0 + timedelta(days=30 + k)) for k in range(2)]
-    result = run_timing_archive_test(events, baselines, B=1_000, seed=1)
+    result = run_timing_archive_test(
+        events, baselines, B=1_000, seed=1, exploratory_reason=_SUB_FLOOR
+    )
     assert result.control_id == CONTROL_ID
     assert result.rejected in (True, False)
 
@@ -667,7 +707,11 @@ class TestSubTestSeedRouting:
 
         monkeypatch.setattr(_ta, "permutation_test", _spy)
         run_timing_archive_test(
-            _null_windows(4, seed0=1), _null_windows(4, seed0=900), B=20, seed=11
+            _null_windows(4, seed0=1),
+            _null_windows(4, seed0=900),
+            B=20,
+            seed=11,
+            exploratory_reason=_SUB_FLOOR,
         )
         assert seen == _child_seeds(11, 5), (
             "the five sub-tests must consume the five child seeds one apiece, in "

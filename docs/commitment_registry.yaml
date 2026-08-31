@@ -1107,6 +1107,8 @@ commitments:
       - src/gcpsig/supervised/test_a.py
       - src/gcpsig/supervised/test_b.py
       - src/gcpsig/supervised/test_d.py
+      - src/gcpsig/network/phase5.py
+      - src/gcpsig/alternatives/timing_archive.py
       - src/gcpsig/study2/gdelt/sweep/split.py
       - src/gcpsig/study2/gdelt/sweep/phi.py
     note: >
@@ -1134,6 +1136,37 @@ commitments:
       exist, not that they belong to the study the commitment names — CLOSED 2026-08-05 by
       `_wired_into_own_study` in src/gcpsig/audit/commitments.py, which now fails a
       commitment wired only into the other study.
+
+      CORRECTED AGAIN 2026-08-27, `src/gcpsig/mmd/` review round (F2). The 2026-08-05
+      correction enumerated Study 1's pre-registered permutation tests as `run_test_a`,
+      `run_test_b`, `run_test_d` — and MISSED §6.7. `gcpsig.network.phase5.run_phase5` calls
+      `permutation_test` at four sites and guarded only `B < 1`, while §6.7 says "Apply the
+      same MMD framework (B = 10,000 permutations)" and `run_phase5`'s own docstring said
+      "Production uses 10_000 (§6.7 / Appendix A)" — a documented convention with nothing
+      enforcing it, which is the exact situation this guard exists for. Now wired, with the
+      three calibration callers (power_sweep x2, uniformity) and the test callers carrying
+      `exploratory_reason`.
+
+      A SECOND instance was found in the same pass, and it is the more instructive one.
+      `alternatives/timing_archive.py` was about to be recorded here as
+      "exploratory-supplementary, correctly unguarded" — from the directory name. It is
+      §6.9.4, and §6.9 "Battery composition" states: "Five primary tests — §6.9.1-§6.9.4 and
+      §6.9.9", reported "with equal prominence to the §6.1-§6.7 headline tests", with §6.9.4
+      "the sole trigger for Outcome 10". Its default was already `B = B_PREREG`, so nothing
+      was wrong with what it ran; nothing stopped a caller lowering it. Now guarded.
+
+      The same defect three times over is the point: each enumeration was a list recalled
+      rather than queried, and `alternatives/` reads as exploratory in a way §6.9 contradicts.
+      This entry cannot machine-check its own completeness — nothing compares `wired_into`
+      against "every module that calls `permutation_test` and produces a pre-registered
+      verdict", because the second half is a judgement about the protocol, not the code. What
+      IS mechanical, and is the check to run before trusting this list:
+
+        grep -rn "permutation_test(" src/ --include=*.py | grep -v "def "
+
+      read against the §6 headings of `pre_registration.md` — not against directory names. As
+      of 2026-08-27 the remaining unguarded callers are the `controls/runners/` fast paths,
+      calibration, deliberately unguarded per the paragraph above.
 
       OUTSTANDING — verdict-layer defence in depth. The guard sits at the layer that
       CREATES a floored p-value (`run_test_a/b/d`), which is where the failure path runs.

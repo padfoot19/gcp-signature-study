@@ -295,7 +295,14 @@ class TestPhase5SetLevelEquality:
             seed_seq=seed_seq.spawn(1)[0],
         )
         B, p5_seed = 200, 3131
-        ref = run_phase5(ev_windows, bl_windows, B=B, seed=p5_seed)
+        ref = run_phase5(
+            ev_windows,
+            bl_windows,
+            B=B,
+            seed=p5_seed,
+            exploratory_reason="unit test — reference for the fast-path equality check, "
+            "not a reported Phase-5 verdict",
+        )
 
         ev_triples = np.vstack(
             [
@@ -931,6 +938,8 @@ class TestPhase5ArmInsideTheReplicate:
             depth=4,
             B=self.B,
             seed=int(p5_seq.generate_state(1, dtype=np.uint32)[0]),
+            exploratory_reason="unit test — reference for the fast-path equality check, "
+            "not a reported Phase-5 verdict",
         )
 
         ref_summaries = (
