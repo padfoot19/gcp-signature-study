@@ -1,0 +1,156 @@
+#!/bin/bash
+# ===========================================================================
+# §7.6 tail diagnosis: is the correlational level-5 tail a NUMERATOR or a
+# DENOMINATOR effect? (NUS Atlas, PBS Pro)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# `docs/phase6_diagnostics.md` 2026-08-26 (Atlas job 991982) measured the §7.6
+# level-share cells at production geometry, n = 200. The correlational
+# `(ii)inter_egg_rho_w` cell's level-5 share came out with median 0.046, q90
+# 0.076 — and a MAXIMUM of 0.1614, above the correlation branch's own
+# `level-5 <= 0.15` conjunct. At least one replicate in 200 crosses a
+# pre-registered cut in the conservative direction: ground truth is
+# "correlation", the rule returns "neither dominant / no mechanism localised".
+#
+# The tempting fix is to widen the conjunct to <= 0.20. It was refused, and
+# recorded as refused (amendment 2026-08-24 item 4; the §9.1 Type-I fragility
+# is the precedent), for a reason this run exists to settle: WE DO NOT KNOW
+# WHY THE TAIL IS FAT, and the right fix depends on that.
+#
+#   Shares are a RATIO, share_n = level_n / total. A fat right tail in the
+#   ratio can come from either end.
+#
+# THE HYPOTHESIS, AND THE READING, BOTH PRE-COMMITTED HERE
+# -------------------------------------------------------
+# H (denominator): the high-level-5 replicates are the SMALL-TOTAL replicates.
+#   The unbiased MMD^2 is a difference of U-statistics and can land near zero
+#   (the §9.2 stage measures 1% of replicates outright non-positive at rho*),
+#   and a small denominator inflates every share it divides.
+#
+#   CONFIRMED IF: total and level-5 share are strongly negatively rank-
+#   correlated, AND the replicates above 0.15 sit in the low-total tail.
+#   => The honest fix is a guard on the DENOMINATOR — do not interpret a
+#      decomposition whose total is near zero — not a wider cut. Widening
+#      would paper over an instability and would also loosen the study's
+#      EXPECTED branch, which is the worst one to loosen.
+#
+# H refuted (numerator): the crossing replicates have unremarkable totals and
+#   level 5 itself fluctuates.
+#   => Then the cut's margin is the real question, and widening to <= 0.20 (by
+#      amendment) or accepting the abstention are the two live options.
+#
+# Neither outcome licenses a cut change inside this run. This run produces a
+# measurement; the decision is a separate, dated act.
+#
+# WHAT IT COMPUTES
+# ----------------
+# The two generator-(ii) cells only (`--only inter_egg` matches
+# `(ii)inter_egg_rho_w` and `(ii)inter_egg_5x_rho_w`, and nothing else — the
+# directional cells are labelled `(i)mean_shift_*`). The 5x cell is the
+# CONTROL: its level-5 range was [0.0475, 0.0577], no tail at all, so whatever
+# explains the rho_w tail must NOT also be true of this cell.
+#
+# `--emit-per-replicate` writes every replicate's total, per-level MMD^2 and
+# shares, unrounded and in draw order. It is off by default so the calibration
+# runs that SET the §7.6 cuts keep the output shape they have.
+#
+# n = 400, not the recorded 200: this is a diagnostic, not a re-derivation, so
+# the replicate count is free, and the question is about tail mass — 200 gave
+# exactly one crossing to reason from. The draws do not reproduce job 991982's
+# in any case; that run predates the `_label_seed` fix and seeded from a salted
+# `hash()`, so its sample is not re-derivable (amendment 2026-08-25).
+#
+# COST — measured, not extrapolated
+# ---------------------------------
+# Job 991982 ran four cells in 7 h 58 m on twelve cores. The two (ii) cells
+# were 6,848 s + 8,382 s = 4 h 14 m of that. At n = 400 that doubles to ~8.5 h.
+# Walltime is set to 24 h anyway: the allocation is annual, CPU is ~$0.01 per
+# core-hour, so over-asking is nearly free, while a walltime kill loses the
+# whole run (job 991154 died that way at 4 h 01 m against a 4 h request).
+#
+# MEMORY IS THE REAL CONSTRAINT and is sized from measurement, not headroom
+# guessing: job 991982 used 16.26 GB at this exact geometry and worker count.
+# Memory is set by workers x per-worker Gram matrices (4,950^2 x 8 B x 5
+# levels), NOT by the replicate count, so n = 400 does not move it. 24 GB is
+# measured + ~50%.
+#
+# Variables come in through `qsub -v`:
+#   REPO OUTDIR [CAL_VENV] [WORKERS] [EXPECT_SHA]
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=24gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N gcpsig_tail
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+
+# CAL_VENV, not VENV: the login profile exports VENV for the GDELT acquisition
+# work, and `qsub -v` is applied BEFORE ~/.bashrc runs, so a variable named
+# VENV would be silently replaced. See study1_calibration.pbs.
+CAL_VENV="${CAL_VENV:-$REPO/.venv}"
+WORKERS="${WORKERS:-12}"
+EXPECT_SHA="${EXPECT_SHA:-ddbc581}"
+
+# One BLAS thread per worker; the driver's os.environ.setdefault does not
+# override an exported value, so setting 1 here wins over its default of 2.
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/run.log"
+
+{
+  echo "=== §7.6 correlational level-5 tail diagnosis ===================="
+  echo "  node        : $(hostname)"
+  echo "  started     : $(date -Is)"
+  echo "  repo        : $REPO"
+  echo "  python      : $PY"
+  echo "  workers     : $WORKERS"
+  echo "  HEAD        : $(git rev-parse HEAD)"
+  echo "  HEAD subject: $(git log -1 --format=%s)"
+  echo "  working tree: $(git status --porcelain | wc -l) modified/untracked path(s)"
+} | tee -a "$LOG"
+
+# Deploy guard: the origin-restart construction must be the one measured.
+if ! git merge-base --is-ancestor "$EXPECT_SHA" HEAD 2>/dev/null; then
+  echo "FATAL: HEAD is not at or after $EXPECT_SHA (the origin-restart fix)." | tee -a "$LOG"
+  exit 3
+fi
+if ! grep -q 'np.concatenate((\[0.0\], cumulative_sum(segment)))' src/gcpsig/paths/features.py; then
+  echo "FATAL: the origin-restart line is absent from src/gcpsig/paths/features.py." | tee -a "$LOG"
+  exit 3
+fi
+# The dump this run exists to produce. Without it the job burns ~8.5 h and
+# returns exactly the summary statistics we already have.
+if ! grep -q 'emit-per-replicate' scripts/study1_level_share_directional.py; then
+  echo "FATAL: the harness on this checkout has no --emit-per-replicate flag." | tee -a "$LOG"
+  echo "       This run would produce no per-replicate data and answer nothing." | tee -a "$LOG"
+  exit 3
+fi
+echo "==================================================================" | tee -a "$LOG"
+
+"$PY" scripts/study1_level_share_directional.py \
+    --workers "$WORKERS" \
+    --n-replicates 400 \
+    --n-event 450 \
+    --n-baseline 4500 \
+    --b 100 \
+    --only inter_egg \
+    --emit-per-replicate \
+    --out "$OUTDIR/level_share_tail.json" 2>&1 | tee -a "$LOG"
+
+{
+  echo "=================================================================="
+  echo "  finished : $(date -Is)"
+  ls -la "$OUTDIR"/*.json | sed 's/^/    /'
+  echo "=================================================================="
+} | tee -a "$LOG"

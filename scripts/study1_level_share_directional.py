@@ -150,10 +150,15 @@ def _one_sim(args: tuple[_Cell, int]) -> dict[str, list[float]]:
         # with level-1 share ~ 0 — which is what §7.6 concludes. Found by
         # `/code-review max` 2026-08-25.
         out[f"total_{c}"] = [float(res.total_mmd_squared)]
+        # The per-level numerators, so a share can be decomposed into the level
+        # that moved and the total it was divided by. `--emit-per-replicate`
+        # writes these out; nothing else reads them, and computing them is free
+        # (they are already on the result).
+        out[f"levels_{c}"] = [float(res.level_mmd_squared[n]) for n in range(1, DEPTH + 1)]
     return out
 
 
-def _run_cell(cell: _Cell, workers: int) -> dict[str, Any]:
+def _run_cell(cell: _Cell, workers: int, *, emit_per_replicate: bool = False) -> dict[str, Any]:
     t0 = time.time()
     work = [(cell, i) for i in range(cell.n_sim)]
     if workers <= 1:
@@ -172,6 +177,19 @@ def _run_cell(cell: _Cell, workers: int) -> dict[str, Any]:
         kept = [r for r in rows if r[f"total_{c}"][0] > 0.0]
         n_degenerate = len(rows) - len(kept)
         result[f"n_degenerate_c{c}"] = n_degenerate
+        if emit_per_replicate:
+            # Every replicate, degenerate ones included, unrounded and in draw
+            # order, so the shares can be re-derived and correlated against the
+            # total they were divided by. Default-off: the calibration runs that
+            # set the §7.6 cuts must keep the output shape they have.
+            result[f"per_replicate_c{c}"] = [
+                {
+                    "total": r[f"total_{c}"][0],
+                    "levels": r[f"levels_{c}"],
+                    "shares": r[str(c)],
+                }
+                for r in rows
+            ]
         if not kept:
             # Every replicate degenerate: report it rather than emitting a zero profile
             # that reads as a measured one.
@@ -214,6 +232,20 @@ def main() -> None:
     parser.add_argument("--b", type=int, default=100)
     parser.add_argument("--seed", type=int, default=RNG_SEED)
     parser.add_argument(
+        "--only",
+        default=None,
+        help="run only cells whose label contains this substring (default: all four)",
+    )
+    parser.add_argument(
+        "--emit-per-replicate",
+        action="store_true",
+        help=(
+            "also write every replicate's total, per-level MMD^2 and shares. "
+            "Off by default so the calibration runs that set the §7.6 cuts keep "
+            "the output shape they have."
+        ),
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=Path("results/event_set_calibration_tau3/level_share_directional.json"),
@@ -243,9 +275,14 @@ def main() -> None:
         f"n_sim={args.n_replicates}; rho_w={rho_w:.3e}",
         flush=True,
     )
+    if args.only:
+        cells = [c for c in cells if args.only in c.label]
+        if not cells:
+            raise SystemExit(f"--only {args.only!r} matched no cell")
+        print(f"--only {args.only!r}: {len(cells)} cell(s)", flush=True)
     results = []
     for cell in cells:
-        r = _run_cell(cell, args.workers)
+        r = _run_cell(cell, args.workers, emit_per_replicate=args.emit_per_replicate)
         results.append(r)
         if r["median_shares_c0.5"] is None:
             print(
