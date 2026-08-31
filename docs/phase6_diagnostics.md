@@ -1557,11 +1557,17 @@ is discharged in `pre_registration.md` §7.6 and in the `amendments.md` 2026-08-
 correlation branch's own ≲ 0.15 conjunct. At least one replicate in 200 crosses it; the recorded
 quantiles do not resolve how many, only that it is under 10%.
 
-**The consequence is an abstention, not a misclassification.** The correlation branch also requires
-L2 ≳ 0.25 and the directional branch requires L2 ≲ 0.10; that replicate's L2 sits near 0.39, so it
-cannot be read as directional. It falls to §7.6's third branch — "neither dominant → no mechanism
-localised". The two regions stay disjoint across all 800 replicates: the largest correlational L5
-(0.1614) is 3.7× below the smallest directional L5 (0.5931).
+**The consequence is an abstention, not a misclassification**, and this does not depend on the
+joint distribution of the levels, which the recorded marginal quantiles do not give. A replicate
+above 0.15 fails the correlation branch on that conjunct alone, whatever its level-2. It cannot
+instead satisfy the *directional* branch, which needs L5 ≳ 0.45: the largest correlational L5 in
+800 replicates is 0.1614, 2.8× below that cut and 3.7× below the smallest directional L5 (0.5931).
+So it falls to §7.6's third branch — "neither dominant → no mechanism localised". The two regions
+stay disjoint.
+
+For orientation rather than as part of that argument, the correlational level-2 marginal sits at
+median 0.474 with a 10th percentile of 0.379 — an order of magnitude above the directional
+branch's ≲ 0.10, so the L2 conjunct is not what is close here.
 
 Raising the conjunct to ≲ 0.20 would restore a one-sided margin, but that is a change to a
 pre-registered decision rule and is **left for a decision of its own**, as the §9.1 Type-I

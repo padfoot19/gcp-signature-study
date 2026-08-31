@@ -2875,7 +2875,8 @@ directional cell's level-5 **minimum** over 200 replicates is 0.5931 — a 1.32�
 ≳ 0.45 cut held by the worst replicate rather than the median. The cut is unchanged. Two
 disclosures from that run, both carried into §7.6: the correlational level-5 **maximum** reaches
 0.1614, so under 10% of replicates cross this item's own ≲ 0.15 conjunct — an abstention rather
-than a misread, since such a replicate's level-2 sits near 0.39, leaving the two regions disjoint;
+than a misread, since such a replicate fails the correlation branch on that conjunct alone and
+cannot satisfy the directional branch, which needs level-5 ≳ 0.45 — 2.8× above the 0.1614 observed;
 and at c = 1 the correlational level-5 reaches 0.6146, above the directional cut, so these are
 **c = 0.5 cuts only**.
 
