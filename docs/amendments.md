@@ -2837,7 +2837,10 @@ Their prior record is `docs/route_c_report.tex` (17 July 2026), superseded by ad
 Sections-affected field states — a report rather than a dated `docs/*_diagnostics.md` entry,
 so it lies outside this field's reference check. Two results the 2026-08-19 entry named as
 owing a re-check remain **unmeasured**: the §7.8-A6 τ_s = 15 pooled near-null and the §7.8-A5
-AR arm. Neither is expected to move, and neither has been run.
+AR arm. Neither is expected to move, and neither has been run. Later: `docs/phase6_diagnostics.md`
+2026-08-26 — **re-run**, the §7.6 directional cut this entry derived (item 4), re-measured at 200
+replicates and the production 450/4,500 window geometry; the cut is unchanged and the entry's
+precision caveat is discharged there.
 
 **1. The re-run the 2026-08-19 amendment owed is complete.** Every §9 deliverable is re-derived under
 the amended construction. **The selected c is unchanged at 0.5**, ρ\* = 4.114×10⁻⁴ ≤ ρ_w, the curve
@@ -2865,7 +2868,16 @@ which sat **on** the old ≲ 0.05 cut, leaving the correlation branch to be deci
 separation at c = 0.5 — correlational L2 0.463–0.473 / L5 0.043–0.050, directional L2 0.001–0.019 /
 L5 0.594–0.856 — supports *correlation* L2 ≳ 0.25 ∧ L5 ≲ 0.15 and *directional* L5 ≳ 0.45 ∧
 L2 ≲ 0.10: disjoint, with ≈ 3× and ≈ 1.3× headroom. The directional arm rests on 15 replicates
-against the correlational arm's 200 and should be re-measured at §9 scale before lock.
+against the correlational arm's 200 and should be re-measured at §9 scale before lock. **Discharged:**
+re-measured at 200 replicates by the 2026-08-25 entry below, and again at the production
+450/4,500 window geometry in `docs/phase6_diagnostics.md` 2026-08-26, where the weakest
+directional cell's level-5 **minimum** over 200 replicates is 0.5931 — a 1.32× margin on the
+≳ 0.45 cut held by the worst replicate rather than the median. The cut is unchanged. Two
+disclosures from that run, both carried into §7.6: the correlational level-5 **maximum** reaches
+0.1614, so under 10% of replicates cross this item's own ≲ 0.15 conjunct — an abstention rather
+than a misread, since such a replicate's level-2 sits near 0.39, leaving the two regions disjoint;
+and at c = 1 the correlational level-5 reaches 0.6146, above the directional cut, so these are
+**c = 0.5 cuts only**.
 
 **5. Outcome 8 unchanged — an intermediate result that did not survive.** Job 989811, run at the
 incorrect c = 1.0, reported the clean O8 window as *present* on a 0.3% margin, contradicting the
@@ -3115,7 +3127,12 @@ OSF-locked. Found by `/code-review max` on the `scripts/` surface (triage:
 `docs/phase6_diagnostics.md` 2026-08-25 — **basis**, the re-measurement itself. The cut's prior
 derivation — the 2026-08-24 entry above, §7.6 item 4, whose directional arm rested on 15
 replicates — is **re-run** here at 200 under a seed that determines its draws, and the cut is
-unchanged. No other recorded measurement used this harness.
+unchanged. No other recorded measurement used this harness. Two later measurements close the
+open item this entry recorded rather than disturbing it: `docs/phase6_diagnostics.md` 2026-08-25
+(second entry) — **re-measured**, the §9.2 stage's own degeneracy rate at its operating point
+(1%; the recorded correlational profile is unaffected, its medians moving in the fourth decimal);
+and `docs/phase6_diagnostics.md` 2026-08-26 — **re-run**, this harness at production geometry
+(0/200 degenerate, and the directional cut unchanged).
 
 **Sections affected:** `pre_registration.md` §7.6 — the **provenance** of the directional
 cut, not its value. The cut is unchanged, so no threshold, rule or decision zone moves.
@@ -3163,6 +3180,16 @@ contrast cell returned **72 of 200 (36%) degenerate replicates** with an L5 rang
 threshold stage (200 replicates at B = 10,000), a different harness that was not touched here
 and whose exposure to the same degeneracy is **unknown** — recorded as open rather than
 resolved.
+
+**That open item is now closed, and the paragraph above is left as written so the sequence
+stays legible.** Two measurements closed it. `docs/phase6_diagnostics.md` 2026-08-25 (second
+entry): the §9.2 stage does carry the degeneracy — independently reimplemented in
+`controls.runners.event_set_calibration._median_shares` — but at its operating point the rate is
+**1%**, and dropping the degenerates moves the medians only in the fourth decimal, so no recorded
+number changes. `docs/phase6_diagnostics.md` 2026-08-26 (Atlas job 991982): on *this* harness at
+the production 450/4,500 window geometry the rate is **0/200**, across all four cells and both c
+columns. The 36% above is therefore a property of the 80/80 contrast geometry rather than of the
+construction — 36% (80/80, ρ_w) → 1% (450/4,500, ρ\*) → 0% (450/4,500, ρ_w).
 
 **Reason.** A binding threshold whose provenance cannot be re-derived is indistinguishable, to
 a sceptical reader, from one chosen after seeing the answer. That the value turned out

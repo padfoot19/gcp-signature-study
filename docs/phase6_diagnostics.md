@@ -1483,3 +1483,114 @@ measurement, not a reading of this table. Same class as the route-(c) Phase-5 co
 flagged in `scripts/study1_phase5_instrument_comparison.py`: **a recorded conclusion whose
 harness has since been amended underneath it**, where the honest status is "unmeasured", not
 "still true" or "refuted".
+
+---
+
+## 2026-08-26 — §7.6 on the directional harness at production geometry: the last cell of the degeneracy 2×2
+
+Atlas job **991982.venus01** (`cnode-33-43-22`, exit 0, walltime 07:58:44, 91.7 core-hours,
+`resources_used.mem` 16.26 GB against 24 GB requested, 12 cores), HEAD `04cb0cc`. Harness
+`level_share_n200.py` — the Atlas copy of `scripts/study1_level_share_directional.py`, taken
+**before** the `_label_seed` fix (see "what this does not establish"). Geometry T = 900,
+N = 30, **n_event = 450 / n_baseline = 4,500**, τ_s = 3, L = 5, n_sim = 200,
+ρ_w = 5.429e-04; B is the harness default 100 and is not echoed in the artifact. Artifacts:
+`results/level_share_directional_n200_atlas991982/` (JSON, job log, and the exact script run).
+
+The two 2026-08-25 entries above measured three corners of a 2×2 — harness × operating point.
+This is the fourth: the **directional** harness at **production** geometry.
+
+| | 80/80 windows | 450/4,500 windows |
+|---|---|---|
+| directional harness | 36% degenerate at ρ_w (first entry) | **0/200, this entry** |
+| §9.2 threshold harness | — | 1% degenerate at ρ\* (second entry) |
+
+### Result — c = 0.5 (the locked c)
+
+| cell | profile [L1..L5] | L5 IQR | L5 range over 200 | degenerate |
+|---|---|---|---|---|
+| `(i)mean_shift_0.5σ` | [.002, .019, .098, .287, **.594**] | [0.594, 0.595] | [0.5931, 0.5957] | 0/200 |
+| `(i)mean_shift_1.0σ` | [.000, .001, .013, .130, **.856**] | [0.856, 0.856] | [0.8559, 0.8563] | 0/200 |
+| `(ii)inter_egg_ρ_w` | [−.014, **.474**, .089, .390, .046] | [0.036, 0.060] | [0.0126, 0.1614] | 0/200 |
+| `(ii)inter_egg_5·ρ_w` | [−.001, **.450**, .095, .402, .052] | [0.051, 0.053] | [0.0475, 0.0577] | 0/200 |
+
+### Result — c = 1 (the scaling-free baseline)
+
+| cell | profile [L1..L5] | L5 range over 200 |
+|---|---|---|
+| `(i)mean_shift_0.5σ` | [.0, .0, .009, .107, **.884**] | [0.8833, 0.8842] |
+| `(i)mean_shift_1.0σ` | [.0, .0, .001, .037, **.963**] | [0.9625, 0.9626] |
+| `(ii)inter_egg_ρ_w` | [−.0, .045, .036, **.623**, .285] | **[0.0867, 0.6146]** |
+| `(ii)inter_egg_5·ρ_w` | [−.0, .043, .036, **.608**, .313] | [0.3027, 0.3361] |
+
+Both columns are computed **natively** at their own c — the harness passes `c_phi=c` into
+`run_test_b_on_features` per column (`level_share_n200.py:123`). It therefore does not carry
+the c^(2n) rescaling trap the second entry documents for the §9.2 stage, which builds its specs
+at `c_phi = 1.0` and weights afterwards.
+
+### Finding 1 — the degeneracy rate tracks the operating point, and here it is zero
+
+Zero degenerate replicates in all four cells, in **both** c columns. This is verifiable rather
+than asserted, and the verification does not need the run to carry a filter — it did not, being
+the pre-fix copy. A degenerate replicate emits an **exactly zero** share vector, so a single one
+would pull the L5 minimum to 0.0. Every L5 minimum across the eight columns above is strictly
+positive; the smallest is 0.0126. Hence none was degenerate, and the absent filter is **provably
+inert in this run**.
+
+Read together with the second entry, the three measured rates are monotone in signal strength at
+fixed geometry and in geometry at fixed harness: 36% (80/80, ρ_w) → 1% (450/4,500, ρ\*) → 0%
+(450/4,500, ρ_w), with ρ\* = 4.114e-04 < ρ_w = 5.429e-04. That is the second entry's "the rate is
+a property of the operating point" with a third point on the curve, and it is why
+`run_bracket_curve`'s sub-ρ\* grid points are the ones worth watching.
+
+### Finding 2 — the directional cut is safe, on the minimum rather than the median
+
+Against **level-5 ≳ 0.45 ∧ level-2 ≲ 0.10**: the weakest directional cell's L5 **minimum over
+200 replicates is 0.5931** — a 1.32× margin held by the worst replicate, not the median, with a
+total spread of 0.0023. Three independent draws now agree: this run [0.5931, 0.5957], job 991154
+before its walltime kill [0.5931, 0.5954], and the 2026-08-25 local run at the other geometry
+[0.5917, 0.5968]. The 15-replicate estimate the §7.6 caveat flagged was already ample; the caveat
+is discharged in `pre_registration.md` §7.6 and in the `amendments.md` 2026-08-24 entry.
+
+### Finding 3 — the correlational L5 ≲ 0.15 conjunct is crossed in the tail. Recorded, not patched
+
+`(ii)inter_egg_ρ_w` has median L5 0.046 and q90 0.076, but a **maximum of 0.1614** — above the
+correlation branch's own ≲ 0.15 conjunct. At least one replicate in 200 crosses it; the recorded
+quantiles do not resolve how many, only that it is under 10%.
+
+**The consequence is an abstention, not a misclassification.** The correlation branch also requires
+L2 ≳ 0.25 and the directional branch requires L2 ≲ 0.10; that replicate's L2 sits near 0.39, so it
+cannot be read as directional. It falls to §7.6's third branch — "neither dominant → no mechanism
+localised". The two regions stay disjoint across all 800 replicates: the largest correlational L5
+(0.1614) is 3.7× below the smallest directional L5 (0.5931).
+
+Raising the conjunct to ≲ 0.20 would restore a one-sided margin, but that is a change to a
+pre-registered decision rule and is **left for a decision of its own**, as the §9.1 Type-I
+fragility was (`amendments.md` 2026-08-24, item 3).
+
+### Finding 4 — the cuts are c = 0.5 cuts, and the c = 1 column is not a second decision path
+
+At c = 1 the correlational `(ii)inter_egg_ρ_w` L5 spans **[0.0867, 0.6146]**, crossing the
+directional cut of 0.45. §7.6 obliges reporting shares at both the locked c and c = 1, so a reader
+who applied the cuts to the c = 1 column would read that replicate as directional. §7.6 already
+scopes its cuts "at c = 0.5"; this is the measurement that makes the scoping load-bearing rather
+than decorative, and §7.6 now says explicitly that the c = 1 column is a scaling-free baseline for
+inspection. A clarification of an existing rule, not a change to one.
+
+### What this does not establish
+
+**It carries the salted-hash defect.** The Atlas copy predates the 2026-08-25 `_label_seed` fix and
+still seeds from `hash(cell.label)`, so this exact JSON is **not re-derivable from its stated
+`--seed`**. The salt randomises *which* sample is drawn, not the distribution it is drawn from, so
+the statistical content stands and a re-run under `_label_seed` will give a different, equally valid
+sample. The direct evidence: job 991154 — same script, same HEAD, same core count — drew a different
+sample and returned identical medians and IQRs to 3–4 dp, differing only in the extremes (0.5957 vs
+0.5954; [0.8559, 0.8563] vs [0.8560, 0.8564]). That divergence is the defect's fingerprint, and the
+agreement either side of it is a free cross-validation.
+
+**The correlational arm is still not re-measured on its own harness.** These `(ii)` cells are
+contrast only; §7.6's correlational numbers come from the §9.2 threshold stage. What is new is that
+they are now measured at that stage's *geometry* — which is what makes the 2×2 above readable.
+
+**B is inert, not verified here.** Shares are computed from the observed statistic alone
+(`test_b.py:381`), so the permutation count cannot move them — established by the first 2026-08-25
+entry's B = 100 / 1,000 / 5,000 bit-identity check, not re-run here.

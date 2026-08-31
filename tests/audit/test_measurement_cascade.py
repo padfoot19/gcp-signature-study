@@ -248,9 +248,13 @@ def test_the_pattern_finds_the_real_citations_in_the_live_log() -> None:
         ("phase5_diagnostics.md", "2026-08-19", None),
         ("phase6_diagnostics.md", "2026-07-29", None),
     ], "the incident entry's three measurements must parse out of the log as written"
-    assert one("2026-08-24 — ") == [("phase6_diagnostics.md", "2026-08-24", None)], (
-        "this is the citation that straddles a line break in the log — the one the "
-        "newline-forbidding pattern silently missed"
+    assert one("2026-08-24 — ") == [
+        ("phase6_diagnostics.md", "2026-08-24", None),
+        ("phase6_diagnostics.md", "2026-08-26", None),
+    ], (
+        "both citations straddle a line break in the log — the shape the newline-forbidding "
+        "pattern silently missed; the second arrived when the §7.6 directional cut was "
+        "re-measured at production geometry"
     )
     assert one("2026-08-25 — §4.5") == [("phase2_diagnostics.md", "2026-08-24", "second entry")], (
         "a qualified citation must carry its qualifier through the parse"
