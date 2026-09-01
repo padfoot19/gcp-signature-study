@@ -26,11 +26,13 @@ import numpy.typing as npt
 import pytest
 
 from gcpsig.mmd.kernels import rbf_gram
+from gcpsig.mmd.permutation import permutation_test
 from gcpsig.mmd.statistic import (
     linear_mmd_squared,
     rbf_mmd_squared,
     unbiased_mmd_squared_from_grams,
 )
+from gcpsig.paths.signature import LOCKED_PHI_C_GRID
 
 
 def _unbiased_linear_mmd_brute(
@@ -226,6 +228,50 @@ class TestNoCancellationAtProductionScale:
             "on 2026-08-27 — the feature scale has moved and pooled centring is now owed"
         )
 
+    def test_the_production_feature_scale_is_still_small(self) -> None:
+        """Read the REAL feature map, which is what the disclosure's premise is about.
+
+        The comment in `statistic.py` promises this class "fails if the feature scale ever
+        moves far enough for this to matter". Until 2026-09-01 nothing here could deliver
+        that: every test synthesised its own features at a hard-coded ``10.0/sqrt(d)`` and
+        imported nothing from `gcpsig.paths`, so a renormalisation that pushed the real
+        ‖S‖ to 1e6 — the exact scenario named — would leave them all green. Found by the
+        `review-claims` lens (C2).
+
+        This one builds features through the actual §5.1 map and φ-weights them at the
+        locked c = 0.5, so the promise is kept by construction. Measured baseline:
+        ‖pooled mean‖ = 1.70 (`docs/phase2_diagnostics.md` 2026-09-01). The bound is set
+        four orders above that and two below the ‖μ‖ = 1e6 at which the p-value flips —
+        wide enough not to be noise-sensitive, tight enough to fire long before the
+        cancellation bites.
+        """
+        from gcpsig.controls.synthetic import BinomialNullGenerator
+        from gcpsig.paths.features import (
+            SUBPATH_TAU_HEADLINE,
+            phi_weight_levels,
+            subpath_expected_signature,
+        )
+
+        gen = BinomialNullGenerator()
+        rows = []
+        for seed in range(8):
+            z = np.asarray(gen.generate(n_seconds=900, n_eggs=30, seed=seed), dtype=float)
+            net = (z.sum(axis=1) - 30 * 100.0) / np.sqrt(30 * 50.0)
+            rows.append(subpath_expected_signature(net, tau=SUBPATH_TAU_HEADLINE, depth=5))
+        weighted = np.hstack(
+            [
+                np.asarray(a)
+                for a in phi_weight_levels(np.vstack(rows), c=0.5, n_channels=4, depth=5)
+            ]
+        )
+        pooled = float(np.linalg.norm(weighted.mean(axis=0)))
+        assert pooled < 1e4, (
+            f"the production feature scale has moved: ‖pooled mean‖ = {pooled:.3g}, against a "
+            "2026-09-01 baseline of 1.70. The cancellation in unbiased_mmd_squared_from_grams "
+            "is disclosed rather than fixed ON THE PREMISE that this stays small — pooled "
+            "centring is now owed. See statistic.py and docs/phase2_diagnostics.md."
+        )
+
     def test_the_guard_has_power(self) -> None:
         """It must be able to fail: at ‖μ‖ = 1e6 the two forms genuinely diverge.
 
@@ -289,13 +335,23 @@ class TestRbfMmdSquared:
 
 class TestLinearAndRbfQualitativeAgreement:
     def test_both_kernels_reject_strong_signal(self) -> None:
+        """Run the permutation test the name promises, not just the sign of MMD².
+
+        The body asserted only ``MMD² > 0``, which is the expected sign at *any* non-zero
+        mean shift and is not a test decision. Measured 2026-09-01: at δ = 0.05 — where
+        neither kernel rejects (p = 0.259 linear, 0.369 RBF) — the old assertions still
+        passed, so a test named for rejection under a strong signal was green on a signal
+        that is neither. `docs/testing_instructions.md` §2.1. Found by the test-vacuity lens.
+        """
         rng = np.random.default_rng(30)
         X = rng.normal(loc=0.0, size=(60, 3))
         Y = rng.normal(loc=1.5, size=(60, 3))
-        v_lin = linear_mmd_squared(X, Y)
-        v_rbf = rbf_mmd_squared(X, Y)
-        assert v_lin > 0.0
-        assert v_rbf > 0.0
+        assert linear_mmd_squared(X, Y) > 0.0
+        assert rbf_mmd_squared(X, Y) > 0.0
+        p_lin = permutation_test(X, Y, linear_mmd_squared, B=999, seed=0).p_value
+        p_rbf = permutation_test(X, Y, rbf_mmd_squared, B=999, seed=1).p_value
+        assert p_lin < 0.01, f"linear kernel failed to reject a strong signal: p={p_lin}"
+        assert p_rbf < 0.01, f"RBF kernel failed to reject a strong signal: p={p_rbf}"
 
 
 class TestAldenPhiMmdEquivalence:
@@ -337,7 +393,13 @@ class TestAldenPhiMmdEquivalence:
         """Raw (unweighted) per-level feature blocks, level n having ``d^n`` columns."""
         return [rng.normal(size=(n_rows, n_channels**n)) for n in range(1, depth + 1)]
 
-    @pytest.mark.parametrize("c", [0.25, 0.5, 1.0, 1.5, 3.0])  # the locked φ grid
+    # Imported, not transcribed. The literal list here read [0.25, 0.5, 1.0, 1.5, 3.0] until
+    # 2026-09-01 while claiming to be "the locked φ grid" — c = 2.0 was never exercised, and
+    # nothing held the comment to account. This project has a track record with exactly that:
+    # a stale hand-copy of this grid survived a month in CLAUDE.md, and Study 2 once copied
+    # superseded values from it and "failed confidently, not loudly". Found by the
+    # test-vacuity lens; the constant is now the single source.
+    @pytest.mark.parametrize("c", LOCKED_PHI_C_GRID)
     @pytest.mark.parametrize("depth", [4, 5])
     def test_linear_mmd_on_phi_features_equals_level_additive_phi_mmd(
         self, c: float, depth: int

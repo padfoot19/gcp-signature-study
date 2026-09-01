@@ -15,10 +15,29 @@ Smyth (2010) and yield a valid (super-uniform) p-value under any
 null in the family of exchangeable distributions.
 
 The harness is deliberately statistic-agnostic: callers pass any
-``(X, Y) -> float`` callable as ``statistic_func``, so this same
-permutation engine drives Test A (linear or RBF MMD), Test B
-(per-level MMD), the Phase 6 controls, and any future statistic that
-fits the same shape. (Test E was listed here until 2026-08-03; it was
+``(X, Y) -> float`` callable as ``statistic_func``.
+
+**Who actually calls it, enumerated 2026-09-01 rather than asserted.**
+Test A (`supervised/test_a.py`), the §6.7 Phase-5 verdict layer
+(`network/phase5.py`) and the §6.9.4 battery test
+(`alternatives/timing_archive.py`) — ten call sites in `src/`.
+
+**Who does not, though this docstring used to say they did.** Test B
+runs its own loop, because it shares one index stream across levels
+(`supervised/test_b.py`, which says so at its `_resolve_rng`); and the
+§9 event-set calibration and the §6.8 era-uniformity control run
+`fast_*_permutation_test` / `block_restricted_level_permutation_test`,
+because `event_set_calibration` declares this engine "infeasible" at
+its scale and computes the identical statistics through sufficient
+sums. Two of the three named consumers were wrong.
+
+That is worth stating precisely rather than tidying away: it means a
+fix to this engine does **not** propagate to Test B or to the §9
+calibration. The same fact is why
+`tests/audit/test_permutation_floor_wiring.py` has to match
+`*_permutation_test` rather than this function's name — a walk keyed
+on the engine alone reported a clean roster while three such loops ran
+outside it. (Test E was listed here until 2026-08-03; it was
 removed from the protocol by the 2026-06-01 amendment — see
 ``pre_registration.md`` §6.5 — and the harness never referenced it in
 code, only in this docstring.)
@@ -61,9 +80,18 @@ B_PREREG: Final[int] = 10_000
 #: the project — ``RNG_SEED`` (config.py), ``LOCKED_DEPTHS`` and ``LOCKED_PHI_C_GRID``
 #: (paths/signature.py) — was ``Final``. That matters more here than elsewhere: the guard
 #: reads this by module-global lookup at call time, so `gcpsig.mmd.permutation.B_PREREG = 10`
-#: in a notebook or conftest disabled the floor at all 11 call sites at once, and
-#: `mypy --strict` said nothing. This is the one constant whose guard and value share a
-#: mutable namespace.
+#: in a notebook or conftest disabled the floor at all 10 `src/` call sites at once (16 with
+#: tests), and
+#: `mypy --strict` said nothing.
+#:
+#: It is **not** the only constant with that property, and this comment claimed it was until
+#: 2026-09-01. Demonstrated on shipped code: rebinding `gcpsig.paths.signature.LOCKED_DEPTHS`
+#: makes `_validate_depth(2)` return instead of raising, and the same works for
+#: `LOCKED_PHI_C_GRID` / `require_prereg_c` — the two constants this comment names as its own
+#: models — plus the Appendix-A constants in `anomaly/{scan,enrichment}.py`. `Final` does not
+#: prevent it: it is a type annotation with no runtime effect, and all of those are already
+#: `Final`. What `Final` buys is that `mypy --strict` now objects; the runtime hole is
+#: general, and saying otherwise told a reader the other locked constants were safe.
 
 
 class ProtocolViolationError(ValueError):
@@ -263,9 +291,14 @@ def permutation_test(
     :func:`require_prereg_permutations` positively *forces* the large ``B``.
 
     This is disclosed rather than guarded, because the production geometries are nowhere
-    near saturation: §9's event-set calibration runs ``n = 450`` against ``m = 4,500``, and
-    Phase 5 runs window counts in the tens to hundreds, so ``C(n + m, n)`` exceeds ``B`` by
-    hundreds of orders of magnitude. The regime that would matter is a small-sample
+    near saturation: Phase 5 runs window counts in the tens to hundreds, so ``C(n + m, n)``
+    exceeds ``B`` by hundreds of orders of magnitude.
+
+    *(This paragraph also cited §9's event-set calibration, at n = 450 against m = 4,500,
+    until 2026-09-01. That geometry is real but it is not a geometry of **this** function:
+    `controls.runners.event_set_calibration` declares `permutation_test` "infeasible" at that
+    scale and runs its own sufficient-sum loops. Half the evidence for not guarding the hazard
+    came from code that never reaches the hazard.)* The regime that would matter is a small-sample
     exploratory run, where the honest reading of a p-value is the coarser grid. Raised by
     `/code-review xhigh` 2026-08-27; `tests/mmd/test_permutation.py` already records the
     ``C(10,5) = 252`` arithmetic for its own fixture sizing.

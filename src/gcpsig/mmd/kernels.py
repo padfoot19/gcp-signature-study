@@ -155,7 +155,8 @@ def median_heuristic_sigma(
 
     Returns the median of the off-diagonal Euclidean pairwise
     distances over ``Z``. This is the convention used in
-    ``docs/pre_registration.md`` §6.1 ("σ from median heuristic")
+    ``docs/pre_registration.md`` §6.1 ("σ chosen by median heuristic on the same
+    features")
     and in the empirical sections of Chevyrev & Oberhauser (2022)
     and Alden et al. (2025).
 
@@ -181,16 +182,20 @@ def median_heuristic_sigma(
         false. A NaN anywhere in the pool also lands here, since
         ``np.median`` propagates it and the finiteness test catches it.
 
-        **What the fallback costs, stated rather than buried.** On the
-        production feature map ``‖x‖ ≈ 7–13``, so ``σ = 1.0`` drives
-        every off-diagonal RBF entry to ≈ 0; ``MMD²`` collapses toward
+        **What the fallback costs, stated rather than buried.** The
+        features these kernels consume are φ-weighted at the locked
+        c = 0.5, where ``‖x‖`` measures **1.2–2.4** (median 1.66;
+        ``docs/phase2_diagnostics.md`` 2026-09-01, 48 windows). So
+        ``σ = 1.0`` is wrong relative to a feature scale of ≈ 2 and
+        still drives every off-diagonal RBF entry toward 0; ``MMD²`` collapses toward
         zero and the §6.1 RBF robustness arm — and the §6.7 Phase-5 RBF
         **headline** — reports a null with no power and no error. The
         route to it in real data is a degenerate window set, not an
         exotic input. The value is left at ``1.0`` rather than changed
-        here: σ selection is pre-registered ("σ from median heuristic",
-        §6.1) and its degenerate branch is a protocol decision, not a
-        cleanup. ``gcpsig.study2.gdelt.sweep.rff`` already guards the
+        here: σ selection is pre-registered (§6.1: "σ **chosen by**
+        median heuristic **on the same features**" — the trailing
+        clause is what pins the pooled sample) and its degenerate
+        branch is a protocol decision, not a cleanup. ``gcpsig.study2.gdelt.sweep.rff`` already guards the
         same hazard on its own side, splitting its sample rather than
         passing it twice, "dragging the median down".
 

@@ -2145,7 +2145,7 @@ No `pre_registration.md` change. **No Study-2 cascade.**
 | 2.6 | Phase 4 "is immune to **every** form of event-selection bias" | narrowed to *window-* and *statistic-*selection bias, with the limit named: the enrichment statistic takes the curated registry as ground truth, so the scan **inherits, and cannot audit, the registry's curation history** | §7.8-D3(ii) |
 | 2.8 | "relative share of level n" treated as a percentage | the estimator **is** unbiased (the review's doubt was misplaced — `mmd/statistic.py` confirms), and that is exactly why a share is not confined to [0, 1]: unbiased for a non-negative quantity, it can go negative. Shares are read only conditional on a clean rejection; negative level estimates are reported, not clipped or renormalised | `mmd/statistic.py:1–18` |
 | 2.9 | battery had **four** primary tests | **five** — the mask-family-resolved pairwise coordinate is primary and Outcome-8-scoped, and is the *only* coordinate that can attribute a base Outcome 8, the other four stratifying the aggregate that Outcome 8 is defined by being invisible to | §6.9.9 |
-| 2.10 | Test B's family-wise control stated **backwards** — Bonferroni primary, max-statistic as a contingency | max-statistic permutation is the **locked default**; Bonferroni's independence assumption never held, the level statistics being correlated by construction | §6.2 |
+| 2.10 | Test B's family-wise control stated **backwards** — Bonferroni primary, max-statistic as a contingency | max-statistic permutation is the **locked default**; the level statistics are correlated by construction, which is precisely where the max-statistic gains power over Bonferroni ~~Bonferroni's independence assumption never held~~ *(rationale corrected 2026-09-01: Bonferroni has no independence assumption — it follows from the union bound and is valid under arbitrary dependence. The correct argument is power, not validity.)* | §6.2 |
 | 2.11 | mundane-mechanism attribution cited "Outcomes 10 or 11" | Outcomes 9 or 10 | §7.4 |
 | 2.12 | Outcome 1 keyed to "p < 0.01 under multiple window sizes **and kernel scalings**"; Outcome 3 defined by a p-band; Outcomes 6/7 gated by vague "spuriousness / stratification diagnostics" that §5.1 *Phase 6* did not actually contain | O1 keyed to the §7.3 clean-rejection zone (p **and** effect size), with the note that only **one** c is selected and locked so "across kernel scalings" is not available as a criterion; O3 re-based on the structural route (a fragile Test D **caps** any rejection, however clean); O6/O7 keyed to the mechanical **genuineness gate** — pre-named ≤10% subsets, calibrated floor — plus O7's second route via the device-family coordinate. **The gate is now actually specified in Phase 6**, where the text had claimed it was | §7.4, §6.8.6, §7.7 |
 | 2.13 | §7.6 listed **four** scope assumptions; Outcome 2 concluded a full null "would strongly support the sceptical view" | the four are labelled the principal *signal-shape* assumptions, against **fourteen** numbered items in §7.8 (A1–A7, B1, C1–C2, D1–D4). Outcome 2's inference is bounded as the protocol bounds it: evidence against a *window-concentrated* effect, close to uninformative against a uniform-field reading, and **weaker** against an effect carried by a minority of events — measured, since the permutation null's spread grows faster than the statistic as the carrying fraction falls | §7.8-A4, §7.8-A7 |
@@ -3314,5 +3314,115 @@ subsection of the 2026-05-13 Test-C entry, three months out of place, against th
 rule that a measured run steering a decision goes in a dated section. And the §4.5 entry cited
 its basis measurement in prose while its first draft of this field said "none"; the gate caught
 it. That is the fourth-check design working on exactly the shape it was written for.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-01 — §10's Test-B contingency fired by construction, and switched schemes on a statistical claim that is false
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by the `review-commitments` lens on the `src/gcpsig/mmd/` surface (finding
+K1), verified independently before adoption.
+
+**Sections affected:** `pre_registration.md` §10 (the Test-B contingency bullet — trigger and
+rationale both rewritten). **Cascade — `proposal_v2.tex` §7**: the same false rationale appears
+at the "Test B's family-wise control" bullet and is corrected in this commit, with the PDF
+rebuilt. **Cascade — `proposal_study2.tex`: none** — Study 2 runs no Test B and no level
+decomposition. Also corrected in place: `amendments.md`'s own 2026-08-16 (third entry) row
+2.10, which introduced the false rationale.
+
+**Measurements affected:** none. No recorded measurement used the §10 fallback — it is
+unimplemented (`git grep -in bonferroni -- src/` returns one docstring line and no code), and
+every recorded Test-B result was computed under the §6.2 max-statistic default, which this
+entry does not change.
+
+**The defect, in three parts.**
+
+*One — the trigger fired before any data was seen.* §10 read: "**Test B level permutations
+correlated across levels.** Family-wise error control switches from max-statistic permutation
+(specified in §6.2) to Bonferroni". The level statistics **are** correlated by construction —
+the 2026-08-16 entry says so in as many words — so the condition is permanently satisfied and
+the protocol mandated abandoning its own locked default at every run. Every other §10
+contingency pairs a *measured* outcome with a demotion; this one alone was tautological.
+
+*Two — the stated rationale is false, in three documents.* "Bonferroni's independence
+assumption never held" (`amendments.md` 2.10), and the same in `proposal_v2.tex`. **Bonferroni
+has no independence assumption.** It follows from the union bound and is valid under arbitrary
+dependence; Šidák is the procedure that needs independence. The correct argument for the
+max-statistic is **power** — Bonferroni is conservative under strong positive dependence — not
+validity. So the amendment that fixed the direction of the rule got the reason wrong, and §10
+then cited the same fact to justify switching the other way.
+
+*Three — the contradiction is three-way, not two.* §2.3 also states "Family-wise error
+controlled by max-statistic permutation across levels", alongside §6.2. §10 contradicted both.
+
+**The change.** §10's bullet is re-specified with a **measurable** trigger: the fallback fires
+when, at §9 calibration under an injection whose mechanism sits at level *n*, level *n*'s
+FWER-adjusted p-value cannot reach α although its unadjusted p-value does — i.e. the
+max-over-levels null is set by another level's scale. That is a real failure mode of the
+max-statistic and the one Bonferroni actually rescues.
+
+**Measured before choosing, because deleting the contingency was the other candidate.** The
+proposed alternative was to delete it outright, on the ground that the max-statistic has no
+failure mode Bonferroni rescues. That ground is wrong. Constructed with level scales spanning
+300×, a genuine level-1 effect gives unadjusted p = 0.0005 and **FWER-adjusted p = 0.8161**,
+while Bonferroni on the same p-values gives 0.0025 — the max null is entirely level 5. So the
+hazard is real.
+
+But it does **not** appear at the locked configuration, and that had to be measured too. On
+real §5.1 features at c = 0.5 with a correlational injection (40 v 40 windows, B = 2,000), the
+per-level MMD² spread is **1,301×** and yet levels 2–5 all reject at FWER p = 0.0005–0.0025,
+with level 1 (no effect) correctly at 0.90. Per-level feature RMS on real data spans only 6×,
+and level 5 is the *smallest*. The first probe's 300× scale structure was invented and did not
+reflect the production map.
+
+So: the contingency is kept because the hazard is real in principle, and its trigger is now
+something §9 can evaluate rather than something that is true by definition. Neither the
+default nor any reported number changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-01 (second entry) — the 2026-08-24 §7.6 cascade reached §7.6 and not Appendix A, which is the table an implementer transcribes
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by the `review-commitments` lens on `src/gcpsig/mmd/` (finding K4). This is a
+**cascade discharge**, not a new protocol decision: no cut moves, and the values below were
+already live in §7.6.
+
+**Sections affected:** `pre_registration.md` **Appendix A** (the two §7.6 rows). **Cascade —
+`proposal_v2.tex` §7**: the same superseded pair appears in the level-share paragraph and is
+corrected here, PDF rebuilt in this commit. **Cascade — `proposal_study2.tex`: none**; Study 2
+has no level-share cut.
+
+**Measurements affected:** none. No number moves — the correct values have been in §7.6 since
+2026-08-24 and every recorded measurement was taken against them. This corrects two places that
+still displayed the superseded pair.
+
+**The defect.** The 2026-08-24 re-derivation moved the cuts to **level-2 ≳ 0.25 ∧ level-5 ≲
+0.15** (correlation) and **level-5 ≳ 0.45 ∧ level-2 ≲ 0.10** (directional). Its Sections-affected
+field named `pre_registration.md` §9.1, §9.2, §5.1, §6.8, §7.2, §7.6 and a `proposal_v2.tex`
+§3.4/§5.1 cascade — but **not Appendix A**, and not `proposal_v2.tex`'s §7.6 paragraph. Both kept
+the pre-amendment pair (level-2 ≳ 0.15 ∧ level-5 ≲ 0.05; level-5 ≳ 0.35 ∧ level-2 ≲ 0.10) for
+eight days, while §7.6 itself names that pair verbatim as retired.
+
+**Why this is the dangerous location rather than a cosmetic one.** Appendix A is titled *Locked
+Hyperparameter Table*. It is the table an implementer transcribes into `configs/registered.yaml`
+at OSF lock-in, and it is exactly the failure this project already has a record of: CLAUDE.md
+documents the φ-scaling grid sitting stale for a month, after which "Study 2's grid was silently
+copied from these superseded values and failed confidently, not loudly". A binding table that
+disagrees with its own amendment has a track record here.
+
+No code was affected — the cuts are §9-calibrated and land in `registered.yaml`, correctly absent
+pre-lock — so the exposure was entirely at lock-in, which is when it would have been least
+recoverable.
+
+**Why the cascade gate did not catch it.** `tests/audit/test_amendment_cascade.py` checks that a
+cascade an entry *claims* resolves to a real section. It cannot know a cascade was **owed** and
+not claimed. That is a genuine limit of the gate, not a bug in it, and worth stating rather than
+quietly fixing: detecting an unclaimed cascade means knowing which documents restate a given
+value, which is the analysis itself.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.

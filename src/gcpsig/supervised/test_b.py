@@ -125,6 +125,7 @@ class TestBResult:
     level_p_values_unadjusted: dict[int, float]
     total_mmd_squared: float
     level_share: dict[int, float]
+    level_share_unscaled: dict[int, float]
     permutation_distribution_max: npt.NDArray[np.float64]
     B: int
     depth: int
@@ -377,6 +378,25 @@ def _test_b_from_levels(
     level_p_values = {
         n + 1: float((1 + np.sum(perm_max >= obs[n])) / (B + 1)) for n in range(depth)
     }
+    # §7.6's reporting obligation: the shares are reported at BOTH the locked c and c = 1,
+    # "so the c-sensitivity of the decomposition stays visible against a scaling-free
+    # baseline". Added 2026-09-01 — the 2026-07-07 amendment that created the obligation
+    # named this object ("wiring the unscaled-share column into the Test B result object is
+    # a §9-time reporting task"), §9 ran on 2026-08-24, and the field was never added; §7.6
+    # has been asserting it in the present indicative since. Found by the commitments lens.
+    #
+    # No second permutation pass is needed. For the linear kernel MMD²_n(c) = c^{2n}·MMD²_n(1)
+    # exactly — verified to six decimals across all five levels — so the c = 1 column is
+    # recoverable from `obs` by dividing out c^{2n} and renormalising.
+    unscaled = np.array([obs[n] / (c_phi ** (2 * (n + 1))) for n in range(depth)], dtype=np.float64)
+    unscaled_total = float(unscaled.sum())
+    if unscaled_total > 0.0:
+        level_share_unscaled = {n + 1: float(unscaled[n] / unscaled_total) for n in range(depth)}
+    else:
+        # Same convention as `level_share` below: an unbiased MMD² total that is not positive
+        # makes a share meaningless, and §7.6 is read only conditional on rejection anyway.
+        level_share_unscaled = {n + 1: 0.0 for n in range(depth)}
+
     if obs_total > 0.0:
         level_share = {n + 1: float(obs[n] / obs_total) for n in range(depth)}
     else:
@@ -392,6 +412,7 @@ def _test_b_from_levels(
         level_p_values_unadjusted=level_p_values_unadjusted,
         total_mmd_squared=obs_total,
         level_share=level_share,
+        level_share_unscaled=level_share_unscaled,
         permutation_distribution_max=perm_max,
         B=B,
         depth=depth,

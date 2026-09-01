@@ -275,7 +275,20 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
 #: discipline `GRANDFATHERED` and `PINNED` use in :mod:`gcpsig.audit.amendments`: a bound
 #: that can be raised silently is not a bound. Reconciling a section either finds an E1/E2
 #: or proves none is there; both outcomes shrink it.
-E1_SURFACE_CEILING: Final[int] = 30
+#:
+#: **Raised 30 → 43 on 2026-09-01, deliberately, and the reason is the whole point of the
+#: rule.** The first value was computed on 2026-08-27 by classifying 21 sections as
+#: rule-free from their GROUP LABELS — "container headings", "narrative prose", "process
+#: sections" — rather than by reading them. A commitments review then found an E1 in §10,
+#: a section the classification asserted could not contain one. Auditing all 21 by hand
+#: found **13 misclassified**, including §11 (the ``RNG_SEED`` single-source rule and the
+#: Phase-1 Z = 7.31 gate), §3.2 (structural blinding, which CLAUDE.md's do-not list cites)
+#: and §12.1 ("No entry gates any §7.4 outcome").
+#:
+#: So the ceiling did not grow because the protocol grew; it grew because the first count
+#: was **43% too low**. That is the failure this constant exists to make visible rather
+#: than convenient: a bound is only worth having if raising it costs an argument.
+E1_SURFACE_CEILING: Final[int] = 43
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

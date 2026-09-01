@@ -155,7 +155,7 @@ This exists because the totals were producing the wrong feeling. The `mmd/` roun
 things and **11 were E4** — tests that could not fail. None of those made a reported number
 wrong; they made one unguarded. Counted together with E1 they read as "the science is still
 broken", which was not what the evidence said. Measured trend across rounds: E1 went
-**4 → 1 → 1 → 0 → 0** (`docs/finding_census_2026-08.md`).
+**4 → 1 → 1 → 0 → 0 → 1** (`docs/finding_census_2026-08.md`). The trailing 1 is the informative one: it came from a lens walking the *protocol*, not from re-reading code, which is why E1 tracks the reconciliation burn-down rather than the review calendar.
 
 **Know the E1 exposure before the round starts.** Check which of the surface's pre-registration
 sections are in `commitment_registry.yaml`'s `e1_surface.carries_commitments`; that is where an

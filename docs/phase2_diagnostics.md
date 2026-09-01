@@ -892,3 +892,51 @@ This matters beyond convenience: a reviewer or CI step invoking mypy from elsewh
 phantom errors, which is exactly the wasted-finding class `scripts/prepare_review_branch.py`
 exists to prevent — and that script's own stubs fix, made earlier this round, would not have
 helped a reviewer who ran mypy from outside the branch directory.
+
+---
+
+## 2026-09-01 — The §5.1 feature norm, measured, because two docstrings quoted different numbers for it
+
+Found by the `review-claims` lens (finding C7): `mmd/kernels.py` said the production feature
+map has ‖x‖ ≈ 7–13 and `mmd/statistic.py` said ‖S‖ ≈ 9–13 — the same quantity, two ranges, each
+load-bearing in a *different* "disclosed rather than changed" decision on that surface (the
+σ = 1.0 fallback, and the second cancellation site). Both traced to
+`docs/mmd_review_2026-08-27.md`, so the disagreement was inside the record, and **neither had a
+dated entry** — a number steering two protocol decisions with no citable provenance, against
+this project's own measurement-record discipline.
+
+Measured here so both can cite one entry.
+
+**Configuration.** 48 windows — 24 `BinomialNullGenerator` (seeds 0–23) and 24
+`InterEggCorrelationGenerator(rho=0.02)` (seeds 900–923); `n_seconds = 900`, `n_eggs = 30`;
+net-z via `(Σ trial_sums − 30·100)/√(30·50)`; `subpath_expected_signature` at
+`tau = SUBPATH_TAU_HEADLINE = 3`, `depth = 5`, so `d = 1364`. Runtime 0.7 s.
+
+| quantity | min | median | max |
+|---|---|---|---|
+| raw ‖S‖ | **7.706** | **16.097** | **31.133** |
+| φ-weighted ‖S‖ at the locked c = 0.5 | **1.201** | **1.661** | **2.409** |
+
+‖pooled mean‖: **16.171** raw, **1.704** at c = 0.5.
+
+**Both previously quoted ranges were wrong, and both named the wrong object.** The raw upper
+end is 31, not 13. More importantly the quantity the kernels and the estimator actually consume
+is the **φ-weighted** feature at the locked c = 0.5 — Test A applies φ-scaling before the Gram —
+where the norm is 1.2–2.4, not 7–13. The raw range is the right number for a different question.
+
+**What it does to the two decisions it feeds.**
+
+* *The cancellation disclosure (`statistic.py`).* The relevant scale is ‖μ_pooled‖ = **1.70**,
+  not the ≈ 10 the docstring assumed. The p-value flip was measured at ‖μ‖ = 1e6, so the
+  headroom is about **six** orders of magnitude, not five. The conclusion — disclose, do not
+  change the estimator — is unchanged and now rests on a measured number.
+* *The σ = 1.0 fallback (`kernels.py`).* σ comes from the median heuristic on the same features,
+  so it co-scales; the fallback's cost is that σ = 1.0 is wrong *relative to* a feature scale of
+  1.2–2.4 rather than 7–13. The collapse argument survives — at ‖x‖ ≈ 2 with σ = 1.0 the
+  off-diagonal RBF entries are still driven toward zero — but the margin is narrower than the
+  docstring implied, which is the honest correction.
+
+**What this does not establish.** Synthetic generators only; the archive has been inaccessible
+for the repository's life. It fixes the *provenance* defect and the disagreement, not the
+question of what real GCP windows look like. And 48 windows bound the range loosely — the max
+is a max over 48 draws, not a distributional claim.

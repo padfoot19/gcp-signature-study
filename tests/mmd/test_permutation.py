@@ -354,11 +354,21 @@ class TestReproducibility:
 
 class TestEdgeCases:
     def test_b_one(self) -> None:
+        """At B = 1 the p-value is confined to {0.5, 1.0}, and that is the boundary's content.
+
+        Both original assertions were vacuous: ``res.B == 1`` reduces to ``1 == 1`` (the
+        constructor stores the argument verbatim), and ``shape == (1,)`` is entailed by
+        ``__post_init__``, which raises unless the length equals ``B``. Neither read anything
+        about ``B = 1``. Found by the test-vacuity lens 2026-09-01.
+        """
         rng = np.random.default_rng(5)
         X, Y = _gaussian_pair(rng, n=10, m=10, d=2, delta=0.0)
         res = permutation_test(X, Y, linear_mmd_squared, B=1, seed=0)
         assert res.B == 1
-        assert res.permutation_distribution.shape == (1,)
+        # (1 + n_ge) / (B + 1) with B = 1 and n_ge in {0, 1} -> exactly 0.5 or 1.0. This is
+        # the smallest value the Phipson & Smyth denominator ever takes, so an off-by-one in
+        # it shows up here as 1.0 or 2.0.
+        assert res.p_value in (0.5, 1.0)
 
     def test_b_zero_rejected(self) -> None:
         rng = np.random.default_rng(6)
@@ -375,10 +385,26 @@ class TestEdgeCases:
         assert 1.0 / 201.0 <= res.p_value <= 1.0
 
     def test_unequal_sample_sizes(self) -> None:
+        """The pooled set must be split at ``n``, which is the only thing n != m can get wrong.
+
+        The original assertion was ``shape == (200,)``, entailed by ``__post_init__`` for any
+        result that exists — so it passed with *equal* sizes and with a statistic that read
+        neither argument. The fixture's one distinguishing property was decorative. This is
+        the twin of the already-fixed `test_default_seed_stable_for_matched_shapes`; the
+        earlier round found one instance and left this one four lines below it.
+        """
         rng = np.random.default_rng(8)
         X, Y = _gaussian_pair(rng, n=8, m=17, d=3, delta=0.0)
-        res = permutation_test(X, Y, linear_mmd_squared, B=200, seed=0)
+        seen: list[tuple[int, int]] = []
+
+        def recording(a: npt.NDArray[np.float64], b: npt.NDArray[np.float64]) -> float:
+            seen.append((a.shape[0], b.shape[0]))
+            return float(linear_mmd_squared(a, b))
+
+        res = permutation_test(X, Y, recording, B=200, seed=0)
         assert res.permutation_distribution.shape == (200,)
+        # Every call — observed and all 200 permutations — must see the original split.
+        assert set(seen) == {(8, 17)}, f"pool split at the wrong index: {sorted(set(seen))}"
 
     def test_dimension_mismatch_rejected(self) -> None:
         X = np.zeros((10, 3))

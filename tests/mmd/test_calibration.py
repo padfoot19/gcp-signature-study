@@ -70,13 +70,66 @@ N_PAIRS: int = 200
 #: correctly calibrated harness 1 time in 20 by chance — too
 #: flaky for a CI gate. α = 0.01 gives a 1-in-100 spurious
 #: rejection rate, while still catching gross miscalibration
-#: (the K-S threshold at this α and N = 200 is ≈ 0.115, well
-#: below the threshold a real bug would produce). The
+#: (the K-S threshold at this α and N = 200 is ≈ 0.115 — but
+#: see ``TAIL_BOUND_LEVEL`` for what it cannot catch). The
 #: pre-registered Phase 6 control re-runs at α = 0.05 with
 #: production ``B = 10_000`` and far more null pairs, where the
 #: false-positive rate is offset by overwhelming statistical
 #: power.
 KS_ALPHA: float = 0.01
+
+#: One-sided binomial ceiling on the α = 0.05 rejection count over ``N_PAIRS`` null pairs.
+#:
+#: **The K-S test cannot see the failure that matters, and until 2026-09-01 nothing else
+#: checked it.** K-S is a *bulk* statistic; its maximum for this fixture sits nowhere near the
+#: left tail. Deform the null so every p ≤ 0.10 is halved — which doubles the α = 0.05
+#: rejection rate exactly — and the statistic does not move at all. Measured:
+#:
+#:     baseline              D = 0.0592  ks_p = 0.4666  Type-I@0.05 = 0.035
+#:     all p ≤ 0.10 halved   D = 0.0592  ks_p = 0.4666  Type-I@0.05 = 0.075
+#:     all p ≤ 0.10 / 3      D = 0.0592  ks_p = 0.4666  Type-I@0.05 = 0.075
+#:
+#: Byte-identical K-S, more than doubled Type-I. The line above used to claim the K-S
+#: threshold sat "well below the threshold a real bug would produce"; that clause is gone,
+#: because for the one deformation the protocol depends on it is false. Found by the
+#: test-vacuity lens, 2026-09-01.
+#:
+#: **One-sided on purpose.** The permutation p-value is super-uniform by construction, so a
+#: rejection rate *below* nominal is not a defect and must not fail a gate.
+#:
+#: The level is chosen from CI-flakiness *before* looking at where the fixtures land — the same
+#: reasoning ``KS_ALPHA`` uses, and the order matters: picking it afterwards would be choosing
+#: a cut to fit the number it judges. At 0.999 a correctly calibrated harness trips this about
+#: once in 1,000 runs; ``binom.ppf(0.999, 200, 0.05) = 21``, first failing at ≈ 2.2× nominal.
+#: That is the resolution N = 200 buys; N = 500 would buy 1.5×.
+#:
+#: **Where the fixtures actually sit, recorded rather than tuned to.** linear 17/200, RBF
+#: 13/200. Pooled over five parent seeds the linear arm gives 63/1000 = 0.063 against a
+#: nominal 0.050 (one-sided binomial p = 0.038) — mildly elevated and *not resolved by this
+#: fixture*, whose geometry (n = m = 20, d = 3, B = 1,000) is far from production. The
+#: pre-registered figure is §9's, measured at 0.043–0.050 over 2,000 replicates at the locked
+#: geometry, and that one is clean. Disclosed here so a later red run is read against a
+#: recorded baseline rather than a fresh surprise.
+TAIL_BOUND_LEVEL: float = 0.999
+
+#: Nominal per-test level whose empirical rejection rate ``TAIL_BOUND_LEVEL`` guards.
+TAIL_ALPHA: float = 0.05
+
+
+def _assert_tail_rate_within_bound(p_vals: np.ndarray, label: str) -> None:
+    """Assert the α = 0.05 rejection rate is within its one-sided binomial ceiling.
+
+    This is the check the K-S assertions cannot make. It costs nothing extra: it reads the
+    p-values already collected.
+    """
+    n_pairs = int(p_vals.size)
+    n_rej = int((p_vals <= TAIL_ALPHA).sum())
+    ceiling = int(stats.binom.ppf(TAIL_BOUND_LEVEL, n_pairs, TAIL_ALPHA))
+    assert n_rej <= ceiling, (
+        f"{label}: Type-I at alpha={TAIL_ALPHA} is {n_rej}/{n_pairs} = {n_rej / n_pairs:.3f}, "
+        f"above the one-sided binomial ceiling {ceiling} at level {TAIL_BOUND_LEVEL}. "
+        f"A K-S test would not see this — see TAIL_BOUND_LEVEL."
+    )
 
 
 def _null_p_values(
@@ -119,6 +172,7 @@ class TestTypeIUniformity:
             B=B_UNIT,
             parent_seed=100_000,
         )
+        _assert_tail_rate_within_bound(p_vals, "linear-kernel null")
         ks_stat, ks_p = stats.kstest(p_vals, "uniform")
         assert ks_p > KS_ALPHA, (
             f"Linear-kernel null p-values reject uniformity: "
@@ -134,6 +188,7 @@ class TestTypeIUniformity:
             B=B_UNIT,
             parent_seed=200_000,
         )
+        _assert_tail_rate_within_bound(p_vals, "RBF-kernel null")
         ks_stat, ks_p = stats.kstest(p_vals, "uniform")
         assert ks_p > KS_ALPHA, (
             f"RBF-kernel null p-values reject uniformity: "
@@ -177,6 +232,7 @@ class TestRankSymmetry:
             # `docs/testing_instructions.md` §2.1. Found by `/code-review xhigh`.
             ranks[k] = res.p_value
 
+        _assert_tail_rate_within_bound(ranks, "rank-percentile")
         ks_stat, ks_p = stats.kstest(ranks, "uniform")
         assert ks_p > KS_ALPHA, (
             f"Observed-rank percentiles reject uniformity: K-S stat={ks_stat:.4f}, K-S p={ks_p:.4f}"
@@ -221,5 +277,11 @@ class TestProductionBPermutation:
         # p-values span more than a small slice of [0, 1] and
         # contain both small and large values (no degenerate
         # collapse to either tail).
-        assert p_vals.min() < 0.5
-        assert p_vals.max() > 0.5
+        # The claim above is a SPAN, so assert the span. `min < 0.5 < max` says only that one
+        # value falls on each side of 0.5 — every p-value could sit in a 1e-6 window around it,
+        # i.e. total loss of power with Type-I identically zero, and both would hold. Measured
+        # 2026-09-01: collapsing the distribution to `0.5 + (p - 0.5) * 2**-20` left the old
+        # pair passing. Found by the test-vacuity lens.
+        assert p_vals.max() - p_vals.min() > 0.5, (
+            f"production-B p-values span only {p_vals.max() - p_vals.min():.3g}"
+        )

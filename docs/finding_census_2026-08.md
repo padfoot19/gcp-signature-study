@@ -33,9 +33,44 @@ counts, and it is why this column is trustworthy where the others are not.
 | §5.1 sub-path construction | 2026-08-19 | **1** | not a review round — found while measuring. The largest E1 the project has had |
 | `paths/` | 2026-08-25 | **1** | §4.5 gains a fifth matching criterion |
 | `scripts/` | 2026-08-25 | **0** | its amendment changed the §7.6 cut's *provenance*; the cut is unchanged |
-| `mmd/` | 2026-08-27 | **0** | its only amendment: "Sections affected: none. This is tooling and log discipline, not protocol" |
+| `mmd/` round 1 — mutation + inline lenses + generic pass | 2026-08-27 | **0** | its only amendment: "Sections affected: none. This is tooling and log discipline, not protocol" |
+| `mmd/` round 2 — the three lens agents | 2026-09-01 | **1** | K1: §10's Test-B contingency, amended 2026-09-01 |
 
-**The trend falls: 4 → 1 → 1 → 0 → 0.**
+**The trend, with round 2 included: 4 → 1 → 1 → 0 → 0 → 1.**
+
+It does not fall monotonically, and the exception is the most informative row in the table.
+
+### What K1 shows: E1 tracks reconciliation, not review rounds
+
+K1 did not come from re-reading `mmd/` code. It came from reconciling **§6.2 and §10 against
+each other for the first time** — the commitments lens's cadence fired because those sections
+had never been walked. The defect was a protocol contradiction that had sat there since the
+document was written, in a section the E1 burn-down had *classified as unable to hold one*.
+
+That reframes the convergence claim, and sharpens it:
+
+> **E1 appears when a protocol section is reconciled for the first time, not when code is
+> re-reviewed.**
+
+Three pieces of evidence, none of which was arranged to support it:
+
+* `mmd/` round 1 examined the same code with the mutation harness, the claims lens and a
+  generic pass, and found **0** E1. Round 2 differed by exactly one thing — a lens that walks
+  the *protocol*.
+* K1's section, §10, and the §2.3 statement it contradicts, had never been reconciled.
+* The round's other 19 findings — every E2, E3, E4 and E5 — came from the code and the tests.
+  **None of them was an E1.**
+
+So a third `mmd/` round should still yield 0 E1, because its sections are now read. The E1 that
+remains is in the **43 unreconciled commitment-bearing sections**, which is what
+`e1_surface.carries_commitments` counts. **E1 tracks the burn-down, not the review calendar** —
+and that is a claim the burn-down can now falsify: if a surface whose sections are all
+reconciled yields an E1, this is wrong.
+
+*(The surface count was 30 when this file was first written. Auditing the `no_rules` list on
+2026-09-01 — prompted by K1 sitting in it — found 13 of 21 misclassified, so the real figure is
+**43**. The count did not grow because the protocol grew; the first count was 43% too low, from
+classifying sections by their group labels instead of reading them.)*
 
 Two honest qualifications, without which this table would overclaim:
 
@@ -102,7 +137,9 @@ rounds — and that is the only claim made for them here.
 3. **The two E2s in `mmd/` both sit in unreconciled sections.** That is the burn-down's case in
    one line: the protocol was right and nobody had read it against the code.
 
-**So the answer to "will a second pass on `mmd/` find fifteen more?"** — quite possibly, and
-they will be E3 and E4. It should find **zero E1**, and if it finds one, that is a genuine
-surprise worth stopping for. Those are different discoveries, and counting them together is
+**So the answer to "will a second pass on `mmd/` find fifteen more?"** — it did find twenty
+more, and **nineteen were E3, E4 and E5**. The one E1 came from the protocol lens reading two
+sections nobody had reconciled, not from the code. That is the distinction that matters: a
+re-review of *code* converges; a *first* reconciliation of a protocol section is where E1 lives,
+and there are 43 of those left to do. Those are different discoveries, and counting them together is
 what made the work feel bottomless.

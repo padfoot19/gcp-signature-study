@@ -120,6 +120,32 @@ coverage:
       # Evidence it is the right list: the 2026-08-27 `mmd/` round produced two E2s, at
       # §6.7 and §6.9.4, and BOTH are below. The protocol was right and nobody had read it
       # against the code.
+      #
+      # CORRECTED 2026-09-01, and the correction is larger than the original list. The first
+      # partition (2026-08-27) put 21 sections in `no_rules` by reading their GROUP LABELS —
+      # "container headings", "narrative prose", "process sections" — rather than the
+      # sections. The commitments lens then found an E1 in §10, a section this list asserted
+      # could not hold one. Auditing all 21 by hand found **13 misclassified**:
+      #
+      #   §10   contingencies that switch a decision rule — a contingency IS a rule
+      #   §11   "RNG_SEED is fixed ... all randomness flows through it"; the Phase-1
+      #         Z = 7.31 reproduction gate WITH a trigger and a consequence; SHA-256
+      #         freezing of every locked auxiliary dataset
+      #   §12   defines what is confirmatory vs exploratory, and obliges per-claim labelling
+      #   §12.1 "No entry gates any §7.4 outcome" — a hard constraint on the decision path
+      #   §13   "Amendments are not retroactive" — governs how results are reported
+      #   §3.2  structural blinding, enforced by a CI test; CLAUDE.md's do-not list cites it
+      #   §3.3  what may run before OSF registration
+      #   §3.4  the exploratory-labelling obligation
+      #   §1.3  scopes what is and is not pre-registered
+      #   §2, §2.1, §2.2, §2.3  the hypotheses, each bound to a statistic and to B = 10,000;
+      #         §2.3 also states the max-statistic FWER rule that §10 contradicts
+      #
+      # So the E1 surface is 43, not 30 — a 43% under-count, produced by exactly the
+      # label-trusting the taxonomy warns about. Ceiling raised deliberately (it may only
+      # decrease, so growing it is an act that has to be argued): `E1_SURFACE_CEILING`.
+      # When a section is ambiguous it now goes in `carries_commitments` — under-counting
+      # the surface is the error with a track record; over-counting only costs reading.
       carries_commitments:
         ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7",
          "6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8",
@@ -128,17 +154,31 @@ coverage:
          "5.2", "5.3",
          "7.1", "7.5", "7.6", "7.8",
          "8",
-         "9.3", "9.4"]
+         "9.3", "9.4",
+         # ---- added 2026-09-01 after the no_rules audit; see the note below ----
+         "1.3",          # scopes what IS and is NOT pre-registered, and binds Phase 1/2 to §11
+         "2", "2.1", "2.2", "2.3",   # the hypotheses, each bound to a statistic and to B;
+                                     # §2.3 also states the max-statistic FWER rule
+         "3.2",          # structural blinding, enforced by a CI test (CLAUDE.md do-not list)
+         "3.3",          # what may run before OSF registration
+         "3.4",          # the exploratory-labelling obligation
+         "10",           # contingencies that SWITCH decision rules
+         "11",           # RNG_SEED single-source, the Phase-1 Z = 7.31 gate, SHA-256 freezing
+         "12", "12.1",   # the confirmatory/exploratory definition; "no ledger entry gates
+                         # any §7.4 outcome"
+         "13"]           # amendments are not retroactive
       # Sections carrying no rule BY THEIR OWN LABELS above: container headings whose
       # commitments live in numbered subsections, narrative and threat-model prose, and
       # process sections. A commitment found in one of these is misfiled, not discovered —
       # the gate fails if a registry entry cites one.
       no_rules:
-        ["1", "2", "3", "4", "6", "7", "12",
-         "1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4",
-         "10", "11", "12.1", "13"]
+        # Audited section by section on 2026-09-01. What survives is only: headings with an
+        # empty body, background/question prose, and one descriptive line.
+        ["1", "3", "4", "6", "7",   # container headings with NO body at all
+         "1.1", "1.2",              # background and research question — narrative
+         "3.1"]                     # "Observational, retrospective." — descriptive
       # Must equal len(carries_commitments). Pinned in code so it can only decrease.
-      remaining: 30
+      remaining: 43
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -1271,3 +1311,172 @@ commitments:
       (0.01, 0.1, 1.0, 10.0, 100.0)) — a name collision that could mislead a reader into
       thinking the phi grid is pinned when it is not. Left `unaudited` pending the same
       LOCKED_DEPTHS treatment: a named constant with a guard.
+
+  - id: s1-test-a-mmd-statistic
+    study: 1
+    source: "docs/pre_registration.md §6.1 item 3; Appendix A (\"MMD kernel — primary\")"
+    statement: >
+      Test A's statistic is the unbiased MMD-squared estimator (Gretton 2012 eq. 3) on the
+      phi-weighted truncated signature, with the LINEAR kernel k(x,y) = <x,y> as the
+      headline; negative finite-sample values are reported, not clipped.
+    status: implemented
+    symbols:
+      - gcpsig.mmd.statistic.linear_mmd_squared
+      - gcpsig.mmd.statistic.unbiased_mmd_squared_from_grams
+      - gcpsig.mmd.kernels.linear_gram
+    exercised_by:
+      - tests/mmd/test_statistic.py
+      - tests/mmd/test_kernels.py
+    wired_into:
+      - src/gcpsig/supervised/test_a.py
+      - src/gcpsig/network/phase5.py
+      - src/gcpsig/alternatives/timing_archive.py
+    note: >
+      Registered 2026-09-01 in the first reconciliation of §6.1. The statistic itself had no
+      entry: only B = 10,000 (s1-permutation-count) did, so the registry could not have
+      reported the estimator or its headline kernel going missing.
+
+  - id: s1-test-a-rbf-robustness-arm
+    study: 1
+    source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); Appendix A (\"MMD kernel — robustness\")"
+    statement: >
+      Test A additionally reports the unbiased MMD-squared under the RBF kernel with sigma
+      chosen by the median heuristic on the pooled sample, as the kernel-robustness arm
+      accompanying the linear headline (also §8 "Kernel robustness").
+    status: implemented_unwired
+    symbols:
+      - gcpsig.mmd.statistic.rbf_mmd_squared
+      - gcpsig.mmd.kernels.median_heuristic_sigma
+      - gcpsig.mmd.kernels.rbf_gram
+      - gcpsig.supervised.test_a.KernelName
+    exercised_by:
+      - tests/mmd/test_statistic.py
+      - tests/mmd/test_kernels.py
+      - tests/supervised/test_test_a.py
+    wired_into: []
+    note: >
+      IMPLEMENTED BUT UNREACHED, found 2026-09-01. `_test_a_from_scaled_features` has a
+      `kernel="rbf"` branch and it is well tested, but every production call site of the
+      Test-A statistic passes `kernel="linear"`: genuineness_control.py:153,
+      power_sweep.py:1466, uniformity.py:493, test_d.py (linear only per §6.4) and
+      scripts/study1_window_heterogeneity.py:98. `run_test_a` itself has no caller at all.
+      So §6.1's kernel-robustness arm cannot be produced by any composed path today —
+      the `split_by_time` shape, one level up from a green test. The RBF machinery IS
+      wired elsewhere, but under different sections (§6.7 network/phase5.py, §6.9.4
+      alternatives/timing_archive.py), which is why grep alone reads as covered.
+      Closing this needs the §6.1 reporting grid (s1-test-a-reporting-grid), not a new
+      primitive.
+
+  - id: s1-test-a-reporting-grid
+    study: 1
+    source: "docs/pre_registration.md §6.1 (\"Headline result\" / \"Robustness reports\"); §5.3; Appendix A"
+    statement: >
+      Test A is reported at the headline cell L = 5, T = 900 s, linear kernel, and as
+      robustness at all 4 x 3 x 2 = 24 combinations of T in {60, 300, 900, 3600} s,
+      L in {4, 5, 6} and kernel in {linear, RBF}.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT previously registered in any form; found 2026-09-01 in the first §6.1
+      reconciliation. The axis constants exist and are guarded
+      (`gcpsig.paths.signature.LOCKED_DEPTHS`,
+      `gcpsig.supervised.test_a.LOCKED_WINDOW_SIZES_SECONDS`, `KernelName`), but nothing
+      composes the grid or marks the headline cell, so the 24-combination robustness
+      report cannot be produced. Consistent with s1-baseline-matching: §4.5 matching is
+      deferred while the archive is under repair, so no Phase-3 orchestrator exists yet.
+      Recorded here so the grid is a tracked absence rather than an assumed one — and so
+      the RBF arm's unreachability (s1-test-a-rbf-robustness-arm) has an owner.
+
+  - id: s1-permutation-p-value
+    study: 1
+    source: "docs/pre_registration.md §6.1 items 4-5"
+    statement: >
+      The null is calibrated by pooling event and baseline paths and re-assigning them at
+      random into two groups of the ORIGINAL sizes, and the reported p-value is
+      (1 + #{MMD2_perm >= MMD2_obs}) / (B + 1) — the Phipson & Smyth (2010) form, not
+      #ge/B.
+    status: implemented
+    symbols:
+      - gcpsig.mmd.permutation.permutation_test
+      - gcpsig.mmd.permutation.PermutationResult.p_value
+    exercised_by:
+      - tests/mmd/test_permutation.py
+      - tests/mmd/test_calibration.py
+    wired_into:
+      - src/gcpsig/supervised/test_a.py
+      - src/gcpsig/network/phase5.py
+      - src/gcpsig/alternatives/timing_archive.py
+    note: >
+      Registered 2026-09-01. The formula is a pre-registered RULE, not an implementation
+      detail — #ge/B admits p = 0 and is not super-uniform — and it had no entry.
+      The shared engine is NOT the only implementation: `gcpsig.supervised.test_b` runs
+      its own permutation loop (it shares one index stream across levels) and
+      `controls.runners.event_set_calibration.fast_linear_level_permutation_test` /
+      `fast_rbf_permutation_test` re-derive the same formula for the §9 calibration.
+      Three independent sites, so the formula can drift at two of them without this
+      entry's `wired_into` noticing; a cross-site pin is owed.
+
+  - id: s1-level-decomposition-fwer
+    study: 1
+    source: "docs/pre_registration.md §6.2"
+    statement: >
+      Test B computes the per-level MMD-squared_(n) for n in {1..L} and its permutation
+      p-value, controls family-wise error across levels by MAX-STATISTIC permutation (not
+      Bonferroni — §10 records Bonferroni as the pre-specified fallback), and reports each
+      level's relative share MMD2_(n) / MMD2_{<=L} for the headline L = 5, T = 900 s cell.
+    status: implemented
+    symbols:
+      - gcpsig.supervised.test_b.run_test_b
+      - gcpsig.supervised.test_b.run_test_b_on_features
+      - gcpsig.supervised.test_b.TestBResult.level_p_values
+      - gcpsig.supervised.test_b.TestBResult.level_share
+      - gcpsig.mmd.statistic.unbiased_mmd_squared_from_grams
+    exercised_by:
+      - tests/supervised/test_test_b.py
+      - tests/supervised/test_features_entries.py
+    wired_into:
+      - src/gcpsig/controls/runners/xor_ablation.py
+    note: >
+      Registered 2026-09-01, first reconciliation of §6.2. The max-statistic rule is the
+      substantive commitment ("not Bonferroni") and had no entry.
+      SCOPE OF THE `implemented` CLAIM: the only production composition is the §6.8.4
+      XOR-ablation control, which calls `run_test_b` / `run_test_b_on_features`. The
+      headline L = 5 / T = 900 s reporting cell §6.2 names is NOT composed — see
+      s1-test-a-reporting-grid. The Bonferroni fallback of §10 remains unimplemented (`git grep -in
+      bonferroni -- src/` finds one docstring line, no code). §10 ITSELF was amended
+      2026-09-01: its trigger had been "level permutations correlated across levels", true by
+      construction and so firing before any data was seen, and its rationale asserted an
+      independence assumption Bonferroni does not have. The trigger is now a measurable §9
+      condition. §10 has also moved out of `e1_surface.no_rules` — being there is what let it
+      go unswept.
+
+  - id: s1-test-b-dual-c-level-shares
+    study: 1
+    source: >
+      docs/pre_registration.md §7.6, carrying the reporting obligation added by
+      docs/amendments.md 2026-07-07 ("§7.6 level-share thresholds flagged provisional")
+      and retained through the 2026-07-14 and 2026-08-24 re-derivations
+    statement: >
+      Every Test B output reports the level shares MMD2_(n) / MMD2_{<=5} at BOTH the locked
+      c and c = 1, so the c-sensitivity of the decomposition stays visible against a
+      scaling-free baseline.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT previously registered; found 2026-09-01. `TestBResult` carries ONE `level_share`
+      dict and one `c_phi`, so a Test B output reports one c. The 2026-07-07 amendment
+      named the target explicitly — "Wiring the unscaled-share column into the Test B
+      result object is a §9-time reporting task" — and §9 has run (2026-08-24), so the
+      task is due. What EXISTS is the §9.2 deliverable (e) twin, discharged on a
+      REIMPLEMENTATION: `ThresholdBatchResult.median_level_shares_scaled` /
+      `median_level_shares_unscaled` in controls/runners/event_set_calibration.py, built
+      from `fast_linear_level_permutation_test`, not from `run_test_b`. That satisfies
+      §9.2(e); it does not satisfy §7.6, which is written in the present indicative
+      ("Every Test B output reports...") and is therefore currently false of the object it
+      names. This matters for the §7.6 decision itself: §7.6 records that at c = 1 the
+      correlational cell's level-5 reaches 0.6146, ABOVE the directional cut, so the c = 1
+      column is the disclosure that keeps a c-artifact from reading as a mechanism.

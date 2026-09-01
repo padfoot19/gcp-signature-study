@@ -91,9 +91,11 @@ def unbiased_mmd_squared_from_grams(
     # Centring is genuinely more accurate, not merely different — its error stays at machine
     # epsilon whatever the offset. It is NOT applied, and the reason is not that the effect is
     # imaginary: at ‖μ‖ = 1e6 the permutation p-value does flip (0.59136 → 0.56811, B = 300).
-    # It is that the production regime is nowhere near there. Real §5.1 features measure
-    # ‖S‖ ≈ 9–13, so ‖μ_pooled‖ ≈ 10 — five orders below the flip, with p-values identical at
-    # every scale up to 1e5. Changing the estimator would perturb the last digits of every
+    # It is that the production regime is nowhere near there. Measured at the locked c = 0.5,
+    # ‖μ_pooled‖ = 1.70 (docs/phase2_diagnostics.md 2026-09-01) — about SIX orders below the
+    # flip, with p-values identical at every scale up to 1e5. (This comment read "‖S‖ ≈ 9–13,
+    # so ‖μ_pooled‖ ≈ 10" until 2026-09-01: wrong range, and the raw norm rather than the
+    # φ-weighted one the estimator actually consumes.) Changing the estimator would perturb the last digits of every
     # MMD² already recorded, for a benefit that is currently zero, and the numerics of a
     # pre-registered estimator are a protocol decision rather than a cleanup.
     #

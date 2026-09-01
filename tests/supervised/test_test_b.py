@@ -530,6 +530,73 @@ class TestXorAblation:
         )
 
 
+class TestDualCLevelShares:
+    """§7.6: "Every Test B output reports the shares ... at both the locked c and c = 1".
+
+    That sentence has been in the present indicative since 2026-07-07 and was false of this
+    object until 2026-09-01: `TestBResult` carried one `level_share` and one `c_phi`. The
+    amendment that created the obligation named the target explicitly — "wiring the
+    unscaled-share column into the Test B result object is a §9-time reporting task" — and
+    §9 ran on 2026-08-24. Found by the commitments lens.
+
+    Why it matters for the decision and not just the paperwork: §7.6 records that at c = 1
+    the correlational cell's level-5 share reaches 0.6146, *above* the directional cut. The
+    c = 1 column is the disclosure that stops a c-artifact reading as a mechanism.
+    """
+
+    def test_at_c_equals_one_the_two_columns_agree(self) -> None:
+        """The identity that anchors the reconstruction: at c = 1 there is nothing to undo."""
+        rng = np.random.default_rng(11)
+        sizes = [4, 16, 64, 256, 1024]
+        X = np.hstack([rng.normal(size=(20, n)) for n in sizes])
+        Y = np.hstack([rng.normal(size=(20, n)) for n in sizes])
+        Y[:, :4] += 0.5
+        r = run_test_b_on_features(
+            X,
+            Y,
+            depth=5,
+            T_seconds=900,
+            c_phi=1.0,
+            B=200,
+            seed=3,
+            exploratory_reason="unit test — dual-c share identity",
+        )
+        for n in range(1, 6):
+            assert r.level_share_unscaled[n] == pytest.approx(r.level_share[n], abs=1e-12)
+
+    def test_at_the_locked_c_the_columns_differ_and_match_a_direct_run(self) -> None:
+        """The unscaled column must equal a real c = 1 run, not merely differ from c = 0.5.
+
+        This is the assertion with content: reconstructing by dividing out c^{2n} is only
+        valid because MMD²_n(c) = c^{2n}·MMD²_n(1) exactly for the linear kernel. The check
+        is against an independently computed c = 1 run on the same features, so a wrong
+        exponent cannot pass.
+        """
+        rng = np.random.default_rng(12)
+        sizes = [4, 16, 64, 256, 1024]
+        X = np.hstack([rng.normal(size=(24, n)) for n in sizes])
+        Y = np.hstack([rng.normal(size=(24, n)) for n in sizes])
+        Y[:, :4] += 0.6
+        common = {
+            "depth": 5,
+            "T_seconds": 900,
+            "B": 200,
+            "seed": 5,
+            "exploratory_reason": "unit test — dual-c share reconstruction",
+        }
+        scaled = run_test_b_on_features(X, Y, c_phi=0.5, **common)  # type: ignore[arg-type]
+        direct = run_test_b_on_features(X, Y, c_phi=1.0, **common)  # type: ignore[arg-type]
+        for n in range(1, 6):
+            assert scaled.level_share_unscaled[n] == pytest.approx(
+                direct.level_share[n], rel=1e-9
+            ), (
+                f"level {n}: reconstruction {scaled.level_share_unscaled[n]} vs direct {direct.level_share[n]}"
+            )
+        assert scaled.level_share != scaled.level_share_unscaled, (
+            "at c = 0.5 the two columns must differ, or the fixture proves nothing"
+        )
+
+
 class TestLevelShareIsComputed:
     """Exercise the live share branch — §2.1's single largest coverage cause.
 

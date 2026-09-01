@@ -259,10 +259,16 @@ def test_the_pattern_finds_the_real_citations_in_the_live_log() -> None:
     assert one("2026-08-25 — §4.5") == [("phase2_diagnostics.md", "2026-08-24", "second entry")], (
         "a qualified citation must carry its qualifier through the parse"
     )
-    empty = [k for k, v in found.items() if not v]
-    assert empty == [
-        "2026-08-21 — §5 out-of-bound trials: the pre-registration was wrong, the code was right"
-    ], f"unexpected entries with no citation: {empty}"
+    # An entry may legitimately cite nothing — it declares an absence instead, which
+    # `check_disclosure` enforces. So assert the INVARIANT rather than a snapshot of which
+    # entries happen to be citation-free today: pinning the exact list turned every new
+    # no-cascade amendment into a test failure, which it did on 2026-09-01 for the §10 entry.
+    by_heading = {e.heading: e for e in load_entries()}
+    for heading, cites in found.items():
+        if not cites:
+            assert check_disclosure(by_heading[heading]) is None, (
+                f"{heading[:60]} cites no measurement and declares no absence"
+            )
 
 
 def test_a_citation_does_not_reach_across_a_blank_line() -> None:
