@@ -232,3 +232,61 @@ Monte Carlo noise at the gate, which no entry above anticipated; the residual fr
 Type-I is exactly 0.0500) is disclosed in the pre-registration §9.1 result block.
 
 ---
+## 2026-09-01 — §7.6 correlation branch: the level-5 ≲ 0.15 conjunct considered for widening and **retained**
+
+**The decision.** The §7.6 correlation branch keeps `level-2 ≳ 0.25 ∧ level-5 ≲ 0.15` unchanged.
+No amendment is filed because nothing moves; this entry exists so a later reader finds the
+question already asked and answered rather than re-opening it, and so the *reasoning* for the
+retention is on the record as legibly as a change would have been.
+
+**What prompted it.** At production geometry the correlational level-5 share crosses its own
+≲ 0.15 conjunct in the tail — maximum 0.1614 over 200 replicates (2026-08-26) and 0.1919 over an
+independent 400 (2026-09-01). Ground truth in those cells is *correlation*, so a crossing costs a
+mechanism label: the branch cannot fire and the result falls to "neither dominant". Widening the
+conjunct to ≲ 0.20 was the obvious repair and was **not** taken as a side effect of the run that
+exposed it (`CLAUDE.md` do-not list; the §9.1 Type-I fragility is the precedent).
+
+**The diagnosis, which reversed the expected fix.** Shares are a ratio, so the crossing could have
+been a near-zero *denominator* — a plausible story, since the §9.2 stage measures 1% of replicates
+with a non-positive total at ρ\*. Had the cut simply been widened, the accompanying explanation
+would have been that story, and the "proper" fix a guard on the total. Atlas job 994645 measured
+it (reading pre-committed in the PBS header before the job ran):
+
+| ρ_w cell, c = 0.5, n = 400 | Spearman ρ | p |
+|---|---|---|
+| total MMD² vs level-5 share (**the denominator story**) | **+0.272** | 3e-08 |
+| level-5 MMD² vs level-5 share (**the numerator**) | **+0.779** | 1e-82 |
+
+The denominator story predicts a strong *negative* correlation; the measurement is positive, and
+the crossing replicates sit at total percentiles 62.7 / 21.0 / 50.0 / 12.8 / 41.0 — mid-distribution,
+not in the low tail — carrying level-5 numerators 2.2–4.7× the median. **A denominator guard would
+have been the wrong fix.** The 5·ρ_w control shows neither correlation and no crossings.
+
+**Why retained rather than widened.** Four reasons, in the order they weigh:
+
+1. **The failure has never produced a wrong answer.** The branch fires on 392/400 (98.0%) at ρ_w
+   and 400/400 at 5·ρ_w, with **zero** misclassifications in 800 replicates. A crossing replicate
+   cannot be read as directional — that needs level-5 ≳ 0.45, and nothing correlational approaches
+   it. The cost is an abstention, which is a *reported* outcome under §7.3, not a silent error.
+2. **Widening cannot reach the residual.** Of the eight abstentions, five fail on level 5 and three
+   on level 2 (minimum 0.189). ≲ 0.20 and ≲ 0.30 both give 99.25%; the remaining 0.75% is the other
+   conjunct, so the widening buys 1.25 points and then stops.
+3. **It would loosen the study's expected branch.** Correlation is the anticipated outcome, making
+   it the branch where a post-hoc loosening is least defensible to a sceptical reader — the precise
+   analytical-flexibility critique this design exists to answer.
+4. **The cut is not chasing a threshold that has to be exact.** Its job is to keep the correlation
+   region clear of the directional one at ≳ 0.45. It does that with a wide margin at 0.15 and would
+   still do it at 0.30, so nothing about the observed tail indicates the number is *wrong* — only
+   that it is strict.
+
+**What would reopen this.** A correlational replicate reaching level-5 ≳ 0.45 with level-2 ≲ 0.10
+(an actual misclassification, none seen in 800); or an abstention rate materially above the measured
+2% at an operating point the study relies on; or the real-data decomposition landing in the
+abstention region, where the honest report is the full level profile per §7.6's "borderline read is
+reported with the full profile, not forced" and *not* a retrospective adjustment of the cut.
+
+**Provenance.** Measurement: `docs/phase6_diagnostics.md` 2026-09-01 (job 994645) and 2026-08-26
+(job 991982). Decision recorded in `pre_registration.md` §7.6. Endorsed by the project lead
+2026-09-01 on the recommendation to retain.
+
+---
