@@ -1600,3 +1600,81 @@ they are now measured at that stage's *geometry* — which is what makes the 2×
 **B is inert, not verified here.** Shares are computed from the observed statistic alone
 (`test_b.py:381`), so the permutation count cannot move them — established by the first 2026-08-25
 entry's B = 100 / 1,000 / 5,000 bit-identity check, not re-run here.
+
+---
+
+## 2026-09-01 — the §7.6 correlational level-5 tail is a NUMERATOR effect: the denominator hypothesis is refuted
+
+Atlas job **994645.venus01** (`cnode-33-43-34`, exit 0, walltime 07:43:09, 89.2 core-hours,
+`resources_used.mem` 16.21 GB against 24 GB requested, 12 cores), HEAD `db4ffdd`. Geometry
+T = 900, N = 30, n_event = 450 / n_baseline = 4,500, τ_s = 3, L = 5, **n_sim = 400**, B = 100,
+ρ_w = 5.429e-04. Harness `scripts/study1_level_share_directional.py --only inter_egg
+--emit-per-replicate`. Artifacts: `results/level_share_tail_2026-08-31/`.
+
+Run to settle the question the 2026-08-26 entry left open and the 2026-08-24 amendment refused
+to pre-empt: the correlational level-5 share crosses its own ≲ 0.15 conjunct in the tail, and
+**shares are a ratio**, so the crossing could be a wide level 5 (numerator) or a near-zero total
+(denominator). The fix differs completely between the two. The reading below was pre-committed
+in `scripts/hpc/calibration/study1_level_share_tail.pbs` before the job ran.
+
+### Result — c = 0.5 (the locked c)
+
+| cell | profile [L1..L5] | L5 IQR | L5 range over 400 | degenerate |
+|---|---|---|---|---|
+| `(ii)inter_egg_ρ_w` | [−.014, **.476**, .088, .388, .044] | [0.035, 0.058] | [−0.0069, **0.1919**] | 0/400 |
+| `(ii)inter_egg_5·ρ_w` | [−.001, **.452**, .095, .402, .052] | [0.051, 0.053] | [0.0479, 0.0572] | 0/400 |
+
+Medians reproduce the 2026-08-26 run (.474/.046 then, .476/.044 now) on an independent sample.
+**0/400 degenerate** in all four columns confirms that entry's finding at double the replicates.
+
+### The verdict: numerator, decisively
+
+| ρ_w cell, c = 0.5 | Spearman ρ | p |
+|---|---|---|
+| total MMD² vs level-5 share — *the denominator hypothesis* | **+0.272** | 3.2e-08 |
+| level-5 MMD² vs level-5 share — *the numerator* | **+0.779** | 1.4e-82 |
+
+The denominator hypothesis predicted a **strong negative** correlation between the total and the
+share. The measured correlation is **positive**, and the numerator's is three times stronger.
+
+The five crossing replicates (5/400 = 1.25%) sit at total percentiles **62.7, 21.0, 50.0, 12.8,
+41.0** — scattered through the middle of the total distribution, not gathered in its low tail.
+Their level-5 *numerators* are 4.18e-05 … 9.10e-05 against an overall median of 1.93e-05:
+**2.2× to 4.7× the typical numerator**. Level 5 is genuinely fluctuating high; the total it is
+divided by is unremarkable.
+
+The `5·ρ_w` control behaves as a control should — no crossings, L5 range 0.0479–0.0572, and both
+correlations weak (−0.119 and +0.224). A stronger injection pins the profile and neither end
+moves much, so whatever drives the ρ_w tail is specific to the weak operating point.
+
+**Consequence: a denominator guard would have been the wrong fix**, and would have been adopted
+had the cut been widened on the plausible story rather than the measured one. Nothing in §7.6
+needs a guard on the total.
+
+### What the rule actually costs as written
+
+Applying §7.6's correlation branch (L2 ≳ 0.25 ∧ L5 ≲ 0.15) to every replicate:
+
+| cell | correlation fires | directional fires | abstains |
+|---|---|---|---|
+| `(ii)inter_egg_ρ_w` | **392/400 (98.00%)** | **0/400** | 8/400 (2.00%) |
+| `(ii)inter_egg_5·ρ_w` | **400/400 (100%)** | **0/400** | 0/400 |
+
+**Zero misclassifications in 800 replicates.** The whole cost of the cut as written is 2% of
+abstentions at the weakest correlational operating point, where power is 1.000 so essentially
+every replicate reaches §7.6 in the first place.
+
+And the L5 conjunct is **not the sole binding constraint**: of the 8 abstentions, 5 fail on
+L5 > 0.15 and **3 fail on L2 < 0.25** (L2 minimum 0.189). Widening L5 to ≲ 0.20 moves the branch
+from 98.00% to 99.25%; widening it to ≲ 0.30 buys *exactly the same* 99.25%, because the residual
+three fail on the other conjunct, which no L5 change can reach.
+
+### What this does not establish
+
+**No growth trend is demonstrated.** The 2026-08-26 sample's maximum was 0.1614 and this one's is
+0.1919, but they are independent samples, not a sequence — and within this run the maximum
+already appears in the first 100 draws. The extreme is sample-dependent; that two independent
+samples both cross 0.15 is the finding, not that the tail grows with n.
+
+**No cut is moved here, and none is recommended by this entry.** The measurement licenses a
+decision; it is not one. Per `CLAUDE.md`'s do-not list, re-cutting is a separate, dated act.
