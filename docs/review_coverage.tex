@@ -22,12 +22,12 @@
 
 \begin{document}
 
-{\Large\bfseries Code-review coverage --- \texttt{src/gcpsig/} and \texttt{scripts/}}\\[2pt]
-{\small Regenerated 2026-08-27, after the \texttt{mmd/} round closed. \textbf{A snapshot, not a
+{\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
+{\small Regenerated 2026-09-01, after the \texttt{mmd/} lens round closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
-PDF. \textbf{Status is derived from each branch's file \emph{tree}, never from its name:} the
-2026-08-24 revision wrongly called \texttt{sweep/} unreviewed because
-\texttt{review/study2-sweep-inference} did not say so in its title.}\\[6pt]
+PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
+revision called \texttt{sweep/} unreviewed because
+\texttt{study2-sweep-inference} did not say so in its title.}\\[6pt]
 
 {\small
 \chip{done}{\textbf{Reviewed}\,--- the named surface of a review}\qquad
@@ -62,7 +62,7 @@ PDF. \textbf{Status is derived from each branch's file \emph{tree}, never from i
       [\D{anomaly/}{2,919 --- blinded scan + the AST guard}]
       [\D{supervised/}{2,043 --- Tests A--D and the decision surface}]
       [\D{paths/}{1,683 --- 2026-08-25, 15 findings, on-surface closed}]
-      [\D{mmd/}{858 --- 2026-08-27, 20 findings; 124/125 mutants killed}]
+      [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
       [\C{acquisition/}{3,167 --- carried on several branches}]
       [\C{network/}{850 --- carried; \S6.7 verdict layer}]
@@ -82,7 +82,7 @@ them, but the branch's stated surface was elsewhere --- treat it as weaker evide
 \textbf{Reviewed}, not as coverage.}}
 
 \vspace{12pt}
-{\large\bfseries What the last round produced --- \texttt{mmd/}, 2026-08-27}\\[4pt]
+{\large\bfseries What the last round produced --- \texttt{mmd/}, 2026-08-27 and 2026-09-01}\\[4pt]
 {\small
 The most instrumented round so far, and the only one where a generic pass ran \emph{after} the
 mutation harness and the lenses had already closed everything they could see.
@@ -94,6 +94,7 @@ mutation harness and the lenses had already closed everything they could see.
 mutation harness & 21 survivors $\to$ \textbf{1} & 124/125 killed; the one left is provably equivalent\\
 claims + commitments (inline) & 6 findings & incl.\ two verdict layers with no $B$ floor\\
 \texttt{/code-review xhigh} & 14 findings & 12 real, 2 duplicates\\
+\textbf{the three lens agents} & \textbf{20 findings} & \textbf{1 E1}; 6 of 7 claims findings were a day old\\
 \bottomrule
 \end{tabular}\\[6pt]
 
@@ -104,6 +105,23 @@ information; the $\sigma$ fallback fires on \texttt{median == 0}, needing only h
 coincide, which silently collapses the \S6.1 robustness arm and the \S6.7 RBF \emph{headline};
 \texttt{RNG\_SEED} could be cut out of the default seed path with all 81 tests green; and the
 test sold as the defence against p-value off-by-ones never read \texttt{p\_value}.
+
+\textbf{The lens agents earned their slot, and the earlier round should not have skipped
+them.} Round 1 ran claims and commitments \emph{inline} and skipped test-vacuity entirely;
+run properly as agents they returned 20 more findings on code that had just been through a
+mutation campaign and a generic pass. Two are worth naming. The \textbf{calibration gate was
+blind to the failure it guards} --- halving every $p \leq 0.10$ doubles Type-I and leaves the
+K-S statistic byte-identical. And \textbf{six of the seven claims findings were sentences
+written the previous day} while fixing other false sentences, which is the mechanism behind
+E4 never terminating, demonstrated rather than argued.
+
+\textbf{The one E1 reframes the convergence question.} K1 --- \S10's Test-B contingency,
+which fired by construction and switched schemes on a claim that is false (Bonferroni has no
+independence assumption) --- came from reconciling \S6.2 and \S10 for the \emph{first time},
+not from re-reading code. Round 1 examined the same code and found 0 E1. So \textbf{E1 tracks
+the reconciliation burn-down, not the review calendar}: 43 commitment-bearing sections remain
+unreconciled, and that is where the remaining E1 is. The burn-down itself was found 43\% too
+low --- \S10 sat in the list asserting it could hold no E1 --- so the ceiling is now 43, not 30.
 
 \textbf{Two findings were duplicates, and the cause was the brief} --- it named the
 pre-registration and the registry but not \texttt{optimization\_ledger.md}, where both had
@@ -138,7 +156,12 @@ could run without re-reporting six closed findings.\\[6pt]
 \textbf{Suggested next surface: \texttt{study2/gdelt/streaming/}} (3,982 lines) --- the largest
 unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
 \texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]
-\textbf{But consider \texttt{audit/} (1,295) first, on grounds of leverage rather than size.}
+\textbf{Or reconcile \S6.9 --- 10 of the 43 remaining E1 sections in one sweep}, covering the
+red \texttt{alternatives/} surface. Only 3 of its 9 tests are built, \emph{no} registry entry
+cites any \S6.9 section, and five of the nine are \textbf{primary} tests reported "with equal
+prominence to the \S6.1--\S6.7 headline tests" --- a fact the directory name actively hides,
+and which cost a wrong adjudication on 2026-08-27 before the protocol was checked.\\[6pt]
+\textbf{Or \texttt{audit/} (1,295), on grounds of leverage rather than size.}
 It holds the gates that police everything else --- the commitment registry, both halves of the
 amendment cascade, and the $B$-floor wiring gate added on 2026-08-27 --- and \emph{none of them
 has ever been reviewed}. It grew 851\,$\to$\,1,295 lines while unreviewed. A defect there is
