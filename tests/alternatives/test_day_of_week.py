@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -91,6 +92,8 @@ class TestStructure:
             run_day_of_week_analysis(
                 _events_across_week(8),
                 _baselines(8),
+                depth=5,
+                c_phi=0.5,
                 scheme="fortnightly",  # type: ignore[arg-type]
             )
 
@@ -421,3 +424,58 @@ class TestBootstrapCiLevel:
         )
         two = _bootstrap_ci(np.arange(6.0).reshape(2, 3), np.zeros((4, 3)), n_boot=10, seed=1)
         assert two[0] is not None and two[1] is not None
+
+
+class TestMutationSurvivorsFromThe20260901Campaign:
+    """Gaps the §6.9 campaign found: 9 day-of-week survivors, all real."""
+
+    def test_the_contrast_is_seed_independent_as_the_source_claims(self) -> None:
+        """`base_seed + 100` / `+ 200` survived ±1 on both — and they are *equivalent*.
+
+        Those two literals are the contrast's own `_effect` calls, not the strata's. The
+        strata use the same offsets twelve lines earlier and both mutants there were
+        killed, because those CIs are reported. The contrast keeps only `.mmd_squared`,
+        which `_effect` computes before drawing, so its bootstrap output is discarded and
+        no seed can reach a reported number. The source says exactly this and calls the
+        seeds "consequently unpinned by any test".
+
+        That claim was itself unpinned, which is the gap worth closing: it is the reason
+        four survivors are adjudicated equivalent rather than fixed, and if it stopped
+        being true the adjudication would silently stop being right. Two runs at different
+        seeds must give the identical contrast.
+        """
+        events = [_window(1000 + k, k % 7) for k in range(14)]
+        baselines = _baselines(10)
+
+        def contrast(seed: int) -> float | None:
+            return run_day_of_week_analysis(
+                events,
+                baselines,
+                depth=4,
+                c_phi=1.0,
+                scheme="seven_way",
+                n_boot=48,
+                seed=seed,
+            ).weekday_weekend_difference
+
+        assert contrast(31) == contrast(9_999) is not None
+
+    def test_config_echo_reports_the_exploratory_flag_the_module_declares(self) -> None:
+        """`"exploratory": True` was a literal beside `EXPLORATORY`, free to disagree.
+
+        §2.1 of `docs/testing_instructions.md` in miniature: `EXPLORATORY` itself has a
+        test, the echoed copy did not, and the echoed copy is the one a §6.9.5 write-up
+        would quote. Now one constant, read in both places.
+        """
+        events = [_window(1000 + k, k % 7) for k in range(8)]
+        result = run_day_of_week_analysis(
+            events, _baselines(8), depth=4, c_phi=1.0, n_boot=32, seed=5
+        )
+        assert result.config_echo["exploratory"] is EXPLORATORY
+
+    def test_n_boot_default_is_the_documented_two_thousand(self) -> None:
+        assert inspect.signature(run_day_of_week_analysis).parameters["n_boot"].default == 2000
+
+    @pytest.mark.parametrize("cls", [DayOfWeekResult, StratumEffect])
+    def test_results_are_immutable(self, cls: type) -> None:
+        assert cls.__dataclass_params__.frozen is True  # type: ignore[attr-defined]

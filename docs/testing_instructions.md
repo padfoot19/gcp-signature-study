@@ -373,6 +373,38 @@ already true.
 > fresh workdir per mutant and is immune by construction — the campaign results are
 > not affected by this, only hand-rolled checks are.
 
+### Two campaigns sharing a working copy report a suite that is stronger than it is
+
+The failure above is a survivor invented from nothing. This one is worse, because
+it runs the other way: it invents **kills**.
+
+`run_slice.py` copies the repo into `--workdir`, then for each mutant writes the
+mutation, runs the selected tests, and restores the file. Two processes doing that
+in one workdir interleave. Process B's mutation is live while process A's tests
+run, A's tests fail, and A records `killed` — power the suite does not have,
+attributed to a mutant that was never the reason. The output is a clean-looking
+results file with a good number in it.
+
+Measured 2026-09-01, on the `alternatives/` campaign. A `nohup … &` inside a
+backgrounded shell let the wrapper report exit 0 while the job kept running; a
+second launch against the same `--workdir` ran alongside it for ten minutes.
+**It was caught only by luck** — six mutants happened to land on spans the other
+process had already rewritten, and raised `span mismatch`. Six errors out of 165
+were the entire signal. On disjoint lines the run finishes clean, and the number
+goes in a review write-up.
+
+The tell, if you look: the working copy no longer matches the source repo.
+
+    diff -r src/gcpsig/<pkg>/ <workdir>/repo/src/gcpsig/<pkg>/
+
+Three files differed, each holding an unrestored mutation from the other process.
+
+> **Rule.** One shard, one `--workdir`. `run_slice.py` now takes an exclusive
+> `flock` on it and exits 2 rather than sharing, so this specific failure cannot
+> recur — but the general shape can: **any harness that mutates a shared tree needs
+> to own it.** And when a background launch reports success, check that the *job*
+> exited, not the shell that launched it. `ps -eo pid,cmd | grep [r]un_slice`.
+
 ## 7. Process
 
 **Run the whole suite before committing, not the files you touched.** Three

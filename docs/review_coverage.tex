@@ -23,7 +23,7 @@
 \begin{document}
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
-{\small Regenerated 2026-09-01, after the \texttt{mmd/} lens round closed. \textbf{A snapshot, not a
+{\small Regenerated 2026-09-01, after the \texttt{alternatives/} (\S6.9) round closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -66,7 +66,7 @@ revision called \texttt{sweep/} unreviewed because
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
       [\C{acquisition/}{3,167 --- carried on several branches}]
       [\C{network/}{850 --- carried; \S6.7 verdict layer}]
-      [\T{alternatives/}{985 --- the §6.9 arms; \S6.9.4 is a \emph{primary} test}]
+      [\D{alternatives/}{1,133 --- 2026-09-01, 11 findings + \textbf{3 E1}; 249/267 mutants}]
       [\T{audit/}{1,295 --- the gates themselves; grew from 851, unreviewed}]
     ]
     [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
@@ -82,7 +82,21 @@ them, but the branch's stated surface was elsewhere --- treat it as weaker evide
 \textbf{Reviewed}, not as coverage.}}
 
 \vspace{12pt}
-{\large\bfseries What the last round produced --- \texttt{mmd/}, 2026-08-27 and 2026-09-01}\\[4pt]
+{\large\bfseries What the last round produced --- \texttt{alternatives/}, 2026-09-01}\\[4pt]
+{\small
+All three lens agents plus 266 mutants, on the \S6.9 mundane-origin battery: nine coordinates asking whether a headline signal is an artefact. Three are built, six are not.
+
+\textbf{11 findings: 3 E1, 3 E2, 1 E3, 1 E4, 3 E5} --- and the E1 count went \emph{up}, which is the burn-down's prediction holding rather than failing. This was the \textbf{first reconciliation of \S6.9}, 10 sections at once; the four preceding rounds scored 1, 0, 0 over \emph{already-reconciled} sections. E1 arrives when a section is first read against the code, not when code is re-read. Ceiling \textbf{43\,$\to$\,33}.
+
+\textbf{The defect that would have changed a number} was C1, from the claims lens: \texttt{timing\_archive}'s docstring said the out-of-bound mask is ``not carried on \texttt{Window}'' --- it had been since 2026-08-25 --- and the one real-archive hookup wired \texttt{np.zeros\_like} in its place. Coordinate 2 of a \emph{primary} test's 3-vector would have been identically zero on both arms the moment the archive returned, with nothing in the suite to say so. The registry had even recorded the field's arrival, naming this module as the reason: the primitive existed, nobody wired the consumer working around its absence.
+
+\textbf{Two lenses converged on four findings independently} --- code$\to$docs and docs$\to$code reaching the same defect from opposite directions.
+
+\textbf{And the round broke its own instrument.} K4: the burn-down gate written the previous day asserted \S6.7 and \S6.9.4 were \emph{in} the unreconciled set, so reconciling either would fail CI. A ratchet that cannot turn is not a ratchet. Separately, the amendment's no-cascade claim rested on a false premise --- the proposal does carry the battery composition and the power gate; the conclusion survived only because both are already \emph{correct} there.
+}
+
+\vspace{10pt}
+{\large\bfseries The round before --- \texttt{mmd/}, 2026-08-27 and 2026-09-01}\\[4pt]
 {\small
 The most instrumented round so far, and the only one where a generic pass ran \emph{after} the
 mutation harness and the lenses had already closed everything they could see.
@@ -119,9 +133,10 @@ E4 never terminating, demonstrated rather than argued.
 which fired by construction and switched schemes on a claim that is false (Bonferroni has no
 independence assumption) --- came from reconciling \S6.2 and \S10 for the \emph{first time},
 not from re-reading code. Round 1 examined the same code and found 0 E1. So \textbf{E1 tracks
-the reconciliation burn-down, not the review calendar}: 43 commitment-bearing sections remain
-unreconciled, and that is where the remaining E1 is. The burn-down itself was found 43\% too
-low --- \S10 sat in the list asserting it could hold no E1 --- so the ceiling is now 43, not 30.
+the reconciliation burn-down, not the review calendar}: the commitment-bearing sections that
+remain unreconciled are where the remaining E1 is. The burn-down itself was found 43\% too
+low --- \S10 sat in the list asserting it could hold no E1 --- so the ceiling went 30 to 43,
+and \S6.9's reconciliation has since taken it to \textbf{33}.
 
 \textbf{Two findings were duplicates, and the cause was the brief} --- it named the
 pre-registration and the registry but not \texttt{optimization\_ledger.md}, where both had
@@ -156,20 +171,21 @@ could run without re-reporting six closed findings.\\[6pt]
 \textbf{Suggested next surface: \texttt{study2/gdelt/streaming/}} (3,982 lines) --- the largest
 unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
 \texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]
-\textbf{Or reconcile \S6.9 --- 10 of the 43 remaining E1 sections in one sweep}, covering the
-red \texttt{alternatives/} surface. Only 3 of its 9 tests are built, \emph{no} registry entry
-cites any \S6.9 section, and five of the nine are \textbf{primary} tests reported "with equal
-prominence to the \S6.1--\S6.7 headline tests" --- a fact the directory name actively hides,
-and which cost a wrong adjudication on 2026-08-27 before the protocol was checked.\\[6pt]
+\textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
+done --- 10 sections, 9 registry entries, 3 E1. What is left is \textbf{33 sections} with no
+comparable cluster: the \S6.1--\S6.8 test specifications (8), \S2 (3), \S12 (2), and singles.
+Each yields its E1 once, and \S6.9's rate was $\approx$\,0.3 per section.\\[6pt]
 \textbf{Or \texttt{audit/} (1,295), on grounds of leverage rather than size.}
 It holds the gates that police everything else --- the commitment registry, both halves of the
 amendment cascade, and the $B$-floor wiring gate added on 2026-08-27 --- and \emph{none of them
 has ever been reviewed}. It grew 851\,$\to$\,1,295 lines while unreviewed. A defect there is
 invisible by construction: every other gate reports green through it.\\[6pt]
 \textbf{Amber is not coverage.} \texttt{controls/} (2,135) gates Phases 3--5 and has only ever
-been carried as a dependency. \texttt{alternatives/} is red and contains \S6.9.4, one of the
-five \emph{primary} battery tests --- a fact its directory name actively hides, and which cost
-a wrong adjudication on 2026-08-27 before the protocol was checked.
+been carried as a dependency, and \texttt{acquisition/} (3,167) is the same. The lesson
+\texttt{alternatives/} just paid for applies to both: it was amber-adjacent and red for months
+while holding \S6.9.4, one of five \emph{primary} battery tests --- a fact the directory name
+actively hides, and which cost a wrong adjudication on 2026-08-27 before the protocol was
+checked. A directory's name is not its protocol weight.
 }
 
 \end{document}

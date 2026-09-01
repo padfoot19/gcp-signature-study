@@ -275,6 +275,28 @@ WARNING. Closing it needs a structured/nonlinear-invisible-to-aggregate injector
 
 ### §6.9 archive-dependency partition (survey — scopes the next chunk; no §6.9 code here)
 
+> **Correction 2026-09-01 (§6.9 review, K3/C6).** Two errors in the table below,
+> both from the same cause: this entry was written 2026-06-15 and **§6.9.9
+> (mask-family-resolved pairwise structure) was created 2026-07-08**, after it.
+> The amendment's cascade reached §6.9 "Battery composition" and §7.7 but not this
+> partition, nor `alternatives_diagnostics.md`, nor `alternatives/__init__.py`.
+>
+> 1. There are **nine** sub-batteries, not eight, and **five** primaries, not four
+>    — §6.9.9 is a primary, and it is the only coordinate that can attribute a base
+>    Outcome 8. Its row is missing entirely. Its own Calibration paragraph makes the
+>    synthetic power validation "runnable now"; only the two real verdicts wait on
+>    `egghosts_locked.csv` and mask-phase metadata. So its "buildable now" cell would
+>    read ✅ and its auxiliary cell "egghosts parse + mask-phase metadata".
+> 2. The **§6.9.5 row is wrong**: "archive only (UTC-derived) / none". §6.9.5's
+>    Reporting clause also mandates "the event-category composition of each stratum
+>    (to expose the §6.9.3 confound)", which needs `event_category_locked.csv` — the
+>    same §6.9.3 lock-in artefact. That clause is unimplemented; disclosed at
+>    `day_of_week.py` since 2026-09-01.
+>
+> The rest of the table stands. Left in place rather than edited: it is a dated
+> record of what the survey concluded, and the failure it illustrates — a primary
+> test dropping out of every enumeration of the battery — is the point.
+
 All eight sub-batteries' statistics — and the four primary §9.4 calibration
 injections — are buildable + unit-testable on synthetic/fixtures **now**; none
 yields a *real verdict* until the GCP archive is restored (same posture as the

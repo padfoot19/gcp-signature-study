@@ -39,6 +39,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -472,6 +473,40 @@ def main() -> int:
 
     base = Path(args.workdir or tempfile.mkdtemp(prefix="mut-"))
     repo = base / "repo"
+
+    # A shard OWNS its working copy. Two run_slice processes sharing one --workdir
+    # interleave mutations into a single tree and append to a single results file,
+    # and the wreckage reads as GOOD NEWS: a mutant fails the suite because some
+    # other process's mutation is live, and gets recorded `killed`. The audit then
+    # reports a suite with power it does not have -- the exact inversion this
+    # harness exists to prevent.
+    #
+    # It happened on 2026-09-01. A `nohup ... &` inside a backgrounded shell let
+    # the wrapper exit 0 while the job kept running; a second launch against the
+    # same --workdir then ran alongside it for ten minutes. The damage was visible
+    # only because six mutants happened to land on spans another process had
+    # already rewritten and raised `span mismatch`. Had the collisions been on
+    # disjoint lines the run would have finished clean and reported a number.
+    #
+    # The lock is held for the process lifetime and released by exit, including on
+    # SIGTERM/SIGKILL, because the fd dies with the process.
+    base.mkdir(parents=True, exist_ok=True)
+    lockfile = base / ".run_slice.lock"
+    _lock_fd = os.open(lockfile, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        holder = os.read(_lock_fd, 64).decode(errors="replace").strip() or "unknown"
+        print(
+            f"REFUSING: another run_slice already holds {base} (pid {holder}).\n"
+            "Two shards must not share a --workdir: they corrupt each other's working\n"
+            "copy and the corruption is recorded as `killed`. Give this shard its own.",
+            file=sys.stderr,
+        )
+        return 2
+    os.ftruncate(_lock_fd, 0)
+    os.write(_lock_fd, f"{os.getpid()}\n".encode())
+
     if repo.exists():
         shutil.rmtree(repo)
     repo.parent.mkdir(parents=True, exist_ok=True)

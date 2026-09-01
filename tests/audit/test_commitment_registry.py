@@ -649,9 +649,24 @@ def test_the_real_registry_declares_the_burn_down(tmp_path: Path) -> None:
     unreconciled = {x for v in scope["unreconciled"].values() for x in (v or [])}
     assert surface["remaining"] == len(bearing) <= E1_SURFACE_CEILING
     assert bearing | set(surface["no_rules"]) == unreconciled
-    # The two E2s the 2026-08-27 mmd/ round found both sat in unreconciled sections; if they
-    # are not on the surface list, the list is not describing the thing it claims to.
-    assert {"6.7", "6.9.4"} <= bearing
+    # The two E2s the 2026-08-27 mmd/ round found sat in §6.7 and §6.9.4. The check that
+    # matters is that neither can be LOST — filed as rule-free, or dropped from the scope
+    # lists entirely — because that is how a burn-down shrinks by omission instead of by work.
+    #
+    # It must NOT assert they stay in `carries_commitments`. That set is by construction the
+    # *unreconciled* commitment-bearing sections (`_check_e1_surface` enforces
+    # `carries_commitments | no_rules == unreconciled`), so requiring membership would freeze
+    # both sections as permanently unreconcilable — forbidding the one act the burn-down
+    # exists to perform. The 2026-09-01 §6.9 round hit exactly that: reconciling §6.9.4 turned
+    # this gate red, and the gate was mine. Found by RUNNING a registry proposal against it,
+    # not by reading it.
+    classified = bearing | set(scope["reconciled"])
+    assert {"6.7", "6.9.4"} <= classified, (
+        "§6.7 / §6.9.4 must stay classified — reconciled or on the surface, never dropped"
+    )
+    assert not ({"6.7", "6.9.4"} & set(surface["no_rules"])), (
+        "§6.7 / §6.9.4 carry commitments; filing either as rule-free under-counts the surface"
+    )
 
 
 def test_an_unreconciled_section_with_an_entry_is_not_a_violation(tmp_path: Path) -> None:

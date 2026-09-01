@@ -288,7 +288,10 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
 #: So the ceiling did not grow because the protocol grew; it grew because the first count
 #: was **43% too low**. That is the failure this constant exists to make visible rather
 #: than convenient: a bound is only worth having if raising it costs an argument.
-E1_SURFACE_CEILING: Final[int] = 43
+#: **Lowered 43 → 33 on 2026-09-01** by the first reconciliation of §6.9 — ten sections in one
+#: sweep, the largest single block in the burn-down. This is the direction the ratchet is for:
+#: the previous move (30 → 43) was a correction to a bad count, this one is work.
+E1_SURFACE_CEILING: Final[int] = 33
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

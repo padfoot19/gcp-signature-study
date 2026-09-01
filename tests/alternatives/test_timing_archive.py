@@ -15,18 +15,21 @@ from gcpsig.alternatives.timing_archive import (
     CONTROL_ID,
     DEFAULT_ALPHA,
     METRIC_NAMES,
+    STANDARDISED,
     ArtefactWindow,
     TimingArchiveResult,
     _child_seeds,
     _out_of_bound_diagnostic,
     _standardise_pooled,
     data_handling_feature,
+    from_window,
     inject_event_correlated_missingness,
     run_timing_archive_test,
     write_timing_archive_verdict,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import ProtocolViolationError
+from gcpsig.paths.window import Window
 
 
 def _flagged_window(
@@ -77,6 +80,71 @@ def _null_windows(
 #: enforces `B_PREREG` from 2026-08-27. Unit tests are the legitimate sub-floor case the
 #: reason string exists to make visible.
 _SUB_FLOOR = "unit test — structure, seeding and decision routing, not a reported verdict"
+
+
+class TestFromWindowCarriesTheArchiveFlags:
+    """The seam that turns a cleaned-archive `Window` into the §6.9.4 3-vector's inputs.
+
+    This class exists because the defect it guards was invisible for a week. `Window` gained
+    `out_of_bound` on 2026-08-25 (`7330123`); `ArtefactWindow`'s docstring went on saying the
+    column was "not carried on Window", and the sole real-archive hookup wired
+    `np.zeros_like(valid_mask)`. Coordinate 2 of a PRIMARY test — the sole trigger for
+    Outcome 10 — would have been identically zero on both arms the moment the archive
+    returned, and every test here would still have passed, because every fixture synthesises
+    its own masks and never goes through a `Window`.
+    """
+
+    @staticmethod
+    def _window(oob_every: int | None) -> Window:
+        n_seconds, n_eggs = 20, 2
+        ts = np.full((n_seconds, n_eggs), 100.0)
+        vm = np.ones((n_seconds, n_eggs), dtype=bool)
+        oob = np.zeros((n_seconds, n_eggs), dtype=bool)
+        if oob_every is not None:
+            oob[::oob_every, 1] = True
+        return Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=n_seconds,
+            egg_ids=(1, 2),
+            trial_sums=ts,
+            valid_mask=vm,
+            out_of_bound=oob,
+        )
+
+    def test_the_out_of_bound_flags_reach_the_feature_vector(self) -> None:
+        """The assertion the old zero-fill would have failed.
+
+        4 flags over 40 cells = 0.1. Under the previous hookup this coordinate was 0.0 for
+        any input whatsoever, so this is the check that separates 'wired' from 'zeroed'.
+        """
+        feature = data_handling_feature(from_window(self._window(oob_every=5)))
+        assert feature[1] == pytest.approx(0.1), (
+            f"out-of-bound rate should be 4/40 = 0.1; got {feature[1]} — the archive's "
+            "flags are not reaching the 3-vector"
+        )
+
+    def test_a_window_with_no_flags_gives_a_zero_rate(self) -> None:
+        """The near-miss: a genuine all-clear must still read 0.0, not fail."""
+        assert data_handling_feature(from_window(self._window(oob_every=None)))[1] == 0.0
+
+    def test_a_window_without_the_mask_is_refused_not_zero_filled(self) -> None:
+        """Refusing beats zero-filling, because a zero mask is a *plausible* reading.
+
+        `Window.out_of_bound` is optional. Silently substituting an all-false mask is exactly
+        what made the original defect undetectable — it is indistinguishable from "the
+        archive reported no out-of-bound trials". §6.9.4 should decline to report a
+        coordinate it does not have.
+        """
+        bare = Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=20,
+            egg_ids=(1, 2),
+            trial_sums=np.full((20, 2), 100.0),
+            valid_mask=np.ones((20, 2), dtype=bool),
+        )
+        assert bare.out_of_bound is None
+        with pytest.raises(ValueError, match="carries no out_of_bound mask"):
+            from_window(bare)
 
 
 class TestArtefactWindow:
@@ -582,11 +650,12 @@ def test_real_archive_timing_archive() -> None:
     from gcpsig.paths.window import build_window
 
     def _artefact(t_start: datetime) -> ArtefactWindow:
-        w = build_window(parquet_dir, t_start, 900)
-        # Real hookup: the out_of_bound mask comes from the cleaned archive's
-        # out_of_bound column (not carried on Window); the adapter wires it here.
-        oob = np.zeros_like(w.valid_mask)
-        return ArtefactWindow(valid_mask=w.valid_mask, out_of_bound=oob)
+        # `from_window` wires BOTH masks from the archive. This used to build the
+        # out_of_bound mask as `np.zeros_like(w.valid_mask)`, on the docstring's since-
+        # corrected claim that `Window` did not carry the column — it has since 2026-08-25.
+        # That zero-fill would have silently emptied coordinate 2 of a primary test's
+        # 3-vector on the first real run (claims lens, 2026-09-01).
+        return from_window(build_window(parquet_dir, t_start, 900))
 
     events = [_artefact(t0 + timedelta(hours=k)) for k in range(2)]
     baselines = [_artefact(t0 + timedelta(days=30 + k)) for k in range(2)]
@@ -717,3 +786,158 @@ class TestSubTestSeedRouting:
             "the five sub-tests must consume the five child seeds one apiece, in "
             "the documented order (joint-linear, joint-rbf, then one per metric)"
         )
+
+
+class TestMutationSurvivorsFromThe20260901Campaign:
+    """Gaps the §6.9 campaign found: 18 timing survivors, 9 of them real.
+
+    §6.9.4 is a **primary** test and the sole trigger for Outcome 10, so an unpinned
+    line here is worth more than the same line elsewhere in the battery.
+    """
+
+    def test_the_recorded_seed_is_the_seed_actually_used(self) -> None:
+        """`seed is None` → `is not None` survived, and it is a provenance defect.
+
+        `int(RNG_SEED if seed is None else seed)` becomes `int(RNG_SEED if seed is not
+        None else seed)`: every explicit seed is then echoed as `RNG_SEED`, and the
+        default path raises `TypeError: int(None)`. Both halves went unnoticed because no
+        test read `config_echo["seed"]` and no test called this function without a seed.
+
+        The echoed seed is the only record of which stream produced a reported §6.9.4
+        p-value. A wrong one does not fail anything — it makes the result unreproducible
+        while looking reproducible, which is worse.
+        """
+        ev, bl = _null_windows(12, seed0=3), _null_windows(12, seed0=4)
+        explicit = run_timing_archive_test(ev, bl, B=64, seed=1234, exploratory_reason=_SUB_FLOOR)
+        assert explicit.config_echo["seed"] == 1234, "an explicit seed must be echoed as itself"
+
+        defaulted = run_timing_archive_test(ev, bl, B=64, exploratory_reason=_SUB_FLOOR)
+        assert defaulted.config_echo["seed"] == RNG_SEED, (
+            "the default path must echo the project seed, and must not raise"
+        )
+
+    def test_b_below_one_is_rejected(self) -> None:
+        """`B < 1` → `B < 0` survived: nothing tested the floor's own boundary.
+
+        `require_prereg_permutations` enforces the pre-registered B ≥ 10,000 separately;
+        this guard is what keeps a *unit-test* call from reaching the permutation core
+        with a degenerate B and getting a p-value of 1/1 back.
+
+        **What it does not establish:** which of the two guards fired. `permutation_test`
+        rejects B = 0 with the same exception class, so the §6.9.4 entry guard is
+        behaviourally redundant and its mutant is adjudicated *equivalent*, not surviving.
+        Distinguishing them would mean asserting message wording, which CLAUDE.md forbids.
+        This test pins the contract that matters to a caller: B = 0 is refused.
+        """
+        ev, bl = _null_windows(8, seed0=3), _null_windows(8, seed0=4)
+
+        # `exploratory_reason` is mandatory here, and its absence is the point. Without it
+        # the B ≥ 10,000 floor gate raises ProtocolViolationError — a ValueError subclass —
+        # before `B < 1` is ever reached, and the test passes having exercised a different
+        # guard entirely. That is §2.5 of `docs/testing_instructions.md` in its exact shape.
+        with pytest.raises(ValueError) as exc:
+            run_timing_archive_test(ev, bl, B=0, exploratory_reason=_SUB_FLOOR)
+        assert not isinstance(exc.value, ProtocolViolationError), (
+            "the floor gate fired, not the B < 1 guard this test is for"
+        )
+
+    def test_verdict_writer_refuses_to_overwrite_by_default(self, tmp_path: Path) -> None:
+        """`allow_overwrite: bool = False` → `True` survived.
+
+        The flag was always passed explicitly, so the *default* — the value that decides
+        what happens when a caller does not think about it — was untested. A §6.9.4 verdict
+        file is a record of a pre-registered run; silently replacing one is the failure
+        mode the parameter exists to prevent.
+        """
+        ev, bl = _null_windows(10, seed0=3), _null_windows(10, seed0=4)
+        result = run_timing_archive_test(ev, bl, B=64, seed=7, exploratory_reason=_SUB_FLOOR)
+        path = tmp_path / "verdict.json"
+        write_timing_archive_verdict(result, path)
+        with pytest.raises(FileExistsError):
+            write_timing_archive_verdict(result, path)
+
+    def test_config_echo_reports_the_standardisation_the_code_performs(self) -> None:
+        """`"standardised": True` was a literal beside an unconditional call."""
+        ev, bl = _null_windows(10, seed0=3), _null_windows(10, seed0=4)
+        result = run_timing_archive_test(ev, bl, B=64, seed=7, exploratory_reason=_SUB_FLOOR)
+        assert result.config_echo["standardised"] is STANDARDISED
+
+    def test_artefact_window_is_immutable_and_not_comparable(self) -> None:
+        """`frozen=True, eq=False` survived both flips, and `eq=False` is load-bearing.
+
+        `eq=True` would synthesize an `__eq__` comparing numpy arrays, so `w1 == w2`
+        raises "truth value of an array is ambiguous" — at whatever call site first tries
+        it, which for a container of windows could be an `in` test far from here.
+        """
+        params = ArtefactWindow.__dataclass_params__  # type: ignore[attr-defined]
+        assert params.frozen is True
+        assert params.eq is False
+        w = _flagged_window(4, 3, ())
+        assert (w == _flagged_window(4, 3, ())) is False, "identity comparison only"
+
+    def test_result_is_immutable(self) -> None:
+        assert TimingArchiveResult.__dataclass_params__.frozen is True  # type: ignore[attr-defined]
+
+
+class TestDegenerateWindowShapes:
+    """The `if n_seconds` / `if n_cells` fall-backs in :func:`data_handling_feature`.
+
+    Found by the 2026-09-01 campaign: two mutants on the zero-second fall-back survived
+    because no test ever built a window with no seconds in it. The guard is live — the
+    dataclass validates rank and shape agreement, not extent — and without it
+    `vm.sum(axis=1).mean()` is a mean over an empty axis, which returns NaN and warns.
+    A NaN churn coordinate propagates into the §6.9.4 3-vector and out the other side as
+    a NaN statistic, which is the failure mode the `mmd/` round's non-finite guard was
+    added for. Better not to produce one.
+    """
+
+    def test_a_zero_second_window_yields_finite_zeros(self) -> None:
+        empty = ArtefactWindow(
+            valid_mask=np.zeros((0, 6), dtype=bool),
+            out_of_bound=np.zeros((0, 6), dtype=bool),
+        )
+        feat = data_handling_feature(empty)
+        assert feat.shape == (3,)
+        assert np.all(np.isfinite(feat)), f"degenerate window produced {feat}"
+        assert np.array_equal(feat, np.zeros(3))
+
+    def test_a_one_second_window_reports_no_churn(self) -> None:
+        """The discriminating case for the `else: transitions = 0` branch.
+
+        The zero-second test above does not reach it: at `n_seconds == 0` the churn
+        denominator is 0, so the guarded division returns 0.0 whatever `transitions`
+        holds, and both `transitions = 1` / `= -1` mutants survive it. At `n_seconds == 1`
+        the denominator is the active-egg count, so a nonzero `transitions` leaks straight
+        into a reported churn — 1/3 here instead of 0.
+
+        One second cannot contain a transition (a difference needs two samples), so 0 is
+        the correct value and not merely a convenient one. Recorded because my first
+        attempt at this test picked the degenerate shape that *looked* extreme rather than
+        the one that discriminates — testing_instructions.md §2.7, the experiment run where
+        the cause could not appear.
+        """
+        vm = np.ones((1, 3), dtype=bool)
+        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        assert feat[2] == 0.0, f"a one-second window cannot have churn; got {feat[2]}"
+
+    def test_a_zero_egg_window_yields_finite_zeros(self) -> None:
+        """The `n_cells` sibling: n_seconds > 0 but no eggs, so `missing_rate` divides by 0."""
+        empty = ArtefactWindow(
+            valid_mask=np.zeros((120, 0), dtype=bool),
+            out_of_bound=np.zeros((120, 0), dtype=bool),
+        )
+        feat = data_handling_feature(empty)
+        assert np.all(np.isfinite(feat)), f"degenerate window produced {feat}"
+
+
+def test_standardisation_is_unconditional_per_prereg() -> None:
+    """A literal pin, not `is STANDARDISED` — the echo test moves with the constant.
+
+    §6.9.4 standardises the 3-vector before the MMD; the three metrics are a rate, a rate
+    and a ratio on wholly different scales, so an unstandardised linear kernel is dominated
+    by whichever is largest. The flag flipping to False would be a protocol change.
+    Same pinning discipline as `TestLockedConstants` above, and for the same reason: the
+    campaign killed the echo mutant but not the constant's own, precisely because the only
+    assertion on it was symbolic.
+    """
+    assert STANDARDISED is True

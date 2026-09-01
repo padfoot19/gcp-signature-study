@@ -78,7 +78,8 @@ coverage:
     # §4.5 and the §8 out-of-bound arm were both unregistered for months in sections
     # candidly listed as unreconciled, and this gate would have passed throughout. It
     # catches the SECOND occurrence — once reconciled, losing coverage fails.
-    reconciled: ["4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2"]
+    reconciled: ["6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8", "6.9.9",
+                 "4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2"]
     unreconciled:
       "container headings — any commitment they carry lives in a numbered subsection":
         ["1", "2", "3", "4", "6", "7", "12"]
@@ -86,8 +87,6 @@ coverage:
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
       "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code":
         ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7"]
-      "the §6.9 mundane-origin battery — nine exploratory/primary tests, none yet reconciled":
-        ["6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8", "6.9.9"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -148,8 +147,6 @@ coverage:
       # the surface is the error with a track record; over-counting only costs reading.
       carries_commitments:
         ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7",
-         "6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8",
-         "6.9.9",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.6", "7.8",
@@ -178,7 +175,7 @@ coverage:
          "1.1", "1.2",              # background and research question — narrative
          "3.1"]                     # "Observational, retrospective." — descriptive
       # Must equal len(carries_commitments). Pinned in code so it can only decrease.
-      remaining: 43
+      remaining: 33
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -1480,3 +1477,287 @@ commitments:
       names. This matters for the §7.6 decision itself: §7.6 records that at c = 1 the
       correlational cell's level-5 reaches 0.6146, ABOVE the directional cut, so the c = 1
       column is the disclosure that keeps a c-artifact from reading as a mechanism.
+
+  # ---------------------------------------------------------------- the §6.9 battery
+  # Added 2026-09-01 by the first reconciliation of §6.9 — 10 of the 43 commitment-bearing
+  # sections. Nine entries covering all ten subsections. Before this, NO registry entry cited
+  # any §6.9 section: nine tests, five of them primary, and the battery's own deferral records
+  # omitted §6.9.9 entirely because all three were written before it existed.
+  - id: s1-battery-preamble
+    study: 1
+    source: 'docs/pre_registration.md §6.9 preamble — the three-criterion inclusion filter, the XOR-channel
+      enumeration (a)-(d), and the "Interpretation framework" / "Implementation" paragraphs.
+
+      '
+    statement: 'every §6.9 test runs at per-test alpha = 0.05 with no family-wise correction; uncorrected
+      p-values are reported for every test, primary and exploratory; each test consumes its inputs through
+      a caller-supplied adapter and emits a verdict using the shared envelope in controls/runners/_verdict.py;
+      battery modules live under src/gcpsig/alternatives/.
+
+      '
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'PARTIALLY UNSATISFIABLE AS WRITTEN, and that is the entry. The module placement and the adapter
+      pattern hold (gcpsig.alternatives.timing_archive.ArtefactWindow). The other two blanket obligations
+      do not: docs/pre_registration.md §6.9.5-§6.9.8 each state "no pre-committed sharp null" and their
+      Reporting clauses list CIs and narrative only, so there is no p-value to report uncorrected and
+      no alpha to run at; and day_of_week.py / spectral_band.py deliberately emit NO verdict (no rejected
+      / passed field, no verdict writer, no CONTROL_ID), which is how their no-gate status is structurally
+      enforced. So the preamble says "each test" where the subsections say "four of us do not". Resolving
+      it is a protocol edit scoping the three obligations to the primary tests, which is an amendment,
+      not a code change. Recorded here rather than silently satisfied by the exploratory modules'' CIs.
+
+      '
+  - id: s1-battery-device-family
+    study: 1
+    source: 'docs/pre_registration.md §6.9.1 (device-family stratification; primary), with the §9.4
+      single-family power gate and the §10 demotion contingency.
+
+      '
+    statement: 'per-family Test A MMD^2 at the locked §6.1 parameters, events with < 4 active eggs of
+      the family excluded; pairwise family differences with 95% CIs from a paired bootstrap over events
+      (B_bs = 5,000); consistent iff some CI excludes zero with both families at >= 30 contributing
+      events; underpowered below that.
+
+      '
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'Not built. Blocked on two lock-in auxiliaries, and the deferral is recorded in docs/phase5_diagnostics.md''s
+      "§6.9 archive-dependency partition" and docs/alternatives_diagnostics.md (2026-06-15, "Out of
+      scope (this chunk)"): data/auxiliary/egghosts_locked.csv (the egghosts parse) and configs/device_family_mapping.yaml,
+      NEITHER of which exists in the repository. The statistic itself is buildable and unit-testable
+      on synthetic now; only the real verdict is auxiliary-gated.
+
+      '
+  - id: s1-battery-population-density
+    study: 1
+    source: 'docs/pre_registration.md §6.9.2 (population-density proximity; primary), with the §9.4
+      population-scaled power gate and the §10 demotion contingency.
+
+      '
+    statement: 'per-egg event-minus-baseline difference in mean squared z-score regressed (OLS, between-egg)
+      on log10 population within 100 km of the egg from the locked GPW v4.11 2015 raster; slope beta
+      is the statistic, consistent iff its 95% CI excludes zero, underpowered below 20 contributing
+      eggs; robustness at R in {50, 100, 200} km.
+
+      '
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Its external
+      blocker is DISCHARGED — the GPW v4.11 UN-WPP-adjusted 2015 raster was captured on 2026-06-15 and
+      is SHA-256-frozen in docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, so the partition table''s
+      "GPW v4 raster - external; capture now" is done. What remains is the archive and the egg coordinates
+      in data/auxiliary/egghosts_locked.csv (shared with §6.9.1).
+
+      '
+  - id: s1-battery-event-category
+    study: 1
+    source: 'docs/pre_registration.md §6.9.3 (event-category stratification; primary), with the §9.4
+      category-concentrated power gate and inter-rater kappa >= 0.6 gate, and the §10 demotion contingency.
+
+      '
+    statement: 'per-category Test A MMD^2 for categories with >= 30 events, pairwise differences with
+      95% CIs from the same paired bootstrap as §6.9.1; categories double-coded by two independent raters
+      with disagreements defaulting to `unclassifiable`, frozen in data/auxiliary/event_category_locked.csv,
+      Cohen''s kappa reported.
+
+      '
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. Blocked on
+      the human double-coding lock-in artefact data/auxiliary/event_category_locked.csv. The rubric
+      it is coded against, configs/event_category_rubric.md, DOES exist. Note the cross-dependency:
+      §6.9.5''s Reporting clause requires the per-stratum event-category composition, so this artefact
+      also gates a clause of a test recorded elsewhere as archive-only.
+
+      '
+  - id: s1-battery-timing-archive
+    study: 1
+    source: 'docs/pre_registration.md §6.9.4 (timing/archive integrity) — a PRIMARY test per §6.9 "Battery
+      composition" ("Five primary tests — §6.9.1-§6.9.4 and §6.9.9"), reported with equal prominence
+      to the §6.1-§6.7 headline tests, and the sole trigger coordinate for Outcome 10 (§7.4, §7.7 rule
+      1).
+
+      '
+    statement: 'the per-window archive-integrity 3-vector (missing-trial rate, out-of-bound rate, active-set
+      churn) is compared event-vs-baseline by joint MMD with B = 10,000 permutations — linear kernel
+      headline, RBF (median-heuristic sigma) robustness — at per-test alpha = 0.05, with per-metric
+      univariate breakdown, and the out-of-bound count reported separately as a Poisson rate ratio with
+      CI.
+
+      '
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.timing_archive.run_timing_archive_test
+    - gcpsig.alternatives.timing_archive.data_handling_feature
+    - gcpsig.alternatives.timing_archive.ArtefactWindow
+    - gcpsig.alternatives.timing_archive.inject_event_correlated_missingness
+    - gcpsig.alternatives.timing_archive.write_timing_archive_verdict
+    exercised_by:
+    - tests/alternatives/test_timing_archive.py
+    - tests/audit/test_permutation_floor_wiring.py
+    wired_into: []
+    note: 'UPDATED 2026-09-01, same round. `from_window` now adapts a cleaned-archive Window and wires
+      BOTH masks; the sole real-archive hookup previously built out_of_bound as np.zeros_like(valid_mask),
+      on a docstring claim that Window did not carry the column — it has since 2026-08-25 (7330123)
+      — so coordinate 2 of this PRIMARY test''s 3-vector would have been identically zero on both arms
+      at the first real run. A Window lacking the mask is now REFUSED rather than zero-filled, because
+      an all-false mask is indistinguishable from ''the archive reported no out-of-bound trials''. The
+      roster ambiguity below was amended in §6.9.4 the same day. ORIGINALLY: Built and exercised; UNWIRED
+      on two counts. (1) Nothing in src/ calls run_timing_archive_test — the §4.5 matched-baseline orchestration
+      it would consume is itself `absent` (s1-baseline-matching) and the archive has been unreachable
+      for the repository''s life. (2) No Window -> ArtefactWindow adapter exists anywhere in src/, so
+      even with windows in hand there is no production path into the test. That second gap is now narrower
+      than docs/alternatives_diagnostics.md (2026-06-15) records: it says the adapter waits for the
+      archive to supply an out_of_bound column, and gcpsig.paths.window.Window.out_of_bound has existed
+      since 2026-08-25 (F9, entry s1-out-of-bound-sensitivity). The adapter is buildable now. The B
+      >= 10,000 floor IS enforced at this entry point (2026-08-27) and gated by tests/audit/test_permutation_floor_wiring.py.
+      Retire to `implemented` when an adapter and a runner compose it.
+
+      '
+  - id: s1-battery-day-of-week
+    study: 1
+    source: 'docs/pre_registration.md §6.9.5 (day-of-week stratification) — exploratory, descriptive,
+      gates no §7.4 outcome; explicitly outside §9.4 ("Exploratory tests §6.9.5-§6.9.8 are not power-calibrated").
+
+      '
+    statement: 'per-stratum Test A effect size with bootstrap CIs under a reported stratification scheme
+      (weekday/weekend headline, or seven-way), no pre-committed sharp null and no verdict; reported
+      alongside the event-category composition of each stratum, to expose the §6.9.3 confound.
+
+      '
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.day_of_week.run_day_of_week_analysis
+    - gcpsig.alternatives.day_of_week.DayOfWeekResult
+    - gcpsig.alternatives.day_of_week.EXPLORATORY
+    exercised_by:
+    - tests/alternatives/test_day_of_week.py
+    wired_into: []
+    note: 'Built and exercised; no production caller (same archive/baseline-orchestration block as §6.9.4).
+      TWO CLAUSES OF THE SPEC ARE NOT IMPLEMENTED and were not recorded anywhere until this entry. (a)
+      The Reporting clause''s per-stratum EVENT-CATEGORY COMPOSITION is absent from DayOfWeekResult;
+      it needs data/auxiliary/event_category_locked.csv (see s1-battery-event-category), which means
+      §6.9.5 is NOT archive-only as docs/phase5_diagnostics.md''s partition records it ("archive only
+      (UTC-derived) | none"). (b) The statistic is specified as "the Test A statistic (§6.1)", whose
+      locked parameters include the §9.1-selected phi-scaling c; run_day_of_week_analysis defaults `c_phi
+      = 1.0` (i.e. unscaled) where gcpsig.supervised.test_a.run_test_a deliberately makes c_phi a required
+      argument with no default. The locked depth set IS enforced downstream (depth outside {4, 5, 6}
+      raises); c is not.
+
+      '
+  - id: s1-battery-spectral-band
+    study: 1
+    source: 'docs/pre_registration.md §6.9.6 (observable-band spectral comparison) — exploratory, descriptive,
+      gates no §7.4 outcome; outside §9.4.
+
+      '
+    statement: 'per window, the periodogram of each ACTIVE egg''s z-score series averaged across active
+      eggs, integrated into observable sub-bands within the 0-0.5 Hz band (periodicities 2-900 s), with
+      event-vs-baseline band-power differences and bootstrap CIs; the band partition and periodogram
+      method are reported and revisable.
+
+      '
+    status: implemented_unwired
+    symbols:
+    - gcpsig.alternatives.spectral_band.run_spectral_band_analysis
+    - gcpsig.alternatives.spectral_band.window_band_powers
+    - gcpsig.alternatives.spectral_band.DEFAULT_BANDS
+    - gcpsig.alternatives.spectral_band.EXPLORATORY
+    exercised_by:
+    - tests/alternatives/test_spectral_band.py
+    wired_into: []
+    note: 'FIXED 2026-09-01, same round: the periodogram now averages over ACTIVE eggs only (window.valid_mask),
+      the Nyquist bin is included in the top band, and DC is excluded whatever `bands` is passed. Pinned
+      by TestActiveEggAveraging and TestNyquistAndDcEdges; each fix mutation-checked. Still `implemented_unwired`
+      — correctness is not composition, and no production caller exists. The measurements below are
+      kept as the record of what was wrong and how it was measured. ORIGINALLY: Built and exercised;
+      no production caller. TWO CONFORMANCE GAPS, both unrecorded before this entry. (a) window_band_powers
+      averages the periodogram over EVERY column of window.trial_sums, not over active eggs — Window.valid_mask
+      is never read, and gcpsig.paths.transforms.z_score imputes NaN as 0, so an egg offline for the
+      whole window contributes a zero periodogram and still counts in the denominator. Measured on synthetic
+      null: event windows on a 10-egg roster against baseline windows on a 12-egg roster with 2 permanently-offline
+      eggs (same 10 active eggs, same generator) produce a spurious event-minus-baseline band-power
+      difference of +15% to +22%, which is the module''s reported quantity. (b) The bands are half-open,
+      so the default high band [0.1, 0.5) excludes the Nyquist bin at exactly 0.5 Hz — 1 of 450 non-DC
+      bins for a 900 s window — although §6.9.6 names "periodicities 2-900 s", i.e. 0.5 Hz inclusive.
+      The low edge 0.0011 Hz was chosen to include the 1/900 Hz fundamental; the high edge was not given
+      the same treatment.
+
+      '
+  - id: s1-battery-local-time-and-distance
+    study: 1
+    source: 'docs/pre_registration.md §6.9.7 (local-time-at-egg) and §6.9.8 (distance-decay from event
+      origin) — both exploratory, descriptive, gating no §7.4 outcome, outside §9.4.
+
+      '
+    statement: 'per-(egg, event) mean-squared-z event-minus-baseline differences modelled against local
+      solar time at the egg (§6.9.7) and against egg-to-origin great-circle distance for point-origin
+      events (§6.9.8), with egg and event random intercepts, reported descriptively with CIs and flexible,
+      reported specification.
+
+      '
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'Not built; deferral recorded in the docs/phase5_diagnostics.md §6.9 partition. §6.9.7 needs
+      egg longitude from data/auxiliary/egghosts_locked.csv; §6.9.8 additionally needs an event-origin
+      coding that §6.9.8 itself states is NOT locked and exists for a subset of events only. Grouped
+      in one entry because they share the per-(egg, event) statistic, the auxiliary, and the exploratory
+      disposition.
+
+      '
+  - id: s1-battery-mask-family-pairwise
+    study: 1
+    source: 'docs/pre_registration.md §6.9.9 (mask-family-resolved pairwise structure) — the FIFTH PRIMARY
+      battery test, added by docs/amendments.md 2026-07-08 ("§6.9 XOR-preamble corrected; new §6.9.9
+      mask-family coordinate for Outcome 8"); the sole mechanism-attribution coordinate for a base Outcome
+      8 (§7.7 scope paragraph).
+
+      '
+    statement: 'active-egg pairs are partitioned into {deterministic-same-family, deterministic-cross-family
+      (PEAR-Orion), any-Mindsong} and the M_b off-diagonal is tested for (i) magnitude ordering deterministic
+      >> any-Mindsong and (ii) sign- coherence matching the relative-mask-phase prediction, on a two-tier
+      decision rule: magnitude AND sign -> mask-phase route attributed; magnitude only -> §7.5 with
+      a device-family caveat; neither -> base Outcome 8 stands as a battery-survivor. Its calibration
+      must separate family-structured-sign generator (v) from random-sign generator (v) at >= 80% power
+      inside the measured Phase-5 (v)-detection window.
+
+      '
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: 'The §9.4 / §10 gap described below was AMENDED 2026-09-01: §9.4 now names five primary tests
+      and records §6.9.9''s power validation as self-contained, and §7.7''s Bonferroni divisor moved
+      alpha/4 to alpha/5. The coordinate itself is still unbuilt, which is why this remains `absent`.
+      ORIGINALLY: THE GAP THIS ENTRY EXISTS FOR: not built, and until this entry NOT RECORDED ANYWHERE
+      EITHER — unlike §6.9.1/2/3/7/8, whose deferral the docs/phase5_diagnostics.md partition states.
+      That partition opens "All eight sub-batteries" and tabulates §6.9.1-§6.9.8; docs/alternatives_diagnostics.md
+      says "the remaining five" and lists §6.9.1/2/3/7/8; src/gcpsig/alternatives/__init__.py says "the
+      remaining five §6.9 tests" and lists the same five. All three were written 2026-06-15 and were
+      correct then; §6.9.9 was created on 2026-07-08 and none was updated, so a PRIMARY test vanished
+      from every record that partitions the battery. The 2026-07-08 amendment closes with "The §6.9.9
+      build (coordinate + power validation + aggregator wiring) follows as a separate chunk" — that
+      chunk has not run. . AND ITS BLOCKER IS NOT THE ARCHIVE. §6.9.9''s Calibration paragraph specifies
+      "a synthetic power validation (calibration) RUNNABLE NOW on a synthetic family map, producing
+      no real-data verdict". Only the two REAL verdicts are staged (magnitude on data/auxiliary/egghosts_locked.csv,
+      sign on per-egg mask-phase metadata the 1 Hz archive does not carry). So the one part of §6.9.9
+      that could have been built at any time in the last eight weeks is the part §10 keys its demotion
+      contingency to. . SEPARATELY, THE CALIBRATION SECTION DOES NOT REACH IT. §9.4 lists per-test power
+      for "Each primary test (§6.9.1-§6.9.4)" and scopes itself: "Exploratory tests (§6.9.5-§6.9.8)
+      are not power-calibrated ... §9.4 governs only the four primary tests and the attribution rules".
+      That is a 4 + 4 partition of a nine-test battery, and §6.9.9 falls through it — while §10''s contingency
+      fires on "A primary battery test fails its §9.4 power target", a target §9.4 says §6.9.9 does
+      not have. Building the coordinate does not fix that; it is a protocol edit and needs an amendment.
+
+      '

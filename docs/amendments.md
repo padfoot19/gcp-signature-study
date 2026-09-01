@@ -3426,3 +3426,102 @@ quietly fixing: detecting an unclaimed cascade means knowing which documents res
 value, which is the analysis itself.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-01 (third entry) — the first reconciliation of §6.9 finds three protocol defects: a primary test outside its own calibration section, battery-wide obligations four subsections forbid, and a degenerate denominator
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by the `review-commitments` lens on `src/gcpsig/alternatives/` (findings K1,
+K5, K8), each verified against the protocol text before adoption. This is the **first ever
+reconciliation of §6.9**, which is 10 of the 43 commitment-bearing sections in the E1 burn-down.
+
+**Sections affected:** `pre_registration.md` §9.4 (Scope and Per-test power — "four" → "five"),
+§7.7 (the Bonferroni divisor, α/4 → α/5), §6.9 preamble (Interpretation framework and
+Implementation — both scoped to the primary tests), §6.9.4 item 1 (the missing-trial
+denominator). **Cascade — `proposal_v2.tex`: none needed, and for the opposite
+reason to the usual one — it was already right where the pre-registration was wrong.** It
+states the battery composition as "The **five** primary verdicts are *not* Bonferroni-corrected
+as independent tests" (line 331), and states the power gate generically — "Each **primary**
+coordinate must reach ≥ 80% power at α = 0.05 … The **exploratory** coordinates are not
+power-calibrated and have no gate; they are descriptive by construction" (line 373) — which is
+exactly the scoping Defects 1 and 2 introduce into the pre-registration. It names the
+data-handling 3-vector (lines 325, 446) but fixes no denominator, so Defect 3 has nothing to
+cascade into either. **Cascade — `proposal_study2.tex`: none** — Study 2 runs no
+mundane-origin battery.
+
+*(An earlier draft of this field said the proposal "carries no battery composition, no per-test
+power gate". That was **false** — it carries both — and the conclusion happened to survive only
+because what it carries is already correct. Recorded because a no-cascade claim justified by a
+false premise is the defect this log's cascade rule exists for, and it was caught by grepping
+the claim rather than by asserting it. The 2026-07-08 amendment evidently did update the
+proposal to five primaries; what it missed was §9.4 and §10.)*
+
+*(That sentence is deliberately written without section numbers after the proposal filenames.
+`tests/audit/test_amendment_cascade.py` attributes each `§N.M` to the nearest preceding
+document name, so listing pre-registration sections while explaining that the proposal lacks
+them made the gate read them as claims about the proposal — it flagged three. The gate was
+right; the prose was ambiguous.)*
+
+**Measurements affected:** none. No §6.9 measurement exists to disturb: six of the nine battery
+tests are unbuilt, and the three built ones (§6.9.4, §6.9.5, §6.9.6) have produced no recorded
+result — the archive has been inaccessible for the repository's life and every §6.9 run to date
+is a unit-test fixture. The §9.4 power calibration these entries touch has likewise not run.
+
+**Defect 1 — §6.9.9, a primary test, falls outside §9.4, so its §10 demotion trigger was
+unreachable.** §9.4 read "Each primary test (§6.9.1–§6.9.4) must achieve ≥ 80% power" and closed
+its own scope explicitly: "Exploratory tests (§6.9.5–§6.9.8) are *not* power-calibrated … §9.4
+governs only the four primary tests". That is a 4 + 4 partition of a **nine**-test battery.
+§6.9.9 — added 2026-07-08, and per §6.9 "Battery composition" the fifth primary — is in neither
+list, while §6.9.9 itself states "A power shortfall is a §10 contingency", and §10's bullet
+fires on "A primary battery test fails **its §9.4 power target**". §9.4 said it had none.
+
+The 2026-07-08 amendment's own Sections-affected field shows how: it renamed "four primary →
+five primary" in §6.9 "Battery composition", cascaded to §7.7's scope paragraph, and stopped.
+§9.4 and §10 both hard-coded the four. §7.7's Bonferroni fallback carried the same arithmetic —
+α/4 for a battery the protocol elsewhere calls five — and is corrected to α/5 here.
+
+§9.4 now names five primaries and records that §6.9.9's power validation is **self-contained**:
+§6.9.9 specifies a synthetic separation of family-structured from random-sign generator (v),
+runnable without the tuning set. That is what makes extending §9.4 to it coherent rather than
+creating a gate nothing can satisfy.
+
+**Defect 2 — the §6.9 preamble bound *every* test to obligations four of its subsections
+forbid.** "Each §6.9 test runs at per-test significance α = 0.05", "Uncorrected p-values are
+reported for every test, primary and exploratory", and "Each test … emits a verdict using the
+shared envelope in `controls/runners/_verdict.py`" — against §6.9.5–§6.9.8, each of which states
+"no pre-committed sharp null" and whose Reporting clauses list effect sizes, CIs and narrative
+with no p-value at all. There is no α for them to run at.
+
+The built code has been on the subsections' side all along, and deliberately: `day_of_week.py`
+and `spectral_band.py` carry no `rejected`/`passed` field, no `CONTROL_ID` and no verdict
+writer, which is *how* their no-gate status is structurally enforced — `alternatives_diagnostics.md`
+records it as "Enforced in code, not just intent … a test asserts this". So the wrong fix here
+was bolting verdict-emission onto the exploratory modules, which would have dismantled that
+enforcement to satisfy a sentence. The preamble is scoped to the primary tests instead.
+
+*(The claims lens found the same contradiction independently, as its finding C4. Two lenses
+converging on one defect from opposite directions — code→docs and docs→code — is the strongest
+corroboration this process has produced.)*
+
+**Defect 3 — §6.9.4's missing-trial denominator was degenerate and left the roster unfixed.**
+"fraction of **(active-egg × second)** cells in the window with null `trial_sum`" is
+self-referential: if "active" means "delivered a trial", the missing-trial rate is identically
+zero. It must mean roster membership — and the protocol never said which roster. The code
+resolves it to whatever egg axis the caller's adapter supplies and **no test pins that**; every
+fixture is built on a fixed grid with every egg nominally present, so no test can distinguish
+the readings.
+
+The consequence is not hypothetical. On a network-wide union roster spanning 1998–2015, a 2003
+window carries dozens of never-installed eggs and this coordinate measures roster membership
+rather than data handling — in a **primary** test that is the sole trigger for Outcome 10. The
+denominator is now the window's own column axis, with the reason the two coordinates differ
+stated rather than left to be re-discovered: coordinate 1 needs a fixed expectation, coordinate
+3 (churn) needs the realised active count.
+
+**What none of this changes.** No built code changes. No default, threshold or decision zone
+moves. All three are corrections to text that was either unreachable, self-contradictory, or
+under-specified, and in every case the implementation was already following the reading now
+written down.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

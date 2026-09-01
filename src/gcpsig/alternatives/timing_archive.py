@@ -38,7 +38,7 @@ signal is archive-handling") is a §7.7 rule-1 **conjunction** — §6.9.4 consi
 AND §6.9.1 ∧ §6.9.2 ∧ §6.9.3 all not-supported — so §6.9.4 is the trigger
 coordinate, not sufficient. This module emits the verdict-as-input; it does not
 select Outcome 10 (that is the §7.7 chunk, and §6.9.1/2/3 are unbuilt). Outcome
-10 stays in the aggregator's ``_NOT_YET_IMPLEMENTABLE`` with a refined reason.
+10 stays in the aggregator's ``_NOT_YET_IMPLEMENTABLE_OUTCOMES`` with a refined reason.
 
 This is a §6.9 **battery** test, not a §6.8 **lock-in control**: it populates a
 confound outcome rather than gating signal outcomes, so it lives under
@@ -71,9 +71,16 @@ from gcpsig.mmd import (
     rbf_mmd_squared,
     require_prereg_permutations,
 )
+from gcpsig.paths.window import Window
 
 #: Verdict identifier for the §6.9.4 battery test.
 CONTROL_ID: Final[str] = "§6.9.4"
+
+#: §6.9.4 standardises the 3-vector before the MMD: the three metrics are a rate, a
+#: rate and a ratio, on wholly different scales, so an unstandardised linear kernel is
+#: dominated by whichever happens to be largest. Unconditional — a named constant so the
+#: diagnostics echo reports what the code does rather than a separately-typed ``True``.
+STANDARDISED: Final[bool] = True
 
 #: Per-test decision threshold (§6.9.4 / §7.7: per-test α = 0.05).
 DEFAULT_ALPHA: Final[float] = 0.05
@@ -97,12 +104,24 @@ class ArtefactWindow:
 
     The caller-supplied adapter (the Phase-4-chunk-5a pattern) builds these from
     the cleaned archive's own integrity layer: ``Window.valid_mask`` gives the
-    ``trial_sum`` NaN pattern (→ missingness + churn), and the archive's
-    out-of-bound column — **not** carried on :class:`gcpsig.paths.window.Window`
-    — enters here as ``out_of_bound``. Localising the schema dependency to this
-    seam means the real-archive transition wires the out-of-bound source in one
-    place (see the §6.9 diagnostics for the field hookup); fixtures synthesize
-    both masks.
+    ``trial_sum`` NaN pattern (→ missingness + churn) and ``Window.out_of_bound``
+    gives the archive's out-of-bound flags. Use :func:`from_window`, which wires
+    both; fixtures synthesize the masks directly.
+
+    **This docstring said ``out_of_bound`` was "not carried on ``Window``" until
+    2026-09-01, and it had been carried since 2026-08-25** (``7330123``, the §5.1
+    paths review). The claim was load-bearing twice: it was the stated reason this
+    adapter type exists at all, and it was why the only real-archive hookup wired
+    ``np.zeros_like(valid_mask)`` in place of the archive's flags. Left standing,
+    coordinate 2 of a **primary** test's 3-vector would have been identically zero
+    on both arms the moment the archive returned — §6.9.4's Poisson rate-ratio
+    diagnostic comparing 0 counts against 0 counts, a 2-vector test wearing a
+    3-vector's name, with nothing in the suite to say so.
+
+    ``commitment_registry.yaml`` had even recorded the field's arrival and named
+    this module as the reason it was added — "the primitive now exists and is
+    tested". The primitive existed; nobody wired the consumer that had been
+    working around its absence. Found by the claims lens, 2026-09-01.
 
     Attributes
     ----------
@@ -129,6 +148,30 @@ class ArtefactWindow:
                 "valid_mask and out_of_bound must share shape; "
                 f"got {self.valid_mask.shape} vs {self.out_of_bound.shape}"
             )
+
+
+def from_window(window: Window) -> ArtefactWindow:
+    """Build the §6.9.4 adapter input from a cleaned-archive :class:`Window`.
+
+    This is the production seam the module docstring describes. It existed only as a
+    snippet inside the archive-gated test until 2026-09-01, and that snippet zeroed the
+    out-of-bound mask — so the one path that would run on real data discarded coordinate 2.
+
+    ``Window.out_of_bound`` is optional (hand-built windows and older fixtures omit it). A
+    window without it is **rejected** rather than silently zero-filled: an all-false mask is
+    indistinguishable from "the archive reported no out-of-bound trials", which is exactly
+    the reading that made the original defect invisible. §6.9.4 is a primary test and the
+    sole trigger for Outcome 10; it should refuse to run on an incomplete feature rather
+    than report a coordinate it does not have.
+    """
+    if window.out_of_bound is None:
+        raise ValueError(
+            "Window carries no out_of_bound mask, so the §6.9.4 3-vector's second "
+            "coordinate cannot be built. Windows from `build_window` carry it; a "
+            "hand-built Window must supply it explicitly. Refusing rather than "
+            "zero-filling — a zero mask reads as 'no out-of-bound trials'."
+        )
+    return ArtefactWindow(valid_mask=window.valid_mask, out_of_bound=window.out_of_bound)
 
 
 def data_handling_feature(window: ArtefactWindow) -> npt.NDArray[np.float64]:
@@ -175,10 +218,19 @@ def inject_event_correlated_missingness(
 ) -> list[ArtefactWindow]:
     """Inject event-correlated data-handling artefacts into windows (§9.4 control).
 
-    The §6.9.4 positive control: applied to the *event* windows only, this raises
-    the data-handling-metric rates so that — if the entire observed headline
-    signal were actually an archive artefact — §6.9.4 would catch it (≥80% power
-    at the §9.2-threshold magnitude, per §9.4). Each cell currently online is
+    The §6.9.4 positive control: applied to the *event* windows only, this raises the
+    data-handling-metric rates so that — if the entire observed headline signal were actually
+    an archive artefact — §6.9.4 should catch it. §9.4 **requires** ≥80% power at the
+    §9.2-threshold magnitude; that is the bar this injection exists to be sized against, and
+    the tuning-set run that establishes it **has not happened**. ``extra_missing_rate`` is a
+    required parameter with no calibrated value anywhere in the repository, and the §9.2
+    threshold it would be sized to is itself absent pre-lock, so this function has no
+    particular power — the magnitude is entirely the caller's.
+
+    *(This read "≥80% power at the §9.2-threshold magnitude, per §9.4" until 2026-09-01,
+    stating a pre-registered requirement as a delivered result, in the module that produces a
+    primary verdict. `docs/alternatives_diagnostics.md` had it right — "requires ≥ 80% power;
+    that tuning-set run is a §9.4 artefact (out of scope)". Found by the claims lens, C7.)* Each cell currently online is
     independently knocked offline with probability ``extra_missing_rate``
     (elevating missingness *and* churn), and surviving non-null cells are flagged
     out-of-bound with probability ``extra_out_of_bound_rate``. Artefact-free
@@ -318,6 +370,12 @@ def run_timing_archive_test(
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
     if B < 1:
+        # Redundant by design: `permutation_test` raises the same ValueError for the
+        # same input. Kept because it fires before the feature matrices are built and
+        # names §6.9.4 in the traceback. Consequently no test can distinguish this
+        # guard from the downstream one, and the 2026-09-01 campaign records the
+        # `B < 1` → `B < 0` mutant as equivalent for exactly that reason — not as a
+        # test gap. Pinning the message text to kill it is forbidden by CLAUDE.md.
         raise ValueError(f"B must be ≥ 1; got {B}")
 
     event_feats = np.array([data_handling_feature(w) for w in event_windows], dtype=np.float64)
@@ -362,7 +420,7 @@ def run_timing_archive_test(
         "B": int(B),
         "kernel_headline": "linear",
         "kernel_robustness": "rbf_median_heuristic",
-        "standardised": True,
+        "standardised": STANDARDISED,
         "metric_names": list(METRIC_NAMES),
         "seed": int(RNG_SEED if seed is None else seed),
     }

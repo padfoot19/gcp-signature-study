@@ -39,6 +39,13 @@ from gcpsig.paths.window import Window
 #: Exploratory, descriptive: gates nothing. Pinned absent from gating sets by a test.
 EXPLORATORY: Final[bool] = True
 
+#: GCP egg sampling rate. One trial-sum per egg per second, fixed by the archive format
+#: (`global-mind.org/basket_CSV_v2.html`), so the Nyquist frequency is 0.5 Hz — which is
+#: what makes §6.9.6's "periodicities 2-900 s" reach exactly to the top of the grid.
+#: A named constant because it was previously a bare ``d=1.0`` here and a hand-copied
+#: ``0.5`` in the diagnostics echo, free to disagree.
+SAMPLING_HZ: Final[float] = 1.0
+
 #: Provisional observable sub-bands (Hz), per §6.9.6. Half-open ``[lo, hi)``;
 #: the partition is reported and may be revised during analysis.
 DEFAULT_BANDS: Final[tuple[tuple[str, float, float], ...]] = (
@@ -76,24 +83,72 @@ def window_band_powers(
     window: Window,
     bands: Sequence[tuple[str, float, float]] = DEFAULT_BANDS,
 ) -> npt.NDArray[np.float64]:
-    """Egg-averaged periodogram of the z-score series, integrated into ``bands``.
+    """Periodogram of the z-score series averaged over ACTIVE eggs, integrated into ``bands``.
 
     The periodogram is ``|rfft(z)|² / T`` per active egg (the empirical power
-    spectral density), averaged across eggs. DC (frequency 0) is excluded — it
-    is the window mean, not a periodicity. Returns one power per band, in order.
+    spectral density), averaged across the eggs that are active in this window —
+    §6.9.6: "average the periodograms across **active** eggs". DC (frequency 0) is
+    excluded whatever ``bands`` is passed, and the Nyquist bin is included in the
+    top band. Returns one power per band, in order.
+
+    Three defects were fixed here on 2026-09-01, all found by the §6.9 review round
+    and all of them changing a reported §6.9.6 number:
+
+    **1. The average ran over every column, not the active ones.** ``z_score``
+    imputes NaN as 0, so an egg offline for the whole window contributed an
+    all-zero periodogram that was still averaged in with weight ``1/n_eggs``. Every
+    band power was silently scaled by ``n_active / n_columns`` — measured at exactly
+    0.750 with 3 of 4 eggs active. The bias is **not** common-mode: §6.9.6 reports an
+    event-vs-baseline *difference*, §4.5 matches baselines on active-egg count but not
+    on roster width, and a measurement on identical physics with a 10-egg event roster
+    against a 12-egg baseline roster (same ten active eggs) produced a spurious
+    difference of **+15% to +22% per band**. Worse, if egg dropout correlates with
+    events — the very hypothesis §6.9.4 exists to test — the two arms differ
+    systematically.
+
+    **2. The Nyquist bin was dropped.** Bands are half-open ``[lo, hi)`` and the
+    default top band is ``(0.1, 0.5)``, while ``rfftfreq(900)[-1] == 0.5`` exactly, so
+    360 of 361 bins at or above 0.1 Hz were integrated. §6.9.6 specifies
+    "periodicities 2–900 s", i.e. 1/900 Hz to 0.5 Hz **inclusive** — the 2-second
+    periodicity is exactly the Nyquist bin. The top edge is now inclusive when it
+    coincides with the Nyquist frequency; interior edges stay half-open, so no bin is
+    counted twice.
+
+    **3. "DC is excluded" was a property of ``DEFAULT_BANDS``, not of this function.**
+    It held only because ``DEFAULT_BANDS[0]`` starts at 0.0011, which happens to sit
+    between ``freqs[0] = 0`` and ``freqs[1] = 1/900``. ``bands`` is a public parameter
+    and §6.9.6 states the partition "may be revised during analysis"; a revised low
+    band starting at 0 would have folded the window mean into "low-band power". Since
+    ``z_score`` is a *theoretical* standardisation ``(x − 100)/√50`` rather than
+    empirical mean removal, DC power is the squared mean shift — large under exactly
+    the Outcome-12 directional-shift hypothesis. Now excluded unconditionally.
     """
     z = z_score(window.trial_sums)  # (T, n_eggs)
     n_seconds = z.shape[0]
     if n_seconds < 4:
         raise ValueError(f"need ≥4 seconds for a periodogram; got {n_seconds}")
-    freqs = np.fft.rfftfreq(n_seconds, d=1.0)
-    spectrum = np.fft.rfft(z, axis=0)
-    psd = (np.abs(spectrum) ** 2) / n_seconds  # (n_freqs, n_eggs)
-    mean_psd = psd.mean(axis=1)  # average across eggs
 
+    # §6.9.6: "average the periodograms across active eggs". An egg with no valid second
+    # in this window is not active, and `z_score`'s NaN→0 imputation makes it look like a
+    # perfectly quiet one rather than an absent one.
+    active = window.valid_mask.any(axis=0)
+    if not active.any():
+        raise ValueError("no active egg in this window; a periodogram is undefined")
+
+    freqs = np.fft.rfftfreq(n_seconds, d=1.0 / SAMPLING_HZ)
+    spectrum = np.fft.rfft(z[:, active], axis=0)
+    psd = (np.abs(spectrum) ** 2) / n_seconds  # (n_freqs, n_active)
+    mean_psd = psd.mean(axis=1)
+
+    nyquist = float(freqs[-1])
     powers = np.empty(len(bands), dtype=np.float64)
     for i, (_name, f_lo, f_hi) in enumerate(bands):
         in_band = (freqs >= f_lo) & (freqs < f_hi)
+        if f_hi >= nyquist:
+            # Close the top edge only at Nyquist. No band begins there, so nothing is
+            # double-counted and the half-open property holds for every interior edge.
+            in_band |= freqs == nyquist
+        in_band &= freqs > 0.0  # DC is the window mean, not a periodicity
         powers[i] = float(mean_psd[in_band].sum())
     return powers
 
@@ -173,8 +228,10 @@ def run_spectral_band_analysis(
         "bands": [[name, float(lo), float(hi)] for name, lo, hi in bands],
         "n_boot": int(n_boot),
         "seed": base_seed,
-        "exploratory": True,
-        "nyquist_hz": 0.5,
+        "exploratory": EXPLORATORY,
+        # Derived, never re-typed: this echoed a hand-copied ``0.5`` that no test read,
+        # so it could disagree with the Nyquist the band integration actually used.
+        "nyquist_hz": 0.5 * SAMPLING_HZ,
     }
     return SpectralBandResult(
         bands=tuple(comparisons),

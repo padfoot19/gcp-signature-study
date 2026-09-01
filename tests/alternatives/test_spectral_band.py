@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+import itertools
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -11,6 +13,7 @@ import pytest
 from gcpsig.alternatives.spectral_band import (
     DEFAULT_BANDS,
     EXPLORATORY,
+    SAMPLING_HZ,
     BandComparison,
     SpectralBandResult,
     _difference_ci,
@@ -76,6 +79,93 @@ def _tone_window(
         trial_sums=trial_sums,
         valid_mask=np.ones((n_seconds, n_eggs), dtype=bool),
     )
+
+
+class TestActiveEggAveraging:
+    """§6.9.6: "average the periodograms across **active** eggs".
+
+    Every fixture in this file before 2026-09-01 built fully-active windows, which is exactly
+    why nothing here saw the defect: the code averaged over all matrix columns, and
+    `z_score` imputes NaN as 0, so an offline egg contributed an all-zero periodogram with
+    weight 1/n_eggs. Band powers were scaled by `n_active / n_columns`.
+
+    That bias is not common-mode. §6.9.6's reported quantity is an event-vs-baseline
+    *difference*; §4.5 matches baselines on active-egg count but not on roster width, so a
+    10-egg event roster against a 12-egg baseline roster with the same ten active eggs
+    produced a measured +15% to +22% spurious difference per band on identical physics.
+    """
+
+    @staticmethod
+    def _win(n_eggs: int, n_active: int, n_seconds: int = 900) -> Window:
+        ts = np.full((n_seconds, n_eggs), 100.0)
+        t = np.arange(n_seconds)
+        for e in range(n_active):
+            ts[:, e] = 100.0 + 5 * np.sin(2 * np.pi * 0.05 * t)
+        vm = np.ones((n_seconds, n_eggs), dtype=bool)
+        for e in range(n_active, n_eggs):
+            ts[:, e] = np.nan
+            vm[:, e] = False
+        return Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=n_seconds,
+            egg_ids=tuple(range(n_eggs)),
+            trial_sums=ts,
+            valid_mask=vm,
+        )
+
+    def test_an_offline_egg_does_not_dilute_the_power(self) -> None:
+        """The assertion the old code failed at exactly 0.75."""
+        three = window_band_powers(self._win(3, 3), DEFAULT_BANDS)
+        four = window_band_powers(self._win(4, 3), DEFAULT_BANDS)
+        np.testing.assert_allclose(four, three, rtol=1e-12)
+
+    def test_roster_width_alone_cannot_move_a_band_power(self) -> None:
+        """The §6.9.6 failure mode stated directly: same physics, different roster width."""
+        powers = [window_band_powers(self._win(n, 3), DEFAULT_BANDS)[1] for n in (3, 5, 9)]
+        assert max(powers) - min(powers) < 1e-9, f"roster width moved the mid band: {powers}"
+
+    def test_a_window_with_no_active_egg_is_refused(self) -> None:
+        """Refuse rather than return zeros — an all-zero spectrum reads as a quiet window."""
+        with pytest.raises(ValueError, match="no active egg"):
+            window_band_powers(self._win(3, 0), DEFAULT_BANDS)
+
+
+class TestNyquistAndDcEdges:
+    """The two band-edge conventions §6.9.6 fixes, neither of which the old code honoured."""
+
+    @staticmethod
+    def _win(series: np.ndarray) -> Window:
+        n = series.shape[0]
+        ts = np.full((n, 2), 100.0)
+        ts[:, 0] = series
+        return Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=n,
+            egg_ids=(1, 2),
+            trial_sums=ts,
+            valid_mask=np.ones((n, 2), dtype=bool),
+        )
+
+    def test_the_two_second_periodicity_is_inside_the_top_band(self) -> None:
+        """§6.9.6 specifies "periodicities 2-900 s" — 2 s IS the Nyquist bin at 1 Hz sampling.
+
+        Half-open bands and a top edge of exactly 0.5 excluded it: 360 of 361 bins at or
+        above 0.1 Hz were integrated, and a pure 2-second signal read as zero power.
+        """
+        t = np.arange(900)
+        power = window_band_powers(self._win(100.0 + 5 * np.cos(np.pi * t)), DEFAULT_BANDS)
+        assert power[2] > 1.0, f"the Nyquist bin is still excluded; high band = {power[2]}"
+
+    def test_dc_is_excluded_even_when_a_band_starts_at_zero(self) -> None:
+        """The claim was a property of DEFAULT_BANDS, not of the function.
+
+        `bands` is public and §6.9.6 says the partition "may be revised during analysis".
+        Since `z_score` is a theoretical standardisation, DC power is the squared mean
+        shift — large under exactly the Outcome-12 directional hypothesis — so a revised
+        band starting at 0 would have folded it into "low-band power".
+        """
+        constant = self._win(np.full(900, 101.0))
+        assert window_band_powers(constant, (("low", 0.0, 0.01),))[0] == 0.0
 
 
 class TestWindowBandPowers:
@@ -405,3 +495,80 @@ class TestDifferenceCiLevel:
         assert hi == pytest.approx(float(np.percentile(diffs, 97.5)))
         assert int((diffs < lo).sum()) == round(0.025 * n_boot)
         assert int((diffs > hi).sum()) == round(0.025 * n_boot)
+
+
+class TestMutationSurvivorsFromThe20260901Campaign:
+    """Gaps the §6.9 campaign found: 13 spectral survivors, 11 of them real.
+
+    Every case here corresponds to a named mutant that the suite could not kill.
+    Recorded so a later reader can tell which assertions are load-bearing and why.
+    """
+
+    def test_default_bands_are_the_prereg_partition(self) -> None:
+        """§6.9.6 fixes the sub-band edges; four mutants moved them and nothing noticed.
+
+        A literal pin, deliberately — comparing against `DEFAULT_BANDS` would move with
+        the constant, which is the failure `tests/paths/test_phi_c_grid.py` exists to
+        prevent for the φ grid. §6.9.6's partition is "provisional" and *may* be revised,
+        but revising it is an amendment, not an edit: this test is what makes the two
+        distinguishable.
+        """
+        assert DEFAULT_BANDS == (
+            ("low", 0.0011, 0.01),
+            ("mid", 0.01, 0.1),
+            ("high", 0.1, 0.5),
+        )
+
+    def test_the_partition_is_contiguous_and_spans_to_nyquist(self) -> None:
+        """The structural property the literals above encode, asserted separately.
+
+        A pin catches a changed digit; this catches a *wrong* revision — a gap between
+        bands silently drops power, an overlap double-counts it, and a top edge below
+        Nyquist re-opens the defect `TestNyquistAndDcEdges` was written for.
+        """
+        edges = [(lo, hi) for _n, lo, hi in DEFAULT_BANDS]
+        for (_lo_a, hi_a), (lo_b, _hi_b) in itertools.pairwise(edges):
+            assert hi_a == lo_b, f"bands are not contiguous at {hi_a} / {lo_b}"
+        assert edges[-1][1] == 0.5 * SAMPLING_HZ, "the top band must reach Nyquist"
+        assert edges[0][0] > 0.0, "no band may start at DC"
+
+    def test_lower_bands_do_not_absorb_the_nyquist_bin(self) -> None:
+        """`f_hi >= nyquist` → `f_hi <= nyquist` survived, and it is a real defect.
+
+        Flipped, the guard fires for *every* band whose top edge is below Nyquist, so the
+        low and mid bands each pick up the Nyquist bin's power on top of their own. The
+        test written for this line on 2026-08-31 only checked that the *high* band gains
+        it — true under both readings. A pure 2-second tone is the discriminator: it lives
+        entirely at Nyquist, so under the mutant the low band reports it too.
+        """
+        t = np.arange(900)
+        tone = _TRIAL_MEAN + 5 * _TRIAL_SD * np.cos(np.pi * t)
+        power = window_band_powers(TestNyquistAndDcEdges._win(tone), DEFAULT_BANDS)
+        assert power[2] > 1.0, "the Nyquist bin should be in the high band"
+        assert power[0] == pytest.approx(0.0, abs=1e-9), (
+            f"the low band absorbed Nyquist power: {power[0]}"
+        )
+        assert power[1] == pytest.approx(0.0, abs=1e-9), (
+            f"the mid band absorbed Nyquist power: {power[1]}"
+        )
+
+    def test_diagnostics_echo_the_real_nyquist_not_a_retyped_one(self) -> None:
+        """`"nyquist_hz": 0.5` was a second hand-copied claim that no test read."""
+        ev = [_window(i) for i in range(6)]
+        bl = [_window(100 + i) for i in range(6)]
+        res = run_spectral_band_analysis(ev, bl, n_boot=64, seed=7)
+        assert res.config_echo["nyquist_hz"] == 0.5 * SAMPLING_HZ
+        assert res.config_echo["exploratory"] is EXPLORATORY
+
+    def test_n_boot_default_is_the_documented_two_thousand(self) -> None:
+        """Both ±1 mutants on the default survived: no caller relies on it, no test pins it."""
+        assert inspect.signature(run_spectral_band_analysis).parameters["n_boot"].default == 2000
+
+    @pytest.mark.parametrize("cls", [SpectralBandResult, BandComparison])
+    def test_results_are_immutable(self, cls: type) -> None:
+        """`frozen=True` → `frozen=False` survived on both result types.
+
+        These carry the numbers a §6.9.6 write-up quotes. Immutability is why a caller
+        cannot adjust one between computation and reporting.
+        """
+        assert cls.__dataclass_params__.frozen is True  # type: ignore[attr-defined]

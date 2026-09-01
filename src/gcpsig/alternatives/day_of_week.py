@@ -1,7 +1,26 @@
 """§6.9.5 Day-of-week stratification (calendar-activity confound) — *exploratory*.
 
 Descriptive only: it reports the headline (Test A) effect size restricted to each
-day-of-week stratum, with bootstrap CIs, and the weekday/weekend contrast. It
+day-of-week stratum, with bootstrap CIs, and the weekday/weekend contrast.
+
+**One pre-registered reporting item is NOT implemented, and this note is the disclosure.**
+§6.9.5's Reporting clause lists three items: per-stratum effect sizes with CIs; the
+weekday/weekend contrast; and **"the event-category composition of each stratum (to expose
+the §6.9.3 confound)"**. The first two are here; the third is not, and `DayOfWeekResult`
+carries no field for it.
+
+That item is not decoration — it is the mechanism by which this test's own stated reason for
+being *exploratory* is made auditable. §6.9.5 is exploratory because "day-of-week is strongly
+correlated with event-category (§6.9.3) — weekend events skew broadcast-synchronous", so
+without the composition a reader gets stratum effect sizes with no way to see the confound the
+protocol says dominates them.
+
+The blocker is real: the composition needs `data/auxiliary/event_category_locked.csv`, the
+§6.9.3 human double-coding lock-in artefact, which does not exist. But it was **undisclosed**
+until 2026-09-01 — and `docs/phase5_diagnostics.md`'s dependency partition classifies §6.9.5
+as "archive only (UTC-derived)" with "Auxiliary to capture now: none", which is false for this
+clause. Tracked as `s1-battery-day-of-week` (`implemented_unwired`). Found by both lenses
+independently (C6 and K6). It
 **gates no §7.4 outcome**, carries **no sharp null / verdict**, and enters
 **no** lock-in or §7.7 mapping set — exploratory because baselines are already
 day-of-week-matched and the axis is confounded with §6.9.3 event-category. The
@@ -113,13 +132,28 @@ def run_day_of_week_analysis(
     event_windows: Sequence[Window],
     baseline_windows: Sequence[Window],
     *,
-    depth: int = 5,
-    c_phi: float = 1.0,
+    depth: int,
+    c_phi: float,
     scheme: Scheme = "weekday_weekend",
     n_boot: int = 2000,
     seed: int | None = None,
 ) -> DayOfWeekResult:
     """Run the §6.9.5 descriptive day-of-week stratification.
+
+    ``depth`` and ``c_phi`` are **required**, matching
+    :func:`gcpsig.supervised.test_a.run_test_a`, which makes them keyword-only with no
+    defaults so that no caller can silently run an unlocked hyperparameter. They carried
+    defaults of ``5`` and ``1.0`` here until 2026-09-01, and ``c_phi = 1.0`` is not the
+    locked value — it is *no φ-scaling at all* (``phi_weight``'s own docstring: "returns the
+    input unchanged"). §6.9.5 specifies "the Test A statistic (§6.1)", and §6.9.1 spells out
+    what that carries: "all §6.1 locked parameters unchanged (L=5, T=900 s, linear kernel,
+    **φ-scaling at locked c**, B=10,000)". §9.1 selected c = 0.5.
+
+    The stratum effect sizes are descriptive and gate nothing, but they are *reported*
+    numbers, and at c = 1 they are not comparable to the headline they exist to stratify —
+    while ``config_echo`` would have recorded ``"c_phi": 1.0`` looking perfectly clean.
+    Found by the commitments lens (K7); 14 of the 15 existing call sites already passed
+    ``c_phi`` explicitly, and the fifteenth raises before the statistic runs.
 
     Parameters
     ----------
@@ -231,7 +265,7 @@ def run_day_of_week_analysis(
         "c_phi": float(c_phi),
         "n_boot": int(n_boot),
         "seed": base_seed,
-        "exploratory": True,
+        "exploratory": EXPLORATORY,
     }
     return DayOfWeekResult(
         scheme=scheme,
