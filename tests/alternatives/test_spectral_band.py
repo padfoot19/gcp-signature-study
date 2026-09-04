@@ -16,12 +16,16 @@ from gcpsig.alternatives.spectral_band import (
     SAMPLING_HZ,
     BandComparison,
     SpectralBandResult,
+    _band_seeds,
     _difference_ci,
+    _window_spectrum,
     run_spectral_band_analysis,
     window_band_powers,
+    window_band_shares,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.synthetic import BinomialNullGenerator
+from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
 
 _DT = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -154,7 +158,17 @@ class TestNyquistAndDcEdges:
         """
         t = np.arange(900)
         power = window_band_powers(self._win(100.0 + 5 * np.cos(np.pi * t)), DEFAULT_BANDS)
-        assert power[2] > 1.0, f"the Nyquist bin is still excluded; high band = {power[2]}"
+        # Closed form under §6.9.6's Parseval normalisation (amendment 2026-09-02), not a
+        # recorded output. cos(πt) = (−1)^t is exactly the Nyquist bin; the z-amplitude is
+        # 5/√50, so that egg's series variance is a² = 0.5 (the Nyquist bin is the one
+        # interior bin that is NOT doubled, since it has no negative-frequency twin).
+        # `_win` gives egg 1 a constant series, so the two-egg average halves it.
+        a_sq = (5.0 / _TRIAL_SD) ** 2
+        assert power[2] == pytest.approx(a_sq / 2.0, rel=1e-9), (
+            f"the Nyquist bin is excluded or mis-normalised; high band = {power[2]}"
+        )
+        assert power[0] == pytest.approx(0.0, abs=1e-12)
+        assert power[1] == pytest.approx(0.0, abs=1e-12)
 
     def test_dc_is_excluded_even_when_a_band_starts_at_zero(self) -> None:
         """The claim was a property of DEFAULT_BANDS, not of the function.
@@ -189,10 +203,16 @@ class TestWindowBandPowers:
         assert np.all(np.isfinite(powers))
 
     def test_pure_tone_power_matches_the_periodogram_closed_form(self) -> None:
-        # The periodogram is |rfft(z)|²/T. For a tone of z-amplitude a sitting
-        # exactly on bin k, |rfft(z)|_k = a·T/2, so that bin's PSD is a²T/4 and
-        # every other bin is 0 — a closed form computed here rather than recorded
+        # §6.9.6 defines the periodogram so that "the area under it equal[s] the series
+        # variance" (Parseval; amendment 2026-09-02). A pure tone of z-amplitude a on an
+        # interior bin k has variance a²/2, and all of it sits in bin k — so that band
+        # reads a²/2 and every other band reads 0. Closed form derived here, not recorded
         # from the implementation.
+        #
+        # Note what the constant does NOT contain: T. That is the point of the
+        # normalisation. Until 2026-09-02 this read a²T/4, and the T was a defect — band
+        # power grew with window length, so an event/baseline duration mismatch alone
+        # manufactured a difference whose CI excluded zero on identical physics.
         #
         # This is the first assertion in the file on the *value* of a band power.
         # Everything before it compared powers to each other, which is invariant
@@ -208,7 +228,7 @@ class TestWindowBandPowers:
         powers = window_band_powers(_tone_window(bin_index=bin_index, n_seconds=n_seconds))
         by_name = dict(zip([b[0] for b in DEFAULT_BANDS], powers, strict=True))
         assert bin_index / n_seconds == 0.109375  # inside high = [0.1, 0.5)
-        assert by_name["high"] == pytest.approx(amplitude_z**2 * n_seconds / 4.0, rel=1e-5)
+        assert by_name["high"] == pytest.approx(amplitude_z**2 / 2.0, rel=1e-5)
         assert by_name["low"] == pytest.approx(0.0, abs=1e-6)
         assert by_name["mid"] == pytest.approx(0.0, abs=1e-6)
         # Power is quadratic in amplitude: doubling the tone quadruples the band.
@@ -230,7 +250,7 @@ class TestWindowBandPowers:
         assert edge == 0.125
         bands = (("below", 0.0, edge), ("above", edge, 0.5))
         powers = window_band_powers(_tone_window(bin_index=bin_index, n_seconds=n_seconds), bands)
-        expected = 1.0 * n_seconds / 4.0
+        expected = 1.0**2 / 2.0  # a²/2, per the closed form above
         assert powers[0] == pytest.approx(0.0, abs=1e-6)
         assert powers[1] == pytest.approx(expected, rel=1e-5)
 
@@ -250,8 +270,8 @@ class TestStructure:
         bl = [_window(5000 + k) for k in range(8)]
         a = run_spectral_band_analysis(ev, bl, n_boot=100, seed=3)
         b = run_spectral_band_analysis(ev, bl, n_boot=100, seed=3)
-        assert [x.difference for x in a.bands] == [x.difference for x in b.bands]
-        assert [x.difference_ci95_low for x in a.bands] == [x.difference_ci95_low for x in b.bands]
+        assert [x.share_difference for x in a.bands] == [x.share_difference for x in b.bands]
+        assert [x.share_ci95_low for x in a.bands] == [x.share_ci95_low for x in b.bands]
 
     def test_frequency_localisation(self) -> None:
         # Inject a 0.05 Hz sinusoid (mid band) into the event windows only; the
@@ -264,8 +284,8 @@ class TestStructure:
         by_name = {b.name: b for b in result.bands}
         assert by_name["mid"].event_mean_power > by_name["mid"].baseline_mean_power
         # The mid-band difference dominates the other bands' differences.
-        assert by_name["mid"].difference > by_name["low"].difference
-        assert by_name["mid"].difference > by_name["high"].difference
+        assert by_name["mid"].share_difference > by_name["low"].share_difference
+        assert by_name["mid"].share_difference > by_name["high"].share_difference
 
     def test_custom_band_partition_reported(self) -> None:
         bands = (("slow", 0.001, 0.05), ("fast", 0.05, 0.5))
@@ -296,7 +316,7 @@ class TestInputValidation:
         bl = [_window(5000 + k) for k in range(3)]
         result = run_spectral_band_analysis(ev, bl, n_boot=20, seed=0)
         assert len(result.bands) == len(DEFAULT_BANDS)
-        assert all(b.difference_ci95_low is not None for b in result.bands)
+        assert all(b.share_ci95_low is not None for b in result.bands)
 
 
 class TestDifferenceCI:
@@ -317,10 +337,10 @@ class TestDifferenceCI:
         bl = [_window(22) for _ in range(3)]
         result = run_spectral_band_analysis(ev, bl, n_boot=50, seed=4)
         for band in result.bands:
-            assert band.difference_ci95_low == pytest.approx(band.difference)
-            assert band.difference_ci95_high == pytest.approx(band.difference)
-            assert band.difference == pytest.approx(
-                band.event_mean_power - band.baseline_mean_power
+            assert band.share_ci95_low == pytest.approx(band.share_difference)
+            assert band.share_ci95_high == pytest.approx(band.share_difference)
+            assert band.share_difference == pytest.approx(
+                band.event_mean_share - band.baseline_mean_share
             )
 
     @pytest.mark.parametrize(("n_event", "n_baseline"), [(1, 4), (4, 1)])
@@ -334,9 +354,9 @@ class TestDifferenceCI:
         bl = [_window(5000 + k) for k in range(n_baseline)]
         result = run_spectral_band_analysis(ev, bl, n_boot=50, seed=4)
         for band in result.bands:
-            assert band.difference_ci95_low is None
-            assert band.difference_ci95_high is None
-            assert np.isfinite(band.difference)
+            assert band.share_ci95_low is None
+            assert band.share_ci95_high is None
+            assert np.isfinite(band.share_difference)
 
     def test_ci_is_an_interval_not_a_point_when_the_windows_differ(self) -> None:
         # The complement of the degenerate case: with windows that actually vary,
@@ -348,9 +368,9 @@ class TestDifferenceCI:
         bl = [_window(5000 + k) for k in range(6)]
         result = run_spectral_band_analysis(ev, bl, n_boot=400, seed=4)
         for band in result.bands:
-            assert band.difference_ci95_low is not None
-            assert band.difference_ci95_high is not None
-            assert band.difference_ci95_low < band.difference_ci95_high
+            assert band.share_ci95_low is not None
+            assert band.share_ci95_high is not None
+            assert band.share_ci95_low < band.share_ci95_high
 
     def test_bootstrap_draws_every_observation_with_equal_probability(self) -> None:
         """The nonparametric bootstrap resamples uniformly — including the ends.
@@ -442,7 +462,7 @@ class TestSeedContract:
 
         def _cis(seed: int | None) -> list[tuple[float | None, float | None]]:
             res = run_spectral_band_analysis(ev, bl, n_boot=200, seed=seed)
-            return [(b.difference_ci95_low, b.difference_ci95_high) for b in res.bands]
+            return [(b.share_ci95_low, b.share_ci95_high) for b in res.bands]
 
         # The documented default: None derives from RNG_SEED, not OS entropy.
         assert _cis(None) == _cis(RNG_SEED)
@@ -572,3 +592,186 @@ class TestMutationSurvivorsFromThe20260901Campaign:
         cannot adjust one between computation and reporting.
         """
         assert cls.__dataclass_params__.frozen is True  # type: ignore[attr-defined]
+
+
+class TestParsevalNormalisationAndBandShares:
+    """The amendment 2026-09-02 properties, each pinned by the measurement that forced it."""
+
+    @staticmethod
+    def _noise(seed: int, n: int, n_eggs: int = 5, coverage: float = 1.0) -> Window:
+        r = np.random.default_rng(seed)
+        ts = _TRIAL_MEAN + r.normal(size=(n, n_eggs)) * _TRIAL_SD
+        vm = np.ones((n, n_eggs), dtype=bool)
+        if coverage < 1.0:
+            vm = r.random((n, n_eggs)) < coverage
+            vm[0, :] = True  # keep every egg active, isolating coverage from the active-mask
+            ts[~vm] = np.nan
+        return Window(
+            t_start=_DT,
+            duration_seconds=n,
+            egg_ids=tuple(range(1, n_eggs + 1)),
+            trial_sums=ts.astype(np.float32),
+            valid_mask=vm,
+        )
+
+    @pytest.mark.parametrize("n", [256, 900, 901, 1800])
+    def test_the_area_under_the_periodogram_equals_the_series_variance(self, n: int) -> None:
+        """§6.9.6's own definitional clause, asserted as an identity.
+
+        "the periodogram being the empirical power spectral density: variance decomposed by
+        frequency, **the area under it equalling the series variance**". Until 2026-09-02 the
+        implementation's area was N/2 × the variance — measured 129.07 / 450.47 / 900.39 at
+        N = 256 / 900 / 1800. Odd `n` is parametrised because the interior-bin doubling has a
+        different endpoint there (no exact Nyquist bin), which is where an off-by-one lands.
+        """
+        w = self._noise(n, n)
+        _powers, total = _window_spectrum(w, (("all", 1e-12, 0.5),))
+        expected = float(np.var(z_score(w.trial_sums), axis=0).mean())
+        assert total == pytest.approx(expected, rel=1e-12)
+
+    def test_band_power_does_not_depend_on_window_length(self) -> None:
+        """The defect the Parseval fix removes, stated as the property it restores.
+
+        Before: `high/T` was constant (0.398 across T = 450…1800), i.e. power ∝ T, so 900 s
+        events against 600 s baselines on identical physics put all three CIs on one side of
+        zero. A variance-decomposing periodogram is length-invariant by construction.
+        """
+        got = [
+            float(np.mean([window_band_powers(self._noise(s, n))[2] for s in range(12)]))
+            for n in (450, 900, 1800)
+        ]
+        assert got[0] == pytest.approx(got[1], rel=0.02), f"length-dependent: {got}"
+        assert got[1] == pytest.approx(got[2], rel=0.02), f"length-dependent: {got}"
+
+    def test_band_shares_are_coverage_invariant_where_powers_are_not(self) -> None:
+        """§6.9.6's reported quantity must not track a covariate §4.5 matches only to ±0.10.
+
+        Both halves are asserted: the share holds and the power does not. Pinning only the
+        share would leave the test passing if band power silently became coverage-free for
+        some other reason, and the *contrast* is the finding.
+        """
+        full_s = np.mean([window_band_shares(self._noise(s, 900)) for s in range(12)], axis=0)
+        half_s = np.mean(
+            [window_band_shares(self._noise(900 + s, 900, coverage=0.5)) for s in range(12)], axis=0
+        )
+        # The power side is asserted on the TOTAL, not per band: the low band carries ~1.7%
+        # of the power over 8 bins, so its per-band ratio is dominated by Monte-Carlo noise
+        # (measured 0.56 against a true 0.50 at 12 replicates) while mid and high sit at
+        # 0.501 and 0.506. The total is the quantity the mechanism actually predicts.
+        full_t = float(np.mean([_window_spectrum(self._noise(s, 900))[1] for s in range(12)]))
+        half_t = float(
+            np.mean(
+                [_window_spectrum(self._noise(900 + s, 900, coverage=0.5))[1] for s in range(12)]
+            )
+        )
+        # Absolute tolerance on the share, not on its ratio: shares sum to 1 and the low
+        # band carries only ~0.017 of the total, so a ratio tolerance there is a tolerance
+        # on Monte-Carlo noise in a small denominator, not on the invariance being claimed.
+        assert np.allclose(half_s, full_s, atol=0.01), (
+            f"shares track coverage: {full_s} -> {half_s}"
+        )
+        assert half_t / full_t == pytest.approx(0.5, abs=0.03), (
+            f"total power no longer tracks coverage — has the mechanism changed? {half_t / full_t}"
+        )
+
+    def test_a_coverage_imbalance_inside_the_prereg_tolerance_reports_no_effect(self) -> None:
+        """End-to-end at the §4.5 allowance, on identical physics: every CI must contain 0."""
+        ev = [self._noise(i, 900, coverage=0.92) for i in range(20)]
+        bl = [self._noise(400 + i, 900, coverage=1.00) for i in range(20)]
+        result = run_spectral_band_analysis(ev, bl, n_boot=400, seed=5)
+        for band in result.bands:
+            assert band.share_ci95_low is not None and band.share_ci95_high is not None
+            # The absolute powers are reported alongside the shares (§6.9.6 amendment
+            # 2026-09-02), so their difference is a reported number too and must be the
+            # difference — `ev + bl` survived mutation until this assertion existed.
+            assert band.power_difference == pytest.approx(
+                band.event_mean_power - band.baseline_mean_power
+            )
+            assert band.share_ci95_low <= 0.0 <= band.share_ci95_high, (
+                f"{band.name}: a 0.08 coverage imbalance inside §4.5's ±0.10 fabricated an "
+                f"effect — CI ({band.share_ci95_low}, {band.share_ci95_high})"
+            )
+
+
+class TestTopBinIsClaimedByExactlyOneBand:
+    """The half-open partition misses the bin at its top edge; closing it must not double-count.
+
+    The 2026-08-31 rule `if f_hi >= nyquist` fired for *every* band whose top edge reached the
+    top bin. §6.9.6 licenses revising the partition ("may be revised during analysis"), so all
+    three inputs below are intended use, not abuse.
+    """
+
+    @staticmethod
+    def _tone(n: int = 900) -> Window:
+        t = np.arange(n)
+        ts = np.full((n, 2), _TRIAL_MEAN)
+        ts[:, 0] = _TRIAL_MEAN + 5 * np.cos(np.pi * t)  # pure 2-second tone = the top bin
+        return Window(
+            t_start=_DT,
+            duration_seconds=n,
+            egg_ids=(1, 2),
+            trial_sums=ts,
+            valid_mask=np.ones((n, 2), dtype=bool),
+        )
+
+    def test_a_band_entirely_above_nyquist_carries_no_power(self) -> None:
+        """Measured: (0.6, 1.0) returned the Nyquist bin's *entire* power."""
+        assert window_band_powers(self._tone(), (("above_nyq", 0.6, 1.0),))[0] == 0.0
+
+    def test_a_partition_isolating_the_top_bin_does_not_double_count_it(self) -> None:
+        """Measured: band powers summed to 2× the true total."""
+        four = window_band_powers(
+            self._tone(),
+            (("low", 0.0011, 0.01), ("mid", 0.01, 0.1), ("high", 0.1, 0.5), ("nyq", 0.5, 0.5001)),
+        )
+        total = window_band_powers(self._tone(), (("all", 1e-12, 0.5001),))[0]
+        assert four.sum() == pytest.approx(total, rel=1e-12)
+
+    def test_the_top_bin_goes_to_the_highest_band_that_reaches_it(self) -> None:
+        """When several bands reach the top bin, the tie-break must be the highest.
+
+        `max(reaching, key=...)` survived mutation to `min` under DEFAULT_BANDS, because
+        only one band there reaches the top bin. Two overlapping bands both reaching 0.5
+        discriminate: the tone belongs to the one whose interval actually contains the
+        frequency, which is the *upper* of the two.
+        """
+        bands = (("wide", 0.05, 0.5), ("narrow", 0.4, 0.5))
+        got = window_band_powers(self._tone(), bands)
+        assert got[1] == pytest.approx(0.25, rel=1e-9), (
+            "the top bin did not go to the narrowest band that reaches it"
+        )
+        # `wide` still holds its own bins in [0.05, 0.5); the tone puts no power there, so
+        # what remains is float noise, not an exact zero.
+        assert got[0] == pytest.approx(0.0, abs=1e-20)
+
+    def test_a_contiguous_split_at_the_top_bin_is_a_partition(self) -> None:
+        """Odd `n`, where `freqs[-1]` is below 0.5 — measured excess was exactly the bin."""
+        n = 901
+        edge = float(np.fft.rfftfreq(n, d=1.0)[-1])
+        split = window_band_powers(self._tone(n), (("a", 0.1, edge), ("b", edge, 0.5)))
+        whole = window_band_powers(self._tone(n), (("w", 0.1, 0.5),))[0]
+        assert split.sum() == pytest.approx(whole, rel=1e-12)
+
+
+class TestBandSeedsDoNotCollideWithTheSiblingModule:
+    """§6.9.5 and §6.9.6 are reported side by side; their bootstrap streams must differ.
+
+    Both modules defaulted to `RNG_SEED` and both derived per-unit seeds by integer offset
+    from it, so at the default seed `spectral_band` band 0 and `day_of_week` stratum 0 both
+    called `default_rng(RNG_SEED)` and drew the identical index stream — all three band
+    seeds collided with the first three stratum seeds. Found 2026-09-02.
+    """
+
+    def test_no_band_seed_equals_any_day_of_week_stratum_seed(self) -> None:
+        band = set(_band_seeds(RNG_SEED, len(DEFAULT_BANDS)))
+        # §6.9.5's documented offset table: `base_seed + d` for d in 0..6, plus 100 and 200.
+        day_of_week = {RNG_SEED + d for d in range(7)} | {RNG_SEED + 100, RNG_SEED + 200}
+        assert band.isdisjoint(day_of_week), f"colliding streams: {sorted(band & day_of_week)}"
+
+    def test_band_seeds_are_distinct_from_each_other(self) -> None:
+        seeds = _band_seeds(RNG_SEED, 8)
+        assert len(set(seeds)) == 8
+
+    def test_band_seeds_are_deterministic_given_the_base(self) -> None:
+        assert _band_seeds(31, 4) == _band_seeds(31, 4)
+        assert _band_seeds(31, 4) != _band_seeds(32, 4)

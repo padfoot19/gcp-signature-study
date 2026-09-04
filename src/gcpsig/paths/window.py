@@ -116,6 +116,24 @@ class Window:
     valid_mask: npt.NDArray[np.bool_]
     parquet_dir: Path | None = None
     out_of_bound: npt.NDArray[np.bool_] | None = None
+    #: Every egg carrying rows in the cleaned archive for this window's span, whether or
+    #: not it delivered a trial — as distinct from :attr:`egg_ids`, which keeps only the
+    #: eggs that delivered one. ``None`` on hand-built windows, which have no archive to
+    #: read a roster from.
+    #:
+    #: The two differ exactly when an egg is present but silent, and that difference is
+    #: the whole of §6.9.4's missing-trial coordinate: measured 2026-09-02, a perfect
+    #: 10-egg window and one where 5 of 10 eggs delivered *nothing* returned a
+    #: byte-identical `[0, 0, 0]` data-handling vector, because the silent eggs left the
+    #: column axis and shrank numerator and denominator together. `build_window` already
+    #: computed this set one expression before discarding it. Amendment 2026-09-02.
+    roster_egg_ids: tuple[int, ...] | None = None
+    #: True when :meth:`without_out_of_bound` produced this window — the §8 sensitivity
+    #: arm. Consumers whose statistic depends on the out-of-bound flags must refuse it:
+    #: the flags are retained but no longer intersect :attr:`valid_mask`, so a rate
+    #: computed over valid cells is identically zero by construction rather than by
+    #: measurement. Amendment 2026-09-02.
+    out_of_bound_excluded: bool = False
 
     def __post_init__(self) -> None:
         """Enforce the shape contract this docstring states.
@@ -324,6 +342,8 @@ class Window:
             valid_mask=self.valid_mask & ~self.out_of_bound,
             parquet_dir=self.parquet_dir,
             out_of_bound=self.out_of_bound,
+            roster_egg_ids=self.roster_egg_ids,
+            out_of_bound_excluded=True,
         )
 
     def with_start_offset(self, offset_seconds: int) -> Window:
@@ -520,9 +540,17 @@ def build_window(
             valid_mask=valid_mask,
             parquet_dir=parquet_path,
             out_of_bound=np.zeros((duration_seconds, 0), dtype=bool),
+            # No rows in the span at all, so the roster is empty by measurement rather
+            # than unknown — distinct from a hand-built window's `None`.
+            roster_egg_ids=(),
         )
 
     has_value = df.groupby("egg_id")["trial_sum"].apply(lambda s: s.notna().any())
+    # `has_value.index` is every egg with rows in the span; `has_value[has_value]` keeps
+    # only those that delivered a trial. Both are needed: the delivering set is the column
+    # axis, the full index is §6.9.4's roster. Until 2026-09-02 the roster was discarded
+    # here, which is what made whole-egg outage invisible to a primary test.
+    roster_egg_ids = tuple(int(e) for e in sorted(has_value.index.tolist()))
     active_egg_ids = tuple(int(e) for e in sorted(has_value[has_value].index.tolist()))
 
     full_index = pd.date_range(
@@ -579,6 +607,7 @@ def build_window(
         valid_mask=valid_mask,
         parquet_dir=parquet_path,
         out_of_bound=out_of_bound,
+        roster_egg_ids=roster_egg_ids,
     )
 
 

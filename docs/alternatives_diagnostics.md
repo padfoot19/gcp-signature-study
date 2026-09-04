@@ -40,6 +40,26 @@ recognised and provenance-audited, but feed the (later) §7.7 attribution rule.
 
 **The 3-vector** (`data_handling_feature`), per window, from the archive's own
 integrity layer (the only data-handling signals second-resolution data admits —
+> **Superseded 2026-09-02** (amendment of that date, `docs/amendments.md`). Three of the
+> constructions recorded in this entry have been amended, so the definitions below are the
+> dated record of what was *built*, not of what the code now computes:
+>
+> 1. the **missing-trial denominator** is the window's **roster** (every egg present in the
+>    cleaned archive for the span), not the delivering-egg axis — under the old reading a
+>    silent egg left numerator and denominator together and whole-egg outage moved no
+>    coordinate at all, measured at joint p = 1.0000 on a 20% event-correlated loss;
+> 2. the **periodogram** is Parseval-normalised, as §6.9.6's own Analysis clause always
+>    specified ("the area under it equalling the series variance") — the recorded
+>    `|rfft|²/T` had an area of N/2 × the variance, which also made band power grow with
+>    window length;
+> 3. §6.9.6's **reported quantity** is the band *share*, not absolute band power, because
+>    absolute power is proportional to within-window coverage and §4.5 matches coverage
+>    only to ±0.10.
+>
+> §6.9.5's **baselines** are now restricted to the stratum alongside the events, which this
+> entry did not record either way. Measurements in this entry that rest on the old
+> constructions are superseded with them.
+
 no sub-second timing): (1) **missing-trial rate** — fraction of (active-egg ×
 second) cells with null `trial_sum`; (2) **out-of-bound rate** — fraction of
 non-null trials flagged `out_of_bound`; (3) **active-set churn** — egg
@@ -165,6 +185,14 @@ selection; the Outcome-8 positive-detection injector; anything Study 2 / GDELT.
 ---
 
 ## 2026-09-01 — §6.9 mutation campaign: 85% → 92% kill rate, and the run that measured nothing
+
+> **Re-run owed, 2026-09-02.** The amendment of that date rewrote three of the four modules
+> this campaign measured, so the 93% and the 18 equivalence adjudications no longer describe
+> the code they name — several are about expressions that no longer exist (the
+> `SAMPLING_HZ` pair, the band-edge survivors, the `n_cells` denominator). The campaign is
+> re-run below under the amended constructions; this section is kept as the dated record of
+> the run that produced the adjudications, and of the two process findings, which stand
+> independently of the code.
 
 **What this measured.** Suite power over `src/gcpsig/alternatives/` — whether a test
 fails when the code is deliberately broken. Instrument: `scripts/mutation/run_slice.py`,
@@ -293,3 +321,62 @@ about correctness: it says the suite would notice these specific perturbations. 
 nothing about defects no operator generates — a wrong formula, a missing protocol clause, a
 mis-specified band — which is why the lens agents ran alongside it and found the round's only
 consequential defect (C1, the zeroed out-of-bound mask), which no mutant could have.
+
+---
+
+## 2026-09-02 — §6.9 campaign re-run under the amended constructions
+
+**Owed by the 2026-09-02 amendment's "Measurements affected" field** (`re-run`), because that
+entry rewrote three of the four modules the 2026-09-01 campaign measured. Same instrument, same
+broad covmap (six test files referencing `gcpsig.alternatives`), one shard, workdir locked.
+
+| pass | mutants | killed | survived | kill rate |
+|---|---|---|---|---|
+| 2026-09-01, pre-amendment | 267 | 249 | 18 | 93% |
+| first re-run, post-amendment | 318 | 282 | 36 | 89% |
+| **final** | **314** | **286** | **28** | **91%** |
+
+Per file, final: `day_of_week.py` 52/56 (93%), `spectral_band.py` 98/109 (90%),
+`timing_archive.py` 136/149 (91%). The mutant count moved because the surface did — the amended
+code is larger, then smaller once an unreachable guard came out.
+
+**All 28 remaining survivors are adjudicated equivalent.** Twenty-four carry over unchanged from
+the 2026-09-01 table (the `SAMPLING_HZ` pair, the `<` → `<=` draws on a continuous variate, the
+`SeedSequence` incrementality pair, the redundant `k_b > 0` conjunct, the zero-variance fall-back
+constant, the `shape[0]`/`shape[-1]` pair on 1-D arrays, `n_seconds >= 2` against an empty
+`np.diff`, the redundant `B < 1` guard, and the four dead contrast-CI seeds). Four are new, from
+code this amendment introduced:
+
+| site | mutant | why no input distinguishes it |
+|---|---|---|
+| `psd[1 : …] *= 2.0` | `psd[0 : …]` | doubles the DC bin, which every band and the total exclude |
+| `closer = -1` | `closer = -2` | both are indices no loop position equals |
+| `key=(bands[i][2], bands[i][1])` | `…[1], …[1]` | reaching bands necessarily share `f_hi`, so the tie already breaks on `f_lo` |
+| `if total <= 0.0` | `< 0.0` | at `total == 0` the division yields `nan` either way — the guard buys a clean `nan` over a warned one, not a different value |
+
+### Four survivors were real, and one of them was dead code I had just written
+
+The first re-run had 36 survivors, not 28. Four were genuine:
+
+- **A guard that could not fire.** The stratified-baseline change added
+  `if base.shape[0] < 2: return underpowered`. Every baseline group is validated non-empty
+  upstream, so a stratum past `n < 2` has at least two events and therefore at least two
+  baselines — the branch is unreachable, and **all five of its mutants survived**, which is what
+  unreachable code looks like from outside. Removed. `docs/testing_instructions.md` §2.5 in its
+  purest form: a guard nothing can reach is decoration, and a green suite cannot tell.
+- **An undecidable tie-break.** `max(reaching, key=f_hi)` survived mutation to `min` — and the
+  reason was not a missing test. `claimed` is False only when *no* band has `lo <= top_bin < hi`,
+  so every reaching band has `hi == top_bin` and the key ties every time; `max` and `min` both
+  reduced to "whichever comes first in the sequence". The tie now breaks on `f_lo` — the
+  narrowest bracket — which makes the choice defined *and* testable.
+- **`power_difference` was reported and unread**, so `ev - bl` → `ev + bl` survived. The absolute
+  powers are reported alongside the shares, which makes their difference a reported number.
+- **The whole-egg outage *rate* was unasserted.** `draws < rate` → `draws > rate` silences
+  1 − rate of the eggs instead of rate, and the test only asked whether *some* egg was removed —
+  true under both. Now pinned at 200 windows × 10 eggs, where ±0.04 is four binomial SEs.
+
+**Why this matters more than the rate.** The 2026-09-01 campaign scored 93% and the amendment it
+preceded found five defects that change a reported number, none of which any mutant could have
+surfaced. The 91% here is not a worse suite; it is a larger one measured after the defects it
+could not see were removed by a different instrument. Read the number as what it is — a statement
+about the tests, not about the code.

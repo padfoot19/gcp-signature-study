@@ -136,12 +136,25 @@ class ArtefactWindow:
 
     valid_mask: npt.NDArray[np.bool_]
     out_of_bound: npt.NDArray[np.bool_]
+    #: §6.9.4's missing-trial denominator: the number of eggs on the window's **roster**
+    #: (present in the cleaned archive for the span), not the number that delivered a
+    #: trial. Required rather than defaulted to ``valid_mask.shape[1]``, because that
+    #: default *is* the defect — with it, an egg that delivered nothing all window leaves
+    #: both numerator and denominator and the coordinate cannot see whole-egg outage.
+    #: Amendment 2026-09-02.
+    roster_width: int
 
     def __post_init__(self) -> None:
         """Validate the two masks are 2-D and share a shape."""
         if self.valid_mask.ndim != 2:
             raise ValueError(
                 f"valid_mask must be 2-D (n_seconds, n_eggs); got {self.valid_mask.shape}"
+            )
+        if self.roster_width < self.valid_mask.shape[1]:
+            raise ValueError(
+                f"roster_width ({self.roster_width}) is smaller than the delivering-egg "
+                f"axis ({self.valid_mask.shape[1]}); every egg that delivered a trial is "
+                "on the roster by construction"
             )
         if self.valid_mask.shape != self.out_of_bound.shape:
             raise ValueError(
@@ -171,7 +184,27 @@ def from_window(window: Window) -> ArtefactWindow:
             "hand-built Window must supply it explicitly. Refusing rather than "
             "zero-filling — a zero mask reads as 'no out-of-bound trials'."
         )
-    return ArtefactWindow(valid_mask=window.valid_mask, out_of_bound=window.out_of_bound)
+    if window.out_of_bound_excluded:
+        raise ValueError(
+            "this window came from Window.without_out_of_bound() — the §8 sensitivity arm. "
+            "Its out-of-bound flags are retained but no longer intersect valid_mask, so "
+            "§6.9.4's coordinate 2 would be identically zero by construction on both arms "
+            "(measured: primary [0.0, 0.019583, 0.0] against §8 [0.019583, 0.0, 0.039666], "
+            "the excluded trials migrating into coordinate 1). Refusing rather than "
+            "reporting a 2-vector under a 3-vector's name."
+        )
+    if window.roster_egg_ids is None:
+        raise ValueError(
+            "Window carries no roster_egg_ids, so §6.9.4's missing-trial denominator is "
+            "undefined. Windows from `build_window` carry it; a hand-built Window must "
+            "supply it explicitly. Refusing rather than falling back to the delivering-egg "
+            "axis — that fallback is what made whole-egg outage invisible until 2026-09-02."
+        )
+    return ArtefactWindow(
+        valid_mask=window.valid_mask,
+        out_of_bound=window.out_of_bound,
+        roster_width=len(window.roster_egg_ids),
+    )
 
 
 def data_handling_feature(window: ArtefactWindow) -> npt.NDArray[np.float64]:
@@ -185,8 +218,12 @@ def data_handling_feature(window: ArtefactWindow) -> npt.NDArray[np.float64]:
     """
     vm = window.valid_mask
     oob = window.out_of_bound
-    n_seconds, n_eggs = vm.shape
-    n_cells = n_seconds * n_eggs
+    n_seconds, _n_delivering = vm.shape
+    # §6.9.4 item 1: "(roster-egg × second) cells", the roster being every egg present in
+    # the cleaned archive for the span. NOT `vm.shape[1]`, which counts only the eggs that
+    # delivered a trial — under that reading a silent egg leaves numerator and denominator
+    # together and whole-egg outage moves no coordinate at all. Amendment 2026-09-02.
+    n_cells = n_seconds * window.roster_width
 
     missing_rate = float(1.0 - vm.sum() / n_cells) if n_cells else 0.0
 
@@ -214,6 +251,7 @@ def inject_event_correlated_missingness(
     *,
     extra_missing_rate: float,
     extra_out_of_bound_rate: float = 0.0,
+    extra_whole_egg_outage_rate: float = 0.0,
     seed: int | None = None,
 ) -> list[ArtefactWindow]:
     """Inject event-correlated data-handling artefacts into windows (§9.4 control).
@@ -247,13 +285,32 @@ def inject_event_correlated_missingness(
     for w in windows:
         vm = w.valid_mask.copy()
         oob = w.out_of_bound.copy()
+
+        # §9.4's second arm (amendment 2026-09-02). Whole-egg outage is a different
+        # *geometry* from per-cell knockout, not merely a larger dose of it: a silent egg
+        # leaves the delivering-egg axis entirely, so before the roster denominator existed
+        # this arm moved no coordinate at all — 20% event-correlated whole-egg loss measured
+        # joint p = 1.0000 while a 2% per-cell knockout measured p = 0.0010. A power claim
+        # resting only on the per-cell shape does not discharge §9.4 for this coordinate.
+        #
+        # The egg is removed from the column axis, exactly as `build_window` would omit it,
+        # while `roster_width` is preserved — that difference is what the coordinate reads.
+        if extra_whole_egg_outage_rate > 0.0 and vm.shape[1]:
+            # A tuple size selects numpy's ndarray overload; the scalar form is typed float.
+            draws = rng.random((vm.shape[1],))
+            silent = draws < extra_whole_egg_outage_rate
+            if silent.any():
+                keep = ~silent
+                vm = vm[:, keep]
+                oob = oob[:, keep]
+
         knock = rng.random(vm.shape) < extra_missing_rate
         vm &= ~knock  # knocked-offline cells become null
         oob &= vm  # a null cell carries no out-of-bound flag
         if extra_out_of_bound_rate > 0.0:
             flag = (rng.random(vm.shape) < extra_out_of_bound_rate) & vm
             oob |= flag
-        out.append(ArtefactWindow(valid_mask=vm, out_of_bound=oob))
+        out.append(ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=w.roster_width))
     return out
 
 
@@ -342,6 +399,11 @@ def run_timing_archive_test(
         Per-test decision threshold (default 0.05).
     B
         Permutation count (default locked ``B = 10_000``).
+    extra_whole_egg_outage_rate
+        Probability that each delivering egg goes **entirely** silent for the window — §9.4's
+        second injection arm. The egg drops off the column axis while the window's roster
+        width is unchanged, which is how the archive presents a device that stopped
+        reporting. Both arms must clear the §9.4 gate; see the note in the body.
     seed
         Base seed; ``None`` derives from :data:`gcpsig.config.RNG_SEED`. Child
         streams are spawned per sub-test for deterministic p-values.

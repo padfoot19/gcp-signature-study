@@ -47,7 +47,7 @@ def _flagged_window(
     oob = np.zeros((n_seconds, n_eggs), dtype=bool)
     for i, j in flags:
         oob[i, j] = True
-    return ArtefactWindow(valid_mask=vm, out_of_bound=oob)
+    return ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1])
 
 
 def _null_windows(
@@ -65,7 +65,7 @@ def _null_windows(
         rng = np.random.default_rng(seed0 + k)
         vm = rng.random((n_seconds, n_eggs)) >= p_missing
         oob = (rng.random((n_seconds, n_eggs)) < p_oob) & vm
-        out.append(ArtefactWindow(valid_mask=vm, out_of_bound=oob))
+        out.append(ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1]))
     return out
 
 
@@ -109,6 +109,7 @@ class TestFromWindowCarriesTheArchiveFlags:
             trial_sums=ts,
             valid_mask=vm,
             out_of_bound=oob,
+            roster_egg_ids=(1, 2),
         )
 
     def test_the_out_of_bound_flags_reach_the_feature_vector(self) -> None:
@@ -153,6 +154,7 @@ class TestArtefactWindow:
             ArtefactWindow(
                 valid_mask=np.ones((4, 3), dtype=bool),
                 out_of_bound=np.zeros((4, 2), dtype=bool),
+                roster_width=3,
             )
 
     def test_non_2d_rejected(self) -> None:
@@ -160,6 +162,7 @@ class TestArtefactWindow:
             ArtefactWindow(
                 valid_mask=np.ones((4,), dtype=bool),
                 out_of_bound=np.zeros((4,), dtype=bool),
+                roster_width=1,
             )
 
 
@@ -175,7 +178,9 @@ class TestFeature:
             [[0, 1], [0, 0], [0, 0], [0, 0]],
             dtype=bool,
         )
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=oob))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1])
+        )
         # missing rate: 3 null cells of 8 -> 0.375.
         assert feat[0] == pytest.approx(3 / 8)
         # oob rate: 1 flagged of 5 non-null -> 0.2.
@@ -188,7 +193,9 @@ class TestFeature:
     def test_all_present_window_is_null_feature(self) -> None:
         vm = np.ones((10, 4), dtype=bool)
         oob = np.zeros((10, 4), dtype=bool)
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=oob))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1])
+        )
         np.testing.assert_allclose(feat, [0.0, 0.0, 0.0])
 
     def test_fully_offline_window_is_total_missingness_and_no_churn(self) -> None:
@@ -200,7 +207,9 @@ class TestFeature:
         # ZeroDivisionError on this window and no test saw it.
         vm = np.zeros((6, 3), dtype=bool)
         oob = np.zeros((6, 3), dtype=bool)
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=oob))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1])
+        )
         # 100% missing; no non-null trial to flag; no online↔offline transition.
         np.testing.assert_allclose(feat, [1.0, 0.0, 0.0])
 
@@ -396,6 +405,7 @@ class TestInjectionValidation:
             ArtefactWindow(
                 valid_mask=np.ones((120, 8), dtype=bool),
                 out_of_bound=np.zeros((120, 8), dtype=bool),
+                roster_width=8,
             )
             for _ in range(3)
         ]
@@ -540,7 +550,7 @@ class TestOutOfBoundDiagnostic:
         oob = np.zeros((4, 2), dtype=bool)
         oob[0, 0] = True  # flagged, but the trial is null
         oob[1, 1] = True  # flagged, and real
-        w = ArtefactWindow(valid_mask=vm, out_of_bound=oob)
+        w = ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=vm.shape[1])
         diag = _out_of_bound_diagnostic([w], [_flagged_window(4, 2, [(0, 0)])])
         assert diag["event_out_of_bound_count"] == 1
         assert diag["event_exposure"] == 7
@@ -690,7 +700,9 @@ class TestChurnAtItsShortestWindows:
     def test_two_second_window_counts_its_single_transition(self) -> None:
         # 2 s × 4 eggs, one egg drops out on the second second.
         vm = np.array([[1, 1, 1, 1], [0, 1, 1, 1]], dtype=bool)
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=vm.shape[1])
+        )
         # transitions = 1; mean active = (4 + 3) / 2 = 3.5; denom = 2 × 3.5 = 7.
         assert feat[2] == pytest.approx(1 / 7)
 
@@ -699,7 +711,9 @@ class TestChurnAtItsShortestWindows:
         # denom = 2 × 0.5 = 1.0 exactly — the tightest denominator the guard
         # must still admit.
         vm = np.array([[1], [0]], dtype=bool)
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=vm.shape[1])
+        )
         assert feat[0] == pytest.approx(0.5)
         assert feat[2] == pytest.approx(1.0)
 
@@ -895,6 +909,7 @@ class TestDegenerateWindowShapes:
         empty = ArtefactWindow(
             valid_mask=np.zeros((0, 6), dtype=bool),
             out_of_bound=np.zeros((0, 6), dtype=bool),
+            roster_width=6,
         )
         feat = data_handling_feature(empty)
         assert feat.shape == (3,)
@@ -917,7 +932,9 @@ class TestDegenerateWindowShapes:
         the cause could not appear.
         """
         vm = np.ones((1, 3), dtype=bool)
-        feat = data_handling_feature(ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm)))
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=vm.shape[1])
+        )
         assert feat[2] == 0.0, f"a one-second window cannot have churn; got {feat[2]}"
 
     def test_a_zero_egg_window_yields_finite_zeros(self) -> None:
@@ -925,6 +942,7 @@ class TestDegenerateWindowShapes:
         empty = ArtefactWindow(
             valid_mask=np.zeros((120, 0), dtype=bool),
             out_of_bound=np.zeros((120, 0), dtype=bool),
+            roster_width=0,
         )
         feat = data_handling_feature(empty)
         assert np.all(np.isfinite(feat)), f"degenerate window produced {feat}"
@@ -941,3 +959,175 @@ def test_standardisation_is_unconditional_per_prereg() -> None:
     assertion on it was symbolic.
     """
     assert STANDARDISED is True
+
+
+class TestRosterDenominator:
+    """§6.9.4 item 1's denominator is the roster, not the delivering-egg axis.
+
+    Amendment 2026-09-02. The distinction is the whole of this coordinate's ability to see
+    whole-egg outage — the artefact §6.9.4's own candidate mechanism names first ("network
+    congestion, packet loss, irregular trial delivery"), and this is a PRIMARY test and the
+    sole trigger for Outcome 10.
+    """
+
+    @staticmethod
+    def _w(delivering: int, roster: int) -> ArtefactWindow:
+        vm = np.ones((900, delivering), dtype=bool)
+        return ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=roster)
+
+    def test_whole_egg_outage_raises_the_missing_trial_rate(self) -> None:
+        """Measured before the fix: both of these returned a byte-identical [0, 0, 0]."""
+        perfect = data_handling_feature(self._w(10, 10))
+        outage = data_handling_feature(self._w(5, 10))
+        assert perfect[0] == pytest.approx(0.0)
+        assert outage[0] == pytest.approx(0.5), (
+            f"5 of 10 eggs silent must read as half the roster missing; got {outage[0]}"
+        )
+        assert not np.array_equal(perfect, outage)
+
+    def test_a_silent_egg_is_not_the_same_as_a_smaller_network(self) -> None:
+        """The discriminating pair: same delivering width, different roster.
+
+        This is what the delivering-egg denominator could not express — a genuinely 5-egg
+        network reports no missingness, while a 10-egg network with 5 silent reports 0.5.
+        """
+        genuinely_small = data_handling_feature(self._w(5, 5))
+        half_silent = data_handling_feature(self._w(5, 10))
+        assert genuinely_small[0] == pytest.approx(0.0)
+        assert half_silent[0] == pytest.approx(0.5)
+
+    def test_the_test_detects_event_correlated_whole_egg_outage(self) -> None:
+        """End to end. Measured before the fix: p = 1.0000, `rejected = False`."""
+        ev = [self._w(8, 10) for _ in range(24)]
+        bl = [self._w(10, 10) for _ in range(24)]
+        result = run_timing_archive_test(ev, bl, B=500, seed=7, exploratory_reason=_SUB_FLOOR)
+        assert result.rejected, (
+            f"20% event-correlated whole-egg loss went undetected; p = {result.joint_linear_p}"
+        )
+
+    def test_from_window_refuses_a_window_with_no_roster(self) -> None:
+        """A hand-built `Window` has no archive to read a roster from, so it must not guess.
+
+        Falling back to the delivering-egg axis is precisely the defect; a guard that
+        silently substitutes it would restore the defect for every non-`build_window` caller.
+        """
+        vm = np.ones((20, 2), dtype=bool)
+        w = Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=20,
+            egg_ids=(1, 2),
+            trial_sums=np.full((20, 2), 100.0),
+            valid_mask=vm,
+            out_of_bound=np.zeros_like(vm),
+        )
+        with pytest.raises(ValueError, match="roster"):
+            from_window(w)
+
+    def test_roster_narrower_than_the_delivering_axis_is_rejected(self) -> None:
+        """Every egg that delivered a trial is on the roster by construction."""
+        vm = np.ones((10, 4), dtype=bool)
+        with pytest.raises(ValueError):
+            ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=3)
+
+
+class TestTheSection8ArmIsRefused:
+    """`Window.without_out_of_bound()` cannot feed §6.9.4 — coordinate 2 would be a constant.
+
+    §8 specifies the excluded arm as a standard report and §6.9 gives battery primaries
+    "equal prominence", so running §6.9.4 on it is a live reading, not a misuse. The arm
+    retains the flags but clears them from `valid_mask`, so `oob & vm` is empty *by
+    construction*: measured, the primary arm gave [0.0, 0.019583, 0.0] and the §8 arm
+    [0.019583, 0.0, 0.039666] — the excluded trials migrating into coordinate 1 while
+    coordinate 2 went to a structural zero. Amendment 2026-09-02.
+    """
+
+    def test_from_window_refuses_the_excluded_arm(self) -> None:
+        r = np.random.default_rng(0)
+        vm = np.ones((900, 8), dtype=bool)
+        w = Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=900,
+            egg_ids=tuple(range(1, 9)),
+            trial_sums=(100.0 + r.normal(size=(900, 8))).astype(np.float32),
+            valid_mask=vm,
+            out_of_bound=r.random((900, 8)) < 0.02,
+            roster_egg_ids=tuple(range(1, 9)),
+        )
+        assert from_window(w).out_of_bound.any(), "the primary arm must still work"
+        with pytest.raises(ValueError, match="§8"):
+            from_window(w.without_out_of_bound())
+
+    def test_the_marker_survives_the_copy(self) -> None:
+        """`out_of_bound_excluded` is what the guard reads, so it must be set and carried."""
+        vm = np.ones((10, 2), dtype=bool)
+        w = Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=10,
+            egg_ids=(1, 2),
+            trial_sums=np.full((10, 2), 100.0, dtype=np.float32),
+            valid_mask=vm,
+            out_of_bound=np.zeros_like(vm),
+            roster_egg_ids=(1, 2),
+        )
+        assert w.out_of_bound_excluded is False
+        assert w.without_out_of_bound().out_of_bound_excluded is True
+
+
+class TestSection94WholeEggInjectionArm:
+    """§9.4's second injection arm (amendment 2026-09-02): both arms must clear the gate."""
+
+    @staticmethod
+    def _clean(n: int) -> list[ArtefactWindow]:
+        vm = np.ones((900, 10), dtype=bool)
+        return [
+            ArtefactWindow(valid_mask=vm.copy(), out_of_bound=np.zeros_like(vm), roster_width=10)
+            for _ in range(n)
+        ]
+
+    def test_the_whole_egg_arm_removes_eggs_from_the_column_axis(self) -> None:
+        """The geometry, not the dose: the egg leaves the axis, the roster width does not."""
+        injected = inject_event_correlated_missingness(
+            self._clean(20), extra_missing_rate=0.0, extra_whole_egg_outage_rate=0.3, seed=11
+        )
+        widths = {w.valid_mask.shape[1] for w in injected}
+        assert widths != {10}, f"no egg was ever removed: {widths}"
+        assert all(w.roster_width == 10 for w in injected), "the roster must not shrink with it"
+
+    def test_the_outage_rate_is_the_rate_requested(self) -> None:
+        """The dose, not just the geometry.
+
+        `draws < rate` survived mutation to `draws > rate` — which silences 1 − rate of the
+        eggs instead of rate — because the sibling test above only asks whether *some* egg
+        was removed, which is true under both. 200 windows × 10 eggs at rate 0.25 gives a
+        binomial standard error of ~0.010, so ±0.04 is four SEs: wide enough not to be
+        flaky, far too tight to admit 0.75.
+        """
+        n_win, n_eggs, rate = 200, 10, 0.25
+        injected = inject_event_correlated_missingness(
+            self._clean(n_win), extra_missing_rate=0.0, extra_whole_egg_outage_rate=rate, seed=5
+        )
+        removed = sum(n_eggs - w.valid_mask.shape[1] for w in injected)
+        observed = removed / (n_win * n_eggs)
+        assert observed == pytest.approx(rate, abs=0.04), (
+            f"requested a {rate} whole-egg outage rate, observed {observed}"
+        )
+
+    def test_the_whole_egg_arm_is_detected(self) -> None:
+        ev = inject_event_correlated_missingness(
+            self._clean(24), extra_missing_rate=0.0, extra_whole_egg_outage_rate=0.2, seed=3
+        )
+        result = run_timing_archive_test(
+            ev, self._clean(24), B=500, seed=7, exploratory_reason=_SUB_FLOOR
+        )
+        assert result.rejected, f"the whole-egg arm went undetected; p = {result.joint_linear_p}"
+
+    def test_the_per_cell_arm_still_works(self) -> None:
+        """Regression: the arm that already existed must be unchanged by the new one."""
+        ev = inject_event_correlated_missingness(self._clean(24), extra_missing_rate=0.02, seed=3)
+        result = run_timing_archive_test(
+            ev, self._clean(24), B=500, seed=7, exploratory_reason=_SUB_FLOOR
+        )
+        assert result.rejected
+        assert all(w.valid_mask.shape[1] == 10 for w in ev), (
+            "the per-cell arm must preserve every column — that is what distinguishes it"
+        )

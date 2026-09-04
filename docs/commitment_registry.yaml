@@ -1587,8 +1587,8 @@ commitments:
       1).
 
       '
-    statement: 'the per-window archive-integrity 3-vector (missing-trial rate, out-of-bound rate, active-set
-      churn) is compared event-vs-baseline by joint MMD with B = 10,000 permutations — linear kernel
+    statement: 'the per-window archive-integrity 3-vector (missing-trial rate over the window''s ROSTER-egg
+      cells, out-of-bound rate, active-set churn; amendment 2026-09-02) is compared event-vs-baseline by joint MMD with B = 10,000 permutations — linear kernel
       headline, RBF (median-heuristic sigma) robustness — at per-test alpha = 0.05, with per-metric
       univariate breakdown, and the out-of-bound count reported separately as a Poisson rate ratio with
       CI.
@@ -1598,6 +1598,7 @@ commitments:
     symbols:
     - gcpsig.alternatives.timing_archive.run_timing_archive_test
     - gcpsig.alternatives.timing_archive.data_handling_feature
+    - gcpsig.alternatives.timing_archive.from_window
     - gcpsig.alternatives.timing_archive.ArtefactWindow
     - gcpsig.alternatives.timing_archive.inject_event_correlated_missingness
     - gcpsig.alternatives.timing_archive.write_timing_archive_verdict
@@ -1605,7 +1606,17 @@ commitments:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
     wired_into: []
-    note: 'UPDATED 2026-09-01, same round. `from_window` now adapts a cleaned-archive Window and wires
+    note: 'AMENDED 2026-09-02: the missing-trial denominator is the window''s ROSTER
+      (`Window.roster_egg_ids`, added the same day and already computed one expression earlier in
+      `build_window` before being discarded), not its delivering-egg axis. Under the old reading an
+      egg present all window but silent left the column axis, so numerator and denominator shrank
+      together and whole-egg outage moved no coordinate: a perfect 10-egg window and one where 5 of
+      10 delivered nothing returned a byte-identical [0,0,0], and 20% event-correlated whole-egg loss
+      measured joint p = 1.0000 against p = 0.0010 for a 2% per-cell knockout. §9.4''s injector gains
+      a whole-egg-outage arm and both arms must clear the >= 80% gate, since the per-cell shape
+      preserves every column and could have certified power against a geometry the production seam
+      discards. `from_window` also refuses the §8 excluded-out-of-bound arm, whose coordinate 2 is
+      identically zero by construction. UPDATED 2026-09-01, same round. `from_window` now adapts a cleaned-archive Window and wires
       BOTH masks; the sole real-archive hookup previously built out_of_bound as np.zeros_like(valid_mask),
       on a docstring claim that Window did not carry the column — it has since 2026-08-25 (7330123)
       — so coordinate 2 of this PRIMARY test''s 3-vector would have been identically zero on both arms
@@ -1629,7 +1640,9 @@ commitments:
       gates no §7.4 outcome; explicitly outside §9.4 ("Exploratory tests §6.9.5-§6.9.8 are not power-calibrated").
 
       '
-    statement: 'per-stratum Test A effect size with bootstrap CIs under a reported stratification scheme
+    statement: 'per-stratum Test A effect size with bootstrap CIs, the statistic restricted to the stratum
+      on BOTH arms so each event''s §4.5-matched baselines travel with it (amendment 2026-09-02), under
+      a reported stratification scheme
       (weekday/weekend headline, or seven-way), no pre-committed sharp null and no verdict; reported
       alongside the event-category composition of each stratum, to expose the §6.9.3 confound.
 
@@ -1642,7 +1655,15 @@ commitments:
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     wired_into: []
-    note: 'Built and exercised; no production caller (same archive/baseline-orchestration block as §6.9.4).
+    note: 'AMENDED 2026-09-02: baselines are per-event §4.5-matched sets, not a flat pool. Pooling
+      contrasted every stratum against the whole baseline set, making §6.9.5''s own premise (a) —
+      "baselines are already day-of-week-matched" — false, the weekend stratum meeting a pool roughly
+      five-sevenths weekday, and discarding §4.5''s per-event matching at the API boundary. Measured
+      on a substrate with a weekday/weekend difference in BOTH arms and no event effect, over 5 trials
+      against a true contrast of zero: pooled -0.0158, stratified +0.0016. Also fixed the same day:
+      `_weekday_index` read the datetime''s wall-clock fields rather than UTC, so two Windows that
+      compare EQUAL (same instant, different offset) landed in different strata. Built and exercised;
+      no production caller (same archive/baseline-orchestration block as §6.9.4).
       TWO CLAUSES OF THE SPEC ARE NOT IMPLEMENTED and were not recorded anywhere until this entry. (a)
       The Reporting clause''s per-stratum EVENT-CATEGORY COMPOSITION is absent from DayOfWeekResult;
       it needs data/auxiliary/event_category_locked.csv (see s1-battery-event-category), which means
@@ -1660,22 +1681,38 @@ commitments:
       gates no §7.4 outcome; outside §9.4.
 
       '
-    statement: 'per window, the periodogram of each ACTIVE egg''s z-score series averaged across active
-      eggs, integrated into observable sub-bands within the 0-0.5 Hz band (periodicities 2-900 s), with
-      event-vs-baseline band-power differences and bootstrap CIs; the band partition and periodogram
-      method are reported and revisable.
+    statement: 'per window, the Parseval-normalised periodogram of each ACTIVE egg''s z-score series
+      (its area equal to the series variance, per §6.9.6''s own Analysis clause) averaged across active
+      eggs, integrated into observable sub-bands within the 0-0.5 Hz band (periodicities 2-900 s); the
+      reported per-band quantity is the band SHARE of total non-DC power, with absolute band powers
+      alongside, plus event-vs-baseline differences and bootstrap CIs (amendment 2026-09-02); the band
+      partition and periodogram method are reported and revisable.
 
       '
     status: implemented_unwired
     symbols:
     - gcpsig.alternatives.spectral_band.run_spectral_band_analysis
     - gcpsig.alternatives.spectral_band.window_band_powers
+    - gcpsig.alternatives.spectral_band.window_band_shares
+    - gcpsig.alternatives.spectral_band.SAMPLING_HZ
     - gcpsig.alternatives.spectral_band.DEFAULT_BANDS
     - gcpsig.alternatives.spectral_band.EXPLORATORY
     exercised_by:
     - tests/alternatives/test_spectral_band.py
     wired_into: []
-    note: 'FIXED 2026-09-01, same round: the periodogram now averages over ACTIVE eggs only (window.valid_mask),
+    note: 'AMENDED 2026-09-02, two changes, both from the generic review pass. (1) The periodogram
+      was `|rfft|^2/T`, whose area is N/2 x the series variance rather than the variance §6.9.6''s
+      Analysis clause specifies — measured 129.07 / 450.47 / 900.39 at N = 256 / 900 / 1800. Because
+      the area grew with N so did band power, so a 900s-event / 600s-baseline duration mismatch on
+      identical physics put all three CIs off zero; a variance-decomposing periodogram is length-invariant,
+      so conforming removed that hazard rather than needing a duration guard. (2) The reported quantity
+      is now the band SHARE: absolute power is proportional to within-window coverage (measured ratios
+      0.802/0.783/0.802 at coverage 0.80 and 0.500/0.493/0.501 at 0.50) while §4.5 matches coverage
+      only to +/-0.10, and at an imbalance of 0.08 inside that allowance all three CIs excluded zero
+      on identical physics. Also fixed: the top-bin closure fired for every band whose top edge reached
+      the top bin, so a band above Nyquist reported its power and a revised partition double-counted
+      it; and the per-band seeds are namespaced, having collided exactly with §6.9.5''s per-stratum
+      seeds at the default. FIXED 2026-09-01, same round: the periodogram now averages over ACTIVE eggs only (window.valid_mask),
       the Nyquist bin is included in the top band, and DC is excluded whatever `bands` is passed. Pinned
       by TestActiveEggAveraging and TestNyquistAndDcEdges; each fix mutation-checked. Still `implemented_unwired`
       — correctness is not composition, and no production caller exists. The measurements below are

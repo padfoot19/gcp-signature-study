@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,14 +41,32 @@ def _events_across_week(n: int, *, seed0: int = 1000) -> list[Window]:
     return [_window(seed0 + k, k % 7) for k in range(n)]
 
 
-def _baselines(n: int, *, seed0: int = 5000) -> list[Window]:
-    return [_window(seed0 + k, 0) for k in range(n)]
+def _baselines(
+    events: Sequence[Window], *, per_event: int = 3, seed0: int = 5000
+) -> list[list[Window]]:
+    """One §4.5-matched baseline set per event, matched on day-of-week.
+
+    §6.9.5 restricts the statistic to the stratum on **both** arms (amendment 2026-09-02),
+    so the pairing has to survive into the call. Matching on day-of-week here is not
+    decoration: it is the property §6.9.5 cites as its own reason for being exploratory
+    ("baselines are already day-of-week-matched"), and a helper that returned an unmatched
+    pool would make every test in this file agree with a premise the protocol does not hold.
+    """
+    return [
+        [_window(seed0 + 100 * i + k, w.t_start.weekday()) for k in range(per_event)]
+        for i, w in enumerate(events)
+    ]
 
 
 class TestStructure:
     def test_weekday_weekend_strata_and_contrast(self) -> None:
         result = run_day_of_week_analysis(
-            _events_across_week(14), _baselines(16), depth=4, c_phi=1.0, n_boot=100, seed=42
+            (_ev := _events_across_week(14)),
+            _baselines(_ev),
+            depth=4,
+            c_phi=1.0,
+            n_boot=100,
+            seed=42,
         )
         assert isinstance(result, DayOfWeekResult)
         assert result.scheme == "weekday_weekend"
@@ -61,8 +80,8 @@ class TestStructure:
 
     def test_seven_way_scheme(self) -> None:
         result = run_day_of_week_analysis(
-            _events_across_week(21),
-            _baselines(12),
+            (_ev := _events_across_week(21)),
+            _baselines(_ev),
             depth=4,
             c_phi=1.0,
             scheme="seven_way",
@@ -74,14 +93,14 @@ class TestStructure:
     def test_underpowered_stratum_has_no_mmd(self) -> None:
         # All events on Monday -> the weekend stratum is empty (n < 2).
         events = [_window(1000 + k, 0) for k in range(8)]
-        result = run_day_of_week_analysis(events, _baselines(10), depth=4, c_phi=1.0, n_boot=50)
+        result = run_day_of_week_analysis(events, _baselines(events), depth=4, c_phi=1.0, n_boot=50)
         weekend = next(s for s in result.strata if s.name == "weekend")
         assert weekend.n_events == 0
         assert weekend.mmd_squared is None
         assert "underpowered" in weekend.note
 
     def test_determinism(self) -> None:
-        ev, bl = _events_across_week(14), _baselines(16)
+        ev, bl = (_ev := _events_across_week(14)), _baselines(_ev)
         a = run_day_of_week_analysis(ev, bl, depth=4, c_phi=1.0, n_boot=100, seed=7)
         b = run_day_of_week_analysis(ev, bl, depth=4, c_phi=1.0, n_boot=100, seed=7)
         assert a.weekday_mmd_squared == b.weekday_mmd_squared
@@ -90,8 +109,8 @@ class TestStructure:
     def test_invalid_scheme_rejected(self) -> None:
         with pytest.raises(ValueError, match="scheme must be"):
             run_day_of_week_analysis(
-                _events_across_week(8),
-                _baselines(8),
+                (_ev := _events_across_week(8)),
+                _baselines(_ev),
                 depth=5,
                 c_phi=0.5,
                 scheme="fortnightly",  # type: ignore[arg-type]
@@ -111,8 +130,8 @@ class TestStratification:
         # stratification whose one job is to show whether the effect tracks the
         # working week, that is the confound going unmeasured.
         result = run_day_of_week_analysis(
-            [_window(1000 + d, d) for d in range(7)],
-            _baselines(6),
+            (_ev := [_window(1000 + d, d) for d in range(7)]),
+            _baselines(_ev),
             depth=4,
             c_phi=1.0,
             n_boot=50,
@@ -127,8 +146,8 @@ class TestStratification:
         # which every stratum would instead hold the six events of the *other*
         # days, and the "Monday effect" reported would be the not-Monday effect.
         result = run_day_of_week_analysis(
-            [_window(1000 + d, d) for d in range(7)],
-            _baselines(6),
+            (_ev := [_window(1000 + d, d) for d in range(7)]),
+            _baselines(_ev),
             depth=4,
             c_phi=1.0,
             scheme="seven_way",
@@ -144,8 +163,8 @@ class TestStratification:
         # copy of the boundary is unpinned: it could split the week at a different
         # day from the strata beside it in the same result object.
         result = run_day_of_week_analysis(
-            [_window(1000 + d, d) for d in range(7)],
-            _baselines(6),
+            (_ev := [_window(1000 + d, d) for d in range(7)]),
+            _baselines(_ev),
             depth=4,
             c_phi=1.0,
             n_boot=50,
@@ -173,7 +192,7 @@ class TestBootstrapCI:
         # are [None, None].
         events = [_window(77, 5), _window(77, 5)] + [_window(88, 0) for _ in range(3)]
         result = run_day_of_week_analysis(
-            events, _baselines(6), depth=4, c_phi=1.0, n_boot=100, seed=9
+            events, _baselines(events), depth=4, c_phi=1.0, n_boot=100, seed=9
         )
         assert [(s.name, s.n_events) for s in result.strata] == [("weekday", 3), ("weekend", 2)]
         for stratum in result.strata:
@@ -187,7 +206,7 @@ class TestBootstrapCI:
         # percentile by its complement returns the same number twice.
         events = [_window(1000 + k, 5) for k in range(4)] + [_window(2000 + k, 0) for k in range(4)]
         result = run_day_of_week_analysis(
-            events, _baselines(6), depth=4, c_phi=1.0, n_boot=400, seed=9
+            events, _baselines(events), depth=4, c_phi=1.0, n_boot=400, seed=9
         )
         for stratum in result.strata:
             assert stratum.ci95_low is not None
@@ -254,8 +273,18 @@ def test_real_archive_day_of_week() -> None:
     parquet_dir = Path(__file__).resolve().parents[2] / "data" / "processed"
     t0 = datetime(2001, 9, 11, 12, 0, tzinfo=timezone.utc)
     events = [build_window(parquet_dir, t0 + timedelta(days=k), 900) for k in range(8)]
-    baselines = [build_window(parquet_dir, t0 + timedelta(days=60 + k), 900) for k in range(8)]
-    result = run_day_of_week_analysis(events, baselines, depth=5, c_phi=1.0, n_boot=100)
+    # One §4.5-matched baseline set per event (amendment 2026-09-02). The real §4.5
+    # matching is the deferred orchestration layer; this stands in for it with a
+    # day-of-week-aligned offset, which is the criterion §6.9.5 actually depends on.
+    baselines = [
+        [build_window(parquet_dir, t0 + timedelta(days=k + 7 * (j + 8)), 900) for j in range(3)]
+        for k in range(8)
+    ]
+    # c = 0.5 is §9.1's selection. This read `c_phi=1.0` until 2026-09-02 — which is *no*
+    # φ-scaling at all — while the xfail reason below claimed the run happens "at the
+    # locked §9.1 c". The one call in this file that would execute on the real archive was
+    # the one running an unlocked hyperparameter.
+    result = run_day_of_week_analysis(events, baselines, depth=5, c_phi=0.5, n_boot=100)
     assert result.scheme == "weekday_weekend"
 
 
@@ -283,7 +312,7 @@ class TestInputGuard:
     )
     def test_an_empty_side_is_rejected(self, events: object, baselines: object) -> None:
         ev = _events_across_week(7) if events == "events" else []
-        bl = _baselines(4) if baselines == "baselines" else []
+        bl = _baselines(ev) if baselines == "baselines" else []
         with pytest.raises(ValueError, match="at least one event and one baseline"):
             run_day_of_week_analysis(ev, bl, depth=4, c_phi=1.0, n_boot=10, seed=1)
 
@@ -311,7 +340,7 @@ class TestPerStratumSeedDerivation:
         # populated stratum and its CI is attributable to a single known seed.
         depth, n_boot, base_seed = 4, 60, 31
         events = [_window(1000 + k, 3) for k in range(6)]
-        baselines = _baselines(8)
+        baselines = _baselines(events)
         result = run_day_of_week_analysis(
             events,
             baselines,
@@ -324,9 +353,12 @@ class TestPerStratumSeedDerivation:
         thursday = next(s for s in result.strata if s.name == "Thu")
         assert thursday.n_events == 6
 
+        # Every event is a Thursday, so the Thursday stratum's matched baselines are all
+        # of them — but they arrive as one group per event and must be flattened, which is
+        # the shape the function itself works in since amendment 2026-09-02.
         expected = _bootstrap_ci(
             self._features(events, depth),
-            self._features(baselines, depth),
+            self._features([w for group in baselines for w in group], depth),
             n_boot=n_boot,
             seed=base_seed + 3,
         )
@@ -336,31 +368,68 @@ class TestPerStratumSeedDerivation:
         depth, n_boot, base_seed = 4, 60, 31
         weekday_events = [_window(2000 + k, k % 5) for k in range(6)]  # Mon–Fri
         weekend_events = [_window(3000 + k, 5 + (k % 2)) for k in range(4)]  # Sat/Sun
-        baselines = _baselines(8)
+        all_events = weekday_events + weekend_events
+        baselines = _baselines(all_events)
         result = run_day_of_week_analysis(
-            weekday_events + weekend_events,
+            all_events,
             baselines,
             depth=depth,
             c_phi=1.0,
             n_boot=n_boot,
             seed=base_seed,
         )
-        base_feats = self._features(baselines, depth)
-        for name, evs, offset in (
-            ("weekday", weekday_events, 100),
-            ("weekend", weekend_events, 200),
+        # Each stratum's baselines are now only those matched to its own events — the
+        # oracle has to make the same restriction, or it is checking the pooled contract
+        # this section was amended away from on 2026-09-02.
+        n_weekday = len(weekday_events)
+        for name, evs, groups, offset in (
+            ("weekday", weekday_events, baselines[:n_weekday], 100),
+            ("weekend", weekend_events, baselines[n_weekday:], 200),
         ):
             eff = next(s for s in result.strata if s.name == name)
+            base_feats = self._features([w for g in groups for w in g], depth)
             expected = _bootstrap_ci(
                 self._features(evs, depth), base_feats, n_boot=n_boot, seed=base_seed + offset
             )
             assert (eff.ci95_low, eff.ci95_high) == expected, f"{name} stratum seed offset"
 
-    def test_the_seven_way_block_cannot_collide_with_the_contrast_offsets(self) -> None:
-        """The property the numbers exist to guarantee, independent of their values."""
-        seven_way = set(range(7))
-        assert seven_way.isdisjoint({100, 200})
-        assert len(seven_way) == 7  # pairwise distinct
+    def test_two_strata_with_identical_data_still_draw_different_streams(self) -> None:
+        """Every stratum in one run must draw its own bootstrap stream.
+
+        This asserted `set(range(7)).isdisjoint({100, 200})` until 2026-09-02 — both
+        operands typed into the test, importing nothing from the module. It could not fail
+        under any change to the source: rewriting `base_seed + d` as `base_seed + 100 + d`
+        collapses the seven-way strata onto the weekday contrast's stream, and it passed.
+
+        The discriminator is two strata whose data is *identical*, so their point estimates
+        must match exactly while their CIs must not. Matching MMD² proves the construction
+        really is degenerate; differing CIs prove the two draws are independent. A shared
+        stream makes the CIs identical too, which is precisely the failure the offsets
+        exist to prevent — the class docstring's "a shared stream would correlate the CIs
+        of strata that are then compared against each other".
+        """
+        # Monday and Tuesday get the same event seeds and the same baseline seeds, so the
+        # two strata are the same computation up to their seed.
+        events = [_window(1000 + k, 0) for k in range(4)] + [_window(1000 + k, 1) for k in range(4)]
+        baselines = [[_window(5000 + k, 0) for k in range(3)] for _ in range(8)]
+        result = run_day_of_week_analysis(
+            events,
+            baselines,
+            depth=4,
+            c_phi=1.0,
+            scheme="seven_way",
+            n_boot=64,
+            seed=31,
+        )
+        mon = next(s for s in result.strata if s.name == "Mon")
+        tue = next(s for s in result.strata if s.name == "Tue")
+        assert mon.mmd_squared == tue.mmd_squared, (
+            "the fixture is not degenerate, so the CI comparison below proves nothing"
+        )
+        assert (mon.ci95_low, mon.ci95_high) != (tue.ci95_low, tue.ci95_high), (
+            "two strata drew the identical bootstrap stream — the per-stratum offsets have "
+            "collided, and their CIs are correlated by construction"
+        )
 
 
 class TestBootstrapCiLevel:
@@ -445,7 +514,7 @@ class TestMutationSurvivorsFromThe20260901Campaign:
         seeds must give the identical contrast.
         """
         events = [_window(1000 + k, k % 7) for k in range(14)]
-        baselines = _baselines(10)
+        baselines = _baselines(events)
 
         def contrast(seed: int) -> float | None:
             return run_day_of_week_analysis(
@@ -469,7 +538,7 @@ class TestMutationSurvivorsFromThe20260901Campaign:
         """
         events = [_window(1000 + k, k % 7) for k in range(8)]
         result = run_day_of_week_analysis(
-            events, _baselines(8), depth=4, c_phi=1.0, n_boot=32, seed=5
+            events, _baselines(events), depth=4, c_phi=1.0, n_boot=32, seed=5
         )
         assert result.config_echo["exploratory"] is EXPLORATORY
 
@@ -479,3 +548,100 @@ class TestMutationSurvivorsFromThe20260901Campaign:
     @pytest.mark.parametrize("cls", [DayOfWeekResult, StratumEffect])
     def test_results_are_immutable(self, cls: type) -> None:
         assert cls.__dataclass_params__.frozen is True  # type: ignore[attr-defined]
+
+
+class TestBothArmsAreRestrictedToTheStratum:
+    """§6.9.5 amendment 2026-09-02: the baselines travel with their events.
+
+    The protocol's own justification for §6.9.5's exploratory status is premise (a),
+    "baselines are already day-of-week-matched". Contrasting every stratum against the whole
+    pool makes that premise false — the weekend stratum meets a pool roughly five-sevenths
+    weekday — and discards §4.5's per-event matching at this boundary.
+    """
+
+    @staticmethod
+    def _win(seed: int, day: int) -> Window:
+        """Weekend windows differ from weekday ones in BOTH arms; no event effect at all."""
+        r = np.random.default_rng(seed)
+        sd = 5.0 * (1.15 if day >= 5 else 1.0)
+        ts = 100.0 + r.normal(size=(120, 5)) * sd
+        return Window(
+            t_start=_MONDAY + timedelta(days=day),
+            duration_seconds=120,
+            egg_ids=tuple(range(1, 6)),
+            trial_sums=ts.astype(np.float32),
+            valid_mask=np.ones((120, 5), dtype=bool),
+        )
+
+    def test_a_substrate_difference_present_in_both_arms_is_not_reported_as_a_contrast(
+        self,
+    ) -> None:
+        """The measurement that forced the amendment, as a bound.
+
+        Substrate: weekend windows have 1.15× the variance of weekday ones, identically on
+        both arms, so the true weekday/weekend contrast is exactly zero. Pooled baselines
+        measured a mean contrast of −0.0158 over 5 trials; stratified measured +0.0016.
+        The bound is set an order of magnitude above the stratified value and well below
+        the pooled one, so it separates the two contracts rather than pinning noise.
+        """
+        contrasts: list[float] = []
+        for trial in range(4):
+            g = trial * 10_000
+            days = [d % 7 for d in range(70)]
+            events = [self._win(g + i, d) for i, d in enumerate(days)]
+            baselines = [
+                [self._win(g + 5000 + 10 * i + k, d) for k in range(3)] for i, d in enumerate(days)
+            ]
+            result = run_day_of_week_analysis(
+                events, baselines, depth=4, c_phi=0.5, n_boot=64, seed=trial
+            )
+            assert result.weekday_weekend_difference is not None
+            contrasts.append(result.weekday_weekend_difference)
+        mean = float(np.mean(contrasts))
+        assert abs(mean) < 0.005, (
+            f"a substrate difference present in both arms leaked into the contrast: {mean} "
+            "(pooled baselines measured -0.0158 against a true 0)"
+        )
+
+    def test_a_stratum_sees_only_its_own_events_baselines(self) -> None:
+        """Directly: give the weekend events baselines that no weekday event shares.
+
+        If the pooling returned, the weekday stratum's MMD² would move when the *weekend*
+        events' baselines change, because it would be reading them too.
+        """
+        days = [0, 0, 0, 0, 5, 5, 5, 5]
+        events = [self._win(100 + i, d) for i, d in enumerate(days)]
+        base_a = [[self._win(900 + 10 * i + k, d) for k in range(3)] for i, d in enumerate(days)]
+        base_b = [
+            [self._win((7000 if d >= 5 else 900) + 10 * i + k, d) for k in range(3)]
+            for i, d in enumerate(days)
+        ]
+        weekday_a = next(
+            s
+            for s in run_day_of_week_analysis(
+                events, base_a, depth=4, c_phi=0.5, n_boot=32, seed=1
+            ).strata
+            if s.name == "weekday"
+        )
+        weekday_b = next(
+            s
+            for s in run_day_of_week_analysis(
+                events, base_b, depth=4, c_phi=0.5, n_boot=32, seed=1
+            ).strata
+            if s.name == "weekday"
+        )
+        assert weekday_a.mmd_squared == weekday_b.mmd_squared, (
+            "changing only the WEEKEND events' baselines moved the WEEKDAY stratum — "
+            "the arms are pooled again"
+        )
+
+    def test_a_mismatched_baseline_count_is_rejected(self) -> None:
+        """The pairing is structural, so a flat pool must not be silently accepted.
+
+        Six events against three baseline groups: only the length guard can fire, so the
+        type alone identifies it and no message wording is pinned (CLAUDE.md — an
+        exception's type is behaviour, its text is not).
+        """
+        events = _events_across_week(6)
+        with pytest.raises(ValueError):
+            run_day_of_week_analysis(events, _baselines(events)[:3], depth=4, c_phi=0.5, n_boot=32)

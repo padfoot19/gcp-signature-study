@@ -23,7 +23,7 @@
 \begin{document}
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
-{\small Regenerated 2026-09-01, after the \texttt{alternatives/} (\S6.9) round closed. \textbf{A snapshot, not a
+{\small Regenerated 2026-09-02, after the \texttt{alternatives/} generic pass closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -66,7 +66,7 @@ revision called \texttt{sweep/} unreviewed because
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
       [\C{acquisition/}{3,167 --- carried on several branches}]
       [\C{network/}{850 --- carried; \S6.7 verdict layer}]
-      [\D{alternatives/}{1,133 --- 2026-09-01, 11 findings + \textbf{3 E1}; 249/267 mutants}]
+      [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; 5 changed a number}]
       [\T{audit/}{1,295 --- the gates themselves; grew from 851, unreviewed}]
     ]
     [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
@@ -82,7 +82,23 @@ them, but the branch's stated surface was elsewhere --- treat it as weaker evide
 \textbf{Reviewed}, not as coverage.}}
 
 \vspace{12pt}
-{\large\bfseries What the last round produced --- \texttt{alternatives/}, 2026-09-01}\\[4pt]
+{\large\bfseries What the last round produced --- \texttt{alternatives/} generic pass, 2026-09-02}\\[4pt]
+{\small
+The pass \texttt{review\_process.md} requires on \emph{every} surface, and which the \S6.9 round the day before had skipped. It ran \textbf{after} three lens agents and a 267-mutant campaign at 93\%, on the same code, and found \textbf{five defects that change a reported number} --- including one that breaks a \emph{primary} test.
+
+\textbf{\S6.9.4 could not see whole-egg outage.} Its denominator was the delivering-egg axis, so an egg present all window but silent left numerator and denominator together: 20\% event-correlated whole-egg loss measured joint \textbf{p = 1.0000, not rejected}, against p = 0.0010 for a 2\% per-cell knockout. \S9.4's positive control could not have exposed it --- it injects cells and preserves every column --- so a green calibration would have been evidence for power the test did not have. This is the sole trigger for Outcome 10.
+
+\textbf{Three of the five were protocol under-specification}, not code bugs: \S6.9.4's roster, \S6.9.5's baseline stratification, \S6.9.6's reported quantity. A fourth was the reverse --- \S6.9.6 had specified the periodogram normalisation all along (``the area under it equalling the series variance'') and the code's area was $N/2 \times$ the variance, which also made band power grow with window length, so a 900\,s-vs-600\,s duration mismatch on identical physics put every CI off zero. Conforming removed both defects at once.
+
+\textbf{Neither earlier instrument could have found these.} The lenses compare documents to code and find where they \emph{disagree}; three of these are where the document never said enough. Mutation perturbs code that exists and cannot see a missing guard or a wrong resampling scheme. \textbf{A 93\% kill rate is a statement about the test suite, not about correctness} --- this round is the demonstration, and the reason the generic pass is mandatory rather than optional.
+
+\textbf{+3 E1 in sections already marked reconciled}, which revises the previous round's own estimate: reconciling a section against the \emph{document} finds its contradictions; only running the code finds where the document never said enough. The ceiling stays at 33 --- these sections were already counted --- so what moved is confidence in the bound's tightness, not the bound.
+
+\textbf{Five review agents were lost to a rate limit}, including the line-by-line scan; a sixth had finished and its report was recovered from its transcript rather than re-run. \textbf{Angle A is still owed}, best run against the amended code.
+}
+
+\vspace{10pt}
+{\large\bfseries The round before --- \texttt{alternatives/} lenses, 2026-09-01}\\[4pt]
 {\small
 All three lens agents plus 266 mutants, on the \S6.9 mundane-origin battery: nine coordinates asking whether a headline signal is an artefact. Three are built, six are not.
 

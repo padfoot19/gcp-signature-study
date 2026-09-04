@@ -302,14 +302,21 @@ class TestAllPass:
         # WARNING entries on a clean run: outcomes 7 / 9 / 10 are
         # not-yet-implementable (post-hoc Phase 6, §6.9 battery); outcome 8 is
         # reachable and null-side-calibrated but lacks a Phase-5
-        # positive-detection (power) control; and the §6.8.5 Phase-4 enrichment
-        # control (owed by outcomes {1, 3, 5}) is absent here → "not run" —
-        # five warnings. Outcomes 1 and 6 are otherwise fully gated.
+        # positive-detection (power) control; outcome 8 *also* has no §7.7
+        # mundane-mechanism attribution route until §6.9.9 is built (added
+        # 2026-09-02); and the §6.8.5 Phase-4 enrichment control (owed by
+        # outcomes {1, 3, 5}) is absent here → "not run" — six warnings.
+        # Outcomes 1 and 6 are otherwise fully gated.
         warnings = _warnings(verdict)
-        assert len(warnings) == 5
+        assert len(warnings) == 6
         for outcome in (7, 9, 10):  # not-yet-implementable → demoted
             assert any(f"outcome {outcome}" in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "positive-detection" in w for w in warnings)
+        # §7.7 requires the attribution caveat be "explicitly recorded". Until 2026-09-02
+        # the aggregator contained no occurrence of "6.9.9" at all, so a lock-in run could
+        # report Outcome 8 as confirmatory with nothing saying the battery could not have
+        # attributed it.
+        assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
         # §6.8.5 Phase-4 enrichment control owed by {1, 3, 5} (Outcome 6, a
         # Phase-5 outcome, is deliberately not among them).
         phase4_w = [w for w in warnings if "Phase-4 enrichment verdict" in w]

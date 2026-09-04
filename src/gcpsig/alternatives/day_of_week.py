@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timezone
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -100,7 +101,14 @@ class DayOfWeekResult:
 
 def _weekday_index(window: Window) -> int:
     """Monday=0 … Sunday=6 from the window's UTC start."""
-    return int(window.t_start.weekday())
+    # `.weekday()` reads the datetime's own wall-clock fields, so a tz-aware window in a
+    # non-UTC zone answers for its LOCAL day. `Window.__post_init__` requires tzinfo but not
+    # UTC, and `Window.__eq__` compares instants — so two windows that compare EQUAL landed
+    # in different strata: 2001-09-14T23:30Z (Friday, 4) and the identical instant written
+    # +13:00 (Saturday, 5), i.e. weekday against weekend. `build_window` normalises to UTC,
+    # so the archive path was safe; hand-built windows were not, and §9's Phase-5
+    # calibration builds them by hand. Found 2026-09-02.
+    return int(window.t_start.astimezone(timezone.utc).weekday())
 
 
 def _bootstrap_ci(
@@ -130,7 +138,7 @@ def _bootstrap_ci(
 
 def run_day_of_week_analysis(
     event_windows: Sequence[Window],
-    baseline_windows: Sequence[Window],
+    baseline_windows: Sequence[Sequence[Window]],
     *,
     depth: int,
     c_phi: float,
@@ -157,9 +165,13 @@ def run_day_of_week_analysis(
 
     Parameters
     ----------
-    event_windows, baseline_windows
-        Event windows (each tagged by its ``t_start`` UTC weekday) and the
-        shared matched baselines.
+    event_windows
+        The event windows to stratify.
+    baseline_windows
+        One §4.5-matched baseline **set per event**, parallel to ``event_windows`` — the
+        pairing must survive into this function, because §6.9.5 restricts the statistic to
+        the stratum on both arms and a flat pool cannot say which baselines belong to the
+        weekend events. This took a flat ``Sequence[Window]`` until 2026-09-02.
     depth, c_phi
         Test A signature depth and the locked §9.1 φ-scaling ``c`` (in
         production the locked value; fixtures pass ``c_phi = 1.0``). The
@@ -200,6 +212,13 @@ def run_day_of_week_analysis(
     """
     if not event_windows or not baseline_windows:
         raise ValueError("need at least one event and one baseline window")
+    if len(baseline_windows) != len(event_windows):
+        raise ValueError(
+            f"baseline_windows must carry one §4.5-matched set per event: got "
+            f"{len(baseline_windows)} sets for {len(event_windows)} events"
+        )
+    if any(not group for group in baseline_windows):
+        raise ValueError("every event needs at least one matched baseline window")
     if scheme not in ("weekday_weekend", "seven_way"):
         raise ValueError(f"scheme must be 'weekday_weekend' or 'seven_way'; got {scheme!r}")
 
@@ -209,8 +228,22 @@ def run_day_of_week_analysis(
     # stratification compares the headline effect rather than a stale
     # whole-window one. stack_window_features returns raw (c = 1) features;
     # phi_weight applies the locked c^n level weighting.
+    # Baselines travel with their event. §6.9.5 restricts the Test A statistic to the
+    # stratum **on both arms** (amendment 2026-09-02); pooling them across strata discards
+    # §4.5's per-event day-of-week matching at this boundary and makes this section's own
+    # premise (a) — "baselines are already day-of-week-matched" — false, since the weekend
+    # stratum would then be contrasted against a pool roughly five-sevenths weekday.
+    # Measured on a substrate with a weekday/weekend difference in both arms and NO event
+    # effect: pooled −0.0158 against stratified +0.0016, over 5 trials against a true zero.
+    #
+    # Flattened once so the signature transform runs a single time; `baseline_owner` records
+    # which event each baseline belongs to, and stratum selection is an index operation.
+    flat_baselines = [w for group in baseline_windows for w in group]
+    baseline_owner = np.array(
+        [i for i, group in enumerate(baseline_windows) for _ in group], dtype=np.int64
+    )
     baseline_features = phi_weight(
-        stack_window_features(baseline_windows, tau=SUBPATH_TAU_HEADLINE, depth=depth),
+        stack_window_features(flat_baselines, tau=SUBPATH_TAU_HEADLINE, depth=depth),
         c=c_phi,
         depth=depth,
     )
@@ -227,8 +260,17 @@ def run_day_of_week_analysis(
         n = int(feats.shape[0])
         if n < 2:
             return StratumEffect(name, n, None, None, None, note="underpowered (n < 2)")
-        mmd2 = float(linear_mmd_squared(feats, baseline_features))
-        lo, hi = _bootstrap_ci(feats, baseline_features, n_boot=n_boot, seed=stratum_seed)
+        # Both arms restricted: only the baselines matched to *this stratum's* events.
+        #
+        # No `< 2` guard on this side: every baseline group is validated non-empty above, so
+        # a stratum that got past `n < 2` has at least two events and therefore at least two
+        # matched baselines. A guard was written here on 2026-09-02 and removed the same day
+        # — the mutation campaign flagged all five of its mutants as survivors, which is what
+        # unreachable code looks like from the outside (`docs/testing_instructions.md` §2.5:
+        # a guard nothing can reach is decoration, and a green suite cannot tell).
+        base = baseline_features[np.isin(baseline_owner, np.flatnonzero(mask))]
+        mmd2 = float(linear_mmd_squared(feats, base))
+        lo, hi = _bootstrap_ci(feats, base, n_boot=n_boot, seed=stratum_seed)
         return StratumEffect(name, n, mmd2, lo, hi)
 
     if scheme == "seven_way":

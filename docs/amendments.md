@@ -3525,3 +3525,160 @@ under-specified, and in every case the implementation was already following the 
 written down.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-02 — the generic review pass reaches §6.9's constructions: a denominator that cannot see whole-egg outage, a contrast against the wrong baselines, and a periodogram that is not the one §6.9.6 defines
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+Raised by the `/code-review max` generic pass on `review/study1-alternatives` (`f3f2bae`), the pass
+`docs/review_process.md` requires on every surface and which the §6.9 round of the preceding day
+omitted. Every measurement quoted below was re-run and confirmed by hand before adoption; three
+agent claims that failed that check are recorded in `docs/alternatives_protocol_questions_2026-09-02.md` §6.
+
+**Sections affected:** `pre_registration.md` §6.9.4 (Per-window feature item 1), §6.9.5 (Analysis),
+§6.9.6 (Analysis and Reporting), §9.4 (the §6.9.4 synthetic injection).
+**Cascade — `proposal_v2.tex`: none required, verified clause by clause rather than asserted.**
+Its line 325 and line 446 name the data-handling triple ("missing-trial rate, out-of-bound rate,
+active-set churn") but fix no *denominator* for any of them, so Decision 1 has nothing to cascade
+into. Line 329 names day-of-week and the observable-band spectral comparison as exploratory tests
+and gives the Nyquist observability limit, but specifies neither a stratification scheme nor a
+periodogram normalisation, so Decisions 2–4 likewise reach nothing. Line 373 states the power gate
+generically — "a mechanism-specific synthetic injection sized to the effect-size threshold above" —
+and does not fix the injection's *shape*, so extending the injector reaches nothing there either.
+**One clause was checked and deliberately left standing:** line 265 justifies the ±0.10 coverage
+match on the ground that "low coverage costs precision rather than scale, the $1/\sqrt{N(t)}$
+normalisation holding each second's variance at $\approx 1$ however few eggs report". That remains
+true of the criterion it justifies; Decision 4 does not contradict it but records that the
+justification is specific to statistics built on the network average, and makes the spectral
+statistic coverage-invariant by a different route. **Cascade — `proposal_study2.tex`: none** —
+Study 2 runs no mundane-origin battery.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` **2026-09-01** (the §6.9 mutation campaign, 267 mutants /
+  93% kill rate / 18 equivalent survivors) — **re-run.** Three of the four modules change here, so
+  the recorded rate no longer describes the code it names, and several adjudications ("equivalent
+  because SAMPLING_HZ is 1.0", the band-edge survivors) are about expressions this entry rewrites.
+- `docs/alternatives_diagnostics.md` **2026-06-15** (the archive-only-auxiliary build entry, whose
+  "definitions as built" block records the missing-trial denominator, the periodogram and the
+  bootstrap scheme) — **superseded.** Its constructions are precisely the ones amended here; the
+  entry stays as the dated record of what was built, with a correction note pointing here.
+- `docs/phase5_diagnostics.md` **2026-06-15** (the §6.9 archive-dependency partition) —
+  **unaffected.** The roster of Decision 1 is derivable from the cleaned archive itself, so
+  §6.9.4's "Auxiliary to capture now: none" is unchanged, and no other row moves.
+
+---
+
+### Decision 1 — §6.9.4's missing-trial denominator resolves to the *delivered*-egg axis, which cannot see whole-egg outage
+
+The amendment of the preceding day fixed a degenerate "(active-egg × second)" denominator by
+resolving the roster to "the set of eggs the window's own column axis carries (the eggs present in
+the cleaned archive for that window's span)". Those two clauses are not the same set, and the
+second is not what the code receives. `paths/window.py:525` builds the column axis from eggs that
+**delivered at least one trial**:
+
+```python
+has_value = df.groupby("egg_id")["trial_sum"].apply(lambda s: s.notna().any())
+active_egg_ids = tuple(int(e) for e in sorted(has_value[has_value].index.tolist()))
+```
+
+An egg with rows in the span but every `trial_sum` null is dropped from the axis, so numerator and
+denominator shrink together and **whole-egg outage moves no coordinate**. Measured: a perfect
+10-egg window and one where 5 of 10 eggs delivered nothing all window both return
+`[0.0, 0.0, 0.0]`, byte-identical. End to end at B = 1,000, event windows each losing 2 of 10 eggs
+to total outage against clean baselines gives **joint linear p = 1.0000, `rejected = False`**, with
+event and baseline metric means both exactly `[0, 0, 0]`. The same harness at a 2% *per-cell*
+knockout gives p = 0.0010 and rejects.
+
+This is a **primary** test and the sole trigger for Outcome 10, and whole-egg dropout is a more
+natural realisation of its own candidate mechanism ("network congestion, packet loss, irregular
+trial delivery") than scattered cell loss. §9.4's positive control could not have exposed it:
+`inject_event_correlated_missingness` knocks out individual cells and preserves every column, so
+the calibration would have certified ≥ 80% power against a geometry the production seam discards.
+
+**Amendment.** §6.9.4 item 1's denominator is the window's **roster** — every egg carrying rows in
+the cleaned archive for the window's span, whether or not it delivered a trial — and `Window` now
+carries that roster as a field distinct from its delivering-egg column axis. The roster was already
+computed one expression earlier (`has_value.index`) and discarded. §9.4's §6.9.4 injection gains a
+**whole-egg-outage arm** alongside the per-cell arm; a power claim resting only on the cell-wise
+shape does not discharge the gate for a coordinate whose denominator is a roster.
+
+**Also adopted, same seam:** `from_window` refuses a window whose `out_of_bound` mask has been
+stripped by the §8 fixed-robustness arm (`Window.without_out_of_bound()`). That arm drove
+coordinate 2 to identically zero — `[0.000000, 0.019583, 0.000000]` on the primary arm against
+`[0.019583, 0.000000, 0.039666]` on the §8 arm — which is the state the C1 fix of the preceding day
+was written to make unreachable, reached by the protocol-sanctioned route instead of by
+`np.zeros_like`. The existing guard's own argument ("an all-false mask is indistinguishable from
+'the archive reported no out-of-bound trials'") applies unchanged.
+
+### Decision 2 — §6.9.5 restricts **both** arms to the stratum
+
+§6.9.5's Analysis clause says "Per-stratum effect size via the Test A statistic (§6.1) restricted
+to each stratum" without saying which arm is restricted. The implementation restricted the event
+arm and contrasted every stratum against the **whole** baseline pool.
+
+The protocol's own justification decides it. §6.9.5 is exploratory partly because "baselines are
+already day-of-week-matched … so this does not probe an uncontrolled primary-analysis confound" —
+a premise that is false under pooling, where the weekend stratum's events are compared against a
+pool that is roughly five-sevenths weekday. The per-event matching §4.5 performs was being
+discarded at the API boundary, `run_day_of_week_analysis` taking a flat sequence with no
+event↔baseline pairing.
+
+Measured on a substrate with a weekday/weekend difference present in **both** arms and **no event
+effect at all**, over 5 trials against a true contrast of zero: pooled baselines give a mean
+contrast of **−0.0158**, stratified baselines **+0.0016** — roughly a tenfold bias, affecting both
+of §6.9.5's implemented reporting items.
+
+**Amendment.** §6.9.5's Analysis clause states explicitly that the Test A statistic is restricted
+to the stratum on **both** arms, each event's §4.5-matched baselines travelling with it, and the
+entry point carries the pairing rather than a flat baseline sequence.
+
+### Decision 3 — the periodogram is normalised as §6.9.6 already defines it (conformance, not a rule change)
+
+§6.9.6's Analysis clause defines the object it wants: "the periodogram being the empirical power
+spectral density: variance decomposed by frequency, **the area under it equalling the series
+variance**". That is an explicit Parseval normalisation. The implementation computed
+`|rfft(z)|² / n_seconds`, whose area is **N/2 × the series variance** — measured at 129.07, 450.47
+and 900.39 times the variance for N = 256, 900 and 1800.
+
+**No rule changes.** This entry exists because the *reported scale* of every §6.9.6 band power
+changes, and because the same defect is the cause of a second one: since the area grows with N, so
+does band power, measured as a constant `high/T` of 0.3982 / 0.4002 / 0.3997 / 0.4001 at
+T = 450 / 600 / 900 / 1800. With identical physics, 900 s events against 600 s baselines returned
+all three band CIs excluding zero — a fabricated ~50% "event excess". A variance-decomposing
+periodogram is length-invariant, so conforming to the clause removes the window-length hazard
+rather than requiring a separate equal-duration guard.
+
+### Decision 4 — §6.9.6 reports band **shares**, not absolute band powers
+
+Even under Decision 3, band power tracks each egg's within-window coverage, because `z_score`
+imputes NaN → 0 and the imputed series genuinely carries less variance. Measured with every egg
+active (so this is not the separate active-egg-mask defect), same roster and same length: band
+powers fall to ratios of [0.966, 0.930, 0.951] at coverage 0.95, [0.802, 0.783, 0.802] at 0.80 and
+[0.500, 0.493, 0.501] at 0.50.
+
+§4.5 matches coverage only to ±0.10, and at an imbalance of 0.08 — *inside* the allowance — 40
+event windows at 92% coverage against 40 baselines at 100% on identical physics returned
+`low −0.3744 (−0.5500, −0.1910)`, `mid −3.5406 (−4.0923, −2.9738)`,
+`high −15.3797 (−16.6468, −14.0785)`: all three CIs strictly below zero. The tolerance's stated
+justification does not cover this consumer — it rests on the §5.1 network average holding each
+second's variance at ≈ 1, and `window_band_powers` does not use the network average. And the
+imbalance is not random: if dropout is event-correlated, which is the hypothesis §6.9.4 tests one
+subsection earlier, it is systematic and signed.
+
+**Amendment.** §6.9.6's Reporting clause makes the **band share** — band power divided by total
+non-DC power — the reported quantity, with absolute band powers reported alongside. A ratio is
+coverage-invariant to first order, and §6.9.6's stated purpose is *localisation* ("its
+*localisation* in frequency … constrains the mediating mechanism"), which a share answers directly
+and an absolute power does not. Tightening §4.5's tolerance for one exploratory test was considered
+and rejected: it bounds the bias rather than removing it, and re-opens a matching criterion serving
+the headline path to serve the least load-bearing test in the battery.
+
+**What none of this changes.** No decision threshold, no α, no B, no φ-scaling constant, no
+signature depth, no outcome rule. Decisions 1 and 2 change what two coordinates *measure*;
+Decision 3 brings an implementation to a clause already written; Decision 4 changes a reported
+quantity's normalisation. No §6.9 result exists to be re-reported: six of the nine battery tests
+are unbuilt and the three built ones have produced no verdict, the archive having been inaccessible
+for the repository's life.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

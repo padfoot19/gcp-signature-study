@@ -377,6 +377,30 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
 _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 5})
 
+#: Outcomes whose §7.7 **mundane-mechanism attribution route** does not exist yet.
+#:
+#: §7.7: "Mechanism attribution for a base Outcome 8 routes through the §6.9.9
+#: mask-family-resolved coordinate … **Until §6.9.9 is built**, a base Outcome 8 with a
+#: mundane-mechanism question routes to §7.5 with this caveat explicitly recorded (the
+#: battery could not have attributed it)." §6.9.9 is registered `absent`.
+#:
+#: Outcome 8 is genuinely *reachable* — it is not in
+#: :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` and should not be, since the §6.9.1–4 battery
+#: cannot see an aggregate-invisible signal at all. What is missing is the record that its
+#: only attribution route is unbuilt. Until 2026-09-02 the aggregator contained no
+#: occurrence of "6.9.9" and emitted nothing here, so a lock-in run could report Outcome 8
+#: as confirmatory with no note that §7.7 requires it to route to §7.5. Outcomes 7, 9 and
+#: 10 each carry an explicit reason naming their missing §6.9 coordinate; this one did not.
+_OUTCOMES_MISSING_BATTERY_ATTRIBUTION: Final[dict[int, str]] = {
+    8: (
+        "§6.9.9 (mask-family-resolved pairwise structure) is not built, and §7.7 makes it "
+        "the sole mundane-mechanism attribution route for a base Outcome 8 — the "
+        "§6.9.1-§6.9.4 battery stratifies the aggregate statistic and is uninformative "
+        "for an aggregate-invisible signal. Per §7.7 this outcome routes to §7.5 with the "
+        "caveat that the battery could not have attributed it"
+    ),
+}
+
 
 #: Outcomes whose preconditions per §7.4 require each calibration
 #: gate. Ordered identically to the named outcomes in
@@ -569,6 +593,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
+    findings.extend(_warning_entries_for_battery_attribution(reachable))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -1039,6 +1064,21 @@ def _warning_entries_for_outcome8_power_control(
             f"pass — reported finding (not a calibration failure, §6.8/§7.4): {reason}"
         ]
     return []
+
+
+def _warning_entries_for_battery_attribution(reachable: Mapping[int, bool]) -> list[str]:
+    """Record that a reachable outcome's §7.7 attribution route is unbuilt.
+
+    A warning rather than an unreachability entry, because the outcome *is* reachable —
+    see :data:`_OUTCOMES_MISSING_BATTERY_ATTRIBUTION`. Never blocks lock-in; the point is
+    that §7.7 requires the caveat be "explicitly recorded", and an audit trail that omits
+    it reads as a confirmed outcome rather than one the battery could not speak to.
+    """
+    return [
+        f"{SEVERITY_WARNING}: outcome {outcome} — {reason}"
+        for outcome, reason in sorted(_OUTCOMES_MISSING_BATTERY_ATTRIBUTION.items())
+        if reachable.get(outcome)
+    ]
 
 
 def _warning_entries_for_phase4_control(

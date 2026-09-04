@@ -57,16 +57,25 @@ DEFAULT_BANDS: Final[tuple[tuple[str, float, float], ...]] = (
 
 @dataclass(frozen=True)
 class BandComparison:
-    """Per-band event-vs-baseline descriptive comparison (no verdict)."""
+    """Per-band event-vs-baseline descriptive comparison (no verdict).
+
+    The **share** fields are §6.9.6's reported quantity as of amendment 2026-09-02; the
+    power fields are the absolute integrals reported alongside them. Only the share carries
+    a CI, because only the share is the reported comparison — see :func:`window_band_shares`
+    for why an absolute band power is not comparable across windows of differing coverage.
+    """
 
     name: str
     f_low: float
     f_high: float
+    event_mean_share: float
+    baseline_mean_share: float
+    share_difference: float
+    share_ci95_low: float | None
+    share_ci95_high: float | None
     event_mean_power: float
     baseline_mean_power: float
-    difference: float
-    difference_ci95_low: float | None
-    difference_ci95_high: float | None
+    power_difference: float
 
 
 @dataclass(frozen=True)
@@ -79,13 +88,17 @@ class SpectralBandResult:
     config_echo: Mapping[str, Any]
 
 
-def window_band_powers(
+def _window_spectrum(
     window: Window,
     bands: Sequence[tuple[str, float, float]] = DEFAULT_BANDS,
-) -> npt.NDArray[np.float64]:
-    """Periodogram of the z-score series averaged over ACTIVE eggs, integrated into ``bands``.
+) -> tuple[npt.NDArray[np.float64], float]:
+    """Band powers and total non-DC power for one window's averaged periodogram.
 
-    The periodogram is ``|rfft(z)|² / T`` per active egg (the empirical power
+    Returns ``(powers, total)`` — the per-band integrals and the whole non-DC integral,
+    which is the series variance by §6.9.6's Parseval definition. Both come from one FFT
+    so a caller needing shares does not pay for a second.
+
+    The periodogram is Parseval-normalised per active egg (the empirical power
     spectral density), averaged across the eggs that are active in this window —
     §6.9.6: "average the periodograms across **active** eggs". DC (frequency 0) is
     excluded whatever ``bands`` is passed, and the Nyquist bin is included in the
@@ -137,20 +150,98 @@ def window_band_powers(
 
     freqs = np.fft.rfftfreq(n_seconds, d=1.0 / SAMPLING_HZ)
     spectrum = np.fft.rfft(z[:, active], axis=0)
-    psd = (np.abs(spectrum) ** 2) / n_seconds  # (n_freqs, n_active)
+
+    # §6.9.6 defines the object: "the periodogram being the empirical power spectral
+    # density: variance decomposed by frequency, **the area under it equalling the series
+    # variance**". That is a Parseval normalisation: |rfft|²/N², with the interior bins
+    # doubled to fold in the negative frequencies. Summed over the non-DC bins it equals
+    # the series variance exactly, for even and odd N alike.
+    #
+    # This read `|rfft|²/n_seconds` until 2026-09-02, whose area is **N/2 × variance**
+    # (measured 129.07 / 450.47 / 900.39 at N = 256 / 900 / 1800). That was not a scale
+    # quibble: because the area grew with N, so did every band power, so an event/baseline
+    # window-length mismatch manufactured a difference — 900 s against 600 s on identical
+    # physics put all three band CIs strictly on one side of zero. A variance-decomposing
+    # periodogram is length-invariant, so conforming to the clause removes that hazard
+    # rather than needing a separate equal-duration guard. Amendment 2026-09-02.
+    psd = (np.abs(spectrum) ** 2) / (n_seconds * n_seconds)
+    psd[1 : (n_seconds + 1) // 2] *= 2.0
     mean_psd = psd.mean(axis=1)
 
-    nyquist = float(freqs[-1])
+    non_dc = freqs > 0.0  # DC is the window mean, not a periodicity
+    top_bin = float(freqs[-1])
+
+    # The half-open partition [a,b) [b,c) [c,d) covers every bin except one sitting exactly
+    # at d — which for DEFAULT_BANDS is the Nyquist bin, i.e. §6.9.6's 2-second periodicity.
+    # Close the top edge for it, but only when no band already claims it, and only for the
+    # band that actually reaches it.
+    #
+    # The 2026-08-31 rule was `if f_hi >= nyquist: in_band |= freqs == nyquist`, which fires
+    # for *every* band whose top edge reaches the top bin. Measured consequences: a band
+    # entirely above Nyquist, (0.6, 1.0), reported the Nyquist bin's full power; a partition
+    # adding a fourth band at (0.5, 0.5001) counted that bin twice, so the band powers summed
+    # to 2× the true total; and a contiguous split at exactly `freqs[-1]` put the top bin in
+    # both halves, the excess measured at exactly the bin's own power. §6.9.6 licenses
+    # revising the partition, so those are intended inputs, not abuse.
+    claimed = any(f_lo <= top_bin < f_hi for _n, f_lo, f_hi in bands)
+    closer = -1
+    if not claimed:
+        # Several bands can reach it, and when they do they necessarily share `f_hi`
+        # (`claimed` is False only if no band has `lo <= top_bin < hi`, so every reaching
+        # band has `hi == top_bin`). The tie therefore has to break on `f_lo`, and the
+        # narrowest bracket — the highest `f_lo` — is the band that most specifically
+        # contains the bin. Breaking on `f_hi` alone was undecidable: it tied every time,
+        # so `max` and `min` were indistinguishable and the choice was really "whichever
+        # comes first in the sequence".
+        reaching = [i for i, (_n, lo, hi) in enumerate(bands) if lo <= top_bin <= hi]
+        if reaching:
+            closer = max(reaching, key=lambda i: (bands[i][2], bands[i][1]))
+
     powers = np.empty(len(bands), dtype=np.float64)
     for i, (_name, f_lo, f_hi) in enumerate(bands):
         in_band = (freqs >= f_lo) & (freqs < f_hi)
-        if f_hi >= nyquist:
-            # Close the top edge only at Nyquist. No band begins there, so nothing is
-            # double-counted and the half-open property holds for every interior edge.
-            in_band |= freqs == nyquist
-        in_band &= freqs > 0.0  # DC is the window mean, not a periodicity
+        if i == closer:
+            in_band |= freqs == top_bin
+        in_band &= non_dc
         powers[i] = float(mean_psd[in_band].sum())
-    return powers
+    total = float(mean_psd[non_dc].sum())
+    return powers, total
+
+
+def window_band_powers(
+    window: Window,
+    bands: Sequence[tuple[str, float, float]] = DEFAULT_BANDS,
+) -> npt.NDArray[np.float64]:
+    """Absolute per-band power for one window (§6.9.6, reported alongside the shares)."""
+    return _window_spectrum(window, bands)[0]
+
+
+def window_band_shares(
+    window: Window,
+    bands: Sequence[tuple[str, float, float]] = DEFAULT_BANDS,
+) -> npt.NDArray[np.float64]:
+    """Per-band **share** of the window's total non-DC power — §6.9.6's reported quantity.
+
+    A share rather than an absolute power because absolute band power is proportional to
+    each egg's within-window coverage: ``z_score`` imputes missing cells to 0, so a
+    partially-covered egg contributes a genuinely lower-variance series. Measured ratios
+    were [0.802, 0.783, 0.802] at coverage 0.80 and [0.500, 0.493, 0.501] at 0.50, and §4.5
+    matches coverage only to ±0.10 — at an imbalance of 0.08, *inside* that allowance, all
+    three band CIs excluded zero on identical physics.
+
+    §4.5's tolerance is justified by "coverage costs precision, not scale", which rests on
+    the §5.1 network average holding each second's variance at ≈ 1 however few eggs report.
+    This statistic does not use the network average, so it never had that guarantee. A ratio
+    is coverage-invariant to first order and answers §6.9.6's stated purpose — *localisation*
+    in frequency — directly, which an absolute power does not. Amendment 2026-09-02.
+
+    Returns all-``nan`` when the window carries no non-DC power at all (a constant series),
+    since no share is defined there.
+    """
+    powers, total = _window_spectrum(window, bands)
+    if total <= 0.0:
+        return np.full(len(bands), np.nan, dtype=np.float64)
+    return powers / total
 
 
 def _difference_ci(
@@ -172,6 +263,19 @@ def _difference_ci(
         bl = baseline_vals[rng.integers(0, n_b, size=n_b)]
         diffs[b] = float(e.mean() - bl.mean())
     return float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
+
+
+def _band_seeds(base_seed: int, n: int) -> list[int]:
+    """Derive ``n`` per-band streams from ``base_seed``, namespaced to this module.
+
+    Namespaced because a bare ``base_seed + i`` is only distinct *within* a module: §6.9.5
+    derives its per-stratum seeds the same way from the same default, and the two overlapped
+    exactly. Spawning from a SeedSequence keyed on the module name removes the shared prefix,
+    so the two exploratory tests' CIs are independent by construction rather than by the two
+    offset tables happening not to meet.
+    """
+    root = np.random.SeedSequence([base_seed, *(ord(c) for c in "spectral_band")])
+    return [int(child.generate_state(1, dtype=np.uint64)[0]) for child in root.spawn(n)]
 
 
 def run_spectral_band_analysis(
@@ -199,28 +303,51 @@ def run_spectral_band_analysis(
         raise ValueError("need at least one event and one baseline window")
 
     base_seed = int(RNG_SEED if seed is None else seed)
-    event_powers = np.array([window_band_powers(w, bands) for w in event_windows], dtype=np.float64)
-    baseline_powers = np.array(
-        [window_band_powers(w, bands) for w in baseline_windows], dtype=np.float64
-    )
+
+    def _spectra(ws: Sequence[Window]) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        pairs = [_window_spectrum(w, bands) for w in ws]
+        powers = np.array([p for p, _t in pairs], dtype=np.float64)
+        totals = np.array([t for _p, t in pairs], dtype=np.float64)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            shares = np.where(totals[:, None] > 0.0, powers / totals[:, None], np.nan)
+        return powers, shares
+
+    # Per-band streams, spawned rather than offset. `base_seed + i` collided with
+    # §6.9.5's `base_seed + d`: at the default seed, spectral band 0 and day-of-week
+    # stratum 0 both called `default_rng(RNG_SEED)` and drew the identical index stream, so
+    # two exploratory tests reported side by side had bootstrap CIs correlated by
+    # construction — with nothing in either module saying so. All three of this module's
+    # band seeds collided with the first three of §6.9.5's. Found 2026-09-02.
+    #
+    # `SeedSequence.spawn` is the project's established derivation (`_child_seeds` in
+    # timing_archive and network/phase5, and five §9 runners); keying it on this module's
+    # name makes a cross-module collision impossible rather than merely unlikely.
+    band_seeds = _band_seeds(base_seed, len(bands))
+
+    event_powers, event_shares = _spectra(event_windows)
+    baseline_powers, baseline_shares = _spectra(baseline_windows)
 
     comparisons: list[BandComparison] = []
     for i, (name, f_lo, f_hi) in enumerate(bands):
-        ev = event_powers[:, i]
-        bl = baseline_powers[:, i]
-        ev_mean = float(ev.mean())
-        bl_mean = float(bl.mean())
-        lo, hi = _difference_ci(ev, bl, n_boot=n_boot, seed=base_seed + i)
+        ev_s, bl_s = event_shares[:, i], baseline_shares[:, i]
+        ev_share, bl_share = float(ev_s.mean()), float(bl_s.mean())
+        # The CI is on the share, because the share is the reported comparison.
+        lo, hi = _difference_ci(ev_s, bl_s, n_boot=n_boot, seed=band_seeds[i])
+        ev_p = float(event_powers[:, i].mean())
+        bl_p = float(baseline_powers[:, i].mean())
         comparisons.append(
             BandComparison(
                 name=name,
                 f_low=float(f_lo),
                 f_high=float(f_hi),
-                event_mean_power=ev_mean,
-                baseline_mean_power=bl_mean,
-                difference=ev_mean - bl_mean,
-                difference_ci95_low=lo,
-                difference_ci95_high=hi,
+                event_mean_share=ev_share,
+                baseline_mean_share=bl_share,
+                share_difference=ev_share - bl_share,
+                share_ci95_low=lo,
+                share_ci95_high=hi,
+                event_mean_power=ev_p,
+                baseline_mean_power=bl_p,
+                power_difference=ev_p - bl_p,
             )
         )
 
@@ -232,6 +359,8 @@ def run_spectral_band_analysis(
         # Derived, never re-typed: this echoed a hand-copied ``0.5`` that no test read,
         # so it could disagree with the Nyquist the band integration actually used.
         "nyquist_hz": 0.5 * SAMPLING_HZ,
+        # §6.9.6 amendment 2026-09-02: the reported per-band quantity.
+        "reported_quantity": "band_share",
     }
     return SpectralBandResult(
         bands=tuple(comparisons),
