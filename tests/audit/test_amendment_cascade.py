@@ -20,6 +20,8 @@ See :mod:`gcpsig.audit.amendments` for what the gate deliberately does not check
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from gcpsig.audit.amendments import (
@@ -35,6 +37,18 @@ from gcpsig.audit.amendments import (
     numbered_sections,
     section_texts,
 )
+
+
+def _longest_quotable_passage(section: str) -> str:
+    """The longest quote-free prose run in a real `proposal_v2.tex` section, whitespace-flat.
+
+    Named before the assertion that uses it: the ORACLE is the proposal, so a quote drawn from
+    §7.3 is by construction absent from §8 and `check_quoted_text` must say so.
+    """
+    body = re.sub(
+        r"\s+", " ", re.sub(r"%.*", "", section_texts(PROPOSAL_PATHS["proposal_v2.tex"])[section])
+    )
+    return max((run for run in body.split(". ") if '"' not in run and "\u201d" not in run), key=len)
 
 
 def _entry(body: str, heading: str = "2099-01-01 — synthetic entry") -> AmendmentEntry:
@@ -273,3 +287,59 @@ def test_a_quote_attributed_to_a_nonexistent_section_is_reported() -> None:
     failures = check_quoted_text(entry)
     assert len(failures) == 1
     assert "§99.9" in failures[0]
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the invariants lens (I2, I7)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("separator", ["\n\n", "\n"], ids=["blank-line", "consecutive-lines"])
+def test_the_no_cascade_disarming_is_closed_for_both_field_layouts(separator: str) -> None:
+    """The round-1 fix held only for the whitespace convention the live log happens to use.
+
+    It narrowed `_NO_CASCADE`'s search from the whole body to `sections_field` — but that
+    field was delimited by a *paragraph break*, and Markdown renders two consecutive
+    `**Field:**` lines as one paragraph. So with the two fields one line apart, the
+    measurement gate's blessed phrase sat back INSIDE the sections field and the two gates
+    disarmed each other exactly as before. The field now also terminates at the next
+    measurements marker, so the layout cannot decide the verdict.
+
+    The oracle is the rule itself: an entry naming no binding proposal and stating no
+    no-cascade must fail, whichever way its author spaced the fields.
+    """
+    body = (
+        "**Sections affected:** `pre_registration.md` §5.1 only."
+        + separator
+        + "**Measurements affected:** No measurement cascade.\n\n"
+        "The sub-path lift now restarts at the window midpoint. Neither proposal is named.\n"
+    )
+    assert check_disclosure(AmendmentEntry("2099-01-01 — synthetic", body, 0)) is not None
+
+
+@pytest.mark.parametrize("length", [150, 200, 201, 400], ids=str)
+def test_a_misattributed_quote_is_caught_at_any_length(length: int) -> None:
+    """The quote class was capped at 200 characters and the wrong side of it was silent.
+
+    A 201-character quotation misattributed to the wrong section produced zero failures while
+    the same quotation truncated to 200 produced one. `MIN_QUOTE_CHARS` has a stated rationale
+    — below it a normalised quote is too generic to localise — but the upper bound had none in
+    the code or the docstring, and a longer quotation is *more* localisable, not less. The
+    2026-07-08 failure this check exists for was a full-sentence quotation; a two-sentence one
+    escaped.
+
+    The oracle is `proposal_v2.tex` itself: the passage below is genuinely in §7.3, so
+    attributing it to §8 is wrong at every length.
+    """
+    passage = _longest_quotable_passage("7.3")
+    assert len(passage) >= 400, "premise: the fixture passage must reach past the old cap"
+    body = f'proposal_v2.tex §8\'s "{passage[:length]}" is superseded.'
+    failures = check_quoted_text(_entry(body))
+    assert len(failures) == 1 and "§7.3" in failures[0], failures
+
+
+def test_an_unterminated_quote_does_not_swallow_the_next_paragraph() -> None:
+    """What replaced the character cap: the quotation is bounded by its paragraph."""
+    assert not check_quoted_text(
+        _entry('proposal_v2.tex §8\'s "never closed here\n\nA whole new paragraph" and on.')
+    )

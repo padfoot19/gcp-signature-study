@@ -28,8 +28,12 @@ until someone writes that sentence down.
 from __future__ import annotations
 
 import ast
+import re
+import sys
 from pathlib import Path
 from typing import Final
+
+import pytest
 
 _SRC: Final = Path(__file__).resolve().parents[2] / "src" / "gcpsig"
 
@@ -45,6 +49,67 @@ EXEMPT: Final[dict[str, str]] = {
     "controls/runners/era_uniformity.py": (
         "§6.8 uniformity control, via `block_restricted_level_permutation_test`. Produces a "
         "p-value STREAM fed to a K-S test, not a reported per-window verdict."
+    ),
+}
+
+#: Modules the widened roster exposed on 2026-09-08, whose status is a protocol judgement.
+#:
+#: The roster followed *direct* calls until then, so these three were never visible. Each
+#: reaches the permutation engine transitively and carries no B-floor guard. Two of them
+#: (`power_sweep`, `uniformity`) carry verdict-writer markers, which is precisely why this is
+#: not a test-authoring decision: EXEMPT's own rule is to cite the protocol section that makes
+#: a module not a verdict, and nobody has done that reading yet.
+#:
+#: This is a backlog, not an exemption list — :data:`PENDING_CEILING` makes it shrink only.
+PENDING: Final[dict[str, str]] = {
+    "controls/genuineness_control.py": (
+        "Reaches the engine via `_run_test_a_unchecked_window_size`. Owed: does §6.8.6's "
+        "genuineness control report a verdict, or a diagnostic feeding one?"
+    ),
+    "controls/runners/power_sweep.py": (
+        "Reaches the engine via `_run_test_a_unchecked_window_size`; carries verdict-writer "
+        "markers. Owed: is a §9.1/§9.2 power sweep a reported verdict or a threshold-setting "
+        "calibration, as `event_set_calibration` is held to be?"
+    ),
+    "controls/runners/uniformity.py": (
+        "Reaches the engine via `_run_test_a_unchecked_window_size`; carries verdict-writer "
+        "markers. Owed: the same question `era_uniformity` answers with 'a p-value STREAM fed "
+        "to a K-S test' — but that reasoning has not been checked against this module."
+    ),
+}
+
+#: Ratchet on :data:`PENDING`. Down only.
+PENDING_CEILING: Final[int] = 3
+
+#: Modules that run a pre-registered permutation null **without calling** anything whose name
+#: ends in ``permutation_test``, so no AST walk over call names can find them. Each must still
+#: guard; that is what this list buys, and it is checked below.
+#:
+#: The transitive walk added on 2026-09-08 closed §6.4 Test D, which reaches the engine through
+#: ``_run_test_a_unchecked_window_size``. It did **not** close §6.2 Test B, and could not:
+#: `supervised/test_b.py:174` says outright that it "does not call ``permutation_test``" — it
+#: runs its own inline shared-index loop, because the max-statistic FWER null requires the same
+#: index split at every level. There is no call name to match, so the module is named here.
+#:
+#: **The honest residual hole:** a *new* module with an inline loop, no guard and no import of
+#: the guard is invisible to every mechanism in this file.
+#: ``test_the_inline_loop_list_is_complete`` narrows that to modules that never import
+#: ``require_prereg_permutations`` at all — anything that imports it must be in the roster or
+#: in this list — but it does not close it. Closing it would need a declared marker on the
+#: module, and that is a protocol decision, not a test-authoring one.
+INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
+    "supervised/test_b.py": (
+        "§6.2 level-by-level decomposition. Its own shared-index loop: the max-statistic FWER "
+        "null is joint across levels, so the same permutation must be applied at every level "
+        "and the engine's per-call RNG cannot express that."
+    ),
+    "study2/gdelt/sweep/phi.py": (
+        "The φ-axis readout calls `run_sweep`, whose permutations happen inside the sweep "
+        "engine; the B-floor is asserted at the readout, which is where the verdict is formed."
+    ),
+    "study2/gdelt/sweep/split.py": (
+        "The time-split replication verdict, same shape as `phi.py` — permutations inside "
+        "`run_sweep`, floor asserted where the verdict is formed."
     ),
 }
 
@@ -77,22 +142,105 @@ def _guards(tree: ast.AST) -> bool:
     return False
 
 
+def _engine_reaching_functions() -> dict[str, set[str]]:
+    """Map each src module to the top-level function names in it that reach the engine.
+
+    Reaching means *transitively*: a function that calls ``*permutation_test`` directly, or
+    that calls a name imported from another module's engine-reaching set. Iterated to a fixed
+    point, so a chain of any length is followed.
+
+    Direct calls alone were the roster until 2026-09-08, and two of the five pre-registered
+    tests were invisible to it. §6.4 Test D reaches the engine through
+    ``_run_test_a_unchecked_window_size``, imported from ``test_a``; §6.2 Test B says outright
+    that it "does not call `permutation_test`" and runs its own inline shared-index loop.
+    **Deleting Test D's `require_prereg_permutations` call left this gate green** — measured —
+    on a CLAUDE.md do-not-list item (`B >= 10,000`) guarding a pre-registered verdict layer.
+    """
+    reaching: dict[str, set[str]] = {}
+    trees: dict[str, ast.AST] = {}
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel == _ENGINE:
+            continue
+        trees[rel] = ast.parse(path.read_text(encoding="utf-8"))
+
+    def called_names(node: ast.AST) -> set[str]:
+        out: set[str] = set()
+        for sub_node in ast.walk(node):
+            if isinstance(sub_node, ast.Call):
+                fn = sub_node.func
+                name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", None)
+                if name:
+                    out.add(name)
+        return out
+
+    for rel, tree in trees.items():
+        seed = {
+            fn.name
+            for fn in ast.walk(tree)
+            if isinstance(fn, ast.FunctionDef)
+            and any(n.endswith("permutation_test") for n in called_names(fn))
+        }
+        if seed or _calls_permutation_test(tree):
+            reaching[rel] = seed
+    for _ in range(8):  # fixed point; depth here is 2, the bound is a runaway guard
+        grew = False
+        known = {name for names in reaching.values() for name in names}
+        for rel, tree in trees.items():
+            hit = {
+                fn.name
+                for fn in ast.walk(tree)
+                if isinstance(fn, ast.FunctionDef) and (called_names(fn) & known)
+            }
+            if hit - reaching.get(rel, set()):
+                reaching.setdefault(rel, set()).update(hit)
+                grew = True
+        if not grew:
+            break
+    return reaching
+
+
 def _callers() -> dict[str, bool]:
-    """Map each src module calling ``permutation_test`` to whether it also guards."""
+    """Map each src module *reaching* ``permutation_test`` to whether it also guards."""
+    reaching = _engine_reaching_functions()
     found: dict[str, bool] = {}
     for path in sorted(_SRC.rglob("*.py")):
         rel = path.relative_to(_SRC).as_posix()
         if rel == _ENGINE:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        if _calls_permutation_test(tree):
+        if rel in reaching or _calls_permutation_test(tree):
             found[rel] = _guards(tree)
     return found
 
 
+def test_no_module_is_pending_adjudication_without_being_recorded() -> None:
+    """`PENDING` is a backlog with a ratchet, in the idiom of `PINNED`/`E1_SURFACE_CEILING`.
+
+    Widening the roster to follow the call graph on 2026-09-08 made three modules visible that
+    the direct-call walk had never seen. Two of them carry verdict-writer markers, so whether
+    they are EXEMPT is a protocol judgement, not a test-authoring one — and answering it by
+    quietly adding EXEMPT entries would be the "exemption list rather than a backlog" failure
+    this repository has already had once, in the measurement-cascade pin list.
+
+    So they are recorded, dated, and counted. The ceiling only ever goes down.
+    """
+    assert len(PENDING) <= PENDING_CEILING, (
+        f"{len(PENDING)} modules pending adjudication against a ceiling of {PENDING_CEILING}. "
+        "Resolve one — guard it, or EXEMPT it citing the protocol section that makes it not a "
+        "verdict — and lower the ceiling. Raising it needs a reason in the diff."
+    )
+    assert set(PENDING) <= set(_callers()), (
+        "a PENDING module is no longer in the roster; drop it from the list"
+    )
+
+
 def test_every_permutation_test_caller_is_guarded_or_exempt() -> None:
-    """THE GATE. A new unguarded caller fails until it is guarded or explained."""
-    unaccounted = [rel for rel, guarded in _callers().items() if not guarded and rel not in EXEMPT]
+    """THE GATE. A new unguarded caller fails until it is guarded, exempt, or recorded."""
+    accounted = set(EXEMPT) | set(PENDING)
+    unaccounted = [
+        rel for rel, guarded in _callers().items() if not guarded and rel not in accounted
+    ]
     assert not unaccounted, (
         "these modules call permutation_test with no B-floor guard and no exemption:\n  "
         + "\n  ".join(unaccounted)
@@ -159,3 +307,89 @@ def test_exempt_modules_all_still_exist() -> None:
         "these modules are exempted but the walk does not see them running permutations, so "
         f"the exemption protects nothing: {unseen}"
     )
+
+
+def test_modules_with_their_own_permutation_loop_are_still_guarded() -> None:
+    """The half of I1 the transitive walk could not reach.
+
+    §6.2 Test B carries two `require_prereg_permutations` calls today, and deleting both left
+    every assertion in this file green — measured 2026-09-08 — because the roster is built from
+    call names and Test B calls nothing matching. `B >= 10,000` is a CLAUDE.md do-not-list item
+    and Appendix A's locked value; §6.2 is a pre-registered verdict layer.
+    """
+    for rel, why in INLINE_PERMUTATION_MODULES.items():
+        path = _SRC / rel
+        assert path.is_file(), f"{rel} is listed here and does not exist: {why}"
+        assert _guards(ast.parse(path.read_text(encoding="utf-8"))), (
+            f"{rel} lost its B-floor guard. It runs its own permutation loop ({why}), so no "
+            "call-name walk in this file can see it — this assertion is the only thing "
+            "holding it."
+        )
+
+
+def test_the_inline_loop_list_is_complete() -> None:
+    """Every module importing the guard is in the roster or named above.
+
+    Not a proof of completeness — an inline loop that never imports the guard is invisible to
+    both, and `INLINE_PERMUTATION_MODULES` says so. What this does close is the silent-drift
+    case: a module that reaches for the B-floor and is tracked by neither mechanism.
+    """
+    roster = set(_callers())
+    unaccounted = []
+    for path in sorted(_SRC.rglob("*.py")):
+        rel = path.relative_to(_SRC).as_posix()
+        if rel in (_ENGINE, "mmd/__init__.py"):  # the engine, and its re-export
+            continue
+        if "require_prereg_permutations" not in path.read_text(encoding="utf-8"):
+            continue
+        if rel not in roster and rel not in INLINE_PERMUTATION_MODULES:
+            unaccounted.append(rel)
+    assert not unaccounted, (
+        f"{unaccounted} assert the B-floor but are in neither the call-graph roster nor "
+        "INLINE_PERMUTATION_MODULES; add them to the latter with what they run"
+    )
+
+
+def test_the_inline_guard_check_catches_a_stripped_guard() -> None:
+    """Power: strip Test B's guard calls from its source and the check must fail.
+
+    It must kill an instance of the defect it targets. This mutates a parsed copy, never the
+    tree — the source is read, the guard calls removed textually, and the result re-parsed.
+    """
+    source = (_SRC / "supervised" / "test_b.py").read_text(encoding="utf-8")
+    assert _guards(ast.parse(source))  # the premise: it guards today
+    stripped = re.sub(r"require_prereg_permutations\(", "_noop_(", source)
+    assert not _guards(ast.parse(stripped)), "the check cannot see its own defect"
+
+
+def test_the_roster_follows_a_transitive_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Power: an unguarded module two hops from the engine must be caught.
+
+    This is the measured I1 defect in miniature. Deleting §6.4 Test D's
+    `require_prereg_permutations` call left every assertion in this file green, because
+    `test_d` reaches the engine through `_run_test_a_unchecked_window_size` — a name the
+    direct-call walk did not match. Re-run against the live tree after the fix, the gate
+    reports `unaccounted == ['supervised/test_d.py']`.
+
+    The near-miss is in the same fixture: `guarded.py` sits at the same depth and must pass.
+    """
+    (tmp_path / "mmd").mkdir()
+    (tmp_path / "mmd" / "permutation.py").write_text("def permutation_test(*a, **k): ...\n")
+    (tmp_path / "inner.py").write_text(
+        "from gcpsig.mmd.permutation import permutation_test\n\n"
+        "def _core(x, y, B):\n    return permutation_test(x, y, len, B=B)\n"
+    )
+    (tmp_path / "outer.py").write_text(
+        "from inner import _core\n\ndef run(B):\n    return _core(1, 2, B)\n"
+    )
+    (tmp_path / "guarded.py").write_text(
+        "from inner import _core\n\ndef run(B):\n"
+        "    require_prereg_permutations(B, context='x')\n    return _core(1, 2, B)\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_SRC", tmp_path)
+    callers = _callers()
+    assert "outer.py" in callers, f"the transitive hop was not followed: {sorted(callers)}"
+    assert callers["outer.py"] is False, "an unguarded transitive caller must read as unguarded"
+    assert callers.get("guarded.py") is True, "the near-miss must still pass"

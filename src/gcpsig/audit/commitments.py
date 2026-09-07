@@ -96,6 +96,18 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def _load_document(resolved: Path) -> dict[str, Any]:
+    """Parse the registry, refusing anything that is not a mapping.
+
+    Shared by :func:`load_registry` and :func:`check_section_scope` so both honour the same
+    contract: a registry that cannot be parsed is a *failed* gate, not an empty one.
+    """
+    document: Any = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+    if not isinstance(document, dict):
+        raise ValueError(f"{resolved}: expected a mapping, read {type(document).__name__}")
+    return document
+
+
 def load_registry(path: Path | None = None) -> tuple[Commitment, ...]:
     """Load and structurally validate the registry file.
 
@@ -106,15 +118,24 @@ def load_registry(path: Path | None = None) -> tuple[Commitment, ...]:
         not an empty one, since silently reading zero commitments would pass everything.
     """
     resolved = (_repo_root() / REGISTRY_PATH) if path is None else path
-    document: Any = yaml.safe_load(resolved.read_text(encoding="utf-8"))
-    if not isinstance(document, dict) or "commitments" not in document:
+    document = _load_document(resolved)
+    if "commitments" not in document:
         raise ValueError(f"{resolved}: expected a mapping with a 'commitments' key")
     entries = document["commitments"]
     if not isinstance(entries, list) or not entries:
         raise ValueError(f"{resolved}: 'commitments' must be a non-empty list")
 
     commitments: list[Commitment] = []
-    for raw in entries:
+    for position, raw in enumerate(entries, start=1):
+        if not isinstance(raw, dict):
+            # An empty list item parses to None and a bare scalar to str; both used to reach
+            # `set(raw)` / `raw.get` and surface as TypeError / AttributeError. The Raises
+            # section promises ValueError for every malformed document, and the distinction is
+            # load-bearing: a structured failure is a failed gate, an unexpected one is a
+            # broken gate. Found 2026-09-08 by the invariants lens.
+            raise ValueError(
+                f"{resolved}: commitments[{position}] is {type(raw).__name__}, expected a mapping"
+            )
         missing = {"id", "study", "source", "statement", "status"} - set(raw)
         if missing:
             raise ValueError(
@@ -224,9 +245,34 @@ def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
 #: over this file and not the proposal.
 PRE_REGISTRATION_PATH: Final[Path] = Path("docs/pre_registration.md")
 
-#: A numbered heading: ``## 5. Variables`` or ``### 6.8.7 ...``. The optional period after
-#: the number is what distinguishes a top-level section from a subsection in this document.
-_SECTION_HEADING: Final[re.Pattern[str]] = re.compile(r"^#{2,4}\s+(\d+(?:\.\d+)*)\.?\s", re.M)
+#: Any ``##``–``####`` heading, and the leading number of one that has a number: ``## 5.
+#: Variables`` or ``### 6.8.7 ...``. The optional period after the number is what distinguishes
+#: a top-level section from a subsection in this document.
+#:
+#: **The universe is every heading, not every numbered heading, since 2026-09-08.** It was
+#: numbered-only from the start, so the classification denominator was set by a regex requiring
+#: a leading digit — and the single most commitment-dense block of the protocol has no digit.
+#: ``## Appendix A — Locked Hyperparameter Table`` carries 40+ pre-committed values (L, T*, B,
+#: τ_s*, the φ-c grid, all five §7.1 decision zones, the §6.8.7 anchor bracket, the whole §6.9
+#: battery table) and could not be classified `reconciled`, could not be classified
+#: `unreconciled`, and could not contribute to :data:`E1_SURFACE_CEILING`. A future
+#: ``## Appendix B`` would have escaped silently while a ``## 14.`` failed loudly. The project
+#: had already been burned at this exact target: the 2026-09-01 amendment records that the
+#: 2026-08-24 §7.6 cascade "reached §7.6 and not Appendix A, which is the table an implementer
+#: transcribes."
+_SECTION_HEADING: Final[re.Pattern[str]] = re.compile(r"^#{2,4}\s+(?P<text>.+?)\s*$", re.M)
+
+#: The leading section number of a heading, if it has one.
+_HEADING_NUMBER: Final[re.Pattern[str]] = re.compile(r"^(\d+(?:\.\d+)*)\.?(?:\s|$)")
+
+#: Splits a labelled heading from its title: ``Appendix A — Locked Hyperparameter Table`` is
+#: classified as ``Appendix A``, so retitling a section does not silently unclassify it.
+_HEADING_LABEL: Final[re.Pattern[str]] = re.compile(r"\s+[\u2014\u2013-]\s+")
+
+#: A fenced code block. Stripped before headings are read, because §13 documents the amendment
+#: format by *showing* it — ``## YYYY-MM-DD — <short title>`` inside a fence — and a template
+#: is not a section. Numbered-only matching never saw it; a heading universe does.
+_FENCE: Final[re.Pattern[str]] = re.compile(r"^(?P<mark>```|~~~).*?^(?P=mark)", re.M | re.S)
 
 #: Names of binding documents a registry entry may cite. A ``§`` is attributed to the most
 #: recently named document, the same rule ``gcpsig.audit.amendments`` uses — an entry may
@@ -240,10 +286,21 @@ _CITED_DOCS: Final[tuple[str, ...]] = (
 )
 
 
-def numbered_prereg_sections(path: Path | None = None) -> frozenset[str]:
-    """Every numbered section heading in the pre-registration."""
+def prereg_section_labels(path: Path | None = None) -> frozenset[str]:
+    """Every section of the pre-registration, by number where it has one and by label where not.
+
+    ``## 6.9.4 Timing / archive`` is ``6.9.4``; ``## Appendix A — Locked Hyperparameter Table``
+    is ``Appendix A``; ``## Lock-in clause`` is itself. See :data:`_SECTION_HEADING` for why
+    the universe is every heading rather than every numbered one.
+    """
     resolved = (_repo_root() / PRE_REGISTRATION_PATH) if path is None else path
-    return frozenset(_SECTION_HEADING.findall(resolved.read_text(encoding="utf-8")))
+    prose = _FENCE.sub("", resolved.read_text(encoding="utf-8"))
+    labels: set[str] = set()
+    for heading in _SECTION_HEADING.finditer(prose):
+        text = heading.group("text").strip()
+        numbered = _HEADING_NUMBER.match(text)
+        labels.add(numbered.group(1) if numbered else _HEADING_LABEL.split(text, 1)[0].strip())
+    return frozenset(labels)
 
 
 def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
@@ -291,7 +348,17 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
 #: **Lowered 43 → 33 on 2026-09-01** by the first reconciliation of §6.9 — ten sections in one
 #: sweep, the largest single block in the burn-down. This is the direction the ratchet is for:
 #: the previous move (30 → 43) was a correction to a bad count, this one is work.
-E1_SURFACE_CEILING: Final[int] = 33
+#:
+#: **Raised 33 → 35 on 2026-09-08**, and it is the 30 → 43 kind of move rather than the
+#: 43 → 33 kind: the protocol did not grow, the denominator was drawn wrong. The universe was
+#: *numbered* headings, so ``## Appendix A — Locked Hyperparameter Table`` and
+#: ``## Lock-in clause`` were outside it — unclassifiable and uncountable, while a future
+#: ``## 14.`` would have failed loudly (:data:`_SECTION_HEADING`). Both carry rules: Appendix A
+#: is the table an implementer transcribes, and a table disagreeing with its own cited section
+#: is a defect class this project has been burned by twice; the lock-in clause obliges every
+#: amendment to state "what the unamended protocol would have produced", which nothing checks.
+#: The registry's ``e1_surface`` block carries the full argument and what each owes.
+E1_SURFACE_CEILING: Final[int] = 35
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:
@@ -302,9 +369,12 @@ def check_section_scope(path: Path | None = None, prereg: Path | None = None) ->
     cannot fail, so it could drift from the registry it describes and nothing would say so.
     This is its machine-checked counterpart, and it enforces two things:
 
-    1. **Every numbered section is classified** as ``reconciled`` or ``unreconciled``. A
-       section added to the protocol later must be classified before the gate passes, so
-       protocol growth cannot silently escape the registry's own scope statement.
+    1. **Every section is classified** as ``reconciled`` or ``unreconciled``. A section added
+       to the protocol later must be classified before the gate passes, so protocol growth
+       cannot silently escape the registry's own scope statement. This said "every *numbered*
+       section" until 2026-09-08 and meant it: the denominator came from a regex requiring a
+       leading digit, so an unnumbered heading was not merely unclassified but outside the
+       universe — see :data:`_SECTION_HEADING`.
     2. **Every ``reconciled`` section is cited by at least one Study-1 entry.** Reconciling
        a section is a claim that its commitments are registered; this holds that claim.
 
@@ -320,7 +390,7 @@ def check_section_scope(path: Path | None = None, prereg: Path | None = None) ->
     registry's "add an entry when a commitment is made" rule asks for.
     """
     resolved = (_repo_root() / REGISTRY_PATH) if path is None else path
-    document: Any = yaml.safe_load(resolved.read_text(encoding="utf-8"))
+    document = _load_document(resolved)
     scope = (document.get("coverage") or {}).get("section_scope")
     if not isinstance(scope, dict):
         return [f"{resolved}: coverage.section_scope is missing or not a mapping"]
@@ -335,7 +405,7 @@ def check_section_scope(path: Path | None = None, prereg: Path | None = None) ->
     if overlap:
         failures.append(f"sections classified both ways: {sorted(overlap)}")
 
-    actual = numbered_prereg_sections(prereg)
+    actual = prereg_section_labels(prereg)
     classified = reconciled | unreconciled
     unclassified = actual - classified
     if unclassified:

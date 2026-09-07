@@ -69,10 +69,15 @@ coverage:
     audited artifact-by-artifact). No entry now carries `unaudited`."
   section_scope:
     # Machine-checked counterpart to `not_audited` above; see
-    # `gcpsig.audit.commitments.check_section_scope`. Every numbered section of
+    # `gcpsig.audit.commitments.check_section_scope`. Every section of
     # docs/pre_registration.md must appear in exactly one list here, so a section added
     # to the protocol later cannot silently escape this scope statement. Sections listed
     # as `reconciled` must each be cited by at least one Study-1 entry below.
+    #
+    # "Every section" means every `##`-`####` heading, NOT every numbered one. The universe
+    # was numbered-only until 2026-09-08, so `## Appendix A` and `## Lock-in clause` were
+    # outside the denominator entirely — neither classifiable nor countable, while a future
+    # `## 14.` would have failed loudly. Unnumbered headings are keyed by their label.
     #
     # HONEST LIMIT: this cannot find a commitment inside a section nobody reconciled.
     # §4.5 and the §8 out-of-bound arm were both unregistered for months in sections
@@ -99,6 +104,9 @@ coverage:
         ["9.3", "9.4"]
       "process sections — contingencies, reproducibility, amendment procedure":
         ["10", "11", "12.1", "13"]
+      # Added 2026-09-08, when the classification universe was widened past numbered headings.
+      "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
+        ["Appendix A", "Lock-in clause"]
 
     # ------------------------------------------------------------------ the E1 burn-down
     # `unreconciled` above says WHY each section is unreconciled. This partitions the same
@@ -163,7 +171,13 @@ coverage:
          "11",           # RNG_SEED single-source, the Phase-1 Z = 7.31 gate, SHA-256 freezing
          "12", "12.1",   # the confirmatory/exploratory definition; "no ledger entry gates
                          # any §7.4 outcome"
-         "13"]           # amendments are not retroactive
+         "13",           # amendments are not retroactive
+         # ---- added 2026-09-08 with the heading-universe widening; see the note below ----
+         "Appendix A",   # the Locked Hyperparameter Table: L, T*, B, tau_s*, the phi-c grid,
+                         # all five §7.1 decision zones, the §6.8.7 anchor bracket, and the
+                         # whole §6.9 battery table
+         "Lock-in clause"]  # what is fixed at registration, the amendment precondition, and
+                            # the main-set gate
       # Sections carrying no rule BY THEIR OWN LABELS above: container headings whose
       # commitments live in numbered subsections, narrative and threat-model prose, and
       # process sections. A commitment found in one of these is misfiled, not discovered —
@@ -174,8 +188,33 @@ coverage:
         ["1", "3", "4", "6", "7",   # container headings with NO body at all
          "1.1", "1.2",              # background and research question — narrative
          "3.1"]                     # "Observational, retrospective." — descriptive
+      # ---------------------------------------------------------- raised 33 -> 35, 2026-09-08
+      # Both additions are UNNUMBERED headings that the classification universe could not see
+      # (`_SECTION_HEADING` required a leading digit), so this is the same kind of move as the
+      # 30 -> 43 correction: the surface did not grow, the count was drawn from the wrong
+      # denominator. Neither is a restatement that can be waved through:
+      #
+      #   Appendix A     Every row back-references the numbered section that fixes it, so the
+      #                  values are counted there — but the table is what an implementer
+      #                  TRANSCRIBES, and a table that disagrees with its own section is a
+      #                  defect class with a track record here: the 2026-09-01 amendment
+      #                  records that the 2026-08-24 §7.6 cascade "reached §7.6 and not
+      #                  Appendix A", and CLAUDE.md logs a month of a stale phi-c grid in its
+      #                  own copy of the same values. What is owed on reconciliation is a
+      #                  row-by-row diff against each cited section.
+      #   Lock-in clause "Any change requires a dated entry in docs/amendments.md written
+      #                  BEFORE the new analysis runs, with full justification and a
+      #                  description of what the unamended protocol would have produced." The
+      #                  last clause is a rule with a testable consequence and
+      #                  tests/audit/test_amendment_cascade.py does not check it. Also gates
+      #                  the first main-set run on OSF registration + §9 passing.
+      #
+      # Both are ambiguous-leaning-toward-rules, and the policy above is explicit for that
+      # case: under-counting is the error with a track record; over-counting only costs
+      # reading.
+      #
       # Must equal len(carries_commitments). Pinned in code so it can only decrease.
-      remaining: 33
+      remaining: 35
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding

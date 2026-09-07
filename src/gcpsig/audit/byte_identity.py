@@ -133,9 +133,28 @@ def assert_same_digests(
     debugger, and the count is what makes a *passing* run meaningful rather than vacuous.
     """
     changed, unchanged = compare_digests(before, after)
+
+    # A field that is MISSING on both sides is not a verification — it is an absence, and
+    # counting it toward "unchanged" is what turns a passing run vacuous. `digest_fields`
+    # returns MISSING for any name the object does not carry, so one typo in a FIELDS tuple,
+    # one renamed dataclass field, or the wrong object entirely made every field MISSING on
+    # both sides and this function returned silently: byte-identity "verified" between two
+    # objects that were never compared. Measured 2026-09-08 on four MISSING fields.
+    #
+    # This module's own header says an object-dtype digest "would do so *quietly*, which is
+    # the one failure a verification harness must never have". The same standard applies to
+    # verifying nothing at all.
+    verified = [name for name in unchanged if before.get(name) is not MISSING]
+    if not verified and not changed:
+        raise AssertionError(
+            f"{label}: nothing was verified. "
+            f"{len(unchanged)} field(s) are absent on both sides "
+            f"({', '.join(sorted(unchanged)) or 'none at all'}), so this comparison "
+            "establishes nothing. Check the field names against the object."
+        )
     if not changed:
         return
-    lines = [f"{label}: {len(changed)} field(s) changed, {len(unchanged)} unchanged:"]
+    lines = [f"{label}: {len(changed)} field(s) changed, {len(verified)} verified unchanged:"]
     lines += [
         f"  {name}: {before.get(name, MISSING)[:16]} -> {after.get(name, MISSING)[:16]}"
         for name in changed

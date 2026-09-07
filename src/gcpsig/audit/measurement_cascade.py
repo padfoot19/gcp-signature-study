@@ -114,28 +114,44 @@ _NO_MEASUREMENTS = re.compile(
     re.IGNORECASE,
 )
 
-#: A dated diagnostics citation: the file, then a date within a short window, or the reverse.
-#: The optional ``(… entry)`` qualifier is captured so a reference to the third entry of a day
-#: is validated against that entry rather than merely against the date.
+#: A dated diagnostics citation is found by anchoring on the **file**, not by a regex
+#: alternation over ``file … date`` and ``date … file``.
 #:
-#: The gap class admits a **single** newline but never a blank one. These entries wrap at ~95
-#: characters, so a citation split across a line break is the common shape, not the exotic one
-#: — a class forbidding ``\n`` silently skipped the first real field written against this gate.
-#: A blank line ends the paragraph, and with it the citation's scope, so the pairing must not
-#: reach across one. ``.`` stays excluded throughout: it ends the sentence, and a date in the
-#: *next* sentence is not this file's date.
-_GAP = r"(?:[^.\n]|\n(?!\n)){0,%d}?"
-_QUALIFIER = r"(?:\s*\((?P<q{n}>[a-z]+ entry)\))?"
-_CITATION = re.compile(
-    r"(?P<file1>\w+_diagnostics)\.md"
-    + (_GAP % 40)
-    + r"(?P<date1>\d{4}-\d{2}-\d{2})"
-    + _QUALIFIER.format(n=1)
-    + r"|(?P<date2>\d{4}-\d{2}-\d{2})"
-    + _QUALIFIER.format(n=2)
-    + (_GAP % 30)
-    + r"(?P<file2>\w+_diagnostics)\.md"
-)
+#: The alternation was the original design and it had two defects, both found 2026-09-08 by
+#: the invariants lens and its own repair:
+#:
+#: 1. **The gap class excluded every ``.``**, standing in for a sentence rule without being
+#:    one. A ``§5.2``, a ``v1.2`` or a ``p = 0.05`` between file and date made the citation
+#:    unparseable — and an unparseable citation is invisible to **all four** checks at once,
+#:    including :func:`check_unclassified_citations`, whose entire job is finding citations the
+#:    field omits. One parseable sibling immunises the whole field, because
+#:    :func:`check_disclosure` returns on the first non-empty :func:`citations`.
+#: 2. **The date-first alternative could steal a file from its own date.** Widening the window
+#:    to admit (1) exposed it immediately on the live log: a field opening
+#:    ``*(added 2026-08-27, working the measurement-cascade backlog.)*
+#:    `docs/phase3_diagnostics.md` 2026-05-13`` paired the *provenance annotation* 2026-08-27
+#:    with the file, and — because ``re`` takes the leftmost match — consumed the file token, so
+#:    the real citation 2026-05-13 was lost. Five live entries reported a phantom 2026-08-27.
+#:
+#: So the character window is gone and the structure does the work. For each file token, the
+#: date is the **first date after it in the same sentence**; failing that, the **last date
+#: before it in the same sentence**. The forward pass is deliberately not stopped by an
+#: intervening file token, so ``\`a.md\` and \`b.md\` 2026-08-25`` cites both. A sentence is
+#: ended by a period followed by whitespace, or by a blank line — a date in the next sentence
+#: is not this file's date, and a blank line ends the paragraph and with it the citation's
+#: scope. Where a field is written loosely enough for this to mis-pair, the failure is a
+#: spurious demand for a verdict: loud and checkable, not a silent skip.
+_FILE_TOKEN = re.compile(r"(?P<file>\w+_diagnostics)\.md")
+
+#: A date, with the optional ``(… entry)`` qualifier that pins *which* entry of a day is meant,
+#: so a reference to the third entry of a date is validated against that entry and not merely
+#: against the date.
+_DATED = re.compile(r"(?P<date>\d{4}-\d{2}-\d{2})(?:\s*\((?P<q>[a-z]+ entry)\))?")
+
+#: A sentence or paragraph boundary. ``\.\s`` and not ``\.`` — that difference is the whole of
+#: defect (1) above.
+_BOUNDARY = re.compile(r"\.\s|\n\s*\n")
+
 
 _DIAGNOSTICS_HEADING = re.compile(r"(?m)^## (?P<date>\d{4}-\d{2}-\d{2})(?:\s*\((?P<q>[^)]+)\))?")
 
@@ -178,6 +194,31 @@ def measurements_field(entry: AmendmentEntry) -> str | None:
     return rest if end == -1 else rest[:end]
 
 
+def _located_citations(text: str) -> list[tuple[int, tuple[str, str, str | None]]]:
+    """Every citation with the offset of its **file token**, in document order, undeduplicated.
+
+    The offset anchors :func:`check_dispositions`' spans; the file token is the anchor for
+    both citation shapes, so there is no longer an alternation whose branch decides where a
+    citation "starts". See :data:`_FILE_TOKEN` for why the search is file-anchored.
+    """
+    located: list[tuple[int, tuple[str, str, str | None]]] = []
+    for token in _FILE_TOKEN.finditer(text):
+        after = text[token.end() :]
+        stop = _BOUNDARY.search(after)
+        dated = _DATED.search(after if stop is None else after[: stop.start()])
+        if dated is None:
+            before = text[: token.start()]
+            opened = list(_BOUNDARY.finditer(before))
+            sentence = before if not opened else before[opened[-1].end() :]
+            preceding = list(_DATED.finditer(sentence))
+            dated = preceding[-1] if preceding else None
+        if dated is None:
+            continue
+        name = f"{token.group('file')}.md"
+        located.append((token.start(), (name, dated.group("date"), dated.group("q"))))
+    return located
+
+
 def citations(text: str) -> list[tuple[str, str, str | None]]:
     """Every ``(diagnostics-file, date, qualifier)`` citation in ``text``, in document order.
 
@@ -185,11 +226,7 @@ def citations(text: str) -> list[tuple[str, str, str | None]]:
     references rather than mentions.
     """
     found: list[tuple[str, str, str | None]] = []
-    for match in _CITATION.finditer(text):
-        name = match.group("file1") or match.group("file2")
-        date = match.group("date1") or match.group("date2")
-        qualifier = match.group("q1") or match.group("q2")
-        item = (f"{name}.md", date, qualifier)
+    for _, item in _located_citations(text):
         if item not in found:
             found.append(item)
     return found
@@ -267,22 +304,28 @@ def check_dispositions(entry: AmendmentEntry) -> list[str]:
     field = measurements_field(entry)
     if field is None:
         return []
-    matches = list(_CITATION.finditer(field))
-    bounds = [match.start() for match in matches] + [len(field)]
+    matches = _located_citations(field)
+    bounds = [offset for offset, _ in matches] + [len(field)]
     failures: list[str] = []
-    seen: set[tuple[str, str]] = set()
-    for index, match in enumerate(matches):
-        # Same alternation the extractor uses: the citation may be written file-then-date
-        # or date-then-file, so each field has two capture groups and exactly one fires.
-        name = f"{match.group('file1') or match.group('file2')}.md"
-        date = match.group("date1") or match.group("date2")
-        if (name, date) in seen:
+    # Keyed on the FULL identity, qualifier included. A day can hold several distinct
+    # measurements — `phase6_diagnostics.md` has three dated 2026-08-25, and
+    # `check_measurement_refs` validates the qualifier precisely because of that — so keying
+    # on (file, date) alone collapsed "(second entry)" and "(third entry)" into one and let
+    # the second go unverdicted. Measured 2026-09-08.
+    seen: set[tuple[str, str, str | None]] = set()
+    for index, (_, (name, date, qualifier)) in enumerate(matches):
+        if (name, date, qualifier) in seen:
             continue
-        seen.add((name, date))
+        seen.add((name, date, qualifier))
         text = field[bounds[index] : bounds[index + 1]].lower()
         if not any(word in text for word in DISPOSITIONS):
+            # The qualifier is carried into the message because without it the failure does
+            # not identify its target: three measurements share 2026-08-25 in
+            # `phase6_diagnostics.md`, and "docs/phase6_diagnostics.md 2026-08-25 has no
+            # disposition" names all three.
+            named = f"docs/{name} {date}" + (f" ({qualifier})" if qualifier else "")
             failures.append(
-                f"names docs/{name} {date} with no disposition; say which of "
+                f"names {named} with no disposition; say which of "
                 f"{', '.join(sorted(DISPOSITIONS))} applies"
             )
     return failures

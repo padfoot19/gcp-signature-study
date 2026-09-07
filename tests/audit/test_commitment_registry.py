@@ -197,7 +197,12 @@ def test_a_document_without_a_commitments_key_fails_loudly(
     """
     registry = tmp_path / "reg.yaml"
     registry.write_text(yaml.safe_dump(document))
-    with pytest.raises(ValueError, match="expected a mapping with a 'commitments' key"):
+    # The TYPE is the whole assertion — a caller (`check_registry`, a CI gate) branches on it,
+    # and the mutant this case exists for turns the `mapping-without-key` document into a
+    # KeyError. The wording is not pinned: CLAUDE.md, "an exception's type is behaviour; its
+    # message text is not". It was pinned until 2026-09-08, and making the message *more*
+    # specific for the three non-mapping documents broke three passing cases.
+    with pytest.raises(ValueError):
         load_registry(registry)
 
 
@@ -384,8 +389,12 @@ def _scope_fixture(
     headings: list[str],
     cites: str = "docs/pre_registration.md §7.2",
     e1_surface: dict[str, object] | None = None,
+    raw_headings: list[str] | None = None,
 ) -> tuple[Path, Path]:
     """Write a registry + pre-registration pair for the section-scope gate.
+
+    ``raw_headings`` are written verbatim, for the unnumbered headings the classification
+    universe gained on 2026-09-08; ``headings`` keeps the numbered shorthand.
 
     ``e1_surface`` defaults to putting every unreconciled section in ``no_rules`` with
     ``remaining: 0``, which is a valid partition. That keeps the pre-existing scope tests
@@ -393,7 +402,8 @@ def _scope_fixture(
     below rather than riding along on someone else's.
     """
     prereg = tmp_path / "pre_registration.md"
-    prereg.write_text("\n\n".join(f"## {h}. Section {h}\n\nbody" for h in headings))
+    lines = [f"## {h}. Section {h}" for h in headings] + list(raw_headings or [])
+    prereg.write_text("\n\n".join(f"{line}\n\nbody" for line in lines))
     registry = tmp_path / "reg.yaml"
     registry.write_text(
         yaml.safe_dump(
@@ -769,3 +779,105 @@ def test_an_honest_absence_carrying_no_claims_still_passes(tmp_path: Path) -> No
         encoding="utf-8",
     )
     assert check_registry(registry).ok
+
+
+# --------------------------------------------------------------------------------------
+# The classification universe — found 2026-09-08 by the invariants lens (I5, I8)
+# --------------------------------------------------------------------------------------
+
+
+def test_an_unnumbered_section_added_to_the_protocol_must_be_classified(tmp_path: Path) -> None:
+    """The gate's stated guarantee is "every section", and it meant "every numbered section".
+
+    The universe came from a regex requiring a leading digit, so the single most
+    commitment-dense block of the protocol — `## Appendix A — Locked Hyperparameter Table`,
+    40+ pre-committed values — could be neither `reconciled` nor `unreconciled` nor counted in
+    `E1_SURFACE_CEILING`, while a `## 14.` failed loudly. A future `## Appendix B` escaped.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+        raw_headings=["## Appendix B — Locked Hyperparameter Table II"],
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("in no scope list" in f and "Appendix B" in f for f in failures), failures
+
+
+def test_an_unnumbered_section_is_classified_by_its_label_not_its_title(tmp_path: Path) -> None:
+    """So retitling a section does not silently unclassify it — or classify a phantom."""
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"], "appendices": ["Appendix B"]},
+        headings=["1", "7.2"],
+        raw_headings=["## Appendix B — a title nobody classified against"],
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_a_heading_inside_a_fenced_block_is_not_a_section(tmp_path: Path) -> None:
+    """§13 documents the amendment format by SHOWING it — a fenced `## YYYY-MM-DD — <title>`.
+
+    A template is not a section. Numbered-only matching never saw it; a heading universe does,
+    so the fence strip is load-bearing rather than defensive.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+    )
+    prereg.write_text(
+        prereg.read_text() + "\n\n## 13. Amendment Log\n\n```\n## YYYY-MM-DD — <short title>\n```\n"
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("13" in f for f in failures), "premise: the real §13 heading IS seen"
+    assert not any("YYYY" in f for f in failures), failures
+
+
+def test_the_live_protocol_has_its_unnumbered_sections_classified() -> None:
+    """Exercised against the real document, not a fixture in the shape the pattern expects.
+
+    `docs/testing_instructions.md` §2.8: a pattern that scans a real document must be run
+    against that document. The oracle is the file — grep it for `##` headings that carry no
+    number and check the universe reports exactly those.
+    """
+    from gcpsig.audit.commitments import PRE_REGISTRATION_PATH, prereg_section_labels
+
+    labels = prereg_section_labels()
+    unnumbered = {label for label in labels if not label[0].isdigit()}
+    assert unnumbered == {"Appendix A", "Lock-in clause"}, sorted(unnumbered)
+    text = (Path(__file__).resolve().parents[2] / PRE_REGISTRATION_PATH).read_text()
+    assert "## Appendix A — Locked Hyperparameter Table" in text  # the premise
+    assert check_section_scope() == []
+
+
+@pytest.mark.parametrize(
+    "document",
+    ["commitments:\n  - \n", "commitments:\n  - just a bare string\n"],
+    ids=["empty-list-item", "scalar-list-item"],
+)
+def test_a_malformed_entry_raises_value_error_not_a_type_error(
+    tmp_path: Path, document: str
+) -> None:
+    """The `Raises` section promises ValueError for every malformed document, and the
+    distinction is load-bearing: a structured failure is a failed gate, an unexpected one is a
+    broken gate. An empty list item reached `set(None)` and a scalar reached `"str".get`,
+    raising TypeError and AttributeError respectively.
+    """
+    registry = tmp_path / "reg.yaml"
+    registry.write_text(document)
+    with pytest.raises(ValueError):
+        load_registry(registry)
+
+
+def test_an_unparseable_registry_fails_the_scope_gate_rather_than_crashing_it(
+    tmp_path: Path,
+) -> None:
+    """`check_section_scope` read `document.get` off `None` on an empty file."""
+    registry = tmp_path / "reg.yaml"
+    registry.write_text("")
+    with pytest.raises(ValueError):
+        check_section_scope(registry)

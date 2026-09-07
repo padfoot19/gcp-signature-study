@@ -427,3 +427,101 @@ def test_the_pin_ceiling_is_a_ratchet_not_a_count_floor() -> None:
     entries_in_range = [e for e in load_entries() if e.heading[:10] >= RULE_ADOPTED]
     live = [e for e in entries_in_range if e.heading not in PINNED]
     assert len(live) == len(entries_in_range) - len(PINNED)
+
+
+# --------------------------------------------------------------------------------------
+# The citation extractor's reach — found 2026-09-08 by the invariants lens (I4, I6)
+#
+# `citations()` is the SOLE discovery mechanism for all four checks in this module, so a
+# citation shape it cannot parse is invisible to `check_disclosure`, `check_measurement_refs`,
+# `check_dispositions` AND `check_unclassified_citations` at once — including the last, whose
+# entire job is finding citations a field omits. And one parseable sibling immunises the whole
+# field, because `check_disclosure` returns on the first non-empty `citations()`. That makes
+# the extractor's reach a correctness property of the gate, not a parsing detail.
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("shape", "text"),
+    [
+        # Each of these silently parsed to ZERO citations until 2026-09-08, because the gap
+        # class excluded every `.` as a stand-in for a sentence rule. A section reference, a
+        # version string or a decimal p-value between the file and its date was enough.
+        (
+            "a section reference between file and date",
+            "`docs/phase6_diagnostics.md` §5.2 2026-08-25 — re-run.",
+        ),
+        (
+            "a version string between file and date",
+            "`docs/phase6_diagnostics.md` v1.2 2026-08-25 — re-run.",
+        ),
+        (
+            "a decimal p-value between file and date",
+            "`docs/phase6_diagnostics.md`, the p = 0.05 arm, 2026-08-25 — re-run.",
+        ),
+        # This one was defeated by the 30-character window on the date-first branch.
+        (
+            "a long date-first lead-in",
+            "the 2026-08-25 window-heterogeneity entry of `docs/phase6_diagnostics.md`",
+        ),
+    ],
+)
+def test_a_citation_is_found_whatever_prose_separates_the_file_from_its_date(
+    shape: str, text: str
+) -> None:
+    """The oracle is the field's meaning, not its punctuation: each names one measurement."""
+    assert citations(text) == [("phase6_diagnostics.md", "2026-08-25", None)], shape
+
+
+def test_a_provenance_annotation_does_not_steal_the_file_from_its_own_date() -> None:
+    """The regression that the 2026-09-08 widening exposed on the live log, before the rewrite.
+
+    Five live entries open their field with `*(added 2026-08-27, working the backlog.)*` and
+    then cite a file with its own, different date. Under the old `file … date | date … file`
+    alternation, widening the window let the date-first branch match FIRST — leftmost wins in
+    `re` — consuming the file token and reporting the annotation's date instead of the
+    citation's. The extractor is file-anchored now, so the annotation is not a citation at all.
+    """
+    field = "*(added 2026-08-27, working the backlog.)* `docs/phase3_diagnostics.md` 2026-05-13 — unaffected."
+    assert citations(field) == [("phase3_diagnostics.md", "2026-05-13", None)]
+
+
+def test_two_files_sharing_one_date_are_both_cited() -> None:
+    """The forward search is deliberately not stopped by an intervening file token."""
+    assert citations(
+        "`docs/a_diagnostics.md` and `docs/b_diagnostics.md` 2026-08-25 — re-run."
+    ) == [
+        ("a_diagnostics.md", "2026-08-25", None),
+        ("b_diagnostics.md", "2026-08-25", None),
+    ]
+
+
+def test_two_entries_of_one_day_each_need_their_own_verdict() -> None:
+    """A measurement's identity is `(file, date, qualifier)`, and the dedup key must match it.
+
+    `phase6_diagnostics.md` holds three measurements dated 2026-08-25 — which is why
+    `check_measurement_refs` validates the qualifier at all. `check_dispositions` keyed its
+    `seen` set on `(file, date)` until 2026-09-08, so naming the second entry with a verdict
+    and the third with none discharged both: the module's own headline failure, "it looks like
+    disclosure and discharges nothing", reached through the checker meant to prevent it.
+    """
+    both_real = _field(
+        "`docs/phase6_diagnostics.md` 2026-08-25 (second entry) — re-run. "
+        "`docs/phase6_diagnostics.md` 2026-08-25 (third entry)."
+    )
+    assert check_measurement_refs(both_real) == []  # the premise: both resolve, both are real
+    failures = check_dispositions(both_real)
+    assert len(failures) == 1 and "third entry" in failures[0], failures
+
+
+def test_the_near_miss_two_entries_of_one_day_both_with_verdicts_passes() -> None:
+    """The other half of the power test: a stricter key must not start reporting real fields."""
+    assert (
+        check_dispositions(
+            _field(
+                "`docs/phase6_diagnostics.md` 2026-08-25 (second entry) — re-run. "
+                "`docs/phase6_diagnostics.md` 2026-08-25 (third entry) — unmeasured."
+            )
+        )
+        == []
+    )

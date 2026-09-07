@@ -67,10 +67,17 @@ survivors" is a statement about E4 and about nothing else, and it is achievable.
 
 ## The E1 denominator is already written down
 
-`docs/commitment_registry.yaml`'s `coverage.section_scope` classifies every numbered
-pre-registration section. As of 2026-08-27: **13 reconciled, 51 not** — but 21 of those 51 are
-container headings, narrative prose and process sections that carry no rules *by their own
-labels*. So E1 and E2 can only hide in **~30 commitment-bearing sections**.
+`docs/commitment_registry.yaml`'s `coverage.section_scope` classifies every
+pre-registration section. As of 2026-09-08: **23 reconciled, 43 not** — but 8 of those 43 are
+container headings and narrative prose that carry no rules. So E1 and E2 can only hide in
+**35 commitment-bearing sections**.
+
+*(This read "13 reconciled, 51 not … ~30" until 2026-09-08, and both halves moved. §6.9's ten
+sections were reconciled on 2026-09-01, and the 21-carry-no-rules figure is **retracted** — it
+was computed by reading the group labels rather than the sections, and an audit of all 21 found
+13 misclassified. The universe also grew 64 → 66 the same day, which is not protocol growth:
+it classified **numbered** headings only, so `## Appendix A — Locked Hyperparameter Table` —
+40+ pre-committed values — was outside the denominator entirely.)*
 
 That is the bottom of the pit. Reconciling a section either finds an E1/E2 or proves none is
 there; either way the bound shrinks, and `check_section_scope` stops it silently regrowing.

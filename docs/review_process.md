@@ -304,14 +304,14 @@ genuine surprise and worth stopping for.
 
 ### The burn-down is what makes this terminate
 
-`e1_surface.carries_commitments` is the ~30 commitment-bearing sections still unreconciled —
+`e1_surface.carries_commitments` is the 35 commitment-bearing sections still unreconciled —
 the whole remaining E1/E2 surface. `E1_SURFACE_CEILING` in `gcpsig.audit.commitments` pins the
 count so it can only decrease, and `check_section_scope` asserts the partition is exact so a
 section cannot leave by being unclassified rather than by being worked.
 
 Reconciling a section either finds an E1/E2 or proves none is there. Both shrink the bound.
 That is the difference between review that ends and review that does not, and it is why the
-containers and narrative prose are separated out: **8 of the 41** unreconciled sections carry
+containers and narrative prose are separated out: **8 of the 43** unreconciled sections carry
 no rule, so counting them was making the job look larger than it is.
 
 *(This read "21 of the 51" until 2026-09-08, and the 21 is worse than merely stale.
@@ -452,7 +452,11 @@ least reading, and a scan that runs before the fixes exist cannot see them.
   also means its three pin-guard tests are now vacuous by construction, and only
   `test_the_rule_is_actually_checking_entries` carries weight there.
 - **Sections nobody has reconciled** — `commitment_registry.yaml`'s
-  `coverage.section_scope.unreconciled` lists **41** of 64 pre-registration sections — 33 of
+  `coverage.section_scope.unreconciled` lists **43** of 66 pre-registration sections — 35 of
   which carry commitments and 8 of which do not. The gate catches the *second* occurrence of a
   missing commitment there, never the first. *(Read "51 of 64" until 2026-09-08: the
-  pre-2026-09-01 state, before §6.9's ten sections were reconciled.)*
+  pre-2026-09-01 state, before §6.9's ten sections were reconciled. The move from 64 to 66 that
+  same day is not protocol growth — the classification universe was **numbered** headings, so
+  `## Appendix A — Locked Hyperparameter Table` and `## Lock-in clause` sat outside the
+  denominator entirely, neither classifiable nor countable, while a future `## 14.` would have
+  failed loudly. Both carry rules; both are now in the burn-down.)*

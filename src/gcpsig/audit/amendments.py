@@ -82,6 +82,21 @@ _FIELD_MARKER = re.compile(
     re.IGNORECASE,
 )
 
+#: The markers that begin a *different* field, and so terminate this one.
+#:
+#: Deliberately NOT "any bold marker". Entries put continuation markers inside the
+#: sections-affected paragraph — `**Cascade — \`proposal_v2.tex\` §5.1:**` is the house style
+#: for the proposal disclosure itself — so a general marker terminator cuts the disclosure it
+#: exists to find. Measured: it removed the cascade statement from the 2026-08-24 (second
+#: entry) log entry and reported that entry as undisclosed.
+#:
+#: Only `**Measurements affected:**` is listed, because that is the field whose accepted
+#: phrasing ("No measurement cascade") is what one field swallowing the next turns into a
+#: false document-cascade disclaimer.
+_NEXT_FIELD_MARKER = re.compile(
+    r"\*\*Measurements?\s+affected\*\*:?|\*\*Measurements?\s+affected:\*\*"
+)
+
 #: "No Study-2 cascade", "no cascade", "no proposal cascade", "No cascade to either proposal".
 _NO_CASCADE = re.compile(r"\bno\b(?:\W+\w+){0,4}?\W+cascade", re.IGNORECASE)
 
@@ -146,15 +161,31 @@ class AmendmentEntry:
     def sections_field(self) -> str | None:
         """The sections-affected field's text, or ``None`` if the entry has no such field.
 
-        The field runs from its bold marker to the end of that paragraph. Entries embed it
-        mid-paragraph as often as they start one with it, so the terminator is a blank line.
+        The field runs from its bold marker to the end of that paragraph **or to the start of
+        the measurements-affected field, whichever comes first.** Entries embed it mid-paragraph as often as
+        they start one with it, so a blank line alone is not enough of a terminator.
+
+        The second clause is load-bearing. Markdown renders two consecutive ``**Field:**``
+        lines as one paragraph, so a blank-line terminator swallows the following field — and
+        the following field is usually ``**Measurements affected:**``, whose accepted phrasing
+        includes "No measurement cascade". :func:`check_disclosure` then reads the measurement
+        gate's blessed phrase as a *document*-cascade disclaimer, which is exactly the mutual
+        disarming narrowing that search to this field was meant to stop on 2026-09-08. The
+        narrowing held only for the whitespace convention the live log happens to use; one
+        missing blank line put it back. Found by the invariant lens the same day.
         """
         match = _FIELD_MARKER.search(self.body)
         if match is None:
             return None
         rest = self.body[match.end() :]
-        end = rest.find("\n\n")
-        return rest if end == -1 else rest[:end]
+        stops: list[int] = []
+        para = rest.find("\n\n")
+        if para != -1:
+            stops.append(para)
+        next_field = _NEXT_FIELD_MARKER.search(rest)
+        if next_field is not None:
+            stops.append(next_field.start())
+        return rest if not stops else rest[: min(stops)]
 
 
 def load_entries(path: Path | None = None) -> list[AmendmentEntry]:
@@ -313,9 +344,18 @@ def normalise(text: str) -> str:
 #: sub-path-origin amendment). The class admits no letters and no `.`, and is bounded to 12
 #: characters, so a section reference cannot reach a quote that is not directly attributed
 #: to it — separated only by punctuation, markup or a line break.
+#:
+#: The quote itself had an upper bound of 200 characters until 2026-09-08, and it was silent:
+#: a 201-character quotation misattributed to the wrong section produced **zero** failures
+#: while the same quotation truncated to 200 produced one. The lower bound has a stated
+#: rationale (:data:`MIN_QUOTE_CHARS` — shorter than that is too generic to localise); the
+#: upper bound had none, and a longer quotation is *more* localisable, not less. It is now
+#: bounded by the paragraph instead — a blank line ends the quotation's scope, the same rule
+#: :data:`gcpsig.audit.measurement_cascade._BOUNDARY` uses — so an unterminated opening quote
+#: cannot swallow the rest of the entry. No live entry in `amendments.md` was over the old cap.
 _QUOTED_CLAIM = re.compile(
     r"proposal_v2\.tex[^.\n]{0,40}?§\s?(?P<section>\d+(?:\.\d+)*)"
-    r"(?:'s)?[\s:;,*_`\u2014\u2013-]{0,12}[\"“](?P<quote>[^\"”]{12,200})[\"”]"
+    r"(?:'s)?[\s:;,*_`\u2014\u2013-]{0,12}[\"“](?P<quote>(?:[^\"”\n]|\n(?!\n)){12,})[\"”]"
 )
 
 #: Below this many characters a normalised quote is too generic to localise reliably.

@@ -8,6 +8,7 @@ cases matter most, because those are exactly where ``==`` would pass and bytes m
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 import numpy as np
@@ -146,7 +147,12 @@ def test_failure_names_every_changed_field_and_counts_the_rest() -> None:
         assert_same_digests(before, digest_fields(other, FIELDS), label="my struct")
     message = str(exc.value)
     assert "my struct" in message
-    assert "2 field(s) changed, 1 unchanged" in message
+    # The *counts* are contract — how many changed, and how many were positively verified
+    # unchanged (a run that verified nothing is its own failure; see below). The prose between
+    # the number and "unchanged" is not: CLAUDE.md, "an exception's type is behaviour; its
+    # message text is not".
+    assert re.search(r"\b2 field\(s\) changed\b", message)
+    assert re.search(r"\b1 [a-z ]*unchanged\b", message)
     assert "\n  a: " in message and "\n  n: " in message
     assert " -> " in message  # both digests shown, not just "differs"
 
@@ -196,3 +202,60 @@ def test_digest_sequence_does_not_collide_across_element_boundaries() -> None:
 
 def test_digest_sequence_length_is_part_of_the_digest() -> None:
     assert digest_sequence(["a"]) != digest_sequence(["a", "a"])
+
+
+# ------------------------------------------------- nothing verified (found 2026-09-08)
+#
+# The harness passed when EVERY field was absent, and counted absences toward the "unchanged"
+# number its own docstring calls "what makes a passing run meaningful rather than vacuous".
+# A typo in `FIELDS`, a renamed dataclass field, or the wrong object handed to the capture all
+# read as "verified byte-identical" — a total absence of data returning the healthiest possible
+# value. That matters because the four production call sites are the tests standing behind
+# `docs/optimization_ledger.md`'s "all 7 NoveltyInputs digests IDENTICAL on 5.9M real articles".
+
+
+def test_a_run_that_verified_nothing_is_not_a_pass() -> None:
+    """The degenerate that used to return the healthiest value."""
+
+    class _Empty:
+        pass
+
+    before = digest_fields(_Empty(), FIELDS)
+    assert set(before.values()) == {MISSING}  # the premise: nothing was digested
+    with pytest.raises(AssertionError):
+        assert_same_digests(before, digest_fields(_Empty(), FIELDS), label="nothing at all")
+
+
+def test_a_misspelled_field_name_does_not_certify_two_different_objects() -> None:
+    """The reachable form: `FIELDS` names a field the object does not have."""
+    a, b = _struct(), _struct()
+    b.a = b.a + 1  # genuinely different objects
+    assert not np.array_equal(a.a, b.a)  # the premise
+    with pytest.raises(AssertionError):
+        assert_same_digests(digest_fields(a, ("aa",)), digest_fields(b, ("aa",)))
+
+
+def test_an_empty_field_set_is_not_a_pass() -> None:
+    with pytest.raises(AssertionError):
+        assert_same_digests({}, {})
+
+
+def test_the_verified_count_excludes_absent_fields() -> None:
+    """The count is contract; an absence is not a verification.
+
+    Two of the three fields change and the third is absent on both sides, so the honest
+    report is "2 changed, 0 verified unchanged" — it used to read "1 unchanged".
+    """
+    a, b = _struct(), _struct()
+    b.a = b.a + 1
+    b.n = 8
+    fields = ("a", "n", "never_existed")
+    with pytest.raises(AssertionError) as exc:
+        assert_same_digests(digest_fields(a, fields), digest_fields(b, fields), label="s")
+    assert re.search(r"\b2 field\(s\) changed\b", str(exc.value))
+    assert re.search(r"\b0 [a-z ]*unchanged\b", str(exc.value))
+
+
+def test_a_real_verification_still_passes() -> None:
+    """The other half of the power test: the tightening must not break the live call sites."""
+    assert_same_digests(digest_fields(_struct(), FIELDS), digest_fields(_struct(), FIELDS))
