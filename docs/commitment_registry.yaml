@@ -1606,7 +1606,17 @@ commitments:
     - tests/alternatives/test_timing_archive.py
     - tests/audit/test_permutation_floor_wiring.py
     wired_into: []
-    note: 'AMENDED 2026-09-02: the missing-trial denominator is the window''s ROSTER
+    note: 'AMENDED 2026-09-07, the out-of-bound rare-event diagnostic. (1) Its Poisson CI
+      assumes independent counts; measured coverage of a true rate ratio of 1 was 95.0% under
+      independent flags and 25.0% under overdispersed ones, and out-of-bound is a ~6.4σ event
+      so essentially every flag is a hardware fault that persists across seconds. A
+      window-level bootstrap CI is now reported alongside it (95.3% under clustering) and the
+      GAP between the two is the dispersion diagnostic §6.9.4 already calls informative. (2)
+      The ratio was gated on a non-zero baseline rate, so 450 flags entirely in the event arm
+      and no flags anywhere both reported None — byte-identical, the strongest evidence the
+      metric can carry colliding with the expected state of a rare-event baseline.
+      Haldane-Anscombe (½ per cell) makes both estimable: 901 with a lower bound of 56, against
+      ≈1. AMENDED 2026-09-02: the missing-trial denominator is the window''s ROSTER
       (`Window.roster_egg_ids`, added the same day and already computed one expression earlier in
       `build_window` before being discarded), not its delivering-egg axis. Under the old reading an
       egg present all window but silent left the column axis, so numerator and denominator shrank
@@ -1655,7 +1665,16 @@ commitments:
     exercised_by:
     - tests/alternatives/test_day_of_week.py
     wired_into: []
-    note: 'AMENDED 2026-09-02: baselines are per-event §4.5-matched sets, not a flat pool. Pooling
+    note: 'AMENDED 2026-09-07: the per-stratum bootstrap resampled with replacement into
+      `linear_mmd_squared`, the UNBIASED estimator — ties restore exactly the bias it removes
+      (shift = tr(Σ̂_X)/n, confirmed to 4 s.f. at production dimension). On null data the
+      reported CI excluded zero FROM ABOVE in 27.7% / 16.0% / 7.0% of replicates at n = 4/8/20
+      against a nominal 2.5%, one-directionally toward asserting an effect. Each replicate is
+      now bias-corrected (10.0% / 2.0% / 2.0%) and no CI is reported below n = 8. Resampling
+      BOTH arms was measured and rejected — 20.7% / 12.7% / 7.0%, because ties inflate K_yy as
+      well as K_xx. The convention is protocol-wide, not §6.9.5-local: `proposal_v2.tex` splits
+      two §7.4 outcomes on whether an effect-size bootstrap CI contains zero, so the same bias
+      would move cases away from `clean_null`. AMENDED 2026-09-02: baselines are per-event §4.5-matched sets, not a flat pool. Pooling
       contrasted every stratum against the whole baseline set, making §6.9.5''s own premise (a) —
       "baselines are already day-of-week-matched" — false, the weekend stratum meeting a pool roughly
       five-sevenths weekday, and discarding §4.5''s per-event matching at the API boundary. Measured

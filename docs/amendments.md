@@ -3682,3 +3682,120 @@ are unbuilt and the three built ones have produced no verdict, the archive havin
 for the repository's life.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-07 — three reported §6.9 intervals do not cover at their nominal rate, and two of them fail one-directionally toward asserting an effect
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by `review-invariants`, the E3 lens built the same day, run against
+`f004937` as a **power test of the new review roster** rather than as a review round; it was
+given no closed-findings list and told to treat the surface as unreviewed. All three were
+re-verified by hand before adoption — one of them did *not* reproduce on the first attempt and
+the reason is recorded below, because the reason is the finding.
+
+**Sections affected:** `pre_registration.md` §6.9.5 (Analysis — a bootstrap convention, scoped
+to every effect-size bootstrap CI this protocol reports), §6.9.4 (Reporting — a second interval
+and a zero-cell correction).
+**Cascade — `proposal_v2.tex`: none required, and the check widened the amendment rather than
+closing it.** Its line 372 fixes a block length for the Phase-4 *enrichment* bootstrap, a
+different construction; lines 466–467 use "the effect-size 95% bootstrap CI" in a §7.4 decision
+rule but do not specify how it is computed, so nothing there contradicts the convention. That
+clause is why the convention is written protocol-wide rather than scoped to the battery alone —
+see Decision 1.
+**Cascade — `proposal_study2.tex`: none** — Study 2 runs no mundane-origin battery.
+
+**Measurements affected:**
+- `docs/alternatives_diagnostics.md` **2026-09-07** (the third §6.9 mutation campaign, 318
+  mutants / 92%) — **re-run.** Two of the three modules change here.
+- `docs/roster_power_test_2026-09-07.md` — **basis.** This entry adopts its findings; it is the
+  measurement, not a casualty of it.
+- No other dated entry is disturbed: §6.9 has produced no recorded result, six of the nine
+  battery tests are unbuilt, and the archive has been inaccessible for the repository's life.
+
+---
+
+### Decision 1 — the bootstrap resampled with replacement into an *unbiased* estimator
+
+`linear_mmd_squared` is the unbiased MMD²: it removes the `i = i′` diagonal but not
+**duplicated rows**. Resampling with replacement puts ties back, and the ties restore exactly
+the bias the estimator exists to remove. The shift is `tr(Σ̂_X)/n`, confirmed to four
+significant figures across five configurations and at production dimension (1364-dim φ-weighted
+signatures).
+
+Measured on null data where the true per-stratum MMD² is zero, the reported CI excluded zero
+**from above**:
+
+| n | before | after correction |
+|---|---|---|
+| 4 | 27.7% | 10.0% |
+| 8 | 16.0% | **2.0%** |
+| 20 | 7.0% | **2.0%** |
+
+against a nominal 2.5% — and every miss was one-directional, toward asserting an effect. Hence
+also the **n ≥ 8 floor**: at n = 4 a 10% residual remains and no interval there is honest, so
+the stratum reports its point estimate and a *CI withheld (underpowered)* note. The seven-way
+scheme §6.9.5 permits is exactly where strata that small arise.
+
+**The intuitive fix was measured and rejected.** Resampling *both* arms gives 20.7% / 12.7% /
+7.0% — barely better — because ties inflate the `K_yy` term as well as `K_xx` and both push
+MMD² up, so the errors compound rather than cancel. Recorded because it is the obvious thing to
+try and it does not work.
+
+**Scoped protocol-wide, not to §6.9.5.** `proposal_v2.tex` lines 466–467 split two §7.4
+outcomes on whether "the effect-size 95% bootstrap CI contains zero" — so an upward-biased
+interval moves cases from *Clean null* into *Inconclusive (power/estimation tension)*,
+systematically **away from declaring a null**, which is the direction that flatters the
+hypothesis. That interval is not implemented: `supervised/test_d.py`'s `_decision_zone` returns
+`clean_null` for every p ≥ 0.20 with no CI consulted, leaving the Inconclusive cell unreachable.
+Writing the convention now means it is built right rather than corrected later. **Building it is
+a `supervised/` matter and is deliberately out of scope here.**
+
+### Decision 2 — the out-of-bound Poisson interval assumes a dispersion its own clause contradicts
+
+`√(1/k_e + 1/k_b)` is the log rate-ratio standard error for **independent** Poisson counts.
+Out-of-bound means `|sum − 100| ≥ 45`, about 6.4σ for Binomial(200, ½), so essentially every
+flag is a hardware fault — and faults persist across consecutive seconds. §6.9.4 anticipates
+this in the same sentence that mandates the interval: "its clustering, if any, is itself
+informative."
+
+Measured with both arms drawn from one process, so the true ratio is 1:
+
+| flag process | var/mean | Poisson CI | window bootstrap |
+|---|---|---|---|
+| independent cells | 1.02 | 95.0% | 92.3% |
+| overdispersed (bursts) | 50.5 | **25.0%** | **95.3%** |
+
+**Both intervals are now reported.** The Poisson one because this clause names it; a
+window-level bootstrap alongside it because that is valid under clustering — and **the gap
+between them measures the dispersion** the clause already calls informative. Amending the method
+outright was rejected: we cannot measure the real archive's dispersion to justify replacing a
+named method while the archive is inaccessible.
+
+*(Verification note, recorded because it nearly went the other way. My first reproduction did
+**not** confirm this — 97.2%, no defect. I had clustered flags **within** each window while
+leaving the per-window count Poisson, which preserves the aggregate distribution the interval
+actually consumes. The defect needs overdispersion **across** windows. A finding whose
+reproduction depends on which of two plausible dispersion models you build is one that should be
+recorded with the model, not just the number.)*
+
+### Decision 3 — the rate ratio collided on its two most different inputs
+
+`rate_ratio` was gated on a non-zero baseline rate, so **450 out-of-bound flags entirely in the
+event arm** and **no flags anywhere** both reported `rate_ratio=None, ci=(None, None)` —
+byte-identical. The first is the strongest archive-corruption evidence this metric can carry;
+`k_b = 0` is the *expected* state of a rare-event baseline. A degenerate input returning the
+healthiest-looking output, in the statistic §6.9.4 names as its diagnostic.
+
+The **Haldane–Anscombe correction** (½ added to each cell) makes both estimable and
+distinguishable: all-event now reports a ratio of 901 with a lower bound of 56, and no-flags
+reports ≈1. The cost is a small shrinkage toward 1 at large counts, which is the standard trade
+for a defined estimator at a zero cell.
+
+**What none of this changes.** No decision threshold, no α, no B, no φ-scaling constant, no
+signature depth, no outcome rule. Three reported intervals are brought to their nominal
+coverage, one reported quantity becomes estimable where it was undefined, and one convention is
+written down before the code that will need it is built. No §6.9 result exists to be
+re-reported.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

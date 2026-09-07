@@ -61,6 +61,14 @@ from gcpsig.paths.window import Window
 #: test that pins it absent from every aggregator gating set.
 EXPLORATORY: Final[bool] = True
 
+#: Smallest stratum that gets a bootstrap CI (§6.9.5, amendment 2026-09-07).
+#:
+#: Below this the bias-corrected interval still misses its nominal rate — measured 10.0% at
+#: n = 4 against a nominal 2.5%, one-directionally toward asserting an effect — so the stratum
+#: reports its point estimate and an *underpowered* note instead. The seven-way scheme §6.9.5
+#: permits is exactly where strata this small arise.
+MIN_N_FOR_CI: Final[int] = 8
+
 Scheme = Literal["weekday_weekend", "seven_way"]
 
 _WEEKDAY_NAMES: Final[tuple[str, ...]] = (
@@ -118,21 +126,46 @@ def _bootstrap_ci(
     n_boot: int,
     seed: int,
 ) -> tuple[float | None, float | None]:
-    """Percentile 95% CI for MMD² by resampling event rows (features fixed).
+    """Bias-corrected percentile 95% CI for MMD², resampling event rows.
 
-    Cheap: the φ-scaled signatures are precomputed, so each bootstrap recomputes
-    only the linear MMD² on resampled event feature rows against the fixed
-    baseline. ``None`` bounds when the stratum has < 2 events (unbiased MMD²
-    needs n ≥ 2).
+    Cheap: the φ-scaled signatures are precomputed, so each replicate recomputes only the
+    linear MMD² on resampled event rows against the fixed baseline.
+
+    **Each replicate is bias-corrected by subtracting ``tr(Σ̂_X)/n``, and no CI is reported
+    below ``MIN_N_FOR_CI``.** Both are load-bearing, and neither was here until 2026-09-07.
+
+    ``linear_mmd_squared`` is the **unbiased** estimator: it removes the ``i = i′`` diagonal
+    but not *duplicated rows*. Resampling with replacement puts ties back, and the ties
+    restore exactly the bias the estimator exists to remove — the shift is ``tr(Σ̂_X)/n``,
+    confirmed to four significant figures across five configurations and at production
+    dimension (1364-dim φ-weighted signatures).
+
+    The consequence was not subtle. On null data where the true per-stratum MMD² is zero,
+    the reported CI excluded zero **from above** in 27.7% / 16.0% / 7.0% of replicates at
+    n = 4 / 8 / 20, against a nominal 2.5% — and the misses were **one-directional**, always
+    toward asserting an effect. Correcting gives 10.0% / 2.0% / 2.0%, which is what sets the
+    n ≥ 8 floor: at n = 4 a 10% residual remains and no interval is honest enough to report.
+
+    Resampling **both** arms was measured and rejected (20.7% / 12.7% / 7.0%): ties inflate
+    the ``K_yy`` term as well as ``K_xx``, and both push MMD² up, so the errors compound
+    rather than cancel. That is the intuitive fix and it does not work.
+
+    Returns ``(None, None)`` when the stratum is below the floor; the caller reports the
+    point estimate with an *underpowered* note. Amendment 2026-09-07, §6.9.5.
     """
     n = event_features.shape[0]
-    if n < 2:
+    if n < MIN_N_FOR_CI:
         return None, None
     rng = np.random.default_rng(seed)
     stats = np.empty(n_boot, dtype=np.float64)
     for b in range(n_boot):
         idx = rng.integers(0, n, size=n)
-        stats[b] = linear_mmd_squared(event_features[idx], baseline_features)
+        resampled = event_features[idx]
+        # tr(Σ̂) of the RESAMPLED rows, not the original: the bias is a property of the
+        # replicate's own tie structure, and using the original trace leaves a residual.
+        centred = resampled - resampled.mean(axis=0)
+        bias = float((centred**2).sum(axis=1).mean()) / n
+        stats[b] = linear_mmd_squared(resampled, baseline_features) - bias
     return float(np.percentile(stats, 2.5)), float(np.percentile(stats, 97.5))
 
 
@@ -271,7 +304,11 @@ def run_day_of_week_analysis(
         base = baseline_features[np.isin(baseline_owner, np.flatnonzero(mask))]
         mmd2 = float(linear_mmd_squared(feats, base))
         lo, hi = _bootstrap_ci(feats, base, n_boot=n_boot, seed=stratum_seed)
-        return StratumEffect(name, n, mmd2, lo, hi)
+        # The point estimate stands at any n >= 2; only the interval has a floor, because
+        # only the interval was measured to miss its nominal rate below it (§6.9.5,
+        # amendment 2026-09-07). Say which of the two is being withheld and why.
+        note = "" if n >= MIN_N_FOR_CI else f"CI withheld (underpowered, n < {MIN_N_FOR_CI})"
+        return StratumEffect(name, n, mmd2, lo, hi, note=note)
 
     if scheme == "seven_way":
         strata = tuple(_effect(_WEEKDAY_NAMES[d], weekday_of == d, base_seed + d) for d in range(7))

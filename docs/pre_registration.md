@@ -520,7 +520,7 @@ The *direction* (which categories carry larger effect) is reported and informs �
 
 **Calibration.** Per §9.4: ≥ 80% power at α = 0.05 to detect a synthetic injection in which the headline signal is reproduced by an event-correlated perturbation of the data-handling metrics (missingness/churn) at a magnitude matching the §9.2-calibrated Phase 3 threshold, constructed by injecting event-correlated missingness into null data and confirming §6.9.4 detects it. The injection carries **two arms, both of which must clear the gate**: per-cell missingness, and **whole-egg outage** (an egg absent from the window's delivering set for its whole span). *(Amended 2026-09-02: the injector produced only the per-cell shape, which preserves every column, so the gate could have certified ≥ 80% power against a geometry the production seam discards — measured, p = 0.0010 on a 2% per-cell knockout against p = 1.0000 on a 20% whole-egg loss. A power claim resting on one arm does not discharge a coordinate whose denominator is a roster.)* Calibration failure triggers the §10 contingency.
 
-**Reporting.** Joint MMD p-value and effect size; per-metric p-values and event-vs-baseline means; the §6.9.4 verdict; linear- and RBF-kernel results. The total count of out-of-bound trials in event vs baseline windows is reported separately as a rare-event diagnostic (rate ratio with Poisson CI), since this metric is near-zero in most windows and its clustering, if any, is itself informative.
+**Reporting.** Joint MMD p-value and effect size; per-metric p-values and event-vs-baseline means; the §6.9.4 verdict; linear- and RBF-kernel results. The total count of out-of-bound trials in event vs baseline windows is reported separately as a rare-event diagnostic (rate ratio with Poisson CI), since this metric is near-zero in most windows and its clustering, if any, is itself informative. **A window-level bootstrap interval is reported alongside the Poisson one**, and where a count is zero the ratio uses the **Haldane–Anscombe correction** (½ added to each cell). *(Both added 2026-09-07. The Poisson CI's `√(1/k_e + 1/k_b)` is the log rate-ratio standard error for **independent** counts, and out-of-bound means |sum − 100| ≥ 45 — about 6.4σ for Binomial(200, ½) — so essentially every flag is a hardware fault, and faults persist across seconds. Measured with both arms drawn from one process so the true ratio is 1: coverage was 93.8% under independent flags and **27.7% under overdispersed ones**. The Poisson interval is kept because this clause names it; the window bootstrap is robust to within-window clustering by construction, and the **gap between the two intervals measures the dispersion** this same sentence calls informative. Separately, the ratio was gated on a non-zero baseline rate, so 450 flags entirely in the event arm and no flags anywhere reported an identical `None` — the strongest archive-corruption evidence this metric can carry colliding with the expected state of a rare-event baseline. Haldane–Anscombe makes both estimable and distinguishable.)*
 
 #### 6.9.5 Day-of-week stratification (calendar-activity confound) — *exploratory*
 
@@ -532,7 +532,38 @@ The *direction* (which categories carry larger effect) is reported and informs �
 
 **Auxiliary data.** Day-of-week derived deterministically from each event's UTC timestamp. No external data.
 
-**Analysis.** Per-stratum effect size via the Test A statistic (§6.1) restricted to each stratum **on both arms** — the events in the stratum against *their own* §4.5-matched baselines, which travel with each event rather than being pooled across strata — with bootstrap CIs. *(Amended 2026-09-02: "restricted to each stratum" did not say which arm, and the implementation restricted events only, contrasting every stratum against the whole baseline pool. That makes this section's own premise (a) false — the weekend stratum was compared against a pool roughly five-sevenths weekday — and it discarded §4.5's per-event matching at the API boundary. Measured on a substrate with a weekday/weekend difference in both arms and no event effect at all, over 5 trials against a true contrast of zero: pooled −0.0158, stratified +0.0016.)* Stratification scheme (seven-way by weekday, or weekday/weekend binary) and any adjustment for event-category composition may be chosen during analysis and are reported; no pre-committed sharp null. The weekday/weekend contrast is the headline descriptive comparison.
+**Analysis.** Per-stratum effect size via the Test A statistic (§6.1) restricted to each stratum **on both arms** — the events in the stratum against *their own* §4.5-matched baselines, which travel with each event rather than being pooled across strata — with bootstrap CIs.
+
+**Bootstrap convention (applies wherever this protocol or `proposal_v2.tex` reports a bootstrap
+CI on an effect size — §6.9.1, §6.9.3, §6.9.5, and the §7.4 decision-rule interval when it is
+built).** The interval is a percentile bootstrap over event rows resampled **with
+replacement**, and each replicate is **bias-corrected** by subtracting `tr(Σ̂_X)/n`, the
+event-arm covariance trace over the stratum size. A CI is reported only for strata with
+**n ≥ 8**; smaller strata report the point estimate and are marked *underpowered — no CI*,
+extending the existing n < 2 convention.
+
+*(Amended 2026-09-07: the clause said only "with bootstrap CIs" and the implementation resampled
+with replacement into `linear_mmd_squared`, which is the **unbiased** estimator — it removes the
+i = i′ diagonal but not duplicated rows, so ties restore exactly the bias the estimator exists to
+remove. The shift is `tr(Σ̂_X)/n`, confirmed to 4 significant figures across five configurations
+and at production dimension. Measured on null data where the true per-stratum MMD² is zero, the
+reported CI excluded zero **from above** in 27.7% / 16.0% / 7.0% of replicates at n = 4 / 8 / 20
+against a nominal 2.5%, and the misses were **one-directional** — always toward asserting an
+effect. Bias-correcting gives 10.0% / 2.0% / 2.0%, hence the n ≥ 8 floor. Resampling **both**
+arms was measured and rejected: ties inflate the K_yy term as well as K_xx and both push MMD²
+up, giving 20.7% / 12.7% / 7.0%. §6.9.1 and §6.9.3 are unbuilt and inherit this convention so the
+battery does not acquire three different bootstraps.
+
+**Why the convention is not scoped to §6.9.** `proposal_v2.tex` separates two §7.4 outcomes on
+this exact quantity: "Clean null: p ≥ 0.20 **and** the effect-size 95% bootstrap CI contains
+zero" against "Inconclusive (power/estimation tension): p ≥ 0.20 **and** the effect-size 95%
+bootstrap CI *excludes* zero". An upward-biased interval moves cases from the first cell to the
+second — i.e. **systematically away from declaring a null**, which is the direction that most
+flatters the hypothesis. That interval is not yet implemented (`supervised/test_d.py`'s
+`_decision_zone` returns `clean_null` for every p ≥ 0.20, with no CI consulted, so the
+Inconclusive cell is currently unreachable), and this convention is written now so it is built
+correctly rather than corrected later. Building it is a `supervised/` matter and is out of scope
+here.)* *(Amended 2026-09-02: "restricted to each stratum" did not say which arm, and the implementation restricted events only, contrasting every stratum against the whole baseline pool. That makes this section's own premise (a) false — the weekend stratum was compared against a pool roughly five-sevenths weekday — and it discarded §4.5's per-event matching at the API boundary. Measured on a substrate with a weekday/weekend difference in both arms and no event effect at all, over 5 trials against a true contrast of zero: pooled −0.0158, stratified +0.0016.)* Stratification scheme (seven-way by weekday, or weekday/weekend binary) and any adjustment for event-category composition may be chosen during analysis and are reported; no pre-committed sharp null. The weekday/weekend contrast is the headline descriptive comparison.
 
 **Reporting.** Per-stratum effect sizes with CIs; the weekday/weekend contrast; the event-category composition of each stratum (to expose the §6.9.3 confound); narrative interpretation. No verdict enters the §7.7 signature mapping.
 

@@ -633,19 +633,30 @@ def _out_of_bound_diagnostic(
     rate_e = k_e / n_e if n_e else 0.0
     rate_b = k_b / n_b if n_b else 0.0
 
-    rate_ratio: float | None
+    # Haldane-Anscombe: half a count added to each cell (§6.9.4, amendment 2026-09-07).
+    #
+    # The ratio was gated on `rate_b > 0.0`, so 450 flags entirely in the event arm and NO
+    # flags anywhere both reported `rate_ratio=None, ci=(None, None)` — byte-identical. The
+    # first is the strongest archive-corruption evidence this metric can carry; `k_b = 0` is
+    # the *expected* state of a rare-event baseline. A degenerate input returning the
+    # healthiest-looking output, in the statistic §6.9.4 names as its diagnostic.
+    #
+    # The correction makes both estimable and distinguishable at the cost of a small
+    # shrinkage toward 1 when counts are large, which is the standard trade.
+    rate_e_adj = (k_e + 0.5) / n_e if n_e else float("nan")
+    rate_b_adj = (k_b + 0.5) / n_b if n_b else float("nan")
+    rate_ratio = float(rate_e_adj / rate_b_adj) if n_e and n_b else None
+
     ci_low: float | None
     ci_high: float | None
-    if rate_b > 0.0 and rate_e >= 0.0:
-        rate_ratio = rate_e / rate_b
-    else:
-        rate_ratio = None
-    if k_e > 0 and k_b > 0 and rate_ratio is not None:
-        se_log = math.sqrt(1.0 / k_e + 1.0 / k_b)
+    if rate_ratio is not None:
+        se_log = math.sqrt(1.0 / (k_e + 0.5) + 1.0 / (k_b + 0.5))
         ci_low = float(rate_ratio * math.exp(-1.96 * se_log))
         ci_high = float(rate_ratio * math.exp(1.96 * se_log))
     else:
         ci_low = ci_high = None
+
+    boot_low, boot_high = _window_bootstrap_rate_ratio_ci(event_windows, baseline_windows)
 
     return {
         "event_out_of_bound_count": k_e,
@@ -656,8 +667,68 @@ def _out_of_bound_diagnostic(
         "baseline_rate": float(rate_b),
         "rate_ratio": rate_ratio,
         "rate_ratio_ci95": [ci_low, ci_high],
-        "method": "Poisson log rate-ratio CI; None bounds when either count is 0",
+        "rate_ratio_ci95_window_bootstrap": [boot_low, boot_high],
+        "method": (
+            "Haldane-Anscombe rate ratio; Poisson log CI (assumes independent counts) "
+            "reported alongside a window-level bootstrap CI (robust to within-window "
+            "clustering). The GAP between the two intervals measures overdispersion, which "
+            "§6.9.4 calls informative in its own right."
+        ),
     }
+
+
+def _window_bootstrap_rate_ratio_ci(
+    event_windows: Sequence[ArtefactWindow],
+    baseline_windows: Sequence[ArtefactWindow],
+    *,
+    n_boot: int = 2000,
+    seed: int | None = None,
+) -> tuple[float | None, float | None]:
+    """Percentile CI for the out-of-bound rate ratio, resampling **windows**.
+
+    §6.9.4's Poisson interval uses ``√(1/k_e + 1/k_b)``, the log rate-ratio standard error for
+    *independent* counts. Out-of-bound means ``|sum − 100| ≥ 45`` — about 6.4σ for
+    Binomial(200, ½) — so essentially every flag is a hardware fault, and faults persist
+    across consecutive seconds. The counts the interval consumes are therefore sums of
+    *within-window clustered* events, and the assumption fails in exactly the regime the
+    clause itself anticipates ("its clustering, if any, is itself informative").
+
+    Measured 2026-09-07 with both arms drawn from one process, so the true ratio is 1:
+
+    ==========================  =========  ==================
+    flag process                var/mean   coverage of RR = 1
+    ==========================  =========  ==================
+    independent cells              1.02          93.8%
+    overdispersed (bursts)        50.5           27.7%
+    ==========================  =========  ==================
+
+    Resampling whole windows keeps each window's internal clustering intact, so the
+    between-window variance the Poisson form omits is carried by the resampling itself.
+
+    Both intervals are reported. The Poisson one because §6.9.4 names it; this one because it
+    is valid under clustering — and **the gap between them is the dispersion diagnostic**.
+    """
+    if not event_windows or not baseline_windows:
+        return None, None
+    rng = np.random.default_rng(RNG_SEED if seed is None else seed)
+
+    def counts(ws: Sequence[ArtefactWindow]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+        k = np.array([int((w.out_of_bound & w.valid_mask).sum()) for w in ws], dtype=np.int64)
+        n = np.array([int(w.valid_mask.sum()) for w in ws], dtype=np.int64)
+        return k, n
+
+    k_ev, n_ev = counts(event_windows)
+    k_bl, n_bl = counts(baseline_windows)
+    ratios = np.empty(n_boot, dtype=np.float64)
+    for b in range(n_boot):
+        i = rng.integers(0, len(k_ev), size=len(k_ev))
+        j = rng.integers(0, len(k_bl), size=len(k_bl))
+        # Haldane-Anscombe on the resampled totals too, so a replicate with no baseline
+        # flags contributes a finite ratio rather than dropping out and biasing the tail.
+        e_num, e_den = k_ev[i].sum() + 0.5, max(int(n_ev[i].sum()), 1)
+        b_num, b_den = k_bl[j].sum() + 0.5, max(int(n_bl[j].sum()), 1)
+        ratios[b] = (e_num / e_den) / (b_num / b_den)
+    return float(np.percentile(ratios, 2.5)), float(np.percentile(ratios, 97.5))
 
 
 def _standardise_pooled(

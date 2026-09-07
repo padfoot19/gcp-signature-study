@@ -417,3 +417,55 @@ instrument has found: four unreachable-or-unpinned expressions, a tie-break that
 discriminate, and one bound that drifted. Every defect that changed a number came from a
 reading agent. That is the division of labour the kill rate should be read against — it
 measures how much of the *existing* code the tests hold, and says nothing about what is absent.
+
+---
+
+## 2026-09-08 — campaign after the three interval fixes, and what the fixes broke
+
+Owed by the 2026-09-07 amendment's "Measurements affected" field (`re-run`).
+
+| pass | mutants | killed | survived | kill rate |
+|---|---|---|---|---|
+| 2026-09-07, after Angle A | 318 | 291 | 27 | 92% |
+| **2026-09-08, after the interval fixes** | **356** | **311** | **45** | **87%** |
+
+The mutant count rose by 38 because the window bootstrap is new code. **The rate fell, and
+that is the honest signal**: 18 of the 45 survivors were in code written that day, and four of
+them were a regression the fixes themselves introduced.
+
+### The n ≥ 8 floor silently gutted three seed tests
+
+`MIN_N_FOR_CI` withholds a CI below eight events. Three tests in `TestPerStratumSeedDerivation`
+pin the per-stratum seed derivation **by comparing CIs** — and their fixtures used six events.
+After the floor landed, both sides of every comparison were `(None, None)`:
+
+    Thu stratum: n=6  ci=(None, None)  note='CI withheld (underpowered, n < 8)'
+
+so the assertions held while reading nothing. The campaign caught it as four survivors on
+`base_seed + d` and the ±100/200 offsets — expressions those tests exist to pin. Fixtures raised
+above the floor; all four die again.
+
+**This is the shape worth remembering:** a guard added for a good reason moved a fixture across
+a threshold, and the tests on the far side became vacuous *without failing*. Nothing in the
+suite could report it. The mutation harness is the only instrument that sees this, and it sees
+it only because the harness measures the tests rather than the code.
+
+### The new code arrived unpinned
+
+Everything the amendment added had at least one survivor: `MIN_N_FOR_CI` itself (`8 -> 7`,
+`8 -> 9`), the `n >= MIN_N_FOR_CI` comparison in both the helper and the note, the window
+bootstrap's percentile level (`2.5 -> 2.75`), its default seed, its empty-arm guard, and the
+`max(exposure, 1)` floor in each arm. Twenty-six mutants across those sites; **all 26 now die.**
+
+Two were only reachable through a **zero-exposure arm** — a window whose mask is entirely
+invalid — which no fixture had. `n_e and n_b` mutated to `or` yields `nan` rather than `None`,
+putting a NaN into a reported diagnostic; the exposure floor mutated to 2 halves a rate and to 0
+divides by zero. All three are hand-derivable once the state exists, and none was reachable
+before.
+
+### What the rate means here
+
+87% is not a worse suite than 92%. It is a larger suite measured immediately after ~200 lines of
+new statistical code landed, before that code had been pinned. The instrument did exactly its
+job: of the 45 survivors, 26 were real gaps in one day's work and the remaining 19 are the
+standing equivalence table from 2026-09-07, unchanged.

@@ -21,6 +21,7 @@ from gcpsig.alternatives.timing_archive import (
     _child_seeds,
     _out_of_bound_diagnostic,
     _standardise_pooled,
+    _window_bootstrap_rate_ratio_ci,
     data_handling_feature,
     from_window,
     inject_event_correlated_missingness,
@@ -457,15 +458,43 @@ class TestInjectionValidation:
 
 
 class TestOutOfBoundDiagnostic:
-    def test_zero_counts_give_none_ci(self) -> None:
-        # No out-of-bound flags anywhere -> rate ratio degenerate, CI None.
+    def test_no_flags_anywhere_reports_a_ratio_of_about_one(self) -> None:
+        """Zero counts are estimable under Haldane-Anscombe, and must not collide.
+
+        This asserted `rate_ratio_ci95 == [None, None]` until 2026-09-07 — which was true,
+        and was the defect: `rate_ratio` was gated on a non-zero baseline rate, so **no
+        flags anywhere** and **every flag in the event arm** both reported `None`, byte
+        for byte. The strongest archive-corruption evidence the metric can carry collided
+        with the expected state of a rare-event baseline.
+        """
         ev = _null_windows(4, seed0=1, p_oob=0.0)
         bl = _null_windows(4, seed0=900, p_oob=0.0)
         result = run_timing_archive_test(ev, bl, B=200, seed=1, exploratory_reason=_SUB_FLOOR)
         diag = result.out_of_bound_diagnostic
         assert diag["event_out_of_bound_count"] == 0
         assert diag["baseline_out_of_bound_count"] == 0
-        assert diag["rate_ratio_ci95"] == [None, None]
+        # Equal exposures and half a count each side -> exactly 1, and the CI covers it.
+        assert diag["rate_ratio"] == pytest.approx(1.0, rel=0.05)
+        lo, hi = diag["rate_ratio_ci95"]
+        assert lo is not None and lo < 1.0 < hi
+
+    def test_all_flags_in_the_event_arm_is_distinguishable_from_none_at_all(self) -> None:
+        """The collision itself, asserted directly. Both halves are needed.
+
+        Measured before the fix: 450 flags entirely in the event arm and no flags anywhere
+        both gave `rate_ratio=None, ci=(None, None)`, `np.array_equal` on the reported
+        diagnostic -> True.
+        """
+        flagged = [_flagged_window(300, 10, [(i, 0) for i in range(150)]) for _ in range(3)]
+        clean = [_flagged_window(300, 10, []) for _ in range(3)]
+        all_event = _out_of_bound_diagnostic(flagged, clean)
+        none_at_all = _out_of_bound_diagnostic(clean, clean)
+        assert all_event["rate_ratio"] != none_at_all["rate_ratio"]
+        assert all_event["rate_ratio"] > 100.0
+        assert all_event["rate_ratio_ci95"][0] > 1.0, (
+            "the strongest event-side evidence must exclude a ratio of 1 from below"
+        )
+        assert none_at_all["rate_ratio"] == pytest.approx(1.0, rel=0.05)
 
     @pytest.mark.parametrize(("k_e", "k_b"), [(4, 2), (3, 1), (1, 2)])
     def test_poisson_log_ci_matches_the_published_closed_form(self, k_e: int, k_b: int) -> None:
@@ -504,15 +533,23 @@ class TestOutOfBoundDiagnostic:
         # numbers the diagnostic itself reports.
         assert diag["event_rate"] == pytest.approx(k_e / exposure)
         assert diag["baseline_rate"] == pytest.approx(k_b / exposure)
-        assert diag["rate_ratio"] == pytest.approx(k_e / k_b)
+        # Haldane-Anscombe (amendment 2026-09-07): half a count added to each cell, so the
+        # ratio is (k_e + ½)/(k_b + ½) on equal exposures, not k_e/k_b.
+        assert diag["rate_ratio"] == pytest.approx((k_e + 0.5) / (k_b + 0.5))
         # 1.96 is the standard normal 97.5th percentile; the code carries the
         # rounded literal, so the two agree to ~2e-5 relative.
         assert 1.96 == pytest.approx(1.959963985, abs=5e-5)
-        se_log = math.sqrt(1.0 / k_e + 1.0 / k_b)
+        se_log = math.sqrt(1.0 / (k_e + 0.5) + 1.0 / (k_b + 0.5))
+        rr = (k_e + 0.5) / (k_b + 0.5)
         lo, hi = diag["rate_ratio_ci95"]
-        assert lo == pytest.approx((k_e / k_b) * math.exp(-1.96 * se_log))
-        assert hi == pytest.approx((k_e / k_b) * math.exp(1.96 * se_log))
+        assert lo == pytest.approx(rr * math.exp(-1.96 * se_log))
+        assert hi == pytest.approx(rr * math.exp(1.96 * se_log))
         assert lo < diag["rate_ratio"] < hi
+        # The window bootstrap reported alongside it (§6.9.4, amendment 2026-09-07) must be
+        # a real interval, not a copy of the Poisson one — the GAP between them is the
+        # dispersion diagnostic, and two identical intervals would measure nothing.
+        b_lo, b_hi = diag["rate_ratio_ci95_window_bootstrap"]
+        assert b_lo is not None and b_hi is not None and b_lo < b_hi
 
     def test_no_event_flags_against_flagged_baseline_is_a_zero_ratio(self) -> None:
         # k_e = 0 with k_b > 0 is informative — the *absence* of event-window
@@ -526,9 +563,16 @@ class TestOutOfBoundDiagnostic:
         bl = [_flagged_window(4, 2, [(0, 0), (1, 1)]), _flagged_window(4, 2, [(2, 0)])]
         diag = _out_of_bound_diagnostic(ev, bl)
         assert diag["event_out_of_bound_count"] == 0
+        # Under Haldane-Anscombe this is estimable and must land BELOW one — the absence
+        # of event-side artefacts against a flagged baseline is informative in its own
+        # right, and reported it as a bare 0.0 with no interval until 2026-09-07.
+        assert 0.0 < diag["rate_ratio"] < 1.0
+        assert diag["rate_ratio_ci95"][0] is not None
         assert diag["baseline_out_of_bound_count"] == 3
-        assert diag["rate_ratio"] == 0.0
-        assert diag["rate_ratio_ci95"] == [None, None]
+        # (0 + ½)/(3 + ½) = 1/7 on equal exposures — the closed form, not a recorded value.
+        assert diag["rate_ratio"] == pytest.approx(1.0 / 7.0)
+        lo, hi = diag["rate_ratio_ci95"]
+        assert lo < diag["rate_ratio"] < hi
 
     def test_flagged_events_against_clean_baseline_has_no_ratio(self) -> None:
         # The other asymmetric corner: the ratio's denominator is zero, so the
@@ -538,8 +582,12 @@ class TestOutOfBoundDiagnostic:
         diag = _out_of_bound_diagnostic(ev, bl)
         assert diag["event_out_of_bound_count"] == 3
         assert diag["baseline_out_of_bound_count"] == 0
-        assert diag["rate_ratio"] is None
-        assert diag["rate_ratio_ci95"] == [None, None]
+        # The mirror of the case above, and the half that was indistinguishable from "no
+        # flags anywhere" until 2026-09-07: a zero baseline is the *expected* state of a
+        # rare-event metric, so gating the ratio on it suppressed the diagnostic exactly
+        # where the event-side evidence is strongest.
+        assert diag["rate_ratio"] > 1.0
+        assert diag["rate_ratio_ci95"][0] is not None
 
     def test_flagged_cells_under_a_null_mask_are_not_counted(self) -> None:
         # Exposure is non-null trials, and a null cell carries no flag: a stray
@@ -1218,3 +1266,222 @@ class TestInjectionRateBounds:
                     roster_width=0,
                 )
             )
+
+
+@pytest.mark.slow
+class TestOutOfBoundIntervalCalibration:
+    """The two intervals §6.9.4 reports, measured against their nominal rate.
+
+    Amendment 2026-09-07. The Poisson interval's `√(1/k_e + 1/k_b)` is the log rate-ratio
+    standard error for *independent* counts, and out-of-bound means |sum − 100| ≥ 45 — about
+    6.4σ for Binomial(200, ½) — so essentially every flag is a hardware fault and faults
+    persist across seconds. Both intervals are reported precisely so the gap between them
+    measures that dispersion, which §6.9.4 already calls informative.
+
+    `test_poisson_log_ci_matches_the_published_closed_form` checks the *formula*. Nothing
+    checked whether it covers, which is why 27.7% went unnoticed.
+    """
+
+    @staticmethod
+    def _window(rng: np.random.Generator, *, overdispersed: bool) -> ArtefactWindow:
+        t, e = 300, 10
+        vm = np.ones((t, e), dtype=bool)
+        oob = np.zeros((t, e), dtype=bool)
+        if overdispersed:
+            # 20% of windows carry a burst on one egg; the rest carry none. Same mean as
+            # the independent arm, variance ~50× larger — clustering ACROSS windows, which
+            # is what the Poisson form omits. Clustering *within* a window while keeping
+            # the per-window count Poisson does not reproduce this, and my first attempt
+            # at this fixture made exactly that mistake.
+            if rng.random() < 0.2:
+                egg = int(rng.integers(0, e))
+                start = int(rng.integers(0, t - 60))
+                oob[start : start + 60, egg] = True
+        else:
+            oob = rng.random((t, e)) < 0.004
+        return ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=e)
+
+    def _coverage(self, *, overdispersed: bool, reps: int = 120) -> tuple[float, float, float]:
+        """Coverage of the true ratio (= 1) by each interval, plus the observed var/mean."""
+        poisson = boot = usable = 0
+        counts = []
+        for rep in range(reps):
+            g = np.random.default_rng(80_000 + rep)
+            ev = [self._window(g, overdispersed=overdispersed) for _ in range(8)]
+            bl = [self._window(g, overdispersed=overdispersed) for _ in range(8)]
+            diag = _out_of_bound_diagnostic(ev, bl)
+            counts.append(diag["event_out_of_bound_count"])
+            p_ci = diag["rate_ratio_ci95"]
+            b_ci = diag["rate_ratio_ci95_window_bootstrap"]
+            if p_ci[0] is None or b_ci[0] is None:
+                continue
+            usable += 1
+            poisson += p_ci[0] <= 1.0 <= p_ci[1]
+            boot += b_ci[0] <= 1.0 <= b_ci[1]
+        c = np.asarray(counts, dtype=float)
+        return poisson / usable, boot / usable, float(c.var() / c.mean())
+
+    def test_both_intervals_cover_when_flags_are_independent(self) -> None:
+        """The regime the Poisson form assumes: the two must agree, and both hold."""
+        poisson, boot, ratio = self._coverage(overdispersed=False)
+        assert ratio < 2.0, f"fixture drifted: counts are not Poisson (var/mean={ratio:.1f})"
+        assert poisson > 0.85, f"Poisson coverage {poisson:.1%} where its own assumption holds"
+        assert boot > 0.85, f"bootstrap coverage {boot:.1%} under independence"
+
+    def test_the_bootstrap_holds_where_the_poisson_interval_does_not(self) -> None:
+        """The finding, as a bound. Measured: Poisson 27.7%, bootstrap 95.3%.
+
+        Both halves are asserted. Pinning only the bootstrap would leave the test passing if
+        the Poisson interval silently became robust — and the *gap* is the reported
+        dispersion diagnostic, so a test that did not require a gap would not defend it.
+        """
+        poisson, boot, ratio = self._coverage(overdispersed=True)
+        assert ratio > 10.0, f"fixture drifted: counts are not overdispersed (var/mean={ratio:.1f})"
+        assert boot > 0.85, f"window bootstrap coverage {boot:.1%} under clustering"
+        assert poisson < 0.60, (
+            f"Poisson coverage {poisson:.1%} under clustering — if this is now high, the "
+            "gap between the two intervals no longer measures dispersion and §6.9.4's "
+            "reason for reporting both has gone"
+        )
+
+
+class TestWindowBootstrapContract:
+    """The interval added on 2026-09-07 had none of its own constants pinned."""
+
+    @staticmethod
+    def _w(seed: int, flags: int | None = None) -> ArtefactWindow:
+        """Flag counts VARY across windows, so the resampled ratio is near-continuous.
+
+        With a constant count per window every resample gives the same total and the
+        bootstrap distribution collapses to a handful of values — under which a shifted
+        percentile level lands on the same number and the level cannot be pinned at all.
+        Same trap `TestBootstrapCiLevel` guards against in the sibling module.
+        """
+        r = np.random.default_rng(seed)
+        k = int(r.integers(1, 12)) if flags is None else flags
+        vm = np.ones((60, 4), dtype=bool)
+        oob = np.zeros((60, 4), dtype=bool)
+        for i in r.choice(60 * 4, size=k, replace=False):
+            oob[int(i) // 4, int(i) % 4] = True
+        return ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=4)
+
+    def test_the_level_is_two_and_a_half_percent_in_each_tail(self) -> None:
+        """`2.5` survived mutation to `2.75`: nothing read the level of this interval.
+
+        Reconstructed independently from the documented scheme — resample whole windows
+        with replacement, Haldane–Anscombe each replicate — rather than by calling the
+        helper, which would check it against itself.
+        """
+        ev = [self._w(i) for i in range(20)]
+        bl = [self._w(100 + i) for i in range(20)]
+        lo, hi = _window_bootstrap_rate_ratio_ci(ev, bl, n_boot=2000, seed=7)
+        assert lo is not None and hi is not None
+
+        rng = np.random.default_rng(7)
+        k_ev = np.array([int((w.out_of_bound & w.valid_mask).sum()) for w in ev])
+        n_ev = np.array([int(w.valid_mask.sum()) for w in ev])
+        k_bl = np.array([int((w.out_of_bound & w.valid_mask).sum()) for w in bl])
+        n_bl = np.array([int(w.valid_mask.sum()) for w in bl])
+        ratios = []
+        for _ in range(2000):
+            i = rng.integers(0, len(k_ev), size=len(k_ev))
+            j = rng.integers(0, len(k_bl), size=len(k_bl))
+            ratios.append(
+                ((k_ev[i].sum() + 0.5) / max(int(n_ev[i].sum()), 1))
+                / ((k_bl[j].sum() + 0.5) / max(int(n_bl[j].sum()), 1))
+            )
+        stats = np.asarray(ratios)
+        assert len(np.unique(stats)) > 1000, (
+            "fixture drifted: the bootstrap distribution must be near-continuous, or a "
+            "shifted percentile level lands on the same value and pins nothing"
+        )
+        assert lo == pytest.approx(float(np.percentile(stats, 2.5)))
+        assert hi == pytest.approx(float(np.percentile(stats, 97.5)))
+        assert int((stats < lo).sum()) == round(0.025 * 2000)
+        assert int((stats > hi).sum()) == round(0.025 * 2000)
+
+    def test_an_empty_arm_gives_no_interval(self) -> None:
+        """Both halves of `not event_windows or not baseline_windows`, which survived as `and`."""
+        assert _window_bootstrap_rate_ratio_ci([], [self._w(1)]) == (None, None)
+        assert _window_bootstrap_rate_ratio_ci([self._w(1)], []) == (None, None)
+
+    def test_the_default_seed_is_the_project_seed(self) -> None:
+        """`seed is None` survived inversion: nothing read this path."""
+        ev, bl = [self._w(i) for i in range(4)], [self._w(50 + i) for i in range(4)]
+        assert _window_bootstrap_rate_ratio_ci(ev, bl, n_boot=200) == (
+            _window_bootstrap_rate_ratio_ci(ev, bl, n_boot=200, seed=RNG_SEED)
+        )
+
+    def test_a_zero_exposure_arm_is_not_a_division_by_zero(self) -> None:
+        """The `max(..., 1)` exposure floor, which survived mutation to 0 and to 2."""
+        empty = ArtefactWindow(
+            valid_mask=np.zeros((10, 2), dtype=bool),
+            out_of_bound=np.zeros((10, 2), dtype=bool),
+            roster_width=2,
+        )
+        lo, hi = _window_bootstrap_rate_ratio_ci([empty], [self._w(1)], n_boot=100, seed=1)
+        assert lo is not None and hi is not None
+        assert np.isfinite(lo) and np.isfinite(hi)
+
+
+class TestZeroExposureArm:
+    """A window arm carrying no valid trials at all — every guard that handles it.
+
+    Four mutants survived the 2026-09-08 campaign here, all in code written the same day:
+    `n_e and n_b` -> `or`, and the `max(exposure, 1)` floor in each arm of the window
+    bootstrap. None of the existing fixtures had a zero-exposure arm, so all three guards
+    were unreachable from the tests that nominally covered the function.
+    """
+
+    @staticmethod
+    def _live() -> ArtefactWindow:
+        vm = np.ones((10, 2), dtype=bool)
+        oob = np.zeros((10, 2), dtype=bool)
+        oob[0, 0] = True  # exposure 20, one flag
+        return ArtefactWindow(valid_mask=vm, out_of_bound=oob, roster_width=2)
+
+    @staticmethod
+    def _dead() -> ArtefactWindow:
+        vm = np.zeros((10, 2), dtype=bool)  # exposure 0, no flags
+        return ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=2)
+
+    @pytest.mark.parametrize(("ev_dead", "bl_dead"), [(True, False), (False, True), (True, True)])
+    def test_the_rate_ratio_is_none_when_either_exposure_is_zero(
+        self, ev_dead: bool, bl_dead: bool
+    ) -> None:
+        """`n_e and n_b`, asserted where the two operands differ.
+
+        Under `or` the guard passes with one exposure zero and the ratio becomes `nan`
+        rather than `None` — a NaN in a reported diagnostic, which is the failure the
+        `mmd/` round's non-finite guard exists to prevent.
+        """
+        ev = [self._dead() if ev_dead else self._live()]
+        bl = [self._dead() if bl_dead else self._live()]
+        diag = _out_of_bound_diagnostic(ev, bl)
+        assert diag["rate_ratio"] is None
+        assert diag["rate_ratio_ci95"] == [None, None]
+
+    @pytest.mark.parametrize(
+        ("ev_dead", "bl_dead", "expected"),
+        [
+            # Hand-derived from the documented scheme: Haldane-Anscombe on the resampled
+            # totals, exposure floored at 1. With one window per arm every resample is the
+            # same, so the interval collapses onto the point value.
+            (True, False, (0.5 / 1) / (1.5 / 20)),  # 6.666…
+            (False, True, (1.5 / 20) / (0.5 / 1)),  # 0.15
+            (True, True, 1.0),  # both floored to the same 0.5/1
+        ],
+    )
+    def test_the_window_bootstrap_floors_a_zero_exposure_arm_at_one(
+        self, ev_dead: bool, bl_dead: bool, expected: float
+    ) -> None:
+        """`max(exposure, 1)` in both arms — the floor's *value*, not just its finiteness.
+
+        A floor of 2 halves the affected rate and moves the ratio; a floor of 0 divides by
+        zero. Asserting only that the result is finite left all three mutants alive.
+        """
+        ev = [self._dead() if ev_dead else self._live()]
+        bl = [self._dead() if bl_dead else self._live()]
+        lo, hi = _window_bootstrap_rate_ratio_ci(ev, bl, n_boot=50, seed=1)
+        assert lo == pytest.approx(expected)
+        assert hi == pytest.approx(expected)

@@ -12,6 +12,7 @@ import pytest
 
 from gcpsig.alternatives.day_of_week import (
     EXPLORATORY,
+    MIN_N_FOR_CI,
     DayOfWeekResult,
     StratumEffect,
     _bootstrap_ci,
@@ -182,6 +183,10 @@ class TestStratification:
 
 class TestBootstrapCI:
     def test_identical_events_collapse_the_ci_onto_the_point_estimate(self) -> None:
+        # The bias correction subtracts tr(Σ̂)/n, which is exactly 0 for identical rows, so
+        # this collapse survives the 2026-09-07 amendment unchanged — worth pinning, because
+        # a correction that shifted this case would be wrong. Strata sized to MIN_N_FOR_CI;
+        # the fixture was 2 and 3 events until then, below the new floor.
         # Every event in a stratum identical ⇒ every resample is the same matrix ⇒
         # the bootstrap distribution is a point, and that point is the stratum's
         # MMD². Two identical Saturday events and three identical Monday events
@@ -190,11 +195,16 @@ class TestBootstrapCI:
         # one. No previous assertion required a CI to exist — `test_determinism`
         # compares the CI lists across two runs, which holds just as well when both
         # are [None, None].
-        events = [_window(77, 5), _window(77, 5)] + [_window(88, 0) for _ in range(3)]
+        events = [_window(77, 5) for _ in range(MIN_N_FOR_CI)] + [
+            _window(88, 0) for _ in range(MIN_N_FOR_CI)
+        ]
         result = run_day_of_week_analysis(
             events, _baselines(events), depth=4, c_phi=1.0, n_boot=100, seed=9
         )
-        assert [(s.name, s.n_events) for s in result.strata] == [("weekday", 3), ("weekend", 2)]
+        assert [(s.name, s.n_events) for s in result.strata] == [
+            ("weekday", MIN_N_FOR_CI),
+            ("weekend", MIN_N_FOR_CI),
+        ]
         for stratum in result.strata:
             assert stratum.mmd_squared is not None
             assert stratum.ci95_low == pytest.approx(stratum.mmd_squared)
@@ -204,7 +214,9 @@ class TestBootstrapCI:
         # The complement: with events that vary, the 2.5th and 97.5th percentiles
         # are distinct and bracket a non-empty interval. Replacing either
         # percentile by its complement returns the same number twice.
-        events = [_window(1000 + k, 5) for k in range(4)] + [_window(2000 + k, 0) for k in range(4)]
+        events = [_window(1000 + k, 5) for k in range(MIN_N_FOR_CI)] + [
+            _window(2000 + k, 0) for k in range(MIN_N_FOR_CI)
+        ]
         result = run_day_of_week_analysis(
             events, _baselines(events), depth=4, c_phi=1.0, n_boot=400, seed=9
         )
@@ -216,27 +228,46 @@ class TestBootstrapCI:
     def test_bootstrap_draws_every_event_with_equal_probability(self) -> None:
         """Resampling is uniform over the stratum's events, first and last included.
 
-        Called on the private helper because the property is about the resampling
-        scheme and feature rows cannot be dictated through a Window.
+                Called on the private helper because the property is about the resampling
+                scheme and feature rows cannot be dictated through a Window.
 
-        Oracle, computed by hand. Ten one-row features, nine of them identical and
-        one extreme, against a fixed baseline: a resample's MMD² depends only on
-        ``k``, how often the extreme row is drawn, and is increasing in it. Under
-        uniform resampling ``k ~ Binomial(10, 1/10)``, so ``P(k ≥ 3) = 7.0% > 2.5%
-        ≥ P(k ≥ 4) = 1.3%`` and the 97.5th percentile is exactly the MMD² of the
-        three-copy resample, which the test builds explicitly.
+        **Oracle, computed by hand.** Ten one-row features, nine identical zeros and one
+                extreme ``[10, 0]``, against an all-zero baseline. A resample depends only on ``k``,
+                how often the extreme is drawn, and both terms are closed forms:
 
-        Both placements are needed: excluding the first row (``integers(1, n)``)
-        only shows up when the extreme is first, and reaching index −1
-        (``integers(-1, n)``) aliases onto the last row and doubles its weight,
-        which only shows up when the extreme is last (``k ~ Binomial(10, 2/11)``
-        lifts the bound to the four-copy resample).
+                * ``MMD²(k) = 100·k(k−1) / (10·9)`` — only extreme-extreme pairs contribute and the
+                  estimator excludes ``i = j``, so ``MMD²(0) = MMD²(1) = 0`` and ``MMD²(3) = 20/3``.
+                * ``bias(k) = tr(Σ̂)/n = k(10−k)/10`` — the resample's mean is ``[k, 0]``, giving
+                  ``k`` rows at ``(10−k)²`` and ``10−k`` rows at ``k²``: ``10k(10−k)`` summed,
+                  ``k(10−k)`` averaged, ``k(10−k)/10`` after the ``/n``.
+
+                **The correction makes the statistic non-monotone in ``k``, which is the point of
+                this fixture after 2026-09-07.** ``bias`` is concave while ``MMD²`` is flat at
+                ``k ≤ 1``, so ``corrected(1) = −0.9`` sits *below* ``corrected(0) = 0``. Ascending
+                order is k=1, k=0, k=2, k=3, …, and with ``k ~ Binomial(10, 1/10)`` the cumulative
+                mass runs 0.387 / 0.736 / 0.930 / 0.987 — so the **2.5th percentile lands in the k=1
+                band and the 97.5th in the k=3 band**. Both bounds moved when the correction landed,
+                and a test that only re-recorded them would have hidden that.
+
+                Both placements are needed: excluding the first row (``integers(1, n)``)
+                only shows up when the extreme is first, and reaching index −1
+                (``integers(-1, n)``) aliases onto the last row and doubles its weight,
+                which only shows up when the extreme is last (``k ~ Binomial(10, 2/11)``
+                lifts the bound to the four-copy resample).
         """
         ordinary = np.zeros((1, 2))
         extreme = np.array([[10.0, 0.0]])
         baseline = np.zeros((3, 2))
-        expected_low = linear_mmd_squared(np.vstack([ordinary] * 10), baseline)
-        expected_high = linear_mmd_squared(np.vstack([extreme] * 3 + [ordinary] * 7), baseline)
+
+        def corrected(k: int) -> float:
+            """Both closed forms above; no implementation output is consulted."""
+            return 100.0 * k * (k - 1) / (10.0 * 9.0) - k * (10 - k) / 10.0
+
+        expected_low = corrected(1)
+        expected_high = corrected(3)
+        assert expected_low == pytest.approx(-0.9)
+        assert expected_high == pytest.approx(137.0 / 30.0)
+        assert expected_low < corrected(0), "the correction must be non-monotone at k = 1"
         for rows in (
             [extreme] + [ordinary] * 9,
             [ordinary] * 9 + [extreme],
@@ -339,7 +370,10 @@ class TestPerStratumSeedDerivation:
         # Every event on a Thursday (offset 3), so the seven-way arm has exactly one
         # populated stratum and its CI is attributable to a single known seed.
         depth, n_boot, base_seed = 4, 60, 31
-        events = [_window(1000 + k, 3) for k in range(6)]
+        # At or above MIN_N_FOR_CI, or the stratum reports no CI and the comparison below
+        # is (None, None) == (None, None) — which is what happened when the floor landed
+        # on 2026-09-07 and the mutation campaign caught it as four survivors.
+        events = [_window(1000 + k, 3) for k in range(MIN_N_FOR_CI)]
         baselines = _baselines(events)
         result = run_day_of_week_analysis(
             events,
@@ -351,7 +385,7 @@ class TestPerStratumSeedDerivation:
             seed=base_seed,
         )
         thursday = next(s for s in result.strata if s.name == "Thu")
-        assert thursday.n_events == 6
+        assert thursday.n_events == MIN_N_FOR_CI
 
         # Every event is a Thursday, so the Thursday stratum's matched baselines are all
         # of them — but they arrive as one group per event and must be flattened, which is
@@ -366,8 +400,9 @@ class TestPerStratumSeedDerivation:
 
     def test_the_contrast_arms_draw_from_base_seed_plus_100_and_200(self) -> None:
         depth, n_boot, base_seed = 4, 60, 31
-        weekday_events = [_window(2000 + k, k % 5) for k in range(6)]  # Mon–Fri
-        weekend_events = [_window(3000 + k, 5 + (k % 2)) for k in range(4)]  # Sat/Sun
+        # Both arms at or above MIN_N_FOR_CI, for the reason in the sibling test above.
+        weekday_events = [_window(2000 + k, k % 5) for k in range(MIN_N_FOR_CI)]  # Mon–Fri
+        weekend_events = [_window(3000 + k, 5 + (k % 2)) for k in range(MIN_N_FOR_CI)]  # Sat/Sun
         all_events = weekday_events + weekend_events
         baselines = _baselines(all_events)
         result = run_day_of_week_analysis(
@@ -410,8 +445,10 @@ class TestPerStratumSeedDerivation:
         """
         # Monday and Tuesday get the same event seeds and the same baseline seeds, so the
         # two strata are the same computation up to their seed.
-        events = [_window(1000 + k, 0) for k in range(4)] + [_window(1000 + k, 1) for k in range(4)]
-        baselines = [[_window(5000 + k, 0) for k in range(3)] for _ in range(8)]
+        events = [_window(1000 + k, 0) for k in range(MIN_N_FOR_CI)] + [
+            _window(1000 + k, 1) for k in range(MIN_N_FOR_CI)
+        ]
+        baselines = [[_window(5000 + k, 0) for k in range(3)] for _ in range(2 * MIN_N_FOR_CI)]
         result = run_day_of_week_analysis(
             events,
             baselines,
@@ -460,16 +497,21 @@ class TestBootstrapCiLevel:
         lo, hi = _bootstrap_ci(events, baseline, n_boot=n_boot, seed=seed)
         assert lo is not None and hi is not None
 
+        # The reference mirrors the *corrected* statistic (amendment 2026-09-07): each
+        # replicate is MMD² minus tr(Σ̂)/n of that replicate's own rows. Written out here
+        # rather than imported, so this stays an independent computation of the level —
+        # a reference that called the helper would be checking it against itself.
         reference_rng = np.random.default_rng(seed)
-        stats = np.array(
-            [
-                linear_mmd_squared(
-                    events[reference_rng.integers(0, events.shape[0], size=events.shape[0])],
-                    baseline,
-                )
-                for _ in range(n_boot)
-            ]
-        )
+        n_ev = events.shape[0]
+        replicates = []
+        for _ in range(n_boot):
+            resampled = events[reference_rng.integers(0, n_ev, size=n_ev)]
+            centred = resampled - resampled.mean(axis=0)
+            replicates.append(
+                linear_mmd_squared(resampled, baseline)
+                - float((centred**2).sum(axis=1).mean()) / n_ev
+            )
+        stats = np.array(replicates)
         assert len(np.unique(stats)) > n_boot // 2, (
             "fixture drifted: the bootstrap distribution must be near-continuous, "
             "or a shifted percentile level lands on the same value"
@@ -482,17 +524,20 @@ class TestBootstrapCiLevel:
         assert int((stats > hi).sum()) == round(0.025 * n_boot)
 
     def test_a_single_event_row_has_no_ci(self) -> None:
-        # The helper's documented contract ("None bounds when the stratum has
-        # < 2 events"), asserted where it is written. `_effect` guards the same
+        # The helper's floor, asserted at the boundary it separates. This was `n < 2`
+        # until 2026-09-07 and is now MIN_N_FOR_CI = 8, because below that the
+        # bias-corrected interval still misses its nominal rate (10.0% at n = 4). `_effect` guards the same
         # threshold before calling in, so production never reaches this branch —
         # but the helper is called directly by the test above, and one row is
         # the value that separates `n < 2` from `n < 1`.
-        assert _bootstrap_ci(np.zeros((1, 3)), np.zeros((4, 3)), n_boot=10, seed=1) == (
+        rng = np.random.default_rng(0)
+        base = rng.normal(size=(20, 3))
+        assert _bootstrap_ci(rng.normal(size=(MIN_N_FOR_CI - 1, 3)), base, n_boot=10, seed=1) == (
             None,
             None,
         )
-        two = _bootstrap_ci(np.arange(6.0).reshape(2, 3), np.zeros((4, 3)), n_boot=10, seed=1)
-        assert two[0] is not None and two[1] is not None
+        at = _bootstrap_ci(rng.normal(size=(MIN_N_FOR_CI, 3)), base, n_boot=10, seed=1)
+        assert at[0] is not None and at[1] is not None
 
 
 class TestMutationSurvivorsFromThe20260901Campaign:
@@ -663,3 +708,112 @@ def test_n_baseline_windows_counts_windows_not_matched_sets() -> None:
     result = run_day_of_week_analysis(events, baselines, depth=4, c_phi=0.5, n_boot=32, seed=1)
     assert result.n_baseline_windows == 42
     assert result.n_baseline_windows != len(events)
+
+
+@pytest.mark.slow
+class TestBootstrapCalibration:
+    """The §6.9.5 interval must cover at its nominal rate. Amendment 2026-09-07.
+
+    This is the property the 2026-09-07 fix exists for, and nothing else in the file
+    measures it: every other bootstrap test checks the *shape* of the interval (ordered
+    bounds, collapse on identical rows, the percentile level) and all of them passed while
+    the interval missed its nominal rate by 11× and did so one-directionally.
+
+    Marked slow because coverage is only measurable by simulation — the reason it went
+    unmeasured for as long as it did.
+    """
+
+    @staticmethod
+    def _exclusion_rate(n: int, reps: int = 200, n_boot: int = 400) -> float | None:
+        """Fraction of null replicates whose CI excludes 0 from ABOVE, or None below the floor."""
+        excluded = 0
+        for rep in range(reps):
+            g = np.random.default_rng(90_000 + rep)
+            lo, _hi = _bootstrap_ci(
+                g.normal(size=(n, 6)), g.normal(size=(60, 6)), n_boot=n_boot, seed=rep
+            )
+            if lo is None:
+                return None
+            excluded += lo > 0.0
+        return excluded / reps
+
+    def test_no_ci_is_offered_below_the_floor(self) -> None:
+        """At n = 4 the corrected interval still misses 10% of the time; so none is reported."""
+        assert self._exclusion_rate(MIN_N_FOR_CI - 1) is None
+
+    @pytest.mark.parametrize("n", [MIN_N_FOR_CI, 20])
+    def test_the_interval_covers_at_its_nominal_rate(self, n: int) -> None:
+        """Measured before the fix: 16.0% at n=8 and 7.0% at n=20, against a nominal 2.5%.
+
+        The bound is 8% — comfortably above the ~2% the corrected estimator achieves and far
+        below the pre-fix values, so it separates the two contracts rather than pinning
+        Monte-Carlo noise.
+        """
+        rate = self._exclusion_rate(n)
+        assert rate is not None
+        assert rate < 0.08, (
+            f"n={n}: the null CI excluded zero from above in {rate:.1%} of replicates "
+            "(nominal 2.5%); the bias correction has regressed"
+        )
+
+    def test_the_bias_is_one_directional_when_absent(self) -> None:
+        """Pins the *mechanism*, so the test above cannot pass for an unrelated reason.
+
+        Ties inflate K_xx, so an uncorrected bootstrap shifts upward — never downward. If a
+        future change made the interval merely *wider* rather than unbiased, this would still
+        catch the asymmetry. Uses the raw statistic directly rather than the helper.
+        """
+        g = np.random.default_rng(4)
+        events, baseline = g.normal(size=(12, 6)), g.normal(size=(60, 6))
+        point = float(linear_mmd_squared(events, baseline))
+        r = np.random.default_rng(1)
+        naive = float(
+            np.mean(
+                [linear_mmd_squared(events[r.integers(0, 12, 12)], baseline) for _ in range(500)]
+            )
+        )
+        assert naive > point, "the naive bootstrap must be biased UPWARD; mechanism changed"
+        trace = float(((events - events.mean(axis=0)) ** 2).sum(axis=1).mean()) / 12
+        assert naive - point == pytest.approx(trace, rel=0.25), (
+            "the shift must be tr(Σ̂)/n — the quantity the correction subtracts"
+        )
+
+
+def test_min_n_for_ci_is_the_measured_floor_not_a_round_number() -> None:
+    """A literal pin, and the boundary asserted from both sides.
+
+    8 is where the bias-corrected interval reaches its nominal rate: measured 10.0% at n = 4
+    and 2.0% at n = 8 against a nominal 2.5%. Both the constant and the comparison survived
+    mutation until 2026-09-08 — `8 -> 7`, `8 -> 9`, `>= -> >` and `>= -> <=` all passed,
+    because every fixture sat well clear of the boundary.
+    """
+    assert MIN_N_FOR_CI == 8
+    rng = np.random.default_rng(0)
+    base = rng.normal(size=(30, 3))
+    # `>=` not `>`: a stratum of exactly MIN_N_FOR_CI must GET a CI.
+    at = _bootstrap_ci(rng.normal(size=(MIN_N_FOR_CI, 3)), base, n_boot=50, seed=1)
+    assert at[0] is not None, "n == MIN_N_FOR_CI must receive a CI (`>=`, not `>`)"
+    below = _bootstrap_ci(rng.normal(size=(MIN_N_FOR_CI - 1, 3)), base, n_boot=50, seed=1)
+    assert below == (None, None), "n == MIN_N_FOR_CI - 1 must not (`>=`, not `<=`)"
+
+
+def test_the_withheld_note_marks_exactly_the_strata_below_the_floor() -> None:
+    """The note is the only signal a reader gets that a CI is missing by design.
+
+    Its boundary is the same `n >= MIN_N_FOR_CI` comparison, and it too survived mutation.
+    """
+    events = [_window(1000 + k, 0) for k in range(MIN_N_FOR_CI)] + [
+        _window(2000 + k, 5) for k in range(MIN_N_FOR_CI - 1)
+    ]
+    result = run_day_of_week_analysis(
+        events, _baselines(events), depth=4, c_phi=1.0, n_boot=32, seed=3
+    )
+    by_name = {s.name: s for s in result.strata}
+    assert by_name["weekday"].n_events == MIN_N_FOR_CI
+    assert by_name["weekday"].note == ""
+    assert by_name["weekday"].ci95_low is not None
+    assert by_name["weekend"].n_events == MIN_N_FOR_CI - 1
+    assert "withheld" in by_name["weekend"].note
+    assert by_name["weekend"].ci95_low is None
+    # The point estimate survives the floor — only the interval is withheld.
+    assert by_name["weekend"].mmd_squared is not None
