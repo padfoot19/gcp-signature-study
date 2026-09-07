@@ -495,16 +495,25 @@ def check_registry(path: Path | None = None) -> RegistryReport:
                 report.violations.append(
                     f"{entry.id}: status {entry.status!r} but no symbols listed"
                 )
-            for symbol in entry.symbols:
-                if not _symbol_resolves(symbol):
-                    report.violations.append(f"{entry.id}: symbol does not resolve: {symbol}")
             if not entry.exercised_by:
                 report.violations.append(
                     f"{entry.id}: status {entry.status!r} but nothing listed under exercised_by"
                 )
-            for test_path in entry.exercised_by:
-                if not (root / test_path).is_file():
-                    report.violations.append(f"{entry.id}: exercised_by file missing: {test_path}")
+
+        # Resolution is checked whenever the claim is PRESENT, whatever the status.
+        #
+        # These two loops sat inside the `BUILT_STATUSES` branch until 2026-09-08, so a
+        # `deferred` or `absent` entry could name a function and a test file that do not
+        # exist and the gate stayed green. That breaks this module's own stated asymmetry —
+        # "fails on broken claims, never on honest absence" — because a phantom symbol under
+        # an absence status is a BROKEN CLAIM WEARING AN ABSENCE STATUS, and the gate could
+        # not tell the two apart. Honest absence is `symbols: []`, which is still free.
+        for symbol in entry.symbols:
+            if not _symbol_resolves(symbol):
+                report.violations.append(f"{entry.id}: symbol does not resolve: {symbol}")
+        for test_path in entry.exercised_by:
+            if not (root / test_path).is_file():
+                report.violations.append(f"{entry.id}: exercised_by file missing: {test_path}")
 
         if entry.status == "implemented" and not entry.wired_into:
             report.violations.append(

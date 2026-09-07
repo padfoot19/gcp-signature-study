@@ -2,8 +2,18 @@
 
 - :mod:`.commitments` — the commitment registry gate: does the code we promised exist,
   is it exercised, and is it actually composed into a production path?
+- :mod:`.amendments` — the **document** half of the amendment cascade: does each entry
+  disclose whether the binding proposal changed, do its section numbers exist, and does the
+  text it quotes actually live in the section it names?
+- :mod:`.measurement_cascade` — the **measurement** half: does each entry name the dated
+  diagnostics results it disturbs, and give each one a verdict?
 - :mod:`.byte_identity` — pin a computed structure before a performance rework and verify
   it after, by per-field digest rather than by storing an artifact.
+
+*This list named only two of the four submodules until 2026-09-08, and the two it omitted are
+the CI gates — so a docstring that reads as a contents page for the package left out its main
+product, and `_EXPORTS` omitted them too, making `from gcpsig.audit import check_all` raise
+`AttributeError`.*
 """
 
 from __future__ import annotations
@@ -36,6 +46,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "MISSING": ("byte_identity", "MISSING"),
     "RegistryReport": ("commitments", "RegistryReport"),
     "assert_same_digests": ("byte_identity", "assert_same_digests"),
+    "check_all_amendments": ("amendments", "check_all"),
+    "check_all_measurements": ("measurement_cascade", "check_all"),
     "check_registry": ("commitments", "check_registry"),
     "compare_digests": ("byte_identity", "compare_digests"),
     "digest_array": ("byte_identity", "digest_array"),

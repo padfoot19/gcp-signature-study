@@ -704,3 +704,68 @@ def test_a_section_cited_for_another_document_does_not_count_as_coverage(
     )
     failures = check_section_scope(registry, prereg)
     assert any("cited by no Study-1 entry" in f and "7.2" in f for f in failures)
+
+
+def test_a_phantom_symbol_is_caught_under_any_status(tmp_path: Path) -> None:
+    """A broken claim wearing an absence status is still a broken claim.
+
+    The symbol and `exercised_by` checks sat inside the `BUILT_STATUSES` branch until
+    2026-09-08, so a `deferred` or `absent` entry could name a function and a test file that
+    do not exist and the gate stayed green. That defeats this module's own stated asymmetry —
+    "fails on broken claims, never on honest absence" — because the gate could not tell a
+    phantom symbol from an honest gap.
+
+    Honest absence remains free: it is `symbols: []`, asserted by the sibling test below.
+    """
+    registry = tmp_path / "registry.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {"audited_sources": ["x"], "not_audited": ["y"]},
+                "commitments": [
+                    {
+                        "id": "deferred-with-phantoms",
+                        "study": 1,
+                        "source": "synthetic",
+                        "statement": "s",
+                        "status": "deferred",
+                        "symbols": ["gcpsig.audit.commitments.no_such_function"],
+                        "exercised_by": ["tests/audit/no_such_file.py"],
+                        "note": "deferred, with a reason",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = check_registry(registry)
+    assert not report.ok
+    joined = " ".join(report.violations)
+    assert "does not resolve" in joined
+    assert "exercised_by file missing" in joined
+
+
+def test_an_honest_absence_carrying_no_claims_still_passes(tmp_path: Path) -> None:
+    """The other half of the asymmetry: `symbols: []` under an absence status is correct."""
+    registry = tmp_path / "registry.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {"audited_sources": ["x"], "not_audited": ["y"]},
+                "commitments": [
+                    {
+                        "id": "honestly-absent",
+                        "study": 1,
+                        "source": "synthetic",
+                        "statement": "s",
+                        "status": "absent",
+                        "symbols": [],
+                        "exercised_by": [],
+                        "note": "not built; this is the backlog",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert check_registry(registry).ok

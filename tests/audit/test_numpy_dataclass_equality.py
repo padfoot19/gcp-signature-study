@@ -9,8 +9,13 @@ tuple, so ``hash(obj)`` raises ``TypeError: unhashable type: 'numpy.ndarray'``. 
 built on either (``in``, ``set``, ``dict`` keys, ``assertEqual``, ``sorted``) fails too.
 
 There are two fixes. ``eq=False`` leaves ``object``'s identity comparison in place, and
-this codebase applied it four times — ``anomaly/variance_norm.py``, ``anomaly/scan.py``
-(twice) and ``anomaly/score.py``, the first of which documents why. A hand-written
+this codebase applies it to **25 of the 27 array-carrying dataclasses the walk below finds**
+(33 ``eq=False`` decorator sites across ``src/`` in total); ``anomaly/variance_norm.py``
+documents why. *This read "applied it four times" until 2026-09-08, naming four modules of
+which two — ``anomaly/score.py`` and ``anomaly/scan.py``'s ``HoldoutFit`` — are not
+array-carrying at all and so are outside the walk entirely. A reader sized the property's
+coverage at ~5 classes when it is 27, and ``test_the_walk_finds_the_known_array_dataclasses``
+pins only 3 of them, so a walk that narrowed from 27 to 4 would still pass.* A hand-written
 ``__eq__`` that compares the arrays properly is equally valid, and is what
 ``paths/window.py`` and ``acquisition/parse.py`` now use: ``eq=False`` had made ``==``,
 ``hash`` and ``in`` fall through to **identity**, so two instances built from byte-identical

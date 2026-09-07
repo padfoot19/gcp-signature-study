@@ -30,6 +30,7 @@ from gcpsig.audit.amendments import AmendmentEntry, load_entries
 from gcpsig.audit.measurement_cascade import (
     DISPOSITIONS,
     PINNED,
+    PINNED_CEILING,
     RULE_ADOPTED,
     check_all,
     check_disclosure,
@@ -352,16 +353,77 @@ def test_every_pin_states_what_is_owed() -> None:
 def test_the_rule_is_actually_checking_entries() -> None:
     """Guards against the gate passing because every entry in range happens to be pinned.
 
-    This is the check that is *not* vacuous. `PINNED` was emptied on 2026-08-27, so all ten
-    entries under the rule are live and every one carries a field the gate reads. The floor
-    is set to that count rather than to a comfortable margin: pinning an entry to silence a
-    failure now trips this, which is exactly the pressure the pin mechanism must be under if
-    it is to stay a backlog rather than become an exemption list.
+    `PINNED` was emptied on 2026-08-27, and `measurement_cascade.py` states the invariant that
+    matters: "It shrinks; it does not grow." **That is asserted directly, not approximated by
+    a count floor.**
+
+    It was a hard-coded `len(live) >= 10` until 2026-09-08, set to the live count on the day
+    it was written. The live count then grew to 16, so six entries — every amendment from
+    2026-09-01 onward, including three protocol-defect rounds and the interval-coverage entry
+    — could have been pinned away with this whole suite green and `check_all()` empty. That is
+    precisely the "exemption list rather than a backlog" state the floor existed to prevent,
+    and a floor that does not track the thing it guards drifts into permission.
+
+    Note the asymmetry this restores. `GRANDFATHERED` is protected the same way by
+    `test_grandfathering_covers_only_pre_rule_entries`, which forbids exempting any entry
+    dated on or after the rule. `PINNED`'s own date guard runs the other way — it admits only
+    entries *after* the rule — so without this assertion it could absorb every new amendment
+    without limit.
+
+    Adding a pin is still allowed; it just cannot be silent. Raising the ceiling below is a
+    deliberate edit that shows up in the diff, alongside the note saying what is owed — the
+    same discipline `GRANDFATHERED` and `E1_SURFACE_CEILING` already carry.
     """
-    live = [
-        entry
-        for entry in load_entries()
-        if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
-    ]
-    assert len(live) >= 10, f"only {len(live)} entries under the rule — has one been pinned away?"
+    entries_in_range = [e for e in load_entries() if e.heading[:10] >= RULE_ADOPTED]
+    live = [e for e in entries_in_range if e.heading not in PINNED]
+
+    assert len(PINNED) <= PINNED_CEILING, (
+        f"{len(PINNED)} entries pinned against a ceiling of {PINNED_CEILING}. The pin list is "
+        "a backlog and only ever shrinks; raising the ceiling is a deliberate act that must "
+        "carry what is owed."
+    )
+    # No entry in range escapes the gate by any route other than an accounted-for pin.
+    assert len(live) == len(entries_in_range) - len(PINNED)
+    assert entries_in_range, "no entries under the rule at all — has RULE_ADOPTED drifted?"
     assert all(measurements_field(entry) is not None for entry in live)
+
+
+def test_a_repeated_citation_does_not_shift_later_dispositions() -> None:
+    """The disposition spans must stay aligned when an entry names one measurement twice.
+
+    `check_dispositions` zipped the DEDUPLICATED citation list against the RAW match offsets
+    until 2026-09-08, so one repeat shifted every later citation onto the previous one's span.
+    Here phase6 carries no verdict at all and was scored against phase5's `re-run`: the gate
+    returned no failures and `check_all` was empty.
+
+    `citations()` documents that a repeat is expected — "an entry may name the same
+    measurement twice" — and `test_the_same_measurement_cited_twice_counts_once` pins it, so
+    this is supported input, not an exotic one. It is also the module's own headline failure
+    mode reached through the checker written to prevent it: "it looks like disclosure and
+    discharges nothing".
+    """
+    field = (
+        "`docs/phase5_diagnostics.md` 2026-08-19 — re-run. "
+        "Again `docs/phase5_diagnostics.md` 2026-08-19 — re-run. "
+        "`docs/phase6_diagnostics.md` 2026-07-29."
+    )
+    failures = check_dispositions(_field(field))
+    assert len(failures) == 1
+    assert "phase6_diagnostics.md 2026-07-29" in failures[0]
+
+
+def test_the_pin_ceiling_is_a_ratchet_not_a_count_floor() -> None:
+    """`PINNED` only ever shrinks, and that is asserted rather than approximated.
+
+    The guard was `len(live) >= 10`, hard-coded to the live count on the day it was written.
+    The live count grew to 16, so six entries could be pinned away in silence — every
+    amendment from 2026-09-01 on. A floor that does not track what it guards becomes
+    permission.
+    """
+    assert PINNED_CEILING == 0
+    assert len(PINNED) <= PINNED_CEILING
+    # And the guard is stated against the ceiling, not against a literal: a ceiling raised
+    # without emptying the list is a deliberate, visible edit.
+    entries_in_range = [e for e in load_entries() if e.heading[:10] >= RULE_ADOPTED]
+    live = [e for e in entries_in_range if e.heading not in PINNED]
+    assert len(live) == len(entries_in_range) - len(PINNED)

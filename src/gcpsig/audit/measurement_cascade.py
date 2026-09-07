@@ -144,6 +144,16 @@ _DIAGNOSTICS_HEADING = re.compile(r"(?m)^## (?P<date>\d{4}-\d{2}-\d{2})(?:\s*\((
 #: an analysed one. The list only ever shrinks.
 PINNED: Final[dict[str, str]] = {}
 
+#: Ratchet on :data:`PINNED`. It only ever decreases, the way ``GRANDFATHERED`` and
+#: ``E1_SURFACE_CEILING`` do.
+#:
+#: `PINNED` was worked to zero on 2026-08-27 and the invariant above — "It shrinks; it does
+#: not grow" — had no assertion behind it until 2026-09-08. What stood in its place was a
+#: hard-coded `len(live) >= 10` in the test, set to the live count on the day it was written;
+#: the live count then grew to 16, leaving six entries that could be pinned away in silence.
+#: A floor that does not track the thing it guards turns into permission.
+PINNED_CEILING: Final[int] = 0
+
 
 def _entries_under_rule(path: Path | None = None) -> list[AmendmentEntry]:
     """Entries dated at or after :data:`RULE_ADOPTED` and not pinned."""
@@ -241,16 +251,35 @@ def check_dispositions(entry: AmendmentEntry) -> list[str]:
 
     A citation's disposition is looked for in the span running from it to the next citation,
     so each named measurement must carry its own — one verdict cannot cover a list.
+
+    **The spans are walked over the raw matches and deduplicated inside the loop.** Zipping
+    the deduplicated :func:`citations` list against the raw match offsets — which is what this
+    did until 2026-09-08 — misaligns every citation after the first repeat, because
+    :func:`citations` collapses duplicates and the offset list does not. `citations`' own
+    docstring records that an entry may name the same measurement twice, and a test pins that,
+    so the trigger is supported input rather than an exotic one.
+
+    Measured: a field naming phase5 twice with `re-run` and then phase6 with **no verdict at
+    all** returned no failures, and both gates passed on it. That is the failure this module's
+    header calls "the failure in its politest form: it looks like disclosure and discharges
+    nothing" — reached through the checker meant to prevent it.
     """
     field = measurements_field(entry)
     if field is None:
         return []
-    spans = [match.start() for match in _CITATION.finditer(field)] + [len(field)]
+    matches = list(_CITATION.finditer(field))
+    bounds = [match.start() for match in matches] + [len(field)]
     failures: list[str] = []
-    for index, (name, date, _) in enumerate(citations(field)):
-        if index + 1 >= len(spans):
-            break
-        text = field[spans[index] : spans[index + 1]].lower()
+    seen: set[tuple[str, str]] = set()
+    for index, match in enumerate(matches):
+        # Same alternation the extractor uses: the citation may be written file-then-date
+        # or date-then-file, so each field has two capture groups and exactly one fires.
+        name = f"{match.group('file1') or match.group('file2')}.md"
+        date = match.group("date1") or match.group("date2")
+        if (name, date) in seen:
+            continue
+        seen.add((name, date))
+        text = field[bounds[index] : bounds[index + 1]].lower()
         if not any(word in text for word in DISPOSITIONS):
             failures.append(
                 f"names docs/{name} {date} with no disposition; say which of "

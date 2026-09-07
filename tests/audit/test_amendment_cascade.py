@@ -226,3 +226,50 @@ def test_a_quote_beyond_a_blank_line_is_not_paired_with_the_section() -> None:
     assert not check_quoted_text(
         _entry('proposal_v2.tex §8.\n\nSeparately, "This is the reconciliation cell" appears.')
     )
+
+
+def test_a_measurement_no_cascade_does_not_discharge_the_document_rule() -> None:
+    """The two cascade gates must not disarm each other.
+
+    `check_disclosure` searched the whole entry body for a no-cascade phrase until
+    2026-09-08, and `_NO_CASCADE` matches "No **measurement** cascade" — the exact phrasing
+    CLAUDE.md and `test_stating_there_are_no_affected_measurements_discharges_the_rule` bless
+    for the *other* half. So an author correctly declaring no measurement cascade thereby
+    discharged the document-cascade rule, and an entry naming neither proposal and saying
+    nothing whatever about either passed.
+    """
+    body = (
+        "**Sections affected:** `pre_registration.md` §6.1 only.\n\n"
+        "**Measurements affected:** No measurement cascade.\n\n"
+        "This entry names neither proposal.\n"
+    )
+    assert check_disclosure(AmendmentEntry("2099-01-01 — synthetic", body, 0)) is not None
+
+
+def test_both_legitimate_disclosure_routes_still_pass() -> None:
+    """The tightening must not close the two routes the rule actually permits."""
+    named = "**Sections affected:** `pre_registration.md` §6.1; `proposal_v2.tex` line 12.\n\nx\n"
+    stated = (
+        "**Sections affected:** `pre_registration.md` §6.1. No cascade to either proposal.\n\nx\n"
+    )
+    for body in (named, stated):
+        assert check_disclosure(AmendmentEntry("2099-01-01 — synthetic", body, 0)) is None
+
+
+def test_a_quote_attributed_to_a_nonexistent_section_is_reported() -> None:
+    """The 2026-07-08 failure survived one digit of change until 2026-09-08.
+
+    `check_section_refs` reads the sections-affected FIELD only; `check_quoted_text` skipped
+    unknown sections with `continue  # already reported by check_section_refs` — a deferral to
+    a function that never sees the body. So attributing a quote in prose to a section that
+    does not exist fell between the two, and the entry booked its cascade as discharged.
+    """
+    body = (
+        "**Sections affected:** `proposal_v2.tex` §7.3.\n\n"
+        'prose: proposal_v2.tex §99.9\'s "This is the reconciliation cell" is gone.\n'
+    )
+    entry = AmendmentEntry("2099-01-01 — synthetic", body, 0)
+    assert check_section_refs(entry) == []  # the field is clean; the prose is not
+    failures = check_quoted_text(entry)
+    assert len(failures) == 1
+    assert "§99.9" in failures[0]

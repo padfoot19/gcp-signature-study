@@ -311,8 +311,14 @@ section cannot leave by being unclassified rather than by being worked.
 
 Reconciling a section either finds an E1/E2 or proves none is there. Both shrink the bound.
 That is the difference between review that ends and review that does not, and it is why the
-containers and narrative prose are separated out: 21 of the 51 unreconciled sections carry no
-rule *by their own labels*, so counting them was making the job look 70% larger than it is.
+containers and narrative prose are separated out: **8 of the 41** unreconciled sections carry
+no rule, so counting them was making the job look larger than it is.
+
+*(This read "21 of the 51" until 2026-09-08, and the 21 is worse than merely stale.
+`commitments.py` records that figure as the **retracted** classification — it was computed by
+reading group labels, and auditing all 21 by hand found **13 misclassified**. So this document
+was still quoting the number its own ratchet constant documents as 43% too low, in the section
+that tells a reviewer how to size a round's E1 exposure before starting.)*
 
 ## 5b. Regenerate the coverage map when the round *completes*
 
@@ -446,5 +452,7 @@ least reading, and a scan that runs before the fixes exist cannot see them.
   also means its three pin-guard tests are now vacuous by construction, and only
   `test_the_rule_is_actually_checking_entries` carries weight there.
 - **Sections nobody has reconciled** — `commitment_registry.yaml`'s
-  `coverage.section_scope.unreconciled` lists 51 of 64 pre-registration sections. The gate
-  catches the *second* occurrence of a missing commitment there, never the first.
+  `coverage.section_scope.unreconciled` lists **41** of 64 pre-registration sections — 33 of
+  which carry commitments and 8 of which do not. The gate catches the *second* occurrence of a
+  missing commitment there, never the first. *(Read "51 of 64" until 2026-09-08: the
+  pre-2026-09-01 state, before §6.9's ten sections were reconciled.)*

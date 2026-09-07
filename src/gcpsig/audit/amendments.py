@@ -233,7 +233,15 @@ def check_disclosure(entry: AmendmentEntry) -> str | None:
         return "no 'Sections affected' field"
     if any(name in field for name in BINDING_PROPOSALS):
         return None
-    if _NO_CASCADE.search(field) or _NO_CASCADE.search(entry.body):
+    # The no-cascade statement must be IN the field, not anywhere in the entry.
+    #
+    # This also searched `entry.body` until 2026-09-08, and `_NO_CASCADE` matches "No
+    # **measurement** cascade" — the phrase CLAUDE.md and `test_stating_there_are_no_affected_
+    # measurements_discharges_the_rule` bless for the *other* half of the cascade. So the two
+    # gates disarmed each other: an author correctly declaring no measurement cascade thereby
+    # discharged the DOCUMENT cascade rule, and an entry naming neither proposal and saying
+    # nothing about either passed. Measured 2026-09-08.
+    if _NO_CASCADE.search(field):
         return None
     return (
         "field names no binding proposal and the entry states no no-cascade; "
@@ -324,7 +332,19 @@ def check_quoted_text(entry: AmendmentEntry) -> list[str]:
         if len(needle) < MIN_QUOTE_CHARS:
             continue
         if section not in texts:
-            continue  # already reported by check_section_refs
+            # NOT deferred to check_section_refs — that function reads the sections-affected
+            # FIELD only, so a quote attributed in prose to a section that does not exist
+            # falls between the two and neither reports it. `_QUOTED_CLAIM` already requires
+            # `proposal_v2.tex` within 40 characters, so the attribution is unambiguous here.
+            #
+            # This `continue` survived until 2026-09-08 and it reopened the exact 2026-07-08
+            # failure this module was written for: change one digit of the section number and
+            # the entry books its cascade as discharged against a section that is not there.
+            failures.append(
+                f'attributes the quote "{quote[:60]}" to proposal_v2.tex §{section}, '
+                "which is not a numbered section there"
+            )
+            continue
         if needle in normalise(texts[section]):
             continue
         elsewhere = sorted(n for n, body in texts.items() if needle in normalise(body))
