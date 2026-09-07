@@ -380,3 +380,40 @@ preceded found five defects that change a reported number, none of which any mut
 surfaced. The 91% here is not a worse suite; it is a larger one measured after the defects it
 could not see were removed by a different instrument. Read the number as what it is — a statement
 about the tests, not about the code.
+
+---
+
+## 2026-09-07 — campaign re-run after Angle A's fixes
+
+Angle A (the line-by-line scan lost to a rate limit on 2026-09-02) ran against the amended code
+and its eight fixes changed all three modules, so the 2026-09-02 rate no longer described them.
+
+| pass | mutants | killed | survived | kill rate |
+|---|---|---|---|---|
+| 2026-09-02, after the amendment | 314 | 286 | 28 | 91% |
+| **2026-09-07, after Angle A** | **318** | **291** | **27** | **92%** |
+
+Per file: `day_of_week.py` 52/56 (93%), `spectral_band.py` 100/109 (92%),
+`timing_archive.py` 139/153 (91%).
+
+**Twenty-six of the 27 survivors carry over unchanged** from the 2026-09-02 equivalence table.
+One was new and real: the upper bound of the freshly-added `extra_whole_egg_outage_rate` guard
+(`<= 1.0`) survived mutation to `<= 1.1`, because the out-of-range cases the test parametrised
+— 1.5 and 7.0 — sit outside the mutated range too. **A bound is not pinned by values far
+outside it**; 1.0 + 1e-9 and 1.05 were added and the mutant dies. Worth naming because the
+guard had existed for under an hour: a validation boundary written and tested in the same
+sitting is exactly where a test reaches for a comfortably-wrong value instead of a
+just-wrong one.
+
+### What the rate did and did not tell us
+
+Angle A found **two defects that changed a reported number** — a total-outage window reading as
+a pristine archive on a primary test, and one degenerate window NaN-ing every §6.9.6 number on
+both arms — and **the campaign that scored 91% on that same code could not see either.** Both
+are missing guards, and mutation perturbs code that exists.
+
+Three campaigns have now been run on this surface at 93%, 91% and 92%, and across them the
+instrument has found: four unreachable-or-unpinned expressions, a tie-break that could not
+discriminate, and one bound that drifted. Every defect that changed a number came from a
+reading agent. That is the division of labour the kill rate should be read against — it
+measures how much of the *existing* code the tests hold, and says nothing about what is absent.

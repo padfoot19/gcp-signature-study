@@ -51,9 +51,9 @@ different strata; the Nyquist top-bin closure fired for every band whose top edg
 bin, so a band above Nyquist reported its power and a revised partition double-counted it (§6.9.6
 licenses revising the partition); `day_of_week` and `spectral_band` drew **identical** bootstrap
 index streams at the default seed, so two exploratory tests reported side by side had CIs
-correlated by construction; the `(active-egg × second)` docstring left stale by the previous
-day's own amendment; the real-archive xfail running `c_phi=1.0` while its reason claimed "the
-locked §9.1 c"; a test asserting `set(range(7)).isdisjoint({100, 200})`, both operands literals;
+correlated by construction; ~~the `(active-egg × second)` docstring left stale by the previous
+day's own amendment~~ (**this claim was false — see §5**); the real-archive xfail running
+`c_phi=1.0` while its reason claimed "the locked §9.1 c"; a test asserting `set(range(7)).isdisjoint({100, 200})`, both operands literals;
 and `aggregator.py` marking Outcome 8 reachable with no §6.9.9 caveat though §7.7 requires one
 recorded — a fourth record omitting §6.9.9, and the only executable one.
 
@@ -90,3 +90,84 @@ and a section is not finished when a docs↔code lens has passed over it. The bu
 is unchanged (33): these sections were already counted as reconciled, and E1 found in an
 already-reconciled section does not raise the bound, it lowers confidence in the bound's
 tightness. That is worth stating plainly rather than absorbing quietly.
+
+
+---
+
+## 5. Angle A, run 2026-09-07 — and a false claim in §2 above
+
+The line-by-line scan was lost to a rate limit on 2026-09-02 and is recorded there as still
+owed. It ran on 2026-09-07 against the amended code and returned **eight findings, all
+verified by re-running them**. Two changed a reported number, and both are in code this round
+itself wrote.
+
+### The roster fix did not reach total outage
+
+`build_window`'s `df.empty` branch returns `roster_egg_ids=()` — a roster measured to be
+empty, deliberately distinguished from `None`. `from_window` rejected `None` and accepted
+`()`, and with `roster_width == 0` every coordinate's denominator is zero, so each falls back
+to its healthiest value:
+
+| input | 3-vector |
+|---|---|
+| perfect 10-egg window | `[0, 0, 0]` |
+| 5 of 10 silent | `[0.5, 0, 0]` ← the case the fix catches |
+| **total outage** | `[0, 0, 0]` — byte-identical to perfect |
+
+End to end: 24 total-outage event windows against clean baselines gave **joint p = 1.0000,
+`rejected = False`**, against p = 0.0020 for the partial case. **That is the same signature
+this round's headline fix was written to remove**, surviving in the most extreme realisation
+of §6.9.4's own candidate mechanism, because the roster it divides by is itself empty. Both
+the `()` roster and `roster_width == 0` are now refused, matching §6.9.6's existing "no active
+egg in this window; a periodogram is undefined".
+
+It outlived the round because the test covering that shape asserted
+`np.all(np.isfinite(feat))` — true of the wrong answer. §2.1 of `testing_instructions.md`, in
+a test written the same day to close a different gap.
+
+### One degenerate window NaN'd every reported §6.9.6 number
+
+A window whose z-series is identically zero has no band share, and `window_band_shares`
+honestly returns all-`nan`. `run_spectral_band_analysis` then averaged straight over it, so
+**one such window in a ten-window arm turned every band's mean, difference and both CI bounds
+into `nan` on both arms** — no error, nothing on the result recording it, and
+`share_ci95_low`/`high` returning `nan` despite being typed `float | None`. Reachable from
+`build_window`: a span in which one egg delivered a single trial at exactly the theoretical
+mean. Now refused, naming the offending indices.
+
+### The rest
+
+`n_baseline_windows` counted matched *sets* after the signature change, and the length guard
+forces that to equal the event count — so the only sample-size number `DayOfWeekResult`
+carries was identically `len(event_windows)` (14 reported for 42 baseline windows).
+`extra_whole_egg_outage_rate` was unvalidated while both siblings were bounds-checked, so a
+negative or NaN rate ran §9.4's mandatory second arm as a silent no-op. Its documentation was
+pasted into `run_timing_archive_test`'s Parameters block — a function that does not take it —
+while the injector that does documented it nowhere. `_difference_ci` still described its
+output as a CI on "mean band power", the quantity this round demoted. And
+`_tone_window`'s docstring still named `a²·N/4` as the file's designated oracle — the
+pre-amendment normalisation, wrong by a factor N/2 = 128 at N = 256, three assertions below a
+comment calling that same expression the defect.
+
+### The false claim
+
+§2 above listed "the `(active-egg × second)` docstring left stale by the previous day's own
+amendment" among the corrections this round made. **It did not.** The edit was in a script
+that aborted on an unrelated failed assertion earlier in the same file, so it never ran, and
+the write-up was composed from what I intended to do rather than from the file. The string sat
+unchanged through `4c9d0d0` and `40d38a7`, three lines above the comment that retires it, in
+the definition-of-record for a primary test's first coordinate.
+
+That is worse than the defect. A stale docstring is found by the next reader; a stale docstring
+**recorded as fixed** is not looked at again. The rule this earns: *a write-up's list of
+corrections is a claim about the file, and must be read back off the file before it is
+written* — the same discipline `docs/amendments.md`'s cascade gate enforces for section
+citations, applied to review write-ups.
+
+### What Angle A being late cost, and what it did not
+
+Five of eight findings are in code written on 2026-09-01 or 2026-09-02, which is the
+predictable consequence of the newest code having had the least reading — and an argument for
+running the line-by-line angle *last* rather than first, once the round's own fixes exist to
+be read. The two that changed numbers were both regressions introduced by this round's fixes,
+not pre-existing defects the earlier angles missed.

@@ -193,12 +193,20 @@ def from_window(window: Window) -> ArtefactWindow:
             "the excluded trials migrating into coordinate 1). Refusing rather than "
             "reporting a 2-vector under a 3-vector's name."
         )
-    if window.roster_egg_ids is None:
+    if not window.roster_egg_ids:
         raise ValueError(
-            "Window carries no roster_egg_ids, so §6.9.4's missing-trial denominator is "
-            "undefined. Windows from `build_window` carry it; a hand-built Window must "
-            "supply it explicitly. Refusing rather than falling back to the delivering-egg "
-            "axis — that fallback is what made whole-egg outage invisible until 2026-09-02."
+            "this window has no roster, so §6.9.4's missing-trial denominator is undefined "
+            "(0 of 0 cells). Either the Window was hand-built without `roster_egg_ids`, or "
+            "`build_window` found no rows at all in the span — a TOTAL outage.\n\n"
+            "Refusing both. The first would fall back to the delivering-egg axis, which is "
+            "what made whole-egg outage invisible until 2026-09-02. The second is worse: "
+            "`n_cells == 0` sends every coordinate down its `else 0.0` branch, so a window "
+            "whose archive delivered NOTHING returns [0, 0, 0] — byte-identical to a perfect "
+            "10-egg window, and 24 such event windows against clean baselines measured "
+            "joint p = 1.0000, not rejected (2026-09-07). The 2026-09-02 roster fix caught "
+            "partial outage and not this, because the roster it divides by is itself empty. "
+            "An absence of data is not a measurement of perfect integrity; §6.9.6 refuses "
+            "the same shape ('no active egg in this window; a periodogram is undefined')."
         )
     return ArtefactWindow(
         valid_mask=window.valid_mask,
@@ -210,14 +218,25 @@ def from_window(window: Window) -> ArtefactWindow:
 def data_handling_feature(window: ArtefactWindow) -> npt.NDArray[np.float64]:
     """Compute the §6.9.4 3-vector for one window.
 
-    1. **missing-trial rate** — fraction of (active-egg × second) cells with a
-       null ``trial_sum`` (``valid_mask`` False).
+    1. **missing-trial rate** — fraction of (**roster**-egg × second) cells with a null
+       ``trial_sum`` (``valid_mask`` False), the roster being every egg present in the
+       cleaned archive for the window's span. *Read "(active-egg × second)" until
+       2026-09-07 — the wording §6.9.4 item 1 retired as degenerate on 2026-09-01, and
+       which `docs/alternatives_review_2026-09-02.md` recorded as corrected when it was
+       not: the edit aborted on an unrelated assertion and the write-up was composed from
+       intent rather than from the file.*
     2. **out-of-bound rate** — fraction of *non-null* trials flagged out-of-bound.
     3. **active-set churn** — egg online↔offline transitions across consecutive
        seconds, normalised by window length × mean active-egg count.
     """
     vm = window.valid_mask
     oob = window.out_of_bound
+    if window.roster_width <= 0:
+        raise ValueError(
+            "roster_width is 0, so every coordinate's denominator is 0 and each falls back "
+            "to its healthiest value — a total outage would read as a pristine archive. "
+            "Refusing; see `from_window` for the measurement."
+        )
     n_seconds, _n_delivering = vm.shape
     # §6.9.4 item 1: "(roster-egg × second) cells", the roster being every egg present in
     # the cleaned archive for the span. NOT `vm.shape[1]`, which counts only the eggs that
@@ -273,7 +292,32 @@ def inject_event_correlated_missingness(
     (elevating missingness *and* churn), and surviving non-null cells are flagged
     out-of-bound with probability ``extra_out_of_bound_rate``. Artefact-free
     input → null MMD (Type-I); injected input → MMD rejects.
+
+    ``extra_whole_egg_outage_rate`` is §9.4's **second arm** (amendment 2026-09-02): each
+    delivering egg goes *entirely* silent for the window with that probability, dropping off
+    the column axis while the roster width is unchanged — which is how the archive presents a
+    device that stopped reporting. It is a different *geometry* from per-cell knockout, not a
+    larger dose of it, and **both arms must clear the §9.4 ≥ 80% power gate**: the per-cell
+    shape preserves every column, so before the roster denominator existed it was the only
+    arm the coordinate could see at all.
+
+    *(This paragraph lived in `run_timing_archive_test`'s Parameters block until 2026-09-07 —
+    a function that does not take the argument, so an operator following the primary test's
+    own docstring to size the mandatory arm got a `TypeError`, while the function that does
+    take it documented it nowhere.)*
     """
+    # Every rate is bounds-checked, including the newest. `extra_whole_egg_outage_rate`
+    # was not, until 2026-09-07: its only use is `> 0.0`, under which a negative or NaN rate
+    # made the arm a silent no-op that still read as an executed arm. Since the 2026-09-02
+    # amendment requires BOTH §9.4 arms to clear the ≥ 80% gate, a mistyped or
+    # NaN-propagated rate would record a passed gate for an arm that never fired — the same
+    # "green calibration is evidence for power the test does not have" shape the roster fix
+    # was written to remove. The `<= 1.0` here is deliberately closed where the siblings are
+    # open: silencing every egg is a meaningful extreme, silencing every *cell* is not.
+    if not 0.0 <= extra_whole_egg_outage_rate <= 1.0:
+        raise ValueError(
+            f"extra_whole_egg_outage_rate must lie in [0, 1]; got {extra_whole_egg_outage_rate}"
+        )
     if not 0.0 <= extra_missing_rate < 1.0:
         raise ValueError(f"extra_missing_rate must lie in [0, 1); got {extra_missing_rate}")
     if not 0.0 <= extra_out_of_bound_rate < 1.0:
@@ -295,7 +339,7 @@ def inject_event_correlated_missingness(
         #
         # The egg is removed from the column axis, exactly as `build_window` would omit it,
         # while `roster_width` is preserved — that difference is what the coordinate reads.
-        if extra_whole_egg_outage_rate > 0.0 and vm.shape[1]:
+        if extra_whole_egg_outage_rate > 0.0 and vm.shape[1]:  # NaN is False here, see guard
             # A tuple size selects numpy's ndarray overload; the scalar form is typed float.
             draws = rng.random((vm.shape[1],))
             silent = draws < extra_whole_egg_outage_rate
@@ -399,11 +443,6 @@ def run_timing_archive_test(
         Per-test decision threshold (default 0.05).
     B
         Permutation count (default locked ``B = 10_000``).
-    extra_whole_egg_outage_rate
-        Probability that each delivering egg goes **entirely** silent for the window — §9.4's
-        second injection arm. The egg drops off the column axis while the window's roster
-        width is unchanged, which is how the archive presents a device that stopped
-        reporting. Both arms must clear the §9.4 gate; see the note in the body.
     seed
         Base seed; ``None`` derives from :data:`gcpsig.config.RNG_SEED`. Child
         streams are spawned per sub-test for deterministic p-values.

@@ -645,3 +645,21 @@ class TestBothArmsAreRestrictedToTheStratum:
         events = _events_across_week(6)
         with pytest.raises(ValueError):
             run_day_of_week_analysis(events, _baselines(events)[:3], depth=4, c_phi=0.5, n_boot=32)
+
+
+def test_n_baseline_windows_counts_windows_not_matched_sets() -> None:
+    """The only sample-size number `DayOfWeekResult` carries.
+
+    When `baseline_windows` became `Sequence[Sequence[Window]]` on 2026-09-02 this field kept
+    reporting `len(baseline_windows)` — the number of matched *sets*. The length guard forces
+    that to equal the event count, so from that day until 2026-09-07 the field was identically
+    `len(event_windows)`: 14 events × 3 matched baselines reported 14, not 42. No test read it,
+    which is how a shape change passed green. Found by Angle A.
+
+    Asserted against a per-event multiplicity of 3 so the two readings cannot coincide.
+    """
+    events = _events_across_week(14)
+    baselines = _baselines(events, per_event=3)
+    result = run_day_of_week_analysis(events, baselines, depth=4, c_phi=0.5, n_boot=32, seed=1)
+    assert result.n_baseline_windows == 42
+    assert result.n_baseline_windows != len(events)

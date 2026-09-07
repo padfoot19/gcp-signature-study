@@ -251,7 +251,14 @@ def _difference_ci(
     n_boot: int,
     seed: int,
 ) -> tuple[float | None, float | None]:
-    """Percentile 95% CI for the event-minus-baseline mean band power."""
+    """Percentile 95% CI for an event-minus-baseline mean, over whatever the caller passes.
+
+    Generic in its inputs, so nothing here is specific to a band quantity. Its one caller
+    passes **shares** since amendment 2026-09-02, and `share_ci95_low`/`high` are what §6.9.6
+    reports. This said "mean band power" until 2026-09-07 — naming the quantity the amendment
+    demoted, precisely because absolute power is not comparable across windows of differing
+    coverage or length.
+    """
     n_e = event_vals.shape[0]
     n_b = baseline_vals.shape[0]
     if n_e < 2 or n_b < 2:
@@ -304,12 +311,37 @@ def run_spectral_band_analysis(
 
     base_seed = int(RNG_SEED if seed is None else seed)
 
-    def _spectra(ws: Sequence[Window]) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    def _spectra(
+        ws: Sequence[Window], arm: str
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         pairs = [_window_spectrum(w, bands) for w in ws]
         powers = np.array([p for p, _t in pairs], dtype=np.float64)
         totals = np.array([t for _p, t in pairs], dtype=np.float64)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            shares = np.where(totals[:, None] > 0.0, powers / totals[:, None], np.nan)
+
+        # A window with no non-DC power has no share — `window_band_shares` says so and
+        # returns all-nan, which is honest per window and catastrophic in aggregate: the
+        # means below are plain `.mean()`, so ONE such window turns every reported number on
+        # BOTH arms into nan, and `share_ci95_low`/`high` come back nan rather than None
+        # despite being typed `float | None`. Measured 2026-09-07: one degenerate window in
+        # a ten-window event arm NaN'd all three bands, with no error and nothing on the
+        # result recording it.
+        #
+        # It is reachable from `build_window`: a span in which one egg delivered a single
+        # trial at exactly the theoretical mean gives a z-series that is identically zero.
+        # Refusing rather than dropping it, for the reason `_window_spectrum` already
+        # refuses a window with no active egg — a degenerate window is an absence, and
+        # silently excluding it would change the sample size behind a reported quantity
+        # without recording that it changed.
+        degenerate = [i for i, t in enumerate(totals) if not t > 0.0]
+        if degenerate:
+            raise ValueError(
+                f"{arm} window(s) {degenerate} carry no power outside DC, so no band share "
+                "is defined for them. Their z-score series are constant — an absence of "
+                "signal, not a measurement of one. Exclude them deliberately (and report "
+                "the exclusion) rather than letting them propagate: a single such window "
+                "makes every band's mean and CI nan on both arms."
+            )
+        shares = powers / totals[:, None]
         return powers, shares
 
     # Per-band streams, spawned rather than offset. `base_seed + i` collided with
@@ -324,8 +356,8 @@ def run_spectral_band_analysis(
     # name makes a cross-module collision impossible rather than merely unlikely.
     band_seeds = _band_seeds(base_seed, len(bands))
 
-    event_powers, event_shares = _spectra(event_windows)
-    baseline_powers, baseline_shares = _spectra(baseline_windows)
+    event_powers, event_shares = _spectra(event_windows, "event")
+    baseline_powers, baseline_shares = _spectra(baseline_windows, "baseline")
 
     comparisons: list[BandComparison] = []
     for i, (name, f_lo, f_hi) in enumerate(bands):

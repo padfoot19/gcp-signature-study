@@ -247,6 +247,27 @@ Every write-up carries a *what this round got wrong* section, matching
 generic pass. Without tracking it there is no way to tell whether the lenses beat the generic
 pass, and "we added more reviewers" is not evidence.
 
+**Read the corrections list back off the files before writing it.** A write-up's "what this
+round fixed" is a *claim about the repository*, not a record of intent, and it is checked by
+nobody: on 2026-09-02 the §6.9 write-up listed a stale docstring among its corrections when the
+edit had never run — its script aborted on an unrelated assertion earlier in the same file. The
+string then sat unchanged through two commits, in the definition-of-record for a primary test's
+first coordinate, and was found five days later by the angle that had been rate-limited out of
+the round.
+
+That is worse than the defect it claimed to close. A stale docstring is found by the next
+reader; **a stale docstring recorded as fixed is not looked at again** — the write-up
+actively redirects attention away from it. This is the same failure `docs/amendments.md`'s
+cascade gate exists to prevent for section citations (a 2026-07-08 entry recorded a cascade as
+discharged against the wrong section, and the claim stopped anyone looking for five weeks), now
+observed in review write-ups, which have no gate. Until they do, `grep` each claim before
+committing the write-up.
+
+**Run the line-by-line angle last, not first.** Of the eight findings it returned on
+2026-09-07, five were in code written during the round it belonged to, and the two that changed
+a reported number were regressions introduced by that round's own fixes. New code has had the
+least reading, and a scan that runs before the fixes exist cannot see them.
+
 ## Known blind spots
 
 - **`scripts/`** — 220 KB, outside `scripts/mutation/generate.py`'s `src/gcpsig` root, outside

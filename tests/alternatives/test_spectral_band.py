@@ -69,9 +69,20 @@ def _tone_window(
     """A noise-free window carrying one sinusoid, exactly on FFT bin ``bin_index``.
 
     A tone at ``bin_index / n_seconds`` Hz lands on a single rfft bin with no
-    leakage, which makes the whole periodogram analytic: the bin's power spectral
-    density is ``amplitude_z² · n_seconds / 4`` and every other bin is zero. That
-    closed form is the oracle the value assertions below use.
+    leakage, which makes the whole periodogram analytic. Under §6.9.6's Parseval
+    normalisation ("the area under it equalling the series variance") a tone of z-amplitude
+    ``a`` on an *interior* bin has variance ``a²/2``, all of it in that bin, so the bin
+    reads ``amplitude_z² / 2`` and every other bin is zero. That closed form is the oracle
+    the value assertions below use.
+
+    **The constant contains no ``n_seconds``, and that is the point.** This docstring said
+    ``amplitude_z² · n_seconds / 4`` until 2026-09-07 — the pre-amendment normalisation,
+    which the assertion at the bottom of this file already calls the defect ("the T was a
+    defect"). Wrong by a factor ``N/2``: 64.0 against 0.5 at N = 256. The assertions
+    themselves were corrected on 2026-09-02 and the fixture's stated oracle was not, so the
+    file's designated oracle disagreed with every value it was cited for, and a reader
+    deriving a new band-power assertion from it would get a number 128× too large — scaled
+    by window length, which is the very dependence the amendment removed.
     """
     t = np.arange(n_seconds)
     series = _TRIAL_MEAN + amplitude_z * _TRIAL_SD * np.sin(2.0 * np.pi * bin_index * t / n_seconds)
@@ -775,3 +786,55 @@ class TestBandSeedsDoNotCollideWithTheSiblingModule:
     def test_band_seeds_are_deterministic_given_the_base(self) -> None:
         assert _band_seeds(31, 4) == _band_seeds(31, 4)
         assert _band_seeds(31, 4) != _band_seeds(32, 4)
+
+
+class TestDegenerateWindowsAreRefusedNotPropagated:
+    """A window with no non-DC power NaN'd every reported number on both arms.
+
+    `window_band_shares` returns all-nan for such a window, which is honest per window; the
+    defect was that `run_spectral_band_analysis` averaged straight over it, so ONE window in
+    ten turned every band's mean, difference and CI into nan — with no error, and nothing on
+    the result recording it. Found by Angle A, 2026-09-07.
+    """
+
+    @staticmethod
+    def _flat(n: int = 256) -> Window:
+        """One egg, one delivered trial, at exactly the theoretical mean.
+
+        `z_score` is the theoretical standardisation `(x - 100)/√50`, so this series and its
+        NaN-imputed cells are identically 0 — no power anywhere, DC included. Reachable from
+        `build_window` on a span the archive barely covered.
+        """
+        ts = np.full((n, 1), np.nan, dtype=np.float32)
+        ts[0, 0] = _TRIAL_MEAN
+        vm = np.zeros((n, 1), dtype=bool)
+        vm[0, 0] = True
+        return Window(t_start=_DT, duration_seconds=n, egg_ids=(7,), trial_sums=ts, valid_mask=vm)
+
+    def test_the_shape_is_reachable_and_has_no_shares(self) -> None:
+        """Pin the premise: if this stops being degenerate, the refusal test proves nothing."""
+        assert _window_spectrum(self._flat())[1] == 0.0
+        assert np.all(np.isnan(window_band_shares(self._flat())))
+
+    def test_one_degenerate_event_window_is_refused(self) -> None:
+        ev = [_window(i) for i in range(9)] + [self._flat()]
+        bl = [_window(500 + i) for i in range(3)]
+        with pytest.raises(ValueError):
+            run_spectral_band_analysis(ev, bl, n_boot=64, seed=3)
+
+    def test_one_degenerate_baseline_window_is_refused(self) -> None:
+        """Both arms, because the mean is taken over both."""
+        ev = [_window(i) for i in range(3)]
+        bl = [_window(500 + i) for i in range(3)] + [self._flat()]
+        with pytest.raises(ValueError):
+            run_spectral_band_analysis(ev, bl, n_boot=64, seed=3)
+
+    def test_healthy_windows_are_unaffected(self) -> None:
+        """The refusal must not fire on an ordinary low-power window."""
+        result = run_spectral_band_analysis(
+            [_window(i) for i in range(4)],
+            [_window(500 + i) for i in range(4)],
+            n_boot=64,
+            seed=3,
+        )
+        assert all(np.isfinite(b.share_difference) for b in result.bands)

@@ -937,15 +937,54 @@ class TestDegenerateWindowShapes:
         )
         assert feat[2] == 0.0, f"a one-second window cannot have churn; got {feat[2]}"
 
-    def test_a_zero_egg_window_yields_finite_zeros(self) -> None:
-        """The `n_cells` sibling: n_seconds > 0 but no eggs, so `missing_rate` divides by 0."""
+    def test_an_empty_roster_is_refused_not_reported_as_clean(self) -> None:
+        """The case the 2026-09-02 roster fix did NOT reach, found by Angle A on 2026-09-07.
+
+        With `roster_width == 0` every coordinate's denominator is 0 and each falls back to
+        its healthiest value, so a window whose archive delivered *nothing* returned
+        `[0, 0, 0]` — byte-identical to a perfect 10-egg window. Measured end to end: 24
+        such event windows against clean baselines gave joint p = 1.0000, `rejected = False`,
+        against p = 0.0020 for the 5-of-10-silent case the fix does catch. That is the same
+        signature the roster fix was written to remove, surviving in the extreme case
+        because the roster it divides by is itself empty.
+
+        This test previously asserted `np.all(np.isfinite(feat))` — true of the wrong
+        answer, which is why the gap outlived the round that closed its sibling.
+        """
         empty = ArtefactWindow(
             valid_mask=np.zeros((120, 0), dtype=bool),
             out_of_bound=np.zeros((120, 0), dtype=bool),
             roster_width=0,
         )
-        feat = data_handling_feature(empty)
-        assert np.all(np.isfinite(feat)), f"degenerate window produced {feat}"
+        with pytest.raises(ValueError):
+            data_handling_feature(empty)
+
+    def test_a_total_outage_window_is_refused_at_the_production_seam(self) -> None:
+        """`build_window`'s `df.empty` branch returns `roster_egg_ids=()` — a real path.
+
+        `from_window` rejected `None` (unknown roster) but accepted `()` (a roster measured
+        to be empty), which is exactly the total-outage window. Both are now refused, for
+        different reasons stated in the message.
+        """
+        total_outage = Window(
+            t_start=datetime(2001, 1, 1, tzinfo=timezone.utc),
+            duration_seconds=900,
+            egg_ids=(),
+            trial_sums=np.zeros((900, 0), dtype=np.float32),
+            valid_mask=np.zeros((900, 0), dtype=bool),
+            out_of_bound=np.zeros((900, 0), dtype=bool),
+            roster_egg_ids=(),
+        )
+        with pytest.raises(ValueError):
+            from_window(total_outage)
+
+    def test_a_partial_outage_is_still_measured_not_refused(self) -> None:
+        """The refusal must not swallow the case the roster fix exists to catch."""
+        vm = np.ones((900, 5), dtype=bool)
+        feat = data_handling_feature(
+            ArtefactWindow(valid_mask=vm, out_of_bound=np.zeros_like(vm), roster_width=10)
+        )
+        assert feat[0] == pytest.approx(0.5)
 
 
 def test_standardisation_is_unconditional_per_prereg() -> None:
@@ -1131,3 +1170,51 @@ class TestSection94WholeEggInjectionArm:
         assert all(w.valid_mask.shape[1] == 10 for w in ev), (
             "the per-cell arm must preserve every column — that is what distinguishes it"
         )
+
+
+class TestInjectionRateBounds:
+    """Every §9.4 injection rate is bounds-checked, including the newest.
+
+    `extra_whole_egg_outage_rate` was not, until 2026-09-07. Its only use is `> 0.0`, under
+    which a negative or NaN rate makes the arm a silent no-op that still reads as an executed
+    arm — and the 2026-09-02 amendment requires BOTH arms to clear the ≥ 80% gate, so a
+    mistyped rate would record a passed gate for an arm that never fired. Found by Angle A.
+    """
+
+    @staticmethod
+    def _clean(n: int = 3) -> list[ArtefactWindow]:
+        vm = np.ones((120, 10), dtype=bool)
+        return [
+            ArtefactWindow(valid_mask=vm.copy(), out_of_bound=np.zeros_like(vm), roster_width=10)
+            for _ in range(n)
+        ]
+
+    # 1.0 + 1e-9 and 1.05 sit just past the bound: without them the bound itself is
+    # unpinned and `<= 1.0` can drift to `<= 1.1` unnoticed (mutation survivor,
+    # 2026-09-07 — 1.5 and 7.0 are both outside the mutated range too).
+    @pytest.mark.parametrize("rate", [-0.5, -1e-9, 1.0 + 1e-9, 1.05, 1.5, 7.0, float("nan")])
+    def test_out_of_range_and_nan_are_rejected(self, rate: float) -> None:
+        with pytest.raises(ValueError):
+            inject_event_correlated_missingness(
+                self._clean(), extra_missing_rate=0.0, extra_whole_egg_outage_rate=rate
+            )
+
+    def test_one_is_admitted_because_silencing_every_egg_is_meaningful(self) -> None:
+        """Closed at 1.0 where the per-cell siblings are open, deliberately.
+
+        Silencing every *egg* is the extreme this arm exists to reach; silencing every *cell*
+        leaves no data at all, which is why `extra_missing_rate` stops short of 1.
+        """
+        injected = inject_event_correlated_missingness(
+            self._clean(), extra_missing_rate=0.0, extra_whole_egg_outage_rate=1.0, seed=1
+        )
+        assert all(w.valid_mask.shape[1] == 0 for w in injected)
+        # …and such a window is then refused rather than reported as clean.
+        with pytest.raises(ValueError):
+            data_handling_feature(
+                ArtefactWindow(
+                    valid_mask=np.zeros((120, 0), dtype=bool),
+                    out_of_bound=np.zeros((120, 0), dtype=bool),
+                    roster_width=0,
+                )
+            )

@@ -315,6 +315,10 @@ def run_day_of_week_analysis(
         weekday_mmd_squared=weekday_eff.mmd_squared,
         weekend_mmd_squared=weekend_eff.mmd_squared,
         weekday_weekend_difference=diff,
-        n_baseline_windows=len(baseline_windows),
+        # `len(baseline_windows)` counts matched SETS, not windows — and the length guard
+        # above forces that to equal the event count, so the field was identically
+        # `len(event_windows)` from the 2026-09-02 signature change until 2026-09-07.
+        # It is the only sample-size number this result carries.
+        n_baseline_windows=len(flat_baselines),
         config_echo=config_echo,
     )
