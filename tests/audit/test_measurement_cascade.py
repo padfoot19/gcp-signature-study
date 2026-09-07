@@ -24,6 +24,8 @@ and why both mechanical routes to that were rejected.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from gcpsig.audit.amendments import AmendmentEntry, load_entries
@@ -230,10 +232,11 @@ def test_the_pattern_finds_the_real_citations_in_the_live_log() -> None:
     other recorded measurement", so a wholly broken pattern could still leave that entry green.
     This asserts identity and count, which no absence phrase can satisfy.
     """
+    # Through `_entries_under_rule`, not a re-typed copy of its predicate. This line was
+    # byte-identical to the production selector until 2026-09-08, so it kept passing about an
+    # entry the gate had stopped reading — see `test_the_rule_is_actually_checking_entries`.
     found = {
-        entry.heading: citations(measurements_field(entry) or "")
-        for entry in load_entries()
-        if entry.heading[:10] >= RULE_ADOPTED and entry.heading not in PINNED
+        entry.heading: citations(measurements_field(entry) or "") for entry in _entries_under_rule()
     }
 
     def one(prefix: str) -> list[tuple[str, str, str | None]]:
@@ -375,8 +378,13 @@ def test_the_rule_is_actually_checking_entries() -> None:
     deliberate edit that shows up in the diff, alongside the note saying what is owed — the
     same discipline `GRANDFATHERED` and `E1_SURFACE_CEILING` already carry.
     """
+    # `entries_in_range` is computed here on purpose — it is the *population*, and the
+    # production selector has no equivalent, so re-deriving it is what makes the comparison
+    # below a check rather than a tautology. `live` is the gate's own answer, for the opposite
+    # reason: taking it from a copy of the predicate is what let a one-character mutation of
+    # `_entries_under_rule` drop the 2026-08-19 incident entry with all 223 tests green.
     entries_in_range = [e for e in load_entries() if e.heading[:10] >= RULE_ADOPTED]
-    live = [e for e in entries_in_range if e.heading not in PINNED]
+    live = _entries_under_rule()
 
     assert len(PINNED) <= PINNED_CEILING, (
         f"{len(PINNED)} entries pinned against a ceiling of {PINNED_CEILING}. The pin list is "
@@ -426,7 +434,7 @@ def test_the_pin_ceiling_is_a_ratchet_not_a_count_floor() -> None:
     # And the guard is stated against the ceiling, not against a literal: a ceiling raised
     # without emptying the list is a deliberate, visible edit.
     entries_in_range = [e for e in load_entries() if e.heading[:10] >= RULE_ADOPTED]
-    live = [e for e in entries_in_range if e.heading not in PINNED]
+    live = _entries_under_rule()
     assert len(live) == len(entries_in_range) - len(PINNED)
 
 
@@ -578,3 +586,26 @@ def test_the_terminator_changes_nothing_on_the_live_log() -> None:
         if field is None:
             continue
         assert check_disclosure(entry) is None, entry.heading
+
+
+def test_a_fenced_heading_is_not_a_diagnostics_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One of this package's three `## `-heading parsers stripped fences; this was not it.
+
+    A heading shown inside a fence is a template or a pasted log line, not an entry —
+    `phase3_diagnostics.md` alone carries four fenced blocks and is cited by a live
+    measurements field. A phantom entry would let a citation validate against a measurement
+    that does not exist, booking the cascade as discharged: the failure this module exists for.
+    Latent when found (no live document has one); found by the reuse lens 2026-09-08.
+    """
+    import gcpsig.audit.measurement_cascade as module
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "fake_diagnostics.md").write_text(
+        "# Fake\n\n## 2026-08-19 — a real entry\n\nbody\n\n"
+        "The template looks like this:\n\n```\n## 2026-08-20 — <short title>\n```\n"
+    )
+    monkeypatch.setattr(module, "DOCS_DIR", docs)
+    assert module.diagnostics_entries("fake_diagnostics.md") == {("2026-08-19", None)}

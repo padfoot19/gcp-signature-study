@@ -43,6 +43,8 @@ from typing import Any, Final
 
 import yaml
 
+from gcpsig.audit._text import FENCE, heading_label
+
 #: Statuses an entry may carry. ``implemented`` is the only one asserting the commitment
 #: is live in a production path; the rest each describe a different kind of not-yet.
 VALID_STATUSES: Final[frozenset[str]] = frozenset(
@@ -299,15 +301,6 @@ _SECTION_HEADING: Final[re.Pattern[str]] = re.compile(r"^#{2,4}\s+(?P<text>.+?)\
 #: The leading section number of a heading, if it has one.
 _HEADING_NUMBER: Final[re.Pattern[str]] = re.compile(r"^(\d+(?:\.\d+)*)\.?(?:\s|$)")
 
-#: Splits a labelled heading from its title: ``Appendix A — Locked Hyperparameter Table`` is
-#: classified as ``Appendix A``, so retitling a section does not silently unclassify it.
-_HEADING_LABEL: Final[re.Pattern[str]] = re.compile(r"\s+[\u2014\u2013-]\s+")
-
-#: A fenced code block. Stripped before headings are read, because §13 documents the amendment
-#: format by *showing* it — ``## YYYY-MM-DD — <short title>`` inside a fence — and a template
-#: is not a section. Numbered-only matching never saw it; a heading universe does.
-_FENCE: Final[re.Pattern[str]] = re.compile(r"^(?P<mark>```|~~~).*?^(?P=mark)", re.M | re.S)
-
 #: Names of binding documents a registry entry may cite. A ``§`` is attributed to the most
 #: recently named document, the same rule ``gcpsig.audit.amendments`` uses — an entry may
 #: legitimately cite ``proposal_v2.tex §8`` and ``pre_registration.md §5`` in one string,
@@ -328,12 +321,12 @@ def prereg_section_labels(path: Path | None = None) -> frozenset[str]:
     the universe is every heading rather than every numbered one.
     """
     resolved = (_repo_root() / PRE_REGISTRATION_PATH) if path is None else path
-    prose = _FENCE.sub("", resolved.read_text(encoding="utf-8"))
+    prose = FENCE.sub("", resolved.read_text(encoding="utf-8"))
     labels: set[str] = set()
     for heading in _SECTION_HEADING.finditer(prose):
         text = heading.group("text").strip()
         numbered = _HEADING_NUMBER.match(text)
-        labels.add(numbered.group(1) if numbered else _HEADING_LABEL.split(text, 1)[0].strip())
+        labels.add(numbered.group(1) if numbered else heading_label(text))
     return frozenset(labels)
 
 
@@ -368,7 +361,15 @@ def _normalise_citation(reference: str) -> str:
 
 def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
     """Pre-registration sections this entry cites, by nearest-preceding-document rule."""
-    text = f"{entry.source} {entry.statement} {entry.note}"
+    return _cited_prereg_sections(f"{entry.source} {entry.statement} {entry.note}")
+
+
+def _cited_prereg_sections(text: str) -> frozenset[str]:
+    """Sections in ``text`` attributed to the pre-registration by nearest preceding document.
+
+    Split out 2026-09-08 so :func:`_sections_in_source` reuses the attribution rule rather than
+    re-typing the scan without it. See that function for what the omission cost.
+    """
     markers = [
         (m.start(), m.group(0)) for d in _CITED_DOCS for m in re.finditer(re.escape(d), text)
     ]
@@ -576,10 +577,21 @@ def _sections_in_source(entry: Commitment) -> set[str]:
 
     ``source`` is where a commitment declares what it derives from; ``note`` is discussion.
     Only the first is a filing claim.
+
+    **It applies the nearest-preceding-document rule**, which it did not until 2026-09-08: it
+    tested ``"pre_registration.md" in entry.source`` and then took *every* ``§`` in the field,
+    so a source naming two documents credited both to the pre-registration —
+    :data:`_CITED_DOCS`' docstring says exactly why that is wrong ("attributing the first to
+    the pre-registration would invent coverage that is not there"), 200 lines above. Measured on
+    the live registry: 4 of 57 entries over-collected, including
+    ``s1-out-of-bound-sensitivity``, whose ``proposal_v2.tex §8`` was credited as
+    ``pre_registration.md §8``. This feeds the ``misfiled`` check, whose prescribed remedy is to
+    move a section into ``carries_commitments`` — i.e. to inflate the E1 burn-down on the
+    strength of a citation to a different document. Found by the reuse lens; the same function
+    had already produced one false ``misfiled``, and that fix narrowed the text scanned instead
+    of reusing the rule beside it.
     """
-    if "pre_registration.md" not in entry.source:
-        return set()
-    return {_normalise_citation(m.group(1)) for m in _PREREG_CITATION.finditer(entry.source)}
+    return set(_cited_prereg_sections(entry.source))
 
 
 def check_registry(path: Path | None = None) -> RegistryReport:

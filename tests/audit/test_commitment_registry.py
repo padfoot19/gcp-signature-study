@@ -970,3 +970,45 @@ def test_the_two_export_rosters_agree() -> None:
     import gcpsig.audit as package
 
     assert set(package.__all__) == set(package._EXPORTS)
+
+
+def test_the_source_scan_applies_the_attribution_rule(tmp_path: Path) -> None:
+    """`_sections_in_source` fed the `misfiled` check and dropped the attribution rule.
+
+    It tested `"pre_registration.md" in entry.source` and then took EVERY `§` in the field, so
+    a source naming two documents credited both to the pre-registration — the exact error
+    `_CITED_DOCS`' docstring warns about 200 lines above it. Measured on the live registry: 4 of
+    57 entries over-collected, one of them crediting a real `proposal_v2.tex §8` as
+    `pre_registration.md §8`. The remedy the `misfiled` message prescribes is to move a section
+    into `carries_commitments`, i.e. to inflate the E1 burn-down on a citation to another
+    document. Found by the reuse lens 2026-09-08.
+    """
+    from gcpsig.audit.commitments import Commitment, _sections_in_source
+
+    entry = Commitment(
+        id="x",
+        study=1,
+        status="absent",
+        statement="s",
+        note="",
+        source=(
+            "docs/proposal_v2.tex §8 (fixed robustness set, item 4) and "
+            "docs/pre_registration.md §7.2 AS AMENDED by docs/amendments.md 2026-08-21"
+        ),
+        symbols=(),
+        exercised_by=(),
+        wired_into=(),
+    )
+    assert _sections_in_source(entry) == {"7.2"}
+
+
+def test_no_live_entry_over_collects_its_source_sections() -> None:
+    """Exercised against the real registry, per `docs/testing_instructions.md` §2.8."""
+    from gcpsig.audit.commitments import _sections_in_source, prereg_sections_cited
+
+    over = {
+        entry.id: sorted(_sections_in_source(entry) - prereg_sections_cited(entry))
+        for entry in load_registry()
+        if _sections_in_source(entry) - prereg_sections_cited(entry)
+    }
+    assert not over, over

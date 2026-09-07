@@ -84,6 +84,7 @@ import re
 from pathlib import Path
 from typing import Final
 
+from gcpsig.audit._text import FENCE, field_text
 from gcpsig.audit.amendments import AmendmentEntry, load_entries
 
 _REPO_ROOT: Final = Path(__file__).resolve().parents[3]
@@ -190,8 +191,12 @@ def measurements_field(entry: AmendmentEntry) -> str | None:
     """Return the measurements-affected field's text, or ``None`` if the entry has none.
 
     The field runs from its bold marker to the end of that paragraph **or to the start of the
-    next field, whichever comes first** — matching how
-    :attr:`~gcpsig.audit.amendments.AmendmentEntry.sections_field` delimits its own.
+    next field, whichever comes first**. The *mechanism* is shared with
+    :attr:`~gcpsig.audit.amendments.AmendmentEntry.sections_field` — both call
+    :func:`~gcpsig.audit.amendments.field_text` — but the **terminator policy is deliberately
+    broader here**, and that difference is argued in `field_text`'s own docstring. This
+    docstring claimed outright parity until 2026-09-08, which was false in one direction
+    between rounds 2 and 3 and in the other direction after.
 
     That parity claim was in this docstring and false between 2026-09-08's two rounds:
     `sections_field` gained a second terminator and this did not. Markdown renders consecutive
@@ -208,18 +213,7 @@ def measurements_field(entry: AmendmentEntry) -> str | None:
     against the live log before adoption: **0 of 16 in-range entries change**, in field text or
     in extracted citations.
     """
-    match = _FIELD_MARKER.search(entry.body)
-    if match is None:
-        return None
-    rest = entry.body[match.end() :]
-    stops: list[int] = []
-    paragraph = rest.find("\n\n")
-    if paragraph != -1:
-        stops.append(paragraph)
-    next_field = _NEXT_FIELD_LABEL.search(rest)
-    if next_field is not None:
-        stops.append(next_field.start())
-    return rest if not stops else rest[: min(stops)]
+    return field_text(entry.body, _FIELD_MARKER, _NEXT_FIELD_LABEL)
 
 
 def _located_citations(text: str) -> list[tuple[int, tuple[str, str, str | None]]]:
@@ -261,13 +255,23 @@ def citations(text: str) -> list[tuple[str, str, str | None]]:
 
 
 def diagnostics_entries(name: str) -> set[tuple[str, str | None]]:
-    """Every ``(date, qualifier)`` a dated ``## `` heading of ``docs/<name>`` declares."""
+    """Every ``(date, qualifier)`` a dated ``## `` heading of ``docs/<name>`` declares.
+
+    Fenced blocks are stripped first — the same rule
+    :func:`gcpsig.audit.commitments.prereg_section_labels` applies, and until 2026-09-08 it was
+    the only one of this package's three ``## ``-heading parsers that had it. A heading shown
+    inside a fence is a template or a pasted log line, not an entry: `phase3_diagnostics.md`
+    alone carries four fenced blocks and is cited by a live measurements field. Reporting a
+    phantom entry is the failure this module exists for, since a citation would then validate
+    against a measurement that does not exist and book the cascade as discharged. No live
+    document has one today; found latent by the reuse lens.
+    """
     path = DOCS_DIR / name
     if not path.is_file():
         return set()
+    prose = FENCE.sub("", path.read_text(encoding="utf-8"))
     return {
-        (match.group("date"), match.group("q"))
-        for match in _DIAGNOSTICS_HEADING.finditer(path.read_text(encoding="utf-8"))
+        (match.group("date"), match.group("q")) for match in _DIAGNOSTICS_HEADING.finditer(prose)
     }
 
 

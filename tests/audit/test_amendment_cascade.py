@@ -27,7 +27,9 @@ import pytest
 from gcpsig.audit.amendments import (
     GRANDFATHERED,
     PROPOSAL_PATHS,
+    RULE_ADOPTED,
     AmendmentEntry,
+    _starred_label,
     check_all,
     check_disclosure,
     check_quoted_text,
@@ -172,7 +174,10 @@ def test_grandfathering_covers_only_pre_rule_entries() -> None:
     could carry an old date; this asserts the converse, that the explicit list has not been
     grown to cover new work.
     """
-    late = sorted(h for h in GRANDFATHERED if h[:10] >= "2026-08-16")
+    # `RULE_ADOPTED`, not a literal: this assertion is the ONLY ratchet on GRANDFATHERED —
+    # it has no `_CEILING` sibling — and a date the owning module cannot see is a ratchet that
+    # silently stops matching the rule it enforces.
+    late = sorted(h for h in GRANDFATHERED if h[:10] >= RULE_ADOPTED)
     assert not late, "post-rule entries must not be grandfathered:\n  " + "\n  ".join(late)
 
 
@@ -383,3 +388,73 @@ def test_appendix_text_is_kept_under_its_label_for_the_location_hint() -> None:
     )
     (failure,) = check_quoted_text(AmendmentEntry("2026-09-08 — synthetic", body, 1))
     assert "§9" not in failure, failure  # the false location it used to report
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the reuse lens (R1, R3, R5)
+# --------------------------------------------------------------------------------------
+
+
+def test_the_two_field_policies_differ_for_a_reason() -> None:
+    """`sections_field` and `measurements_field` share a mechanism, not a rule.
+
+    They were byte-identical twelve-line copies differing only in the terminator, and the
+    copies drifted twice in one day: round 2 gave the sections one a second terminator, round 3
+    gave the measurements one a *broader* terminator separately, and the docstring asserting
+    parity was false in one direction and then the other. They now both call `field_text`.
+
+    Collapsing the two policies is what this pins. Each direction is fixed by a live
+    constraint, and both are asserted here so a later reader cannot unify them by tidiness.
+    """
+    from gcpsig.audit._text import field_text
+    from gcpsig.audit.amendments import _FIELD_MARKER, _NEXT_FIELD_MARKER
+    from gcpsig.audit.measurement_cascade import _FIELD_MARKER as MEASUREMENTS_MARKER
+    from gcpsig.audit.measurement_cascade import _NEXT_FIELD_LABEL
+
+    # Direction 1 — the sections policy must stay NARROW. A live entry's disclosure lives in a
+    # `**Cascade — proposal_v2.tex §5.1:**` continuation marker inside its own paragraph.
+    continuation = next(
+        e for e in load_entries() if e.heading.startswith("2026-08-24 (second entry)")
+    )
+    assert check_disclosure(continuation) is None  # passes today
+    broad = field_text(continuation.body, _FIELD_MARKER, _NEXT_FIELD_LABEL) or ""
+    assert "proposal_v2.tex" not in broad, (
+        "the broad terminator cuts this entry's disclosure, which is why the sections policy "
+        "is narrow — see gcpsig.audit._text.field_text"
+    )
+
+    # Direction 2 — the measurements policy must stay BROAD. `_NO_MEASUREMENTS` matches a bare
+    # `none`, so any adjacent field discharges it under a narrow rule.
+    swallowed = (
+        "**Measurements affected:**\n"
+        "**What does not need re-running:** none of the §9 deliverables touch this path.\n"
+    )
+    narrow = field_text(swallowed, MEASUREMENTS_MARKER, _NEXT_FIELD_MARKER) or ""
+    assert "none" in narrow, "premise: a narrow terminator swallows the following field"
+    kept = field_text(swallowed, MEASUREMENTS_MARKER, _NEXT_FIELD_LABEL) or ""
+    assert "none" not in kept
+
+
+def test_one_heading_label_rule_covers_both_documents() -> None:
+    """`pre_registration.md` separates a heading's label with a dash; `proposal_v2.tex` a colon.
+
+    Two functions split a heading into its label, a docstring called them "the same rule", and
+    each handled only its own document's delimiter. A `## Appendix B: <title>` added to the
+    protocol would have been classified under its whole heading — which no `§Appendix B`
+    citation can name, reopening one delimiter over the "unreconcilable by construction" state
+    round 3 fixed.
+    """
+    from gcpsig.audit._text import heading_label
+
+    assert heading_label("Appendix A — Locked Hyperparameter Table") == "Appendix A"
+    assert heading_label("Appendix B: Locked Table") == "Appendix B"
+    assert _starred_label(r"\section*{Appendix A: Toward a Successor Instrument}") == "Appendix A"
+    assert _starred_label(r"\section*{Appendix B — Toward X}") == "Appendix B"
+    # A hyphen not surrounded by whitespace is part of the label, not a delimiter.
+    assert heading_label("Lock-in clause") == "Lock-in clause"
+
+
+def test_the_grandfathering_ratchet_reads_the_owning_module_s_date() -> None:
+    """GRANDFATHERED has no `_CEILING`, so this date literal is its whole protection."""
+    assert RULE_ADOPTED == "2026-08-16"
+    assert all(h[:10] < RULE_ADOPTED for h in GRANDFATHERED)

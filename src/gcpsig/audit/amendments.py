@@ -61,6 +61,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from gcpsig.audit._text import field_text, heading_label
+
 _REPO_ROOT: Final = Path(__file__).resolve().parents[3]
 
 AMENDMENTS_PATH: Final = _REPO_ROOT / "docs" / "amendments.md"
@@ -104,8 +106,18 @@ _NO_CASCADE = re.compile(r"\bno\b(?:\W+\w+){0,4}?\W+cascade", re.IGNORECASE)
 #: — they are checked by label, not number, and only `proposal_v2.tex` is number-checked.
 _SECTION_REF = re.compile(r"§\s?(\d+(?:\.\d+)*)")
 
-#: Entries written before the rule was adopted on 2026-08-16. See the module docstring for
-#: why this is an explicit list rather than a date cutoff. This list only ever shrinks.
+#: The date the document-cascade rule was adopted. Named here rather than left as a literal in
+#: `tests/audit/test_amendment_cascade.py`, which is where it lived until 2026-09-08 — and that
+#: literal is the *entire* ratchet on :data:`GRANDFATHERED`, which unlike `PINNED`, `PENDING`
+#: and `E1_SURFACE_CEILING` has no `_CEILING` constant of its own. So the list's only protection
+#: was a date the module owning the list could not see: move one and the other keeps enforcing
+#: the old value, in either direction, with nothing failing. `measurement_cascade` already had
+#: its own `RULE_ADOPTED` for the same job; this is the third instance of the idiom in the
+#: package and the one that was missing. Found by the reuse lens.
+RULE_ADOPTED: Final[str] = "2026-08-16"
+
+#: Entries written before the rule was adopted (see :data:`RULE_ADOPTED`). The module docstring
+#: says why this is an explicit list rather than a date cutoff. This list only ever shrinks.
 # These strings must match the log's headings exactly, so their Unicode (×, ρ, ξ, τ, —)
 # is load-bearing and must not be transliterated to ASCII.
 GRANDFATHERED: Final[frozenset[str]] = frozenset(
@@ -174,18 +186,7 @@ class AmendmentEntry:
         narrowing held only for the whitespace convention the live log happens to use; one
         missing blank line put it back. Found by the invariant lens the same day.
         """
-        match = _FIELD_MARKER.search(self.body)
-        if match is None:
-            return None
-        rest = self.body[match.end() :]
-        stops: list[int] = []
-        para = rest.find("\n\n")
-        if para != -1:
-            stops.append(para)
-        next_field = _NEXT_FIELD_MARKER.search(rest)
-        if next_field is not None:
-            stops.append(next_field.start())
-        return rest if not stops else rest[: min(stops)]
+        return field_text(self.body, _FIELD_MARKER, _NEXT_FIELD_MARKER)
 
 
 def load_entries(path: Path | None = None) -> list[AmendmentEntry]:
@@ -301,11 +302,13 @@ def check_section_refs(entry: AmendmentEntry) -> list[str]:
 def _starred_label(line: str) -> str:
     r"""``\section*{Appendix A: Toward a Successor Instrument}`` -> ``Appendix A``.
 
-    Trimmed at the first ``:`` so retitling an appendix does not rename its span, the same rule
-    :func:`gcpsig.audit.commitments.prereg_section_labels` applies to Markdown headings.
+    Trimmed at the first delimiter so retitling an appendix does not rename its span. It now
+    really is *the same rule* :func:`gcpsig.audit.commitments.prereg_section_labels` applies to
+    Markdown headings — it calls it. This docstring claimed that from the start while splitting
+    only on ``:``, where the sibling split only on a dash; each happened to match the delimiter
+    its own document uses and neither implemented the other. Found by the reuse lens 2026-09-08.
     """
-    title = line.partition("{")[2].rstrip().removesuffix("}")
-    return title.partition(":")[0].strip() or title.strip()
+    return heading_label(line.partition("{")[2].rstrip().removesuffix("}"))
 
 
 def section_texts(tex_path: Path) -> dict[str, str]:
