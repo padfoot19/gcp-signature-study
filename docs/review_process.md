@@ -177,6 +177,27 @@ RULES: verify by execution; an exception's TYPE is behaviour, its message text i
 `Dependents checked:` with full output on any deletion; cap 8; cut list mandatory.
 ```
 
+Two operational gotchas, both cheap to hit and expensive to miss:
+
+- **A newly written agent is not available until the session reloads.** The roster is read once
+  at session start, so an agent added mid-session cannot be launched by name. Workaround that
+  costs nothing: launch a general-purpose agent whose first instruction is to read
+  `.claude/agents/<name>.md` and treat the body as binding. The brief is the agent; the
+  registration is only a convenience.
+- **If an agent reviews any checkout that is not the primary one, it must set `PYTHONPATH`.**
+  `gcpsig` is installed editable and the `.pth` hard-codes the primary tree, so a worktree at an
+  older commit silently imports the *current* code — the agent then measures the wrong source
+  and reports confidently about it. Put the provenance check in the brief and make it the
+  agent's first action:
+
+  ```
+  cd <worktree> && PYTHONPATH=<worktree>/src ./.venv/bin/python \
+      -c "import gcpsig; print(gcpsig.__file__)"    # must contain <worktree>
+  ```
+
+  This is the same defect that made review branches worth retiring (§1), reappearing wherever a
+  second checkout exists. It applies to `pytest` too.
+
 ## 3. Adjudication
 
 Two of fifteen findings last round were **wrong**, and both had the same shape: they proposed
@@ -377,6 +398,22 @@ is the harder test and the right one — that is exactly the condition under whi
 
 This is the same reasoning as `CLAUDE.md`'s cross-library check: a secondary guard that exists to
 catch a *shared* blind spot, kept only as long as it is earning its cost.
+
+**A roster agent is power-tested before it is trusted**, the way a new CI gate is. Run it against
+a commit where a defect of its class is known to be present, with `PYTHONPATH` pinned to that
+checkout, and no closed-findings list. `docs/roster_power_test_2026-09-07.md` is the first:
+`review-invariants` at `f004937` constructed 22 candidates, 11 survived execution, and it
+rediscovered four known defects blind — *and* found three live on `main` that two review rounds
+and four mutation campaigns had missed. Note the limit recorded there: the brief cites several of
+those defects as worked examples, so re-finding them tests execution discipline more than
+discovery.
+
+**And a finding filed as "out of scope" is a finding dropped unless something tracks it.** One of
+the three live defects (a bootstrap resampling with replacement into an unbiased U-statistic, its
+null coverage already measured at 22/18/10/8% against a nominal 2.5%) was found on 2026-09-02,
+verified the same day, listed under "what is not in scope here", and never fixed — because that
+round's follow-through was organised around its four protocol questions and this was not one of
+them. Either fix it in the round or open it as a tracked item; a prose list is neither.
 
 **Run the line-by-line angle last, not first.** Of the eight findings it returned on
 2026-09-07, five were in code written during the round it belonged to, and the two that changed
