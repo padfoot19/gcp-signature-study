@@ -32,6 +32,7 @@ branch's commit message is the brief given to the reviewer, and that is worth wr
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -67,15 +68,74 @@ def git(*args: str, check: bool = True) -> str:
     return result.stdout.strip()
 
 
+#: Environment for every probe subprocess. ``PYTHONPATH=src`` is load-bearing, not tidiness.
+#:
+#: ``gcpsig`` is installed editable and its ``.pth`` hard-codes the ORIGINAL source tree, so a
+#: bare ``python -c "import gcpsig.x"`` run against a half-built review branch imports from the
+#: developer's main checkout and reports success for a module the branch does not carry. The
+#: import and collection closures were therefore resolving against the wrong tree and stopping
+#: early: measured 2026-09-07, a branch this script called complete failed on
+#: ``gcpsig.paths.features`` the moment PYTHONPATH pointed at its own ``src``.
+#:
+#: Only the mypy probe was honest, because it takes paths rather than imports — which is why
+#: "type-check closure did not converge" was the sole symptom, and why it read as a mypy
+#: quirk rather than as the closure genuinely being incomplete. Same hazard, same fix, as
+#: ``scripts/mutation/run_slice.py``'s ``assert_import_provenance``.
+_PROBE_ENV = {**os.environ, "PYTHONPATH": "src"}
+
+
+def assert_import_provenance() -> None:
+    """Fail loudly if a probe would import from anywhere but this working tree."""
+    got = subprocess.run(
+        [".venv/bin/python", "-c", "import gcpsig; print(gcpsig.__file__)"],
+        capture_output=True,
+        text=True,
+        env=_PROBE_ENV,
+    ).stdout.strip()
+    want = str(Path("src/gcpsig/__init__.py").resolve())
+    if got != want:
+        raise SystemExit(
+            f"probe imports resolve to {got or '<nothing>'}, not {want}. The closure would be "
+            "resolved against the wrong tree and the branch would not import on its own."
+        )
+
+
 def _restore_named_module(failing: str, source: str) -> str:
     """Restore the module a Python import error names, and return its path."""
     match = re.search(r"from '([\w.]+)'|No module named '([\w.]+)'", failing)
     if not match:
         raise SystemExit(f"cannot parse import failure, resolve by hand:\n  {failing}")
     name = match.group(1) or match.group(2)
-    path = Path("src") / (name.replace(".", "/") + ".py")
-    if not path.exists() and (Path("src") / name.replace(".", "/")).is_dir():
-        path = Path("src") / name.replace(".", "/") / "__init__.py"
+    stem = Path("src") / name.replace(".", "/")
+
+    # Ask git what the SOURCE holds, not what happens to be on disk. The working tree here
+    # is the half-built review branch, so a package being restored does not exist in it yet
+    # — `Path.is_dir()` on `src/gcpsig/mmd` is False and the module resolves to `mmd.py`,
+    # which git has never heard of.
+    #
+    # This went unnoticed until 2026-09-07 because it was always run in a repo where a
+    # stale `__pycache__` kept `src/gcpsig/mmd/` present after checkout (git leaves a
+    # directory alone when it still holds untracked files), so `is_dir()` answered True for
+    # the wrong reason. In a clean worktree the closure died on `gcpsig.mmd`. A script whose
+    # whole purpose is a reproducible review branch must not depend on build residue.
+    def _in_source(rel: Path) -> bool:
+        return (
+            subprocess.run(
+                ["git", "cat-file", "-e", f"{source}:{rel}"],
+                capture_output=True,
+            ).returncode
+            == 0
+        )
+
+    path = stem.with_suffix(".py")
+    if not _in_source(path):
+        pkg_init = stem / "__init__.py"
+        if not _in_source(pkg_init):
+            raise SystemExit(
+                f"import closure names {name!r}, but {source} carries neither "
+                f"{path} nor {pkg_init}; resolve by hand"
+            )
+        path = pkg_init
     print(f"    closure: restoring {path}")
     git("checkout", source, "--", str(path))
     return str(path)
@@ -93,6 +153,7 @@ def resolve_collect_closure(test_paths: list[str], source: str, limit: int = 12)
     for _ in range(limit):
         probe = subprocess.run(
             [".venv/bin/python", "-m", "pytest", "--collect-only", "-q", *test_paths],
+            env=_PROBE_ENV,
             capture_output=True,
             text=True,
             check=False,
@@ -137,6 +198,7 @@ def resolve_typecheck_closure(source: str, limit: int = 12) -> list[str]:
     for _ in range(limit):
         probe = subprocess.run(
             [".venv/bin/python", "-m", "mypy", "src", "tests"],
+            env=_PROBE_ENV,
             capture_output=True,
             text=True,
             check=False,
@@ -179,6 +241,7 @@ def resolve_import_closure(modules: list[str], source: str, limit: int = 30) -> 
         for module in modules:
             probe = subprocess.run(
                 [".venv/bin/python", "-c", f"import {module}"],
+                env=_PROBE_ENV,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -444,6 +507,7 @@ def main() -> int:
         print("[3/6] SKIPPING the closures — reading surface, will not import")
     else:
         print("[3/6] resolving the import + collection closure")
+        assert_import_provenance()
         resolve_import_closure(args.imports, args.source, limit=args.closure_limit)
         tests = [p for p in args.path if p.startswith("tests")]
         if tests:

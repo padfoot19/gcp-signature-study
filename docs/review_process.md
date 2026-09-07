@@ -23,6 +23,38 @@ re-reports closed defects — which has cost this project a wasted finding befor
 **Split anything over budget.** `acquisition/` is 3,100 src + 4,477 tests; `controls/` is
 10,606 + 9,504. `parse.py` + `clean.py` is the natural first cut of `acquisition/`.
 
+### The closure was resolved against the wrong tree until 2026-09-07
+
+`gcpsig` is installed editable, and its `.pth` hard-codes the **original** source tree. The
+script's import and collection probes ran a bare `.venv/bin/python -c "import gcpsig.x"`, so on
+any machine with that install they answered from the developer's main checkout rather than from
+the half-built branch — and reported the closure complete for modules the branch did not carry.
+
+Measured 2026-09-07, building `alternatives/` in a clean worktree: the script announced a
+resolved closure, and the branch then failed on `gcpsig.paths.features` the moment `PYTHONPATH`
+pointed at its own `src`. **The only honest probe was mypy**, which takes paths rather than
+imports — so the single visible symptom was "type-check closure did not converge", which reads
+as a mypy quirk rather than as the closure being genuinely incomplete.
+
+Two consequences worth stating plainly:
+
+- **Branches built before this date may not import on their own.** Nobody noticed because a
+  reviewer working in the main checkout has the same editable install, so *their* imports also
+  silently resolved to `main` — and for a faithful-subset branch the values agree, so nothing
+  looked wrong.
+- **The honest closure is much larger than the old one looked.** With the probes corrected,
+  `alternatives/` pulls in the aggregator, `power_sweep`, `network/phase5` and `supervised/test_a`
+  — the eager package `__init__` re-exports `--no-closure` already documents. A branch that
+  looked tidy was tidy because the resolution was fake. Prefer `--no-closure` and a brief that
+  says the branch is a *reading* surface, over a closure that quietly swallows the codebase.
+
+Fixed by pinning every probe to `PYTHONPATH=src` and asserting provenance before resolving, the
+same guard and the same reason as `scripts/mutation/run_slice.py`'s `assert_import_provenance`.
+This is the third instrument in this repository found reporting success while measuring nothing —
+see `docs/testing_instructions.md` §6 for the other two, a stale `.pyc` and two mutation shards
+sharing a working copy. The family resemblance is worth internalising: **when an instrument's
+result looks clean, ask what it would have said had it been measuring nothing at all.**
+
 ### Governance documents are read from `main`, never put on the branch
 
 `amendments.md` (2,964 lines) + `pre_registration.md` (1,029) + `commitment_registry.yaml`
