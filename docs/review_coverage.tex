@@ -180,10 +180,16 @@ prevent, one directory over.
 {\large\bfseries Before the next round}\\[4pt]
 {\small
 \textbf{1.} Suite green \quad \textbf{2.} Commit \quad \textbf{3.} Push \quad
-\textbf{4.} \textbf{Rebuild the review branch from current \texttt{main}}\\[3pt]
-Step 4 is the real gate, and it bit twice on 2026-08-27 alone: the \texttt{mmd/} branch was
-built, then invalidated by its own fix commits, and had to be rebuilt before the generic pass
-could run without re-reporting six closed findings.\\[6pt]
+\textbf{4.} \textbf{Regenerate this map} \quad \textbf{5.} \textbf{Name the next chunk}\\[3pt]
+\textbf{Pipeline restructured 2026-09-07.} No review branches: a round is an explicit file list
+at a named commit on \texttt{main}, and the eight agents run \textbf{one at a time} --- launch,
+verify by re-running, fix, commit, next. The generic \texttt{/code-review max} pass is retired
+from the round (kept as a periodic calibration, \texttt{review\_process.md} \S6). Branches went
+because their closure had been resolved against the wrong tree since inception --- the editable
+install answered the import probes from the developer's own checkout --- and because nearly
+every check the builder performed existed only to make a \emph{subset} safe to read. Reading
+\texttt{main} directly makes a finding true on the branch and false on \texttt{main}
+impossible.\\[6pt]
 \textbf{Suggested next surface: \texttt{study2/gdelt/streaming/}} (3,982 lines) --- the largest
 unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
 \texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]

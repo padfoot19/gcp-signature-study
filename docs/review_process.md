@@ -1,111 +1,181 @@
 # How a code-review round is run
 
-Written 2026-08-25, after the `src/gcpsig/paths/` round, so the protocol is not re-derived
-per surface. Every rule below names the measurement or incident that produced it.
+Written 2026-08-25 after the `src/gcpsig/paths/` round, so the protocol is not re-derived per
+surface. Restructured 2026-09-07: **no review branches, no generic pass, agents run one at a
+time.** Every rule below names the measurement or incident that produced it.
 
 ## The shape of a round
 
-1. Rebuild the review branch from current `main`.
-2. Run `/code-review max` (generic) **and** whichever lens agents pass their preconditions.
-3. Adjudicate. Fix. Mutation-check each fix.
-4. Convert the round's recurring class into a `tests/audit/` gate.
-5. Write up, including what the round got wrong.
+1. Name the **chunk** (an explicit file list) and the commit sha. No branch is built.
+2. For each agent in the roster, **in order, one at a time**: launch it, verify its findings by
+   re-running them, fix, commit. Then the next.
+3. Run the mutation harness once, after the code fixes have landed; then the vacuity lens; then
+   the line-by-line lens last of all.
+4. Orchestrator reading pass over the chunk.
+5. Convert the round's recurring class into a `tests/audit/` gate.
+6. Write up, including what the round got wrong — with every corrections claim grepped back off
+   the files before it is written.
 
-## 1. The branch
+### Why one at a time
 
-`scripts/prepare_review_branch.py` builds it backwards from a base commit so the diff *is* the
-surface. Non-negotiables it enforces: faithful subset of `main`, import/collection/typecheck
-closures resolved, secret scan, ~8,000-line budget.
+Agents were run as a parallel fan-out until 2026-09-07. Serial is better for four reasons,
+three of them measured:
 
-**Rebuild every round.** A branch is stale the moment `main` moves, and a stale branch
-re-reports closed defects — which has cost this project a wasted finding before.
+- **Each agent reads the fixed code.** The line-by-line scan found that *both* of its
+  number-changing findings were regressions introduced by that same round's fixes. Parallel
+  agents all read the pre-fix tree and structurally cannot see that class; serial makes every
+  agent after the first a check on the preceding fixes.
+- **Duplicate suppression becomes real.** 4 of 11 findings in the 2026-09-01 round were
+  cross-lens duplicates — 36% of the budget against a hard cap of 8 per agent. Each brief
+  carries the running closed-findings list, so the cap buys eight *new* findings.
+- **No fan-out cliff.** Session limits killed all ten finder agents in the `scripts/` round and
+  five of eleven on 2026-09-02. Serial cannot lose a round to a burst limit; at worst it stops
+  between agents with everything before it committed.
+- **One angle per commit**, so a bad fix is revertible without unpicking a round. A round's
+  `git log --oneline` reads as the roster in order, and a skipped agent is visible without
+  reading the write-up.
 
-**Split anything over budget.** `acquisition/` is 3,100 src + 4,477 tests; `controls/` is
-10,606 + 9,504. `parse.py` + `clean.py` is the natural first cut of `acquisition/`.
+The cost, stated plainly: serial destroys **cross-lens convergence**, which the 2026-09-01
+write-up called "the strongest corroboration this process has produced". Once agent 1's finding
+is fixed, agent 2 cannot independently confirm it. That is accepted because convergence was a
+*confidence* signal rather than a finding-generation mechanism, and it is replaced by something
+stronger — the orchestrator re-runs every finding before adopting it, a check that has already
+retracted three agent claims two agents agreeing would have waved through.
 
-### The closure was resolved against the wrong tree until 2026-09-07
+## 1. The chunk
 
-`gcpsig` is installed editable, and its `.pth` hard-codes the **original** source tree. The
-script's import and collection probes ran a bare `.venv/bin/python -c "import gcpsig.x"`, so on
-any machine with that install they answered from the developer's main checkout rather than from
-the half-built branch — and reported the closure complete for modules the branch did not carry.
+A round reviews an **explicit list of files at a named commit**, on `main`. Nothing is built,
+copied or checked out. The brief carries the list; the agents read the tree the code runs from.
 
-Measured 2026-09-07, building `alternatives/` in a clean worktree: the script announced a
-resolved closure, and the branch then failed on `gcpsig.paths.features` the moment `PYTHONPATH`
-pointed at its own `src`. **The only honest probe was mypy**, which takes paths rather than
-imports — so the single visible symptom was "type-check closure did not converge", which reads
-as a mypy quirk rather than as the closure being genuinely incomplete.
-
-Two consequences worth stating plainly:
-
-- **Branches built before this date may not import on their own.** Nobody noticed because a
-  reviewer working in the main checkout has the same editable install, so *their* imports also
-  silently resolved to `main` — and for a faithful-subset branch the values agree, so nothing
-  looked wrong.
-- **The honest closure is much larger than the old one looked.** With the probes corrected,
-  `alternatives/` pulls in the aggregator, `power_sweep`, `network/phase5` and `supervised/test_a`
-  — the eager package `__init__` re-exports `--no-closure` already documents. A branch that
-  looked tidy was tidy because the resolution was fake. Prefer `--no-closure` and a brief that
-  says the branch is a *reading* surface, over a closure that quietly swallows the codebase.
-
-Fixed by pinning every probe to `PYTHONPATH=src` and asserting provenance before resolving, the
-same guard and the same reason as `scripts/mutation/run_slice.py`'s `assert_import_provenance`.
-This is the third instrument in this repository found reporting success while measuring nothing —
-see `docs/testing_instructions.md` §6 for the other two, a stale `.pyc` and two mutation shards
-sharing a working copy. The family resemblance is worth internalising: **when an instrument's
-result looks clean, ask what it would have said had it been measuring nothing at all.**
-
-### Governance documents are read from `main`, never put on the branch
-
-`amendments.md` (2,964 lines) + `pre_registration.md` (1,029) + `commitment_registry.yaml`
-(1,115) is **5,108 lines against an 8,000-line budget**. Putting them on the branch is not
-viable and mis-frames context as surface.
-
-```
-git rev-parse main          # record once per round; every doc quote carries this sha
-git show main:docs/amendments.md
-```
+**Budget: ~3,000–3,500 lines of src + tests.** That is what a reading agent demonstrably covers
+carefully — the 2026-09-07 line-by-line scan read 3,152 lines and returned eight verified
+findings. Split anything larger and say in the brief which chunk this is. Note the old
+8,000-line figure counted import closure, which no longer exists as a cost.
 
 **Name every ledger that has already adjudicated something on the surface.** The `mmd/` brief
-listed `pre_registration.md`, `commitment_registry.yaml` and the round's own write-up, and
-omitted `optimization_ledger.md` — where two of the generic pass's fourteen findings had
-already been measured, priced and **declined** on 2026-08-24. The reviewer re-derived a 22×
-measurement the ledger records as 22×. That section exists to prevent exactly that, and it
-cannot work if the brief does not point at it. Cost: 2 findings of a 14-finding budget.
+omitted `optimization_ledger.md`, where two of that round's fourteen findings had already been
+measured, priced and **declined** on 2026-08-24 — 2 findings of a 14-finding budget, spent on
+work already done. `amendments.md`, `pre_registration.md`, `commitment_registry.yaml` and the
+surface's own `*_diagnostics.md` are read directly; there is no longer any reason to exclude
+them.
 
-The doc is then current by construction, so the staleness hazard that motivated
-`reconcile_stale`'s `docs/` drop cannot recur.
+**Carry the running closed-findings list.** Each agent's brief lists every finding already
+closed *in this round*, plus the surface's prior write-ups. This is the mechanism the serial
+order exists to enable, and without it the 8-finding cap buys eight attempts instead of eight
+findings.
 
-**The mirror hazard, stated so it is not discovered later:** a current doc read against branch
-code could report a divergence `main` does not have. That is possible only if the branch code
-is stale, which step `[4/6]`'s faithful-subset check already forbids for every file present.
-Put that sentence in the branch's commit message, and tell reviewers not to report "`docs/` is
-absent" as a finding.
+### Why review branches were retired, 2026-09-07
 
-## 2. Lenses, and the precondition each must pass
+`scripts/prepare_review_branch.py` built a branch backwards from a base commit so that the diff
+*was* the surface. It is kept — a genuine subset review, e.g. one leaving the machine, still
+wants it — but it is out of the default pipeline, for two reasons.
 
-Compute the precondition **before** spending anything. All three are free.
+**Its closure was resolved against the wrong tree since inception.** `gcpsig` is installed
+editable and its `.pth` hard-codes the original source tree, so the script's import and
+collection probes answered from the developer's main checkout and reported the closure complete
+for modules the branch did not carry. Only the mypy probe was honest, because it takes paths
+rather than imports — so the single symptom was "type-check closure did not converge", which
+reads as a mypy quirk. Building `alternatives/` in a clean worktree exposed it: the script
+announced a resolved closure and the branch then failed on `gcpsig.paths.features` the moment
+`PYTHONPATH` pointed at its own `src`. Branches built before that date may not import on their
+own, and nobody noticed because a reviewer in the main checkout had the same editable install.
 
-| lens | precondition | cadence |
-|---|---|---|
-| `/code-review max` (generic) | always | every surface |
-| `review-claims` | always — it is the largest class | every surface |
-| `review-conformance` | the surface cites a paper absent from `test_provenance_audit.md` §12.1, **or** has uncited numerical method code | when it fires |
-| `review-commitments` | `pre_registration.md` headings name the surface's module | every third surface, and after any amendment |
-| `review-test-vacuity` | always, but **after** the mutation harness has run | every surface |
+**And the honest closure is most of the codebase.** With the probes corrected, `alternatives/`
+pulls in the aggregator, `power_sweep`, `network/phase5` and `supervised/test_a`. Branches
+looked tidy because the resolution was fake.
 
-Typically **3 agents**, not five. `review-commitments` scored 1 of 15 last round and the
-registry already has a CI gate; its yield spikes when the *protocol* changes, not when code
-does.
+Almost every check the script performs — faithful-subset diff, stale-file reconciliation,
+data-ref checks, config forwarding, closure resolution, secret scan — exists to make a *subset*
+safe to review. **Reviewing `main` directly makes all of it unnecessary**, and eliminates the
+hazard the script was written for: a finding true on the branch and false on `main` becomes
+impossible. Nothing depended on the branches (`.github/workflows/gates.yml` only *excluded*
+them).
 
-**The generic pass is not redundant.** It owns a class no lens covers: boundary and invariant
-defects — a guard reading a quantity computed at a different pipeline stage than the invariant
-it protects (`egg_ids` computed before a reindex, `valid_mask` after). That was 3 of 15
-findings, 20% of the yield, and it is why this is *supplement*, not *replace*. Set lens yield
-expectations against the 7-claim slice, not against 15.
+Generalisation worth keeping, since this is the third instrument here found reporting success
+while measuring nothing (after a stale `.pyc` and two mutation shards sharing a working copy —
+`docs/testing_instructions.md` §6): **when an instrument's result looks clean, ask what it would
+have said had it been measuring nothing at all.**
 
-Run the mutation harness **once per surface**, not per round — it is the expensive instrument
-and its result is stable until the surface changes.
+## 2. The roster, in order, and the precondition each must pass
+
+Compute every precondition **before** spending anything. All are free. Run them **in this order,
+one at a time** (§"Why one at a time").
+
+| # | agent | precondition | why it sits here |
+|---|---|---|---|
+| 1 | `review-commitments` | `pre_registration.md` headings name the surface's module | E1 first — protocol fixes ripple into code, so everything after reads the amended protocol |
+| 2 | `review-claims` | always — the largest class | mostly record and docstring fixes that later agents should not re-find |
+| 3 | `review-invariants` | always | the E3 lens, on code, before the code is read line by line |
+| 4 | `review-seams` | always | cross-file contracts, once the surface's own invariants are settled |
+| 5 | `review-reuse` | the chunk contains a helper, constant or derivation that also exists elsewhere | duplication and divergence |
+| 6 | `review-conformance` | the surface cites a paper absent from `test_provenance_audit.md` §12.1, **or** has uncited numerical method code | when it fires |
+| — | mutation harness | once per surface, **after** the code fixes have landed | the expensive instrument; its result is stable until the surface changes |
+| 7 | `review-test-vacuity` | always, but **after** the mutation harness | its own brief scopes it to what the harness structurally cannot reach |
+| 8 | `review-linear` | always | **last** — it reads every fix the round made |
+
+### The E3 gap, and who owns it now
+
+Until 2026-09-07 the roster had a hole. Mapping the lenses onto `docs/finding_taxonomy.md`:
+`review-claims` → E5/E4, `review-commitments` → E1/E2, `review-conformance` → E2,
+`review-test-vacuity` → E4 (test side), the mutation harness → E4 (source side). **Nothing owned
+E3 Robustness** — "code implements the protocol correctly on the intended path, misbehaves
+outside it". Every E3 in this project's record came from the generic pass, which is why this
+document previously called that pass *supplement, not replace*:
+
+> It owns a class no lens covers: boundary and invariant defects — a guard reading a quantity
+> computed at a different pipeline stage than the invariant it protects (`egg_ids` computed
+> before a reindex, `valid_mask` after). That was 3 of 15 findings, 20% of the yield.
+
+`review-invariants` now owns that class, and `review-linear` and `review-seams` own the other
+angles the generic pass supplied. The gap is closed **by assertion, not yet by measurement** —
+see §6's calibration rule.
+
+### The generic pass is retired from the round, not from the record
+
+`/code-review max` no longer runs per round. It remains the highest-yield instrument in this
+project's history and that should be held in mind rather than forgotten: across five rounds it
+produced **49 findings and 11 that would have changed a reported number**, against 4 from every
+other instrument combined. On `mmd/` it ran *after* the mutation harness and both lenses had
+closed everything and still returned "14 findings; 12 real". Both of its recorded runs were also
+capacity-crippled — the `scripts/` round lost all ten finder agents to a session limit and its 15
+findings are the orchestrator's own passes — so its yield is a **lower bound**.
+
+That last fact is the reason §4's orchestrator pass is now explicit: a large share of the generic
+pass's value was the orchestrating reader, not the fan-out.
+
+### Two lenses are on probation
+
+`review-test-vacuity` has recorded **0 findings** in its one run, and `review-conformance` has
+never fired. Neither is evidence of uselessness — vacuity ran after the harness had already taken
+19 gaps, and conformance has a genuine precondition. But track their yield explicitly, and if
+either is still at zero after three more surfaces, retire it and record that in §6.
+
+### The brief template
+
+Every agent gets the same shape. Filling it is the orchestrator's job and it is where a round is
+won or lost — two of the `mmd/` round's fourteen findings were wasted purely because the brief
+omitted a ledger.
+
+```
+Repo, branch `main` @ <sha>.  Use `.venv/bin/python`.
+<Any uncommitted work from another session, named, and declared out of scope.>
+
+SURFACE — read all of these, every line:
+  <explicit file list with line counts>          <-- ~3,000-3,500 lines src+tests
+
+CUT LIST — do not report findings in: <dirs>. Read them to understand the surface.
+
+ALREADY CLOSED — re-reporting any of these wastes your budget:
+  <every finding closed earlier in THIS round, one line each>
+  <plus: the surface's prior write-ups, by path>
+  <plus: the mutation campaign's adjudicated-equivalent survivors, if it has run>
+
+LEDGERS THAT HAVE ALREADY ADJUDICATED THIS SURFACE:
+  <optimization_ledger.md, the relevant *_diagnostics.md, amendments entries>
+
+RULES: verify by execution; an exception's TYPE is behaviour, its message text is not;
+`Dependents checked:` with full output on any deletion; cap 8; cut list mandatory.
+```
 
 ## 3. Adjudication
 
@@ -121,6 +191,19 @@ problem, and it has a mechanical fix.
   passes now and fails after."* `scripts/mutation/adversarial_bugs.py` proves the discipline
   works here — its round 2 had predictions wrong 7 of 12, which was the informative result.
 - **Before accepting any "remove this" proposal, check what defends the current behaviour.**
+
+### The orchestrator reads too
+
+After the last agent reports, **read the chunk yourself** before writing up. This was implicit
+and is now a step, on evidence: the `scripts/` round's generic pass lost all ten of its finder
+agents to a session limit and its **15 findings are the orchestrator's own passes**. A large
+share of past yield came from the reader who adjudicates, not from the fan-out.
+
+It is also where wrong agent claims die. Three were retracted in the last two rounds by
+re-running them — an odd-`n` band-edge case whose figures did not reproduce, a claim that the
+same behaviour was "a misnomer rather than a defect" (contradicted by measurement), and a bias
+reported at ~100× that measured ~10×. Two agents agreeing would have waved all three through;
+serial ordering removes even that check, so this pass is what replaces it.
 
 ### Verification tiers
 
@@ -213,18 +296,21 @@ rule *by their own labels*, so counting them was making the job look 70% larger 
 ## 5b. Regenerate the coverage map when the round *completes*
 
 `docs/review_coverage.tex` → `review_coverage.pdf` is the one-page picture of which surfaces
-have been reviewed, which were only carried as a dependency, and which have never been on a
-branch at all.
+have been reviewed, which were only carried as a dependency, and which have never been read at
+all.
 
 **The trigger is a status change, not a fix.** Regenerate when a red or amber entry turns
-green — i.e. a surface has been fully reviewed and its findings closed — *and the next branch
-has not yet been built*. Deliberately not after each finding is fixed: a round is not finished
-because its findings are closed, and a coverage map updated mid-round claims a surface is done
-while its own write-up is still open. The gap between rounds is also the only moment the
-answer is stable, since building the next branch immediately re-opens the question.
+green — i.e. a surface has been fully reviewed and its findings closed — *and the next round has
+not yet started*. Deliberately not after each finding is fixed: a round is not finished because
+its findings are closed, and a coverage map updated mid-round claims a surface is done while its
+own write-up is still open. The gap between rounds is also the only moment the answer is stable.
+
+Under the serial roster the temptation is sharper, because each agent ends in a commit and the
+surface looks finished eight times over. It is finished when the **last** agent has run, the
+orchestrator pass is done and the write-up exists.
 
 So the sequence at the end of a round is: suite green → commit → push → **regenerate the
-coverage map** → rebuild the next review branch.
+coverage map** → name the next chunk.
 
 Rebuild with `latexmk -pdf` in `docs/`, commit the `.pdf` in the same commit as the `.tex`,
 and refresh `/mnt/c/Users/ASUS/Downloads/files`, verifying the md5 — the same rule CLAUDE.md
@@ -234,18 +320,24 @@ exists to prevent, sitting one directory outside the repo where the rule could n
 
 Two things it must keep doing, both learned the hard way:
 
-- **Derive status from each branch's file *tree*, never from its name.** The 2026-08-24
-  revision called `sweep/` unreviewed because `review/study2-sweep-inference` did not say so
-  in its title.
+- **Derive status from what was actually read, never from a name.** The 2026-08-24 revision
+  called `sweep/` unreviewed because `review/study2-sweep-inference` did not say so in its
+  title. Branches are gone; the same failure now looks like trusting a round's title instead of
+  its write-up's file list.
 - **Amber is not coverage.** "Carried" means a reviewer *could* have read the file, not that
   anyone did. `controls/` gates Phases 3–5 and has only ever been amber.
 
 ## 6. Record what the round got wrong
 
 Every write-up carries a *what this round got wrong* section, matching
-`docs/test_provenance_audit.md` §6. Baseline to beat: **2 of 15 = 13%** wrong findings on the
-generic pass. Without tracking it there is no way to tell whether the lenses beat the generic
-pass, and "we added more reviewers" is not evidence.
+`docs/test_provenance_audit.md` §6. **Baseline to beat: 2 of 14 ≈ 14%** wrong findings, from the
+`mmd/` generic pass (`docs/mmd_review_2026-08-27.md`). Without tracking it there is no way to
+tell whether the roster beats what it replaced, and "we added more reviewers" is not evidence.
+
+*(This cited "2 of 15 = 13%" from the `paths/` round until 2026-09-07. That number is not
+reproducible from anything in `docs/` — `paths/` is one of the seven green surfaces that left no
+write-up, per `docs/finding_census_2026-08.md`. A baseline nobody can re-derive is not a
+baseline; the `mmd/` figure is used instead because its round is Tier A.)*
 
 **Read the corrections list back off the files before writing it.** A write-up's "what this
 round fixed" is a *claim about the repository*, not a record of intent, and it is checked by
@@ -263,6 +355,29 @@ discharged against the wrong section, and the claim stopped anyone looking for f
 observed in review write-ups, which have no gate. Until they do, `grep` each claim before
 committing the write-up.
 
+### Calibrate the roster against what it replaced
+
+The roster claims to cover the generic pass's angles. That claim is **asserted, not measured**,
+and it is the one load-bearing assumption in the 2026-09-07 restructure.
+
+So: after two surfaces under the new roster, run `/code-review max` **once** on one of them and
+count what it finds that the roster missed — specifically in its own class, boundary and
+invariant defects.
+
+- Finds nothing there → the roster has earned the replacement. Retire the calibration and record
+  that it was retired on evidence.
+- Finds something → those findings are the next revision of `review-invariants`' brief, not an
+  argument for reinstating a per-round generic pass.
+
+Record the result either way. Two cautions when judging: both historical generic-pass runs were
+capacity-crippled (ten finder agents lost in one, five of eleven in the other), so its recorded
+yield is a **floor**; and it will be running on a surface the roster has already cleaned, which
+is the harder test and the right one — that is exactly the condition under which it returned
+"14 findings; 12 real" on `mmd/`.
+
+This is the same reasoning as `CLAUDE.md`'s cross-library check: a secondary guard that exists to
+catch a *shared* blind spot, kept only as long as it is earning its cost.
+
 **Run the line-by-line angle last, not first.** Of the eight findings it returned on
 2026-09-07, five were in code written during the round it belonged to, and the two that changed
 a reported number were regressions introduced by that round's own fixes. New code has had the
@@ -270,9 +385,16 @@ least reading, and a scan that runs before the fixes exist cannot see them.
 
 ## Known blind spots
 
-- **`scripts/`** — 220 KB, outside `scripts/mutation/generate.py`'s `src/gcpsig` root, outside
-  CI's `mypy src tests`, and outside every review branch built so far. It produced the
-  diagnostics the amendments cite. It has one confirmed live finding already.
+- ~~**`scripts/`**~~ — **closed 2026-08-27**: reviewed, 23 findings
+  (`docs/scripts_review_2026-08-25.md`, `review_coverage.tex`). It remains outside
+  `scripts/mutation/generate.py`'s `src/gcpsig` root and outside CI's `mypy src tests`, so it
+  has no standing instrument — but it is no longer unread. *This entry claimed it was unreviewed
+  until 2026-09-07, eleven days after the round that reviewed it: a blind-spot list is itself a
+  record, and a stale one points attention at the wrong place.*
+- **`audit/`** (1,411 src + 2,073 tests) — it holds the commitment-registry gate, both halves of
+  the amendment cascade and the B-floor wiring gate, and **has never been reviewed**. It grew
+  851 → 1,411 lines while unreviewed. A defect there is invisible by construction: every other
+  gate reports green through it. This is the highest-leverage remaining surface.
 - **Ledgers with no CI gate** — `optimization_ledger.md`, `freeze_provenance.md`,
   `study2_unblinding_discipline.md`. Only `amendments.md` and `commitment_registry.yaml` are
   machine-checked.

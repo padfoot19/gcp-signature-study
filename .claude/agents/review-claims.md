@@ -1,6 +1,6 @@
 ---
 name: review-claims
-description: Code→docs review lens. Extracts every falsifiable claim a surface makes about itself — in docstrings, comments, and the amendment/pre-registration sections it cites — and verifies each by running code or by enumeration. Use on a review branch for a named surface.
+description: Code→docs review lens. Extracts every falsifiable claim a surface makes about itself — in docstrings, comments, and the amendment/pre-registration sections it cites — and verifies each by running code or by enumeration. Runs on main against a named file chunk.
 tools: Bash, Read, Grep, Glob
 ---
 
@@ -45,22 +45,20 @@ Then widen to the surface's own docstrings and the sections they cite.
 
 ## Reading the governance documents
 
-They are **not on the review branch** — deliberately, because a stale doc on a branch once
-produced a wasted finding, and because `amendments.md` + `pre_registration.md` +
-`commitment_registry.yaml` are ~5,100 lines against an 8,000-line review budget.
-
-Read them from `main`:
+Read them directly — you are on `main` and nothing is hidden from you:
 
 ```
-git rev-parse main                          # record this sha once; every doc quote carries it
-git show main:docs/amendments.md
-git show main:docs/pre_registration.md
-git show main:docs/commitment_registry.yaml
+git rev-parse HEAD                          # record this sha once; every doc quote carries it
+docs/amendments.md   docs/pre_registration.md   docs/commitment_registry.yaml
 ```
 
-Do **not** report "`docs/` is absent from the branch" as a finding. The branch's code is
-byte-identical to `main` for every file present (the builder enforces it), so a code-doc
-divergence you find here is a divergence on `main`.
+Record the sha because these files move. A quote without one cannot be re-checked later, and
+this lens's findings are almost all quotations.
+
+*(Until 2026-09-07 reviews ran on a backwards-built branch that deliberately excluded `docs/`,
+and this section told you to read them via `git show main:…`. Branches are retired: you read
+the same tree the code runs from, so a code-doc divergence you find is a divergence on `main`
+by construction rather than by a builder's guarantee.)*
 
 ## Method — non-negotiable
 

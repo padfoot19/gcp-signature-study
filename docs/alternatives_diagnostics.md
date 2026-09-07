@@ -184,7 +184,7 @@ selection; the Outcome-8 positive-detection injector; anything Study 2 / GDELT.
 
 ---
 
-## 2026-09-01 — §6.9 mutation campaign: 85% → 92% kill rate, and the run that measured nothing
+## 2026-09-01 — §6.9 mutation campaign: 85% → 93% kill rate, and the run that measured nothing
 
 > **Re-run owed, 2026-09-02.** The amendment of that date rewrote three of the four modules
 > this campaign measured, so the 93% and the 18 equivalence adjudications no longer describe

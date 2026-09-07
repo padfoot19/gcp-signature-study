@@ -3,16 +3,22 @@
 Second round on the §6.9 surface. Branch `review/study1-alternatives` (`f3f2bae`), rebuilt from
 `main` `4c9d0d0`; surface 3,152 lines of the 8,098 on the diff.
 
-**This is the round that should have run first.** `docs/review_process.md:59` lists
+**This is the round that should have run first.** `docs/review_process.md` §2 listed
 `/code-review max` with precondition "always", cadence "every surface"; the 2026-09-01 round ran
 three lens agents and the mutation harness and skipped it. Its write-up's "Instruments:" line
-reads as complete while omitting the mandated one, and its summary sentence — "**The code is
-correct**" — is falsified below.
+reads as complete while omitting the mandated one.
+
+*(Corrected 2026-09-07: this sentence went on to attribute the summary "**The code is correct**"
+to that write-up and call it falsified. **The 09-01 write-up does not contain that sentence** —
+it is `docs/mmd_review_2026-08-27.md:17`, about a different surface — and its actual summary
+claims the opposite, leading with C1, "the round's one defect that would have corrupted a
+reported number". A misattributed quotation, in the section of this document that corrects a
+different false claim. Found while auditing instrument yield across rounds, not by a reviewer.)*
 
 ## 0. Why the generic pass was not redundant
 
 It ran *after* the lenses and a 267-mutant campaign at 93%, on the same code, and found the
-class `review_process.md:69` says only it covers: **boundary and invariant defects**, where a
+class `review_process.md` says only it covers: **boundary and invariant defects**, where a
 guard reads a quantity computed at a different pipeline stage than the invariant it protects.
 
 Neither instrument that ran first could have found these. The lenses compare documents to code

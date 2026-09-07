@@ -5,7 +5,7 @@ Review branch `review/study1-alternatives` (`e08d458`), built from `main` at `f0
 2,839 lines against an 8,000-line budget — no split needed.
 
 Instruments: all three lens agents (`review-claims`, `review-commitments`,
-`review-test-vacuity`) plus the mutation harness (266 mutants).
+`review-test-vacuity`) plus the mutation harness (267 mutants; 266 on the first generation, before the gap-closing fixes added a line — §4 reports the final pass).
 
 ## 0. Summary
 

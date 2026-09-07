@@ -35,13 +35,14 @@ could tell which trials were out-of-bound. It could not be run at all.
 
 ## Where to read, and the trap in the shortcut
 
-Governance documents are not on the review branch. Read from `main`, recording the sha:
+Read the governance documents directly — you are on `main`, nothing is hidden. Record the sha,
+because these files move and every finding you make is a quotation:
 
 ```
-git rev-parse main
-git show main:docs/pre_registration.md
-git show main:docs/commitment_registry.yaml
-git show main:docs/amendments.md
+git rev-parse HEAD
+docs/pre_registration.md
+docs/commitment_registry.yaml
+docs/amendments.md
 ```
 
 A **surface-keyed index** is much cheaper than reading 5,100 lines: registry entries whose
@@ -52,7 +53,7 @@ pre-registration sections the surface's docstrings cite.
 which is your entire job.** So always also scan the section headings directly:
 
 ```
-git show main:docs/pre_registration.md | grep -nE "^#{2,4}\s+[0-9]"
+grep -nE "^#{2,4}\s+[0-9]" docs/pre_registration.md
 ```
 
 and ask, section by section, whether it *should* touch this surface. The registry's own
