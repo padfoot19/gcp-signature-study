@@ -188,6 +188,26 @@ class Window:
 
         ``equal_nan=True`` because a null trial is part of a window's identity: two windows
         with ``NaN`` in the same cells are the same window.
+
+        **All nine fields are compared.** Two were missing until 2026-09-08 — both added by
+        `40d38a7`, after this method was written — and each made a window indistinguishable
+        from one it is not:
+
+        * ``roster_egg_ids`` is §6.9.4's missing-trial **denominator**. A window whose roster
+          is two eggs compared equal to one whose roster is ten, and ``None`` (*the roster was
+          never read*) compared equal to a roster that was. That is verbatim the argument
+          :func:`_flags_equal` already makes for ``out_of_bound`` — "a window built before the
+          column was carried cannot be said to agree with one that read it and found nothing"
+          — applied to the field it was never applied to.
+        * ``out_of_bound_excluded`` marks the **§8 sensitivity arm**. Whenever no trial is
+          flagged — the expected case, since out-of-bound is a ~6.4σ event —
+          ``w.without_out_of_bound() == w`` was True and the two hashed alike, so the fixed
+          robustness arm and the primary analysis were the same object by value.
+
+        Nothing in `src/` compares windows today, so no reported number moved; what was broken
+        was the contract, and `tests/audit/test_numpy_dataclass_equality.py` certifies it.
+        That gate varied exactly one field, so neither addition failed on arrival — it now
+        asserts field coverage. Found by the seams lens.
         """
         if not isinstance(other, Window):
             return NotImplemented
@@ -196,6 +216,8 @@ class Window:
             and self.duration_seconds == other.duration_seconds
             and self.egg_ids == other.egg_ids
             and self.parquet_dir == other.parquet_dir
+            and self.roster_egg_ids == other.roster_egg_ids
+            and self.out_of_bound_excluded == other.out_of_bound_excluded
             and np.array_equal(self.trial_sums, other.trial_sums, equal_nan=True)
             and np.array_equal(self.valid_mask, other.valid_mask)
             and _flags_equal(self.out_of_bound, other.out_of_bound)

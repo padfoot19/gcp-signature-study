@@ -298,12 +298,32 @@ def check_section_refs(entry: AmendmentEntry) -> list[str]:
     ]
 
 
+def _starred_label(line: str) -> str:
+    r"""``\section*{Appendix A: Toward a Successor Instrument}`` -> ``Appendix A``.
+
+    Trimmed at the first ``:`` so retitling an appendix does not rename its span, the same rule
+    :func:`gcpsig.audit.commitments.prereg_section_labels` applies to Markdown headings.
+    """
+    title = line.partition("{")[2].rstrip().removesuffix("}")
+    return title.partition(":")[0].strip() or title.strip()
+
+
 def section_texts(tex_path: Path) -> dict[str, str]:
     r"""Map each numbered section of ``tex_path`` to the source text it contains.
 
     A section's span runs to the next ``\\section``/``\\subsection``, so a subsection's text
     belongs to it rather than to its parent — which is the resolution needed here, since the
     2026-07-08 failure was a §7.3-vs-§8 confusion between siblings.
+
+    **A starred section closes a span without opening one.** ``\\section*`` takes no number —
+    :func:`numbered_sections` already excludes it for that reason — but this function used the
+    same test only to *open*, so the last numbered section ran to end of file. Measured on
+    `proposal_v2.tex`: §9's span was 18,199 characters of which 3,830 are §9; the other 79% was
+    ``\\section*{Appendix A: Toward a Successor Instrument}`` plus the reference list. A
+    quotation living only in Appendix A was therefore unreportable when attributed to §9, and
+    when attributed to any *other* section it was reported **with a false location** — "it is in
+    §9" — which is the 2026-07-08 failure shape verbatim, a real section number paired with text
+    that lives somewhere else. Found by the seams lens, 2026-09-08.
     """
     texts: dict[str, list[str]] = {}
     section = subsection = 0
@@ -317,6 +337,12 @@ def section_texts(tex_path: Path) -> dict[str, str]:
         elif line.startswith("\\subsection{"):
             subsection += 1
             current = f"{section}.{subsection}"
+        elif line.startswith("\\section*{") or line.startswith("\\subsection*{"):
+            # Keyed by label, never by number, so it can close a numbered span *and* still be
+            # searchable for the "it is in X" hint. A label key can never collide with a
+            # `§N.M` attribution — `_QUOTED_CLAIM` requires digits — so this changes which
+            # location the diagnostic names and never whether a quote passes.
+            current = _starred_label(line)
         if current is not None:
             texts.setdefault(current, []).append(raw)
     return {number: "\n".join(lines) for number, lines in texts.items()}
@@ -388,7 +414,10 @@ def check_quoted_text(entry: AmendmentEntry) -> list[str]:
         if needle in normalise(texts[section]):
             continue
         elsewhere = sorted(n for n, body in texts.items() if needle in normalise(body))
-        found = f"; it is in §{', §'.join(elsewhere)}" if elsewhere else "; not found anywhere"
+        # `§` prefixes a number, not a label: starred sections are keyed by title, and
+        # "§Key References" reads as a section number that does not exist.
+        named = ", ".join(f"§{n}" if n[0].isdigit() else n for n in elsewhere)
+        found = f"; it is in {named}" if elsewhere else "; not found anywhere"
         failures.append(
             f'attributes the quote "{quote[:60]}" to proposal_v2.tex §{section}, '
             f"but that section does not contain it{found}"

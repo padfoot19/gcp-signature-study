@@ -347,6 +347,15 @@ commitments:
       - gcpsig.study2.gdelt.sweep.provider.SIGNATURE_DIM
       - gcpsig.study2.gdelt.sweep.provider.ArchiveSubpathSignatureProvider
       - gcpsig.study2.gdelt.sweep.statistic.MmdReducer
+      # The two PROTOCOLS the sweep engine composes the object through. Added 2026-09-08:
+      # `wired_into` claimed `sweep/engine.py`, and the only thing carrying that claim was the
+      # string `MmdReducer` in three of its docstrings — two of them `LevelMmdReducer`, a
+      # different class in a different module. `engine.py` genuinely consumes the signature
+      # object, but by protocol parameter (`provider: SignatureProvider`,
+      # `reducer: StatisticReducer`), never by concrete name. A true claim resting on a false
+      # reason; these are the names that make it true.
+      - gcpsig.study2.gdelt.sweep.provider.SignatureProvider
+      - gcpsig.study2.gdelt.sweep.statistic.StatisticReducer
       - gcpsig.paths.signature.HEADLINE_DEPTH
       - gcpsig.paths.signature.truncated_signature_dim
       - gcpsig.paths.features.SUBPATH_TAU_HEADLINE

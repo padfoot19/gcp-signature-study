@@ -34,6 +34,7 @@ References
 
 from __future__ import annotations
 
+import ast
 import importlib
 import re
 from dataclasses import dataclass, field
@@ -226,17 +227,50 @@ def _wired_into_own_study(entry: Commitment) -> bool:
     return any(not p.startswith(_STUDY2_PREFIX) for p in entry.wired_into)
 
 
-def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
-    """Whether ``source_file`` mentions any symbol's leaf name.
+def _code_identifiers(source: str) -> set[str]:
+    """Every name ``source`` uses as *code* — references, definitions and imported aliases.
 
-    A textual check on purpose: an import-graph walk would miss a symbol reached through a
-    re-export or a registry table, and the question here is the weak one — "does this
-    production module have anything to do with the commitment" — not "is it called on
-    every path". A false pass is possible; a false failure would be worse, because it
-    would push people to drop the ``wired_into`` claim rather than fix the wiring.
+    Deliberately not an import-graph walk: a symbol reached through a re-export or a registry
+    table still shows up as a name here, and the question this answers is the weak one, "does
+    this production module have anything to do with the commitment", not "is it called on
+    every path".
     """
-    text = source_file.read_text(encoding="utf-8")
-    return any(symbol.rpartition(".")[2] in text for symbol in symbols)
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.alias):
+            names.add((node.asname or node.name).rpartition(".")[2])
+    return names
+
+
+def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
+    """Whether ``source_file`` uses any symbol's leaf name **as an identifier**.
+
+    A weak check on purpose — see :func:`_code_identifiers`. What it is no longer is a
+    *substring* check. Until 2026-09-08 this was ``leaf in text``, which passes on a mention
+    inside a docstring and, worse, on a longer identifier that merely contains the leaf.
+    Measured across all 57 entries and their 37 ``wired_into`` claims: exactly one was carried
+    by nothing else — ``s2-03-signature-object`` claimed
+    ``study2/gdelt/sweep/engine.py``, and its only match there was the string ``MmdReducer``
+    appearing in three docstrings, two of which are ``LevelMmdReducer``, a *different* class in
+    a *different* module. `engine.py` really does compose the signature object, through the
+    ``SignatureProvider`` / ``StatisticReducer`` protocols — so the entry had a true claim
+    resting on a false reason, which is the state this gate exists to make impossible. The
+    entry now names the protocols it actually uses. Found by the seams lens.
+
+    The original docstring's warning still stands and is why this is an *identifier* check and
+    not an import-graph one: "a false failure would be worse, because it would push people to
+    drop the ``wired_into`` claim rather than fix the wiring."
+    """
+    return bool(
+        _code_identifiers(source_file.read_text(encoding="utf-8"))
+        & {symbol.rpartition(".")[2] for symbol in symbols}
+    )
 
 
 #: The pre-registration is Study 1's real commitment surface. ``proposal_v2.tex``
@@ -303,6 +337,35 @@ def prereg_section_labels(path: Path | None = None) -> frozenset[str]:
     return frozenset(labels)
 
 
+#: A citation to a pre-registration section, in either of the two forms the document has.
+#:
+#: ``§7.6`` for a numbered section; ``§Appendix A`` / ``§Lock-in clause`` for one of the two
+#: that carry no number. **The `§` is required in both**, which is what keeps a label citation
+#: distinguishable from prose that merely says "Appendix A" — a bare label would make any
+#: sentence mentioning the table into a filing claim.
+#:
+#: The label form is a DECISION taken 2026-09-08, and the protocol is silent on it: nothing in
+#: `pre_registration.md` §13 or `CLAUDE.md` says how an entry cites an unnumbered section. It
+#: had to be decided because the 2026-09-08 heading-universe widening put `Appendix A` and
+#: `Lock-in clause` into the burn-down, and `check_section_scope` requires every `reconciled`
+#: section to be cited by a Study-1 entry — so with a digits-only pattern those two were
+#: **unreconcilable by construction**: moving either to `reconciled` produced a failure that
+#: could only be cleared by moving it back, i.e. by undoing the work. Found by the seams lens.
+#:
+#: The alternative considered and rejected was a structured `sections:` list field on each
+#: entry. It is cleaner, and it is a schema change to 57 live entries for two sections; the
+#: `§Label` form reuses the nearest-preceding-document rule unchanged. Revisit if a third
+#: unnumbered section appears.
+_PREREG_CITATION: Final[re.Pattern[str]] = re.compile(
+    r"§\s?(\d+(?:\.\d+)*|Appendix\s+[A-Z]|Lock-in\s+clause)"
+)
+
+
+def _normalise_citation(reference: str) -> str:
+    """Collapse a citation's whitespace so ``§Appendix  A`` and ``§Appendix A`` are one section."""
+    return " ".join(reference.split())
+
+
 def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
     """Pre-registration sections this entry cites, by nearest-preceding-document rule."""
     text = f"{entry.source} {entry.statement} {entry.note}"
@@ -311,7 +374,7 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
     ]
     markers.sort()
     cited: set[str] = set()
-    for ref in re.finditer(r"§\s?(\d+(?:\.\d+)*)", text):
+    for ref in _PREREG_CITATION.finditer(text):
         owner = None
         for pos, name in markers:
             if pos < ref.start():
@@ -319,7 +382,7 @@ def prereg_sections_cited(entry: Commitment) -> frozenset[str]:
             else:
                 break
         if owner == "pre_registration.md":
-            cited.add(ref.group(1))
+            cited.add(_normalise_citation(ref.group(1)))
     return frozenset(cited)
 
 
@@ -516,7 +579,7 @@ def _sections_in_source(entry: Commitment) -> set[str]:
     """
     if "pre_registration.md" not in entry.source:
         return set()
-    return {m.group(1) for m in re.finditer(r"§\s?(\d+(?:\.\d+)*)", entry.source)}
+    return {_normalise_citation(m.group(1)) for m in _PREREG_CITATION.finditer(entry.source)}
 
 
 def check_registry(path: Path | None = None) -> RegistryReport:

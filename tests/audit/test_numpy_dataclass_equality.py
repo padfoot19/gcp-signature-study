@@ -271,3 +271,45 @@ def test_the_failure_mode_is_real_not_theoretical() -> None:
         _ = left == right
     with pytest.raises(TypeError, match="unhashable"):
         hash(left)
+
+
+# --------------------------------------------- field coverage (found 2026-09-08, seams lens)
+#
+# `test_hand_written_equality_is_correct` varies ONE field, so it certifies that `__eq__`
+# works — not that it looks at everything. Both fields `Window` gained in `40d38a7`
+# (`roster_egg_ids`, `out_of_bound_excluded`) were omitted from `__eq__` and this file passed
+# throughout: a window whose §6.9.4 missing-trial denominator was 2 compared equal to one whose
+# denominator was 10, and `w.without_out_of_bound()` — the §8 sensitivity arm — compared equal
+# to `w` whenever no trial was flagged. A field-addition defect needs a field-addition check.
+
+
+def _compared_fields(cls: type[Any]) -> set[str]:
+    """Field names the class's own ``__eq__`` reads off ``self``.
+
+    Source inspection, not behaviour: a behavioural probe would have to synthesise a
+    distinguishing value for every field type, and the failure this catches is a field the
+    method never mentions.
+    """
+    import inspect
+    import re
+
+    source = inspect.getsource(vars(cls)["__eq__"])
+    return {f.name for f in dataclasses.fields(cls) if re.search(rf"\bself\.{f.name}\b", source)}
+
+
+@pytest.mark.parametrize("name", sorted(_HANDWRITTEN_EQ_FACTORIES))
+def test_hand_written_equality_compares_every_field(name: str) -> None:
+    """Every declared field is read by ``__eq__``, so a new one fails here on arrival.
+
+    A field deliberately outside identity is possible in principle — a cache, a debug handle —
+    and this is the assertion that forces the exclusion to be argued rather than forgotten.
+    Exclude one by naming it here with the reason; there are none today.
+    """
+    module_name, _, class_name = name.rpartition(".")
+    cls = getattr(importlib.import_module(module_name), class_name)
+    declared = {f.name for f in dataclasses.fields(cls)}
+    missing = declared - _compared_fields(cls)
+    assert not missing, (
+        f"{name}.__eq__ never reads {sorted(missing)}, so two instances differing only in "
+        f"those fields compare equal. Add them, or record here why they are outside identity."
+    )

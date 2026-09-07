@@ -109,6 +109,12 @@ DISPOSITIONS: Final[dict[str, str]] = {
 _FIELD_MARKER = re.compile(r"\*\*Measurements?\s+affected\*\*:?|\*\*Measurements?\s+affected:\*\*")
 
 #: "None.", "no measurements affected", "no measurement cascade", "None recorded".
+#: A line-initial bold label — ``**Words:**`` or ``**Words**:`` — begins a *different* field
+#: and so terminates this one. Line-initial and bounded to 60 characters on purpose: a bold
+#: sentence inside the field's own prose is not a field label, and cutting there would drop
+#: real citations. See :func:`measurements_field` for the measurement that fixed the shape.
+_NEXT_FIELD_LABEL = re.compile(r"(?m)^\*\*[^*\n]{1,60}?\*\*:|^\*\*[^*\n]{1,60}?:\*\*")
+
 _NO_MEASUREMENTS = re.compile(
     r"\bnone\b|\bno\b(?:\W+\w+){0,3}?\W+measurements?\b|\bno\b(?:\W+\w+){0,3}?\W+cascade\b",
     re.IGNORECASE,
@@ -183,15 +189,37 @@ def _entries_under_rule(path: Path | None = None) -> list[AmendmentEntry]:
 def measurements_field(entry: AmendmentEntry) -> str | None:
     """Return the measurements-affected field's text, or ``None`` if the entry has none.
 
-    The field runs from its bold marker to the end of that paragraph, matching how
+    The field runs from its bold marker to the end of that paragraph **or to the start of the
+    next field, whichever comes first** — matching how
     :attr:`~gcpsig.audit.amendments.AmendmentEntry.sections_field` delimits its own.
+
+    That parity claim was in this docstring and false between 2026-09-08's two rounds:
+    `sections_field` gained a second terminator and this did not. Markdown renders consecutive
+    ``**Field:**`` lines as one paragraph, so a blank-line terminator swallows whatever field
+    comes next — and :data:`_NO_MEASUREMENTS` matches a bare ``none``. Measured: an entry whose
+    measurements marker is followed immediately by ``**What does not need re-running:** none of
+    the §9 deliverables touch this path`` (a field shape the live log uses three times) passed
+    *both* halves of the cascade while naming no measurement at all. Found by the seams lens.
+
+    The terminator is a **line-initial bold label**, not any bold marker, and the distinction is
+    the same one :data:`~gcpsig.audit.amendments._NEXT_FIELD_MARKER` draws for the opposite
+    reason: measurements fields routinely carry a bold *sentence* mid-paragraph (the 2026-08-21
+    `chunk_size` entry ends on one), and cutting there would drop real citations. Measured
+    against the live log before adoption: **0 of 16 in-range entries change**, in field text or
+    in extracted citations.
     """
     match = _FIELD_MARKER.search(entry.body)
     if match is None:
         return None
     rest = entry.body[match.end() :]
-    end = rest.find("\n\n")
-    return rest if end == -1 else rest[:end]
+    stops: list[int] = []
+    paragraph = rest.find("\n\n")
+    if paragraph != -1:
+        stops.append(paragraph)
+    next_field = _NEXT_FIELD_LABEL.search(rest)
+    if next_field is not None:
+        stops.append(next_field.start())
+    return rest if not stops else rest[: min(stops)]
 
 
 def _located_citations(text: str) -> list[tuple[int, tuple[str, str, str | None]]]:

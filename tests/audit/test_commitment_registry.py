@@ -881,3 +881,92 @@ def test_an_unparseable_registry_fails_the_scope_gate_rather_than_crashing_it(
     registry.write_text("")
     with pytest.raises(ValueError):
         check_section_scope(registry)
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the seams lens (S4, S7, S8)
+# --------------------------------------------------------------------------------------
+
+
+def test_an_unnumbered_section_can_actually_be_reconciled(tmp_path: Path) -> None:
+    """The burn-down must be dischargeable for every section it contains.
+
+    Round 2 put `Appendix A` and `Lock-in clause` into `carries_commitments`, and
+    `check_section_scope` requires every `reconciled` section to be cited by a Study-1 entry —
+    but the citation pattern was digits-only. So those two were **unreconcilable by
+    construction**: moving either to `reconciled` produced a failure clearable only by moving
+    it back, i.e. by undoing the work. The `§Label` citation form is the decision recorded in
+    `_PREREG_CITATION`; the protocol is silent on it.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2", "Appendix A"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+        raw_headings=["## Appendix A — Locked Hyperparameter Table"],
+        cites="docs/pre_registration.md §7.2 and §Appendix A",
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_a_bare_label_is_not_a_citation() -> None:
+    """`§` is required, or any sentence mentioning the table becomes a filing claim."""
+    from gcpsig.audit.commitments import Commitment, prereg_sections_cited
+
+    def _entry(source: str) -> Commitment:
+        return Commitment(
+            id="x",
+            study=1,
+            source=source,
+            statement="s",
+            status="absent",
+            symbols=(),
+            exercised_by=(),
+            wired_into=(),
+            note="",
+        )
+
+    assert prereg_sections_cited(_entry("pre_registration.md §Appendix A")) == frozenset(
+        {"Appendix A"}
+    )
+    assert prereg_sections_cited(_entry("pre_registration.md Appendix A")) == frozenset()
+    assert prereg_sections_cited(
+        _entry("pre_registration.md §7.6 and §Lock-in clause")
+    ) == frozenset({"7.6", "Lock-in clause"})
+
+
+def test_a_docstring_mention_does_not_discharge_a_wiring_claim(tmp_path: Path) -> None:
+    """`_references_any` was a substring test, so prose — and a *longer* identifier — passed.
+
+    Measured across all 57 live entries: exactly one `wired_into` claim was carried by nothing
+    else. `s2-03-signature-object` claimed `study2/gdelt/sweep/engine.py`, whose only match was
+    the string `MmdReducer` in three docstrings, two of them `LevelMmdReducer` — a different
+    class in a different module. The composition is real but runs through the
+    `SignatureProvider` / `StatisticReducer` protocols, which the entry now names.
+    """
+    from gcpsig.audit.commitments import _references_any
+
+    module = tmp_path / "m.py"
+    module.write_text(
+        '"""Docstring naming LevelMmdReducer and MmdReducer and nothing else."""\n\n'
+        "def run(provider, reducer):\n    return provider, reducer\n"
+    )
+    assert not _references_any(module, ("pkg.mod.MmdReducer",))
+    module.write_text("from pkg.mod import MmdReducer\n\ndef run():\n    return MmdReducer()\n")
+    assert _references_any(module, ("pkg.mod.MmdReducer",))
+
+
+def test_a_leaf_name_is_not_matched_inside_a_longer_identifier(tmp_path: Path) -> None:
+    """The substring hole specifically: `LevelMmdReducer` must not discharge `MmdReducer`."""
+    from gcpsig.audit.commitments import _references_any
+
+    module = tmp_path / "m.py"
+    module.write_text("from pkg.mod import LevelMmdReducer\n\nx = LevelMmdReducer()\n")
+    assert not _references_any(module, ("pkg.mod.MmdReducer",))
+
+
+def test_the_two_export_rosters_agree() -> None:
+    """`__all__` is written out for ruff's re-export analysis, so a test closes the drift."""
+    import gcpsig.audit as package
+
+    assert set(package.__all__) == set(package._EXPORTS)

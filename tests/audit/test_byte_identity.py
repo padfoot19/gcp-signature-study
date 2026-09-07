@@ -259,3 +259,32 @@ def test_the_verified_count_excludes_absent_fields() -> None:
 def test_a_real_verification_still_passes() -> None:
     """The other half of the power test: the tightening must not break the live call sites."""
     assert_same_digests(digest_fields(_struct(), FIELDS), digest_fields(_struct(), FIELDS))
+
+
+def test_the_vacuity_guard_survives_a_json_round_trip() -> None:
+    """The recorded "before" is reloaded from disk, and `is MISSING` does not survive that.
+
+    The module header prescribes recording the "before" digests ("commit / record this"), and
+    `tests/study2/gdelt/l2/test_golden_reference.py` does exactly that — `json.loads` on a
+    golden file, then `assert_same_digests(stored[...], computed[...])`. `"<missing>"` is not
+    auto-interned, so the round-2 guard tested the sentinel by identity and passed vacuously
+    on the one code path this harness exists to protect. Found by the seams lens, 2026-09-08.
+    """
+    import json
+
+    class _Empty:
+        pass
+
+    before = digest_fields(_Empty(), FIELDS)
+    with pytest.raises(AssertionError):
+        assert_same_digests(json.loads(json.dumps(before)), digest_fields(_Empty(), FIELDS))
+
+
+def test_the_two_sentinel_comparisons_agree() -> None:
+    """`compare_digests` uses value semantics on MISSING; `assert_same_digests` must too."""
+    reloaded = {"a": str(MISSING), "b": "deadbeef"}
+    current = {"a": str(MISSING), "b": "deadbeef"}
+    changed, unchanged = compare_digests(reloaded, current)
+    assert changed == [] and unchanged == ["a", "b"]
+    with pytest.raises(AssertionError):  # only "b" was really verified... and "a" was not
+        assert_same_digests({"a": str(MISSING)}, {"a": str(MISSING)})

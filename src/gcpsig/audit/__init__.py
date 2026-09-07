@@ -73,11 +73,24 @@ def __dir__() -> list[str]:
     return sorted(__all__)
 
 
+#: Must list exactly the keys of :data:`_EXPORTS`, and
+#: ``test_the_two_export_rosters_agree`` asserts it.
+#:
+#: Round 1 added the two CI gates to `_EXPORTS` and left this list at ten names, so `dir()` and
+#: `import *` still did not see the package's main product — an incomplete enumeration in an
+#: executable record, which is the shape round 1 was fixing. Found by the seams lens 2026-09-08.
+#:
+#: Written out rather than computed as ``sorted(_EXPORTS)``: ruff and mypy read `__all__`
+#: statically to decide whether the ``TYPE_CHECKING`` block above is a re-export, and a computed
+#: value makes all ten of those imports F401. So the drift is closed by a test, not by
+#: construction — the one place in this package where that is the weaker tool and still right.
 __all__ = [
     "MISSING",
     "Commitment",
     "RegistryReport",
     "assert_same_digests",
+    "check_all_amendments",
+    "check_all_measurements",
     "check_registry",
     "compare_digests",
     "digest_array",

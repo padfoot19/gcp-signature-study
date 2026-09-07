@@ -32,6 +32,7 @@ from gcpsig.audit.measurement_cascade import (
     PINNED,
     PINNED_CEILING,
     RULE_ADOPTED,
+    _entries_under_rule,
     check_all,
     check_disclosure,
     check_dispositions,
@@ -525,3 +526,55 @@ def test_the_near_miss_two_entries_of_one_day_both_with_verdicts_passes() -> Non
         )
         == []
     )
+
+
+# --------------------------------------------------------------------------------------
+# The field's own boundary — found 2026-09-08 by the seams lens (S5)
+# --------------------------------------------------------------------------------------
+
+
+def test_a_following_field_does_not_become_the_measurements_field() -> None:
+    """The mirror of the sections-field fix, which this docstring claimed parity with.
+
+    Markdown renders consecutive `**Field:**` lines as one paragraph, so a blank-line
+    terminator swallows whatever field comes next — and `_NO_MEASUREMENTS` matches a bare
+    `none`. Measured: a construction-changing amendment whose measurements marker is followed
+    immediately by `**What does not need re-running:** none of the §9 deliverables touch this
+    path` passed BOTH halves of the cascade while naming no measurement at all.
+    `**What does not need re-running:**` is a live field shape, used three times in the log.
+    """
+    body = (
+        "\nThe §5.1 sub-path lift is changed so the cumulative sum restarts at the origin.\n\n"
+        "**Sections affected:** `proposal_v2.tex` §5.1 — discharged in this commit.\n"
+        "**Measurements affected:**\n"
+        "**What does not need re-running:** none of the §9 deliverables touch this path.\n\n"
+    )
+    assert check_disclosure(_entry(body)) is not None
+
+
+def test_a_bold_sentence_inside_the_field_does_not_end_it() -> None:
+    """The near-miss, and why the terminator is a line-initial *label* rather than any bold.
+
+    Measurements fields routinely carry a bold sentence mid-paragraph — the live 2026-08-21
+    `chunk_size` entry ends on one — and cutting there would drop real citations.
+    """
+    field = _field(
+        "`docs/phase6_diagnostics.md` 2026-08-25 — re-run.\n"
+        "**The §6.8.1 controls are unaffected, and this is verified rather than asserted.** "
+        "`docs/phase6_diagnostics.md` 2026-08-22 — unaffected."
+    )
+    assert len(citations(measurements_field(field) or "")) == 2
+    assert check_disclosure(field) is None
+
+
+def test_the_terminator_changes_nothing_on_the_live_log() -> None:
+    """Measured before adoption and pinned after: 0 of the in-range entries move.
+
+    `docs/testing_instructions.md` §2.8 — a pattern that scans a real document is exercised
+    against that document, not against a fixture written in the shape it expects.
+    """
+    for entry in _entries_under_rule():
+        field = measurements_field(entry)
+        if field is None:
+            continue
+        assert check_disclosure(entry) is None, entry.heading

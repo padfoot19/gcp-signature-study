@@ -343,3 +343,43 @@ def test_an_unterminated_quote_does_not_swallow_the_next_paragraph() -> None:
     assert not check_quoted_text(
         _entry('proposal_v2.tex §8\'s "never closed here\n\nA whole new paragraph" and on.')
     )
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the seams lens (S3)
+# --------------------------------------------------------------------------------------
+
+
+def test_a_numbered_section_ends_at_the_first_starred_one() -> None:
+    """`\\section*` takes no number, so it closes a span without opening one.
+
+    `numbered_sections` already excludes starred sections for exactly that reason; this
+    function used the same test only to OPEN a span, so the last numbered section ran to end
+    of file. Measured on the live proposal: §9's span was 18,199 characters of which 3,830 are
+    §9 — the other 79% was Appendix A plus the reference list.
+    """
+    texts = section_texts(PROPOSAL_PATHS["proposal_v2.tex"])
+    assert "Toward a Successor Instrument" in PROPOSAL_PATHS["proposal_v2.tex"].read_text()
+    assert "Toward a Successor Instrument" not in texts["9"]
+    assert len(texts["9"]) < 5000, f"§9 is {len(texts['9'])} chars — it is absorbing an appendix"
+
+
+def test_appendix_text_is_kept_under_its_label_for_the_location_hint() -> None:
+    """Closing the span must not make the appendix invisible to the "it is in X" hint.
+
+    Before the fix, a quotation living only in Appendix A and attributed to another section
+    was reported as being "in §9" — a real section number paired with text that is not in it,
+    which is the 2026-07-08 failure shape verbatim. Label keys cannot collide with a `§N.M`
+    attribution (`_QUOTED_CLAIM` requires digits), so this changes which location the
+    diagnostic names and never whether a quote passes.
+    """
+    texts = section_texts(PROPOSAL_PATHS["proposal_v2.tex"])
+    labels = [key for key in texts if not key[0].isdigit()]
+    assert "Appendix A" in labels, labels
+    body = (
+        "\n**Sections affected:** `proposal_v2.tex` §8.\n\n"
+        'Cascade: `proposal_v2.tex` §8: "Depth provides graded electromagnetic and cosmic-ray '
+        'shielding" is superseded.\n\n**Measurements affected:** none.\n'
+    )
+    (failure,) = check_quoted_text(AmendmentEntry("2026-09-08 — synthetic", body, 1))
+    assert "§9" not in failure, failure  # the false location it used to report

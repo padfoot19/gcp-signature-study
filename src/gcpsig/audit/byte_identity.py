@@ -144,7 +144,13 @@ def assert_same_digests(
     # This module's own header says an object-dtype digest "would do so *quietly*, which is
     # the one failure a verification harness must never have". The same standard applies to
     # verifying nothing at all.
-    verified = [name for name in unchanged if before.get(name) is not MISSING]
+    # `!=` and not `is not`: the sibling `compare_digests` uses value semantics on this
+    # same sentinel, and a recorded "before" is routinely reloaded from JSON — the module
+    # header prescribes exactly that ("commit / record this"), and
+    # `tests/study2/gdelt/l2/test_golden_reference.py` does it. `"<missing>"` is not
+    # auto-interned, so a deserialised sentinel is never `is MISSING` and the vacuity guard
+    # below silently passed on it. Found by the seams lens, 2026-09-08.
+    verified = [name for name in unchanged if before.get(name) != MISSING]
     if not verified and not changed:
         raise AssertionError(
             f"{label}: nothing was verified. "
