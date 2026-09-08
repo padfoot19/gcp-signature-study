@@ -110,6 +110,16 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 #: now a diff, not a keyword.
 PHASE1_TARGET_Z: Final[float] = 7.31
 
+#: Intermediate reproduction waypoint at the 2004-09-08 cutoff, and its band.
+#:
+#: **Spec, not protocol** — ``docs/phase1_acquisition_spec.md`` §9, a non-binding design
+#: record. §11 fixes only the full-archive 7.31. Named alongside the §11 pair because the
+#: same call-site hazard applies (review finding R1, 2026-09-09), and named *separately*
+#: so the difference in authority stays visible: widening this one is a spec change,
+#: widening ``PHASE1_REPRODUCTION_TOLERANCE`` is an amendment.
+SPEC_CUTOFF_WAYPOINT_Z: Final[float] = 4.02
+SPEC_CUTOFF_WAYPOINT_TOLERANCE: Final[float] = 0.10
+
 PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
 
 

@@ -77,6 +77,33 @@ isinstance(result, Foo)` after a constructor that is typed. These are satisfied
 by construction. Assert the *value*, or a bound tight enough to separate right
 from wrong.
 
+### 2.2a Identity (`is`) as a witness that two things share one source
+
+```python
+assert inspect.signature(f).parameters["tolerance"].default is TOLERANCE   # vacuous
+assert clean._FILENAME_RE is _gcp_format.DAILY_FILENAME_RE                 # vacuous
+```
+
+Both look like they pin "this reads from the one declared home". Neither does, and
+**the reason differs each time, which is why the rule has to be about identity rather
+than about any one interning mechanism**:
+
+- CPython **deduplicates equal float constants within a module**, so the first
+  assertion is `True` even when the signature carries a bare `0.05` literal. Caught
+  2026-09-09 when the pin survived reverting its own fix.
+- `re.compile` consults `re._cache`, so **recompiling a byte-identical pattern returns
+  the same object**. The second assertion is `True` even when the module declares its own
+  `re.compile(...)` of the same string. Caught the same day, in the round that removed the
+  duplicate — measured: `re.compile(p) is re.compile(p)` → `True`.
+
+The interpreter is free to share any immutable it likes, and it does so more the more
+alike the two spellings are — so identity is *weakest* exactly where the duplicate is
+most exact, which is the case you are trying to catch.
+
+> **Rule.** To pin that one name is bound to another, assert it **on the source**
+> (`inspect.getsource`), not on the object. Identity answers "are these the same object
+> right now", never "did this come from there".
+
 ### 2.3 Recomputing the formula from the module's own output
 
 ```python

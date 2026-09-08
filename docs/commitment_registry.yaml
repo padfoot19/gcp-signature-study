@@ -1216,6 +1216,42 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+  - id: s1-clean-archive-output-scope
+    study: 1
+    source: >
+      docs/phase1_acquisition_spec.md §7; pre_registration.md §11 (the gate that reads the
+      cleaned archive)
+    statement: >
+      Whether `clean_archive` is incremental (one year at a time into a shared `out_dir`) or
+      whole-archive (the directory is exactly what this invocation produced). §11's Phase-1
+      integrity gate reads the whole of `data/processed`, so the answer decides what archive
+      the reproduced Stouffer Z is computed over.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      UNDER-SPECIFIED, disclosed not decided — filed 2026-09-09 (review finding R5, reuse
+      lens). Measured: cleaning 2001+2002 and then re-cleaning 2001 alone leaves
+      `2002.parquet` readable while `CleanReport.years == [2001]`. Within a year the output
+      IS now a function of the invocation (finding S5, commit 77808d8, removes a stale
+      `{YYYY}.parquet` when a year retains no day); across years it is not, because a year
+      with no raw file is never visited.
+
+
+      Not fixed, because either fix can be wrong and the documents do not choose. Deleting
+      years absent from the current `raw_dir` breaks a legitimate year-at-a-time workflow;
+      keeping them means a consumer reading `out_dir` may see more than the call produced,
+      and every consumer reads the directory rather than the report
+      (`validate._load_window_array`, `paths.window.build_window`,
+      `study2 ... sweep.provider.ArchiveSubpathSignatureProvider`).
+
+
+      `docs/phase1_acquisition_spec.md` §7 states neither semantics. Disclosure is a complete
+      resting state here (`CLAUDE.md` do-not list, and the §9.1/§7.6 precedents): the
+      behaviour is now written into `clean_archive`'s docstring so a reader cannot mistake
+      the directory for the invocation's output. Consequence axis: E1 · number · latent —
+      it moves the archive the §11 Z is computed over, and no Phase-1 run exists.
   - id: s1-outcome-13-label-free-enrichment
     study: 1
     source: >

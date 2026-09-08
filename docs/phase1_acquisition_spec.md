@@ -293,6 +293,7 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
   "out_of_bound_trials": 89,
   "rotten_egg_seconds": 0,
   "rotten_egg_spec": null,
+  "bad_days_spec": null,
   "active_eggs": [1, 28, 37, 100, 101, 1003]
 }
 ```
@@ -304,6 +305,19 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
 > produced byte-identical parquet **and** an identical sidecar. The cleaned archive is the §11
 > gate's input, so its only provenance record has to separate them. This schema block was left
 > at ten keys by that change and corrected 2026-09-09.
+
+> **`bad_days_spec`** (added 2026-09-09, review finding S7): the same field for the day-removal
+> list. A `bad_days_spec` override *replaces* the §4.2 `BAD_DAYS_REMOVED` set wholesale, so two
+> runs over one raw directory can retain **disjoint** sets of days — measured — and before this
+> key their sidecars were byte-identical. `null` means the pre-registered default was used.
+>
+> **This block went stale a second time on the same day, in the commit that added that field**
+> (`77808d8`, which touched no `docs/`). The code copy has a gate — `tests/controls/
+> test_synthetic.py` derives its key set from `YearSummary` — and it caught the divergence
+> immediately; this copy had none, so it did not. It is now gated too, by
+> `tests/acquisition/test_clean.py::TestSidecarSpecMatchesTheDataclass`, which parses **this
+> block** (§2.8: exercise a document-scanning pattern against that document). A third
+> divergence fails a test.
 
 ## 8. Configuration (read from `configs/registered.yaml`)
 

@@ -13,6 +13,7 @@ References
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Final
 
@@ -81,6 +82,24 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 # ---------------------------------------------------------------------------
 
 #: Days that the GCP procedure removes entirely (mostly null trials).
+#: Grammar of a GCP daily archive filename, ``basketdata-YYYY-MM-DD.csv[.gz]``.
+#:
+#: One home, because it was two: ``clean.py`` and ``parse.py`` held BYTE-IDENTICAL copies
+#: until 2026-09-09, and the divergence is silent in the dangerous direction. ``parse`` is
+#: where format tolerance lands, so a real-archive surprise gets fixed there — and a day the
+#: widened parser accepts is then dropped by the unwidened cleaner at ``if match is None:
+#: continue``, appearing in no counter, no parquet and no ``CleanReport``. Measured: a
+#: compact-date variant accepted by ``parse`` alone left ``days_processed=1`` covering only
+#: the other day, with the whole suite green (review finding R3).
+#:
+#: It lives here rather than in either module because this file already states the grammar in
+#: prose (line 3) and imports nothing from ``gcpsig``, so both consumers can reach it without
+#: a cycle. ``download._DAILY_FILENAME_RE`` is deliberately NOT this pattern: it discovers
+#: ``.gz`` URLs and is already divergent by design.
+DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
+)
+
 BAD_DAYS_REMOVED: Final[frozenset[date]] = frozenset(
     {
         date(1998, 8, 5),

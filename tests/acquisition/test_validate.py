@@ -35,13 +35,19 @@ from gcpsig.acquisition import (
     reproduce_stouffer_z,
     route_recipe,
 )
-from gcpsig.acquisition._gcp_format import TRIAL_SIZE
+from gcpsig.acquisition._gcp_format import (
+    TRIAL_SIZE,
+    TRIAL_THEORETICAL_MEAN,
+    TRIAL_THEORETICAL_VARIANCE,
+)
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import ParseError
 from gcpsig.acquisition.validate import (
     PHASE1_REPRODUCTION_TOLERANCE,
     PHASE1_TARGET_Z,
     RECIPE_2_BLOCK_SECONDS,
+    SPEC_CUTOFF_WAYPOINT_TOLERANCE,
+    SPEC_CUTOFF_WAYPOINT_Z,
     THEORETICAL_MEAN,
     THEORETICAL_STD,
     _load_window_array,
@@ -820,8 +826,17 @@ def test_reproduce_stouffer_z_skips_registry_excluded_events(tmp_path: Path) -> 
     strict=False,
 )
 def test_reproduce_stouffer_z_full_archive_target_7_31() -> None:
-    """Full-archive reproduction. Target Z ≈ 7.31 ± 0.05."""
-    report = reproduce_stouffer_z(target_z=7.31, tolerance=0.05)
+    """Full-archive reproduction against §11's cut, read from the constants.
+
+    Both endpoints come from the module, not from literals here. Until 2026-09-09 this
+    line re-typed `7.31` and `0.05`, so it bypassed the two `Final` constants whose stated
+    purpose is that "the gate's decision cut cannot be widened at a call site without an
+    amendment" — and the pins added in rounds 3-4 assert the *signature default*, which an
+    override does not reach. Since this test is `xfail(strict=False)` while the archive is
+    down, it also could not fail; on the day `s1-phase1-reproduction-tolerance` is settled
+    and the archive returns, it would have checked the superseded band (review finding R1).
+    """
+    report = reproduce_stouffer_z(target_z=PHASE1_TARGET_Z, tolerance=PHASE1_REPRODUCTION_TOLERANCE)
     assert report.tolerance_passed, report
 
 
@@ -831,11 +846,18 @@ def test_reproduce_stouffer_z_full_archive_target_7_31() -> None:
     strict=False,
 )
 def test_reproduce_stouffer_z_2004_cutoff_target_4_02() -> None:
-    """2004-09-08 intermediate cutoff. Target Z ≈ 4.02 ± 0.10."""
+    """2004-09-08 intermediate waypoint, from the spec — NOT from §11.
+
+    Named for the same reason as §11's pair, and kept separate from them because their
+    authorities differ: §11 fixes 7.31, while 4.02/0.10 come from
+    `phase1_acquisition_spec.md` §9, a non-binding design record. Two constants rather
+    than one pair keeps that asymmetry visible instead of implying the waypoint is
+    pre-registered.
+    """
     report = reproduce_stouffer_z(
         through_date=date(2004, 9, 8),
-        target_z=4.02,
-        tolerance=0.10,
+        target_z=SPEC_CUTOFF_WAYPOINT_Z,
+        tolerance=SPEC_CUTOFF_WAYPOINT_TOLERANCE,
     )
     assert report.tolerance_passed, report
 
@@ -881,6 +903,33 @@ class TestRecipeConstantsAreLiterallyTheRecipePages:
         assert THEORETICAL_MEAN == TRIAL_SIZE * 0.5
         assert THEORETICAL_STD == math.sqrt(50.0)
         assert THEORETICAL_STD**2 == pytest.approx(TRIAL_SIZE * 0.5 * 0.5, rel=1e-15)
+
+    def test_the_gcp_format_twins_have_the_same_chain(self) -> None:
+        """R4 — the anchor above was on the wrong copy, and only on one of them.
+
+        `_gcp_format.TRIAL_THEORETICAL_MEAN` / `TRIAL_THEORETICAL_VARIANCE` are the
+        constants that feed the **pre-registered** §5.1 z-score (`paths.transforms`), the
+        pseudo-archive generator, and two `scripts/`. They had no test binding them to
+        `TRIAL_SIZE` at all — so the chain from the archive's own bytes reached this
+        module's private copy and not the protocol's.
+
+        Measured (review finding R4): moving `TRIAL_THEORETICAL_VARIANCE` 50 → 45 leaves
+        `tests/acquisition` entirely green while the two z-scorings of the same archive
+        drift 5.4% apart. The suite does go red — but only in `tests/paths/
+        test_transforms.py`, against that file's own re-typed `SQRT_50`, which points a
+        maintainer at `transforms` and never at the format constants.
+
+        The two copies are deliberately NOT consolidated: `validate` is bound by
+        `global-mind.org/recipe.html` step 3 and `paths.transforms` by `pre_registration.md`
+        §5.1, and collapsing them would destroy an independence the protocol has — the same
+        argument that keeps `test_cross_library.py` secondary. What was wrong is that only
+        one of them was anchored.
+        """
+        assert TRIAL_THEORETICAL_MEAN == TRIAL_SIZE * 0.5
+        assert TRIAL_THEORETICAL_VARIANCE == pytest.approx(TRIAL_SIZE * 0.5 * 0.5, rel=1e-15)
+        # ...and the two independently-authored copies must agree on the same archive.
+        assert THEORETICAL_MEAN == TRIAL_THEORETICAL_MEAN
+        assert THEORETICAL_STD**2 == pytest.approx(TRIAL_THEORETICAL_VARIANCE, rel=1e-15)
 
 
 # ---------------------------------------------------------------------------
@@ -1103,6 +1152,33 @@ class TestPhase1ToleranceIsPinned:
         """Pins the discrepancy itself, so closing it fails this test and prompts the entry."""
         rounding_tolerance_on_7_31 = 0.005
         assert PHASE1_REPRODUCTION_TOLERANCE > rounding_tolerance_on_7_31
+
+
+class TestTheGateCallSiteUsesTheConstants:
+    """R1 — the pins above assert the SIGNATURE DEFAULT, which an override does not reach.
+
+    The two §11 integration tests re-typed `7.31` and `0.05` as literals, so the one call
+    site that will actually run the gate bypassed both `Final` constants whose stated
+    purpose is that the cut "cannot be widened at a call site without an amendment". And
+    both are `xfail(strict=False)` while the archive is down, so they could not fail either.
+    On the day `s1-phase1-reproduction-tolerance` is settled and the archive returns, they
+    would have checked the superseded band.
+    """
+
+    def test_the_gate_tests_read_their_cuts_from_the_module(self) -> None:
+        source = Path(__file__).read_text()
+        gate = source[source.index("def test_reproduce_stouffer_z_full_archive_target_7_31") :]
+        gate = gate[: gate.index("def test_reproduce_stouffer_z_2004_cutoff")]
+        assert "target_z=PHASE1_TARGET_Z" in gate
+        assert "tolerance=PHASE1_REPRODUCTION_TOLERANCE" in gate
+        assert "7.31" not in gate.split('"""')[-1]
+        assert "0.05" not in gate.split('"""')[-1]
+
+    def test_the_spec_waypoint_is_named_separately_from_the_protocol_cut(self) -> None:
+        """Two constants, not one pair — the authorities differ and that must stay visible."""
+        assert SPEC_CUTOFF_WAYPOINT_Z == 4.02
+        assert SPEC_CUTOFF_WAYPOINT_TOLERANCE == 0.10
+        assert SPEC_CUTOFF_WAYPOINT_Z != PHASE1_TARGET_Z
 
 
 class TestPhase1TargetIsPinned:

@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition import CleanReport, clean_archive
-from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.clean import PARQUET_SCHEMA, YearSummary
 from gcpsig.acquisition.validate import _load_window_array
 
 # ---------------------------------------------------------------------------
@@ -997,3 +997,100 @@ class TestBadDaysSpecCarriesProvenance:
         assert meta_a["bad_days_spec"] is None
         assert meta_b["bad_days_spec"] is not None
         assert meta_b["bad_days_spec"].startswith("bad.json:sha256=")
+
+
+class TestSidecarSpecMatchesTheDataclass:
+    """R2 — the sidecar schema in the spec `clean.py` cites as its authority.
+
+    ``YearSummary``'s docstring says it "Mirrors the JSON written to
+    ``{YYYY}.metadata.json`` (Phase 1 spec §7)". That mirror had no gate, and it broke
+    **twice in two days**: `rotten_egg_spec` left it at ten keys on 2026-09-08, and
+    `bad_days_spec` left it at eleven on 2026-09-09 — the second time in the very commit
+    whose message observed that the *other* copy's gate had caught the same divergence.
+    A claim enforced on one copy and asserted on the other diverges on the unenforced one.
+
+    Scanned against the real document, not a fixture in the shape the parser expects
+    (``testing_instructions.md`` §2.8 — the rule earned twice on this same file).
+    """
+
+    SPEC = Path(__file__).resolve().parents[2] / "docs" / "phase1_acquisition_spec.md"
+
+    def _spec_sidecar_keys(self) -> list[str]:
+        text = self.SPEC.read_text()
+        marker = "data/processed/{YYYY}.metadata.json"
+        assert marker in text, f"§7 sidecar prose not found in {self.SPEC}"
+        block = text[text.index(marker) :]
+        start = block.index("```json") + len("```json")
+        end = block.index("```", start)
+        return list(json.loads(block[start:end]).keys())
+
+    def test_the_spec_block_is_parseable_and_non_trivial(self) -> None:
+        """The oracle for the test below: if this scrape silently returned [], it would pass."""
+        keys = self._spec_sidecar_keys()
+        assert len(keys) >= 10
+        assert "year" in keys and "active_eggs" in keys
+
+    def test_the_spec_block_carries_exactly_the_dataclass_keys(self) -> None:
+        reference = YearSummary(
+            year=0,
+            days_processed=0,
+            days_removed=0,
+            days_short=0,
+            total_seconds=0,
+            total_egg_seconds=0,
+            null_trials=0,
+            out_of_bound_trials=0,
+            rotten_egg_seconds=0,
+            rotten_egg_spec=None,
+            bad_days_spec=None,
+            active_eggs=(),
+            parquet_path=Path("x"),
+            metadata_path=Path("x"),
+        )
+        assert set(self._spec_sidecar_keys()) == set(reference.to_metadata_dict())
+
+
+class TestFilenameGrammarHasOneHome:
+    """R3 — `clean` and `parse` held byte-identical copies of the archive filename regex.
+
+    The divergence is silent in the dangerous direction: `parse` is where format tolerance
+    lands, and a day the widened parser accepts is dropped by the unwidened cleaner at
+    ``if match is None: continue`` — no warning, no ``days_removed`` increment, nothing in
+    ``CleanReport``. Measured (finding R3): a compact-date variant accepted by `parse`
+    alone left ``days_processed=1`` covering only the other day, whole suite green. That is
+    the inverse of round 4's S1 — a day filed under the *wrong* year — and a day filed
+    under *no* year was still silent.
+    """
+
+    def test_both_modules_bind_to_the_shared_pattern_rather_than_recompiling(self) -> None:
+        """Asserted on the SOURCE, because identity cannot see this.
+
+        ``re.compile`` consults ``re._cache``, so recompiling a byte-identical pattern
+        returns the SAME object: ``clean._FILENAME_RE is DAILY_FILENAME_RE`` is ``True``
+        even when `clean.py` declares its own ``re.compile(...)`` of the same string. The
+        first version of this test asserted exactly that and survived restoring the
+        duplicate — the same shape as the ``0.05`` tolerance pin that CPython's float
+        deduplication made vacuous (``testing_instructions.md`` §2.2). What is being pinned
+        is a binding, not an object.
+        """
+        import inspect
+
+        from gcpsig.acquisition import clean as clean_mod
+        from gcpsig.acquisition import parse as parse_mod
+
+        for module in (clean_mod, parse_mod):
+            source = inspect.getsource(module)
+            line = next(ln for ln in source.splitlines() if ln.startswith("_FILENAME_RE: Final"))
+            assert line.endswith("= DAILY_FILENAME_RE"), (
+                f"{module.__name__} re-declares the filename grammar: {line!r}"
+            )
+
+    def test_the_pattern_still_accepts_and_rejects_what_the_archive_does(self) -> None:
+        """The oracle: identity alone would pass if both were bound to a broken pattern."""
+        from gcpsig.acquisition._gcp_format import DAILY_FILENAME_RE
+
+        assert DAILY_FILENAME_RE.match("basketdata-1998-08-21.csv")
+        assert DAILY_FILENAME_RE.match("basketdata-1998-08-21.csv.gz")
+        assert not DAILY_FILENAME_RE.match("basketdata-1998-8-21.csv")
+        assert not DAILY_FILENAME_RE.match("basketdata-19980821.csv")
+        assert not DAILY_FILENAME_RE.match("basketdata-1998-08-21.txt")

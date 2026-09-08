@@ -27,6 +27,7 @@ import numpy.typing as npt
 
 from gcpsig.acquisition._gcp_format import (
     BAD_DAYS_REMOVED,
+    DAILY_FILENAME_RE,
     GMTIME_PLACEHOLDER,
     RECORD_DAY_META,
     RECORD_EGG_HEADER,
@@ -45,9 +46,9 @@ _TYPE13_HUMAN_TS_FORMAT: Final[str] = "%Y-%m-%d %H:%M:%S"
 
 DayType = Literal["full", "short", "removed"]
 
-_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
-)
+#: The archive filename grammar, from its single home (`_gcp_format.DAILY_FILENAME_RE`).
+#: Was a byte-identical second copy of `clean._FILENAME_RE` until 2026-09-09 (finding R3).
+_FILENAME_RE: Final[re.Pattern[str]] = DAILY_FILENAME_RE
 
 
 @dataclass(frozen=True, eq=False)

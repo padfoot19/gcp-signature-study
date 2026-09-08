@@ -31,6 +31,7 @@ import pyarrow.parquet as pq
 
 from gcpsig.acquisition._gcp_format import (
     BAD_DAYS_REMOVED,
+    DAILY_FILENAME_RE,
     OUT_OF_BOUND_HIGH,
     OUT_OF_BOUND_LOW,
     SECONDS_PER_DAY,
@@ -48,9 +49,9 @@ PARQUET_SCHEMA: Final[pa.Schema] = pa.schema(
     ]
 )
 
-_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
-)
+#: The archive filename grammar, from its single home (`_gcp_format.DAILY_FILENAME_RE`).
+#: Was a byte-identical second copy of `parse._FILENAME_RE` until 2026-09-09 (finding R3).
+_FILENAME_RE: Final[re.Pattern[str]] = DAILY_FILENAME_RE
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,23 @@ def clean_archive(
     bad_days_spec: Path | str | None = None,
 ) -> CleanReport:
     """Apply the GCP cleaning pipeline to ``raw_dir`` and write parquet to ``out_dir``.
+
+    .. warning::
+
+       **``out_dir`` is per-year incremental, and this is not specified anywhere.** A year
+       with no file in ``raw_dir`` is not visited, so a previous run's ``{YYYY}.parquet``
+       and sidecar survive untouched — measured: cleaning 2001+2002 and then re-cleaning
+       2001 alone leaves ``2002.parquet`` readable while ``CleanReport.years == [2001]``.
+       Within a year the output IS a function of the invocation (a year that retains no day
+       has its stale output removed — review finding S5), but ACROSS years it is not.
+
+       Whether that is correct depends on whether ``clean_archive`` is meant to be
+       incremental or whole-archive, and ``docs/phase1_acquisition_spec.md`` §7 says
+       neither. It is disclosed here rather than decided: deleting years absent from the
+       current ``raw_dir`` would break a legitimate year-at-a-time workflow, and keeping
+       them means a consumer reading ``out_dir`` may see more than this call produced. The
+       §11 gate reads the whole directory, so the choice is not cosmetic. Filed as
+       ``s1-clean-archive-output-scope`` (review finding R5, 2026-09-09).
 
     Parameters
     ----------

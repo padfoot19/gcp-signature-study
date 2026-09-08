@@ -813,7 +813,7 @@ class PseudoArchiveEmitter:
         """Emit one ``{YYYY}.parquet`` with the day_specs in calendar order."""
         parquet_path = out_dir / f"{year}.parquet"
         metadata_path = out_dir / f"{year}.metadata.json"
-        # Same commit-by-rename as `acquisition.clean._write_year`, and for the same reason:
+        # Same commit-by-rename as `acquisition.clean._process_year`, and for the same reason:
         # `finally: writer.close()` finalises the footer, so a failure mid-year left a valid,
         # readable, silently truncated year file (review finding F12, 2026-08-25). It matters
         # here too — a truncated pseudo-archive is a *control* that quietly covers fewer days
