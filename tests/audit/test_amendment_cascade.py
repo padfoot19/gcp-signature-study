@@ -390,6 +390,15 @@ def test_appendix_text_is_kept_under_its_label_for_the_location_hint() -> None:
     )
     (failure,) = check_quoted_text(AmendmentEntry("2026-09-08 — synthetic", body, 1))
     assert "§9" not in failure, failure  # the false location it used to report
+    # The POSITIVE half, and the whole point of keeping label keys. Asserting only the absence
+    # of "§9" was satisfied by the span-closing alone — which the sibling test above already
+    # forces — so making the hint blind to every label-keyed section left the entire audit
+    # suite green. Found by the vacuity lens, 2026-09-08.
+    _, separator, location = failure.partition("; it is in ")
+    assert separator, f"the hint is gone; the message ends {failure[-30:]!r}"
+    assert location and not location[0].isdigit(), (
+        f"the hint must name the starred section by label, not by number: {failure}"
+    )
 
 
 # --------------------------------------------------------------------------------------

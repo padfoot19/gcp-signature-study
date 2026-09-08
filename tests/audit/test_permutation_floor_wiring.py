@@ -268,9 +268,18 @@ def test_the_walk_finds_the_known_callers() -> None:
         "supervised/test_a.py",
         "controls/runners/event_set_calibration.py",
         "controls/runners/era_uniformity.py",
+        # Added 2026-09-08. Every name above is a DIRECT caller, so the whole list survived
+        # reverting `_engine_reaching_functions` to direct calls only — losing precisely the
+        # module whose loss was the measured defect this file's fixed point was written for.
+        # §6.4 Test D reaches the engine through `_run_test_a_unchecked_window_size`.
+        "supervised/test_d.py",
     ):
         assert expected in callers, f"{expected} runs permutations and was not found"
-    for guarded_module in ("network/phase5.py", "alternatives/timing_archive.py"):
+    for guarded_module in (
+        "network/phase5.py",
+        "alternatives/timing_archive.py",
+        "supervised/test_d.py",
+    ):
         assert callers[guarded_module], f"{guarded_module} lost its B-floor guard"
 
 

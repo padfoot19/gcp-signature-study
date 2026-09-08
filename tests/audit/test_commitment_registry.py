@@ -84,9 +84,19 @@ def test_the_time_split_lesson_is_encoded() -> None:
 
 
 def test_implemented_requires_a_real_composition(tmp_path: Path) -> None:
-    """A synthetic registry pinning the gate's core rules — including the wiring check."""
-    module = tmp_path / "fake_module.py"
-    module.write_text("# mentions nothing\n")
+    """A synthetic registry pinning the gate's core rules, INCLUDING the wiring check.
+
+    It did not reach the wiring check until 2026-09-08. `wired_into` was written as a path
+    under `tmp_path`, and `check_registry` resolves it against the **repository root**, so the
+    gate took the `not resolved.is_file()` branch and `_references_any` — the entire
+    composition claim this registry exists to make — was never called. The assertion
+    `"wired_into" in violation` matched the missing-file message just as happily, so the test
+    reduced to "the repo root contains no file named fake_module.py". Deleting the fixture file
+    left it green. Found by the vacuity lens.
+
+    It now points at a real repository file that genuinely does not name the symbol, and
+    asserts the message only the composition branch can produce.
+    """
     registry = tmp_path / "reg.yaml"
     registry.write_text(
         yaml.safe_dump(
@@ -101,17 +111,15 @@ def test_implemented_requires_a_real_composition(tmp_path: Path) -> None:
                         "status": "implemented",
                         "symbols": ["gcpsig.audit.commitments.check_registry"],
                         "exercised_by": ["tests/audit/test_commitment_registry.py"],
-                        "wired_into": [str(module.relative_to(tmp_path))],
+                        "wired_into": ["src/gcpsig/config.py"],
                     }
                 ],
             }
         )
     )
-    # The wired_into path is resolved against the repo root, so point the check at a
-    # registry whose claim is false in the same way a real bad claim would be.
     report = check_registry(registry)
     assert not report.ok
-    assert any("wired_into" in violation for violation in report.violations)
+    assert any("references none of its symbols" in v for v in report.violations), report.violations
 
 
 def test_unresolvable_symbol_is_a_violation(tmp_path: Path) -> None:
@@ -1004,16 +1012,28 @@ def test_the_source_scan_applies_the_attribution_rule(tmp_path: Path) -> None:
     assert _sections_in_source(entry) == {"7.2"}
 
 
-def test_no_live_entry_over_collects_its_source_sections() -> None:
-    """Exercised against the real registry, per `docs/testing_instructions.md` §2.8."""
-    from gcpsig.audit.commitments import _sections_in_source, prereg_sections_cited
+def test_a_live_entry_naming_two_documents_files_against_only_one() -> None:
+    """Exercised against the real registry, per `docs/testing_instructions.md` §2.8.
 
-    over = {
-        entry.id: sorted(_sections_in_source(entry) - prereg_sections_cited(entry))
-        for entry in load_registry()
-        if _sections_in_source(entry) - prereg_sections_cited(entry)
-    }
-    assert not over, over
+    This asserted `_sections_in_source(e) - prereg_sections_cited(e) == set()` for every live
+    entry until 2026-09-08, and that difference is **identically empty for every possible
+    entry**: both call the same helper, and the second is given a superset of the first's text,
+    which the nearest-preceding-document rule makes prefix-monotone. The reference computation
+    was the code under test on a superset of its own input — `testing_instructions.md` §2.3.
+    Deleting the attribution rule from the shared helper left it green, because both sides
+    over-collected together. Found by the vacuity lens.
+
+    The oracle is now the registry: `s1-out-of-bound-sensitivity`'s source names
+    `proposal_v2.tex §8` and `pre_registration.md §7.2`, so §8 must NOT be filed against the
+    pre-registration.
+    """
+    from gcpsig.audit.commitments import _sections_in_source
+
+    entry = next(e for e in load_registry() if e.id == "s1-out-of-bound-sensitivity")
+    assert "proposal_v2.tex" in entry.source and "§8" in entry.source  # the premise
+    assert _sections_in_source(entry) == {"5"}, (
+        f"§8 belongs to proposal_v2.tex; filed sections were {sorted(_sections_in_source(entry))}"
+    )
 
 
 # --------------------------------------------------------------------------------------

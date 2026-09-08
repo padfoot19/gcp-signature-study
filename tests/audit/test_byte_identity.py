@@ -34,6 +34,11 @@ class _Struct:
 FIELDS = ("a", "b", "n")
 
 
+#: `digest_array` on a plain Python int. Frozen so 0-d promotion is pinned: it is the one
+#: thing `np.ascontiguousarray` contributes that `ndarray.tobytes()` does not already do.
+_SCALAR_GOLDEN = "1fd61d4463a91c76d7b49a47cc67f2fca7780a908704b2e31bbf77e15832e996"
+
+
 def _struct() -> _Struct:
     return _Struct(a=np.arange(6, dtype=np.int64), b=np.linspace(0, 1, 5), n=7)
 
@@ -48,9 +53,51 @@ def test_identical_structures_have_identical_digests() -> None:
 
 def test_a_view_matches_its_materialised_equal() -> None:
     """Layout is an implementation detail; content is not. A rework may legitimately
-    return a slice where the old code returned a fresh array."""
+    return a slice where the old code returned a fresh array.
+
+    The right-hand side was `digest_array(np.ascontiguousarray(base[::2]))` until 2026-09-08 —
+    and `digest_array` applies `ascontiguousarray` as its first act, so both sides were the
+    same computation and the assertion reduced to `H(f(v)) == H(f(v))`. It applied the
+    normalisation under test to its own reference value. The reference is now built
+    independently. Found by the vacuity lens.
+
+    Even repaired, this test does not certify the layout normalisation, and the docstring above
+    used to imply it did: `ndarray.tobytes()` emits C-order bytes for a strided view on its own,
+    so `np.asarray` here would produce an identical digest. NumPy delivers that property, not
+    this line. What `ascontiguousarray` actually contributes is 0-d promotion, pinned by
+    `test_the_digest_is_anchored_to_a_frozen_value`.
+    """
     base = np.arange(20, dtype=np.int64)
-    assert digest_array(base[::2]) == digest_array(np.ascontiguousarray(base[::2]))
+    materialised = np.array([0, 2, 4, 6, 8, 10, 12, 14, 16, 18], dtype=np.int64)
+    assert np.array_equal(base[::2], materialised)  # the premise, stated not assumed
+    assert digest_array(base[::2]) == digest_array(materialised)
+
+
+def test_the_digest_is_anchored_to_a_frozen_value() -> None:
+    """One golden digest, because every other assertion here is digest-to-digest.
+
+    The file compared one `digest_array` output to another and nothing else, so it was
+    invariant under ANY uniform change to the digest's definition — while the module's headline
+    use is comparing a **recorded** "before" against a fresh "after"
+    (`tests/study2/gdelt/l2/test_golden_reference.py` reloads one from JSON). A definition
+    change that moved every digest together would have been invisible here and would have
+    invalidated every recorded baseline. Found by the vacuity lens, 2026-09-08.
+
+    Read off the implementation once and frozen, which is what a golden is. It encodes the
+    machine's byte order through `dtype.str` (`<i8` here), so it is a claim about *this*
+    environment — the same scope as every other determinism claim in the project
+    (`CLAUDE.md`, "re-derivable in the same environment"), not a portability claim.
+
+    The **scalar** case is the one that carries `ascontiguousarray`'s actual contribution. For a
+    strided view the normalisation is inert — `ndarray.tobytes()` already emits C-order bytes,
+    measured — so what that call really does is promote a 0-d input to shape `(1,)`.
+    `test_python_int_matches_its_numpy_equivalent` compares two scalars to each other and
+    therefore cannot see it; this golden can.
+    """
+    assert digest_array(np.arange(6, dtype=np.int64)) == (
+        "70bcd51f176e1e5a9ca43b3dadd32da51335d3cb3b32f9f5b5e44a14f4debf0c"
+    )
+    assert digest_array(7) == _SCALAR_GOLDEN
 
 
 def test_python_int_matches_its_numpy_equivalent() -> None:
@@ -281,10 +328,18 @@ def test_the_vacuity_guard_survives_a_json_round_trip() -> None:
 
 
 def test_the_two_sentinel_comparisons_agree() -> None:
-    """`compare_digests` uses value semantics on MISSING; `assert_same_digests` must too."""
-    reloaded = {"a": str(MISSING), "b": "deadbeef"}
-    current = {"a": str(MISSING), "b": "deadbeef"}
-    changed, unchanged = compare_digests(reloaded, current)
+    """`compare_digests` uses value semantics on MISSING; `assert_same_digests` must too.
+
+    The fixture was `str(MISSING)`, and `str()` on an object of exact type `str` returns the
+    SAME object — so it never produced the non-interned sentinel this test is about, and the
+    identity and value forms classified it identically. `"".join([MISSING])` is folded to the
+    same object too; `encode().decode()` is not. Found by the vacuity lens, 2026-09-08.
+    """
+    reloaded_sentinel = MISSING.encode().decode()
+    assert reloaded_sentinel == MISSING and reloaded_sentinel is not MISSING  # the premise
+    changed, unchanged = compare_digests(
+        {"a": reloaded_sentinel, "b": "deadbeef"}, {"a": MISSING, "b": "deadbeef"}
+    )
     assert changed == [] and unchanged == ["a", "b"]
-    with pytest.raises(AssertionError):  # only "b" was really verified... and "a" was not
-        assert_same_digests({"a": str(MISSING)}, {"a": str(MISSING)})
+    with pytest.raises(AssertionError):  # "a" is absent, so nothing was verified
+        assert_same_digests({"a": reloaded_sentinel}, {"a": reloaded_sentinel})

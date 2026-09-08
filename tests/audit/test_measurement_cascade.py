@@ -28,8 +28,11 @@ from pathlib import Path
 
 import pytest
 
+from gcpsig.audit._text import field_text
 from gcpsig.audit.amendments import AmendmentEntry, load_entries
 from gcpsig.audit.measurement_cascade import (
+    _FIELD_MARKER,
+    _NEXT_FIELD_LABEL,
     DISPOSITIONS,
     PINNED,
     PINNED_CEILING,
@@ -580,12 +583,22 @@ def test_the_terminator_changes_nothing_on_the_live_log() -> None:
 
     `docs/testing_instructions.md` §2.8 — a pattern that scans a real document is exercised
     against that document, not against a fixture written in the shape it expects.
+
+    The body asserted `check_disclosure(entry) is None` for each entry until 2026-09-08, which
+    is a strict subset of what `check_all()` already runs over the same population — so the
+    number the name cites was never computed and "pinned after" was unearned. Removing the
+    terminator entirely left it green. It now computes the comparison. Found by the vacuity lens.
     """
-    for entry in _entries_under_rule():
-        field = measurements_field(entry)
-        if field is None:
-            continue
-        assert check_disclosure(entry) is None, entry.heading
+    import re as _re
+
+    no_terminator = _re.compile(r"(?!x)x")  # matches nothing
+    moved = [
+        entry.heading
+        for entry in _entries_under_rule()
+        if field_text(entry.body, _FIELD_MARKER, _NEXT_FIELD_LABEL)
+        != field_text(entry.body, _FIELD_MARKER, no_terminator)
+    ]
+    assert moved == [], moved
 
 
 def test_a_fenced_heading_is_not_a_diagnostics_entry(
