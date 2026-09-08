@@ -143,12 +143,20 @@ findings are the orchestrator's own passes — so its yield is a **lower bound**
 That last fact is the reason §4's orchestrator pass is now explicit: a large share of the generic
 pass's value was the orchestrating reader, not the fan-out.
 
-### Two lenses are on probation
+### Two lenses were on probation; one is off it
 
-`review-test-vacuity` has recorded **0 findings** in its one run, and `review-conformance` has
-never fired. Neither is evidence of uselessness — vacuity ran after the harness had already taken
-19 gaps, and conformance has a genuine precondition. But track their yield explicitly, and if
-either is still at zero after three more surfaces, retire it and record that in §6.
+`review-test-vacuity` had recorded **0 findings** in its one run, and `review-conformance` has
+never fired. Neither was evidence of uselessness — vacuity ran after the harness had already taken
+19 gaps, and conformance has a genuine precondition.
+
+**Vacuity's probation ended on 2026-09-08.** On `audit/` it returned **7 findings, all verified by
+perturbation**, and four of them were tests written *earlier in the same round*, including one
+whose assertion was empty for every possible input. It found what nothing else could: the mutation
+harness perturbs source and asks whether a test notices, and never asks whether an assertion is
+capable of being false. Keep it, and keep it after the harness — its precondition is right.
+
+**`review-conformance` stays on probation**, still never fired. Retire it if it has not fired after
+three more surfaces, and record that here.
 
 ### The brief template
 
@@ -360,6 +368,12 @@ Every write-up carries a *what this round got wrong* section, matching
 `docs/test_provenance_audit.md` §6. **Baseline to beat: 2 of 14 ≈ 14%** wrong findings, from the
 `mmd/` generic pass (`docs/mmd_review_2026-08-27.md`). Without tracking it there is no way to
 tell whether the roster beats what it replaced, and "we added more reviewers" is not evidence.
+
+**Measured on `audit/`, 2026-09-08: 1 of 45 ≈ 2%** (`docs/audit_review_2026-09-08.md` §5) — but
+read the caveat there before using it. Every finding that round was re-run by the orchestrator
+before adoption and the `Demonstration:` field is mandatory in all six briefs, so a finding that
+could not be executed never became one. The verification step is doing the work, not the agents,
+and a rate measured under mandatory re-verification is not comparable to one measured without it.
 
 *(This cited "2 of 15 = 13%" from the `paths/` round until 2026-09-07. That number is not
 reproducible from anything in `docs/` — `paths/` is one of the seven green surfaces that left no

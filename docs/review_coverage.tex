@@ -67,7 +67,7 @@ revision called \texttt{sweep/} unreviewed because
       [\C{acquisition/}{3,167 --- carried on several branches}]
       [\C{network/}{850 --- carried; \S6.7 verdict layer}]
       [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; 5 changed a number}]
-      [\T{audit/}{1,295 --- the gates themselves; grew from 851, unreviewed}]
+      [\D{audit/}{1,910 --- the gates themselves; 6 rounds, 45 findings, \textbf{2 E1}}]
     ]
     [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
       [\D{scripts/}{5,029 --- 2026-08-27, 23 findings}]
@@ -152,7 +152,12 @@ not from re-reading code. Round 1 examined the same code and found 0 E1. So \tex
 the reconciliation burn-down, not the review calendar}: the commitment-bearing sections that
 remain unreconciled are where the remaining E1 is. The burn-down itself was found 43\% too
 low --- \S10 sat in the list asserting it could hold no E1 --- so the ceiling went 30 to 43,
-and \S6.9's reconciliation has since taken it to \textbf{33}.
+\S6.9's reconciliation then took it to 33, and \texttt{audit/} raised it to \textbf{35} on
+2026-09-08 --- the third correction to the count and the second of its kind. The classification
+universe was \emph{numbered} headings, so \texttt{\#\# Appendix A --- Locked Hyperparameter
+Table} (40+ pre-committed values) and \texttt{\#\# Lock-in clause} sat outside the denominator
+entirely: unclassifiable and uncountable, while a future \texttt{\#\# 14.} would have failed
+loudly. The surface did not grow; the denominator was drawn wrong.
 
 \textbf{Two findings were duplicates, and the cause was the brief} --- it named the
 pre-registration and the registry but not \texttt{optimization\_ledger.md}, where both had
@@ -194,14 +199,19 @@ impossible.\\[6pt]
 unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
 \texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
-done --- 10 sections, 9 registry entries, 3 E1. What is left is \textbf{33 sections} with no
-comparable cluster: the \S6.1--\S6.8 test specifications (8), \S2 (3), \S12 (2), and singles.
+done --- 10 sections, 9 registry entries, 3 E1. What is left is \textbf{35 sections} with no
+comparable cluster: the \S6.1--\S6.8 test specifications (8), \S2 (4), \S12 (2), the two
+unnumbered sections (Appendix A and the lock-in clause, both newly classifiable), and singles.
 Each yields its E1 once, and \S6.9's rate was $\approx$\,0.3 per section.\\[6pt]
-\textbf{Or \texttt{audit/} (1,295), on grounds of leverage rather than size.}
-It holds the gates that police everything else --- the commitment registry, both halves of the
-amendment cascade, and the $B$-floor wiring gate added on 2026-08-27 --- and \emph{none of them
-has ever been reviewed}. It grew 851\,$\to$\,1,295 lines while unreviewed. A defect there is
-invisible by construction: every other gate reports green through it.\\[6pt]
+\textbf{\texttt{audit/} was the surface, and it is done} --- chosen on leverage rather than
+size, under the pipeline restructured on 2026-09-07: no review branch, no generic pass, six agents
+one at a time. It holds the gates that police everything else, and \emph{none of them had ever
+been reviewed}. What that bought, in one line each: two cascade gates that disarmed each other; a
+$B\geq10{,}000$ floor gate blind to two of the five pre-registered tests; the E1 denominator
+above; \textbf{eight \texttt{check\_registry} violation branches each replaceable by
+\texttt{pass} with the suite green}; and seven assertions that could not fail, four of them
+written earlier in the same round. Mutation 80.3\,\%\,$\to$\,89.0\,\%; 170\,$\to$\,253
+tests. Write-up: \texttt{docs/audit\_review\_2026-09-08.md}.\\[6pt]
 \textbf{Amber is not coverage.} \texttt{controls/} (2,135) gates Phases 3--5 and has only ever
 been carried as a dependency, and \texttt{acquisition/} (3,167) is the same. The lesson
 \texttt{alternatives/} just paid for applies to both: it was amber-adjacent and red for months
