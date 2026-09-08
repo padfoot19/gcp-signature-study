@@ -1284,3 +1284,104 @@ the document.
 The gate runs only for the real registry (`path is None`): a synthetic registry in a
 `tmp_path` has no pre-registration to be scoped against, and running it there would measure a
 fixture against the project's actual protocol.
+
+---
+
+## 2026-09-08 — the `audit/` campaign: the gates' own tests, and eight branches nothing called
+
+The fifth mutation campaign, run as part of the `audit/` review round (rounds 1–4 of that round
+are commits `0c531d8`, `64c2784`, `da787d8`, `8d509b2`). It is the first campaign over
+`src/gcpsig/audit/` — the surface holding the CI gates that report green for everything else,
+and the one surface whose failure mode is *silent*: a gate that stops checking looks exactly
+like a gate with nothing to report.
+
+**Method.** 300 mutants over the five modules (`generate.py src/gcpsig/audit`), 299 generic and
+1 domain, run with `GCPSIG_MAX_COVERING_TESTS=0` against a hand-built file-level coverage map
+naming all seven `tests/audit/` files for every module, plus the three
+`tests/study2/gdelt/**` files that import `byte_identity`. No cap, so no mutant was scored
+against a subset of its covering tests. Five shards, separate workdirs (the 2026-08 corruption
+incident: two `run_slice.py` processes sharing one workdir *inflate* the kill rate).
+
+**Result.**
+
+| | mutants | killed | rate |
+|---|---|---|---|
+| first run | 300 | 241 | **80.3%** |
+| after the tests below | 300 | 267 | **89.0%** |
+
+The prior four campaigns scored 93%, 91%, 92% and 92%. This surface starting eight points lower
+is the expected shape for code that had never been reviewed, and the gap was concentrated in
+one place.
+
+**The finding: eight of `check_registry`'s violation branches could each be replaced by `pass`
+with the whole suite green.** Duplicate id, unknown status, an absence with no note, a built
+status with no symbols, a built status with nothing exercising it, `implemented` with an empty
+`wired_into`, a symbol that does not resolve, an `exercised_by` file that is not there — and,
+separately, the `report.violations.extend(check_section_scope())` that wires the scope gate into
+the registry gate at all.
+
+Several of those properties *were* tested. They were tested by looping over `load_registry()`
+directly — `test_every_entry_has_a_unique_id_and_known_status` asserts ids are unique and
+statuses valid, over the registry, never through the gate. That is `docs/testing_instructions.md`
+§2.5 exactly: *"test every guard through its real entry point, not just the validator directly —
+mutate the call site to check, because a guard nothing calls is decoration and a green suite
+cannot tell the difference."* The rule was written after this happened twice in one review round;
+this is the third and fourth time, in the module that polices everyone else.
+
+Also closed, each by one test:
+
+- `_symbol_resolves`' final `return False` flipped to `return True` — making *every* unresolvable
+  symbol resolve, so the registry's symbol check could not fail at all. The existing
+  `test_absent_symbols_do_not_resolve` uses paths whose module *does* import, so it exercises the
+  inner return and never the outer one. Needs a symbol with no importable prefix.
+- `_code_identifiers` dropping `names.add(node.attr)`, so a module composing a helper as
+  `mod.helper(...)` would stop counting as wired — a false failure, which `_references_any`'s own
+  docstring calls worse than a false pass.
+- `_check_e1_surface`'s `carries_commitments ∩ no_rules` check (the scope-level both-ways check
+  is a different one, one level up, and was tested).
+- `check_dispositions` dropping `seen.add(...)`, so a repeated citation is reported twice. The
+  dedup one level below, in `citations()`, was pinned; this one was not.
+- `_located_citations`' backward search — `opened[-1] → opened[-2]` and `preceding[-1] →
+  preceding[0]`, both of which misattribute a date-first citation to a neighbouring measurement's
+  date. Nothing had two boundaries or two dates in the backward window.
+- `AmendmentEntry.line` (five mutants). It is only ever rendered into a failure prefix, so nothing
+  read it back; a wrong line sends an operator to the wrong entry of a 3,500-line log. Now
+  asserted against the real document — every entry's recorded line holds its own `## ` heading.
+- `MIN_QUOTE_CHARS`' comparison, by a test that sits *on* the boundary rather than far from it.
+- The **ceiling is now tight**: `_check_e1_surface` fails only when `remaining >
+  E1_SURFACE_CEILING`, so raising the constant by one was invisible. A ceiling above the truth is
+  a ratchet with slack, which is what the constant exists to prevent, so `remaining ==
+  E1_SURFACE_CEILING` is asserted and reconciling a section must lower both in one commit.
+
+### The 33 left alive, and why
+
+- **21 are message text.** `quote[:60]`, `heading[:72]`, the `[:16]` digest truncation, the
+  `', '.join(...) or 'none at all'` phrase, `enumerate(entries, start=1)`'s position number, the
+  `other` study number in a violation string, and all four `format_report` line appends. CLAUDE.md:
+  *"an exception's type is behaviour; its message text is not."* Killing these means pinning prose.
+- **10 are equivalent.** `re.split(text, 1)` against maxsplit 0 or 2 — element `[0]` is the same
+  either way; `pos < X` against `pos <= X` where a document marker and a `§` reference cannot begin
+  at the same offset (twice); `not dotted or not all(parts)` against `and`, equal for every string;
+  `_wired_into_own_study`'s early `return True`, unreachable through its guarded call site;
+  `heading[:10]` against `[:11]`, since `"2026-08-19 " >= "2026-08-19"`; `str.replace(field, "", 1)`
+  against count 0 or 2, with one occurrence in the string; and `text.count("\n", 0, …)` against
+  start 1, equivalent for a document that does not begin with a newline — which this one does not,
+  and the test that covers it is run against the real document per `testing_instructions.md` §2.8.
+- **2 are `MIN_QUOTE_CHARS` itself, deliberately not killed.** The boundary test references the
+  constant symbolically, so mutating it moves the test with it. Killing the constant's value would
+  mean pinning `18` as a literal — a golden test over a tuned, documented and revisable threshold,
+  which is the class `testing_instructions.md` warns detects change rather than wrongness.
+
+**Two mutants were adjudicated against a ruling already in this document rather than closed.**
+`@dataclass(frozen=True)` flipped to `False` on `AmendmentEntry` and on `Commitment` both survive.
+§10 above already decided this class: a dataclass constructed per call and discarded is unaffected
+by `frozen`, and *"writing 52 `pytest.raises(FrozenInstanceError)` tests would add ~4 points of
+kill rate and no ability to detect a real defect — which is the ornamental testing this audit
+exists to identify, so it is not done."* Neither record is a shared module-level singleton — that
+class is the one `tests/audit/test_frozen_artifacts.py` covers — so the ruling applies unchanged. A
+test for these two was written during this campaign and then **deleted** on finding the ruling.
+
+**What this campaign does not establish.** It perturbs code that exists, so it cannot see a
+missing guard; every defect that changed a reported number in this round came from the lens agents,
+not from here. Across five campaigns the harness has produced source-side coverage gaps and zero
+findings that changed a number, and that division of labour is the reason both instruments run.

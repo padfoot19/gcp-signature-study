@@ -25,7 +25,9 @@ import re
 import pytest
 
 from gcpsig.audit.amendments import (
+    AMENDMENTS_PATH,
     GRANDFATHERED,
+    MIN_QUOTE_CHARS,
     PROPOSAL_PATHS,
     RULE_ADOPTED,
     AmendmentEntry,
@@ -458,3 +460,46 @@ def test_the_grandfathering_ratchet_reads_the_owning_module_s_date() -> None:
     """GRANDFATHERED has no `_CEILING`, so this date literal is its whole protection."""
     assert RULE_ADOPTED == "2026-08-16"
     assert all(h[:10] < RULE_ADOPTED for h in GRANDFATHERED)
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the mutation campaign over `src/gcpsig/audit/`
+# --------------------------------------------------------------------------------------
+
+
+def test_the_minimum_quote_length_is_checked_at_its_boundary() -> None:
+    """`MIN_QUOTE_CHARS` is a threshold and nothing sat on it, so +-1 and `<`/`<=` survived.
+
+    The constant has a stated rationale — below it a normalised quote is too generic to
+    localise — so the boundary is where the rule actually lives.
+    """
+    passage = _longest_quotable_passage("7.3")
+
+    def failures_for(normalised_length: int) -> int:
+        # Grow the raw quote until its NORMALISED length hits the target; normalise() strips
+        # punctuation and spacing, so the two lengths differ.
+        for raw in range(normalised_length, len(passage)):
+            if len(normalise(passage[:raw])) >= normalised_length:
+                quote = passage[:raw]
+                break
+        else:
+            raise AssertionError("fixture passage too short")
+        body = f'proposal_v2.tex §8\'s "{quote}" is superseded.'
+        return len(check_quoted_text(_entry(body)))
+
+    assert failures_for(MIN_QUOTE_CHARS - 1) == 0, "below the floor, nothing is localised"
+    assert failures_for(MIN_QUOTE_CHARS) == 1, "at the floor, the quote is checked"
+
+
+def test_an_entry_s_line_number_points_at_its_own_heading() -> None:
+    """`AmendmentEntry.line` is what an operator follows to the entry; five mutants survived.
+
+    It is only ever rendered into a failure prefix, so nothing read it back. A wrong line is a
+    diagnostic that sends the reader to the wrong entry of a 3,500-line log.
+    """
+    lines = AMENDMENTS_PATH.read_text(encoding="utf-8").splitlines()
+    for entry in load_entries():
+        assert lines[entry.line - 1] == f"## {entry.heading}", (
+            f"{entry.heading[:50]!r} is recorded at line {entry.line}, which holds "
+            f"{lines[entry.line - 1][:60]!r}"
+        )

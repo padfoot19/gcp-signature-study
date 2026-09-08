@@ -609,3 +609,39 @@ def test_a_fenced_heading_is_not_a_diagnostics_entry(
     )
     monkeypatch.setattr(module, "DOCS_DIR", docs)
     assert module.diagnostics_entries("fake_diagnostics.md") == {("2026-08-19", None)}
+
+
+# --------------------------------------------------------------------------------------
+# Found 2026-09-08 by the mutation campaign over `src/gcpsig/audit/`
+# --------------------------------------------------------------------------------------
+
+
+def test_the_backward_search_takes_the_nearest_date_in_the_same_sentence() -> None:
+    """`_located_citations`' fallback: the LAST date before the file, in ITS sentence.
+
+    Two mutants survived here because no case had more than one boundary or more than one
+    date in the backward window: `opened[-1]` -> `opened[-2]` (the sentence starts one
+    boundary too early) and `preceding[-1]` -> `preceding[0]` (the first date rather than the
+    nearest). Both misattribute a date-first citation to another measurement's date.
+    """
+    text = (
+        "An earlier run on 2026-05-13 is discussed. "
+        "Then 2026-08-22 and later 2026-08-25 both appear, the entry of "
+        "`docs/phase6_diagnostics.md` being the relevant one."
+    )
+    assert citations(text) == [("phase6_diagnostics.md", "2026-08-25", None)]
+
+
+def test_a_repeated_citation_is_reported_once_not_twice() -> None:
+    """The `seen` set in `check_dispositions`: dropping `seen.add` survived the suite.
+
+    `test_the_same_measurement_cited_twice_counts_once` pins the dedup in `citations()`, one
+    level below — `check_dispositions` walks the *undeduplicated* located list and dedups in
+    its own loop, so nothing covered that.
+    """
+    field = _field(
+        "`docs/phase6_diagnostics.md` 2026-08-25 and again `docs/phase6_diagnostics.md` "
+        "2026-08-25, with no verdict anywhere."
+    )
+    failures = check_dispositions(field)
+    assert len(failures) == 1, failures

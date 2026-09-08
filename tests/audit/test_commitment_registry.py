@@ -27,6 +27,8 @@ from gcpsig.audit.commitments import (
     load_registry,
 )
 
+REGISTRY_PATH_ABS = Path(__file__).resolve().parents[2] / "docs" / "commitment_registry.yaml"
+
 
 def test_registry_claims_all_check_out() -> None:
     """THE GATE: every claim the registry makes about the codebase must be true."""
@@ -1012,3 +1014,202 @@ def test_no_live_entry_over_collects_its_source_sections() -> None:
         if _sections_in_source(entry) - prereg_sections_cited(entry)
     }
     assert not over, over
+
+
+# --------------------------------------------------------------------------------------
+# `check_registry`'s own violation branches — found 2026-09-08 by the mutation campaign
+#
+# Eight `report.violations.append(...)` calls in `check_registry` could each be replaced by
+# `pass` with the whole audit suite green (300 mutants over `src/gcpsig/audit/`, 80.3% killed).
+# Several of the properties ARE tested — but by looping over `load_registry()` directly, which
+# is `docs/testing_instructions.md` §2.5 exactly: "test every guard through its real entry
+# point, not just the validator directly — mutate the CALL SITE to check, because a guard
+# nothing calls is decoration and a green suite cannot tell the difference." A duplicate id
+# and an unknown status were both asserted against the registry and never against the gate.
+# --------------------------------------------------------------------------------------
+
+
+def _registry_with(tmp_path: Path, entries: list[dict[str, object]]) -> Path:
+    """A registry carrying exactly the given entries, with a well-formed coverage block."""
+    registry = tmp_path / "reg.yaml"
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "coverage": {"audited_sources": ["x"], "not_audited": ["y"]},
+                "commitments": entries,
+            }
+        )
+    )
+    return registry
+
+
+def _entry(**overrides: object) -> dict[str, object]:
+    """A clean `implemented` entry that `check_registry` passes, before overrides."""
+    base: dict[str, object] = {
+        "id": "s1-clean",
+        "study": 1,
+        "source": "test",
+        "statement": "s",
+        "status": "implemented",
+        "symbols": ["gcpsig.audit.commitments.check_registry"],
+        "exercised_by": ["tests/audit/test_commitment_registry.py"],
+        "wired_into": ["src/gcpsig/audit/commitments.py"],
+    }
+    base.update(overrides)
+    return base
+
+
+def test_the_clean_fixture_passes_the_gate(tmp_path: Path) -> None:
+    """The control: a guard rejecting everything would satisfy every case below."""
+    report = check_registry(_registry_with(tmp_path, [_entry()]))
+    assert report.ok, format_report(report)
+
+
+@pytest.mark.parametrize(
+    ("case", "entries", "expected"),
+    [
+        (
+            "duplicate-id",
+            [_entry(), _entry()],
+            "duplicate id",
+        ),
+        (
+            "unknown-status",
+            [_entry(status="nearly-done")],
+            "unknown status",
+        ),
+        (
+            "absence-without-a-note",
+            [_entry(status="absent", symbols=[], exercised_by=[], wired_into=[], note="")],
+            "requires a note",
+        ),
+        (
+            "built-with-no-symbols",
+            [_entry(symbols=[])],
+            "no symbols listed",
+        ),
+        (
+            "built-with-nothing-exercising-it",
+            [_entry(exercised_by=[])],
+            "exercised_by",
+        ),
+        (
+            "implemented-with-no-production-path",
+            [_entry(wired_into=[])],
+            "wired_into is empty",
+        ),
+        (
+            "symbol-that-does-not-resolve",
+            [_entry(symbols=["gcpsig.audit.commitments.no_such_function"])],
+            "does not resolve",
+        ),
+        (
+            "exercised-by-a-file-that-is-not-there",
+            [_entry(exercised_by=["tests/audit/test_nothing_here.py"])],
+            "exercised_by file missing",
+        ),
+    ],
+)
+def test_check_registry_reports_each_violation_through_the_gate(
+    tmp_path: Path, case: str, entries: list[dict[str, object]], expected: str
+) -> None:
+    """Each branch is exercised through `check_registry`, not through its own property."""
+    report = check_registry(_registry_with(tmp_path, entries))
+    assert not report.ok, f"{case}: the gate passed a registry that violates it"
+    assert any(expected in violation for violation in report.violations), (
+        f"{case}: expected a violation mentioning {expected!r}, got {report.violations}"
+    )
+
+
+def test_a_symbol_whose_root_package_is_absent_does_not_resolve() -> None:
+    """The final `return False` of `_symbol_resolves`, reached only when NO prefix imports.
+
+    `test_absent_symbols_do_not_resolve` uses paths like `gcpsig.paths.window.NoSuchThing`,
+    where the module DOES import and the inner `return False` fires. Flipping the outer one to
+    `return True` — making every unresolvable symbol resolve, and the registry's symbol check
+    unable to fail at all — survived the whole suite.
+    """
+    assert not _symbol_resolves("notapackage.thing")
+    assert not _symbol_resolves("notapackage")
+
+
+def test_a_two_part_symbol_resolves() -> None:
+    """The loop's lower bound: `range(len(parts), 0, -1)` must reach a split of 1.
+
+    With the stop mutated to 1 the single-part module prefix is never tried, so a
+    `module.NAME` symbol stops resolving — inside this function's stated contract
+    ("``pkg.mod``, ``pkg.mod.NAME`` or ``pkg.mod.Class.member``"). Every symbol in the live
+    registry is longer, so nothing caught it. A stdlib pair is used deliberately: it needs a
+    *one-part* importable prefix, and every `gcpsig` symbol has at least two.
+    """
+    assert _symbol_resolves("json.loads")
+    assert not _symbol_resolves("json.no_such_name")
+
+
+def test_burn_down_catches_a_section_in_both_partitions(tmp_path: Path) -> None:
+    """`carries_commitments` and `no_rules` are a partition; overlap is a violation.
+
+    `test_a_section_classified_both_ways_is_a_violation` covers the *scope* lists
+    (reconciled / unreconciled), which is a different check one level up.
+    """
+    registry, prereg = _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"narrative": ["1"]},
+        headings=["1", "7.2"],
+        e1_surface={"carries_commitments": ["1"], "no_rules": ["1"], "remaining": 1},
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("both carries_commitments and no_rules" in f for f in failures), failures
+
+
+def test_an_attribute_reference_counts_as_using_a_symbol(tmp_path: Path) -> None:
+    """`_code_identifiers` collects `node.attr`; dropping that line survived the suite.
+
+    A module that composes a helper as `mod.helper(...)` rather than importing its name would
+    stop counting as wired, which is a false failure — the outcome `_references_any`'s own
+    docstring calls worse than a false pass.
+    """
+    from gcpsig.audit.commitments import _references_any
+
+    module = tmp_path / "m.py"
+    module.write_text("import pkg.mod\n\ndef run():\n    return pkg.mod.MmdReducer()\n")
+    assert _references_any(module, ("pkg.mod.MmdReducer",))
+
+
+def test_the_section_scope_gate_is_wired_into_the_registry_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`check_registry()` must actually run `check_section_scope()`, not merely coexist with it.
+
+    Two mutants survived here — dropping the `extend` call, and inverting the `path is None`
+    guard that decides when it runs. Neither is observable through the live registry, which is
+    clean: the scope gate returning nothing and the scope gate never running look identical.
+    That is `docs/testing_instructions.md` §2.1's worked example in miniature — a control whose
+    verdict no test reads — so the wiring is asserted directly.
+    """
+    import gcpsig.audit.commitments as module
+
+    monkeypatch.setattr(module, "check_section_scope", lambda: ["sentinel: scope gate ran"])
+    report = module.check_registry()
+    assert "sentinel: scope gate ran" in report.violations, (
+        "check_registry() did not run check_section_scope(); the scope gate is unwired"
+    )
+
+
+def test_the_burn_down_ceiling_is_tight() -> None:
+    """The ceiling must equal the surface, not merely bound it.
+
+    `_check_e1_surface` fails only when `remaining > E1_SURFACE_CEILING`, so raising the
+    constant by one is invisible — and a ceiling sitting above the truth is a ratchet with
+    slack in it, which is what the constant exists to prevent ("the burn-down may only
+    shrink"). Reconciling a section must lower both in the same commit, which is the discipline
+    `GRANDFATHERED` and `PINNED` already carry. Found by the mutation campaign, 2026-09-08.
+    """
+    surface = yaml.safe_load(REGISTRY_PATH_ABS.read_text())["coverage"]["section_scope"][
+        "e1_surface"
+    ]
+    assert surface["remaining"] == E1_SURFACE_CEILING, (
+        f"remaining={surface['remaining']} but E1_SURFACE_CEILING={E1_SURFACE_CEILING}; "
+        "lower the constant in the same commit that shrinks the surface"
+    )
