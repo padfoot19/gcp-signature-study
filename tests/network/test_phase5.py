@@ -397,6 +397,28 @@ class TestActiveEggComposition:
         assert disjoint.active_set_shortfall is None
         assert disjoint.primary_p_values == same_set.primary_p_values
 
+    def test_a_blank_shortfall_reason_does_not_silence_the_guard(self) -> None:
+        """``""`` is the canonical placeholder and defeated both halves of the design.
+
+        It is exactly as cheap to type as ``True`` — which the ``TypeError`` branch
+        rejects — it silenced the count guard, and it then made
+        ``Phase5Result.active_set_shortfall`` **falsy**, so ``if result.active_set_shortfall:``
+        read as *no shortfall was declared*. That is the false disclosure the
+        unconditional echo had just removed, reintroduced through the boundary value.
+        """
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=8)
+        for placeholder in ("", "   "):
+            with pytest.raises(ValueError):
+                run_phase5(
+                    events,
+                    baselines,
+                    B=100,
+                    seed=1,
+                    exploratory_reason=_SUB_FLOOR,
+                    active_set_shortfall_reason=placeholder,
+                )
+
     def test_the_shortfall_opt_out_is_a_reason_not_a_boolean(self) -> None:
         """A bare ``True`` must not disarm the guard — the same design as ``B``'s opt-out."""
         events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
@@ -410,3 +432,46 @@ class TestActiveEggComposition:
                 exploratory_reason=_SUB_FLOOR,
                 active_set_shortfall_reason=True,  # type: ignore[arg-type]
             )
+
+
+class TestCoverageDisclosure:
+    """§6.7 fixes N and says nothing about coverage; the summaries depend on both.
+
+    Measured 2026-09-08 (``docs/phase5_diagnostics.md``): on null data the participation
+    ratio is ``N / (1 + (N−1)/(c·T))`` to measurement precision, so the *effective*
+    sample ``c·T`` moves it exactly as ``N`` does. A coverage imbalance inside §4.5
+    criterion 5's ±0.10 drives the joint headline to its floor with no effect present,
+    and ``active_egg_counts`` reports ``N`` uniform throughout. Recorded rather than
+    gated: choosing a coverage tolerance is a pre-registration matter.
+    """
+
+    @staticmethod
+    def _gapped(n: int, *, seed0: int, n_eggs: int, coverage: float) -> list[Window]:
+        """Windows with whole SECONDS dropped — ``build_window``'s documented gap shape."""
+        rng = np.random.default_rng(seed0)
+        out: list[Window] = []
+        for k in range(n):
+            trial_sums = BinomialNullGenerator().generate(240, n_eggs, seed=seed0 + k)
+            trial_sums = np.asarray(trial_sums, dtype=np.float64)
+            if coverage < 1.0:
+                drop = rng.choice(240, size=round((1.0 - coverage) * 240), replace=False)
+                trial_sums[drop, :] = np.nan
+            out.append(
+                Window(
+                    t_start=_DT,
+                    duration_seconds=240,
+                    egg_ids=tuple(range(1, n_eggs + 1)),
+                    trial_sums=trial_sums,
+                    valid_mask=~np.isnan(trial_sums),
+                )
+            )
+        return out
+
+    def test_per_arm_coverage_is_reported(self) -> None:
+        events = self._gapped(3, seed0=10, n_eggs=6, coverage=1.0)
+        baselines = self._gapped(3, seed0=900, n_eggs=6, coverage=0.9)
+        result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+        assert result.event_coverage == pytest.approx(1.0)
+        assert result.baseline_coverage == pytest.approx(0.9, abs=0.01)
+        # The existing guard cannot see this: N is uniform across both arms.
+        assert result.active_egg_counts == (6,)

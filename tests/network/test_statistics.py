@@ -16,6 +16,7 @@ import pytest
 
 from gcpsig.network.statistics import (
     MatrixSummaryTriple,
+    correlation_matrix,
     cosine_normalise,
     leading_eigenvector_participation,
     matrix_summary_triple,
@@ -205,3 +206,59 @@ class TestCosineNormalise:
     def test_non_positive_diagonal_rejected(self) -> None:
         with pytest.raises(ValueError, match="positive diagonal"):
             cosine_normalise(np.array([[0.0, 0.1], [0.1, 1.0]]))
+
+
+class TestConstructorDegeneracy:
+    """The module's own constructor manufactured the NaN every consumer in it refuses.
+
+    ``_as_square_matrix`` rejects non-finite input for all six summaries, while
+    ``correlation_matrix`` returned an all-NaN matrix with only a NumPy
+    ``RuntimeWarning``. The reachable case is an egg with no valid trial in the
+    window: ``z_score`` imputes nulls to ``0``, so the column is constant.
+    """
+
+    def test_a_zero_variance_series_is_refused_and_named(self) -> None:
+        increments = np.vstack([np.zeros(10), np.arange(10.0), np.arange(10.0) ** 2])
+        with pytest.raises(ValueError) as excinfo:
+            correlation_matrix(increments)
+        # The row index is the point: the failure is an egg, not a matrix.
+        assert "[0]" in str(excinfo.value)
+
+    def test_fewer_than_two_samples_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            correlation_matrix(np.zeros((2, 1)))
+
+    def test_non_finite_input_is_refused(self) -> None:
+        increments = np.vstack([np.arange(10.0), np.arange(10.0) ** 2])
+        increments[0, 3] = np.nan
+        with pytest.raises(ValueError):
+            correlation_matrix(increments)
+
+    def test_a_well_formed_input_is_unchanged(self) -> None:
+        rng = np.random.default_rng(0)
+        m = correlation_matrix(rng.normal(size=(4, 200)))
+        assert m.shape == (4, 4)
+        assert np.all(np.isfinite(m))
+        assert np.allclose(np.diag(m), 1.0)
+
+
+class TestParticipationRatioNumericBoundaries:
+    """``tr(M²) == 0.0`` was an exact test on a quantity that overflows and underflows."""
+
+    def test_overflow_raises_instead_of_returning_nan(self) -> None:
+        with pytest.raises(ValueError):
+            participation_ratio(np.diag([1e200, 1e200]))
+
+    def test_underflow_does_not_claim_the_input_is_the_zero_matrix(self) -> None:
+        with pytest.raises(ValueError) as excinfo:
+            participation_ratio(np.array([[1e-200, 0.0], [0.0, -1e-200]]))
+        assert "zero matrix" not in str(excinfo.value)
+
+    def test_the_genuine_zero_matrix_still_says_so(self) -> None:
+        with pytest.raises(ValueError) as excinfo:
+            participation_ratio(np.zeros((2, 2)))
+        assert "zero matrix" in str(excinfo.value)
+
+    def test_ordinary_matrices_are_unaffected(self) -> None:
+        assert participation_ratio(np.eye(2)) == pytest.approx(2.0)
+        assert participation_ratio(np.eye(7)) == pytest.approx(7.0)

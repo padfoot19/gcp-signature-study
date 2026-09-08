@@ -2167,3 +2167,56 @@ commitments:
       measured equal to Phase 5's inline construction to 2.2e-16 with bit-identical
       off-diagonal means, but they are two independent implementations of one
       pre-registered object and nothing pins them together.
+
+  - id: s1-phase5-coverage-matching
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 (the matched-baseline paragraph, which fixes the active-egg
+      SET and is silent on coverage); §4.5 criterion 5 (the ±0.10 coverage tolerance and its
+      network-average justification); docs/amendments.md 2026-09-02 §6.9.3 Decision 4 (the same
+      observation, cascaded into band power only)
+    statement: >
+      Phase 5's event-vs-baseline contrast must control the per-window COVERAGE (the fraction of
+      (second, egg) cells carrying a real measurement) as well as the active-egg count, because
+      its spectral summaries are functions of the EFFECTIVE sample c*T rather than of correlation:
+      PR = N / (1 + (N-1)/(c*T)) on null data, and D2's off-diagonal mean = c(1-c)/[c(2+(1-c)^2) +
+      (1-c)c^2], both to measurement precision.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 3 (E3 lens). THE PROTOCOL DOES NOT STATE
+      THIS RULE — the entry records a measured gap, not an unimplemented rule, and no cut is moved
+      by filing it.
+
+      Measured, both arms pure null, 20v20 windows, T = 900 s, B = 1000, whole-second gaps: at a
+      coverage imbalance of 0.08 — INSIDE §4.5 criterion 5's +-0.10 — the §6.7 joint-RBF primary
+      verdict returns p = 0.0010 (the floor 1/(B+1)) at N = 30 and N = 65, with the participation
+      ratio also at the floor. At a 0.01 imbalance, one TENTH of the allowance, the D2 arm alone
+      is already at the floor, and the D2 off-diagonal shift it produces is of the same order as
+      the §6.8 generator (iv) that CALIBRATES that arm. D2 is §6.7's stated locus for the
+      nonlinear reading of Outcome 8 (null M_b + present D2), so a 1% archive gap manufactures
+      that pattern. Full derivation, closed forms, the per-cell-missingness control that isolates
+      the mechanism to SHARED gaps, and what it does not establish: docs/phase5_diagnostics.md
+      2026-09-08 (second entry).
+
+      Why §4.5 does not already cover it: §4.5's tolerance is justified on the §5.1 network
+      average dividing by the pre-imputation sqrt(N(t)). Phase 5 uses the raw per-egg z-series and
+      never forms the network average. The 2026-09-02 §6.9.3 Decision 4 amendment made exactly
+      this observation and fixed it for band power only; §6.7 is the other family built off the
+      raw per-egg series and was not cascaded into.
+
+      NOT the same gap as s1-phase5-exact-active-set-baseline. That one is the active-egg COUNT
+      and its guard fires correctly on every construction here (active_egg_counts is length 1
+      throughout), which is precisely why coverage gets past it. N and c*T enter the participation
+      ratio through the same ratio N/(c*T); the protocol fixes one of the two.
+
+      DISCLOSURE WIRED 2026-09-08, not a guard: Phase5Result carries event_coverage and
+      baseline_coverage, so a Phase-5 verdict cannot be read without the contaminating quantity
+      beside it. Deliberately not gated — at least three resolutions are defensible and not
+      equivalent (tighten §4.5 for Phase 5; make the summaries coverage-invariant by computing
+      over valid seconds only, which changes the statistic; or a declared-shortfall guard), each
+      needs a number or a construction that is a pre-registration matter, and Window.coverage's
+      own docstring already states the position: "choosing a minimum coverage would be a §5.3
+      pre-registration matter, not an implementation choice".

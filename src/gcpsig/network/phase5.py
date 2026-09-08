@@ -156,6 +156,18 @@ class Phase5Result:
     #: window carries the same ``N`` — the condition under which §6.7's spectral-radius and
     #: participation-ratio summaries are comparable event-vs-baseline at all.
     active_egg_counts: tuple[int, ...]
+    #: Mean :attr:`gcpsig.paths.window.Window.coverage` over each arm. **Read these beside
+    #: :attr:`active_egg_counts`, not instead of them.** The participation ratio is, to
+    #: measurement precision, ``N / (1 + (N−1)/(c·T))`` on null data — a function of the
+    #: *effective* sample ``c·T``, not of correlation. §6.7's exact-active-egg-set
+    #: preference fixes ``N``; nothing in the protocol fixes ``c``, so an arm-to-arm
+    #: coverage difference well inside §4.5 criterion 5's ±0.10 drives the joint headline
+    #: to its floor on data with no effect in it (``docs/phase5_diagnostics.md``
+    #: 2026-09-08). Recorded, deliberately **not** gated: choosing a coverage tolerance is
+    #: a pre-registration matter, not an implementation choice — the position
+    #: :meth:`Window.coverage` already takes.
+    event_coverage: float
+    baseline_coverage: float
     #: §6.7's **shortfall flag**: the caller's declared reason for taking the §4.5 count
     #: fallback, echoed verbatim and unconditionally, or ``None`` if the caller declared
     #: nothing. Read it with :attr:`active_egg_counts`, which is the *separate* question of
@@ -290,7 +302,16 @@ def run_phase5(
         Matched event and baseline :class:`gcpsig.paths.window.Window` objects
         (e.g. built in-memory or via :func:`gcpsig.paths.window.build_window`).
         At least two windows are required on each side (the unbiased MMD² needs
-        ``n, m ≥ 2``); each window needs at least two active eggs.
+        ``n, m ≥ 2``); each window needs at least two active eggs. **That bound is
+        the estimator's, not the test's**, and the two differ: the permutation null
+        has only ``C(n+m, n)`` distinct label assignments, so at ``n = m = 2`` there
+        are six and the smallest attainable p-value is ``1/6 ≈ 0.167`` — α = 0.05 is
+        unreachable for *any* B and any data. Measured at ``B = 10,000`` against
+        ``InterEggCorrelationGenerator(rho=0.95)``, the strongest §6.8 effect:
+        ``joint = 0.336``. ``n = m = 4`` (70 assignments, floor ≈ 0.014) is the
+        smallest honest geometry. No minimum is enforced here because §6.7 fixes
+        none and picking one is a pre-registration matter; both production callers
+        pass counts in the tens to hundreds.
     depth
         Retained for call-site compatibility; **ignored** — the M_b primary and
         D⁽²⁾ are level-free (no signature levels). Echoed to
@@ -382,11 +403,20 @@ def run_phase5(
             f"got {n_event} event, {n_baseline} baseline"
         )
 
-    if active_set_shortfall_reason is not None and not isinstance(active_set_shortfall_reason, str):
-        raise TypeError(
-            "active_set_shortfall_reason must be a reason string or None; got "
-            f"{type(active_set_shortfall_reason).__name__}"
-        )
+    if active_set_shortfall_reason is not None:
+        if not isinstance(active_set_shortfall_reason, str):
+            raise TypeError(
+                "active_set_shortfall_reason must be a reason string or None; got "
+                f"{type(active_set_shortfall_reason).__name__}"
+            )
+        if not active_set_shortfall_reason.strip():
+            # `""` is the canonical placeholder: exactly as cheap to type as `True`, which
+            # the TypeError above rejects, and it then makes `active_set_shortfall` FALSY —
+            # reinstating the false disclosure the unconditional echo just removed.
+            raise ValueError(
+                "active_set_shortfall_reason must be a non-blank reason; got "
+                f"{active_set_shortfall_reason!r}. Pass a reason, never a placeholder."
+            )
     active_egg_counts = _active_egg_counts(event_windows, baseline_windows)
     if len(active_egg_counts) > 1 and active_set_shortfall_reason is None:
         raise ProtocolViolationError(
@@ -467,5 +497,7 @@ def run_phase5(
         n_event_windows=n_event,
         n_baseline_windows=n_baseline,
         active_egg_counts=active_egg_counts,
+        event_coverage=float(np.mean([w.coverage for w in event_windows])),
+        baseline_coverage=float(np.mean([w.coverage for w in baseline_windows])),
         active_set_shortfall=active_set_shortfall_reason,
     )

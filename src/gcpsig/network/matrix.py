@@ -146,6 +146,12 @@ def build_kernel_matrices(
     an active-egg set.
     """
     egg_ids = tuple(sorted(int(e) for e in per_egg_paths))
+    if len(set(egg_ids)) != len(set(per_egg_paths)):
+        # `int()` collapses e.g. {1, 1.5} to (1, 1), after which the lookup below reads one
+        # path twice and returns a rank-1 Gram — "one dominant mode" from a key error.
+        raise ValueError(
+            f"per_egg_paths keys collapse under int(): {sorted(per_egg_paths)} -> {egg_ids}"
+        )
     if len(egg_ids) < 2:
         raise ValueError(
             f"Phase 5 kernel matrix requires at least 2 active eggs; got {len(egg_ids)}"

@@ -2,8 +2,9 @@
 
 Properties checked on hand-built per-egg paths (random but seeded — any
 valid paths exercise the algebra): the additive level decomposition
-``Σ_n K^(n) = K`` (which also pins ``truncated_signature`` against
-``signature_levels``), per-level and full positive-semidefiniteness,
+``Σ_n K^(n) = K`` (which pins the ``_level_offsets`` block partition — **not**
+``truncated_signature`` against ``signature_levels``, since the second calls the
+first), per-level and full positive-semidefiniteness,
 deterministic egg ordering, varying-N handling, and validation.
 """
 
@@ -122,3 +123,22 @@ class TestValidation:
     def test_invalid_depth_rejected_by_signature_layer(self) -> None:
         with pytest.raises(ValueError, match="depth"):
             build_kernel_matrices(_random_paths([1, 2], seed=11), depth=3)
+
+
+class TestKeyCollapse:
+    """``int()`` coerced the keys before the ``>= 2`` guard counted them."""
+
+    def test_keys_that_collapse_under_int_are_refused(self) -> None:
+        """``{1, 1.5}`` became ``(1, 1)``, and one path was silently stacked twice.
+
+        The lookup on the line below the guard reads the *pre-collapse* keys, so the
+        Gram came back rank-1 — ``PR = 1.0``, "one dominant mode" — from a key error.
+        """
+        paths = _random_paths([1, 2], seed=42)
+        collapsing = {1: paths[1], 1.5: paths[2]}
+        with pytest.raises(ValueError):
+            build_kernel_matrices(collapsing)  # type: ignore[arg-type]
+
+    def test_distinct_integer_keys_are_unaffected(self) -> None:
+        km = build_kernel_matrices(_random_paths([1, 2], seed=42))
+        assert km.egg_ids == (1, 2)

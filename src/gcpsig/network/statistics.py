@@ -153,12 +153,44 @@ def correlation_matrix(increments: npt.ArrayLike) -> npt.NDArray[np.float64]:
     Raises
     ------
     ValueError
-        If ``increments`` is not 2-D with at least two rows.
+        If ``increments`` is not 2-D with at least two rows and two columns, if any
+        entry is non-finite, or if any row has zero variance — each of which makes
+        :func:`numpy.corrcoef` return ``NaN`` rather than raise.
+
+    Notes
+    -----
+    The degeneracy guards were added 2026-09-08. Every *consumer* in this module
+    routes through ``_as_square_matrix``, which rejects non-finite input; the
+    module's own *constructor* manufactured precisely that and returned it with only
+    a :class:`RuntimeWarning` from NumPy. A zero-variance row is the reachable case:
+    ``z_score`` imputes null trials to ``0``, so an egg with no valid trial in the
+    window — which the §8 ``without_out_of_bound`` arm can produce, since it
+    intersects ``valid_mask`` while copying ``egg_ids`` — becomes an all-zero column
+    and took the whole Phase-5 run down 200 lines later with ``M must be finite``.
+    Naming the row is the point: the failure is an egg, not a matrix.
+
+    ``n_samples == 2`` is *permitted* and degenerate — every off-diagonal is ``±1``,
+    so ``M`` is rank-1 with ``λ_max = N`` and ``PR = 1``. It is not refused because
+    choosing a minimum sample count is a pre-registration matter, not an
+    implementation choice (cf. :meth:`gcpsig.paths.window.Window.coverage`).
     """
     arr = np.ascontiguousarray(increments, dtype=np.float64)
     if arr.ndim != 2 or arr.shape[0] < 2:
         raise ValueError(
             f"increments must be (n_series, n_samples) with n_series ≥ 2; got shape {arr.shape}"
+        )
+    if arr.shape[1] < 2:
+        raise ValueError(
+            f"increments needs ≥2 samples per series for a correlation; got shape {arr.shape}"
+        )
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("increments must be finite (no NaN/inf)")
+    degenerate = np.flatnonzero(arr.var(axis=1) == 0.0)
+    if degenerate.size:
+        raise ValueError(
+            f"series {degenerate.tolist()} have zero variance, so their correlation is "
+            "undefined; np.corrcoef would return NaN. A fully-imputed egg (no valid trial "
+            "in the window) is the reachable case."
         )
     return np.asarray(np.corrcoef(arr), dtype=np.float64)
 
@@ -247,10 +279,24 @@ def participation_ratio(M: npt.ArrayLike) -> float:
     """
     A = _as_square_matrix(M, min_n=1)
     trace = float(np.trace(A))
-    trace_sq = float(np.sum(A * A.T))  # tr(M²) = Σ_ij M_ij M_ji
+    with np.errstate(over="ignore", invalid="ignore"):
+        # Overflow here is a condition this function REPORTS, not one it should emit a
+        # warning for — and under `filterwarnings = ["error"]` the warning would preempt
+        # the ValueError below, so the guard could never be reached from a test.
+        trace_sq = float(np.sum(A * A.T))  # tr(M²) = Σ_ij M_ij M_ji
+        squared_trace = trace * trace
+    if not np.isfinite(trace_sq) or not np.isfinite(squared_trace):
+        # Entries above ~1e154 square to +inf, and the ratio silently became NaN.
+        raise ValueError("participation_ratio overflowed: |M| is too large for tr(M²) in float64")
     if trace_sq == 0.0:
+        # Distinguish the genuine zero matrix from an underflow — entries below ~1e-160
+        # square to 0.0, and the old message asserted something false about the input.
+        if np.any(A != 0.0):
+            raise ValueError(
+                "participation_ratio underflowed: M is non-zero but tr(M²) is 0 in float64"
+            )
         raise ValueError("participation_ratio is undefined for the zero matrix (tr(M²) = 0)")
-    return float(trace * trace / trace_sq)
+    return float(squared_trace / trace_sq)
 
 
 def matrix_summary_triple(M: npt.ArrayLike) -> MatrixSummaryTriple:

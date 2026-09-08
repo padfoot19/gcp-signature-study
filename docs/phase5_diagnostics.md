@@ -663,3 +663,107 @@ count sets are equal.
 one `iisignature.sig` call, not two. Replacing `truncated_signature` with a reversed-vector
 version leaves the assertion passing at `2.2e-11`. The check pins the `_level_offsets` block
 partition and nothing else. Docstrings corrected; no code change (the reuse is correct).
+
+---
+
+## 2026-09-08 (second entry) — Phase 5's summaries track the *effective* sample c·T, and §6.7 matches only N (`network/` review round, E3 lens)
+
+**Status of analysis at time of measurement:** none run on the archive — DRAFT, not
+OSF-locked. Synthetic null substrate on both arms throughout, through the real `run_phase5`.
+**This entry records a protocol gap; it does not close one.** No decision cut is moved here —
+see *What is owed* at the end.
+
+### The mechanism, derived and then confirmed
+
+`z_score` imputes null trials to `0` (§5.1's locked invariant: "null trials carry zero
+contribution to the path's increment"). Phase 5 feeds `z_score(window.trial_sums)` straight
+into `np.corrcoef` and into D⁽²⁾, and reads neither `Window.valid_mask` nor `Window.coverage`.
+An archive gap is a **whole missing second** — every egg is null at once — so the imputed
+zeros are *shared across eggs at the same positions*. Two consequences, both derived in closed
+form before being measured:
+
+**M_b's spectral summaries.** Imputed positions contribute nothing to `Σ_t z_i z_j`, so the
+off-diagonal estimate has effective sample `c·T` rather than `T`, and its sampling spread is
+`≈ 1/√(c·T)`. That inflates `Σ_{i≠j} ρ̂²` and therefore lowers
+
+>  **PR  =  N² / (N + Σ_{i≠j} ρ̂²)  ≈  N / (1 + (N−1)/(c·T))**
+
+The off-diagonal *mean* is unaffected — which is why it is the one summary that stays null.
+
+**D⁽²⁾.** `u_i(t) = z_i(t)² − ⟨z_i²⟩` equals `−⟨z_i²⟩ ≈ −c` at every imputed second, for
+**every egg simultaneously** — a deterministic rank-1 positive common factor. That is what
+generator (iv) *is*. Closed form `≈ c(1−c) / [c(2+(1−c)²) + (1−c)c²]`, N- and T-independent.
+
+### Measured against the closed forms (60 null windows per cell, whole-second gaps)
+
+| N | T | c | PR measured | PR predicted | D⁽²⁾ off-diag measured | predicted |
+|---|---|---|---|---|---|---|
+| 65 | 900 | 1.00 | 60.6680 ± 0.1193 | 60.6846 | +0.000034 | 0 |
+| 65 | 900 | 0.90 | 60.2401 ± 0.1265 | **60.2403** | +0.048261 | +0.047619 |
+| 30 | 900 | 1.00 | 29.0548 ± 0.0556 | 29.0635 | +0.000158 | 0 |
+| 30 | 900 | 0.90 | 28.9512 ± 0.0586 | 28.9631 | +0.048371 | +0.047619 |
+| 8 | 900 | 1.00 | 7.9402 ± 0.0143 | 7.9383 | −0.001844 | 0 |
+| 8 | 900 | 0.90 | 7.9346 ± 0.0158 | 7.9315 | +0.046513 | +0.047619 |
+
+The PR closed form is exact to four significant figures. The mechanism is not a hypothesis.
+
+### The consequence, through `run_phase5` (20 v 20 windows, T = 900 s, B = 1000, **both arms pure null**)
+
+Coverage imbalance **0.08 — inside §4.5 criterion 5's ±0.10**:
+
+| N | joint (RBF, the §6.7 **primary verdict**) | offdiag | spectral radius | participation ratio | D⁽²⁾ |
+|---|---|---|---|---|---|
+| 8 | 0.3097 | 0.5874 | 0.5594 | 0.0939 | **0.0010** |
+| 30 | **0.0010** | 0.1868 | 0.1848 | **0.0010** | **0.0010** |
+| 65 | **0.0010** | 0.5734 | 0.0090 | **0.0010** | **0.0010** |
+
+`0.0010` is the floor `1/(B+1)`. `active_egg_counts` is length 1 in every row — round 1's
+guard fires correctly throughout and cannot see this, because it is on N and this is on `c·T`.
+
+At **1 % gap — one tenth of §4.5's allowance** — with both arms null, D⁽²⁾ already sits at
+`p = 0.000999`, event mean `−0.000298` against baseline `+0.005180`. For scale: the §6.8
+generator **(iv)** that *calibrates* the D⁽²⁾ arm produces an off-diagonal mean of the same
+order at `σ_log_sd = 0.10`. D⁽²⁾ is §6.7's "principled locus for the nonlinear reading of
+Outcome 8" — a null M_b alongside a present D⁽²⁾ — and a 1 % archive gap produces that
+pattern by itself.
+
+### Why §4.5's tolerance does not cover this
+
+§4.5's ±0.10 is justified in `pre_registration.md` on the ground that "the §5.1 network
+average divides by √N(t) using the *pre-imputation* count, so each second keeps variance ≈ 1"
+— a property of the **network-average** path. Phase 5 uses the raw per-egg z-series and never
+forms the network average, so the justification does not transfer. This is the same
+observation the 2026-09-02 §6.9.3 Decision 4 amendment already made and fixed **for band power
+only**: "the justification is specific to statistics built on the network average". §6.7 is
+the other family built off the raw per-egg series, and that amendment was not cascaded into it.
+
+### The control that isolates the mechanism
+
+Under **independent per-cell** missingness (rotten-egg masking rather than a network outage)
+there is no effect at all: PR 29.072 → 29.055 from c = 1.00 down to c = 0.50, D⁽²⁾ flat. The
+contamination is specific to **shared** gaps, which is exactly what an archive outage is.
+
+### What this does **not** establish
+
+- No reported number moves today. Every §6.8/§9 calibration path generates both arms from one
+  construction at full coverage, so no recorded calibration is contaminated — and equally, the
+  §6.8.1/§6.8.2 Phase-5 Type-I arms have never been exercised at unequal coverage.
+- It is not evidence that the archive *has* such imbalances. The event/baseline coverage
+  distribution is archive-gated and unmeasured.
+- The N = 8 row shows the primary verdict surviving at 0.08; the contamination scales with N,
+  so the roster era matters. It is not a claim that every Phase-5 run would reject.
+
+### What is owed — a protocol decision, deliberately not taken here
+
+At least three resolutions are defensible and they are **not** equivalent: (a) tighten §4.5's
+coverage tolerance for Phase 5 specifically; (b) make the summaries coverage-invariant by
+computing over valid seconds only — the §6.9.3 route, and a change to the statistic; (c) add a
+declared-shortfall guard to `run_phase5` as the active-egg count has. Each needs a number or a
+construction that is a pre-registration matter, and `Window.coverage`'s own docstring already
+states the project's position: "choosing a minimum coverage would be a §5.3 pre-registration
+matter, not an implementation choice". Per `CLAUDE.md`'s do-not list the mechanism is
+diagnosed first and the cut is moved separately, if at all.
+
+**Shipped in the meantime, disclosure only:** `Phase5Result` now carries `event_coverage` and
+`baseline_coverage`, so a Phase-5 verdict cannot be read without the quantity that contaminates
+it being visible beside it. Registered as `s1-phase5-coverage-matching`, status `absent`.
