@@ -196,9 +196,21 @@ install answered the import probes from the developer's own checkout --- and bec
 every check the builder performed existed only to make a \emph{subset} safe to read. Reading
 \texttt{main} directly makes a finding true on the branch and false on \texttt{main}
 impossible.\\[6pt]
-\textbf{Suggested next surface: \texttt{study2/gdelt/streaming/}} (3,982 lines) --- the largest
-unreviewed surface; it produced the 152\,GiB L1 every downstream artifact rests on.
-\texttt{l2/} (2,904) and \texttt{clustering/} (1,605) follow.\\[6pt]
+\textbf{Next surface: \texttt{network/}} (1,416 src+tests, one chunk) --- 9th by size, first by
+schedule, and the reason is not about \texttt{network/}. It is the cheapest surface that can
+settle \texttt{review-conformance}'s probation: that lens fires only where code implements a
+\emph{published} method, and the next three by size carry 0, 4 and 2 uncited method-shaped
+functions, so retiring it on those would be retiring it on a technicality.
+\texttt{network/statistics.py} has five, including the inverse participation ratio with no
+\texttt{References}. It also holds the \S6.7 Phase-5 joint --- a \textbf{primary} verdict
+layer --- and has only ever been carried as a dependency, so the round pays for itself
+regardless.\\[6pt]
+\textbf{Then \texttt{study2/gdelt/streaming/}} (3,982) --- the largest unreviewed surface; it
+produced the 152\,GiB L1 every downstream artifact rests on. \texttt{l2/} (2,904) and
+\texttt{clustering/} (1,605) follow. \textbf{Then \texttt{acquisition/}} (3,167 / 4,671,
+split it) --- Phase 1, and conformance's other real test: \texttt{validate.py} implements the
+GCP's own published recipes and cites none of them, while the Phase-1 gate is reproducing GCP's
+published $Z = 7.31$.\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade

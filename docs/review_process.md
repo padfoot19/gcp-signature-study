@@ -64,6 +64,31 @@ closed *in this round*, plus the surface's prior write-ups. This is the mechanis
 order exists to enable, and without it the 8-finding cap buys eight attempts instead of eight
 findings.
 
+### Which surface next, and why `network/` jumped the queue
+
+`docs/review_coverage.pdf` holds the map; the ordering rule is **leverage, not size**, and one
+standing exception now sits on top of it.
+
+**Next: `network/` (1,416 lines src + tests — one chunk).** It was 9th by size and is scheduled
+first for a reason that is not about `network/` at all: it is the cheapest surface that can
+settle `review-conformance`'s probation (§6). That lens fires only where code implements a
+*published* method, the next three surfaces by the old ordering carry 0, 4 and 2 uncited
+method-shaped functions, and retiring a lens on three surfaces that cannot trigger it would be
+retiring it on a technicality. `network/` also carries the §6.7 Phase-5 joint — a **primary**
+verdict layer — and has only ever been carried as an import dependency, so the round is worth
+running on its own merits even if conformance finds nothing.
+
+**Then `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
+and it produced the 152 GiB L1 every downstream artifact rests on. **Then `acquisition/`**
+(3,167 src / 4,671 tests, split it) — Phase 1, the cleaned archive everything rests on, and the
+second half of conformance's real test: `validate.py` implements the GCP's own published
+recipes and cites none of them, while the Phase-1 gate is reproducing GCP's published
+Z = 7.31.
+
+A surface's *name* is not its protocol weight — `alternatives/` was amber-adjacent and red for
+months while holding §6.9.4, one of five **primary** battery tests, and that cost a wrong
+adjudication on 2026-08-27 before the protocol was checked.
+
 ### Why review branches were retired, 2026-09-07
 
 `scripts/prepare_review_branch.py` built a branch backwards from a base commit so that the diff
@@ -155,8 +180,47 @@ whose assertion was empty for every possible input. It found what nothing else c
 harness perturbs source and asks whether a test notices, and never asks whether an assertion is
 capable of being false. Keep it, and keep it after the harness — its precondition is right.
 
-**`review-conformance` stays on probation**, still never fired. Retire it if it has not fired after
-three more surfaces, and record that here.
+**`review-conformance` stays on probation**, still never fired — but the clock was being measured
+in the wrong unit and is now measured in the right one.
+
+The rule here read *"retire it if it has not fired after three more surfaces"* until 2026-09-08.
+A surface **count** is the wrong trigger for a lens whose precondition is a surface **property**:
+it fires only where code implements a *published* method, and its stated primary target is
+**uncited** method use, which `docs/test_provenance_audit.md` §12.3 declares outside its own reach.
+Measured across all nine unreviewed surfaces — functions using a statistical or numerical
+construct, split by whether their docstring carries a `References` block:
+
+| surface | uncited method-shaped functions |
+|---|---|
+| `study2/gdelt/streaming/` | **0** |
+| `study2/gdelt/acquisition/` | **0** |
+| `study2/gdelt/l2/` | 4 |
+| `study2/gdelt/clustering/` | 2 |
+| `study2/gdelt/anomaly/` | 7 |
+| `network/` | 5 |
+| `acquisition/` | 8 |
+| `controls/` | 9 |
+| `controls/runners/` | 32 |
+
+(A heuristic, so these are upper bounds — it flags functions that *use* a statistical construct,
+not only those implementing a published method.) The next three surfaces in the queue were
+`streaming/` (0), `l2/` and `clustering/`, so the old rule would have retired the lens
+**immediately before** the surfaces where it most clearly earns its keep. Three checked by hand:
+
+- `network/statistics.py::participation_ratio` — `(tr M)² / tr(M²)`, the inverse participation
+  ratio from the localisation / random-matrix literature, with no `References`. Exactly the
+  stated target.
+- `acquisition/validate.py::_recipe_1_chi2` — implements the GCP's **own published** analysis
+  recipes and cites none of them. Conformance-critical: the Phase-1 gate is reproducing GCP's
+  published Z = 7.31, so a misread recipe fails that gate for a reason no internal test can name.
+- `controls/calibration_utils.py::autocorrelation_block_length` — weaker, and a good example of
+  the boundary. It cites §9.3, a *protocol* rule, so code-against-protocol is `review-claims`'
+  job; it becomes conformance's only if §9.3's rule was itself drawn from the block-bootstrap
+  literature without saying so.
+
+**The trigger is now the property, not the count: retire `review-conformance` when a round has run
+on a surface carrying uncited method-shaped code and it still finds nothing.** `network/` and
+`acquisition/` are that test, and `network/` is scheduled next for exactly this reason (§1).
 
 ### The brief template
 
