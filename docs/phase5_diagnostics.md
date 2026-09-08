@@ -890,3 +890,85 @@ its removal repoints one import in `tests/alternatives/test_timing_archive.py`.
 A change to `phase5`'s standardisation reaches the importer and not the copier, and no test in
 `tests/network/` calls `_standardise_pooled` at all — the surface's own tests re-derive the
 transform inline, deliberately, per `testing_instructions.md` §2.3.
+
+---
+
+## 2026-09-08 (fourth entry) — D⁽²⁾ is available-case, not pairwise-complete, and attenuates by exactly the coverage factor (`network/` round 6, conformance lens)
+
+**Status:** none run on the archive — DRAFT. Synthetic throughout. **This entry records a
+measured residual and a pending §6.7 decision; it moves no cut and changes no estimator.**
+
+### What the estimator actually is
+
+`_second_moment_offdiag` computes the numerator `Σ_t u_i u_j` over the pair's common measured
+seconds `T_ij` (unmeasured cells are zeroed), while `cosine_normalise` divides by norms taken
+over each egg's **own** measured seconds `T_i, T_j ⊇ T_ij`. That is **available-case estimation
+with marginal denominators** (Little & Rubin 2002 §3.4) — *not* the pairwise-complete estimator,
+and not the convention this project already froze for the analogous Study-2 object:
+`docs/gcp3_exploratory_design_notes.md` — *"Frozen default: **pairwise-complete estimation**
+(entry (i,j) averaged over bins where both eggs report; M̄ may lose PSD … but permutation
+applies the *identical* estimator, so calibration validity is preserved)"*.
+
+### The residual, measured (N = 65, T = 900, independent per-cell gaps, real coupling)
+
+| coverage c | ours | pairwise-complete | ratio |
+|---|---|---|---|
+| 1.0000 | 0.09885 | 0.09885 | 1.0000 |
+| 0.9500 | 0.09394 | 0.09890 | **0.9498** |
+| 0.9171 | 0.09095 | 0.09920 | **0.9169** |
+| 0.8500 | 0.08439 | 0.09931 | **0.8498** |
+| 0.7000 | 0.06997 | 0.09996 | **0.7000** |
+
+The ratio *is* `c`, to four decimals. The pairwise-complete value is flat. So under missingness
+the shipped statistic is not a correlation — it is a correlation times the coverage.
+
+### The consequence, and why every existing test is blind to it
+
+Both arms carrying **identical true coupling**, only coverage differing by 0.10 — the §4.5
+criterion-5 bound — N = 30, T = 900:
+
+| generator | shared gaps | independent gaps (the archive's) |
+|---|---|---|
+| pure null | 0.20 sd | 0.05 sd |
+| real second-moment coupling | 0.06 sd | **5.61 sd** |
+
+All four D⁽²⁾ coverage tests written earlier today are **doubly** outside that cell: the
+`_gapped` helper drops whole *seconds* (so every pair's overlap is 1 and there is nothing to
+attenuate) and every one uses `BinomialNullGenerator` (ρ = 0, so there is no coupling to
+attenuate). Round 4 established that the archive's gaps are independent and corrected the
+construction for it — and the validation was never re-run in the regime that correction
+established. **That is the same defect shape as the one round 4 fixed**, one level up: a remedy
+validated only in the regime that motivated it.
+
+### The trade-off, stated fairly
+
+Zeroing keeps `uᵀu` a genuine Gram matrix, so D⁽²⁾ is PSD by construction — the hazard
+`proposal_study2.tex` names when it says complete-case binning guarantees "the
+positive-semidefiniteness that pairwise-complete estimation would jeopardise". Two facts weigh
+against that mattering here: D⁽²⁾'s only readout is the **off-diagonal mean**, for which PSD is
+not load-bearing; and Study 2's own §15 sweep arm accepts the PSD loss explicitly, on the
+ground that permutation applies the identical estimator to observed and permuted selections.
+
+### Owed
+
+A §6.7 decision on the estimator. Pinned meanwhile by two tests: one characterising the
+attenuation as ≈ c (passing), one asserting coverage-invariance under coupling
+(`xfail(strict=True)`, so it flips to a failure the moment the estimator changes and to a pass
+the moment it is fixed).
+
+### Also from this round, closed rather than deferred
+
+- `leading_eigenvector_participation`'s non-symmetric branch took `Re(v)` where the Anderson
+  IPR is defined on `|v|` (Bell & Dean 1970; Edwards & Thouless 1972). On a 90° rotation it
+  returned **1.0** — total localisation — where the truth is **2.0**, full delocalisation: the
+  maximally misleading value for a §7.8 B1 global-vs-clustered discriminant. Provably
+  output-identical for every current caller (production passes only symmetric matrices, which
+  take the `eigh` branch), and the branch was entirely untested. Fixed.
+- The `λ_max = 1 + (N−1)ρ` identity is stated unqualified but is a **population** identity. The
+  sample matrix Phase 5 builds sits at `1.571 ± 0.019` at ρ = 0, N = 65, T = 900, against the
+  identity's 1.000 — the Marchenko–Pastur edge `(1 + √(N/T))² = 1.610`. The comparative claim
+  is unaffected and the offset is common to both arms at matched (N, T). Qualified in place.
+- **Zero of 20 functions on this surface carried a `References` block**, and all three
+  module-level blocks cite only our own protocol documents. All **8** PDFs in `docs/papers/`
+  return zero hits for every construct here. `References` added to the four load-bearing
+  functions, each naming what is *not* held on disk.

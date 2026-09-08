@@ -141,6 +141,24 @@ def correlation_matrix(increments: npt.ArrayLike) -> npt.NDArray[np.float64]:
     tracks the inter-egg correlation (``λ_max = 1 + (N−1)ρ`` under
     equicorrelation). See ``docs/amendments.md`` 2026-06-24.
 
+    That identity is a **population** statement and is exact only of the population
+    matrix. The *sample* matrix this function returns sits above it by the
+    Marchenko–Pastur edge ``(1 + √(N/T))²``: at Phase-5 production geometry
+    (``N = 65``, ``T = 900``) the null ``λ_max`` is ``1.571 ± 0.019`` against the
+    identity's ``1.000``, and the identity becomes a good approximation only from
+    ``ρ ≈ 0.02``. The comparative claim the docstring rests on is unaffected — the
+    retired signature Gram was pegged at ``λ_max ≈ N`` *regardless of* ρ, whereas
+    this moves with it — and the offset is common to both arms at matched
+    ``(N, T)``, which is why §6.7's matched-baseline rule matters.
+
+    References
+    ----------
+    - Pearson correlation of de-meaned series; :func:`numpy.corrcoef`.
+    - Marchenko & Pastur (1967), *Distribution of eigenvalues for some sets of
+      random matrices* — the finite-sample bulk edge above. Not held in
+      ``docs/papers/``.
+    - ``docs/pre_registration.md`` §6.7; ``docs/amendments.md`` 2026-06-24.
+
     Parameters
     ----------
     increments
@@ -276,6 +294,21 @@ def participation_ratio(M: npt.ArrayLike) -> float:
     ValueError
         If ``tr(M²) = 0`` (the zero matrix), where the ratio is
         undefined.
+
+    References
+    ----------
+    - **Participation-ratio dimensionality.** Applied to a covariance/correlation
+      spectrum, ``(Σλ)²/Σλ²`` is the effective-dimensionality measure of Gao,
+      Trautmann, Yu, Santhanam, Ganguli & Shenoy (2017), *A theory of multineuronal
+      dimensionality, dynamics and measurement*; also Litwin-Kumar et al. (2017).
+      Distinct from the vector-space inverse participation ratio of Anderson
+      localisation, which is :func:`leading_eigenvector_participation` — this
+      module keeps the two apart deliberately.
+    - The alternative form ``1/Σλ̂²`` on normalised eigenvalues ``λ̂ᵢ = λᵢ/Σλⱼ`` is
+      **algebraically the same expression**, not a competing convention; verified
+      equal to ``1.4e-14`` at N ∈ {3, 8, 65}.
+    - ``docs/pre_registration.md`` §6.7, which states the formula explicitly.
+      Neither source is held in ``docs/papers/``.
     """
     A = _as_square_matrix(M, min_n=1)
     trace = float(np.trace(A))
@@ -360,6 +393,19 @@ def leading_eigenvector_participation(M: npt.ArrayLike) -> float:
     ------
     ValueError
         If the leading eigenvector is numerically zero.
+
+    References
+    ----------
+    - **Inverse participation ratio**, Anderson localisation: Bell & Dean (1970);
+      Edwards & Thouless (1972), *J. Phys. C* **5**, 807. Defined on the modulus
+      ``Σᵢ|vᵢ|⁴ / (Σᵢ|vᵢ|²)²``, which is why the non-symmetric branch takes
+      ``np.abs`` and not ``np.real``.
+    - ``numpy.linalg.eigh`` returns unit-norm eigenvectors, so the explicit
+      ``(Σvᵢ²)²`` denominator here is the normalisation-independent generalisation
+      of the unit-norm textbook form; verified equal to ``2.7e-15``.
+    - ``docs/pre_registration.md`` §7.8 B1 (the delocalisation reading);
+      ``docs/preregistration_design_notes.md`` 2026-06-14 def-1. The localisation
+      sources are not held in ``docs/papers/``.
     """
     A = _as_square_matrix(M, min_n=1)
     if _is_symmetric(A):
@@ -367,7 +413,14 @@ def leading_eigenvector_participation(M: npt.ArrayLike) -> float:
         leading = eigenvectors[:, int(np.argmax(np.abs(eigenvalues)))]
     else:
         eigenvalues_c, eigenvectors_c = np.linalg.eig(A)
-        leading = np.real(eigenvectors_c[:, int(np.argmax(np.abs(eigenvalues_c)))])
+        # MODULUS, not real part. The Anderson IPR is defined on |v| (Bell & Dean 1970;
+        # Edwards & Thouless 1972). `np.real` of a complex rotation eigenvector concentrates
+        # its mass on one coordinate and returns 1.0 — "one egg carries the mode" — where the
+        # truth is 2.0, full delocalisation across the rotating pair. That is not merely wrong
+        # but maximally misleading for a §7.8 B1 global-vs-clustered discriminant. Provably
+        # output-identical for every current caller: production passes only symmetric matrices,
+        # which take the `eigh` branch above.
+        leading = np.abs(eigenvectors_c[:, int(np.argmax(np.abs(eigenvalues_c)))])
     sum_sq = float(np.sum(leading * leading))
     if sum_sq == 0.0:
         raise ValueError("leading eigenvector is numerically zero; 1/IPR undefined")

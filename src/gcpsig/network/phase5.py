@@ -229,6 +229,37 @@ def _second_moment_offdiag(window: Window) -> float:
     the same cells moves them by nothing (``PR`` separation 11.76 → 11.79). That half is
     a live protocol gap, recorded in ``s1-phase5-coverage-matching`` and deferred to §9.
 
+    **Which estimator this is, and what it costs.** This is **available-case estimation
+    with marginal denominators**: the numerator ``Σ_t u_i u_j`` spans the pair's common
+    measured seconds ``T_ij`` while ``cosine_normalise`` divides by norms taken over each
+    egg's *own* measured seconds ``T_i, T_j ⊇ T_ij``. It is therefore **not** the
+    pairwise-complete estimator of Little & Rubin (2002) §3.4, and not the convention this
+    project froze for the analogous Study-2 object
+    (``docs/gcp3_exploratory_design_notes.md``: "Frozen default: **pairwise-complete
+    estimation**"). The difference is exactly the coverage factor: measured at ``N = 65``,
+    ``T = 900`` with independent per-cell gaps, this estimator divided by the
+    pairwise-complete one is ``0.9498 / 0.8498 / 0.7000`` at ``c = 0.95 / 0.85 / 0.70`` —
+    i.e. ``≈ c`` — while the pairwise-complete value is flat in ``c``. Under the
+    **alternative** (real second-moment coupling), with the archive's independent gap shape
+    and a coverage imbalance of 0.10 — the §4.5 criterion-5 bound — two arms carrying
+    *identical true coupling* separate at **5.6 sd**.
+
+    What the choice buys is that ``uᵀu`` stays a genuine Gram matrix, so D⁽²⁾ is PSD by
+    construction — the hazard ``docs/proposal_study2.tex`` names when it says complete-case
+    binning guarantees "the positive-semidefiniteness that pairwise-complete estimation
+    would jeopardise". Only the off-diagonal *mean* is taken here, so PSD is not load-bearing
+    for this statistic, and Study 2's own §15 arm accepts the PSD loss on the ground that
+    "permutation applies the *identical* estimator, so calibration validity is preserved".
+    Left as-is pending a §6.7 decision; recorded in ``docs/phase5_diagnostics.md``
+    2026-09-08 (fourth entry).
+
+    References
+    ----------
+    - Little & Rubin (2002), *Statistical Analysis with Missing Data*, §3.4 —
+      available-case vs pairwise-complete estimation. Not held in ``docs/papers/``.
+    - ``docs/pre_registration.md`` §6.7 (D²); ``docs/amendments.md`` 2026-09-08
+      (second entry); ``docs/gcp3_exploratory_design_notes.md`` (Study 2's frozen
+      pairwise-complete default).
     """
     z = z_score(window.trial_sums)  # (T, N) in window.egg_ids order
     valid = window.valid_mask

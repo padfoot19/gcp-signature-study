@@ -664,3 +664,75 @@ class TestStudy2D2Agreement:
             # Tolerance, not `==`: measured bit-identical in only 14/20 seeds, max |diff|
             # 6.3e-17. Asserting equality would be flaky by construction.
             assert _second_moment_offdiag(window) == pytest.approx(study2, abs=1e-15)
+
+
+class TestD2UnderTheAlternative:
+    """The regime all four D⁽²⁾ coverage tests miss, and miss *doubly*.
+
+    ``_gapped`` drops whole SECONDS (shared gaps, so every pair's overlap is 1 and there
+    is nothing to attenuate) and every one of those tests uses ``BinomialNullGenerator``
+    (ρ = 0, so there is no coupling to attenuate either). The bias in
+    ``_second_moment_offdiag``'s available-case normalisation therefore cannot appear in
+    any of them — it needs real coupling *and* the archive's independent per-cell gaps.
+
+    Measured 2026-09-08, both arms carrying IDENTICAL true coupling, only coverage
+    differing by 0.10 (the §4.5 criterion-5 bound), N = 30, T = 900:
+
+    ======================  ===============  ==================
+    generator               shared gaps      independent gaps
+    ======================  ===============  ==================
+    pure null                      0.20 sd             0.05 sd
+    real second-moment             0.06 sd        **5.61 sd**
+    ======================  ===============  ==================
+
+    Round 4 established that the archive's gaps are independent and corrected the
+    construction for it; the validation was never re-run in the regime that correction
+    established. That is the same defect shape as the one it fixed.
+    """
+
+    @staticmethod
+    def _arm(gen: TrialSumGenerator, coverage: float, seed0: int) -> list[Window]:
+        """Windows with INDEPENDENT per-cell gaps — the shape the real archive has."""
+        out: list[Window] = []
+        for k in range(12):
+            trial_sums = np.asarray(gen.generate(600, 20, seed=seed0 + k), dtype=np.float32)
+            rng = np.random.default_rng(seed0 + k + 7777)
+            trial_sums[rng.random((600, 20)) > coverage] = np.nan
+            out.append(
+                Window(
+                    t_start=_DT,
+                    duration_seconds=600,
+                    egg_ids=tuple(range(1, 21)),
+                    trial_sums=trial_sums,
+                    valid_mask=~np.isnan(trial_sums),
+                )
+            )
+        return out
+
+    def test_the_attenuation_is_the_coverage_factor(self) -> None:
+        """Characterises the CURRENT estimator: D⁽²⁾ scales with c under coupling."""
+        gen = SharedVolatilityGenerator(sigma_log_sd=0.5)
+        full = np.mean([_second_moment_offdiag(w) for w in self._arm(gen, 1.0, 100)])
+        gapped = np.mean([_second_moment_offdiag(w) for w in self._arm(gen, 0.80, 100)])
+        # Available-case with marginal denominators attenuates by ~c; not a correlation
+        # under missingness. Pinned so a change of estimator is visible here.
+        assert gapped / full == pytest.approx(0.80, abs=0.06)
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "§6.7 estimator decision pending: D2 uses available-case normalisation with "
+            "MARGINAL denominators, so it attenuates by the coverage factor c. Two arms "
+            "with identical true coupling and a coverage imbalance inside §4.5's +-0.10 "
+            "separate at ~5.6 sd. Pairwise-complete denominators (Little & Rubin 3.4 — "
+            "the convention this project already froze for the analogous Study-2 object) "
+            "are coverage-invariant. See phase5_diagnostics.md 2026-09-08 (fourth entry)."
+        ),
+    )
+    def test_equal_coupling_with_unequal_coverage_does_not_separate(self) -> None:
+        gen = SharedVolatilityGenerator(sigma_log_sd=0.5)
+        event = np.array([_second_moment_offdiag(w) for w in self._arm(gen, 0.82, 100)])
+        baseline = np.array([_second_moment_offdiag(w) for w in self._arm(gen, 0.92, 900)])
+        sd = np.sqrt((event.std() ** 2 + baseline.std() ** 2) / 2)
+        separation = abs(event.mean() - baseline.mean()) / (sd * np.sqrt(2 / len(event)))
+        assert separation < 2.0
