@@ -228,6 +228,53 @@ results, and that is a result, not a tautology.**
 **4. `record` is the largest class, and it is the one with a mechanisable fix.** It converges by
 gating, and this corpus is a list of candidate gates.
 
+## Filed during compilation — two findings the census produced rather than classified
+
+Both were found by reading the reporting surface to build the axis, not by a review round. Filed
+here so they are not absorbed silently.
+
+### 1. Outcome 13 is in the protocol and not in the code — `E2 · verdict · latent`
+
+§7.4 defines thirteen outcomes; outcome 13 (*label-free enrichment without supervised rejection*)
+was added by the 2026-08-16 amendment. `controls/runners/aggregator.py:840` iterates
+`range(1, 13)` — outcomes **1–12** — and `_OUTCOME_NAMES` (`:205`) has exactly twelve keys. §7.2's
+routing and §7.7's assembly do not mention it either (measured: zero occurrences in both section
+bodies).
+
+The function in question is a **reachability analysis**: for each outcome it records `reachable`
+or `unreachable` with reasons. Outcome 13 is in neither dictionary — a third state the aggregator
+does not otherwise have, and one no caller can distinguish from "not yet computed".
+
+**The consequence is stated by the outcome's own rationale**, which is why this is `verdict` and
+not `record`. §7.4-13 exists because, before it, that pattern occurring alone *"had no named home
+and routed to §7.5 as post-hoc exploratory discussion"*, while the label-*using* positive carried
+a pre-committed interpretation — *"inverting the evidential hierarchy the design itself asserts."*
+The code as it stands reproduces exactly the pre-amendment behaviour the amendment was written to
+remove. Registered as `s1-outcome-13-label-free-enrichment`, `status: absent`.
+
+### 2. Three analyses cite §8 for a home §8 does not give them — `E1 · record · actual`
+
+§8 *Robustness and Sensitivity* contains **five** bullets: depth, window and kernel robustness,
+out-of-bound trial sensitivity, active-egg count sensitivity. Three sections cite §8 for something
+not among them:
+
+| line | what it claims §8 provides | what it is doing there |
+|---|---|---|
+| `:362` | *"registration selection bias (addressed by §8 stratification)"* | discharging a **named threat to validity** in the mechanism-admissibility criterion |
+| `:807` | *"the per-event ranked effect-size distribution is reported (§8)"* | the **mitigation for threat C1**, homoscedasticity across events |
+| `:824` | *"stratified by localised-origin vs diffuse-origin events (§8)"* | the **probes-B1 diagnostic** for finite propagation |
+
+Two of the three discharge a named threat by pointing at a remedy that does not exist. That is
+`record · actual`: the claim is wrong now, in a binding document, and it stopped anyone looking.
+
+**It is E1 rather than E5 because the §8 citation is load-bearing for a partition.** §12 defines
+the confirmatory/exploratory boundary as *"post-hoc stratifications **not specified in §8**"* →
+exploratory; §12.1 then requires every exploratory analysis to enter the multiple-comparison
+ledger, whose four categories are §6.7 D², §6.7 1/IPR, §7.8 supplementary, and §6.9.5–§6.9.8.
+These three are in **neither** list. So the protocol requires three analyses that its own
+confirmatory/exploratory partition does not classify — and §12.1 is explicit that entry *"is not a
+judgement call"*. Either §8 gains three bullets or the ledger does; the gap itself is the defect.
+
 ## Method notes, and two traps
 
 - **ID namespaces collide.** `F1` means four different things across documents; `M2` means two

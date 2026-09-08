@@ -61,12 +61,12 @@ revision called \texttt{sweep/} unreviewed because
     [\textbf{Study 1}, font=\ttfamily\bfseries
       [\D{anomaly/}{2,919 --- blinded scan + the AST guard}]
       [\D{supervised/}{2,043 --- Tests A--D and the decision surface}]
-      [\D{paths/}{1,683 --- 2026-08-25, 15 findings, on-surface closed}]
+      [\D{paths/}{1,683 --- 2026-08-25, 15 findings; \textbf{no write-up}, stakes unclassifiable}]
       [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
       [\C{acquisition/}{3,167 --- carried on several branches}]
       [\D{network/}{850 --- 2026-09-08, 8 lenses + mutation, 55 findings, \textbf{3 E1}; \S6.7 reconciled}]
-      [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; 5 changed a number}]
+      [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; \textbf{2 moved a verdict}, 3 a number}]
       [\D{audit/}{1,910 --- the gates themselves; 6 rounds, 45 findings, \textbf{2 E1}}]
     ]
     [\textbf{outside \texttt{src/}}, font=\ttfamily\bfseries
@@ -161,7 +161,10 @@ loudly. The surface did not grow; the denominator was drawn wrong.
 \textbf{Two findings were duplicates, and the cause was the brief} --- it named the
 pre-registration and the registry but not \texttt{optimization\_ledger.md}, where both had
 already been measured, priced and \textbf{declined} on 2026-08-24. Error rate 2/14
-$\approx$ 14\%, against the 13\% baseline from \texttt{paths/}.
+$\approx$ 14\%. \emph{The ``13\% baseline from} \texttt{paths/}\emph{'' this compared against is
+withdrawn (2026-09-09): that round has no write-up and no per-finding record, so neither its
+error rate nor the stakes of its 15 findings can be derived from anything in the repository.
+There is no baseline to compare to.}
 }
 
 \vspace{10pt}

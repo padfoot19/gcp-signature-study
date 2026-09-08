@@ -166,7 +166,17 @@ see §6's calibration rule.
 `/code-review max` no longer runs per round. It remains the highest-yield instrument in this
 project's history and that should be held in mind rather than forgotten: across five rounds it
 produced **49 findings and 11 that would have changed a reported number**, against 4 from every
-other instrument combined. On `mmd/` it ran *after* the mutation harness and both lenses had
+other instrument combined.
+
+> *Both figures are unsourced (marked 2026-09-09).* The retro-census
+> (`docs/finding_consequence_census_2026-09-09.md`) tried to re-derive them and **could not**: no
+> document in the repository enumerates a 49-finding generic-pass total, the per-finding records
+> that would support "11" do not exist for the rounds in question, and **"4 from every other
+> instrument combined" has no source at all** — it is contradicted by the lens rounds' own
+> write-ups, which name more than four number-movers between them. Read the paragraph's *claim*
+> — the generic pass was high-yield and its yield is a lower bound — as standing on the `mmd/`
+> and `scripts/` evidence cited around it, and the two counts as unsupported. Same treatment as
+> the `paths/` "2 of 15" figure below. On `mmd/` it ran *after* the mutation harness and both lenses had
 closed everything and still returned "14 findings; 12 real". Both of its recorded runs were also
 capacity-crippled — the `scripts/` round lost all ten finder agents to a session limit and its 15
 findings are the orchestrator's own passes — so its yield is a **lower bound**.
@@ -458,13 +468,26 @@ claim whose falsity would change a reported number outranks one that would not*.
 real work: commit `8abe18b` is literally "the four items the review's 15-item cap cut". A cut
 list is cheap for the agent and lets the round reopen selectively instead of re-running.
 
+**That ranking criterion *is* the consequence axis** (`docs/finding_taxonomy.md`), and until
+2026-09-09 every round computed it, sorted on it, and then **threw the bit away** — which is why
+the retro-census had to reconstruct it from commit bodies and could not reconstruct it at all for
+`paths/`. Rank on it as before; now also **record it** (§5a). Note that the criterion as worded
+is coarser than the axis: it collapses *moves a number* and *moves a verdict*, and the census
+found both Tier-A rounds over-counting on exactly that seam.
+
 ## 4. Output layout
 
 - Per axis → `.review-wip/review_<axis>.md` (gitignored). Header naming authorities and the
   `main` sha, a method note, severity counts, then findings.
 - Triage → `docs/<surface>_review_<date>.md`: §0 one-paragraph summary; §1 Tier 0 blocking
-  (full prose, `[V]`); §2 Tier 1 substantive (table: `# | Defect | Sources | Authority`); §3
-  Tier 2 completeness.
+  (full prose, `[V]`); §2 Tier 1 substantive (table: `# | Defect | Sources | Authority | Class`);
+  §3 Tier 2 completeness.
+
+The **Class** column carries both axes (`E3 · verdict · latent`), per §5a. It is a column and not
+a commit-body line **because `audit/` and `network/` put their per-finding records in commit
+bodies and the write-up kept only per-lens counts** — 100 findings whose stake the census had to
+re-extract rather than read. A round is not closed until every finding in its write-up carries
+one.
 
 The **Sources** column (`C8 · S3 · M10`) tracks cross-axis corroboration — a finding three
 lenses hit independently carries more weight than one that appears once.
@@ -495,11 +518,34 @@ claims" has no gate — the only instrument is mutating the gate itself. Guard-i
 (the `egg_ids` class) needs to know which variables are semantically paired, which is the
 analysis itself; it belongs in the generic reviewer's brief as a hint, not in CI.
 
-## 5a. Classify every finding, and report E1 as the headline
+## 5a. Classify every finding on both axes, and report E1 as the headline
 
-Each finding in a write-up carries a class from `docs/finding_taxonomy.md` — E1 protocol, E2
-conformance, E3 robustness, E4 verification, E5 record. The round's headline convergence number
-is its **E1 count**, not its total.
+Each finding in a write-up carries **two** classifications from `docs/finding_taxonomy.md`, and
+they are independent — a number-changing finding has been classed E2, and two E1s in one round
+changed no number:
+
+1. **E-class** — E1 protocol, E2 conformance, E3 robustness, E4 verification, E5 record. Answers
+   *will review ever end?*
+2. **Stake, with its reachability qualifier** — `none` / `record` / `number` / `verdict`, each
+   `actual` / `latent` / `unreachable`. Answers *what does a reader lose if this is not fixed?*
+
+Write them together: **`E3 · verdict · latent`**.
+
+The round's headline convergence number is its **E1 count**, not its total.
+
+Three rules the retro-census earned, each from a mistake it found:
+
+- **A verification gap is `none`, not `number`.** A test that cannot catch an off-by-one does not
+  itself move anything; the off-by-one would. Classify the gap, not the defect it would have
+  caught. (`mmd/` #14.)
+- **Check whether the test is gating before calling it `number`.** §6.9.5–§6.9.8 are exploratory
+  and gate no §7.4 outcome (`pre_registration.md:396`); §6.9.1–§6.9.4 and §6.9.9 are primary.
+  Three `alternatives/` findings were counted as number-movers on non-gating tests.
+- **One finding may carry two stakes, and they discharge by different acts.** A binding document
+  claiming a live cut came from a seeded harness that it did not is `record · actual` *and*
+  `verdict · latent`: the first is fixed by an amendment, the second only by re-measuring. Record
+  both. (`scripts/` 3b.1 — the worked example, in
+  `docs/finding_consequence_census_2026-09-09.md`.)
 
 This exists because the totals were producing the wrong feeling. The `mmd/` round found 20
 things and **11 were E4** — tests that could not fail. None of those made a reported number

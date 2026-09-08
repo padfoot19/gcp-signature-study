@@ -1216,6 +1216,43 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+  - id: s1-outcome-13-label-free-enrichment
+    study: 1
+    source: >
+      pre_registration.md §7.4 outcome 13; docs/amendments.md 2026-08-16
+    statement: >
+      Outcome 13 — label-free enrichment without supervised rejection: the Phase-4 anomaly
+      ranking meets the §6.6 enrichment criterion (block-bootstrap p < 0.01 and
+      precision-at-k ≥ 10× base rate at k = 500) while the Phase-3 network-path test is in
+      the null or indeterminate zone (§7.1). Carries a pre-committed reading, a
+      pre-committed time-of-day-preserving diagnostic, and an escalation branch to a
+      reported anomaly.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT ENUMERATED BY THE CODE — filed 2026-09-09 while compiling
+      docs/finding_consequence_census_2026-09-09.md.
+      src/gcpsig/controls/runners/aggregator.py:840 iterates range(1, 13), i.e. outcomes
+      1–12, and _OUTCOME_NAMES (:205) has exactly twelve keys, 1–12. Outcome 13 therefore
+      appears in neither the reachability analysis nor the naming table: it is reported
+      neither reachable nor unreachable, a third state the aggregator does not otherwise
+      have. §7.2 routing and §7.7 assembly do not mention it either — measured, zero
+      occurrences of "13" in both section bodies.
+
+
+      The consequence is exact, and the outcome's own rationale states it. §7.4-13 was added
+      because, before it existed, that pattern occurring alone "had no named home and routed
+      to §7.5 as post-hoc exploratory discussion", inverting the evidential hierarchy the
+      design itself asserts. The code as it stands reproduces precisely the pre-amendment
+      behaviour the amendment was written to remove. Consequence axis (docs/finding_taxonomy.md):
+      E2 · verdict · latent — no Phase 4 run exists, so nothing is mis-stamped yet.
+
+
+      This is an amendment cascade that reached the protocol and not the implementation. The
+      outcome is unmeasurable until Phase 4 runs, so the honest measurement disposition is
+      unmeasured.
   - id: s1-outcome-precedence-normative
     study: 1
     source: >
