@@ -915,3 +915,108 @@ fire and only the field-4 guard can explain a rejection.
 
 Mutation results after: F8 1 test, F12 17, F13 one test per guard (three guards, three
 distinct kills).
+
+---
+
+## 2026-09-09 — Recipe #2 scores coverage, not deviation (`acquisition/` review round, chunk 1, E3 lens)
+
+**Status:** no archive run — the GCP data CGI has 404'd since 2026-05-06
+(`freeze_provenance.md` §2). All measurements are synthetic null draws plus the one
+sanctioned real-data fixture, read for missingness structure. **This entry records a
+measured defect and prices an owed §9 decision; no cut is moved.**
+
+### The mechanism
+
+`_recipe_2_chi2` computes `W = Σz/√900` per (15-minute block, egg), filling absent seconds
+with `0.0`, and always divides by the **nominal** 900. For a cell with `k` measured seconds
+that gives `E[W²] = k/900`. df counted `n_blocks × n_eggs` — the array **shape** — regardless.
+
+Measured, 400 null replicates per cell, against Recipe #1 on the identical arrays:
+
+| coverage | Recipe #2 χ²/df | Recipe #1 χ²/df |
+|---|---|---|
+| 1.00 | 1.02 | 1.00 |
+| 0.90 | 0.92 | 1.00 |
+| 0.50 | 0.49 | 1.00 |
+| 0.10 | 0.11 | 1.01 |
+| 0.00 | 0.00 | *(df = 0)* |
+
+Recipe #1 is coverage-invariant because it normalises by the **observed** count
+(`Z = Σz/√n_valid`) and counts df only over seconds with ≥1 valid egg. Recipe #2 does
+neither. The two live in the same module.
+
+**The cliff at the end of the slope**, before the fix below: a total outage
+`(1800, 2)` all-NaN returned `(0.0, 4)` — **byte-identical** to perfect data sitting exactly
+at the mean. The healthiest value the statistic can produce, from no data at all.
+
+### Why the guard could not catch it
+
+`evaluate_event`'s `if df == 0` exists precisely to stand a data-free event aside from the
+composite — its test says so: *"an event with no data would pull the cumulative Z down
+instead of standing aside from it."* For Recipe #1 it works. For Recipe #2 it read a
+**shape**-derived quantity while the invariant it protects is a **NaN-content** property
+produced three stages earlier (`parse.py`'s empty-field→NaN, `clean.py`'s rotten mask,
+`_load_window_array`'s out-of-bound NaN'ing). One guard, two provenances.
+
+### What it costs, so the §9 decision is priced
+
+On the one real day, a 3-hour Recipe-#2 event of registry #1's exact shape (per-cell
+coverage 0.8998) scored **580.78** against a coverage-corrected **596.91** — **+16.13**
+χ²₆₀₀ units on one event. At the working point that gives Z = 7.31 (388 events, total
+χ²₆₀₀ = 237,823 on 232,800 df):
+
+| added χ²₆₀₀ | resulting Z | shift |
+|---|---|---|
+| +100 | 7.4545 | +0.1445 |
+| +548 (34 Recipe-#2 events × 16.13) | 8.1012 | **+0.7912** |
+
+§11's band is `|Z − 7.31| < 0.05`. **One real day's deflation on one event is already 3× the
+band.**
+
+### Two more from the same root
+
+- **Blocks are rows, not seconds.** `z[:n_blocks*900].reshape(...)` treats array position as
+  time, but the loader returns only seconds that *have* rows and `pivot_table` drops all-NaN
+  rows. Demonstrated end-to-end: a window spanning the four §6.4 removed days scored as **one
+  block covering 346,500 wall-clock seconds** — 385× its nominal length — unflagged. On a
+  complete day the alignment holds (all 12 blocks of a 3-hour window spanned exactly 900 s).
+- **Partial blocks vanish silently.** Every window between 900 and 1,799 seconds returns
+  byte-identically, discarding up to 899 of 1,799 seconds; a sub-900-second window is dropped
+  from the composite under a reason reading *"no valid seconds"* when 899 valid seconds were
+  loaded.
+
+### What was fixed, and what was not
+
+**Fixed:** df now counts cells carrying at least one measured second, so a data-free window
+routes to `excluded_reason` instead of scoring. This is the half that needs no protocol
+choice — Recipe #1 already counts validity, and the fix only makes the sibling agree.
+
+**Not fixed, and filed as `s1-recipe2-coverage-bias`:** correcting the partial-coverage bias
+means dividing by `√k` rather than `√900`, which departs from `recipe.html`'s literal
+`Sum[z]/Sqrt[900]`. §1.3 calls Phase 1 *a mechanical reproduction of published procedures*,
+so that is a §9 decision, not an implementation choice. Pinned meanwhile by
+`TestRecipe2CountsDataNotShape`, which characterises the bias as ≈ c so any change of
+estimator fails visibly.
+
+### Also closed this round, same lens
+
+Two saturation defects that compound with the above. `chi2_to_equivalent_chi2_600` had a
+log-space fallback on the **inflation** tail only; the deflation tail fell through to
+`return 0.0`, so at df = 10800 the output dropped from **369.05** at −7.5 sd to **0.0** at
+−8.0 sd and stayed there at −20 sd — a mildly deflated event, a catastrophic one and one with
+no data were indistinguishable. And `composite_z`, which consumes that output, saturated to
+`±inf` with no fallback at all: at N = 388 only **10** zero-scoring events (2.6%) drove the
+Phase-1 gate to `-inf`. Both now carry precision in log space; measured `-15.21` and `-8.29`
+where they returned `-inf`.
+
+**Honest limit on the second fix:** the **upper** tail is *not* extended. `chi2.logsf`
+underflows at exactly the same `χ² ≈ 260039` (df = 232800) that `sf` does, so the branch buys
+no range and the ceiling stays at `Z ≈ 38.44`. It is kept because a bare `float("inf")` is
+wrong in form, not because it currently helps. Not load-bearing: §11's target is 7.31.
+
+### What this does **not** establish
+
+- Nothing about the real archive's actual composite. The gate cannot run.
+- The Recipe-#2 event count (34) is the 2026-05-05 census figure; the live registry is
+  unavailable, so the +0.79 figure is an order-of-magnitude price, not a prediction.
+- Nothing about Recipe #1, which is coverage-invariant and unaffected throughout.

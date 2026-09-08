@@ -2444,3 +2444,92 @@ commitments:
       Two reported quantities are owed when built: the flag, and the excluded stratum's own
       result. Relevant to the OPEN §9 decision in s1-phase5-coverage-matching: a coverage
       threshold in this protocol is not unprecedented latitude — §4.2 has one.
+
+  - id: s1-recipe2-coverage-bias
+    study: 1
+    source: >
+      https://global-mind.org/recipe.html step 5 (Recipe #2, "Sum Variance"): W =
+      Sum[z]/Sqrt[900] per 15-minute block per egg, df = blocks x regs;
+      docs/phase1_acquisition_spec.md §9; docs/pre_registration.md §11 (the gate this feeds)
+    statement: >
+      Recipe #2's per-cell statistic W = Sum[z]/Sqrt[900] and its df = blocks x eggs are
+      specified for COMPLETE data. The recipe page states no rule for a block containing
+      null seconds, for a block shorter than 900 seconds, or for blocks whose 900 rows are
+      not 900 consecutive seconds. All three occur in this archive.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-09, `acquisition/` chunk 1, agent 3 (E3 lens). THREE FINDINGS, ONE ROOT:
+      the published recipe defines the statistic only for complete data, and Phase 1 is a
+      MECHANICAL REPRODUCTION of it (§1.3), so departing from the literal formula is a
+      protocol act rather than a code fix. No cut is moved by filing this.
+
+      (a) COVERAGE BIAS, the largest. `W = Sum z / sqrt(900)` fills absent seconds with 0.0
+      but always divides by the NOMINAL 900, so E[W^2] = k/900 where k is the cell's
+      measured seconds — the statistic tracks COVERAGE rather than deviation. Measured over
+      400 null replicates per cell: chi2/df = 1.02 / 0.92 / 0.49 / 0.11 at coverage
+      1.0 / 0.9 / 0.5 / 0.1, against Recipe #1's flat 1.00 on the identical arrays (it
+      normalises by the OBSERVED count). Measured per-egg hourly coverage on the one real
+      day is 0.750-0.983, and spec §4.3 records ~30% of seconds carrying at least one null.
+      Direction: DEFLATIONARY, so `_recipe_2_chi2`'s docstring calling NaN->0 "the most
+      conservative null-handling choice" is the opposite of true in the direction §11 tests.
+      Correcting it means dividing by sqrt(k).
+
+      (b) BLOCKS ARE ROWS, NOT SECONDS. `z[:n_blocks*900].reshape(...)` treats array
+      position as time, but `_load_window_array` returns only seconds that HAVE rows and
+      `pivot_table` additionally drops all-NaN rows. Demonstrated end-to-end: a window
+      spanning the four §6.4 removed days scored as ONE block covering 346,500 wall-clock
+      seconds, 385x its nominal length, with no flag. On a complete day the alignment holds
+      (verified: all 12 blocks of a 3-hour window spanned exactly 900 wall-clock seconds).
+
+      (c) PARTIAL BLOCKS are dropped whole and uncounted: every window between 900 and 1799
+      seconds returns byte-identically, discarding up to 899 of 1799 seconds (50%), and a
+      window under 900 seconds is removed from the composite under a reason reading "no
+      valid seconds in event window(s)" when 899 valid seconds were loaded.
+
+      CLOSED 2026-09-09, the unambiguous half only: df now counts (block, egg) cells that
+      carry at least one measured second. An all-NaN window returned `(0.0, n_blocks*n_eggs)`
+      — byte-identical to perfect data sitting exactly at the mean, the HEALTHIEST value the
+      statistic can produce — and `evaluate_event`'s `if df == 0` guard, written to stand
+      such an event aside from the composite, could not fire because it read a SHAPE while
+      the invariant it protects is a NaN-content property set three stages upstream.
+
+      SIZE OF (a) ON THE REPORTED NUMBER, so the §9 decision is priced: on the one real day,
+      one 3-hour Recipe-#2 event scored 580.78 against a coverage-corrected 596.91, +16.13
+      chi2_600 units. With N = 388 events at the Z = 7.31 working point, +548 units (34
+      Recipe-#2 events x 16.13) shifts Z by +0.79 — against a §11 gate band of +-0.05.
+      Pinned meanwhile by `TestRecipe2CountsDataNotShape`, which characterises the bias as
+      ~c so any change of estimator fails visibly.
+
+  - id: s1-phase1-window-coverage-disclosure
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the Phase-1 integrity gate); docs/phase1_acquisition_spec.md
+      §13 ("Report all events; failures are diagnostic")
+    statement: >
+      an event scored on only part of its registered window must be distinguishable, in the
+      report, from one scored on all of it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-09, `acquisition/` chunk 1, agent 3. `reproduce_stouffer_z` skips a year
+      whose `{YYYY}.parquet` does not exist (`if not path.exists(): continue`) and scores the
+      event on whatever remains. Demonstrated on an identical 20-second window straddling
+      2010/2011: with both years present, df = 20 and chi2_600 = 602.97; with 2011.parquet
+      absent, df = 10 and chi2_600 = 604.51 — and `excluded_events` is EMPTY in both,
+      `n_events_supported` is 1 in both, and no coverage figure exists anywhere in
+      StoufferReport.
+
+      Reachable: `_process_year` writes no parquet when `days_processed == 0` — a year whose
+      every day is in BAD_DAYS_REMOVED, or an incomplete download, which the F12 comment at
+      clean.py names as the case its partial-file dance exists for.
+
+      The guard reads a FILESYSTEM predicate while the invariant it stands in for — "this
+      event's window is fully covered by the cleaned archive" — is a cleaning-stage property.
+      Distinct from s1-high-null-event-exclusion (§4.2's >30%-null rule), which concerns null
+      TRIALS inside rows that exist; no null-fraction counter would see this, because the
+      seconds are absent rather than null.

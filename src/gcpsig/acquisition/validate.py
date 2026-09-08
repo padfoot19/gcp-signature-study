@@ -61,6 +61,7 @@ import numpy.typing as npt
 import pandas as pd
 import pyarrow.parquet as pq
 from scipy import stats
+from scipy.special import ndtri_exp
 
 from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
 
@@ -121,6 +122,13 @@ _EXACT_RECIPE_ROUTE: Final[dict[str, RecipeKind]] = {
     "Sum Variance": RecipeKind.RECIPE_2,
 }
 
+#: The same table keyed case-folded. The literal above keeps the registry's canonical
+#: spellings readable; lookups go through this, so the exact route matches case the way
+#: ``_PATTERN_RECIPE_ROUTE``'s ``re.IGNORECASE`` always has.
+_EXACT_RECIPE_ROUTE_FOLDED: Final[dict[str, RecipeKind]] = {
+    key.casefold(): kind for key, kind in _EXACT_RECIPE_ROUTE.items()
+}
+
 _PATTERN_RECIPE_ROUTE: Final[list[tuple[re.Pattern[str], RecipeKind]]] = [
     # "Stouffer Z Sig Avg <N> <M>-min Epochs" / "Stouffer Z Sig Avg <N> <M> min epochs"
     (
@@ -159,10 +167,20 @@ def route_recipe(recipe: str) -> RecipeKind:
     read as a blanket prohibition).
     """
     normalised = re.sub(r"\s+", " ", recipe.strip())
+    # Case-folded for the exact table too. Until 2026-09-09 the exact entries matched
+    # case-SENSITIVELY while the regex table beside them carried `re.IGNORECASE`, so
+    # one capital letter split the behaviour: "Sum Variance (Sum Block Z²)" routed to
+    # UNSUPPORTED while "…(Sum block Z²)" routed to RECIPE_2, and an UNSUPPORTED route
+    # DROPS the event from `chi2_600_values` — the composite is then computed over a
+    # different event set. The recipe cell is stored verbatim from HTML across ~500
+    # hand-maintained registry rows, and the committed fixture already shows two
+    # spellings of one family surviving only because that family goes through the
+    # IGNORECASE regex.
+    folded = normalised.casefold()
     if not normalised:
         return RecipeKind.UNSUPPORTED
-    if normalised in _EXACT_RECIPE_ROUTE:
-        return _EXACT_RECIPE_ROUTE[normalised]
+    if folded in _EXACT_RECIPE_ROUTE_FOLDED:
+        return _EXACT_RECIPE_ROUTE_FOLDED[folded]
     for pattern, kind in _PATTERN_RECIPE_ROUTE:
         if pattern.match(normalised):
             return kind
@@ -308,7 +326,25 @@ def _recipe_2_chi2(trial_sums: npt.NDArray[np.floating]) -> tuple[float, int]:
     z_filled = np.nan_to_num(z_block, nan=0.0)
     w = z_filled.sum(axis=1) / math.sqrt(float(RECIPE_2_BLOCK_SECONDS))
     chi2 = float((w * w).sum())
-    df = int(n_blocks * n_eggs)
+    # df counts only (block, egg) cells carrying at least one measured second.
+    # `n_blocks * n_eggs` counted the SHAPE, so an all-NaN window returned
+    # `(0.0, n_blocks * n_eggs)` — byte-identical to perfect data sitting exactly at
+    # the mean, the healthiest value this statistic can produce. `evaluate_event`'s
+    # `if df == 0` guard exists to stand such an event aside from the composite and
+    # could not fire: it read a shape, while the invariant it protects is a NaN-content
+    # property set three stages upstream. `_recipe_1_chi2` already counts validity
+    # rather than shape; this makes the sibling agree.
+    #
+    # NOT FIXED HERE, and it is the larger half: for a cell with 0 < k < 900 measured
+    # seconds, `W = Σz/√900` divides by the NOMINAL 900 while the sum spans only k
+    # terms, so E[W²] = k/900 — the statistic tracks coverage rather than deviation
+    # (measured chi²/df = 1.02 / 0.92 / 0.49 / 0.11 at coverage 1.0 / 0.9 / 0.5 / 0.1,
+    # against Recipe #1's flat 1.00). Correcting it means dividing by √k, which departs
+    # from `recipe.html`'s literal `Sum[z]/Sqrt[900]`, and §1.3 calls Phase 1 a
+    # mechanical reproduction of the published procedure. Open §9 decision, filed as
+    # `s1-recipe2-coverage-bias`; measurement in `docs/phase1_diagnostics.md` 2026-09-09.
+    measured = np.isfinite(z_block).any(axis=1)
+    df = int(measured.sum())
     return chi2, df
 
 
@@ -326,6 +362,16 @@ def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
     if df <= 0:
         return 0.0
     p = float(stats.chi2.sf(chi2, df))
+    if p >= 1.0:
+        # LOWER tail. Until 2026-09-09 this fell through to `return 0.0`, collapsing
+        # the whole deflation tail to one value: at df = 10800 the output dropped from
+        # 369.05 at -7.5 sd to 0.0 at -8.0 sd and stayed there at -20 sd, so a mildly
+        # deflated event, a catastrophically deflated one and one with no data were
+        # indistinguishable — and 0.0 is exactly the input that drove `composite_z` to
+        # -inf. Deflation is not an exotic corner here: the XOR-cancellation critique
+        # this module's References cite is a claim ABOUT cancellation.
+        log_cdf = float(stats.chi2.logcdf(chi2, df))
+        return float(stats.chi2.ppf(max(math.exp(log_cdf), 5e-324), COMPOSITE_DF_PER_EVENT))
     if p > 0:
         return float(stats.chi2.isf(p, COMPOSITE_DF_PER_EVENT))
     log_p = float(stats.chi2.logsf(chi2, df))
@@ -345,17 +391,41 @@ def composite_z(chi2_600_values: list[float]) -> float:
     The cumulative Z is the survival-function-derived normal score:
     ``Z = norm.isf(chi2.sf(sum_chi2_600, 600 * N))``. ``NaN`` if no
     events.
+
+    Numerical stability. Until 2026-09-09 this saturated to ``±inf`` on both tails
+    while :func:`chi2_to_equivalent_chi2_600` — the function directly above, whose
+    output this consumes — carried an explicit fallback "so the conversion does not
+    collapse to infinity". Sibling asymmetry inside one module, and the half without
+    the fallback was the one producing the §11 gate's reported number. Measured: at
+    N = 388 events only **10** zero-scoring events (2.6%) drive the composite to
+    ``-inf``, and ``chi2_600 = 0.0`` is exactly what the deflation tail returned
+    before it too gained a fallback.
+
+    **The LOWER tail is genuinely fixed** — ``chi2.logcdf`` extends well past the
+    point ``sf`` saturates, giving ``-15.21`` and ``-8.29`` where this returned
+    ``-inf``. **The UPPER tail is not, and saying so matters**: measured,
+    ``chi2.logsf`` underflows at exactly the same ``chi2 ≈ 260039`` (df = 232800)
+    that ``sf`` does, so the branch below buys **no** additional range and the
+    ceiling stays at ``Z ≈ 38.44``. It is kept because returning a bare
+    ``float("inf")`` is wrong in form and would silently become wrong in substance
+    if scipy's ``logsf`` improved — not because it currently extends anything. The
+    ceiling is not load-bearing: §11's target is 7.31 and §7.1's zones top out far
+    below 38.
     """
     n = len(chi2_600_values)
     if n == 0:
         return float("nan")
     total_chi2 = float(sum(chi2_600_values))
     total_df = COMPOSITE_DF_PER_EVENT * n
+    if not math.isfinite(total_chi2):
+        return total_chi2
     p = float(stats.chi2.sf(total_chi2, total_df))
-    if p <= 0:
-        return float("inf")
-    if p >= 1:
-        return float("-inf")
+    if p <= 0.0:
+        # Upper tail: Z = norm.isf(p) = -norm.ppf(p), carried in log space.
+        return float(-ndtri_exp(float(stats.chi2.logsf(total_chi2, total_df))))
+    if p >= 1.0:
+        # Lower tail: norm.isf(p) = norm.ppf(1 - p) = norm.ppf(cdf), from log cdf.
+        return float(ndtri_exp(float(stats.chi2.logcdf(total_chi2, total_df))))
     return float(stats.norm.isf(p))
 
 
@@ -597,10 +667,17 @@ def reproduce_stouffer_z(
 
     candidates = [event for event in reg.events if not event.is_excluded]
     if through_date is not None:
+        # `event.windows` may be empty: `_event_from_json` accepts `"windows": []`
+        # while its sibling `_window_override_from_json` rejects it, and §11 #1 makes a
+        # hand-curated JSON snapshot the live path. An unguarded `max()` over that
+        # raised `ValueError: max() arg is an empty sequence` on THIS path only —
+        # the §2.1 waypoint the spec recommends running first — while the no-cutoff
+        # path handled the same record gracefully, routing it to `excluded_events`.
+        # Keeping it a candidate preserves that: `evaluate_event` reports it there.
         candidates = [
             event
             for event in candidates
-            if max(end.date() for _, end in event.windows) <= through_date
+            if not event.windows or max(end.date() for _, end in event.windows) <= through_date
         ]
 
     per_event_chi2: dict[int, float] = {}

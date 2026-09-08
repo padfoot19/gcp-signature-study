@@ -1098,3 +1098,109 @@ class TestPhase1ToleranceIsPinned:
         """Pins the discrepancy itself, so closing it fails this test and prompts the entry."""
         rounding_tolerance_on_7_31 = 0.005
         assert PHASE1_REPRODUCTION_TOLERANCE > rounding_tolerance_on_7_31
+
+
+class TestRecipe2CountsDataNotShape:
+    """A data-free Recipe-#2 window must not score as the healthiest possible value.
+
+    ``df = n_blocks * n_eggs`` counted the array SHAPE, so an all-NaN window returned
+    ``(0.0, n_blocks * n_eggs)`` — byte-identical to perfect data sitting exactly at the
+    mean — and ``evaluate_event``'s ``if df == 0`` guard, which exists to stand such an
+    event aside from the composite, could not fire. Recipe #1 already counted validity.
+    """
+
+    def test_an_all_nan_window_has_no_degrees_of_freedom(self) -> None:
+        assert _recipe_2_chi2(np.full((1800, 2), np.nan)) == (0.0, 0)
+
+    def test_perfect_data_at_the_mean_is_now_distinguishable_from_no_data(self) -> None:
+        no_data = _recipe_2_chi2(np.full((1800, 2), np.nan))
+        at_mean = _recipe_2_chi2(np.full((1800, 2), THEORETICAL_MEAN))
+        assert no_data[0] == at_mean[0] == 0.0  # same chi2 ...
+        assert no_data[1] != at_mean[1]  # ... different df, which is the whole point
+
+    def test_the_coverage_bias_is_still_present_and_pinned(self) -> None:
+        """The LARGER half is an open §9 decision, so pin it rather than leave it silent.
+
+        ``W = Sum z / sqrt(900)`` divides by the nominal 900 while the sum spans only the
+        measured seconds, so ``E[W^2] = k/900``. Correcting it means dividing by
+        ``sqrt(k)``, which departs from ``recipe.html``'s literal formula — §1.3 calls
+        Phase 1 a mechanical reproduction. Filed ``s1-recipe2-coverage-bias``. This test
+        fails the moment the estimator changes, which is the intent.
+        """
+        rng = np.random.default_rng(11)
+        ratios = []
+        for coverage in (1.0, 0.5):
+            vals = []
+            for _ in range(300):
+                z = rng.normal(size=(900, 1)) * THEORETICAL_STD + THEORETICAL_MEAN
+                if coverage < 1.0:
+                    z[rng.random(900) > coverage, :] = np.nan
+                chi2, df = _recipe_2_chi2(z)
+                if df:
+                    vals.append(chi2 / df)
+            ratios.append(float(np.mean(vals)))
+        full, half = ratios
+        assert full == pytest.approx(1.0, abs=0.15)
+        # Tracks coverage, not deviation. Recipe #1 is flat at 1.0 on the same arrays.
+        assert half == pytest.approx(0.5, abs=0.15)
+
+
+class TestCompositionDoesNotSaturate:
+    """Both tails carry precision in log space; ``-inf`` was a reachable verdict.
+
+    At N = 388 events only ten zero-scoring events (2.6%) drove the composite to
+    ``-inf``, and ``chi2_600 = 0.0`` was exactly what the deflation tail returned.
+    """
+
+    def test_a_single_zero_scoring_event_does_not_produce_negative_infinity(self) -> None:
+        value = composite_z([600.0, 0.0])
+        assert math.isfinite(value)
+        assert value == pytest.approx(-15.2099, abs=1e-3)
+
+    def test_a_uniformly_deflated_event_set_stays_finite(self) -> None:
+        value = composite_z([227186.0 / 388] * 388)
+        assert math.isfinite(value)
+        assert value == pytest.approx(-8.2936, abs=1e-3)
+
+    def test_the_deflation_tail_is_monotone_rather_than_collapsed(self) -> None:
+        """It fell 369.05 -> 0.0 between -7.5 and -8.0 sd, and stayed 0.0 at -20 sd."""
+        df = 10800
+        values = [
+            chi2_to_equivalent_chi2_600(df + sd * math.sqrt(2 * df), df)
+            for sd in (-7.0, -7.5, -8.0, -20.0)
+        ]
+        assert all(v > 0.0 for v in values)
+        assert values == sorted(values, reverse=True)
+
+    def test_an_empty_event_set_is_still_nan(self) -> None:
+        assert math.isnan(composite_z([]))
+
+
+class TestRecipeRoutingIsCaseInsensitive:
+    """The exact table matched case-sensitively while the regex table did not.
+
+    An ``UNSUPPORTED`` route DROPS the event from ``chi2_600_values``, so one capital
+    letter changed the event set the composite is computed over.
+    """
+
+    @pytest.mark.parametrize(
+        "recipe",
+        [
+            "Stouffer Z Meanshift",
+            "stouffer z meanshift",
+            "STOUFFER Z MEANSHIFT",
+            "Stouffer Z meanshift",
+        ],
+    )
+    def test_recipe_1_routes_regardless_of_case(self, recipe: str) -> None:
+        assert route_recipe(recipe) is RecipeKind.RECIPE_1
+
+    @pytest.mark.parametrize(
+        "recipe", ["Sum Variance (Sum block Z²)", "Sum Variance (Sum Block Z²)"]
+    )
+    def test_recipe_2_routes_regardless_of_case(self, recipe: str) -> None:
+        assert route_recipe(recipe) is RecipeKind.RECIPE_2
+
+    @pytest.mark.parametrize("recipe", ["", "   ", "Stouffer Z Meanshift.", "not a recipe"])
+    def test_genuinely_unknown_strings_still_route_to_unsupported(self, recipe: str) -> None:
+        assert route_recipe(recipe) is RecipeKind.UNSUPPORTED
