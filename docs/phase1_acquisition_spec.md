@@ -251,7 +251,19 @@ The bad-days list is hard-coded in `_gcp_format.py` constants but exposed via `b
 
 The cleaning module **does not** Z-score the data. Z-score normalisation is a Phase 2 concern (path construction). The cleaning produces *raw cleaned trial sums* in the parquet; Z-scoring uses these as input.
 
-This separation matters because GCP analyses use **empirical per-egg variance** (estimated on long quiet stretches) for Z-scoring, not the theoretical variance of 50. The empirical variance corrects a small (~1 in 10⁴) device-variance bias documented by GCP. Phase 2 must implement empirical-variance Z-scoring; the Phase 1 reproduction in §9 also uses it.
+This separation matters because GCP analyses use **empirical per-egg variance** (estimated on long quiet stretches) for Z-scoring, not the theoretical variance of 50.
+> **CASCADE CORRECTION (2026-09-08, `acquisition/` review round chunk 1).** The
+> 2026-05-06 diagnostics entry *Resolved: theoretical variance σ² = 50 is the locked choice*
+> settled this against `global-mind.org/recipe.html` step 3 — *"Convert the N reg data sets to
+> z-scores using mean = 100 and var = 50"* — and retired the empirical-per-egg-variance
+> procedure as extrapolated from a different GCP page about a different concern. **That entry
+> retired only §11 #3.** §6.5, §9 step 3 and §13 continued to specify the superseded
+> procedure, inside a §6 block headed *"(locked, derived from GCP procedure) … These are
+> pre-registered."* The implementation has used `THEORETICAL_MEAN = 100.0` and
+> `THEORETICAL_STD = √50` throughout, and `pre_registration.md` §5.1 step 1 independently
+> fixes `z = (x − 100)/√50`. **The code is right; these sentences were stale.** Superseded
+> text left in place below, as this document's convention is.
+ The empirical variance corrects a small (~1 in 10⁴) device-variance bias documented by GCP. Phase 2 must implement empirical-variance Z-scoring; the Phase 1 reproduction in §9 also uses it.
 
 ## 7. Output schema
 
@@ -373,6 +385,8 @@ These items still require discovery during implementation and must be documented
 - **Do not** modify the cleaning rules to make Stouffer Z come out closer to 7.31. The cleaning is pre-registered; if reproduction fails, the diagnosis goes elsewhere (event parsing, time-zone handling, recipe application, empirical-variance estimation).
 - **Do not** silently drop events that fail to reproduce their per-event Z. Report all events; failures are diagnostic.
 - **Do not** use the theoretical variance σ² = 50 in Z-scoring without first verifying that empirical-variance Z-scoring doesn't change the answer. The GCP documentation is explicit that variance bias correction matters.
+
+  > **RETIRED 2026-09-08** — this anti-pattern is inverted for the headline reproduction. `recipe.html` step 3 *specifies* mean = 100 / var = 50; using it is the correct act, not the one to guard against. See the §6.5 cascade note above.
 - **Do not** introduce caching or memoisation in the validation function. Every run should be a clean computation from parquet to Z.
 - **Do not** parallelise the validation. It runs once per Phase 1 attempt; correctness matters more than speed.
 - **Do not** use `print()` for diagnostic output. Use `logging` (configured in `gcpsig.config`).

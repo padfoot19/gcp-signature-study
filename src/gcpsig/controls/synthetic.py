@@ -872,6 +872,13 @@ class PseudoArchiveEmitter:
             "null_trials": 0,
             "out_of_bound_trials": out_of_bound_trials,
             "rotten_egg_seconds": 0,
+            # `None` = the §4.2 rotten-egg exclusion did not run, which is correct and
+            # deliberate here: the pseudo-archive is an idealised clean record and applies
+            # no masking. Present because this sidecar must stay key-for-key with
+            # `clean.YearSummary.to_metadata_dict` — a parity now ENFORCED by
+            # `test_synthetic.py`, having previously been asserted only in a comment over a
+            # hardcoded key set, which let the two diverge silently on 2026-09-08.
+            "rotten_egg_spec": None,
             "active_eggs": list(self.egg_ids),
         }
         metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")

@@ -24,7 +24,16 @@ headline cumulative Z. Affected events are recorded under
 
 References
 ----------
-- ``docs/phase1_acquisition_spec.md`` §9.
+- ``docs/phase1_acquisition_spec.md`` §9 — **for the recipe routing and the composite
+  only.** That document's §6.5, §9 step 3 and §13 specify an *empirical per-egg variance*
+  z-denominator and a signed per-event Z composition; this module implements neither, and
+  deliberately. The z-denominator was settled against ``recipe.html`` step 3 in
+  ``docs/phase1_diagnostics.md`` 2026-05-06 (*"Resolved: theoretical variance σ² = 50 is
+  the locked choice"*), and the composite is chi²-on-600-df per ``recipe.html`` step 6, not
+  ΣZ/√n. The two compose *different statistics on the same data*: on two events of equal and
+  opposite network shift the spec's ΣZ/√n cancels them (−0.889) while the implemented
+  chi²-600 route adds them (+4.190) — the sign-blindness the XOR-cancellation critique turns
+  on. The spec's stale sentences were annotated 2026-09-08; the code is unchanged.
 - ``https://global-mind.org/recipe.html`` — recipes #1, #1.5, #2, #3.
 - ``docs/phase1_diagnostics.md`` (recipe routing table, theoretical-var
   confirmation, Recipe #1.5 sign-invariance note).
@@ -63,6 +72,22 @@ RECIPE_2_BLOCK_SECONDS: Final[int] = 900
 #: sum, per recipe page step 3 ("mean = 100 and var = 50"). Locked.
 THEORETICAL_MEAN: Final[float] = 100.0
 THEORETICAL_STD: Final[float] = math.sqrt(50.0)
+
+#: Pass band for §11's Phase-1 integrity gate, ``|Z − 7.31| < tolerance``.
+#:
+#: **§11 fixes no number.** It says the published Z must be reproduced "within rounding
+#: tolerance", Appendix A has no Phase-1 row (all 72 swept 2026-09-08), and
+#: ``docs/amendments.md`` never sets one. This value comes from
+#: ``docs/phase1_acquisition_spec.md`` §8, a non-binding document — and on a figure
+#: published to three significant figures, "rounding tolerance" reads as ``0.005``, band
+#: (7.305, 7.315), against this band of (7.260, 7.360): **ten times wider**.
+#:
+#: Named rather than left as a bare keyword default so the gate's decision cut cannot be
+#: widened at a call site without an amendment — the analytical-flexibility hazard this
+#: project exists to foreclose. **The value is unchanged**; setting it is owed to §11 and
+#: is filed as ``s1-phase1-reproduction-tolerance``. Measuring a cut and setting it are
+#: two acts (``CLAUDE.md`` do-not list).
+PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
 
 
 class RecipeKind(Enum):
@@ -441,8 +466,12 @@ def _load_window_array(
 
     ``rotten`` rows already have ``trial_sum = NaN`` from cleaning;
     ``out_of_bound`` rows retain their raw value and are NaN'd here when
-    ``exclude_out_of_bound`` is on (the §9 default per
-    ``configs/registered.yaml``).
+    ``exclude_out_of_bound`` is on — the **Phase-1** default, per
+    ``docs/phase1_acquisition_spec.md`` §6.1/§8, because the reproduction must match
+    GCP's published removal ("All trialsums that deviate by 45 or more … are removed and
+    replaced by nulls"). It is **not** the analysis default: §4.2 and §8 pre-register
+    *retention*, so that the exclusion is a reported sensitivity arm rather than an
+    invisible pre-processing step.
     """
     start_ts = _ensure_utc_timestamp(start)
     end_ts = _ensure_utc_timestamp(end)
@@ -490,7 +519,7 @@ def reproduce_stouffer_z(
     *,
     through_date: date | None = None,
     target_z: float = 7.31,
-    tolerance: float = 0.05,
+    tolerance: float = PHASE1_REPRODUCTION_TOLERANCE,
     exclude_out_of_bound: bool = True,
     registry_path: Path | str = Path("data/raw/registry.json"),
 ) -> StoufferReport:
@@ -515,8 +544,19 @@ def reproduce_stouffer_z(
         Pass criterion: ``abs(z − target) < tolerance``.
     exclude_out_of_bound
         Whether out-of-bound trials (raw values ``≤55`` or ``≥145``)
-        are NaN'd before computation. ``True`` is the GCP §9 default
-        (per ``configs/registered.yaml``).
+        are NaN'd before computation. ``True`` is correct **for this reproduction
+        only** — GCP removes them, so matching their published Z requires it
+        (``docs/phase1_acquisition_spec.md`` §6.1/§8). The pre-registered default for
+        the *analysis* is the opposite: §4.2 and §8 retain them and report the exclusion
+        as a §8 sensitivity arm (``s1-out-of-bound-sensitivity``).
+
+        Corrected 2026-09-08: both this line and ``_load_window_array`` attributed the
+        default to "the §9 default per ``configs/registered.yaml``". That file does not
+        exist — §11 records it as "correctly absent: the lock-time calibration artifact
+        written by §9 and committed at OSF lock" — this module never reads it, and "§9"
+        resolved to the *spec's* §8, not ``pre_registration.md`` §9. Left uncorrected it
+        would license writing an archive-wide ``exclude_out_of_bound: true`` into
+        ``registered.yaml`` at lock, contradicting §4.2.
     registry_path
         Used only when ``registry`` is ``None``.
 

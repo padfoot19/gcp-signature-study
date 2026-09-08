@@ -16,6 +16,7 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -91,6 +92,14 @@ class YearSummary:
     out_of_bound_trials: int
     rotten_egg_seconds: int
     active_eggs: tuple[int, ...]
+    #: Provenance of the §4.2 rotten-egg exclusion: ``"<filename>:sha256=<16 hex>"`` when a
+    #: spec was applied, ``None`` when the rule did not run. Without it the sidecar cannot
+    #: distinguish "the pre-registered exclusion was not applied" from "it was applied and
+    #: matched nothing" — both leave ``rotten_egg_seconds = 0`` and byte-identical parquet.
+    #: The exclusion currently does not run by default: ``configs/rotten_eggs.json`` is not
+    #: in the repository and the canonical GCP list is an open item
+    #: (``s1-rotten-egg-exclusion``).
+    rotten_egg_spec: str | None
     parquet_path: Path
     metadata_path: Path
 
@@ -106,6 +115,7 @@ class YearSummary:
             "null_trials": self.null_trials,
             "out_of_bound_trials": self.out_of_bound_trials,
             "rotten_egg_seconds": self.rotten_egg_seconds,
+            "rotten_egg_spec": self.rotten_egg_spec,
             "active_eggs": list(self.active_eggs),
         }
 
@@ -183,6 +193,7 @@ def clean_archive(
     out_path.mkdir(parents=True, exist_ok=True)
 
     rotten_periods = _load_rotten_egg_spec(rotten_egg_spec)
+    rotten_spec_id = _spec_provenance(rotten_egg_spec)
     removed_days = _load_bad_days_removed(bad_days_spec)
 
     files_by_year: dict[int, list[tuple[date, Path]]] = {}
@@ -214,6 +225,7 @@ def clean_archive(
             day_files=days,
             out_dir=out_path,
             rotten_periods=rotten_periods,
+            rotten_spec_id=rotten_spec_id,
             removed_days=removed_days,
         )
         year_summaries.append(summary)
@@ -224,6 +236,22 @@ def clean_archive(
 # ---------------------------------------------------------------------------
 # Spec loaders
 # ---------------------------------------------------------------------------
+
+
+def _spec_provenance(spec: Path | str | None) -> str | None:
+    """Identify the applied rotten-egg spec as ``"<filename>:sha256=<16 hex>"``.
+
+    ``None`` when no spec was supplied — which is the point. ``rotten_egg_seconds = 0`` is
+    produced both by "the §4.2 exclusion did not run" and by "it ran and matched nothing",
+    and before 2026-09-08 the cleaned archive's only provenance record could not tell them
+    apart: two runs of the same raw day, one with no spec and one with a spec matching no
+    egg, produced byte-identical parquet **and** an identical sidecar.
+    """
+    if spec is None:
+        return None
+    path = Path(spec)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return f"{path.name}:sha256={digest}"
 
 
 def _load_rotten_egg_spec(spec: Path | str | None) -> list[RottenEggPeriod]:
@@ -324,6 +352,7 @@ def _process_year(
     day_files: list[tuple[date, Path]],
     out_dir: Path,
     rotten_periods: list[RottenEggPeriod],
+    rotten_spec_id: str | None,
     removed_days: frozenset[date],
 ) -> YearSummary:
     """Stream one year of daily files into a single parquet + sidecar JSON."""
@@ -397,6 +426,7 @@ def _process_year(
         null_trials=null_trials,
         out_of_bound_trials=out_of_bound_trials,
         rotten_egg_seconds=rotten_egg_seconds,
+        rotten_egg_spec=rotten_spec_id,
         active_eggs=tuple(sorted(active_eggs)),
         parquet_path=parquet_path,
         metadata_path=metadata_path,

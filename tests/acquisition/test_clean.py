@@ -367,6 +367,13 @@ def test_clean_archive_integration_with_sample_fixture(
         "null_trials": 28_650,
         "out_of_bound_trials": int(df["out_of_bound"].sum()),
         "rotten_egg_seconds": 0,
+        # `None`, not 0: no rotten-egg spec was supplied to this run. Before 2026-09-08
+        # the sidecar could not say so — a run with no spec and a run with a spec matching
+        # nothing produced byte-identical parquet AND an identical sidecar, both recording
+        # `rotten_egg_seconds: 0`, so the cleaned archive's only provenance record could
+        # not distinguish "the §4.2 exclusion did not run" from "it ran and matched
+        # nothing" (`s1-rotten-egg-exclusion`).
+        "rotten_egg_spec": None,
         "active_eggs": [1, 28, 37, 1003],
     }
 
@@ -784,3 +791,47 @@ def test_a_failed_year_leaves_no_readable_parquet(tmp_path: Path, monkeypatch) -
         "downstream can tell"
     )
     assert not (out_dir / "2001.parquet.partial").exists(), "the partial file was not cleaned up"
+
+
+class TestRottenEggProvenance:
+    """The sidecar must record whether the §4.2 exclusion ran, not just its effect.
+
+    ``rotten_egg_seconds = 0`` is produced by both "the pre-registered exclusion was not
+    applied" and "it was applied and matched nothing". Measured 2026-09-08 on the same raw
+    day: those two runs produced byte-identical parquet and an identical sidecar. The
+    cleaned archive is the §11 gate's input, so its provenance record has to separate them.
+    """
+
+    def test_no_spec_records_none(self, tmp_path: Path, sample_day_csv: Path) -> None:
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        (raw / sample_day_csv.name).write_bytes(sample_day_csv.read_bytes())
+        report = clean_archive(raw, tmp_path / "out")
+        assert report.years[0].rotten_egg_spec is None
+
+    def test_a_spec_that_matches_nothing_is_still_recorded(
+        self, tmp_path: Path, sample_day_csv: Path
+    ) -> None:
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        (raw / sample_day_csv.name).write_bytes(sample_day_csv.read_bytes())
+        spec = tmp_path / "rotten_eggs.json"
+        spec.write_text(
+            json.dumps(
+                [
+                    {
+                        "egg_id": 999999,
+                        "start_utc": "1999-01-01T00:00:00Z",
+                        "end_utc": "1999-01-02T00:00:00Z",
+                    }
+                ]
+            )
+        )
+        report = clean_archive(raw, tmp_path / "out2", rotten_egg_spec=spec)
+        year = report.years[0]
+        # Same observable effect as the run above ...
+        assert year.rotten_egg_seconds == 0
+        # ... and now distinguishable from it.
+        assert year.rotten_egg_spec is not None
+        assert year.rotten_egg_spec.startswith("rotten_eggs.json:sha256=")
+        assert json.loads(year.metadata_path.read_text())["rotten_egg_spec"] == year.rotten_egg_spec

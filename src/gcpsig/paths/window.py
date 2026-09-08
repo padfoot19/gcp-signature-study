@@ -241,9 +241,18 @@ class Window:
         ``0.0`` when there are no active eggs. This is a *fact about the window*, not a
         policy. No admissibility threshold is applied anywhere in the codebase: the two live
         consumers gate on ``egg_ids`` being non-empty
-        (:mod:`gcpsig.anomaly.scan` skips and counts, Study 2's sweep provider refuses), and
-        choosing a minimum coverage would be a §5.3 pre-registration matter, not an
-        implementation choice. It exists so a caller can ask, and so the zero-coverage
+        (:mod:`gcpsig.anomaly.scan` skips and counts, Study 2's sweep provider refuses).
+
+        **Corrected 2026-09-08.** This said choosing a minimum coverage "would be a §5.3
+        pre-registration matter". §5.3 is *Window sizes for Test A* and does not discuss
+        coverage. The relevant section is **§4.2**, which already pre-registers one —
+        "events with > 30% null trials in their window are flagged and excluded from the
+        formal analysis but reported as a separate stratum", i.e. a minimum coverage of 0.70
+        under the §4.5 cell definition. That rule is implemented nowhere
+        (``s1-high-null-event-exclusion``, `absent`), which is why this docstring could
+        assert its absence without contradiction. Applying a threshold here is still not an
+        implementation choice — but the reason is that §4.2's threshold is scoped to *event
+        admissibility for the formal analysis*, not to every consumer of this property. It exists so a caller can ask, and so the zero-coverage
         invariant in :func:`build_window` can report what it found.
         """
         if self.valid_mask.size == 0:

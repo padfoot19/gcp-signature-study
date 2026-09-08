@@ -752,20 +752,28 @@ class TestPseudoArchiveEmitter:
             seed=42,
         )
         meta = json.loads(report.years[0].metadata_path.read_text())
-        # Must match the keys in clean.YearSummary.to_metadata_dict
-        expected_keys = {
-            "year",
-            "days_processed",
-            "days_removed",
-            "days_short",
-            "total_seconds",
-            "total_egg_seconds",
-            "null_trials",
-            "out_of_bound_trials",
-            "rotten_egg_seconds",
-            "active_eggs",
-        }
-        assert set(meta.keys()) == expected_keys
+        # DERIVED from clean.YearSummary, not restated. This was a hardcoded literal
+        # under the comment "Must match the keys in clean.YearSummary.to_metadata_dict"
+        # until 2026-09-08 — so the claim was made in prose and enforced nowhere, and
+        # adding a key to the real cleaner diverged the two sidecars with this green.
+        from gcpsig.acquisition.clean import YearSummary
+
+        reference = YearSummary(
+            year=0,
+            days_processed=0,
+            days_removed=0,
+            days_short=0,
+            total_seconds=0,
+            total_egg_seconds=0,
+            null_trials=0,
+            out_of_bound_trials=0,
+            rotten_egg_seconds=0,
+            rotten_egg_spec=None,
+            active_eggs=(),
+            parquet_path=Path("x"),
+            metadata_path=Path("x"),
+        )
+        assert set(meta.keys()) == set(reference.to_metadata_dict())
         assert meta["year"] == 2001
         assert meta["days_processed"] == 1
         assert meta["days_removed"] == 0

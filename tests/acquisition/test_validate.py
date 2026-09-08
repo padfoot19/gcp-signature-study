@@ -36,6 +36,7 @@ from gcpsig.acquisition import (
 from gcpsig.acquisition._gcp_format import TRIAL_SIZE
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.validate import (
+    PHASE1_REPRODUCTION_TOLERANCE,
     RECIPE_2_BLOCK_SECONDS,
     THEORETICAL_MEAN,
     THEORETICAL_STD,
@@ -1046,3 +1047,43 @@ def test_evaluate_event_window_spanning_a_year_boundary_reads_both_years(
     )
     assert evaluation.chi2_raw is not None
     assert evaluation.chi2_raw == pytest.approx(expected_chi2, rel=1e-6)
+
+
+class TestPhase1ToleranceIsPinned:
+    """§11's decision cut must not be movable at a call site.
+
+    §11 says the published Z must be reproduced "within rounding tolerance" and fixes no
+    number; Appendix A has no Phase-1 row and ``amendments.md`` never sets one. The value
+    0.05 comes from ``phase1_acquisition_spec.md`` §8, a non-binding document, and is ten
+    times the natural reading of a three-significant-figure published value. Setting it is
+    owed to §11 (``s1-phase1-reproduction-tolerance``); until then, the cut is at least
+    named, so widening it is a diff rather than a keyword at one call site.
+    """
+
+    def test_the_gate_signature_names_the_constant(self) -> None:
+        """Asserted on the SOURCE, because identity cannot see this.
+
+        CPython deduplicates equal float constants within a module, so
+        ``inspect.signature(...).default is PHASE1_REPRODUCTION_TOLERANCE`` is ``True``
+        even when the signature carries a bare ``0.05`` literal — the first version of
+        this test asserted exactly that and survived reverting the fix. What is being
+        pinned is not a value but a binding: that widening §11's cut is a diff against a
+        named constant rather than an edit at one call site.
+        """
+        import inspect
+
+        signature_source = inspect.getsource(reproduce_stouffer_z).split(") ->")[0]
+        assert "tolerance: float = PHASE1_REPRODUCTION_TOLERANCE" in signature_source
+        assert (
+            inspect.signature(reproduce_stouffer_z).parameters["tolerance"].default
+            == PHASE1_REPRODUCTION_TOLERANCE
+        )
+
+    def test_the_constant_still_records_the_value_the_spec_supplied(self) -> None:
+        # Not a claim that 0.05 is right — a claim that changing it is a visible act.
+        assert PHASE1_REPRODUCTION_TOLERANCE == 0.05
+
+    def test_the_stated_band_is_wider_than_rounding_tolerance_on_three_sig_figs(self) -> None:
+        """Pins the discrepancy itself, so closing it fails this test and prompts the entry."""
+        rounding_tolerance_on_7_31 = 0.005
+        assert PHASE1_REPRODUCTION_TOLERANCE > rounding_tolerance_on_7_31

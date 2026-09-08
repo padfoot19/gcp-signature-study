@@ -292,3 +292,46 @@ reported with the full profile, not forced" and *not* a retrospective adjustment
 2026-09-01 on the recommendation to retain.
 
 ---
+
+---
+
+## 2026-09-08 — §3.3 licenses the Phase-1 reproduction over the whole archive; §4.3 holds 2015 out completely. §11 wins, and here is why
+
+**Decision under uncertainty, recorded pre-lock (`acquisition/` review round, chunk 1).**
+
+Two clauses conflict and both are unqualified:
+
+- **§3.3:** *"All work prior to OSF registration is restricted to: — Phase 1 (data acquisition,
+  validation, Stouffer Z reproduction)."*
+- **§4.3, replication row:** *"Held out completely until main analysis is complete and frozen."*
+
+§11's target is the **full-archive** cumulative Z = 7.31, so satisfying the Phase-1 integrity
+gate requires reading 2015 — which §4.3 forbids. `reproduce_stouffer_z`'s
+`through_date: date | None = None` resolves this in §3.3's favour by default, silently, and
+`StoufferReport.per_event_chi2` then returns a per-event statistic for every 2015 event.
+Nothing recorded the resolution: `grep -ci replication docs/phase1_diagnostics.md
+docs/phase1_acquisition_spec.md` → 0 and 0.
+
+**Resolution: §11 wins.** The alternative — defaulting `through_date=date(2014, 12, 31)` —
+forfeits the comparison the gate exists to make, since 7.31 is not a 1998–2014 number. There is
+no Phase-1 gate that both respects §4.3 and tests §11.
+
+**Why this is not unblinding, and the limit of that claim.** What the reproduction reads is
+*GCP's own published per-event results* — the registry, the recipes, and the cumulative Z are
+all public, and reproducing them reveals nothing this project generated. It touches **no**
+pre-registered statistic: no signature, no MMD, no permutation, no §7.1 zone. Nothing in
+Phases 3–5 is computed, and §4.3's own rationale is about *our* analysis being frozen before
+the replication set is examined, not about whether GCP's published arithmetic can be
+re-executed.
+
+**The residual, stated rather than argued away.** `per_event_chi2` does hand an analyst a
+per-event number for 2015 events, and an analyst who studied that distribution before freezing
+the main analysis would have learned something about the replication set — from public data,
+but learned it. §4.3's protection is procedural, and this is the seam in it. The mitigation is
+that no code consumes `per_event_chi2` (`grep -rn reproduce_stouffer_z src/` outside
+`acquisition/` → 0), so the exposure is a human one and is now disclosed here rather than
+discovered later.
+
+Per `CLAUDE.md`'s first integrity rule — *"a sceptical reader should be able to tell, line by
+line, which decisions were locked before unblinding"* — this is that line. Post-lock, any change
+here goes to `docs/amendments.md` per §13, not here.

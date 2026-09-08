@@ -1302,8 +1302,11 @@ commitments:
       baseline construction, and the supervised tests take already-matched windows from
       their caller. Two things must be true when it IS built, and are recorded here because
       neither is inferable from the tests that exist: the coverage criterion reads
-      gcpsig.paths.window.Window.coverage (a fact, NOT a threshold — no minimum coverage is
-      pre-registered anywhere and inventing one would be new latitude), and the count of
+      gcpsig.paths.window.Window.coverage (a fact, NOT a threshold — §4.5 states none, so
+      inventing one FOR THE MATCHING CRITERION would be new latitude; corrected 2026-09-08,
+      the parenthetical previously read "no minimum coverage is pre-registered anywhere",
+      which is false — §4.2 pre-registers an EVENT-ADMISSIBILITY coverage bar at > 30% null
+      trials, filed as s1-high-null-event-exclusion), and the count of
       events dropping below 10 matches BECAUSE OF criterion 5 specifically is a reported
       quantity, not a diagnostic to be discovered later.
 
@@ -2278,8 +2281,10 @@ commitments:
       equivalent (tighten §4.5 for Phase 5; make the summaries coverage-invariant by computing
       over valid seconds only, which changes the statistic; or a declared-shortfall guard), each
       needs a number or a construction that is a pre-registration matter, and Window.coverage's
-      own docstring already states the position: "choosing a minimum coverage would be a §5.3
-      pre-registration matter, not an implementation choice".
+      own docstring already states the position (its §5.3 attribution was wrong and was
+      corrected 2026-09-08 — the section that pre-registers a coverage bar is §4.2, for event
+      admissibility rather than for arm matching; that precedent is relevant to the §9
+      decision, because a coverage threshold in this protocol is not unprecedented latitude).
 
   - id: s1-phase5-d2-estimator-convention
     study: 1
@@ -2331,3 +2336,111 @@ commitments:
       established. Pinned now by two tests: one characterising the attenuation as ~c, and
       test_equal_coupling_with_unequal_coverage_does_not_separate as xfail(strict=True), so it
       flips to a failure the moment the estimator changes and to a pass the moment it is fixed.
+
+  - id: s1-phase1-integrity-gate
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (Phase 1 data integrity check) and §1.3, which binds
+      Phase 1 and Phase 2 to it; docs/phase1_acquisition_spec.md §9
+    statement: >
+      the published Stouffer Z = 7.31 must be reproduced from the CLEANED archive within
+      rounding tolerance, and a failure to reproduce triggers a Phase 1 HOLD plus an
+      amendment — a gate with both a trigger and a consequence.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.validate.reproduce_stouffer_z
+      - gcpsig.acquisition.validate.composite_z
+      - gcpsig.acquisition.validate.chi2_to_equivalent_chi2_600
+    exercised_by:
+      - tests/acquisition/test_validate.py
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `acquisition/` review round chunk 1, agent 1. NOT previously
+      registered — and neither was anything else on this surface: 0 of the 64 entries in this
+      file carried a `gcpsig.acquisition` symbol before it, so a registry-keyed sweep of
+      Phase 1 would have returned an empty set and reported the surface clean. The same shape
+      §6.7 was in when the `network/` round opened it.
+
+      UNWIRED on BOTH halves. (a) No production module calls reproduce_stouffer_z — the only
+      callers are tests and two xfail integration tests, so StoufferReport.tolerance_passed is
+      read by no code that could act on it. (b) The CONSEQUENCE has no implementation at all:
+      nothing holds Phases 3-5 on a failed Phase-1 reproduction, though CLAUDE.md's do-not
+      list carries the analogous Phase-6 gate ("Do not run Phases 3-5 on the real archive
+      before Phase 6 calibration passes"). The archive has been inaccessible for the
+      repository's life (docs/freeze_provenance.md §2) so the run cannot happen yet — but the
+      HOLD mechanism is separable from the run, and it is absent.
+
+      The tolerance predicate itself IS directly tested (TestToleranceGateDecides), added
+      after docs/test_provenance_audit.md §3.1 found all five of its mutants surviving. The
+      VALUE of that tolerance is a separate open item: see s1-phase1-reproduction-tolerance.
+
+  - id: s1-phase1-reproduction-tolerance
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (Phase 1 data integrity check);
+      docs/phase1_acquisition_spec.md §8, §14
+    statement: >
+      the Phase-1 reproduction passes only when the recomputed cumulative Z sits WITHIN
+      ROUNDING TOLERANCE of the published 7.31 — the decision cut on the §11 gate.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `acquisition/` chunk 1. §11 says "within rounding tolerance" and fixes
+      no number. Appendix A has NO Phase-1 row — all 72 rows swept, zero hits (the four greps
+      that look like hits are §7.1's "clean rejection"/"clean null" decision zones and
+      §6.9.4's timing metrics). docs/amendments.md never fixes one either.
+
+      The implementation supplies a number inline: reproduce_stouffer_z(tolerance=0.05), a
+      caller-overridable keyword. On a value published to three significant figures, "within
+      rounding tolerance" reads as |dZ| <= 0.005, band (7.305, 7.315); the implemented band is
+      (7.260, 7.360) — TEN TIMES wider. Its only source is phase1_acquisition_spec.md §8, a
+      non-binding document, with no amendment entry.
+
+      Two separable defects, and only the second is a code matter: (a) the number disagrees
+      with the protocol's own words and nothing records the widening; (b) it is a KEYWORD
+      DEFAULT, so the §11 gate's decision cut could be moved at any call site with no
+      amendment — the analytical-flexibility hazard this project exists to foreclose. (b) is
+      closed 2026-09-08 by binding the default to a module constant,
+      PHASE1_REPRODUCTION_TOLERANCE, with no change of value. (a) is OWED: 0.05 is plausibly
+      the right engineering number — GCP's cumulative Z moves with the archive snapshot and
+      with recipe-routing coverage, and ~4.2% of events are Recipe #3 and route to
+      UNSUPPORTED — but "plausibly right" is not pre-registered. Per CLAUDE.md's do-not list,
+      measuring a cut and setting it are two acts; this entry records the second as owed.
+
+  - id: s1-high-null-event-exclusion
+    study: 1
+    source: "docs/pre_registration.md §4.2 (Inclusion and exclusion), third bullet"
+    statement: >
+      events with > 30% null trials in their window are FLAGGED and EXCLUDED from the formal
+      analysis, and reported as a SEPARATE STRATUM — an event-admissibility threshold on
+      window completeness, equivalently a minimum coverage of 0.70 under the §4.5 cell
+      definition.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `acquisition/` chunk 1. Nothing in src/ computes a per-event null
+      fraction or applies a 0.30 bar. Demonstrated by execution: two events of identical
+      geometry, one at 80% null, both reach per_event_chi2 and both contribute to the
+      composite Z (n_events_excluded = 0, excluded_events = []).
+
+      THE RECORD ASSERTED THE OPPOSITE, in two places, and both are now corrected.
+      gcpsig.paths.window.Window.coverage said "No admissibility threshold is applied anywhere
+      in the codebase ... choosing a minimum coverage would be a §5.3 pre-registration matter"
+      — but §5.3 is *Window sizes for Test A* and never discusses coverage, while §4.2 already
+      pre-registers a bar. And s1-baseline-matching's note said "no minimum coverage is
+      pre-registered anywhere and inventing one would be new latitude". That sentence is why
+      the gap survived the 2026-08-25 §4.5 reconciliation: the entry that should have found it
+      recorded a reason not to look.
+
+      SCOPE, because it is easy to build in the wrong place: this rule governs the FORMAL
+      (Phase 3-5) analysis. It must NOT be applied to the §11 Phase-1 reproduction, which is a
+      mechanical reproduction of GCP's published procedure (§1.3) and must not drop events GCP
+      kept. validate.py is where the absence is visible, not where the fix belongs.
+
+      Two reported quantities are owed when built: the flag, and the excluded stratum's own
+      result. Relevant to the OPEN §9 decision in s1-phase5-coverage-matching: a coverage
+      threshold in this protocol is not unprecedented latitude — §4.2 has one.
