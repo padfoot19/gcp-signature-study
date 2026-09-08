@@ -767,3 +767,32 @@ diagnosed first and the cut is moved separately, if at all.
 **Shipped in the meantime, disclosure only:** `Phase5Result` now carries `event_coverage` and
 `baseline_coverage`, so a Phase-5 verdict cannot be read without the quantity that contaminates
 it being visible beside it. Registered as `s1-phase5-coverage-matching`, status `absent`.
+
+### Resolution, same day: the D² half is closed, the spectral half is not
+
+The two halves turned out to need different remedies, and only one of them needs a number.
+Measured before choosing:
+
+| statistic | separation at 0.10 imbalance | with the seconds dropped |
+|---|---|---|
+| M_b off-diagonal mean | 0.11 | 0.11 — never contaminated |
+| D⁽²⁾ off-diagonal mean | **191.09** | **0.07** — removed |
+| participation ratio | 11.76 | 11.79 — **unmoved** |
+
+D⁽²⁾'s contamination is an **imputation artefact**, so deleting the imputed seconds removes it
+at the root and needs no threshold. PR's is a **T_eff bias** — `PR = N/(1 + (N−1)/(c·T))` — so
+dropping the same seconds cannot help it, because the seconds are what `T_eff` counts. Acting on
+the first without the second is therefore not half a fix; it is the whole fix for one statistic
+and nothing at all for the other, which is why they are separated.
+
+**Closed:** §6.7 D² is computed over fully-measured seconds (`docs/amendments.md` 2026-09-08,
+second entry). Byte-identical at full coverage — `max |old − new| = 0.000e+00` over four
+generators × N ∈ {6, 30} × 8 seeds — which is what makes every prior D² measurement `unaffected`
+rather than merely argued to be.
+
+**Still open:** the spectral summaries' coverage tolerance, deferred to §9. The synthetic
+measurement puts its onset between **0.002** (at the d-noise floor of 0.08–0.30, 400 replicates)
+and **0.010** (clearly above it: PR separation 0.75 at N = 30, 0.84 at N = 65) — recorded as the
+starting point for that calibration, **not** adopted as a cut. What §9 additionally needs, and
+synthetic data cannot supply, is whether real matched baselines can meet whatever tolerance is
+chosen; that is archive-gated.

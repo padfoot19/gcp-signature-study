@@ -29,8 +29,13 @@ from gcpsig.controls.synthetic import (
 )
 from gcpsig.mmd import linear_mmd_squared, rbf_mmd_squared
 from gcpsig.mmd.permutation import ProtocolViolationError
-from gcpsig.network.phase5 import Phase5Result, SummaryTest, run_phase5
-from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.network.phase5 import Phase5Result, SummaryTest, _second_moment_offdiag, run_phase5
+from gcpsig.network.statistics import (
+    correlation_matrix,
+    cosine_normalise,
+    matrix_summary_triple,
+    offdiagonal_mean,
+)
 from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
 
@@ -466,6 +471,58 @@ class TestCoverageDisclosure:
                 )
             )
         return out
+
+    def test_d2_is_coverage_invariant_after_the_2026_09_08_amendment(self) -> None:
+        """D⁽²⁾ over fully-measured seconds only — the amendment's whole point.
+
+        Before it, ``u_i(t) = −⟨z_i²⟩`` at every imputed second, landing on every egg
+        at once: a rank-1 common factor, which is what generator (iv) injects. On pure
+        null data a coverage imbalance drove D⁽²⁾ to its p-floor, manufacturing §6.7's
+        *purely-nonlinear-coupling* reading from an archive gap.
+        """
+        # Exact form of the claim: masking seconds must equal DELETING them.
+        # Deterministic, so it cannot pass on a lucky draw — the first version of this
+        # test asserted a mean-difference bound that sampling noise alone exceeded at
+        # n_eggs = 6, and the residual pointed the wrong way for contamination.
+        rng = np.random.default_rng(11)
+        full = BinomialNullGenerator().generate(400, 6, seed=5).astype(np.float64)
+        gap = rng.choice(400, size=60, replace=False)
+        masked = full.copy()
+        masked[gap, :] = np.nan
+        kept = np.setdiff1d(np.arange(400), gap)
+
+        def _win(trial_sums: np.ndarray) -> Window:
+            return Window(
+                t_start=_DT,
+                duration_seconds=trial_sums.shape[0],
+                egg_ids=tuple(range(1, 7)),
+                trial_sums=trial_sums,
+                valid_mask=~np.isnan(trial_sums),
+            )
+
+        assert _second_moment_offdiag(_win(masked)) == _second_moment_offdiag(_win(full[kept]))
+
+    def test_d2_no_longer_reads_a_coverage_gap_as_coupling(self) -> None:
+        """The end-to-end consequence, at a geometry where the noise floor is small."""
+        events = self._gapped(10, seed0=10, n_eggs=20, coverage=1.0)
+        baselines = self._gapped(10, seed0=900, n_eggs=20, coverage=0.85)
+        result = run_phase5(events, baselines, B=200, seed=4, exploratory_reason=_SUB_FLOOR)
+        assert result.second_moment.result.p_value > 0.05
+
+    def test_d2_is_byte_identical_at_full_coverage(self) -> None:
+        """The restriction selects every second when nothing is missing.
+
+        This is what makes every D⁽²⁾ measurement recorded before 2026-09-08
+        ``unaffected`` rather than merely argued to be — see the amendment's
+        measurement-cascade field.
+        """
+        windows = _windows(BinomialNullGenerator(), 1, seed0=77, n_seconds=400, n_eggs=6)
+        window = windows[0]
+        z = z_score(window.trial_sums)
+        squared = z * z
+        u = squared - squared.mean(axis=0, keepdims=True)
+        unrestricted = offdiagonal_mean(cosine_normalise(u.T @ u))
+        assert _second_moment_offdiag(window) == unrestricted
 
     def test_per_arm_coverage_is_reported(self) -> None:
         events = self._gapped(3, seed0=10, n_eggs=6, coverage=1.0)

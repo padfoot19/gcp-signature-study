@@ -3865,6 +3865,96 @@ re-reported.
 
 ---
 
+---
+
+## 2026-09-08 (second entry) — §6.7 D² is computed over fully-measured seconds: an archive gap was manufacturing the Outcome-8 nonlinear signature
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by the E3 lens of the `network/` code-review round, on synthetic null data,
+and reproduced end-to-end through `build_window`.
+
+**Sections affected:** `pre_registration.md` §6.7 (the *Exploratory — nature of the coupling
+(D²)* paragraph). **No cascade to either binding proposal, and the reason is narrower than
+"the proposal does not mention this".** `proposal_v2.tex` **does** carry D² — line 293's
+2026-07-14 erratum names "the squared-increment matrix $D^{(2)}$ (the nonlinear locus)" and
+states its purpose, "a null level 1 alongside a present level 2 signals *purely nonlinear*
+coupling". Both sentences are true before and after this entry: what changes is **which
+seconds enter the statistic**, which the proposal does not state at any point. Verified by
+grep — `proposal_v2.tex` contains no occurrence of `valid_mask`, `coverage`, `imputed`, or any
+per-second inclusion rule for D², and `proposal_study2.tex` has no Phase-5 D² at all.
+
+**Measurements affected:** `docs/phase5_diagnostics.md` 2026-06-14 — **unaffected**, the
+founding A0 (iv)-vs-(iii) discrimination (+2.1/+7.7/+14.8/+22.7σ across σ_logsd, blind to (iii)
+at +0.0σ/+0.1σ) and the raw-K⁽²⁾ conflation result, run on §6.8 generator output at full
+coverage. `docs/phase5_diagnostics.md` 2026-06-15 — **unaffected**, the §6.8.1/§6.8.2 control
+battery through Phase 5, C⁽¹⁾ headline and D⁽²⁾ arm, full coverage.
+`docs/phase5_diagnostics.md` 2026-06-25 — **unaffected**, the M_b primary correction, which
+records D⁽²⁾ as unchanged by that entry, full coverage. `docs/phase5_diagnostics.md`
+2026-08-19 — **unaffected**, the route-(c) comparison in which D⁽²⁾ scores 30.3× M_b on
+generator (iv), full coverage. `docs/phase5_diagnostics.md` 2026-09-08 (second entry) —
+**basis**, the measurement this amendment rests on.
+
+`unaffected` here is **verified, not asserted**, and the verification is the same fact that makes
+the change safe: at full coverage the restriction selects every second, so the statistic is
+**byte-identical**. Measured `max |old − new| = 0.000e+00` across all four §6.8 generators
+(null, (ii) ρ=0.3, (iii) variance_scale=3, (iv) σ_logsd=0.4) × N ∈ {6, 30} × 8 seeds each. Every
+recorded D² measurement was made at full coverage, which is a property of the harness rather
+than an assumption: no §6.8 generator emits NaN (checked, all five), and
+`controls/runners/power_sweep.py:1720` states it — "`valid_mask = True` everywhere since
+synthetic data has no NaN". No number on any page moves.
+
+**What was wrong.** §5.1's NaN→0 imputation is locked and correct *for the path increment* —
+"null trials carry zero contribution" (`phase2_diagnostics.md`). Phase 5 applied it inside D²,
+where it is not neutral. With `u_i(t) = z_i(t)² − ⟨z_i²⟩`, an imputed second contributes
+`−⟨z_i²⟩` — and an archive gap is a **whole missing second**, so the identical value lands on
+**every egg simultaneously**. That is a deterministic rank-1 positive common factor across
+eggs, which is exactly what generator (iv) constructs. Closed form for the induced off-diagonal
+mean, N- and T-independent: `c(1−c) / [c(2+(1−c)²) + (1−c)c²]`.
+
+Measured through `run_phase5`, **both arms pure null**, 20 v 20 windows, T = 900 s, B = 1000,
+separations in sd units for a 20-window contrast (noise floor 0.08–0.30):
+
+| coverage imbalance | D² separation, N = 30 | N = 65 |
+|---|---|---|
+| 0.001 | 0.99 | 2.34 |
+| 0.010 | 9.88 | 21.58 |
+| 0.100 | 89.23 | 191.09 |
+
+At a **1 %** imbalance — one tenth of §4.5 criterion 5's ±0.10 allowance — D²'s p-value is at
+its floor `1/(B+1)` with no effect present, and the shift it produces is the same order as
+generator (iv) at σ_logsd = 0.10, the generator that **calibrates this arm**. §6.7 makes D² "the
+principled locus for the nonlinear reading of Outcome 8 … a null M_b primary alongside a present
+D² indicates purely-nonlinear coupling"; M_b's off-diagonal mean is coverage-unbiased, so an
+archive gap produced **precisely that conjunction** on its own.
+
+**Why §4.5's tolerance did not already cover it.** §4.5's ±0.10 is justified on the §5.1 network
+average dividing by the *pre-imputation* √N(t), "so each second keeps variance ≈ 1" — a property
+of the network-**average** path. Phase 5 uses the raw per-egg z-series and never forms that
+average. The 2026-09-02 §6.9.3 Decision 4 amendment made this exact observation and cascaded it
+into **band power only**; §6.7 is the other family built off the raw per-egg series.
+
+**The change.** D² is computed over the seconds at which every active egg carries a real
+measurement. Restricting to those seconds takes the N = 65 / 0.10-imbalance separation from
+**191.09 to 0.07** — the contamination is removed, not bounded.
+
+**What this deliberately does NOT change, and why.** M_b keeps every second. That is a
+measurement, not an oversight: M_b's off-diagonal mean was never contaminated (separation 0.11
+at a 0.10 imbalance), and its **spectral** summaries are biased by the *effective sample* c·T
+rather than by the imputation, so dropping the same seconds moves them by nothing — participation
+ratio separation 11.76 → 11.79. `PR = N / (1 + (N−1)/(c·T))` on null data, exact to four
+significant figures. That half is a **live, unclosed protocol gap**: a coverage tolerance for the
+spectral summaries is owed at §9, the synthetic measurement puts its onset between 0.002 (at the
+noise floor) and 0.010 (clearly real), and no cut is moved here. Recorded as
+`s1-phase5-coverage-matching`, status `absent`, with `Phase5Result.event_coverage` /
+`baseline_coverage` shipped as disclosure in the meantime.
+
+**Reason.** D² is exploratory and gates no outcome (§12.1), so the stakes are interpretive rather
+than confirmatory — but it is the *only* locus §6.7 gives for Outcome 8's nonlinear branch, and
+it was reporting that branch from missing data. The fix removes a construction artefact rather
+than moving a threshold, needs no number, and is byte-identical wherever the data are complete.
+Pre-lock, DRAFT.
+
+
 ## 2026-09-08 — the Bonferroni divisor was made unconditional against its own definition, and the 2026-09-01 cascade stopped three sections short
 
 **Status of analysis at time of amendment:** none run on the real archive — DRAFT, not

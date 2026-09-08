@@ -192,14 +192,35 @@ class Phase5Result:
 
 
 def _second_moment_offdiag(window: Window) -> float:
-    """Off-diagonal mean of D⁽²⁾ for one window.
+    """Off-diagonal mean of D⁽²⁾ for one window, over **fully-measured seconds only**.
 
     ``D⁽²⁾`` is the cosine-normalised cross-egg correlation of the de-meaned
-    squared per-second z-increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``. The
-    z-increments come from ``z_score`` of the window's trial sums (the same
-    NaN→0 imputation the per-egg paths use), in ascending egg order.
+    squared per-second z-increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``, computed on
+    the seconds at which every active egg carries a real measurement
+    (``docs/amendments.md`` 2026-09-08, second entry).
+
+    **Why the restriction.** ``z_score`` imputes null trials to ``0`` — §5.1's
+    locked invariant, justified for the *path increment*. Inside D⁽²⁾ that
+    imputation is not neutral: ``u_i(t) = −⟨z_i²⟩`` at every imputed second, and an
+    archive gap is a whole missing second, so the same value lands on **every egg
+    at once**. That is a deterministic rank-1 positive common factor across eggs,
+    which is precisely what generator (iv) — the shared-volatility construction
+    D⁽²⁾ is *calibrated on* — injects deliberately. Measured on pure null data at
+    ``N = 65``, a 10 % coverage imbalance produced a separation of **191 sd** on
+    this statistic; restricting to fully-measured seconds takes it to **0.07**
+    (``docs/phase5_diagnostics.md`` 2026-09-08). At full coverage the restriction
+    is a no-op and the value is byte-identical.
+
+    The restriction is **not** applied to M_b: measurement says it would not help.
+    M_b's off-diagonal mean is already coverage-unbiased, and its spectral
+    summaries are biased by the *effective sample* ``c·T`` rather than by the
+    imputation, so dropping the same seconds moves them by nothing
+    (``PR`` separation 11.76 → 11.79). That half is a live protocol gap, recorded
+    in ``s1-phase5-coverage-matching`` and deferred to §9.
     """
     z = z_score(window.trial_sums)  # (T, N) in window.egg_ids order
+    measured = window.valid_mask.all(axis=1)
+    z = z[measured]
     squared = z * z
     u = squared - squared.mean(axis=0, keepdims=True)
     second_moment = u.T @ u  # ∝ Cov(z_i², z_j²); (N, N)
