@@ -972,3 +972,45 @@ the moment it is fixed).
   module-level blocks cite only our own protocol documents. All **8** PDFs in `docs/papers/`
   return zero hits for every construct here. `References` added to the four load-bearing
   functions, each naming what is *not* held on disk.
+
+---
+
+## 2026-09-08 (fifth entry) — mutation campaign on `network/` (196 mutants)
+
+**Harness:** `scripts/mutation/{generate,run_slice}.py` at `67570f4`, 4 shards with **separate
+workdirs** (a shared workdir corrupts results and *inflates* the kill rate —
+`testing_instructions.md` §6).
+
+```
+total 196   killed 112   survived 82   error 2      kill rate 112/194 = 57.7%
+by operator: const 102, cmp 37, domain 25, arith 24, bool 6, stmt 2
+```
+
+**Two survivors were gaps in tests written earlier the same day, and both are now closed.**
+
+1. **`statistics.py:423`, `domain:drop-abs`.** Round 6 fixed the non-symmetric branch of
+   `leading_eigenvector_participation` from `np.real` to `np.abs` — and added no test.
+   Reverting the fix left all 81 tests green. The conformance lens had explicitly recommended
+   "one line … **plus a rotation-matrix test**"; only the one line was taken. Now pinned by
+   `TestLeadingEigenvectorNonSymmetricBranch`, mirroring the complex-eigenvalue case
+   `spectral_radius` already had.
+2. **`phase5.py:597–598`, `domain:stat-mean->median`.** Round 3's `event_coverage` /
+   `baseline_coverage` disclosure was tested with every window in an arm at one coverage, so
+   mean and median coincided. The arm is now deliberately skewed (three windows at 1.0, one at
+   0.6: mean 0.90, median 1.0).
+
+**One reported survivor was a false negative, and it is the documented caveat working.**
+`statistics.py:206 domain:axis=1->0` — flipping the degeneracy guard's axis — is reported
+`survived` but is **killed** on a direct run (2 failures). `run_slice.select_tests` falls back to
+the *mirror* test file when no coverage map is supplied, and the killing tests live in
+`test_phase5.py`, not the mirror `test_statistics.py`. The harness's own docstring states this:
+"`survived` under mirror selection is an *upper bound* on weakness". So the survivor list is a
+worklist, not a verdict, and each entry needs a direct re-run before adjudication — which is how
+the two real ones above were separated from it.
+
+**Not adjudicated individually:** the remaining 79 survivors are dominated by
+`const:int-plus1/minus1` on validation bounds already covered by typed guards with their own
+tests, and by `bool-flip` on dataclass field declarations. Consistent with the project's four
+prior campaigns, which produced **29 findings and zero that changed a number** — the harness
+perturbs code that exists and cannot see a missing guard, which is why it runs *after* the
+reading lenses rather than instead of them.

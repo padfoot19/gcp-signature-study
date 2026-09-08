@@ -262,3 +262,35 @@ class TestParticipationRatioNumericBoundaries:
     def test_ordinary_matrices_are_unaffected(self) -> None:
         assert participation_ratio(np.eye(2)) == pytest.approx(2.0)
         assert participation_ratio(np.eye(7)) == pytest.approx(7.0)
+
+
+class TestLeadingEigenvectorNonSymmetricBranch:
+    """The ``np.linalg.eig`` branch, which was written deliberately and never tested.
+
+    Until 2026-09-08 it took ``np.real`` of a complex eigenvector where the Anderson IPR
+    is defined on the modulus (Bell & Dean 1970; Edwards & Thouless 1972). On a rotation
+    that returns ``1.0`` — total localisation — where the truth is ``2.0``, full
+    delocalisation across the rotating pair: the maximally misleading answer for a §7.8 B1
+    global-vs-clustered discriminant.
+
+    The fix was made without this test, and the mutation campaign caught the omission —
+    reverting ``np.abs`` to ``np.real`` left all 81 tests green. `spectral_radius` already
+    had its complex-eigenvalue case; this is the sibling's.
+    """
+
+    def test_a_rotation_reads_as_delocalised_not_localised(self) -> None:
+        rotation = np.array([[0.0, -1.0], [1.0, 0.0]])
+        assert leading_eigenvector_participation(rotation) == pytest.approx(2.0)
+
+    def test_a_block_rotation_reads_the_dominant_pair(self) -> None:
+        r = np.array([[0.0, -1.0], [1.0, 0.0]])
+        block = np.zeros((4, 4))
+        block[:2, :2] = 2.0 * r
+        block[2:, 2:] = 0.5 * r
+        assert leading_eigenvector_participation(block) == pytest.approx(2.0)
+
+    def test_the_symmetric_branch_is_unchanged(self) -> None:
+        rng = np.random.default_rng(0)
+        m = np.corrcoef(rng.normal(size=(6, 400)))
+        value = leading_eigenvector_participation(m)
+        assert 1.0 <= value <= 6.0

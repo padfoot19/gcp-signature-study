@@ -589,11 +589,20 @@ class TestCoverageDisclosure:
         assert _second_moment_offdiag(window) == unrestricted
 
     def test_per_arm_coverage_is_reported(self) -> None:
-        events = self._gapped(3, seed0=10, n_eggs=6, coverage=1.0)
-        baselines = self._gapped(3, seed0=900, n_eggs=6, coverage=0.9)
+        """Reported as the arm MEAN, and the arm is deliberately not uniform.
+
+        The first version of this test built every window in an arm at one coverage, so
+        mean and median coincided and ``np.mean -> np.median`` survived the mutation
+        campaign. A skewed arm separates them: three windows at 1.0 and one at 0.6 have
+        mean 0.90 and median 1.0.
+        """
+        events = self._gapped(3, seed0=10, n_eggs=6, coverage=1.0) + self._gapped(
+            1, seed0=50, n_eggs=6, coverage=0.6
+        )
+        baselines = self._gapped(4, seed0=900, n_eggs=6, coverage=0.9)
         result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
-        assert result.event_coverage == pytest.approx(1.0)
-        assert result.baseline_coverage == pytest.approx(0.9, abs=0.01)
+        assert result.event_coverage == pytest.approx(0.90, abs=0.01)
+        assert result.baseline_coverage == pytest.approx(0.90, abs=0.01)
         # The existing guard cannot see this: N is uniform across both arms.
         assert result.active_egg_counts == (6,)
 
