@@ -59,15 +59,20 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.mmd.kernels import linear_gram
-from gcpsig.paths.signature import signature_levels, truncated_signature
+from gcpsig.paths.signature import HEADLINE_DEPTH, signature_levels, truncated_signature
 
 #: Phase-5 truncation depth — the headline ``L* = 5`` of
 #: ``docs/pre_registration.md`` §6.1. It was §6.7's ``S^{≤5}`` until the
 #: 2026-06-24 amendment; §6.7 has carried no truncation depth since, because M_b
 #: is a correlation matrix and "carries no signature levels". The constant's only
 #: live consumer is :func:`gcpsig.network.phase5.run_phase5`, which documents the
-#: value it echoes as **ignored**.
-PHASE5_DEPTH: Final[int] = 5
+#: value it echoes as **ignored**. Bound to
+#: :data:`gcpsig.paths.signature.HEADLINE_DEPTH` rather than re-typing ``5``: that constant
+#: exists to end exactly this class ("an unnamed pre-registered value cannot be tracked by
+#: anything downstream, which is how Study 2's φ-grid once drifted onto Study 1's superseded
+#: values and failed confidently rather than loudly"), and until 2026-09-08 it had **no**
+#: consumer in ``src/`` while this literal sat beside a comment citing its justification.
+PHASE5_DEPTH: Final[int] = HEADLINE_DEPTH
 
 
 @dataclass(frozen=True, eq=False)

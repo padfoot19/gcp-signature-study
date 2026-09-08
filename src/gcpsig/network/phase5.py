@@ -295,6 +295,16 @@ def _standardise_pooled(
     is invariant under the pooled-permutation procedure, so standardisation
     does not affect permutation validity (the same argument as the
     median-heuristic invariance in ``gcpsig.mmd.kernels``).
+
+    **Zero-variance coordinates pass through unscaled** (``std → 1.0``). Until
+    2026-09-08 that sentence existed only in the *copy* of this function in
+    ``alternatives/timing_archive.py`` — the definition carried the permutation-validity
+    argument and the copy carried the degenerate-input policy, so neither statement of
+    "the pooled coordinate standardisation" was complete. Two consumers reach this
+    behaviour by different routes: ``controls/runners/event_set_calibration.py``
+    **imports** this function, while ``alternatives/timing_archive.py`` **copies** it, so
+    a change here reaches one and not the other. The bodies are byte-identical as of
+    2026-09-08 and nothing enforces that.
     """
     pooled = np.vstack([event, baseline])
     mean = pooled.mean(axis=0)

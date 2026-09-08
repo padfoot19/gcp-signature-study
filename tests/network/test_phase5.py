@@ -29,8 +29,15 @@ from gcpsig.controls.synthetic import (
 )
 from gcpsig.mmd import linear_mmd_squared, rbf_mmd_squared
 from gcpsig.mmd.permutation import ProtocolViolationError
-from gcpsig.network.phase5 import Phase5Result, SummaryTest, _second_moment_offdiag, run_phase5
+from gcpsig.network.phase5 import (
+    SUMMARY_NAMES,
+    Phase5Result,
+    SummaryTest,
+    _second_moment_offdiag,
+    run_phase5,
+)
 from gcpsig.network.statistics import (
+    MatrixSummaryTriple,
     correlation_matrix,
     cosine_normalise,
     matrix_summary_triple,
@@ -589,3 +596,71 @@ class TestCoverageDisclosure:
         assert result.baseline_coverage == pytest.approx(0.9, abs=0.01)
         # The existing guard cannot see this: N is uniform across both arms.
         assert result.active_egg_counts == (6,)
+
+
+class TestSummaryNameOrdering:
+    """``SUMMARY_NAMES`` re-types ``MatrixSummaryTriple``'s field order across a module
+    boundary, and the coupling between them is **positional**.
+
+    ``_summarise_window`` does ``np.asarray(matrix_summary_triple(m_b))``; ``run_phase5``
+    then slices ``event_triples[:, col:col+1]`` under ``enumerate(SUMMARY_NAMES)`` and
+    assigns ``summary_tests[0]/[1]/[2]`` to the named ``Phase5Result`` fields. So the
+    NamedTuple's declaration order *is* the column order, and nothing said so.
+
+    Measured 2026-09-08: swapping ``spectral_radius`` and ``participation_ratio`` in the
+    declaration leaves **all 77 tests in this surface green** — ``matrix_summary_triple``
+    builds the tuple by keyword, so it stays internally correct and
+    ``test_triple_matches_individual`` still passes — while every §6.7 p-value is filed
+    under the wrong summary name. It was caught 12.5 minutes away in another package by two
+    ``test_outcome8_control.py`` cases, presenting as *"the Outcome-8 control failed"* —
+    which under ``CLAUDE.md`` reads as a §7.5 calibration failure needing an amendment
+    rather than as a two-line naming bug. ``power_sweep`` routes the §7.4 Outcome 1/6/8
+    discrimination on ``eff["spectral_radius"]``.
+    """
+
+    def test_summary_names_match_the_triple_field_order(self) -> None:
+        assert SUMMARY_NAMES == MatrixSummaryTriple._fields
+
+    def test_the_reported_p_value_keys_match_the_names(self) -> None:
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
+        result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+        assert set(result.primary_p_values) == {*SUMMARY_NAMES, "joint"}
+
+
+class TestStudy2D2Agreement:
+    """Phase 5 and Study 2 §15 hold two implementations of one pre-registered object.
+
+    ``squared_increment_correlation_matrix`` is ``correlation_matrix(np.square(...))`` with
+    no cell exclusion; ``_second_moment_offdiag`` excludes unmeasured cells (amendment
+    2026-09-08, second entry). They must agree wherever Study 2 operates — which is
+    everywhere, because ``proposal_study2.tex`` pre-commits Study 2 to **complete-case
+    bins**. That pre-commitment is a sentence in a ``.tex`` and no code enforces it, so this
+    is the pin: if the binning rule is relaxed, or either construction moves, this fails
+    instead of the two silently diverging.
+
+    Below full coverage they differ *by design* — measured 0.0718 against 0.000098 at
+    c = 0.85 on null data, the artefact the amendment removed from Phase 5 and which Study 2
+    is protected from by its binning rule rather than by its code.
+    """
+
+    def test_the_two_constructions_agree_at_full_coverage(self) -> None:
+        from gcpsig.study2.gdelt.sweep.structure.matrix import (
+            squared_increment_correlation_matrix,
+        )
+
+        for seed in (1, 2, 3, 4, 5):
+            trial_sums = BinomialNullGenerator().generate(400, 8, seed=seed)
+            window = Window(
+                t_start=_DT,
+                duration_seconds=400,
+                egg_ids=tuple(range(1, 9)),
+                trial_sums=trial_sums,
+                valid_mask=np.ones((400, 8), dtype=bool),
+            )
+            study2 = offdiagonal_mean(
+                squared_increment_correlation_matrix(z_score(window.trial_sums).T)
+            )
+            # Tolerance, not `==`: measured bit-identical in only 14/20 seeds, max |diff|
+            # 6.3e-17. Asserting equality would be flaky by construction.
+            assert _second_moment_offdiag(window) == pytest.approx(study2, abs=1e-15)

@@ -826,3 +826,67 @@ and **0.010** (clearly above it: PR separation 0.75 at N = 30, 0.84 at N = 65) �
 starting point for that calibration, **not** adopted as a cut. What §9 additionally needs, and
 synthetic data cannot supply, is whether real matched baselines can meet whatever tolerance is
 chosen; that is archive-gated.
+
+---
+
+## 2026-09-08 (third entry) — two latent couplings recorded, not built (`network/` round 5, reuse lens)
+
+**Status:** none run on the archive — DRAFT. Both are **latent**: no production path reaches
+either today, and both are recorded rather than fixed because the fix is speculative until the
+§7 orchestration layer lands. Recorded here so that layer's author finds the measurement instead
+of the defect.
+
+### `_child_seeds` collides at the documented default, and the project's own remedy is next door
+
+`gcpsig.network.phase5._child_seeds` and `gcpsig.alternatives.timing_archive._child_seeds` are
+byte-identical bodies that both default to `RNG_SEED`. At that default **all five streams
+collide**:
+
+```
+phase5._child_seeds(None, 5)         == timing_archive._child_seeds(None, 5)   -> True
+intersection size                                                              -> 5
+```
+
+`mmd/permutation.py` keys its *default* RNG on `SeedSequence([RNG_SEED, n, m])`, but the
+**explicit-seed** branch both callers take is a bare `default_rng(seed)` with no size keying — so
+the same seed, the same `(n, m)` and the same `B` give bit-identical relabelings. The slots are
+consumed in different orders (Phase 5: 0–2 per-summary, 3 joint, 4 D²; §6.9.4: 0 joint-linear,
+1 joint-RBF, 2–4 per-metric), so *different reported tests* would share a stream.
+
+Measured coupling with the data held fixed, so all variation is Monte-Carlo — 300 permutation
+seeds, B = 2,000, n = 16 / m = 20:
+
+| feature correlation across the 36 windows | Corr(p_A, p_B), **shared** slot | **independent** seeds |
+|---|---|---|
+| +0.92 | **+0.2384** | +0.0509 |
+| +0.001 | −0.0722 | −0.0320 |
+
+The coupling is ≈ 0 when the two channels are unrelated and material precisely when they are —
+which is the Outcome-10 regime §6.9.4 exists to detect. §12.1 reports both p-values as separate
+ledger entries and §7.7 rule 1 conjoins them.
+
+**Why not built.** No production caller reaches it: every current `run_phase5` caller passes an
+explicitly derived seed, and the orchestration layer that would run §6.7 and §6.9.4 on one
+window set is deferred while the archive is under repair. Building a `salt` parameter now would
+be an API nobody calls. **The remedy is already in this codebase and should be reused rather
+than reinvented** — `controls/runners/uniformity.py` seeds "off a `control_id + '.phase5'` salt
+so the Phase-5 stream is independent of the Test A stream and of the other §6.8.x control".
+Verified that a `salt=""` default reproduces today's Phase-5 seeds exactly, so adopting it moves
+no recorded Phase-5 number; §6.9.4's numbers *would* move, which is a measurement-cascade
+question for `alternatives/`.
+
+### `_standardise_pooled` has one importer and one copier, and the justification split between them
+
+`controls/runners/event_set_calibration.py` **imports** `_standardise_pooled` and `_child_seeds`
+from `phase5`; `alternatives/timing_archive.py` **copies** both under a "Mirrors
+:func:`gcpsig.network.phase5._standardise_pooled`" claim that nothing enforces. Bodies are
+byte-identical as of 2026-09-08. The instructive part is that the *documentation* had diverged
+in the direction that matters: the definition carried the permutation-validity argument and the
+copy carried the degenerate-input policy ("zero-variance coordinates pass through unscaled"), so
+neither statement of "the pooled coordinate standardisation" was complete. The policy sentence
+has been moved into the definition; the duplication itself is `alternatives/`' to remove, and
+its removal repoints one import in `tests/alternatives/test_timing_archive.py`.
+
+A change to `phase5`'s standardisation reaches the importer and not the copier, and no test in
+`tests/network/` calls `_standardise_pooled` at all — the surface's own tests re-derive the
+transform inline, deliberately, per `testing_instructions.md` §2.3.
