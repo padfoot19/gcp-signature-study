@@ -217,8 +217,27 @@ not only those implementing a published method.) The next three surfaces in the 
   ratio from the localisation / random-matrix literature, with no `References`. Exactly the
   stated target.
 - `acquisition/validate.py::_recipe_1_chi2` — implements the GCP's **own published** analysis
-  recipes and cites none of them. Conformance-critical: the Phase-1 gate is reproducing GCP's
-  published Z = 7.31, so a misread recipe fails that gate for a reason no internal test can name.
+  recipes. Conformance-critical: the Phase-1 gate is reproducing GCP's published Z = 7.31, so a
+  misread recipe fails that gate for a reason no internal test can name.
+
+  > **Corrected 2026-09-08, before the `acquisition/` round spent a lens on it.** This line read
+  > "…and cites none of them" from the `audit/` round close until the `acquisition/` preconditions
+  > were computed. It is **false**: `validate.py`'s module docstring cites
+  > `https://global-mind.org/recipe.html` for recipes #1, #1.5, #2 and #3, plus
+  > `phase1_acquisition_spec.md` §9 and `phase1_diagnostics.md`. Measured across the whole
+  > surface — **every** module in `acquisition/` cites `global-mind.org` at module level, and
+  > **zero** of its 70 functions carry a function-level `References` block. The heuristic behind
+  > the "8 uncited method-shaped functions" figure counted function-level blocks only, so it
+  > read a *placement* convention as an *absence* of citation. `network/` was the genuine case:
+  > there the module blocks cited only our own protocol documents and no external literature at
+  > all.
+  >
+  > **The precondition still fires, on the other clause and more cleanly.**
+  > `global-mind.org/recipe.html` is **absent from `docs/test_provenance_audit.md` §12.1**, whose
+  > table covers only the signature/MMD methods (Gretton, Morrill, Künsch) and internal
+  > pre-registration items. So the surface cites a source no conformance audit has ever checked
+  > it against — which is what the first clause of the precondition is for, and a stronger
+  > trigger than a missing citation would have been.
 - `controls/calibration_utils.py::autocorrelation_block_length` — weaker, and a good example of
   the boundary. It cites §9.3, a *protocol* rule, so code-against-protocol is `review-claims`'
   job; it becomes conformance's only if §9.3's rule was itself drawn from the block-bootstrap
