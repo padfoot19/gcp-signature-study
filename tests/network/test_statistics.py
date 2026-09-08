@@ -235,11 +235,16 @@ class TestConstructorDegeneracy:
             correlation_matrix(increments)
 
     def test_a_well_formed_input_is_unchanged(self) -> None:
+        """Byte-identity with ``np.corrcoef`` — which is what "unchanged" means.
+
+        Shape, finiteness and a unit diagonal are all delivered unconditionally by
+        ``np.corrcoef`` on non-degenerate input, so the old assertions were satisfied by
+        ``np.eye(4)`` — every off-diagonal wrong. The guards added 2026-09-08 are the only
+        new code, and the claim is that they change nothing else.
+        """
         rng = np.random.default_rng(0)
-        m = correlation_matrix(rng.normal(size=(4, 200)))
-        assert m.shape == (4, 4)
-        assert np.all(np.isfinite(m))
-        assert np.allclose(np.diag(m), 1.0)
+        increments = rng.normal(size=(4, 200))
+        np.testing.assert_array_equal(correlation_matrix(increments), np.corrcoef(increments))
 
 
 class TestParticipationRatioNumericBoundaries:
@@ -290,7 +295,17 @@ class TestLeadingEigenvectorNonSymmetricBranch:
         assert leading_eigenvector_participation(block) == pytest.approx(2.0)
 
     def test_the_symmetric_branch_is_unchanged(self) -> None:
+        """Against an oracle, not against its own codomain.
+
+        ``1/IPR = (Σvᵢ²)²/Σvᵢ⁴`` lies in ``[1, N]`` for *every* real vector — power-mean
+        below, Cauchy-Schwarz above — so ``1.0 <= value <= 6.0`` was satisfied by any
+        eigenvector at all. Selecting the SMALLEST eigenvalue instead of the largest gives
+        3.0059 against the correct 3.6660, and both are inside the band; so is the ``1.0``
+        that the sibling defect this class exists to punish returned.
+        """
         rng = np.random.default_rng(0)
         m = np.corrcoef(rng.normal(size=(6, 400)))
-        value = leading_eigenvector_participation(m)
-        assert 1.0 <= value <= 6.0
+        eigenvalues, eigenvectors = np.linalg.eigh(m)
+        leading = eigenvectors[:, int(np.argmax(np.abs(eigenvalues)))]
+        expected = float((leading @ leading) ** 2 / np.sum(leading**4))
+        assert leading_eigenvector_participation(m) == pytest.approx(expected, rel=1e-12)

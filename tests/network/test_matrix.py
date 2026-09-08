@@ -97,12 +97,24 @@ class TestVaryingN:
         assert all(level.shape == (n_eggs, n_eggs) for level in km.per_level)
 
     def test_different_path_lengths_same_signature_length(self) -> None:
-        # Eggs in one window share n_channels, so signatures stack even though
-        # this fixture uses a single length; the cross-window comparability
-        # (length depends on (d, depth), not n_samples) is what this guards.
-        paths = _random_paths([1, 2], n_samples=20, seed=8)
-        km = build_kernel_matrices(paths)
-        assert km.full.shape == (2, 2)
+        """Signature length is a function of ``(d, depth)``, not of ``n_samples``.
+
+        The fixture used a SINGLE length and asserted ``km.full.shape == (2, 2)`` — true of
+        every input ``build_kernel_matrices`` accepts, so it held even when the result was
+        replaced by an all-NaN Gram with the wrong ``egg_ids`` and ``depth``. The property
+        the name states is what makes eggs with unequal sample counts stackable at all.
+        """
+        short = _random_paths([1], n_samples=7, seed=8)[1]
+        long = _random_paths([2], n_samples=40, seed=9)[2]
+        assert short.shape[0] != long.shape[0]
+        assert (
+            truncated_signature(short, PHASE5_DEPTH).shape
+            == truncated_signature(long, PHASE5_DEPTH).shape
+        )
+        km = build_kernel_matrices({1: short, 2: long})
+        assert km.egg_ids == (1, 2)
+        assert km.depth == PHASE5_DEPTH
+        assert np.all(np.isfinite(km.full))
 
 
 class TestDeterminism:

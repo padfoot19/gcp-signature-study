@@ -40,6 +40,7 @@ from gcpsig.network.statistics import (
     MatrixSummaryTriple,
     correlation_matrix,
     cosine_normalise,
+    leading_eigenvector_participation,
     matrix_summary_triple,
     offdiagonal_mean,
 )
@@ -100,12 +101,14 @@ class TestStructure:
         assert result.B == 200
         assert result.n_event_windows == 4
         assert result.n_baseline_windows == 5
-        # Four primary p-values, all valid probabilities.
+        # Four primary p-values. NOT `0 < p <= 1` — permutation.py computes
+        # (1 + n_ge)/(B + 1), so that holds for every run including the pathological one
+        # where every verdict sits at the floor. Assert the property the fixture supports:
+        # a null-vs-null contrast does not reject.
         pv = result.primary_p_values
         assert set(pv) == {"offdiagonal_mean", "spectral_radius", "participation_ratio", "joint"}
-        assert all(0.0 < p <= 1.0 for p in pv.values())
-        # Second-moment (iv) test present and valid.
-        assert 0.0 < result.second_moment.result.p_value <= 1.0
+        assert pv["joint"] > 0.05, f"null-vs-null joint rejected: {pv}"
+        assert result.second_moment.result.p_value > 0.05
         # Per-summary tests expose both kernels and the directional means.
         for summary in (
             result.offdiagonal_mean,
@@ -115,24 +118,35 @@ class TestStructure:
             assert isinstance(summary, SummaryTest)
             assert summary.headline.B == 200
             assert summary.robustness.B == 200
-        # 1/IPR diagnostic in [1, N].
-        assert 1.0 <= result.diagnostics.event_inverse_participation <= 6.0
+        # 1/IPR against an oracle, not against its own codomain: `1 <= x <= N` holds for
+        # every real eigenvector by Cauchy-Schwarz, so the range check was vacuous.
+        expected = float(
+            np.mean(
+                [
+                    leading_eigenvector_participation(correlation_matrix(z_score(w.trial_sums).T))
+                    for w in events
+                ]
+            )
+        )
+        assert result.diagnostics.event_inverse_participation == pytest.approx(expected)
 
     def test_depth_is_accepted_but_ignored(self) -> None:
         # depth is retained for call-site compatibility but ignored — the M_b
         # primary and D⁽²⁾ are level-free (amendment 2026-06-24); it is echoed.
         events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
         baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
-        result = run_phase5(
+        at_four = run_phase5(
             events, baselines, depth=4, B=100, seed=1, exploratory_reason=_SUB_FLOOR
         )
-        assert result.depth == 4
-        assert set(result.primary_p_values) == {
-            "offdiagonal_mean",
-            "spectral_radius",
-            "participation_ratio",
-            "joint",
-        }
+        at_six = run_phase5(
+            events, baselines, depth=6, B=100, seed=1, exploratory_reason=_SUB_FLOOR
+        )
+        assert at_four.depth == 4
+        assert at_six.depth == 6
+        # "Ignored" is a claim about TWO runs. Echoing the value and listing the key set
+        # is true of an implementation that uses `depth` for anything at all.
+        assert at_four.primary_p_values == at_six.primary_p_values
+        assert at_four.second_moment.result.p_value == at_six.second_moment.result.p_value
 
     def test_determinism_under_seed(self) -> None:
         events = _windows(BinomialNullGenerator(), 4, seed0=10, n_seconds=120)
@@ -162,6 +176,26 @@ class TestStructure:
         with pytest.raises(ValueError) as excinfo:
             run_phase5(events, baselines, B=0, exploratory_reason=_SUB_FLOOR)
         assert not isinstance(excinfo.value, ProtocolViolationError)
+        # There are THREE guards, not two: `permutation_test` carries its own `B < 1`
+        # check raising a plain ValueError with a byte-identical message, so deleting
+        # run_phase5's guard left this green. Separate them by ORDERING against a guard of
+        # a different TYPE — no message wording is pinned.
+        with pytest.raises(ValueError):
+            run_phase5(
+                events,
+                baselines,
+                B=0,
+                exploratory_reason=_SUB_FLOOR,
+                active_set_shortfall_reason=True,  # type: ignore[arg-type]
+            )
+        with pytest.raises(TypeError):
+            run_phase5(
+                events,
+                baselines,
+                B=100,
+                exploratory_reason=_SUB_FLOOR,
+                active_set_shortfall_reason=True,  # type: ignore[arg-type]
+            )
 
     def test_sub_floor_b_is_rejected_without_a_reason(self) -> None:
         """The §6.7 floor itself: a production-shaped call at B = 200 must not run.
@@ -599,10 +633,13 @@ class TestCoverageDisclosure:
         events = self._gapped(3, seed0=10, n_eggs=6, coverage=1.0) + self._gapped(
             1, seed0=50, n_eggs=6, coverage=0.6
         )
-        baselines = self._gapped(4, seed0=900, n_eggs=6, coverage=0.9)
+        baselines = self._gapped(4, seed0=900, n_eggs=6, coverage=0.75)
         result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+        # DIFFERENT per arm: with both at 0.90 the two fields were interchangeable and a
+        # source-side swap left the whole surface green — and the arm-to-arm DIFFERENCE is
+        # the entire point of the disclosure.
         assert result.event_coverage == pytest.approx(0.90, abs=0.01)
-        assert result.baseline_coverage == pytest.approx(0.90, abs=0.01)
+        assert result.baseline_coverage == pytest.approx(0.75, abs=0.01)
         # The existing guard cannot see this: N is uniform across both arms.
         assert result.active_egg_counts == (6,)
 
@@ -630,10 +667,27 @@ class TestSummaryNameOrdering:
     def test_summary_names_match_the_triple_field_order(self) -> None:
         assert SUMMARY_NAMES == MatrixSummaryTriple._fields
 
-    def test_the_reported_p_value_keys_match_the_names(self) -> None:
+    def test_each_reported_field_carries_its_own_name(self) -> None:
+        """The SECOND positional joint, which the field-order pin above cannot see.
+
+        ``run_phase5`` slices columns under ``enumerate(SUMMARY_NAMES)`` and then assigns
+        ``summary_tests[0]/[1]/[2]`` to three *named* ``Phase5Result`` fields. That is a
+        second, independent coupling. Measured 2026-09-08: swapping the last two
+        assignments leaves the whole surface green while ``result.spectral_radius.name``
+        reads ``"participation_ratio"`` — every §6.7 p-value filed under the wrong summary,
+        which is exactly what the class was added to prevent and did not.
+
+        A set comparison of ``primary_p_values``' keys cannot catch it: those keys are
+        string literals, so the comparison is order-blind and result-blind.
+        """
         events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
         baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
         result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+        assert (
+            result.offdiagonal_mean.name,
+            result.spectral_radius.name,
+            result.participation_ratio.name,
+        ) == SUMMARY_NAMES
         assert set(result.primary_p_values) == {*SUMMARY_NAMES, "joint"}
 
 
