@@ -3862,3 +3862,74 @@ written down before the code that will need it is built. No §6.9 result exists 
 re-reported.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-08 — the Bonferroni divisor was made unconditional against its own definition, and the 2026-09-01 cascade stopped three sections short
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
+OSF-locked. Found by the first row-by-row reconciliation of **Appendix A** against the sections
+it cites, which became possible only on 2026-09-08: the registry's classification universe had
+been *numbered* headings, so Appendix A was outside the E1 denominator entirely, and its scope
+gate then had no citation form that could discharge an unnumbered section. Both were fixed in
+the `audit/` review round (`64c2784`, `da787d8`). 71 of the table's 72 rows reconciled; this
+entry is the 72nd.
+
+**Sections affected:** `pre_registration.md` §7.7 (the Bonferroni divisor, its justification
+prose, and attribution rule 4), §9.4 (the fallback parenthetical), §10 (the contingency that
+adopts the fallback), and Appendix A (the Locked Hyperparameter Table row). **No cascade to
+either binding proposal, and the reason is narrower than "the proposal does not mention this".**
+`proposal_v2.tex` *does* carry the primary-test count — "The five primary verdicts are \emph{not}
+Bonferroni-corrected as independent tests" (line 331) — and that sentence is correct both before
+and after this entry, because the battery still has five primary tests; what changed is how many
+are *engaged* for a given base outcome, which the proposal does not state. What the proposal does
+not carry is the **divisor**: it delegates it, saying of the fallback only that "family-wise
+correction is applied instead… Both responses are specified in the pre-registration". Verified by
+grep: zero occurrences of `0.0125`, `0.010`, `α/4` or `α/5` in either proposal, and
+`proposal_study2.tex` has no §6.9 battery at all.
+
+**What was wrong.** The 2026-09-01 (third entry) amendment made §6.9.9 the **fifth** primary
+test and changed §7.7's Bonferroni fallback from α/4 = 0.0125 to α/5 = 0.010. Its own
+"Sections affected" field records `§9.4 … "four" → "five"` and `§7.7 (the Bonferroni divisor,
+α/4 → α/5)`. §9.4's *scope and power* statements were updated; its fallback parenthetical was
+not. Nor were §10's contingency, §7.7's justification prose, §7.7's attribution rule 4, or
+Appendix A. So four places continued to state α/4 = 0.0125 or "all four primary tests" after
+the amendment that superseded them, and §9.4 contradicted §7.7 numerically **inside the section
+that adopts the fallback**.
+
+**The deeper error, and why this is not merely a stale-value fix.** §7.7 defined the divisor as
+"the count of primary tests entering the attribution rules" and then fixed it at 5
+unconditionally — but §6.9.9 is "engaged **only for a base Outcome 8**" (§6.9 preamble, and
+§7.7's own Outcome-8 routing). The count is therefore **4 for a non-Outcome-8 base and 5 for a
+base Outcome 8**, and the clause contradicted its own definition one sentence later. The
+2026-09-01 change was right that the divisor had moved and wrong that it had moved to a
+constant.
+
+**Original text (§7.7):** "…the protocol falls back to Bonferroni control at α/5 = 0.010 per
+primary test for the attribution rules (α/4 = 0.0125 until 2026-09-01, from before §6.9.9
+became the fifth primary; the divisor is the count of primary tests entering the attribution
+rules), with the fallback flagged as a §10 contingency."
+
+**Amended text (§7.7):** "…the protocol falls back to Bonferroni control per primary test for
+the attribution rules, with the fallback flagged as a §10 contingency. **The divisor is the
+count of primary tests actually engaged, which is conditional:** α/4 = 0.0125 for a base
+outcome other than 8, and α/5 = 0.010 for a base Outcome 8, because §6.9.9 is engaged only for
+a base Outcome 8 (§6.9 preamble, and the Outcome-8 routing above)."
+
+§9.4, §10 and Appendix A now carry the conditional divisor rather than a single number.
+§7.7's justification prose names which tests are engaged instead of counting them, and
+attribution rule 4 reads "every *engaged* primary test not-supported — §6.9.1–§6.9.4, and
+§6.9.9 in addition where the base outcome is 8" rather than "all four primary tests
+not-supported", which was under-specified precisely where it named Outcome 8 as an example.
+
+**Reason.** A divisor that disagrees with its own definition cannot be transcribed correctly,
+and Appendix A is the table an implementer transcribes. The failure mode is the one this log
+already has a record of: a cascade booked as discharged, its "Sections affected" field naming a
+section it only partly reached. The reconciliation that found it is now the standing check —
+`tests/audit/test_appendix_a.py` holds every Appendix A row to a resolvable citation.
+
+**Measurements affected:** none. No §6.9 attribution has been computed: six of the nine battery
+tests are unbuilt, the §7.7 attribution rules are `implemented_unwired` in
+`docs/commitment_registry.yaml` (no runner feeds them), and the joint false-positive rate this
+fallback is conditioned on is a §9.4 calibration that has not been run. The fallback has never
+been adopted, so no reported number used either divisor.

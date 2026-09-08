@@ -84,7 +84,12 @@ coverage:
     # candidly listed as unreconciled, and this gate would have passed throughout. It
     # catches the SECOND occurrence — once reconciled, losing coverage fails.
     reconciled: ["6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8", "6.9.9",
-                 "4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2"]
+                 "4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2",
+                 # Reconciled 2026-09-08, row by row: all 72 rows of the Locked Hyperparameter
+                 # Table diffed against the sections they cite. 71 agreed; the 72nd found an
+                 # amendment cascade that had stopped three sections short (amendments.md
+                 # 2026-09-08). Structure now gated by tests/audit/test_appendix_a.py.
+                 "Appendix A"]
     unreconciled:
       # NOT "these carry no rule" — §2 and §12 are in `carries_commitments` below. The label
       # says only why they are UNRECONCILED. Corrected 2026-09-08: it read "any commitment they
@@ -114,7 +119,7 @@ coverage:
         ["10", "11", "12.1", "13"]
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
       "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
-        ["Appendix A", "Lock-in clause"]
+        ["Lock-in clause"]
 
     # ------------------------------------------------------------------ the E1 burn-down
     # `unreconciled` above says WHY each section is unreconciled. This partitions the same
@@ -181,9 +186,7 @@ coverage:
                          # any §7.4 outcome"
          "13",           # amendments are not retroactive
          # ---- added 2026-09-08 with the heading-universe widening; see the note below ----
-         "Appendix A",   # the Locked Hyperparameter Table: L, T*, B, tau_s*, the phi-c grid,
-                         # all five §7.1 decision zones, the §6.8.7 anchor bracket, and the
-                         # whole §6.9 battery table
+         # "Appendix A" was here from 2026-09-08 until it was reconciled the same day.
          "Lock-in clause"]  # what is fixed at registration, the amendment precondition, and
                             # the main-set gate
       # Sections carrying no rule. A commitment found in one of these is misfiled, not
@@ -225,7 +228,10 @@ coverage:
       # reading.
       #
       # Must equal len(carries_commitments). Pinned in code so it can only decrease.
-      remaining: 35
+      # 35 -> 34 on 2026-09-08: Appendix A reconciled. This is the direction the ratchet is
+      # for — the first move that is WORK since 43 -> 33, the two before it having been
+      # corrections to a bad count and a bad denominator.
+      remaining: 34
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -1135,7 +1141,7 @@ commitments:
 
   - id: s1-test-c-label-permutation
     study: 1
-    source: "docs/pre_registration.md §6.3 (as amended); §7.2 zone-mapping table; Appendix A"
+    source: "docs/pre_registration.md §6.3 (as amended); §7.2 zone-mapping table; §Appendix A"
     statement: >
       Test C reports a LABEL-PERMUTATION p-value — B = 10,000 permutations of the
       event/non-event labels, each recomputing the full nested-5x5-CV AUC, with
@@ -1280,7 +1286,7 @@ commitments:
 
   - id: s1-permutation-count
     study: 1
-    source: "CLAUDE.md test specification; docs/pre_registration.md Appendix A"
+    source: "CLAUDE.md test specification; docs/pre_registration.md §Appendix A"
     statement: "B = 10,000 permutations for any pre-registered permutation test"
     status: implemented
     symbols:
@@ -1421,7 +1427,7 @@ commitments:
 
   - id: s1-test-a-mmd-statistic
     study: 1
-    source: "docs/pre_registration.md §6.1 item 3; Appendix A (\"MMD kernel — primary\")"
+    source: "docs/pre_registration.md §6.1 item 3; §Appendix A (\"MMD kernel — primary\")"
     statement: >
       Test A's statistic is the unbiased MMD-squared estimator (Gretton 2012 eq. 3) on the
       phi-weighted truncated signature, with the LINEAR kernel k(x,y) = <x,y> as the
@@ -1445,7 +1451,7 @@ commitments:
 
   - id: s1-test-a-rbf-robustness-arm
     study: 1
-    source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); Appendix A (\"MMD kernel — robustness\")"
+    source: "docs/pre_registration.md §6.1 item 3 (RBF robustness check); §Appendix A (\"MMD kernel — robustness\")"
     statement: >
       Test A additionally reports the unbiased MMD-squared under the RBF kernel with sigma
       chosen by the median heuristic on the pooled sample, as the kernel-robustness arm
@@ -1476,7 +1482,7 @@ commitments:
 
   - id: s1-test-a-reporting-grid
     study: 1
-    source: "docs/pre_registration.md §6.1 (\"Headline result\" / \"Robustness reports\"); §5.3; Appendix A"
+    source: "docs/pre_registration.md §6.1 (\"Headline result\" / \"Robustness reports\"); §5.3; §Appendix A"
     statement: >
       Test A is reported at the headline cell L = 5, T = 900 s, linear kernel, and as
       robustness at all 4 x 3 x 2 = 24 combinations of T in {60, 300, 900, 3600} s,

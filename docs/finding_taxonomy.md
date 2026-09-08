@@ -68,9 +68,9 @@ survivors" is a statement about E4 and about nothing else, and it is achievable.
 ## The E1 denominator is already written down
 
 `docs/commitment_registry.yaml`'s `coverage.section_scope` classifies every
-pre-registration section. As of 2026-09-08: **23 reconciled, 43 not** — but 8 of those 43 are
+pre-registration section. As of 2026-09-08: **24 reconciled, 42 not** — but 8 of those 42 are
 container headings and narrative prose that carry no rules. So E1 and E2 can only hide in
-**35 commitment-bearing sections**.
+**34 commitment-bearing sections**.
 
 *(This read "13 reconciled, 51 not … ~30" until 2026-09-08, and both halves moved. §6.9's ten
 sections were reconciled on 2026-09-01, and the 21-carry-no-rules figure is **retracted** — it

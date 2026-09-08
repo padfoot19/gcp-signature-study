@@ -218,3 +218,62 @@ fired; its precondition remains real and it stays on probation.
 - `Appendix A` and `Lock-in clause` are now reconcilable and unreconciled. Reconciling Appendix A is
   a row-by-row diff of the Locked Hyperparameter Table against each section it cites — the defect
   class CLAUDE.md already records a month of, in its own copy of the φ-c grid.
+
+---
+
+## 7. Appendix A, reconciled the same day
+
+Reconciling Appendix A was impossible before this round and became the obvious next task once it
+was not. The round made it *classifiable* (the heading universe, §1) and then *dischargeable*
+(the `§Appendix A` citation form, round 3) — and a burn-down item that cannot be discharged is
+worse than one nobody has started, because the gate's own remedy is to undo the work.
+
+**Method.** The table was extracted mechanically — 72 data rows of `| Parameter | Symbol | Value
+| Section |` — and each row's value checked against the section it cites. A token-presence pass
+put 70 of 72 "clean", which is *not* a reconciliation: a number appearing somewhere in a section
+does not mean the section fixes that value for that parameter. So the real pass surfaced the
+backing sentence for every row and read it, and the rows where the scorer picked a heading or the
+wrong sentence — 14 of them — were read against their sections directly.
+
+**Result: 71 rows agree. Every row cites a section, and every citation resolves to a real
+heading** — a check `tests/audit/test_amendment_cascade.py` has run for amendment entries since
+2026-08-27 and had never been run on this table.
+
+**The 72nd row was one end of a cascade that stopped three sections short.** Appendix A said the
+battery's Bonferroni fallback was `α/4 = 0.0125`; §7.7 said `α/5 = 0.010`. The 2026-09-01
+amendment had made §6.9.9 the fifth primary test and moved the divisor — and its own "Sections
+affected" field records `§9.4 … "four" → "five"`. §9.4's scope and power statements were updated;
+its **fallback parenthetical was not**, so §9.4 contradicted §7.7 numerically inside the section
+that adopts the fallback. §10's contingency, §7.7's justification prose and §7.7's attribution
+rule 4 were also still on the old count.
+
+**And the value the cascade was propagating was itself wrong.** §7.7 defines the divisor as "the
+count of primary tests entering the attribution rules" and then fixed it at 5 — but §6.9.9 is
+"engaged only for a base Outcome 8", so the count is 4 in general and 5 for a base Outcome 8. The
+clause contradicted its own definition one sentence later. Propagating α/5 into the other three
+places would have spread a wrong number *correctly*, which is why the round stopped and put the
+choice up rather than patching: **the do-not list's rule is to diagnose the mechanism before
+moving the number, and here the mechanism was that the number should not be a constant.** The
+divisor is now conditional (`docs/amendments.md` 2026-09-08), and rule 4 reads "every *engaged*
+primary test not-supported" rather than "all four", which was under-specified exactly where it
+named Outcome 8 as its example.
+
+**A false claim caught in the amendment before it was committed.** The entry's cascade statement
+first read that `proposal_v2.tex` "carries neither the divisor nor the primary-test count". It
+carries the count — "The five primary verdicts are \emph{not} Bonferroni-corrected as independent
+tests", line 331 — and that sentence is correct before and after, because the battery still has
+five primary tests; what changed is how many are *engaged*. The no-cascade conclusion survived;
+the reason given for it did not, and the reason is what a future reader would have checked.
+
+**Made durable.** `tests/audit/test_appendix_a.py` holds the table's structure — every row cites
+a resolvable section — and pins the specific invariant that broke: wherever the divisor is
+stated, both arms are stated. Both halves are power-tested by reinstating the defect. What the
+gate deliberately does *not* do is check values against prose, because the values are prose
+("linear on φ-weighted signature", "_selected on tuning set_"); that stays a reading, and this
+section is the record of it.
+
+**`E1_SURFACE_CEILING` 35 → 34.** The first move in that direction that is *work* since 43 → 33 —
+the two in between were a corrected count and a corrected denominator. Five Study-1 entries
+already derived from Appendix A and named it in their `source`; all five cited it by bare label,
+which the new citation form does not accept, so converting them was the honest cascade of round
+3's decision rather than a new entry invented to satisfy the gate.

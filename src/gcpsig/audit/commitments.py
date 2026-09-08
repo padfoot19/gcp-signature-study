@@ -422,7 +422,13 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: is a defect class this project has been burned by twice; the lock-in clause obliges every
 #: amendment to state "what the unamended protocol would have produced", which nothing checks.
 #: The registry's ``e1_surface`` block carries the full argument and what each owes.
-E1_SURFACE_CEILING: Final[int] = 35
+#:
+#: **Lowered 35 → 34 the same day** by reconciling Appendix A row by row — all 72 rows of the
+#: Locked Hyperparameter Table against the sections they cite. 71 agreed; the 72nd found an
+#: amendment cascade that had stopped three sections short (`docs/amendments.md` 2026-09-08).
+#: That is the first move in this direction that is *work* since 43 → 33: the two in between
+#: were corrections to a bad count and then to a bad denominator.
+E1_SURFACE_CEILING: Final[int] = 34
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:
