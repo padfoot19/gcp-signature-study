@@ -1933,3 +1933,232 @@ commitments:
       not have. Building the coordinate does not fix that; it is a protocol edit and needs an amendment.
 
       '
+
+  - id: s1-phase5-primary-object
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 steps 1-3 and the kernel-headline paragraph, AS AMENDED
+      by docs/amendments.md 2026-06-24 ("§6.7 Phase-5 primary object: cosine-level-1
+      signature Gram -> per-second cross-egg correlation matrix M_b") and 2026-06-25
+      (detection characterisation); docs/amendments.md 2026-06-01 item 5 (unscaled kernel)
+    statement: >
+      Phase 5's primary object is M_b, the Pearson correlation (np.corrcoef) of each active
+      egg's de-meaned per-second z-increment series over the window; three summaries are
+      extracted from it — off-diagonal mean, spectral radius, and the SPECTRAL participation
+      ratio PR = (tr M_b)^2 / tr(M_b^2) — and treated as a per-window feature vector; four
+      p-values are reported: three per-summary tests with the LINEAR kernel as headline and
+      RBF as robustness, plus the joint MMD on the triple with the RBF median-heuristic
+      kernel on coordinate-standardised vectors as headline and the linear kernel alongside.
+      No phi-scaling is applied.
+    status: implemented
+    symbols:
+      - gcpsig.network.statistics.correlation_matrix
+      - gcpsig.network.statistics.matrix_summary_triple
+      - gcpsig.network.statistics.participation_ratio
+      - gcpsig.network.phase5.run_phase5
+      - gcpsig.network.phase5.Phase5Result
+    exercised_by:
+      - tests/network/test_statistics.py
+      - tests/network/test_phase5.py
+    wired_into:
+      - src/gcpsig/controls/runners/power_sweep.py
+      - src/gcpsig/controls/runners/uniformity.py
+      - src/gcpsig/controls/runners/event_set_calibration.py
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 1. §6.7 had ZERO registry entries of
+      any status before this one — the primary object of a primary phase. The four entries
+      that name src/gcpsig/network/phase5.py all belong to OTHER sections (Appendix A's
+      B = 10,000; §6.1's MMD statistic and p-value formula), and the statistics functions
+      appear once more under a STUDY-2 entry (s2-03-signature-object). So nothing in this
+      file would have reported the M_b construction, the three summaries or the
+      kernel-headline split going missing.
+
+      Implementation checked, not assumed: correlation_matrix is np.corrcoef of the
+      z-scored trial sums; participation_ratio computes (tr M)^2 / tr(M^2) from traces
+      rather than a spectrum, matching §6.7's explicit formula; SUMMARY_NAMES order matches
+      MatrixSummaryTriple field order and that mapping is pinned (a positional reorder
+      fails four tests). Wired only into the §6.8/§9 calibration runners: no archive-side
+      Phase-5 orchestrator exists, consistent with s1-test-a-reporting-grid.
+
+      WHICH kernel is the joint headline was documented and untested until this round: a
+      swap of joint_headline and joint_robustness left all 51 tests in tests/network green,
+      and the only repo-wide guards were two event_set_calibration tests asserting equality
+      against a second implementation of the same test — self-consistency, not conformance.
+      Pinned now by TestJointKernelAssignment against an oracle rebuilt from the public path.
+
+  - id: s1-phase5-exact-active-set-baseline
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 ("For Phase 5, the matched baselines additionally prefer
+      an exact active-egg-set match to the event window, falling back to the §4.5 ±2
+      active-egg-count criterion (with its shortfall flag) when no exact-set match exists");
+      docs/preregistration_design_notes.md 2026-06-14 (def-4)
+    statement: >
+      for Phase 5 the matched baselines prefer an EXACT active-egg-set match to the event
+      window, falling back to the §4.5 ±2 active-egg-count criterion — with its shortfall
+      flag — only when no exact-set match exists; the preference is what cancels the
+      N-dependence of the spectral-radius and participation-ratio summaries in the
+      event-vs-baseline contrast.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
+      form, and NOT covered by s1-baseline-matching, whose statement enumerates only §4.5's
+      five criteria and whose owed facts are the coverage read and the criterion-5 shortfall
+      count. The baseline CONSTRUCTION remains absent — nothing in src/ builds matched
+      baselines at all, deferred while the archive is under repair
+      (docs/phase5_diagnostics.md) — which is why this entry stays `absent`.
+
+      What was measured this round is that the deferral has a live cost, and it is not
+      cosmetic. Until 2026-09-08 run_phase5 never read Window.egg_ids, so it could neither
+      prefer an exact set nor raise the shortfall flag, and Phase5Result recorded no
+      composition for a consumer to check. On pure null-vs-null windows at B = 1000, a
+      count mismatch that is LEGAL under §4.5 criterion 3 (|N_ev - N_bl| <= 2) drives the
+      joint-RBF headline and the participation-ratio p to their floor 1/(B+1) on data with
+      no effect in it: PR = 5.906 +/- 0.034 at N = 6 against 7.805 +/- 0.059 at N = 8, a
+      ~32-sigma separation, against joint p = 0.906 for the same construction at matched N.
+      Every Phase-5 calibration path (power_sweep._run_phase5_cell,
+      uniformity._run_phase5_null_simulations, event_set_calibration) passes a SINGLE
+      n_eggs_per_window to both arms, so the §6.8.1/§6.8.2 Phase-5 Type-I arms have never
+      been exercised on the composition §4.5's own fallback permits.
+
+      DEFENCE WIRED 2026-09-08 (not the implementation — the commitment is still absent):
+      run_phase5 now refuses a contrast carrying more than one active-egg count unless the
+      caller passes `active_set_shortfall_reason`, §6.7's shortfall flag, which is echoed
+      to Phase5Result.active_set_shortfall alongside Phase5Result.active_egg_counts. The
+      opt-out is a reason string checked at runtime, the same design as B_PREREG's.
+      The guard is on the COUNT, not the set, and that was measured before it was chosen:
+      the same null contrast with disjoint egg ids at equal N returns a bit-identical
+      p-value, because run_phase5 reads the ids only to count them. An exact-set guard —
+      the obvious reading of the protocol sentence — would have refused a contrast that is
+      provably unaffected. Egg identity still matters on real data (device heterogeneity);
+      that is the orchestration half, and it is what remains absent.
+
+  - id: s1-phase5-joint-rbf-es-floor
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 ("For §7.1 zoning, the joint-RBF test carries an
+      effect-size floor"); §7.2 ("Phase 5's joint-RBF test is likewise zoned"); §Appendix A
+      row "Phase-5 joint-RBF ES floor"
+    statement: >
+      Phase 5's joint-RBF test is zoned by §7.1 on its permutation p TOGETHER WITH an
+      effect-size floor — the joint-RBF MMD^2 at which Phase 5 reaches 80% power against the
+      §9.2 anchor injection evaluated set-level at rho*_P5 (provisional pre-lock value
+      2.82e-3) — and that zone feeds the §7.4 Outcomes 1/6/8 routing, not the Phase-3
+      {A, B, C, D} combination.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered. The
+      MEASUREMENT half exists — event_set_calibration reports median_phase5_joint_mmd and
+      scripts/study1_event_set_calibration.py prints it as "§6.7 floor (median joint-RBF
+      MMD^2)" — and Phase5Result.joint_headline.observed carries the statistic a floor would
+      be compared against. The CONSUMER is what is absent: gcpsig.supervised.combination.zone_of
+      is the only §7.1 zoner and is called nowhere outside re-exports and tests, and there is
+      no Phase-5 zoning at all, so the joint-RBF result leaves run_phase5 as a bare p-value.
+      Every `es_floor` in src/ is the §6.8.6 genuineness gate, a different floor. Neither the
+      (ii) floor 2.82e-3 nor the (v) threshold 3.82e-3 is a pinned constant, while the
+      comparable §6.8.7 anchors are (controls/anchor.py).
+
+      Distinct from s1-combination-rule, whose statement is explicitly the {A, B, C} +
+      Test-D Phase-3 combination — the combination §7.2 says this zone does NOT feed.
+
+      WORTH RECORDING FOR THE GATE ITSELF, not just for this commitment: §7.2 and
+      §Appendix A are both in coverage.section_scope.reconciled, and both carry this
+      clause. That is not a gate failure — `reconciled` is machine-checked as "cited by at
+      least one Study-1 entry", and §7.2 keeps its citation through s1-combination-rule —
+      but it shows the limit is finer than the recorded one. The HONEST LIMIT note says the
+      gate "catches the SECOND occurrence — once reconciled, losing coverage fails". That
+      is true at SECTION granularity and commitments are CLAUSE-granular: a section holding
+      two independent commitments passes with one registered, and §7.2's 2026-07-29
+      reconciliation registered the Phase-3 combination while missing the Phase-5 zoning
+      sentence in the same section. Appendix A's 2026-09-08 row-by-row pass is not impugned
+      — it checked each row against the sections it cites, which this row does agree with,
+      and never claimed implementation coverage.
+
+  - id: s1-direction-of-shift-disclosure
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 Outcome 8 ("Binding consequences ... (iii)") and §7.4
+      Outcome 1 ("Direction disclosure"), AS ADDED by docs/amendments.md 2026-07-19
+      ("§7.4 direction-of-shift disclosure (B-lite)")
+    statement: >
+      whenever the set-level Test A rejects, the analysis reports alongside the verdict the
+      signed aggregate-shift statistic S = (mean over event windows - mean over baseline
+      windows) of the per-window network variance mean_t z_net(t)^2, together with its TWO
+      one-sided permutation p-values from the same B = 10,000 label-permutation stream; a
+      deficit-direction rejection (S < 0, one-sided p < alpha) is not claimed as
+      confirmation of the (ii)-shaped effect, and neither one-sided test small means the
+      direction is reported as indeterminate.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered in any
+      form. Nothing in src/gcpsig outside study2 computes a one-sided permutation p — grep
+      for `one_sided|one-sided|alternative=` returns nothing — while
+      gcpsig.mmd.permutation.PermutationResult retains the full permutation_distribution, so
+      the quantity is DERIVABLE and is derived nowhere. The §6.8(v) verdict control
+      (event_set_calibration.run_outcome8_verdict_discrimination) measures the deflation
+      CROSSING, which is the calibration that motivated the obligation, not the obligation.
+      s1-outcome-precedence-normative already points at §7.4 "as further amended ...
+      2026-07-19" without registering what that amendment obliges.
+
+      Structurally easy to lose, and worth naming why: it is a REPORTING obligation with no
+      routing consequence — "the outcome stamp remains exactly as the sign-blind rules
+      produce it" — so no verdict depends on it and no gate can miss it.
+
+      SCOPE NOTE: surfaced during the `network/` round because §7.4 Outcome 8 is the
+      Phase-5 conjunction, but the obligation fires on the SET-LEVEL TEST A rejection, so
+      its implementation site is the Phase-3 / aggregator layer, not src/gcpsig/network/.
+      Filed here because a commitment is registered where it is found, not where it will be
+      built. §7.4 is in coverage.section_scope.reconciled.
+
+  - id: s1-phase5-exploratory-arm
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 ("Exploratory — nature of the coupling (D²)") and §7.8
+      B1 (the 1/IPR delocalisation diagnostic, read from M_b per §6.7 step 2); §12.1 (both
+      are multiple-comparison-ledger entries)
+    statement: >
+      Phase 5 additionally computes two EXPLORATORY quantities on M_b's data — D2, the
+      cross-egg correlation of the de-meaned squared per-second increments
+      u_i(t) = z_i(t)^2 - <z_i^2>, where a null M_b primary alongside a present D2 indicates
+      purely-nonlinear coupling; and the leading-eigenvector delocalisation 1/IPR (§7.8 B1)
+      — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
+      outcome.
+    status: implemented
+    symbols:
+      - gcpsig.network.phase5.SecondMomentTest
+      - gcpsig.network.phase5.Phase5Diagnostics
+      - gcpsig.network.statistics.leading_eigenvector_participation
+      - gcpsig.network.statistics.cosine_normalise
+    exercised_by:
+      - tests/network/test_phase5.py
+      - tests/network/test_statistics.py
+    wired_into:
+      - src/gcpsig/network/phase5.py
+    note: >
+      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered. Both
+      are built and reachable — run_phase5 returns SecondMomentTest and Phase5Diagnostics,
+      and uniformity.py collects the D2 p-value stream for the §6.8.1/§6.8.2 K-S arms.
+
+      Recorded because their EXPLORATORY status is itself a §12.1 commitment with a
+      consequence ("No entry gates any §7.4 outcome"), and nothing in code marks them as
+      ledger entries: the §12.1 ledger has NO implementation anywhere in src/, so the
+      disclosure obligation — reporting each with its uncorrected p-value and the ledger's
+      total entry count — is carried entirely by docstring prose. §12.1 is unreconciled and
+      in carries_commitments, so the ledger's own absence is honestly recorded at section
+      level; what was not recorded is that §6.7 contributes two of its four named
+      categories.
+
+      Study 2 reaches the same D2 object through
+      gcpsig.study2.gdelt.sweep.structure.matrix.squared_increment_correlation_matrix;
+      measured equal to Phase 5's inline construction to 2.2e-16 with bit-identical
+      off-diagonal means, but they are two independent implementations of one
+      pre-registered object and nothing pins them together.

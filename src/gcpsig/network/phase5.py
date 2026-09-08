@@ -64,6 +64,7 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd import (
     PermutationResult,
+    ProtocolViolationError,
     linear_mmd_squared,
     permutation_test,
     rbf_mmd_squared,
@@ -149,6 +150,15 @@ class Phase5Result:
     n_event_windows: int
     n_baseline_windows: int
 
+    #: The distinct active-egg counts across **both** arms, ascending. Length 1 means every
+    #: window carries the same ``N`` — the condition under which §6.7's spectral-radius and
+    #: participation-ratio summaries are comparable event-vs-baseline at all.
+    active_egg_counts: tuple[int, ...]
+    #: §6.7's **shortfall flag**: the caller's declared reason for contrasting windows whose
+    #: active-egg counts differ, or ``None`` when they do not differ. Non-``None`` says the
+    #: N-dependence was *not* cancelled and the reported verdict carries it.
+    active_set_shortfall: str | None
+
     __test__ = False
 
     @property
@@ -196,6 +206,20 @@ def _summarise_window(window: Window) -> _WindowSummary:
         inverse_participation=leading_eigenvector_participation(m_b),
         second_moment_offdiag=_second_moment_offdiag(window),
     )
+
+
+def _active_egg_counts(
+    event_windows: Sequence[Window],
+    baseline_windows: Sequence[Window],
+) -> tuple[int, ...]:
+    """Return the distinct active-egg counts across both arms, ascending.
+
+    Length 1 is §6.7's cancelled-N-dependence condition. Both arms are pooled
+    deliberately: heterogeneity *within* one arm contaminates the contrast exactly as
+    heterogeneity *between* them does, because every window contributes one triple to
+    one sample regardless of which arm it came from.
+    """
+    return tuple(sorted({len(w.egg_ids) for w in (*event_windows, *baseline_windows)}))
 
 
 def _standardise_pooled(
@@ -249,6 +273,7 @@ def run_phase5(
     B: int,
     seed: int | None = None,
     exploratory_reason: str | None = None,
+    active_set_shortfall_reason: str | None = None,
 ) -> Phase5Result:
     """Run the §6.7 cross-egg network-correlation analysis.
 
@@ -275,6 +300,15 @@ def run_phase5(
         ``B_PREREG`` floor — calibration runs and unit tests. Pass a reason,
         never a placeholder; see
         :func:`gcpsig.mmd.permutation.require_prereg_permutations`.
+    active_set_shortfall_reason
+        §6.7's **shortfall flag**. Non-``None`` declares that no exact
+        active-egg-set match was available and the §4.5 ±2 count fallback was
+        taken, permitting a contrast whose windows carry different ``N``.
+        Required — and a reason string rather than a boolean, for the reason
+        :func:`gcpsig.mmd.permutation.require_prereg_permutations` gives — because
+        the spectral-radius and participation-ratio summaries are near-deterministic
+        in ``N``, so an undeclared count mismatch reports a rejection that is an
+        artefact of composition. Echoed to :attr:`Phase5Result.active_set_shortfall`.
 
     Returns
     -------
@@ -294,6 +328,27 @@ def run_phase5(
         permutations)"; until 2026-08-27 that was documented here and enforced
         nowhere, so a production Phase-5 run at ``B = 200`` would have been
         accepted while flooring its achievable p-value at ``1/201``.
+
+        Also if the windows carry more than one active-egg count and no
+        ``active_set_shortfall_reason`` was given. §6.7 prefers an exact
+        active-egg-set match precisely because it "cancels the N-dependence of the
+        spectral-radius and participation-ratio summaries in the event-vs-baseline
+        contrast", and until 2026-09-08 that too was documented and enforced
+        nowhere: ``run_phase5`` never read :attr:`Window.egg_ids` at all, so it
+        could neither prefer an exact set nor raise the shortfall flag. Measured on
+        pure null-vs-null windows at ``B = 1000``, a count mismatch that is **legal
+        under §4.5 criterion 3** (``|N_ev − N_bl| ≤ 2``) drives the joint headline
+        and the participation-ratio p to their floor ``1/(B+1)`` on data with no
+        effect in it — PR is ``5.906 ± 0.034`` at ``N = 6`` against ``7.805 ±
+        0.059`` at ``N = 8``, a ~32σ separation — against ``p = 0.906`` for the same
+        construction at matched ``N``. Egg *identity* is not load-bearing here and
+        is deliberately not checked: the same contrast with disjoint egg ids at
+        equal ``N`` returns a bit-identical p-value, because this function reads
+        the ids only to count them.
+    TypeError
+        If ``active_set_shortfall_reason`` is neither ``None`` nor a string — the
+        opt-out is a *reason*, and a stray ``True`` would reinstate the boolean flag
+        the design avoids.
     """
     require_prereg_permutations(
         B,
@@ -308,6 +363,23 @@ def run_phase5(
         raise ValueError(
             "Phase 5 needs ≥2 event and ≥2 baseline windows for the unbiased MMD²; "
             f"got {n_event} event, {n_baseline} baseline"
+        )
+
+    if active_set_shortfall_reason is not None and not isinstance(active_set_shortfall_reason, str):
+        raise TypeError(
+            "active_set_shortfall_reason must be a reason string or None; got "
+            f"{type(active_set_shortfall_reason).__name__}"
+        )
+    active_egg_counts = _active_egg_counts(event_windows, baseline_windows)
+    if len(active_egg_counts) > 1 and active_set_shortfall_reason is None:
+        raise ProtocolViolationError(
+            "Phase 5 (§6.7) was handed windows carrying "
+            f"{len(active_egg_counts)} different active-egg counts {active_egg_counts}. "
+            "The spectral-radius and participation-ratio summaries are near-deterministic "
+            "in N, so this contrast reports composition, not correlation. §6.7 prefers an "
+            "exact active-egg-set match for exactly this reason and requires its shortfall "
+            "flag when falling back to the §4.5 ±2 count criterion — pass "
+            "active_set_shortfall_reason to declare that fallback."
         )
 
     event_summaries = [_summarise_window(w) for w in event_windows]
@@ -375,4 +447,6 @@ def run_phase5(
         B=B,
         n_event_windows=n_event,
         n_baseline_windows=n_baseline,
+        active_egg_counts=active_egg_counts,
+        active_set_shortfall=(active_set_shortfall_reason if len(active_egg_counts) > 1 else None),
     )

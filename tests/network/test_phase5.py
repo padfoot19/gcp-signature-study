@@ -27,8 +27,11 @@ from gcpsig.controls.synthetic import (
     TrialSumGenerator,
     VarianceInflationGenerator,
 )
+from gcpsig.mmd import linear_mmd_squared, rbf_mmd_squared
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.network.phase5 import Phase5Result, SummaryTest, run_phase5
+from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
+from gcpsig.paths.transforms import z_score
 from gcpsig.paths.window import Window
 
 _DT = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -233,3 +236,155 @@ class TestDiscriminationBattery:
         )
         assert result.joint_headline.p_value > _ALPHA
         assert result.second_moment.result.p_value > _ALPHA
+
+
+def _standardised_triples(
+    event_windows: list[Window], baseline_windows: list[Window]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Rebuild §6.7's coordinate-standardised triples from the **public** path.
+
+    Deliberately does not call ``phase5._standardise_pooled``: §6.7's "coordinate-
+    standardised feature vectors" is transcribed here from the protocol, so the oracle
+    below does not read the machinery it is checking (``docs/testing_instructions.md``
+    §2.3).
+    """
+
+    def triples(windows: list[Window]) -> np.ndarray:
+        return np.vstack(
+            [
+                np.asarray(
+                    matrix_summary_triple(correlation_matrix(z_score(w.trial_sums).T)),
+                    dtype=np.float64,
+                )
+                for w in windows
+            ]
+        )
+
+    event, baseline = triples(event_windows), triples(baseline_windows)
+    pooled = np.vstack([event, baseline])
+    mean, std = pooled.mean(axis=0), pooled.std(axis=0)
+    return (event - mean) / std, (baseline - mean) / std
+
+
+class TestJointKernelAssignment:
+    """§6.7 pins *which* kernel is the joint headline; nothing in this surface did.
+
+    §6.7 argues the choice at length — "The joint test on the triple uses the RBF kernel
+    (median-heuristic σ) on coordinate-standardised feature vectors as the headline, with
+    the linear kernel reported alongside" — and the joint headline is the Phase-5 verdict
+    §7.2 zones. Measured 2026-09-08: swapping ``joint_headline`` and ``joint_robustness``
+    left all 51 tests in this file green. The only guards that noticed anywhere in the repo
+    were two ``event_set_calibration`` tests asserting equality against a *second
+    implementation of the same test*, which is self-consistency rather than conformance.
+    """
+
+    def test_the_joint_headline_is_rbf_and_the_robustness_is_linear(self) -> None:
+        events = _windows(BinomialNullGenerator(), 5, seed0=10, n_seconds=200)
+        baselines = _windows(BinomialNullGenerator(), 5, seed0=900, n_seconds=200)
+        result = run_phase5(events, baselines, B=100, seed=3, exploratory_reason=_SUB_FLOOR)
+
+        event_std, baseline_std = _standardised_triples(events, baselines)
+        rbf = rbf_mmd_squared(event_std, baseline_std, sigma=None)
+        linear = linear_mmd_squared(event_std, baseline_std)
+
+        # Without this the assertions below could not tell the two kernels apart, and the
+        # swap they exist to catch would pass.
+        assert rbf != pytest.approx(linear, rel=1e-6), (
+            f"oracle is vacuous: the two kernels agree on this fixture "
+            f"(rbf={rbf!r}, linear={linear!r})"
+        )
+        assert result.joint_headline.observed == pytest.approx(rbf, rel=1e-12)
+        assert result.joint_robustness.observed == pytest.approx(linear, rel=1e-12)
+
+
+class TestActiveEggComposition:
+    """§6.7's exact-active-egg-set preference, enforced at the only point that can see it.
+
+    §6.7 prefers an exact active-egg-set match "when no exact-set match exists" falling back
+    to §4.5's ±2 count criterion *with its shortfall flag*, and gives the reason: it "cancels
+    the N-dependence of the spectral-radius and participation-ratio summaries in the
+    event-vs-baseline contrast". Until 2026-09-08 ``run_phase5`` never read
+    :attr:`Window.egg_ids`, so it could do neither. Measured on pure null-vs-null windows,
+    a count mismatch legal under §4.5 criterion 3 drove the joint headline to its floor.
+
+    Baseline *construction* stays deferred (orchestration); what is enforced here is the
+    part this entry point can check — that the contrast it was handed is not composition-
+    contaminated without someone saying so.
+    """
+
+    def test_mismatched_active_egg_counts_are_refused(self) -> None:
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=8)
+        with pytest.raises(ProtocolViolationError):
+            run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+
+    def test_counts_heterogeneous_within_one_arm_are_refused_too(self) -> None:
+        """Both arms are pooled: a mixed *event* arm contaminates the contrast identically."""
+        mixed = _windows(BinomialNullGenerator(), 2, seed0=10, n_seconds=120, n_eggs=6) + _windows(
+            BinomialNullGenerator(), 2, seed0=50, n_seconds=120, n_eggs=8
+        )
+        baselines = _windows(BinomialNullGenerator(), 4, seed0=900, n_seconds=120, n_eggs=6)
+        with pytest.raises(ProtocolViolationError):
+            run_phase5(mixed, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+
+    def test_the_shortfall_flag_permits_the_fallback_and_is_recorded(self) -> None:
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=8)
+        result = run_phase5(
+            events,
+            baselines,
+            B=100,
+            seed=1,
+            exploratory_reason=_SUB_FLOOR,
+            active_set_shortfall_reason="no exact-set match in the baseline pool",
+        )
+        assert result.active_egg_counts == (6, 8)
+        assert result.active_set_shortfall == "no exact-set match in the baseline pool"
+
+    def test_matched_counts_need_no_flag_and_record_none(self) -> None:
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=6)
+        result = run_phase5(events, baselines, B=100, seed=1, exploratory_reason=_SUB_FLOOR)
+        assert result.active_egg_counts == (6,)
+        assert result.active_set_shortfall is None
+
+    def test_egg_identity_is_deliberately_not_checked(self) -> None:
+        """Disjoint egg ids at equal N are accepted — measured to be bit-identical.
+
+        The tempting fix was an exact-*set* check. Measured first: the same null contrast
+        with events on eggs 1-6 and baselines on eggs 11-16 returns a bit-identical p-value
+        to the same-set contrast, because ``run_phase5`` reads the ids only to count them.
+        A set check would have refused a contrast that is provably unaffected, so the guard
+        is on the count — the property that is load-bearing.
+        """
+        events = _windows(BinomialNullGenerator(), 4, seed0=10, n_seconds=200, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 4, seed0=900, n_seconds=200, n_eggs=6)
+        relabelled = [
+            Window(
+                t_start=w.t_start,
+                duration_seconds=w.duration_seconds,
+                egg_ids=tuple(i + 10 for i in w.egg_ids),
+                trial_sums=w.trial_sums,
+                valid_mask=w.valid_mask,
+            )
+            for w in baselines
+        ]
+        same_set = run_phase5(events, baselines, B=200, seed=5, exploratory_reason=_SUB_FLOOR)
+        disjoint = run_phase5(events, relabelled, B=200, seed=5, exploratory_reason=_SUB_FLOOR)
+        assert disjoint.active_egg_counts == (6,)
+        assert disjoint.active_set_shortfall is None
+        assert disjoint.primary_p_values == same_set.primary_p_values
+
+    def test_the_shortfall_opt_out_is_a_reason_not_a_boolean(self) -> None:
+        """A bare ``True`` must not disarm the guard — the same design as ``B``'s opt-out."""
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=8)
+        with pytest.raises(TypeError):
+            run_phase5(
+                events,
+                baselines,
+                B=100,
+                seed=1,
+                exploratory_reason=_SUB_FLOOR,
+                active_set_shortfall_reason=True,  # type: ignore[arg-type]
+            )
