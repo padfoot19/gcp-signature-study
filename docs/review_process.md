@@ -221,6 +221,42 @@ problem, and it has a mechanical fix.
   works here — its round 2 had predictions wrong 7 of 12, which was the informative result.
 - **Before accepting any "remove this" proposal, check what defends the current behaviour.**
 
+### A correct finding can imply a wrong fix — measure the remedy, not just the defect
+
+`Dependents checked:` catches a proposal that would break something. It does not catch a
+proposal that is simply the wrong repair for a real defect, and the `audit/` round produced two
+of those. Both were found by running the remedy before adopting it, and in both cases the
+obvious remedy was the one a reviewer would have reached for first.
+
+- **Duplication does not always want unification.** `AmendmentEntry.sections_field` and
+  `measurements_field` were byte-identical twelve-line copies differing only in a terminator,
+  and they had drifted twice in one day — round 2 gave one a second terminator, round 3 gave
+  the other a *broader* one, and the docstring asserting parity was false in one direction and
+  then the other. The obvious fix is one shared rule. **Measured first, and it is wrong both
+  ways:** the broad terminator on the sections side makes the live `2026-08-24 (second entry)`
+  fail the document gate, because its disclosure genuinely lives in a
+  ``**Cascade — `proposal_v2.tex` §5.1:**`` continuation marker; the narrow one on the
+  measurements side reopens the defect round 3 had just closed, because `_NO_MEASUREMENTS`
+  matches a bare `none` and any adjacent field can then discharge it. So the *mechanism* is
+  shared (`gcpsig.audit._text.field_text`) and the terminator stayed a **parameter**, with both
+  constraints pinned by a test so a later reader cannot unify them by tidiness. The general
+  rule: when a reuse finding proposes collapsing two things, run each side's policy against the
+  other's inputs before collapsing. A shared *rule* and a shared *mechanism* are different
+  claims, and only one of them was true here.
+
+- **An exemption frees something; find out what, and pin it separately.** Three modules were
+  adjudicated EXEMPT from the B ≥ 10,000 floor gate on 2026-09-08, correctly — they are control
+  and calibration machinery feeding an aggregate, not code that reports a verdict. But two of
+  them (`uniformity`, `power_sweep`) were *already* running at `B = 10_000` with nothing
+  enforcing it, and §9.1's recorded calibration is logged at that value. Declaring the guard
+  inapplicable would have left the default free to fall silently, which is not what exempt is
+  supposed to mean: **exemption says this guard does not belong on this module, never that the
+  quantity may drift.** The fix was a different instrument for the same value — not a guard on
+  a verdict, a **ratchet on a constant**
+  (`test_exempt_calibration_runners_still_default_to_the_floor`), naming the two genuinely
+  sub-floor exemptions as deliberately absent from it. Ask of every exemption: *what was this
+  gate incidentally holding that nothing else holds?*
+
 ### The orchestrator reads too
 
 After the last agent reports, **read the chunk yourself** before writing up. This was implicit
