@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import gzip
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition import CleanReport, clean_archive
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.validate import _load_window_array
 
 # ---------------------------------------------------------------------------
 # Local helper — minimal valid GCP daily CSV (mirrors the helper in test_parse)
@@ -374,6 +376,11 @@ def test_clean_archive_integration_with_sample_fixture(
         # not distinguish "the §4.2 exclusion did not run" from "it ran and matched
         # nothing" (`s1-rotten-egg-exclusion`).
         "rotten_egg_spec": None,
+        # Same argument, one step further on (S7, 2026-09-09): a `bad_days_spec` override
+        # replaces the §4.2 removal list wholesale, so two runs over one raw directory can
+        # retain DISJOINT day sets and — before this field — write a byte-identical sidecar.
+        # `None` records that this run used the pre-registered `BAD_DAYS_REMOVED` default.
+        "bad_days_spec": None,
         "active_eggs": [1, 28, 37, 1003],
     }
 
@@ -835,3 +842,158 @@ class TestRottenEggProvenance:
         assert year.rotten_egg_spec is not None
         assert year.rotten_egg_spec.startswith("rotten_eggs.json:sha256=")
         assert json.loads(year.metadata_path.read_text())["rotten_egg_spec"] == year.rotten_egg_spec
+
+
+# ---------------------------------------------------------------------------
+# Seams round (2026-09-09) — S1, S5, S7
+# ---------------------------------------------------------------------------
+
+
+class TestPayloadMustMatchItsNamedDay:
+    """S1 — the join between the two ways this package partitions the same data.
+
+    ``clean_archive`` files a day under the year in its FILENAME; every reader locates rows
+    by the year of their TIMESTAMP. ``parse.load_raw_day`` checks the epochs against each
+    other and never against the filename, so the two partitions agreed by convention only.
+    A violating day did not fail — it was written, counted, and then reachable from neither
+    reader.
+
+    Exercised through ``clean_archive``, not against the guard directly
+    (``testing_instructions.md`` §2.5: a guard nothing calls is decoration).
+    """
+
+    def test_a_day_whose_epochs_leave_its_named_day_is_rejected(self, tmp_path: Path) -> None:
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        # Named 1998-12-31; payload starts at 1999-01-01T00:00:00Z.
+        epoch_1999 = int(datetime(1999, 1, 1, tzinfo=timezone.utc).timestamp())
+        _write_day(
+            raw,
+            day=date(1998, 12, 31),
+            start_unix=epoch_1999,
+            egg_ids=(1,),
+            rows=[["100"] for _ in range(120)],
+        )
+        with pytest.raises(ValueError, match="leave the UTC day"):
+            clean_archive(raw_dir=raw, out_dir=tmp_path / "out")
+
+    def test_without_the_guard_the_rows_are_reachable_from_no_reader(self, tmp_path: Path) -> None:
+        """The consequence, pinned — so the guard is understood as load-bearing.
+
+        Writes the mis-dated day's rows directly under the FILENAME year (what
+        ``clean_archive`` did before the guard) and shows the §11 reader, which partitions
+        by TIMESTAMP year, cannot see them. Without this the first test reads as a
+        formatting preference.
+        """
+        out = tmp_path / "out"
+        out.mkdir()
+        stamps = [datetime(1999, 1, 1, 0, 0, s, tzinfo=timezone.utc) for s in range(60)]
+        table = pa.Table.from_pandas(
+            pd.DataFrame(
+                {
+                    "timestamp": stamps,
+                    "egg_id": [1] * 60,
+                    "trial_sum": [100.0] * 60,
+                    "out_of_bound": [False] * 60,
+                    "rotten": [False] * 60,
+                }
+            ),
+            schema=PARQUET_SCHEMA,
+            preserve_index=False,
+        )
+        pq.write_table(table, out / "1998.parquet")  # filed under the FILENAME year
+
+        arr, eggs = _load_window_array(
+            out,
+            pd.Timestamp("1999-01-01T00:00:00Z"),
+            pd.Timestamp("1999-01-01T00:00:59Z"),
+            exclude_out_of_bound=True,
+        )
+        assert arr.shape == (0, 0) and eggs == []
+        # ...while the rows demonstrably exist.
+        assert len(pq.read_table(out / "1998.parquet").to_pandas()) == 60
+
+
+class TestStaleYearOutputsAreRemoved:
+    """S5 — ``out_dir`` must be a function of the invocation.
+
+    ``_process_year`` guards both writes on having retained a day and never removed a
+    previous run's files, so a year that goes to zero retained days kept the earlier
+    archive AND its sidecar — including the K4 ``rotten_egg_spec`` digest, which would then
+    name a spec that did not produce the bytes beside it.
+    """
+
+    def test_a_year_that_retains_no_day_removes_the_previous_runs_output(
+        self, tmp_path: Path
+    ) -> None:
+        raw, out = tmp_path / "raw", tmp_path / "out"
+        raw.mkdir()
+        out.mkdir()
+        good_day = date(1998, 8, 9)  # not in BAD_DAYS_REMOVED
+        _write_day(
+            raw,
+            day=good_day,
+            start_unix=int(datetime(1998, 8, 9, tzinfo=timezone.utc).timestamp()),
+            egg_ids=(1,),
+            rows=[["100"] for _ in range(60)],
+        )
+        first = clean_archive(raw_dir=raw, out_dir=out)
+        assert first.days_processed == 1
+        assert (out / "1998.parquet").exists() and (out / "1998.metadata.json").exists()
+
+        spec = tmp_path / "bad.json"
+        spec.write_text(json.dumps({"removed": [good_day.isoformat()]}))
+        second = clean_archive(raw_dir=raw, out_dir=out, bad_days_spec=spec)
+
+        assert second.days_processed == 0 and second.days_removed == 1
+        assert not (out / "1998.parquet").exists()
+        assert not (out / "1998.metadata.json").exists()
+
+
+class TestBadDaysSpecCarriesProvenance:
+    """S7 — the sibling of the K4 rotten-egg field, owed for the same reason.
+
+    A ``bad_days_spec`` override REPLACES the §4.2 list wholesale, so two runs over one raw
+    directory can retain disjoint day sets. Before this field their sidecars were byte-
+    identical, and the recorded incident the file already carries (F8) is about exactly this
+    parameter silently re-admitting the four known-bad 1998 days.
+    """
+
+    def test_two_runs_retaining_disjoint_days_no_longer_share_a_sidecar(
+        self, tmp_path: Path
+    ) -> None:
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        for day in (date(1998, 8, 5), date(1998, 8, 9)):  # first IS pre-registered bad
+            _write_day(
+                raw,
+                day=day,
+                start_unix=int(
+                    datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()
+                ),
+                egg_ids=(1,),
+                rows=[["100"] for _ in range(60)],
+            )
+
+        out_a = tmp_path / "a"
+        out_a.mkdir()
+        clean_archive(raw_dir=raw, out_dir=out_a)  # §4.2 default drops 1998-08-05
+
+        spec = tmp_path / "bad.json"
+        spec.write_text(json.dumps({"removed": ["1998-08-09"]}))
+        out_b = tmp_path / "b"
+        out_b.mkdir()
+        clean_archive(raw_dir=raw, out_dir=out_b, bad_days_spec=spec)
+
+        meta_a = json.loads((out_a / "1998.metadata.json").read_text())
+        meta_b = json.loads((out_b / "1998.metadata.json").read_text())
+
+        # The archives retained DISJOINT days...
+        days_a = set(pq.read_table(out_a / "1998.parquet").to_pandas()["timestamp"].dt.date)
+        days_b = set(pq.read_table(out_b / "1998.parquet").to_pandas()["timestamp"].dt.date)
+        assert days_a.isdisjoint(days_b)
+        # ...so their sidecars must not be identical.
+        assert meta_a != meta_b
+        assert meta_a["bad_days_spec"] is None
+        assert meta_b["bad_days_spec"] is not None
+        assert meta_b["bad_days_spec"].startswith("bad.json:sha256=")

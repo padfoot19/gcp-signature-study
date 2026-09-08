@@ -879,6 +879,12 @@ class PseudoArchiveEmitter:
             # `test_synthetic.py`, having previously been asserted only in a comment over a
             # hardcoded key set, which let the two diverge silently on 2026-09-08.
             "rotten_egg_spec": None,
+            # Same, for the bad-day removal list (added to `YearSummary` 2026-09-09, review
+            # finding S7). `None` is again the honest value: the pseudo-archive is generated,
+            # not cleaned, so no day-removal rule ran over it. The parity test derived this
+            # key from the dataclass and failed until it was added here — which is the
+            # enforcement working as intended.
+            "bad_days_spec": None,
             "active_eggs": list(self.egg_ids),
         }
         metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")

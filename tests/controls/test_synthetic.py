@@ -769,6 +769,7 @@ class TestPseudoArchiveEmitter:
             out_of_bound_trials=0,
             rotten_egg_seconds=0,
             rotten_egg_spec=None,
+            bad_days_spec=None,
             active_eggs=(),
             parquet_path=Path("x"),
             metadata_path=Path("x"),

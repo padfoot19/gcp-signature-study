@@ -10,7 +10,9 @@ archive is currently under repair (no parquet to reproduce against —
 
 from __future__ import annotations
 
+import inspect
 import math
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import cast
@@ -35,11 +37,14 @@ from gcpsig.acquisition import (
 )
 from gcpsig.acquisition._gcp_format import TRIAL_SIZE
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
+from gcpsig.acquisition.registry import ParseError
 from gcpsig.acquisition.validate import (
     PHASE1_REPRODUCTION_TOLERANCE,
+    PHASE1_TARGET_Z,
     RECIPE_2_BLOCK_SECONDS,
     THEORETICAL_MEAN,
     THEORETICAL_STD,
+    _load_window_array,
     _recipe_1_chi2,
     _recipe_2_chi2,
 )
@@ -1100,6 +1105,45 @@ class TestPhase1ToleranceIsPinned:
         assert PHASE1_REPRODUCTION_TOLERANCE > rounding_tolerance_on_7_31
 
 
+class TestPhase1TargetIsPinned:
+    """The gate's cut has TWO endpoints; pinning one left the other a keyword.
+
+    ``tolerance_passed`` is ``abs(z_value - target_z) < tolerance``. The sibling class above
+    pins the endpoint §11 leaves open, and until 2026-09-09 nothing pinned the one §11 fixes
+    verbatim ("the published Stouffer **Z = 7.31** must be reproduced"). Measured (review
+    finding S3): one keyword at a call site turns a failing null archive into a pass, with
+    the moved value recorded only in the report's own ``target_z`` field.
+    """
+
+    def test_the_gate_signature_names_the_constant(self) -> None:
+        """Asserted on the SOURCE, for the reason the tolerance test states.
+
+        CPython deduplicates equal float constants within a module, so an identity check
+        against a bare ``7.31`` literal would pass. The claim is a binding, not a value.
+        """
+        import inspect
+
+        signature_source = inspect.getsource(reproduce_stouffer_z).split(") ->")[0]
+        assert "target_z: float = PHASE1_TARGET_Z" in signature_source
+
+    def test_the_constant_carries_the_pre_registered_value(self) -> None:
+        """Unlike the tolerance, this number IS fixed by §11 — so it is pinned to §11."""
+        assert PHASE1_TARGET_Z == 7.31
+
+    def test_moving_the_target_at_a_call_site_still_moves_the_verdict(self) -> None:
+        """The hazard the constant makes visible, exercised rather than described.
+
+        Naming the endpoint does not (and should not) make it un-overridable — tests sweep
+        it and the spec's 4.02 waypoint needs it. What changes is that a production move is
+        a diff against a constant. This test pins that the override still WORKS, so the
+        pin above is understood as a provenance claim and not a false immutability claim.
+        """
+        assert (
+            inspect.signature(reproduce_stouffer_z).parameters["target_z"].default
+            == PHASE1_TARGET_Z
+        )
+
+
 class TestRecipe2CountsDataNotShape:
     """A data-free Recipe-#2 window must not score as the healthiest possible value.
 
@@ -1204,3 +1248,222 @@ class TestRecipeRoutingIsCaseInsensitive:
     @pytest.mark.parametrize("recipe", ["", "   ", "Stouffer Z Meanshift.", "not a recipe"])
     def test_genuinely_unknown_strings_still_route_to_unsupported(self, recipe: str) -> None:
         assert route_recipe(recipe) is RecipeKind.UNSUPPORTED
+
+
+# ---------------------------------------------------------------------------
+# Seams round (2026-09-09) — S2, S4, S6, S8
+# ---------------------------------------------------------------------------
+
+
+class TestOutOfBoundColumnIsRequired:
+    """S6 — a missing schema column silently swapped the two §8 arms.
+
+    ``PARQUET_SCHEMA`` declares ``out_of_bound`` unconditionally and every producer writes
+    it. The membership test this replaces read as "optional" and, on an archive lacking the
+    column, made ``exclude_out_of_bound=True`` behave exactly like the retention arm — the
+    §8 sensitivity pair collapsing to one arm with no error.
+    """
+
+    @staticmethod
+    def _rows(n_oob: int, n_total: int) -> list[dict[str, object]]:
+        return [
+            {
+                "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                "egg_id": 1,
+                "trial_sum": 150.0 if s < n_oob else 100.0,
+                "out_of_bound": s < n_oob,
+                "rotten": False,
+            }
+            for s in range(n_total)
+        ]
+
+    def test_the_two_arms_differ_when_the_column_is_present(self, tmp_path: Path) -> None:
+        """The oracle: the arms MUST differ, or the test below proves nothing."""
+        _write_synthetic_year_parquet(tmp_path, 2000, self._rows(5, 20))
+        start = pd.Timestamp("2000-01-01T00:00:00Z")
+        end = pd.Timestamp("2000-01-01T00:00:19Z")
+        excluded, _ = _load_window_array(tmp_path, start, end, exclude_out_of_bound=True)
+        retained, _ = _load_window_array(tmp_path, start, end, exclude_out_of_bound=False)
+        assert int(np.isfinite(excluded).sum()) == 15
+        assert int(np.isfinite(retained).sum()) == 20
+
+    def test_an_archive_missing_the_column_raises_rather_than_silently_retaining(
+        self, tmp_path: Path
+    ) -> None:
+        df = pd.DataFrame(self._rows(5, 20)).drop(columns=["out_of_bound"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
+        df["egg_id"] = df["egg_id"].astype("int32")
+        df["trial_sum"] = df["trial_sum"].astype("float32")
+        df["rotten"] = df["rotten"].astype("bool")
+        schema = PARQUET_SCHEMA.remove(PARQUET_SCHEMA.get_field_index("out_of_bound"))
+        pq.write_table(
+            pa.Table.from_pandas(df, schema=schema, preserve_index=False),
+            tmp_path / "2000.parquet",
+        )
+        with pytest.raises(ValueError, match="out_of_bound"):
+            _load_window_array(
+                tmp_path,
+                pd.Timestamp("2000-01-01T00:00:00Z"),
+                pd.Timestamp("2000-01-01T00:00:19Z"),
+                exclude_out_of_bound=True,
+            )
+
+
+class TestRegistryConsistencyIsChecked:
+    """S4 — the composite filtered on a convenience copy, not the authoritative field.
+
+    ``EventRecord`` documents ``is_excluded`` as equal to ``include_status == "rejected"``,
+    and three of its four constructors derive it. ``registry._event_from_json`` reads it
+    from the file, so a hand-curated snapshot — which ``reproduce_stouffer_z`` itself calls
+    "the live path" — could present an event as ``accepted`` and still drop it from the
+    composite, with the authoritative field never consulted.
+    """
+
+    def test_an_inconsistent_row_is_refused_rather_than_silently_dropped(
+        self, tmp_path: Path
+    ) -> None:
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 100.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for s in range(60)
+            ],
+        )
+        window = (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+        )
+        good = _make_event(1, recipe="Stouffer Z Meanshift", windows=[window])
+        # accepted by the authoritative field, excluded by the convenience copy
+        inconsistent = replace(
+            _make_event(2, recipe="Stouffer Z Meanshift", windows=[window]), is_excluded=True
+        )
+        registry = EventRegistry(events=(good, inconsistent))
+
+        with pytest.raises(ValueError, match="include_status disagreeing with is_excluded"):
+            reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+
+    def test_a_consistent_rejected_row_is_still_excluded_normally(self, tmp_path: Path) -> None:
+        """The guard must not turn ordinary exclusion into an error."""
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 100.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for s in range(60)
+            ],
+        )
+        window = (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+        )
+        rejected = replace(
+            _make_event(2, recipe="Stouffer Z Meanshift", windows=[window]),
+            include_status="rejected",
+            is_excluded=True,
+        )
+        registry = EventRegistry(
+            events=(_make_event(1, recipe="Stouffer Z Meanshift", windows=[window]), rejected)
+        )
+        report = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+        assert report.n_events_total == 1
+
+
+class TestParseErrorsReachTheReport:
+    """S2 — an unparsed registry row left no trace in any report field.
+
+    ``n_events_total`` counts parsed rows; ``unsupported_recipe_events`` and
+    ``excluded_events`` are built from parsed rows. So a row the parser could not read was
+    invisible — contradicting the rule ``route_recipe`` quotes from spec §13 ("Do not
+    silently drop events... Report all events; failures are diagnostic").
+    """
+
+    def test_the_report_carries_the_registrys_parse_errors(self, tmp_path: Path) -> None:
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 100.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for s in range(60)
+            ],
+        )
+        window = (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+        )
+        registry = EventRegistry(
+            events=(_make_event(1, recipe="Stouffer Z Meanshift", windows=[window]),),
+            parse_errors=(ParseError(row_index=7, raw_num="42", message="bespoke Begin cell"),),
+        )
+        report = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+        assert report.parse_errors == ((7, "42", "bespoke Begin cell"),)
+        # ...and it is genuinely invisible elsewhere, which is why the field was needed.
+        assert report.n_events_total == 1
+        assert report.excluded_events == [] and report.unsupported_recipe_events == []
+
+
+class TestNoStatisticReasonsAreDistinct:
+    """S8 — one string for three producer states, one of which HAS rows.
+
+    A window whose every trial is §4.2 rotten-masked arrives as ``(0, 0)`` because
+    ``pivot_table`` drops all-NaN columns, and was reported as "no parquet rows" — a
+    pre-registered exclusion recorded as absent data.
+    """
+
+    @staticmethod
+    def _window() -> tuple[datetime, datetime]:
+        return (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 29, tzinfo=timezone.utc),
+        )
+
+    def test_a_fully_masked_window_is_not_reported_as_missing_data(self, tmp_path: Path) -> None:
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": float("nan"),  # rotten-masked by clean.py
+                    "out_of_bound": False,
+                    "rotten": True,
+                }
+                for s in range(30)
+            ],
+        )
+        result = evaluate_event(
+            _make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()]), tmp_path
+        )
+        assert result.excluded_reason is not None
+        assert "no usable trial value" in result.excluded_reason
+        assert "30 archived row(s)" in result.excluded_reason
+
+    def test_a_window_outside_the_archive_still_reports_missing_rows(self, tmp_path: Path) -> None:
+        result = evaluate_event(
+            _make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()]), tmp_path
+        )
+        assert result.excluded_reason == "no parquet rows in event window(s)"
+
+    def test_an_event_with_no_windows_says_so(self, tmp_path: Path) -> None:
+        result = evaluate_event(_make_event(1, recipe="Stouffer Z Meanshift", windows=[]), tmp_path)
+        assert result.excluded_reason == "event has no time windows"

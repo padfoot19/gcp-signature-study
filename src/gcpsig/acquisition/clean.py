@@ -100,6 +100,15 @@ class YearSummary:
     #: in the repository and the canonical GCP list is an open item
     #: (``s1-rotten-egg-exclusion``).
     rotten_egg_spec: str | None
+    #: Provenance of the bad-day removal list, in the same ``"<filename>:sha256=<16 hex>"``
+    #: form, or ``None`` when the pre-registered ``BAD_DAYS_REMOVED`` default was used. The
+    #: sibling of ``rotten_egg_spec``, and owed for the same reason one step further on: an
+    #: override replaces the §4.2 list wholesale, so two runs over one raw directory can
+    #: retain **disjoint** sets of days and still write a byte-identical sidecar. Review
+    #: finding S7, 2026-09-09; the recorded incident this file already carries (F8,
+    #: ``_load_bad_days_removed``) is about exactly this parameter re-admitting the four
+    #: known-bad 1998 days "with no pointer to the cause".
+    bad_days_spec: str | None
     parquet_path: Path
     metadata_path: Path
 
@@ -116,6 +125,7 @@ class YearSummary:
             "out_of_bound_trials": self.out_of_bound_trials,
             "rotten_egg_seconds": self.rotten_egg_seconds,
             "rotten_egg_spec": self.rotten_egg_spec,
+            "bad_days_spec": self.bad_days_spec,
             "active_eggs": list(self.active_eggs),
         }
 
@@ -195,6 +205,7 @@ def clean_archive(
     rotten_periods = _load_rotten_egg_spec(rotten_egg_spec)
     rotten_spec_id = _spec_provenance(rotten_egg_spec)
     removed_days = _load_bad_days_removed(bad_days_spec)
+    bad_days_spec_id = _spec_provenance(bad_days_spec)
 
     files_by_year: dict[int, list[tuple[date, Path]]] = {}
     seen_dates: dict[date, Path] = {}
@@ -226,6 +237,7 @@ def clean_archive(
             out_dir=out_path,
             rotten_periods=rotten_periods,
             rotten_spec_id=rotten_spec_id,
+            bad_days_spec_id=bad_days_spec_id,
             removed_days=removed_days,
         )
         year_summaries.append(summary)
@@ -239,7 +251,11 @@ def clean_archive(
 
 
 def _spec_provenance(spec: Path | str | None) -> str | None:
-    """Identify the applied rotten-egg spec as ``"<filename>:sha256=<16 hex>"``.
+    """Identify an applied exclusion spec as ``"<filename>:sha256=<16 hex>"``.
+
+    Used for both exclusion inputs — the §4.2 rotten-egg spec and the bad-day removal
+    list. Digesting the *contents* rather than recording the path is what makes the field
+    answer "which rule ran", not "which filename was passed".
 
     ``None`` when no spec was supplied — which is the point. ``rotten_egg_seconds = 0`` is
     produced both by "the §4.2 exclusion did not run" and by "it ran and matched nothing",
@@ -353,6 +369,7 @@ def _process_year(
     out_dir: Path,
     rotten_periods: list[RottenEggPeriod],
     rotten_spec_id: str | None,
+    bad_days_spec_id: str | None,
     removed_days: frozenset[date],
 ) -> YearSummary:
     """Stream one year of daily files into a single parquet + sidecar JSON."""
@@ -386,6 +403,7 @@ def _process_year(
                 continue
 
             raw = load_raw_day(csv_path)
+            _check_payload_matches_named_day(raw, csv_path)
             if raw.seconds_of_data < SECONDS_PER_DAY:
                 days_short += 1
             days_processed += 1
@@ -415,6 +433,21 @@ def _process_year(
     # day the run processed. `Path.replace` is atomic within a filesystem.
     if writer is not None:
         partial_path.replace(parquet_path)
+    else:
+        # This year retained no day, so this run wrote no parquet. Remove any output a
+        # PREVIOUS run left under the same name (review finding S5, 2026-09-09).
+        #
+        # Without this, `out_dir` is not a function of the invocation: run 1 retains a day
+        # and writes `{YYYY}.parquet`; run 2 with a `bad_days_spec` that removes it reports
+        # `days_processed = 0` and leaves run 1's parquet AND sidecar in place. Measured: the
+        # returned `CleanReport` says nothing was processed while 60 rows stay readable on
+        # disk — and every consumer (`validate._load_window_array`, `paths.window`,
+        # `study2 ... sweep.provider`) reads the directory, not the report. The stale sidecar
+        # also carries the previous run's `rotten_egg_spec`, so the K4 provenance digest
+        # would name a spec that did not produce the bytes beside it — the exact confusion
+        # K4 was added to foreclose.
+        parquet_path.unlink(missing_ok=True)
+        metadata_path.unlink(missing_ok=True)
 
     summary = YearSummary(
         year=year,
@@ -427,6 +460,7 @@ def _process_year(
         out_of_bound_trials=out_of_bound_trials,
         rotten_egg_seconds=rotten_egg_seconds,
         rotten_egg_spec=rotten_spec_id,
+        bad_days_spec=bad_days_spec_id,
         active_eggs=tuple(sorted(active_eggs)),
         parquet_path=parquet_path,
         metadata_path=metadata_path,
@@ -434,6 +468,49 @@ def _process_year(
     if days_processed > 0:
         metadata_path.write_text(json.dumps(summary.to_metadata_dict(), indent=2) + "\n")
     return summary
+
+
+def _check_payload_matches_named_day(raw: RawDayData, csv_path: Path) -> None:
+    """Reject a daily file whose trial epochs leave the UTC day its filename names.
+
+    The archive's one-file-per-UTC-day rule is the join between the two ways this package
+    partitions the same data, and until 2026-09-09 nothing checked it. ``clean_archive``
+    files a day under the year in its **filename** (``_FILENAME_RE``); every reader locates
+    rows by the year of their **timestamp** (``validate._load_window_array``,
+    ``paths.window.build_window``). ``parse.load_raw_day`` verifies the epochs against each
+    other — first/last against ``seconds_of_data``, the human-readable field against its own
+    epoch — but never against the filename, so the two partitions agreed only by convention.
+
+    A day that violates it does not fail; it *disappears*. Measured (review finding S1): one
+    file named ``basketdata-1998-12-31.csv`` whose type-13 epochs start at
+    ``1999-01-01T00:00:00Z`` passes every ``load_raw_day`` check, is written to
+    ``1998.parquet``, and is counted by ``days_processed``, ``total_seconds`` and
+    ``total_egg_seconds`` — while a window query over its real span reads ``1999.parquet``,
+    finds nothing, and reports ``"no parquet rows in event window(s)"``. The §11 composite
+    loses the event and the sidecar still says the day was processed.
+
+    Raising here rather than repartitioning by timestamp is deliberate: a payload outside its
+    named day is a **format** violation, and this package's standing rule is that a format
+    violation fails loudly rather than being silently accommodated. Repartitioning would make
+    the archive readable while leaving the producer's defect in place.
+
+    Raises
+    ------
+    ValueError
+        If any trial epoch lies outside ``[00:00:00, 24:00:00)`` of ``raw.day`` UTC.
+    """
+    day_start = int(
+        datetime(raw.day.year, raw.day.month, raw.day.day, tzinfo=timezone.utc).timestamp()
+    )
+    day_end = day_start + SECONDS_PER_DAY - 1
+    if raw.start_unix < day_start or raw.end_unix > day_end:
+        raise ValueError(
+            f"{csv_path}: trial epochs [{raw.start_unix}, {raw.end_unix}] leave the UTC day "
+            f"{raw.day.isoformat()} named by the filename "
+            f"([{day_start}, {day_end}]). The archive stores one CSV per UTC day; a payload "
+            f"outside its named day would be written to the filename's year and read back "
+            f"under the timestamp's year, making it unreachable from both readers."
+        )
 
 
 def _build_day_table(

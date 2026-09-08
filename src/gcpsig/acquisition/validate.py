@@ -94,6 +94,22 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 #: project exists to foreclose. **The value is unchanged**; setting it is owed to §11 and
 #: is filed as ``s1-phase1-reproduction-tolerance``. Measuring a cut and setting it are
 #: two acts (``CLAUDE.md`` do-not list).
+#: Published Stouffer Z the §11 Phase-1 integrity gate must reproduce.
+#:
+#: **Pre-registered verbatim**, unlike its sibling: §11 says "the published Stouffer
+#: **Z = 7.31** must be reproduced from the cleaned archive within rounding tolerance".
+#: The tolerance is the endpoint §11 leaves open; this one it fixes.
+#:
+#: Named for the reason the tolerance was (review finding S3, 2026-09-09). The gate's
+#: predicate is ``abs(z_value - target_z) < tolerance`` — a **two**-endpoint cut, and
+#: binding only the tolerance left the other end a bare keyword default. Measured: one
+#: keyword at a call site (``target_z=-1.73``) turns a failing null archive into
+#: ``tolerance_passed=True``, with the moved value recorded nowhere but the report's own
+#: ``target_z`` field and no constant to diff it against. The parameter stays overridable —
+#: tests sweep it, and the spec's 4.02 waypoint needs it — but moving it in production is
+#: now a diff, not a keyword.
+PHASE1_TARGET_Z: Final[float] = 7.31
+
 PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
 
 
@@ -245,6 +261,20 @@ class StoufferReport:
     target_z: float
     tolerance: float
     through_date: date | None
+    #: Registry rows the parser could not read, as ``(line_no, raw_id, message)`` — copied
+    #: from ``EventRegistry.parse_errors``, which this report did not surface until
+    #: 2026-09-09 (review finding S2).
+    #:
+    #: An unparsed row is invisible in every other field: ``n_events_total`` counts parsed
+    #: rows only, and the two lists built to make dropping visible —
+    #: ``unsupported_recipe_events`` and ``excluded_events`` — never see it. That contradicts
+    #: the rule ``route_recipe`` quotes from spec §13 ("Do not silently drop events...
+    #: Report all events; failures are diagnostic"), and the failure is reachable: the
+    #: registry's Include cell is case-sensitive, so ``"YES"`` raises a ``ParseError`` where
+    #: ``"Yes"`` yields an accepted event — measured, across ~500 hand-maintained rows. A
+    #: ``ParseError`` carries no include status, so nothing downstream can establish that a
+    #: dropped row was one the analysis did not want.
+    parse_errors: tuple[tuple[int, str, str], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -469,12 +499,18 @@ def evaluate_event(
         exclude_out_of_bound=exclude_out_of_bound,
     )
     if arr.size == 0 or arr.shape[1] == 0:
+        # Three distinguishable producer states reached this one string until 2026-09-09
+        # (review finding S8), and one of them has rows: a window whose every trial is
+        # §4.2 rotten-masked arrives as `(0, 0)` because `pivot_table` drops all-NaN
+        # columns, and was reported as absent data. A pre-registered exclusion and a gap in
+        # the archive are not the same fact — and telling them apart is what the >30%-null
+        # stratum (`s1-high-null-event-exclusion`) will need.
         return EventEvaluation(
             kind=kind,
             chi2_raw=None,
             df_raw=None,
             chi2_600_equivalent=None,
-            excluded_reason="no parquet rows in event window(s)",
+            excluded_reason=_no_statistic_reason(processed_dir, event, exclude_out_of_bound),
         )
 
     if kind in {RecipeKind.RECIPE_1, RecipeKind.RECIPE_1_5}:
@@ -500,6 +536,52 @@ def evaluate_event(
 # ---------------------------------------------------------------------------
 # Parquet → numpy event-window loader
 # ---------------------------------------------------------------------------
+
+
+def _no_statistic_reason(
+    processed_dir: Path | str,
+    event: EventRecord,
+    exclude_out_of_bound: bool,
+) -> str:
+    """Say WHICH of the three producer states left an event with no usable statistic.
+
+    ``_load_event_arrays`` returns ``(0, 0)`` for three different facts, and until
+    2026-09-09 all three were reported as ``"no parquet rows in event window(s)"``:
+
+    1. the event carries no time windows at all (``registry._event_from_json`` accepts
+       ``"windows": []``);
+    2. the windows lie outside the cleaned archive — genuinely absent data;
+    3. the archive **has** the rows and every trial in them is ``NaN`` — §4.2 rotten
+       masking, or out-of-bound removal under the Phase-1 default. ``pivot_table`` drops
+       all-NaN columns, so a fully-masked window is indistinguishable from an empty one at
+       the array level.
+
+    The third is a **pre-registered exclusion**, not a data-availability fact, and reporting
+    it as missing data mislabels the archive. ``StoufferReport.excluded_events`` is the
+    record a Phase-1 failure is diagnosed from, so the distinction is the difference between
+    "the archive is short" and "the protocol removed it".
+    """
+    if not event.windows:
+        return "event has no time windows"
+    proc_dir = Path(processed_dir)
+    rows = 0
+    for start, end in event.windows:
+        start_ts = _ensure_utc_timestamp(start)
+        end_ts = _ensure_utc_timestamp(end)
+        for year in range(start_ts.year, end_ts.year + 1):
+            path = proc_dir / f"{year}.parquet"
+            if not path.exists():
+                continue
+            df = pq.read_table(path).to_pandas()
+            rows += int(((df["timestamp"] >= start_ts) & (df["timestamp"] <= end_ts)).sum())
+    if rows == 0:
+        return "no parquet rows in event window(s)"
+    return (
+        f"all {rows} archived row(s) in event window(s) carry no usable trial value "
+        f"(\u00a74.2 rotten masking"
+        + (", out-of-bound removal" if exclude_out_of_bound else "")
+        + ")"
+    )
 
 
 def _load_event_arrays(
@@ -568,7 +650,21 @@ def _load_window_array(
     df = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
     if df.empty:
         return np.empty((0, 0), dtype=np.float64), []
-    if exclude_out_of_bound and "out_of_bound" in df.columns:
+    if "out_of_bound" not in df.columns:
+        # `PARQUET_SCHEMA` declares this column unconditionally and every producer in the
+        # repository writes it (`clean._process_year`, `controls.synthetic`, and five test
+        # writers — checked). The membership test this replaces read as "optional" and
+        # silently swapped the §8 arms instead: measured, an archive missing the column
+        # scored `exclude_out_of_bound=True` identically to the RETENTION arm — 20 of 20
+        # trial values retained where the schema-complete archive retained 15 (review
+        # finding S6, 2026-09-09). `paths.window._read_window_rows` already raises on the
+        # same file; this makes the two readers agree.
+        raise ValueError(
+            f"{processed_dir}: cleaned archive is missing the 'out_of_bound' column "
+            f"required by clean.PARQUET_SCHEMA; cannot honour exclude_out_of_bound="
+            f"{exclude_out_of_bound}"
+        )
+    if exclude_out_of_bound:
         df = df.copy()
         df.loc[df["out_of_bound"].astype(bool), "trial_sum"] = np.nan
     pivot = df.pivot_table(
@@ -597,7 +693,7 @@ def reproduce_stouffer_z(
     registry: EventRegistry | None = None,
     *,
     through_date: date | None = None,
-    target_z: float = 7.31,
+    target_z: float = PHASE1_TARGET_Z,
     tolerance: float = PHASE1_REPRODUCTION_TOLERANCE,
     exclude_out_of_bound: bool = True,
     registry_path: Path | str = Path("data/raw/registry.json"),
@@ -665,7 +761,28 @@ def reproduce_stouffer_z(
     else:
         reg = registry
 
-    candidates = [event for event in reg.events if not event.is_excluded]
+    # `include_status`, not the `is_excluded` convenience copy. `EventRecord` documents the
+    # two as equal ("Convenience boolean equal to ``include_status == 'rejected'``"), and
+    # three of the four constructors derive it — but `registry._event_from_json` reads
+    # `is_excluded` straight from the file, so the JSON path (which this function's own
+    # Notes call "the live path") can present an event as `accepted` and still drop it.
+    # Measured: flipping only `is_excluded` in a registry snapshot removes the event from
+    # `per_event_recipe` entirely — it is not even routed — while the authoritative field
+    # still reads `accepted` (review finding S4, 2026-09-09). Filtering on the field the
+    # registry treats as authoritative makes the two disagree loudly below rather than
+    # silently here.
+    candidates = [event for event in reg.events if event.include_status != "rejected"]
+    disagreeing = [
+        event.id
+        for event in reg.events
+        if (event.include_status == "rejected") != event.is_excluded
+    ]
+    if disagreeing:
+        raise ValueError(
+            f"registry rows {sorted(disagreeing)} have include_status disagreeing with "
+            f"is_excluded; EventRecord documents them as equal, so the registry snapshot is "
+            f"internally inconsistent and the event set is ambiguous"
+        )
     if through_date is not None:
         # `event.windows` may be empty: `_event_from_json` accepts `"windows": []`
         # while its sibling `_window_override_from_json` rejects it, and §11 #1 makes a
@@ -715,14 +832,16 @@ def reproduce_stouffer_z(
         target_z=target_z,
         tolerance=tolerance,
         through_date=through_date,
+        parse_errors=tuple((err.row_index, err.raw_num, err.message) for err in reg.parse_errors),
     )
     logger.info(
         "reproduce_stouffer_z: z=%.4f n_supported=%d n_unsupported=%d n_excluded=%d "
-        "target=%.4f tolerance=%.4f passed=%s",
+        "n_unparsed=%d target=%.4f tolerance=%.4f passed=%s",
         z_value,
         report.n_events_supported,
         len(unsupported),
         len(excluded),
+        len(report.parse_errors),
         target_z,
         tolerance,
         tolerance_passed,
