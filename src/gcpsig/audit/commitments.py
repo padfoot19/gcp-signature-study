@@ -430,6 +430,34 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: were corrections to a bad count and then to a bad denominator.
 E1_SURFACE_CEILING: Final[int] = 33
 
+#: The VERDICT surface: how many reported-verdict slots are not yet pinned.
+#:
+#: Where :data:`E1_SURFACE_CEILING` counts places an E1 can **hide**, this counts places a
+#: wrong answer can be **reported** — the denominator for the ``verdict`` stake class
+#: (``docs/finding_taxonomy.md``, "A second axis: consequence").
+#:
+#: **The convergence argument is NOT E1's, and the difference matters.** The pool of ways a
+#: verdict can be wrong is a defect space and is unbounded, exactly like E3. What is finite is
+#: the *stake* surface: every slot in ``coverage.verdict_surface`` draws from a closed alphabet
+#: fixed by pre-registration — §7.1's five zones, §7.2's five combined verdicts over a total
+#: function on 128 cells, §7.4's thirteen named outcomes, §7.7's five attribution rules, and the
+#: binary control and blocking gates. §7.5 is the one open node and is excluded as a **sink**:
+#: it emits a label from a closed pair and nothing routes out of it into a stamp, so its
+#: unbounded prose content does not propagate back into the closed part of the graph.
+#:
+#: So the stopping rule is a checklist that terminates rather than a defect count that empties:
+#: **each slot needs an independent oracle pin, a demonstrated mutation kill, and a
+#: degenerate-input battery.**
+#:
+#: **It may only ever decrease**, the discipline :data:`E1_SURFACE_CEILING`, ``GRANDFATHERED``
+#: and ``PINNED`` already carry: a bound that can be raised silently is not a bound.
+#:
+#: 30 at introduction (2026-09-09). Every slot starts ``pinned: false``, which means **not yet
+#: audited** against the three-part checklist rather than "known to have no test" — several
+#: plainly have tests. Starting them all false makes this a true value rather than a flattering
+#: one, the same choice ``section_scope`` made by starting sections unreconciled until proven.
+VERDICT_PIN_CEILING: Final[int] = 30
+
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:
     """Every pre-registration section is classified, and reconciled ones are covered.
@@ -499,6 +527,7 @@ def check_section_scope(path: Path | None = None, prereg: Path | None = None) ->
             f"sections declared reconciled but cited by no Study-1 entry: {sorted(uncovered)}"
         )
     failures.extend(_check_e1_surface(scope, unreconciled, path))
+    failures.extend(_check_verdict_surface(document.get("coverage") or {}, resolved, prereg))
     return failures
 
 
@@ -575,6 +604,78 @@ def _check_e1_surface(
             f"e1_surface: sections declared to carry no rules are the stated source of a "
             f"commitment: {sorted(misfiled)} — misfiled, and the E1 surface is under-counted"
         )
+    return failures
+
+
+def _check_verdict_surface(coverage: dict[str, Any], path: Path, prereg: Path | None) -> list[str]:
+    """Check the verdict burn-down: the surface is well-formed, counted, and shrinking.
+
+    Four things, and the second is the one that has already caught an error — the block was
+    written declaring ``remaining: 31`` against 30 slots, and the drift check found it before
+    the gate it belongs to was finished.
+
+    1. **Every slot is well-formed** — ``id``, ``source``, ``alphabet``, ``pinned`` — and ids
+       are unique. A slot missing ``pinned`` would be silently uncounted.
+    2. **``remaining`` matches the list it counts.** The number cannot drift from the slots.
+    3. **The ceiling only decreases**, pinned by :data:`VERDICT_PIN_CEILING` in code.
+    4. **Every ``source`` resolves to a real pre-registration heading**, via
+       :func:`prereg_section_labels` — the same universe ``check_section_scope`` uses, so a
+       renumbered section cannot leave a slot pointing at nothing.
+
+    Not checked, deliberately: whether a slot marked ``pinned: true`` *is* pinned. That is a
+    claim about three artifacts (an independent oracle test, a demonstrated mutation kill, a
+    degenerate-input battery) and the honest place to establish it is a review round, not a
+    parser. This gate holds the denominator; the rounds do the work — exactly the division
+    ``E1_SURFACE_CEILING`` and section reconciliation already have.
+    """
+    failures: list[str] = []
+    surface = coverage.get("verdict_surface")
+    if not isinstance(surface, dict):
+        return [f"{path}: coverage.verdict_surface is missing or not a mapping"]
+
+    slots = surface.get("slots")
+    if not isinstance(slots, list) or not slots:
+        return [f"{path}: coverage.verdict_surface.slots is missing or empty"]
+
+    required = ("id", "source", "alphabet", "pinned")
+    seen: set[str] = set()
+    for index, slot in enumerate(slots):
+        if not isinstance(slot, dict):
+            failures.append(f"verdict_surface: slot {index} is not a mapping")
+            continue
+        missing = [key for key in required if key not in slot]
+        if missing:
+            failures.append(f"verdict_surface: slot {slot.get('id', index)} missing {missing}")
+            continue
+        slot_id = str(slot["id"])
+        if slot_id in seen:
+            failures.append(f"verdict_surface: duplicate slot id {slot_id!r}")
+        seen.add(slot_id)
+
+    unpinned = sum(1 for slot in slots if isinstance(slot, dict) and not slot.get("pinned", True))
+    declared = surface.get("remaining")
+    if declared != unpinned:
+        failures.append(
+            f"verdict_surface: remaining={declared} but {unpinned} slots are unpinned; "
+            "the count may not drift from the list it counts"
+        )
+    if isinstance(declared, int) and declared > VERDICT_PIN_CEILING:
+        failures.append(
+            f"verdict_surface: remaining={declared} exceeds VERDICT_PIN_CEILING="
+            f"{VERDICT_PIN_CEILING}. The burn-down may only shrink; pinning a slot lowers "
+            "both in the same commit"
+        )
+
+    labels = prereg_section_labels(prereg)
+    for slot in slots:
+        if not isinstance(slot, dict) or "source" not in slot:
+            continue
+        source = str(slot["source"])
+        if source not in labels:
+            failures.append(
+                f"verdict_surface: slot {slot.get('id')!r} cites §{source}, "
+                "which is not a pre-registration heading"
+            )
     return failures
 
 

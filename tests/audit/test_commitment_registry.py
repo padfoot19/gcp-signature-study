@@ -20,11 +20,13 @@ from gcpsig.audit.commitments import (
     E1_SURFACE_CEILING,
     NOTE_REQUIRED_STATUSES,
     VALID_STATUSES,
+    VERDICT_PIN_CEILING,
     _symbol_resolves,
     check_registry,
     check_section_scope,
     format_report,
     load_registry,
+    prereg_section_labels,
 )
 
 REGISTRY_PATH_ABS = Path(__file__).resolve().parents[2] / "docs" / "commitment_registry.yaml"
@@ -411,6 +413,7 @@ def _scope_fixture(
     cites: str = "docs/pre_registration.md §7.2",
     e1_surface: dict[str, object] | None = None,
     raw_headings: list[str] | None = None,
+    verdict_surface: dict[str, object] | None = None,
 ) -> tuple[Path, Path]:
     """Write a registry + pre-registration pair for the section-scope gate.
 
@@ -421,6 +424,11 @@ def _scope_fixture(
     ``remaining: 0``, which is a valid partition. That keeps the pre-existing scope tests
     testing what they were written to test; the burn-down assertions get their own fixtures
     below rather than riding along on someone else's.
+
+    ``verdict_surface`` defaults to one pinned slot against the first heading — the minimum
+    that satisfies the verdict gate without asserting anything. The block is REQUIRED rather
+    than optional: making it skippable when absent would let the real registry lose its
+    verdict denominator silently, which is the failure mode the whole ratchet exists against.
     """
     prereg = tmp_path / "pre_registration.md"
     lines = [f"## {h}. Section {h}" for h in headings] + list(raw_headings or [])
@@ -449,6 +457,20 @@ def _scope_fixture(
                             "no_rules": [],
                             "remaining": len({x for v in unreconciled.values() for x in (v or [])}),
                         },
+                    },
+                    "verdict_surface": verdict_surface
+                    if verdict_surface is not None
+                    else {
+                        "slots": [
+                            {
+                                "id": "fixture-slot",
+                                "source": headings[0],
+                                "alphabet": 2,
+                                "pinned": True,
+                            }
+                        ],
+                        "open_sinks": [],
+                        "remaining": 0,
                     },
                 },
                 "commitments": [
@@ -1245,3 +1267,149 @@ def test_the_burn_down_ceiling_is_tight() -> None:
         f"remaining={surface['remaining']} but E1_SURFACE_CEILING={E1_SURFACE_CEILING}; "
         "lower the constant in the same commit that shrinks the surface"
     )
+
+
+# ---------------------------------------------------------------------------
+# The verdict surface — the denominator for the `verdict` stake class
+# ---------------------------------------------------------------------------
+
+
+def _verdict_fixture(tmp_path: Path, surface: dict[str, object]) -> tuple[Path, Path]:
+    return _scope_fixture(
+        tmp_path,
+        reconciled=["7.2"],
+        unreconciled={"why": ["6.1", "10"]},
+        headings=["7.2", "6.1", "10"],
+        verdict_surface=surface,
+    )
+
+
+def test_verdict_surface_accepts_a_well_formed_block(tmp_path: Path) -> None:
+    registry, prereg = _verdict_fixture(
+        tmp_path,
+        {
+            "slots": [
+                {"id": "a", "source": "7.2", "alphabet": 5, "pinned": True},
+                {"id": "b", "source": "6.1", "alphabet": 2, "pinned": False},
+            ],
+            "open_sinks": [],
+            "remaining": 1,
+        },
+    )
+    assert check_section_scope(registry, prereg) == []
+
+
+def test_verdict_surface_catches_a_count_that_disagrees_with_its_list(tmp_path: Path) -> None:
+    """The check that found a real error before the gate it belongs to was finished.
+
+    The block was written declaring ``remaining: 31`` against 30 slots. A count that can
+    drift from the list it counts is not a denominator.
+    """
+    registry, prereg = _verdict_fixture(
+        tmp_path,
+        {
+            "slots": [
+                {"id": "a", "source": "7.2", "alphabet": 5, "pinned": False},
+                {"id": "b", "source": "6.1", "alphabet": 2, "pinned": False},
+            ],
+            "open_sinks": [],
+            "remaining": 7,
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("remaining=7" in f and "unpinned" in f for f in failures), failures
+
+
+def test_verdict_surface_catches_a_count_above_the_ceiling(tmp_path: Path) -> None:
+    """The bound may only decrease; growing it must require editing the pinned constant."""
+    slots = [
+        {"id": f"slot-{i}", "source": "7.2", "alphabet": 2, "pinned": False}
+        for i in range(VERDICT_PIN_CEILING + 2)
+    ]
+    registry, prereg = _verdict_fixture(
+        tmp_path, {"slots": slots, "open_sinks": [], "remaining": len(slots)}
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("exceeds VERDICT_PIN_CEILING" in f for f in failures), failures
+
+
+def test_verdict_surface_catches_a_slot_citing_a_section_that_does_not_exist(
+    tmp_path: Path,
+) -> None:
+    """A renumbered section must not leave a slot pointing at nothing."""
+    registry, prereg = _verdict_fixture(
+        tmp_path,
+        {
+            "slots": [{"id": "a", "source": "99.9", "alphabet": 2, "pinned": True}],
+            "open_sinks": [],
+            "remaining": 0,
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("not a pre-registration heading" in f for f in failures), failures
+
+
+def test_verdict_surface_catches_a_slot_missing_its_pinned_flag(tmp_path: Path) -> None:
+    """A slot without ``pinned`` would be silently uncounted rather than loudly wrong."""
+    registry, prereg = _verdict_fixture(
+        tmp_path,
+        {
+            "slots": [{"id": "a", "source": "7.2", "alphabet": 2}],
+            "open_sinks": [],
+            "remaining": 0,
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("missing" in f and "pinned" in f for f in failures), failures
+
+
+def test_verdict_surface_catches_a_duplicate_slot_id(tmp_path: Path) -> None:
+    registry, prereg = _verdict_fixture(
+        tmp_path,
+        {
+            "slots": [
+                {"id": "a", "source": "7.2", "alphabet": 2, "pinned": True},
+                {"id": "a", "source": "6.1", "alphabet": 2, "pinned": True},
+            ],
+            "open_sinks": [],
+            "remaining": 0,
+        },
+    )
+    failures = check_section_scope(registry, prereg)
+    assert any("duplicate slot id" in f for f in failures), failures
+
+
+def test_the_verdict_ceiling_is_tight() -> None:
+    """The ceiling must EQUAL the surface, not merely bound it.
+
+    ``_check_verdict_surface`` fails only when ``remaining > VERDICT_PIN_CEILING``, so
+    raising the constant by one is invisible — and a ceiling sitting above the truth is a
+    ratchet with slack in it, which is what the constant exists to prevent. Pinning a slot
+    must lower both in the same commit. Same discipline as
+    ``test_the_burn_down_ceiling_is_tight``, which the 2026-09-08 mutation campaign added
+    to ``E1_SURFACE_CEILING`` for exactly this reason.
+    """
+    surface = yaml.safe_load(REGISTRY_PATH_ABS.read_text())["coverage"]["verdict_surface"]
+    assert surface["remaining"] == VERDICT_PIN_CEILING, (
+        f"remaining={surface['remaining']} but VERDICT_PIN_CEILING={VERDICT_PIN_CEILING}; "
+        "lower the constant in the same commit that pins a slot"
+    )
+
+
+def test_the_real_verdict_surface_is_well_formed() -> None:
+    """Power test against the shipped registry, not a fixture.
+
+    Every slot names a real pre-registration section, ids are unique, and the declared
+    count is the number actually unpinned.
+    """
+    surface = yaml.safe_load(REGISTRY_PATH_ABS.read_text())["coverage"]["verdict_surface"]
+    slots = surface["slots"]
+    labels = prereg_section_labels()
+
+    assert len({s["id"] for s in slots}) == len(slots), "duplicate slot ids"
+    unknown = sorted({s["source"] for s in slots} - labels)
+    assert not unknown, f"slots cite sections that are not headings: {unknown}"
+    assert surface["remaining"] == sum(1 for s in slots if not s["pinned"])
+    # §7.5 is excluded as a SINK, not forgotten: it emits a label from a closed pair and
+    # nothing routes out of it into a stamp.
+    assert surface["open_sinks"] == ["7.5"]

@@ -53,10 +53,18 @@ Two conventions that matter, because both were live disputes when this was writt
 
 ## Why this dissolves most of the anxiety
 
-**E3 and E4 do not threaten the science.** The NaN → floor p-value defect was real and severe in
-shape, but no NaN ever reached a reported result — it is hardening, not a retraction. The same
-is true of every E4: a test that could not fail did not make a number wrong, it made a number
-*unguarded*.
+**E3 and E4 rarely threaten the science — but that is a property of most findings in those
+classes, not of the classes.** The NaN → floor p-value defect was real and severe in shape, but
+no NaN ever reached a reported result — it is hardening, not a retraction. A test that could not
+fail did not make a number wrong; it made a number *unguarded*.
+
+*(Corrected 2026-09-09. This read "E3 and E4 **do not** threaten the science", as a class-level
+property, and the evidence contradicts it in both directions. `alternatives_review_2026-09-02.md`
+classifies a **number-changing** finding as **E2**; `audit_review_2026-09-08.md` records two **E1**s
+of which "Neither changes a reported number; both were blocking something." The E-class does not
+predict consequence, which is why consequence is now its own axis — see* **A second axis** *below.
+The original sentence's own hedge — "real and severe in shape, but no NaN ever reached a reported
+result" — was the distinction trying to get out.)*
 
 The question that actually causes the dread — *did we get the analysis wrong?* — is an **E1
 question**. And E1 is drawn from a pool that is finite and, by pre-registration, frozen.
@@ -97,5 +105,111 @@ So the honest answer to *"will a second pass on `mmd/` find fifteen more?"* is: 
 find more E3 and E4 — and it should find zero E1.** Those are not the same discovery, and
 conflating them is what made the work feel endless.
 
-See `docs/finding_census_2026-08.md` for the measured per-round classification, and
-`docs/review_process.md` for where this sits in a round.
+---
+
+# A second axis: consequence
+
+Everything above answers **"will review ever end?"** It does not answer **"does this finding
+matter?"**, and the two are independent — demonstrably, in both directions (see the correction
+under *Why this dissolves most of the anxiety*).
+
+The project has in fact been using a consequence axis all along without recording it.
+`docs/review_process.md`'s cap rule ranks findings by *"a claim whose falsity would change a
+reported number outranks one that would not"* — so every round has sorted on this axis and then
+thrown the bit away, which is why no round's ranking is recoverable afterwards.
+
+**Word tags, not letter codes**, because `S1`–`S8` is already the seams lens and
+`C`/`F`/`I`/`K`/`L`/`R`/`V` are the others. A full classification reads **`E3 · verdict · latent`**.
+
+| tag | what is at stake | worked example |
+|---|---|---|
+| **`none`** | nothing reported changes | a redundant `_as_square_matrix` re-coercion; a zero-eigenvector guard unreachable for any admissible input |
+| **`record`** | nothing *computed* changes, but the record misstates how something was decided or what was checked | a `References` block claiming "the spec's stale sentences were annotated" when the section it names had none; two docstrings quoting `CLAUDE.md` for rules never in it at any commit |
+| **`number`** | a reported quantity moves; no verdict does | Recipe #1.5's sign array; the logged 1/IPR diagnostic |
+| **`verdict`** | a reported verdict moves | Recipe #2's coverage bias — Z **+0.79** against a ±0.05 gate band; `composite_z` returning `-inf` from 10 zero-scoring events of 388 |
+
+**`verdict` subsumes the label-permutation case, and this needs saying because it is easy to
+miss.** The `SUMMARY_NAMES` field-order swap left every p-value numerically identical while
+`power_sweep` routed the §7.4 Outcome 1/6/8 discrimination on `eff["spectral_radius"]` — which
+now carried the participation ratio. A reported quantity is a **named** quantity; permuting the
+labels moves all of them. It survived all 80 tests on its own surface and surfaced 12 minutes
+away as *"the Outcome-8 control failed"*.
+
+## The reachability qualifier — `actual` / `latent` / `unreachable`
+
+Nearly every finding in this corpus is counterfactual. The GCP data CGI has 404'd since
+2026-05-06, so no Phase 1–5 result exists to be wrong. Without this qualifier a `verdict` finding
+would be indistinguishable from one that has already corrupted something.
+
+- **`actual`** — a value already recorded is wrong. **This class is not empty:** §9's provisional
+  pre-lock values are live (ρ\* = 4.11×10⁻⁴, threshold 2.59×10⁻⁴, the joint-RBF floor 2.82×10⁻³),
+  and every dated `docs/*_diagnostics.md` measurement is a reported number.
+- **`latent`** — would be wrong when the gate runs. The default here, and not a synonym for
+  harmless.
+- **`unreachable`** — no production caller takes the path as configured.
+
+`docs/amendments.md`'s **`Measurements affected:`** field is already this qualifier for the
+amendment-producing subset, with a controlled vocabulary (`unaffected` / `re-run` / `superseded` /
+`unmeasured` / `basis` / `none`) gated by `tests/audit/test_measurement_cascade.py`. It is the
+existing instance, not a parallel scheme — an `actual` finding that produced no cascade entry is
+either a missed cascade or a misclassification.
+
+## Convergence — three different mechanisms
+
+The classes converge for **different reasons**. That is why they are separate cells rather than a
+severity scale.
+
+**`verdict` converges — but not by E1's argument.** The defect pool is not finite; it is a defect
+space, like E3. What *is* finite is the **stake surface**: roughly 35 verdict slots over closed
+alphabets, frozen by pre-registration — §7.1's five zones across four zoned tests, §7.2's five
+combined verdicts (a *total* function over 128 cells), §7.4's thirteen named outcomes, §7.7's five
+precedence-ordered attribution rules, §7.6's three loci, Test D's binary, the §6.6 and §6.8.6
+gates, and the §6.9 battery's three-value alphabets. There is exactly one open node, §7.5's
+"mixed" / "unanticipated" labels — and §7.5 is a **sink**: nothing routes out of it into a stamp,
+so its open-endedness does not propagate back into the closed part of the graph.
+
+So the stopping rule is not *"no defect remains"*. It is a checklist that terminates: **every
+verdict slot has an independent oracle pin, a demonstrated mutation kill, and a degenerate-input
+battery.** Enumerated and ratcheted in `commitment_registry.yaml`'s `coverage.verdict_surface`,
+pinned by `VERDICT_PIN_CEILING` — the `E1_SURFACE_CEILING` idiom.
+
+**`number` converges only when scoped.** Unscoped it inherits four genuinely open clauses:
+`specification flexible` (§6.9.7, §6.9.8), `permitted flexibility` (§6.9 preamble), and §6.8.6's
+`R_s` roster, whose cardinality is **data-sized** — one per contributing egg and per calendar
+year, so ~90 values that cannot be counted before the archive is read. Scoped to
+**decision-bearing** numbers it is small and frozen: the five §7.1 cutpoints (p = 0.005 / 0.05 /
+0.20, effect size against the §9.2 threshold, whether the bootstrap CI contains zero), the ~7
+anchor-gated floors, and the §6.8.6 `R_s` minimum. The protocol itself puts almost everything else
+outside: *"level shares are interpretive (§7.6), not zone input"*, *"reported but is not part of
+the sharp-null decision"*, *"No entry gates any §7.4 outcome."*
+
+**`record` converges by gating, not by reading.** Its pool — every claim every document makes — is
+unbounded. But claims of the form *"X cites Y"*, *"X was annotated"*, *"this cascade is
+discharged"* are **machine-checkable**, and this project already checks four classes of them:
+`test_amendment_cascade`, `test_measurement_cascade`, `test_appendix_a`, `check_registry`. The
+burn-down is therefore *how many claim-classes carry a gate*, which is finite and enumerable. Every
+`record` finding is a candidate gate.
+
+**`none` does not converge, and must not be chased.** This is what the taxonomy already says about
+E4, restated on the axis that makes it actionable: a finding whose worst case is nothing is not a
+reason to re-review a surface.
+
+## Why the two number classes come apart in the code, not just on paper
+
+**No reported number reaches the aggregator.** Numbers are thresholded inside each control runner,
+and only booleans cross the verdict-file boundary — `_collect_pass_through_failures` reads
+`passed`, `phase5_passed`, `synthetic_injection_passed`, `phase5_injection_passed` and nothing
+else. Exploratory analyses are structurally incapable of emitting a verdict: they carry no
+`CONTROL_ID` and no verdict writer, and a test asserts their absence from every aggregator gating
+set.
+
+Co-occurrence is concentrated in **one** place. The §9.2 threshold is *"the value consumed by the
+§7.1 zones, the §6.3 AUC floor, the §6.7 Phase-5 floor, the §6.8.6 gate floor, and the §9.4
+injection sizing"* — one number moving five verdict floors at once. A finding on that number is
+`verdict` even though it looks like `number`.
+
+---
+
+See `docs/finding_census_2026-08.md` for the measured per-round E-class classification,
+`docs/finding_consequence_census_2026-09-09.md` for the consequence classification, and
+`docs/review_process.md` for where both sit in a round.

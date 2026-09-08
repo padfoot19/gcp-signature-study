@@ -255,6 +255,82 @@ coverage:
       # for — the first move that is WORK since 43 -> 33, the two before it having been
       # corrections to a bad count and a bad denominator.
       remaining: 33
+
+  # ------------------------------------------------------------- the VERDICT surface
+  # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
+  # axis: consequence"). Where `section_scope.e1_surface` counts places an E1 can HIDE,
+  # this counts places a wrong answer can be REPORTED.
+  #
+  # Why it converges, and why the argument is NOT E1's: the defect pool is a defect
+  # space and is unbounded, exactly like E3. What is finite is the STAKE surface — every
+  # slot below draws from a closed alphabet fixed by pre-registration. So the stopping
+  # rule is a checklist, not a count of remaining defects: each slot needs an independent
+  # oracle pin, a demonstrated mutation kill, and a degenerate-input battery.
+  #
+  # `pinned: false` means NOT YET AUDITED against those three, not "known to have no
+  # test". Several slots plainly have tests; none has been checked against the full
+  # checklist. Starting every slot at false makes VERDICT_PIN_CEILING a true value rather
+  # than a flattering one — the same choice section_scope made by starting sections
+  # unreconciled until proven.
+  verdict_surface:
+    slots:
+      # --- §7.1 decision zones, one per zoned test. Alphabet 5 (the fifth, the
+      # power/estimation-tension cell, is REPORTED as its own label and treated as
+      # `indeterminate` for the §7.2 combination only).
+      - {id: zone-test-a,              source: "7.1", alphabet: 5, pinned: false}
+      - {id: zone-test-b,              source: "7.1", alphabet: 5, pinned: false}
+      - {id: zone-test-c,              source: "7.1", alphabet: 5, pinned: false}
+      - {id: zone-phase5-joint-rbf,    source: "7.2", alphabet: 5, pinned: false}
+      # --- §7.2 combination: a TOTAL function over 128 cells onto 5 verdicts.
+      - {id: combined-verdict,         source: "7.2", alphabet: 5, pinned: false}
+      - {id: test-d-robustness,        source: "7.2", alphabet: 2, pinned: false}
+      # --- §7.4 outcome layer.
+      # named-outcome's alphabet is 13 in the protocol and 12 in the code:
+      # aggregator._OUTCOME_NAMES has keys 1-12 and _lock_in iterates range(1, 13).
+      # Registered as s1-outcome-13-unimplemented; the alphabet here follows the
+      # PROTOCOL, which is the authority.
+      - {id: named-outcome,            source: "7.4", alphabet: 13, pinned: false}
+      - {id: outcome8-direction,       source: "7.4", alphabet: 3, pinned: false}
+      # --- §7.6 / §7.7 interpretation.
+      - {id: level-locus,              source: "7.6", alphabet: 3, pinned: false}
+      - {id: attribution-rule,         source: "7.7", alphabet: 5, pinned: false}
+      # --- phase gates that emit a verdict of their own.
+      - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
+      - {id: genuineness-gate,         source: "6.8.6", alphabet: 2, pinned: false}
+      - {id: phase1-integrity,         source: "11", alphabet: 2, pinned: false}
+      # --- §6.8 controls. Each is a demotion key in aggregator._OUTCOMES_DEPENDING_ON;
+      # a wrong one demotes named §7.4 outcomes, which is a reported verdict moving.
+      - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-pseudorandom-phase5, source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-shuffled-phase5,     source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: false}
+      # --- §9 blocking gates. These BLOCK lock-in rather than demote, so a wrong one
+      # moves every downstream verdict at once.
+      - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
+      - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
+      - {id: gate-block-length,        source: "9.3", alphabet: 2, pinned: false}
+      # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
+      # §6.9.9 is two-tier but still 3-valued.
+      - {id: battery-device-family,    source: "6.9.1", alphabet: 3, pinned: false}
+      - {id: battery-population,       source: "6.9.2", alphabet: 3, pinned: false}
+      - {id: battery-event-category,   source: "6.9.3", alphabet: 3, pinned: false}
+      - {id: battery-timing-archive,   source: "6.9.4", alphabet: 3, pinned: false}
+      - {id: battery-mask-family,      source: "6.9.9", alphabet: 3, pinned: false}
+      # --- the aggregator's own top-level verdict.
+      - {id: lock-in-permitted,        source: "10", alphabet: 2, pinned: false}
+    # §7.5 emits a label from a CLOSED set of two ("mixed patterns" /
+    # "unanticipated patterns") but its content is unbounded prose. It is a SINK —
+    # nothing routes out of it into a stamp — so its open-endedness does not propagate
+    # back into the closed part of the verdict graph, and it is excluded from the
+    # pinnable surface rather than making the surface unbounded.
+    open_sinks: ["7.5"]
+    # Count of slots with `pinned: false`. Pinned by VERDICT_PIN_CEILING in
+    # gcpsig.audit.commitments; it may only ever DECREASE.
+    remaining: 30
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
