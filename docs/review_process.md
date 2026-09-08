@@ -64,26 +64,32 @@ closed *in this round*, plus the surface's prior write-ups. This is the mechanis
 order exists to enable, and without it the 8-finding cap buys eight attempts instead of eight
 findings.
 
-### Which surface next, and why `network/` jumped the queue
+### Which surface next, and what `network/` settled
 
 `docs/review_coverage.pdf` holds the map; the ordering rule is **leverage, not size**, and one
-standing exception now sits on top of it.
+standing exception sits on top of it.
 
-**Next: `network/` (1,416 lines src + tests — one chunk).** It was 9th by size and is scheduled
-first for a reason that is not about `network/` at all: it is the cheapest surface that can
-settle `review-conformance`'s probation (§6). That lens fires only where code implements a
-*published* method, the next three surfaces by the old ordering carry 0, 4 and 2 uncited
-method-shaped functions, and retiring a lens on three surfaces that cannot trigger it would be
-retiring it on a technicality. `network/` also carries the §6.7 Phase-5 joint — a **primary**
-verdict layer — and has only ever been carried as an import dependency, so the round is worth
-running on its own merits even if conformance finds nothing.
+**`network/` is DONE (2026-09-08, 1,416 lines src+tests at round start).** It was 9th by size
+and was scheduled first for a reason that was not about `network/` at all: it was the cheapest
+surface that could settle `review-conformance`'s probation (§6). **The scheduling paid.**
+Conformance fired for the first time in the project's history and returned five findings; the
+round produced **55 findings across eight lenses and a mutation campaign, and 3 E1s**, and
+reconciled §6.7 — the primary object of a primary phase, which had **zero** registry entries of
+any status when the round began. Write-up: `docs/network_review_2026-09-08.md`.
+
+**Next: `acquisition/`** (3,167 src / 4,671 tests — split it into three chunks), moved ahead of
+`streaming/` on the same logic that moved `network/`. It is the second half of conformance's
+real test — `validate.py` implements the GCP's **own published** analysis recipes and cites none
+of them, while the Phase-1 gate is reproducing GCP's published Z = 7.31, so a misread recipe
+fails that gate for a reason no internal test can name. It is also Phase 1: the cleaned archive
+everything downstream rests on, and the *only* surface that touches the one real-data fixture.
+`network/` showed what a first-firing conformance lens finds on a surface with 5 uncited
+method-shaped functions; `acquisition/` has **8**.
 
 **Then `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
-and it produced the 152 GiB L1 every downstream artifact rests on. **Then `acquisition/`**
-(3,167 src / 4,671 tests, split it) — Phase 1, the cleaned archive everything rests on, and the
-second half of conformance's real test: `validate.py` implements the GCP's own published
-recipes and cites none of them, while the Phase-1 gate is reproducing GCP's published
-Z = 7.31.
+and it produced the 152 GiB L1 every downstream artifact rests on. Then `l2/`, `clustering/`,
+`study2/gdelt/anomaly/`, and `controls/runners/` (8,588 lines, five chunks — the biggest
+remaining, and it gates Phases 3–5).
 
 A surface's *name* is not its protocol weight — `alternatives/` was amber-adjacent and red for
 months while holding §6.9.4, one of five **primary** battery tests, and that cost a wrong
@@ -220,7 +226,32 @@ not only those implementing a published method.) The next three surfaces in the 
 
 **The trigger is now the property, not the count: retire `review-conformance` when a round has run
 on a surface carrying uncited method-shaped code and it still finds nothing.** `network/` and
-`acquisition/` are that test, and `network/` is scheduled next for exactly this reason (§1).
+`acquisition/` are that test, and `network/` was scheduled next for exactly this reason (§1).
+
+#### It fired, on 2026-09-08, and it stays
+
+`network/` was scheduled ahead of five larger surfaces solely to settle this, and the result is
+**not** null: five findings, of which one is an E1. The lens is off probation in the sense that
+matters — it has now demonstrated yield — and the property-based trigger is vindicated, because
+the old count-based rule would have retired it on `streaming/`, `l2/` and `clustering/`, which
+carry 0, 4 and 2 uncited method-shaped functions between them.
+
+What it found is the exact shape `docs/test_provenance_audit.md` §12.3 declares outside its own
+reach: **a numerical construction, implemented without citation, whose validation was run only in
+the regime where its defect is invisible.** §6.7 calls D⁽²⁾ a cross-egg *correlation*; under
+missingness the implementation is available-case estimation with marginal denominators, so it
+returns a correlation multiplied by the coverage — measured ratio `0.9498 / 0.8498 / 0.7000` at
+`c = 0.95 / 0.85 / 0.70`. Two arms carrying identical true coupling and a coverage imbalance
+inside §4.5's own ±0.10 separate at **5.6 sd**. It was reachable only by naming the alternative
+convention — and the project had already frozen that convention itself, for the other study.
+
+Also: **zero of twenty functions** on the surface carried a `References` block, and all eight
+PDFs in `docs/papers/` return zero hits for every construct in it. That is the state a
+conformance lens exists to detect, and no other lens looks for it.
+
+**Keep it, and keep its precondition.** Its cost is that it fires rarely — six surfaces went by
+before this one — but it fired on the first surface chosen *because* the precondition held, which
+is what the precondition is for. Schedule it by the property, not the queue.
 
 ### The brief template
 
@@ -307,6 +338,30 @@ obvious remedy was the one a reviewer would have reached for first.
   rule: when a reuse finding proposes collapsing two things, run each side's policy against the
   other's inputs before collapsing. A shared *rule* and a shared *mechanism* are different
   claims, and only one of them was true here.
+
+### A remedy measured only where the defect lived has been tested on one input model
+
+The `audit/` round's rule above — *measure the remedy, not just the defect* — is necessary and
+was **not sufficient**. The `network/` round measured every remedy it shipped, and still shipped
+two that were wrong, one level apart, in the same way:
+
+- Round 3 diagnosed a coverage contamination under **shared whole-second gaps**, and measured its
+  fix there. Round 4 found the fix collapses under **per-egg gaps**: retention is `cᴺ`, so at
+  N = 65 it kept 6 of 900 seconds and returned a *larger* artefact than the defect it replaced.
+- Round 4 corrected it and measured the correction on **null data**. Round 6 found the estimator
+  distorts under the **alternative**: two arms with identical true coupling separate at 5.6 sd.
+
+Each correction repeated the structure of the error it was correcting. In both cases the
+disconfirming evidence was already in the repository — `clean.py`'s rotten-mask periods are
+per-egg, and round 3's own per-cell-missingness control was recorded in the same diagnostics
+section. It was read as *"per-egg gaps are harmless"* rather than as *"per-egg gaps are the shape
+the remedy will meet"*.
+
+**The rule: when a remedy targets a mechanism, enumerate the input models the *producer* can
+emit, and measure there before adopting — ask the producer, not the defect.** The defect shows
+you one input model, and it is the one you are already thinking about. `review-seams` is the lens
+that asks producer questions, which is why it found the first of these and not the lens that
+wrote the fix.
 
 - **An exemption frees something; find out what, and pin it separately.** Three modules were
   adjudicated EXEMPT from the B ≥ 10,000 floor gate on 2026-09-08, correctly — they are control
@@ -412,7 +467,7 @@ genuine surprise and worth stopping for.
 
 ### The burn-down is what makes this terminate
 
-`e1_surface.carries_commitments` is the 34 commitment-bearing sections still unreconciled —
+`e1_surface.carries_commitments` is the 33 commitment-bearing sections still unreconciled —
 the whole remaining E1/E2 surface. `E1_SURFACE_CEILING` in `gcpsig.audit.commitments` pins the
 count so it can only decrease, and `check_section_scope` asserts the partition is exact so a
 section cannot leave by being unclassified rather than by being worked.
@@ -566,7 +621,7 @@ least reading, and a scan that runs before the fixes exist cannot see them.
   also means its three pin-guard tests are now vacuous by construction, and only
   `test_the_rule_is_actually_checking_entries` carries weight there.
 - **Sections nobody has reconciled** — `commitment_registry.yaml`'s
-  `coverage.section_scope.unreconciled` lists **42** of 66 pre-registration sections — 34 of
+  `coverage.section_scope.unreconciled` lists **41** of 66 pre-registration sections — 33 of
   which carry commitments and 8 of which do not. The gate catches the *second* occurrence of a
   missing commitment there, never the first. *(Read "51 of 64" until 2026-09-08: the
   pre-2026-09-01 state, before §6.9's ten sections were reconciled. The move from 64 to 66 that

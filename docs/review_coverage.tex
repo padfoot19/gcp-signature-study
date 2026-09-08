@@ -65,7 +65,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
       [\C{acquisition/}{3,167 --- carried on several branches}]
-      [\C{network/}{850 --- carried; \S6.7 verdict layer}]
+      [\D{network/}{850 --- 2026-09-08, 8 lenses + mutation, 55 findings, \textbf{3 E1}; \S6.7 reconciled}]
       [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; 5 changed a number}]
       [\D{audit/}{1,910 --- the gates themselves; 6 rounds, 45 findings, \textbf{2 E1}}]
     ]
@@ -82,19 +82,17 @@ them, but the branch's stated surface was elsewhere --- treat it as weaker evide
 \textbf{Reviewed}, not as coverage.}}
 
 \vspace{12pt}
-{\large\bfseries What the last round produced --- \texttt{alternatives/} generic pass, 2026-09-02}\\[4pt]
+{\large\bfseries What the last round produced --- \texttt{network/}, eight lenses + mutation, 2026-09-08}\\[4pt]
 {\small
-The pass \texttt{review\_process.md} requires on \emph{every} surface, and which the \S6.9 round the day before had skipped. It ran \textbf{after} three lens agents and a 267-mutant campaign at 93\%, on the same code, and found \textbf{five defects that change a reported number} --- including one that breaks a \emph{primary} test.
+\textbf{55 findings, 3 E1}, on a surface 9th by size that was scheduled first for a property rather than a size. \S6.7 --- the primary object of a \emph{primary} phase --- had \textbf{zero} registry entries of any status when the round began and seven when it closed, and is now \texttt{reconciled}: the E1 surface falls 34 $\to$ 33.
 
-\textbf{\S6.9.4 could not see whole-egg outage.} Its denominator was the delivering-egg axis, so an egg present all window but silent left numerator and denominator together: 20\% event-correlated whole-egg loss measured joint \textbf{p = 1.0000, not rejected}, against p = 0.0010 for a 2\% per-cell knockout. \S9.4's positive control could not have exposed it --- it injects cells and preserves every column --- so a green calibration would have been evidence for power the test did not have. This is the sole trigger for Outcome 10.
+\textbf{\texttt{review-conformance} fired for the first time in the project's history.} \S6.7 calls $D^{(2)}$ a cross-egg \emph{correlation}; under missingness the implementation is available-case estimation with marginal denominators, so it returns a correlation \emph{times the coverage} --- measured ratio $0.9498 / 0.8498 / 0.7000$ at $c = 0.95 / 0.85 / 0.70$. Two arms carrying \emph{identical} true coupling and an imbalance inside \S4.5's own $\pm 0.10$ separate at \textbf{5.6\,$\sigma$}. Zero of twenty functions on the surface carried a \texttt{References} block; all eight PDFs in \texttt{docs/papers/} return zero hits for every construct in it.
 
-\textbf{Three of the five were protocol under-specification}, not code bugs: \S6.9.4's roster, \S6.9.5's baseline stratification, \S6.9.6's reported quantity. A fourth was the reverse --- \S6.9.6 had specified the periodogram normalisation all along (``the area under it equalling the series variance'') and the code's area was $N/2 \times$ the variance, which also made band power grow with window length, so a 900\,s-vs-600\,s duration mismatch on identical physics put every CI off zero. Conforming removed both defects at once.
+\textbf{A legal baseline match rejected the null at the p-floor.} \S6.7 prefers an exact active-egg-set match and says why --- it ``cancels the N-dependence of the spectral-radius and participation-ratio summaries''. \texttt{run\_phase5} never read \texttt{Window.egg\_ids} at all. On pure null data, a count mismatch \emph{legal under \S4.5 criterion 3} drove the joint headline to $1/(B{+}1)$: $\mathrm{PR} = N/(1 + (N{-}1)/(cT))$, so the summaries are near-deterministic in $N$ --- a $\sim$32\,$\sigma$ separation with no effect present.
 
-\textbf{Neither earlier instrument could have found these.} The lenses compare documents to code and find where they \emph{disagree}; three of these are where the document never said enough. Mutation perturbs code that exists and cannot see a missing guard or a wrong resampling scheme. \textbf{A 93\% kill rate is a statement about the test suite, not about correctness} --- this round is the demonstration, and the reason the generic pass is mandatory rather than optional.
+\textbf{Thirteen of the 55 were errors in the round's own fixes}, each caught by the next lens in sequence. Two are worth naming: a guard that compared \texttt{len(egg\_ids)} on a list that keeps duplicates, so it \emph{could never fire}; and a D$^{(2)}$ remedy that at $N = 65$ kept 6 of 900 seconds and returned a \emph{larger} artefact than the defect it replaced. Both read as correct. Neither would surface under a parallel fan-out, because a parallel agent reads the pre-fix tree --- this is the measured case for the serial roster.
 
-\textbf{+3 E1 in sections already marked reconciled}, which revises the previous round's own estimate: reconciling a section against the \emph{document} finds its contradictions; only running the code finds where the document never said enough. The ceiling stays at 33 --- these sections were already counted --- so what moved is confidence in the bound's tightness, not the bound.
-
-\textbf{Five review agents were lost to a rate limit}, including the line-by-line scan; a sixth had finished and its report was recovered from its transcript rather than re-run. \textbf{Angle A is still owed}, best run against the amended code.
+\textbf{The generalisable rule, now in \S3:} a remedy measured only where the defect lived has been tested on \emph{one} input model. It happened twice here, one level apart --- shared gaps then per-egg gaps; null data then the alternative --- and both times the disconfirming evidence was already in the repository. \emph{Ask the producer, not the defect.}
 }
 
 \vspace{10pt}
@@ -196,21 +194,27 @@ install answered the import probes from the developer's own checkout --- and bec
 every check the builder performed existed only to make a \emph{subset} safe to read. Reading
 \texttt{main} directly makes a finding true on the branch and false on \texttt{main}
 impossible.\\[6pt]
-\textbf{Next surface: \texttt{network/}} (1,416 src+tests, one chunk) --- 9th by size, first by
-schedule, and the reason is not about \texttt{network/}. It is the cheapest surface that can
-settle \texttt{review-conformance}'s probation: that lens fires only where code implements a
-\emph{published} method, and the next three by size carry 0, 4 and 2 uncited method-shaped
-functions, so retiring it on those would be retiring it on a technicality.
-\texttt{network/statistics.py} has five, including the inverse participation ratio with no
-\texttt{References}. It also holds the \S6.7 Phase-5 joint --- a \textbf{primary} verdict
-layer --- and has only ever been carried as a dependency, so the round pays for itself
-regardless.\\[6pt]
+\textbf{\texttt{network/} is done} (2026-09-08) --- and it is the case for scheduling by
+\emph{property} rather than size. It was 9th by size and went first because it was the cheapest
+surface that could settle \texttt{review-conformance}'s probation: that lens fires only where
+code implements a \emph{published} method, and the next three by size carry 0, 4 and 2 uncited
+method-shaped functions, so retiring it on those would have been retiring it on a technicality.
+\textbf{The scheduling paid.} Conformance fired for the first time in the project's history:
+\S6.7 calls $D^{(2)}$ a cross-egg \emph{correlation}, and under missingness the implementation
+returns a correlation \emph{multiplied by the coverage} --- two arms with identical true
+coupling and an imbalance inside \S4.5's own $\pm 0.10$ separate at \textbf{5.6\,$\sigma$}. Zero
+of twenty functions on the surface carried a \texttt{References} block.\\[6pt]
+\textbf{Next: \texttt{acquisition/}} (3,167 / 4,671, three chunks) --- moved ahead of
+\texttt{streaming/} on the same logic. It is conformance's other real test, with \textbf{8}
+uncited method-shaped functions against \texttt{network/}'s five: \texttt{validate.py}
+implements the GCP's own published recipes and cites none of them, while the Phase-1 gate is
+reproducing GCP's published $Z = 7.31$, so a misread recipe fails that gate for a reason no
+internal test can name. It is also Phase 1 --- the cleaned archive everything rests on, and the
+only surface touching the one real-data fixture.\\[6pt]
 \textbf{Then \texttt{study2/gdelt/streaming/}} (3,982) --- the largest unreviewed surface; it
-produced the 152\,GiB L1 every downstream artifact rests on. \texttt{l2/} (2,904) and
-\texttt{clustering/} (1,605) follow. \textbf{Then \texttt{acquisition/}} (3,167 / 4,671,
-split it) --- Phase 1, and conformance's other real test: \texttt{validate.py} implements the
-GCP's own published recipes and cites none of them, while the Phase-1 gate is reproducing GCP's
-published $Z = 7.31$.\\[6pt]
+produced the 152\,GiB L1 every downstream artifact rests on. \texttt{l2/} (2,904),
+\texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five chunks; it gates
+Phases 3--5) follow.\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade
