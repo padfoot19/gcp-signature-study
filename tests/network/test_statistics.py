@@ -228,6 +228,18 @@ class TestConstructorDegeneracy:
         with pytest.raises(ValueError):
             correlation_matrix(np.zeros((2, 1)))
 
+    def test_zero_columns_is_refused(self) -> None:
+        """The only input the ``n_samples < 2`` guard alone can catch.
+
+        ``np.zeros((2, 1))`` above has variance exactly 0.0, so it trips the
+        zero-variance guard as well — deleting the sample-count guard left the whole
+        surface green. At zero columns ``var`` is ``NaN``, and ``NaN == 0.0`` is False,
+        so the zero-variance guard is blind and ``np.corrcoef`` would return an all-NaN
+        matrix that only fails hundreds of lines later.
+        """
+        with pytest.raises(ValueError):
+            correlation_matrix(np.zeros((3, 0)))
+
     def test_non_finite_input_is_refused(self) -> None:
         increments = np.vstack([np.arange(10.0), np.arange(10.0) ** 2])
         increments[0, 3] = np.nan

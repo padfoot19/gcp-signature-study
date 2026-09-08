@@ -192,12 +192,14 @@ class Phase5Result:
 
 
 def _second_moment_offdiag(window: Window) -> float:
-    """Off-diagonal mean of D⁽²⁾ for one window, over **fully-measured seconds only**.
+    """Off-diagonal mean of D⁽²⁾ for one window, with **unmeasured cells excluded**.
 
     ``D⁽²⁾`` is the cosine-normalised cross-egg correlation of the de-meaned
-    squared per-second z-increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``, computed on
-    the seconds at which every active egg carries a real measurement
-    (``docs/amendments.md`` 2026-09-08, second entry).
+    squared per-second z-increments ``u_i(t) = z_i(t)² − ⟨z_i²⟩_t``. Each egg is
+    de-meaned over its **own** measured seconds and a cell contributes to no
+    cross-product where either egg is unmeasured — **per cell, not per second**
+    (``docs/amendments.md`` 2026-09-08, second entry, as corrected the same day;
+    ``docs/pre_registration.md`` §6.7).
 
     **Why.** ``z_score`` imputes null trials to ``0`` — §5.1's locked invariant,
     justified for the *path increment*. Inside D⁽²⁾ that imputation is not neutral:
@@ -214,8 +216,13 @@ def _second_moment_offdiag(window: Window) -> float:
     cell coverage is 0.9171 while **fully-measured** seconds are 0.7007 — against
     ``∏ᵢcᵢ = 0.7057``, the independence prediction — and **no** second lacks every egg.
     Retention under a per-second rule is ``c^N``: at ``N = 65`` and ``c = 0.9171`` that
-    is 6 of 900 seconds, and the resulting D⁽²⁾ was **+0.0187**, a *larger* artefact
-    than leaving the imputation in place (−0.000002). Zeroing the unmeasured cells
+    is a handful of seconds — **1** at the fixture ``tests/network/test_phase5.py``
+    uses — at which the per-second rule does not return a value at all: the D⁽²⁾
+    Gram diagonal is zero and ``cosine_normalise`` raises. Over 20 independent mask
+    draws at that geometry it **raises in 12** and returns ``|D⁽²⁾|`` up to
+    **0.0136** in the other 8, against **0.000485** for leaving the imputation in
+    place — so the per-second rule is worse than the defect wherever it returns at
+    all. Zeroing the unmeasured cells
     instead costs no other egg's data, and is byte-identical at full coverage where
     every cell is measured.
 
@@ -389,14 +396,31 @@ def run_phase5(
         At least two windows are required on each side (the unbiased MMD² needs
         ``n, m ≥ 2``); each window needs at least two active eggs. **That bound is
         the estimator's, not the test's**, and the two differ: the permutation null
-        has only ``C(n+m, n)`` distinct label assignments, so at ``n = m = 2`` there
-        are six and the smallest attainable p-value is ``1/6 ≈ 0.167`` — α = 0.05 is
-        unreachable for *any* B and any data. Measured at ``B = 10,000`` against
-        ``InterEggCorrelationGenerator(rho=0.95)``, the strongest §6.8 effect:
-        ``joint = 0.336``. ``n = m = 4`` (70 assignments, floor ≈ 0.014) is the
-        smallest honest geometry. No minimum is enforced here because §6.7 fixes
-        none and picking one is a pre-registration matter; both production callers
-        pass counts in the tens to hundreds.
+        has only ``C(n+m, n)`` distinct label assignments, and for ``n = m`` the
+        unbiased MMD² is **invariant under swapping the two samples** — the
+        within-sample terms exchange and the cross term is unchanged — so every
+        partition ties with its own complement. ``#{T_perm ≥ T_obs}`` therefore has
+        a floor of **2**, not 1, and the smallest attainable p-value is
+        ``2/C(2n, n)``:
+
+        ==========  ===============  ==================
+        ``n = m``   assignments      attainable floor
+        ==========  ===============  ==================
+        2           6                ``2/6 = 0.333``
+        3           20               ``2/20 = 0.100``
+        4           70               ``2/70 = 0.029``
+        ==========  ===============  ==================
+
+        So α = 0.05 is unreachable for *any* B and any data at **both** ``n = m = 2``
+        and ``n = m = 3``; ``n = m = 4`` is the smallest honest geometry. Verified by
+        exact enumeration and against ``B = 10,000`` on
+        ``InterEggCorrelationGenerator(rho=0.95)``, the strongest §6.8 effect, which
+        returns ``joint = 0.336`` at ``n = m = 2`` — that is the floor ``2/6``, not
+        an effect that failed to reach α. (This paragraph said ``1/6`` until
+        2026-09-08 while quoting ``0.336`` two sentences later; the measurement had
+        been contradicting the arithmetic in place.) No minimum is enforced here
+        because §6.7 fixes none and picking one is a pre-registration matter; both
+        production callers pass counts in the tens to hundreds.
     depth
         Retained for call-site compatibility; **ignored** — the M_b primary and
         D⁽²⁾ are level-free (no signature levels). Echoed to

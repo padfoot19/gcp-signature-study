@@ -27,12 +27,13 @@ from gcpsig.controls.synthetic import (
     TrialSumGenerator,
     VarianceInflationGenerator,
 )
-from gcpsig.mmd import linear_mmd_squared, rbf_mmd_squared
+from gcpsig.mmd import linear_mmd_squared, permutation_test, rbf_mmd_squared
 from gcpsig.mmd.permutation import ProtocolViolationError
 from gcpsig.network.phase5 import (
     SUMMARY_NAMES,
     Phase5Result,
     SummaryTest,
+    _child_seeds,
     _second_moment_offdiag,
     run_phase5,
 )
@@ -530,7 +531,7 @@ class TestCoverageDisclosure:
         return out
 
     def test_d2_is_coverage_invariant_after_the_2026_09_08_amendment(self) -> None:
-        """D⁽²⁾ over fully-measured seconds only — the amendment's whole point.
+        """D⁽²⁾ with unmeasured cells excluded — the amendment's whole point.
 
         Before it, ``u_i(t) = −⟨z_i²⟩`` at every imputed second, landing on every egg
         at once: a rank-1 common factor, which is what generator (iv) injects. On pure
@@ -583,7 +584,12 @@ class TestCoverageDisclosure:
         assert fully_measured < 50, (
             f"fixture no longer exercises the collapse (fully-measured {fully_measured})"
         )
-        # Null data: D⁽²⁾ must stay near zero. The per-second rule returned +0.0187 here.
+        # Null data: D⁽²⁾ must stay near zero. At THIS fixture there is exactly 1
+        # fully-measured second and the per-second rule does not return a value at all —
+        # zero Gram diagonal, `cosine_normalise` raises. Over 20 mask draws at this
+        # geometry it raises in 12 and returns up to 0.0136 in the other 8, against
+        # 0.000485 unfixed. (This comment cited "+0.0187 here" for a figure measured at a
+        # different geometry; the direction held, the number did not occur here.)
         assert abs(_second_moment_offdiag(window)) < 0.005
 
     def test_d2_names_the_egg_when_a_column_is_unmeasured(self) -> None:
@@ -724,8 +730,12 @@ class TestStudy2D2Agreement:
             study2 = offdiagonal_mean(
                 squared_increment_correlation_matrix(z_score(window.trial_sums).T)
             )
-            # Tolerance, not `==`: measured bit-identical in only 14/20 seeds, max |diff|
-            # 6.3e-17. Asserting equality would be flaky by construction.
+            # Tolerance, not `==`: re-measured 2026-09-08, bit-identical in 5/20 seeds
+            # with max |diff| 4.77e-17 on values of magnitude 2e-5 to 2e-2 — so the
+            # bound is ~20x the worst residual and ~1e-13 relative. Asserting equality
+            # would be flaky by construction. (The first version of this comment said
+            # 14/20 and 6.3e-17; both were stale and both moved in the direction that
+            # strengthens the choice.)
             assert _second_moment_offdiag(window) == pytest.approx(study2, abs=1e-15)
 
 
@@ -799,3 +809,95 @@ class TestD2UnderTheAlternative:
         sd = np.sqrt((event.std() ** 2 + baseline.std() ** 2) / 2)
         separation = abs(event.mean() - baseline.mean()) / (sd * np.sqrt(2 / len(event)))
         assert separation < 2.0
+
+
+class TestChildSeedWiring:
+    """Which child stream feeds which reported quantity — the coupling the ``seed``
+    docstring calls load-bearing and nothing tested.
+
+    ``run_phase5`` argues that each summary's linear headline and its RBF robustness arm
+    share a stream, "so a difference between them is attributable to the kernel rather
+    than to different draws", and the same for the joint pair; five streams serve five
+    reported quantities. ``test_determinism_under_seed`` compares a run against *itself*,
+    so it is satisfied by any wiring at all.
+
+    Measured 2026-09-08: four independent reassignments — reversing the five child seeds,
+    offsetting each robustness seed by 1, moving ``joint_robustness`` onto the D² stream,
+    and pointing D² at the first summary's stream — each changed every reported p-value
+    and left all 84 tests green.
+
+    The oracle recomputes the nine ``permutation_test`` calls from ``_child_seeds`` and
+    the documented slot map. It is a mapping claim, so re-deriving the map is the point;
+    the *statistics* come from the public ``gcpsig.mmd`` entry points, not from
+    ``phase5``'s private wrappers.
+    """
+
+    B = 200
+    SEED = 17
+
+    def _fixture(self) -> tuple[list[Window], list[Window]]:
+        return (
+            _windows(BinomialNullGenerator(), 4, seed0=10, n_seconds=150),
+            _windows(BinomialNullGenerator(), 4, seed0=900, n_seconds=150),
+        )
+
+    def test_every_reported_test_lands_on_its_documented_stream(self) -> None:
+        events, baselines = self._fixture()
+        result = run_phase5(
+            events, baselines, B=self.B, seed=self.SEED, exploratory_reason=_SUB_FLOOR
+        )
+        seeds = _child_seeds(self.SEED, 5)
+
+        def triples(windows: list[Window]) -> np.ndarray:
+            return np.vstack(
+                [
+                    np.asarray(
+                        matrix_summary_triple(correlation_matrix(z_score(w.trial_sums).T)),
+                        dtype=np.float64,
+                    )
+                    for w in windows
+                ]
+            )
+
+        event_t, baseline_t = triples(events), triples(baselines)
+
+        # Slots 0-2: one per summary, SHARED between the linear headline and the RBF
+        # robustness arm. Sharing is the documented design, so both are pinned to the
+        # same seed; a per-arm offset breaks this.
+        reported = (result.offdiagonal_mean, result.spectral_radius, result.participation_ratio)
+        for col, summary in enumerate(reported):
+            ev, bl = event_t[:, col : col + 1], baseline_t[:, col : col + 1]
+            headline = permutation_test(ev, bl, linear_mmd_squared, self.B, seed=seeds[col])
+            robustness = permutation_test(
+                ev, bl, lambda a, b: rbf_mmd_squared(a, b, sigma=None), self.B, seed=seeds[col]
+            )
+            assert summary.headline.p_value == headline.p_value, summary.name
+            assert summary.robustness.p_value == robustness.p_value, summary.name
+
+        # Slot 3: the joint pair, also shared between its two kernels.
+        pooled = np.vstack([event_t, baseline_t])
+        mean, std = pooled.mean(axis=0), pooled.std(axis=0)
+        std = np.where(std > 0.0, std, 1.0)
+        ev_std, bl_std = (event_t - mean) / std, (baseline_t - mean) / std
+        assert (
+            result.joint_headline.p_value
+            == permutation_test(
+                ev_std,
+                bl_std,
+                lambda a, b: rbf_mmd_squared(a, b, sigma=None),
+                self.B,
+                seed=seeds[3],
+            ).p_value
+        )
+        assert (
+            result.joint_robustness.p_value
+            == permutation_test(ev_std, bl_std, linear_mmd_squared, self.B, seed=seeds[3]).p_value
+        )
+
+        # Slot 4: D2, which must not reuse any of the four above.
+        ev_d2 = np.array([[_second_moment_offdiag(w)] for w in events])
+        bl_d2 = np.array([[_second_moment_offdiag(w)] for w in baselines])
+        assert (
+            result.second_moment.result.p_value
+            == permutation_test(ev_d2, bl_d2, linear_mmd_squared, self.B, seed=seeds[4]).p_value
+        )

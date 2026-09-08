@@ -3867,7 +3867,7 @@ re-reported.
 
 ---
 
-## 2026-09-08 (second entry) — §6.7 D² is computed over fully-measured seconds: an archive gap was manufacturing the Outcome-8 nonlinear signature
+## 2026-09-08 (second entry) — §6.7 D² excludes unmeasured cells: an archive gap was manufacturing the Outcome-8 nonlinear signature
 
 **Status of analysis at time of amendment:** none run on the real archive — DRAFT, not
 OSF-locked. Found by the E3 lens of the `network/` code-review round, on synthetic null data,
