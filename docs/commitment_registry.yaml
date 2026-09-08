@@ -86,9 +86,17 @@ coverage:
     reconciled: ["6.9", "6.9.1", "6.9.2", "6.9.3", "6.9.4", "6.9.5", "6.9.6", "6.9.7", "6.9.8", "6.9.9",
                  "4.3", "4.5", "5", "5.1", "6.3", "6.8.6", "7.2", "7.3", "7.4", "7.7", "9", "9.1", "9.2"]
     unreconciled:
-      "container headings — any commitment they carry lives in a numbered subsection":
+      # NOT "these carry no rule" — §2 and §12 are in `carries_commitments` below. The label
+      # says only why they are UNRECONCILED. Corrected 2026-09-08: it read "any commitment they
+      # carry lives in a numbered subsection", which the 2026-09-01 audit had already refuted
+      # for both, and which is the label-trusting the 30 -> 43 correction was written about.
+      "container headings — reconciling one means reconciling its subsections with it":
         ["1", "2", "3", "4", "6", "7", "12"]
-      "narrative, motivation and threat-model prose; carries no pre-committed rule":
+      # Same correction: seven of these ten are in `carries_commitments` below — §3.2's
+      # structural blinding is enforced by a CI test and named in CLAUDE.md's do-not list.
+      # The label read "carries no pre-committed rule" until 2026-09-08 and asserted the
+      # opposite of the machine-checked list beside it.
+      "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
       "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code":
         ["6.1", "6.2", "6.4", "6.5", "6.6", "6.7", "6.8", "6.8.7"]
@@ -178,10 +186,13 @@ coverage:
                          # whole §6.9 battery table
          "Lock-in clause"]  # what is fixed at registration, the amendment precondition, and
                             # the main-set gate
-      # Sections carrying no rule BY THEIR OWN LABELS above: container headings whose
-      # commitments live in numbered subsections, narrative and threat-model prose, and
-      # process sections. A commitment found in one of these is misfiled, not discovered —
-      # the gate fails if a registry entry cites one.
+      # Sections carrying no rule. A commitment found in one of these is misfiled, not
+      # discovered — the gate fails if a registry entry cites one.
+      #
+      # This said "BY THEIR OWN LABELS above" until 2026-09-08, and that derivation is exactly
+      # what the 2026-09-01 audit retracted: reading the group labels rather than the sections
+      # put 21 here, of which 13 were misclassified. The list below was rebuilt by reading, and
+      # the labels have since been corrected to stop asserting rule-freeness they do not have.
       no_rules:
         # Audited section by section on 2026-09-01. What survives is only: headings with an
         # empty body, background/question prose, and one descriptive line.

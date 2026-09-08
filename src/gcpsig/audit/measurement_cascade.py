@@ -374,13 +374,27 @@ def check_unclassified_citations(entry: AmendmentEntry) -> list[str]:
     field = measurements_field(entry)
     if field is None:
         return []
-    declared = {(name, date) for name, date, _ in citations(field)}
+    # Keyed on the FULL identity, qualifier included — the same key `check_dispositions` uses,
+    # and for the same reason. This read `{(name, date)}` until 2026-09-08, one function away
+    # from where round 2 had just fixed the identical collapse: `phase6_diagnostics.md` holds
+    # three distinct measurements dated 2026-08-25, so naming the *second* in the field with a
+    # verdict and citing the *third* in prose discharged both gates. That is the 2026-08-19
+    # incident shape verbatim — a downstream measurement in a subordinate clause where no
+    # reviewer walks — reached through the checker written to prevent it. The repair reached the
+    # sibling's `seen` set and not this `declared` set; found by the line-by-line lens.
+    declared = set(citations(field))
+    # An UNQUALIFIED prose citation is satisfied by any declaration of the same file and date:
+    # prose routinely writes "the 2026-08-25 entry" without saying which, and demanding the
+    # qualifier there would fire on every such sentence. Only a citation that *names* an entry
+    # must match that entry.
+    declared_dates = {(name, date) for name, date, _ in declared}
     body_outside_field = entry.body.replace(field, "", 1)
     return [
-        f"cites docs/{name} {date} in the body but not in the field; classify it as "
-        f"'basis' or give it a disposition"
-        for name, date, _ in citations(body_outside_field)
-        if (name, date) not in declared
+        f"cites docs/{name} {date}{f' ({qualifier})' if qualifier else ''} in the body but not "
+        "in the field; classify it as 'basis' or give it a disposition"
+        for name, date, qualifier in citations(body_outside_field)
+        if (name, date, qualifier) not in declared
+        and (qualifier is not None or (name, date) not in declared_dates)
     ]
 
 

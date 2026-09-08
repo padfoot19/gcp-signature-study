@@ -396,8 +396,15 @@ def test_appendix_text_is_kept_under_its_label_for_the_location_hint() -> None:
     # suite green. Found by the vacuity lens, 2026-09-08.
     _, separator, location = failure.partition("; it is in ")
     assert separator, f"the hint is gone; the message ends {failure[-30:]!r}"
-    assert location and not location[0].isdigit(), (
-        f"the hint must name the starred section by label, not by number: {failure}"
+    # Against the actual label set, not against `not location[0].isdigit()` — which was the
+    # second broken repair of this assertion in one day. The message renders a NUMBERED location
+    # as `§7.3`, so its first character is `§` and the digit test is True for both cases: the
+    # conjunct was decoration, and rendering every location as `§{n}` (reinstating the defect
+    # the message builder's own comment describes) left all 249 tests green.
+    label_keys = {key for key in texts if not key[0].isdigit()}
+    assert location in label_keys, (
+        f"the hint must name the starred section it found the quote in; got {location!r}, "
+        f"and the label keys are {sorted(label_keys)}"
     )
 
 

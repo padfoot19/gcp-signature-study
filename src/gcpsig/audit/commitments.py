@@ -256,7 +256,7 @@ def _references_any(source_file: Path, symbols: tuple[str, ...]) -> bool:
     A weak check on purpose — see :func:`_code_identifiers`. What it is no longer is a
     *substring* check. Until 2026-09-08 this was ``leaf in text``, which passes on a mention
     inside a docstring and, worse, on a longer identifier that merely contains the leaf.
-    Measured across all 57 entries and their 37 ``wired_into`` claims: exactly one was carried
+    Measured across all 55 entries at `757a7c5` and their 37 ``wired_into`` claims: one was carried
     by nothing else — ``s2-03-signature-object`` claimed
     ``study2/gdelt/sweep/engine.py``, and its only match there was the string ``MmdReducer``
     appearing in three docstrings, two of which are ``LevelMmdReducer``, a *different* class in
@@ -583,7 +583,7 @@ def _sections_in_source(entry: Commitment) -> set[str]:
     so a source naming two documents credited both to the pre-registration —
     :data:`_CITED_DOCS`' docstring says exactly why that is wrong ("attributing the first to
     the pre-registration would invent coverage that is not there"), 200 lines above. Measured on
-    the live registry: 4 of 57 entries over-collected, including
+    the live registry at `757a7c5`: 4 of 55 entries over-collected, including
     ``s1-out-of-bound-sensitivity``, whose ``proposal_v2.tex §8`` was credited as
     ``pre_registration.md §8``. This feeds the ``misfiled`` check, whose prescribed remedy is to
     move a section into ``carries_commitments`` — i.e. to inflate the E1 burn-down on the

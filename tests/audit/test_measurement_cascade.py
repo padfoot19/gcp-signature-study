@@ -658,3 +658,37 @@ def test_a_repeated_citation_is_reported_once_not_twice() -> None:
     )
     failures = check_dispositions(field)
     assert len(failures) == 1, failures
+
+
+def test_a_prose_citation_naming_a_different_entry_of_the_same_day_is_reported() -> None:
+    """`check_unclassified_citations` keyed on `(file, date)` and dropped the qualifier.
+
+    Round 2 fixed the identical collapse in `check_dispositions`' `seen` set and wrote down why:
+    `phase6_diagnostics.md` holds three distinct measurements dated 2026-08-25. The repair
+    reached the sibling and not this `declared` set, so naming the SECOND entry in the field
+    with a verdict and citing the THIRD in prose discharged both gates — the 2026-08-19 incident
+    shape verbatim, reached through the checker written to prevent it. Found by the
+    line-by-line lens, 2026-09-08.
+    """
+    body = (
+        "**Measurements affected:** `docs/phase6_diagnostics.md` 2026-08-25 (second entry) "
+        "— re-run.\n\nThe construction also disturbs `docs/phase6_diagnostics.md` 2026-08-25 "
+        "(third entry), which is discussed only here.\n"
+    )
+    failures = check_unclassified_citations(_entry(body))
+    assert len(failures) == 1 and "third entry" in failures[0], failures
+
+
+def test_an_unqualified_prose_citation_is_satisfied_by_any_entry_of_that_day() -> None:
+    """The near-miss the stricter key must not trip.
+
+    Prose routinely writes "the 2026-08-25 entry" without saying which; demanding the qualifier
+    there would fire on every such sentence, which is why the match is exact for a qualified
+    citation and file+date for an unqualified one.
+    """
+    body = (
+        "**Measurements affected:** `docs/phase6_diagnostics.md` 2026-08-25 (second entry) "
+        "— re-run.\n\nThe construction also disturbs `docs/phase6_diagnostics.md` 2026-08-25, "
+        "which is discussed only here.\n"
+    )
+    assert check_unclassified_citations(_entry(body)) == []

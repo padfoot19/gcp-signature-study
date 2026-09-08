@@ -96,6 +96,13 @@ def test_implemented_requires_a_real_composition(tmp_path: Path) -> None:
 
     It now points at a real repository file that genuinely does not name the symbol, and
     asserts the message only the composition branch can produce.
+
+    Declared `study: 1` so the composition violation is the ONLY one — a study-2 entry wired
+    into a study-1 path also trips `_wired_into_own_study`, and `assert not report.ok` would
+    then hold for a reason that has nothing to do with composition. That is what this test
+    exists to isolate, and it is what distinguishes it from
+    `test_the_wiring_check_is_not_satisfied_by_any_dotted_text`, which pins the predicate
+    (a dot is not a leaf name) rather than the status rule.
     """
     registry = tmp_path / "reg.yaml"
     registry.write_text(
@@ -105,7 +112,7 @@ def test_implemented_requires_a_real_composition(tmp_path: Path) -> None:
                 "commitments": [
                     {
                         "id": "claims-wiring-it-lacks",
-                        "study": 2,
+                        "study": 1,
                         "source": "test",
                         "statement": "s",
                         "status": "implemented",
@@ -119,7 +126,9 @@ def test_implemented_requires_a_real_composition(tmp_path: Path) -> None:
     )
     report = check_registry(registry)
     assert not report.ok
-    assert any("references none of its symbols" in v for v in report.violations), report.violations
+    assert [v for v in report.violations if "references none of its symbols" in v] == (
+        report.violations
+    ), f"the composition failure must be the only violation here: {report.violations}"
 
 
 def test_unresolvable_symbol_is_a_violation(tmp_path: Path) -> None:
@@ -251,21 +260,23 @@ def test_the_wiring_check_is_not_satisfied_by_any_dotted_text(tmp_path: Path) ->
     and the registry's central claim ("this commitment is actually wired into
     production code") would stop being checked at all.
 
-    Two things kept that invisible. ``test_implemented_requires_a_real_composition``
-    points ``wired_into`` at a path under ``tmp_path``, but ``wired_into`` is
-    resolved against the **repo root** — so that entry is rejected as
-    ``wired_into file missing`` and ``_references_any`` is never called; its
-    assertion (``"wired_into" in violation``) matches the missing-file message just
-    as happily. And its stand-in module is the single line ``# mentions nothing``,
-    which contains no dot, so even reached the slipped predicate would be False
-    there — for the wrong reason.
+    What kept that invisible was ``test_implemented_requires_a_real_composition``, which
+    pointed ``wired_into`` at a path under ``tmp_path`` while the gate resolves it against the
+    **repo root** — so that entry was rejected as ``wired_into file missing``,
+    ``_references_any`` was never called, and its assertion (``"wired_into" in violation``)
+    matched the missing-file message just as happily.
 
-    This entry names a **real repository file** that genuinely does not mention
-    ``check_registry`` and is full of dots.
+    *That sibling was repaired on 2026-09-08 and now names the same real file this one does*,
+    so the two are no longer distinguished by their fixtures. They are distinguished by what
+    they pin: the sibling pins the **status rule** (an ``implemented`` entry must carry a true
+    composition, and that violation must be the only one it produces), and this one pins the
+    **predicate** — that the search is for the symbol's leaf name and not for the dot that
+    every Python file is full of. The premise is asserted below rather than asserted in prose.
     """
-    registry = _one_entry_registry(
-        tmp_path, entry_id="claims-wiring-it-lacks", wired=["src/gcpsig/config.py"]
-    )
+    wired = "src/gcpsig/config.py"
+    source = (Path(__file__).resolve().parents[2] / wired).read_text(encoding="utf-8")
+    assert "." in source and "check_registry" not in source  # the premise, stated not assumed
+    registry = _one_entry_registry(tmp_path, entry_id="claims-wiring-it-lacks", wired=[wired])
     report = check_registry(registry)
     assert not report.ok
     assert any("references none of its symbols" in v for v in report.violations), (
@@ -1024,8 +1035,9 @@ def test_a_live_entry_naming_two_documents_files_against_only_one() -> None:
     over-collected together. Found by the vacuity lens.
 
     The oracle is now the registry: `s1-out-of-bound-sensitivity`'s source names
-    `proposal_v2.tex §8` and `pre_registration.md §7.2`, so §8 must NOT be filed against the
-    pre-registration.
+    `proposal_v2.tex §8` and `pre_registration.md §5`, so §8 must NOT be filed against the
+    pre-registration. (This said §7.2 until 2026-09-08 — copied from the synthetic fixture in
+    the sibling test above, so the stated oracle disagreed with the assertion beneath it.)
     """
     from gcpsig.audit.commitments import _sections_in_source
 

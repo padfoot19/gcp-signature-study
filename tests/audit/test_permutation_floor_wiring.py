@@ -63,7 +63,9 @@ EXEMPT: Final[dict[str, str]] = {
 #: This is a backlog, not an exemption list — :data:`PENDING_CEILING` makes it shrink only.
 PENDING: Final[dict[str, str]] = {
     "controls/genuineness_control.py": (
-        "Reaches the engine via `_run_test_a_unchecked_window_size`. Owed: does §6.8.6's "
+        "Reaches the engine via `run_test_a_on_features` (imported at line 75), NOT via "
+        "`_run_test_a_unchecked_window_size` — which this note claimed until 2026-09-08, having "
+        "been copy-pasted from the two entries below where it is true. Owed: does §6.8.6's "
         "genuineness control report a verdict, or a diagnostic feeding one?"
     ),
     "controls/runners/power_sweep.py": (
@@ -174,6 +176,17 @@ def _engine_reaching_functions() -> dict[str, set[str]]:
                     out.add(name)
         return out
 
+    #: For each module, the names it imports and the src-relative module they come from.
+    imported_from: dict[str, dict[str, str]] = {}
+    for rel, tree in trees.items():
+        names: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                source = node.module.removeprefix("gcpsig.").replace(".", "/") + ".py"
+                for alias in node.names:
+                    names[alias.asname or alias.name] = source
+        imported_from[rel] = names
+
     for rel, tree in trees.items():
         seed = {
             fn.name
@@ -185,12 +198,23 @@ def _engine_reaching_functions() -> dict[str, set[str]]:
             reaching[rel] = seed
     for _ in range(8):  # fixed point; depth here is 2, the bound is a runaway guard
         grew = False
-        known = {name for names in reaching.values() for name in names}
         for rel, tree in trees.items():
+            # Names this module can actually reach: its own engine-reaching functions, plus the
+            # ones it IMPORTS from a module that has them. Pooling every name globally — which
+            # this did until 2026-09-08, while the docstring above described the import
+            # relation — put any function sharing a name with a pooled one into the roster, and
+            # the gate then demands it be guarded or given an EXEMPT entry citing "the protocol
+            # section that makes it not a verdict", which is unanswerable for a module that runs
+            # no permutation. Both lists only shrink, so the noise would be permanent.
+            # Demonstrated with a module that merely defines its own `_core`.
+            visible = set(reaching.get(rel, set()))
+            for name, source in imported_from[rel].items():
+                if name in reaching.get(source, set()):
+                    visible.add(name)
             hit = {
                 fn.name
                 for fn in ast.walk(tree)
-                if isinstance(fn, ast.FunctionDef) and (called_names(fn) & known)
+                if isinstance(fn, ast.FunctionDef) and (called_names(fn) & visible)
             }
             if hit - reaching.get(rel, set()):
                 reaching.setdefault(rel, set()).update(hit)
@@ -402,3 +426,55 @@ def test_the_roster_follows_a_transitive_call(
     assert "outer.py" in callers, f"the transitive hop was not followed: {sorted(callers)}"
     assert callers["outer.py"] is False, "an unguarded transitive caller must read as unguarded"
     assert callers.get("guarded.py") is True, "the near-miss must still pass"
+
+
+def test_the_roster_resolves_reaching_names_through_imports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module that merely shares a function NAME must not join the roster.
+
+    `_engine_reaching_functions` pooled every engine-reaching name globally and matched on the
+    bare name, while its docstring described an import relation. Any function anywhere in `src/`
+    calling a name that collides with a pooled one joined the roster — and the gate then demands
+    it be guarded or given an `EXEMPT` entry citing "the protocol section that makes it not a
+    verdict", which is unanswerable for a module that runs no permutation. Both lists only
+    shrink, so the noise would be permanent. Found by the line-by-line lens, 2026-09-08.
+    """
+    (tmp_path / "mmd").mkdir()
+    (tmp_path / "mmd" / "permutation.py").write_text("def permutation_test(*a, **k): ...\n")
+    (tmp_path / "inner.py").write_text(
+        "from gcpsig.mmd.permutation import permutation_test\n\n"
+        "def _core(x, y, B):\n    return permutation_test(x, y, len, B=B)\n"
+    )
+    (tmp_path / "importer.py").write_text(
+        "from inner import _core\n\ndef run(B):\n    return _core(1, 2, B)\n"
+    )
+    (tmp_path / "namesake.py").write_text(
+        "def _core(a, b):\n"
+        '    """Nothing to do with permutations; it just shares a name."""\n'
+        "    return a + b\n\n\ndef run():\n    return _core(1, 2)\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_SRC", tmp_path)
+    callers = _callers()
+    assert "importer.py" in callers, f"the imported hop was lost: {sorted(callers)}"
+    assert "namesake.py" not in callers, (
+        f"a module that only shares a name joined the roster: {sorted(callers)}"
+    )
+
+
+def test_every_pending_entry_names_a_symbol_its_module_actually_uses() -> None:
+    """`PENDING` states what is owed; an adjudicator greps for the name the note gives.
+
+    The `genuineness_control.py` note named `_run_test_a_unchecked_window_size`, copy-pasted
+    from the two entries where it is true. That module reaches the engine through
+    `run_test_a_on_features`, so the reachability claim the adjudicator is asked to verify was
+    unverifiable as written — work booked against a real place that does not hold the thing.
+    """
+    for rel, note in PENDING.items():
+        source = (_SRC / rel).read_text(encoding="utf-8")
+        named = re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", note)
+        reaching = [n for n in named if n in source]
+        assert reaching, (
+            f"{rel}: the note names {named} and none appears in the file; an adjudicator "
+            "cannot verify the reachability claim"
+        )
