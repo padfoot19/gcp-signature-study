@@ -363,6 +363,38 @@ you one input model, and it is the one you are already thinking about. `review-s
 that asks producer questions, which is why it found the first of these and not the lens that
 wrote the fix.
 
+### Measure the fork — simulation is free, and the algebra is not enough
+
+*Standing instruction, 2026-09-08.* When a round surfaces a **forking path** — two defensible
+implementations, two estimator conventions, two remedies for one defect — **run the simulation.
+As much of it as the decision needs.** Escalate to Atlas HPC when local compute is too slow
+(`scripts/hpc/`; over-request walltime, size memory to measured + ~50%; submit and record the
+job id rather than arming a poller). **If the VPN is down, stop and ask** — do not route around
+it. A decision here rests on **both** solid mathematics **and** measurement; neither alone.
+
+This is not a counsel of thoroughness for its own sake. On `network/` the measurement repeatedly
+**overturned the reading a competent reviewer would have reached from the algebra**:
+
+- §6.7's clause reads as an exact-*set* preference, so the obvious guard is on the set. Measured
+  first: disjoint egg ids at equal `N` return a **bit-identical** p-value. The guard belongs on
+  the count, and a set guard would have refused contrasts provably unaffected.
+- "Compute D⁽²⁾ over valid seconds only" removes D⁽²⁾'s contamination entirely (191 sd → 0.07)
+  and moves the spectral summaries by **nothing** (11.76 → 11.79) — one is an imputation
+  artefact, the other a `T_eff` bias. The algebra alone does not separate them.
+- A noise-floor control (`d` = 0.08–0.30 between two *identical* cells) turned apparent signal at
+  small imbalances into noise, and moved the recorded onset threshold by ~5×.
+
+**Always run the null cell beside the signal cell.** A separation you cannot compare against "no
+effect at all" is not a measurement, and this round nearly quoted three that were noise.
+
+**The boundary, which does not move.** This licenses deciding **implementation** forks by
+measurement. It does **not** license moving a pre-registered cut: measuring a cut and re-cutting
+it are two acts, and the second is separately dated and argued in `docs/amendments.md`
+(`CLAUDE.md`'s do-not list). This round stopped and escalated twice on exactly that line — the
+spectral coverage tolerance and the D⁽²⁾ estimator convention are both filed `absent` and
+deferred to §9 rather than chosen from synthetic data. Any run that **steers** a decision goes
+in a dated `docs/*_diagnostics.md` section with its honest caveat.
+
 - **An exemption frees something; find out what, and pin it separately.** Three modules were
   adjudicated EXEMPT from the B ≥ 10,000 floor gate on 2026-09-08, correctly — they are control
   and calibration machinery feeding an aggregate, not code that reports a verdict. But two of
