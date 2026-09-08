@@ -942,6 +942,57 @@ commitments:
       sweep; it is a stated law with an implementation and a measurement, which is the
       healthy case.
 
+  - id: s2-r8-market-family
+    study: 2
+    source: "proposal_study2.tex sec:families-market; sec:data-market; app:fam-market"
+    statement: >
+      the market family — an EIGHTH pre-committed salience axis, and the only one whose
+      inputs are not news. Two constructs built separately: volatility V(b) (per-leg
+      Parkinson range over a frozen twelve-instrument panel, per-leg trailing-90d scale
+      normalisation, cross-sectional MEDIAN, de-diurnalised trailing robust z) and
+      coherence C(b) (off-diagonal mean of the trailing-24h cross-asset return correlation
+      matrix, reduced by the same three statistics as the cross-egg arm). Includes the
+      enumeration rule fixing the panel, the INVERTED contrast direction against attention,
+      and an entirely pre-RNG validation battery.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT — frozen as specification only, 2026-09-04
+      (`docs/study2_market_arm_measure_spec.md`; design record
+      `gcp3_exploratory_design_notes.md` §18; amendment 2026-09-04). The spec precedes BOTH
+      its inputs: no market data has been pulled, and the GCP archive has been inaccessible
+      since ~2026-05. Everything downstream of S(b) is existing frozen machinery
+      (`build_salience_table`, `trailing_robust_z`, `percentile_rank`, `strata_of_bins`, the
+      six-state SalienceState taxonomy, `sweep/structure/reducers.py`, the sweep engine); new
+      code is confined to the market OHLC loaders, the Parkinson and correlation computation,
+      the announcement filter, the six-state mapper, the SeriesSpec rows and the validation
+      harness. The 1998-2015 extension arm is frozen as METHOD and deliberately unscheduled —
+      it needs ~2.5x the bins on the RNG side and is not in the submitted allocation.
+
+  - id: s2-08f-announcement-calendar
+    study: 2
+    source: "proposal_study2.tex sec:families-deferred (the sixth artifact); sec:families-market"
+    statement: >
+      the scheduled-announcement calendar — policy decisions, statistical releases and
+      quarterly expiries — the market-side analogue of the anniversary filter, excluding bins
+      within +/-4 bins of a scheduled instant. Frozen on market-internal grounds before any
+      RNG contact, like the other five build-deferred artifacts.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. Rule-derivable rather than curated (FOMC, ECB, US non-farm payrolls, US CPI,
+      quarterly triple witching), which is what keeps it free of discretion. It carries the
+      anniversary filter's rationale verbatim: a price move fixed on a calendar months in
+      advance is not a response to something happening now. Spec section 2c; expected
+      exclusion ~1% of trading bins. Its pre-RNG validation has teeth by construction — with
+      the filter disabled, scheduled-release bins must be measurably over-selected in the
+      top-k tail, and if they are not, the filter is decoration and that is recorded rather
+      than the filter being kept for appearance.
+
   - id: s2-fw-deferred-extensions
     study: 2
     source: "proposal_study2.tex sec:future (Future Work)"

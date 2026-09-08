@@ -3683,6 +3683,69 @@ for the repository's life.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
+## 2026-09-04 — an eighth salience axis: the market family, frozen before either of its inputs existed
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The GCP data server has been inaccessible since ~2026-05 (`proposal_study2.tex` `sec:data-gcp`),
+and no market data has been pulled for this project. The measure specification therefore precedes
+**both** of its inputs, which is the only condition under which this addition is legitimate at all.
+
+**Why now, and why the timing is the whole argument.** The axis was raised by the supervisor on
+2026-09-04 while discussing the HPC application. Adding a data source on a supervisor's suggestion,
+mid-application, is precisely the forking-path shape `sec:boundary-status` exists to refuse — the
+addition is defensible *only* because nothing is unblinded and the pre-RNG freeze window is still
+open. Translation B set the precedent (frozen 2026-07-07, before any theme data existed to consume);
+this follows it, and the spec was written the same day the idea was raised for that reason. Had the
+archive returned first, the honest course would have been to drop the axis rather than run it
+half-committed, and that is recorded here as the counterfactual it was.
+
+**What it is.** A **market family** carrying two constructs built separately rather than pre-blended,
+on the same principle as the attention family's four: *volatility* V(b), a per-bin Parkinson range
+estimate over a frozen twelve-instrument panel, combined by cross-sectional median and de-diurnalised;
+and *coherence* C(b), the off-diagonal mean of the trailing-24 h cross-asset return correlation matrix,
+reduced by the same three statistics `sec:pipeline-structure` applies to the cross-egg matrix. It is
+the only salience axis in the study whose inputs are not news. Authoritative spec:
+`docs/study2_market_arm_measure_spec.md` (FROZEN 2026-09-04); design record:
+`docs/gcp3_exploratory_design_notes.md` §18.
+
+**Sections affected:** `proposal_study2.tex` — `sec:data-gcp` (the 2015–2026 restriction is now
+named as a cost, not a definition), new `sec:data-market`, `sec:families-layers` (the three
+cross-cutting rules are scoped to the GDELT families, with the market analogues named),
+`sec:families-six`, new `sec:families-market`, `sec:families-contrasts` (a seventh and eighth
+contrast), `sec:families-deferred` (five build-deferred artifacts become six), `sec:threats-cross`
+(the business-hours confound), `sec:boundary-commit` (two new ledger items; the contrast count
+six → eight), `sec:compute`, and new App. A.8. **Cascade — `proposal_v2.tex`: none** — Study 1 runs
+no salience sweep and has no family set; the market family exists only inside Study 2's instrument.
+**Cascade — `pre_registration.md`: none** — it is Study-1-only, and Study 2 has no separate
+pre-registration, `proposal_study2.tex` being its sole binding document.
+
+**Measurements affected:** none. No existing construction changes. The six families, the
+content-novelty spoke, the signature object, the sub-path partition, the strata, the sweep engine,
+the permutation null and the verdict framework are all untouched; the market family adds orderings
+of the same bins and reads them through the same two batteries. No dated diagnostics entry anywhere
+in the project describes a construction this entry disturbs, so there is nothing to re-run,
+supersede or mark unmeasured.
+
+**One correction folded in, disclosed rather than slipped through.** `sec:compute` read "roughly ten
+thousand CPU-hours and one thousand GPU-hours"; both figures had been superseded by the compute
+audit and neither was corrected at the time. The section now states the audited request — 58,000 CPU
+core-hours and 300 GPU-hours per year against an audited need of ~26,100 core-hours — and says
+explicitly that the GPU figure moved *down* by more than three hundredfold, the signature precompute
+needing about three GPU-hours rather than a thousand. This correction is independent of the market
+family and is recorded so it is not mistaken for part of it.
+
+**What is deliberately NOT amended.** The 1998–2015 **extension** — the structural motivation for
+the whole axis, since Study 2 otherwise discards ~17 of the archive's ~28 years, including every year
+in which a GCP claim was made — is frozen as *method* in spec §7 and left **unscheduled**. It needs
+signature computation over ~2.5× the bins (~390k → ~970k), which is not in the submitted allocation.
+Freezing the method now is what keeps it pre-registered rather than post-hoc if it is later funded;
+scheduling it would be a second amendment with its own compute cascade.
+
+**Registry:** `s2-r8-market-family` and `s2-08f-announcement-calendar` added as `absent` — nothing is
+built, and the gate fails on false claims, never on honest annotated absence.
+
+---
+
 ---
 
 ## 2026-09-07 — three reported §6.9 intervals do not cover at their nominal rate, and two of them fail one-directionally toward asserting an effect
