@@ -168,7 +168,7 @@ compliance, not code quality. **18 tests carry a `spec_contradiction` flag.**
 
 ### 3.1 The Phase-1 gate predicate is unconstrained
 
-`acquisition/validate.py:573` decides whether the project reproduced GCP's
+`acquisition/validate.py`'s `tolerance_passed` predicate in `reproduce_stouffer_z` (line 573 at the time; docstrings have since moved it) decides whether the project reproduced GCP's
 published Stouffer Z = 7.31:
 
 ```python

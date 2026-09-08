@@ -10,9 +10,15 @@ Implements the analysis recipes documented at
   windows carrying a negative-going prediction. Because chi² is computed
   from ``Z²``, and a uniform per-window sign flip is invariant under
   squaring, **Recipe #1.5 chi² is mathematically identical to Recipe #1
-  chi²**. The implementation honours the documented step (the sign array
-  is applied) so a future signed-Z statistic could re-use the same code
-  path. Documented in ``docs/phase1_diagnostics.md``.
+  chi²**. ``_recipe_1_chi2`` therefore *accepts* an optional
+  ``sign_per_second`` array, but **no production path supplies one** —
+  ``evaluate_event`` routes both RECIPE_1 and RECIPE_1_5 through the unsigned
+  call, which is correct precisely because applying the flip provably changes
+  nothing (verified exhaustively over all 2⁶ sign patterns on a fixture with
+  missing seconds). A signed-Z statistic would additionally need a direction
+  field, which ``EventRecord`` does not carry. ``docs/phase1_diagnostics.md``
+  states the accurate form ("accepts a ``sign_per_second`` parameter"); this
+  block said "is applied" until 2026-09-09.
 - **Recipe #2** ("15-minute resolution", ~34 events under *Sum Variance
   (Sum block Z²)*) — per-egg, per-15-min block ``W = Sum[z]/Sqrt[900]``,
   ``chi² = Sum[W²]`` with ``df = (number of blocks) × (number of regs)``.
@@ -146,8 +152,11 @@ def route_recipe(recipe: str) -> RecipeKind:
     aggregation variants (``Stouffer Z Sig Avg N M-min Epochs`` and
     similar). Unknown strings route to ``UNSUPPORTED`` — the affected
     events surface in ``StoufferReport.unsupported_recipe_events`` rather
-    than being silently dropped (CLAUDE.md anti-pattern: "Do not silently
-    drop events").
+    than being silently dropped (``docs/phase1_acquisition_spec.md`` §13, quoted in
+    full: "Do not silently drop events **that fail to reproduce their per-event Z**.
+    Report all events; failures are diagnostic." — attributed to ``CLAUDE.md`` until
+    2026-09-09, where it has never appeared at any commit, and clipped in a way that
+    read as a blanket prohibition).
     """
     normalised = re.sub(r"\s+", " ", recipe.strip())
     if not normalised:
@@ -538,8 +547,10 @@ def reproduce_stouffer_z(
         are excluded. ``None`` (default) means the full archive.
     target_z
         Target cumulative Z to compare against (defaults to 7.31, the
-        spec §9 full-archive headline). Pass 4.02 for the 2004-09-08
-        intermediate.
+        full-archive headline of ``docs/phase1_acquisition_spec.md`` **§2**; §9
+        mentions 7.31 only to warn that the implemented method gives values "close
+        but not equal" to it, and never mentions 4.02 at all). Pass 4.02 for the
+        2004-09-08 intermediate.
     tolerance
         Pass criterion: ``abs(z − target) < tolerance``.
     exclude_out_of_bound
@@ -572,7 +583,9 @@ def reproduce_stouffer_z(
     ``docs/phase1_diagnostics.md`` (theoretical-variance lock-in,
     routing table, Recipe #1.5 sign-invariance, partial-block handling
     in Recipe #2). The function does *not* parallelise the validation
-    (CLAUDE.md anti-pattern: "Do not parallelise the validation"); a
+    (``docs/phase1_acquisition_spec.md`` §13: "Do not parallelise the validation. It
+    runs once per Phase 1 attempt; correctness matters more than speed." — attributed
+    to ``CLAUDE.md`` until 2026-09-09, where it has never appeared at any commit); a
     single Phase 1 validation run takes seconds-to-minutes on a single core.
     """
     proc_dir = Path(processed_dir)

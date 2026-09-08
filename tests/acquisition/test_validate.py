@@ -560,14 +560,25 @@ def test_reproduce_stouffer_z_on_synthetic_registry_returns_consistent_report(
 
 
 class TestToleranceGateDecides:
-    """The §9 pass criterion ``abs(z − target) < tolerance`` must be able to say No.
+    """The gate predicate ``abs(z − target) < tolerance`` must be able to say No.
+
+    **Provenance, corrected 2026-09-09.** This class said "the §9 pass criterion" and
+    called it "the pre-registered rule". Neither holds. The strict ``<`` appears in exactly
+    one place — ``phase1_acquisition_spec.md`` **§2**, a non-binding document — while §9
+    step 5 says only "Compare Z_cumulative to the target" and fixes no operator. And it is
+    not pre-registered: ``pre_registration.md`` §11 says "within rounding tolerance" and
+    fixes no number, and §39 says Phase 1 "is not pre-registered". The spec's own §14
+    restates the criterion *non-strictly* ("within 0.05 of 7.31"), so the exclusive boundary
+    pinned below is the §2 form specifically. See ``TestPhase1ToleranceIsPinned`` at the foot
+    of this file, which states the same position and which this class contradicted.
 
     Why this class exists. The only tests that exercised the Phase-1 gate were
     ``test_reproduce_stouffer_z_full_archive_target_7_31`` and its 2004 sibling,
     both ``xfail(strict=False)`` against a ``data/processed`` that does not exist:
     they XFAIL in under two seconds having computed nothing. The archive being
     unavailable is disclosed and legitimate. The consequence was not — the
-    predicate at ``validate.py:573`` was *executed* by the suite (coverage reports
+    ``tolerance_passed`` predicate in ``reproduce_stouffer_z`` was *executed* by the
+    suite (coverage reports
     the line green) while **all five of its mutants survived**, including
     ``<`` → ``>``, which inverts the gate so it passes precisely when Z is far
     from target. See ``docs/test_provenance_audit.md`` §3.1.
@@ -580,8 +591,8 @@ class TestToleranceGateDecides:
     would make it a circular oracle for the Z computation. It is not used that way.
     ``test_reproduce_stouffer_z_on_synthetic_registry_returns_consistent_report``
     covers the composition; what these tests pin is the comparison applied to it,
-    and each assertion is derived from the pre-registered rule
-    ``abs(z − target) < tolerance``, not from any recorded output.
+    and each assertion is derived from the predicate ``abs(z − target) < tolerance``
+    as stated in ``phase1_acquisition_spec.md`` §2, not from any recorded output.
     """
 
     @staticmethod
@@ -656,7 +667,7 @@ class TestToleranceGateDecides:
         assert not below.tolerance_passed, "a Z far BELOW target must fail exactly as one above"
 
     def test_the_boundary_is_exclusive(self, tmp_path: Path) -> None:
-        """§9 says ``< tolerance``, not ``<=``; a deviation exactly at it fails.
+        """``phase1_acquisition_spec.md`` §2 says ``< tolerance``, not ``<=``; a deviation exactly at it fails.
 
         Kills ``<`` → ``<=``.
         """

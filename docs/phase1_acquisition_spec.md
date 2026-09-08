@@ -292,9 +292,18 @@ The cleaning module records summary metadata per year in a sidecar file `data/pr
   "null_trials": 1234567,
   "out_of_bound_trials": 89,
   "rotten_egg_seconds": 0,
+  "rotten_egg_spec": null,
   "active_eggs": [1, 28, 37, 100, 101, 1003]
 }
 ```
+
+> **`rotten_egg_spec`** (added 2026-09-08): `"<filename>:sha256=<16 hex>"` when a §4.2
+> rotten-egg spec was applied, `null` when the rule did not run. Without it
+> `rotten_egg_seconds: 0` is ambiguous between *"the pre-registered exclusion was not applied"*
+> and *"it was applied and matched nothing"* — measured on the same raw day, those two runs
+> produced byte-identical parquet **and** an identical sidecar. The cleaned archive is the §11
+> gate's input, so its only provenance record has to separate them. This schema block was left
+> at ten keys by that change and corrected 2026-09-09.
 
 ## 8. Configuration (read from `configs/registered.yaml`)
 
@@ -321,6 +330,25 @@ validation:
 Note `exclude_out_of_bound: true` is now the default to match GCP's pipeline; the pre-registration sensitivity analysis runs with `false`.
 
 ## 9. The Stouffer Z reproduction (§9 algorithm)
+
+> **CASCADE CORRECTION (2026-09-09).** **Steps 3 and 4 below are SUPERSEDED and are not what
+> the code implements.** The 2026-05-06 diagnostics entry settled the z-denominator against
+> `global-mind.org/recipe.html` step 3 — *"Convert the N reg data sets to z-scores using mean =
+> 100 and var = 50"* — and the composite is chi²-on-600-df per `recipe.html` step 6, not
+> `ΣZ_event/√n_events`. The two are **different statistics on the same data**: on two events of
+> equal and opposite network shift, step 4's ΣZ/√n cancels them while the implemented route
+> adds them, which is the sign-blindness the XOR-cancellation critique turns on.
+>
+> This banner was added a day after the §6.5 and §13 ones, and the gap is the finding: on
+> 2026-09-08 `validate.py`'s `References` block was edited to say "the spec's stale sentences
+> were annotated" while naming **§9** as the section still authoritative. §9 had no annotation,
+> and step 3 still told the implementer to use an empirical per-egg σ with √50 as a *fallback*,
+> under a line warning that doing otherwise is "the main place where naïve implementations
+> diverge from GCP". A cascade recorded as discharged, pointing at the one section still
+> carrying the superseded procedure — the failure `CLAUDE.md` names by incident.
+>
+> Superseded text retained below, as this document's convention is.
+
 
 For each event in the registry where `accepted == True` and `start_utc / end_utc / analysis_recipe` are present:
 
