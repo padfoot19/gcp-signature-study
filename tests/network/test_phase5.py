@@ -424,6 +424,22 @@ class TestActiveEggComposition:
                     active_set_shortfall_reason=placeholder,
                 )
 
+    def test_a_blank_exploratory_reason_does_not_run_a_verdict(self) -> None:
+        """The sibling hole, twenty lines from the one round 3 closed.
+
+        ``require_prereg_permutations`` checks ``isinstance(..., str)`` then returns, so
+        ``""`` walks through the guard that rejects ``True`` — and ``run_phase5`` is the
+        sole §6.7 verdict entry point, so a blank reason ran a reported verdict at B = 50.
+        The canonical fix belongs in ``mmd.permutation``; this is the in-surface half, and
+        the in-surface defect is that one function validated one of its two reason
+        parameters.
+        """
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120)
+        for placeholder in ("", "   "):
+            with pytest.raises(ValueError):
+                run_phase5(events, baselines, B=50, seed=1, exploratory_reason=placeholder)
+
     def test_the_shortfall_opt_out_is_a_reason_not_a_boolean(self) -> None:
         """A bare ``True`` must not disarm the guard — the same design as ``B``'s opt-out."""
         events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
@@ -501,6 +517,47 @@ class TestCoverageDisclosure:
             )
 
         assert _second_moment_offdiag(_win(masked)) == _second_moment_offdiag(_win(full[kept]))
+
+    def test_d2_survives_per_egg_missingness_at_production_n(self) -> None:
+        """The archive's gaps are per-egg, and a per-SECOND rule collapses on them.
+
+        Measured on the one real day (``tests/fixtures/basketdata-1998-08-21.csv``):
+        cell coverage 0.9171, fully-measured seconds 0.7007 against ∏ᵢcᵢ = 0.7057, and
+        **no** second lacking every egg. Retention under a per-second rule is ``c^N`` —
+        6 of 900 at N = 65, c = 0.9171 — and the D⁽²⁾ it returned there was **+0.0187**,
+        a larger artefact than leaving the imputation in place. Excluding unmeasured
+        *cells* costs no other egg's data.
+        """
+        rng = np.random.default_rng(4242)
+        trial_sums = BinomialNullGenerator().generate(900, 65, seed=1).astype(np.float32)
+        trial_sums[rng.random((900, 65)) > 0.9171] = np.nan
+        window = Window(
+            t_start=_DT,
+            duration_seconds=900,
+            egg_ids=tuple(range(1, 66)),
+            trial_sums=trial_sums,
+            valid_mask=~np.isnan(trial_sums),
+        )
+        fully_measured = int(window.valid_mask.all(axis=1).sum())
+        assert fully_measured < 50, (
+            f"fixture no longer exercises the collapse (fully-measured {fully_measured})"
+        )
+        # Null data: D⁽²⁾ must stay near zero. The per-second rule returned +0.0187 here.
+        assert abs(_second_moment_offdiag(window)) < 0.005
+
+    def test_d2_names_the_egg_when_a_column_is_unmeasured(self) -> None:
+        trial_sums = BinomialNullGenerator().generate(300, 5, seed=2).astype(np.float32)
+        trial_sums[:, 2] = np.nan
+        window = Window(
+            t_start=_DT,
+            duration_seconds=300,
+            egg_ids=(11, 12, 13, 14, 15),
+            trial_sums=trial_sums,
+            valid_mask=~np.isnan(trial_sums),
+        )
+        with pytest.raises(ValueError) as excinfo:
+            _second_moment_offdiag(window)
+        assert "13" in str(excinfo.value)
 
     def test_d2_no_longer_reads_a_coverage_gap_as_coupling(self) -> None:
         """The end-to-end consequence, at a geometry where the noise floor is small."""

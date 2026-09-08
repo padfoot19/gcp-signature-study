@@ -199,31 +199,54 @@ def _second_moment_offdiag(window: Window) -> float:
     the seconds at which every active egg carries a real measurement
     (``docs/amendments.md`` 2026-09-08, second entry).
 
-    **Why the restriction.** ``z_score`` imputes null trials to ``0`` — §5.1's
-    locked invariant, justified for the *path increment*. Inside D⁽²⁾ that
-    imputation is not neutral: ``u_i(t) = −⟨z_i²⟩`` at every imputed second, and an
-    archive gap is a whole missing second, so the same value lands on **every egg
-    at once**. That is a deterministic rank-1 positive common factor across eggs,
-    which is precisely what generator (iv) — the shared-volatility construction
-    D⁽²⁾ is *calibrated on* — injects deliberately. Measured on pure null data at
-    ``N = 65``, a 10 % coverage imbalance produced a separation of **191 sd** on
-    this statistic; restricting to fully-measured seconds takes it to **0.07**
-    (``docs/phase5_diagnostics.md`` 2026-09-08). At full coverage the restriction
-    is a no-op and the value is byte-identical.
+    **Why.** ``z_score`` imputes null trials to ``0`` — §5.1's locked invariant,
+    justified for the *path increment*. Inside D⁽²⁾ that imputation is not neutral:
+    ``u_i(t) = −⟨z_i²⟩`` at every imputed second. When a whole second is missing the
+    identical value lands on **every egg at once** — a deterministic rank-1 positive
+    common factor, which is precisely what generator (iv), the construction D⁽²⁾ is
+    *calibrated on*, injects deliberately. Measured on pure null data at ``N = 65``, a
+    10 % shared-gap imbalance produced a separation of **191 sd**; excluding unmeasured
+    cells takes it to **0.07** (``docs/phase5_diagnostics.md`` 2026-09-08).
+
+    **Why per-cell and not per-second.** The first implementation dropped seconds at
+    which *any* egg was unmeasured. That is correct only if gaps are shared, and the
+    archive's are not: on the one real day (``tests/fixtures/basketdata-1998-08-21.csv``)
+    cell coverage is 0.9171 while **fully-measured** seconds are 0.7007 — against
+    ``∏ᵢcᵢ = 0.7057``, the independence prediction — and **no** second lacks every egg.
+    Retention under a per-second rule is ``c^N``: at ``N = 65`` and ``c = 0.9171`` that
+    is 6 of 900 seconds, and the resulting D⁽²⁾ was **+0.0187**, a *larger* artefact
+    than leaving the imputation in place (−0.000002). Zeroing the unmeasured cells
+    instead costs no other egg's data, and is byte-identical at full coverage where
+    every cell is measured.
+
+    A singly-unmeasured cell never needed dropping for *bias* — its cross-product with a
+    measured cell has zero expectation, which is why round 3's per-cell-missingness
+    control saw no effect. It is dropped because it is not a measurement.
 
     The restriction is **not** applied to M_b: measurement says it would not help.
-    M_b's off-diagonal mean is already coverage-unbiased, and its spectral
-    summaries are biased by the *effective sample* ``c·T`` rather than by the
-    imputation, so dropping the same seconds moves them by nothing
-    (``PR`` separation 11.76 → 11.79). That half is a live protocol gap, recorded
-    in ``s1-phase5-coverage-matching`` and deferred to §9.
+    M_b's off-diagonal mean is already coverage-unbiased, and its spectral summaries are
+    biased by the *effective sample* ``c·T`` rather than by the imputation, so excluding
+    the same cells moves them by nothing (``PR`` separation 11.76 → 11.79). That half is
+    a live protocol gap, recorded in ``s1-phase5-coverage-matching`` and deferred to §9.
+
     """
     z = z_score(window.trial_sums)  # (T, N) in window.egg_ids order
-    measured = window.valid_mask.all(axis=1)
-    z = z[measured]
+    valid = window.valid_mask
+    n_valid = valid.sum(axis=0)
+    if np.any(n_valid < 2):
+        dead = np.flatnonzero(n_valid < 2).tolist()
+        raise ValueError(
+            f"D⁽²⁾ needs ≥2 measured seconds per egg; column indices {dead} have "
+            f"{n_valid[n_valid < 2].tolist()} (egg ids "
+            f"{[window.egg_ids[i] for i in dead]})"
+        )
     squared = z * z
-    u = squared - squared.mean(axis=0, keepdims=True)
-    second_moment = u.T @ u  # ∝ Cov(z_i², z_j²); (N, N)
+    # De-mean each egg over ITS OWN measured seconds, then zero the unmeasured cells so
+    # they contribute to no cross-product. An imputed cell is not a measurement of z², and
+    # this is the only way to say so that does not also discard the other eggs' data.
+    mean = (squared * valid).sum(axis=0) / n_valid
+    u = np.where(valid, squared - mean, 0.0)
+    second_moment = u.T @ u  # ∝ Cov(z_i², z_j²) over pairwise-measured seconds; (N, N)
     return offdiagonal_mean(cosine_normalise(second_moment))
 
 
@@ -409,6 +432,18 @@ def run_phase5(
         opt-out is a *reason*, and a stray ``True`` would reinstate the boolean flag
         the design avoids.
     """
+    if isinstance(exploratory_reason, str) and not exploratory_reason.strip():
+        # `require_prereg_permutations` checks `isinstance(..., str)` and returns, so `""`
+        # walks through the guard that rejects `True` — and this is the sole §6.7 verdict
+        # entry point, so a blank reason runs a reported verdict at B = 50. Checked here
+        # because this function already refuses a blank `active_set_shortfall_reason`, and
+        # an entry point that validates one of its two reason parameters is the defect.
+        # The CANONICAL fix is at `mmd.permutation.require_prereg_permutations`, which would
+        # close the same hole at all ten call sites; when that lands, this becomes redundant.
+        raise ValueError(
+            "exploratory_reason must be a non-blank reason; got "
+            f"{exploratory_reason!r}. Pass a reason, never a placeholder."
+        )
     require_prereg_permutations(
         B,
         context="Phase 5 — cross-egg network-correlation verdict (§6.7)",

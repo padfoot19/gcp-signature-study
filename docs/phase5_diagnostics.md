@@ -785,10 +785,40 @@ dropping the same seconds cannot help it, because the seconds are what `T_eff` c
 the first without the second is therefore not half a fix; it is the whole fix for one statistic
 and nothing at all for the other, which is why they are separated.
 
-**Closed:** §6.7 D² is computed over fully-measured seconds (`docs/amendments.md` 2026-09-08,
-second entry). Byte-identical at full coverage — `max |old − new| = 0.000e+00` over four
-generators × N ∈ {6, 30} × 8 seeds — which is what makes every prior D² measurement `unaffected`
-rather than merely argued to be.
+**Closed:** §6.7 D² excludes **unmeasured cells** (`docs/amendments.md` 2026-09-08, second
+entry). Byte-identical at full coverage — `max |old − new| = 0.000e+00` over four generators ×
+N ∈ {6, 30} × 8 seeds — which is what makes every prior D² measurement `unaffected` rather than
+merely argued to be.
+
+**Corrected the same day, and the correction is the more instructive half.** The first
+implementation excluded whole *seconds* — every second at which any egg was unmeasured. That is
+right only under the shared-gap model, which is the only model this section measured, because it
+is the model that produced the defect. The archive's gaps are not that shape. On the one real day
+(`tests/fixtures/basketdata-1998-08-21.csv`, read for missingness **structure** only — it
+indicates nothing about where an effect sits, and one day of ~10,000 could not):
+
+| quantity | value |
+|---|---|
+| cell-wise coverage | 0.917101 |
+| per-egg coverage | 0.9457, 0.9472, 0.8708, 0.9046 |
+| **fully-measured seconds** | **0.700694** |
+| ∏ᵢcᵢ (independence prediction) | 0.705699 |
+| seconds with **zero** valid eggs | **0.000000** |
+
+Missingness is per-egg and essentially independent; there are no shared whole-second gaps in
+that day at all. Retention under a per-second rule is cᴺ — **6 of 900 seconds** at N = 65,
+c = 0.9171 — and the D⁽²⁾ it returned there was **+0.0187**, a *larger* artefact than leaving the
+imputation in place (−0.000002). Per-cell exclusion fixes the shared-gap case identically
+(−0.000249 at c = 0.90 against −0.000322 per-second, and +0.048102 unfixed) at no cost to any
+other egg's data.
+
+The general lesson, and it is not about coverage: **a remedy measured only against the mechanism
+that motivated it has been tested on one input model.** The per-cell-missingness control was
+already in this section, already recorded as showing no contamination — and it was read as
+evidence that per-egg gaps were *harmless*, not as a warning that they were the **shape the
+remedy would meet**. What found it was asking what the producer (`build_window`, and
+`clean.py`'s per-egg rotten-mask periods) actually guarantees, rather than what the defect
+demonstrated.
 
 **Still open:** the spectral summaries' coverage tolerance, deferred to §9. The synthetic
 measurement puts its onset between **0.002** (at the d-noise floor of 0.08–0.30, 400 replicates)

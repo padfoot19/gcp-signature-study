@@ -2136,7 +2136,9 @@ commitments:
       u_i(t) = z_i(t)^2 - <z_i^2>, where a null M_b primary alongside a present D2 indicates
       purely-nonlinear coupling; and the leading-eigenvector delocalisation 1/IPR (§7.8 B1)
       — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
-      outcome.
+      outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
+      uniformity.py computes phase5_passed = bool(joint_ks.passed and d2_ks.passed), and the
+      aggregator demotes Outcomes 1, 6 and 8 when that flag is false.
     status: implemented
     symbols:
       - gcpsig.network.phase5.SecondMomentTest
@@ -2149,9 +2151,31 @@ commitments:
     wired_into:
       - src/gcpsig/network/phase5.py
     note: >
-      FILED 2026-09-08, `network/` review round, agent 1. NOT previously registered. Both
+      FILED 2026-09-08, `network/` review round, agent 1. (uniformity.py is deliberately NOT
+      listed in wired_into: it reaches D2 through `result.second_moment` attribute access and
+      imports none of this entry's symbols, so the gate correctly refuses the composition
+      claim — it rejected exactly that edit on 2026-09-08. The coupling is real and is
+      recorded in the correction below instead.) NOT previously registered. Both
       are built and reachable — run_phase5 returns SecondMomentTest and Phase5Diagnostics,
       and uniformity.py collects the D2 p-value stream for the §6.8.1/§6.8.2 K-S arms.
+
+      CORRECTED 2026-09-08, round 4 (seams lens). This entry's statement first read "gating
+      no §7.4 outcome", full stop, inherited from §12.1. That is true of the LEDGER ENTRY and
+      false of the CALIBRATION STREAM: uniformity.py:597 makes D2's K-S verdict a conjunct of
+      phase5_passed, and aggregator.py:426,430 demote Outcomes 1, 6 and 8 on it — the
+      aggregator's own comment calls that key "where 8's null-side control finally lives".
+      Neither this file nor docs/amendments.md contained the string `phase5_passed` before the
+      correction, so the 2026-09-08 D2 construction change was accepted under a risk posture
+      that understated it by three named outcomes. The justification-does-not-transfer pattern.
+
+      SEPARATE, STILL OPEN (round 4, S6): D2's POSITIVE-detection side is collected by no
+      control runner at all — power_sweep._run_phase5_cell and _run_phase5_effects and
+      event_set_calibration all read the three M_b summaries and the joint, never
+      second_moment; only uniformity reads it, and only at magnitude 0.0. So D2's reach against
+      generator (iv) is measured nowhere, which is why the effect of a D2 construction change on
+      that reach is invisible to the §6.8 battery. aggregator's
+      _OUTCOMES_MISSING_PHASE5_POWER_CONTROL = frozenset() is correctly scoped to the M_b
+      primary and is not a false claim; the partition simply has no D2 cell.
 
       Recorded because their EXPLORATORY status is itself a §12.1 commitment with a
       consequence ("No entry gates any §7.4 outcome"), and nothing in code marks them as
@@ -2165,8 +2189,21 @@ commitments:
       Study 2 reaches the same D2 object through
       gcpsig.study2.gdelt.sweep.structure.matrix.squared_increment_correlation_matrix;
       measured equal to Phase 5's inline construction to 2.2e-16 with bit-identical
-      off-diagonal means, but they are two independent implementations of one
+      off-diagonal means AT FULL COVERAGE, but they are two independent implementations of one
       pre-registered object and nothing pins them together.
+
+      COVERAGE-CONDITIONAL since 2026-09-08 (round 4, seams lens): Phase 5 now excludes
+      unmeasured cells and Study 2's construction does not, so the two diverge wherever
+      coverage is incomplete (measured 9.8e-3 at c = 0.954, N = 8). That divergence is
+      currently UNREACHABLE, and for a stated reason rather than luck —
+      proposal_study2.tex:233 pre-commits Study 2 to complete-case bins: "Because a scorable
+      bin carries a complete 900-second grid on every egg retained in it ... the matrix is a
+      complete-case object with no pairwise-complete correction and no minimum-overlap rule to
+      state." That binning rule, not the absence of D2 from the Study-2 proposal, is why the
+      2026-09-08 amendment's "no cascade to either binding proposal" verdict is right:
+      proposal_study2.tex:245 DOES carry D2 on u_i(t) = z_i(t)^2 - <z_i^2>, "exactly as in the
+      retrospective study's exploratory decomposition". A reader who later relaxes the
+      complete-case binning rule must revisit this coupling.
 
   - id: s1-phase5-coverage-matching
     study: 1

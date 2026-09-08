@@ -3933,9 +3933,28 @@ of the network-**average** path. Phase 5 uses the raw per-egg z-series and never
 average. The 2026-09-02 §6.9.3 Decision 4 amendment made this exact observation and cascaded it
 into **band power only**; §6.7 is the other family built off the raw per-egg series.
 
-**The change.** D² is computed over the seconds at which every active egg carries a real
-measurement. Restricting to those seconds takes the N = 65 / 0.10-imbalance separation from
-**191.09 to 0.07** — the contamination is removed, not bounded.
+**The change.** D² is computed with **unmeasured cells excluded**: each egg is de-meaned over
+its own measured seconds, and a cell contributes to no cross-product where either egg is
+unmeasured. That takes the N = 65 / 0.10-shared-imbalance separation from **191.09 to 0.07** —
+the contamination is removed, not bounded.
+
+> **Correction, same day (`network/` round 4, seams lens).** This entry was first written with
+> the exclusion applied **per second** — dropping every second at which any egg was unmeasured.
+> That is correct only if gaps are shared, and the archive's are not. On the one real day
+> (`tests/fixtures/basketdata-1998-08-21.csv`, the sanctioned fixture; read here for
+> missingness *structure*, which indicates nothing about where an effect sits) cell coverage is
+> 0.9171 while **fully-measured seconds are 0.7007**, against ∏ᵢcᵢ = 0.7057 — the independence
+> prediction — and **no** second lacks every egg. Retention under a per-second rule is cᴺ: at
+> N = 65, c = 0.9171 that is **6 of 900 seconds**, and the D⁽²⁾ it returned there was
+> **+0.0187** — a *larger* artefact than leaving the imputation in place (−0.000002). The
+> per-second rule was measured only against the shared-gap model, which is the model that
+> motivated it; the seams lens found it by asking what the *producer* (`build_window`,
+> `clean.py`'s per-egg rotten-mask periods) actually guarantees. Per-cell exclusion fixes the
+> shared-gap case identically (−0.000249 at c = 0.90, against −0.000322 for the per-second
+> rule and +0.048102 unfixed), costs no other egg's data, and is still byte-identical at full
+> coverage. A singly-unmeasured cell never needed excluding for *bias* — its cross-product with
+> a measured cell has zero expectation — which is why the per-cell-missingness control saw no
+> effect; it is excluded because it is not a measurement.
 
 **What this deliberately does NOT change, and why.** M_b keeps every second. That is a
 measurement, not an oversight: M_b's off-diagonal mean was never contaminated (separation 0.11
@@ -3948,9 +3967,18 @@ noise floor) and 0.010 (clearly real), and no cut is moved here. Recorded as
 `s1-phase5-coverage-matching`, status `absent`, with `Phase5Result.event_coverage` /
 `baseline_coverage` shipped as disclosure in the meantime.
 
-**Reason.** D² is exploratory and gates no outcome (§12.1), so the stakes are interpretive rather
-than confirmatory — but it is the *only* locus §6.7 gives for Outcome 8's nonlinear branch, and
-it was reporting that branch from missing data. The fix removes a construction artefact rather
+**Reason.** D² is the *only* locus §6.7 gives for Outcome 8's nonlinear branch, and it was
+reporting that branch from missing data.
+
+> **Correction, same day (`network/` round 4, seams lens).** This paragraph first read "D² is
+> exploratory and **gates no outcome** (§12.1), so the stakes are interpretive rather than
+> confirmatory", and that understated the change's risk posture. §12.1's scoping is true of the
+> *ledger entry* — D²'s reported p-value gates nothing. It is **not** true of D²'s
+> **calibration stream**: `uniformity.py:597` computes `phase5_passed = bool(joint_ks.passed and
+> d2_ks.passed)`, and `aggregator.py:426,430` demote **§7.4 Outcomes 1, 6 and 8** when that flag
+> is false — the aggregator's own comment calls it "where 8's null-side control finally lives".
+> So a D² construction change is priced against three named outcomes, not against interpretive
+> stakes. The justification-does-not-transfer pattern, in the entry that fixes an instance of it. The fix removes a construction artefact rather
 than moving a threshold, needs no number, and is byte-identical wherever the data are complete.
 Pre-lock, DRAFT.
 
