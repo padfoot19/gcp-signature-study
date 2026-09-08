@@ -273,7 +273,7 @@ class TestJointKernelAssignment:
     (median-heuristic σ) on coordinate-standardised feature vectors as the headline, with
     the linear kernel reported alongside" — and the joint headline is the Phase-5 verdict
     §7.2 zones. Measured 2026-09-08: swapping ``joint_headline`` and ``joint_robustness``
-    left all 51 tests in this file green. The only guards that noticed anywhere in the repo
+    left all 51 tests then in this file green. The only guards that noticed anywhere in the repo
     were two ``event_set_calibration`` tests asserting equality against a *second
     implementation of the same test*, which is self-consistency rather than conformance.
     """
@@ -339,6 +339,28 @@ class TestActiveEggComposition:
             active_set_shortfall_reason="no exact-set match in the baseline pool",
         )
         assert result.active_egg_counts == (6, 8)
+        assert result.active_set_shortfall == "no exact-set match in the baseline pool"
+
+    def test_a_declared_shortfall_survives_equal_counts(self) -> None:
+        """The flag records the caller's declaration, not the runner's count check.
+
+        §6.7's preference is on the active-egg **set**; the ±2 count criterion is the
+        *fallback*. A caller can be in the fallback regime — no exact-set match existed —
+        and still land on equal counts. Echoing only on a count mismatch made
+        ``Phase5Result`` assert *no shortfall was taken* for exactly that case, which is a
+        false disclosure rather than a missing one.
+        """
+        events = _windows(BinomialNullGenerator(), 3, seed0=10, n_seconds=120, n_eggs=6)
+        baselines = _windows(BinomialNullGenerator(), 3, seed0=900, n_seconds=120, n_eggs=6)
+        result = run_phase5(
+            events,
+            baselines,
+            B=100,
+            seed=1,
+            exploratory_reason=_SUB_FLOOR,
+            active_set_shortfall_reason="no exact-set match in the baseline pool",
+        )
+        assert result.active_egg_counts == (6,)
         assert result.active_set_shortfall == "no exact-set match in the baseline pool"
 
     def test_matched_counts_need_no_flag_and_record_none(self) -> None:

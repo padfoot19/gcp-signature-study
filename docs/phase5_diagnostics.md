@@ -584,3 +584,82 @@ additional arm, never for replacing a primary, and it is not proposed here.
   only; Phase 5's joint headline is RBF and pre-registered runs need B = 10,000.
 * **The lagged generators are new and unvalidated beyond their own moment checks**, and are not
   §6.8 roster members.
+
+---
+
+## 2026-09-08 — Phase-5's summaries are near-deterministic in N, and §6.7's remedy was unimplemented (`network/` review round)
+
+**Status of analysis at time of measurement:** none run on the archive — DRAFT, not OSF-locked.
+Synthetic null substrate throughout (`BinomialNullGenerator`), through the real `run_phase5`
+entry point. Recorded here because these numbers **steered two decisions** and were otherwise
+living only in a commit message.
+
+### The defect
+
+§6.7's matching paragraph prefers an exact active-egg-set match for the matched baselines and
+states the reason: it "cancels the N-dependence of the spectral-radius and participation-ratio
+summaries in the event-vs-baseline contrast". `run_phase5` never read `Window.egg_ids` at all,
+so it could neither prefer an exact set nor raise the shortfall flag §6.7 requires when falling
+back to §4.5's ±2 active-egg-count criterion.
+
+### The measurement
+
+Pure null-vs-null, 20 event and 20 baseline windows per cell, T = 300 s, B = 1000, seed 7:
+
+| N_event | N_baseline | joint (RBF) | offdiag | spectral radius | participation ratio |
+|---|---|---|---|---|---|
+| 6 | 6 | 0.906 | 0.379 | 0.973 | 0.989 |
+| 6 | 8 | **0.001** | 0.354 | **0.001** | **0.001** |
+| 8 | 6 | **0.001** | 0.573 | 0.078 | **0.001** |
+| 30 | 32 | **0.001** | 0.855 | 0.141 | **0.001** |
+
+`0.001` is the floor `1/(B+1)`. `|N_ev − N_bl| = 2` is **legal under §4.5 criterion 3**.
+
+The mechanism, over 40 null windows per N — the summaries are functions of N, not of correlation:
+
+| N | off-diagonal mean | spectral radius | participation ratio |
+|---|---|---|---|
+| 6 | −0.00251 ± 0.01610 | 1.1898 ± 0.0409 | 5.9063 ± 0.0341 |
+| 8 | +0.00182 ± 0.01201 | 1.2600 ± 0.0604 | 7.8049 ± 0.0587 |
+| 30 | +0.00024 ± 0.00311 | 1.6412 ± 0.0505 | 27.3188 ± 0.1488 |
+| 32 | +0.00018 ± 0.00316 | 1.6790 ± 0.0509 | 28.9818 ± 0.1950 |
+
+PR ≈ N to within a few percent with a per-window sd of ~0.03–0.06, so N = 6 against N = 8 is a
+**~32σ** separation on data with no effect in it. The off-diagonal mean is the one summary that
+does not carry N, which is why it is the only one that stays null in the table above.
+
+### What chose the remedy — and why the obvious remedy was wrong
+
+The natural reading of §6.7's sentence is an exact-**set** guard. Measured first:
+
+| contrast | joint p |
+|---|---|
+| events on eggs {1..6}, baselines on eggs {1..6} | 0.9061 |
+| events on eggs {1..6}, baselines on eggs {11..16} | 0.9061 |
+
+**Bit-identical.** `run_phase5` reads the egg ids only to count them, so egg *identity* is not
+load-bearing for any reported number and a set guard would have refused a contrast that is
+provably unaffected. The guard is therefore on the **count**. A fourth cell showed the check
+must pool both arms rather than compare them: a *single* arm holding a mix of N = 6 and N = 8
+windows drives the joint to the floor too (joint p = 0.001, PR p = 0.001) while the two arms'
+count sets are equal.
+
+### What this does **not** establish
+
+- Nothing about real archive data. Egg identity almost certainly *does* matter there (device
+  heterogeneity); the measurement shows only that `run_phase5` cannot see it, so the exact-set
+  preference remains an orchestration commitment and stays registered `absent`.
+- Not a calibration failure. Every §6.8/§9 Phase-5 calibration path passes a single
+  `n_eggs_per_window` to both arms, so no recorded calibration is contaminated — which is also
+  why the §6.8.1/§6.8.2 Phase-5 Type-I arms have never been exercised on this composition.
+- The exact rejection *rates* are seed-dependent; what is stable is the ~N-sized separation
+  between the PR distributions, which is arithmetic, not sampling.
+
+### A second measurement, on the test apparatus
+
+`tests/network/test_matrix.py`'s `Σ_n K^{(n)} = K` check was documented as pinning
+"two independent code paths … the two signature APIs against each other".
+`gcpsig.paths.signature.signature_levels` calls `truncated_signature` and slices the result —
+one `iisignature.sig` call, not two. Replacing `truncated_signature` with a reversed-vector
+version leaves the assertion passing at `2.2e-11`. The check pins the `_level_offsets` block
+partition and nothing else. Docstrings corrected; no code change (the reuse is correct).

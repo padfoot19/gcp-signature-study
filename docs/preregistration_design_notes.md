@@ -96,6 +96,8 @@ These join the earlier-noted gigahertz-sampling argument; together they form the
 
 **Pre-registration clarification (proposed).** §6.7 step 2: after "participation ratio", add "(spectral participation ratio PR = (tr K)² / tr(K²))". §7.8 B1: append a sentence noting the leading-eigenvector inverse participation ratio is logged as an exploratory diagnostic of how many eggs carry the dominant mode — spectral PR registers the dominant mode, eigenvector localisation registers its spatial concentration across eggs.
 
+> **Discharge status (2026-09-08, `network/` review round).** The first clarification was applied — §6.7 step 2 reads "participation ratio (the spectral participation ratio PR = (tr M_b)² / tr(M_b²))". **The second was not, for twelve weeks**, and the code cited the missing text four times: `gcpsig.network.statistics.leading_eigenvector_participation` called 1/IPR "the global-vs-clustered discriminant of §7.8 B1" and both module docstrings carried it in their `References`, while §7.8 B1's only named discriminant was "low participation ratio + high spectral radius" — the *spectral* PR. A sceptic checking whether 1/IPR was pre-committed would have found nothing in the section the code names. Applied to §7.8 B1 on 2026-09-08; the diagnostic's status is unchanged (exploratory, logged, in the §12.1 ledger, promotion still requires an amendment per the *Decision under uncertainty* paragraph above). **Half a recorded clarification is the failure mode here: the discharged half made the undischarged half look done.**
+
 ---
 
 ## 2026-06-14 — Phase 5 (§6.7): kernel frozen to the RAW inner product, with a magnitude-domination measurement gate

@@ -1,7 +1,13 @@
-r"""Pure summary statistics on a square matrix — the study-agnostic core.
+r"""Cross-egg matrix constructors and their summaries — the study-agnostic core.
 
-Three scalar summaries of an ``N × N`` matrix ``M`` plus a single entry
-point returning the triple, and one exploratory localisation diagnostic.
+Two matrix **constructors** — :func:`correlation_matrix`, which builds the
+Phase-5 primary object M_b itself, and :func:`cosine_normalise`, which builds
+``D⁽²⁾`` — then three scalar summaries of an ``N × N`` matrix ``M``, a single
+entry point returning the triple, and one exploratory localisation diagnostic.
+(``correlation_matrix`` is the odd one out in a module named for summaries: it
+takes a *rectangular* ``(n_series, n_samples)`` array and returns a matrix. It
+lives here because it is study-agnostic, and it moved here with the 2026-06-24
+M_b amendment.)
 These functions contain **no** event-, window-, or signature-specific
 logic and depend on **NumPy only**: ``gcpsig.network.phase5`` builds the
 Phase-5 primary matrix **M_b** (the per-second cross-egg correlation) and
@@ -209,9 +215,17 @@ def spectral_radius(M: npt.ArrayLike) -> float:
 def participation_ratio(M: npt.ArrayLike) -> float:
     r"""Spectral participation ratio ``(tr M)² / tr(M²)``.
 
-    Equal to ``(Σ_i λ_i)² / Σ_i λ_i²`` for any diagonalisable ``M``; it
-    is the effective number of significant eigenvalues — ``1`` when one
-    eigenvalue dominates, ``N`` when the spectrum is flat. Computed
+    Equal to ``(Σ_i λ_i)² / Σ_i λ_i²`` for any diagonalisable ``M``. **On a
+    positive-semidefinite ``M``** — every matrix Phase 5 and the Study-2 §15 arm
+    pass, all of them correlation matrices or running means of them — it is the
+    effective number of significant eigenvalues: ``1`` when one eigenvalue
+    dominates, ``N`` when the spectrum is flat. That reading needs the
+    eigenvalues to share a sign and **fails without it**: on an indefinite
+    spectrum the numerator cancels, so ``diag(1, −1)`` returns ``0.0`` and a 90°
+    rotation returns ``-0.0``, both outside ``[1, N]``. The arithmetic is §6.7's
+    literal formula and is not changed; only the interpretation is scoped.
+    Contrast :func:`spectral_radius`, which is genuinely correct on indefinite
+    input. Computed
     directly from the traces (``tr(M²) = Σ_{ij} M_ij M_ji``), so no
     eigendecomposition is needed — cheaper and numerically steadier than
     forming the spectrum.

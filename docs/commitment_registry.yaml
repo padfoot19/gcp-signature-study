@@ -2027,7 +2027,12 @@ commitments:
       DEFENCE WIRED 2026-09-08 (not the implementation — the commitment is still absent):
       run_phase5 now refuses a contrast carrying more than one active-egg count unless the
       caller passes `active_set_shortfall_reason`, §6.7's shortfall flag, which is echoed
-      to Phase5Result.active_set_shortfall alongside Phase5Result.active_egg_counts. The
+      VERBATIM AND UNCONDITIONALLY to Phase5Result.active_set_shortfall, beside the separate
+      Phase5Result.active_egg_counts. (Corrected same day, round 2: the echo was initially
+      conditional on a count mismatch, so a caller who declared the fallback and happened to
+      land on equal counts got `active_set_shortfall = None` — the result object asserting
+      that no shortfall was taken when one was. §6.7's criterion is the SET, which the counts
+      cannot recover, so the declaration is the only record of it.) The
       opt-out is a reason string checked at runtime, the same design as B_PREREG's.
       The guard is on the COUNT, not the set, and that was measured before it was chosen:
       the same null contrast with disjoint egg ids at equal N returns a bit-identical

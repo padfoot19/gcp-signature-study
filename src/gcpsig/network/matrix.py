@@ -30,8 +30,12 @@ the 2026-06-01 amendment item 5) — and raw, not cosine-normalised
 built from :func:`gcpsig.paths.signature.truncated_signature`, and the
 per-level ``K^{(n)}`` from the separate
 :func:`gcpsig.paths.signature.signature_levels` API; the test checks
-``Σ_n K^{(n)} = K`` to numerical tolerance, which also pins the two
-signature APIs against each other.
+``Σ_n K^{(n)} = K`` to numerical tolerance. That check pins the **level-block
+partition** and nothing more: ``signature_levels`` is ``truncated_signature``
+plus a ``_level_offsets`` slice, one ``iisignature.sig`` call rather than two,
+so the identity holds for whatever that call returns. Measured 2026-09-08 —
+replacing ``truncated_signature`` with a reversed-vector version leaves the
+assertion passing at ``2.2e-11``.
 
 This module is Phase-5-specific (it knows about signatures); it has no
 event/window/baseline logic. The scalar summaries live in the study-agnostic
@@ -58,7 +62,11 @@ from gcpsig.mmd.kernels import linear_gram
 from gcpsig.paths.signature import signature_levels, truncated_signature
 
 #: Phase-5 truncation depth — the headline ``L* = 5`` of
-#: ``docs/pre_registration.md`` §6.1, used verbatim in §6.7's ``S^{≤5}``.
+#: ``docs/pre_registration.md`` §6.1. It was §6.7's ``S^{≤5}`` until the
+#: 2026-06-24 amendment; §6.7 has carried no truncation depth since, because M_b
+#: is a correlation matrix and "carries no signature levels". The constant's only
+#: live consumer is :func:`gcpsig.network.phase5.run_phase5`, which documents the
+#: value it echoes as **ignored**.
 PHASE5_DEPTH: Final[int] = 5
 
 
@@ -77,9 +85,12 @@ class KernelMatrices:
         ⟨S^{(n)}(X_i), S^{(n)}(X_j)⟩``. Sums to :attr:`full`.
     egg_ids
         The active egg identifiers in ascending order; row/column ``k`` of
-        every matrix corresponds to ``egg_ids[k]``. Carried so consumers
-        (the localisation diagnostic, the active-set baseline matching)
-        can map matrix indices back to eggs.
+        every matrix corresponds to ``egg_ids[k]``. It named two consumers —
+        the localisation diagnostic and the active-set baseline matching —
+        until 2026-09-08; neither reads this class. Both work off a bare matrix
+        or off :attr:`gcpsig.paths.window.Window.egg_ids`, and this class has no
+        consumers at all (see the module docstring). The field is exercised only
+        by ``tests/network/test_matrix.py``, which pins the ordering.
     depth
         The truncation depth used (``len(per_level) == depth``).
     """
@@ -126,8 +137,10 @@ def build_kernel_matrices(
     Notes
     -----
     ``full`` is computed from the flat truncated signature and each
-    ``per_level[n]`` from :func:`signature_levels`; they are independent
-    code paths whose agreement (``Σ_n K^{(n)} = K``) the battery asserts.
+    ``per_level[n]`` from :func:`signature_levels`. These are **not** independent
+    code paths — ``signature_levels`` calls ``truncated_signature`` and slices its
+    output — so the battery's ``Σ_n K^{(n)} = K`` assertion pins the level-block
+    partition, not the signature itself.
     The eggs are ordered by ascending id so the construction is
     deterministic and the matrices are comparable across windows that share
     an active-egg set.
@@ -142,7 +155,8 @@ def build_kernel_matrices(
     flat_signatures = np.vstack([truncated_signature(per_egg_paths[egg], depth) for egg in egg_ids])
     full = linear_gram(flat_signatures, flat_signatures)
 
-    # Per-level kernels: stack the level-n blocks (separate signature API).
+    # Per-level kernels: stack the level-n blocks (signature_levels — the same
+    # truncated_signature call, sliced; see Notes).
     per_egg_levels = [signature_levels(per_egg_paths[egg], depth) for egg in egg_ids]
     per_level: list[npt.NDArray[np.float64]] = []
     for level_index in range(depth):

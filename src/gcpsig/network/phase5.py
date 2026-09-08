@@ -50,6 +50,8 @@ References
 - ``docs/amendments.md`` 2026-06-24 (M_b primary correction).
 - ``docs/preregistration_design_notes.md`` 2026-06-14 (the *superseded* cosine-L1
   primary; the D⁽²⁾ (iv) statistic; def-1/3/4).
+- ``docs/phase5_diagnostics.md`` 2026-09-08 (the N-dependence measurement behind the
+  active-egg-count guard, and why the guard is on the count rather than the set).
 """
 
 from __future__ import annotations
@@ -154,9 +156,14 @@ class Phase5Result:
     #: window carries the same ``N`` — the condition under which §6.7's spectral-radius and
     #: participation-ratio summaries are comparable event-vs-baseline at all.
     active_egg_counts: tuple[int, ...]
-    #: §6.7's **shortfall flag**: the caller's declared reason for contrasting windows whose
-    #: active-egg counts differ, or ``None`` when they do not differ. Non-``None`` says the
-    #: N-dependence was *not* cancelled and the reported verdict carries it.
+    #: §6.7's **shortfall flag**: the caller's declared reason for taking the §4.5 count
+    #: fallback, echoed verbatim and unconditionally, or ``None`` if the caller declared
+    #: nothing. Read it with :attr:`active_egg_counts`, which is the *separate* question of
+    #: whether N was uniform. Both are needed: §6.7's preference is on the active-egg
+    #: **set**, and a caller can be in the fallback regime — no exact-set match existed —
+    #: while still landing on equal counts, in which case the N-dependence is cancelled but
+    #: the exact-set preference was not met. Echoing only on a count mismatch made this
+    #: field assert *no shortfall was taken* for exactly that case.
     active_set_shortfall: str | None
 
     __test__ = False
@@ -292,9 +299,16 @@ def run_phase5(
         Permutation count. Production uses ``10_000`` (§6.7 / Appendix A);
         tests may use ``1_000``.
     seed
-        Base seed. ``None`` derives from :data:`gcpsig.config.RNG_SEED`.
-        Independent child streams are spawned per sub-test so the reported
-        p-values are deterministic.
+        Base seed. ``None`` derives from :data:`gcpsig.config.RNG_SEED`. Five child
+        streams are spawned — one per *reported quantity*, not one per
+        ``permutation_test`` call, of which there are nine. Each summary's linear
+        headline and RBF robustness arm share a stream, and so do
+        ``joint_headline`` and ``joint_robustness``: a headline and its own
+        robustness companion are then calibrated against the **identical** B
+        relabelings, so a difference between them is attributable to the kernel
+        rather than to different draws. That is the same argument
+        ``docs/optimization_ledger.md`` row 15 makes for the §15 sweep sharing one
+        null ensemble across reducers. Deterministic given the seed either way.
     exploratory_reason
         Non-``None`` marks the call as deliberately below the pre-registered
         ``B_PREREG`` floor — calibration runs and unit tests. Pass a reason,
@@ -308,7 +322,10 @@ def run_phase5(
         :func:`gcpsig.mmd.permutation.require_prereg_permutations` gives — because
         the spectral-radius and participation-ratio summaries are near-deterministic
         in ``N``, so an undeclared count mismatch reports a rejection that is an
-        artefact of composition. Echoed to :attr:`Phase5Result.active_set_shortfall`.
+        artefact of composition. Echoed verbatim to
+        :attr:`Phase5Result.active_set_shortfall` whether or not the counts turn out
+        to differ — the declaration records that no exact-set match was available,
+        which is §6.7's criterion and is not recoverable from the counts.
 
     Returns
     -------
@@ -388,7 +405,9 @@ def run_phase5(
     event_triples = np.vstack([s.primary_triple for s in event_summaries])  # (n_event, 3)
     baseline_triples = np.vstack([s.primary_triple for s in baseline_summaries])
 
-    # One child seed per sub-test: 3 per-summary tests + joint + D⁽²⁾.
+    # One child seed per reported quantity — 3 per-summary tests + joint + D⁽²⁾ — NOT one
+    # per permutation_test call: nine calls run on these five streams, because each headline
+    # shares its stream with its own robustness companion (see `seed` in the docstring).
     seeds = _child_seeds(seed, 5)
 
     # --- three per-summary tests on M_b (linear headline, RBF robustness) ---
@@ -448,5 +467,5 @@ def run_phase5(
         n_event_windows=n_event,
         n_baseline_windows=n_baseline,
         active_egg_counts=active_egg_counts,
-        active_set_shortfall=(active_set_shortfall_reason if len(active_egg_counts) > 1 else None),
+        active_set_shortfall=active_set_shortfall_reason,
     )
