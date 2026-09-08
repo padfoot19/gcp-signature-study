@@ -50,6 +50,31 @@ EXEMPT: Final[dict[str, str]] = {
         "§6.8 uniformity control, via `block_restricted_level_permutation_test`. Produces a "
         "p-value STREAM fed to a K-S test, not a reported per-window verdict."
     ),
+    # ---- adjudicated 2026-09-08, moved here from `PENDING` ----
+    # All three were exposed when the roster widened to follow the call graph, and all three
+    # resolve under the two entries above rather than needing a new principle. The partition
+    # the gate draws is: code that REPORTS a verdict is guarded; control and calibration
+    # machinery that feeds an aggregate is exempt, with the protocol section that makes it so.
+    "controls/genuineness_control.py": (
+        "§6.8.6's own two-sided positive control. Runs at `CONTROL_PERMUTATIONS = 50` and the "
+        "floor cannot bind: §6.8.6's decision rule is `ES_without_s < the §9.2 floor`, so the "
+        "gate reads an EFFECT SIZE and never a permutation p-value — verified in "
+        "`controls/genuineness.py`, whose `_verdict_at` compares `es_without` against "
+        "`es_floor`. The module states this at its own constant."
+    ),
+    "controls/runners/uniformity.py": (
+        "§6.8.1 / §6.8.2 uniformity controls. Draws `n_simulations` samples from the null "
+        "substrate and tests the resulting p-value STREAM against Uniform(0,1) with a "
+        "one-sample K-S test — the `era_uniformity` case verbatim, one section over."
+    ),
+    "controls/runners/power_sweep.py": (
+        "§9.1 φ-scaling selection, §9.2 effect-size threshold, §6.8.3 synthetic-injection "
+        "control. It SETS the thresholds a verdict is later read against — the "
+        "`event_set_calibration` case — and §6.8.3's own pass/fail is a power CURVE "
+        "aggregated over `n_simulations_per_cell`, not a reported p-value. Its defaults are "
+        "pinned by `test_exempt_calibration_runners_still_default_to_the_floor` so exemption "
+        "from the guard is not licence to lower B."
+    ),
 }
 
 #: Modules the widened roster exposed on 2026-09-08, whose status is a protocol judgement.
@@ -61,27 +86,11 @@ EXEMPT: Final[dict[str, str]] = {
 #: a module not a verdict, and nobody has done that reading yet.
 #:
 #: This is a backlog, not an exemption list — :data:`PENDING_CEILING` makes it shrink only.
-PENDING: Final[dict[str, str]] = {
-    "controls/genuineness_control.py": (
-        "Reaches the engine via `run_test_a_on_features` (imported at line 75), NOT via "
-        "`_run_test_a_unchecked_window_size` — which this note claimed until 2026-09-08, having "
-        "been copy-pasted from the two entries below where it is true. Owed: does §6.8.6's "
-        "genuineness control report a verdict, or a diagnostic feeding one?"
-    ),
-    "controls/runners/power_sweep.py": (
-        "Reaches the engine via `_run_test_a_unchecked_window_size`; carries verdict-writer "
-        "markers. Owed: is a §9.1/§9.2 power sweep a reported verdict or a threshold-setting "
-        "calibration, as `event_set_calibration` is held to be?"
-    ),
-    "controls/runners/uniformity.py": (
-        "Reaches the engine via `_run_test_a_unchecked_window_size`; carries verdict-writer "
-        "markers. Owed: the same question `era_uniformity` answers with 'a p-value STREAM fed "
-        "to a K-S test' — but that reasoning has not been checked against this module."
-    ),
-}
+PENDING: Final[dict[str, str]] = {}
+
 
 #: Ratchet on :data:`PENDING`. Down only.
-PENDING_CEILING: Final[int] = 3
+PENDING_CEILING: Final[int] = 0
 
 #: Modules that run a pre-registered permutation null **without calling** anything whose name
 #: ends in ``permutation_test``, so no AST walk over call names can find them. Each must still
@@ -478,3 +487,53 @@ def test_every_pending_entry_names_a_symbol_its_module_actually_uses() -> None:
             f"{rel}: the note names {named} and none appears in the file; an adjudicator "
             "cannot verify the reachability claim"
         )
+
+
+#: Exempt modules that nonetheless run AT the floor, and the default they must keep.
+#:
+#: Exemption says the B-floor *guard* does not belong on the module — not that B may drift.
+#: Three of the five exemptions default to `B = 10_000` today and their recorded runs used it
+#: (§9.1's calibration is logged at B = 10,000 in `docs/phase6_diagnostics.md`), so nothing but
+#: this assertion stops a silent reduction once the guard is declared not to apply.
+#:
+#: The other two are deliberately sub-floor and are absent here: `era_uniformity` at B = 2,000,
+#: and `genuineness_control` at 50, whose gate reads an effect size rather than a p-value.
+_EXEMPT_FLOOR_DEFAULTS: Final[dict[str, int]] = {
+    "controls/runners/event_set_calibration.py": 10_000,
+    "controls/runners/uniformity.py": 10_000,
+    "controls/runners/power_sweep.py": 10_000,
+}
+
+
+@pytest.mark.parametrize("rel", sorted(_EXEMPT_FLOOR_DEFAULTS))
+def test_exempt_calibration_runners_still_default_to_the_floor(rel: str) -> None:
+    """Adjudicated 2026-09-08, when three modules moved from `PENDING` into `EXEMPT`.
+
+    Widening the roster to follow the call graph exposed them; all three resolved under the
+    two existing exemptions rather than a new principle. But two of them had been running at
+    `B = 10_000` with nothing enforcing it, and declaring the guard inapplicable would have
+    left the default free to fall. This is the instrument that fits: not a guard on a verdict,
+    a ratchet on a constant.
+    """
+    expected = _EXEMPT_FLOOR_DEFAULTS[rel]
+    assert rel in EXEMPT, f"{rel} is not exempt; this pin belongs with the exemption"
+    tree = ast.parse((_SRC / rel).read_text(encoding="utf-8"))
+    defaults: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        args = node.args
+        positional = zip(
+            args.args[len(args.args) - len(args.defaults) :], args.defaults, strict=True
+        )
+        keyword = zip(args.kwonlyargs, args.kw_defaults, strict=True)
+        for arg, default in [*positional, *keyword]:
+            if arg.arg != "B" or not isinstance(default, ast.Constant):
+                continue
+            if isinstance(default.value, int) and not isinstance(default.value, bool):
+                defaults.append(default.value)
+    assert defaults, f"{rel}: no `B` parameter with a literal default found — has it moved?"
+    assert set(defaults) == {expected}, (
+        f"{rel} defaults B to {sorted(set(defaults))}, not {expected}. Exemption from the "
+        "B-floor guard is not licence to lower B; if the change is deliberate, argue it here."
+    )

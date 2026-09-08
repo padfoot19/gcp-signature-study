@@ -208,10 +208,19 @@ fired; its precondition remains real and it stays on probation.
 
 ## 6. What remains on this surface
 
-- The three modules in `PENDING` (`controls/genuineness_control.py`, `controls/runners/power_sweep.py`,
-  `controls/runners/uniformity.py`), exposed when the B-floor roster widened to follow the call
-  graph. Whether each is EXEMPT is a **protocol judgement** — two carry verdict-writer markers — and
-  `PENDING_CEILING = 3` is the ratchet holding the backlog.
+- ~~The three modules in `PENDING`~~ — **adjudicated the same day; `PENDING_CEILING` 3 → 0.** All
+  three resolved under the two existing exemptions rather than needing a new principle, and the
+  partition the gate draws came out clean: code that *reports* a verdict is guarded, control and
+  calibration machinery feeding an aggregate is exempt with the protocol section that makes it so.
+  `genuineness_control` at B = 50 cannot be bound by the floor at all — §6.8.6's rule is
+  `ES_without_s < the §9.2 floor`, so the gate reads an effect size and never a p-value (verified
+  in `controls/genuineness.py`); `uniformity` is `era_uniformity`'s p-value-stream-into-K-S case one
+  section over; `power_sweep` is `event_set_calibration`'s "sets the thresholds a verdict is read
+  against", and §6.8.3's pass/fail is a power *curve* aggregated over simulations.
+  **What the adjudication also had to add:** two of the three were running at `B = 10_000` with
+  nothing enforcing it, and declaring the guard inapplicable would have left the default free to
+  fall. `test_exempt_calibration_runners_still_default_to_the_floor` pins it — not a guard on a
+  verdict, a ratchet on a constant.
 - The residual hole `INLINE_PERMUTATION_MODULES` states plainly: a *new* module running an inline
   permutation loop with no guard and no import of the guard is invisible to every mechanism in that
   file. Closing it needs a declared marker on the module, which is a protocol decision.
