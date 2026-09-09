@@ -64,7 +64,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{paths/}{1,683 --- 2026-08-25, 15 findings; \textbf{no write-up}, stakes unclassifiable}]
       [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
       [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
-      [\D{acquisition/}{3,167 --- chunks 1--2 DONE 2026-09-09, 16 lenses + 2 mutation campaigns, 107 findings; chunk 3 (\texttt{registry/}) open}]
+      [\D{acquisition/}{4,671 --- \textbf{ALL 3 CHUNKS DONE} 2026-09-10, 24 lenses + 3 mutation campaigns, 167 findings, \textbf{13 registered commitments} from zero}]
       [\D{network/}{850 --- 2026-09-08, 8 lenses + mutation, 55 findings, \textbf{3 E1}; \S6.7 reconciled}]
       [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; \textbf{2 moved a verdict}, 3 a number}]
       [\D{audit/}{1,910 --- the gates themselves; 6 rounds, 45 findings, \textbf{2 E1}}]
@@ -207,7 +207,9 @@ method-shaped functions, so retiring it on those would have been retiring it on 
 returns a correlation \emph{multiplied by the coverage} --- two arms with identical true
 coupling and an imbalance inside \S4.5's own $\pm 0.10$ separate at \textbf{5.6\,$\sigma$}. Zero
 of twenty functions on the surface carried a \texttt{References} block.\\[6pt]
-\textbf{Next: \texttt{acquisition/}} (3,167 / 4,671, three chunks) --- moved ahead of
+\textbf{Next: \texttt{acquisition/}} (3,167 / 4,671, three chunks) --- \emph{[discharged
+2026-09-10: all three chunks done, 167 findings. The conformance prediction in this paragraph
+was WRONG --- see the note after it.]} moved ahead of
 \texttt{streaming/} on the same logic. It is conformance's other real test, with \textbf{8}
 method-shaped functions carrying no \emph{function-level} citation against \texttt{network/}'s
 five: \texttt{validate.py} implements the GCP's own published recipes, and while its
@@ -217,6 +219,27 @@ signature/MMD methods. So the surface cites a source no conformance audit has ev
 against, while the Phase-1 gate is reproducing GCP's published $Z = 7.31$: a misread recipe
 fails that gate for a reason no internal test can name. It is also Phase 1 --- the cleaned archive everything rests on, and the
 only surface touching the one real-data fixture.\\[6pt]
+\textbf{Conformance fired on two of the three chunks, and the prediction above was wrong on
+the third.} \texttt{recipe.html} (chunk 1, the statistics half) and \texttt{basket\_CSV\_v2.html}
+(chunk 2, the format half) both returned clean verdicts, eleven clauses verified against genuine
+archive bytes and four honestly marked archive-gated. Chunk 3 (\texttt{registry.py}) it did
+\textbf{not} fire on: the precondition is a property of the \emph{surface}, not of the source it
+names. That module cites no external work and its whole import set is stdlib plus
+\texttt{bs4} --- no numerical method code to audit. A published \emph{document} a surface reads
+is not a published \emph{method} it implements.\\[6pt]
+\textbf{\texttt{acquisition/} is done --- 2026-09-10.} Three chunks, 24 lenses, 3 mutation
+campaigns, \textbf{167 findings}, and \textbf{13 registered commitments from zero}. Chunk 3's
+defect shape is the one to carry: \S5.2's override-admissibility rule has four cells, and four
+separate rounds each closed one and left the rest looking closed --- an override rewriting a
+cleanly-parsed window 719$\times$; "absent" treated as "failed", so a registry page with an
+empty \texttt{<tbody>} loaded as two accepted events that \texttt{reproduce\_stouffer\_z}
+scored; and, found by the \emph{last} lens, two failed rows sharing an id where one override
+repaired one row and both failures were struck from the record. \textbf{Enumerate the cells
+before writing the guard.} Self-inflicted 23/60 = 38\,\% under a rule this chunk had to define,
+because the published 38/42\,\% trend was counted three different ways. Write-ups:
+\texttt{docs/acquisition\_review\_2026-09-09.md},
+\texttt{docs/acquisition\_chunk2\_review\_2026-09-09.md},
+\texttt{docs/acquisition\_chunk3\_review\_2026-09-10.md}.\\[6pt]
 \textbf{Then \texttt{study2/gdelt/streaming/}} (3,982) --- the largest unreviewed surface; it
 produced the 152\,GiB L1 every downstream artifact rests on. \texttt{l2/} (2,904),
 \texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five chunks; it gates
@@ -237,7 +260,8 @@ above; \textbf{eight \texttt{check\_registry} violation branches each replaceabl
 written earlier in the same round. Mutation 80.3\,\%\,$\to$\,89.0\,\%; 170\,$\to$\,253
 tests. Write-up: \texttt{docs/audit\_review\_2026-09-08.md}.\\[6pt]
 \textbf{Amber is not coverage.} \texttt{controls/} (2,135) gates Phases 3--5 and has only ever
-been carried as a dependency, and \texttt{acquisition/} (3,167) is the same. The lesson
+been carried as a dependency, and \texttt{acquisition/} (3,167) was the same \emph{[until
+2026-09-10; it is now fully reviewed]}. The lesson
 \texttt{alternatives/} just paid for applies to both: it was amber-adjacent and red for months
 while holding \S6.9.4, one of five \emph{primary} battery tests --- a fact the directory name
 actively hides, and which cost a wrong adjudication on 2026-08-27 before the protocol was

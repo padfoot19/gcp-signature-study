@@ -107,12 +107,46 @@ protocol questions. Write-up: `docs/acquisition_chunk2_review_2026-09-09.md`.
 > remaining half in the past tense. **When a fix is prompted by an asymmetry, check the
 > mirror before committing.**
 
-**Next: `acquisition/` chunk 3** — `registry.py` + `__init__.py` (2,020 lines), the event
-registry. Verified carry-forwards in the chunk-2 write-up §5, and `review-conformance` fires
-on `pred_formal.html`, the last of the five GCP sources absent from §12.1.
+**`acquisition/` chunk 3 — DONE 2026-09-10** (`registry.py` + `__init__.py`, 997 lines at
+open). Eight lenses; **60 findings**, of which 6 came from 199 mutants. `registry.py` grew
+862 → 1,382 lines and its test file 56 → 89 tests; the commitment registry went 77 → 84, with
+§5.2 — the densest commitment on the acquisition surface — opening with **zero** entries, the
+third chunk in a row to do so. Write-up: `docs/acquisition_chunk3_review_2026-09-10.md`.
 
-**Then `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
-and it produced the 152 GiB L1 every downstream artifact rests on. Then `l2/`, `clustering/`,
+> **`review-conformance` did NOT fire, and the prediction that it would was wrong.** This
+> section said it "fires on `pred_formal.html`, the last of the five GCP sources absent from
+> §12.1". The precondition is a *property of the surface*, not of the source it names:
+> `registry.py` cites no external work — its `References` block lists two internal documents —
+> and its entire import set is `json`, `logging`, `re`, `collections.abc`, `dataclasses`,
+> `datetime`, `pathlib`, `typing` and `bs4`. There is no numerical method code to audit. A
+> published *document* the surface reads is not the same thing as a published *method* the
+> surface implements, and chunks 1 and 2 fired the lens on `recipe.html` and
+> `basket_CSV_v2.html` because those carried methods. **Do not predict this lens from the
+> source list; compute the precondition.**
+
+> **The defect shape this chunk found is a guard closed one quadrant at a time.** §5.2's
+> override-admissibility rule has four cells (id parsed? id failed?) plus a duplicate-row
+> case, and four separate rounds each closed one and left the rest looking closed. Round 1
+> stopped an override rewriting a cleanly-parsed window 719×; round 3 found that "absent" had
+> been treated as "failed", so a registry page with an empty `<tbody>` loaded as two accepted
+> events that `reproduce_stouffer_z` then scored; round 8 — the last lens — found the fourth,
+> two *failed* rows sharing an id, where one override repaired one row and both failures were
+> struck from the record. **Enumerate the cells before writing the guard**; the table costs
+> minutes and would have collapsed four rounds into one.
+
+> **The self-inflicted rate was never given a counting rule, and the published trend is not
+> checkable.** Chunk 1 reported 38 %, chunk 2 42 % (the box above), and chunk 3's per-round
+> commit bodies would total 43 % — but the rounds did not all count the same way. Chunk 3
+> fixed the rule to *"the finding's target was introduced or last edited by a commit in this
+> chunk"* and reports **23 of 60 = 38 %**, with the looser "written during today's work"
+> reading giving 43 %. Both are in its write-up §2. The defensible claim is that the rate is
+> **high and stable at about two-fifths**, not that it is rising. Future rounds state the rule
+> with the number.
+
+**Next: `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
+and it produced the 152 GiB L1 every downstream artifact rests on.
+
+Then `l2/`, `clustering/`,
 `study2/gdelt/anomaly/`, and `controls/runners/` (8,588 lines, five chunks — the biggest
 remaining, and it gates Phases 3–5).
 
