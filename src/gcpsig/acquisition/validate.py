@@ -14,14 +14,21 @@ Implements the analysis recipes documented at
   ``sign_per_second`` array, but **no production path supplies one** —
   ``evaluate_event`` routes both RECIPE_1 and RECIPE_1_5 through the unsigned
   call, which is correct precisely because applying the flip provably changes
-  nothing (verified exhaustively over all 2⁶ sign patterns on a fixture with
-  missing seconds). A signed-Z statistic would additionally need a direction
+  nothing — verified exhaustively over all 2⁶ sign patterns on a fixture with
+  missing seconds by ``TestRecipe15SignInvarianceIsExhaustive``
+  (``tests/acquisition/test_validate.py``). *That sweep is real as of 2026-09-09;
+  before then this sentence cited a verification present in neither the tests nor
+  the diagnostics — the claim was true, the evidence was not there (review finding
+  L8).* A signed-Z statistic would additionally need a direction
   field, which ``EventRecord`` does not carry. ``docs/phase1_diagnostics.md``
   states the accurate form ("accepts a ``sign_per_second`` parameter"); this
   block said "is applied" until 2026-09-09.
 - **Recipe #2** ("15-minute resolution", ~34 events under *Sum Variance
   (Sum block Z²)*) — per-egg, per-15-min block ``W = Sum[z]/Sqrt[900]``,
-  ``chi² = Sum[W²]`` with ``df = (number of blocks) × (number of regs)``.
+  ``chi² = Sum[W²]``. The recipe page gives ``df = (number of blocks) ×
+  (number of regs)``; this module counts only the (block, egg) cells carrying
+  at least one measured second, because counting the shape made an all-NaN
+  window score identically to perfect data (fixed 2026-09-09).
 
 Recipe #3 (Device Variance, ~20 events) is deferred — it requires
 permutation testing per event and is not on the critical path for the
@@ -72,6 +79,14 @@ logger = logging.getLogger(__name__)
 #: of its raw window length.
 COMPOSITE_DF_PER_EVENT: Final[int] = 600
 
+#: Natural log of the smallest positive float, the clamp both log-space tail routes use.
+#:
+#: `chi2_to_equivalent_chi2_600` already clamped its two routes at `5e-324`; `composite_z`
+#: did not, so `ndtri_exp(-inf)` propagated a bare `±inf` (review finding L1, 2026-09-09).
+#: `ndtri_exp(LOG_P_FLOOR)` is `-38.44`, which is the ceiling `composite_z`'s docstring had
+#: been claiming since the morning of the same day.
+LOG_P_FLOOR: Final[float] = math.log(5e-324)
+
 #: Recipe #2 block size — 15 minutes = 900 seconds (per recipe page).
 RECIPE_2_BLOCK_SECONDS: Final[int] = 900
 
@@ -80,20 +95,6 @@ RECIPE_2_BLOCK_SECONDS: Final[int] = 900
 THEORETICAL_MEAN: Final[float] = 100.0
 THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 
-#: Pass band for §11's Phase-1 integrity gate, ``|Z − 7.31| < tolerance``.
-#:
-#: **§11 fixes no number.** It says the published Z must be reproduced "within rounding
-#: tolerance", Appendix A has no Phase-1 row (all 72 swept 2026-09-08), and
-#: ``docs/amendments.md`` never sets one. This value comes from
-#: ``docs/phase1_acquisition_spec.md`` §8, a non-binding document — and on a figure
-#: published to three significant figures, "rounding tolerance" reads as ``0.005``, band
-#: (7.305, 7.315), against this band of (7.260, 7.360): **ten times wider**.
-#:
-#: Named rather than left as a bare keyword default so the gate's decision cut cannot be
-#: widened at a call site without an amendment — the analytical-flexibility hazard this
-#: project exists to foreclose. **The value is unchanged**; setting it is owed to §11 and
-#: is filed as ``s1-phase1-reproduction-tolerance``. Measuring a cut and setting it are
-#: two acts (``CLAUDE.md`` do-not list).
 #: Published Stouffer Z the §11 Phase-1 integrity gate must reproduce.
 #:
 #: **Pre-registered verbatim**, unlike its sibling: §11 says "the published Stouffer
@@ -110,17 +111,38 @@ THEORETICAL_STD: Final[float] = math.sqrt(50.0)
 #: now a diff, not a keyword.
 PHASE1_TARGET_Z: Final[float] = 7.31
 
+#: Pass band for §11's Phase-1 integrity gate, ``|Z − 7.31| < tolerance``.
+#:
+#: **§11 fixes no number.** It says the published Z must be reproduced "within rounding
+#: tolerance", Appendix A has no Phase-1 row (all 72 swept 2026-09-08), and
+#: ``docs/amendments.md`` never sets one. This value comes from
+#: ``docs/phase1_acquisition_spec.md`` §8, a non-binding document — and on a figure
+#: published to three significant figures, "rounding tolerance" reads as ``0.005``, band
+#: (7.305, 7.315), against this band of (7.260, 7.360): **ten times wider**.
+#:
+#: Named rather than left as a bare keyword default so the gate's decision cut cannot be
+#: widened at a call site without an amendment — the analytical-flexibility hazard this
+#: project exists to foreclose. **The value is unchanged**; setting it is owed to §11 and
+#: is filed as ``s1-phase1-reproduction-tolerance``. Measuring a cut and setting it are
+#: two acts (``CLAUDE.md`` do-not list).
+PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
+
 #: Intermediate reproduction waypoint at the 2004-09-08 cutoff, and its band.
 #:
-#: **Spec, not protocol** — ``docs/phase1_acquisition_spec.md`` §9, a non-binding design
-#: record. §11 fixes only the full-archive 7.31. Named alongside the §11 pair because the
-#: same call-site hazard applies (review finding R1, 2026-09-09), and named *separately*
-#: so the difference in authority stays visible: widening this one is a spec change,
-#: widening ``PHASE1_REPRODUCTION_TOLERANCE`` is an amendment.
+#: **Spec, not protocol** — ``docs/phase1_acquisition_spec.md`` **§8** (the configuration
+#: table, where both numbers appear together) and §2's milestone gate; a non-binding design
+#: record either way. §11 fixes only the full-archive 7.31. Named alongside the §11 pair
+#: because the same call-site hazard applies (review finding R1, 2026-09-09), and named
+#: *separately* so the difference in authority stays visible: widening this one is a spec
+#: change, widening ``PHASE1_REPRODUCTION_TOLERANCE`` is an amendment.
+#:
+#: *Attribution corrected 2026-09-09 (review finding L6): this read "§9", which contains
+#: neither number — and ``reproduce_stouffer_z``'s own Notes, written earlier the same day,
+#: already said so ("§9 ... never mentions 4.02 at all"). Measured: 4.02 appears in §2, §5,
+#: §8, §10 and §14; 0.10 in §8 and §14. The whole point of these being two constants rather
+#: than one pair is that the authority stays visible, so naming it wrongly defeats them.*
 SPEC_CUTOFF_WAYPOINT_Z: Final[float] = 4.02
 SPEC_CUTOFF_WAYPOINT_TOLERANCE: Final[float] = 0.10
-
-PHASE1_REPRODUCTION_TOLERANCE: Final[float] = 0.05
 
 
 class RecipeKind(Enum):
@@ -252,7 +274,7 @@ class StoufferReport:
         ``abs(z_value − target_z) < tolerance``.
     target_z
         The target Z value the run is checked against (default 7.31 for
-        the full archive, 4.02 for the 2004-09-08 cutoff per spec §9).
+        the full archive, 4.02 for the 2004-09-08 cutoff per spec §8/§2).
     tolerance
         Allowable absolute difference between ``z_value`` and ``target_z``.
     through_date
@@ -351,8 +373,10 @@ def _recipe_2_chi2(trial_sums: npt.NDArray[np.floating]) -> tuple[float, int]:
 
     Returns
     -------
-    (chi², df) where chi² ``= Sum[W²]`` over (block × egg) cells and
-    df ``= n_blocks × n_eggs``. Trailing seconds that don't fill a full
+    (chi², df) where chi² ``= Sum[W²]`` over (block × egg) cells and df is the
+    number of those cells **carrying at least one measured second** — not
+    ``n_blocks × n_eggs``, which counts the SHAPE and is the pre-2026-09-09
+    behaviour the comment below repudiates. Trailing seconds that don't fill a full
     900-second block are dropped (recipe is silent on partial blocks).
     """
     z = (trial_sums.astype(np.float64) - THEORETICAL_MEAN) / THEORETICAL_STD
@@ -410,6 +434,30 @@ def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
         # indistinguishable — and 0.0 is exactly the input that drove `composite_z` to
         # -inf. Deflation is not an exotic corner here: the XOR-cancellation critique
         # this module's References cite is a claim ABOUT cancellation.
+        #
+        # AND this tail collapses too, further out — disclosed 2026-09-09 (review finding
+        # L2) because the fix above reads as a repair and is really a RELOCATION, exactly
+        # as the upper-tail comment below says of its own. `math.exp(log_cdf)` underflows
+        # at `log_cdf < -745`, after which `max(..., 5e-324)` is constant and every deeper
+        # input returns the same 19.2997. Measured onsets, in chi²/df and sd below the
+        # null mean:
+        #
+        #     df =     60   <= 0.0000    -5.5 sd
+        #     df =    600   <= 0.0355   -16.7 sd
+        #     df =   3600   <= 0.3521   -27.5 sd
+        #     df =  10800   <= 0.5701   -31.6 sd
+        #     df = 232800   <= 0.8915   -37.0 sd
+        #
+        # The upper tail's onset (44.5-68.9 sd) is beyond any real archive; THIS one is not
+        # so comfortable at large df — a three-hour Recipe #1 event (df = 10800) with less
+        # than 57% of expected variance converts to the same number as one with 18%. That
+        # is the deflation regime the XOR-cancellation critique is about, which is the very
+        # argument used above for fixing this tail at all.
+        #
+        # Not fixed, for the reason the upper tail is not: `scipy` offers no log-input
+        # `chi2.ppf`, so there is no headroom to move into. Disclosure is the resting state
+        # (`CLAUDE.md` do-not list). `composite_z` now clamps rather than propagating the
+        # `±inf` this floor used to manufacture (finding L1).
         log_cdf = float(stats.chi2.logcdf(chi2, df))
         return float(stats.chi2.ppf(max(math.exp(log_cdf), 5e-324), COMPOSITE_DF_PER_EVENT))
     if p > 0:
@@ -454,16 +502,30 @@ def composite_z(chi2_600_values: list[float]) -> float:
     ``-inf``, and ``chi2_600 = 0.0`` is exactly what the deflation tail returned
     before it too gained a fallback.
 
-    **The LOWER tail is genuinely fixed** — ``chi2.logcdf`` extends well past the
+    **The LOWER tail is genuinely extended** — ``chi2.logcdf`` reaches well past the
     point ``sf`` saturates, giving ``-15.21`` and ``-8.29`` where this returned
-    ``-inf``. **The UPPER tail is not, and saying so matters**: measured,
-    ``chi2.logsf`` underflows at exactly the same ``chi2 ≈ 260039`` (df = 232800)
-    that ``sf`` does, so the branch below buys **no** additional range and the
-    ceiling stays at ``Z ≈ 38.44``. It is kept because returning a bare
-    ``float("inf")`` is wrong in form and would silently become wrong in substance
-    if scipy's ``logsf`` improved — not because it currently extends anything. The
-    ceiling is not load-bearing: §11's target is 7.31 and §7.1's zones top out far
-    below 38.
+    ``-inf``. **The UPPER tail is not**: measured, ``chi2.logsf`` underflows at
+    exactly the same point ``sf`` does, so that branch buys **no** additional range.
+    It is kept because it would become load-bearing if scipy's ``logsf`` improved.
+
+    **Both branches are CLAMPED at the smallest representable positive probability,
+    and until 2026-09-09 neither was** (review finding L1). The log-space route only
+    moves the saturation point; it does not remove it, and past that point
+    ``ndtri_exp(-inf)`` propagates a bare ``±inf`` — which the paragraph above used
+    to claim was already ruled out. Two things made that reachable rather than
+    theoretical:
+
+    * the sibling above **manufactures** the input. Every event deflated past *its*
+      floor returns exactly ``19.29972239093449``, so identical values accumulate;
+    * the count needed is ordinary. Measured at N = 388: 10 floor-scoring events give
+      ``-8.58`` and 20 give ``-17.31``, but **50 (12.9 %) give ``-inf``**. The
+      docstring's own "only 10 events" scenario was not fixed, it was *relocated*.
+
+    Clamping ``log p`` at ``log(5e-324)`` makes the stated ceiling true rather than
+    aspirational: ``±LOG_P_FLOOR`` maps to ``Z = ∓38.44``, and no admissible input
+    returns a non-finite ``z_value``. The ceiling is not load-bearing — §11's target
+    is 7.31 and §7.1's zones top out far below 38 — but a bare ``inf`` is wrong in
+    form and destroys the ordering between two archives that differ enormously.
     """
     n = len(chi2_600_values)
     if n == 0:
@@ -474,11 +536,14 @@ def composite_z(chi2_600_values: list[float]) -> float:
         return total_chi2
     p = float(stats.chi2.sf(total_chi2, total_df))
     if p <= 0.0:
-        # Upper tail: Z = norm.isf(p) = -norm.ppf(p), carried in log space.
-        return float(-ndtri_exp(float(stats.chi2.logsf(total_chi2, total_df))))
+        # Upper tail: Z = norm.isf(p) = -norm.ppf(p), carried in log space and
+        # clamped exactly as `chi2_to_equivalent_chi2_600` clamps its own two routes.
+        log_p = max(float(stats.chi2.logsf(total_chi2, total_df)), LOG_P_FLOOR)
+        return float(-ndtri_exp(log_p))
     if p >= 1.0:
         # Lower tail: norm.isf(p) = norm.ppf(1 - p) = norm.ppf(cdf), from log cdf.
-        return float(ndtri_exp(float(stats.chi2.logcdf(total_chi2, total_df))))
+        log_cdf = max(float(stats.chi2.logcdf(total_chi2, total_df)), LOG_P_FLOOR)
+        return float(ndtri_exp(log_cdf))
     return float(stats.norm.isf(p))
 
 
@@ -544,12 +609,25 @@ def evaluate_event(
         raise AssertionError(f"unhandled supported RecipeKind {kind!r}")
 
     if df == 0:
+        # Two distinguishable producer states, as `_no_statistic_reason` splits three
+        # a few lines above (S8). `_recipe_2_chi2` returns df = 0 both for an all-NaN
+        # window AND for any window shorter than one 900-second block — measured, a
+        # 600-second window with 600 valid egg-seconds was reported as "no valid
+        # seconds" (review finding L5, 2026-09-09). `excluded_events` is the record a
+        # Phase-1 failure is diagnosed from, so the two must not read alike.
+        if kind is RecipeKind.RECIPE_2 and arr.shape[0] < RECIPE_2_BLOCK_SECONDS:
+            reason = (
+                f"event window(s) span {arr.shape[0]} second(s), shorter than Recipe #2's "
+                f"{RECIPE_2_BLOCK_SECONDS}-second block"
+            )
+        else:
+            reason = "no valid seconds in event window(s)"
         return EventEvaluation(
             kind=kind,
             chi2_raw=None,
             df_raw=None,
             chi2_600_equivalent=None,
-            excluded_reason="no valid seconds in event window(s)",
+            excluded_reason=reason,
         )
 
     chi2_600 = chi2_to_equivalent_chi2_600(chi2, df)

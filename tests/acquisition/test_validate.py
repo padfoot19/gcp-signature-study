@@ -46,6 +46,7 @@ from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import ParseError
 from gcpsig.acquisition.validate import (
     COMPOSITE_DF_PER_EVENT,
+    LOG_P_FLOOR,
     PHASE1_REPRODUCTION_TOLERANCE,
     PHASE1_TARGET_Z,
     RECIPE_2_BLOCK_SECONDS,
@@ -522,7 +523,13 @@ def test_evaluate_event_zero_df_recipe_is_excluded_not_scored_as_chi2_zero(
     assert evaluation.df_raw is None
     assert evaluation.chi2_600_equivalent is None
     assert evaluation.excluded_reason is not None
-    assert "no valid seconds" in evaluation.excluded_reason
+    # The reason must name the SHORTFALL, not claim the seconds were invalid: this
+    # window has 100 valid egg-seconds. Until 2026-09-09 it read "no valid seconds in
+    # event window(s)" — false, and asserted here against a fixture whose own docstring
+    # names the real cause (review finding L5).
+    assert "shorter than Recipe #2's 900-second block" in evaluation.excluded_reason
+    assert "100 second(s)" in evaluation.excluded_reason
+    assert "no valid seconds" not in evaluation.excluded_reason
 
 
 # ---------------------------------------------------------------------------
@@ -1355,7 +1362,11 @@ class TestCompositionDoesNotSaturate:
         df = 10800
         values = [
             chi2_to_equivalent_chi2_600(df + sd * math.sqrt(2 * df), df)
-            for sd in (-7.0, -7.5, -8.0, -20.0)
+            # Extended to -31.0 sd (review finding L2): the collapse onset at df = 10800
+            # is -31.6 sd, so a sweep ending at -20.0 sat entirely inside the working
+            # range and the strictness added by V5 could not reach the boundary it was
+            # written to defend.
+            for sd in (-7.0, -7.5, -8.0, -20.0, -25.0, -31.0)
         ]
         assert all(v > 0.0 for v in values)
         # STRICT: `sorted(..., reverse=True)` is non-increasing, so a collapse to any
@@ -1675,13 +1686,20 @@ class TestRecipeStep6PreservesPValues:
         if p_in >= 1.0:
             # LOWER tail: `sf` has saturated to exactly 1.0, so there is no p left to
             # preserve and `p_out == approx(p_in)` accepts any value in roughly [0, 400].
-            # Seven of these thirty cells were in that state and asserted nothing — a
-            # hardcoded `converted = 0.0` passed them (review finding V1, 2026-09-09).
-            # What the lower-tail branch actually delivers is CDF preservation, which
-            # discriminates at every one of them.
-            assert float(stats.chi2.logcdf(chi2, df)) == pytest.approx(
-                float(stats.chi2.logcdf(converted, COMPOSITE_DF_PER_EVENT)), rel=1e-6
-            )
+            # SIX of these thirty cells are in that state and asserted nothing — a
+            # hardcoded `converted = 0.0` passed them (review finding V1, 2026-09-09;
+            # the count read "seven" until L6 recounted it). What the branch actually
+            # delivers is CDF preservation, asserted in log space.
+            log_in = float(stats.chi2.logcdf(chi2, df))
+            log_out = float(stats.chi2.logcdf(converted, COMPOSITE_DF_PER_EVENT))
+            if log_in == float("-inf"):
+                # ...and in 3 of those 6, `logcdf` underflows on BOTH sides, so
+                # `approx(-inf) == -inf` accepted the very `converted = 0.0` the fix was
+                # written to reject (review finding L4). There is genuinely nothing to
+                # assert at float precision here: skip explicitly rather than pass
+                # vacuously, which is what the upper-tail branch already does.
+                pytest.skip("logcdf underflows on both sides; no representable claim")
+            assert log_out == pytest.approx(log_in, rel=1e-6)
             return
         assert p_out == pytest.approx(p_in, rel=1e-9)
 
@@ -1914,3 +1932,88 @@ class TestPhase1DefaultsAndEventSet:
         assert report.excluded_events == [(7, "no parquet rows in event window(s)")]
         assert report.n_events_excluded == 1
         assert report.n_events_supported == 0
+
+
+class TestRecipe15SignInvarianceIsExhaustive:
+    """L8 — the module docstring cited a 2^6 sweep that did not exist.
+
+    `validate.py`'s Recipe #1.5 bullet said the flip "provably changes nothing (verified
+    exhaustively over all 2^6 sign patterns on a fixture with missing seconds)". The claim
+    is TRUE — measured, max |chi2 - chi2_unsigned| = 0.0 over all 64 patterns — but the
+    verification existed in neither the tests nor `phase1_diagnostics.md`, which described
+    only "two unit tests ... one uniform, one mixed-sign", neither with a missing second.
+
+    Under `measurement-record-discipline` a measured run that steered a claim belongs in
+    the record. This is that run, made re-runnable, so the docstring now points at
+    something.
+    """
+
+    def test_all_64_sign_patterns_give_the_identical_chi2_with_missing_seconds(
+        self,
+    ) -> None:
+        n_seconds, n_eggs = 6, 4
+        rng = np.random.default_rng(20260909)
+        trial = 100.0 + rng.normal(0.0, math.sqrt(50.0), size=(n_seconds, n_eggs))
+        # Missing seconds are the case the docstring specifically claimed to cover, and
+        # the case the two pre-existing tests did not have: a NaN changes the per-second
+        # valid count, so the Stouffer denominator differs row to row.
+        trial[1, 2] = np.nan
+        trial[4, :] = np.nan  # a wholly absent second — contributes to neither chi2 nor df
+
+        unsigned_chi2, unsigned_df = _recipe_1_chi2(trial)
+        assert unsigned_df == n_seconds - 1, "the all-NaN second must not count toward df"
+
+        seen = set()
+        for bits in itertools.product((-1.0, 1.0), repeat=n_seconds):
+            signs = np.array(bits, dtype=np.float64)
+            chi2, df = _recipe_1_chi2(trial, sign_per_second=signs)
+            assert df == unsigned_df
+            assert chi2 == pytest.approx(unsigned_chi2, rel=1e-15, abs=0.0)
+            seen.add(bits)
+        assert len(seen) == 2**n_seconds == 64
+
+
+class TestCompositeZIsNeverInfinite:
+    """L1 — `composite_z` propagated a bare ±inf; its sibling's clamp was never copied.
+
+    `chi2_to_equivalent_chi2_600` clamps both of its log-space routes at `5e-324`.
+    `composite_z` clamped neither, so `ndtri_exp(-inf)` propagated — while the docstring
+    written the same morning claimed the ceiling "stays at Z ~ 38.44".
+
+    What made it reachable rather than theoretical is that the sibling MANUFACTURES the
+    input: every event deflated past its own floor returns exactly 19.29972239093449, so
+    identical values accumulate. Measured at N = 388 events: 10 floor-scoring events give
+    -8.58 and 20 give -17.31 — but 50 (12.9%) gave `-inf`. The docstring's own "only 10
+    events" scenario was not fixed by the round-3 log-space work, it was relocated.
+    """
+
+    FLOOR = 19.29972239093449  # chi2_to_equivalent_chi2_600(0.0, df) for any df
+
+    def test_the_conversion_floor_is_what_this_class_claims(self) -> None:
+        """The oracle: if the sibling's floor moved, the scenario below would be fiction."""
+        assert chi2_to_equivalent_chi2_600(0.0, 55) == pytest.approx(self.FLOOR)
+        assert chi2_to_equivalent_chi2_600(0.0, 10800) == pytest.approx(self.FLOOR)
+
+    @pytest.mark.parametrize("k", [10, 20, 50, 100, 388])
+    def test_floor_scoring_events_never_drive_the_composite_to_minus_infinity(self, k: int) -> None:
+        values = [self.FLOOR] * k + [600.0] * (388 - k)
+        z = composite_z(values)
+        assert math.isfinite(z), f"{k} floor-scoring events of 388 gave {z}"
+        assert z >= -38.47
+
+    def test_an_extreme_upper_tail_is_clamped_not_infinite(self) -> None:
+        z = composite_z([4000.0] * 5)
+        assert math.isfinite(z)
+        assert z <= 38.47
+
+    def test_the_clamp_is_the_documented_ceiling(self) -> None:
+        """`ndtri_exp(LOG_P_FLOOR)` is the +-38.44 the docstring had been claiming."""
+        assert float(ndtri_exp(LOG_P_FLOOR)) == pytest.approx(-38.4674, abs=1e-3)
+        assert composite_z([1e9] * 5) == pytest.approx(-float(ndtri_exp(LOG_P_FLOOR)))
+
+    def test_ordinary_composites_are_untouched_by_the_clamp(self) -> None:
+        """The clamp must bind only at saturation, or it would move reported numbers."""
+        assert composite_z([600.0] * 10) == pytest.approx(0.006086, abs=1e-5)
+        assert composite_z([700.0] * 10) == pytest.approx(
+            float(stats.norm.isf(float(stats.chi2.sf(7000.0, 6000))))
+        )

@@ -1128,7 +1128,12 @@ class TestSidecarSpecMatchesTheDataclass:
         offset = text.index(marker)
         assert offset < text.index("## 8."), "scrape ran past §7"
         block_start = text.index("```json", offset)
-        assert text.index("```json") <= block_start, "unexpected fence ordering"
+        # NOT `text.index("```json") <= block_start` — `str.index(sub, offset)` is always
+        # >= `str.index(sub)`, so that held for every possible document. It was a tautology
+        # written to replace a dominated oracle (review finding L4, 2026-09-09). What
+        # actually matters is that this is not the FIRST fence: §7's block is preceded by
+        # others, so landing on the earliest one would be the silent failure.
+        assert text.index("```json") < block_start, "scrape landed on the first fence"
         parsed = json.loads(text[block_start + len("```json") : text.index("```", block_start + 7)])
         # Content unique to the §7 example, so a different fence cannot satisfy this.
         assert parsed["year"] == 1998

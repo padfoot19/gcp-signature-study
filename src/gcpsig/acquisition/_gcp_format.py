@@ -81,7 +81,6 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 # ``bad_days_spec`` for override during testing — see Phase 1 spec §6.4.
 # ---------------------------------------------------------------------------
 
-#: Days that the GCP procedure removes entirely (mostly null trials).
 #: Grammar of a GCP daily archive filename, ``basketdata-YYYY-MM-DD.csv[.gz]``.
 #:
 #: One home, because it was two: ``clean.py`` and ``parse.py`` held BYTE-IDENTICAL copies
@@ -100,6 +99,7 @@ DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
     r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
 )
 
+#: Days that the GCP procedure removes entirely (mostly null trials).
 BAD_DAYS_REMOVED: Final[frozenset[date]] = frozenset(
     {
         date(1998, 8, 5),
