@@ -11,6 +11,7 @@ archive is currently under repair (no parquet to reproduce against —
 from __future__ import annotations
 
 import inspect
+import itertools
 import math
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -1137,7 +1138,6 @@ class TestPhase1ToleranceIsPinned:
         pinned is not a value but a binding: that widening §11's cut is a diff against a
         named constant rather than an edit at one call site.
         """
-        import inspect
 
         signature_source = inspect.getsource(reproduce_stouffer_z).split(") ->")[0]
         assert "tolerance: float = PHASE1_REPRODUCTION_TOLERANCE" in signature_source
@@ -1168,13 +1168,37 @@ class TestTheGateCallSiteUsesTheConstants:
     """
 
     def test_the_gate_tests_read_their_cuts_from_the_module(self) -> None:
+        """BOTH gate call sites, not just the first.
+
+        The slice used to end AT the second test's `def`, so re-typing `4.02` / `0.10`
+        there re-introduced the very defect this class closes on the first — measured, the
+        whole suite stayed green (review finding V4, 2026-09-09). These are the only two
+        non-unit call sites of `reproduce_stouffer_z` in the repository, and both are
+        `xfail(strict=False)`, so nothing else can notice.
+        """
         source = Path(__file__).read_text()
-        gate = source[source.index("def test_reproduce_stouffer_z_full_archive_target_7_31") :]
-        gate = gate[: gate.index("def test_reproduce_stouffer_z_2004_cutoff")]
-        assert "target_z=PHASE1_TARGET_Z" in gate
-        assert "tolerance=PHASE1_REPRODUCTION_TOLERANCE" in gate
-        assert "7.31" not in gate.split('"""')[-1]
-        assert "0.05" not in gate.split('"""')[-1]
+        cases = [
+            (
+                "def test_reproduce_stouffer_z_full_archive_target_7_31",
+                "def test_reproduce_stouffer_z_2004_cutoff",
+                ("target_z=PHASE1_TARGET_Z", "tolerance=PHASE1_REPRODUCTION_TOLERANCE"),
+                ("7.31", "0.05"),
+            ),
+            (
+                "def test_reproduce_stouffer_z_2004_cutoff_target_4_02",
+                "\nclass ",
+                ("target_z=SPEC_CUTOFF_WAYPOINT_Z", "tolerance=SPEC_CUTOFF_WAYPOINT_TOLERANCE"),
+                ("4.02", "0.10"),
+            ),
+        ]
+        for start_marker, end_marker, wanted, forbidden in cases:
+            body = source[source.index(start_marker) :]
+            body = body[: body.index(end_marker)]
+            executable = body.split('"""')[-1]
+            for token in wanted:
+                assert token in body, f"{start_marker}: missing {token}"
+            for token in forbidden:
+                assert token not in executable, f"{start_marker}: re-typed literal {token}"
 
     def test_the_spec_waypoint_is_named_separately_from_the_protocol_cut(self) -> None:
         """Two constants, not one pair — the authorities differ and that must stay visible."""
@@ -1199,7 +1223,6 @@ class TestPhase1TargetIsPinned:
         CPython deduplicates equal float constants within a module, so an identity check
         against a bare ``7.31`` literal would pass. The claim is a binding, not a value.
         """
-        import inspect
 
         signature_source = inspect.getsource(reproduce_stouffer_z).split(") ->")[0]
         assert "target_z: float = PHASE1_TARGET_Z" in signature_source
@@ -1208,18 +1231,61 @@ class TestPhase1TargetIsPinned:
         """Unlike the tolerance, this number IS fixed by §11 — so it is pinned to §11."""
         assert PHASE1_TARGET_Z == 7.31
 
-    def test_moving_the_target_at_a_call_site_still_moves_the_verdict(self) -> None:
-        """The hazard the constant makes visible, exercised rather than described.
+    def test_moving_the_target_at_a_call_site_still_moves_the_verdict(self, tmp_path: Path) -> None:
+        """The hazard the constant makes visible, EXERCISED — it now calls the gate.
 
-        Naming the endpoint does not (and should not) make it un-overridable — tests sweep
+        Naming the endpoint does not (and should not) make it un-overridable: tests sweep
         it and the spec's 4.02 waypoint needs it. What changes is that a production move is
-        a diff against a constant. This test pins that the override still WORKS, so the
-        pin above is understood as a provenance claim and not a false immutability claim.
+        a diff against a constant rather than a keyword. This pins that the override still
+        WORKS, so the pin above reads as a provenance claim and not a false immutability
+        claim.
+
+        Until 2026-09-09 the body asserted only that the signature default `==` the module
+        constant — a strictly weaker restatement of its own sibling, and no call at all.
+        Measured (review finding V6): making the override inert at the gate
+        (`abs(z_value - PHASE1_TARGET_Z) < tolerance`) left all three tests in this class
+        passing, so the test named for the behaviour could not see it.
         """
-        assert (
-            inspect.signature(reproduce_stouffer_z).parameters["target_z"].default
-            == PHASE1_TARGET_Z
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, sec, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    # A realistic spread, NOT a constant: all-at-the-mean data has zero
+                    # variance, drives chi2 to 0 and the composite to -inf via the
+                    # documented deflation floor, which would make this test about
+                    # saturation rather than about the override. +-7 gives Var ~ 50, the
+                    # trial's own theoretical variance, so chi2/df ~ 1.
+                    "trial_sum": 107.0 if sec % 2 else 93.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for sec in range(60)
+            ],
         )
+        window = (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+        )
+        registry = EventRegistry(
+            events=(_make_event(1, recipe="Stouffer Z Meanshift", windows=[window]),)
+        )
+        observed = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry).z_value
+
+        near = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, target_z=observed, tolerance=0.05
+        )
+        far = reproduce_stouffer_z(
+            processed_dir=tmp_path,
+            registry=registry,
+            target_z=observed + 5.0,
+            tolerance=0.05,
+        )
+        assert near.tolerance_passed and not far.tolerance_passed
+        # ...and the moved endpoint is recorded, which is the ONLY trace of it (S3).
+        assert far.target_z == pytest.approx(observed + 5.0)
 
 
 class TestRecipe2CountsDataNotShape:
@@ -1292,7 +1358,12 @@ class TestCompositionDoesNotSaturate:
             for sd in (-7.0, -7.5, -8.0, -20.0)
         ]
         assert all(v > 0.0 for v in values)
-        assert values == sorted(values, reverse=True)
+        # STRICT: `sorted(..., reverse=True)` is non-increasing, so a collapse to any
+        # positive constant satisfied it — and a collapse to one value is exactly the
+        # defect this test is named for. Measured: the lower-tail branch returning a
+        # constant 1.0 passed this test (review finding V5, 2026-09-09). The sibling
+        # `test_the_lower_tail_is_monotone_over_that_regime` already used the strict form.
+        assert all(a > b for a, b in itertools.pairwise(values)), values
 
     def test_an_empty_event_set_is_still_nan(self) -> None:
         assert math.isnan(composite_z([]))
@@ -1537,6 +1608,37 @@ class TestNoStatisticReasonsAreDistinct:
         assert "30 archived row(s)" in result.excluded_reason
 
     def test_a_window_outside_the_archive_still_reports_missing_rows(self, tmp_path: Path) -> None:
+        """The archive must EXIST and simply not cover the window.
+
+        This test used an empty `tmp_path`, so `_no_statistic_reason` short-circuited at
+        `if not path.exists(): continue` and never reached the row filter that makes the
+        distinction. Measured (review finding V2, 2026-09-09): replacing that filter with
+        `rows += len(df)` left all 300 tests green, so the discriminating line was
+        deletable — and with it gone, absent data is relabelled as a §4.2 exclusion, which
+        is the S8 defect this class exists to close, running backwards.
+        """
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    # Present, well-formed, and an HOUR after the event window.
+                    "timestamp": datetime(2000, 1, 1, 1, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 100.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for s in range(30)
+            ],
+        )
+        result = evaluate_event(
+            _make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()]), tmp_path
+        )
+        assert result.excluded_reason == "no parquet rows in event window(s)"
+
+    def test_an_absent_archive_also_reports_missing_rows(self, tmp_path: Path) -> None:
+        """The short-circuit path, kept now that the sibling covers the filter."""
         result = evaluate_event(
             _make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()]), tmp_path
         )
@@ -1570,6 +1672,17 @@ class TestRecipeStep6PreservesPValues:
         p_out = float(stats.chi2.sf(converted, COMPOSITE_DF_PER_EVENT))
         if p_in <= 0.0:
             pytest.skip("input past the float floor; saturation is documented, not p-preserving")
+        if p_in >= 1.0:
+            # LOWER tail: `sf` has saturated to exactly 1.0, so there is no p left to
+            # preserve and `p_out == approx(p_in)` accepts any value in roughly [0, 400].
+            # Seven of these thirty cells were in that state and asserted nothing — a
+            # hardcoded `converted = 0.0` passed them (review finding V1, 2026-09-09).
+            # What the lower-tail branch actually delivers is CDF preservation, which
+            # discriminates at every one of them.
+            assert float(stats.chi2.logcdf(chi2, df)) == pytest.approx(
+                float(stats.chi2.logcdf(converted, COMPOSITE_DF_PER_EVENT)), rel=1e-6
+            )
+            return
         assert p_out == pytest.approx(p_in, rel=1e-9)
 
     def test_the_conversion_is_strictly_monotone_where_it_is_not_saturated(self) -> None:

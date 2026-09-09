@@ -400,15 +400,37 @@ def test_clean_archive_integration_with_sample_fixture(
 def test_clean_archive_aggregates_match_per_year_sidecars(
     tmp_path: Path, sample_day_csv: Path
 ) -> None:
-    """The ``CleanReport`` totals equal the sum of per-year sidecar fields."""
+    """The ``CleanReport`` totals equal the sum of per-year sidecar fields.
+
+    Spans TWO calendar years, which is what makes the summation a claim. Until
+    2026-09-09 this used the single 1998-08-21 fixture, so ``metas`` had length one and
+    every ``sum(...)`` reduced to its one element — the assertion was symbolically
+    ``report.X == years[0].X`` and said nothing about aggregation. Measured (review
+    finding V3): collapsing all eight folds in ``_aggregate_report`` to ``years[:1]``
+    left 431 tests green across every ``CleanReport`` consumer in the repository. No test
+    in this file wrote days in more than one year.
+    """
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     (raw_dir / sample_day_csv.name).write_bytes(sample_day_csv.read_bytes())
+    # A second year, with a deliberately different shape so no field's sum coincides
+    # with either summand.
+    second = date(2001, 6, 1)
+    _write_day(
+        raw_dir,
+        day=second,
+        start_unix=int(datetime(2001, 6, 1, tzinfo=timezone.utc).timestamp()),
+        egg_ids=(1, 2, 3),
+        rows=[["100", "", "150"] for _ in range(120)],
+    )
     out_dir = tmp_path / "out"
     report = clean_archive(raw_dir, out_dir)
 
     sidecars = sorted(out_dir.glob("*.metadata.json"))
     metas = [json.loads(p.read_text()) for p in sidecars]
+    # The oracle: without two sidecars the sums below are identities.
+    assert len(metas) == 2, metas
+    assert {m["year"] for m in metas} == {1998, 2001}
     assert report.days_processed == sum(m["days_processed"] for m in metas)
     assert report.days_removed == sum(m["days_removed"] for m in metas)
     assert report.days_short == sum(m["days_short"] for m in metas)
@@ -1086,11 +1108,31 @@ class TestSidecarSpecMatchesTheDataclass:
         end = block.index("```", start)
         return list(json.loads(block[start:end]).keys())
 
-    def test_the_spec_block_is_parseable_and_non_trivial(self) -> None:
-        """The oracle for the test below: if this scrape silently returned [], it would pass."""
-        keys = self._spec_sidecar_keys()
-        assert len(keys) >= 10
-        assert "year" in keys and "active_eggs" in keys
+    def test_the_scrape_lands_on_the_section_7_block(self) -> None:
+        """Asserts what the sibling CANNOT see: which fence the scrape found.
+
+        This replaces an "oracle" that was strictly dominated (review finding V7,
+        2026-09-09). Its docstring claimed "if this scrape silently returned [], it would
+        pass" — measured, **false**: returning `[]` fails the sibling too, because the
+        sibling demands exact set equality. And its `len(keys) >= 10` floor sat at exactly
+        the count of the stale states the class exists to catch (ten keys on 2026-09-08,
+        eleven on 09-09), so it passed on the real historical defect.
+
+        The failure mode the sibling genuinely cannot see is the scrape landing on a
+        *different* ```json fence in the same document — there is another one earlier —
+        in which case both tests would fail for a reason nobody could read. This pins the
+        location instead of restating the content.
+        """
+        text = self.SPEC.read_text()
+        marker = "data/processed/{YYYY}.metadata.json"
+        offset = text.index(marker)
+        assert offset < text.index("## 8."), "scrape ran past §7"
+        block_start = text.index("```json", offset)
+        assert text.index("```json") <= block_start, "unexpected fence ordering"
+        parsed = json.loads(text[block_start + len("```json") : text.index("```", block_start + 7)])
+        # Content unique to the §7 example, so a different fence cannot satisfy this.
+        assert parsed["year"] == 1998
+        assert parsed["days_removed"] == 4
 
     def test_the_spec_block_carries_exactly_the_dataclass_keys(self) -> None:
         reference = YearSummary(
