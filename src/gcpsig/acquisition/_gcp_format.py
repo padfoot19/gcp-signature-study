@@ -52,11 +52,23 @@ TRIAL_THEORETICAL_VARIANCE: Final[int] = 50
 # ---------------------------------------------------------------------------
 
 #: Trial sums >= this value deviate >= 45 from the theoretical mean and are
-#: treated as out-of-bound by the GCP cleaning procedure.
+#: flagged out-of-bound. **The BOUND is GCP's; the TREATMENT is not** — GCP removes such
+#: trials and replaces them with nulls, while §4.2 flags and RETAINS them so the exclusion
+#: becomes a reported §8 sensitivity analysis. (Corrected 2026-09-09, review finding F6:
+#: this read "treated as out-of-bound by the GCP cleaning procedure", the exact conflation
+#: ``test_provenance_audit.md`` §3.3 corrected in ``pre_registration.md`` — "a defensible
+#: departure ... but it is a departure, not an instance of GCP's convention". The same
+#: sentence shape survived here, in the file a reader consults for the constant alone.)
 OUT_OF_BOUND_HIGH: Final[int] = 145
 
 #: Trial sums <= this value deviate >= 45 from the theoretical mean and are
-#: treated as out-of-bound by the GCP cleaning procedure.
+#: flagged out-of-bound. **The BOUND is GCP's; the TREATMENT is not** — GCP removes such
+#: trials and replaces them with nulls, while §4.2 flags and RETAINS them so the exclusion
+#: becomes a reported §8 sensitivity analysis. (Corrected 2026-09-09, review finding F6:
+#: this read "treated as out-of-bound by the GCP cleaning procedure", the exact conflation
+#: ``test_provenance_audit.md`` §3.3 corrected in ``pre_registration.md`` — "a defensible
+#: departure ... but it is a departure, not an instance of GCP's convention". The same
+#: sentence shape survived here, in the file a reader consults for the constant alone.)
 OUT_OF_BOUND_LOW: Final[int] = 55
 
 # ---------------------------------------------------------------------------
@@ -80,6 +92,34 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 # retains short days at their actual length. These constants are exposed via
 # ``bad_days_spec`` for override during testing — see Phase 1 spec §6.4.
 # ---------------------------------------------------------------------------
+
+
+#: The same grammar in PRODUCING form: ``basketdata-YYYY-MM-DD.csv.gz``.
+#:
+#: The regex below is the readers' home; until 2026-09-09 the WRITER was an unlinked
+#: f-string in `download.py` and the URL template a second one (review finding R1). The
+#: home's own comment says it exists "so both CONSUMERS can reach it" — the producer was
+#: never in that enumeration and never reached it.
+#:
+#: Measured: renaming the grammar here, one line, left all 52 `test_download.py` tests
+#: green while `download_archive` kept writing `basketdata-*` files that this pattern
+#: rejects — `clean_archive` then globbed nothing, wrote no parquet, and reported
+#: `days_processed=0` with no exception, no warning and no counter. That is finding R3's
+#: own failure mode ("appearing in no counter, no parquet and no `CleanReport`") one level
+#: up, through the copy R3's fix did not cover. The twelve test sites that assert the
+#: produced name all re-type the literal rather than deriving it, so none could notice.
+DAILY_FILENAME_TEMPLATE: Final[str] = "basketdata-{day}.csv.gz"
+
+#: Project contact URL, sent to every external host this package fetches from.
+#:
+#: One home because it was three and they disagreed (review finding R3, 2026-09-09):
+#: `download.py` carried ``gcpsig/``, `study2/gdelt/acquisition/fetch.py` carried
+#: ``padfoot19/`` and `pyproject.toml` still carried ``<TBD>``. ``git remote -v`` says
+#: ``padfoot19``, so the copy in this package was the wrong one — Study 2 corrected the org
+#: and the correction never travelled back. This is the only contact route offered to a host
+#: the project is under a documented politeness obligation to, and an org that is not the
+#: remote is not a contact route.
+PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-reanalysis"
 
 #: Grammar of a GCP daily archive filename, ``basketdata-YYYY-MM-DD.csv[.gz]``.
 #:
@@ -110,6 +150,10 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 #: Stating the wrong reason mattered here more than usual: this doc-comment exists
 #: solely to justify why a third copy of the grammar is legitimate, after finding R3
 #: showed two silently-diverging copies could cost a day of data.
+DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
+    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
+)
+
 #: Magic number every gzip stream opens with. The archive serves ``.csv.gz`` only.
 #:
 #: Here rather than in either module because the question "are these bytes gzip?" was
@@ -122,37 +166,6 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 #: producer's check at all. Measured on such a file: the producer rejects it and the
 #: consumer gzip-opens it, raising `gzip.BadGzipFile` three frames down.
 GZIP_MAGIC: Final[bytes] = b"\x1f\x8b"
-
-#: The same grammar in PRODUCING form: ``basketdata-YYYY-MM-DD.csv.gz``.
-#:
-#: The regex below is the readers' home; until 2026-09-09 the WRITER was an unlinked
-#: f-string in `download.py` and the URL template a second one (review finding R1). The
-#: home's own comment says it exists "so both CONSUMERS can reach it" — the producer was
-#: never in that enumeration and never reached it.
-#:
-#: Measured: renaming the grammar here, one line, left all 52 `test_download.py` tests
-#: green while `download_archive` kept writing `basketdata-*` files that this pattern
-#: rejects — `clean_archive` then globbed nothing, wrote no parquet, and reported
-#: `days_processed=0` with no exception, no warning and no counter. That is finding R3's
-#: own failure mode ("appearing in no counter, no parquet and no `CleanReport`") one level
-#: up, through the copy R3's fix did not cover. The twelve test sites that assert the
-#: produced name all re-type the literal rather than deriving it, so none could notice.
-DAILY_FILENAME_TEMPLATE: Final[str] = "basketdata-{day}.csv.gz"
-
-#: Project contact URL, sent to every external host this package fetches from.
-#:
-#: One home because it was three and they disagreed (review finding R3, 2026-09-09):
-#: `download.py` carried ``gcpsig/``, `study2/gdelt/acquisition/fetch.py` carried
-#: ``padfoot19/`` and `pyproject.toml` still carried ``<TBD>``. ``git remote -v`` says
-#: ``padfoot19``, so the copy in this package was the wrong one — Study 2 corrected the org
-#: and the correction never travelled back. This is the only contact route offered to a host
-#: the project is under a documented politeness obligation to, and an org that is not the
-#: remote is not a contact route.
-PROJECT_URL: Final[str] = "https://github.com/padfoot19/gcp-signature-reanalysis"
-
-DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
-    r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
-)
 
 #: The pre-registered analysed span, §4.1: "The full GCP raw archive (1998-08-01 through
 #: 2015-12-31)".

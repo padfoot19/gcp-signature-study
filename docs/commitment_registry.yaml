@@ -1216,6 +1216,55 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+  - id: s1-leap-second-representation
+    study: 1
+    source: >
+      pre_registration.md §4.1 (the analysed span 1998-08-01 to 2015-12-31);
+      phase1_acquisition_spec.md §4.3 ("A complete day has 86,400 type-13 lines")
+    statement: >
+      How the archive represents a UTC leap second, and what the parser should do with it.
+      Five fall inside the pre-registered span: 1998-12-31, 2005-12-31, 2008-12-31,
+      2012-06-30, 2015-06-30.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      ARCHIVE-GATED AND UNDECIDED — filed 2026-09-09 (review finding F1, chunk 2 conformance
+      lens). Whether the GCP archive contains a leap-second representation at all cannot be
+      established: the host has 404'd since 2026-05-06 and no file in the repository covers
+      one of the five dates.
+
+
+      WHAT IS NOT ARCHIVE-GATED is that the code survives NEITHER representation, and the
+      two readings are mutually exclusive. Under POSIX epoch seconds a leap second repeats
+      an epoch value, which `parse.load_raw_day`'s strict-monotonicity check (finding S3,
+      round 4) rejects. Under UTC seconds the day has 86,401 records and the 86,401st
+      carries the human-readable string "23:59:60", which `datetime.strptime(...,
+      "%H:%M:%S")` rejects with "second must be in 0..59". Measured: both raise.
+
+
+      THE BLAST RADIUS IS THE WHOLE ARCHIVE, not one day. `clean_archive` calls
+      `load_raw_day` bare inside its day loop and its `except BaseException` re-raises out
+      of the entire call, so the first leap second in the span aborts every later year too.
+      Measured, days of the span never cleaned per leap date: 1998-12-31 -> 6362/6362
+      (100%); 2005-12-31 -> 4017 (63.1%); 2008-12-31 -> 2922 (45.9%); 2012-06-30 -> 1461
+      (23.0%); 2015-06-30 -> 365 (5.7%). The 1998 case blocks the §11 Stouffer-Z gate
+      outright.
+
+
+      NOT FIXED, because fixing it means choosing a representation the protocol has not
+      chosen and the archive cannot be asked. `SECONDS_PER_DAY`'s own doc-comment says "a
+      complete UTC day contains 86,400 type-13 lines", which is the one reading under which
+      a leap second cannot occur — so the code is internally consistent with a claim that
+      may be false of the data. Failure is LOUD, so no wrong number is produced;
+      consequence axis: E3 · none · latent, blocking rather than corrupting.
+
+
+      Re-open the day the host returns; `phase1_acquisition_spec.md` §6.4's standing
+      instruction to check global-mind.org/errors.html at implementation time is owed at the
+      same time and is likewise undischarged.
+
   - id: s1-trial-sum-support-bound
     study: 1
     source: >

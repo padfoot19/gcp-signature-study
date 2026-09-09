@@ -109,7 +109,20 @@ DEFAULT_CHUNK_SIZE: Final[int] = 8192
 # specifies no ``--tries``, timeout or chunk size, and the four items it does
 # specify are enumerated in ``docs/phase1_diagnostics.md`` §"Source-of-truth:
 # GCP's wget protocol", recorded while the page was still reachable — its
-# silence on the rest is evidence, not omission. These are therefore
+# silence on THOSE THREE is evidence, not omission.
+#
+# Corrected 2026-09-09 (review finding F3): this read "its silence on the rest",
+# and the rest is not silent. The same document records a FIFTH item — "GCP's
+# published wget command uses ``-N``" (timestamp-based resume) — and that is the
+# one constant below this line substituting for a GCP-specified choice:
+# ``DEFAULT_MIN_SIZE_BYTES`` IS our resume policy. The page fixes a resume policy,
+# we chose a different one, and ``download_archive``'s ``resume`` docstring
+# discloses it. A disclosed departure, not silence. It matters past the prose:
+# ``test_provenance_audit.md`` §11.2 rules twelve tunables equivalent by citing
+# this same enumeration as exhaustive of the page. That ruling survives for
+# ``--tries``, timeout and chunk size, which genuinely are absent.
+#
+# These are therefore
 # deliberately not pinned: a mutation of any of them is equivalent, because no
 # external document fixes the digits and no real decision turns on ±1. Should
 # a source for one ever surface, cite it here and pin it the way the rate is.

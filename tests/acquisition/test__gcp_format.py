@@ -17,6 +17,10 @@ import csv
 from datetime import date
 from pathlib import Path
 
+import pytest
+
+from gcpsig.acquisition import _gcp_format as gcp_format
+from gcpsig.acquisition.parse import load_raw_day
 from gcpsig.acquisition._gcp_format import (
     ARCHIVE_END,
     ARCHIVE_START,
@@ -184,3 +188,99 @@ class TestTheProjectUrlIsTheRemote:
 
         assert "padfoot19" in DEFAULT_USER_AGENT
         assert "gcpsig/gcp-signature-reanalysis" not in DEFAULT_USER_AGENT
+
+
+class TestEveryConstantCarriesItsOwnJustification:
+    """F2 — insertions keep detaching `#:` blocks from the constants they justify.
+
+    PEP-224 / Sphinx bind a `#:` run to the name immediately below it, so inserting a new
+    constant between an existing block and its target silently reassigns the
+    documentation. This has now happened THREE times by the same hand:
+
+    * chunk 1, L7 — `PHASE1_TARGET_Z` inherited the tolerance's 28-line block opening
+      "§11 fixes no number", about the one constant §11 fixes verbatim;
+    * the fix for L7 — `LOG_P_FLOOR` landed between `COMPOSITE_DF_PER_EVENT`'s comment
+      and its declaration, reintroducing the defect while repairing it;
+    * chunk 2, R5/F2 — `GZIP_MAGIC` inherited `DAILY_FILENAME_RE`'s 40-line grammar block,
+      leaving the pattern that block exists *solely to justify* with none at all, under a
+      section banner citing `gcpdata.html`, which fixes neither.
+
+    Three manual corrections is enough; this is the mechanical one. A missing block is the
+    detectable half — the constant that *gained* the text still has a block, so only the
+    orphan is visible — and that is exactly the half that failed each time.
+    """
+
+    #: Constants deliberately documented jointly with the sibling above them.
+    SHARED_WITH_SIBLING = frozenset({"ARCHIVE_END", "THEORETICAL_STD"})
+
+    def test_no_module_level_constant_is_left_without_a_doc_comment(self) -> None:
+        import ast
+
+        source = Path(gcp_format.__file__).read_text()
+        lines = source.splitlines()
+        undocumented = []
+        for node in ast.parse(source).body:
+            if not (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)):
+                continue
+            name = node.target.id
+            if name in self.SHARED_WITH_SIBLING:
+                continue
+            i = node.lineno - 2
+            if i < 0 or not lines[i].startswith("#:"):
+                undocumented.append(name)
+        assert not undocumented, (
+            f"{undocumented} have no `#:` block — most likely an insertion detached one "
+            f"and reassigned it to the constant above"
+        )
+
+    def test_the_check_can_actually_fail(self) -> None:
+        """The oracle: an inserted constant must be detected as undocumented."""
+        import ast
+
+        mutated = (
+            Path(gcp_format.__file__)
+            .read_text()
+            .replace(
+                "DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(",
+                "INSERTED_CONSTANT: Final[int] = 1\nDAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(",
+                1,
+            )
+        )
+        lines = mutated.splitlines()
+        undocumented = [
+            n.target.id
+            for n in ast.parse(mutated).body
+            if isinstance(n, ast.AnnAssign)
+            and isinstance(n.target, ast.Name)
+            and n.target.id not in self.SHARED_WITH_SIBLING
+            and not lines[n.lineno - 2].startswith("#:")
+        ]
+        assert "DAILY_FILENAME_RE" in undocumented, "the inserted constant stole the block"
+
+
+def test_trial_size_is_corroborated_by_the_real_archive_bytes() -> None:
+    """`TRIAL_SIZE = 200`, checked against the data rather than the declaration.
+
+    Every other check of this constant is against the file's own `10,4,200,"Trial size"`
+    line or against the algebraic identity `MEAN == SIZE * 0.5` — both of which hold if the
+    declaration is wrong. The conformance round (F-round cut list, 2026-09-09) noted the
+    independent check was cheap and absent, so here it is: pooled over the real fixture's
+    non-null trials, the sample moments separate Binomial(200, 1/2) from its neighbours by
+    hundreds of standard errors.
+
+    This is the one job real bytes do here (`CLAUDE.md`, "The one real-data fixture"): a
+    synthetic file would be generated from our own reading of the format and could only
+    confirm the parser agrees with its writer.
+    """
+    import numpy as np
+
+    raw = load_raw_day(FIXTURE)
+    values = raw.trial_sums[np.isfinite(raw.trial_sums)]
+    assert values.size > 300_000, "the fixture should carry ~317k non-null trials"
+
+    mean = float(values.mean())
+    variance = float(values.var(ddof=1))
+    # Binomial(200, 1/2) predicts 100 / 50. Binomial(100, 1/2) predicts 50 / 25 and
+    # Binomial(400, 1/2) predicts 200 / 100 — both excluded by orders of magnitude.
+    assert mean == pytest.approx(TRIAL_SIZE * 0.5, rel=1e-3)
+    assert variance == pytest.approx(TRIAL_SIZE * 0.25, rel=5e-3)

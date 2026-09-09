@@ -424,10 +424,22 @@ def _parse_egg_header(row: list[str], path: Path, line_no: int) -> tuple[int, ..
 def _check_format_meta(row: list[str], path: Path, line_no: int) -> bool:
     """Validate the type-10 ``Trial size`` field; report whether this row *was* it.
 
-    The GCP basket format documents four type-10 fields, of which only field 4
-    (``Trial size``) carries a constant the downstream normalisation depends
-    on (theoretical mean 100, variance 50 are derived from a 200-bit XOR
-    fold). Other type-10 fields are accepted-and-ignored.
+    The GCP basket format documents four type-10 fields, of which field 4
+    (``Trial size``) is the one this parser validates (theoretical mean 100,
+    variance 50 are derived from a 200-bit XOR fold). Other type-10 fields are
+    accepted-and-ignored.
+
+    *Qualified 2026-09-09 (review finding F5).* This said field 4 was the **only**
+    field "carrying a constant the downstream normalisation depends on". Fields 1
+    and 2 (``Samples per record``, ``Seconds per record``) fix trials-per-cell, so
+    the moments are ``TRIAL_SIZE x (samples / seconds)`` and field 4 alone does not
+    determine them. Measured: a file declaring ``10,1,20`` / ``10,2,10`` with field 4
+    still 200 parses cleanly, and the downstream ``(x - 100)/sqrt(50)`` is applied
+    unchanged where the declaration implies mean 200, variance 100. The real archive
+    declares 10/10 — one trial per second — which is what makes the moments right,
+    and this parser discards the ratio rather than checking it. Ignoring fields 1-3
+    stays deliberate (the leniency also protects ``row[2]`` from ``IndexError`` on a
+    truncated line); what was wrong is the reason given for the exclusivity.
 
     **Both early returns here used to be silent** (review finding F13, 2026-08-25): a
     short row returned, and an unparseable field number was swallowed by

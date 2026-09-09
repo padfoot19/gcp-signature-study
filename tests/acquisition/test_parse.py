@@ -32,7 +32,15 @@ def test_parse_sample_basic_metadata(sample_day_csv: Path) -> None:
 
 
 def test_parse_sample_egg_ids_preserve_column_order(sample_day_csv: Path) -> None:
-    """Egg-ID tuple matches the type-12 line column order, not numerical sort."""
+    """Egg-ID tuple matches the type-12 line column order.
+
+    NOTE (review finding F4, 2026-09-09): this test does NOT discriminate column order
+    from numerical sort — the real fixture's IDs are `(1, 28, 37, 1003)`, already
+    ascending, so `tuple(sorted(...))` passes it and all 49 tests in this file. The clause
+    IS pinned, by `test_clean.py::test_egg_ids_are_sorted_within_each_timestamp`, which
+    uses the header `(1003, 1, 28)` and kills that mutant. This assertion checks the
+    fixture's IDs are read at all; the ordering claim is defended 470 lines away in
+    another file, and the sentence below used to imply otherwise."""
     raw = load_raw_day(sample_day_csv)
     assert raw.egg_ids == (1, 28, 37, 1003)
     assert raw.n_eggs == 4
