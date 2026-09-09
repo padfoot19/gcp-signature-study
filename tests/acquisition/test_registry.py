@@ -11,6 +11,7 @@ loads the HTML and asserts against parsed values, or compares the parser's
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -429,25 +430,27 @@ def test_pipe_delimited_fallback_still_parses_basic_event() -> None:
 
 def test_pipe_delimited_wrong_field_count_raises() -> None:
     with pytest.raises(ValueError, match="expected 8 pipe-separated fields"):
-        parse_registry_text("1|Embassy|1998-08-07 07:15:00|1998-08-07 10:14:59|15-min|R|Yes\n")
+        parse_registry_text(
+            "1|Embassy|1998-08-07 07:15:00|1998-08-07 10:14:59|15-min|R|Yes\n", strict=True
+        )
 
 
 def test_pipe_delimited_unparseable_num_cell_raises() -> None:
     line = "X1|Embassy|1998-08-07 07:15:00|1998-08-07 10:14:59|15-min|R|S|Yes\n"
     with pytest.raises(ValueError, match="cannot parse Num cell"):
-        parse_registry_text(line)
+        parse_registry_text(line, strict=True)
 
 
 def test_pipe_delimited_token_count_mismatch_raises() -> None:
     line = "1|x|2000-05-04 04:00:00; +12:00:00|2000-05-04 04:19:59|1-sec|R|S|Yes\n"
     with pytest.raises(ValueError, match="Begin/End sub-token count mismatch"):
-        parse_registry_text(line)
+        parse_registry_text(line, strict=True)
 
 
 def test_pipe_delimited_invalid_include_cell_raises() -> None:
     line = "1|x|2000-05-04 04:00:00|2000-05-04 04:19:59|1-sec|R|S|Maybe later\n"
     with pytest.raises(ValueError, match="cannot parse Include cell"):
-        parse_registry_text(line)
+        parse_registry_text(line, strict=True)
 
 
 def test_pipe_delimited_comment_and_blank_lines_are_skipped() -> None:
@@ -501,6 +504,7 @@ def test_window_override_injects_event_missing_from_registry(tmp_path: Path) -> 
                 datetime(2020, 1, 1, 0, 59, 59, tzinfo=timezone.utc),
             ),
         ),
+        asterisk=False,
         description="Synthetic Test Event",
         resolution="1-sec",
         recipe="Stouffer Z",
@@ -576,6 +580,7 @@ def test_window_override_clears_matching_parse_error(tmp_path: Path) -> None:
                 datetime(2021, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
             ),
         ),
+        asterisk=False,
         description="X",
         resolution="1-sec",
         recipe="Stouffer Z",
@@ -691,6 +696,7 @@ def test_load_event_registry_applies_overrides_by_default(tmp_path: Path) -> Non
                 {
                     "id": 25,
                     "windows": [["1999-04-03T20:00:00+00:00", "1999-05-03T19:01:59+00:00"]],
+                    "asterisk": False,
                     "description": "Pray for Peace",
                     "resolution": "1-sec",
                     "recipe": "Concat 2-min Z(s) 31 days",
@@ -990,12 +996,15 @@ class TestRegistryJsonSidecarValidation:
 
     def test_unknown_include_status_string_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="invalid include_status"):
-            _registry_from_json({"events": [_event_json(include_status="maybe")]})
+            _registry_from_json(
+                {"schema_version": 2, "events": [_event_json(include_status="maybe")]}
+            )
 
     def test_three_element_window_entry_is_rejected_not_truncated(self) -> None:
         with pytest.raises(ValueError, match="2-element lists"):
             _registry_from_json(
                 {
+                    "schema_version": 2,
                     "events": [
                         _event_json(
                             windows=[
@@ -1006,7 +1015,7 @@ class TestRegistryJsonSidecarValidation:
                                 ]
                             ]
                         )
-                    ]
+                    ],
                 }
             )
 
@@ -1040,7 +1049,7 @@ def test_time_of_day_subtoken_accepts_hour_23_and_rejects_hour_24() -> None:
 
     illegal = legal.replace("23:30:00", "24:30:00")
     with pytest.raises(ValueError, match="out-of-range hour"):
-        parse_registry_text(illegal)
+        parse_registry_text(illegal, strict=True)
 
 
 def test_an_override_does_not_touch_a_cleanly_parsed_event() -> None:
@@ -1159,8 +1168,16 @@ def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -
     file. The identical defect was found, argued and CLOSED one package over, in
     `study2/gdelt/projection/gcam.py`, and left standing here.
 
-    Absent stays accepted, deliberately: the field post-dates some documents and refusing
-    them would break reading artefacts this code itself wrote.
+    **Absence is refused too, from 2026-09-09 (review finding C2).** K4 exempted it,
+    arguing the field "post-dates some documents" and that refusing them "would break
+    reading artefacts this code itself wrote". That set is empty and the claim was checked
+    only after it shipped: `registry.py` has two commits and the earlier (`47116c4`)
+    already wrote `"schema_version": 2`; `configs/event_window_overrides.json` has one
+    commit and carried `schema_version: 1` from it. The exemption bought compatibility with
+    no document that has ever existed, while diverging from the very precedent it cited.
+
+    `bool` is its own case: `True` is an `int` and `True in frozenset({1, 2})` is `True`,
+    so `"schema_version": true` would have been read as version 1.
     """
     good = tmp_path / "ok.json"
     good.write_text(json.dumps({"schema_version": 1, "overrides": []}))
@@ -1168,12 +1185,153 @@ def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -
 
     no_version = tmp_path / "novers.json"
     no_version.write_text(json.dumps({"overrides": []}))
-    assert load_window_overrides(no_version) == {}
+    with pytest.raises(ValueError):
+        load_window_overrides(no_version)
 
     future = tmp_path / "future.json"
     future.write_text(json.dumps({"schema_version": 999, "overrides": []}))
     with pytest.raises(ValueError, match="schema_version"):
         load_window_overrides(future)
+
+    boolean = tmp_path / "bool.json"
+    boolean.write_text(json.dumps({"schema_version": True, "overrides": []}))
+    with pytest.raises(ValueError):
+        load_window_overrides(boolean)
+
+    # Both writers emit the field, so strictness costs the round trip nothing.
+    assert registry_to_json(EventRegistry(events=()))["schema_version"] == 2
+    assert json.loads(DEFAULT_WINDOW_OVERRIDES_PATH.read_text())["schema_version"] == 1
+
+
+def test_both_parsers_survive_a_bespoke_row_and_agree_on_what_they_kept() -> None:
+    """C7 — the module claims both parsers "produce the identical in-memory schema".
+
+    Until 2026-09-09 `parse_registry_text` had no lenient mode, justified in its own
+    `Raises` block as "pipe-delimited input is synthetic-fixture territory". It is not:
+    this module documents the pipe-delimited path as the restore route for the same ~512
+    real rows if the CGI endpoint returns, and `load_event_registry` dispatches any `.txt`
+    to it. Five of those rows carry bespoke Begin/End annotations
+    (`docs/phase1_diagnostics.md`, rows 19/20/25/72/351), so on the real registry the HTML
+    path yielded 507 events and the identical input aborted this one at 0 — the whole load
+    lost to the first bad row.
+
+    Same logical rows in both syntaxes, built from one list so the two cannot drift apart.
+    The bespoke cell is the real row-19 form.
+    """
+    rows = [
+        (1, "Embassy", "1998-08-07 07:15:00", "1998-08-07 10:14:59"),
+        (19, "Bespoke", "to 23:00:59", "1998-08-07 23:00:59"),
+        (48, "Healing", "2000-05-04 04:00:00", "2000-05-04 04:19:59"),
+    ]
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+    text = "\n".join(f"{n}|{d}|{b}|{e}|{tail}" for n, d, b, e in rows)
+    cells = (
+        "<td>1-sec</td><td>Stouffer Z Meanshift</td><td>Chisquare 600 df weight</td><td>Yes</td>"
+    )
+    body = "".join(
+        f"<tr><td>{n}</td><td>{d}</td><td>{b}</td><td>{e}</td>{cells}</tr>" for n, d, b, e in rows
+    )
+    html = f'<table id="registry"><tbody>{body}</tbody></table>'
+
+    from_text = parse_registry_text(text)
+    from_html = parse_registry_html(html)
+
+    assert [e.id for e in from_text.events] == [1, 48]
+    assert [e.id for e in from_html.events] == [1, 48]
+    assert len(from_text.parse_errors) == 1
+    assert len(from_html.parse_errors) == 1
+    assert from_text.parse_errors[0].raw_num == from_html.parse_errors[0].raw_num == "19"
+
+    # The abort behaviour still exists, behind the flag the four `*_raises` tests now pass.
+    with pytest.raises(ValueError, match="Begin sub-token"):
+        parse_registry_text(text, strict=True)
+
+
+def _injectable(**kwargs: object) -> WindowOverride:
+    """A WindowOverride with every field the injection path needs, minus any overridden."""
+    fields: dict[str, object] = {
+        "id": 25,
+        "windows": (
+            (
+                datetime(2020, 1, 1, tzinfo=timezone.utc),
+                datetime(2020, 1, 1, 1, tzinfo=timezone.utc),
+            ),
+        ),
+        "asterisk": False,
+        "description": "d",
+        "resolution": "1-sec",
+        "recipe": "Stouffer Z",
+        "statistic": "Chisquare 600 df weight",
+        "include_status": "accepted",
+    }
+    fields.update(kwargs)
+    return WindowOverride(**fields)  # type: ignore[arg-type]
+
+
+def test_injection_requires_asterisk_rather_than_defaulting_it_to_false() -> None:
+    """C4 — `bool(None)` is `False`, which asserts "not marked" rather than "unknown".
+
+    `WindowOverride`'s docstring said every field must be present when supplementing an
+    event the parser failed on entirely; the guard checked five of the seven. `asterisk`
+    was one it skipped, and its silent default erases GCP's informally-specified /
+    post-hoc marker — the same distinction round 1's K6 fix exists to protect.
+    """
+    registry = EventRegistry(
+        events=(), parse_errors=(ParseError(row_index=1, raw_num="25", message="bespoke"),)
+    )
+    with pytest.raises(ValueError, match="asterisk"):
+        apply_window_overrides(registry, {25: _injectable(asterisk=None)})
+
+    injected = apply_window_overrides(registry, {25: _injectable(asterisk=True)}).by_id(25)
+    assert injected is not None
+    assert injected.asterisk is True, "a supplied marker must survive the injection"
+
+
+def test_injection_refuses_accepted_with_note_carrying_no_note() -> None:
+    """C4 — an "accepted **with note**" record with no note contradicts itself.
+
+    The #25 case `WindowOverride`'s docstring names is exactly
+    `include_status="accepted_with_note"` with `include_note="Indp Part"`; omitting the
+    note used to yield the self-contradictory record with no error at all.
+    """
+    registry = EventRegistry(
+        events=(), parse_errors=(ParseError(row_index=1, raw_num="25", message="bespoke"),)
+    )
+    with pytest.raises(ValueError, match="include_note"):
+        apply_window_overrides(
+            registry, {25: _injectable(include_status="accepted_with_note", include_note=None)}
+        )
+
+    ok = apply_window_overrides(
+        registry,
+        {25: _injectable(include_status="accepted_with_note", include_note="Indp Part")},
+    ).by_id(25)
+    assert ok is not None
+    assert ok.include_note == "Indp Part"
+
+
+def test_the_roster_docstring_does_not_promise_work_it_has_already_shipped() -> None:
+    """C6 — the module docstring said two exported names "will follow in later commits".
+
+    `validate` (Stouffer Z reproduction) and `download_archive` had both shipped, both sat
+    in this file's own `__all__`, and both had been through a full review round. The
+    sentence was never re-read after the scaffold it described stopped being true.
+
+    Scanned against the real docstring, not a fixture in the shape the check expects
+    (`docs/testing_instructions.md` §2.8).
+    """
+    import gcpsig.acquisition as package
+
+    doc = package.__doc__ or ""
+    assert doc.strip(), "the check needs a docstring to scan"
+    future = ("will follow", "not yet implemented", "is planned", "to be implemented")
+    offenders = [
+        (name, sentence.strip())
+        for sentence in re.split(r"(?<=\.)\s", doc)
+        for name in package.__all__
+        if name in sentence and any(phrase in sentence for phrase in future)
+    ]
+    assert not offenders, f"docstring promises shipped exports as future work: {offenders}"
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

@@ -217,6 +217,24 @@ def _undocumented_constants(source: str, shared_with_sibling: frozenset[str]) ->
     return out
 
 
+def _acquisition_module_names() -> list[str]:
+    """Every module in `gcpsig.acquisition`, discovered rather than listed.
+
+    The parametrize list was maintained by hand and widened twice, each time AFTER an
+    incident in a module it did not open: chunk 2's V7 added `validate` and `download`
+    (incidents 1-3), and chunk 3's C1 then detached two blocks in `registry` — still the
+    module not on the list. A roster extended once per incident is a record of the last
+    failure, not a guard against the next one. Discovery covers a module the day it lands.
+    """
+    import gcpsig.acquisition
+
+    assert gcpsig.acquisition.__file__ is not None
+    pkg_dir = Path(gcpsig.acquisition.__file__).parent
+    names = sorted(f.stem for f in pkg_dir.glob("*.py") if f.stem != "__init__")
+    assert names, "package walk found no modules — the glob is wrong, not the package empty"
+    return names
+
+
 class TestEveryConstantCarriesItsOwnJustification:
     """Insertions keep detaching `#:` blocks from the constants they justify.
 
@@ -257,9 +275,23 @@ class TestEveryConstantCarriesItsOwnJustification:
     BANNER_DOCUMENTED: Final[dict[str, frozenset[str]]] = {
         "validate": frozenset({"_EXACT_RECIPE_ROUTE", "_PATTERN_RECIPE_ROUTE"}),
         "download": frozenset({"_REGISTRY_MAX_BYTES", "_DAILY_FILENAME_RE"}),
+        # `registry`'s private cell grammars and its include-value set: implementation
+        # details of the two parsers, not documented constants. Its PUBLIC constants are
+        # not exempt, and that is the half finding C1 broke.
+        "registry": frozenset(
+            {
+                "_INCLUDE_VALUES",
+                "_NUM_CELL_RE",
+                "_TRAILING_ASTERISK_RE",
+                "_DATETIME_RE",
+                "_DATE_ONLY_RE",
+                "_TIME_OF_DAY_RE",
+                "_INCLUDE_RE",
+            }
+        ),
     }
 
-    @pytest.mark.parametrize("module_name", ["_gcp_format", "validate", "download"])
+    @pytest.mark.parametrize("module_name", _acquisition_module_names())
     def test_no_module_level_constant_is_left_without_a_doc_comment(self, module_name: str) -> None:
         import importlib
 

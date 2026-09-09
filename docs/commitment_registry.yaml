@@ -3071,3 +3071,47 @@ commitments:
       Distinct from s1-high-null-event-exclusion (§4.2's >30%-null rule), which concerns null
       TRIALS inside rows that exist; no null-fraction counter would see this, because the
       seconds are absent rather than null.
+
+  - id: s1-registry-representation-independence
+    study: 1
+    source: >
+      docs/pre_registration.md §4.1 ("The associated Hypothesis Registry of formal events is
+      downloaded from the same source"); §4.2 fourth bullet (registry-row completeness)
+    statement: >
+      the analysed event set must not depend on WHICH representation of the Hypothesis
+      Registry was acquired.
+    status: absent
+    symbols:
+      - gcpsig.acquisition.registry.parse_registry_html
+      - gcpsig.acquisition.registry.parse_registry_text
+      - gcpsig.acquisition.registry.load_event_registry
+    exercised_by:
+      - tests/acquisition/test_registry.py
+    wired_into: []
+    note: >
+      FILED 2026-09-09 (review finding C7, chunk 3 round 2). §4.1 names one source but not a
+      representation, and the module implements TWO acquisition routes for the same ~512 rows:
+      the HTML page (primary) and the pipe-delimited CGI dump kept as the documented fallback
+      "in case the CGI endpoint is ever restored". `load_event_registry` dispatches on file
+      extension, so which one runs is decided by the filename a caller passes.
+
+      They did not agree. `parse_registry_html` is lenient by default and routes a bad row to
+      `parse_errors`; `parse_registry_text` aborted on the first one, justified in its own
+      `Raises` block as "no lenient mode — pipe-delimited input is synthetic-fixture
+      territory" — a sentence the same module contradicts twice. Five live rows carry bespoke
+      Begin/End annotations (`docs/phase1_diagnostics.md`, rows 19/20/25/72/351), so on the
+      real registry the HTML path yields 507 events and the identical content through the
+      text path yielded 0. Two of those five (#25, #351) are ACCEPTED events, and §5.2's
+      override repair is keyed on `parse_errors` — which the aborting path never populated.
+
+      The parsers were made symmetric the same day (`strict` flag, default lenient, mirroring
+      the HTML entry point) and a test now runs the same logical rows through both. That
+      closes the divergence but not the commitment: nothing in the protocol says the event
+      set must be representation-independent, nothing pins WHICH representation is
+      authoritative if both become available, and no snapshot of either is pinned by digest
+      (round 1's K7 filed the fixture-provenance half). Recorded as open rather than decided
+      at the keyboard, because if the CGI returns this becomes an event-set decision on the
+      primary contrast.
+
+      Archive-gated: the CGI has returned HTTP 404 since 2026-05-05, so no production caller
+      can reach the text path today. Consequence axis: E1 · verdict · latent.

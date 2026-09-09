@@ -26,9 +26,13 @@ has three 20-minute epochs at 04:00, 12:00, and 19:00 UTC on 2000-05-04,
 rendered as ``2000-05-04 04:00:00<br/>+12:00:00<br/>+19:00:00`` in the
 Begin cell of the HTML table.
 
-Recipe, Statistic, and Resolution are stored verbatim — recipe vocabulary
-enumeration and resolution-to-seconds mapping are Phase 1 spec §11 #4
-open items, documented in ``docs/phase1_diagnostics.md``.
+Recipe, Statistic, and Resolution are stored verbatim. Recipe-vocabulary
+enumeration is Phase 1 spec §11 #4; the resolution-to-seconds mapping has no §11
+item — it is deferred to the validation phase and to a conventions document that
+does not yet exist. Both deferrals are documented in ``docs/phase1_diagnostics.md``
+(§6). *Citation split 2026-09-09 (review finding C8): this folded the two into one
+§11 #4 reference, and §11 #4 is "Analysis-recipe vocabulary" alone — no §11 item
+mentions Resolution.*
 
 References
 ----------
@@ -49,11 +53,10 @@ from typing import Final, Literal, cast
 
 from bs4 import BeautifulSoup, Tag
 
-#: Field separator in the legacy pipe-delimited CGI dump (one event per line,
-#: eight pipe-delimited cells).
-
 logger = logging.getLogger(__name__)
 
+#: Field separator in the legacy pipe-delimited CGI dump (one event per line,
+#: eight pipe-delimited cells).
 FIELD_SEPARATOR: Final[str] = "|"
 
 #: Within-cell separator used by the pipe-delimited fallback parser. The
@@ -62,6 +65,13 @@ FIELD_SEPARATOR: Final[str] = "|"
 DEFAULT_WITHIN_CELL_SEPARATOR: Final[str] = ";"
 
 #: URL of the live HTML page — the primary source of truth.
+REGISTRY_HTML_URL: Final[str] = "https://global-mind.org/pred_formal.html"
+
+#: URL of the CGI endpoint that produces the pipe-delimited dump.
+#: As of 2026-05-05 this returns HTTP 404; kept here so the fallback path
+#: can be exercised once it is restored.
+REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_text-CGI.pl"
+
 #: Schema version this module reads and writes. §5.2 calls the override table
 #: "schema-versioned"; until 2026-09-09 the field was written and read by nothing on BOTH
 #: sides (review finding K4) — `load_window_overrides` never looked at it, and
@@ -72,14 +82,13 @@ DEFAULT_WITHIN_CELL_SEPARATOR: Final[str] = ";"
 #: `study2/gdelt/projection/gcam.py` refuses a config whose version disagrees, and its
 #: test's docstring reads "`schema_version`, `n_dimensions` and `column_order` were written
 #: and never read." It was left standing here.
+#:
+#: *Placement corrected 2026-09-09 (review finding C1).* Inserting this block between the
+#: ``#: URL of the live HTML page`` line and ``REGISTRY_HTML_URL`` reassigned that sentence
+#: to this frozenset and left two constants undocumented — the fifth instance of the
+#: detachment `tests/acquisition/test__gcp_format.py` was built to catch, in the one module
+#: that check did not open.
 SUPPORTED_SCHEMA_VERSIONS: Final[frozenset[int]] = frozenset({1, 2})
-
-REGISTRY_HTML_URL: Final[str] = "https://global-mind.org/pred_formal.html"
-
-#: URL of the CGI endpoint that produces the pipe-delimited dump.
-#: As of 2026-05-05 this returns HTTP 404; kept here so the fallback path
-#: can be exercised once it is restored.
-REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_text-CGI.pl"
 
 IncludeStatus = Literal["accepted", "rejected", "accepted_with_note"]
 _INCLUDE_VALUES: Final[frozenset[str]] = frozenset({"accepted", "rejected", "accepted_with_note"})
@@ -103,9 +112,17 @@ class EventRecord:
     description
         Free-text event description with any trailing ``*`` removed.
     windows
-        One or more ``(start_utc, end_utc)`` windows, both timezone-aware
-        UTC. Always at least one window; multi-window events (e.g. #48
-        World Earth Healing Day) carry multiple.
+        ``(start_utc, end_utc)`` windows, both timezone-aware UTC.
+        Multi-window events (e.g. #48 World Earth Healing Day) carry several.
+        **Not guaranteed non-empty** — corrected 2026-09-09, review finding C3.
+        Both parsers do yield at least one window (a Begin/End count mismatch is
+        a parse error, not a zero-window event), but ``_event_from_json`` accepts
+        ``"windows": []`` where its sibling ``_window_override_from_json`` refuses
+        it, so a sidecar can carry one and round-trips unchanged. That acceptance
+        is deliberate: ``validate.py`` treats a windowless event as a diagnosable
+        input rather than an impossible one (``_no_statistic_reason``, and the
+        comments at ``validate.py:652`` and ``:888``). The guarantee this line
+        asserted was the part that was not true.
     resolution
         Verbatim ``Resolution`` cell (e.g. ``"1-sec"``, ``"15-min"``).
         Parsing into a numeric resolution-in-seconds is deferred — see
@@ -121,10 +138,21 @@ class EventRecord:
         ``"accepted_with_note"`` for a ``Yes`` carrying a trailing comment.
     include_note
         The trailing free-text annotation if present (e.g.
-        ``"Bad data period"``, ``"Indp Part"``, ``"Noted as post hoc"``);
-        ``None`` when ``include_status == "accepted"``.
+        ``"Bad data period"``, ``"Indp Part"``, ``"Noted as post hoc"``).
+        ``None`` when the *parser* derives ``"accepted"`` from a bare ``Yes`` —
+        a fact about the parser, not an invariant of this type (corrected
+        2026-09-09, review finding C5). ``_merge_override`` attaches a note
+        supplied without a status to a record whose status stays ``"accepted"``,
+        and the JSON path carries whatever the file says.
     is_excluded
-        Convenience boolean equal to ``include_status == "rejected"``.
+        Convenience boolean, derived as ``include_status == "rejected"`` by the
+        three constructors that build a record from source cells or an override.
+        **Not an invariant of this type** — corrected 2026-09-09, review finding
+        C5. ``_event_from_json`` reads it straight from the file, so a sidecar can
+        carry a record where the two disagree. Chunk 1's finding S4 closed that
+        downstream rather than here: ``validate.py`` raises on the disagreement
+        instead of silently trusting either field. Consumers should branch on
+        ``include_status``, which is the authoritative one.
     """
 
     id: int
@@ -279,6 +307,7 @@ def parse_registry_text(
     text: str,
     *,
     within_cell_separator: str = DEFAULT_WITHIN_CELL_SEPARATOR,
+    strict: bool = False,
 ) -> EventRegistry:
     """Parse the legacy pipe-delimited CGI dump into an ``EventRegistry``.
 
@@ -296,16 +325,33 @@ def parse_registry_text(
         pipe-separated cells.
     within_cell_separator
         Sub-token separator for multi-window cells. Defaults to ``";"``.
+    strict
+        If ``True``, the first line that fails to parse raises ``ValueError``.
+        If ``False`` (default), failed lines are skipped and surfaced via
+        ``EventRegistry.parse_errors``, exactly as in
+        :func:`parse_registry_html`. ``ParseError.row_index`` is the physical
+        line number here, against the ``<tbody>`` row ordinal there.
+
+        *Added 2026-09-09 (review finding C7).* This parser used to abort on the
+        first bad line, justified as "no lenient mode — pipe-delimited input is
+        synthetic-fixture territory". It is not: this module documents the
+        pipe-delimited path as the restore route for the same ~512 real rows if
+        the CGI endpoint returns, and :func:`load_event_registry` dispatches any
+        ``.txt`` to it. Five of those rows carry bespoke Begin/End annotations
+        (``docs/phase1_diagnostics.md``, rows 19/20/25/72/351), so on the real
+        registry the two parsers did not "produce the identical in-memory schema"
+        as this module claims — the HTML path yielded 507 events and one line of
+        the same input aborted this one at 0.
 
     Raises
     ------
     ValueError
-        If a line has the wrong field count, if a Num cell cannot be parsed,
-        if Begin/End sub-tokens cannot be resolved, or if Begin/End yield
-        different window counts. (No lenient mode — pipe-delimited input is
-        synthetic-fixture territory.)
+        If a line has the wrong field count, if a Num cell cannot be parsed, if
+        Begin/End sub-tokens cannot be resolved, or if Begin/End yield different
+        window counts — only when ``strict=True``.
     """
     events: list[EventRecord] = []
+    errors: list[ParseError] = []
     for line_no, raw in enumerate(text.splitlines(), start=1):
         line = raw.rstrip("\r")
         stripped = line.strip()
@@ -313,9 +359,13 @@ def parse_registry_text(
             continue
         cells = [cell.strip() for cell in line.split(FIELD_SEPARATOR)]
         if len(cells) != 8:
-            raise ValueError(f"line {line_no}: expected 8 pipe-separated fields, got {len(cells)}")
-        events.append(
-            _parse_event_from_parts(
+            message = f"expected 8 pipe-separated fields, got {len(cells)}"
+            if strict:
+                raise ValueError(f"line {line_no}: {message}")
+            errors.append(ParseError(row_index=line_no, raw_num=cells[0], message=message))
+            continue
+        try:
+            event = _parse_event_from_parts(
                 num_text=cells[0],
                 description_text=cells[1],
                 begin_tokens=_split_cell_tokens(cells[2], within_cell_separator),
@@ -326,8 +376,13 @@ def parse_registry_text(
                 include_text=cells[7],
                 line_no=line_no,
             )
-        )
-    return EventRegistry(events=tuple(events))
+        except ValueError as exc:
+            if strict:
+                raise
+            errors.append(ParseError(row_index=line_no, raw_num=cells[0], message=str(exc)))
+            continue
+        events.append(event)
+    return EventRegistry(events=tuple(events), parse_errors=tuple(errors))
 
 
 #: Default location of the manual per-event window-override file.
@@ -420,10 +475,20 @@ class WindowOverride:
     """A manually-resolved window list for an event the parser could not handle.
 
     An override always supplies the windows. The remaining ``EventRecord``
-    fields are optional: when overriding an event the HTML parser produced,
-    they default to "keep the parsed value"; when supplementing an event
-    that the parser failed on entirely (the #25 / #351 case), every field
-    must be present.
+    fields are optional: when overriding an event the HTML parser produced, they
+    default to "keep the parsed value"; when supplementing an event that the
+    parser failed on entirely (the #25 / #351 case), ``asterisk``,
+    ``description``, ``resolution``, ``recipe``, ``statistic`` and
+    ``include_status`` must all be present, and ``include_note`` must be present
+    iff ``include_status`` is ``"accepted_with_note"``.
+
+    *Corrected 2026-09-09 (review finding C4).* This read "every field must be
+    present" while :func:`_event_from_override` checked five of the seven, and the
+    two it skipped are the ones that carry the meaning. An injected #25 — the case
+    this paragraph names — came back ``include_status="accepted_with_note"`` with
+    ``include_note=None``, a record that contradicts itself, and ``asterisk``
+    defaulted to ``False``: the direction that erases GCP's informally-specified /
+    post-hoc marker, which round 1's K6 fix exists to protect one screen above.
     """
 
     id: int
@@ -443,12 +508,31 @@ def _check_schema_version(value: object, *, source: str) -> None:
 
     §5.2 calls the override table "schema-versioned", and a version field nobody reads is
     not a version — it is a comment that looks like a guarantee (review finding K4,
-    2026-09-09). Absent is accepted: the field post-dates some documents, and rejecting
-    them would break reading artefacts this code itself wrote before the field existed.
+    2026-09-09).
+
+    **Absence is refused too — corrected 2026-09-09, review finding C2.** The K4 fix
+    exempted a missing field, arguing "the field post-dates some documents, and rejecting
+    them would break reading artefacts this code itself wrote before the field existed".
+    That set is empty. This module has two commits and the earlier one (``47116c4``,
+    2026-05-06) already emitted ``"schema_version": 2``; ``configs/event_window_overrides``
+    ``.json`` has one commit and carried ``schema_version: 1`` from it. No document this
+    module reads has ever lacked the field, so the exemption bought compatibility with
+    nothing while diverging from the sibling precedent it cites
+    (``study2/gdelt/projection/gcam.py:361`` refuses ``None``) on a stated ground that was
+    not a fact about this repository.
+
+    ``bool`` is rejected explicitly: ``True`` is an ``int`` in Python and ``True in
+    frozenset({1, 2})`` is ``True``, so a JSON ``"schema_version": true`` would otherwise
+    have been read as version 1.
     """
     if value is None:
-        return
-    if not isinstance(value, int) or value not in SUPPORTED_SCHEMA_VERSIONS:
+        raise ValueError(
+            f"{source}: no schema_version field; this module reads "
+            f"{sorted(SUPPORTED_SCHEMA_VERSIONS)} and every document it writes carries one"
+        )
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{source}: schema_version {value!r} must be an integer")
+    if value not in SUPPORTED_SCHEMA_VERSIONS:
         raise ValueError(
             f"{source}: schema_version {value!r} is not one of {sorted(SUPPORTED_SCHEMA_VERSIONS)}"
         )
@@ -599,10 +683,17 @@ def _merge_override(event: EventRecord, override: WindowOverride) -> EventRecord
 
 
 def _event_from_override(override: WindowOverride) -> EventRecord:
-    """Promote an override to a full ``EventRecord`` (used when no parsed event exists)."""
+    """Promote an override to a full ``EventRecord`` (used when no parsed event exists).
+
+    Every field the record cannot default is required — there is no parsed row to
+    fall back on. ``asterisk`` is in that set (review finding C4, 2026-09-09):
+    ``bool(None)`` is ``False``, the value that reads as "not informally specified",
+    so omitting it did not leave the marker unknown, it asserted the opposite.
+    """
     missing = [
         name
         for name in (
+            "asterisk",
             "description",
             "resolution",
             "recipe",
@@ -616,6 +707,12 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
             f"override for event id {override.id} has no parsed counterpart and is "
             f"missing required field(s): {', '.join(missing)}"
         )
+    if override.include_status == "accepted_with_note" and override.include_note is None:
+        raise ValueError(
+            f"override for event id {override.id} declares include_status "
+            f"'accepted_with_note' but supplies no include_note"
+        )
+    assert override.asterisk is not None
     assert override.description is not None
     assert override.resolution is not None
     assert override.recipe is not None
@@ -623,7 +720,7 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
     assert override.include_status is not None
     return EventRecord(
         id=override.id,
-        asterisk=bool(override.asterisk),
+        asterisk=override.asterisk,
         description=override.description,
         windows=override.windows,
         resolution=override.resolution,

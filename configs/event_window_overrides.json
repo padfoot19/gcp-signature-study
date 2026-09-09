@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. Each entry replaces or supplements the corresponding parser output. The matching ParseError is removed from EventRegistry.parse_errors. See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion.",
+  "_comment": "Manual window resolutions for events whose Begin/End cells in the GCP Hypothesis Registry HTML use bespoke annotations the parser cannot resolve. An entry applies only to a row that actually failed to parse — it supplements an event absent from the registry, or repairs one whose id appears in EventRegistry.parse_errors. An entry whose row parsed cleanly is SKIPPED with a logged warning, because §5.2 licenses repairs of parse failures and not rewrites of parsed windows (review finding K1, 2026-09-09; this sentence read 'each entry replaces or supplements the corresponding parser output' unconditionally until finding C10 caught it describing the pre-K1 rule). The matching ParseError is removed from EventRegistry.parse_errors. See docs/phase1_diagnostics.md (2026-05-05 entries) for the full rationale and ambiguity discussion.",
   "_source": "https://global-mind.org/pred_formal.html (snapshot 2026-05-05)",
   "overrides": [
     {

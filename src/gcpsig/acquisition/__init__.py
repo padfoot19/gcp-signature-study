@@ -1,9 +1,15 @@
 """Phase 1 acquisition module — raw GCP archive parsing, cleaning, and validation.
 
-The format-level parser, the cleaning pipeline, and the registry parser are
-implemented at this stage; ``validate`` (Stouffer Z reproduction) and the
-archive-side ``download_archive`` entry point will follow in later commits per
+The format-level parser, the cleaning pipeline, the registry parser, ``validate``
+(Stouffer Z reproduction) and the archive-side ``download_archive`` entry point are
+all implemented and exported below, matching the module structure in
 ``docs/phase1_acquisition_spec.md`` §3.
+
+*Corrected 2026-09-09 (review finding C6).* This said the last two "will follow in
+later commits". Both had shipped, both appear in this file's own ``__all__``, and
+both have since been through a full review round — the sentence was never re-read
+after the scaffold it described stopped being true, and the §3 it cites lists
+``validate.py`` as part of the structure, not as future work.
 """
 
 from __future__ import annotations
