@@ -487,12 +487,20 @@ def download_archive(
     )
     logger.info(
         "download_archive done: requested=%d downloaded=%d skipped=%d failed=%d "
-        "unavailable_years=%s bytes=%d elapsed=%.1fs",
+        "unavailable_years=%s empty_years=%s within_pre_registered_span=%s complete=%s "
+        "bytes=%d elapsed=%.1fs",
         report.n_requested,
         report.n_downloaded,
         report.n_skipped,
         report.n_failed,
         report.unavailable_years or "none",
+        # `empty_years` and `within_pre_registered_span` were added by rounds 3 and 1 and
+        # neither reached this line (review finding S7). `download_archive` has no
+        # production caller, so nothing persists the returned dataclass — this log IS the
+        # record, and it enumerated one loss mode while reading clean on the other.
+        report.empty_years or "none",
+        report.within_pre_registered_span,
+        report.is_complete,
         report.total_bytes,
         report.elapsed_seconds,
     )
@@ -523,7 +531,25 @@ def _enumerate_daily_urls(
     unavailable: list[int] = []
     empty: list[int] = []
     seen_days: set[date] = set()
-    for year in range(start_date.year, end_date.year + 1):
+    # Neighbouring years are fetched BEST-EFFORT (review finding S1, 2026-09-09).
+    #
+    # Round 3's cross-manifest dedup (I7) rests on the premise that GCP's hand-maintained
+    # pages cross-list — a 1998 day appearing in wget1999.html. That premise has two
+    # directions and I7 closed only one. The other loses data: a day listed ONLY in a
+    # neighbour's page was never enumerated, because this loop fetched manifests for the
+    # requested span's years alone. Measured: wget1998 cross-listing 1999-01-01 and -02
+    # while wget1999 lists only -03 gave `n_requested=1, n_downloaded=1, n_failed=0,
+    # unavailable_years=(), empty_years=(), is_complete=True` — two of three days gone,
+    # every completeness signal rounds 1 and 3 added reading clean.
+    #
+    # A neighbour's failure is NOT a completeness defect: §4.1 completeness is about the
+    # requested span's years, so an unreachable neighbour is skipped silently while an
+    # unreachable in-span year still lands in `unavailable_years`. `in_range` below filters
+    # anything a neighbour contributes outside the span, so `n_requested` is unchanged.
+    span_years = range(start_date.year, end_date.year + 1)
+    neighbours = [start_date.year - 1, end_date.year + 1]
+    for year in [*span_years, *neighbours]:
+        in_span = year in span_years
         manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=year)
         try:
             html = _fetch_text(
@@ -534,15 +560,26 @@ def _enumerate_daily_urls(
                 initial_backoff=initial_backoff,
             )
         except _NotFoundError:
-            logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
-            unavailable.append(year)
+            if in_span:
+                logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
+                unavailable.append(year)
             continue
         except (requests.RequestException, _RetryableHTTPError) as exc:
-            logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
-            unavailable.append(year)
+            if in_span:
+                logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
+                unavailable.append(year)
+            continue
+        except Exception as exc:
+            # A NEIGHBOUR is strictly optional: it exists only to catch a day GCP
+            # cross-listed, and nothing about the requested span depends on it. So no
+            # failure of any kind may abort the run — not just the `requests` family. An
+            # in-span year is different and re-raises, keeping the documented contract.
+            if in_span:
+                raise
+            logger.debug("Neighbour manifest %s unavailable (%s); ignoring", manifest_url, exc)
             continue
         found = parse_year_manifest(manifest_url, html)
-        if not found:
+        if not found and in_span:
             # I1: reachable, parsed, and yielded nothing.
             logger.warning(
                 "Year manifest %s listed no daily files; year %d is empty", manifest_url, year
@@ -634,6 +671,22 @@ def _fetch_text(
     raise last_exc
 
 
+def _looks_like_gzip(path: Path) -> bool:
+    """Report whether ``path`` opens with the two-byte gzip magic number ``1f 8b``.
+
+    Cheap and sufficient: it separates a real archive body from the HTML interstitial,
+    the empty body and the plain-text error page, which are the failure modes the host
+    actually produces. It does NOT prove the stream is complete — a truncated gzip still
+    passes here and raises `EOFError` at read time — so `load_raw_day`'s documented
+    exception set names that case rather than pretending it cannot happen.
+    """
+    try:
+        with path.open("rb") as fh:
+            return fh.read(2) == b"\x1f\x8b"
+    except OSError:
+        return False
+
+
 def _download_one(
     sess: requests.Session,
     url: str,
@@ -663,6 +716,22 @@ def _download_one(
                 response.raise_for_status()
                 tmp = target.with_suffix(target.suffix + ".part")
                 bytes_written = _stream_to_file(response, tmp, chunk_size, rate_limit_bps)
+                if not _looks_like_gzip(tmp):
+                    # `.csv.gz` is a FILENAME; until 2026-09-09 nothing checked the bytes
+                    # (review finding S2). The write-side floor added in round 3 validates a
+                    # byte COUNT, and a 1,055-byte "Archive under repair" HTML page clears
+                    # 1,024 — measured. It was then stored under the canonical daily name,
+                    # reported `is_complete=True`, and skipped forever by resume on the same
+                    # count, while `clean_archive` raised `gzip.BadGzipFile` — a type outside
+                    # `load_raw_day`'s documented `ValueError`/`FileNotFoundError` set, caught
+                    # by nobody, aborting a whole 6,362-day cleaning run on one bad day.
+                    #
+                    # An interstitial served at 200 is the host's DOCUMENTED current state,
+                    # which is what makes this the live failure mode rather than a corner.
+                    tmp.unlink(missing_ok=True)
+                    raise _RetryableHTTPError(
+                        f"{url} returned {bytes_written} bytes that are not a gzip stream"
+                    )
                 if bytes_written < min_size_bytes:
                     # SAME predicate as the resume check, which is the finding (review
                     # finding I4, 2026-09-09). `DEFAULT_MIN_SIZE_BYTES`'s own comment

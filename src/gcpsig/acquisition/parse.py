@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import itertools
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -71,6 +72,9 @@ class RawDayData:
         from the type-12 header.
     timestamps
         Per-second Unix epoch values, ``int64``, shape ``(n_seconds,)``.
+        **Strictly increasing** — checked since 2026-09-09 (review finding S3); before that
+        the field promised only its dtype and shape while ``clean`` asserted sortedness of
+        the derived parquet as fact.
     trial_sums
         Per-second per-egg trial sums, ``float32``, shape
         ``(n_seconds, n_eggs)``. Empty CSV fields become ``NaN``; a stored
@@ -281,6 +285,31 @@ def load_raw_day(path: Path | str) -> RawDayData:
         raise ValueError(
             f"{path}: last type-13 timestamp {timestamps[-1]} disagrees with "
             f"type-11 end_unix {end_unix}"
+        )
+    if len(timestamps) > 1 and any(b <= a for a, b in itertools.pairwise(timestamps)):
+        # Strictly increasing — the invariant `clean` states as fact and nothing checked
+        # (review finding S3, 2026-09-09). `RawDayData.timestamps`'s entire promise was
+        # "per-second Unix epoch values, int64, shape (n_seconds,)"; the three checks around
+        # it look at indices 0 and -1 and the count, which is the same two-element-sample
+        # shape as I3.
+        #
+        # Two measured consequences. A day with one second DUPLICATED and one MISSING parsed
+        # cleanly and wrote 120 parquet rows carrying only 118 distinct (timestamp, egg_id)
+        # keys — `pivot_table(aggfunc="first")` drops one of each pair — so the sidecar said
+        # `total_egg_seconds = 120` while the window saw 118 and coverage read 0.9833 for a
+        # day everything upstream called complete. That coverage is the quantity §4.5
+        # criterion 5 matches on. A REVERSED block made `clean.py`'s "the resulting parquet
+        # is sorted lexicographically on (timestamp, egg_id)" measurably false — it had been
+        # holding only because both readers happen to call `.sort_index()`, an invariant
+        # satisfied by an unrelated implementation detail rather than by anything promising
+        # it.
+        n_dupes = len(timestamps) - len(set(timestamps))
+        first_break = next(
+            i + 1 for i, (a, b) in enumerate(itertools.pairwise(timestamps)) if b <= a
+        )
+        raise ValueError(
+            f"{path}: type-13 epochs are not strictly increasing "
+            f"({n_dupes} duplicate(s); first at index {first_break})"
         )
     if len(timestamps) != seconds_of_data:
         raise ValueError(

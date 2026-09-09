@@ -925,3 +925,78 @@ def test_distinct_egg_ids_are_still_accepted(tmp_path: Path) -> None:
         )
     )
     assert load_raw_day(path).egg_ids == (1, 28)
+
+
+def test_non_monotone_epochs_are_rejected(tmp_path: Path) -> None:
+    """S3 — `timestamps` promised only dtype and shape; `clean` asserted sortedness as fact.
+
+    Measured before the fix: a day with one second DUPLICATED and one MISSING parsed
+    cleanly and wrote 120 parquet rows carrying only 118 distinct (timestamp, egg_id)
+    keys, because `pivot_table(aggfunc="first")` drops one of each pair. The sidecar then
+    said `total_egg_seconds = 120` while the window saw 118 and coverage read 0.9833 for a
+    day everything upstream called complete — and that coverage is what §4.5 criterion 5
+    matches on.
+    """
+    base = 978998400
+    header = [
+        '10,4,200,"Trial size"',
+        '11,1,1,"Eggs reporting"',
+        f'11,2,{base},"Start time"',
+        f'11,3,{base + 3},"End time"',
+        '11,4,4,"Seconds of data"',
+        '12,"gmtime",,1',
+    ]
+    # second 1 duplicated, second 2 missing — count and endpoints all still agree
+    dupe = tmp_path / "basketdata-2001-01-09.csv"
+    dupe.write_text(
+        "\n".join(
+            [
+                *header,
+                f"13,{base},,100",
+                f"13,{base + 1},,101",
+                f"13,{base + 1},,102",
+                f"13,{base + 3},,103",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="strictly increasing"):
+        load_raw_day(dupe)
+
+    # a reversed middle block — the case that made clean.py's sortedness sentence false
+    rev = tmp_path / "basketdata-2001-01-10.csv"
+    rev.write_text(
+        "\n".join(
+            [
+                *header,
+                f"13,{base},,100",
+                f"13,{base + 2},,102",
+                f"13,{base + 1},,101",
+                f"13,{base + 3},,103",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="strictly increasing"):
+        load_raw_day(rev)
+
+
+def test_a_contiguous_day_is_still_accepted(tmp_path: Path) -> None:
+    """The oracle: the monotonicity check must not reject an ordinary day."""
+    base = 978998400
+    path = tmp_path / "basketdata-2001-01-11.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,1,"Eggs reporting"',
+                f'11,2,{base},"Start time"',
+                f'11,3,{base + 3},"End time"',
+                '11,4,4,"Seconds of data"',
+                '12,"gmtime",,1',
+                *[f"13,{base + i},,10{i}" for i in range(4)],
+                "",
+            ]
+        )
+    )
+    assert load_raw_day(path).seconds_of_data == 4

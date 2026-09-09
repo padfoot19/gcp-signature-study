@@ -555,8 +555,15 @@ def _build_day_table(
 
     The day's egg columns are reordered ascending by ``egg_id`` so that the
     flattened ``(timestamp, egg_id)`` rows are naturally sorted within the day.
-    Days are processed in calendar order, so the resulting parquet is sorted
+    Days are processed in calendar order and ``parse.load_raw_day`` now guarantees each
+    day's epochs are **strictly increasing**, so the resulting parquet is sorted
     lexicographically on ``(timestamp, egg_id)`` overall.
+
+    *That second clause was a hope until 2026-09-09 (review finding S3).* The producer
+    promised only dtype and shape, and a day whose middle block was reversed made this
+    sentence measurably false — it survived only because both readers happen to call
+    ``.sort_index()``, which is an invariant satisfied by an unrelated implementation
+    detail rather than by anything that promises it.
     """
     timestamps = raw.timestamps
     trial_sums = raw.trial_sums
