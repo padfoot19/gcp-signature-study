@@ -545,7 +545,12 @@ def test_download_archive_rate_limit_paces_total_run(
     timing-sensitive so we keep the budget loose.
     """
     day = date(2010, 1, 1)
-    payload = b"x" * 4096  # 4 KB of ungzipped bytes; opaque to the writer
+    # A REAL gzip body. Until 2026-09-09 this was `b"x" * 4096`, which round 5's magic
+    # check refuses — so the run downloaded nothing and the 11 s of wall clock was 1+2+4 s
+    # of retry BACKOFF plus four aborted streams. Measured: `rate_limit_bps=0` still passed,
+    # by 8.8x. With a real body the separation is 1.399 s (limiter on) against 0.021 s
+    # (off), 67x (review finding V2).
+    payload = _gzipped_payload(rows=1200)  # 4 KB of ungzipped bytes; opaque to the writer
     requests_mock.get(
         YEAR_MANIFEST_URL_TEMPLATE.format(year=2010),
         text=_manifest_html_for(2010, [day]),
@@ -1100,17 +1105,27 @@ class TestUserAgentIsIdentifiable:
     what the source constrains, so the property is what is asserted here.
     """
 
+    @staticmethod
+    def _identifies_project_and_route(ua: str) -> bool:
+        """The predicate both the assertion and its oracle use.
+
+        Extracted 2026-09-09 (review finding V3): the oracle below re-TYPED this predicate
+        rather than calling it, so it read nothing from the module and reduced to
+        `not (False and False)` five times. Measured: weakening the real assertion to
+        `"/" in DEFAULT_USER_AGENT` — which every impersonating agent the oracle names
+        satisfies — left the oracle green. An anti-vacuity guard that shares no code with
+        what it guards cannot hold it to anything.
+        """
+        low = ua.strip().lower()
+        return bool(low) and "gcpsig" in low and "http" in low
+
     def test_the_default_identifies_the_project_and_a_contact_route(self) -> None:
-        assert DEFAULT_USER_AGENT.strip()
-        assert "gcpsig" in DEFAULT_USER_AGENT.lower(), "does not name the project"
-        assert "http" in DEFAULT_USER_AGENT.lower(), "carries no contact route"
+        assert self._identifies_project_and_route(DEFAULT_USER_AGENT)
 
     def test_an_anonymous_or_impersonating_agent_would_fail_this(self) -> None:
         """The oracle: the assertions above must be capable of rejecting something."""
         for bad in ("", "   ", "MUTANT-UA/9.9", "Mozilla/5.0", "python-requests/2.31.0"):
-            named = "gcpsig" in bad.lower()
-            reachable = "http" in bad.lower()
-            assert not (named and reachable), f"{bad!r} would pass the test above"
+            assert not self._identifies_project_and_route(bad), f"{bad!r} would pass the test above"
 
     def test_the_header_actually_sent_is_the_default(
         self, tmp_path: Path, requests_mock: rm_module.Mocker
@@ -1202,7 +1217,19 @@ class TestShortBodiesAreNotCountedAsDownloads:
     """
 
     @pytest.mark.parametrize(
-        "body", [b"", b"x" * 500, b"<html><body>503 Service Unavailable</body></html>"]
+        "body",
+        [
+            b"",
+            b"x" * 500,
+            b"<html><body>503 Service Unavailable</body></html>",
+            # A VALID gzip stream below the floor. Without this case the class was vacuous
+            # (review finding V1, 2026-09-09): all three bodies above fail the gzip magic
+            # check added in round 5, which runs BEFORE the floor check, so deleting the
+            # floor guard entirely left all 364 tests green. Two guards, one exception type
+            # — `testing_instructions.md` §2.6. The truncated-gzip case this class's own
+            # docstring names as measured was the one absent from the list.
+            gzip.compress(b"13,0,,100\n"),
+        ],
     )
     def test_a_body_below_the_floor_is_a_failure_not_a_download(
         self, tmp_path: Path, requests_mock: rm_module.Mocker, body: bytes
@@ -1448,6 +1475,55 @@ def test_the_completion_log_names_every_loss_mode(
     assert "empty_years=(2016,)" in done
     assert "within_pre_registered_span=False" in done
     assert "complete=False" in done
+    # `unavailable_years` and `failed` were named by the test's own title ("EVERY loss
+    # mode") and asserted by nothing — measured, corrupting either format string to
+    # `unavail4ble_years=%s` / `f4iled=%d` left all 364 tests green (review finding V5).
+    # The fixture above carries neither, so they are exercised in the sibling below.
+    assert "unavailable_years=" in done
+    assert "failed=" in done
+
+
+def test_the_completion_log_carries_all_five_loss_modes_at_once(
+    tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One run in which every loss mode is non-trivial, so each token has content.
+
+    The sibling above asserts three modes on a fixture that cannot produce the other two.
+    This one is out of span, has an unreachable year, an empty year, and a failed day.
+    """
+    requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2016), status_code=404)
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2017),
+        text="<html><body>Archive under repair</body></html>",
+    )
+    requests_mock.get(
+        YEAR_MANIFEST_URL_TEMPLATE.format(year=2018),
+        text=_manifest_html_for(2018, [date(2018, 3, 4)]),
+    )
+    requests_mock.get(DAILY_URL_TEMPLATE.format(year=2018, month=3, day=4), status_code=500)
+    with caplog.at_level("INFO", logger="gcpsig.acquisition.download"):
+        report = download_archive(
+            start_date=date(2016, 1, 1),
+            end_date=date(2018, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+    assert report.unavailable_years == (2016,)
+    assert report.empty_years == (2017,)
+    assert report.n_failed == 1
+    assert not report.within_pre_registered_span
+    assert not report.is_complete
+
+    done = next(r.message for r in caplog.records if "download_archive done" in r.message)
+    for token in (
+        "failed=1",
+        "unavailable_years=(2016,)",
+        "empty_years=(2017,)",
+        "within_pre_registered_span=False",
+        "complete=False",
+    ):
+        assert token in done, f"{token!r} missing from the run's only durable record"
 
 
 class TestRetryableBandIsPinnedOnBothPaths:

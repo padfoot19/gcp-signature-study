@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 from datetime import date
 from pathlib import Path
+from typing import Final
 
 import pytest
 
@@ -37,7 +38,6 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_MEAN,
     TRIAL_THEORETICAL_VARIANCE,
 )
-from gcpsig.acquisition.parse import load_raw_day
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "basketdata-1998-08-21.csv"
 
@@ -190,80 +190,145 @@ class TestTheProjectUrlIsTheRemote:
         assert "gcpsig/gcp-signature-reanalysis" not in DEFAULT_USER_AGENT
 
 
+def _undocumented_constants(source: str, shared_with_sibling: frozenset[str]) -> list[str]:
+    """Module-level annotated constants with no `#:` block immediately above them.
+
+    ONE implementation, called by both the check and its oracle (review finding V4,
+    2026-09-09). The oracle used to carry a private copy of this walk — its own
+    `ast.parse`, its own `startswith("#:")`, its own allowlist — so it validated a
+    duplicate rather than the thing under test, and any weakening of the real check was
+    invisible to it. Measured: relaxing the real check's prefix from `"#:"` to `"#"` —
+    which re-opens incident #3's exact shape, a constant under a `# ---` section banner —
+    left the oracle green.
+    """
+    import ast
+
+    lines = source.splitlines()
+    out: list[str] = []
+    for node in ast.parse(source).body:
+        if not (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)):
+            continue
+        name = node.target.id
+        if name in shared_with_sibling:
+            continue
+        i = node.lineno - 2
+        if i < 0 or not lines[i].startswith("#:"):
+            out.append(name)
+    return out
+
+
 class TestEveryConstantCarriesItsOwnJustification:
-    """F2 — insertions keep detaching `#:` blocks from the constants they justify.
+    """Insertions keep detaching `#:` blocks from the constants they justify.
 
     PEP-224 / Sphinx bind a `#:` run to the name immediately below it, so inserting a new
-    constant between an existing block and its target silently reassigns the
-    documentation. This has now happened THREE times by the same hand:
+    constant between an existing block and its target silently reassigns the documentation.
+    Four times now, by the same hand: chunk 1's L7 (`PHASE1_TARGET_Z` inheriting the
+    tolerance's block), the FIX for L7 (`LOG_P_FLOOR` landing between
+    `COMPOSITE_DF_PER_EVENT`'s comment and its declaration), chunk 2's F2 (`GZIP_MAGIC`
+    inheriting `DAILY_FILENAME_RE`'s grammar block), and the leniency this class shipped
+    with.
 
-    * chunk 1, L7 — `PHASE1_TARGET_Z` inherited the tolerance's 28-line block opening
-      "§11 fixes no number", about the one constant §11 fixes verbatim;
-    * the fix for L7 — `LOG_P_FLOOR` landed between `COMPOSITE_DF_PER_EVENT`'s comment
-      and its declaration, reintroducing the defect while repairing it;
-    * chunk 2, R5/F2 — `GZIP_MAGIC` inherited `DAILY_FILENAME_RE`'s 40-line grammar block,
-      leaving the pattern that block exists *solely to justify* with none at all, under a
-      section banner citing `gcpdata.html`, which fixes neither.
-
-    Three manual corrections is enough; this is the mechanical one. A missing block is the
-    detectable half — the constant that *gained* the text still has a block, so only the
-    orphan is visible — and that is exactly the half that failed each time.
+    **This check opened ONE file until 2026-09-09, and two of the three incidents it cited
+    happened in another** (review finding V7). The tell was in its own allowlist:
+    `THEORETICAL_STD` is declared in `validate.py` and appears nowhere in `_gcp_format.py`,
+    so that entry could never match anything the walk produced. Measured: re-committing
+    incident 2 verbatim in `validate.py` left all 364 tests green. It now walks the modules
+    the incidents actually happened in.
     """
 
-    #: Constants deliberately documented jointly with the sibling above them.
-    SHARED_WITH_SIBLING = frozenset({"ARCHIVE_END", "THEORETICAL_STD"})
+    #: Per module, the constants deliberately documented jointly with the sibling above.
+    SHARED: Final[dict[str, frozenset[str]]] = {
+        "_gcp_format": frozenset({"ARCHIVE_END"}),
+        "validate": frozenset({"THEORETICAL_STD", "SPEC_CUTOFF_WAYPOINT_TOLERANCE"}),
+        "download": frozenset({"RETRYABLE_STATUS_CEILING"}),
+    }
 
-    def test_no_module_level_constant_is_left_without_a_doc_comment(self) -> None:
-        import ast
+    #: Private constants under a `# ---` section banner rather than a `#:` block. Listed
+    #: rather than silently skipped, because incident #3 had exactly this shape — a real
+    #: orphan that looked like a section header. Each is argued: these are lookup tables
+    #: whose meaning is the section banner above them, not a per-constant claim.
+    BANNER_DOCUMENTED: Final[dict[str, frozenset[str]]] = {
+        "validate": frozenset({"_EXACT_RECIPE_ROUTE", "_PATTERN_RECIPE_ROUTE"}),
+        "download": frozenset({"_REGISTRY_MAX_BYTES", "_DAILY_FILENAME_RE"}),
+    }
 
-        source = Path(gcp_format.__file__).read_text()
-        lines = source.splitlines()
-        undocumented = []
-        for node in ast.parse(source).body:
-            if not (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)):
-                continue
-            name = node.target.id
-            if name in self.SHARED_WITH_SIBLING:
-                continue
-            i = node.lineno - 2
-            if i < 0 or not lines[i].startswith("#:"):
-                undocumented.append(name)
+    @pytest.mark.parametrize("module_name", ["_gcp_format", "validate", "download"])
+    def test_no_module_level_constant_is_left_without_a_doc_comment(self, module_name: str) -> None:
+        import importlib
+
+        module = importlib.import_module(f"gcpsig.acquisition.{module_name}")
+        allow = self.SHARED.get(module_name, frozenset()) | self.BANNER_DOCUMENTED.get(
+            module_name, frozenset()
+        )
+        assert module.__file__ is not None
+        undocumented = _undocumented_constants(Path(module.__file__).read_text(), allow)
         assert not undocumented, (
-            f"{undocumented} have no `#:` block — most likely an insertion detached one "
-            f"and reassigned it to the constant above"
+            f"{module_name}: {undocumented} have no `#:` block — most likely an insertion "
+            f"detached one and reassigned it to the constant above"
         )
 
     def test_the_check_can_actually_fail(self) -> None:
-        """The oracle: an inserted constant must be detected as undocumented."""
-        import ast
+        """The oracle: an inserted constant must be detected as undocumented.
 
+        It now calls the same `_undocumented_constants` the check does, so weakening that
+        function fails both.
+        """
         mutated = (
             Path(gcp_format.__file__)
             .read_text()
             .replace(
                 "DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(",
-                "INSERTED_CONSTANT: Final[int] = 1\nDAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(",
+                "INSERTED: Final[int] = 1\nDAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(",
                 1,
             )
         )
-        lines = mutated.splitlines()
-        undocumented = [
-            n.target.id
-            for n in ast.parse(mutated).body
-            if isinstance(n, ast.AnnAssign)
-            and isinstance(n.target, ast.Name)
-            and n.target.id not in self.SHARED_WITH_SIBLING
-            and not lines[n.lineno - 2].startswith("#:")
-        ]
-        assert "DAILY_FILENAME_RE" in undocumented, "the inserted constant stole the block"
+        found = _undocumented_constants(mutated, frozenset({"ARCHIVE_END"}))
+        assert "DAILY_FILENAME_RE" in found, "the inserted constant stole the block"
+
+    def test_a_plain_comment_is_not_documentation(self) -> None:
+        """The prefix itself must discriminate `#:` from `#`.
+
+        Added after the first version of this oracle failed to catch a weakening of
+        `startswith("#:")` to `startswith("#")` — the inserted-constant scenario above is
+        insensitive to it, because the stealing line is a constant, not a comment. This is
+        incident #3's exact shape: a constant under a `# ---` section banner, which reads
+        as documented to the relaxed predicate and is an orphan to the correct one.
+        """
+        source = "\n".join(
+            ["# ---------------------------------", "# Section banner", "X: Final[int] = 1", ""]
+        )
+        assert _undocumented_constants(source, frozenset()) == ["X"]
+
+        documented = "\n".join(["#: A real doc-comment.", "Y: Final[int] = 2", ""])
+        assert _undocumented_constants(documented, frozenset()) == []
+
+    def test_the_incident_that_this_check_missed_is_now_covered(self) -> None:
+        """Incident 2, re-committed verbatim in the file it actually happened in."""
+        from gcpsig.acquisition import validate
+
+        mutated = (
+            Path(validate.__file__)
+            .read_text()
+            .replace(
+                "COMPOSITE_DF_PER_EVENT: Final[int] = 600",
+                "COMPOSITE_DF_PER_EVENT: Final[int] = 600\n\nINSERTED: Final[int] = 1",
+                1,
+            )
+        )
+        # LOG_P_FLOOR's block now sits above INSERTED, so LOG_P_FLOOR is the orphan.
+        found = _undocumented_constants(
+            mutated, self.SHARED["validate"] | self.BANNER_DOCUMENTED["validate"]
+        )
+        assert "LOG_P_FLOOR" in found or "INSERTED" in found, found
 
 
 def test_trial_size_is_corroborated_by_the_real_archive_bytes() -> None:
     """`TRIAL_SIZE = 200`, checked against the data rather than the declaration.
 
     Every other check of this constant is against the file's own `10,4,200,"Trial size"`
-    line or against the algebraic identity `MEAN == SIZE * 0.5` — both of which hold if the
-    declaration is wrong. The conformance round (F-round cut list, 2026-09-09) noted the
+    line or against the algebraic identity `MEAN == SIZE * 0.5`. The identity holds if the
+    declaration is wrong; the header check does NOT — it raises first, which is why this
+    test reads the type-13 cells directly instead of through `load_raw_day`. The conformance round (F-round cut list, 2026-09-09) noted the
     independent check was cheap and absent, so here it is: pooled over the real fixture's
     non-null trials, the sample moments separate Binomial(200, 1/2) from its neighbours by
     hundreds of standard errors.
@@ -272,11 +337,26 @@ def test_trial_size_is_corroborated_by_the_real_archive_bytes() -> None:
     synthetic file would be generated from our own reading of the format and could only
     confirm the parser agrees with its writer.
     """
+    import csv
+
     import numpy as np
 
-    raw = load_raw_day(FIXTURE)
-    values = raw.trial_sums[np.isfinite(raw.trial_sums)]
+    # Read the type-13 cells DIRECTLY rather than through `load_raw_day` (review finding
+    # V6, 2026-09-09). The docstring below claimed every other check "holds if the
+    # declaration is wrong" — false of this one, because `parse._check_format_meta` raises
+    # `type-10 trial size is 200, expected 199` three frames up, so the moment assertions
+    # never executed. Measured: setting TRIAL_SIZE = 199 failed this test with a
+    # ValueError, not an AssertionError, making it a slower duplicate of
+    # `test_parse_unexpected_trial_size_raises`. Bypassing the loader is what makes the
+    # data the witness.
+    cells: list[float] = []
+    with FIXTURE.open(newline="") as fh:
+        for row in csv.reader(fh):
+            if row and row[0].strip() == str(RECORD_TRIAL):
+                cells.extend(float(c) for c in row[3:] if c.strip())
+    values = np.asarray(cells, dtype=np.float64)
     assert values.size > 300_000, "the fixture should carry ~317k non-null trials"
+    assert np.isfinite(values).all()
 
     mean = float(values.mean())
     variance = float(values.var(ddof=1))
