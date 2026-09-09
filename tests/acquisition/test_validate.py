@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from scipy import stats
+from scipy.special import ndtri_exp
 
 from gcpsig.acquisition import (
     EventRecord,
@@ -1595,3 +1596,208 @@ class TestRecipeStep6PreservesPValues:
         assert chi2_to_equivalent_chi2_600(4.0 * 600, 600) < cap
         for ratio in (5.0, 6.0, 8.0, 12.0):
             assert chi2_to_equivalent_chi2_600(ratio * 600, 600) == pytest.approx(cap)
+
+
+class TestCompositeZTailsDoNotSaturate:
+    """Mutation campaign (2026-09-09) — the fallbacks had no test, and adjudicating why
+    corrected a claim I had just written.
+
+    `composite_z` gained two log-space branches on 2026-09-09 so it would stop returning
+    ±inf. The campaign killed neither `p <= 0.0` -> `p < 0.0` nor `-> p >= 0.0`. My first
+    reading was that the second was a real gap; it is **not**, and the measurement says so:
+
+    * `-ndtri_exp(logsf(x))` is algebraically `norm.isf(sf(x))`, which is `norm.ppf(cdf(x))`
+      — **one formula under three names**. And `logsf` keeps full precision exactly where
+      `sf` saturates to 1.0 (measured: `logsf = -4.26e-17` at total 2400, df 3000). So the
+      "upper" branch computes the LOWER tail just as accurately as the dedicated branch:
+      the two routes agree to 1e-6 at totals 2400, 2000 and 1000.
+    * Therefore both mutants at that line are **provably equivalent**, and the `p >= 1.0`
+      branch is *redundant* rather than load-bearing. Left in place — it is correct, and it
+      documents the intent — but it is recorded here as redundant so nobody later mistakes
+      its survival for a test gap.
+    * The upper tail cannot be rescued at all: `sf` and `logsf` underflow **together** at
+      total ~7000 on df 3000, so when `p <= 0.0` fires, `logsf` is already `-inf`. That is
+      the precise reason behind the docstring's "the UPPER tail is not [fixed]" — there is
+      no headroom to rescue it in.
+
+    What IS load-bearing, and what these tests pin, is that the lower tail returns real
+    numbers at all: Z from **-8.32 at total 2400 to -35.99 at total 1000**, where the
+    pre-fix `norm.isf(p)` path returned `-inf` for every one of them.
+    """
+
+    DF_PER = COMPOSITE_DF_PER_EVENT
+
+    def test_the_lower_tail_returns_finite_z_where_plain_sf_saturates_to_one(self) -> None:
+        """The pre-fix path is `norm.isf(sf)`; at these inputs `sf` is exactly 1.0."""
+        n = 5
+        for total, expected in ((2400.0, -8.32), (2000.0, -14.70), (1000.0, -35.99)):
+            assert float(stats.chi2.sf(total, self.DF_PER * n)) == 1.0, "not the lower tail"
+            assert float(stats.norm.isf(1.0)) == float("-inf"), "pre-fix path did not saturate"
+            z = composite_z([total / n] * n)
+            assert math.isfinite(z), f"composite_z saturated at total={total}"
+            assert z == pytest.approx(expected, abs=0.01)
+
+    def test_the_lower_tail_is_monotone_over_that_regime(self) -> None:
+        """More deflation must read as more negative, not as one saturated value.
+
+        This is the property the pre-fix code lost: every input past the floor returned the
+        same `-inf`, so a mildly deflated archive and a catastrophically deflated one were
+        indistinguishable.
+        """
+        n = 5
+        previous = 0.0
+        for total in (2600.0, 2400.0, 2200.0, 2000.0, 1500.0, 1000.0):
+            z = composite_z([total / n] * n)
+            assert z < previous, f"not monotone at total={total}"
+            previous = z
+
+    def test_the_two_tail_routes_agree_where_both_are_defined(self) -> None:
+        """Pins the equivalence argument above, so it cannot silently stop being true."""
+        df = self.DF_PER * 5
+        for total in (2400.0, 2000.0, 1000.0):
+            upper_route = -float(ndtri_exp(float(stats.chi2.logsf(total, df))))
+            lower_route = float(ndtri_exp(float(stats.chi2.logcdf(total, df))))
+            assert upper_route == pytest.approx(lower_route, rel=1e-6)
+
+    def test_the_upper_tail_saturation_point_is_where_both_representations_die(
+        self,
+    ) -> None:
+        """Pins the equivalence argument, so it cannot silently stop being true.
+
+        If a future scipy extends `logsf` past the point `sf` underflows, this fails — and
+        at that moment the upper tail becomes rescuable and the equivalence above lapses.
+        """
+        n, df = 5, self.DF_PER * 5
+        # Just inside: both finite, and composite_z is finite.
+        assert float(stats.chi2.sf(6800.0, df)) > 0.0
+        assert math.isfinite(composite_z([6800.0 / n] * n))
+        # Just past: sf and logsf die together, so the branch cannot rescue anything.
+        assert float(stats.chi2.sf(7000.0, df)) == 0.0
+        assert not math.isfinite(float(stats.chi2.logsf(7000.0, df)))
+
+
+class TestPhase1DefaultsAndEventSet:
+    """Mutation campaign (2026-09-09) — four survivors that move a reported number.
+
+    All four are in `reproduce_stouffer_z`/`evaluate_event`, the §11 gate's own path, and
+    none was covered: the suite exercises both §8 arms by passing the flag explicitly, and
+    the cutoff filter by passing dates that make `max` and `min` agree.
+    """
+
+    @staticmethod
+    def _archive(tmp_path: Path, n_oob: int = 5, n: int = 60) -> None:
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, 1, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 150.0 if s < n_oob else 100.0,
+                    "out_of_bound": s < n_oob,
+                    "rotten": False,
+                }
+                for s in range(n)
+            ],
+        )
+
+    @staticmethod
+    def _window() -> tuple[datetime, datetime]:
+        return (
+            datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+            datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+        )
+
+    def test_the_phase1_default_is_the_exclusion_arm(self, tmp_path: Path) -> None:
+        """`exclude_out_of_bound=True` is the DEFAULT, not merely an available option.
+
+        Round 4 (S6) established the two §8 arms give different numbers; nothing pinned
+        which one runs when the caller says nothing. Flipping the default silently moves
+        the §11 reproduction onto the retention arm — and `validate.py` states why it must
+        not: "the reproduction must match GCP's published removal".
+        """
+        self._archive(tmp_path)
+        event = _make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()])
+
+        default = evaluate_event(event, tmp_path)
+        excluded = evaluate_event(event, tmp_path, exclude_out_of_bound=True)
+        retained = evaluate_event(event, tmp_path, exclude_out_of_bound=False)
+
+        # The oracle: the arms must actually differ, or this pins nothing.
+        assert excluded.chi2_raw != pytest.approx(retained.chi2_raw)
+        assert default.chi2_raw == pytest.approx(excluded.chi2_raw)
+        assert default.df_raw == excluded.df_raw
+
+    def test_the_gate_default_is_the_exclusion_arm_too(self, tmp_path: Path) -> None:
+        """Same claim one level up, where the §11 number is actually produced."""
+        self._archive(tmp_path)
+        registry = EventRegistry(
+            events=(_make_event(1, recipe="Stouffer Z Meanshift", windows=[self._window()]),)
+        )
+        default = reproduce_stouffer_z(processed_dir=tmp_path, registry=registry)
+        excluded = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, exclude_out_of_bound=True
+        )
+        retained = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, exclude_out_of_bound=False
+        )
+        assert default.z_value != pytest.approx(retained.z_value)
+        assert default.z_value == pytest.approx(excluded.z_value)
+
+    def test_the_cutoff_filter_uses_the_last_window_not_the_first(self, tmp_path: Path) -> None:
+        """Kills `max` -> `min` on the `through_date` filter.
+
+        An event straddling the cutoff — first window before it, last window after — must
+        be EXCLUDED. With `min` it is admitted, which changes the event set of the
+        2004-09-08 waypoint reproduction and therefore its Z.
+        """
+        _write_synthetic_year_parquet(
+            tmp_path,
+            2000,
+            [
+                {
+                    "timestamp": datetime(2000, 1, d, 0, 0, s, tzinfo=timezone.utc),
+                    "egg_id": 1,
+                    "trial_sum": 100.0,
+                    "out_of_bound": False,
+                    "rotten": False,
+                }
+                for d in (1, 20)
+                for s in range(60)
+            ],
+        )
+        straddling = _make_event(
+            1,
+            recipe="Stouffer Z Meanshift",
+            windows=[
+                (
+                    datetime(2000, 1, 1, 0, 0, 0, tzinfo=timezone.utc),
+                    datetime(2000, 1, 1, 0, 0, 59, tzinfo=timezone.utc),
+                ),
+                (
+                    datetime(2000, 1, 20, 0, 0, 0, tzinfo=timezone.utc),
+                    datetime(2000, 1, 20, 0, 0, 59, tzinfo=timezone.utc),
+                ),
+            ],
+        )
+        registry = EventRegistry(events=(straddling,))
+        report = reproduce_stouffer_z(
+            processed_dir=tmp_path, registry=registry, through_date=date(2000, 1, 10)
+        )
+        assert report.n_events_total == 0, "an event ending after the cutoff was admitted"
+
+    def test_excluded_events_are_recorded_and_counted(self, tmp_path: Path) -> None:
+        """Kills the dropped `excluded.append(...)` and `len(unsupported) + len(excluded)`.
+
+        Spec §13, quoted in `route_recipe`: "Do not silently drop events... Report all
+        events; failures are diagnostic." The list and the count are that report.
+        """
+        # No archive at all, so the event routes but yields no statistic.
+        (tmp_path / "empty").mkdir()
+        registry = EventRegistry(
+            events=(_make_event(7, recipe="Stouffer Z Meanshift", windows=[self._window()]),)
+        )
+        report = reproduce_stouffer_z(processed_dir=tmp_path / "empty", registry=registry)
+        assert report.excluded_events == [(7, "no parquet rows in event window(s)")]
+        assert report.n_events_excluded == 1
+        assert report.n_events_supported == 0

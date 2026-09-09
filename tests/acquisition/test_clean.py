@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition import CleanReport, clean_archive
+from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
 from gcpsig.acquisition.clean import PARQUET_SCHEMA, YearSummary
 from gcpsig.acquisition.validate import _load_window_array
 
@@ -873,6 +874,67 @@ class TestPayloadMustMatchItsNamedDay:
             start_unix=epoch_1999,
             egg_ids=(1,),
             rows=[["100"] for _ in range(120)],
+        )
+        with pytest.raises(ValueError, match="leave the UTC day"):
+            clean_archive(raw_dir=raw, out_dir=tmp_path / "out")
+
+    @staticmethod
+    def _midnight(day: date) -> int:
+        return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
+
+    def test_the_last_second_of_the_named_day_is_accepted(self, tmp_path: Path) -> None:
+        """The inclusive upper edge. Pins `day_end = day_start + SECONDS_PER_DAY - 1`.
+
+        Added 2026-09-09 by the mutation campaign. The round-4 test used a payload lying
+        WHOLLY in the next day, so BOTH halves of the guard's condition fired at once and
+        neither was individually pinned: `- 1` -> `+ 1` and `<` -> `>` each survived the
+        entire 33-test file. Testing a guard on the one input that motivated it is the
+        "ask the producer, not the defect" failure, committed against my own fix.
+        """
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        day = date(2001, 6, 1)
+        _write_day(
+            raw,
+            day=day,
+            start_unix=self._midnight(day) + SECONDS_PER_DAY - 1,  # 23:59:59
+            egg_ids=(1,),
+            rows=[["100"]],
+        )
+        report = clean_archive(raw_dir=raw, out_dir=tmp_path / "out")
+        assert report.days_processed == 1
+
+    def test_one_second_past_the_named_day_is_rejected(self, tmp_path: Path) -> None:
+        """Kills `day_end ... - 1` -> `+ 1`: only the END half of the condition fires here."""
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        day = date(2001, 6, 1)
+        _write_day(
+            raw,
+            day=day,
+            start_unix=self._midnight(day) + SECONDS_PER_DAY - 1,  # starts inside...
+            egg_ids=(1,),
+            rows=[["100"], ["100"]],  # ...ends at 00:00:00 of the NEXT day
+        )
+        with pytest.raises(ValueError, match="leave the UTC day"):
+            clean_archive(raw_dir=raw, out_dir=tmp_path / "out")
+
+    def test_a_payload_starting_before_the_named_day_is_rejected(self, tmp_path: Path) -> None:
+        """Kills `raw.start_unix < day_start` -> `>`: only the START half fires here.
+
+        With the comparison flipped, a day reaching back across midnight passes the guard —
+        and `clean_archive` files its earlier rows under the later year, which is the exact
+        defect S1 exists to stop.
+        """
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        day = date(2001, 6, 1)
+        _write_day(
+            raw,
+            day=day,
+            start_unix=self._midnight(day) - 1,  # 23:59:59 of the PREVIOUS day
+            egg_ids=(1,),
+            rows=[["100"], ["100"]],
         )
         with pytest.raises(ValueError, match="leave the UTC day"):
             clean_archive(raw_dir=raw, out_dir=tmp_path / "out")
