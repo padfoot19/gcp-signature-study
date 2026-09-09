@@ -10,10 +10,8 @@ loads the HTML and asserts against parsed values, or compares the parser's
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
-from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import cast, get_args
@@ -240,11 +238,23 @@ def test_br_tags_separate_subtokens_not_collapsed_into_strings() -> None:
 def test_br_in_recipe_cell_collapses_to_space_not_newline(
     sample_registry: EventRegistry,
 ) -> None:
-    """The HTML renders 'Sum Variance<br/>(Sum block Z²)' — <br> in non-window cells flattens."""
+    """The committed fixture's Recipe cell flattens to a single space.
+
+    **This test does not exercise `br.replace_with(" ")`** — corrected 2026-09-10, review
+    finding V4. In the fixture the tag sits between a newline and `(`
+    (``Sum Variance\n            <br/>(Sum block Z²)``), so `" ".join(text.split())` collapses
+    the surrounding indentation to the same single space the substitution would have
+    inserted: measured, with and without it the cell reads `'Sum Variance (Sum block Z²)'`.
+    The substitution is pinned by `test_a_br_in_a_non_window_cell_becomes_a_space`, on an
+    unpadded synthetic cell.
+
+    The removed assertion `"\n" not in embassy.recipe` could not fail for ANY input:
+    `" ".join(s.split())` discards every whitespace run and reinserts only `" "`, so it is
+    true of every string. What remains is a real check on the real fixture.
+    """
     embassy = sample_registry.by_id(1)
     assert embassy is not None
     assert embassy.recipe == "Sum Variance (Sum block Z²)"
-    assert "\n" not in embassy.recipe
 
 
 def test_single_window_events_still_carry_a_one_element_tuple(
@@ -501,7 +511,11 @@ def test_pipe_delimited_comment_and_blank_lines_are_skipped() -> None:
 
 
 def test_parse_error_from_json_roundtrip() -> None:
-    err = ParseError(row_index=42, raw_num="42", message="example")
+    # `row_index` and `raw_num` were both "42" until 2026-09-10, so `int(...)` and `str(...)`
+    # were interchangeable and a transposition of the two field reads round-tripped cleanly
+    # (review finding V6). Two values that cannot be confused, matching the shape the file's
+    # other fixtures use.
+    err = ParseError(row_index=7, raw_num="351", message="example")
     rebuilt = _parse_error_from_json(
         {"row_index": err.row_index, "raw_num": err.raw_num, "message": err.message}
     )
@@ -837,23 +851,44 @@ def test_load_event_registry_missing_overrides_file_does_not_raise(tmp_path: Pat
     assert loaded.events == ()
 
 
-def test_real_overrides_file_resolves_to_509_events_3_errors_against_live_html() -> None:
-    """Spec target: live HTML + the committed overrides → 509 events / 3 parse_errors."""
+def test_the_committed_override_file_carries_exactly_events_25_and_351() -> None:
+    """The committed override table's contents.
+
+    *Renamed 2026-09-10 (review finding V2).* This was called
+    `test_real_overrides_file_resolves_to_509_events_3_errors_against_live_html`, and no
+    assertion in it mentioned an event count, a parse-error count, or HTML: `html_path` was
+    assigned and then only checked for existence, so substituting `README.md` for the
+    fixture changed nothing. The deferral it offered — "asserted via
+    `tests/acquisition/test_registry_live_html.py` if/when that fixture is committed" —
+    names a file that has never existed. The 509/3 target now sits in the xfail below, where
+    an absent gate is red rather than green.
+    """
     repo_root = Path(__file__).resolve().parents[2]
-    html_path = repo_root / "tests" / "fixtures" / "registry_sample.html"
     overrides_path = repo_root / "configs" / "event_window_overrides.json"
-    # The committed sample is 11-event slice; we exercise the override
-    # mechanism end-to-end here against synthetic-but-realistic inputs.
-    # The 509+3 invariant for the full live HTML is asserted via
-    # tests/acquisition/test_registry_live_html.py if/when that fixture
-    # is committed; for now we re-assert the override mechanism produces
-    # the right counts on a controlled input.
-    assert html_path.exists()
     assert overrides_path.exists()
     overrides = load_window_overrides(overrides_path)
     assert sorted(overrides) == [25, 351]
     assert len(overrides[25].windows) == 1
     assert len(overrides[351].windows) == 11
+
+
+@pytest.mark.xfail(
+    reason=(
+        "The full live registry HTML is not committed: global-mind.org has returned HTTP "
+        "404 since 2026-05-06 (docs/freeze_provenance.md §2), and tests/fixtures/"
+        "registry_sample.html is an 11-row slice. The 509/3 target was carried in a test "
+        "NAME with no assertion behind it until 2026-09-10 (review finding V2); it is an "
+        "xfail so the gap reads as owed rather than met. Remove the marker in the same "
+        "commit that lands the full fixture."
+    ),
+    strict=True,
+)
+def test_live_registry_html_with_overrides_resolves_to_509_events_and_3_parse_errors() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    live_html = repo_root / "tests" / "fixtures" / "registry_live.html"
+    registry = load_event_registry(live_html)
+    assert len(registry.events) == 509
+    assert len(registry.parse_errors) == 3
 
 
 def test_real_overrides_file_applied_to_synthetic_pre_override_registry() -> None:
@@ -1580,15 +1615,6 @@ def test_the_json_sidecar_reports_a_located_valueerror_not_a_bare_keyerror(
         _registry_from_json({"schema_version": 2, "events": [contradictory]})
 
 
-@contextlib.contextmanager
-def _named(what: str) -> Iterator[None]:
-    """Attach the constructor's name to whatever assertion fails inside."""
-    try:
-        yield
-    except AssertionError as exc:  # pragma: no cover - only on failure
-        raise AssertionError(f"{what}: {exc}") from exc
-
-
 def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parsers() -> None:
     """S1/S2/S4 — the round-3 guards landed on 2 of the 4 constructors.
 
@@ -1657,14 +1683,27 @@ def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parse
             build(inverted)
         assert build(forward) is not None, f"{name} must still accept a forward window"
 
-    # The tz half: only the two JSON constructors can be handed a naive string at all.
+    # The tz half: the three constructors that can be handed a naive timestamp at all.
+    # (This comment said "the two JSON constructors" over a three-entry loop until
+    # 2026-09-10 — the same miscount the commit above it was written to fix.)
+    #
+    # Written as an explicit try/except rather than `pytest.raises` + a labelling context
+    # manager. The `_named` helper that used to wrap this could never fire (review finding
+    # V5): a failing `pytest.raises` raises `_pytest.outcomes.Failed`, which is not an
+    # `AssertionError` — it is not even an `Exception` — and `with A, B:` closes B before A
+    # raises anyway. Its `# pragma: no cover` suppressed the always-zero branch that would
+    # have shown it. Here the constructor's name reaches the failure message for real.
     for name, build in (
         ("_event_from_json", via_event_json),
         ("_window_override_from_json", via_override_json),
         ("_event_from_override", via_override_record),
     ):
-        with pytest.raises(ValueError, match="naive"), _named(name):
+        try:
             build(naive)
+        except ValueError as exc:
+            assert "naive" in str(exc), f"{name}: a different guard fired: {exc}"
+        else:
+            raise AssertionError(f"{name} accepted a naive timestamp")
 
 
 def test_an_aware_but_non_utc_window_is_normalised_not_merely_accepted() -> None:
@@ -1858,14 +1897,25 @@ def test_a_field_count_failure_reaches_parse_errors_in_both_parsers() -> None:
     and `parse_errors`, and §5.2's override repair is keyed on the latter.
     """
     tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
-    text = "\n".join([f"1|ok|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}", "2|too|few|cells"])
+    # A comment and a blank line first, so the physical LINE number (what this path records)
+    # and the data-row ordinal differ. Without them the two are the same function on this
+    # input and the assertion below could not tell them apart — review finding V3, against
+    # a test written the day before, whose own comment cited finding S7's line/ordinal split.
+    text = "\n".join(
+        [
+            "# a comment line",
+            "",
+            f"1|ok|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}",
+            "2|too|few|cells",
+        ]
+    )
     from_text = parse_registry_text(text)
     assert [e.id for e in from_text.events] == [1]
     assert len(from_text.parse_errors) == 1
     assert from_text.parse_errors[0].raw_num == "2"
     # `row_index` is the physical LINE number on this path (finding S7) and is carried into
     # `StoufferReport.parse_errors`; the campaign showed the enumerate base was unpinned.
-    assert from_text.parse_errors[0].row_index == 2
+    assert from_text.parse_errors[0].row_index == 4
 
     cells = "<td>1-sec</td><td>R</td><td>S</td><td>Yes</td>"
     good = (
@@ -1976,6 +2026,50 @@ def test_a_cleanly_parsed_override_warns_once_not_twice(
             EventRegistry(events=(parsed,)), {25: WindowOverride(id=25, windows=(window,))}
         )
     assert len(caplog.records) == 1
+
+
+def test_load_event_registry_binds_its_default_overrides_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V1 — nothing drove the signature default, from any cwd.
+
+    `test_load_event_registry_applies_overrides_by_default` is named for the default and
+    passes `overrides_path` explicitly, so the default was never bound; the repo-anchoring
+    test checks the CONSTANT is absolute but never asks whether `load_event_registry` reads
+    it, and its cwd demonstration passes the same absolute `Path` twice, which is true for
+    every implementation. Measured: changing the signature default to `None` left all 3,116
+    tests in the project green.
+
+    That default is the §5.2 repair route for events 25 and 351, both accepted — one a
+    31-day window, one eleven windows — feeding the §11 Stouffer-Z gate. This test binds it
+    by omission, and does so from a directory that is not the repo root, so the constant's
+    repo-anchoring is exercised through the function rather than asserted about the string.
+    """
+    payload = {
+        "schema_version": REGISTRY_SCHEMA_VERSION,
+        "events": [],
+        "parse_errors": [
+            {"row_index": 25, "raw_num": "25", "message": "bespoke Begin cell"},
+            {"row_index": 351, "raw_num": "351", "message": "bespoke Begin cell"},
+        ],
+    }
+    json_path = tmp_path / "registry.json"
+    json_path.write_text(json.dumps(payload))
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    loaded = load_event_registry(json_path)  # no overrides_path — the point of the test
+
+    assert [e.id for e in loaded.events] == [25, 351]
+    assert loaded.parse_errors == ()
+    pray = loaded.by_id(25)
+    assert pray is not None
+    assert pray.description == "Pray for Peace"
+    new_reality = loaded.by_id(351)
+    assert new_reality is not None
+    assert len(new_reality.windows) == 11
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

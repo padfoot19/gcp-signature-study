@@ -1324,10 +1324,20 @@ harness means *"survived its mirror file"* until it is re-run wider.
 5. **`frozen=True` was droppable on all four dataclasses** — nothing in the suite mutates a
    record, and immutability is why a parsed `EventRecord` can be handed to `validate`,
    `anomaly.enrichment` and a JSON writer with no defensive copying.
-6. **`br.replace_with(" ")` was droppable.** Every fixture put `<br>` only in Begin/End cells,
-   which take a different path. The live page uses it inside Resolution too — the nine surface
-   forms recorded above include `1-sec\n4-min knn smooth` — and without it the words run
-   together.
+6. **`br.replace_with(" ")` was droppable.** The live page uses `<br/>` inside Resolution —
+   the nine surface forms recorded above include `1-sec\n4-min knn smooth` — and without the
+   substitution those words run together. Closed with an unpadded synthetic cell.
+
+   *Mechanism corrected 2026-09-10 (review finding V4).* This first read "every fixture put
+   `<br>` only in Begin/End cells, which take a different path". That is false of the
+   committed fixture, which carries 29 `<br/>` tags, 20 of them in Recipe/Statistic cells.
+   The real reason no fixture could catch it is **source indentation**: in
+   `Sum Variance\n            <br/>(Sum block Z²)` the tag already sits between a newline
+   and `(`, and `_flatten_cell_text` ends in `" ".join(text.split())`, which collapses that
+   indentation to the same single space the substitution would have inserted. Measured, with
+   and without it: `'Sum Variance (Sum block Z²)'` both ways. The wrong mechanism mattered —
+   it invites deleting the synthetic test as redundant with the fixture, which is exactly
+   what would re-open the gap.
 
 Also pinned, each after a survivor showed it unpinned: `ParseError.row_index` on both paths
 (a line number on one, a `<tbody>` ordinal on the other, per finding S7); the "absent is not
