@@ -77,9 +77,27 @@ DEFAULT_RATE_LIMIT_BPS: Final[int] = 125 * 1024
 #: avoid per-chunk-sleep overhead dominating the wall clock.
 DEFAULT_CHUNK_SIZE: Final[int] = 8192
 
-# Everything above this line is fixed by GCP and is pinned by a test that
-# cites the source: the two URL templates, the ``--limit-rate=125k`` polite
-# rate, and (below) the identifying User-Agent. Everything from here to
+# Everything above this line is fixed by GCP: the two URL templates and the
+# ``--limit-rate=125k`` polite rate. **Those three are pinned against literals**
+# by ``test_download.py`` (`:47` for the daily template, `:688-690` for the rate,
+# which asserts both ``125 * 1024`` and ``128_000``).
+#
+# Two corrections, 2026-09-09 (review finding C1). This block used to claim that
+# everything above the line was *both* GCP-fixed *and* test-pinned, and named the
+# User-Agent as a fourth pinned item:
+#
+#   * ``DEFAULT_CHUNK_SIZE`` sits above the line and is neither — it is our
+#     engineering choice, as the very next sentence of this comment concedes.
+#     Measured: mutating it 8192 -> 4096 leaves all 319 tests green.
+#   * The **User-Agent is not pinned by any test**. The only test naming it
+#     asserts the sent header equals the constant, so both sides move together —
+#     measured, replacing the string entirely leaves the suite green. That is not
+#     an oversight to correct by pinning the literal: what GCP's page fixes is the
+#     *requirement to be identifiable*, not our particular string, so a literal
+#     pin would invent an authority the source does not give. The property is
+#     pinned instead (``TestUserAgentIsIdentifiable``).
+#
+# Everything from here to
 # ``DEFAULT_MIN_SIZE_BYTES`` is *our* engineering choice — the wget page
 # specifies no ``--tries``, timeout or chunk size, and the four items it does
 # specify are enumerated in ``docs/phase1_diagnostics.md`` §"Source-of-truth:
@@ -100,16 +118,33 @@ DEFAULT_MAX_RETRIES: Final[int] = 3
 DEFAULT_BACKOFF_SECONDS: Final[float] = 1.0
 
 #: Resume threshold. A file already on disk with at least this many
-#: bytes is considered complete and is skipped. The smallest legitimate
-#: ``basketdata-*.csv.gz`` files in the archive are several MB; 1 KB is
-#: a generous lower bound that excludes only truncated / aborted
-#: downloads.
+#: bytes is considered complete and is skipped.
+#:
+#: The floor is generous by three orders of magnitude, which is the point — but not
+#: for the reason this comment gave until 2026-09-09 (review finding C5). It said the
+#: smallest legitimate files "are several MB". Measured on the one real archive day in
+#: the repository, a COMPLETE four-egg 1998 day (86,400 trial records, no missing
+#: seconds) gzips to **0.57 MB**, and the four ``BAD_DAYS_SHORT`` days are smaller
+#: still. The "~10-12 MB compressed" figure in ``phase1_diagnostics.md`` is the modern
+#: ~65-egg era and bounds nothing at the early end. The conclusion survives intact —
+#: 1 KB still excludes only truncated or aborted downloads — so this was a wrong
+#: number inside a right argument.
 DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
 
-#: Default User-Agent identifying the project. CLAUDE.md anti-pattern
-#: list calls out polite-client behaviour; this string follows GCP's
-#: documented expectation that bulk users be identifiable. Override via
-#: the ``user_agent`` keyword if the project's contact email changes.
+#: Default User-Agent identifying the project, following GCP's documented
+#: expectation that bulk users be identifiable — recorded in
+#: ``docs/phase1_diagnostics.md`` §"Source-of-truth: GCP's wget protocol" as the
+#: fourth of the four items that page fixes. Override via the ``user_agent``
+#: keyword if the project's contact details change.
+#:
+#: *Citation corrected 2026-09-09 (review finding C4).* This read "CLAUDE.md
+#: anti-pattern list calls out polite-client behaviour". ``CLAUDE.md`` has a
+#: **Do-not list**, not an anti-pattern list, and has never contained the word
+#: "polite" at any commit (``git log --all -S``). The anti-pattern list that does
+#: exist is ``phase1_acquisition_spec.md`` §13, which says nothing about
+#: User-Agents either. Third instance of the shape ``finding_taxonomy.md`` uses as
+#: its worked example for the `record` stake tag: a docstring quoting ``CLAUDE.md``
+#: for a rule never in it.
 DEFAULT_USER_AGENT: Final[str] = (
     "gcpsig-reanalysis/0.1 (research; https://github.com/gcpsig/gcp-signature-reanalysis)"
 )

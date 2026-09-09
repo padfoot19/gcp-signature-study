@@ -803,7 +803,7 @@ class TestRawDayDataIdentity:
     The same shape as :class:`gcpsig.paths.window.Window`: the generated ``__eq__`` would
     raise on the array fields' truth value, ``eq=False`` stopped that, and equality silently
     became identity — so two byte-identical parses of the same file compared unequal and any
-    memo keyed on one would never hit. Nothing compares a ``RawDayData`` today; this closes
+    memo keyed on one would never hit. No PRODUCTION module compares a ``RawDayData``; this closes
     the trap rather than a live defect.
     """
 

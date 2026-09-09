@@ -1035,3 +1035,58 @@ class TestPreRegisteredSpanIsVisibleInTheRecord:
         )
         assert report.n_downloaded == 1, "the fetch must still work — this is a span, not a clamp"
         assert not report.within_pre_registered_span
+
+
+class TestUserAgentIsIdentifiable:
+    """C1 — the User-Agent was named as pinned and was not pinned at all.
+
+    `download.py` claimed everything above its dividing line was "fixed by GCP and
+    pinned by a test that cites the source", naming the User-Agent as one of four.
+    Measured 2026-09-09: replacing the string entirely with `"MUTANT-UA/9.9"` left all
+    319 tests green. The only test naming it asserts the sent header equals the
+    constant, so both sides move together and no value is pinned.
+
+    The fix is deliberately NOT a literal pin. What GCP's wget page fixes is the
+    *requirement that bulk users be identifiable*, not our particular string — pinning
+    the literal would invent an authority the source does not give, which is the defect
+    this round has already found three times in the other direction. The PROPERTY is
+    what the source constrains, so the property is what is asserted here.
+    """
+
+    def test_the_default_identifies_the_project_and_a_contact_route(self) -> None:
+        assert DEFAULT_USER_AGENT.strip()
+        assert "gcpsig" in DEFAULT_USER_AGENT.lower(), "does not name the project"
+        assert "http" in DEFAULT_USER_AGENT.lower(), "carries no contact route"
+
+    def test_an_anonymous_or_impersonating_agent_would_fail_this(self) -> None:
+        """The oracle: the assertions above must be capable of rejecting something."""
+        for bad in ("", "   ", "MUTANT-UA/9.9", "Mozilla/5.0", "python-requests/2.31.0"):
+            named = "gcpsig" in bad.lower()
+            reachable = "http" in bad.lower()
+            assert not (named and reachable), f"{bad!r} would pass the test above"
+
+    def test_the_header_actually_sent_is_the_default(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """Kept from the pre-existing test: the property is worth nothing unsent.
+
+        This is the assertion that was already there. It is retained rather than
+        replaced — it defends that the header reaches the wire, which the property
+        assertions above do not.
+        """
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert requests_mock.request_history
+        for request in requests_mock.request_history:
+            assert request.headers.get("User-Agent") == DEFAULT_USER_AGENT

@@ -87,8 +87,12 @@ class RawDayData:
         differ: the day is kept and still labelled ``"removed"`` here. That is
         a difference of question, not a contradiction — but it was undocumented
         (review finding F8, 2026-08-25). Nothing outside this module reads
-        ``day_type``, which is why the label was not threaded through the
-        override rather than annotated.
+        ``day_type`` **in production** — ``clean.py`` imports ``RawDayData`` and
+        never touches the field — which is why the label was not threaded through
+        the override rather than annotated. *(Qualified 2026-09-09, review finding
+        C6: this read "Nothing outside this module reads ``day_type``" and six test
+        sites do, two of which deliberately assert the short/removed labelling. The
+        design decision the sentence defends is sound; the quantifier was not.)*
     null_count
         Total number of ``NaN`` entries in ``trial_sums`` (sum across all
         eggs and seconds).
@@ -110,7 +114,7 @@ class RawDayData:
         ``eq=False`` avoids the array-truth-value error the generated ``__eq__`` would
         raise, and leaves ``object.__eq__`` — so ``==``, ``hash`` and ``in`` silently fall
         back to **identity** and two byte-identical parses of the same file compare unequal.
-        Nothing compares or hashes a ``RawDayData`` today; this closes the trap rather than
+        No production module compares or hashes a ``RawDayData``; this closes the trap rather than
         a live defect, and is the same fix applied to
         :class:`gcpsig.paths.window.Window` (amendment 2026-08-25, review finding F7).
 
@@ -164,14 +168,37 @@ def load_raw_day(path: Path | str) -> RawDayData:
     FileNotFoundError
         If ``path`` does not exist.
     ValueError
-        If the filename does not match the GCP basketdata pattern, if a
-        required record (type-11 fields 1-4 or the type-12 header) is missing,
-        if record-type or numeric fields cannot be parsed, if the egg count
-        declared in type-11 disagrees with the type-12 header, if the
-        timestamps and ``seconds_of_data`` are mutually inconsistent, if the
-        type-10 ``Trial size`` field is not 200, or if a type-13 record's
-        optional human-readable timestamp disagrees with its Unix epoch by
-        more than one second.
+        On **any** format violation. The parser is strict by design: it raises
+        rather than repairing, and it does so from 26 distinct sites. The classes,
+        rather than an enumeration that would go stale:
+
+        * **Filename** — does not match the GCP basketdata pattern.
+        * **Structure** — a required record is missing (type-11 fields 1-4, the
+          type-12 header, any type-13 record, the type-10 trial-size field); the
+          type-12 header appears more than once; a type-13 record precedes it.
+        * **Shape** — any record line with fewer columns than its type requires,
+          a type-12 line whose column 2 is not the ``gmtime`` placeholder, or a
+          type-12 line listing no egg IDs.
+        * **Parse** — a record-type code, field number, egg ID, epoch or trial
+          sum that is not an integer, or a human-readable timestamp not matching
+          ``%Y-%m-%d %H:%M:%S``.
+        * **Cross-field consistency** — the type-11 egg count disagrees with the
+          type-12 header; the first or last type-13 epoch disagrees with type-11;
+          the record count disagrees with ``seconds_of_data``; the type-10 trial
+          size is not 200; a type-13 human-readable timestamp disagrees with its
+          epoch by more than one second.
+        * **Unrecognised record type** — a record-type code outside
+          {10, 11, 12, 13}. **This is the strictness worth stating explicitly**: a
+          future GCP record type aborts the read, and ``clean.clean_archive`` calls
+          this function bare inside its day loop, so one unknown code fails a whole
+          cleaning run rather than one day.
+
+        *Rewritten 2026-09-09 (review finding C2).* The previous block was an
+        enumeration — "If ... , if ... , or if ..." — naming seven conditions where
+        the function raises on 26, leaving about twelve covered by no clause. It had
+        not been touched since the file was created, while ``d8baec3`` added the
+        trial-size-absence raise on the argument that "is not 200" already covered
+        it; "is not 200" and "is absent" are different conditions.
 
     Notes
     -----

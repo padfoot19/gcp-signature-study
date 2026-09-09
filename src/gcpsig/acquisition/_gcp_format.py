@@ -93,8 +93,23 @@ GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 #:
 #: It lives here rather than in either module because this file already states the grammar in
 #: prose (line 3) and imports nothing from ``gcpsig``, so both consumers can reach it without
-#: a cycle. ``download._DAILY_FILENAME_RE`` is deliberately NOT this pattern: it discovers
-#: ``.gz`` URLs and is already divergent by design.
+#: a cycle.
+#:
+#: ``download._DAILY_FILENAME_RE`` is deliberately NOT this pattern, for two reasons —
+#: neither of which is the one stated here until 2026-09-09 (review finding C3). That
+#: read "it discovers ``.gz`` URLs", which distinguishes nothing: this pattern already
+#: accepts ``.gz`` via ``(?:\.gz)?``. The real divergences are the opposite pair, and
+#: both are necessary:
+#:
+#:   * this pattern is **anchored at the start** (``^``), so it cannot find a filename
+#:     inside an href — measured, ``../2010/basketdata-2010-01-01.csv.gz`` matches
+#:     ``download``'s ``search`` and not this one's ``match``;
+#:   * ``download``'s pattern **rejects plain ``.csv``**, because it discovers download
+#:     URLs and the archive serves those gzipped only.
+#:
+#: Stating the wrong reason mattered here more than usual: this doc-comment exists
+#: solely to justify why a third copy of the grammar is legitimate, after finding R3
+#: showed two silently-diverging copies could cost a day of data.
 DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
     r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
 )
