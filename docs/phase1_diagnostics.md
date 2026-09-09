@@ -1273,3 +1273,74 @@ covered. A guard downstream of the one under test can mask it completely.
 
 **None changes a reported number**, which is this project's class-level claim about mutation
 survivors, recorded here as a claim rather than a per-mutant proof.
+
+### 2026-09-09 — mutation campaign, `acquisition/` chunk 3 (`registry.py`)
+
+Third campaign on this module. Generated with `scripts/mutation/generate.py` over
+`src/gcpsig/acquisition/`, filtered to `registry.py`: **199 mutants** (91 `const`, 65 `cmp`,
+25 `stmt`, 15 `bool`, 3 `arith`). Run at `--timeout 300`, the same value as chunk 1 — chunk 2
+was run at 120 and a slow-sleeping mutant moved `killed`→`timeout`, which briefly read as a
+regression that did not exist. Two mutants returned `error` (a `Div→Mult` splice inside an
+f-string span), leaving **197 evaluable**.
+
+**The selection caveat is the headline, and it is a defect in how the campaign was read, not
+in the harness.** `run_slice._cap` ranks covering tests by proximity and caps the list, and
+for all 199 mutants it selected exactly one file: `tests/acquisition/test_registry.py`. So the
+first pass measured detection against the module's *mirror* test, not against the package.
+Re-running every survivor against the whole `tests/acquisition` tree changed one verdict
+immediately: inverting `check_include_status_consistency`'s predicate (`!=` → `==`) was
+reported `survived` and in fact fails **14** tests — it is exercised by its consumers' tests,
+in `test_validate.py`, which the mirror selection never ran. A `survived` verdict from this
+harness means *"survived its mirror file"* until it is re-run wider.
+
+| basis | detected | rate |
+|---|---|---|
+| mirror file only (as the campaign ran) | 157 / 197 | 79.7% |
+| whole `tests/acquisition` package, before new tests | 158 / 197 | 80.2% |
+| whole package, after this round's tests | **193 / 197** | **98.0%** |
+
+**What the survivors found — six real gaps, one of them consequential.**
+
+1. **The pipe-delimited parser's column mapping was entirely unpinned.** Six mutants moved
+   the `cells[1] / cells[4] / cells[5] / cells[6]` indices — Description, Resolution, Recipe,
+   Statistic — and every one survived the whole package. Nothing checked that this parser
+   reads the columns the module docstring documents. It is the documented restore route for
+   the real ~512-row registry (finding C7), and `validate.route_recipe(event.recipe)` selects
+   which GCP analysis recipe an event receives, so a transposed Recipe column would silently
+   re-route every event's analysis. Closed with one distinct sentinel per column.
+2. **Neither parser's row-shape failure branch was tested.** `errors.append(...)` → `pass`
+   survived in both. Round 2's C7 test covers the lenient path for a row whose *content*
+   fails; the wrong-`<td>`-count and wrong-pipe-count branches had nothing. A dropped
+   `ParseError` is the silent-loss direction: the row leaves both `events` and
+   `parse_errors`, and §5.2's override repair is keyed on the latter.
+3. **`test_pipe_delimited_comment_and_blank_lines_are_skipped` did not assert what its name
+   claims.** It counted events and never looked at `parse_errors`, so inverting the skip
+   condition (`or` → `and`) left it green — `testing_instructions.md` §2.1 exactly.
+4. **The K6 duplicate-id guard had stopped being tested by its own test.** Its fixture carried
+   a `ParseError` it does not need, so round 3's cross-stage union (`failed_ids & parsed_ids`)
+   raised first and the row-counting branch never decided the outcome. Five mutants on
+   `counts` and on `n > 1` survived. The `ParseError` is removed; the union case has its own
+   test from round 3.
+5. **`frozen=True` was droppable on all four dataclasses** — nothing in the suite mutates a
+   record, and immutability is why a parsed `EventRecord` can be handed to `validate`,
+   `anomaly.enrichment` and a JSON writer with no defensive copying.
+6. **`br.replace_with(" ")` was droppable.** Every fixture put `<br>` only in Begin/End cells,
+   which take a different path. The live page uses it inside Resolution too — the nine surface
+   forms recorded above include `1-sec\n4-min knn smooth` — and without it the words run
+   together.
+
+Also pinned, each after a survivor showed it unpinned: `ParseError.row_index` on both paths
+(a line number on one, a `<tbody>` ordinal on the other, per finding S7); the "absent is not
+failed" skip warning, so a silent skip cannot replace I1's silent injection; the id-ascending
+order finding S8 turned into a documented promise; and `id: 0`, which `^\d+$` admits and both
+Num readers must therefore agree on.
+
+**Four survivors remain, and none is a gap.** Two are the window index in
+`_check_window_order`'s message and one is the token index in `_resolve_token_chain`'s —
+message text, which this project's convention holds is not behaviour. The fourth,
+`zip(..., strict=True)` → `False` in `_resolve_windows`, is a **provably equivalent mutant**:
+the length check three lines above already guarantees the two sequences are the same length,
+so `strict` can never fire. It is unkillable by any test, correctly.
+
+**No survivor changed a reported number**, consistent with this project's class-level claim
+about mutation survivors — recorded here as a claim, not a per-mutant proof.

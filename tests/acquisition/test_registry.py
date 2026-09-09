@@ -489,6 +489,10 @@ def test_pipe_delimited_comment_and_blank_lines_are_skipped() -> None:
     registry = parse_registry_text(text)
     assert len(registry) == 1
     assert registry.events[0].id == 1
+    # The name says "skipped", so nothing may reach `parse_errors` either. Without this the
+    # comment-skip condition could invert (`or` -> `and`) and the test stayed green: the
+    # mutation campaign found exactly that.
+    assert registry.parse_errors == ()
 
 
 # ---------------------------------------------------------------------------
@@ -592,7 +596,9 @@ def test_an_id_that_both_parsed_and_failed_is_refused_as_ambiguous(
         apply_window_overrides(registry, {42: WindowOverride(id=42, windows=(new_window,))})
 
 
-def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped() -> None:
+def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """I1 — absent is not failed, and the difference is two fabricated accepted events.
 
     `repairable` read "it left a `ParseError`, OR no record with that id is present at all",
@@ -610,7 +616,12 @@ def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped() -> No
     assert overrides, "the committed override file is the fixture here"
 
     empty = EventRegistry(events=(), parse_errors=())
-    assert apply_window_overrides(empty, overrides).events == ()
+    with caplog.at_level("WARNING", logger="gcpsig.acquisition.registry"):
+        assert apply_window_overrides(empty, overrides).events == ()
+    # The skip must be VISIBLE. I1's defect was a silent injection; a silent skip would be
+    # the same failure of disclosure pointing the other way, and the campaign showed this
+    # warning could be dropped with the suite green.
+    assert len(caplog.records) == len(overrides)
 
     # The intended §5.2 path is unaffected: an id that DID fail to parse is still repaired.
     failed = EventRegistry(
@@ -620,6 +631,31 @@ def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped() -> No
     repaired = apply_window_overrides(failed, overrides)
     assert [e.id for e in repaired.events] == [25]
     assert repaired.parse_errors == ()
+
+    # Finding S8 replaced `__iter__`'s "source order" with a documented id-ascending order
+    # after `apply_window_overrides`; the campaign showed the sort itself was unpinned.
+    def _row(event_id: int) -> EventRecord:
+        return EventRecord(
+            id=event_id,
+            asterisk=False,
+            description="d",
+            windows=(
+                (
+                    datetime(2000, 1, 1, tzinfo=timezone.utc),
+                    datetime(2000, 1, 1, 1, tzinfo=timezone.utc),
+                ),
+            ),
+            resolution="1-sec",
+            recipe="r",
+            statistic="s",
+            include_status="accepted",
+            include_note=None,
+            is_excluded=False,
+        )
+
+    out_of_order = EventRegistry(events=(_row(351), _row(25), _row(48)))
+    applied = apply_window_overrides(out_of_order, overrides)
+    assert [e.id for e in applied.events] == [25, 48, 351]
 
 
 def test_window_override_clears_matching_parse_error(tmp_path: Path) -> None:
@@ -1179,12 +1215,18 @@ def test_an_override_is_refused_when_two_rows_share_its_id() -> None:
             is_excluded=False,
         )
 
-    registry = EventRegistry(
-        events=(_row(False, "row 25"), _row(True, "row 25-star")),
-        parse_errors=(ParseError(row_index=3, raw_num="25", message="bespoke Begin cell"),),
-    )
+    # No `ParseError` here, deliberately. This fixture carried one until 2026-09-09, and
+    # round 3's cross-stage union (`failed_ids & parsed_ids`) then raised FIRST — so the
+    # duplicate-row counting this test is named for stopped being the deciding branch and
+    # went untested. The mutation campaign found it: five mutants on `counts` and the
+    # `n > 1` comparison all survived. Two rows, one id, no parse failure.
+    registry = EventRegistry(events=(_row(False, "row 25"), _row(True, "row 25-star")))
     with pytest.raises(ValueError, match="more than one registry row"):
         apply_window_overrides(registry, {25: WindowOverride(id=25, windows=(window,))})
+
+    # A single row with that id is not ambiguous, so the count is what decides.
+    single = EventRegistry(events=(_row(False, "row 25"),))
+    apply_window_overrides(single, {25: WindowOverride(id=25, windows=(window,))})
 
 
 def test_the_overrides_path_is_repo_anchored_not_cwd_relative(tmp_path: Path) -> None:
@@ -1758,12 +1800,182 @@ def test_an_override_id_is_read_with_the_registry_s_own_num_grammar(tmp_path: Pa
         )
         return load_window_overrides(path)
 
-    for bad in (-25, 25.9, True, "+25", "2_5"):
+    for bad in (-1, -25, 25.9, True, "+25", "2_5"):
         with pytest.raises(ValueError):
             load(bad)
 
     assert list(load(25)) == [25]
     assert list(load("25")) == [25]
+    # `_NUM_CELL_RE` is `^\d+$`, so 0 is grammatical and the two readers must agree on it —
+    # the campaign showed `parsed_id < 0` could become `<= 0` with nothing failing.
+    assert _parse_num_cell("0", 1)[0] == 0
+    assert list(load(0)) == [0]
+
+
+def test_the_pipe_delimited_parser_maps_every_column_to_the_right_field() -> None:
+    """Mutation campaign — `cells[4]`, `cells[5]` and `cells[6]` could be transposed freely.
+
+    Six mutants moved the Description, Resolution, Recipe and Statistic column indices and
+    every one survived the whole `tests/acquisition` package: nothing checked that the
+    pipe-delimited parser reads the columns the module docstring documents. That parser is
+    the documented restore route for the real ~512-row registry (finding C7), and
+    `validate.route_recipe(event.recipe)` selects which GCP analysis recipe an event gets —
+    so a transposed Recipe column would silently re-route every event's analysis.
+
+    One distinct sentinel per column, so any transposition fails rather than one chosen pair.
+    """
+    row = "|".join(
+        [
+            "25",
+            "DESCRIPTION-CELL",
+            "2000-05-04 04:00:00",
+            "2000-05-04 04:19:59",
+            "RESOLUTION-CELL",
+            "RECIPE-CELL",
+            "STATISTIC-CELL",
+            "Yes, INCLUDE-NOTE",
+        ]
+    )
+    (event,) = parse_registry_text(row, strict=True).events
+    assert event.id == 25
+    assert event.description == "DESCRIPTION-CELL"
+    assert event.windows[0][0] == datetime(2000, 5, 4, 4, 0, 0, tzinfo=timezone.utc)
+    assert event.windows[0][1] == datetime(2000, 5, 4, 4, 19, 59, tzinfo=timezone.utc)
+    assert event.resolution == "RESOLUTION-CELL"
+    assert event.recipe == "RECIPE-CELL"
+    assert event.statistic == "STATISTIC-CELL"
+    assert event.include_status == "accepted_with_note"
+    assert event.include_note == "INCLUDE-NOTE"
+
+
+def test_a_field_count_failure_reaches_parse_errors_in_both_parsers() -> None:
+    """Mutation campaign — dropping `errors.append` in either lenient branch went unnoticed.
+
+    Round 2's C7 test covers the lenient path for a row whose CONTENT fails to resolve.
+    Neither parser had a test for the row-shape branch — wrong `<td>` count, wrong pipe
+    count — so `errors.append(...)` could become `pass` in both and the suite stayed green.
+    A dropped ParseError is the silent-loss direction: the row vanishes from both `events`
+    and `parse_errors`, and §5.2's override repair is keyed on the latter.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+    text = "\n".join([f"1|ok|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}", "2|too|few|cells"])
+    from_text = parse_registry_text(text)
+    assert [e.id for e in from_text.events] == [1]
+    assert len(from_text.parse_errors) == 1
+    assert from_text.parse_errors[0].raw_num == "2"
+    # `row_index` is the physical LINE number on this path (finding S7) and is carried into
+    # `StoufferReport.parse_errors`; the campaign showed the enumerate base was unpinned.
+    assert from_text.parse_errors[0].row_index == 2
+
+    cells = "<td>1-sec</td><td>R</td><td>S</td><td>Yes</td>"
+    good = (
+        "<tr><td>1</td><td>ok</td><td>2000-05-04 04:00:00</td>"
+        f"<td>2000-05-04 04:19:59</td>{cells}</tr>"
+    )
+    short = "<tr><td>2</td><td>too</td><td>few</td></tr>"
+    from_html = parse_registry_html(f'<table id="registry"><tbody>{good}{short}</tbody></table>')
+    assert [e.id for e in from_html.events] == [1]
+    assert len(from_html.parse_errors) == 1
+    assert from_html.parse_errors[0].raw_num == "2"
+    # On the HTML path the same field is the `<tbody>` row ordinal, not a line number.
+    assert from_html.parse_errors[0].row_index == 2
+
+
+def test_the_record_types_are_frozen() -> None:
+    """Mutation campaign — `frozen=True` could be dropped on all four dataclasses.
+
+    Nothing in the suite mutates a record, so unfreezing them broke no test. Immutability is
+    the reason a parsed `EventRecord` can be handed to `validate`, `anomaly.enrichment` and a
+    JSON writer without any of them defensively copying it.
+    """
+    window = (
+        datetime(2000, 5, 4, 4, 0, 0, tzinfo=timezone.utc),
+        datetime(2000, 5, 4, 4, 19, 59, tzinfo=timezone.utc),
+    )
+    event = EventRecord(
+        id=1,
+        asterisk=False,
+        description="d",
+        windows=(window,),
+        resolution="1-sec",
+        recipe="r",
+        statistic="s",
+        include_status="accepted",
+        include_note=None,
+        is_excluded=False,
+    )
+    for obj, field_name, value in (
+        (event, "include_status", "rejected"),
+        (EventRegistry(events=(event,)), "events", ()),
+        (ParseError(row_index=1, raw_num="1", message="m"), "raw_num", "2"),
+        (WindowOverride(id=1, windows=(window,)), "id", 2),
+    ):
+        with pytest.raises(AttributeError):
+            setattr(obj, field_name, value)
+
+
+def test_one_empty_begin_or_end_cell_is_refused_not_only_both() -> None:
+    """Mutation campaign — `not begin_tokens or not end_tokens` could become `and`.
+
+    Every fixture emptied both cells at once, so the disjunction never decided anything. With
+    `and`, a row with a Begin and no End falls through to the count-mismatch guard, which is
+    still an error — but the diagnostic then blames sub-token counts for a cell that is
+    simply absent, and the guard nearest the defect stops firing.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+    for begin, end in (("2000-05-04 04:00:00", ""), ("", "2000-05-04 04:19:59")):
+        with pytest.raises(ValueError, match="Begin/End cells must be non-empty"):
+            parse_registry_text(f"1|x|{begin}|{end}|{tail}", strict=True)
+
+
+def test_a_br_in_a_non_window_cell_becomes_a_space() -> None:
+    """Mutation campaign — `br.replace_with(" ")` could become `pass`.
+
+    Every fixture put `<br>` only in Begin/End cells, which take a different code path
+    (`_cell_subtokens`). The live page uses `<br/>` inside Resolution too —
+    `docs/phase1_diagnostics.md` records `1-sec\n4-min knn smooth` and `1-sec\nEurope/US`
+    among the nine surface forms — and without the replacement those two words run together.
+    """
+    cells = "<td>1-sec<br/>4-min knn smooth</td><td>R</td><td>S</td><td>Yes</td>"
+    row = (
+        "<tr><td>1</td><td>x</td><td>2000-05-04 04:00:00</td>"
+        f"<td>2000-05-04 04:19:59</td>{cells}</tr>"
+    )
+    (event,) = parse_registry_html(f'<table id="registry"><tbody>{row}</tbody></table>').events
+    assert event.resolution == "1-sec 4-min knn smooth"
+
+
+def test_a_cleanly_parsed_override_warns_once_not_twice(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Mutation campaign — `seen_ids.add(event.id)` could become `pass`.
+
+    `seen_ids` is not redundant, and the campaign's survivor says nothing proved that. Its
+    only effect is which diagnostic fires: without it, an override for a cleanly-parsed row
+    ALSO reaches the second loop and emits "no row with that id is present" about a row that
+    is present. The count is the assertion — the wording is not pinned.
+    """
+    window = (
+        datetime(1999, 4, 3, 20, 0, 0, tzinfo=timezone.utc),
+        datetime(1999, 4, 3, 21, 0, 0, tzinfo=timezone.utc),
+    )
+    parsed = EventRecord(
+        id=25,
+        asterisk=False,
+        description="parsed cleanly",
+        windows=(window,),
+        resolution="1-sec",
+        recipe="r",
+        statistic="s",
+        include_status="accepted",
+        include_note=None,
+        is_excluded=False,
+    )
+    with caplog.at_level("WARNING", logger="gcpsig.acquisition.registry"):
+        apply_window_overrides(
+            EventRegistry(events=(parsed,)), {25: WindowOverride(id=25, windows=(window,))}
+        )
+    assert len(caplog.records) == 1
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:
