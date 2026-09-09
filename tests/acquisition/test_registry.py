@@ -28,7 +28,11 @@ from gcpsig.acquisition import (
     parse_registry_text,
     registry_to_json,
 )
-from gcpsig.acquisition.registry import _parse_error_from_json, _registry_from_json
+from gcpsig.acquisition.registry import (
+    DEFAULT_WINDOW_OVERRIDES_PATH,
+    _parse_error_from_json,
+    _registry_from_json,
+)
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -516,7 +520,14 @@ def test_window_override_injects_event_missing_from_registry(tmp_path: Path) -> 
 def test_window_override_replaces_windows_only_when_event_already_present(
     tmp_path: Path,
 ) -> None:
-    """Override for a parsed event keeps every other field unchanged."""
+    """Override for an event that FAILED to parse keeps every other field unchanged.
+
+    The registry below carries a matching `ParseError`, which is the situation §5.2
+    describes: "where the registry HTML for an event is unparseable ... the window is
+    resolved from `configs/event_window_overrides.json`". Until 2026-09-09 this test built
+    the registry with `parse_errors=()` and still expected the override to apply — i.e. it
+    encoded the defect K1 found, that nothing checked which events an override may touch.
+    """
     original = EventRecord(
         id=42,
         asterisk=False,
@@ -534,7 +545,10 @@ def test_window_override_replaces_windows_only_when_event_already_present(
         include_note=None,
         is_excluded=False,
     )
-    registry = EventRegistry(events=(original,))
+    registry = EventRegistry(
+        events=(original,),
+        parse_errors=(ParseError(row_index=3, raw_num="42", message="bespoke Begin cell"),),
+    )
     new_window = (
         datetime(2019, 5, 1, 12, 0, 0, tzinfo=timezone.utc),
         datetime(2019, 5, 1, 12, 59, 59, tzinfo=timezone.utc),
@@ -1027,3 +1041,152 @@ def test_time_of_day_subtoken_accepts_hour_23_and_rejects_hour_24() -> None:
     illegal = legal.replace("23:30:00", "24:30:00")
     with pytest.raises(ValueError, match="out-of-range hour"):
         parse_registry_text(illegal)
+
+
+def test_an_override_does_not_touch_a_cleanly_parsed_event() -> None:
+    """§5.2 — "repairs parse failures only ... no analytic change to a cleanly-parsed window".
+
+    Nothing enforced that clause until 2026-09-09 (review finding K1). Measured against the
+    COMMITTED `configs/event_window_overrides.json`: an event 25 that parsed cleanly, in a
+    registry with `parse_errors=()`, came back spanning 2,588,519 s instead of 3,600 — a
+    719x change of the analysed window — with its description and its RECIPE replaced too.
+    The recipe is the §11 reproduction's dispatch key, so an override could silently
+    re-route an event's statistic.
+
+    The existing coverage could not see it: the only test that applies the real config
+    builds its pre-override registry with `events=()`.
+    """
+    clean = EventRecord(
+        id=25,
+        asterisk=False,
+        description="cleanly parsed",
+        windows=(
+            (
+                datetime(1999, 4, 3, 20, 0, 0, tzinfo=timezone.utc),
+                datetime(1999, 4, 3, 21, 0, 0, tzinfo=timezone.utc),
+            ),
+        ),
+        resolution="1-sec",
+        recipe="Stouffer Z Meanshift",
+        statistic="Chisquare 600 df weight",
+        include_status="accepted",
+        include_note=None,
+        is_excluded=False,
+    )
+    registry = EventRegistry(events=(clean,), parse_errors=())
+    overrides = load_window_overrides(
+        Path(__file__).resolve().parents[2] / "configs" / "event_window_overrides.json"
+    )
+    assert 25 in overrides, "the real config must carry an override for 25, or this proves nothing"
+
+    out = apply_window_overrides(registry, overrides)
+    kept = next(e for e in out.events if e.id == 25 and e.description == "cleanly parsed")
+    assert kept.windows == clean.windows, "a cleanly-parsed window must not be modified"
+    assert kept.recipe == clean.recipe
+
+
+def test_an_override_is_refused_when_two_rows_share_its_id() -> None:
+    """K6 — `_parse_num_cell` maps both `25` and `25*` to id 25.
+
+    The asterisk is GCP's "informally specified / post-hoc" marker. Measured before the
+    fix: both rows became the same event — same description, same 31-day window — with
+    `asterisk` flipped True to False, erasing exactly the distinction this project's threat
+    model exists to preserve. `load_window_overrides` already refuses duplicate ids WITHIN
+    the override file; this is the mirror it was missing on the registry side.
+    """
+    window = (
+        datetime(1999, 4, 3, 20, 0, 0, tzinfo=timezone.utc),
+        datetime(1999, 4, 3, 21, 0, 0, tzinfo=timezone.utc),
+    )
+
+    def _row(star: bool, desc: str) -> EventRecord:
+        return EventRecord(
+            id=25,
+            asterisk=star,
+            description=desc,
+            windows=(window,),
+            resolution="1-sec",
+            recipe="Stouffer Z Meanshift",
+            statistic="Chisquare 600 df weight",
+            include_status="accepted",
+            include_note=None,
+            is_excluded=False,
+        )
+
+    registry = EventRegistry(
+        events=(_row(False, "row 25"), _row(True, "row 25-star")),
+        parse_errors=(ParseError(row_index=3, raw_num="25", message="bespoke Begin cell"),),
+    )
+    with pytest.raises(ValueError, match="more than one registry row"):
+        apply_window_overrides(registry, {25: WindowOverride(id=25, windows=(window,))})
+
+
+def test_the_overrides_path_is_repo_anchored_not_cwd_relative(tmp_path: Path) -> None:
+    """K5 — the §5.2 repair did not happen outside the repo root, silently.
+
+    `DEFAULT_WINDOW_OVERRIDES_PATH` was `Path("configs/event_window_overrides.json")`, and
+    `load_window_overrides` returns `{}` for a missing file while `load_event_registry`
+    treats that as "no overrides — not an error". Measured on identical input:
+    `cwd=<repo>` gave 2 events and 0 parse errors; `cwd=/` gave 0 events and 1 parse error,
+    with no warning. Event 25 is a 31-day window and 351 carries eleven, so the analysed
+    event set changed with the launch directory — an input to the §11 gate, which reads a
+    fixed 7.31 target.
+
+    The tests already resolved the config repo-relatively, so they were cwd-independent
+    while production was not, which is exactly why they could not see it.
+    """
+    import os
+
+    assert DEFAULT_WINDOW_OVERRIDES_PATH.is_absolute()
+    assert DEFAULT_WINDOW_OVERRIDES_PATH.exists()
+
+    original = Path.cwd()
+    try:
+        os.chdir(tmp_path)
+        from_elsewhere = load_window_overrides(DEFAULT_WINDOW_OVERRIDES_PATH)
+    finally:
+        os.chdir(original)
+    from_repo = load_window_overrides(DEFAULT_WINDOW_OVERRIDES_PATH)
+    assert from_elsewhere.keys() == from_repo.keys()
+    assert from_repo, "the committed config must be non-empty, or this proves nothing"
+
+
+def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -> None:
+    """K4 — §5.2 calls the table "schema-versioned"; nothing read the field.
+
+    `load_window_overrides` never looked at it and `_registry_from_json` accepted 999 or
+    the key's absence, while `registry_to_json` wrote 2 — write-only on both sides in one
+    file. The identical defect was found, argued and CLOSED one package over, in
+    `study2/gdelt/projection/gcam.py`, and left standing here.
+
+    Absent stays accepted, deliberately: the field post-dates some documents and refusing
+    them would break reading artefacts this code itself wrote.
+    """
+    good = tmp_path / "ok.json"
+    good.write_text(json.dumps({"schema_version": 1, "overrides": []}))
+    assert load_window_overrides(good) == {}
+
+    no_version = tmp_path / "novers.json"
+    no_version.write_text(json.dumps({"overrides": []}))
+    assert load_window_overrides(no_version) == {}
+
+    future = tmp_path / "future.json"
+    future.write_text(json.dumps({"schema_version": 999, "overrides": []}))
+    with pytest.raises(ValueError, match="schema_version"):
+        load_window_overrides(future)
+
+
+def test_the_acquisition_export_roster_does_not_drift() -> None:
+    """K8 — the drift guard existed for one package and `acquisition` was not it.
+
+    `tests/audit/test_commitment_registry.py` asserts `set(__all__) == set(_EXPORTS)` for
+    `gcpsig.audit`, with the docstring "`__all__` is written out for ruff's re-export
+    analysis, so a test closes the drift". The rule was written once and applied to one
+    package; `registry.py` contributes 11 of `acquisition`'s 27 exports and had no such
+    guard. Nothing is wrong today — this keeps it that way.
+    """
+    import gcpsig.acquisition as package
+
+    assert set(package.__all__) == set(package._EXPORTS)
+    for name in package.__all__:
+        assert getattr(package, name) is not None, f"{name} does not resolve"

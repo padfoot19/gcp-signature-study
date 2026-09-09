@@ -489,10 +489,21 @@ def from_event_registry(
         Source :class:`~gcpsig.acquisition.registry.EventRegistry`.
     include_excluded
         If ``False`` (default), events with ``is_excluded == True``
-        are skipped — this matches the pre-reg's §4.2 inclusion
-        criteria for the main analysis. If ``True``, every event is
-        emitted regardless of inclusion status, which is useful for
-        diagnostics / supplementary analyses that want the full set.
+        are skipped. ``is_excluded`` is derived from **GCP's own
+        ``Include`` column**, not from a pre-registered rule: §4.2 does
+        not contain the word "Include" (measured), and its fourth bullet
+        — "events without a clearly-specified start time, end time, or
+        analysis recipe ... are excluded" — is implemented nowhere.
+        Honouring GCP's curation column may well be right, but it is an
+        unregistered event-set decision on the primary contrast, and
+        post-hoc event curation is one of the four critiques ``CLAUDE.md``
+        names. Filed as ``s1-unspecified-event-exclusion``.
+
+        *(Attribution corrected 2026-09-09, review finding K3: this read
+        "this matches the pre-reg's §4.2 inclusion criteria for the main
+        analysis".)* If ``True``, every event is emitted regardless of
+        inclusion status, which is useful for diagnostics /
+        supplementary analyses that want the full set.
 
     Returns
     -------

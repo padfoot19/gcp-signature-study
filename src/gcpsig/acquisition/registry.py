@@ -39,6 +39,7 @@ References
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -50,6 +51,9 @@ from bs4 import BeautifulSoup, Tag
 
 #: Field separator in the legacy pipe-delimited CGI dump (one event per line,
 #: eight pipe-delimited cells).
+
+logger = logging.getLogger(__name__)
+
 FIELD_SEPARATOR: Final[str] = "|"
 
 #: Within-cell separator used by the pipe-delimited fallback parser. The
@@ -58,6 +62,18 @@ FIELD_SEPARATOR: Final[str] = "|"
 DEFAULT_WITHIN_CELL_SEPARATOR: Final[str] = ";"
 
 #: URL of the live HTML page — the primary source of truth.
+#: Schema version this module reads and writes. §5.2 calls the override table
+#: "schema-versioned"; until 2026-09-09 the field was written and read by nothing on BOTH
+#: sides (review finding K4) — `load_window_overrides` never looked at it, and
+#: `_registry_from_json` accepted `schema_version: 999` or the key's absence, while
+#: `registry_to_json` wrote 2. Write-only on both sides in one file.
+#:
+#: The identical defect was found, argued and CLOSED one package over:
+#: `study2/gdelt/projection/gcam.py` refuses a config whose version disagrees, and its
+#: test's docstring reads "`schema_version`, `n_dimensions` and `column_order` were written
+#: and never read." It was left standing here.
+SUPPORTED_SCHEMA_VERSIONS: Final[frozenset[int]] = frozenset({1, 2})
+
 REGISTRY_HTML_URL: Final[str] = "https://global-mind.org/pred_formal.html"
 
 #: URL of the CGI endpoint that produces the pipe-delimited dump.
@@ -315,7 +331,20 @@ def parse_registry_text(
 
 
 #: Default location of the manual per-event window-override file.
-DEFAULT_WINDOW_OVERRIDES_PATH: Final[Path] = Path("configs/event_window_overrides.json")
+#: Repo-anchored, NOT relative to the process working directory (review finding K5,
+#: 2026-09-09). This was `Path("configs/event_window_overrides.json")`, and
+#: `load_window_overrides` returns `{}` for a missing file while `load_event_registry`
+#: treats that as "no overrides — not an error". So the §5.2 repair simply did not happen
+#: outside the repo root: measured on identical input, `cwd=<repo>` gave 2 events and 0
+#: parse errors, `cwd=/` gave 0 events and 1 parse error, with no warning. Event 25 is a
+#: 31-day window and 351 carries eleven; an event set that changes with the launch
+#: directory is an input to the §11 gate, which reads a fixed 7.31 target.
+#:
+#: The tests already resolved it this way (`Path(__file__).resolve().parents[2] / ...`), so
+#: they were cwd-independent while production was not — which is why they could not see it.
+DEFAULT_WINDOW_OVERRIDES_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[3] / "configs" / "event_window_overrides.json"
+)
 
 
 def load_event_registry(
@@ -409,6 +438,22 @@ class WindowOverride:
     rationale: str = ""
 
 
+def _check_schema_version(value: object, *, source: str) -> None:
+    """Refuse a document whose declared schema version this module does not read.
+
+    §5.2 calls the override table "schema-versioned", and a version field nobody reads is
+    not a version — it is a comment that looks like a guarantee (review finding K4,
+    2026-09-09). Absent is accepted: the field post-dates some documents, and rejecting
+    them would break reading artefacts this code itself wrote before the field existed.
+    """
+    if value is None:
+        return
+    if not isinstance(value, int) or value not in SUPPORTED_SCHEMA_VERSIONS:
+        raise ValueError(
+            f"{source}: schema_version {value!r} is not one of {sorted(SUPPORTED_SCHEMA_VERSIONS)}"
+        )
+
+
 def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
     """Read manual window overrides from a JSON file.
 
@@ -424,6 +469,7 @@ def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
     raw = json.loads(p.read_text())
     if not isinstance(raw, dict):
         raise ValueError(f"{p}: window-override file must be a JSON object")
+    _check_schema_version(raw.get("schema_version"), source=str(p))
     entries = raw.get("overrides", [])
     if not isinstance(entries, list):
         raise ValueError(f"{p}: 'overrides' must be a list of per-event objects")
@@ -445,9 +491,11 @@ def apply_window_overrides(
 
     Behavioural rules:
 
-    1. If an event with the override's id is already in ``registry.events``,
-       the override replaces its ``windows`` (and any other field the
-       override explicitly supplies).
+    1. If an event with the override's id is already in ``registry.events``
+       **and that id left a ``ParseError``**, the override replaces its ``windows``
+       (and any other field the override explicitly supplies). An id that parsed
+       cleanly is left alone and the skip is logged — §5.2 permits the table to
+       repair parse failures only.
     2. If no such event exists, the override must carry every required
        ``EventRecord`` field, and a new record is injected.
     3. Any ``ParseError`` whose ``raw_num`` parses to an overridden id is
@@ -458,12 +506,51 @@ def apply_window_overrides(
     if not overrides:
         return registry
 
+    # §5.2 constrains WHICH events an override may touch, and nothing enforced it until
+    # 2026-09-09 (review finding K1). The clause reads: the table "repairs parse failures
+    # only and makes NO ANALYTIC CHANGE to a cleanly-parsed window, so 'no modification' is
+    # preserved". Measured against the COMMITTED override file: an event 25 that parsed
+    # cleanly, in a registry with `parse_errors=()`, came back spanning 2,588,519 s instead
+    # of 3,600 — a 719x change of the analysed window, with its description and its RECIPE
+    # (the §11 dispatch key) replaced too, and no diagnostic anywhere.
+    #
+    # An override is therefore admissible for an id only when that id actually failed to
+    # parse: either it left a `ParseError`, or no record with that id is present at all.
+    repairable = {
+        event_id
+        for event_id in overrides
+        if event_id not in {e.id for e in registry.events}
+        or any(_maybe_int(err.raw_num) == event_id for err in registry.parse_errors)
+    }
+
+    # K6: an id shared by more than one row is ambiguous, and `_parse_num_cell` maps both
+    # `25` and `25*` to id 25 — the asterisk being GCP's "informally specified / post-hoc"
+    # marker. Measured: both rows became the same event, same 31-day window, with `asterisk`
+    # flipped True -> False, erasing exactly the distinction this project's threat model
+    # exists to preserve. `load_window_overrides` already refuses duplicate ids WITHIN the
+    # override file; this is the mirror it was missing on the registry side.
+    counts: dict[int, int] = {}
+    for event in registry.events:
+        counts[event.id] = counts.get(event.id, 0) + 1
+    ambiguous = {event_id for event_id, n in counts.items() if n > 1 and event_id in overrides}
+    if ambiguous:
+        raise ValueError(
+            f"override id(s) {sorted(ambiguous)} match more than one registry row "
+            f"(an asterisked 'N*' row shares its number with 'N'); the override is ambiguous"
+        )
+
     updated_events: list[EventRecord] = []
     seen_ids: set[int] = set()
     for event in registry.events:
-        if event.id in overrides:
+        if event.id in overrides and event.id in repairable:
             updated_events.append(_merge_override(event, overrides[event.id]))
         else:
+            if event.id in overrides:
+                logger.warning(
+                    "Override for event %d skipped: the row parsed cleanly, and §5.2 "
+                    "permits repairs of parse failures only",
+                    event.id,
+                )
             updated_events.append(event)
         seen_ids.add(event.id)
 
@@ -805,6 +892,7 @@ def _event_to_json(event: EventRecord) -> dict[str, object]:
 def _registry_from_json(data: object) -> EventRegistry:
     if not isinstance(data, dict) or "events" not in data:
         raise ValueError("registry JSON must be an object with an 'events' array")
+    _check_schema_version(data.get("schema_version"), source="registry JSON")
     events_raw = data["events"]
     if not isinstance(events_raw, list):
         raise ValueError("registry 'events' must be a list")
