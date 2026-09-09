@@ -20,7 +20,6 @@ from pathlib import Path
 import pytest
 
 from gcpsig.acquisition import _gcp_format as gcp_format
-from gcpsig.acquisition.parse import load_raw_day
 from gcpsig.acquisition._gcp_format import (
     ARCHIVE_END,
     ARCHIVE_START,
@@ -38,6 +37,7 @@ from gcpsig.acquisition._gcp_format import (
     TRIAL_THEORETICAL_MEAN,
     TRIAL_THEORETICAL_VARIANCE,
 )
+from gcpsig.acquisition.parse import load_raw_day
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "basketdata-1998-08-21.csv"
 
