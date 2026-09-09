@@ -16,6 +16,7 @@ import re
 from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import cast, get_args
 
 import pytest
 
@@ -32,7 +33,12 @@ from gcpsig.acquisition import (
     registry_to_json,
 )
 from gcpsig.acquisition.registry import (
+    _INCLUDE_VALUES,
     DEFAULT_WINDOW_OVERRIDES_PATH,
+    OVERRIDES_SCHEMA_VERSION,
+    REGISTRY_SCHEMA_VERSION,
+    IncludeStatus,
+    _is_excluded,
     _maybe_int,
     _parse_error_from_json,
     _parse_num_cell,
@@ -1572,10 +1578,38 @@ def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parse
         line = f"25|x|{start.replace('T', ' ')[:19]}|{end.replace('T', ' ')[:19]}|{tail}"
         return parse_registry_text(line, strict=True)
 
+    def via_override_record(windows: list[list[str]]) -> object:
+        """The fourth path: `WindowOverride` built in Python, applied to a failed row.
+
+        Round 4 said the guard was "reached by all four constructors"; that count read the
+        two text parsers as two (they share one helper) and missed this one, which reached
+        none of the three checks (review finding R2). It is public API — `WindowOverride`
+        and `apply_window_overrides` are both in `acquisition.__all__`.
+        """
+        pairs = tuple(
+            (datetime.fromisoformat(start), datetime.fromisoformat(end)) for start, end in windows
+        )
+        override = WindowOverride(
+            id=25,
+            windows=pairs,
+            asterisk=False,
+            description="d",
+            resolution="1-sec",
+            recipe="r",
+            statistic="s",
+            include_status="accepted",
+        )
+        failed = EventRegistry(
+            events=(),
+            parse_errors=(ParseError(row_index=1, raw_num="25", message="bespoke"),),
+        )
+        return apply_window_overrides(failed, {25: override})
+
     for name, build in (
         ("_event_from_json", via_event_json),
         ("_window_override_from_json", via_override_json),
         ("parse_registry_text", via_text),
+        ("_event_from_override", via_override_record),
     ):
         with pytest.raises(ValueError, match="ends before it starts"):
             build(inverted)
@@ -1585,6 +1619,7 @@ def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parse
     for name, build in (
         ("_event_from_json", via_event_json),
         ("_window_override_from_json", via_override_json),
+        ("_event_from_override", via_override_record),
     ):
         with pytest.raises(ValueError, match="naive"), _named(name):
             build(naive)
@@ -1618,6 +1653,117 @@ def test_an_aware_but_non_utc_window_is_normalised_not_merely_accepted() -> None
     assert stored(same_instant_offset) == stored(same_instant_utc)
     assert stored(same_instant_offset).tzinfo == timezone.utc
     assert stored(same_instant_offset).date() == date(2004, 9, 8)
+
+
+def test_is_excluded_has_one_derivation_that_every_constructor_shares() -> None:
+    """R1 — the invariant was stated once and implemented twice; one copy was unpinned.
+
+    Flipping `==` to `!=` in `_parse_event_from_parts` failed 6 tests. The same flip in
+    `_event_from_override` — the sole resolution route for events 25 and 351 — left the
+    entire acquisition suite green, while against the committed override table it made BOTH
+    `reproduce_stouffer_z` and `enrichment.from_event_registry` raise on those two rows.
+
+    The oracle is the derivation itself, applied across every status, so a constructor that
+    derived it differently could not agree with this by accident.
+    """
+    for status in sorted(_INCLUDE_VALUES):
+        expected = status == "rejected"
+        assert _is_excluded(cast(IncludeStatus, status)) is expected
+
+    # Every constructor routes through it: same status in, same flag out.
+    parsed = parse_registry_text(
+        "9|x|2000-05-04 04:00:00|2000-05-04 04:19:59|1-sec|R|S|No, Redundant"
+    ).events[0]
+    injected = apply_window_overrides(
+        EventRegistry(events=(), parse_errors=(ParseError(row_index=1, raw_num="9", message="b"),)),
+        {
+            9: WindowOverride(
+                id=9,
+                windows=parsed.windows,
+                asterisk=False,
+                description="d",
+                resolution="1-sec",
+                recipe="r",
+                statistic="s",
+                include_status="rejected",
+            )
+        },
+    ).events[0]
+    assert parsed.is_excluded is injected.is_excluded is True
+
+
+def test_the_include_vocabulary_is_derived_from_its_type_not_re_typed() -> None:
+    """R5 — `_INCLUDE_VALUES` re-typed `IncludeStatus`'s members on the adjacent line.
+
+    Both JSON constructors launder their input through `cast(IncludeStatus, ...)`, which is
+    what makes the runtime set load-bearing and what stops `mypy --strict` from checking it.
+    Measured with the two hand-typed declarations: adding a fourth member left ruff, mypy and
+    397 tests green, and then `_registry_from_json` refused the file `registry_to_json` had
+    just written. `s1-hedged-include-verdict` is a filed reason that member may arrive.
+    """
+    assert _INCLUDE_VALUES == frozenset(get_args(IncludeStatus))
+    assert len(_INCLUDE_VALUES) == 3
+
+
+def test_each_document_refuses_the_other_document_s_schema_version(tmp_path: Path) -> None:
+    """R3 — one frozenset gated two independently-incremented version namespaces.
+
+    Measured: `load_window_overrides` accepted a table declaring version 2, and
+    `_registry_from_json` accepted a sidecar declaring version 1 — a version the module's own
+    comment establishes has never existed. The override table's schema moved four times on
+    2026-09-09 and its next number is 2, which was already in the set, so the bump would have
+    required no edit to the constant that records which versions are read.
+
+    The sibling precedent this module cites twice (`gcam.py:361`) checks equality.
+    """
+    assert REGISTRY_SCHEMA_VERSION != OVERRIDES_SCHEMA_VERSION
+
+    swapped = tmp_path / "swapped.json"
+    swapped.write_text(json.dumps({"schema_version": REGISTRY_SCHEMA_VERSION, "overrides": []}))
+    with pytest.raises(ValueError, match="schema_version"):
+        load_window_overrides(swapped)
+
+    with pytest.raises(ValueError, match="schema_version"):
+        _registry_from_json({"schema_version": OVERRIDES_SCHEMA_VERSION, "events": []})
+
+    # Each still reads its own, and the writer agrees with the reader.
+    correct = tmp_path / "ok.json"
+    correct.write_text(json.dumps({"schema_version": OVERRIDES_SCHEMA_VERSION, "overrides": []}))
+    assert load_window_overrides(correct) == {}
+    assert registry_to_json(EventRegistry(events=()))["schema_version"] == REGISTRY_SCHEMA_VERSION
+
+
+def test_an_override_id_is_read_with_the_registry_s_own_num_grammar(tmp_path: Path) -> None:
+    """R7 — the override's `id` was read with bare `int()`.
+
+    `_maybe_int` — the reader this id is COMPARED against — was aligned to `_NUM_CELL_RE` by
+    finding I5 the same day, and both operands of that comparison matter. A negative id is
+    the sharp case: no `EventRecord` can hold one, so the repair silently never happens.
+    """
+
+    def load(raw_id: object) -> dict[int, WindowOverride]:
+        path = tmp_path / f"o{abs(hash(repr(raw_id)))}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "schema_version": OVERRIDES_SCHEMA_VERSION,
+                    "overrides": [
+                        {
+                            "id": raw_id,
+                            "windows": [["2020-01-01T00:00:00+00:00", "2020-01-01T00:59:59+00:00"]],
+                        }
+                    ],
+                }
+            )
+        )
+        return load_window_overrides(path)
+
+    for bad in (-25, 25.9, True, "+25", "2_5"):
+        with pytest.raises(ValueError):
+            load(bad)
+
+    assert list(load(25)) == [25]
+    assert list(load("25")) == [25]
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

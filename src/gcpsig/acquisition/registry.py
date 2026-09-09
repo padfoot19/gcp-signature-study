@@ -45,11 +45,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Final, Literal, cast
+from typing import Final, Literal, cast, get_args
 
 from bs4 import BeautifulSoup, Tag
 
@@ -88,10 +88,35 @@ REGISTRY_CGI_URL: Final[str] = "https://global-mind.org/cgi-bin/pred_HTML_to_tex
 #: to this frozenset and left two constants undocumented — the fifth instance of the
 #: detachment `tests/acquisition/test__gcp_format.py` was built to catch, in the one module
 #: that check did not open.
-SUPPORTED_SCHEMA_VERSIONS: Final[frozenset[int]] = frozenset({1, 2})
+REGISTRY_SCHEMA_VERSION: Final[int] = 2
+
+#: Schema version of the manual override table (`configs/event_window_overrides.json`).
+#:
+#: *Split from a shared frozenset 2026-09-09 (review finding R3).* One
+#: `SUPPORTED_SCHEMA_VERSIONS = {1, 2}` gated BOTH documents, so it was the union of two
+#: independently-incremented namespaces and each document accepted the other's number:
+#: measured, `load_window_overrides` accepted a table declaring version 2 and
+#: `_registry_from_json` accepted a sidecar declaring version 1 — a version the module's own
+#: comment establishes has never existed. The override table's schema is the one that
+#: actually moves (it gained required-field semantics four times on 2026-09-09), and its
+#: next number is 2, already in the set — so the bump would have needed no edit to the
+#: constant whose whole purpose is to record which versions are read.
+#:
+#: The sibling precedent this module cites twice, `study2/gdelt/projection/gcam.py:361`,
+#: checks EQUALITY. The chunk had imported the precedent's existence and not its comparison.
+OVERRIDES_SCHEMA_VERSION: Final[int] = 1
 
 IncludeStatus = Literal["accepted", "rejected", "accepted_with_note"]
-_INCLUDE_VALUES: Final[frozenset[str]] = frozenset({"accepted", "rejected", "accepted_with_note"})
+
+#: The `IncludeStatus` members as a runtime set, DERIVED rather than re-typed (review
+#: finding R5, 2026-09-09). Both JSON constructors launder their input through
+#: `cast(IncludeStatus, ...)`, which is exactly what makes this set load-bearing and exactly
+#: what stops `mypy --strict` from checking it against the alias. Measured with the two
+#: hand-typed declarations: adding a fourth member to `IncludeStatus` left ruff, mypy and
+#: all 397 acquisition tests green, and then `_registry_from_json` refused the file
+#: `registry_to_json` had just written. A fourth member is a live filed option —
+#: `s1-hedged-include-verdict` asks whether `Yes?` routes to a status of its own.
+_INCLUDE_VALUES: Final[frozenset[str]] = frozenset(get_args(IncludeStatus))
 
 
 @dataclass(frozen=True)
@@ -467,7 +492,7 @@ def load_event_registry(
 def registry_to_json(registry: EventRegistry) -> dict[str, object]:
     """Render an ``EventRegistry`` as the dict written to the JSON sidecar."""
     return {
-        "schema_version": 2,
+        "schema_version": REGISTRY_SCHEMA_VERSION,
         "events": [_event_to_json(e) for e in registry.events],
         "parse_errors": [
             {"row_index": e.row_index, "raw_num": e.raw_num, "message": e.message}
@@ -514,7 +539,7 @@ class WindowOverride:
     rationale: str = ""
 
 
-def _check_schema_version(value: object, *, source: str) -> None:
+def _check_schema_version(value: object, *, source: str, expected: int) -> None:
     """Refuse a document whose declared schema version this module does not read.
 
     §5.2 calls the override table "schema-versioned", and a version field nobody reads is
@@ -538,15 +563,13 @@ def _check_schema_version(value: object, *, source: str) -> None:
     """
     if value is None:
         raise ValueError(
-            f"{source}: no schema_version field; this module reads "
-            f"{sorted(SUPPORTED_SCHEMA_VERSIONS)} and every document it writes carries one"
+            f"{source}: no schema_version field; this module reads version {expected} "
+            f"and every document it writes carries one"
         )
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"{source}: schema_version {value!r} must be an integer")
-    if value not in SUPPORTED_SCHEMA_VERSIONS:
-        raise ValueError(
-            f"{source}: schema_version {value!r} is not one of {sorted(SUPPORTED_SCHEMA_VERSIONS)}"
-        )
+    if value != expected:
+        raise ValueError(f"{source}: schema_version {value!r} is not the expected {expected}")
 
 
 def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
@@ -564,7 +587,9 @@ def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
     raw = json.loads(p.read_text())
     if not isinstance(raw, dict):
         raise ValueError(f"{p}: window-override file must be a JSON object")
-    _check_schema_version(raw.get("schema_version"), source=str(p))
+    _check_schema_version(
+        raw.get("schema_version"), source=str(p), expected=OVERRIDES_SCHEMA_VERSION
+    )
     # I7, 2026-09-09: this was `raw.get("overrides", [])`, so a mistyped or absent key
     # returned {} — indistinguishable from "this file correctly says no repairs are needed",
     # which `load_event_registry` then treats as "no overrides, not an error". The override
@@ -701,6 +726,54 @@ def apply_window_overrides(
     )
 
 
+def _is_excluded(status: IncludeStatus) -> bool:
+    """Derive the `is_excluded` convenience copy from the authoritative field.
+
+    `EventRecord.is_excluded`'s docstring states the invariant once — "derived as
+    ``include_status == 'rejected'`` by both constructors" — and it was implemented twice
+    (review finding R1, 2026-09-09). Only one copy was pinned: flipping `==` to `!=` in
+    `_parse_event_from_parts` failed 6 tests, and the same flip in `_event_from_override`
+    left the whole acquisition suite green — while, applied to the committed override table,
+    it made BOTH `reproduce_stouffer_z` and `enrichment.from_event_registry` raise on events
+    25 and 351, the two rows that table exists for.
+    """
+    return status == "rejected"
+
+
+def check_include_status_consistency(events: Sequence[EventRecord]) -> None:
+    """Refuse a registry whose ``include_status`` and ``is_excluded`` disagree.
+
+    Both consumers of an ``EventRegistry`` need this and both had their own copy: chunk 1's
+    S4 added it to `validate.py`, round 4's S3 added it to `anomaly.enrichment`, and
+    `enrichment`'s comment claimed the two "mirror" each other with nothing enforcing that
+    (review finding R4, 2026-09-09). The predicates were byte-identical; only the prose
+    differed. Measured: changing one copy to ``include_status.startswith("rejected")`` —
+    equivalent under today's three-status vocabulary, divergent the moment a fourth exists —
+    left `tests/acquisition`, `tests/anomaly` and `mypy` all green, because each copy has
+    its own test and no test compared them.
+
+    That vocabulary has a filed reason to move: `s1-hedged-include-verdict` asks whether a
+    hedged ``Yes?`` should route to a status of its own. If it does, one consumer would raise
+    and the other would not — `reproduce_stouffer_z` running clean while the sole unblinder
+    dies, or the reverse, in which `from_event_registry` silently emits an event set
+    `validate` refuses. That is round 4's own S3 defect class, one level down.
+
+    It lives here because `registry.py` is the module that *documents* the invariant
+    (`EventRecord.is_excluded`) and imports nothing from `gcpsig`, so it cannot close an
+    import cycle. `enrichment.py` already imports `EventRegistry` from here, and the
+    blinding boundary permits exactly that one edge.
+    """
+    disagreeing = [
+        event.id for event in events if _is_excluded(event.include_status) != event.is_excluded
+    ]
+    if disagreeing:
+        raise ValueError(
+            f"registry rows {sorted(disagreeing)} have include_status disagreeing with "
+            f"is_excluded; EventRecord documents them as derived, so the registry snapshot "
+            f"is internally inconsistent and the event set is ambiguous"
+        )
+
+
 def _check_status_note_consistency(event_id: int, status: IncludeStatus, note: str | None) -> None:
     """Refuse a record that says "accepted with note" and carries no note.
 
@@ -747,17 +820,31 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
     assert override.statistic is not None
     assert override.include_status is not None
     _check_status_note_consistency(override.id, override.include_status, override.include_note)
+    # R2, 2026-09-09: this is the FOURTH window-carrying constructor, and it reached none of
+    # the three checks the other paths gained today. Round 4's commit said the ordering guard
+    # was "reached by all four constructors" — that count read the two text parsers as two
+    # constructors (they share one helper) and missed this one. Measured through the public
+    # `WindowOverride` + `apply_window_overrides` pair, it accepted an inverted window, a
+    # naive datetime, an unconverted `+05:30` (reproducing S2's defect verbatim through the
+    # constructor S2's fix did not reach) and an empty window list.
+    where = f"override for event id {override.id}"
+    windows = tuple(
+        (_as_utc(start, start, where), _as_utc(end, end, where)) for start, end in override.windows
+    )
+    if not windows:
+        raise ValueError(f"{where}: an override must supply at least one window")
+    _check_window_order(list(windows), where)
     return EventRecord(
         id=override.id,
         asterisk=override.asterisk,
         description=override.description,
-        windows=override.windows,
+        windows=windows,
         resolution=override.resolution,
         recipe=override.recipe,
         statistic=override.statistic,
         include_status=override.include_status,
         include_note=override.include_note,
-        is_excluded=(override.include_status == "rejected"),
+        is_excluded=_is_excluded(override.include_status),
     )
 
 
@@ -791,8 +878,21 @@ def _window_override_from_json(
     note_raw = entry.get("include_note")
     note = None if note_raw is None else str(note_raw)
     asterisk_raw = entry.get("asterisk")
+    # R7, 2026-09-09: this was a bare `int()`, which accepts `+25`, `-25`, `2_5`, `25.9`
+    # (truncating) and `True` — while `_maybe_int`, the reader whose answer this id is
+    # COMPARED against, was aligned to `_NUM_CELL_RE` the same day. A negative id is the
+    # sharp case: no `EventRecord` can hold one, so the repair silently never happens.
+    raw_id = entry["id"]
+    if isinstance(raw_id, bool) or not isinstance(raw_id, int):
+        parsed_id = _maybe_int(str(raw_id))
+        if parsed_id is None:
+            raise ValueError(f"{where} id {raw_id!r} is not a registry Num")
+    else:
+        parsed_id = raw_id
+    if parsed_id < 0:
+        raise ValueError(f"{where} id {raw_id!r} is negative; registry Nums are non-negative")
     return WindowOverride(
-        id=int(cast(int, entry["id"])),
+        id=parsed_id,
         windows=tuple(windows),
         asterisk=None if asterisk_raw is None else bool(asterisk_raw),
         description=_optional_str(entry, "description"),
@@ -895,7 +995,7 @@ def _parse_event_from_parts(
         statistic=statistic_text.strip(),
         include_status=include_status,
         include_note=include_note,
-        is_excluded=(include_status == "rejected"),
+        is_excluded=_is_excluded(include_status),
     )
 
 
@@ -924,12 +1024,21 @@ def _check_window_order(windows: list[tuple[datetime, datetime]], where: str) ->
     `excluded_reason` was None while `len(windows)` read 2. Fixing one of four constructors
     left the defect reachable through the one the analysis actually reads.
 
-    The comparison is ``end < start``, NOT the ``end <= start`` used by `clean.py:316` and
-    `download.py:422`: the registry writes an INCLUSIVE end — #48's 20-minute epochs run
-    04:00:00 -> 04:19:59, which is 1,200 one-second rows and an ``end - start`` difference of
-    1,199 s — so a one-second event is legitimately ``start == end`` and rejecting it would
-    refuse a well-formed row. (That parenthetical read "i.e. 1,199 s" when it was written
-    yesterday, conflating the difference with the count; corrected here.)
+    The comparison is ``end < start``. Which operator is right follows from the endpoint
+    convention, and the three sites in this package differ because their conventions do:
+
+    - here and at `download.py:422` (``end_date < start_date``) the end is **inclusive**, so
+      ``start == end`` is a legitimate one-second window / one-day fetch. #48's 20-minute
+      epochs run 04:00:00 -> 04:19:59: 1,200 one-second rows, an ``end - start`` of 1,199 s.
+    - at `clean.py:316` (``end_utc <= start_utc``) the end is **exclusive** —
+      ``RottenEggPeriod`` documents ``[start_utc, end_utc)`` — so a zero-length period is
+      empty and correctly refused.
+
+    *Corrected 2026-09-09 (review finding R6).* This said `download.py:422` used ``<=``. It
+    uses ``<``, for the reason above, so this comparison follows a precedent one module over
+    rather than dissenting from two — and `clean.py` is the lone outlier, with its own
+    justification in place. The earlier "i.e. 1,199 s" conflated the difference with the
+    count and was corrected in round 4.
     """
     for index, (start, end) in enumerate(windows, start=1):
         if end < start:
@@ -1081,7 +1190,9 @@ def _event_to_json(event: EventRecord) -> dict[str, object]:
 def _registry_from_json(data: object) -> EventRegistry:
     if not isinstance(data, dict) or "events" not in data:
         raise ValueError("registry JSON must be an object with an 'events' array")
-    _check_schema_version(data.get("schema_version"), source="registry JSON")
+    _check_schema_version(
+        data.get("schema_version"), source="registry JSON", expected=REGISTRY_SCHEMA_VERSION
+    )
     events_raw = data["events"]
     if not isinstance(events_raw, list):
         raise ValueError("registry 'events' must be a list")
@@ -1118,17 +1229,27 @@ def _utc_datetime(raw: object, where: str) -> datetime:
     against tz-aware bin stamps. `registry_to_json` always writes an offset, so requiring
     one costs the round trip nothing.
     """
-    value = datetime.fromisoformat(str(raw))
+    return _as_utc(datetime.fromisoformat(str(raw)), raw, where)
+
+
+def _as_utc(value: datetime, raw: object, where: str) -> datetime:
+    """Refuse a naive datetime and normalise an aware one to UTC.
+
+    Split out of :func:`_utc_datetime` 2026-09-09 (review finding R2) so the constructor
+    that receives ``datetime`` objects rather than ISO strings — `_event_from_override`,
+    reached from the public `WindowOverride` + `apply_window_overrides` pair — gets the same
+    treatment as the two that parse text.
+
+    The conversion, not just the check, is the point (review finding S2). `EventRecord`
+    ``.windows`` promises "timezone-aware UTC" and consumers read the date straight off it:
+    `validate.py` calls ``end.date()``, which is the UTC date only if ``tzinfo`` IS UTC.
+    Measured, ``2004-09-09T02:00:00+05:30`` has ``.date()`` 2004-09-09 against a UTC date of
+    2004-09-08, and at the §2.1 ``through_date`` waypoint that dropped the event from every
+    field of ``StoufferReport`` — including ``excluded_events``, the list that exists to make
+    dropping visible.
+    """
     if value.tzinfo is None:
         raise ValueError(f"{where}: timestamp {raw!r} is naive; an explicit UTC offset is required")
-    # S2, 2026-09-09: this checked AWARE and returned the value untouched, while the field
-    # it feeds promises "timezone-aware UTC" and consumers read the date off it directly.
-    # `validate.py:898` calls `end.date()`, which is the UTC date only if tzinfo IS UTC:
-    # measured, `2004-09-09T02:00:00+05:30` has `.date()` 2004-09-09 against a UTC date of
-    # 2004-09-08, so a `through_date` waypoint drops the event from EVERY field of
-    # StoufferReport — including `excluded_events`, the list that exists to make dropping
-    # visible. Normalising here is the one place that serves all consumers; `validate.py`
-    # already converts in `_ensure_utc_timestamp` and not at `:898`.
     return value.astimezone(timezone.utc)
 
 

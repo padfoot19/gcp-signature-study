@@ -70,7 +70,12 @@ import pyarrow.parquet as pq
 from scipy import stats
 from scipy.special import ndtri_exp
 
-from gcpsig.acquisition.registry import EventRecord, EventRegistry, load_event_registry
+from gcpsig.acquisition.registry import (
+    EventRecord,
+    EventRegistry,
+    check_include_status_consistency,
+    load_event_registry,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -880,17 +885,7 @@ def reproduce_stouffer_z(
     # registry treats as authoritative makes the two disagree loudly below rather than
     # silently here.
     candidates = [event for event in reg.events if event.include_status != "rejected"]
-    disagreeing = [
-        event.id
-        for event in reg.events
-        if (event.include_status == "rejected") != event.is_excluded
-    ]
-    if disagreeing:
-        raise ValueError(
-            f"registry rows {sorted(disagreeing)} have include_status disagreeing with "
-            f"is_excluded; EventRecord documents them as equal, so the registry snapshot is "
-            f"internally inconsistent and the event set is ambiguous"
-        )
+    check_include_status_consistency(reg.events)
     if through_date is not None:
         # `event.windows` may be empty: `_event_from_json` accepts `"windows": []`
         # while its sibling `_window_override_from_json` rejects it, and §11 #1 makes a

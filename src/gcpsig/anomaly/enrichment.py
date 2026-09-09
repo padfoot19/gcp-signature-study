@@ -79,7 +79,7 @@ import numpy.typing as npt
 import pandas as pd
 import yaml
 
-from gcpsig.acquisition.registry import EventRegistry
+from gcpsig.acquisition.registry import EventRegistry, check_include_status_consistency
 from gcpsig.anomaly.rank import run_rank
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.config import RNG_SEED
@@ -542,18 +542,8 @@ def from_event_registry(
     # the sole unblinder, feeding the §6.6 enrichment statistic and Outcome 5. Measured on
     # one hand-curated sidecar with two rows, `reproduce_stouffer_z` REFUSED to run while
     # this adapter silently emitted the COMPLEMENT of the intended event set. The guard
-    # mirrors `validate.py:877-886` so both consumers fail the same way on the same input.
-    disagreeing = [
-        event.id
-        for event in registry.events
-        if (event.include_status == "rejected") != event.is_excluded
-    ]
-    if disagreeing:
-        raise ValueError(
-            f"registry rows {sorted(disagreeing)} have include_status disagreeing with "
-            f"is_excluded; the registry snapshot is internally inconsistent and the event "
-            f"set is ambiguous"
-        )
+    # is now ONE function both consumers call (finding R4), so they cannot drift apart.
+    check_include_status_consistency(registry.events)
 
     out: list[EventWindow] = []
     for event in registry.events:
