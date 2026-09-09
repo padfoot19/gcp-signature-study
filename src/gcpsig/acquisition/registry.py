@@ -146,7 +146,8 @@ class EventRecord:
         it, so a sidecar can carry one and round-trips unchanged. That acceptance
         is deliberate: ``validate.py`` treats a windowless event as a diagnosable
         input rather than an impossible one (``_no_statistic_reason``, and the
-        comments at ``validate.py:652`` and ``:888``). The guarantee this line
+        comments in ``validate._no_statistic_reason`` and in ``reproduce_stouffer_z``'s
+        event-selection block). The guarantee this line
         asserted was the part that was not true.
     resolution
         Verbatim ``Resolution`` cell (e.g. ``"1-sec"``, ``"15-min"``).
@@ -226,11 +227,18 @@ class EventRegistry:
     source
         Path the registry was loaded from, when known.
     parse_errors
-        Rows that were skipped because parsing failed. Empty for the
-        synthetic-fixture path; populated by ``parse_registry_html`` when
-        encountering events whose Begin/End cells contain bespoke
-        free-text annotations the parser does not understand. The Phase 1
+        Rows that were skipped because parsing failed. Populated by
+        ``parse_registry_html`` and — since 2026-09-09 — by
+        ``parse_registry_text`` in its lenient mode, and read back from a
+        sidecar by ``_registry_from_json``; all three are producers. The Phase 1
         diagnostics file enumerates the live-HTML rows that hit this path.
+
+        *Corrected 2026-09-10 (review finding L6).* This read "Empty for the
+        synthetic-fixture path", the consequential form of the claim finding C7
+        removed from ``parse_registry_text``'s own ``Raises`` block — that the
+        pipe-delimited path is synthetic-fixture territory. C7 rebutted it there
+        and left this twin, 140 lines above, in the docstring of the type that
+        carries the field.
     """
 
     events: tuple[EventRecord, ...]
@@ -510,13 +518,22 @@ def registry_to_json(registry: EventRegistry) -> dict[str, object]:
 class WindowOverride:
     """A manually-resolved window list for an event the parser could not handle.
 
-    An override always supplies the windows. The remaining ``EventRecord``
-    fields are optional: when overriding an event the HTML parser produced, they
-    default to "keep the parsed value"; when supplementing an event that the
-    parser failed on entirely (the #25 / #351 case), ``asterisk``,
-    ``description``, ``resolution``, ``recipe``, ``statistic`` and
-    ``include_status`` must all be present, and ``include_note`` must be present
-    iff ``include_status`` is ``"accepted_with_note"``.
+    An override always supplies the windows. Every applied override **injects** a record,
+    so ``asterisk``, ``description``, ``resolution``, ``recipe``, ``statistic`` and
+    ``include_status`` are all required, and ``include_note`` is required when
+    ``include_status`` is ``"accepted_with_note"`` and permitted otherwise.
+
+    The fields are typed ``| None`` because :func:`load_window_overrides` accepts a
+    partial entry — the file is validated for shape at load time and for completeness at
+    apply time, which is why a windows-only entry parses and then fails.
+
+    *Corrected 2026-09-10 (review finding L4).* This said the fields "default to keep the
+    parsed value when overriding an event the HTML parser produced". No such state exists:
+    that was ``_merge_override``, deleted in round 3 when the last quadrant that reached it
+    became a refusal. It also claimed ``include_note`` is required **iff** the status is
+    ``accepted_with_note``; only one direction is enforced, and
+    ``EventRecord.include_note``'s own docstring states the other explicitly — a note on an
+    ``"accepted"`` record is accepted as-is.
 
     *Corrected 2026-09-09 (review finding C4).* This read "every field must be
     present" while :func:`_event_from_override` checked five of the seven, and the
@@ -557,9 +574,11 @@ def _check_schema_version(value: object, *, source: str, expected: int) -> None:
     (``study2/gdelt/projection/gcam.py:361`` refuses ``None``) on a stated ground that was
     not a fact about this repository.
 
-    ``bool`` is rejected explicitly: ``True`` is an ``int`` in Python and ``True in
-    frozenset({1, 2})`` is ``True``, so a JSON ``"schema_version": true`` would otherwise
-    have been read as version 1.
+    ``bool`` is rejected explicitly: ``True`` is an ``int`` in Python and ``True == 1``, so a
+    JSON ``"schema_version": true`` would otherwise be read as version 1 by the override
+    table's reader. (This cited ``True in frozenset({1, 2})`` until 2026-09-10; finding R3
+    replaced that frozenset with an equality check, leaving the justification an orphan of
+    deleted machinery while its conclusion still held.)
     """
     if value is None:
         raise ValueError(
@@ -621,15 +640,26 @@ def apply_window_overrides(
 
     Behavioural rules:
 
-    1. If an event with the override's id is already in ``registry.events``
-       **and that id left a ``ParseError``**, the override replaces its ``windows``
-       (and any other field the override explicitly supplies). An id that parsed
-       cleanly is left alone and the skip is logged — §5.2 permits the table to
-       repair parse failures only.
-    2. If no such event exists, the override must carry every required
-       ``EventRecord`` field, and a new record is injected.
-    3. Any ``ParseError`` whose ``raw_num`` parses to an overridden id is
-       removed — the override has resolved the failure.
+    An override is admissible for an id **iff** that id left a ``ParseError`` and no
+    parsed row carries it. There are three outcomes, and every id lands in exactly one:
+
+    1. **The id failed to parse, and exactly one row carries it** — the override must
+       supply every required ``EventRecord`` field (there is no parsed row to fall back
+       on) and a new record is injected. The matching ``ParseError`` is then removed.
+    2. **The id parsed cleanly, or is absent from the document entirely** — the override
+       is skipped and the skip is logged. §5.2 permits the table to repair parse failures
+       only, and an id that is not in the document did not fail to parse.
+    3. **Two rows carry the id** — whether both parsed, both failed, or one of each — the
+       override names an id rather than a row, so it cannot say which it repairs, and this
+       raises rather than guessing.
+
+    *Rewritten 2026-09-10 (review finding L2).* The three rules this replaces were last
+    edited in round 1 and survived four subsequent rewrites of this function. Rule 1's
+    stated precondition — id in ``events`` **and** a matching ``ParseError`` — is exactly
+    the case round 3 made raise, and the merge it promised was deleted in the same commit.
+    Rule 2's "if no such event exists … a new record is injected" is verbatim the round-3
+    defect that made an empty ``<tbody>`` load as two scored events. The config file's own
+    ``_comment`` had been more accurate than this docstring since that commit.
 
     The returned ``EventRegistry`` keeps the original ``source`` reference.
     """
@@ -681,11 +711,29 @@ def apply_window_overrides(
     # neither answer is safe and this is refused rather than guessed.
     parsed_ids = {event.id for event in registry.events}
     ambiguous |= failed_ids & parsed_ids
+
+    # L1, 2026-09-10: K6 counts collisions among PARSED rows and I3 added the cross-stage
+    # case; neither counted collisions among the FAILED ones. `_maybe_int` deliberately maps
+    # both `25` and `25*` to id 25 — the mapping I5 pinned, and the premise K6 argues from —
+    # so when two rows fail, one override repaired one of them and `filtered_errors` then
+    # struck BOTH failures from the record. Measured on the committed override for 25
+    # against `raw_num` `"25"` and `"25*"`: one event out, `parse_errors=()`, one source row
+    # never repaired and no outstanding failure reported. That is I3's own defect one stage
+    # over, and both moved quantities are reported — `len(events)` feeds the §11 gate and
+    # `parse_errors` is carried into `StoufferReport`.
+    error_id_counts: dict[int, int] = {}
+    for err in registry.parse_errors:
+        failed_id = _maybe_int(err.raw_num)
+        if failed_id is not None:
+            error_id_counts[failed_id] = error_id_counts.get(failed_id, 0) + 1
+    ambiguous |= {
+        event_id for event_id, n in error_id_counts.items() if n > 1 and event_id in overrides
+    }
     if ambiguous:
         raise ValueError(
             f"override id(s) {sorted(ambiguous)} match more than one registry row "
-            f"(an asterisked 'N*' row shares its number with 'N', or one row with that id "
-            f"parsed while another failed); the override is ambiguous"
+            f"(an asterisked 'N*' row shares its number with 'N' — two parsed, two failed, "
+            f"or one of each); the override is ambiguous"
         )
 
     updated_events: list[EventRecord] = []
@@ -703,6 +751,24 @@ def apply_window_overrides(
     for event_id, override in overrides.items():
         if event_id in seen_ids:
             continue
+        if event_id in failed_ids:
+            # L3, 2026-09-10: the module already knows this row's asterisk — `_maybe_int`
+            # STRIPPED it to match, and `_parse_num_cell` extracts it from the same cell —
+            # and then took the marker from the override file instead, silently. K6 raises
+            # to stop that flip on the parsed side ("erasing exactly the distinction this
+            # project's threat model exists to preserve"); on the repair side it was
+            # unchecked, and the committed table hardcodes `false` for both entries.
+            for err in registry.parse_errors:
+                match = _NUM_CELL_RE.match(err.raw_num.strip())
+                if match is None or int(match.group("id")) != event_id:
+                    continue
+                row_asterisk = match.group("star") is not None
+                if override.asterisk is not None and override.asterisk != row_asterisk:
+                    raise ValueError(
+                        f"override for event id {event_id} declares asterisk="
+                        f"{override.asterisk} but the row it repairs carries "
+                        f"{err.raw_num!r} (asterisk={row_asterisk})"
+                    )
         if event_id not in failed_ids:
             logger.warning(
                 "Override for event %d skipped: no row with that id failed to parse, and "
@@ -878,6 +944,11 @@ def _window_override_from_json(
     note_raw = entry.get("include_note")
     note = None if note_raw is None else str(note_raw)
     asterisk_raw = entry.get("asterisk")
+    if asterisk_raw is not None and not isinstance(asterisk_raw, bool):
+        # L3, 2026-09-10: this was `bool(asterisk_raw)`, so `"false"` and `"no"` both became
+        # True while `id` and `include_status` — two sibling fields of the same entry — are
+        # strictly validated (findings R7 and R5).
+        raise ValueError(f"{where} asterisk {asterisk_raw!r} must be a JSON boolean")
     # R7, 2026-09-09: this was a bare `int()`, which accepts `+25`, `-25`, `2_5`, `25.9`
     # (truncating) and `True` — while `_maybe_int`, the reader whose answer this id is
     # COMPARED against, was aligned to `_NUM_CELL_RE` the same day. A negative id is the
@@ -1018,7 +1089,7 @@ def _check_window_order(windows: list[tuple[datetime, datetime]], where: str) ->
     *Hoisted 2026-09-09 (review finding S1).* The guard landed inside `_resolve_windows`,
     which only the two TEXT parsers call, so the two JSON constructors still accepted the
     inverted window — and `load_event_registry`'s default source is a `.json` sidecar, which
-    `validate.py:889` calls "the live path". Measured on the same content the text parser
+    `reproduce_stouffer_z`'s Notes call "the live path". Measured on the same content the text parser
     refuses: `_event_from_json` returned it, `evaluate_event` scored chi2_600 =
     603.4903087530961, BYTE-IDENTICAL to the same event with that epoch deleted, and
     `excluded_reason` was None while `len(windows)` read 2. Fixing one of four constructors
@@ -1103,10 +1174,21 @@ def _resolve_token(tok: str, anchor: datetime, line_no: int, label: str) -> date
             tzinfo=timezone.utc,
         )
     if (m := _TIME_OF_DAY_RE.match(tok)) is not None:
-        hour = int(m.group("h"))
-        if hour > 23:
-            raise ValueError(f"line {line_no}: {label} sub-token {tok!r} has out-of-range hour")
-        return anchor.replace(hour=hour, minute=int(m.group("m")), second=int(m.group("s")))
+        # L7, 2026-09-10: only `hour` was range-checked, though `_TIME_OF_DAY_RE` admits
+        # `\d{1,2}:\d{2}:\d{2}` and so lets minute and second reach 99. The hour test's own
+        # docstring argues the point — loosening it "is replaced by `datetime.replace`'s own
+        # 'hour must be in 0..23', losing the line number and the sub-token" — and that loss
+        # was unmitigated for the two sibling fields. The resulting string is what
+        # `ParseError.message` carries into `StoufferReport`, which is what an operator
+        # reads to decide whether an override entry is owed.
+        for name, group, ceiling in (("hour", "h", 23), ("minute", "m", 59), ("second", "s", 59)):
+            if int(m.group(group)) > ceiling:
+                raise ValueError(
+                    f"line {line_no}: {label} sub-token {tok!r} has out-of-range {name}"
+                )
+        return anchor.replace(
+            hour=int(m.group("h")), minute=int(m.group("m")), second=int(m.group("s"))
+        )
     raise ValueError(
         f"line {line_no}: cannot resolve {label} sub-token {tok!r} "
         f"(expected absolute datetime, date-only, or '[+]HH:MM:SS' time-of-day)"

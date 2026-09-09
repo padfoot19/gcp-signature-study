@@ -924,7 +924,9 @@ class TestOverrideWindowsCarryTheirActualTimes:
 
     Why this class exists. Both override tests
     (``test_load_window_overrides_synthetic_two_event_file`` and
-    ``test_real_overrides_file_resolves_to_509_events_3_errors_against_live_html``)
+    ``test_the_committed_override_file_carries_exactly_events_25_and_351``, renamed
+    from ``test_real_overrides_file_resolves_to_509_events_3_errors_against_live_html``
+    by finding V2)
     assert only ``len(overrides[id].windows)``. That leaves
     ``windows.append((fromisoformat(pair[0]), fromisoformat(pair[1])))`` free to
     read the same element twice: ``(end, end)``, ``(start, start)``, or
@@ -1310,8 +1312,10 @@ def test_a_schema_version_this_module_does_not_read_is_refused(tmp_path: Path) -
     commit and carried `schema_version: 1` from it. The exemption bought compatibility with
     no document that has ever existed, while diverging from the very precedent it cited.
 
-    `bool` is its own case: `True` is an `int` and `True in frozenset({1, 2})` is `True`,
-    so `"schema_version": true` would have been read as version 1.
+    `bool` is its own case: `True` is an `int` and `True == 1`, so `"schema_version": true`
+    would be read as version 1 by the override table's reader. (This cited
+    `True in frozenset({1, 2})` until 2026-09-10; finding R3 replaced that frozenset with an
+    equality check, so the justification outlived the machinery it named.)
     """
     good = tmp_path / "ok.json"
     good.write_text(json.dumps({"schema_version": 1, "overrides": []}))
@@ -1410,15 +1414,76 @@ def test_injection_requires_asterisk_rather_than_defaulting_it_to_false() -> Non
     was one it skipped, and its silent default erases GCP's informally-specified /
     post-hoc marker — the same distinction round 1's K6 fix exists to protect.
     """
-    registry = EventRegistry(
+    plain = EventRegistry(
         events=(), parse_errors=(ParseError(row_index=1, raw_num="25", message="bespoke"),)
     )
     with pytest.raises(ValueError, match="asterisk"):
-        apply_window_overrides(registry, {25: _injectable(asterisk=None)})
+        apply_window_overrides(plain, {25: _injectable(asterisk=None)})
 
-    injected = apply_window_overrides(registry, {25: _injectable(asterisk=True)}).by_id(25)
+    # The row it repairs decides the marker, so the fixture has to carry one for a
+    # `True` override to be consistent with it (review finding L3, 2026-09-10 — this used
+    # `raw_num="25"` with `asterisk=True`, a combination the module can now see is wrong).
+    starred = EventRegistry(
+        events=(), parse_errors=(ParseError(row_index=1, raw_num="25*", message="bespoke"),)
+    )
+    injected = apply_window_overrides(starred, {25: _injectable(asterisk=True)}).by_id(25)
     assert injected is not None
     assert injected.asterisk is True, "a supplied marker must survive the injection"
+
+    assert apply_window_overrides(plain, {25: _injectable(asterisk=False)}).by_id(25) is not None
+
+
+def test_an_override_may_not_contradict_the_marker_on_the_row_it_repairs() -> None:
+    """L3 — `_maybe_int` strips the asterisk to match, then the marker was taken on trust.
+
+    `_parse_num_cell` extracts the star from the same cell the match consumed, so the module
+    already knows the answer and discarded it at exactly the point the record is built. K6
+    raises to stop that flip on the PARSED side — "erasing exactly the distinction this
+    project's threat model exists to preserve" — and on the repair side it was unchecked.
+    The committed table hardcodes `false` for both of its entries.
+    """
+    for raw_num, claimed in (("25*", False), ("25", True)):
+        registry = EventRegistry(
+            events=(),
+            parse_errors=(ParseError(row_index=1, raw_num=raw_num, message="bespoke"),),
+        )
+        with pytest.raises(ValueError, match="asterisk"):
+            apply_window_overrides(registry, {25: _injectable(asterisk=claimed)})
+
+
+def test_an_override_file_asterisk_must_be_a_json_boolean(tmp_path: Path) -> None:
+    """L3 — `bool(asterisk_raw)` made `"false"` and `"no"` both True.
+
+    Two sibling fields of the same entry are strictly validated — `id` against
+    `_NUM_CELL_RE` (finding R7) and `include_status` against `_INCLUDE_VALUES` (R5). This
+    one took any JSON value, in the direction that silently asserts the post-hoc marker.
+    """
+
+    def write(value: object) -> Path:
+        path = tmp_path / f"o{abs(hash(repr(value)))}.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "schema_version": OVERRIDES_SCHEMA_VERSION,
+                    "overrides": [
+                        {
+                            "id": 25,
+                            "asterisk": value,
+                            "windows": [["2020-01-01T00:00:00+00:00", "2020-01-01T00:59:59+00:00"]],
+                        }
+                    ],
+                }
+            )
+        )
+        return path
+
+    bad_values: tuple[object, ...] = ("false", "no", 0, 1, [], {"a": 1})
+    for bad in bad_values:
+        with pytest.raises(ValueError, match="asterisk"):
+            load_window_overrides(write(bad))
+
+    assert load_window_overrides(write(True))[25].asterisk is True
+    assert load_window_overrides(write(False))[25].asterisk is False
 
 
 def test_injection_refuses_accepted_with_note_carrying_no_note() -> None:
@@ -2070,6 +2135,61 @@ def test_load_event_registry_binds_its_default_overrides_path(
     new_reality = loaded.by_id(351)
     assert new_reality is not None
     assert len(new_reality.windows) == 11
+
+
+def test_two_failed_rows_sharing_an_id_are_refused_not_half_repaired() -> None:
+    """L1 — the fourth quadrant. K6 counted parsed collisions, I3 added the cross-stage one.
+
+    Neither counted collisions among the FAILED rows. `_maybe_int` deliberately maps both
+    `25` and `25*` to id 25 — the mapping finding I5 pinned, and the premise K6 argues from
+    — so one override repaired one of the two rows and `filtered_errors` then struck BOTH
+    failures from the record. Measured against the committed override for 25: one event out,
+    `parse_errors=()`, one source row never repaired and no outstanding failure reported.
+
+    That is I3's own defect one stage over, and both quantities are reported —
+    `len(events)` feeds the §11 Stouffer-Z gate and `parse_errors` is carried into
+    `StoufferReport`.
+    """
+    overrides = load_window_overrides(DEFAULT_WINDOW_OVERRIDES_PATH)
+    two_failures = EventRegistry(
+        events=(),
+        parse_errors=(
+            ParseError(row_index=25, raw_num="25", message="(DST) annotation"),
+            ParseError(row_index=26, raw_num="25*", message="(DST), post-hoc row"),
+        ),
+    )
+    with pytest.raises(ValueError, match="ambiguous"):
+        apply_window_overrides(two_failures, {25: overrides[25]})
+
+    # One failure is the intended §5.2 route and must still repair.
+    one_failure = EventRegistry(
+        events=(), parse_errors=(ParseError(row_index=25, raw_num="25", message="(DST)"),)
+    )
+    repaired = apply_window_overrides(one_failure, {25: overrides[25]})
+    assert [e.id for e in repaired.events] == [25]
+    assert repaired.parse_errors == ()
+
+
+def test_minute_and_second_get_the_same_located_diagnostic_as_hour() -> None:
+    r"""L7 — `_TIME_OF_DAY_RE` admits `\d{1,2}:\d{2}:\d{2}`, so all three can exceed range.
+
+    Only `hour` was checked. The hour test's own docstring argues why that matters —
+    loosening it "is replaced by `datetime.replace`'s own 'hour must be in 0..23', losing the
+    line number and the sub-token" — and the loss was unmitigated for the two siblings. The
+    resulting string is what `ParseError.message` carries into `StoufferReport`, which is
+    what an operator reads to decide whether an override entry is owed.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+    for token, field in (("24:30:00", "hour"), ("12:99:00", "minute"), ("12:00:99", "second")):
+        line = f"48|x|2000-05-04 04:00:00; {token}|2000-05-04 04:19:59; 04:20:00|{tail}"
+        (error,) = parse_registry_text(line).parse_errors
+        assert error.message == (f"line 1: Begin sub-token '{token}' has out-of-range {field}"), (
+            f"{field} lost its located diagnostic"
+        )
+
+    # The legal boundaries all still resolve.
+    legal = f"48|x|2000-05-04 04:00:00; 23:59:59|2000-05-04 04:19:59; 23:59:59|{tail}"
+    assert len(parse_registry_text(legal, strict=True).events) == 1
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:
