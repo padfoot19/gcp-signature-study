@@ -77,14 +77,25 @@ round produced **55 findings across eight lenses and a mutation campaign, and 3 
 reconciled §6.7 — the primary object of a primary phase, which had **zero** registry entries of
 any status when the round began. Write-up: `docs/network_review_2026-09-08.md`.
 
-**Next: `acquisition/`** (3,167 src / 4,671 tests — split it into three chunks), moved ahead of
-`streaming/` on the same logic that moved `network/`. It is the second half of conformance's
-real test — `validate.py` implements the GCP's **own published** analysis recipes and cites none
-of them, while the Phase-1 gate is reproducing GCP's published Z = 7.31, so a misread recipe
-fails that gate for a reason no internal test can name. It is also Phase 1: the cleaned archive
-everything downstream rests on, and the *only* surface that touches the one real-data fixture.
-`network/` showed what a first-firing conformance lens finds on a surface with 5 uncited
-method-shaped functions; `acquisition/` has **8**.
+**`acquisition/` chunk 1 — DONE 2026-09-09** (`clean.py` + `validate.py`, 3,284 lines at
+round start). All eight lenses plus the mutation harness; **52 findings**, six registry
+entries where the surface had **zero**. Write-up: `docs/acquisition_review_2026-09-09.md`.
+Conformance fired on its first clause and returned a clean verdict — `recipe.html` had never
+been in `test_provenance_audit.md` §12.1, and the chain is now audited and null-calibrated.
+
+> *The line here previously read "`validate.py` implements the GCP's own published analysis
+> recipes **and cites none of them**". That was **false** and was retracted in §6 on
+> 2026-09-08 — `validate.py` cites `https://global-mind.org/recipe.html` in its module
+> docstring, as does every module in `acquisition/`; zero of ~70 functions carry a
+> function-level `References` block, which is a placement convention the heuristic misread as
+> an absence. **The retraction did not cascade here until the round closed**, so §1 asserted
+> for a day what §6 had already withdrawn — the two-cascade defect this project gates
+> amendments for, in its own process document.*
+
+**Next: `acquisition/` chunks 2 and 3.** Chunk 2 is `download.py` + `parse.py` +
+`_gcp_format.py` (2,923 lines) — the raw-file path; chunk 3 is `registry.py` + `__init__.py`
+(2,020) — the event registry. Split by coupling, not size. Both carry verified carry-forwards
+from chunk 1, listed in that round's §5.
 
 **Then `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
 and it produced the 152 GiB L1 every downstream artifact rests on. Then `l2/`, `clustering/`,
