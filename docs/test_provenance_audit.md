@@ -968,6 +968,9 @@ caught**. Verdicts reached by reading alone are marked as such.
 | Lead-lag layout | Morrill et al. 2021 §3.2 | Produces `(x₁,x₁), (x₂,x₁), (x₂,x₂), (x₃,x₂), …` of length `2n−1` with leads in `[0,d)` and lags in `[d,2d)` — the paper's literal `φ(x) ∈ S(R^{2d})`. Pinned by explicit expected arrays. |
 | Moving block bootstrap | Künsch 1989 | `⌈N/ℓ⌉` blocks, starts drawn uniformly with replacement from the `N−ℓ+1` positions `[0, N−ℓ]`, concatenated and truncated to `N`. Correct including the inclusive upper endpoint. |
 | Level additivity | pre-registration §6.2 | `Σ_n MMD²_(n) = MMD²_total` under the linear kernel, tested across three `c` values. |
+| Stouffer per-second Z, chi² = ΣZ² (Recipe #1) | `global-mind.org/recipe.html` steps 3–5 | z uses the **theoretical** moments (mean 100, var 50 = the Binomial(200, ½) trial), and the per-second combination divides by the count of **valid** eggs at that second, not the roster size. Pinned to `TRIAL_SIZE`, which `parse._check_format_meta` validates against every real file. |
+| Equivalent chi² on 600 df | `recipe.html` step 6 — *"p-values are identical"* | **Verified numerically, 2026-09-09.** Worst relative p-value error `3.7e-13` over df ∈ {10 … 232800} × chi²/df ∈ {0.2 … 3.0}. Upper tail saturates past `p < 5e-324` (onset 44.5–68.9 sd above the null mean) — disclosed in the function, `E5 · record · latent`. |
+| Composition: Σ chi²_600 → Z on 600·N df | `recipe.html` step 6 + Stouffer | **Null-calibrated end to end, 2026-09-09.** Composite Z is N(0,1) across five configurations including heterogeneous window lengths (60–3600 s) and egg rosters (4–60): KS *p* 0.11–0.93, rejection rate 0.0503 vs 0.0500 at 4,000 replicates. `docs/phase1_diagnostics.md` 2026-09-09 (second entry). |
 
 One citation is imprecise rather than wrong: `statistic.py:6` attaches "Gretton
 et al. 2012, eq. 3" to the *unbiased estimator*, but eq. 3 is the population

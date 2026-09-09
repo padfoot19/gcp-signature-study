@@ -419,6 +419,19 @@ def chi2_to_equivalent_chi2_600(chi2: float, df: int) -> float:
     # finite-precision log-tail. Past the float minimum we saturate at the
     # smallest representable positive p, which gives a finite (but very
     # large) equivalent chi² rather than +inf.
+    #
+    # AND it collapses distinguishable inputs, which is the half this comment did not say
+    # until 2026-09-09. Every input past the floor returns the same
+    # ``chi2.isf(5e-324, 600) = 3055.0483``: at df = 600, chi²/df of 5, 6, 8 and 12 are one
+    # value. That is the exact mirror of the lower-tail defect fixed above, whose comment
+    # states the consequence plainly — and the log-space route that rescued that tail is not
+    # available here, because ``scipy``'s ``logsf`` returns ``-inf`` at the same point.
+    #
+    # Left as is, deliberately. Onset is chi²/df >= 4.977 at df = 600, 2.171 at 3600 and
+    # 1.606 at 10800 — 44.5 to 68.9 sd above the null mean, which no genuine RNG archive
+    # reaches — and because the composite is a SUM, a saturated event still dominates it, so
+    # the §11 gate cannot be made to under-report by this. `E5 · record · latent`.
+    # Measured: ``docs/phase1_diagnostics.md`` 2026-09-09 (second entry), §3.
     p_floor = max(math.exp(log_p), 5e-324)
     return float(stats.chi2.isf(p_floor, COMPOSITE_DF_PER_EVENT))
 

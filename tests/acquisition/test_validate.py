@@ -43,6 +43,7 @@ from gcpsig.acquisition._gcp_format import (
 from gcpsig.acquisition.clean import PARQUET_SCHEMA
 from gcpsig.acquisition.registry import ParseError
 from gcpsig.acquisition.validate import (
+    COMPOSITE_DF_PER_EVENT,
     PHASE1_REPRODUCTION_TOLERANCE,
     PHASE1_TARGET_Z,
     RECIPE_2_BLOCK_SECONDS,
@@ -1543,3 +1544,54 @@ class TestNoStatisticReasonsAreDistinct:
     def test_an_event_with_no_windows_says_so(self, tmp_path: Path) -> None:
         result = evaluate_event(_make_event(1, recipe="Stouffer Z Meanshift", windows=[]), tmp_path)
         assert result.excluded_reason == "event has no time windows"
+
+
+class TestRecipeStep6PreservesPValues:
+    """Conformance round (2026-09-09) — recipe.html step 6, audited for the first time.
+
+    `recipe.html` had never appeared in `test_provenance_audit.md` §12.1, so the authority
+    every Phase-1 statistic answers to was outside the conformance audit entirely. Step 6
+    claims the 600-df conversion gives "equivalent chi² on 600df (**p-values are
+    identical**)". This checks that claim directly rather than trusting it.
+
+    The end-to-end null calibration behind it (composite Z ~ N(0,1) across heterogeneous
+    window lengths and egg rosters, 4,000 replicates in the tightest cell) is recorded in
+    `docs/phase1_diagnostics.md` 2026-09-09 (second entry); it is a simulation and too slow
+    to run per-commit. This test pins the exact algebraic claim that simulation rests on.
+    """
+
+    @pytest.mark.parametrize("df", [10, 60, 600, 3600, 10800])
+    @pytest.mark.parametrize("ratio", [0.2, 0.5, 1.0, 1.5, 2.0, 3.0])
+    def test_the_conversion_preserves_the_upper_tail_p_value(self, df: int, ratio: float) -> None:
+        chi2 = ratio * df
+        p_in = float(stats.chi2.sf(chi2, df))
+        converted = chi2_to_equivalent_chi2_600(chi2, df)
+        p_out = float(stats.chi2.sf(converted, COMPOSITE_DF_PER_EVENT))
+        if p_in <= 0.0:
+            pytest.skip("input past the float floor; saturation is documented, not p-preserving")
+        assert p_out == pytest.approx(p_in, rel=1e-9)
+
+    def test_the_conversion_is_strictly_monotone_where_it_is_not_saturated(self) -> None:
+        """The property that makes it a re-expression rather than a re-ranking.
+
+        More evidence must not convert to less. Stops below the documented saturation
+        onset (chi²/df ≈ 4.977 at df = 600), past which the transform is deliberately
+        many-to-one.
+        """
+        previous = -1.0
+        for ratio in [0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 4.9]:
+            current = chi2_to_equivalent_chi2_600(ratio * 600, 600)
+            assert current > previous, f"not monotone at chi2/df={ratio}"
+            previous = current
+
+    def test_the_upper_tail_saturation_is_where_the_record_says_it_is(self) -> None:
+        """Pins the disclosed limit, so it cannot move silently in either direction.
+
+        `E5 · record · latent`: past `p < 5e-324` distinguishable inputs collapse to one
+        value. Unreachable for real data — onset is ~69 sd above the null mean at df = 600
+        — but the claim is now checked rather than asserted.
+        """
+        cap = float(stats.chi2.isf(5e-324, COMPOSITE_DF_PER_EVENT))
+        assert chi2_to_equivalent_chi2_600(4.0 * 600, 600) < cap
+        for ratio in (5.0, 6.0, 8.0, 12.0):
+            assert chi2_to_equivalent_chi2_600(ratio * 600, 600) == pytest.approx(cap)

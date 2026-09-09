@@ -1020,3 +1020,84 @@ wrong in form, not because it currently helps. Not load-bearing: §11's target i
 - The Recipe-#2 event count (34) is the 2026-05-05 census figure; the live registry is
   unavailable, so the +0.79 figure is an order-of-magnitude price, not a prediction.
 - Nothing about Recipe #1, which is coverage-invariant and unaffected throughout.
+
+## 2026-09-09 (second entry) — the composition chain audited against `recipe.html`, and calibrated
+
+**Why this ran.** `review-conformance`'s precondition is *"the surface cites a paper absent
+from `docs/test_provenance_audit.md` §12.1"*. It fires here: `recipe` appears **zero** times
+in §12.1, so `https://global-mind.org/recipe.html` — the authority `validate.py`'s module
+docstring names, and the source of every statistic in Phase 1 — had never been audited. (The
+agent for this lens terminated on a session rate limit; the measurements below were run
+directly.)
+
+The claim under test is recipe step 6, quoted in `chi2_to_equivalent_chi2_600`:
+*"equivalent chi² on 600df (**p-values are identical**)"*, together with `composite_z`'s
+*"plain chi² additivity"*. Together they assert that the whole chain
+`recipe → chi²(df) → chi²(600) → Σ → Z` is a valid null-calibrated composition. Nothing had
+checked that end to end.
+
+### 1. Null calibration of the full chain — PASSES, in five configurations
+
+Null model is the GCP trial exactly: trial sums ~ Binomial(200, ½), so mean 100 and
+variance 50. Composite Z must be N(0,1).
+
+| configuration | mean (se from 0) | sd | KS *p* | rej @1.645 |
+|---|---|---|---|---|
+| R1, 20 events × 600 s × 40 eggs | −0.058 (1.16) | 1.023 | 0.537 | 0.050 |
+| R1, heterogeneous 60–3600 s | −0.056 (1.11) | 1.049 | 0.474 | 0.045 |
+| R1, heterogeneous lengths **and** eggs 4–60 | −0.030 (0.60) | 1.022 | 0.927 | 0.043 |
+| R1, short windows 10–60 s (df ≪ 600) | +0.031 | 0.998 | 0.106 | **0.0503** |
+| R2, full coverage, 3600 s (4 blocks) | +0.020 (0.41) | 0.997 | 0.879 | 0.055 |
+
+400 replicates each except the short-window row, which is **4,000**. That row is why it is
+worth reporting the second measurement: at 400 replicates its rejection rate read 0.022,
+which is 2.6 se low and looks like a real conservatism in exactly the regime where the
+600-df transform extrapolates hardest. At 4,000 it is 0.0503 against 0.0500 — **−0.07 se**,
+and two-sided |Z| > 1.96 gives 0.0480. The first reading was noise. Chasing it cost one run
+and settled a question that prose could not.
+
+The heterogeneous rows are the load-bearing ones: the 600-df conversion exists *for*
+disparate window lengths, and the third row also varies the egg roster across 4–60, which is
+the real archive's range from 1998 to 2015.
+
+### 2. The p-value preservation claim — HOLDS to 3.7 × 10⁻¹³
+
+Direct test of step 6: `sf(T(chi², df), 600)` against `sf(chi², df)`, over df ∈ {10, 60,
+600, 3600, 10800, 232800} × chi²/df ∈ {0.2, 0.5, 1.0, 1.5, 2.0, 3.0}. Worst relative error
+over all 36 cells is **3.712 × 10⁻¹³**, and 0 exactly in the lower-tail cells. The lower-tail
+branch added earlier today is correct in form as well as effect: `isf(1 − cdf, 600)` is
+`ppf(cdf, 600)`, which is what it computes.
+
+### 3. One asymmetry, in the record rather than the arithmetic
+
+The upper tail saturates: every input past `p < 5e-324` maps to the same
+`chi2.isf(5e-324, 600) = 3055.0483`.
+
+| df | saturates at chi²/df ≥ | that is … |
+|---|---|---|
+| 600 | 4.977 | 68.9 sd above the null mean |
+| 3600 | 2.171 | 49.7 sd |
+| 10800 | 1.606 | 44.5 sd |
+
+At df = 600, chi²/df of 5, 6, 8 and 12 all return 3055.0483. **This is the exact mirror of
+the lower-tail defect fixed earlier today**, whose comment reads: *"a mildly deflated event,
+a catastrophically deflated one and one with no data were indistinguishable."* The upper
+tail does that too, and `scipy`'s `logsf` returns `-inf` at the same point, so the log-space
+route that rescued the lower tail is not available here.
+
+**No fix is proposed and the classification is `E5 · record · latent`, not a number defect.**
+Onset is 44.5–68.9 sd above the null mean, which no genuine RNG archive reaches; and because
+the composite is a *sum*, a saturated event still dominates it, so the §11 gate cannot be
+made to under-report by this. What was wrong is only the record: the function's docstring
+framed saturation as *"gives a finite (but very large) equivalent chi² rather than `+inf`"*
+— true, and silent on the fact that it also collapses distinguishable inputs, which is the
+half the sibling tail states explicitly. The docstring now says both.
+
+### What this does not establish
+
+Recipe #2's coverage bias is untouched by any of this and remains open
+(`s1-recipe2-coverage-bias`): row 5 above is measured at **full** coverage deliberately, so
+it tests conformance of the block statistic and not the open §9 question. Recipe #3 remains
+unimplemented. And none of this reads the real archive — it is a null-calibration argument
+about the composition, not a reproduction of Z = 7.31, which stays gated on the archive
+returning.
