@@ -141,12 +141,13 @@ class EventRecord:
         ``"Bad data period"``, ``"Indp Part"``, ``"Noted as post hoc"``).
         ``None`` when the *parser* derives ``"accepted"`` from a bare ``Yes`` —
         a fact about the parser, not an invariant of this type (corrected
-        2026-09-09, review finding C5). ``_merge_override`` attaches a note
-        supplied without a status to a record whose status stays ``"accepted"``,
-        and the JSON path carries whatever the file says.
+        2026-09-09, review finding C5). The JSON path carries whatever the file
+        says, subject only to ``_check_status_note_consistency``: a status of
+        ``"accepted_with_note"`` must carry a note, but a note on an
+        ``"accepted"`` record is accepted as-is.
     is_excluded
-        Convenience boolean, derived as ``include_status == "rejected"`` by the
-        three constructors that build a record from source cells or an override.
+        Convenience boolean, derived as ``include_status == "rejected"`` by both
+        constructors that build a record from source cells or an override.
         **Not an invariant of this type** — corrected 2026-09-09, review finding
         C5. ``_event_from_json`` reads it straight from the file, so a sidecar can
         carry a record where the two disagree. Chunk 1's finding S4 closed that
@@ -554,7 +555,17 @@ def load_window_overrides(path: Path | str) -> dict[int, WindowOverride]:
     if not isinstance(raw, dict):
         raise ValueError(f"{p}: window-override file must be a JSON object")
     _check_schema_version(raw.get("schema_version"), source=str(p))
-    entries = raw.get("overrides", [])
+    # I7, 2026-09-09: this was `raw.get("overrides", [])`, so a mistyped or absent key
+    # returned {} — indistinguishable from "this file correctly says no repairs are needed",
+    # which `load_event_registry` then treats as "no overrides, not an error". The override
+    # table is the SOLE resolution route for events 25 and 351, both accepted, so a typo
+    # silently returned the registry to 507 parsed accepted events with no warning. The
+    # sibling `_registry_from_json` already requires its own `"events"` key, and this
+    # function's docstring already says the document "must be an object with an `overrides`
+    # array" — the rule was stated and not enforced.
+    if "overrides" not in raw:
+        raise ValueError(f"{p}: window-override file has no 'overrides' key")
+    entries = raw["overrides"]
     if not isinstance(entries, list):
         raise ValueError(f"{p}: 'overrides' must be a list of per-event objects")
     overrides: dict[int, WindowOverride] = {}
@@ -598,13 +609,20 @@ def apply_window_overrides(
     # of 3,600 — a 719x change of the analysed window, with its description and its RECIPE
     # (the §11 dispatch key) replaced too, and no diagnostic anywhere.
     #
-    # An override is therefore admissible for an id only when that id actually failed to
-    # parse: either it left a `ParseError`, or no record with that id is present at all.
-    repairable = {
+    # An override is admissible for an id only when a `ParseError` names it. *Corrected
+    # 2026-09-09 (review finding I1).* The K1 fix wrote the rule as "it left a `ParseError`,
+    # OR no record with that id is present at all" — but ABSENT IS NOT FAILED. An id in
+    # neither `events` nor `parse_errors` did not fail to parse; it is not in the document.
+    # Measured on a registry page whose `<tbody>` was empty: `load_event_registry` returned
+    # TWO accepted events, ids 25 and 351, spanning 30 days and carrying 11 windows, with
+    # `parse_errors=()` — and `reproduce_stouffer_z` scored them. A total parse outage was
+    # indistinguishable from a healthy small registry, in the direction that fabricates
+    # events. §5.2 licenses repair "where the registry HTML for an event is unparseable",
+    # which is a fact produced at the parse_errors stage, so that is the stage to read.
+    failed_ids = {
         event_id
         for event_id in overrides
-        if event_id not in {e.id for e in registry.events}
-        or any(_maybe_int(err.raw_num) == event_id for err in registry.parse_errors)
+        if any(_maybe_int(err.raw_num) == event_id for err in registry.parse_errors)
     }
 
     # K6: an id shared by more than one row is ambiguous, and `_parse_num_cell` maps both
@@ -617,35 +635,52 @@ def apply_window_overrides(
     for event in registry.events:
         counts[event.id] = counts.get(event.id, 0) + 1
     ambiguous = {event_id for event_id, n in counts.items() if n > 1 and event_id in overrides}
+
+    # I3, 2026-09-09: K6 counts PARSED rows only, so it cannot see an id carried by one row
+    # that parsed and another that failed. The K1 rule then read "some row with this id
+    # failed" and applied the repair to the record it found — the cleanly-parsed one.
+    # Measured: id 25 parsed to a 3,600 s window, a different row left a `ParseError` with
+    # `raw_num='25*'`, and the override rewrote the clean row to 2,588,519 s (719x) while
+    # `filtered_errors` deleted the genuine failure, so the record showed a repaired
+    # registry with nothing outstanding. An override cannot say WHICH row it repairs, so
+    # neither answer is safe and this is refused rather than guessed.
+    parsed_ids = {event.id for event in registry.events}
+    ambiguous |= failed_ids & parsed_ids
     if ambiguous:
         raise ValueError(
             f"override id(s) {sorted(ambiguous)} match more than one registry row "
-            f"(an asterisked 'N*' row shares its number with 'N'); the override is ambiguous"
+            f"(an asterisked 'N*' row shares its number with 'N', or one row with that id "
+            f"parsed while another failed); the override is ambiguous"
         )
 
     updated_events: list[EventRecord] = []
     seen_ids: set[int] = set()
     for event in registry.events:
-        if event.id in overrides and event.id in repairable:
-            updated_events.append(_merge_override(event, overrides[event.id]))
-        else:
-            if event.id in overrides:
-                logger.warning(
-                    "Override for event %d skipped: the row parsed cleanly, and §5.2 "
-                    "permits repairs of parse failures only",
-                    event.id,
-                )
-            updated_events.append(event)
+        if event.id in overrides:
+            logger.warning(
+                "Override for event %d skipped: the row parsed cleanly, and §5.2 "
+                "permits repairs of parse failures only",
+                event.id,
+            )
+        updated_events.append(event)
         seen_ids.add(event.id)
 
     for event_id, override in overrides.items():
         if event_id in seen_ids:
             continue
+        if event_id not in failed_ids:
+            logger.warning(
+                "Override for event %d skipped: no row with that id failed to parse, and "
+                "no row with that id is present — §5.2 repairs parse failures, and an id "
+                "absent from the document did not fail to parse",
+                event_id,
+            )
+            continue
         updated_events.append(_event_from_override(override))
 
-    overridden_ids = set(overrides.keys())
+    applied_ids = {e.id for e in updated_events if e.id in failed_ids}
     filtered_errors = tuple(
-        err for err in registry.parse_errors if _maybe_int(err.raw_num) not in overridden_ids
+        err for err in registry.parse_errors if _maybe_int(err.raw_num) not in applied_ids
     )
 
     updated_events.sort(key=lambda e: e.id)
@@ -656,30 +691,18 @@ def apply_window_overrides(
     )
 
 
-def _merge_override(event: EventRecord, override: WindowOverride) -> EventRecord:
-    """Merge an override into an already-parsed event (windows always replaced)."""
-    status: IncludeStatus = (
-        override.include_status if override.include_status is not None else event.include_status
-    )
-    note = (
-        override.include_note
-        if override.include_status is not None or override.include_note is not None
-        else event.include_note
-    )
-    return EventRecord(
-        id=event.id,
-        asterisk=override.asterisk if override.asterisk is not None else event.asterisk,
-        description=(
-            override.description if override.description is not None else event.description
-        ),
-        windows=override.windows,
-        resolution=override.resolution if override.resolution is not None else event.resolution,
-        recipe=override.recipe if override.recipe is not None else event.recipe,
-        statistic=override.statistic if override.statistic is not None else event.statistic,
-        include_status=status,
-        include_note=note,
-        is_excluded=(status == "rejected"),
-    )
+def _check_status_note_consistency(event_id: int, status: IncludeStatus, note: str | None) -> None:
+    """Refuse a record that says "accepted with note" and carries no note.
+
+    Round 2's C4 fix put this in `_event_from_override` only, so the two sibling
+    constructors disagreed about a record `EventRecord.include_note`'s own docstring
+    describes — and which of them ran was decided purely by whether the id had a parsed
+    counterpart (review finding I4, 2026-09-09).
+    """
+    if status == "accepted_with_note" and note is None:
+        raise ValueError(
+            f"event {event_id}: include_status 'accepted_with_note' with no include_note"
+        )
 
 
 def _event_from_override(override: WindowOverride) -> EventRecord:
@@ -707,17 +730,13 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
             f"override for event id {override.id} has no parsed counterpart and is "
             f"missing required field(s): {', '.join(missing)}"
         )
-    if override.include_status == "accepted_with_note" and override.include_note is None:
-        raise ValueError(
-            f"override for event id {override.id} declares include_status "
-            f"'accepted_with_note' but supplies no include_note"
-        )
     assert override.asterisk is not None
     assert override.description is not None
     assert override.resolution is not None
     assert override.recipe is not None
     assert override.statistic is not None
     assert override.include_status is not None
+    _check_status_note_consistency(override.id, override.include_status, override.include_note)
     return EventRecord(
         id=override.id,
         asterisk=override.asterisk,
@@ -776,12 +795,19 @@ def _optional_str(entry: dict[str, object], key: str) -> str | None:
 
 
 def _maybe_int(text: str) -> int | None:
-    """Parse a Num cell text (e.g. ``'25'``, ``'25*'``) as an int, or ``None``."""
-    stripped = text.strip().rstrip("*")
-    try:
-        return int(stripped)
-    except ValueError:
-        return None
+    """Parse a Num cell text (e.g. ``'25'``, ``'25*'``) as an int, or ``None``.
+
+    Reads the cell with ``_NUM_CELL_RE`` — the SAME grammar ``_parse_num_cell`` used to
+    produce the ids this is compared against (review finding I5, 2026-09-09). It used to
+    call ``int()`` on ``text.strip().rstrip("*")``, which additionally accepts a sign,
+    PEP-515 underscores and internal whitespace: ``'+25'``, ``'2_5'`` and ``'25 *'`` all
+    returned 25 where the parser raises, and ``'-25'`` returned -25, an id no ``EventRecord``
+    can hold. Those disagreements land exactly where they matter — this function reads
+    ``ParseError.raw_num``, which by construction is a cell the strict parser REFUSED, and
+    its answer decides both override admissibility and which errors are cleared.
+    """
+    match = _NUM_CELL_RE.match(text.strip())
+    return int(match.group("id")) if match is not None else None
 
 
 # ---------------------------------------------------------------------------
@@ -801,7 +827,21 @@ _DATE_ONLY_RE: Final[re.Pattern[str]] = re.compile(
 _TIME_OF_DAY_RE: Final[re.Pattern[str]] = re.compile(
     r"^\+?(?P<h>\d{1,2}):(?P<m>\d{2}):(?P<s>\d{2})$"
 )
-_INCLUDE_RE: Final[re.Pattern[str]] = re.compile(r"^(?P<verdict>Yes\??|No)[\s,;:.]*(?P<note>.+)?$")
+#: Include-cell grammar: a verdict, optionally followed by a delimiter and a free-text note.
+#:
+#: The note branch requires at least one delimiter character (review finding I8,
+#: 2026-09-09). It was ``[\s,;:.]*``, matching zero, so nothing separated verdict from note
+#: and any cell merely BEGINNING "Yes"/"No" was classified rather than refused: ``'Nope'``
+#: became ``rejected`` with note ``'pe'`` and ``'Yesterday'`` became ``accepted_with_note``
+#: with note ``'terday'``. A strict-vocabulary field that cannot fail on an unrecognised
+#: value is the opposite of the guard it looks like — one row down, ``'Maybe'`` is refused.
+#: The no-note branch still absorbs trailing punctuation, so ``'Yes ,;:. '`` stays accepted.
+#:
+#: ``Yes?`` remains folded into ``accepted``, deliberately un-decided here — see
+#: `s1-hedged-include-verdict` in the commitment registry.
+_INCLUDE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?P<verdict>Yes\??|No)(?:[\s,;:.]*$|[\s,;:.]+(?P<note>.+)$)"
+)
 
 
 def _parse_event_from_parts(
@@ -868,7 +908,41 @@ def _resolve_windows(
         )
     begin_resolved = _resolve_token_chain(begin_tokens, line_no, "Begin")
     end_resolved = _resolve_token_chain(end_tokens, line_no, "End")
-    return list(zip(begin_resolved, end_resolved, strict=True))
+    windows = list(zip(begin_resolved, end_resolved, strict=True))
+
+    # I2, 2026-09-09: nothing checked that a window runs forwards. `clean.py:316` and
+    # `download.py:422` both refuse this shape; `registry.py` was the only one of the three
+    # without the guard, and the only one whose output feeds `evaluate_event`.
+    #
+    # It is reachable through the registry's own multi-window syntax, not just by a
+    # malformed cell: `_resolve_token` places a `[+]HH:MM:SS` continuation on the ANCHOR's
+    # date unconditionally, so an epoch straddling midnight lands the day before its start.
+    # Measured on the real #48 shape with a `+23:50:00 / +00:09:59` epoch: a -85,201 s
+    # window, no error, and `evaluate_event` returned chi2_600 = 568.1720886383471 —
+    # BYTE-IDENTICAL to the same event with that epoch deleted — while `len(windows)` still
+    # read 2 and `excluded_reason` was None. A silently dropped epoch was indistinguishable
+    # from a correctly analysed one, because `(ts >= start) & (ts <= end)` matches nothing
+    # on an inverted window and `_no_statistic_reason` would then diagnose it as missing
+    # ARCHIVE data — a data-availability answer to a parsing question.
+    #
+    # Whether `+HH:MM:SS` should advance the date past midnight is a separate, OPEN question
+    # (`s1-continuation-token-midnight-wrap`): §5.2 says only "with no modification" and the
+    # module docstring calls the `+` "a visual continuation marker only", so the code matches
+    # its own comment. This guard does not decide it — it converts a silent wrong number into
+    # a loud parse error, which the lenient path routes to `parse_errors`.
+    #
+    # The comparison is `end < start`, NOT the `end <= start` its two siblings use: the
+    # registry writes windows with an INCLUSIVE end (#48's 20-minute epochs run 04:00:00 ->
+    # 04:19:59, i.e. 1,199 s), so a one-second event is legitimately `start == end` and
+    # rejecting it would refuse a well-formed row.
+    for index, (start, end) in enumerate(windows, start=1):
+        if end < start:
+            raise ValueError(
+                f"line {line_no}: window {index} ends before it starts "
+                f"({start.isoformat()} -> {end.isoformat()}); a continuation sub-token is "
+                f"placed on the anchor's date, so an epoch crossing midnight inverts"
+            )
+    return windows
 
 
 def _split_cell_tokens(cell: str, sep: str) -> list[str]:
@@ -1001,47 +1075,78 @@ def _registry_from_json(data: object) -> EventRegistry:
     return EventRegistry(events=events, parse_errors=parse_errors)
 
 
+def _required(entry: dict[str, object], key: str, where: str) -> object:
+    """Fetch a required JSON key as a located ``ValueError`` rather than a bare ``KeyError``.
+
+    The sidecar constructors raised `KeyError: 'include_status'` — no file, no index, no
+    event id — where their override-side siblings raise a fully located `ValueError`
+    (review finding I6, 2026-09-09). `load_event_registry` documents `ValueError` as its
+    failure mode, and this project treats an exception's TYPE as behaviour a caller can
+    branch on, so the class is the defect, not the wording.
+    """
+    if key not in entry:
+        raise ValueError(f"{where}: missing required key {key!r}")
+    return entry[key]
+
+
+def _utc_datetime(raw: object, where: str) -> datetime:
+    """Read an ISO timestamp, refusing a naive one.
+
+    `EventRecord.windows` documents "both timezone-aware UTC", and both text parsers
+    guarantee it — `_datetime_from_match` always sets `tzinfo`. The two JSON constructors
+    were the only producers that could violate it (review finding I6, 2026-09-09), and the
+    consumers disagree about whose job the zone is: `validate.py` silently localises to UTC
+    while `anomaly/enrichment.py` builds a bare `pd.Timestamp` that will compare-error
+    against tz-aware bin stamps. `registry_to_json` always writes an offset, so requiring
+    one costs the round trip nothing.
+    """
+    value = datetime.fromisoformat(str(raw))
+    if value.tzinfo is None:
+        raise ValueError(f"{where}: timestamp {raw!r} is naive; an explicit UTC offset is required")
+    return value
+
+
 def _parse_error_from_json(data: object) -> ParseError:
     if not isinstance(data, dict):
         raise ValueError("parse_errors entry must be a JSON object")
+    where = "registry JSON parse_errors entry"
     return ParseError(
-        row_index=int(data["row_index"]),
-        raw_num=str(data["raw_num"]),
-        message=str(data["message"]),
+        row_index=int(cast(int, _required(data, "row_index", where))),
+        raw_num=str(_required(data, "raw_num", where)),
+        message=str(_required(data, "message", where)),
     )
 
 
 def _event_from_json(data: object) -> EventRecord:
     if not isinstance(data, dict):
         raise ValueError("registry event entry must be a JSON object")
-    status_raw = data["include_status"]
+    where = f"registry JSON event {data.get('id', '<no id>')!r}"
+    status_raw = _required(data, "include_status", where)
     if not isinstance(status_raw, str) or status_raw not in _INCLUDE_VALUES:
         raise ValueError(f"invalid include_status value: {status_raw!r}")
     include_status = cast(IncludeStatus, status_raw)
-    windows_raw = data["windows"]
+    windows_raw = _required(data, "windows", where)
     if not isinstance(windows_raw, list):
         raise ValueError("event 'windows' must be a list of [start, end] pairs")
     windows: list[tuple[datetime, datetime]] = []
     for pair in windows_raw:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError(f"event 'windows' entries must be 2-element lists, got {pair!r}")
-        windows.append(
-            (
-                datetime.fromisoformat(str(pair[0])),
-                datetime.fromisoformat(str(pair[1])),
-            )
-        )
+        windows.append((_utc_datetime(pair[0], where), _utc_datetime(pair[1], where)))
     note_raw = data.get("include_note")
     note: str | None = None if note_raw is None else str(note_raw)
+    _check_status_note_consistency(
+        int(cast(int, _required(data, "id", where))), include_status, note
+    )
     return EventRecord(
-        id=int(data["id"]),
-        asterisk=bool(data["asterisk"]),
-        description=str(data["description"]),
+        id=int(cast(int, _required(data, "id", where))),
+        asterisk=bool(_required(data, "asterisk", where)),
+        description=str(_required(data, "description", where)),
         windows=tuple(windows),
-        resolution=str(data["resolution"]),
-        recipe=str(data["recipe"]),
-        statistic=str(data["statistic"]),
+        resolution=str(_required(data, "resolution", where)),
+        recipe=str(_required(data, "recipe", where)),
+        statistic=str(_required(data, "statistic", where)),
         include_status=include_status,
         include_note=note,
-        is_excluded=bool(data["is_excluded"]),
+        is_excluded=bool(_required(data, "is_excluded", where)),
     )

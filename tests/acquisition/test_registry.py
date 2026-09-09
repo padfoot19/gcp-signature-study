@@ -31,7 +31,9 @@ from gcpsig.acquisition import (
 )
 from gcpsig.acquisition.registry import (
     DEFAULT_WINDOW_OVERRIDES_PATH,
+    _maybe_int,
     _parse_error_from_json,
+    _parse_num_cell,
     _registry_from_json,
 )
 
@@ -521,16 +523,21 @@ def test_window_override_injects_event_missing_from_registry(tmp_path: Path) -> 
     assert out.parse_errors == ()
 
 
-def test_window_override_replaces_windows_only_when_event_already_present(
+def test_an_id_that_both_parsed_and_failed_is_refused_as_ambiguous(
     tmp_path: Path,
 ) -> None:
-    """Override for an event that FAILED to parse keeps every other field unchanged.
+    """I3 — K6 counts PARSED rows, so it cannot see a parsed row colliding with a failed one.
 
-    The registry below carries a matching `ParseError`, which is the situation §5.2
-    describes: "where the registry HTML for an event is unparseable ... the window is
-    resolved from `configs/event_window_overrides.json`". Until 2026-09-09 this test built
-    the registry with `parse_errors=()` and still expected the override to apply — i.e. it
-    encoded the defect K1 found, that nothing checked which events an override may touch.
+    This fixture used to assert that the override APPLIED here, under the name
+    "replaces windows only when event already present". Its own docstring said "an event
+    that FAILED to parse" while the fixture put that event in `events` — where only rows
+    that PARSED go — and round 1 added the matching `ParseError` to keep it green under K1
+    without noticing the fixture now claimed both at once.
+
+    Measured on the committed override for 25: the clean 3,600 s window was rewritten to
+    2,588,519 s (719x) and `filtered_errors` then deleted the genuine parse failure, so the
+    record showed a repaired registry with nothing outstanding. An override names an id, not
+    a row, so it cannot say which of the two it repairs — refused rather than guessed.
     """
     original = EventRecord(
         id=42,
@@ -557,16 +564,38 @@ def test_window_override_replaces_windows_only_when_event_already_present(
         datetime(2019, 5, 1, 12, 0, 0, tzinfo=timezone.utc),
         datetime(2019, 5, 1, 12, 59, 59, tzinfo=timezone.utc),
     )
-    override = WindowOverride(id=42, windows=(new_window,))
-    out = apply_window_overrides(registry, {42: override})
-    assert len(out.events) == 1
-    updated = out.events[0]
-    # Windows replaced.
-    assert updated.windows == (new_window,)
-    # Every other field preserved.
-    assert updated.description == "Already parsed"
-    assert updated.recipe == "Stouffer Z Meanshift"
-    assert updated.include_status == "accepted"
+    with pytest.raises(ValueError, match="ambiguous"):
+        apply_window_overrides(registry, {42: WindowOverride(id=42, windows=(new_window,))})
+
+
+def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped() -> None:
+    """I1 — absent is not failed, and the difference is two fabricated accepted events.
+
+    `repairable` read "it left a `ParseError`, OR no record with that id is present at all",
+    and the injection loop did not consult even that. Measured through the production entry
+    point with the production default overrides path: a registry page whose `<tbody>` was
+    EMPTY loaded as 2 accepted events (ids 25 and 351, spanning 30 days and carrying 11
+    windows) with `parse_errors=()`, and `reproduce_stouffer_z` scored them. A total parse
+    outage was indistinguishable from a healthy small registry, in the direction that
+    invents events.
+
+    §5.2 licenses repair "where the registry HTML for an event is unparseable" — a fact
+    produced at the `parse_errors` stage, which is therefore the stage the guard must read.
+    """
+    overrides = load_window_overrides(DEFAULT_WINDOW_OVERRIDES_PATH)
+    assert overrides, "the committed override file is the fixture here"
+
+    empty = EventRegistry(events=(), parse_errors=())
+    assert apply_window_overrides(empty, overrides).events == ()
+
+    # The intended §5.2 path is unaffected: an id that DID fail to parse is still repaired.
+    failed = EventRegistry(
+        events=(),
+        parse_errors=(ParseError(row_index=25, raw_num="25", message="bespoke Begin cell"),),
+    )
+    repaired = apply_window_overrides(failed, overrides)
+    assert [e.id for e in repaired.events] == [25]
+    assert repaired.parse_errors == ()
 
 
 def test_window_override_clears_matching_parse_error(tmp_path: Path) -> None:
@@ -607,8 +636,12 @@ def test_window_override_missing_required_field_raises_when_no_parsed_event(
         ),
         # description, resolution, recipe, statistic, include_status all None
     )
+    registry = EventRegistry(
+        events=(),
+        parse_errors=(ParseError(row_index=9, raw_num="999", message="bespoke Begin cell"),),
+    )
     with pytest.raises(ValueError, match="missing required field"):
-        apply_window_overrides(EventRegistry(events=()), {999: override})
+        apply_window_overrides(registry, {999: override})
 
 
 def test_load_window_overrides_synthetic_two_event_file(tmp_path: Path) -> None:
@@ -1332,6 +1365,153 @@ def test_the_roster_docstring_does_not_promise_work_it_has_already_shipped() -> 
         if name in sentence and any(phrase in sentence for phrase in future)
     ]
     assert not offenders, f"docstring promises shipped exports as future work: {offenders}"
+
+
+def test_a_window_that_ends_before_it_starts_is_a_parse_error() -> None:
+    """I2 — a midnight-straddling continuation inverted a window and nothing noticed.
+
+    `_resolve_token` places a `[+]HH:MM:SS` sub-token on the ANCHOR's date unconditionally,
+    so an epoch crossing midnight lands the day before its own start. Measured on the real
+    #48 multi-window shape: a -85,201 s window, no error, and `evaluate_event` returned
+    chi2_600 = 568.1720886383471 — BYTE-IDENTICAL to the same event with that epoch deleted
+    — while `len(windows)` still read 2 and `excluded_reason` was None.
+
+    `clean.py:316` and `download.py:422` both refuse this shape; `registry.py` was the only
+    one of the three without the guard, and the only one feeding `evaluate_event`.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+    wrapped = f"48|Healing|2000-05-04 04:00:00; +23:50:00|2000-05-04 04:19:59; +00:09:59|{tail}"
+    result = parse_registry_text(wrapped)
+    assert result.events == ()
+    assert len(result.parse_errors) == 1
+    assert "ends before it starts" in result.parse_errors[0].message
+
+    backwards = f"9|Backwards|2001-09-11 09:00:00|2001-09-11 08:00:00|{tail}"
+    assert parse_registry_text(backwards).events == ()
+    with pytest.raises(ValueError, match="ends before it starts"):
+        parse_registry_text(backwards, strict=True)
+
+    # The comparison is `end < start`, not `<=`: the registry writes an INCLUSIVE end
+    # (#48's 20-minute epochs run 04:00:00 -> 04:19:59, 1,199 s), so a one-second event is
+    # legitimately start == end and must survive.
+    one_second = f"1|One second|2000-05-04 04:00:00|2000-05-04 04:00:00|{tail}"
+    kept = parse_registry_text(one_second)
+    assert len(kept.events) == 1
+    assert kept.events[0].windows[0][0] == kept.events[0].windows[0][1]
+
+
+def test_maybe_int_reads_the_num_cell_with_the_parser_s_own_grammar() -> None:
+    """I5 — `_maybe_int` used `int()`, which accepts strictly more than `_NUM_CELL_RE`.
+
+    Its answer decides override admissibility and which `ParseError`s are cleared, and it
+    reads `raw_num`, which by construction is a cell the strict parser REFUSED. `'+25'`,
+    `'2_5'` and `'25 *'` all returned 25 where the parser raises; `'-25'` returned -25, an
+    id no `EventRecord` can hold. The oracle is the parser itself, not a re-typed list.
+    """
+    for raw in ("25", "25*", " 25 ", "+25", "-25", "25.0", "2_5", "25 *", "025", "", "**"):
+        try:
+            expected: int | None = _parse_num_cell(raw, 1)[0]
+        except ValueError:
+            expected = None
+        assert _maybe_int(raw) == expected, f"{raw!r}: grammars disagree"
+
+
+def test_an_include_cell_needs_a_delimiter_before_its_note() -> None:
+    """I8 — `[\\s,;:.]*` matched zero characters, so `Nope` classified as rejected.
+
+    Any cell merely BEGINNING "Yes"/"No" was classified rather than refused: `'Nope'` became
+    `rejected` with note `'pe'`, `'Yesterday'` became `accepted_with_note` with note
+    `'terday'`. A strict-vocabulary field that cannot fail on an unrecognised value is the
+    opposite of the guard it looks like — one row down, `'Maybe'` is refused.
+
+    The real forms are the regression half: `'Yes? Post Facto Analysis'` is scraped from the
+    live page (`tests/fixtures/registry_sample.html`), and `'Yes ,;:. '` must stay accepted.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight"
+
+    def status_of(include: str) -> tuple[str, str | None] | None:
+        parsed = parse_registry_text(
+            f"1|x|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}|{include}"
+        )
+        if not parsed.events:
+            return None
+        return (parsed.events[0].include_status, parsed.events[0].include_note)
+
+    assert status_of("Nope") is None
+    assert status_of("Yesterday") is None
+    assert status_of("Maybe") is None
+
+    assert status_of("Yes") == ("accepted", None)
+    assert status_of("Yes ,;:. ") == ("accepted", None)
+    assert status_of("Yes? Post Facto Analysis") == ("accepted_with_note", "Post Facto Analysis")
+    assert status_of("No, Redundant") == ("rejected", "Redundant")
+
+
+def test_an_override_file_without_its_documented_overrides_key_is_refused(
+    tmp_path: Path,
+) -> None:
+    """I7 — a mistyped key returned `{}`, which reads as "no repairs are needed".
+
+    `load_event_registry` treats `{}` as "no overrides, not an error", and this table is the
+    SOLE resolution route for events 25 and 351, both accepted. A typo silently returned the
+    registry to its unrepaired state with no warning. The sibling `_registry_from_json`
+    already requires its own `"events"` key, and this function's docstring already said the
+    document "must be an object with an `overrides` array".
+    """
+    for payload in ({"schema_version": 1}, {"schema_version": 1, "override": []}):
+        path = tmp_path / f"o{len(payload)}.json"
+        path.write_text(json.dumps(payload))
+        with pytest.raises(ValueError, match="overrides"):
+            load_window_overrides(path)
+
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"schema_version": 1, "overrides": []}))
+    assert load_window_overrides(empty) == {}, "an explicitly empty list still means no repairs"
+
+    missing = tmp_path / "nope.json"
+    assert load_window_overrides(missing) == {}, "an absent file still means no repairs"
+
+
+def test_the_json_sidecar_reports_a_located_valueerror_not_a_bare_keyerror(
+    tmp_path: Path,
+) -> None:
+    """I6 — the sidecar constructors raised `KeyError: 'include_status'`, unlocated.
+
+    `load_event_registry` documents `ValueError` as its failure mode and the override-side
+    siblings already raise a located one. This project treats an exception's TYPE as
+    behaviour a caller can branch on, so the class is the defect, not the wording.
+
+    The naive-timestamp half is the same boundary: `EventRecord.windows` documents "both
+    timezone-aware UTC" and both text parsers guarantee it, so these two constructors were
+    the only producers that could violate it — and the consumers disagree, `validate.py`
+    silently localising to UTC where `anomaly/enrichment.py` builds a bare `pd.Timestamp`.
+    """
+    full = {
+        "id": 1,
+        "asterisk": False,
+        "description": "d",
+        "windows": [["2001-09-11T08:00:00+00:00", "2001-09-11T09:00:00+00:00"]],
+        "resolution": "1-sec",
+        "recipe": "r",
+        "statistic": "s",
+        "include_status": "accepted",
+        "include_note": None,
+        "is_excluded": False,
+    }
+    assert _registry_from_json({"schema_version": 2, "events": [full]}).events[0].id == 1
+
+    for key in ("id", "asterisk", "description", "windows", "resolution", "include_status"):
+        partial = {k: v for k, v in full.items() if k != key}
+        with pytest.raises(ValueError, match=key):
+            _registry_from_json({"schema_version": 2, "events": [partial]})
+
+    naive = {**full, "windows": [["2001-09-11T08:00:00", "2001-09-11T09:00:00"]]}
+    with pytest.raises(ValueError, match="naive"):
+        _registry_from_json({"schema_version": 2, "events": [naive]})
+
+    contradictory = {**full, "include_status": "accepted_with_note", "include_note": None}
+    with pytest.raises(ValueError, match="accepted_with_note"):
+        _registry_from_json({"schema_version": 2, "events": [contradictory]})
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

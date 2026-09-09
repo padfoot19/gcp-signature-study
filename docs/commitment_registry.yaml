@@ -3115,3 +3115,80 @@ commitments:
 
       Archive-gated: the CGI has returned HTTP 404 since 2026-05-05, so no production caller
       can reach the text path today. Consequence axis: E1 · verdict · latent.
+
+  - id: s1-continuation-token-midnight-wrap
+    study: 1
+    source: >
+      docs/pre_registration.md §5.2 ("the start time, end time ... as specified in the
+      Hypothesis Registry, with no modification"); docs/phase1_diagnostics.md 2026-05-05 #5
+    statement: >
+      whether a ``[+]HH:MM:SS`` continuation sub-token that falls earlier in the day than its
+      anchor denotes the SAME date or the NEXT one.
+    status: absent
+    symbols:
+      - gcpsig.acquisition.registry._resolve_token
+      - gcpsig.acquisition.registry._resolve_windows
+    exercised_by:
+      - tests/acquisition/test_registry.py
+    wired_into: []
+    note: >
+      FILED 2026-09-09 (review finding I2, chunk 3 round 3). The registry writes multi-window
+      events as an absolute anchor plus continuations — event #48 is
+      `2000-05-04 04:00:00<br/>+12:00:00<br/>+19:00:00`. `_resolve_token` places a
+      continuation on the ANCHOR's date unconditionally, and the module docstring calls the
+      `+` "a visual continuation marker only", so the code matches its own comment. §5.2 says
+      only "with no modification" and the diagnostics entry that introduces the token form
+      does not address wrap.
+
+
+      The consequence when an epoch straddles midnight is a window running BACKWARDS.
+      Measured on the real #48 shape with a `+23:50:00 / +00:09:59` epoch: a -85,201 s
+      window, no error, and `evaluate_event` returned chi2_600 = 568.1720886383471 —
+      byte-identical to the same event with that epoch DELETED — while `len(windows)` still
+      read 2 and `excluded_reason` was None. A silently dropped epoch was indistinguishable
+      from a correctly analysed one, and `_no_statistic_reason` would have diagnosed it as
+      missing ARCHIVE data: a data-availability answer to a parsing question.
+
+
+      An ordering guard landed the same day, so the inverted window is now a loud parse
+      error routed to `parse_errors` rather than a silent -13.99 on chi2. That converts the
+      failure mode; it does not answer the question. Whether any live row actually wraps
+      cannot be checked while the archive is down (`freeze_provenance.md` §2), so the
+      semantics are recorded as open rather than decided at the keyboard.
+      Consequence axis: E1 · number · latent.
+
+  - id: s1-hedged-include-verdict
+    study: 1
+    source: >
+      docs/pre_registration.md §4.2 (Inclusion and exclusion); docs/phase1_acquisition_spec.md
+      §11 (open questions)
+    statement: >
+      how a hedged ``Yes?`` in the registry's Include column routes — to accepted, to
+      accepted-with-note, or to a status of its own.
+    status: absent
+    symbols:
+      - gcpsig.acquisition.registry._INCLUDE_RE
+      - gcpsig.acquisition.registry.EventRecord.include_status
+    exercised_by:
+      - tests/acquisition/test_registry.py
+    wired_into: []
+    note: >
+      FILED 2026-09-09 (review finding I8, chunk 3 round 3). `Yes?` is a real registry value:
+      `tests/fixtures/registry_sample.html` carries `Yes? Post Facto Analysis`, scraped from
+      the live page on 2026-05-05. The `?` is discarded in both branches — `EventRecord` has
+      no field that can hold it — so a bare `Yes?` is byte-indistinguishable from a bare
+      `Yes`: both give `include_status='accepted'`, `include_note=None`.
+
+
+      §4.2 enumerates its exclusions (rotten egg, out-of-bound, null trials, "no
+      clearly-specified start time, end time, or analysis recipe") and says nothing about a
+      hedged verdict; §11's five open items have no Include-column counterpart, and §11 #4
+      covers the analysis-recipe vocabulary only. The value drives `is_excluded` and
+      therefore §4.2 admissibility, so it is verdict-bearing on the primary contrast, and
+      post-hoc event curation is one of the four critiques CLAUDE.md names.
+
+
+      Distinct from s1-unspecified-event-exclusion, which is about the completeness of a
+      registry ROW; this is about the vocabulary of one cell. The delimiter half of I8 was
+      plain code and was fixed the same day (`Nope` classified as rejected with note `pe`);
+      the `Yes?` semantics are left open. Consequence axis: E1 · verdict · latent.
