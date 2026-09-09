@@ -92,10 +92,24 @@ been in `test_provenance_audit.md` §12.1, and the chain is now audited and null
 > for a day what §6 had already withdrawn — the two-cascade defect this project gates
 > amendments for, in its own process document.*
 
-**Next: `acquisition/` chunks 2 and 3.** Chunk 2 is `download.py` + `parse.py` +
-`_gcp_format.py` (2,923 lines) — the raw-file path; chunk 3 is `registry.py` + `__init__.py`
-(2,020) — the event registry. Split by coupling, not size. Both carry verified carry-forwards
-from chunk 1, listed in that round's §5.
+**`acquisition/` chunk 2 — DONE 2026-09-09** (`download.py` + `parse.py` +
+`_gcp_format.py`). Eight lenses plus the mutation harness; **55 lens findings** and 5 more
+from 421 mutants (77.1 % detected); zero → six registered commitments, four of them open
+protocol questions. Write-up: `docs/acquisition_chunk2_review_2026-09-09.md`.
+
+> **The self-inflicted rate is not falling: 23 of 55 (42 %), against chunk 1's 20 of 52
+> (38 %).** The dominant shape changed, though, and is worth carrying: **a fix that closes
+> one side of a symmetric question.** Round 3 guarded the write side of `min_size_bytes`
+> after finding the read side guarded; round 5 guarded the write side of the gzip question
+> and left the read side; round 5's dedup closed the double-count direction of manifest
+> cross-listing and left the direction that loses days; round 6 fixed doc-comment
+> *adjacency* and not banner *scope*. In three of those the fix's own comment described the
+> remaining half in the past tense. **When a fix is prompted by an asymmetry, check the
+> mirror before committing.**
+
+**Next: `acquisition/` chunk 3** — `registry.py` + `__init__.py` (2,020 lines), the event
+registry. Verified carry-forwards in the chunk-2 write-up §5, and `review-conformance` fires
+on `pred_formal.html`, the last of the five GCP sources absent from §12.1.
 
 **Then `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
 and it produced the 152 GiB L1 every downstream artifact rests on. Then `l2/`, `clustering/`,
