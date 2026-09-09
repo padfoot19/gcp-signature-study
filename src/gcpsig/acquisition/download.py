@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import urllib.parse
@@ -41,7 +42,13 @@ from typing import Final
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
+from gcpsig.acquisition._gcp_format import (
+    ARCHIVE_END,
+    ARCHIVE_START,
+    DAILY_FILENAME_TEMPLATE,
+    GZIP_MAGIC,
+    PROJECT_URL,
+)
 from gcpsig.acquisition.registry import (
     REGISTRY_HTML_URL,
     EventRegistry,
@@ -145,9 +152,7 @@ DEFAULT_MIN_SIZE_BYTES: Final[int] = 1024
 #: User-Agents either. Third instance of the shape ``finding_taxonomy.md`` uses as
 #: its worked example for the `record` stake tag: a docstring quoting ``CLAUDE.md``
 #: for a rule never in it.
-DEFAULT_USER_AGENT: Final[str] = (
-    "gcpsig-reanalysis/0.1 (research; https://github.com/gcpsig/gcp-signature-reanalysis)"
-)
+DEFAULT_USER_AGENT: Final[str] = f"gcpsig-reanalysis/0.1 (research; {PROJECT_URL})"
 
 _REGISTRY_MAX_BYTES: Final[int] = 50 * 1024 * 1024
 _DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
@@ -441,7 +446,7 @@ def download_archive(
     total_bytes = 0
 
     for day, url in in_range:
-        target = out_dir / f"basketdata-{day.isoformat()}.csv.gz"
+        target = out_dir / DAILY_FILENAME_TEMPLATE.format(day=day.isoformat())
         if resume and target.exists() and target.stat().st_size >= min_size_bytes:
             n_skipped += 1
             continue
@@ -653,11 +658,7 @@ def _fetch_text(
     for attempt in range(max_retries + 1):
         try:
             response = sess.get(url, timeout=timeout)
-            if response.status_code == 404:
-                raise _NotFoundError(url)
-            if 500 <= response.status_code < 600:
-                raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
-            response.raise_for_status()
+            _classify_response(response, url)
             return response.text
         except _NotFoundError:
             raise
@@ -671,6 +672,71 @@ def _fetch_text(
     raise last_exc
 
 
+#: HTTP statuses worth retrying. Named so a policy edit is one line in one place.
+RETRYABLE_STATUS_FLOOR: Final[int] = 500
+RETRYABLE_STATUS_CEILING: Final[int] = 600
+
+
+def _classify_response(response: requests.Response, url: str) -> None:
+    """Raise the right internal exception for a response, or return for a good one.
+
+    One home for a decision this module made in three places (review finding R4,
+    2026-09-09): `_fetch_text` for year manifests, `_download_one` for daily files, and a
+    third shape in `download_event_registry`. The scaffolds around them were identical
+    modulo indentation, and the classification was copied verbatim.
+
+    That cost real coverage. Four one-line policy mutations, each applied to ONE loop:
+    widening the retryable floor `500 -> 502` survived the whole 52-test download suite on
+    **both** loops, and flattening the backoff factor survived on the manifest loop. Three
+    of four. The test written *for* this duplication —
+    `test_year_manifest_is_retried_on_5xx_and_then_succeeds`, whose docstring says the two
+    helpers "each carry their own `for attempt in range(max_retries + 1)` loop" — killed
+    neither, because it uses 503 (still >= 502) with `initial_backoff=0.0`.
+
+    The blast radii are asymmetric by ~365x, which is why a silent divergence matters: an
+    exhausted retry in `_download_one` costs one day and lands in `failed_dates`; the same
+    failure in `_fetch_text` costs a whole year's ENUMERATION. Adding 429 for politeness, or
+    narrowing the band once the archive's repair behaviour is known, is now one edit.
+    """
+    if response.status_code == 404:
+        raise _NotFoundError(url)
+    if RETRYABLE_STATUS_FLOOR <= response.status_code < RETRYABLE_STATUS_CEILING:
+        raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
+    response.raise_for_status()
+
+
+def _commit_atomically(tmp: Path, target: Path) -> None:
+    """Rename ``tmp`` onto ``target`` durably: fsync the file, rename, fsync the directory.
+
+    The `.part`-then-rename recipe already has an audited home —
+    ``study2.gdelt.streaming.atomicio.write_bytes_atomic``, whose module docstring says it
+    was "factored out ... so the staging pass and the final slice manifest share one
+    audited implementation **rather than drifting copies**". This module held a drifted
+    copy of exactly that recipe: same suffix, same rename, and **none** of the three fsyncs
+    (review finding R2, 2026-09-09).
+
+    That project has already written this finding once in the other direction —
+    ``study2/gdelt/binning/index.py`` records "``streaming/atomicio.py`` exists for exactly
+    this ... **this was the one writer that did not**". ``download.py`` was another.
+
+    Not a call to ``write_bytes_atomic`` itself: that takes ``bytes``, while this path must
+    stream under the 125 KB/s rate limiter. What is shared is the durability tail, so a
+    crash between write and rename leaves either the previous file or a complete one —
+    never a truncated file under the canonical daily name, which ``resume`` would then skip
+    forever on byte count alone. The study boundary is not an objection here:
+    ``scripts/study1_event_set_calibration.py`` already imports from ``atomicio``, and
+    ``CLAUDE.md``'s compute model separates the signature *backends*, not file durability.
+    """
+    with tmp.open("rb") as handle:
+        os.fsync(handle.fileno())
+    os.replace(tmp, target)
+    dir_fd = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
 def _looks_like_gzip(path: Path) -> bool:
     """Report whether ``path`` opens with the two-byte gzip magic number ``1f 8b``.
 
@@ -682,7 +748,7 @@ def _looks_like_gzip(path: Path) -> bool:
     """
     try:
         with path.open("rb") as fh:
-            return fh.read(2) == b"\x1f\x8b"
+            return fh.read(len(GZIP_MAGIC)) == GZIP_MAGIC
     except OSError:
         return False
 
@@ -709,11 +775,7 @@ def _download_one(
     for attempt in range(max_retries + 1):
         try:
             with sess.get(url, stream=True, timeout=timeout) as response:
-                if response.status_code == 404:
-                    raise _NotFoundError(url)
-                if 500 <= response.status_code < 600:
-                    raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
-                response.raise_for_status()
+                _classify_response(response, url)
                 tmp = target.with_suffix(target.suffix + ".part")
                 bytes_written = _stream_to_file(response, tmp, chunk_size, rate_limit_bps)
                 if not _looks_like_gzip(tmp):
@@ -751,7 +813,7 @@ def _download_one(
                         f"{url} returned {bytes_written} bytes, below the "
                         f"{min_size_bytes}-byte completeness floor"
                     )
-                tmp.replace(target)
+                _commit_atomically(tmp, target)
                 return bytes_written
         except _NotFoundError:
             raise

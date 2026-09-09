@@ -1000,3 +1000,44 @@ def test_a_contiguous_day_is_still_accepted(tmp_path: Path) -> None:
         )
     )
     assert load_raw_day(path).seconds_of_data == 4
+
+
+def test_a_gz_named_file_that_is_not_gzip_raises_the_documented_type(tmp_path: Path) -> None:
+    """R5 — "is this gzip?" was answered twice, by different evidence.
+
+    `download._looks_like_gzip` checks the magic bytes; `_open_basket_file` dispatched on
+    the `.gz` SUFFIX. Round 4 hardened the producer and left the consumer — and the
+    consumer's copy is the direction that stays reachable, because `download_archive` has
+    no production caller and `download.py`'s own docstring names the `wget` protocol GCP
+    publishes as the operator's route, which deposits files the producer never sees.
+
+    Before the fix this raised `gzip.BadGzipFile` from three frames down — a type outside
+    `load_raw_day`'s documented set, caught by nobody, aborting a whole cleaning run on one
+    bad day. It is now the documented `ValueError`, which a caller can branch on.
+    """
+    path = tmp_path / "basketdata-2010-01-01.csv.gz"
+    path.write_bytes(b"<html><body>Archive under repair</body></html>")
+    with pytest.raises(ValueError, match="gzip magic number"):
+        load_raw_day(path)
+
+
+def test_a_real_gzip_file_is_still_read(tmp_path: Path) -> None:
+    """The oracle: the content check must not reject an ordinary gzipped day."""
+    import gzip
+
+    base = 978998400
+    body = "\n".join(
+        [
+            '10,4,200,"Trial size"',
+            '11,1,1,"Eggs reporting"',
+            f'11,2,{base},"Start time"',
+            f'11,3,{base},"End time"',
+            '11,4,1,"Seconds of data"',
+            '12,"gmtime",,1',
+            f"13,{base},,100",
+            "",
+        ]
+    )
+    path = tmp_path / "basketdata-2001-01-09.csv.gz"
+    path.write_bytes(gzip.compress(body.encode()))
+    assert load_raw_day(path).seconds_of_data == 1

@@ -24,6 +24,8 @@ from gcpsig.acquisition.download import (
     DAILY_URL_TEMPLATE,
     DEFAULT_RATE_LIMIT_BPS,
     DEFAULT_USER_AGENT,
+    RETRYABLE_STATUS_CEILING,
+    RETRYABLE_STATUS_FLOOR,
     YEAR_MANIFEST_URL_TEMPLATE,
     DownloadReport,
     download_archive,
@@ -1444,3 +1446,69 @@ def test_the_completion_log_names_every_loss_mode(
     assert "empty_years=(2016,)" in done
     assert "within_pre_registered_span=False" in done
     assert "complete=False" in done
+
+
+class TestRetryableBandIsPinnedOnBothPaths:
+    """R4 — the retry policy lived in two copies and three of four mutations survived.
+
+    `_fetch_text` (year manifests) and `_download_one` (daily files) each carried their own
+    scaffold, identical modulo indentation. Measured: widening the retryable floor
+    `500 -> 502` survived the whole 52-test download suite on BOTH loops, and flattening
+    the backoff factor survived on the manifest loop. The test written for this duplication
+    killed neither, because it uses 503 — still >= 502 — with `initial_backoff=0.0`.
+
+    The classification now has one home, so the two cannot diverge. That removes the
+    divergence risk and does not by itself pin the BAND, which is what these cases do — at
+    500, the floor exactly, on both paths. The blast radii are asymmetric by ~365x: an
+    exhausted retry on the daily path costs one day and lands in `failed_dates`; on the
+    manifest path it costs a whole year's enumeration.
+    """
+
+    def test_the_floor_is_the_documented_value(self) -> None:
+        assert RETRYABLE_STATUS_FLOOR == 500
+        assert RETRYABLE_STATUS_CEILING == 600
+
+    def test_a_500_manifest_is_retried(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The manifest path, at the floor exactly — the 365x blast radius."""
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            [
+                {"status_code": 500},
+                {"text": _manifest_html_for(2011, [date(2011, 6, 15)])},
+            ],
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            initial_backoff=0.0,
+        )
+        assert report.unavailable_years == (), "a 500 manifest must be retried, not dropped"
+        assert report.n_downloaded == 1
+
+    def test_a_500_daily_file_is_retried(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The daily path, at the floor exactly."""
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15),
+            [{"status_code": 500}, {"content": _gzipped_payload()}],
+        )
+        report = download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            initial_backoff=0.0,
+        )
+        assert report.n_downloaded == 1 and report.n_failed == 0

@@ -30,6 +30,7 @@ from gcpsig.acquisition._gcp_format import (
     BAD_DAYS_REMOVED,
     DAILY_FILENAME_RE,
     GMTIME_PLACEHOLDER,
+    GZIP_MAGIC,
     RECORD_DAY_META,
     RECORD_EGG_HEADER,
     RECORD_FORMAT_META,
@@ -353,7 +354,23 @@ def _open_basket_file(path: Path) -> IO[str]:
     ``download_archive`` keeps them compressed on disk. Plain ``.csv`` is
     accepted too, e.g. for the committed test fixture.
     """
-    if path.suffix == ".gz":
+    # By CONTENT, not by name (review finding R5, 2026-09-09). This dispatched on the
+    # ``.gz`` suffix while `download._looks_like_gzip` checked the magic bytes — the same
+    # question answered twice by different evidence. The producer's check is not reachable
+    # for every file: `download_archive` has no production caller, and this module's own
+    # sibling documents the ``wget`` protocol GCP publishes as the route an operator uses,
+    # which deposits files that never pass it. Measured on such a file, the producer
+    # rejected it and this line gzip-opened it, raising `gzip.BadGzipFile` three frames down
+    # — a type outside this function's documented set, caught by nobody, aborting a whole
+    # cleaning run on one bad day.
+    with path.open("rb") as probe:
+        is_gzip = probe.read(len(GZIP_MAGIC)) == GZIP_MAGIC
+    if path.suffix == ".gz" and not is_gzip:
+        raise ValueError(
+            f"{path}: named .gz but does not begin with the gzip magic number; "
+            f"the archive serves gzip only"
+        )
+    if is_gzip:
         return cast(IO[str], gzip.open(path, mode="rt", newline="", encoding="utf-8"))
     return path.open(mode="r", newline="", encoding="utf-8")
 

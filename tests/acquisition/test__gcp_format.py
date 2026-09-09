@@ -22,9 +22,12 @@ from gcpsig.acquisition._gcp_format import (
     ARCHIVE_START,
     BAD_DAYS_REMOVED,
     BAD_DAYS_SHORT,
+    DAILY_FILENAME_RE,
+    DAILY_FILENAME_TEMPLATE,
     HEADER_LINE_COUNT,
     OUT_OF_BOUND_HIGH,
     OUT_OF_BOUND_LOW,
+    PROJECT_URL,
     RECORD_TRIAL,
     SECONDS_PER_DAY,
     TRIAL_SIZE,
@@ -107,3 +110,77 @@ class TestTrialMomentsAreTheBinomialFold:
         """§4.2: "deviating from the theoretical mean of 100 by 45 or more"."""
         assert OUT_OF_BOUND_HIGH - TRIAL_THEORETICAL_MEAN == 45
         assert TRIAL_THEORETICAL_MEAN - OUT_OF_BOUND_LOW == 45
+
+
+class TestTheFilenameGrammarHasOneHomeForBothDirections:
+    """R1 — the readers had a home; the WRITER had an unlinked f-string.
+
+    Chunk 1's consolidation gave `parse` and `clean` a single `DAILY_FILENAME_RE`, and the
+    home's own comment says it exists "so both CONSUMERS can reach it". The producer was
+    never in that enumeration. Measured before the fix: renaming the grammar here — one
+    line — left all 52 `test_download.py` tests green while `download_archive` kept writing
+    `basketdata-*` files the pattern rejects, after which `clean_archive` globbed nothing,
+    wrote no parquet and reported `days_processed=0` with no exception, no warning and no
+    counter. The twelve test sites that assert the produced name all re-type the literal.
+    """
+
+    def test_the_template_round_trips_through_the_pattern(self) -> None:
+        produced = DAILY_FILENAME_TEMPLATE.format(day="2010-01-01")
+        match = DAILY_FILENAME_RE.match(produced)
+        assert match is not None, f"the writer emits {produced!r}, which the reader rejects"
+        assert match.groups() == ("2010", "01", "01")
+
+    def test_renaming_the_grammar_would_break_the_round_trip(self) -> None:
+        """The oracle: this pair must be capable of disagreeing, or it pins nothing."""
+        import re
+
+        renamed = re.compile(r"^eggsummary-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$")
+        assert renamed.match(DAILY_FILENAME_TEMPLATE.format(day="2010-01-01")) is None
+
+    def test_the_download_url_template_uses_the_same_stem(self) -> None:
+        """The third statement of the grammar — the URL — must agree with the other two."""
+        from gcpsig.acquisition.download import DAILY_URL_TEMPLATE
+
+        url = DAILY_URL_TEMPLATE.format(year=2010, month=1, day=1)
+        assert url.endswith(DAILY_FILENAME_TEMPLATE.format(day="2010-01-01"))
+
+
+class TestTheProjectUrlIsTheRemote:
+    """R3 — the repo URL was typed three ways and the three disagreed.
+
+    `git remote -v` says `padfoot19`; `study2/gdelt/acquisition/fetch.py` says `padfoot19`;
+    `download.py` said `gcpsig`; `pyproject.toml` still said `<TBD>`. Study 2 corrected the
+    org and the correction never travelled back. This is the only contact route the project
+    offers a host it is under a documented politeness obligation to, and an org that is not
+    the remote is not a contact route.
+    """
+
+    def test_the_user_agent_carries_the_project_url(self) -> None:
+        from gcpsig.acquisition.download import DEFAULT_USER_AGENT
+
+        assert PROJECT_URL in DEFAULT_USER_AGENT
+
+    def test_the_url_matches_pyproject(self) -> None:
+        """Pins the two remaining statements of it to each other."""
+        pyproject = (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text()
+        assert PROJECT_URL in pyproject
+        assert "github.com/<TBD>" not in pyproject, "the repository placeholder was never filled"
+        # NOT a blanket `"<TBD>" not in pyproject`: the OSF pre-registration URL is still
+        # `https://osf.io/<TBD>` and that is HONEST — `pre_registration.md` is DRAFT and has
+        # no OSF id until §9 lock-in. My first version of this assertion forbade it, which
+        # would have made an accurate placeholder fail a test about a wrong one.
+        assert "osf.io/<TBD>" in pyproject, "the OSF id is genuinely unknown pre-lock"
+
+    def test_the_property_test_that_missed_this_now_checks_the_org(self) -> None:
+        """`"http" in ua` was satisfied by a URL resolving nowhere.
+
+        `TestUserAgentIsIdentifiable` (chunk 1, round 7) asserts the UA "carries a contact
+        route" via `"http" in ua.lower()`. That passed on `github.com/gcpsig/...`, an org
+        that is not the remote — the message claimed more than the predicate checked. The
+        literal stays unpinned (GCP fixes the requirement to be identifiable, not our
+        string); what is pinned is that the route is the one the project actually lives at.
+        """
+        from gcpsig.acquisition.download import DEFAULT_USER_AGENT
+
+        assert "padfoot19" in DEFAULT_USER_AGENT
+        assert "gcpsig/gcp-signature-reanalysis" not in DEFAULT_USER_AGENT

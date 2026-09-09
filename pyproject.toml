@@ -202,9 +202,9 @@ all = [
 # ──────────────────────────────────────────────────────────────────────
 
 [project.urls]
-Repository = "https://github.com/<TBD>/gcp-signature-reanalysis"
+Repository = "https://github.com/padfoot19/gcp-signature-reanalysis"
 "Pre-registration" = "https://osf.io/<TBD>"
-"Issue tracker" = "https://github.com/<TBD>/gcp-signature-reanalysis/issues"
+"Issue tracker" = "https://github.com/padfoot19/gcp-signature-reanalysis/issues"
 
 [project.scripts]
 gcpsig = "gcpsig.cli:main"       # CLI entry point — to be created in Phase 1
