@@ -99,6 +99,21 @@ DAILY_FILENAME_RE: Final[re.Pattern[str]] = re.compile(
     r"^basketdata-(\d{4})-(\d{2})-(\d{2})\.csv(?:\.gz)?$"
 )
 
+#: The pre-registered analysed span, §4.1: "The full GCP raw archive (1998-08-01 through
+#: 2015-12-31)".
+#:
+#: Had no home in code or config until 2026-09-09 (review finding K1). `download_archive`
+#: takes `start_date`/`end_date` as required positional arguments with no defaults and no
+#: bound, so a request for 2020 succeeded — measured — and nothing anywhere fixed the span
+#: the analysis is pre-registered over. The §4.3 tuning/main/replication splits partition
+#: this interval, so an unhomed span leaves those boundaries unhomed too.
+#:
+#: These are the SPAN, not a clamp: `download_archive` still accepts any dates (fetching a
+#: neighbouring day to diagnose a format question is legitimate). What it now does is
+#: report, in `DownloadReport`, whether the request lay inside the pre-registered interval.
+ARCHIVE_START: Final[date] = date(1998, 8, 1)
+ARCHIVE_END: Final[date] = date(2015, 12, 31)
+
 #: Days that the GCP procedure removes entirely (mostly null trials).
 BAD_DAYS_REMOVED: Final[frozenset[date]] = frozenset(
     {

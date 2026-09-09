@@ -41,6 +41,7 @@ from typing import Final
 import requests
 from bs4 import BeautifulSoup, Tag
 
+from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.registry import (
     REGISTRY_HTML_URL,
     EventRegistry,
@@ -130,6 +131,8 @@ class DownloadReport:
 
     start_date: date
     end_date: date
+    #: Days the year manifests ENUMERATED inside the requested span — not the number of
+    #: days the span contains. The two differ whenever a manifest is unreachable.
     n_requested: int
     n_downloaded: int
     n_skipped: int
@@ -137,6 +140,33 @@ class DownloadReport:
     failed_dates: tuple[date, ...]
     total_bytes: int
     elapsed_seconds: float
+    #: Years whose manifest could not be fetched, so none of their days was ever
+    #: enumerated. **This is the field that makes a short archive visible** (review
+    #: finding K5, 2026-09-09).
+    #:
+    #: `n_requested` is derived from what the manifests returned, so it can never
+    #: disagree with `n_downloaded + n_skipped + n_failed`, and a year that 404s simply
+    #: shrinks it. Measured: a 518-day span with 1999's manifest missing reported
+    #: `n_requested=3, n_downloaded=3, n_failed=0` — a 17-month fetch that retrieved
+    #: three days, reporting a clean success. `test_download.py` already stated the
+    #: hazard in its own docstring and then asserted only that the retry worked.
+    #:
+    #: §4.1 commits to "the **full** GCP raw archive", so completeness is a protocol
+    #: property, not an operational nicety.
+    unavailable_years: tuple[int, ...] = ()
+    #: True when the requested span lies inside `_gcp_format.ARCHIVE_START/END` (§4.1).
+    #: False is not an error — fetching a neighbouring day to diagnose a format question
+    #: is legitimate — but it must be visible in the record.
+    within_pre_registered_span: bool = True
+
+    @property
+    def is_complete(self) -> bool:
+        """Every enumerated day landed, and no year went missing.
+
+        The check a caller actually wants and could not previously write: `n_failed == 0`
+        was satisfiable by a run that enumerated almost nothing.
+        """
+        return self.n_failed == 0 and not self.unavailable_years
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +360,7 @@ def download_archive(
     sess = session if session is not None else _build_session(user_agent)
 
     started = time.monotonic()
-    daily_urls = _enumerate_daily_urls(
+    daily_urls, unavailable_years = _enumerate_daily_urls(
         sess,
         start_date,
         end_date,
@@ -386,13 +416,17 @@ def download_archive(
         failed_dates=tuple(failed_dates),
         total_bytes=total_bytes,
         elapsed_seconds=elapsed,
+        unavailable_years=tuple(unavailable_years),
+        within_pre_registered_span=(ARCHIVE_START <= start_date and end_date <= ARCHIVE_END),
     )
     logger.info(
-        "download_archive done: requested=%d downloaded=%d skipped=%d failed=%d bytes=%d elapsed=%.1fs",
+        "download_archive done: requested=%d downloaded=%d skipped=%d failed=%d "
+        "unavailable_years=%s bytes=%d elapsed=%.1fs",
         report.n_requested,
         report.n_downloaded,
         report.n_skipped,
         report.n_failed,
+        report.unavailable_years or "none",
         report.total_bytes,
         report.elapsed_seconds,
     )
@@ -412,9 +446,15 @@ def _enumerate_daily_urls(
     timeout: float,
     max_retries: int,
     initial_backoff: float,
-) -> list[tuple[date, str]]:
-    """Fetch one year manifest per year and return ``(date, url)`` pairs."""
+) -> tuple[list[tuple[date, str]], list[int]]:
+    """Fetch one year manifest per year; return ``(date, url)`` pairs and the years lost.
+
+    The second element is the finding: a year whose manifest is unreachable contributes no
+    URLs, so it silently shrinks the enumerated set. Returning it lets `download_archive`
+    say "this archive is short" instead of "0 failures" (review finding K5, 2026-09-09).
+    """
     urls: list[tuple[date, str]] = []
+    unavailable: list[int] = []
     for year in range(start_date.year, end_date.year + 1):
         manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=year)
         try:
@@ -427,13 +467,15 @@ def _enumerate_daily_urls(
             )
         except _NotFoundError:
             logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
+            unavailable.append(year)
             continue
         except (requests.RequestException, _RetryableHTTPError) as exc:
             logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
+            unavailable.append(year)
             continue
         urls.extend(parse_year_manifest(manifest_url, html))
     urls.sort(key=lambda pair: pair[0])
-    return urls
+    return urls, unavailable
 
 
 def parse_year_manifest(manifest_url: str, html: str) -> list[tuple[date, str]]:

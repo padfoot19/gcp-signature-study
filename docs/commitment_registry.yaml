@@ -1216,6 +1216,153 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+  - id: s1-rotten-egg-exclusion
+    study: 1
+    source: >
+      pre_registration.md §4.2, first bullet
+    statement: >
+      "Trials flagged as 'rotten egg' by the GCP's published criteria are excluded." The
+      masking machinery, its per-egg time windows, and the provenance record of which spec
+      was applied.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.clean.RottenEggPeriod
+      - gcpsig.acquisition.clean.clean_archive
+    exercised_by:
+      - tests/acquisition/test_clean.py
+    wired_into: []
+    note: >
+      THIS ENTRY WAS CITED BEFORE IT EXISTED. `src/gcpsig/acquisition/clean.py:102` and
+      `tests/acquisition/test_clean.py:378` both name `s1-rotten-egg-exclusion` — added by
+      commit 6d43cbe on 2026-09-08, chunk 1 of this same review — while the id appeared
+      nowhere in this file and `git log --all -S` confirms it never had. Registered
+      2026-09-09 (review finding K2, chunk 2).
+
+
+      That is a worse failure than an ordinary gap: the citation reads as evidence the
+      commitment is tracked, and the registry gate cannot see it because the id lives in a
+      Python comment. The gate checks that entries do not make false claims about code; it
+      has no way to check that code does not make false claims about entries.
+
+
+      WHAT IS BUILT: the masking machinery is real and tested — `RottenEggPeriod`,
+      `clean_archive(rotten_egg_spec=...)`, and `YearSummary.rotten_egg_spec` carrying a
+      sha256 digest so the sidecar can distinguish "the exclusion did not run" from "it ran
+      and matched nothing".
+
+
+      WHAT IS ABSENT: the CRITERIA. `configs/rotten_eggs.json` does not exist and GCP's
+      published rotten-egg rule is transcribed nowhere. `_gcp_format.py` is the declared
+      home of the sibling published facts from the same source — `OUT_OF_BOUND_HIGH/LOW`
+      "per GCP procedure" and `BAD_DAYS_REMOVED` per global-mind.org/gcpdata.html — and
+      carries no rotten-egg criterion at all. With `spec=None` the pre-registered exclusion
+      does not run. Consequence axis: E2 · verdict · latent — retained rotten trials
+      contaminate the §11 Z and everything downstream; no Phase-1 run exists yet.
+
+  - id: s1-archive-span
+    study: 1
+    source: >
+      pre_registration.md §4.1 ("The full GCP raw archive (1998-08-01 through 2015-12-31)");
+      §4.3 partitions this interval
+    statement: >
+      The analysed span of the GCP archive, and the completeness of a fetch over it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      PARTIALLY CLOSED 2026-09-09 (review findings K1 and K5, chunk 2); registered `absent`
+      because the binding half — that an analysis actually runs over this span — has no
+      driver at all.
+
+
+      Before this round the interval existed in no constant and no config: measured, a
+      request for 2020-01-01..2020-12-31 downloaded successfully with nothing recording that
+      it lay outside the pre-registered span. `_gcp_format.ARCHIVE_START/END` now hold it and
+      `DownloadReport.within_pre_registered_span` reports the comparison — a SPAN, not a
+      clamp, since fetching a neighbouring day to diagnose a format question is legitimate.
+
+
+      Completeness was worse. `DownloadReport.n_requested` counts days the year manifests
+      ENUMERATED, so it can never disagree with the download counts: measured, a 518-day span
+      with 1999's manifest missing reported n_requested=3, n_downloaded=3, n_failed=0 — a
+      17-month fetch that retrieved three days, reporting a clean success. The existing test
+      asserted exactly those numbers, locking the semantics in, while its own docstring named
+      the hazard. `unavailable_years` and `is_complete` now make it visible.
+
+
+      STILL ABSENT: Phase 1 has no driver. `download_archive` has no production caller
+      anywhere (`grep` over src/, scripts/, notebooks/), so nothing composes span + fetch +
+      clean + §11 gate. Consequence axis: E2 · verdict · latent.
+
+  - id: s1-archive-acquisition-endpoint
+    study: 1
+    source: >
+      pre_registration.md §4.1 (names `https://global-mind.org/extract.html`)
+    statement: >
+      The endpoint the raw archive is fetched from, and the record of which stream the
+      analysed bytes came from.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.acquisition.download.download_archive
+      - gcpsig.acquisition.download.DAILY_URL_TEMPLATE
+      - gcpsig.acquisition.download.YEAR_MANIFEST_URL_TEMPLATE
+    exercised_by:
+      - tests/acquisition/test_download.py
+    wired_into: []
+    note: >
+      DIVERGES FROM §4.1 AND NO AMENDMENT RECORDS IT — filed 2026-09-09 (review finding K4).
+      §4.1 names `extract.html`, the CGI extract form whose backing `cgi-bin/eggdatareq.pl`
+      is the 404 recorded in `freeze_provenance.md` §2. The code implements the bulk wget
+      protocol instead: `data/eggsummary/{year}/basketdata-*.csv.gz` discovered through
+      `data/eggsummary/wget/wget{year}.html`. Measured: `grep -niE "extract.html|wget|
+      eggsummary" docs/amendments.md` returns nothing. The substitution's only record is
+      `docs/phase1_diagnostics.md`, explicitly non-binding.
+
+
+      An amendment is OWED. It is not filed here because the two endpoints need not carry
+      the same bytes and the difference can no longer be measured — §4.2's out-of-bound
+      RETENTION presupposes a stream from which GCP has not already removed them, and which
+      stream that is is exactly what the 404 forecloses. The one real fixture is
+      uninformative: 0 out-of-bound cells in 316,950, against an expected 4.8e-05 under a
+      clean binomial, so it discriminates nothing. Consequence axis: E2 · record · latent,
+      escalating to `number` if the streams differ in pre-cleaning.
+
+  - id: s1-pseudorandom-archive-substrate
+    study: 1
+    source: >
+      pre_registration.md §6.8, control 1 ("Run Phase 3 Test A on the GCP's algorithmic
+      pseudorandom dataset over the tuning-set date range")
+    statement: >
+      The substrate the §6.8 pseudorandom control runs on, and the disclosure of any
+      substitution for it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      THE PRE-REGISTERED SUBSTRATE CANNOT BE ACQUIRED, and the substitution actually used is
+      disclosed only in a docstring — filed 2026-09-09 (review finding K3, chunk 2).
+      `download.download_archive(pseudorandom=True)` raises NotImplementedError: the URL "has
+      not been located on global-mind.org as of 2026-05-05", and a test pins that refusal as
+      correct behaviour.
+
+
+      What runs instead is `controls.synthetic.BinomialNullGenerator` — i.i.d.
+      Binomial(200, 1/2). Its own docstring discloses the substitution; nothing binding does.
+      The difference is of substance, not convenience: §6.8 says "over the tuning-set date
+      range", so the pre-registered substrate carries the archive's real roster churn, outage
+      pattern and diurnal structure, and the stand-in has no missingness at all. A K-S
+      uniformity failure caused by any of those is invisible to the control as run — and this
+      is the control CLAUDE.md's do-not list uses to gate every real-archive Phase 3-5 run.
+
+
+      `coverage.verdict_surface` already carries `control-pseudorandom` and
+      `control-pseudorandom-phase5` slots, so §6.8's controls have verdict slots and, until
+      this entry, zero commitment entries. Archive-gated and correctly unbuildable now; what
+      is owed is the record. Consequence axis: E1 · verdict · latent (the protocol as written
+      is unsatisfiable) + E5 · record · actual.
+
   - id: s1-clean-archive-output-scope
     study: 1
     source: >

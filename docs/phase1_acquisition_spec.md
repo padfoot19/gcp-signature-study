@@ -327,7 +327,7 @@ data:
   processed_dir: "data/processed"
   rotten_egg_spec: "configs/rotten_eggs.json"
   bad_days_spec: "configs/bad_days.json"
-  exclude_out_of_bound: true        # GCP procedure: true; sensitivity analysis runs with false
+  exclude_out_of_bound: false       # §4.2: flagged but RETAINED. The EXCLUSION is the §8 sensitivity arm.
 
 archive:
   start_date: "1998-08-01"
@@ -341,7 +341,27 @@ validation:
   intermediate_2004_tolerance: 0.10
 ```
 
-Note `exclude_out_of_bound: true` is now the default to match GCP's pipeline; the pre-registration sensitivity analysis runs with `false`.
+> **Corrected 2026-09-09 (review finding K6).** This block, and the note that followed it,
+> read `exclude_out_of_bound: true` — *"now the default to match GCP's pipeline; the
+> pre-registration sensitivity analysis runs with `false`"*. That is §4.2 **inverted**.
+> §4.2 says out-of-bound trials "are flagged but **retained**", and names the retention as
+> this project's deliberate departure from GCP's rule *"so that the exclusion is a reported
+> sensitivity analysis (§8)".*
+>
+> The phrase "to match GCP's pipeline" is the one the 2026-08-21 amendment explicitly
+> retired: *"The old wording claimed GCP's authority for both the bound and the handling; it
+> was entitled to neither as written."* That amendment's **Sections affected** field names
+> `proposal_v2.tex` §4 and this document's §6.1 — **it never reached §8**, so the cascade
+> stopped one section short in the block an implementer actually transcribes.
+>
+> It was live rather than cosmetic: `configs/registered.yaml` is written at §9 lock-in from
+> this schema, and §11 records that file as "correctly absent" pre-lock — so the error has
+> not yet had anything to corrupt. Chunk 1 fixed the *docstring that cites this block*
+> (`validate.py`) and named the hazard precisely — "left uncorrected it would license
+> writing an archive-wide `exclude_out_of_bound: true` into `registered.yaml` at lock,
+> contradicting §4.2" — while leaving the block itself. `s1-out-of-bound-sensitivity` in the
+> commitment registry has been right throughout ("Retention remains the pre-registered
+> DEFAULT"); the registry and this document disagreed, and only the registry is gated.
 
 ## 9. The Stouffer Z reproduction (§9 algorithm)
 

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 import requests_mock as rm_module
 
+from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
 from gcpsig.acquisition.download import (
     DAILY_URL_TEMPLATE,
     DEFAULT_RATE_LIMIT_BPS,
@@ -350,7 +351,14 @@ def test_download_archive_skip_and_warn_on_404(
 def test_download_archive_continues_when_year_manifest_404s(
     tmp_path: Path, requests_mock: rm_module.Mocker, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A missing year manifest contributes 0 daily URLs but doesn't abort the run."""
+    """A missing year manifest contributes 0 daily URLs — and now SAYS SO.
+
+    This test used to assert only `n_requested == 1` and `n_downloaded == 1` for a
+    two-year span, which locked in the defect: `n_requested` is derived from what the
+    manifests returned, so it can never disagree with the download counts, and a whole
+    missing year reported a clean success. §4.1 commits to "the **full** GCP raw archive",
+    so completeness is a protocol property (review finding K5, 2026-09-09).
+    """
     requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2010), status_code=404)
     requests_mock.get(
         YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
@@ -369,6 +377,10 @@ def test_download_archive_continues_when_year_manifest_404s(
         )
     assert report.n_requested == 1
     assert report.n_downloaded == 1
+    assert report.n_failed == 0
+    # ...and the year that vanished is now in the record rather than only in a log line.
+    assert report.unavailable_years == (2010,)
+    assert not report.is_complete, "a run missing a whole year must not report complete"
     assert any("manifest" in rec.message.lower() for rec in caplog.records)
 
 
@@ -965,3 +977,61 @@ def test_rate_limiter_never_sleeps_a_negative_duration(
     assert report.n_failed == 0
     assert clock.sleeps == []
     assert (tmp_path / f"basketdata-{day.isoformat()}.csv.gz").read_bytes() == payload
+
+
+class TestPreRegisteredSpanIsVisibleInTheRecord:
+    """K1 — §4.1's span had no home in code or config.
+
+    §4.1: "The full GCP raw archive (**1998-08-01 through 2015-12-31**)". Until
+    2026-09-09 that interval existed in no constant and bound no fetch —
+    `download_archive` takes both dates as required positional arguments with no defaults
+    and no bound, so a request for 2020 succeeded and nothing recorded that it lay outside
+    the pre-registered span. The §4.3 tuning/main/replication splits partition this
+    interval, so an unhomed span leaves those boundaries unhomed too.
+
+    The constants are a SPAN, not a clamp: fetching a neighbouring day to diagnose a
+    format question stays legal. What changed is that the record says which it was.
+    """
+
+    def test_the_constants_are_the_pre_registered_interval(self) -> None:
+        assert ARCHIVE_START == date(1998, 8, 1)
+        assert ARCHIVE_END == date(2015, 12, 31)
+
+    def test_a_request_inside_the_span_is_recorded_as_such(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=date(2011, 1, 1),
+            end_date=date(2011, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert report.within_pre_registered_span
+        assert report.is_complete
+
+    def test_a_request_outside_the_span_is_flagged_not_refused(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The oracle for the test above: the flag must be capable of being False."""
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2020),
+            text=_manifest_html_for(2020, [date(2020, 6, 15)]),
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2020, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=date(2020, 1, 1),
+            end_date=date(2020, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert report.n_downloaded == 1, "the fetch must still work — this is a span, not a clamp"
+        assert not report.within_pre_registered_span
