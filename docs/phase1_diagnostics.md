@@ -1192,3 +1192,69 @@ not fixed, not merely *that* it is not.
 
 **None changes a reported number**, which is the class-level claim this project makes about
 its mutation survivors and which is recorded here as a claim, not as a per-mutant proof.
+
+## 2026-09-09 (fourth entry) — mutation campaign on `download.py` + `parse.py` + `_gcp_format.py`
+
+421 mutants over chunk 2 (198 `download.py`, 141 `parse.py`, 82 `_gcp_format.py`).
+
+| | detected | rate |
+|---|---|---|
+| before this round's tests | 314 / 415 | **75.7 %** |
+| after | 320 / 415 | **77.1 %** |
+
+Six newly detected, **zero true regressions**. (Chunk 1 ran 296 mutants at 82.4 %; this
+surface is lower because `download.py` is network code whose failure paths need a mock per
+branch.)
+
+### Two accounting notes, because both could have been reported wrongly
+
+**The six `error` results are not test gaps.** Every one mutates a date literal into an
+impossible date — `date(1998, 8, 0)`, `date(2015, 13, 31)`, `date(2015, 11, 31)`,
+`date(2015, 12, 32)`, `date(1998, 9, 31)`, `date(1998, 8, 32)` — so the module cannot
+import. The harness classifies that `error` rather than `survived`, correctly; there is no
+test that could or should kill them.
+
+**The one apparent regression was my own inconsistency.** `sleep_for = expected_elapsed -
+actual_elapsed` → `+` moved from `killed` to `timeout` between runs. I had run the second
+campaign at `--timeout 120` where the first used `300`, so a mutant that makes the rate
+limiter sleep longer crossed the shorter budget before a test could fail it. Both outcomes
+are detections. Scored on `killed + timeout`, the count is **0 regressions** — and the
+lesson is that a before/after mutation comparison is only valid at a fixed timeout.
+
+### The five that were real, four of them in code this chunk added
+
+1. **Both §4.1 span endpoints were unpinned.** `ARCHIVE_START <= start_date` and
+   `end_date <= ARCHIVE_END` each survived tightening to `<`. Round 1's test used 2011 —
+   well inside the span — so neither edge was exercised, though §4.1 reads "1998-08-01
+   **through** 2015-12-31" and includes both days.
+2. **`unavailable.append(year)` has two branches and only one was tested.** Round 1's test
+   uses a 404, taking the `_NotFoundError` handler; the `RequestException` handler — a
+   connection error, a timeout, an exhausted 5xx retry — appends on its own line, and
+   dropping that line survived.
+3. **`_classify_response`'s `response.raise_for_status()` was droppable**, so every 4xx
+   that is not 404 (403, 410, 429) would have succeeded with whatever body came back.
+4. **`_looks_like_gzip`'s `except OSError: return False` was flippable to `True`** — the
+   direction that commits an unverified download, which is the whole point of the check.
+
+**And the test for (3) did not work on the first attempt, for an instructive reason.** I
+gave it a 403 carrying `b"forbidden"` — nine non-gzip bytes — which the content guards from
+rounds 3–5 reject on their own, so the mutant survived a test written specifically to kill
+it. The status check is only isolated when the body is a *valid, above-floor gzip stream*,
+or when the request is a manifest, where no content guard exists at all. Both cases are now
+covered. A guard downstream of the one under test can mask it completely.
+
+### Survivors not chased, and why
+
+| n | class |
+|---|---|
+| 36 | module-level doc-comment and comment text |
+| ~14 | exception **message** content — `CLAUDE.md`: an exception's type is behaviour, its text is not |
+| 6 | log message wording and level |
+| 5 | `os.fsync` / `os.close` calls in `_commit_atomically` — durability, which needs a crash harness rather than a unit test; accepted and recorded |
+| 4 | `egg_ids.count(e) > 1` variants inside the duplicate-ID **message**; the raise itself is pinned |
+| 1 | `parse.py:155` `self.timestamps.shape[0]` → `shape[-1]` — **provably equivalent**, `timestamps` is 1-D |
+| 1 | `_parse_egg_header`'s `len(row) < 4` → `< 3` — the mutant reaches the same rejection through the "lists no egg IDs" branch, same exception type |
+| ~28 | remainder — loop-counter offsets that only move line numbers in messages, and similar |
+
+**None changes a reported number**, which is this project's class-level claim about mutation
+survivors, recorded here as a claim rather than a per-mutant proof.

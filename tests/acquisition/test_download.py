@@ -17,6 +17,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import requests
 import requests_mock as rm_module
 
 from gcpsig.acquisition._gcp_format import ARCHIVE_END, ARCHIVE_START
@@ -28,6 +29,7 @@ from gcpsig.acquisition.download import (
     RETRYABLE_STATUS_FLOOR,
     YEAR_MANIFEST_URL_TEMPLATE,
     DownloadReport,
+    _looks_like_gzip,
     download_archive,
     download_event_registry,
     parse_year_manifest,
@@ -1512,3 +1514,143 @@ class TestRetryableBandIsPinnedOnBothPaths:
             initial_backoff=0.0,
         )
         assert report.n_downloaded == 1 and report.n_failed == 0
+
+
+class TestSpanBoundariesAndFailurePaths:
+    """Mutation campaign (2026-09-09) — five survivors, four in code added this chunk.
+
+    421 mutants, 313 killed (75.6%). The survivors below are the ones that move behaviour
+    rather than message text; the rest are message content (`CLAUDE.md`: an exception's
+    type is behaviour, its text is not), `shape[-1] == shape[0]` on a 1-D array, and
+    guards whose mutant reaches the same rejection by another route.
+    """
+
+    @staticmethod
+    def _one_day(m: rm_module.Mocker, day: date) -> None:
+        m.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=day.year),
+            text=_manifest_html_for(day.year, [day]),
+        )
+        m.get(
+            DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
+            content=_gzipped_payload(),
+        )
+
+    @pytest.mark.parametrize("edge", [ARCHIVE_START, ARCHIVE_END])
+    def test_the_span_endpoints_are_inside_the_span(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker, edge: date
+    ) -> None:
+        """`<=` on both ends. Round 1's test used 2011 — well inside — so neither edge was pinned.
+
+        §4.1 reads "1998-08-01 **through** 2015-12-31", which includes both days. Both
+        `ARCHIVE_START <= start_date` and `end_date <= ARCHIVE_END` survived being tightened
+        to `<`.
+        """
+        self._one_day(requests_mock, edge)
+        report = download_archive(
+            start_date=edge, end_date=edge, output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert report.within_pre_registered_span, f"{edge} is inside §4.1's span"
+
+    def test_a_day_outside_the_span_is_still_flagged(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The oracle: the flag must be capable of being False at the adjacent day."""
+        outside = date(2016, 1, 1)
+        self._one_day(requests_mock, outside)
+        report = download_archive(
+            start_date=outside, end_date=outside, output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert not report.within_pre_registered_span
+
+    def test_a_manifest_connection_error_counts_as_unavailable(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """`unavailable.append(year)` has TWO branches and only the 404 one was tested.
+
+        Round 1's test uses a 404, taking the `_NotFoundError` handler. The
+        `RequestException` handler — a connection error, a timeout, an exhausted 5xx retry
+        — appends on its own line, and dropping that line survived the suite.
+        """
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            exc=requests.exceptions.ConnectTimeout("host unreachable"),
+        )
+        report = download_archive(
+            start_date=date(2011, 1, 1),
+            end_date=date(2011, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert report.unavailable_years == (2011,)
+        assert not report.is_complete
+
+    def test_a_4xx_that_is_not_404_is_a_failure(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """`_classify_response`'s `raise_for_status()` was droppable.
+
+        404 has its own branch and 5xx has its own; everything else — 403 Forbidden, 410
+        Gone, 429 — reaches `raise_for_status`. Dropping it made those statuses succeed
+        with whatever body came back.
+        """
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        # The body must be a VALID, above-floor gzip stream, or the content guards added in
+        # rounds 3-5 reject it regardless and the status check is never isolated. My first
+        # version of this test used `b"forbidden"` — nine non-gzip bytes — and the mutant
+        # that drops `raise_for_status` survived it for exactly that reason.
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15),
+            status_code=403,
+            content=_gzipped_payload(),
+        )
+        report = download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert report.n_downloaded == 0
+        assert report.n_failed == 1
+        assert not (tmp_path / "basketdata-2011-06-15.csv.gz").exists()
+
+    def test_a_4xx_manifest_is_not_parsed_as_a_manifest(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The manifest path has no content guard at all, so it isolates the status check.
+
+        `_fetch_text` returns `response.text`, and a 403 body that happens to contain
+        anchors would be parsed as a year manifest if `raise_for_status` were dropped.
+        """
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            status_code=403,
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        report = download_archive(
+            start_date=date(2011, 1, 1),
+            end_date=date(2011, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert report.n_requested == 0, "a 403 body must not be parsed as a manifest"
+        assert report.unavailable_years == (2011,)
+        assert not report.is_complete
+
+    def test_an_unreadable_file_is_not_treated_as_gzip(self, tmp_path: Path) -> None:
+        """`_looks_like_gzip`'s `except OSError: return False` was flippable to True.
+
+        The failure direction matters: returning True on a file that cannot be opened would
+        commit an unverified download, which is the whole point of the check.
+        """
+        missing = tmp_path / "nope.csv.gz"
+        assert not _looks_like_gzip(missing)
+        real = tmp_path / "real.csv.gz"
+        real.write_bytes(_gzipped_payload())
+        assert _looks_like_gzip(real)
