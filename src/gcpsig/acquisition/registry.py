@@ -213,7 +213,17 @@ class EventRegistry:
     parse_errors: tuple[ParseError, ...] = field(default_factory=tuple)
 
     def __iter__(self) -> Iterator[EventRecord]:
-        """Iterate over events in source order."""
+        """Iterate over events in the order this registry holds them.
+
+        That is source order from either parser, and **id-ascending** after
+        :func:`apply_window_overrides`, which canonicalises so an injected event has a
+        defined position. The two differ, and which one a consumer sees is decided by
+        whether an overrides file was present at load time — measured, a registry read in
+        source order ``[351, 25, 48]`` came back ``[25, 48, 351]`` even when the single
+        override was SKIPPED (review finding S8, 2026-09-09; this line said "source order"
+        unconditionally). Nothing reads position today: a sweep of `src/` and `scripts/`
+        found 12 uses, all iteration or comprehension, and no positional consumer.
+        """
         return iter(self.events)
 
     def __len__(self) -> int:
@@ -760,12 +770,18 @@ def _window_override_from_json(
     if not isinstance(windows_raw, list) or not windows_raw:
         raise ValueError(f"{source}: overrides[{index}] 'windows' must be a non-empty list")
     windows: list[tuple[datetime, datetime]] = []
+    where = f"{source}: overrides[{index}]"
     for pair in windows_raw:
         if not isinstance(pair, list) or len(pair) != 2:
-            raise ValueError(
-                f"{source}: overrides[{index}] window entry {pair!r} must be [start, end]"
-            )
-        windows.append((datetime.fromisoformat(str(pair[0])), datetime.fromisoformat(str(pair[1]))))
+            raise ValueError(f"{where} window entry {pair!r} must be [start, end]")
+        # S4, 2026-09-09: this was a bare `datetime.fromisoformat`, so the ONE producer the
+        # round-3 tz guard did not cover accepted naive timestamps — and `registry_to_json`
+        # then wrote a sidecar `_registry_from_json` refuses, breaking the round trip whose
+        # cost that guard's docstring called nothing. Its three consumers disagreed three
+        # ways: `validate` silently localised, `enrichment.EventWindow` raised, the sidecar
+        # reader raised. The override table is the sole resolution route for events 25/351.
+        windows.append((_utc_datetime(pair[0], where), _utc_datetime(pair[1], where)))
+    _check_window_order(windows, where)
     status_raw = entry.get("include_status")
     if status_raw is not None and (
         not isinstance(status_raw, str) or status_raw not in _INCLUDE_VALUES
@@ -896,6 +912,33 @@ def _strip_trailing_asterisk(text: str) -> tuple[str, bool]:
     return text.strip(), False
 
 
+def _check_window_order(windows: list[tuple[datetime, datetime]], where: str) -> None:
+    """Refuse a window that ends before it starts.
+
+    *Hoisted 2026-09-09 (review finding S1).* The guard landed inside `_resolve_windows`,
+    which only the two TEXT parsers call, so the two JSON constructors still accepted the
+    inverted window — and `load_event_registry`'s default source is a `.json` sidecar, which
+    `validate.py:889` calls "the live path". Measured on the same content the text parser
+    refuses: `_event_from_json` returned it, `evaluate_event` scored chi2_600 =
+    603.4903087530961, BYTE-IDENTICAL to the same event with that epoch deleted, and
+    `excluded_reason` was None while `len(windows)` read 2. Fixing one of four constructors
+    left the defect reachable through the one the analysis actually reads.
+
+    The comparison is ``end < start``, NOT the ``end <= start`` used by `clean.py:316` and
+    `download.py:422`: the registry writes an INCLUSIVE end — #48's 20-minute epochs run
+    04:00:00 -> 04:19:59, which is 1,200 one-second rows and an ``end - start`` difference of
+    1,199 s — so a one-second event is legitimately ``start == end`` and rejecting it would
+    refuse a well-formed row. (That parenthetical read "i.e. 1,199 s" when it was written
+    yesterday, conflating the difference with the count; corrected here.)
+    """
+    for index, (start, end) in enumerate(windows, start=1):
+        if end < start:
+            raise ValueError(
+                f"{where}: window {index} ends before it starts "
+                f"({start.isoformat()} -> {end.isoformat()})"
+            )
+
+
 def _resolve_windows(
     begin_tokens: list[str], end_tokens: list[str], line_no: int
 ) -> list[tuple[datetime, datetime]]:
@@ -910,38 +953,13 @@ def _resolve_windows(
     end_resolved = _resolve_token_chain(end_tokens, line_no, "End")
     windows = list(zip(begin_resolved, end_resolved, strict=True))
 
-    # I2, 2026-09-09: nothing checked that a window runs forwards. `clean.py:316` and
-    # `download.py:422` both refuse this shape; `registry.py` was the only one of the three
-    # without the guard, and the only one whose output feeds `evaluate_event`.
-    #
-    # It is reachable through the registry's own multi-window syntax, not just by a
-    # malformed cell: `_resolve_token` places a `[+]HH:MM:SS` continuation on the ANCHOR's
-    # date unconditionally, so an epoch straddling midnight lands the day before its start.
-    # Measured on the real #48 shape with a `+23:50:00 / +00:09:59` epoch: a -85,201 s
-    # window, no error, and `evaluate_event` returned chi2_600 = 568.1720886383471 —
-    # BYTE-IDENTICAL to the same event with that epoch deleted — while `len(windows)` still
-    # read 2 and `excluded_reason` was None. A silently dropped epoch was indistinguishable
-    # from a correctly analysed one, because `(ts >= start) & (ts <= end)` matches nothing
-    # on an inverted window and `_no_statistic_reason` would then diagnose it as missing
-    # ARCHIVE data — a data-availability answer to a parsing question.
-    #
-    # Whether `+HH:MM:SS` should advance the date past midnight is a separate, OPEN question
-    # (`s1-continuation-token-midnight-wrap`): §5.2 says only "with no modification" and the
-    # module docstring calls the `+` "a visual continuation marker only", so the code matches
-    # its own comment. This guard does not decide it — it converts a silent wrong number into
-    # a loud parse error, which the lenient path routes to `parse_errors`.
-    #
-    # The comparison is `end < start`, NOT the `end <= start` its two siblings use: the
-    # registry writes windows with an INCLUSIVE end (#48's 20-minute epochs run 04:00:00 ->
-    # 04:19:59, i.e. 1,199 s), so a one-second event is legitimately `start == end` and
-    # rejecting it would refuse a well-formed row.
-    for index, (start, end) in enumerate(windows, start=1):
-        if end < start:
-            raise ValueError(
-                f"line {line_no}: window {index} ends before it starts "
-                f"({start.isoformat()} -> {end.isoformat()}); a continuation sub-token is "
-                f"placed on the anchor's date, so an epoch crossing midnight inverts"
-            )
+    # The registry's own multi-window syntax reaches an inverted window without a malformed
+    # cell: `_resolve_token` places a `[+]HH:MM:SS` continuation on the ANCHOR's date, so an
+    # epoch straddling midnight lands the day before its start. Whether the `+` form SHOULD
+    # advance the date is open (`s1-continuation-token-midnight-wrap`); the guard below does
+    # not decide it, it turns a silent wrong number into a parse error. See
+    # `_check_window_order` for the measurement and for why the comparison is strict.
+    _check_window_order(windows, f"line {line_no}")
     return windows
 
 
@@ -1103,7 +1121,15 @@ def _utc_datetime(raw: object, where: str) -> datetime:
     value = datetime.fromisoformat(str(raw))
     if value.tzinfo is None:
         raise ValueError(f"{where}: timestamp {raw!r} is naive; an explicit UTC offset is required")
-    return value
+    # S2, 2026-09-09: this checked AWARE and returned the value untouched, while the field
+    # it feeds promises "timezone-aware UTC" and consumers read the date off it directly.
+    # `validate.py:898` calls `end.date()`, which is the UTC date only if tzinfo IS UTC:
+    # measured, `2004-09-09T02:00:00+05:30` has `.date()` 2004-09-09 against a UTC date of
+    # 2004-09-08, so a `through_date` waypoint drops the event from EVERY field of
+    # StoufferReport — including `excluded_events`, the list that exists to make dropping
+    # visible. Normalising here is the one place that serves all consumers; `validate.py`
+    # already converts in `_ensure_utc_timestamp` and not at `:898`.
+    return value.astimezone(timezone.utc)
 
 
 def _parse_error_from_json(data: object) -> ParseError:
@@ -1133,6 +1159,7 @@ def _event_from_json(data: object) -> EventRecord:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError(f"event 'windows' entries must be 2-element lists, got {pair!r}")
         windows.append((_utc_datetime(pair[0], where), _utc_datetime(pair[1], where)))
+    _check_window_order(windows, where)
     note_raw = data.get("include_note")
     note: str | None = None if note_raw is None else str(note_raw)
     _check_status_note_consistency(

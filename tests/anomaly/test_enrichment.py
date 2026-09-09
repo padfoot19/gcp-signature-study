@@ -652,6 +652,82 @@ class TestRegistryAdapter:
         n_999 = sum(1 for w in windows if w.event_id == 999)
         assert n_999 == 0
 
+    def test_adapter_filters_on_include_status_and_refuses_a_disagreeing_snapshot(
+        self,
+    ) -> None:
+        """S3 — this adapter filtered on `is_excluded`, the convenience copy.
+
+        `EventRecord` names `include_status` authoritative and `is_excluded` explicitly NOT
+        an invariant of the type: `_event_from_json` reads it straight from the file, so a
+        hand-curated sidecar can carry a record where the two disagree. Chunk 1's S4 closed
+        that in `validate.py` and did not sweep the other consumer — this one, the sole
+        unblinder, feeding the §6.6 enrichment statistic and Outcome 5.
+
+        Measured before the fix on one sidecar with two rows: `reproduce_stouffer_z` refused
+        to run at all, while this adapter silently emitted the COMPLEMENT of the intended
+        event set. Both consumers must now fail the same way on the same input.
+        """
+        window = [
+            (
+                datetime(2000, 1, 1, 0, 0, tzinfo=timezone.utc),
+                datetime(2000, 1, 1, 1, 0, tzinfo=timezone.utc),
+            )
+        ]
+        # Rejected on the authoritative field, but the copy says otherwise.
+        rejected_but_flagged_included = replace(
+            _event_record(event_id=1, windows=window), include_status="rejected"
+        )
+        assert rejected_but_flagged_included.is_excluded is False
+
+        with pytest.raises(ValueError, match="disagreeing"):
+            from_event_registry(EventRegistry(events=(rejected_but_flagged_included,)))
+
+        # A consistent snapshot still filters on the authoritative field.
+        consistent = _event_record(event_id=1, windows=window, is_excluded=True)
+        assert from_event_registry(EventRegistry(events=(consistent,))) == []
+        assert (
+            len(from_event_registry(EventRegistry(events=(consistent,)), include_excluded=True))
+            == 1
+        )
+
+    def test_adapter_converts_the_registry_s_closed_window_to_a_half_open_one(self) -> None:
+        """S5 — the registry's end is inclusive; `EventWindow` is half-open.
+
+        `validate.py` selects `(ts >= start) & (ts <= end)` and `registry._check_window_order`
+        argues the inclusive reading in as many words, deliberately allowing `start == end`
+        as a one-second event. Passing `end` through unchanged dropped every event's final
+        archived second from the overlap region, and a one-second event raised "start must
+        be strictly before end", killing the adapter for the WHOLE event set rather than
+        that one row.
+
+        The oracle is `validate.py`'s own selection rule: the seconds `EventWindow` covers
+        must be exactly the seconds the closed interval selects.
+        """
+        start = datetime(2000, 1, 1, 4, 0, 0, tzinfo=timezone.utc)
+        end = datetime(2000, 1, 1, 4, 19, 59, tzinfo=timezone.utc)  # #48's 20-minute epoch
+        (converted,) = from_event_registry(
+            EventRegistry(events=(_event_record(event_id=48, windows=[(start, end)]),))
+        )
+
+        seconds = pd.date_range(start, end, freq="1s", tz="UTC")
+        closed_start, closed_end = pd.Timestamp(start), pd.Timestamp(end)
+        closed_selection = seconds[(seconds >= closed_start) & (seconds <= closed_end)]
+        half_open_selection = seconds[(seconds >= converted.start) & (seconds < converted.end)]
+        assert len(closed_selection) == 1200
+        assert list(half_open_selection) == list(closed_selection)
+
+        # A one-second event is legitimate and must not abort the adapter.
+        one_second = datetime(2001, 9, 11, 12, 0, 0, tzinfo=timezone.utc)
+        registry = EventRegistry(
+            events=(
+                _event_record(event_id=1, windows=[(start, end)]),
+                _event_record(event_id=2, windows=[(one_second, one_second)]),
+            )
+        )
+        emitted = from_event_registry(registry)
+        assert [w.event_id for w in emitted] == [1, 2]
+        assert emitted[1].end - emitted[1].start == pd.Timedelta(seconds=1)
+
     def test_default_adapter_include_excluded_flag(self) -> None:
         registry = self._registry_with_event_25_and_351()
         windows = from_event_registry(registry, include_excluded=True)

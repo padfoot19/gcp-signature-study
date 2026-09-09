@@ -10,9 +10,11 @@ loads the HTML and asserts against parsed values, or compares the parser's
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
-from datetime import datetime, timezone
+from collections.abc import Iterator
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -35,7 +37,23 @@ from gcpsig.acquisition.registry import (
     _parse_error_from_json,
     _parse_num_cell,
     _registry_from_json,
+    _window_override_from_json,
 )
+
+#: A minimal well-formed registry-JSON event, so a test can vary one field at a time.
+_JSON_EVENT: dict[str, object] = {
+    "id": 25,
+    "asterisk": False,
+    "description": "d",
+    "windows": [["1999-04-03T20:00:00+00:00", "1999-05-03T19:01:59+00:00"]],
+    "resolution": "1-sec",
+    "recipe": "r",
+    "statistic": "s",
+    "include_status": "accepted",
+    "include_note": None,
+    "is_excluded": False,
+}
+
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -1512,6 +1530,94 @@ def test_the_json_sidecar_reports_a_located_valueerror_not_a_bare_keyerror(
     contradictory = {**full, "include_status": "accepted_with_note", "include_note": None}
     with pytest.raises(ValueError, match="accepted_with_note"):
         _registry_from_json({"schema_version": 2, "events": [contradictory]})
+
+
+@contextlib.contextmanager
+def _named(what: str) -> Iterator[None]:
+    """Attach the constructor's name to whatever assertion fails inside."""
+    try:
+        yield
+    except AssertionError as exc:  # pragma: no cover - only on failure
+        raise AssertionError(f"{what}: {exc}") from exc
+
+
+def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parsers() -> None:
+    """S1/S2/S4 — the round-3 guards landed on 2 of the 4 constructors.
+
+    The ordering guard lived inside `_resolve_windows`, which only the two TEXT parsers
+    call, and the tz guard covered `_event_from_json` but not `_window_override_from_json`.
+    `load_event_registry`'s default source is a `.json` sidecar — the path `validate.py`
+    itself calls "the live path" — so the same content the text parser refused was scored
+    through it: `evaluate_event` returned chi2_600 = 603.4903087530961, byte-identical to
+    the same event with that epoch DELETED, `excluded_reason` None, `len(windows)` 2.
+
+    Enumerated over the constructors rather than spot-checked, so a fifth one cannot be
+    added and quietly miss both checks.
+    """
+    inverted = [["2000-05-04T23:50:00+00:00", "2000-05-04T00:09:59+00:00"]]
+    naive = [["1999-04-03T20:00:00", "1999-05-03T19:01:59"]]
+    forward = [["1999-04-03T20:00:00+00:00", "1999-05-03T19:01:59+00:00"]]
+
+    def via_event_json(windows: list[list[str]]) -> object:
+        return _registry_from_json(
+            {"schema_version": 2, "events": [{**_JSON_EVENT, "windows": windows}]}
+        )
+
+    def via_override_json(windows: list[list[str]]) -> object:
+        return _window_override_from_json({"id": 25, "windows": windows}, Path("o.json"), 0)
+
+    def via_text(windows: list[list[str]]) -> object:
+        (start, end), *_ = windows
+        tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight|Yes"
+        line = f"25|x|{start.replace('T', ' ')[:19]}|{end.replace('T', ' ')[:19]}|{tail}"
+        return parse_registry_text(line, strict=True)
+
+    for name, build in (
+        ("_event_from_json", via_event_json),
+        ("_window_override_from_json", via_override_json),
+        ("parse_registry_text", via_text),
+    ):
+        with pytest.raises(ValueError, match="ends before it starts"):
+            build(inverted)
+        assert build(forward) is not None, f"{name} must still accept a forward window"
+
+    # The tz half: only the two JSON constructors can be handed a naive string at all.
+    for name, build in (
+        ("_event_from_json", via_event_json),
+        ("_window_override_from_json", via_override_json),
+    ):
+        with pytest.raises(ValueError, match="naive"), _named(name):
+            build(naive)
+
+
+def test_an_aware_but_non_utc_window_is_normalised_not_merely_accepted() -> None:
+    """S2 — the guard checked AWARE where the field promises "timezone-aware UTC".
+
+    `validate.py:898` reads `end.date()` straight off the value to apply a `through_date`
+    waypoint, which is the UTC date only if `tzinfo` IS UTC. Measured:
+    `2004-09-09T02:00:00+05:30` has `.date()` 2004-09-09 against a UTC date of 2004-09-08,
+    and at the §2.1 waypoint that difference removed the event from EVERY field of
+    `StoufferReport` — including `excluded_events`, the list that exists to make dropping
+    visible.
+
+    The oracle is the instant, not a re-typed expected string: the same moment written two
+    ways must produce the same stored value.
+    """
+    same_instant_utc = "2004-09-08T20:30:00+00:00"
+    same_instant_offset = "2004-09-09T02:00:00+05:30"
+
+    def stored(text: str) -> datetime:
+        registry = _registry_from_json(
+            {
+                "schema_version": 2,
+                "events": [{**_JSON_EVENT, "windows": [[text, "2004-09-10T00:00:00+00:00"]]}],
+            }
+        )
+        return registry.events[0].windows[0][0]
+
+    assert stored(same_instant_offset) == stored(same_instant_utc)
+    assert stored(same_instant_offset).tzinfo == timezone.utc
+    assert stored(same_instant_offset).date() == date(2004, 9, 8)
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

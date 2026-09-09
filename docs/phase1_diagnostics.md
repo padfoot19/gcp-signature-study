@@ -329,8 +329,12 @@ permanently down for our purposes.
    all carry bespoke free-text Begin/End annotations the parser does not
    try to understand. Enumerated for traceability:
 
-   | Row # | Begin sub-token that fails | Why |
-   |-------|-----------------------------|-----|
+   *(The first column is the event **Num**, not `ParseError.row_index` — those are the
+   `<tbody>` ordinal on the HTML path and the physical line number on the pipe-delimited
+   one, and neither equals the Num. Column relabelled 2026-09-09, review finding S7.)*
+
+   | Event Num | Begin sub-token that fails | Why |
+   |-----------|-----------------------------|-----|
    | 19 | `to 23:00:59` | Free-text "to <time>" form, single occurrence. Event is rejected ("No, Redundant") so it never enters the analysis. |
    | 20 | `10-min begins` | Descriptive prose inline with sub-tokens. Event is rejected ("No, Redundant"). |
    | 25 | (begin/end count mismatch) | Trailing `(DST)` annotation in one column but not the other. Event is accepted; needs a separate handling rule before validation. |
@@ -452,20 +456,31 @@ they are harmless to the §9 reproduction target.
 #### Override mechanism
 
 - Schema: ``configs/event_window_overrides.json`` is a JSON object with
-  a ``schema_version`` and an ``overrides`` array. Each entry requires
-  ``id`` and ``windows``; every other ``EventRecord`` field is optional
-  (defaults to "keep the parsed value" for events the parser produced;
-  required when injecting an event the parser failed on entirely).
-- Apply rules: window-only override for an existing parsed event keeps
-  every other field untouched; full-record override for an unparsed
-  event injects a new ``EventRecord``; in either case the matching
-  ``ParseError`` (raw_num matches the override id) is filtered out of
-  ``EventRegistry.parse_errors``.
+  a ``schema_version`` and an ``overrides`` array, both **required** — a missing or
+  mistyped ``overrides`` key used to read as "no repairs are needed" (finding I7). Each
+  entry requires ``id`` and ``windows``; because every applied entry now injects, the six
+  remaining ``EventRecord`` fields (``asterisk``, ``description``, ``resolution``,
+  ``recipe``, ``statistic``, ``include_status``) are required too, and ``include_note`` is
+  required when ``include_status`` is ``accepted_with_note``. Window timestamps must carry
+  an explicit UTC offset and must run forwards.
+- Apply rules **(rewritten 2026-09-09 — review findings K1, I1, I3, S6; the three bullets
+  this replaces described a mechanism the code no longer has)**: an entry applies **iff**
+  its id appears in ``EventRegistry.parse_errors`` **and** in no parsed row. It then injects
+  a full ``EventRecord``, so every field is required — there is no parsed row to fall back
+  on, and the "keep the parsed value" merge path was deleted with its last caller. An id
+  that parsed cleanly is skipped with a logged warning (§5.2 permits repairs of parse
+  failures only); an id present in neither ``events`` nor ``parse_errors`` is skipped the
+  same way, because **absent is not failed** — before 2026-09-09 it was injected, and a
+  registry page with an empty ``<tbody>`` therefore loaded as two accepted events. An id
+  that BOTH parsed and failed (two rows sharing a Num) raises: an override names an id, not
+  a row, so it cannot say which of the two it repairs. On a successful repair the matching
+  ``ParseError`` is filtered out of ``EventRegistry.parse_errors``.
 - Public API: ``load_window_overrides`` and ``apply_window_overrides``
   in ``gcpsig.acquisition.registry``, both re-exported from
   ``gcpsig.acquisition``.
 - Default consumed by ``load_event_registry(..., overrides_path=
-  Path("configs/event_window_overrides.json"))``. Pass ``None`` to opt
+  DEFAULT_WINDOW_OVERRIDES_PATH)`` — repo-anchored since 2026-09-09 (finding K5), not
+  relative to the process working directory as this line used to say. Pass ``None`` to opt
   out entirely.
 
 ### Items still owed (unchanged from previous entry)

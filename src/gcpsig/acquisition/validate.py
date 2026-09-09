@@ -293,9 +293,16 @@ class StoufferReport:
     target_z: float
     tolerance: float
     through_date: date | None
-    #: Registry rows the parser could not read, as ``(line_no, raw_id, message)`` — copied
+    #: Registry rows the parser could not read, as ``(row_index, raw_id, message)`` — copied
     #: from ``EventRegistry.parse_errors``, which this report did not surface until
     #: 2026-09-09 (review finding S2).
+    #:
+    #: The first element was labelled ``line_no`` until 2026-09-09 (review finding S7),
+    #: which is true of the pipe-delimited path only: on the PRIMARY HTML path it is the
+    #: ``<tbody>`` row ordinal, and there is no line number. Measured on one logical row,
+    #: the two parsers report 4 and 1. ``raw_id`` is the field that means the same thing on
+    #: every path, and is the one that matches the event numbers in
+    #: ``docs/phase1_diagnostics.md``.
     #:
     #: An unparsed row is invisible in every other field: ``n_events_total`` counts parsed
     #: rows only, and the two lists built to make dropping visible —

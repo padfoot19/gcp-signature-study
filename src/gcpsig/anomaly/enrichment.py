@@ -488,8 +488,11 @@ def from_event_registry(
     registry
         Source :class:`~gcpsig.acquisition.registry.EventRegistry`.
     include_excluded
-        If ``False`` (default), events with ``is_excluded == True``
-        are skipped. ``is_excluded`` is derived from **GCP's own
+        If ``False`` (default), events whose ``include_status`` is
+        ``"rejected"`` are skipped. (This read ``is_excluded`` until
+        2026-09-09, review finding S3 — the convenience copy rather
+        than the field ``EventRecord`` names authoritative.) The
+        verdict is derived from **GCP's own
         ``Include`` column**, not from a pre-registered rule: §4.2 does
         not contain the word "Include" (measured), and its fourth bullet
         — "events without a clearly-specified start time, end time, or
@@ -508,9 +511,12 @@ def from_event_registry(
     Returns
     -------
     list[EventWindow]
-        One entry per ``(event, window)`` pair. Order follows
-        ``registry.events`` order, with each event's intervals
-        emitted in their source order. The list is the default
+        One entry per ``(event, window)`` pair, each converted from the
+        registry's **closed** ``[start, end]`` to this module's half-open
+        ``[start, end + 1s)`` (review finding S5, 2026-09-09). Order follows
+        ``registry.events`` order — which is id-ascending once
+        ``apply_window_overrides`` has run, not source order (finding S8) —
+        with each event's intervals emitted in the order the record holds. The list is the default
         adapter; callers needing different filtering / time-zone
         handling / event-id remapping can write their own and pass
         the result to :func:`compute_enrichment_observation` instead.
@@ -529,16 +535,46 @@ def from_event_registry(
     analysis) bypass this function entirely. The callable pattern
     is preserved.
     """
+    # S3, 2026-09-09: this filtered on `is_excluded`, the convenience copy. `EventRecord`
+    # names `include_status` authoritative and `is_excluded` explicitly NOT an invariant of
+    # the type — `_event_from_json` reads it straight from the file. Chunk 1's S4 closed the
+    # divergence in `validate.py` and did not sweep the other consumer, which is this one:
+    # the sole unblinder, feeding the §6.6 enrichment statistic and Outcome 5. Measured on
+    # one hand-curated sidecar with two rows, `reproduce_stouffer_z` REFUSED to run while
+    # this adapter silently emitted the COMPLEMENT of the intended event set. The guard
+    # mirrors `validate.py:877-886` so both consumers fail the same way on the same input.
+    disagreeing = [
+        event.id
+        for event in registry.events
+        if (event.include_status == "rejected") != event.is_excluded
+    ]
+    if disagreeing:
+        raise ValueError(
+            f"registry rows {sorted(disagreeing)} have include_status disagreeing with "
+            f"is_excluded; the registry snapshot is internally inconsistent and the event "
+            f"set is ambiguous"
+        )
+
     out: list[EventWindow] = []
     for event in registry.events:
-        if event.is_excluded and not include_excluded:
+        if event.include_status == "rejected" and not include_excluded:
             continue
         for start_dt, end_dt in event.windows:
+            # S5, 2026-09-09: the registry's window end is INCLUSIVE — `validate.py:747`
+            # selects `(ts >= start) & (ts <= end)`, and `registry._check_window_order`
+            # argues the point in as many words, allowing `start == end` as a legitimate
+            # one-second event. `EventWindow` is half-open. Passing `end` through unchanged
+            # dropped every event's final archived second from the overlap region, and a
+            # one-second event raised `start must be strictly before end`, killing the
+            # adapter for the WHOLE event set rather than that one row.
+            #
+            # The half-open image of the closed interval `[s, e]` at the archive's
+            # one-second resolution is `[s, e + 1s)`.
             out.append(
                 EventWindow(
                     event_id=event.id,
                     start=pd.Timestamp(start_dt),
-                    end=pd.Timestamp(end_dt),
+                    end=pd.Timestamp(end_dt) + pd.Timedelta(seconds=1),
                 )
             )
     return out
