@@ -243,10 +243,17 @@ class TestEveryConstantCarriesItsOwnJustification:
         "download": frozenset({"RETRYABLE_STATUS_CEILING"}),
     }
 
-    #: Private constants under a `# ---` section banner rather than a `#:` block. Listed
-    #: rather than silently skipped, because incident #3 had exactly this shape — a real
-    #: orphan that looked like a section header. Each is argued: these are lookup tables
-    #: whose meaning is the section banner above them, not a per-constant claim.
+    #: Private constants with no `#:` block, allowed one at a time with a reason.
+    #:
+    #: *Justification corrected 2026-09-09 (review finding L8).* This claimed all four were
+    #: "lookup tables whose meaning is the section banner above them". That is true of
+    #: `validate._EXACT_RECIPE_ROUTE` only. `_PATTERN_RECIPE_ROUTE` sits under a closing
+    #: brace, and `download`'s two sit directly under `DEFAULT_USER_AGENT` with no banner
+    #: anywhere near — so the escape hatch for a check built to catch banner detachment was
+    #: itself argued on a fact false of three of its four entries. They are private
+    #: implementation details rather than documented constants, which is a weaker reason and
+    #: the true one; the check's own blindness to banner SCOPE (it inspects only the line
+    #: immediately above) is recorded in the class docstring rather than papered over.
     BANNER_DOCUMENTED: Final[dict[str, frozenset[str]]] = {
         "validate": frozenset({"_EXACT_RECIPE_ROUTE", "_PATTERN_RECIPE_ROUTE"}),
         "download": frozenset({"_REGISTRY_MAX_BYTES", "_DAILY_FILENAME_RE"}),

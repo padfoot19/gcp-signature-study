@@ -324,7 +324,7 @@ def test_parse_type11_record_missing_its_value_column_raises(tmp_path: Path) -> 
         load_raw_day(path)
 
 
-def test_parse_type13_row_with_no_trial_columns_is_all_null(tmp_path: Path) -> None:
+def test_parse_type13_row_of_empty_cells_is_all_null(tmp_path: Path) -> None:
     """A null second is FULL-WIDTH empty cells — not a truncated row.
 
     Rewritten 2026-09-09 (review finding I5). This test asserted that ``13,<epoch>,`` —

@@ -257,7 +257,10 @@ def test_download_archive_skips_existing_non_empty_files(
     )
     # Pre-populate the target with a file larger than the resume threshold.
     target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
-    target.write_bytes(b"x" * 2048)
+    # A REAL gzip body: resume now asks the same question the write side asks (review
+    # finding L1, 2026-09-09), so a non-gzip file under the canonical name is no longer
+    # "already complete". The old fixture encoded the asymmetry S2 closed on one side only.
+    target.write_bytes(_gzipped_payload())
     # The daily endpoint is registered but should never be hit.
     requests_mock.get(
         DAILY_URL_TEMPLATE.format(year=day.year, month=day.month, day=day.day),
@@ -274,7 +277,7 @@ def test_download_archive_skips_existing_non_empty_files(
     assert report.n_downloaded == 0
     assert report.n_failed == 0
     # File untouched.
-    assert target.stat().st_size == 2048
+    assert target.stat().st_size == len(_gzipped_payload())
 
 
 def test_download_archive_redownloads_when_existing_file_is_too_small(
@@ -766,7 +769,9 @@ def test_resume_skips_a_file_of_exactly_min_size_bytes(
         content=b"REPLACED",
     )
     target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
-    target.write_bytes(b"x" * threshold)
+    # Exactly `threshold` bytes AND a real gzip stream — the two conditions resume now
+    # requires. `_gzip_magic_body` gives the exact length; the magic prefix satisfies L1.
+    target.write_bytes(_gzip_magic_body(threshold))
     assert target.stat().st_size == threshold, "fixture must land exactly on the boundary"
 
     report = download_archive(
@@ -779,7 +784,7 @@ def test_resume_skips_a_file_of_exactly_min_size_bytes(
 
     assert report.n_skipped == 1
     assert report.n_downloaded == 0
-    assert target.read_bytes() == b"x" * threshold
+    assert target.read_bytes() == _gzip_magic_body(threshold)
 
 
 def test_download_archive_creates_a_nested_output_directory(
@@ -1595,7 +1600,10 @@ class TestRetryableBandIsPinnedOnBothPaths:
 class TestSpanBoundariesAndFailurePaths:
     """Mutation campaign (2026-09-09) — five survivors, four in code added this chunk.
 
-    421 mutants, 313 killed (75.6%). The survivors below are the ones that move behaviour
+    421 mutants, 320 of 415 scored detected (77.1%), against 314 (75.7%) before this
+    round's tests — the figures in `docs/phase1_diagnostics.md` 2026-09-09 (fourth entry).
+    (Corrected 2026-09-09, review finding L6: this read "313 killed (75.6%)", a number
+    appearing nowhere in that record and not equal to 313/415 or 313/421 either.) The survivors below are the ones that move behaviour
     rather than message text; the rest are message content (`CLAUDE.md`: an exception's
     type is behaviour, its text is not), `shape[-1] == shape[0]` on a 1-D array, and
     guards whose mutant reaches the same rejection by another route.
@@ -1730,3 +1738,95 @@ class TestSpanBoundariesAndFailurePaths:
         real = tmp_path / "real.csv.gz"
         real.write_bytes(_gzipped_payload())
         assert _looks_like_gzip(real)
+
+
+class TestLinearLensFixes:
+    """Round 8 — three behavioural findings, all against code this round wrote."""
+
+    def test_resume_does_not_skip_a_non_gzip_file(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """L1 — round 5 closed the write side of the gzip question and left the read side.
+
+        The mirror of I4, which round 3 fixed by observing that `min_size_bytes` guarded
+        the read side and not the write side. Measured before the fix: a 1,095-byte
+        "Archive under repair" page under the canonical daily name was skipped, counted,
+        and reported `is_complete=True`, while `load_raw_day` refused the same file. That
+        population is the reachable one — `download_archive` has no production caller, so
+        an operator following GCP's published `wget` protocol deposits exactly these.
+        """
+        day = date(2011, 6, 15)
+        target = tmp_path / f"basketdata-{day.isoformat()}.csv.gz"
+        target.write_bytes(b"<html><body>Archive under repair</body></html>" * 24)
+        assert target.stat().st_size > 1024, "must clear the byte floor, or this proves nothing"
+
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=_manifest_html_for(2011, [day])
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=day, end_date=day, output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert report.n_skipped == 0, "a non-gzip file is not 'already complete'"
+        assert report.n_downloaded == 1
+        assert _looks_like_gzip(target), "the junk should have been replaced"
+
+    @pytest.mark.parametrize(
+        ("status", "expected_gets"),
+        [(500, 4), (503, 4), (403, 1), (410, 1), (429, 1)],
+    )
+    def test_the_retryable_band_actually_decides(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker, status: int, expected_gets: int
+    ) -> None:
+        """L2 — the band decided nothing, because `raise_for_status` fed the same clause.
+
+        `requests.HTTPError` IS a `RequestException`, and both retry loops caught
+        `(_RetryableHTTPError, requests.RequestException)` together — so 403, 410 and 429
+        were retried exactly as 500 was, and deleting the whole band branch left all 370
+        tests green. `TestRetryableBandIsPinnedOnBothPaths`, written for it one round
+        earlier, pinned nothing behavioural. The count of GETs is what separates them.
+        """
+        day = date(2011, 6, 15)
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=_manifest_html_for(2011, [day])
+        )
+        requests_mock.get(DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), status_code=status)
+        report = download_archive(
+            start_date=day,
+            end_date=day,
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            initial_backoff=0.0,
+        )
+        gets = sum(1 for r in requests_mock.request_history if r.url.endswith(".csv.gz"))
+        assert gets == expected_gets, f"HTTP {status} took {gets} attempts"
+        assert report.n_failed == 1
+
+    def test_a_malformed_href_does_not_abort_the_run(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """L3 — `urljoin` raises `ValueError` too, and sat outside the guard above it.
+
+        Measured before the fix: one anchor of the form `http://[::1/basketdata-...csv.gz`
+        — which the filename regex matches — killed a 6,362-day fetch with a bare
+        `ValueError` before writing a single file, including days listed EARLIER in the
+        same manifest. `download_archive` documents `ValueError` as meaning
+        "end_date < start_date", and round 4's neighbour comment promised that no failure
+        of any kind may abort the run.
+        """
+        good, bad = date(2011, 6, 15), date(2011, 6, 16)
+        html = (
+            f'<a href="../2011/basketdata-{good.isoformat()}.csv.gz">ok</a>'
+            f'<a href="http://[::1/basketdata-{bad.isoformat()}.csv.gz">bad</a>'
+        )
+        requests_mock.get(YEAR_MANIFEST_URL_TEMPLATE.format(year=2011), text=html)
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=good, end_date=bad, output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert report.n_downloaded == 1, "the good day, listed first, must still land"
+        assert report.n_requested == 1

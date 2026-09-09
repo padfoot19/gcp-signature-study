@@ -86,8 +86,11 @@ DEFAULT_CHUNK_SIZE: Final[int] = 8192
 
 # Everything above this line is fixed by GCP: the two URL templates and the
 # ``--limit-rate=125k`` polite rate. **Those three are pinned against literals**
-# by ``test_download.py`` (`:47` for the daily template, `:688-690` for the rate,
-# which asserts both ``125 * 1024`` and ``128_000``).
+# by ``test_download.py`` — the daily-URL-template test and the rate test, which asserts
+# both ``125 * 1024`` and ``128_000``. Cited by NAME since 2026-09-09 (review finding L5):
+# the line numbers this comment carried were `:47` and `:688-690`, both correct when
+# written and both wrong six commits later the same day — `:688-690` had drifted into the
+# `reason=` string of an `xfail` marker about the archive being under repair.
 #
 # Two corrections, 2026-09-09 (review finding C1). This block used to claim that
 # everything above the line was *both* GCP-fixed *and* test-pinned, and named the
@@ -240,6 +243,14 @@ class DownloadReport:
 
 class _NotFoundError(Exception):
     """Raised by ``_download_one`` for HTTP 404 (skip-and-warn semantics)."""
+
+
+class _NonRetryableHTTPError(Exception):
+    """Raised for a 4xx that is not 404 — deliberately NOT a ``requests`` exception.
+
+    Kept outside ``requests.RequestException`` so the retry clauses cannot swallow it; that
+    inheritance is exactly why the retryable band was inert before 2026-09-09.
+    """
 
 
 class _RetryableHTTPError(Exception):
@@ -460,7 +471,25 @@ def download_archive(
 
     for day, url in in_range:
         target = out_dir / DAILY_FILENAME_TEMPLATE.format(day=day.isoformat())
-        if resume and target.exists() and target.stat().st_size >= min_size_bytes:
+        # `_looks_like_gzip` as well as the byte count (review finding L1, 2026-09-09).
+        # Round 5's S2 guard hardened the WRITE side and left this one, so the sentence its
+        # own comment writes in the past tense — "stored under the canonical daily name,
+        # reported is_complete=True, and skipped forever by resume on the same count" — was
+        # still true in the present. Mirror image of I4, which round 3 fixed by observing
+        # that `min_size_bytes` guarded the read side of its own decision and not the write
+        # side; here the gzip question was guarded on the write side and not the read side.
+        #
+        # This is the population that matters: `GZIP_MAGIC`'s doc-comment argues
+        # `download_archive` has no production caller, so an operator following GCP's
+        # published `wget` protocol deposits files that never pass the write-side check.
+        # Measured: a 1,095-byte interstitial under the canonical name was skipped, counted,
+        # and reported `is_complete=True` while `load_raw_day` refused the same file.
+        if (
+            resume
+            and target.exists()
+            and target.stat().st_size >= min_size_bytes
+            and _looks_like_gzip(target)
+        ):
             n_skipped += 1
             continue
         try:
@@ -480,7 +509,7 @@ def download_archive(
             n_failed += 1
             failed_dates.append(day)
             continue
-        except (requests.RequestException, _RetryableHTTPError) as exc:
+        except (requests.RequestException, _RetryableHTTPError, _NonRetryableHTTPError) as exc:
             logger.warning("Failed to download %s (%s): %s", day, url, exc)
             n_failed += 1
             failed_dates.append(day)
@@ -582,7 +611,7 @@ def _enumerate_daily_urls(
                 logger.warning("Year manifest %s not found; skipping year %d", manifest_url, year)
                 unavailable.append(year)
             continue
-        except (requests.RequestException, _RetryableHTTPError) as exc:
+        except (requests.RequestException, _RetryableHTTPError, _NonRetryableHTTPError) as exc:
             if in_span:
                 logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
                 unavailable.append(year)
@@ -641,8 +670,23 @@ def parse_year_manifest(manifest_url: str, html: str) -> list[tuple[date, str]]:
             continue
         if day in seen:
             continue
+        try:
+            absolute = urllib.parse.urljoin(manifest_url, href)
+        except ValueError:
+            # `urljoin` raises `ValueError("Invalid IPv6 URL")` on an href like
+            # `http://[::1/basketdata-2011-06-16.csv.gz`, which `_DAILY_FILENAME_RE.search`
+            # matches — and it sat OUTSIDE the guard one statement above (review finding L3,
+            # 2026-09-09). Two contracts broke: `download_archive`'s `Raises` documents
+            # `ValueError` as meaning "end_date < start_date", and round 4's neighbour
+            # comment promised "no failure of ANY kind may abort the run", while
+            # `parse_year_manifest` runs outside the try that promise describes.
+            #
+            # Measured: one malformed anchor killed a 6,362-day fetch before writing a
+            # single file — including days listed EARLIER in the same manifest.
+            logger.warning("Malformed href %r in %s; skipping", href, manifest_url)
+            continue
         seen.add(day)
-        out.append((day, urllib.parse.urljoin(manifest_url, href)))
+        out.append((day, absolute))
     return out
 
 
@@ -673,7 +717,7 @@ def _fetch_text(
             response = sess.get(url, timeout=timeout)
             _classify_response(response, url)
             return response.text
-        except _NotFoundError:
+        except (_NotFoundError, _NonRetryableHTTPError):
             raise
         except (_RetryableHTTPError, requests.RequestException) as exc:
             last_exc = exc
@@ -693,9 +737,11 @@ RETRYABLE_STATUS_CEILING: Final[int] = 600
 def _classify_response(response: requests.Response, url: str) -> None:
     """Raise the right internal exception for a response, or return for a good one.
 
-    One home for a decision this module made in three places (review finding R4,
-    2026-09-09): `_fetch_text` for year manifests, `_download_one` for daily files, and a
-    third shape in `download_event_registry`. The scaffolds around them were identical
+    One home for a decision this module made in two places (review finding R4,
+    2026-09-09): `_fetch_text` for year manifests and `_download_one` for daily files.
+    `download_event_registry` classifies inline, does not retry, and raises a different
+    type — it is a different decision, not a third copy of this one; the original wording
+    called it a third place and was wrong. The scaffolds around them were identical
     modulo indentation, and the classification was copied verbatim.
 
     That cost real coverage. Four one-line policy mutations, each applied to ONE loop:
@@ -708,14 +754,31 @@ def _classify_response(response: requests.Response, url: str) -> None:
 
     The blast radii are asymmetric by ~365x, which is why a silent divergence matters: an
     exhausted retry in `_download_one` costs one day and lands in `failed_dates`; the same
-    failure in `_fetch_text` costs a whole year's ENUMERATION. Adding 429 for politeness, or
-    narrowing the band once the archive's repair behaviour is known, is now one edit.
+    failure in `_fetch_text` costs a whole year's ENUMERATION.
+
+    *Corrected 2026-09-09 (review finding L2).* This claimed "adding 429 for politeness, or
+    narrowing the band ... is now one edit". Both halves were false while
+    `raise_for_status()` fed `requests.HTTPError` into the same retry clause: 429 was
+    already retried, so adding it was a no-op, and narrowing the band could not stop a 5xx
+    being retried. It is one edit now.
     """
     if response.status_code == 404:
         raise _NotFoundError(url)
     if RETRYABLE_STATUS_FLOOR <= response.status_code < RETRYABLE_STATUS_CEILING:
         raise _RetryableHTTPError(f"HTTP {response.status_code} for {url}")
-    response.raise_for_status()
+    if response.status_code >= 400:
+        # NOT `raise_for_status()` (review finding L2, 2026-09-09). That raises
+        # `requests.HTTPError`, which IS a `RequestException` — and both retry loops catch
+        # `(_RetryableHTTPError, requests.RequestException)` in ONE clause, so the band
+        # above decided nothing: measured, 403, 410 and 429 were retried exactly as 500
+        # was (3 GETs each), and deleting the whole band branch left all 370 tests green.
+        # The R4 consolidation that introduced it was cosmetic, and the three tests written
+        # for it pinned nothing behavioural.
+        #
+        # `_NonRetryableHTTPError` is outside the `RequestException` hierarchy, so a status
+        # the band excludes now fails on the first attempt, which is what "narrowing the
+        # band" was supposed to mean.
+        raise _NonRetryableHTTPError(f"HTTP {response.status_code} for {url}")
 
 
 def _commit_atomically(tmp: Path, target: Path) -> None:
@@ -828,7 +891,7 @@ def _download_one(
                     )
                 _commit_atomically(tmp, target)
                 return bytes_written
-        except _NotFoundError:
+        except (_NotFoundError, _NonRetryableHTTPError):
             raise
         except (_RetryableHTTPError, requests.RequestException) as exc:
             last_exc = exc

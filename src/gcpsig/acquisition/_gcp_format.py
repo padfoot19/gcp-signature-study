@@ -1,4 +1,15 @@
-"""Private constants describing the GCP raw daily-CSV format.
+"""Format constants for the GCP raw daily CSV, and the project facts beside them.
+
+This module began as format facts only. It now also holds the project-level values the
+acquisition package needs in one cycle-free place.
+
+*Scope widened deliberately, and recorded 2026-09-09 (review finding L8).* This module
+began as format facts only. It now also holds `PROJECT_URL` (the contact route sent to
+every host), `ARCHIVE_START`/`ARCHIVE_END` (§4.1's analysed span) and
+`DAILY_FILENAME_TEMPLATE` — none a GCP format fact. They live here because this file
+imports nothing from `gcpsig`, so every consumer can reach them without a cycle, which is
+the same argument `DAILY_FILENAME_RE`'s own comment makes. Saying so beats a docstring that
+describes half its contents.
 
 The GCP archive stores one CSV per UTC day, named ``basketdata-YYYY-MM-DD.csv``.
 Every line begins with a record-type integer (column 1); the meaning of the
@@ -86,7 +97,15 @@ HEADER_LINE_COUNT: Final[int] = 9
 GMTIME_PLACEHOLDER: Final[str] = "gmtime"
 
 # ---------------------------------------------------------------------------
-# Bad-day lists, per https://global-mind.org/gcpdata.html
+# Filename grammar, project identity, and the analysed span
+#
+# NOT bad-day lists: this banner read "Bad-day lists, per gcpdata.html" and, after rounds 5
+# and 6 inserted six constants beneath it, headed `DAILY_FILENAME_TEMPLATE`, `PROJECT_URL`,
+# `DAILY_FILENAME_RE`, `GZIP_MAGIC` and `ARCHIVE_START/END` — a citation fixing none of them
+# (review finding L8, 2026-09-09). Round 6 fixed doc-comment ADJACENCY and did not look at
+# banner SCOPE, and the guard it added inspects only the line above each constant, so it is
+# structurally blind to this. The bad-day banner now sits immediately above the bad-day
+# lists, where its citation is true.
 #
 # The cleaning module skips removed days entirely (no parquet rows) and
 # retains short days at their actual length. These constants are exposed via
@@ -181,6 +200,13 @@ GZIP_MAGIC: Final[bytes] = b"\x1f\x8b"
 #: report, in `DownloadReport`, whether the request lay inside the pre-registered interval.
 ARCHIVE_START: Final[date] = date(1998, 8, 1)
 ARCHIVE_END: Final[date] = date(2015, 12, 31)
+
+# ---------------------------------------------------------------------------
+# Bad-day lists, per https://global-mind.org/gcpdata.html
+#
+# These constants are exposed via ``bad_days_spec`` for override during testing —
+# see Phase 1 spec §6.4.
+# ---------------------------------------------------------------------------
 
 #: Days that the GCP procedure removes entirely (mostly null trials).
 BAD_DAYS_REMOVED: Final[frozenset[date]] = frozenset(
