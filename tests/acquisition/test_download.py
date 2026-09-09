@@ -111,10 +111,24 @@ def _manifest_html_for(year: int, days: list[date]) -> str:
     return f"<html><body>{links}</body></html>"
 
 
-def _gzipped_payload(text: str = "13,0,,100,99\n") -> bytes:
-    """A small valid gzip stream we can pass through resume / rate-limit tests."""
+def _gzipped_payload(text: str | None = None, *, rows: int = 1200) -> bytes:
+    """A valid gzip stream, ABOVE the completeness floor, for resume / rate-limit tests.
+
+    Sized deliberately: `_download_one` now rejects a body below `min_size_bytes`
+    (review finding I4, 2026-09-09), so a payload under 1 KB is no longer a "small
+    valid stream" — it is exactly what the new guard exists to refuse. The previous
+    default gzipped to well under the floor, which is also unrealistic: the smallest
+    real archive day measured 0.57 MB (finding C5).
+
+    Tests that want a body BELOW the floor should say so explicitly rather than relying
+    on this default, so the intent is visible at the call site.
+    """
     import io
 
+    if text is None:
+        # Varying values, like real trial sums — a constant column gzips to under
+        # the floor even at 400 rows (measured: 854 bytes).
+        text = "".join(f"13,{i},,{100 + i % 41},{99 - i % 37}\n" for i in range(rows))
     buf = io.BytesIO()
     with gzip.open(buf, "wb") as fh:
         fh.write(text.encode("utf-8"))
@@ -160,7 +174,10 @@ def test_download_archive_fetches_manifest_then_daily_files(
         assert target.stat().st_size == len(payload)
         # The bytes round-trip cleanly through gzip.
         with gzip.open(target, "rb") as fh:
-            assert fh.read() == b"13,0,,100,99\n"
+            # Derived from the helper, not restated: `_gzipped_payload`'s default was
+            # resized above the completeness floor (finding I4), and a hardcoded literal
+            # here silently pinned the OLD default.
+            assert fh.read() == gzip.decompress(_gzipped_payload())
 
 
 def test_download_archive_orders_days_chronologically_not_lexicographically(
@@ -932,6 +949,11 @@ def test_rate_limiting_applies_at_the_slowest_positive_rate(
         output_dir=tmp_path,
         rate_limit_bps=1,
         chunk_size=1,
+        # This test's body is THREE bytes on purpose — it measures the limiter, not
+        # completeness. `_download_one` now rejects a body under `min_size_bytes`
+        # (finding I4), so the floor is lifted explicitly here rather than left to a
+        # fixture that happens to squeak past it.
+        min_size_bytes=0,
     )
 
     assert clock.sleeps == [1.0, 1.0, 1.0]
@@ -1090,3 +1112,155 @@ class TestUserAgentIsIdentifiable:
         assert requests_mock.request_history
         for request in requests_mock.request_history:
             assert request.headers.get("User-Agent") == DEFAULT_USER_AGENT
+
+
+class TestCompletenessRequiresEnumerationYield:
+    """I1 — a total outage answering HTTP 200 reported `is_complete = True`.
+
+    Round 1's `unavailable_years` reads FETCH failure (`_NotFoundError`,
+    `RequestException`). A manifest that is reachable, parses, and yields nothing takes
+    neither handler. Measured over the full §4.1 span: every manifest answering 200 with a
+    repair-status interstitial gave `n_requested=0, n_downloaded=0, n_failed=0,
+    unavailable_years=()` and `is_complete=True` — bit-identical to a perfect fetch of
+    6,362 days. The host has served 404 since 2026-05-06 and is documented "under repair",
+    so a 200-carrying interstitial is the live failure mode, not a hypothetical.
+    """
+
+    def test_a_reachable_manifest_yielding_nothing_is_not_complete(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        for year in (1998, 1999):
+            requests_mock.get(
+                YEAR_MANIFEST_URL_TEMPLATE.format(year=year),
+                text="<html><body>Archive under repair</body></html>",
+            )
+        report = download_archive(
+            start_date=date(1998, 8, 1),
+            end_date=date(1999, 12, 31),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert report.n_requested == 0
+        assert report.n_failed == 0
+        assert report.unavailable_years == (), "these manifests were reachable"
+        assert report.empty_years == (1998, 1999)
+        assert not report.is_complete
+
+    def test_a_real_fetch_is_still_complete(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        """The oracle: `is_complete` must still be capable of being True."""
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+        )
+        assert report.empty_years == () and report.is_complete
+
+
+class TestShortBodiesAreNotCountedAsDownloads:
+    """I4 — `min_size_bytes` guarded the read side of its own decision, not the write side.
+
+    Its comment defines it as "a file already on disk with at least this many bytes is
+    considered complete", and until 2026-09-09 the run that PRODUCED a 0-byte file declared
+    it downloaded and the archive complete, while the next run reading the identical bytes
+    declared it incomplete and re-fetched. Measured: zero-byte, 500-byte, truncated-gzip and
+    HTML-error-page bodies all gave `n_downloaded=1, n_failed=0, is_complete=True`.
+    """
+
+    @pytest.mark.parametrize(
+        "body", [b"", b"x" * 500, b"<html><body>503 Service Unavailable</body></html>"]
+    )
+    def test_a_body_below_the_floor_is_a_failure_not_a_download(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker, body: bytes
+    ) -> None:
+        requests_mock.get(
+            YEAR_MANIFEST_URL_TEMPLATE.format(year=2011),
+            text=_manifest_html_for(2011, [date(2011, 6, 15)]),
+        )
+        requests_mock.get(DAILY_URL_TEMPLATE.format(year=2011, month=6, day=15), content=body)
+        report = download_archive(
+            start_date=date(2011, 6, 15),
+            end_date=date(2011, 6, 15),
+            output_dir=tmp_path,
+            rate_limit_bps=0,
+            max_retries=0,
+        )
+        assert report.n_downloaded == 0
+        assert report.n_failed == 1
+        assert not report.is_complete
+        assert not (tmp_path / "basketdata-2011-06-15.csv.gz").exists(), "junk left on disk"
+
+
+class TestNumericKeywordsAreValidated:
+    """I6 — negative keywords failed somewhere unrecognisable, or not at all.
+
+    Measured against a HEALTHY server: `max_retries=-1` raised a bare `AssertionError` from
+    an internal invariant (and `TypeError` under `-O`, so the type depended on an
+    interpreter flag). `initial_backoff=-1.0` was worse in blast radius — `time.sleep` raised
+    from inside an except clause the day loop does not catch, so the first transient 5xx in a
+    6,362-day fetch aborted the whole run, with the type this function documents as meaning
+    "end_date < start_date".
+    """
+
+    @pytest.mark.parametrize(
+        ("kwargs", "token"),
+        [
+            ({"max_retries": -1}, "max_retries"),
+            ({"initial_backoff": -1.0}, "initial_backoff"),
+            ({"chunk_size": 0}, "chunk_size"),
+            ({"min_size_bytes": -1}, "min_size_bytes"),
+        ],
+    )
+    def test_a_negative_keyword_raises_value_error_before_any_request(
+        self, tmp_path: Path, kwargs: dict[str, object], token: str
+    ) -> None:
+        with pytest.raises(ValueError, match=token):
+            download_archive(
+                start_date=date(2011, 6, 15),
+                end_date=date(2011, 6, 15),
+                output_dir=tmp_path,
+                **kwargs,  # type: ignore[arg-type]
+            )
+
+
+class TestCrossManifestDuplicatesAreCountedOnce:
+    """I7 — dedup lived inside `parse_year_manifest`, so it was per-page only.
+
+    Measured: a day listed by both `wget1998.html` and `wget1999.html` was fetched twice and
+    counted twice — `n_requested = n_downloaded = 2` for one file on disk, doubling
+    `total_bytes` and spending the polite-rate budget twice on the same bytes. `n_requested`
+    is the denominator `is_complete` reasons about, so the duplicate inflated numerator and
+    denominator together.
+    """
+
+    def test_a_day_listed_by_two_manifests_is_fetched_once(
+        self, tmp_path: Path, requests_mock: rm_module.Mocker
+    ) -> None:
+        day = date(1998, 8, 1)
+        for year in (1998, 1999):
+            requests_mock.get(
+                YEAR_MANIFEST_URL_TEMPLATE.format(year=year), text=_manifest_html_for(1998, [day])
+            )
+        requests_mock.get(
+            DAILY_URL_TEMPLATE.format(year=1998, month=8, day=1), content=_gzipped_payload()
+        )
+        report = download_archive(
+            start_date=day, end_date=date(1999, 12, 31), output_dir=tmp_path, rate_limit_bps=0
+        )
+        assert report.n_requested == 1
+        assert report.n_downloaded == 1
+        daily_gets = [
+            r
+            for r in requests_mock.request_history
+            if r.url.endswith("basketdata-1998-08-01.csv.gz")
+        ]
+        assert len(daily_gets) == 1, f"fetched {len(daily_gets)} times"

@@ -358,9 +358,21 @@ def _parse_egg_header(row: list[str], path: Path, line_no: int) -> tuple[int, ..
     if not egg_id_strs:
         raise ValueError(f"{path}:{line_no}: type-12 record lists no egg IDs")
     try:
-        return tuple(int(s) for s in egg_id_strs)
+        egg_ids = tuple(int(s) for s in egg_id_strs)
     except ValueError as exc:
         raise ValueError(f"{path}:{line_no}: type-12 record contains non-integer egg ID") from exc
+    if len(set(egg_ids)) != len(egg_ids):
+        # The chunk-1 `egg_ids` defect at its origin (review finding I8, 2026-09-09).
+        # `load_raw_day`'s count check compares type-11 field 1 against `len(egg_ids)`, a
+        # DUPLICATE-RETAINING tuple length, so `(28, 28)` satisfied it. Downstream,
+        # `clean._build_day_table` emits two parquet rows per (timestamp, egg_id),
+        # `total_egg_seconds` counts both while `active_eggs` is a set that counts one, and
+        # `build_window`'s pivot silently discards one of the two columns. Measured: a day
+        # declaring eggs (28, 28) gave `active_eggs=(28,)` with `total_egg_seconds=8` for
+        # four seconds, and one of the two value columns vanished with no diagnostic.
+        duplicates = sorted({e for e in egg_ids if egg_ids.count(e) > 1})
+        raise ValueError(f"{path}:{line_no}: type-12 record lists duplicate egg ID(s) {duplicates}")
+    return egg_ids
 
 
 def _check_format_meta(row: list[str], path: Path, line_no: int) -> bool:
@@ -426,9 +438,26 @@ def _parse_trial_row(
                 f"{path}:{line_no}: type-13 human-readable timestamp {human_ts!r} "
                 f"disagrees with epoch {timestamp} by {delta}s"
             )
-    raw_values = row[3 : 3 + n_eggs]
-    if len(raw_values) < n_eggs:
-        raw_values = raw_values + [""] * (n_eggs - len(raw_values))
+    # The row's WIDTH against the egg count it is parsed against (review finding I5,
+    # 2026-09-09). Guard provenance again: `load_raw_day` validates the egg count by
+    # comparing type-11 field 1 against the type-12 list — both HEADER-stage — while the
+    # quantity that decides how much data is actually read, the type-13 line width, was
+    # compared to neither. The slice dropped extra columns and the pad turned short rows
+    # into NaN, so both directions were silent.
+    #
+    # Measured, on a 4-egg header: a 5-value row parsed fine with the fifth column DROPPED
+    # (values 900, 901, 902 never appeared), and a row with ZERO value columns parsed fine
+    # as an all-null second — so a whole day of 3-column type-13 lines read as a legitimate
+    # 86,400-second, 4-egg day of pure nulls, which §4.2 then treats as a network outage
+    # rather than a format failure. Every sibling parser here (`_consume_day_meta`,
+    # `_parse_egg_header`, `_check_format_meta`) already raises on a short row of its own
+    # type; this one was leniently silent in both directions.
+    raw_values = row[3:]
+    if len(raw_values) != n_eggs:
+        raise ValueError(
+            f"{path}:{line_no}: type-13 record carries {len(raw_values)} trial value(s) "
+            f"but the type-12 header declares {n_eggs} egg(s)"
+        )
     parsed: list[float] = []
     for cell in raw_values:
         s = cell.strip()

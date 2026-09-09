@@ -189,6 +189,17 @@ class DownloadReport:
     #: §4.1 commits to "the **full** GCP raw archive", so completeness is a protocol
     #: property, not an operational nicety.
     unavailable_years: tuple[int, ...] = ()
+    #: Years whose manifest was fetched successfully and yielded **no daily URLs**.
+    #:
+    #: Round 1's `unavailable_years` reads FETCH failure; this reads ENUMERATION yield, and
+    #: the difference is the whole finding (review finding I1, 2026-09-09). A manifest that
+    #: answers HTTP 200 with a repair-status interstitial takes neither the `_NotFoundError`
+    #: nor the `RequestException` handler, so it was invisible. Measured over the full §4.1
+    #: span: every manifest answering 200 with no links gave `n_requested=0, n_downloaded=0,
+    #: n_failed=0, unavailable_years=()` and **`is_complete = True`** — bit-identical to a
+    #: perfect fetch of 6,362 days. The host has served 404 since 2026-05-06 and is
+    #: documented "under repair", so a 200-carrying interstitial is the live failure mode.
+    empty_years: tuple[int, ...] = ()
     #: True when the requested span lies inside `_gcp_format.ARCHIVE_START/END` (§4.1).
     #: False is not an error — fetching a neighbouring day to diagnose a format question
     #: is legitimate — but it must be visible in the record.
@@ -201,7 +212,7 @@ class DownloadReport:
         The check a caller actually wants and could not previously write: `n_failed == 0`
         was satisfiable by a run that enumerated almost nothing.
         """
-        return self.n_failed == 0 and not self.unavailable_years
+        return self.n_failed == 0 and not self.unavailable_years and not self.empty_years
 
 
 # ---------------------------------------------------------------------------
@@ -381,6 +392,24 @@ def download_archive(
     """
     if end_date < start_date:
         raise ValueError(f"end_date {end_date} is before start_date {start_date}")
+    # Beside it, the numeric keywords — because a negative one did not fail here, it failed
+    # somewhere unrecognisable (review finding I6, 2026-09-09). Measured against a HEALTHY
+    # server: `max_retries=-1` raised a bare `AssertionError` (and `TypeError` under `-O`,
+    # so the type a caller sees depended on an interpreter flag) from an internal invariant
+    # at the bottom of `_fetch_text`, because `range(max_retries + 1)` is empty and
+    # `last_exc` stays None. `initial_backoff=-1.0` was worse in blast radius: `time.sleep`
+    # raised from inside `_download_one`'s except clause, which the day loop does not catch,
+    # so the FIRST transient 5xx anywhere in a 6,362-day fetch aborted the whole run — with
+    # a `ValueError`, the type this function documents as meaning "end_date < start_date".
+    # `chunk_size=0` aborted identically.
+    if max_retries < 0:
+        raise ValueError(f"max_retries must be >= 0, got {max_retries}")
+    if initial_backoff < 0:
+        raise ValueError(f"initial_backoff must be >= 0, got {initial_backoff}")
+    if chunk_size <= 0:
+        raise ValueError(f"chunk_size must be > 0, got {chunk_size}")
+    if min_size_bytes < 0:
+        raise ValueError(f"min_size_bytes must be >= 0, got {min_size_bytes}")
     if pseudorandom:
         raise NotImplementedError(
             "Pseudorandom (algorithmic-control) archive URL has not been "
@@ -395,7 +424,7 @@ def download_archive(
     sess = session if session is not None else _build_session(user_agent)
 
     started = time.monotonic()
-    daily_urls, unavailable_years = _enumerate_daily_urls(
+    daily_urls, unavailable_years, empty_years = _enumerate_daily_urls(
         sess,
         start_date,
         end_date,
@@ -426,6 +455,7 @@ def download_archive(
                 timeout=timeout,
                 max_retries=max_retries,
                 initial_backoff=initial_backoff,
+                min_size_bytes=min_size_bytes,
             )
         except _NotFoundError:
             logger.warning("HTTP 404 for %s (%s); skipping day", day, url)
@@ -452,6 +482,7 @@ def download_archive(
         total_bytes=total_bytes,
         elapsed_seconds=elapsed,
         unavailable_years=tuple(unavailable_years),
+        empty_years=tuple(empty_years),
         within_pre_registered_span=(ARCHIVE_START <= start_date and end_date <= ARCHIVE_END),
     )
     logger.info(
@@ -481,7 +512,7 @@ def _enumerate_daily_urls(
     timeout: float,
     max_retries: int,
     initial_backoff: float,
-) -> tuple[list[tuple[date, str]], list[int]]:
+) -> tuple[list[tuple[date, str]], list[int], list[int]]:
     """Fetch one year manifest per year; return ``(date, url)`` pairs and the years lost.
 
     The second element is the finding: a year whose manifest is unreachable contributes no
@@ -490,6 +521,8 @@ def _enumerate_daily_urls(
     """
     urls: list[tuple[date, str]] = []
     unavailable: list[int] = []
+    empty: list[int] = []
+    seen_days: set[date] = set()
     for year in range(start_date.year, end_date.year + 1):
         manifest_url = YEAR_MANIFEST_URL_TEMPLATE.format(year=year)
         try:
@@ -508,9 +541,27 @@ def _enumerate_daily_urls(
             logger.warning("Failed to fetch year manifest %s: %s", manifest_url, exc)
             unavailable.append(year)
             continue
-        urls.extend(parse_year_manifest(manifest_url, html))
+        found = parse_year_manifest(manifest_url, html)
+        if not found:
+            # I1: reachable, parsed, and yielded nothing.
+            logger.warning(
+                "Year manifest %s listed no daily files; year %d is empty", manifest_url, year
+            )
+            empty.append(year)
+        for day, url in found:
+            # I7: `parse_year_manifest` deduplicates WITHIN one page; nothing deduplicated
+            # ACROSS pages. Measured: a day listed by both wget1998 and wget1999 was fetched
+            # twice and counted twice — `n_requested = n_downloaded = 2` for one file on
+            # disk, doubling `total_bytes` and spending the polite-rate budget twice on the
+            # same bytes. `n_requested` is the denominator `is_complete` reasons about, so a
+            # duplicate inflated numerator and denominator together.
+            if day in seen_days:
+                logger.debug("Day %s listed by more than one manifest; keeping the first", day)
+                continue
+            seen_days.add(day)
+            urls.append((day, url))
     urls.sort(key=lambda pair: pair[0])
-    return urls, unavailable
+    return urls, unavailable, empty
 
 
 def parse_year_manifest(manifest_url: str, html: str) -> list[tuple[date, str]]:
@@ -593,6 +644,7 @@ def _download_one(
     timeout: float,
     max_retries: int,
     initial_backoff: float,
+    min_size_bytes: int,
 ) -> int:
     """Stream ``url`` to ``target`` with rate limiting and retry semantics.
 
@@ -611,6 +663,25 @@ def _download_one(
                 response.raise_for_status()
                 tmp = target.with_suffix(target.suffix + ".part")
                 bytes_written = _stream_to_file(response, tmp, chunk_size, rate_limit_bps)
+                if bytes_written < min_size_bytes:
+                    # SAME predicate as the resume check, which is the finding (review
+                    # finding I4, 2026-09-09). `DEFAULT_MIN_SIZE_BYTES`'s own comment
+                    # defines it as "a file already on disk with at least this many bytes
+                    # is considered complete" — and until today it guarded only the READ
+                    # side. So the run that PRODUCED a 0-byte file declared it downloaded
+                    # and the archive complete, while the next run reading the identical
+                    # bytes declared it incomplete and re-fetched. Sibling asymmetry across
+                    # one parameter; one of the two had to be wrong.
+                    #
+                    # Measured: HTTP 200 with a zero-byte body, a 500-byte body, a
+                    # truncated gzip and an HTML error page all gave `n_downloaded=1,
+                    # n_failed=0, is_complete=True`. A 200-carrying error page is the
+                    # documented current state of the host.
+                    tmp.unlink(missing_ok=True)
+                    raise _RetryableHTTPError(
+                        f"{url} returned {bytes_written} bytes, below the "
+                        f"{min_size_bytes}-byte completeness floor"
+                    )
                 tmp.replace(target)
                 return bytes_written
         except _NotFoundError:

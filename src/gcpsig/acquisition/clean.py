@@ -521,9 +521,25 @@ def _check_payload_matches_named_day(raw: RawDayData, csv_path: Path) -> None:
         datetime(raw.day.year, raw.day.month, raw.day.day, tzinfo=timezone.utc).timestamp()
     )
     day_end = day_start + SECONDS_PER_DAY - 1
-    if raw.start_unix < day_start or raw.end_unix > day_end:
+    # `raw.timestamps`, NOT `raw.start_unix`/`raw.end_unix` (review finding I3, 2026-09-09).
+    #
+    # GUARD-INPUT PROVENANCE, and it defeated this guard on the day it was written. The two
+    # are computed at different stages: `start_unix`/`end_unix` are type-11 HEADER metadata —
+    # what the file DECLARES its span to be — while the invariant here is over `timestamps`,
+    # the type-13 rows `_build_day_table` actually writes. `load_raw_day` bridges the two only
+    # at indices 0 and -1, so the other n-2 epochs were unchecked and this guard's operand was
+    # a two-element sample of the population it is supposed to bound.
+    #
+    # Measured: a file named `basketdata-1999-01-01.csv` whose first and last epochs sit inside
+    # 1999-01-01 but whose SECOND row carries 2000-02-05 passed, and two rows dated 2000-02-05
+    # were written to `1999.parquet` — the exact defect this guard exists to stop, reached
+    # around it. Both readers locate rows by timestamp year, so those rows are unreachable
+    # from a 2000 query and filtered out of a 1999 one.
+    payload_start = int(raw.timestamps.min())
+    payload_end = int(raw.timestamps.max())
+    if payload_start < day_start or payload_end > day_end:
         raise ValueError(
-            f"{csv_path}: trial epochs [{raw.start_unix}, {raw.end_unix}] leave the UTC day "
+            f"{csv_path}: trial epochs [{payload_start}, {payload_end}] leave the UTC day "
             f"{raw.day.isoformat()} named by the filename "
             f"([{day_start}, {day_end}]). The archive stores one CSV per UTC day; a payload "
             f"outside its named day would be written to the filename's year and read back "

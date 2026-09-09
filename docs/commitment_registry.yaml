@@ -1216,6 +1216,44 @@ commitments:
       in detail by amendment 2026-07-08 and reachable now on synthetic data: the leave-out
       machinery is data-independent even though the verdict is not.
 
+  - id: s1-trial-sum-support-bound
+    study: 1
+    source: >
+      pre_registration.md §4.2 (out-of-bound retention); §8 (the sensitivity arm)
+    statement: >
+      How a trial sum outside the Binomial(200, 1/2) support [0, 200] is treated. §4.2 fixes
+      the treatment of DEVIANT DRAWS ("trial sum >= 145 or <= 55 ... flagged but retained");
+      it does not address a value that the generating process cannot produce.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      PROTOCOL IS SILENT — filed 2026-09-09 (review finding I2, chunk 2 invariants lens), and
+      deliberately NOT decided here. §4.2's retention rule is argued and pre-registered; whether
+      it extends to values outside the support is an unmade decision, and inventing an answer
+      would be exactly the latitude this project forecloses.
+
+
+      WHAT IS MEASURED. `parse.py` accepts any integer: it imports TRIAL_SIZE solely to validate
+      the type-10 declaration `10,4,200,"Trial size"`, never a value. One cell of 20000 in an
+      1800s x 10-egg window (1 corrupt cell in 18,000) moves the composite through the
+      recipe-2 -> 600df chain from Z = 1.5121 to Z = 38.4674, the clamp ceiling; the same cell
+      nulled per GCP's own published rule gives 1.5309. z = (20000-100)/sqrt(50) = 2814.28.
+
+
+      WHY NO CONTROL CAN CATCH IT. `controls/synthetic.py` generates via
+      `rng.binomial(TRIAL_SIZE, 0.5)`, bounded to [0, 200] by construction, so the pseudorandom
+      control that gates Phases 3-5 cannot produce such a value and cannot exercise the path.
+      The parser is the only place that could detect one, and it is archive-gated: whether the
+      real archive contains such a byte is unknowable while the host 404s.
+
+
+      THE DISTINCTION THAT MATTERS. A deviant draw and a corrupt byte are different objects.
+      §4.2's departure from GCP (retain rather than null) was argued for the first; applying it
+      to the second is an extrapolation nobody has made in writing. Consequence axis:
+      E1 · number · latent.
+
   - id: s1-rotten-egg-exclusion
     study: 1
     source: >

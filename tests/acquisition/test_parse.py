@@ -317,12 +317,21 @@ def test_parse_type11_record_missing_its_value_column_raises(tmp_path: Path) -> 
 
 
 def test_parse_type13_row_with_no_trial_columns_is_all_null(tmp_path: Path) -> None:
-    """``13,<epoch>,`` — three columns — is a second in which every egg reported null.
+    """A null second is FULL-WIDTH empty cells — not a truncated row.
 
-    Trailing trial fields are padded with ``NaN`` (§4.2: "Empty fields denote
-    null trials"); three columns is the limit of that padding, and no fixture
-    exercised it, leaving the ``len(row) < 3`` guard free to tighten to
-    ``<= 3`` and reject the all-null second outright.
+    Rewritten 2026-09-09 (review finding I5). This test asserted that ``13,<epoch>,`` —
+    three columns, no trial fields at all — parses as an all-null second, on the reading
+    that §4.2's "Empty fields denote null trials" licenses padding a short row. Measured
+    against the one real archive day, that is not a shape the archive produces: **all
+    86,400 type-13 rows are exactly 7 columns** (3 + 4 eggs), and the day's 28,650 nulls
+    are empty CELLS inside full-width rows. There are zero short rows and zero all-null
+    rows.
+
+    So the two cases are different facts and are now asserted separately: an empty cell is
+    a null trial (§4.2, unchanged), and a row narrower than the declared egg count is a
+    format violation. Leniency in the second let a whole day of 3-column lines read as a
+    legitimate 86,400-second day of pure nulls, which §4.2 would then treat as a network
+    outage rather than a malformed file.
     """
     path = tmp_path / "basketdata-2001-01-09.csv"
     path.write_text(
@@ -335,7 +344,7 @@ def test_parse_type13_row_with_no_trial_columns_is_all_null(tmp_path: Path) -> N
                 '11,4,2,"Seconds of data"',
                 '12,"gmtime",,1,28',
                 "13,978998400,,100,99",
-                "13,978998401,",
+                "13,978998401,,,",  # full width, both cells empty = both eggs null
                 "",
             ]
         )
@@ -343,8 +352,35 @@ def test_parse_type13_row_with_no_trial_columns_is_all_null(tmp_path: Path) -> N
     raw = load_raw_day(path)
     assert raw.trial_sums.shape == (2, 2)
     np.testing.assert_array_equal(raw.trial_sums[0], np.array([100.0, 99.0], dtype=np.float32))
-    assert bool(np.isnan(raw.trial_sums[1]).all())
+    assert np.isnan(raw.trial_sums[1]).all(), "empty cells must still read as null trials"
     assert raw.null_count == 2
+
+
+def test_parse_type13_row_narrower_than_the_egg_count_is_rejected(tmp_path: Path) -> None:
+    """The other half of I5: a MISSING field is not an empty one.
+
+    The archive never writes a short type-13 row (measured: 86,400 of 86,400 at full
+    width), so a narrow row is a malformed file, not a null second. Both directions are
+    checked — the pad direction turned unread data into the §4.2 null stratum, and the
+    slice direction dropped a whole egg's column for the day with no diagnostic.
+    """
+    header = [
+        '10,4,200,"Trial size"',
+        '11,1,2,"Eggs reporting"',
+        '11,2,978998400,"Start time"',
+        '11,3,978998400,"End time"',
+        '11,4,1,"Seconds of data"',
+        '12,"gmtime",,1,28',
+    ]
+    narrow = tmp_path / "basketdata-2001-01-09.csv"
+    narrow.write_text("\n".join([*header, "13,978998400,", ""]))
+    with pytest.raises(ValueError, match="trial value"):
+        load_raw_day(narrow)
+
+    wide = tmp_path / "basketdata-2001-01-10.csv"
+    wide.write_text("\n".join([*header, "13,978998400,,100,99,900", ""]))
+    with pytest.raises(ValueError, match="trial value"):
+        load_raw_day(wide)
 
 
 def test_parse_type13_row_without_the_human_timestamp_column_raises(tmp_path: Path) -> None:
@@ -839,3 +875,53 @@ class TestRawDayDataIdentity:
         assert self._day() != self._day(trial_sums=other)
         assert self._day() != self._day(day_type="full")
         assert self._day() != "not a day"
+
+
+def test_duplicate_egg_ids_in_the_type12_header_are_rejected(tmp_path: Path) -> None:
+    """I8 — the chunk-1 `egg_ids` defect at its origin.
+
+    `load_raw_day`'s count check compares type-11 field 1 against `len(egg_ids)`, a
+    DUPLICATE-RETAINING tuple length, so a header listing egg 28 twice with `11,1,2`
+    satisfied it. Measured downstream: `clean._build_day_table` emitted two parquet rows per
+    (timestamp, egg_id); `total_egg_seconds` counted 8 for four seconds while `active_eggs`
+    — a set — counted one egg; and `build_window`'s pivot silently discarded one of the two
+    value columns with no diagnostic. Two reported counters over the same day disagreed by
+    the duplication factor.
+    """
+    path = tmp_path / "basketdata-2001-01-09.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,2,"Eggs reporting"',
+                '11,2,978998400,"Start time"',
+                '11,3,978998400,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,28,28',
+                "13,978998400,,110,190",
+                "",
+            ]
+        )
+    )
+    with pytest.raises(ValueError, match="duplicate egg ID"):
+        load_raw_day(path)
+
+
+def test_distinct_egg_ids_are_still_accepted(tmp_path: Path) -> None:
+    """The oracle: the uniqueness check must not reject an ordinary header."""
+    path = tmp_path / "basketdata-2001-01-10.csv"
+    path.write_text(
+        "\n".join(
+            [
+                '10,4,200,"Trial size"',
+                '11,1,2,"Eggs reporting"',
+                '11,2,978998400,"Start time"',
+                '11,3,978998400,"End time"',
+                '11,4,1,"Seconds of data"',
+                '12,"gmtime",,1,28',
+                "13,978998400,,110,190",
+                "",
+            ]
+        )
+    )
+    assert load_raw_day(path).egg_ids == (1, 28)
