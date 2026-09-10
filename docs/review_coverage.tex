@@ -13,17 +13,19 @@
 \definecolor{done}{HTML}{1B7F3B}      % reviewed as a named surface
 \definecolor{carried}{HTML}{B8860B}   % present on a branch as a dependency only
 \definecolor{todo}{HTML}{B22222}      % never on any review branch
+\definecolor{part}{HTML}{C05621}      % some chunks reviewed, others not
 \definecolor{na}{HTML}{808080}
 
 \newcommand{\chip}[2]{\textcolor{#1}{\rule{7pt}{7pt}}\;#2}
 \newcommand{\D}[2]{\textcolor{done}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
 \newcommand{\C}[2]{\textcolor{carried}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
 \newcommand{\T}[2]{\textcolor{todo}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
+\newcommand{\Pt}[2]{\textcolor{part}{\textbf{#1}}\;{\scriptsize\textcolor{na}{#2}}}
 
 \begin{document}
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
-{\small Regenerated 2026-09-02, after the \texttt{alternatives/} generic pass closed. \textbf{A snapshot, not a
+{\small Regenerated 2026-09-10, after \texttt{streaming/} chunk 1 closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -32,6 +34,7 @@ revision called \texttt{sweep/} unreviewed because
 {\small
 \chip{done}{\textbf{Reviewed}\,--- the named surface of a review}\qquad
 \chip{carried}{\textbf{Carried}\,--- on a review branch as an import dependency, never the focus}\qquad
+\chip{part}{\textbf{Part-reviewed}\,--- some chunks closed, others not yet}\qquad
 \chip{todo}{\textbf{Unreviewed}\,--- never on any review branch}
 }
 
@@ -52,7 +55,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{families/}{3,619 --- six salience families}]
       [\D{sweep/}{4,213 --- swept axes vs the proposal}]
       [\D{sweep/structure/}{the §15 correlation arm}]
-      [\T{streaming/}{3,982 --- produced the 152\,GiB L1; runs again}]
+      [\Pt{streaming/}{4,330 --- produced the L1 that will not be regenerated. \textbf{CHUNK 1 DONE} 2026-09-10 (\texttt{atomicio}/\texttt{l1}/\texttt{manifest}/\texttt{reduce\_staged}): 7 lenses + mutation, $\ge$49 findings, \textbf{0$\to$6 registered commitments}, 1 spec amendment; \textbf{1 verdict-class defect} (a terminal manifest row regressing to \texttt{error}). Chunk 2 = \texttt{run}/\texttt{stage}/\texttt{themes}, next}]
       [\T{l2/}{2,904 --- chunked assembly; built l2.parquet}]
       [\T{acquisition/}{2,503 --- the GDELT pull + slice manifest}]
       [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
@@ -240,10 +243,30 @@ because the published 38/42\,\% trend was counted three different ways. Write-up
 \texttt{docs/acquisition\_review\_2026-09-09.md},
 \texttt{docs/acquisition\_chunk2\_review\_2026-09-09.md},
 \texttt{docs/acquisition\_chunk3\_review\_2026-09-10.md}.\\[6pt]
-\textbf{Then \texttt{study2/gdelt/streaming/}} (3,982) --- the largest unreviewed surface; it
-produced the 152\,GiB L1 every downstream artifact rests on. \texttt{l2/} (2,904),
-\texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five chunks; it gates
-Phases 3--5) follow.\\[6pt]
+\textbf{\texttt{study2/gdelt/streaming/} chunk 1 is done --- 2026-09-10.}
+\texttt{atomicio}/\texttt{l1}/\texttt{manifest}/\texttt{reduce\_staged}, 2,547 lines at
+round-1 start and 3,938 at close; the test half more than doubled, and \texttt{atomicio.py}
+began the round with \textbf{zero} tests. \textbf{7 lenses fired, not 8} ---
+\texttt{review-conformance}'s precondition was checked and failed, the chunk's only numerical
+construct being the emptiness predicate round 3 itself added. One mutation campaign:
+\textbf{31.9\,\% on the mirror basis, 56.0\,\% on the package basis} (the harness selects only
+the mutated file's own mirror module, worth 24 points here), then 61.7\,\% after the round's
+tests; 127 survivors, \textbf{124 of them in \texttt{reduce\_staged.py}}, recorded as a
+measured gap and not closed. \textbf{The stake profile inverts \texttt{acquisition/}'s}: that
+surface's archive has 404'd since 2026-05-06, so everything there was \emph{latent}, whereas
+this code produced an L1 that exists and will not be regenerated. Round 8 found a terminal
+manifest row regressing \texttt{fetched}$\to$\texttt{error} because precedence followed the
+in-memory snapshot rather than what the writer had recorded --- \textbf{six of its eight
+findings were against this round's own text}, and fifteen of its power-checks were invalid
+(\texttt{pytest --{}-timeout} is not installed, so exit 4 read as a kill). Write-up:
+\texttt{docs/streaming\_chunk1\_review\_2026-09-10.md}.\\[6pt]
+\textbf{Then chunk 2} --- \texttt{run}/\texttt{stage}/\texttt{themes} (4,506 lines with tests,
+29\,\% over budget, run as one chunk since \texttt{stage.py} was substantially reviewed in
+chunk 1). \textbf{Two} frozen specs govern it, and \textbf{no registry entry implements any of
+its symbols} --- \texttt{run.py} appears only in \texttt{composed\_by} fields, \texttt{stage.py}
+and \texttt{themes.py} nowhere, though \texttt{themes.py} implements the frozen Translation-B
+theme fold. \texttt{l2/} (2,904), \texttt{clustering/} (1,605) and \texttt{controls/runners/}
+(8,588, five chunks; it gates Phases 3--5) follow.\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade

@@ -143,6 +143,39 @@ third chunk in a row to do so. Write-up: `docs/acquisition_chunk3_review_2026-09
 > **high and stable at about two-fifths**, not that it is rising. Future rounds state the rule
 > with the number.
 
+**`study2/gdelt/streaming/` chunk 1 — DONE 2026-09-10** (`atomicio.py` + `l1.py` +
+`manifest.py` + `reduce_staged.py`, 2,547 lines src+tests at open → 3,938 at close; the test
+half more than doubled and `atomicio.py` opened with **zero** tests). **7 lenses, not 8** —
+conformance's precondition was computed and failed. **≥49 findings**, 36 of them annotated by id
+in the tree; one mutation campaign, 333 mutants, 31.9 % mirror → 56.0 % package → 61.7 % after
+the round's tests, with 124 survivors in `reduce_staged.py` recorded as a measured gap. The
+commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
+`docs/streaming_chunk1_review_2026-09-10.md`.
+
+> **This chunk's stake profile is the inverse of `acquisition/`'s, and that changes triage.**
+> `acquisition/`'s archive has 404'd since 2026-05-06, so every finding there was `latent` by
+> construction. `streaming/` produced the Study-2 L1 that **exists and will not be
+> regenerated** (20,220 partitions, byte-faithful, a 389,856-bin L2 built from it), so `actual`
+> is live and three findings landed in it. When a surface's output is already committed,
+> `record`-class findings stop being bookkeeping: the artifact's own manifest columns are the
+> only remaining description of how it was made.
+
+> **The number a mutation campaign reports depends on a harness choice nobody declared.**
+> `run_slice.py`'s `_cap` selects only the mutated file's *mirror* test module, so "survived"
+> means "survived its mirror". On a package whose load-bearing oracle for four modules is one
+> cross-module test, that is 24 points of kill rate — 31.9 % vs 56.0 %. Re-adjudicate survivors
+> against the whole package before quoting a rate, and say which basis the number is on. The
+> same correction was needed on `acquisition/` chunk 3, so it is a harness property, not a
+> one-off.
+
+> **Two identical keywords, opposite verdicts — provenance decides, not syntax.** Round 8 met
+> two surviving `strict=True` mutants in the same file. One guards a `zip` whose operands come
+> from *different* producers at six call sites, which is exactly the shape of the round's own
+> unit defect, so it is pinned. The other guards a `zip` over two arrays allocated from a single
+> `n` in their sole producer, so no caller can make them disagree, and it is declined as
+> unreachable **with the construction written down**. A survivor list cannot be triaged by
+> operator; each one needs its producer traced.
+
 **OPEN: `study2/gdelt/streaming/` chunk 1** — at `0b6e4a4`. The largest unreviewed surface
 (3,982 src lines), and it produced the L1 every downstream Study-2 artifact rests on.
 
