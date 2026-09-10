@@ -968,6 +968,19 @@ the moment it is fixed).
   sample matrix Phase 5 builds sits at `1.571 ± 0.019` at ρ = 0, N = 65, T = 900, against the
   identity's 1.000 — the Marchenko–Pastur edge `(1 + √(N/T))² = 1.610`. The comparative claim
   is unaffected and the offset is common to both arms at matched (N, T). Qualified in place.
+  - *Corrected 2026-09-10.* The sentence above equates two different numbers: `1.610` is the
+    **asymptotic** Marchenko–Pastur upper edge, and the finite-sample null sits *below* it, not
+    at it. The quoted spread also does not reproduce. Re-measured through the module's own
+    `correlation_matrix` → `spectral_radius`, R = 2,000, `default_rng(20260910)`, ρ = 0:
+    **mean 1.5678 (SE 0.0006), replicate sd 0.0259** for Gaussian increments and 1.5678 / 0.0270
+    for Binomial(200, ½) z-scores — so `± 0.019` was not this construction's replicate sd, and
+    the null sits **0.042 below** the edge. The mean agrees with the original to two decimals.
+    The docstring's further claim that the identity becomes a good approximation from ρ ≈ 0.02 —
+    previously unrecorded — also measured here (equicorrelated Gaussian, R = 400 per ρ,
+    `default_rng(1)` shared across ρ in order): sample λ_max exceeds `1 + (N−1)ρ` by **+56.8 %**
+    at ρ = 0, +21.4 % at 0.005, **+10.4 % at 0.01, +4.7 % at 0.02**, +2.2 % at 0.05. The claim
+    holds. No conclusion moves; the comparative claim never depended on the offset's exact
+    value. Docstring corrected to match.
 - **Zero of 20 functions on this surface carried a `References` block**, and all three
   module-level blocks cite only our own protocol documents. All **8** PDFs in `docs/papers/`
   return zero hits for every construct here. `References` added to the four load-bearing

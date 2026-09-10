@@ -142,11 +142,14 @@ def correlation_matrix(increments: npt.ArrayLike) -> npt.NDArray[np.float64]:
     equicorrelation). See ``docs/amendments.md`` 2026-06-24.
 
     That identity is a **population** statement and is exact only of the population
-    matrix. The *sample* matrix this function returns sits above it by the
-    Marchenko–Pastur edge ``(1 + √(N/T))²``: at Phase-5 production geometry
-    (``N = 65``, ``T = 900``) the null ``λ_max`` is ``1.571 ± 0.019`` against the
-    identity's ``1.000``, and the identity becomes a good approximation only from
-    ``ρ ≈ 0.02``. The comparative claim the docstring rests on is unaffected — the
+    matrix. The *sample* matrix this function returns sits well above it under the
+    null: at Phase-5 production geometry (``N = 65``, ``T = 900``) the null
+    ``λ_max`` is ``1.568`` (replicate sd ``0.026``) against the identity's ``1.000``.
+    That offset is the Marchenko–Pastur bulk, but the bulk's *asymptotic* upper edge
+    ``(1 + √(N/T))² = 1.610`` is not its finite-sample value: at ``N = 65`` the null
+    ``λ_max`` sits ``0.042`` below it. The identity becomes a good approximation only
+    from ``ρ ≈ 0.02``, where the sample ``λ_max`` exceeds it by about 5% (about 10% at
+    ``ρ = 0.01``). The comparative claim the docstring rests on is unaffected — the
     retired signature Gram was pegged at ``λ_max ≈ N`` *regardless of* ρ, whereas
     this moves with it — and the offset is common to both arms at matched
     ``(N, T)``, which is why §6.7's matched-baseline rule matters.
@@ -155,8 +158,10 @@ def correlation_matrix(increments: npt.ArrayLike) -> npt.NDArray[np.float64]:
     ----------
     - Pearson correlation of de-meaned series; :func:`numpy.corrcoef`.
     - Marchenko & Pastur (1967), *Distribution of eigenvalues for some sets of
-      random matrices* — the finite-sample bulk edge above. Not held in
+      random matrices* — the asymptotic bulk edge above. Not held in
       ``docs/papers/``.
+    - ``docs/phase5_diagnostics.md`` 2026-09-08 — the null ``λ_max`` and the
+      ``ρ``-dependence quoted above (re-measured 2026-09-10).
     - ``docs/pre_registration.md`` §6.7; ``docs/amendments.md`` 2026-06-24.
 
     Parameters
