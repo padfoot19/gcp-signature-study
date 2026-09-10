@@ -171,6 +171,21 @@ class EventRecord:
         says, subject only to ``_check_status_note_consistency``: a status of
         ``"accepted_with_note"`` must carry a note, but a note on an
         ``"accepted"`` record is accepted as-is.
+    include_hedged
+        ``True`` iff the source verdict token was ``Yes?`` rather than ``Yes``.
+
+        Recorded from 2026-09-10 because the parser used to discard it: a bare ``Yes?``
+        produced ``include_status="accepted"``, ``include_note=None`` — byte-identical to a
+        bare ``Yes``, so a hedged acceptance was unrecoverable from the record. ``Yes?`` is
+        a real registry value (``tests/fixtures/registry_sample.html`` carries
+        ``Yes? Post Facto Analysis``, scraped 2026-05-05).
+
+        **This field decides nothing.** Whether a hedged verdict should be admissible under
+        §4.2 is the open question ``s1-hedged-include-verdict``; §4.2 enumerates its
+        exclusions and says nothing about a hedged verdict, and the 2026-05-05 scrape
+        recorded recipe and resolution vocabularies but no Include-column counts, so the
+        *frequency* is unknown. Keeping the flag makes the question answerable by counting
+        when the full page is reachable again; nothing reads it yet.
     is_excluded
         Convenience boolean, derived as ``include_status == "rejected"`` by both
         constructors that build a record from source cells or an override.
@@ -191,6 +206,7 @@ class EventRecord:
     statistic: str
     include_status: IncludeStatus
     include_note: str | None
+    include_hedged: bool
     is_excluded: bool
 
 
@@ -553,6 +569,7 @@ class WindowOverride:
     statistic: str | None = None
     include_status: IncludeStatus | None = None
     include_note: str | None = None
+    include_hedged: bool | None = None
     rationale: str = ""
 
 
@@ -866,6 +883,7 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
         name
         for name in (
             "asterisk",
+            "include_hedged",
             "description",
             "resolution",
             "recipe",
@@ -880,6 +898,7 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
             f"missing required field(s): {', '.join(missing)}"
         )
     assert override.asterisk is not None
+    assert override.include_hedged is not None
     assert override.description is not None
     assert override.resolution is not None
     assert override.recipe is not None
@@ -910,6 +929,7 @@ def _event_from_override(override: WindowOverride) -> EventRecord:
         statistic=override.statistic,
         include_status=override.include_status,
         include_note=override.include_note,
+        include_hedged=override.include_hedged,
         is_excluded=_is_excluded(override.include_status),
     )
 
@@ -944,6 +964,9 @@ def _window_override_from_json(
     note_raw = entry.get("include_note")
     note = None if note_raw is None else str(note_raw)
     asterisk_raw = entry.get("asterisk")
+    hedged_raw = entry.get("include_hedged")
+    if hedged_raw is not None and not isinstance(hedged_raw, bool):
+        raise ValueError(f"{where} include_hedged {hedged_raw!r} must be a JSON boolean")
     if asterisk_raw is not None and not isinstance(asterisk_raw, bool):
         # L3, 2026-09-10: this was `bool(asterisk_raw)`, so `"false"` and `"no"` both became
         # True while `id` and `include_status` — two sibling fields of the same entry — are
@@ -972,6 +995,7 @@ def _window_override_from_json(
         statistic=_optional_str(entry, "statistic"),
         include_status=include_status,
         include_note=note,
+        include_hedged=hedged_raw,
         rationale=str(entry.get("rationale", "")),
     )
 
@@ -1054,7 +1078,7 @@ def _parse_event_from_parts(
 
     windows = tuple(_resolve_windows(begin_tokens, end_tokens, line_no))
 
-    include_status, include_note = _parse_include(include_text, line_no)
+    include_status, include_note, include_hedged = _parse_include(include_text, line_no)
 
     return EventRecord(
         id=event_id,
@@ -1066,6 +1090,7 @@ def _parse_event_from_parts(
         statistic=statistic_text.strip(),
         include_status=include_status,
         include_note=include_note,
+        include_hedged=include_hedged,
         is_excluded=_is_excluded(include_status),
     )
 
@@ -1232,7 +1257,7 @@ def _datetime_from_match(match: re.Match[str]) -> datetime:
     )
 
 
-def _parse_include(cell: str, line_no: int) -> tuple[IncludeStatus, str | None]:
+def _parse_include(cell: str, line_no: int) -> tuple[IncludeStatus, str | None, bool]:
     s = cell.strip()
     match = _INCLUDE_RE.match(s)
     if match is None:
@@ -1242,11 +1267,17 @@ def _parse_include(cell: str, line_no: int) -> tuple[IncludeStatus, str | None]:
     note = note_raw.strip() if note_raw is not None else None
     if note == "":
         note = None
+    # The `?` in a hedged `Yes?` is kept rather than discarded (2026-09-10). It is NOT
+    # folded into `include_status`: whether a hedged verdict should route to `accepted`, to
+    # `accepted_with_note`, or to a status of its own is an OPEN protocol question
+    # (`s1-hedged-include-verdict`), and inventing a status here would decide it. A separate
+    # flag preserves what the source said without choosing what it means.
+    hedged = verdict == "Yes?"
     if verdict.startswith("No"):
-        return ("rejected", note)
+        return ("rejected", note, hedged)
     if note is None:
-        return ("accepted", None)
-    return ("accepted_with_note", note)
+        return ("accepted", None, hedged)
+    return ("accepted_with_note", note, hedged)
 
 
 # ---------------------------------------------------------------------------
@@ -1265,6 +1296,7 @@ def _event_to_json(event: EventRecord) -> dict[str, object]:
         "statistic": event.statistic,
         "include_status": event.include_status,
         "include_note": event.include_note,
+        "include_hedged": event.include_hedged,
         "is_excluded": event.is_excluded,
     }
 
@@ -1378,5 +1410,6 @@ def _event_from_json(data: object) -> EventRecord:
         statistic=str(_required(data, "statistic", where)),
         include_status=include_status,
         include_note=note,
+        include_hedged=bool(_required(data, "include_hedged", where)),
         is_excluded=bool(_required(data, "is_excluded", where)),
     )

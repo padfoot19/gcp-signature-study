@@ -55,6 +55,7 @@ _JSON_EVENT: dict[str, object] = {
     "statistic": "s",
     "include_status": "accepted",
     "include_note": None,
+    "include_hedged": False,
     "is_excluded": False,
 }
 
@@ -554,6 +555,7 @@ def test_window_override_injects_event_missing_from_registry(tmp_path: Path) -> 
         recipe="Stouffer Z",
         statistic="Chisquare 600 df weight",
         include_status="accepted",
+        include_hedged=False,
         rationale="test",
     )
     out = apply_window_overrides(registry, {100: override})
@@ -595,6 +597,7 @@ def test_an_id_that_both_parsed_and_failed_is_refused_as_ambiguous(
         recipe="Stouffer Z Meanshift",
         statistic="Chisquare 600 df weight",
         include_status="accepted",
+        include_hedged=False,
         include_note=None,
         is_excluded=False,
     )
@@ -663,6 +666,7 @@ def test_an_override_for_an_id_absent_from_the_whole_document_is_skipped(
             recipe="r",
             statistic="s",
             include_status="accepted",
+            include_hedged=False,
             include_note=None,
             is_excluded=False,
         )
@@ -689,6 +693,7 @@ def test_window_override_clears_matching_parse_error(tmp_path: Path) -> None:
         recipe="Stouffer Z",
         statistic="Chisquare 600 df weight",
         include_status="accepted",
+        include_hedged=False,
     )
     registry = EventRegistry(events=(), parse_errors=(err_to_clear, err_to_keep))
     out = apply_window_overrides(registry, {500: override})
@@ -735,6 +740,7 @@ def test_load_window_overrides_synthetic_two_event_file(tmp_path: Path) -> None:
                     "statistic": "Chisquare 600 df weight",
                     "include_status": "accepted_with_note",
                     "include_note": "Indp Part",
+                    "include_hedged": False,
                     "rationale": "test",
                 },
                 {
@@ -750,6 +756,7 @@ def test_load_window_overrides_synthetic_two_event_file(tmp_path: Path) -> None:
                     "statistic": "Chisquare 600 df weight",
                     "include_status": "accepted",
                     "include_note": None,
+                    "include_hedged": False,
                     "rationale": "test",
                 },
             ],
@@ -787,6 +794,7 @@ def test_load_event_registry_applies_overrides_by_default(tmp_path: Path) -> Non
                 "statistic": "Chisquare 600 df weight",
                 "include_status": "accepted",
                 "include_note": None,
+                "include_hedged": False,
                 "is_excluded": False,
             }
         ],
@@ -810,6 +818,7 @@ def test_load_event_registry_applies_overrides_by_default(tmp_path: Path) -> Non
                     "statistic": "Chisquare 600 df weight",
                     "include_status": "accepted_with_note",
                     "include_note": "Indp Part",
+                    "include_hedged": False,
                 }
             ],
         },
@@ -1101,6 +1110,7 @@ def _event_json(**overrides: object) -> dict[str, object]:
         "statistic": "Chisquare 600 df weight",
         "include_status": "accepted",
         "include_note": None,
+        "include_hedged": False,
         "is_excluded": False,
     }
     base.update(overrides)
@@ -1209,6 +1219,7 @@ def test_an_override_does_not_touch_a_cleanly_parsed_event() -> None:
         recipe="Stouffer Z Meanshift",
         statistic="Chisquare 600 df weight",
         include_status="accepted",
+        include_hedged=False,
         include_note=None,
         is_excluded=False,
     )
@@ -1248,6 +1259,7 @@ def test_an_override_is_refused_when_two_rows_share_its_id() -> None:
             recipe="Stouffer Z Meanshift",
             statistic="Chisquare 600 df weight",
             include_status="accepted",
+            include_hedged=False,
             include_note=None,
             is_excluded=False,
         )
@@ -1401,6 +1413,7 @@ def _injectable(**kwargs: object) -> WindowOverride:
         "recipe": "Stouffer Z",
         "statistic": "Chisquare 600 df weight",
         "include_status": "accepted",
+        "include_hedged": False,
     }
     fields.update(kwargs)
     return WindowOverride(**fields)  # type: ignore[arg-type]
@@ -1662,6 +1675,7 @@ def test_the_json_sidecar_reports_a_located_valueerror_not_a_bare_keyerror(
         "statistic": "s",
         "include_status": "accepted",
         "include_note": None,
+        "include_hedged": False,
         "is_excluded": False,
     }
     assert _registry_from_json({"schema_version": 2, "events": [full]}).events[0].id == 1
@@ -1731,6 +1745,7 @@ def test_every_window_constructor_enforces_order_and_utc_not_just_the_text_parse
             recipe="r",
             statistic="s",
             include_status="accepted",
+            include_hedged=False,
         )
         failed = EventRegistry(
             events=(),
@@ -1832,6 +1847,7 @@ def test_is_excluded_has_one_derivation_that_every_constructor_shares() -> None:
                 recipe="r",
                 statistic="s",
                 include_status="rejected",
+                include_hedged=False,
             )
         },
     ).events[0]
@@ -2016,6 +2032,7 @@ def test_the_record_types_are_frozen() -> None:
         recipe="r",
         statistic="s",
         include_status="accepted",
+        include_hedged=False,
         include_note=None,
         is_excluded=False,
     )
@@ -2083,6 +2100,7 @@ def test_a_cleanly_parsed_override_warns_once_not_twice(
         recipe="r",
         statistic="s",
         include_status="accepted",
+        include_hedged=False,
         include_note=None,
         is_excluded=False,
     )
@@ -2190,6 +2208,57 @@ def test_minute_and_second_get_the_same_located_diagnostic_as_hour() -> None:
     # The legal boundaries all still resolve.
     legal = f"48|x|2000-05-04 04:00:00; 23:59:59|2000-05-04 04:19:59; 23:59:59|{tail}"
     assert len(parse_registry_text(legal, strict=True).events) == 1
+
+
+def test_a_hedged_yes_is_distinguishable_from_a_bare_yes() -> None:
+    """The `?` in `Yes?` is preserved rather than discarded at parse time.
+
+    Until 2026-09-10 a bare `Yes?` produced `include_status="accepted"`,
+    `include_note=None` — byte-identical to a bare `Yes` — so a hedged acceptance was
+    unrecoverable from the record. `Yes?` is a real registry value: the committed fixture
+    carries `Yes? Post Facto Analysis`, scraped from the live page on 2026-05-05.
+
+    This test does NOT assert what a hedged verdict should mean. Whether it is admissible
+    under §4.2 is the open question `s1-hedged-include-verdict`, and the 2026-05-05 scrape
+    recorded recipe and resolution vocabularies but no Include-column counts, so the
+    frequency is unknown. The flag exists so the question can be answered by counting when
+    the full page is reachable; `include_status` is deliberately unchanged.
+    """
+    tail = "1-sec|Stouffer Z Meanshift|Chisquare 600 df weight"
+
+    def parsed(include: str) -> EventRecord:
+        line = f"1|x|2000-05-04 04:00:00|2000-05-04 04:19:59|{tail}|{include}"
+        return parse_registry_text(line, strict=True).events[0]
+
+    plain, hedged = parsed("Yes"), parsed("Yes?")
+    assert plain.include_hedged is False
+    assert hedged.include_hedged is True
+    # The routing is untouched — that is the part left open.
+    assert plain.include_status == hedged.include_status == "accepted"
+    assert plain.include_note is hedged.include_note is None
+    assert plain.is_excluded is hedged.is_excluded is False
+
+    # It survives the sidecar round trip, so a count is recoverable from a stored registry.
+    assert parsed("Yes? Post Facto Analysis").include_hedged is True
+    assert parsed("No, Redundant").include_hedged is False
+    registry = EventRegistry(events=(hedged,))
+    assert _registry_from_json(registry_to_json(registry)).events[0].include_hedged is True
+
+
+def test_the_committed_fixture_is_the_source_of_the_hedged_verdict() -> None:
+    """§2.8 — the pattern is exercised against the real scraped document, not a fixture
+    written in the shape it expects.
+
+    The 2026-05-05 scrape is the only evidence that `Yes?` occurs at all, and
+    `docs/phase1_diagnostics.md` item 8 names `Yes? Post Facto Analysis` independently of
+    this parser. Exactly one of the eleven committed rows carries it.
+    """
+    html = (Path(__file__).resolve().parents[1] / "fixtures" / "registry_sample.html").read_text()
+    assert "Yes?" in html, "the fixture is the evidence; without it this flag has no source"
+    events = parse_registry_html(html).events
+    hedged = [e.id for e in events if e.include_hedged]
+    assert hedged == [17], f"expected exactly event 17 hedged, got {hedged}"
+    assert len(events) == 11
 
 
 def test_the_acquisition_export_roster_does_not_drift() -> None:

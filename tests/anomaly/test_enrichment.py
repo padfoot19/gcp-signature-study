@@ -115,6 +115,7 @@ def _event_record(
         statistic="Chisquare 600 df weight",
         include_status="rejected" if is_excluded else "accepted",
         include_note=None,
+        include_hedged=False,
         is_excluded=is_excluded,
     )
 
@@ -642,7 +643,7 @@ class TestRegistryAdapter:
 
     def test_default_adapter_expands_multi_window_event(self) -> None:
         registry = self._registry_with_event_25_and_351()
-        windows = from_event_registry(registry)
+        windows = from_event_registry(registry, include_excluded=False)
         # 1 entry for #25 + 11 entries for #351 + 0 for excluded #999.
         assert len(windows) == 12
         n_351 = sum(1 for w in windows if w.event_id == 351)
@@ -680,11 +681,15 @@ class TestRegistryAdapter:
         assert rejected_but_flagged_included.is_excluded is False
 
         with pytest.raises(ValueError, match="disagreeing"):
-            from_event_registry(EventRegistry(events=(rejected_but_flagged_included,)))
+            from_event_registry(
+                EventRegistry(events=(rejected_but_flagged_included,)), include_excluded=False
+            )
 
         # A consistent snapshot still filters on the authoritative field.
         consistent = _event_record(event_id=1, windows=window, is_excluded=True)
-        assert from_event_registry(EventRegistry(events=(consistent,))) == []
+        assert (
+            from_event_registry(EventRegistry(events=(consistent,)), include_excluded=False) == []
+        )
         assert (
             len(from_event_registry(EventRegistry(events=(consistent,)), include_excluded=True))
             == 1
@@ -706,7 +711,8 @@ class TestRegistryAdapter:
         start = datetime(2000, 1, 1, 4, 0, 0, tzinfo=timezone.utc)
         end = datetime(2000, 1, 1, 4, 19, 59, tzinfo=timezone.utc)  # #48's 20-minute epoch
         (converted,) = from_event_registry(
-            EventRegistry(events=(_event_record(event_id=48, windows=[(start, end)]),))
+            EventRegistry(events=(_event_record(event_id=48, windows=[(start, end)]),)),
+            include_excluded=False,
         )
 
         seconds = pd.date_range(start, end, freq="1s", tz="UTC")
@@ -724,7 +730,7 @@ class TestRegistryAdapter:
                 _event_record(event_id=2, windows=[(one_second, one_second)]),
             )
         )
-        emitted = from_event_registry(registry)
+        emitted = from_event_registry(registry, include_excluded=False)
         assert [w.event_id for w in emitted] == [1, 2]
         assert emitted[1].end - emitted[1].start == pd.Timedelta(seconds=1)
 
@@ -736,7 +742,7 @@ class TestRegistryAdapter:
 
     def test_end_to_end_enrichment_with_default_adapter(self) -> None:
         registry = self._registry_with_event_25_and_351()
-        events = from_event_registry(registry)
+        events = from_event_registry(registry, include_excluded=False)
         # Construct a small archive covering the events' date range.
         start = datetime(2000, 1, 1, tzinfo=timezone.utc)
         end = datetime(2000, 1, 12, tzinfo=timezone.utc)
@@ -1533,7 +1539,7 @@ class TestEndToEndChunk5b:
         # Reuse TestRegistryAdapter's synthetic registry construction.
         registry_test = TestRegistryAdapter()
         registry = registry_test._registry_with_event_25_and_351()
-        events = from_event_registry(registry)
+        events = from_event_registry(registry, include_excluded=False)
         scan = _scan_result_df(n=500)
         verdict = compute_enrichment_verdict(
             scan,

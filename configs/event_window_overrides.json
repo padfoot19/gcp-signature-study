@@ -5,6 +5,7 @@
   "overrides": [
     {
       "id": 25,
+      "include_hedged": false,
       "asterisk": false,
       "description": "Pray for Peace",
       "windows": [
@@ -20,6 +21,7 @@
     },
     {
       "id": 351,
+      "include_hedged": false,
       "asterisk": false,
       "description": "New Reality, 11 days",
       "windows": [

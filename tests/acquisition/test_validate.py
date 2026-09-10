@@ -384,6 +384,7 @@ def _make_event(
         statistic="Chisquare 600 df weight",
         include_status="accepted",
         include_note=None,
+        include_hedged=False,
         is_excluded=False,
     )
 
@@ -816,6 +817,7 @@ def test_reproduce_stouffer_z_skips_registry_excluded_events(tmp_path: Path) -> 
         statistic="Chisquare 600 df weight",
         include_status="rejected",
         include_note="Bad data period",
+        include_hedged=False,
         is_excluded=True,
     )
     registry = EventRegistry(events=(excluded_event,))

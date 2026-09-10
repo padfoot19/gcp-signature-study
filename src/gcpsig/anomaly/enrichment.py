@@ -471,7 +471,7 @@ def _group_event_windows(events: Sequence[EventWindow]) -> dict[int, list[EventW
 def from_event_registry(
     registry: EventRegistry,
     *,
-    include_excluded: bool = False,
+    include_excluded: bool,
 ) -> list[EventWindow]:
     """Adapter: flatten an :class:`EventRegistry` into ``Sequence[EventWindow]``.
 
@@ -488,7 +488,32 @@ def from_event_registry(
     registry
         Source :class:`~gcpsig.acquisition.registry.EventRegistry`.
     include_excluded
-        If ``False`` (default), events whose ``include_status`` is
+        Whether events GCP marked ``No`` enter the contrast. **Required, no
+        default — explicit at the call site**, matching
+        ``phase4_anomaly_scan``'s ``synthetic_stand_in``.
+
+        *Default removed 2026-09-10.* It was ``False``, so the Phase-4
+        contrast silently inherited **GCP's own event curation** — and §4.2
+        does not authorise that (the word "Include" occurs in it zero times,
+        measured). An unregistered event-set decision on the primary contrast
+        is exactly the analytical flexibility this project is defending
+        against: post-hoc event curation is one of the four critiques
+        ``CLAUDE.md`` names. There is no production caller yet
+        (``phase4_anomaly_scan`` takes ``events`` from its caller and only
+        mentions this function in prose), so making the choice explicit
+        before one exists costs nothing and is the pre-registration
+        discipline working rather than being retrofitted.
+
+        **Neither value is the registered answer, because there is no
+        registered answer yet.** The fork is written up in
+        ``docs/preregistration_design_notes.md`` and registered as
+        ``s1-phase4-event-set-curation``. The asymmetry that makes it a real
+        question: ``reproduce_stouffer_z`` **must** honour the Include column,
+        because §11 asks it to reproduce GCP's *published* Z = 7.31 — that is
+        a reproduction, not our analysis. Phase 4's pitch is
+        label-independence, and there the same filter is a selection.
+
+        If ``False``, events whose ``include_status`` is
         ``"rejected"`` are skipped. (This read ``is_excluded`` until
         2026-09-09, review finding S3 — the convenience copy rather
         than the field ``EventRecord`` names authoritative.) The
@@ -505,8 +530,8 @@ def from_event_registry(
         *(Attribution corrected 2026-09-09, review finding K3: this read
         "this matches the pre-reg's §4.2 inclusion criteria for the main
         analysis".)* If ``True``, every event is emitted regardless of
-        inclusion status, which is useful for diagnostics /
-        supplementary analyses that want the full set.
+        inclusion status, which is the label-independent reading and is
+        also what diagnostics / supplementary analyses want.
 
     Returns
     -------

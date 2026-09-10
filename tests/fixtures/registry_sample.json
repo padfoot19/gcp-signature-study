@@ -16,6 +16,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted",
       "include_note": null,
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -33,6 +34,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "rejected",
       "include_note": "Bad data period",
+      "include_hedged": false,
       "is_excluded": true
     },
     {
@@ -50,6 +52,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "rejected",
       "include_note": "Not Prespec",
+      "include_hedged": false,
       "is_excluded": true
     },
     {
@@ -67,6 +70,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted_with_note",
       "include_note": "Post Facto Analysis",
+      "include_hedged": true,
       "is_excluded": false
     },
     {
@@ -84,6 +88,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "rejected",
       "include_note": "Redundant",
+      "include_hedged": false,
       "is_excluded": true
     },
     {
@@ -109,6 +114,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted",
       "include_note": null,
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -126,6 +132,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted_with_note",
       "include_note": "Indp Part",
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -143,6 +150,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted_with_note",
       "include_note": "DB rank",
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -160,6 +168,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted_with_note",
       "include_note": "Confirm 7-yr Pred",
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -177,6 +186,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted",
       "include_note": null,
+      "include_hedged": false,
       "is_excluded": false
     },
     {
@@ -206,6 +216,7 @@
       "statistic": "Chisquare 600 df weight",
       "include_status": "accepted",
       "include_note": null,
+      "include_hedged": false,
       "is_excluded": false
     }
   ],

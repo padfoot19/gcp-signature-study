@@ -335,3 +335,82 @@ discovered later.
 Per `CLAUDE.md`'s first integrity rule — *"a sceptical reader should be able to tell, line by
 line, which decisions were locked before unblinding"* — this is that line. Post-lock, any change
 here goes to `docs/amendments.md` per §13, not here.
+
+## 2026-09-10 — §4.2 is silent on GCP's Include column, and Phase 1 and Phase 4 want opposite answers. Both arms stated, **neither adopted**
+
+`acquisition/` chunk 3 (finding S3, then the close-out sweep) found that
+`anomaly.enrichment.from_event_registry` carried `include_excluded: bool = False`, so the
+**Phase-4 enrichment contrast silently inherited GCP's own curation of the event set** — every
+event GCP marked `No` was dropped before the contrast was computed.
+
+§4.2 does not authorise that. Its four exclusions are rotten-egg trials, out-of-bound trials
+(flagged and *retained*), events with > 30 % null trials, and events "without a clearly-specified
+start time, end time, or analysis recipe". The word "Include" occurs in §4.2 **zero times**
+(measured). So the filter is an unregistered event-set decision on a primary contrast, which is
+the analytical-flexibility critique the whole project is built to answer — post-hoc event
+curation is one of the four `CLAUDE.md` names.
+
+**Why this is a genuine fork and not an oversight.** The two consumers of an `EventRegistry`
+need opposite things, and one rule was serving both:
+
+| consumer | what it needs | why |
+|---|---|---|
+| `validate.reproduce_stouffer_z` (§11) | **must** honour the Include column | §11 asks it to reproduce GCP's *published* Z = 7.31. That is a reproduction of someone else's analysis, and reproducing it on a different event set makes the gate meaningless. |
+| `enrichment` (§6.6, Phase 4) | arguably must **not** | §6.6 asks whether an unsupervised, label-independent scan coincides with events. Filtering the contrast by GCP's curation reintroduces the labels one level up, and the label-independence of the unsupervised phase is the defence being offered. |
+
+### The two arms
+
+**Arm A — inherit GCP's curation (`include_excluded=False`).** Faithful to the published event
+set; the Phase-4 result is then directly comparable to GCP's own claims. Cost: it imports
+whatever selection produced that column. If GCP excluded events after seeing results, Phase 4
+inherits that flexibility, and no diff can show it.
+
+**Arm B — label-independent (`include_excluded=True`).** The scan's event set is the registry as
+published, unfiltered by anyone's later judgement, which is what §6.6's pitch actually claims.
+Cost: the contrast includes events GCP itself considered unusable — redundant predictions, "Bad
+data period", "Indp Part" — so a null result is weaker evidence and a positive one invites the
+objection that it rests on events the originators disowned.
+
+A third option exists and may be the right one: **report both**, as §8 already does for the
+out-of-bound retention — that bullet's whole design is "make the exclusion a reported
+sensitivity analysis rather than an invisible pre-processing step", and this is the same shape.
+
+### What was done, and what was deliberately not
+
+**Not decided.** Adopting either arm here would be choosing an event set for a primary contrast
+at the keyboard, and the number that should inform it does not exist: the 2026-05-05 scrape
+recorded the recipe and resolution vocabularies but **no Include-column counts**, so how many
+events GCP rejected — and therefore how much this moves — is unknown until the registry page is
+reachable again (`global-mind.org` has returned HTTP 404 since 2026-05-06,
+`docs/freeze_provenance.md` §2).
+
+**Done:** the choice can no longer be made silently. `include_excluded` is now a **required
+keyword with no default**, matching the precedent `phase4_anomaly_scan` already sets for
+`synthetic_stand_in` ("Required, no default — explicit at the call site"). There is no
+production caller yet — `phase4_anomaly_scan` takes `events` from its caller and mentions the
+adapter only in prose — so the first caller to exist must state its arm, and `mypy --strict`
+enforces it. Registered as `s1-phase4-event-set-curation`.
+
+This is the pre-registration discipline arriving **before** the decision rather than being
+retrofitted after it, which is the only order in which it means anything.
+
+## 2026-09-10 — A hedged `Yes?` in the Include column: the bit preserved, the routing left open
+
+The same sweep found that a bare `Yes?` parsed to `include_status="accepted"`,
+`include_note=None` — **byte-identical to a bare `Yes`** — so a hedged acceptance was
+unrecoverable from the record. `Yes?` is a real registry value: the committed real-data-derived
+fixture carries `Yes? Post Facto Analysis`, scraped 2026-05-05, and
+`docs/phase1_diagnostics.md` item 8 names that form independently of the parser.
+
+`EventRecord` now carries `include_hedged: bool`. It is **not** folded into `include_status`,
+and that is the point: whether a hedged verdict should route to `accepted`, to
+`accepted_with_note`, or to a status of its own is the open question
+`s1-hedged-include-verdict`, and minting a status would decide it. §4.2 enumerates its
+exclusions and says nothing about a hedged verdict; §11's five open items have no
+Include-column counterpart. Nothing reads the flag yet, and `is_excluded` is unchanged.
+
+The reason to keep it now rather than when the question is decided is that the information is
+**destroyed at parse time**. Recording it makes the question answerable by counting the moment
+the full page is reachable; discarding it means the count can never be taken from a stored
+registry. Exactly one of the eleven committed rows is hedged (event 17), which is the only
+frequency evidence that exists — the scrape recorded no Include-column counts.

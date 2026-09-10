@@ -3192,3 +3192,58 @@ commitments:
       registry ROW; this is about the vocabulary of one cell. The delimiter half of I8 was
       plain code and was fixed the same day (`Nope` classified as rejected with note `pe`);
       the `Yes?` semantics are left open. Consequence axis: E1 · verdict · latent.
+
+  - id: s1-phase4-event-set-curation
+    study: 1
+    source: >
+      docs/pre_registration.md §4.2 (Inclusion and exclusion — the word "Include" occurs in it
+      zero times, measured); §6.6 (the Phase-4 enrichment statistic); §11 (the Phase-1 gate
+      reproducing GCP's published Z = 7.31)
+    statement: >
+      whether the Phase-4 enrichment contrast inherits GCP's own Include-column curation of
+      the event set, or is label-independent of it.
+    status: absent
+    symbols:
+      - gcpsig.anomaly.enrichment.from_event_registry
+      - gcpsig.acquisition.validate.reproduce_stouffer_z
+    exercised_by:
+      - tests/anomaly/test_enrichment.py
+    wired_into: []
+    note: >
+      FILED 2026-09-10, after `acquisition/` chunk 3 closed. Split out of
+      s1-unspecified-event-exclusion, which recorded it as an aside; it is its own decision
+      and deserves its own entry.
+
+
+      `from_event_registry(include_excluded=False)` was the DEFAULT, so the Phase-4 contrast
+      silently dropped every event GCP marked `No`. §4.2 enumerates four exclusions — rotten
+      egg, out-of-bound, >30% null, and "no clearly-specified start time, end time, or
+      analysis recipe" — and authorises nothing about the Include column. An unregistered
+      event-set decision on the primary contrast is the analytical flexibility this project
+      exists to answer: post-hoc event curation is one of the four critiques CLAUDE.md names.
+
+
+      THE ASYMMETRY IS WHY THIS IS A REAL QUESTION AND NOT AN OVERSIGHT. `reproduce_stouffer_z`
+      MUST honour the Include column: §11 asks it to reproduce GCP's *published* Z = 7.31, so
+      it must analyse GCP's event set — that is a reproduction, not our analysis, and using a
+      different event set would make the gate meaningless. Phase 4's pitch is exactly the
+      opposite: §6.6's enrichment asks whether an unsupervised anomaly scan coincides with
+      events, and its defence against the flexibility critique is that the scan is
+      label-independent. Filtering that contrast by GCP's curation reintroduces the labels one
+      level up. So the same filter is correct in one consumer and a selection in the other, and
+      one rule was being applied to both.
+
+
+      NO DECISION IS RECORDED HERE, deliberately. What changed 2026-09-10 is that the choice
+      can no longer be made silently: `include_excluded` is now a required keyword with no
+      default, matching `phase4_anomaly_scan`'s `synthetic_stand_in` ("Required, no default —
+      explicit at the call site"). There is no production caller yet — `phase4_anomaly_scan`
+      takes `events` from its caller and only mentions the adapter in prose — so the first one
+      to exist will have to state its arm, and mypy enforces it. The fork and both arms are
+      written up in `docs/preregistration_design_notes.md` (2026-09-10).
+
+
+      Deciding it needs a number nobody has: the 2026-05-05 scrape recorded the recipe and
+      resolution vocabularies but no Include-column counts, so how many events GCP rejected —
+      and therefore the size of the contrast this moves — is unknown until the registry page is
+      reachable. Consequence axis: E1 · verdict · latent.
