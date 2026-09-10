@@ -3323,15 +3323,44 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.streaming.manifest.ShardedManifest
       - gcpsig.study2.gdelt.binning.bin_manifest.derive_bin_status
+      - gcpsig.study2.gdelt.streaming.stage.StageStatus
+      - gcpsig.study2.gdelt.streaming.stage.STAGE_MANIFEST_SCHEMA
     exercised_by:
       - tests/study2/gdelt/streaming/test_manifest.py
       - tests/study2/gdelt/binning/test_bin_manifest.py
+      - tests/study2/gdelt/streaming/test_stage.py
     wired_into:
       - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/streaming/stage.py
     note: >
       FILED 2026-09-10. VERIFIED: `derive_bin_status` scores a bin observed only where the slice
       code is EMPTY or FETCHED, so MISSING *and* ERROR both fall to excluded and only
       present-but-empty counts as silence — exactly §4.
+
+
+      AMENDED 2026-09-10, `streaming/` chunk 2 round 1 (finding K4). This entry verified the
+      CONSUMER and described only half the producer, which is the fourth question — "accurately
+      described?" — failing while the first three passed. On the production path the fetch half
+      writes a DIFFERENT manifest: `stage.py` records `StageStatus` in {STAGED, MISSING, ERROR}
+      under `<staging_root>/_stage_manifest`, and `reduce_staged` counts ERROR rows as
+      `error_skipped` and writes NO L1-manifest row for them at all. So a fetch-time `error`
+      never reaches the audited manifest §4 is about — it reaches a scratch manifest that
+      `scripts/hpc/README.md` does not even rsync home (`STAGING_ROOT != OUTPUT_ROOT`), and
+      `ls /mnt/d/gcp-study2/study2_l1` confirms no `_stage_manifest` was transferred.
+
+
+      IT DID NOT FIRE, verified read-only on the committed artifact: per stream the manifest is
+      exactly 389,856 rows with zero `error` and zero gaps (gkg 382,432 fetched / 11 empty /
+      7,413 missing). Had it fired, `derive_bin_status` initialises to `_B_MISSING`, so the bins
+      would read `missing` rather than `error` — both excluded, so no reported number would
+      move; that is why this is `record` and not `number`.
+
+
+      GUARD ADDED IN THE SAME COMMIT: `stage.main` returned unconditionally, so a run leaving
+      slices in ERROR exited 0 and `run_acquisition.sh` read that as "chunk fully staged",
+      advanced, and let the reduce drop them. It now exits non-zero, which is what ERROR means
+      (the only non-terminal StageStatus, "re-fetched on a later staging run") and what the
+      driver's burst loop already handles correctly.
 
   - id: s2-p4-gcam-intensive-normalization
     study: 2
@@ -3432,3 +3461,160 @@ commitments:
       re-export table: no caller. So the spec's standing clause "revisit only if they diverge"
       has no mechanism — nothing will ever notice a divergence. Kept as documentation of the
       check rather than as a live guard; NOT proposed for deletion.
+  - id: s2-p7-theme-fold-artifact-layout
+    study: 2
+    source: "docs/study2_translation_b_measure_spec.md §1 (Inputs) + §7 (fold / re-stream integration)"
+    statement: >
+      the theme fold emits two artifacts on a frozen layout — themes/<date>/<stamp>.parquet
+      (THEME_DIST_SCHEMA, pooled per-(bin, raw theme code) n_articles/n_mentions, Parts A/B)
+      and theme_bundles/<date>/<stamp>.parquet (BUNDLE_SCHEMA, one row per web-filtered,
+      binned, themed article, Parts B/C) — each with its own resumable sharded manifest.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.themes.theme_slice_path
+      - gcpsig.study2.gdelt.streaming.themes.bundle_slice_path
+      - gcpsig.study2.gdelt.streaming.themes.theme_manifest
+      - gcpsig.study2.gdelt.streaming.themes.bundle_manifest
+      - gcpsig.study2.gdelt.streaming.themes.gkg_l1_frontier
+      - gcpsig.study2.gdelt.streaming.themes.resume_chunk_start
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_themes.py
+      - tests/study2/gdelt/streaming/test_reduce_themed.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/families/novelty_io.py
+    note: >
+      FILED 2026-09-10, `streaming/` chunk 2 round 1 (finding K1). Until then NO registry entry
+      named ANY symbol in `streaming/themes.py` — the producer of a 4,044-partition
+      non-regenerable artifact for a pre-committed sweep spoke was entirely outside the
+      registry's scope, while `s2-r7-content-novelty-spoke` registered the *consumer* with
+      `wired_into: []` and a note that it "reads pre-computed theme artifacts and never
+      references a measure symbol". So the consumer was registered as uncomposed and the
+      producer of what it consumes was not registered at all.
+
+
+      REACHABLE AND SPENT: `scripts/hpc/run_themefold.sh` shells out to all three CLI commands
+      (`frontier` / `resume` / `heal`) and drove Parts A/B/C to completion. The artifacts exist
+      and were verified read-only on 2026-09-10: 4,044 `themes/` partitions, 4,044
+      `theme_bundles/` partitions, 4,061 shards in each of `_theme_manifest/` and
+      `_bundle_manifest/`. The direction that matters for composition is
+      `families/novelty_io.py` importing `bundle_slice_path` and `theme_slice_path`, so the
+      measure's loaders resolve the artifact through the producer's own path functions rather
+      than a re-typed layout — which is why the layout is a commitment and not an
+      implementation detail.
+
+
+      SEE ALSO the §1 correction of 2026-09-10 (finding K2): §1 claimed both artifacts "cover
+      the identical record set L1 sees", and they cover 89.8 % of it — 640,170,964 bundle rows
+      against 713,012,079 L1 records, because `theme_dist.iter_binned_theme_records` drops
+      theme-less records (sampled 11.018 %). No reported number moves: `families/novelty.py`
+      takes `n_articles` from bundle rows and never from L1. Recorded in
+      `docs/study2_translation_b_measure_diagnostics.md` (2026-09-10).
+
+  - id: s2-p8-part-c-theme-content-verification
+    study: 2
+    source: "docs/study2_translation_b_measure_spec.md §7 (fold / re-stream integration, Part C)"
+    statement: >
+      Part C re-derives each slice's pooled theme table from the re-fetched raw and compares it
+      against the committed artifact before writing anything, failing the slice and keeping its
+      raw on a mismatch rather than overwriting the committed themes.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.reduce_staged._themes_match
+      - gcpsig.study2.gdelt.streaming.reduce_staged.ReduceConfig
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_reduce_themed.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10, `streaming/` chunk 2 round 1. DISCHARGED AND NON-REPEATABLE: the
+      `_bundle_manifest` carries 389,856 rows with zero `error`, so every re-derived pooled
+      table matched the committed artifact, and the CDN has been dead since 2026-04-03 so the
+      gate cannot run again. Registered anyway because the *ordering* it establishes is the
+      commitment and is still load-bearing in the code: the worker runs the verify BEFORE any
+      theme write, so a mismatch returns early with the raw kept and a match rewrites bytes it
+      has already proven identical. That ordering is what made `verify_themes` safe to leave
+      unmirrored in `ReduceConfig.__post_init__` when chunk 1's finding L2 closed the other
+      three cells — see the note there. Exercised by
+      `test_part_c_backfills_bundles_and_verifies_committed_themes` and
+      `test_part_c_verify_mismatch_fails_slice_and_keeps_raw`.
+
+  - id: s2-p9-web-filter-recorded-per-slice
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §2 (row V2SourceCollectionIdentifier @2)"
+    statement: >
+      V2SourceCollectionIdentifier is dropped as constant = 1 after the web filter, and the
+      filter itself — not the value — is recorded per slice in the manifest as web_only plus
+      n_rows_parsed / n_rows_kept.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.cache.ManifestRow
+      - gcpsig.study2.gdelt.acquisition.schemas.MANIFEST_SCHEMA
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_reduce_staged.py
+      - tests/study2/gdelt/streaming/test_run.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/run.py
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10, `streaming/` chunk 2 round 1 (finding K5). A field dropped from the
+      projection because a *substitute record* exists is a commitment about the substitute, and
+      neither `s2-p1` (§2's kept fields) nor `s2-p3` (the status states) covered it. VERIFIED IN
+      THE COMMITTED ARTIFACT, read-only 2026-09-10: the transferred `_manifest` schema is
+      `[slice_dt, slice_date, stream, status, n_rows_parsed, n_rows_kept, web_only, source_url,
+      http_status, n_bytes, fetched_at, error]`, 389,856 rows per stream, so the substitute
+      record is present for every slice of the span.
+
+
+      TEST GAP CLOSED IN THE SAME COMMIT: `web_only` was set at two sites in `run.py` (the
+      thread and the multiprocess reduce) and `grep -n web_only
+      tests/study2/gdelt/streaming/test_run.py` returned nothing — only the split path was
+      pinned. The coupled pass now has its own assertion, so both producers of the substitute
+      record are covered.
+
+  - id: s2-p10-bounded-transient-raw-staging
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §0 + §5, as amended 2026-06-20 (§8)"
+    statement: >
+      route A does not persist the raw corpus; the decoupled split stages each slice's raw zip
+      transiently and deletes it once the slice is recorded terminal, and the L1 it produces is
+      byte-identical to the coupled pass's.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.stage.staged_raw_path
+      - gcpsig.study2.gdelt.streaming.reduce_staged.ReduceConfig
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_split_matches_coupled.py
+      - tests/study2/gdelt/streaming/test_run.py
+      - tests/study2/gdelt/streaming/test_stage.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/stage.py
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10, `streaming/` chunk 2 round 1 (finding K3). §0 said route A "never lands
+      the raw corpus" and §5 "only a few GiB of raw zips at any moment". True of the coupled
+      pass — `test_no_raw_zip_ever_on_disk` pins it — and FALSE of the decoupled split that
+      produced the committed artifact, which writes every zip to `<staging_root>/_raw`.
+      `scripts/hpc/README.md` sizes a 90-day chunk's raw at 80-270 GiB with peak `/hpctmp`
+      ~420 GiB against a 450 GiB guard: two orders of magnitude from "a few GiB". The departure
+      was designed and disclosed on 2026-06-20 in `docs/study2_acquisition_diagnostics.md`, but
+      the frozen spec's own §8 ledger had no entry, so the binding document read "never lands"
+      for three months. §8 now has one.
+
+
+      WHAT LICENSES THE DEPARTURE, and why it is registered here: the reduce runs the identical
+      `parse_slice` + `build_l1_table` on the identical raw bytes, so L1 is byte-identical to
+      the coupled pass's output. That claim was pinned by exactly ONE test
+      (`test_split_matches_coupled`) and named in no registry entry — and chunk 1's finding C1
+      found that same test comparing 1 of 13 manifest columns. It compares every column but the
+      wall-clock stamp now, plus per-slice parquet BYTES.
+
+
+      ALSO FIXED: `run.py`'s `render_summary` emitted "no raw zip is ever staged
+      (delete-after-reduce); raw GKG is never persisted (route A)" unconditionally into the
+      SUMMARY block that `--summary` appends to `docs/study2_streaming_diagnostics.md`, and
+      `reduce_staged.py` imports that renderer with `--summary` defaulting to True — so the
+      staging reducer stood ready to write the false claim into a dated measurement ledger. Now
+      conditional on `StreamingConfig.raw_was_staged`. Never fired: every driver passes
+      `--no-summary` and `grep -c "Streaming run summary"
+      docs/study2_streaming_diagnostics.md` is 0.
