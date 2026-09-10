@@ -143,8 +143,45 @@ third chunk in a row to do so. Write-up: `docs/acquisition_chunk3_review_2026-09
 > **high and stable at about two-fifths**, not that it is rising. Future rounds state the rule
 > with the number.
 
-**Next: `study2/gdelt/streaming/`** (3,982 lines, two chunks) — the largest unreviewed surface,
-and it produced the 152 GiB L1 every downstream artifact rests on.
+**OPEN: `study2/gdelt/streaming/` chunk 1** — at `0b6e4a4`. The largest unreviewed surface
+(3,982 src lines), and it produced the L1 every downstream Study-2 artifact rests on.
+
+Chunk 1 is **the files that determine the L1 bytes**, not a file-order slice — a defect on the
+output side corrupts the artifact, where one on the fetch/orchestration side costs a re-run:
+
+| file | src | mirrored test | lines |
+|---|---|---|---|
+| `l1.py` — the frozen per-record schema and its builder | 361 | `test_l1.py` | 259 |
+| `reduce_staged.py` — the reducer that produced the committed L1 | 1,005 | `test_reduce_staged.py` + `test_reduce_themed.py` | 800 |
+| `manifest.py` — the sharded slice manifest | 233 | `test_manifest.py` | 178 |
+| `atomicio.py` — crash-safe atomic parquet writes | 83 | (covered via the above) | — |
+| | **1,682** | | **1,237** |
+
+Chunk 2 is `run.py` (1,092), `stage.py` (655), `themes.py` (435), `__init__.py`, `__main__.py`
+with their tests — 3,783 lines, so it may need splitting again.
+
+> **The stake profile is inverted from `acquisition/`, and every brief must say so.** There the
+> GCP archive has 404'd since 2026-05-06, so no Phase-1 result exists and essentially every
+> finding was `latent`. Here the output **already exists and will not be regenerated**:
+> `docs/study2_acquisition_diagnostics.md` records the terminal L1 as full-span
+> (2015-02-19 → 2026-04-03), "verified byte-faithful against the cluster", closing the
+> acquisition — and the operator instruction is **do not re-run the stream**. So a finding that
+> changes L1 bytes is **`actual`**, not latent: the artifact on disk is already wrong and the
+> 389,856-bin L2 was built from it. `actual` has been nearly empty on every surface so far; on
+> this one it is the default for anything touching the emitted schema or values.
+
+**Preconditions, computed at `0b6e4a4` before spending anything:**
+
+| # | lens | precondition | result |
+|---|---|---|---|
+| 1 | commitments | binding doc names the surface | **FIRES** — but not via `proposal_study2.tex`, which never names this layer (7 grep hits, all incidental; `streaming`/`reduce-only`/`L1 cache`/`slice manifest` occur zero times). The binding document is **`docs/study2_gkg_projection_spec.md`**, marked *FROZEN, pre-RNG*, whose §1 declares L1 "**Defined by: this spec**", §5 fixes format (Parquet/zstd, partition by slice-date) and §6 is a *Frozen decisions ledger*. **Zero registry entries name any `streaming.` symbol** — the fourth surface in a row to open at zero. |
+| 2 | claims | always | fires |
+| 3 | invariants | always | fires |
+| 4 | seams | always | fires — and `reduce_staged.py` imports from `streaming.run` and `streaming.stage`, both in **chunk 2**, so the cross-chunk seam is live from round 4 |
+| 5 | reuse | a helper/constant also defined elsewhere | **FIRES** — AST *definition* walk (module level only): `_parse_utc` defined **5×** (`run`, `stage`, `reduce_staged`, `themes`, `acquisition/acquire`), `DEFAULT_SUMMARY_PATH` **3×**. `main` is 6× but is a per-module CLI entry point and is conventional, not a finding. |
+| 6 | conformance | cites a paper absent from §12.1, **or** uncited numerical method code | **DOES NOT FIRE** — all three `References` blocks cite internal documents only (`study2_gkg_projection_spec.md`, `study2_acquisition_diagnostics.md`, `gcp3_exploratory_design_notes.md`, sibling modules), and the numerical-construct grep returns **0** on all four files. Same shape as `acquisition/` chunk 3; recorded, not stretched. |
+| 7 | vacuity | always, after the harness | fires |
+| 8 | linear | always, last | fires |
 
 Then `l2/`, `clustering/`,
 `study2/gdelt/anomaly/`, and `controls/runners/` (8,588 lines, five chunks — the biggest
