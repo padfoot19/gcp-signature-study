@@ -273,6 +273,46 @@ change nothing.
 
 ---
 
+## 8. The committed Study-2 L1 is not self-describing, and this is the key
+
+Added 2026-09-10, `streaming/` chunk 1 round 1 (finding K3).
+
+`docs/study2_gkg_projection_spec.md` §3.3 commits the frozen GCAM column order to be
+*"recorded as cache metadata"*. It was not. Probed at `28bd647`: `L1_SCHEMA.metadata` was
+`None`, the `gcam` field carried no metadata, and a table written through the production writer
+had an empty arrow `key_value_metadata`. The `gcam` column is a
+`fixed_size_list<float32>[295]` in which **a dimension's meaning is its index**, so the vector
+is uninterpretable without the resolving key.
+
+`l1_schema()` now stamps the order, the dimension count and the config schema version onto every
+table it builds — but **the committed artifact predates that and cannot be re-emitted**: the raw
+zips are deleted after reduce by route-A design, and the GDELT CDN has been dead since
+2026-04-03. The full-span L1 (20,220 partitions, transferred 2026-07-22) and the
+389,856-bin L2 built from it in 2026-08-02 therefore travel with no self-description, on media
+divorced from any git checkout — `/mnt/d/gcp-study2/study2_l1`, `/mnt/d/gcp-study2/l2.parquet`,
+and the Atlas copies.
+
+**So the key is pinned here instead.** The 295 slots of every `gcam` vector in those artifacts
+are indexed by `column_order` in:
+
+| | |
+|---|---|
+| file | `src/gcpsig/study2/gdelt/projection/gcam_dimensions.json` |
+| md5 | `e344b7350eee2d30f65ff2fb2573daef` |
+| sha256 | `cdb92f0fee0c0e794370c0757859e6fe29f2cb528508d9b6edd4497fefbeff35` |
+| `schema_version` | 1 |
+| dimensions / `column_order` length | 295 / 295 |
+| frozen in | `1b433db`, 2026-06-07 — *"freeze GCAM dimension set (route A, Stage A)"* |
+
+That commit is the only one that has ever touched the file, which is what makes the pin
+trustworthy: there is no intermediate version the artifact could have been written under.
+
+**What this does not establish.** The digest identifies the file *now in the repository*, and the
+argument that it is the one that wrote the artifact rests on the single-commit history above plus
+`_verify_frozen_config`'s internal-consistency check (2026-08-22, finding F8) — not on anything
+recorded inside the artifact. That is strictly weaker than metadata would have been, and it is
+the honest state. Any future L1 is self-describing; this one is vouched for.
+
 ## References
 
 - `docs/optimization_ledger.md` — every performance change, its claim class, and its evidence.

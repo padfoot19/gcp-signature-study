@@ -60,6 +60,19 @@ coverage:
        §7.2's original prose would have encoded a superseded rule. Every Study-1 entry below
        now names its GOVERNING amendment. §7.4 has been amended at least four times and §7.6
        twice (2026-07-14 supersedes 2026-07-07) — check the log before touching either."
+    - "docs/study2_gkg_projection_spec.md — SWEPT 2026-09-10 (`streaming/` chunk 1, round 1).
+       Marked FROZEN, pre-RNG; its §1 declares L1 'Defined by: this spec'. Reconciled §0, §1,
+       §2 row by row (@0-@26), §3.2, §3.3, §3.4 all four sub-steps, §4, §5, §6 ledger items
+       1-10 individually, and both §8 amendments' cascades. Six entries added (s2-p1..s2-p6);
+       one frozen ledger item was found stating the INVERSE of the artifact it defines (counts
+       from @5 vs @6) with no §8 amendment, now amended and dated to the 2026-06-06 decision.
+       This document was previously in NEITHER this list nor `not_audited` — the machine-checked
+       scope statement did not cover it at all, and `check_section_scope` is keyed on
+       `pre_registration.md`, so the omission was not gate-detectable."
+    - "NOT reconciled in that pass: §3.1 (dictionary selection) and §7 items 1-3 (ANEW
+       combination, v-NaN confirmation, LIWC dimension set), which belong to
+       `projection/gcam.py` — a later chunk's surface, and the highest-yield spot remaining
+       on this spec."
   not_audited_remaining:
     - "Per-amendment reconciliation of the MEASURED results the amendments carry (provisional
        constants such as the §9.1 c-selection and the §9.2 threshold). Those are calibration
@@ -3247,3 +3260,175 @@ commitments:
       resolution vocabularies but no Include-column counts, so how many events GCP rejected —
       and therefore the size of the contrast this moves — is unknown until the registry page is
       reachable. Consequence axis: E1 · verdict · latent.
+
+  # --------------------------------------------------------------- study2 projection spec (L1)
+  - id: s2-p1-l1-frozen-projection
+    study: 2
+    source: >
+      docs/study2_gkg_projection_spec.md §2 (kept-field table) + §6 ledger items 1, 3, 5, 6, 8
+    statement: >
+      L1 is the reduced per-record GKG cache — one row per surviving GKG record over exactly the
+      §2 kept fields, with gkg_record_id a raw string (not hashed) and the GCAM block as gcam_wc
+      plus a fixed-width float vector in a frozen column order.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.l1.L1_SCHEMA
+      - gcpsig.study2.gdelt.streaming.l1.build_l1_table
+      - gcpsig.study2.gdelt.streaming.l1.FROZEN_N_DIMENSIONS
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_l1.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/run.py
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10, `streaming/` chunk 1 round 1 (finding K1). Until then NO registry entry
+      named any `streaming.` symbol and the registry's own `coverage` block listed neither
+      `study2_gkg_projection_spec.md` as audited nor as not-audited — so the document §1 declares
+      definitive for L1 was outside the machine-checked scope statement entirely. The fourth
+      surface in a row to open at zero registered commitments.
+
+
+      The frozen column list is now pinned by a TRANSCRIBED golden (finding K4). Before that,
+      `table.schema.equals(L1_SCHEMA)` compared the builder against the constant — self-
+      consistency, not conformance — and measured, changing the frozen lat/long from float32 to
+      float64 left 431 tests green while permuting the column order left 365 green.
+
+  - id: s2-p2-l1-storage-format
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §5 (storage format) + §6 ledger item 7"
+    statement: >
+      L1 is parquet with zstd — not snappy, which the dry run showed made GKG parquet larger
+      than its zip at ratio 1.24 — partitioned by slice-date.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.cache.write_slice_table
+      - gcpsig.study2.gdelt.acquisition.cache.slice_parquet_path
+    exercised_by:
+      - tests/study2/gdelt/acquisition/test_cache.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10. VERIFIED by measurement, not by reading: a table built by
+      `build_l1_table` and written through the production writer reports codec ZSTD on column 0,
+      and `slice_parquet_path` yields `<root>/<stream>/<YYYY-MM-DD>/<YYYYMMDDHHMMSS>.parquet`.
+
+  - id: s2-p3-missing-empty-error-carrythrough
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §4 (missing / empty / error carry-through)"
+    statement: >
+      the streaming pass writes the slice manifest as it reduces, preserving
+      {fetched, missing, empty, error} per slice, so a bin is "no data" only where GKG slices
+      were present-but-empty and never where they were missing.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.manifest.ShardedManifest
+      - gcpsig.study2.gdelt.binning.bin_manifest.derive_bin_status
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_manifest.py
+      - tests/study2/gdelt/binning/test_bin_manifest.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+    note: >
+      FILED 2026-09-10. VERIFIED: `derive_bin_status` scores a bin observed only where the slice
+      code is EMPTY or FETCHED, so MISSING *and* ERROR both fall to excluded and only
+      present-but-empty counts as silence — exactly §4.
+
+  - id: s2-p4-gcam-intensive-normalization
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §3.2 + §6 ledger item 4"
+    statement: >
+      intensive quantities only — use v directly where the dictionary emits it (ANEW), use
+      c/gcam_wc as a density where it does not (WordNet-Affect, LIWC); never aggregate raw c.
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-10 (finding K6). This is the highest-stake frozen rule in the spec — it is
+      what keeps family #2 (emotion) from being confounded with family #1 (attention mass), and
+      the spec calls it "forced, not a preference". It has NO implementation and no violation:
+      L1 stores the raw per-record `c` tally beside `gcam_wc` exactly as §3.3 asks (L1 is the
+      re-aggregation buffer, so the division is a downstream act), and the only consumer that
+      would perform it — `s2-08a-gcam-emotion-bundles` — is build-deferred.
+      `grep -rn gcam_wc src/` returns hits only in `projection/gcam.py` and `streaming/l1.py`;
+      `families/emotion.py` reads `v15_tone.polarity` and never touches it.
+
+
+      Two facts whoever builds the bundles needs in one place. First, the rule has already
+      failed once from the other side: the 2026-08-22 F7 defect (`GcamType` as a str Enum, so
+      `d.ctype is GcamType.COUNT` was False for JSON-loaded dims) inverted the convention for
+      286 of 295 columns, nulling the frozen c/gcam_wc densities at L2. Second, that was fixed
+      in code but the committed 152 GiB L1 PREDATES the fix, so its count defaults were written
+      under the inverted convention. Distinct from s2-08a, which registers the bundle GROUPING;
+      this is the normalization rule, and it comes from a document the registry never named.
+
+  - id: s2-p5-frozen-column-order-in-cache-metadata
+    study: 2
+    source: 'docs/study2_gkg_projection_spec.md §3.3 ("recorded as cache metadata")'
+    statement: >
+      the frozen GCAM column order is recorded as cache metadata, so the 295-slot positional
+      vector in L1 is interpretable without reference to an external checkout.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.streaming.l1.l1_schema
+      - gcpsig.study2.gdelt.streaming.l1.build_l1_table
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_l1.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/streaming/run.py
+    note: >
+      FILED AND BUILT 2026-09-10 (finding K3). The composition claim runs through
+      `build_l1_table`, which both reducers call and which stamps every emitted table with
+      `L1_SCHEMA` — the schema `l1_schema()` builds and now carries the metadata on. The
+      registry gate refused an earlier version of this entry that named `l1_schema` alone as
+      wired into `reduce_staged.py`: that module imports `build_l1_table` and never the schema
+      factory, so the claim was false. Recorded because the gate catching it is the point of
+      the gate. It was ABSENT: probed at 28bd647,
+      `L1_SCHEMA.metadata` was `None`, the `gcam` field carried no metadata, and a table written
+      through the production writer had an empty arrow `key_value_metadata`. `gcam` is a
+      `fixed_size_list<float32>[295]` in which a dimension's meaning IS its index, and the only
+      key was `projection/gcam_dimensions.json` — a file in a git checkout — while the artifact
+      had been copied to `/mnt/d/gcp-study2/study2_l1`, to Atlas, and the L2 to
+      `/mnt/d/gcp-study2/l2.parquet`, all divorced from any checkout. `_verify_frozen_config`
+      (2026-08-22, F8) closed only the repo-side half: it checks the JSON is internally
+      consistent, and cannot check that a given checkout's JSON is the one that wrote a given
+      artifact, because the artifact did not say.
+
+
+      FORWARD FIX ONLY, and this is the part that matters. The committed full-span L1 (20,220
+      partitions, transferred 2026-07-22) has no metadata and CANNOT be re-emitted: raw zips are
+      deleted after reduce by route-A design and the GDELT CDN has been dead since 2026-04-03.
+      For that artifact the key is pinned by digest in `docs/freeze_provenance.md` instead. Also
+      note L1 written from here on is not byte-identical to the committed L1 for the same input,
+      because the metadata block differs; nothing compares them (the stream is not being re-run)
+      and self-description is worth more than a comparison nobody will make.
+
+  - id: s2-p6-counts-offset-identity-check
+    study: 2
+    source: "docs/study2_gkg_projection_spec.md §7 (deferred sub-choices, item 4)"
+    statement: >
+      empirical confirmation that V1Counts@5 and V2.1Counts@6 differ only by the trailing
+      char-offset field, logged in the acquisition diagnostics; revisit if they diverge.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.projection.fields.counts_match_modulo_offset
+    exercised_by:
+      - tests/study2/gdelt/projection/test_fields.py
+    wired_into: []
+    note: >
+      FILED 2026-09-10 (finding K5). DISCHARGED ONCE, THEN UNRUNNABLE. The confirmation was
+      obtained on a raw Paris-window fetch (2015-11-13 20:00-23:00, 41,603 web records, 5,125
+      with counts): 5,125 / 5,125 = 100.00 % identical modulo the trailing offset, 0 divergences
+      (`docs/study2_projection_diagnostics.md`). That measurement is the evidence for the
+      2026-06-06 amendment now recorded in the spec's §8 (finding K2).
+
+
+      It was NOT obtained through this function on a production path and cannot be re-obtained.
+      Parameter 1 is a raw `V1Counts`@5 string, and @5 is not in `GKG_COLUMNS` — `schemas.py`
+      has no position-5 GKG entry — so no persisted artifact contains an input for it; the raw
+      zips are deleted after reduce by design and the CDN has been dead since 2026-04-03.
+      `grep -rn counts_match_modulo_offset` finds the definition, one test, and the lazy
+      re-export table: no caller. So the spec's standing clause "revisit only if they diverge"
+      has no mechanism — nothing will ever notice a divergence. Kept as documentation of the
+      check rather than as a live guard; NOT proposed for deletion.
