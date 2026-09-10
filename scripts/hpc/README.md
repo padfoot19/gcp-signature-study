@@ -248,9 +248,18 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. The Atlas deploy uses a conda prefix, so `PYTHON` is the override that matters there |
 | `PBS_SCRIPT` | `$REPO/scripts/hpc/reduce_chunk.pbs` | the PBS file submitted for each chunk's reduce. Both drivers default to the **same** file, which is why `PBS_PROJECT` above exists |
 
-*(These four were added on 2026-09-11: `tests/audit/test_operator_script_duplication.py` gates
-that every `${VAR:-default}` this driver declares has a row here, so the table cannot fall
-behind the script again — finding R2 was one missing row with a live consequence.)*
+### Additional tunables for `run_themefold.sh`
+
+| Var | Default | Meaning |
+|-----|---------|---------|
+| `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows |
+| `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` override of the frozen Part-A/Part-B `SPLIT`. Normally the driver computes it once from the gkg L1 frontier and freezes it to `_themefold/split.txt`; set this only to reproduce a past run or to recover a lost `split.txt` |
+
+*(The four rows above and these two were added on 2026-09-11.
+`tests/audit/test_operator_script_duplication.py` gates that every `${VAR:-default}` **either**
+driver declares has a row here, so the table cannot fall behind the scripts again. Finding R2
+was one missing row with a live consequence; V3 then found that the gate itself read only one
+of the two drivers, and these two rows are what it caught the moment it read both.)*
 
 A small smoke run first is wise, e.g.:
 
