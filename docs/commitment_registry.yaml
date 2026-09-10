@@ -3387,7 +3387,7 @@ commitments:
       failed once from the other side: the 2026-08-22 F7 defect (`GcamType` as a str Enum, so
       `d.ctype is GcamType.COUNT` was False for JSON-loaded dims) inverted the convention for
       286 of 295 columns, nulling the frozen c/gcam_wc densities at L2. Second, that was fixed
-      in code but the committed 152 GiB L1 PREDATES the fix, so its count defaults were written
+      in code but the committed 221 GiB L1 PREDATES the fix, so its count defaults were written
       under the inverted convention. Distinct from s2-08a, which registers the bundle GROUPING;
       this is the normalization rule, and it comes from a document the registry never named.
 

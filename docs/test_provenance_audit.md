@@ -378,7 +378,7 @@ that idx6 is the V2.1 counts variant. Its verdict:
 produces L1 byte-identical to the coupled one — the claim that makes the entire
 cluster run a build-record deviation rather than a protocol change. The test does
 compare real bytes, but over 5 parquet files totalling 53,506 bytes, **of which
-exactly one — 10,173 bytes, one row — is L1**, backing a claim about 152 GiB
+exactly one — 10,173 bytes, one row — is L1**, backing a claim about 221 GiB
 across 20,220 partitions. Per the coverage map it reaches 145 lines of
 `reduce_staged.py` and **zero that `test_reduce_staged.py` does not already
 reach**. It exercises no resume, no chunk sequence, no raw-deletion assertion

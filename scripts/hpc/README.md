@@ -2,19 +2,19 @@
 
 Run the terminal full-span GDELT acquisition on the Atlas cluster instead of the
 laptop, so the bandwidth-heavy fetch is off your home connection. The output L1
-(~152 GiB) is copied home once at the end.
+(~221 GiB measured; see `streaming/run.py`'s `MEASURED_TOTAL_GIB`) is copied home once at the end.
 
 ## Why it's split into two phases
 
 Atlas **compute nodes have no outbound internet**; the **login node does**. The
 coupled streaming pass (`gcpsig.study2.gdelt.streaming.run`) fetches *and* reduces
 in one process, so it can only run where both internet and cores exist — the login
-node. To use the 24 compute cores for the CPU-bound reduce we decouple:
+node. To use the compute node's 12 cores for the CPU-bound reduce we decouple:
 
 | Phase | Module | Where | Why |
 |-------|--------|-------|-----|
 | **Stage** (fetch only) | `streaming.stage` | login node | only node with internet |
-| **Reduce** (no network) | `streaming.reduce_staged` | `parallel` compute node | 24 cores, deletes raw as it goes |
+| **Reduce** (no network) | `streaming.reduce_staged` | `parallel` compute node | 12 cores (`ncpus=12`, the `parallel` queue's floor and one full par12 node), deletes raw as it goes |
 
 The reduce runs `parse_slice` + `build_l1_table` on the *same raw bytes* the coupled
 pass would have, so its L1 is **byte-identical** (proven by
@@ -24,14 +24,25 @@ build-record deviation, not a protocol change — see
 
 ## Disk math (why it fits in the 500 GiB `/hpctmp`)
 
-Raw full-span ≈ 1.26 TB > 500 GiB, so it can never all land at once. The driver
+Raw full-span ≈ **2.6 TiB compressed** (the bulk-pull dry run; `gcp3_exploratory_design_notes.md`
+§17 and `study2_acquisition_diagnostics.md`) > 500 GiB, so it can never all land at once. The driver
 goes chunk-by-chunk and the reduce **deletes each raw file once its slice is
 recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk)* + *(accumulating L1, →
-~152 GiB)*. At the default `CHUNK_DAYS=90` a chunk's raw is ~80–270 GiB (observed
+~221 GiB measured)*. At the default `CHUNK_DAYS=90` a chunk's raw is ~80–270 GiB (observed
 ~0.8 GiB/day in 2015, up to ~3 GiB/day in heavy years), so peak stays under ~420 GiB
 even late in the run. `run_acquisition.sh` also aborts if `/hpctmp` use exceeds
 `DISK_LIMIT_GIB` (default 450) before staging a chunk. **Don't raise `CHUNK_DAYS`
 much** without checking per-day volume — a year-long chunk can overflow the quota.
+
+*(Corrected 2026-09-10, findings C4 and C8. This said the reduce uses "24 cores" — no script
+has ever requested 24: `reduce_chunk.pbs` is `select=1:ncpus=12:mem=36gb` and
+`run_acquisition.sh` defaults `REDUCE_NCPUS=12`. And it said "Raw full-span ≈ 1.26 TB", where
+the cited dry run puts it at ~2.6 TiB compressed / ~3.2 TiB parquet — 2.1x — while this
+paragraph's own observed rates, 0.8 GiB/day in 2015 to ~3 GiB/day in heavy years over the
+frozen 4,061-day span, imply 3.2–11.9 TiB, 2.5–9.4x. The conclusion is unaffected: it is over
+500 GiB either way, so the driver chunks. But the headroom arithmetic here is what an operator
+sizes a future `CHUNK_DAYS` from, and one of its inputs was low by at least 2x. The per-chunk
+80–270 GiB observation is consistent with the dry run and is the figure to trust.)*
 
 ## One-time setup (on the login node — it has internet)
 
