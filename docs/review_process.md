@@ -788,6 +788,31 @@ them. Either fix it in the round or open it as a tracked item; a prose list is n
 a reported number were regressions introduced by that round's own fixes. New code has had the
 least reading, and a scan that runs before the fixes exist cannot see them.
 
+**A power-check that reports a kill from a non-zero exit code is not a power-check.** On
+2026-09-10 (`streaming/` chunk 1, round 8) fifteen kills were recorded by scripts that ran
+`pytest ... --timeout=N`. `pytest-timeout` is not installed in this environment, so pytest
+exited **4** — an argument error — and the harness read "non-zero, therefore killed" for every
+one of them. Re-running all fifteen without the flag changed three verdicts outright: the
+finding-L3 fix survived reversion at **all three** of its sites, so a number-changing fix was
+sitting unpinned behind three false green checks. Three more "kills" were `exit 2`, a collection
+error, because deleting a call left an empty `with` body — the mutation harness substitutes
+`pass`, and a hand-written perturbation must do the same or it tests the parser, not the suite.
+
+Two rules follow, and both are cheap:
+
+1. **Assert the exit code you mean.** A kill is `exit 1` (tests ran, one failed). Treat `2`
+   (collection/usage error), `4` (bad arguments) and `5` (no tests collected) as *the check did
+   not run*, never as a kill. Print the `N passed, M failed` line beside every verdict — a
+   verdict with no such line is the tell.
+2. **Perturb the way the operator does.** `stmt:drop-call` becomes `pass`; a keyword flip
+   changes the keyword. A perturbation that cannot parse proves the file is Python.
+
+This is the third vacuous verification of the same family in one session — the others were a
+`pdftotext` that was not installed with `|| echo 0` turning its failure into four reassuring
+zeros, and a mypy probe placed outside the project's own scope. All three shared one shape: **a
+tool that never ran, reporting success.** Check that the instrument fired before reading the
+dial.
+
 ## Known blind spots
 
 - ~~**`scripts/`**~~ — **closed 2026-08-27**: reviewed, 23 findings
