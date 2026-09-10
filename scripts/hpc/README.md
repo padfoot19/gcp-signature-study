@@ -238,9 +238,19 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_WALLTIME` | `24:00:00` | per-chunk reduce walltime (`parallel` max 720h) |
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
 | `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
-| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this |
-| `SPAN_START` / `SPAN_END` | full span | restrict for a test run |
+| `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this. A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
+| `STAGE_ERROR_RETRIES` | 5 | stage bursts that may end with slices left in `ERROR` (stage exit 2) before the driver aborts rather than spinning. Duration-independent, unlike the fast-fail guard (finding I2) |
+| `PBS_PROJECT` | *(unset)* | PBS project/account code, passed as `qsub -P`. **Set this** rather than editing `#PBS -P` in `reduce_chunk.pbs`: `qsub -P` overrides the file, so a `git reset --hard` from a bundle update cannot strip it. The driver aborts before any submission if this is unset *and* the PBS file still holds the placeholder (finding R2 — this row and the guard were in `run_themefold.sh` only) |
+| `REDUCE_JOB_NAME` | `gdelt_reduce` | PBS job name, passed as `qsub -N`, and the name the driver reads the exit status back from (`<name>.o<jobnum>`). The drivers used to mirror `reduce_chunk.pbs`'s `#PBS -N` without setting it, so renaming it there alone made both poll for a `.o` file that never appears (finding R6) |
+| `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |
+| `REPO` | `$HOME/gcp-signature-reanalysis` | the clone the driver runs from and forwards to the PBS job |
+| `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. The Atlas deploy uses a conda prefix, so `PYTHON` is the override that matters there |
+| `PBS_SCRIPT` | `$REPO/scripts/hpc/reduce_chunk.pbs` | the PBS file submitted for each chunk's reduce. Both drivers default to the **same** file, which is why `PBS_PROJECT` above exists |
+
+*(These four were added on 2026-09-11: `tests/audit/test_operator_script_duplication.py` gates
+that every `${VAR:-default}` this driver declares has a row here, so the table cannot fall
+behind the script again — finding R2 was one missing row with a live consequence.)*
 
 A small smoke run first is wise, e.g.:
 
