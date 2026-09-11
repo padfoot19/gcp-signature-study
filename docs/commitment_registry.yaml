@@ -3800,7 +3800,8 @@ commitments:
       sec:data-binning"` over this file returned nothing, and `389,856` appeared five times,
       every one inside a NOTE describing a measurement rather than as a registered quantity.
       The verification that matters is that the bare-spine invariant is on the CHUNKED path
-      too: `finalize_l2` (chunked.py:787) calls `build_spine`, whose last line is
+      too: `finalize_l2` calls `build_spine` (and, since 2026-09-11, so does `accumulate_l2_chunked`),
+      whose last line is
       `verify_spine_is_canonical_grid`, so the path that produced the committed artifact ran
       it. Decision 4's forward commitment that the RNG side "must import grid.py" is honoured
       at sweep/provider.py:43.
