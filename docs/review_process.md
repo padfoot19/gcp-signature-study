@@ -176,6 +176,52 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**`study2/gdelt/streaming/` chunk 2 — DONE 2026-09-11** (`run.py` + `stage.py` + `themes.py` +
+`__init__` + `__main__`, 4,637 lines src+tests at open → 6,056 at close, plus a 306-line CI
+gate over the operator scripts). **7 lenses, not 8** — conformance's precondition computed and
+failed again. **≥57 findings**, 45 annotated by id; one mutation campaign, 470 mutants,
+53.2 % → 54.0 %. Registry `streaming.` symbols 6 → 10. Write-up:
+`docs/streaming_chunk2_review_2026-09-11.md`. **`streaming/` is closed: both chunks, 14 lenses,
+2 campaigns, ≥106 findings, 0 → 10 registered commitments.**
+
+> **Two defect patterns recurred often enough to be worth checking for directly.** They are
+> the transferable result of this surface, more than any individual finding.
+>
+> **"A rule wired at two producers, pinned at one" — five times in one chunk.** `web_only` set
+> at two `run.py` sites and tested at neither; `n_malformed` dropped by both reducers; the
+> `in-span and selected-stream` conjunct unpinned at both filter sites; `own = session is None`
+> untested in both `stage_range` and `stream_range`; and `_RateGate` honoured by the threaded
+> path and not the process pool. **In three of the five, fixing one producer and re-running the
+> perturbation found the second still alive.** The count of call sites is not the count of
+> covered call sites; perturb each separately.
+>
+> **"A fixture that saturates a conjunct" — four times.** One bad GCAM token per record, one
+> broken field per record, one field per record, and fewer units than workers — in that last
+> case the staging pool's refill line had *never executed*, because every fixture has ≤6 units
+> against 8 default workers. The test was written for the branch and the fixture made the
+> branch unreachable. **The mutation harness cannot see this family**: `generate.py`'s
+> `visit_BoolOp` flips `and`↔`or` and never *drops* a conjunct. Measured — re-running all 219
+> survivors after the vacuity fixes produced exactly **one** additional kill, so the two
+> instruments cover genuinely different populations and both are worth running.
+
+> **A gate over shell is worth more than another fix, and it needs its own power-check.** The
+> two campaign drivers are ~118 near-identical lines that had diverged **five** times, each
+> time because a measured fix landed in one and not the other, each time caught by a review
+> round rather than a check — and **no test in the repository opened any operator script**. The
+> gate that closed that took **three rounds of strengthening, every one found by perturbing the
+> gate itself**: a presence test on a guard's *name* passed with the guard deleted (twice); a
+> presence test on a placeholder string passed with the guard deleted *because the comment
+> explaining the fix contains that placeholder*; and every pattern was matched against raw file
+> text, so `# `-prefixing a line preserved the substring — the comment-stripper that fixes it
+> had been written and never called. **Re-introduce every historical instance of the defect
+> class and confirm the gate catches each**, or the gate is decoration.
+
+> **Prose written to explain a fix defeated a test of that fix four times in one chunk.** A
+> `<YOUR_PROJECT_CODE>` placeholder quoted in a comment; a `theme_bundles` label mentioned in a
+> corrected summary line; and two earlier instances in chunk 1. When a test searches for a
+> string, search for the *construct* — an expression, a marker with its delimiters — not a word
+> that explanatory text is likely to contain.
+
 **OPEN: `study2/gdelt/streaming/` chunk 1** — at `0b6e4a4`. The largest unreviewed surface
 (3,982 src lines), and it produced the L1 every downstream Study-2 artifact rests on.
 
