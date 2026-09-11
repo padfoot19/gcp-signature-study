@@ -208,7 +208,7 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Golden-reference regenerations
 
 The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
-justification is recorded here. One regeneration so far.
+justification is recorded here. Two regenerations so far.
 
 ### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
 
@@ -246,6 +246,48 @@ asserts no salience column is all-NaN or all-zero. Assemble cost 19.0 s → 26.3
 `geo_neff` and the three `gkg_breadth` arms correctly unmoved. The same experiment against the
 old corpus moved 3.
 
+### 2026-09-11 — the corpus half now digests what the families read (not a performance change)
+
+**Claim class: not applicable — this repairs the gate's diagnosis, and moves no output.**
+Recorded here because the regeneration policy points at this file.
+
+The gate's docstring promised a **two-part digest, so a failure is diagnosable**: a corpus
+mismatch means the generator drifted, an output mismatch with the corpus intact means the
+pipeline changed. The corpus half could not deliver that. It skipped every **nested** column —
+which on the gkg table is all four fields the families score, `v15_tone`, `v1_counts`,
+`v21_all_names` and `v21_enhanced_dates` — because a nested column comes back from
+`to_numpy()` as an object array and `digest_array` refuses one. And for `bin_status` it hashed
+only the row count, which is 3 × 389,856 for any full-grid table.
+
+**Measured before the change** (`l2/` chunk 1, round 2, claims lens): one-token edits to the
+generator in memory, each compared against the committed file.
+
+| drift | corpus digests moved | L2 digests moved |
+|---|---|---|
+| none | 0 | 0 |
+| tone draw `normal(0, 4)` → `normal(0, 5)` | **0** | 4 |
+| KILL draw `integers(1, 90)` → `integers(1, 91)` | **0** | 2 |
+| `bin_status` offset `+4` → `+5` | **0** | 23 |
+
+Each would have read as a pipeline change, and under this section's own policy would have been
+entered here as one.
+
+**The change:** nested columns route through `digest_sequence(to_pylist())`, as strings already
+did, and the corpus comprehension now covers `bin_status` alongside the three L1 tables.
+`to_pylist()` renders a struct as a dict in field order and a float by its shortest round-trip
+`repr`, so the rendering is deterministic — confirmed, not assumed: two processes under
+different `PYTHONHASHSEED` values produced byte-identical digest files.
+
+**The diff is purely additive, and that is the check that nothing else moved.** Corpus 10 → 19
+digests: the four nested gkg columns and five `bin_status` content columns added, **all 10
+existing corpus digests unchanged and none dropped**, and **all 49 L2 digests unchanged**. The
+regenerated file matches the independently computed digests exactly.
+
+**Power, both directions.** After: the same three drifts each move exactly one corpus field —
+`gkg.v15_tone`, `gkg.v1_counts`, `bin_status.status` — and the unperturbed gate passes. Reverted
+code against the new file fails with exit 1, naming the 9 new fields, so a revert of the fix
+cannot pass silently.
+
 ---
 
 ## Open items
@@ -253,9 +295,12 @@ old corpus moved 3.
 1. **The mid-scale bridge run** (above) — the highest-value outstanding verification.
 2. ~~**A frozen golden reference in CI.**~~ **Built 2026-08-03** —
    `tests/study2/gdelt/l2/test_golden_reference.py` + `golden/l2_reference.json`: 49 L2 column
-   digests plus 10 corpus digests, over a deterministic 130-day synthetic corpus that reaches
-   the perennial-baseline path, the geid maps' duplicate/null handling, and all three bin
-   statuses. Regeneration is `GCPSIG_REGENERATE_GOLDEN=1` and is an auditable act, not a way
+   digests plus 19 corpus digests (10 until 2026-09-11 — see *Golden-reference regenerations*),
+   over a deterministic 130-day synthetic corpus that reaches the perennial-baseline path,
+   duplicate event geids and null country codes, and all four bin statuses. *(Corrected
+   2026-09-11: this read "all three bin statuses" — there are four, and the corpus reaches all
+   four — and "the geid maps' duplicate/null handling", which the gate resolves only through
+   `assemble_l2`'s dict maps; the array-backed maps of rows 4 and 5 are not on its path.)* Regeneration is `GCPSIG_REGENERATE_GOLDEN=1` and is an auditable act, not a way
    to green a red test.
 
    **A correction to what this item originally claimed.** It said the existing suites had
@@ -268,7 +313,9 @@ old corpus moved 3.
 
    The gate's real value was demonstrated separately: perturbing the robust-z scale constant
    (`1.4826` → `1.4827`) in `families/base.py`, a helper **both** assembly paths call, left all
-   12 L2 chunk-equivalence tests green while the golden failed. That is the shared-cause blind
+   10 L2 chunk-equivalence tests green while the golden failed. *(Corrected 2026-09-11 from
+   "all 12": that was `test_chunked.py`'s total at `76d0ca8`, of which 10 were equivalence
+   tests.)* That is the shared-cause blind
    spot, and it is genuine — just not the example originally cited.
 3. **Enumerate the scale-dependent risks per row** rather than guarding them ad hoc.
 4. **Re-examine row 2's no-amendment judgement** before any write-up.

@@ -352,7 +352,8 @@ than inferred, by regenerating the fixture and comparing digests:
 
 **What a recorded golden still buys, stated precisely:** real regression value
 against unintended change — `MAD_SCALE 1.4826 → 1.0` moves 15 of 20 salience
-digests while all 12 chunk-equivalence tests stay green. What it cannot buy is any
+digests while all 10 chunk-equivalence tests stay green *(corrected 2026-09-11 from "all 12" —
+the file's total test count at `76d0ca8`, of which 10 were equivalence tests)*. What it cannot buy is any
 protection against a bug present on the day it was recorded. §3.5 lists three
 constants it lets through.
 

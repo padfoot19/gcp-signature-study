@@ -465,7 +465,9 @@ commitments:
       NO NUMBER IS AFFECTED: the two paths' equivalence is byte-identity-validated
       (docs/optimization_ledger.md rows 1 and 3; docs/study2_l2_diagnostics.md 2026-07-23
       Phase 3), and tests/study2/gdelt/l2/test_golden_reference.py's frozen digest gate plus
-      the 12 chunk-equivalence tests hold them together.
+      the 10 chunk-equivalence tests in test_chunked.py hold them together. (This note said
+      "12" when round 1 wrote it, copied from the golden gate's docstring without counting;
+      caught by round 2's claims lens the same day.)
 
   # ---------------------------------------------------------------- ledger item 2
   - id: s2-02a-event-declustering
