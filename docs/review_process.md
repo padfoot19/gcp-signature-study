@@ -176,6 +176,59 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**`study2/gdelt/l2/` — OPENED 2026-09-11, preconditions computed before spending.**
+
+**Surface: 4,858 lines** (2,904 src + 1,954 tests), ~39 % over the ceiling → two chunks, split
+by coupling rather than by size:
+
+* **Chunk 1 — the assembly core and the gate between its two implementations.**
+  `chunked.py` (1,160) + `assemble.py` (288) + `schema.py` (144) = 1,592 src, with
+  `test_chunked.py` (686) + `test_assemble.py` (436) + `test_schema.py` (75) +
+  `test_golden_reference.py` (354) = 1,551 tests. **Total 3,143 — at budget.** The cut is
+  where it is because `assemble_l2` and `assemble_l2_chunked` are *deliberately* two
+  implementations of one output, guarded by 12 equivalence tests and a frozen digest gate;
+  reviewing either alone would review half a contract.
+* **Chunk 2 — the loaders, the series roster, the CLI.** `load.py` (260) + `__main__.py` (256)
+  + `geid_map.py` (242) + `series.py` (207) + `novelty_column.py` (154) + `__init__.py` (139)
+  + `report.py` (54) = 1,312 src, with only `test_novelty_column.py` (236) +
+  `test_geid_map.py` (167) = 403 tests. **Total 1,715 — under budget**, and carrying the fact
+  below.
+
+**Four modules have no mirror test at all: `__main__.py`, `load.py`, `report.py`, `series.py`
+— 777 lines.** `series.py` is the 20-series roster the commitment registry references
+(`registry:371`), and the registry already records one series that *"slipped: it does not
+appear in `l2/series.py`'s 20-series roster"* (`registry:975`).
+
+**Stakes are higher than `streaming/`'s, and differently shaped.** `streaming/` produced L1,
+an intermediate. `l2/` produced **`l2.parquet` — 389,856 rows × 49 columns, 54.8 MB, md5
+`aecf5fcda7beba6451054f71147b2235`** — which *is* the analysis input for the whole Study-2
+sweep. Every salience series the sweep reads is a column in it. So `actual` is not merely live
+here: a defect in a column is a defect in an input to a reported number.
+
+**Lens preconditions.**
+
+| lens | fires | why |
+|---|---|---|
+| `review-commitments` | **yes, hard** | **One** registry entry names an `l2` symbol (`novelty_column.attach_novelty_column`). `chunked.py`, `assemble.py`, `schema.py`, `series.py`, `geid_map.py`, `load.py` have **zero** — the same state that made this lens return six E1s on `streaming/` chunk 2 |
+| `review-claims` | yes | 16 dated entries in `study2_l2_diagnostics.md`; 5 rows in `optimization_ledger.md` each carrying a claim class and an evidence scale; a golden-reference docstring that makes unusually specific falsifiable claims |
+| `review-invariants` | yes | four recorded OOMs, a checkpoint format, an accumulator |
+| `review-seams` | yes | `l2` consumes `bin_status`, the L1 manifest, the geid maps and the theme artifacts, and produces the sweep's input |
+| `review-reuse` | yes, **inverted** | the duplication is *deliberate and guarded*. The question is not whether to remove it but whether the guard is sufficient — and the golden-reference docstring already names two regressions it cannot see |
+| `review-conformance` | **no** | computed, not predicted: all six post-transforms *delegate* to `families/` (`trailing_robust_z`, `strata_of_bins`, `velocity_from_substrate`, …); `geid_map.py`'s numpy hits are typing and array plumbing; and `l2` defines no statistical constant of its own — only `NULL_CODE` and `_CHECKPOINT_FORMAT`. **Fourth surface in a row.** The pattern is now clear enough to state: the *composition* layers (`acquisition/`, `streaming/`, `l2/`) implement no method, and the *method* layers (`families/`, `paths/`, `mmd/`, `sweep/`) do. Predict from that, then still compute it |
+| mutation harness | yes | |
+| `review-test-vacuity` | yes | and it starts with a gift: `test_golden_reference.py`'s docstring names what the gate cannot see |
+| `review-linear` | yes | last |
+
+**Ledgers that have already adjudicated something here — all five named in every brief.**
+`docs/optimization_ledger.md` **rows 1, 2, 3, 6, 7** (chunked L2 assembly; `gkg_breadth`
+aggregate rework; the accumulate/checkpoint/finalize split; the array-backed name interner;
+`_finalize_reach` stays int32) — each a *measured* change to code computing pre-committed
+quantities, with a claim class and the scale its evidence was gathered at. The `mmd/` round
+spent 2 of 14 findings re-deriving work already priced and declined in that file; this surface
+has five chances to repeat that. Also `docs/study2_l2_diagnostics.md` (16 dated entries,
+including four OOMs), `docs/commitment_registry.yaml`, `docs/amendments.md`,
+`docs/freeze_provenance.md`.
+
 **`study2/gdelt/streaming/` chunk 2 — DONE 2026-09-11** (`run.py` + `stage.py` + `themes.py` +
 `__init__` + `__main__`, 4,637 lines src+tests at open → 6,056 at close, plus a 306-line CI
 gate over the operator scripts). **7 lenses, not 8** — conformance's precondition computed and
