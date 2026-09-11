@@ -300,8 +300,16 @@ cannot pass silently.
    duplicate event geids and null country codes, and all four bin statuses. *(Corrected
    2026-09-11: this read "all three bin statuses" — there are four, and the corpus reaches all
    four — and "the geid maps' duplicate/null handling", which the gate resolves only through
-   `assemble_l2`'s dict maps; the array-backed maps of rows 4 and 5 are not on its path.)* Regeneration is `GCPSIG_REGENERATE_GOLDEN=1` and is an auditable act, not a way
-   to green a red test.
+   `assemble_l2`'s dict maps; the array-backed maps of rows 4 and 5 are not on its path.)*
+   Regeneration is `GCPSIG_REGENERATE_GOLDEN=1` and is an auditable act, not a way to green a red
+   test.
+
+   **Since 2026-09-11 it holds both producers.** `test_the_chunked_producer_reproduces_the_frozen_golden_reference`
+   runs `assemble_l2_chunked` — the producer that built the committed artifact — on the same corpus
+   against the same 40 committed `sal_` / `state_` digests. It adds no digest and needs no
+   regeneration; its spine columns are not compared, because the chunked producer conserves records
+   against true counts that the golden `bin_status` does not carry. Measured in
+   `docs/study2_l2_diagnostics.md` 2026-09-11 (third entry).
 
    **A correction to what this item originally claimed.** It said the existing suites had
    "demonstrably failed twice" on rows 6 and 7. That conflated two different things. Those two
