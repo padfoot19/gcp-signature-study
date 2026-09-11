@@ -4051,3 +4051,98 @@ tests are unbuilt, the §7.7 attribution rules are `implemented_unwired` in
 `docs/commitment_registry.yaml` (no runner feeds them), and the joint false-positive rate this
 fallback is conditioned on is a §9.4 calibration that has not been run. The fallback has never
 been adopted, so no reported number used either divisor.
+
+## 2026-09-11 — the binding proposal states "three cross-cutting rules" twice, naming five distinct rules, and the pre-committed ledger transcribed the superseded triple
+
+**Status of analysis at time of amendment:** none run on the real archive for Study 2's
+inference layer — the GCP RNG archive has been inaccessible since ~2026-05
+(`proposal_study2.tex` §3.2), so no sweep, no permutation and no verdict has been computed.
+The L2 salience artifact exists (389,856 bins × 49 columns) and **all five rules are
+implemented in it**; what was wrong was the document's count of its own commitments, not the
+code. Found by the first commitments-lens reconciliation of `sec:families-layers` and
+`sec:data-binning`, in the `l2/` chunk-1 review round.
+
+**Sections affected:** `proposal_study2.tex` `sec:families-layers` (both cross-cutting-rule
+paragraphs) and `sec:boundary-commit` item 2 (the pre-committed ledger's enumeration of them).
+This **is** the binding Study-2 proposal — there is no separate Study-2 pre-registration — so
+the cascade begins and ends in this document. **No cascade to `proposal_v2.tex` or
+`pre_registration.md`:** both are Study-1 documents that do not describe the GDELT salience
+families at all, verified by grep — zero occurrences of `cross-cutting`, `rankable`,
+`de-diurnalis`, `declustering` or `salience famil` in either.
+
+**What was wrong.** `sec:families-layers` contained **two** paragraphs, each opening with a
+claim that three cross-cutting rules apply to every family, and each naming a **different**
+triple:
+
+- *"Three cross-cutting rules apply to every family…"* → **the rankable universe**, **ties at
+  the threshold**, the anniversary filter.
+- *"Three rules cut across all six families."* → event declustering, the anniversary filter,
+  **the de-diurnalisation rule**.
+
+Five distinct rules across the two lists, overlapping only on the anniversary filter, which was
+therefore stated twice — once in full and once in a shorter form. `git log -S` settles which
+enumeration is the fossil: the second is from `74fb8c3`, the original Study-2 proposal commit;
+the first was added by `85c3135`, the 2026-08-16 multi-agent review of this proposal, **which
+did not remove the paragraph it superseded**.
+
+The consequence is not cosmetic, because `sec:boundary-commit` item 2 — a *pre-committed
+ledger* item, the list a reader checks a commitment against — transcribed the **fossil** triple:
+"the cross-cutting rules --- event declustering, the anniversary filter, the de-diurnalisation
+rule". `docs/commitment_registry.yaml` then implemented exactly that triple (`s2-02a`,
+`s2-02b`, `s2-02c`), plus `s2-02e` for the tie rule which `sec:families-layers` names directly.
+**The rankable universe had no registry entry of any status** until this round filed
+`s2-l2-01`, and it is the most consequential of the five: it is the rule that keeps a missing
+GDELT file *excluded* rather than scored zero, and scoring it zero would place it in the bottom
+tail of a family's ranking — "a claim about the world rather than about the data", in the
+proposal's own words. Its consumption half (`s2-l2-03`, DEFINED-only ranking, selection and
+permutation) is the pin on which the matched permutation null's calibration rests.
+
+**Original text (`sec:families-layers`, opening of the rules block):** "Three cross-cutting
+rules apply to every family, and each is stated once here rather than per-family."
+
+**Amended text:** "Five cross-cutting rules apply to every family, and each is stated once here
+rather than per-family --- the three named immediately below, and two more at the close of this
+section."
+
+**Original text (`sec:families-layers`, closing paragraph):** "Three rules cut across all six
+families. They are stated in GDELT's terms because all six read GDELT; the market family of
+Section~\ref{sec:families-market} is subject to the same three principles under market-side
+analogues… First, where a measure is event-based, the unit is the real-world event… Second, an
+\emph{anniversary filter} removes commemorative re-coverage… Third, the \emph{de-diurnalisation
+rule}: …"
+
+**Amended text:** "The remaining two are stated in GDELT's terms because all six families read
+GDELT; the market family of Section~\ref{sec:families-market} is subject to all five principles
+under market-side analogues… First, \emph{event declustering}: where a measure is event-based,
+the unit is the real-world event… Second, the \emph{de-diurnalisation rule}: …" — the
+anniversary filter's second, shorter statement is removed, so each rule is now stated exactly
+once, which is what the block claims of itself.
+
+**Original text (`sec:boundary-commit` item 2):** "the three-layer construction and the
+cross-cutting rules --- event declustering, the anniversary filter, the de-diurnalisation rule
+(Section~\ref{sec:families-layers});"
+
+**Amended text:** "the three-layer construction and the five cross-cutting rules --- the
+rankable universe, the tie rule at the threshold, event declustering, the anniversary filter,
+and the de-diurnalisation rule (Section~\ref{sec:families-layers});"
+
+**Reason.** The ledger is what makes a pre-commitment checkable, and an under-stated ledger is
+not a smaller commitment — it is an unverifiable one. This is the failure class this project
+already has a record of, in the direction that is easiest to miss: not a document disagreeing
+with its code (the code implements all five rules correctly), but a document disagreeing with
+**itself** about how many commitments it makes, so that a registry built faithfully from the
+ledger inherits the omission. It is the same shape as the φ-grid staleness recorded in
+`CLAUDE.md` — "a binding document that disagrees with its own amendment is a defect with a
+track record" — and the same shape as the 2026-07-08 cascade booked as discharged against the
+wrong section. The tightening direction is the safe one: this entry adds two rules to the
+pre-committed ledger and removes none.
+
+**Measurements affected:** `docs/study2_l2_diagnostics.md` 2026-06-22 — **unaffected**. That is
+the entry whose Decision 2 froze the six-state taxonomy and Decision 4 the RNG-join key, and it
+is where the rankable-universe rule has been written down in full since before any L2 existed;
+this amendment brings the *proposal's* enumeration into line with it, so the mechanism the
+measurement used is unchanged and the numbers it records (the sampled-L1 state distributions)
+were computed under exactly the construction now described. No construction, threshold,
+denominator or decision cut moves anywhere in this entry, so no other dated measurement is
+disturbed: the change is to a count of rules and to the removal of a duplicated statement of
+one of them.
