@@ -273,7 +273,7 @@ A second driver folds full-GKG **theme** capture into the same fetch — the inp
 Translation B's content-novelty spoke (L1 keeps only a 7-bit theme mask). Run it
 *instead of* finishing the plain pull (forward progress with the plain reduce deletes
 back-half GKG raw and forfeits the saving). It restarts at the current gkg L1 frontier
-and runs two parts: **A** re-fetches GKG only for `[SPAN_START, SPLIT)` and emits themes
+and runs three parts: **A** re-fetches GKG only for `[SPAN_START, SPLIT)` and emits themes
 (L1 already exists, untouched); **B** does the normal all-stream reduce for
 `[SPLIT, SPAN_END)` and emits L1 **+** themes from the same bytes — so the back-half GKG
 is downloaded once.
@@ -314,5 +314,5 @@ CRON
 ```
 
 The watchdog skips if a driver is already running (pgrep) or the campaign is complete
-(both phases `DONE`), and flock-guards against double launch. Logs: `~/themefold_watchdog.log`
+(all three phases `DONE`), and flock-guards against double launch. Logs: `~/themefold_watchdog.log`
 (decisions), `~/themefold_driver.log` (driver output). Retire with `crontab -r` when done.
