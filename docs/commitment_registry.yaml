@@ -73,6 +73,79 @@ coverage:
        combination, v-NaN confirmation, LIWC dimension set), which belong to
        `projection/gcam.py` — a later chunk's surface, and the highest-yield spot remaining
        on this spec."
+    - "docs/study2_l2_diagnostics.md — SWEPT 2026-09-11 (`l2/` chunk 1, round 1). Its
+       2026-06-22 section is titled 'The frozen contract (Stage A)' and holds five frozen
+       decisions plus the frozen 20-series roster; `l2/assemble.py` and `l2/schema.py` both
+       cite it as 'the frozen contract'. It was in NEITHER list — the SECOND document in two
+       days found outside this scope statement, after study2_gkg_projection_spec.md above,
+       and for the same reason: `check_section_scope` is keyed on pre_registration.md, so no
+       other document's absence is gate-detectable. GATING THIS CLASS WAS TRIED AND DECLINED
+       the same day — the measurement is below, under `contract_document_gate_declined`.
+       Reconciled: Decision 1 (grain), Decision 2 (the
+       six-state taxonomy -> s2-l2-01, s2-l2-03), Decision 3 (bin-status carry-through,
+       covered by s2-p3), Decision 4 (the RNG-join key -> s2-l2-02), Decision 5 (format +
+       stratum, stratum covered by s2-02c), and the frozen 20-series roster (-> s2-l2-05).
+       NOT reconciled: the 13 dated entries from 2026-07-22 on, which are MEASUREMENTS rather
+       than commitments and whose commitment-bearing content is already priced in
+       docs/optimization_ledger.md rows 1-3, 6, 7. That is the honest remaining edge here and
+       it is low-yield."
+    - "docs/study2_translation_b_measure_spec.md — NOT SWEPT, and recorded here because the
+       `l2/` chunk-1 round found it in the same gap: it is cited twice in this registry as a
+       source (s2-r7) and `families/novelty.py:49` calls it 'the frozen spec', but it was
+       named nowhere in this coverage block, so its sweep status was unstated rather than
+       negative. It is the frozen S(b) measure spec; its surface is
+       `families/novelty.py` + `l2/novelty_column.py`, which is `l2/` CHUNK 2. Sweep it
+       there."
+    - "docs/study2_market_arm_measure_spec.md — NOT SWEPT. Found in the same 2026-09-11 pass.
+       It declares `Status: FROZEN 2026-09-04` in its own header and was named nowhere in this
+       coverage block. Nothing in src/ cites it because nothing implements it yet
+       (`s2-r8-market-family` is `absent`), which is why no code-side review would have
+       reached it — a frozen spec with no implementation is exactly the case a citation-driven
+       sweep cannot see. Sweep it when the market arm is built."
+  contract_document_gate_declined:
+    # Offered 2026-09-11 (`l2/` chunk 1, round 1) and DECLINED, recorded here on the same
+    # terms `docs/optimization_ledger.md` records a refused optimisation: with the
+    # measurement that refused it. The proposal was a CI check deriving "documents src/
+    # treats as a contract" and requiring each to be named in this coverage block, so that a
+    # document's absence would be a decision rather than an omission. It was built, measured
+    # against the tree, and removed. Four candidate denominators, none defensible:
+    #
+    #   1. src/ module contains a contract PHRASE ("frozen contract", "frozen spec",
+    #      "binding specification", "defined by:") and names the document. Denominator 9 —
+    #      but 4 of the 9 came from the gate's OWN docstring, which contains those phrases
+    #      and cites the documents it describes. Excluding `src/gcpsig/audit/` (meta, not
+    #      contract-consumption) then DROPPED study2_gkg_projection_spec.md, the document
+    #      that motivated the gate: all 7 of its real citers say "frozen" but none uses a
+    #      listed phrase. A rule whose power came from its own explanatory prose.
+    #   2. Document cited WITH a section reference (`§`) on the same line — a module claiming
+    #      to implement part of it. Denominator 15, robust to rewording, catches every known
+    #      instance. Rejected as a CATEGORY ERROR: 6 of the 15 are `*_diagnostics.md`, which
+    #      hold measurements, not commitments, and demanding a commitment sweep of a
+    #      measurement record would push exactly the wrong work.
+    #   3. Document DECLARES itself frozen/binding anywhere in its first 60 lines.
+    #      Denominator 20, with the same category error — `pre-registered protocol` appears
+    #      in five phase-diagnostics headers.
+    #   4. Document declares `Status: FROZEN` or `(FROZEN` in its HEADER (first 12 lines).
+    #      Precise, no category errors, denominator **1** — study2_gkg_projection_spec.md,
+    #      already stated. A gate whose denominator is one passing document is not a gate.
+    #
+    # WHAT THE MEASUREMENT ACTUALLY FOUND, which is worth more than the gate would have been:
+    # the anomaly is not that documents go uncited, it is that
+    # `docs/study2_l2_diagnostics.md` is a DIAGNOSTICS file holding a frozen contract — a
+    # section titled "The frozen contract (Stage A)" that `l2/assemble.py` and `l2/schema.py`
+    # cite as binding, with 11 src modules reading it. No rule keyed on document TYPE can
+    # classify it correctly, because it is two kinds of document in one file. The fix that
+    # would make this gate-able is to PROMOTE that section to its own frozen spec
+    # (`Status: FROZEN` header, rule 4's denominator) and leave the measurements behind. That
+    # is a document split with an 11-module citation cascade, so it is recorded here as the
+    # next action rather than done inside a review round.
+    #
+    # Until then this class is covered by prose, and the prose is the four entries above:
+    # study2_gkg_projection_spec.md (2026-09-10), study2_l2_diagnostics.md,
+    # study2_translation_b_measure_spec.md and study2_market_arm_measure_spec.md (all
+    # 2026-09-11). Four frozen documents found outside this block in two days.
+    - "DECLINED — see the comment above. No gate; the four entries above are hand-stated."
+
   not_audited_remaining:
     - "Per-amendment reconciliation of the MEASURED results the amendments carry (provisional
        constants such as the §9.1 c-selection and the §9.2 threshold). Those are calibration
@@ -369,6 +442,30 @@ commitments:
       - tests/study2/gdelt/families/test_emotion.py
     wired_into:
       - src/gcpsig/study2/gdelt/l2/series.py
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+    note: >
+      AMENDED 2026-09-11, `l2/` chunk 1 round 1 (finding K7). `wired_into` named only
+      series.py — the in-memory REFERENCE roster — while the committed artifact
+      (/mnt/d/gcp-study2/l2.parquet) was assembled by `assemble_l2_chunked`, whose rosters are
+      PHASE1_SPECS..PHASE4_SPECS in chunked.py. `grep -n "chunked" ` over this file returned
+      NOTHING before this edit: the module that built the analysis input was named by no entry.
+
+
+      AND THE PART THE GATE CANNOT SEE: on that production path, FIVE of the six pre-committed
+      primaries are called directly (with `detrend=False` plus a post-op) and
+      `surprise_salience` is NOT. chunked.py:108 imports `surprise_from_substrate` and
+      chunked.py:448 wires surprise through `_post_surprise`, which is
+      `surprise_from_substrate(bins, _post_strata_z(bins, raw))` on the assembled a(b).
+      `_references_any` passes on chunked.py because five other leaf names match, so the
+      composition claim for one pre-committed primary is carried entirely by the module that
+      did NOT build the artifact — the same shape as s2-03-signature-object's "true claim
+      resting on a false reason".
+
+
+      NO NUMBER IS AFFECTED: the two paths' equivalence is byte-identity-validated
+      (docs/optimization_ledger.md rows 1 and 3; docs/study2_l2_diagnostics.md 2026-07-23
+      Phase 3), and tests/study2/gdelt/l2/test_golden_reference.py's frozen digest gate plus
+      the 12 chunk-equivalence tests hold them together.
 
   # ---------------------------------------------------------------- ledger item 2
   - id: s2-02a-event-declustering
@@ -3618,3 +3715,217 @@ commitments:
       conditional on `StreamingConfig.raw_was_staged`. Never fired: every driver passes
       `--no-summary` and `grep -c "Streaming run summary"
       docs/study2_streaming_diagnostics.md` is 0.
+
+  # ------------------------------------------------------- `l2/` chunk 1, round 1 (2026-09-11)
+  # The five below all trace to ONE unswept document: `docs/study2_l2_diagnostics.md` holds a
+  # section titled "The frozen contract (Stage A)", cited by `assemble.py` and `schema.py` as
+  # exactly that, and it was in neither `coverage.audited_sources` nor `coverage.not_audited`.
+  # Five commitments in one unswept document is one oversight, not five.
+  - id: s2-l2-01-rankable-universe-six-states
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers ("The rankable universe" — the FIRST of the
+      three cross-cutting rules that paragraph states); sec:boundary-commit item 2;
+      docs/study2_l2_diagnostics.md 2026-06-22 Decision 2
+    statement: >
+      the rankable-universe rule — a bin carries a rankable salience for family f ONLY when
+      its detrended score is finite, and the five ways it can fail (MISSING / ERROR / EMPTY /
+      UNDEFINED_PRESENT / NO_BASELINE) are recorded PER BIN AND PER FAMILY and are NEVER
+      COLLAPSED. A missing file is excluded, never scored zero — scoring it zero would place
+      it in the bottom tail of the ranking, which is a claim about the world rather than
+      about the data.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.l2.schema.SalienceState
+      - gcpsig.study2.gdelt.l2.schema.STATE_CODE
+      - gcpsig.study2.gdelt.l2.schema.ABSENT_STATE
+      - gcpsig.study2.gdelt.l2.assemble.derive_series_state
+    exercised_by:
+      - tests/study2/gdelt/l2/test_schema.py
+      - tests/study2/gdelt/l2/test_assemble.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/assemble.py
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+    note: >
+      FILED 2026-09-11, `l2/` chunk 1 round 1 (finding K1). The six states are materially
+      baked into the committed artifact: /mnt/d/gcp-study2/l2.parquet carries
+      `state_codes: {"0":"defined","1":"no_baseline","2":"undefined_present","3":"empty",
+      "4":"missing","5":"error"}` on every `state_` column, 389,856 rows x 49 columns.
+      Reachable from BOTH assemblers — assemble.py's `assemble_l2` and chunked.py's
+      `finalize_l2`, the path that actually built the artifact.
+
+
+      WHY IT WAS MISSING, and this is the part worth keeping: `sec:families-layers` states
+      "three cross-cutting rules" TWICE, in two paragraphs naming two DIFFERENT triples —
+      (rankable universe / ties / anniversary) and (declustering / anniversary /
+      de-diurnalisation), five distinct rules overlapping only on the anniversary filter. The
+      second paragraph is the ORIGINAL (74fb8c3); the first was added by 85c3135, the
+      2026-08-16 multi-agent proposal review, which did not remove the one it superseded.
+      `sec:boundary-commit` item 2 cites the fossil triple, and this registry implemented
+      exactly that triple — s2-02a declustering, s2-02b anniversary, s2-02c de-diurnalisation
+      — plus s2-02e for ties. The rankable universe is the rule that fell through the gap
+      between the two enumerations, and it is the most calibration-critical of the five.
+      Reconciled in the binding document on the same day; see docs/amendments.md 2026-09-11.
+
+  - id: s2-l2-02-canonical-grid-rng-join-key
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-binning (the common 900 s bin aligned to the UTC
+      quarter-hour grid); docs/study2_l2_diagnostics.md 2026-06-22 Decision 4
+    statement: >
+      the canonical bin grid and the SOLE RNG-join key — 900 s bins on the UTC quarter-hour
+      grid, `bin_index` the int32 offset from SPAN_START over [0, 389_856), verified on the
+      BARE spine before any family attaches, with the in-range join-key guard and the
+      present-subset invariant raising L2ContractError rather than joining silently.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.binning.grid.EXPECTED_N_BINS
+      - gcpsig.study2.gdelt.binning.grid.verify_grid_count
+      - gcpsig.study2.gdelt.l2.assemble.verify_spine_is_canonical_grid
+      - gcpsig.study2.gdelt.l2.assemble.build_spine
+      - gcpsig.study2.gdelt.l2.assemble.L2ContractError
+    exercised_by:
+      - tests/study2/gdelt/binning/test_grid.py
+      - tests/study2/gdelt/l2/test_assemble.py
+      - tests/study2/gdelt/l2/test_chunked.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/assemble.py
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+      - src/gcpsig/study2/gdelt/sweep/provider.py
+    note: >
+      FILED 2026-09-11, `l2/` chunk 1 round 1 (finding K3). NO entry named any `binning.grid`
+      symbol before this one — `grep -nE "binning\.grid|EXPECTED_N_BINS|verify_grid_count|
+      sec:data-binning"` over this file returned nothing, and `389,856` appeared five times,
+      every one inside a NOTE describing a measurement rather than as a registered quantity.
+      The verification that matters is that the bare-spine invariant is on the CHUNKED path
+      too: `finalize_l2` (chunked.py:787) calls `build_spine`, whose last line is
+      `verify_spine_is_canonical_grid`, so the path that produced the committed artifact ran
+      it. Decision 4's forward commitment that the RNG side "must import grid.py" is honoured
+      at sweep/provider.py:43.
+
+
+      HONEST LIMIT: `_INVARIANT_PROBES` cross-checks `bin_start_utc` against
+      `grid.bin_start_of_index` at 4 of 389,856 rows (endpoints + midpoint + 1). The row count
+      and the contiguity of `bin_index` ARE checked in full. Strength-of-check is an E3/E4
+      question, recorded here rather than argued: the commitment is registered, its pin is
+      partial.
+
+  - id: s2-l2-03-defined-only-sweep-universe
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers ("Only DEFINED bins enter a family's ranking,
+      its top-k% selection and its permutation null"); docs/study2_l2_diagnostics.md
+      2026-06-22 Decision 2 (the two-way sweep reading — the calibration-critical pin)
+    statement: >
+      the CONSUMPTION half of the rankable-universe rule — the sweep ranks, selects and
+      permutes over `state_<f> == DEFINED` only, within DEFINED-intersect-stratum, and never
+      over a NO_BASELINE / UNDEFINED_PRESENT / EMPTY / MISSING / ERROR bin. NO_BASELINE and
+      UNDEFINED_PRESENT are PRESENT bins that carry no salience value for f, so they are
+      neither ranked outcomes nor shufflable slots in f's null — an empty slot in a
+      permutation is exactly how a null mis-calibrates.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.universe.defined_universe
+      - gcpsig.study2.gdelt.sweep.universe.FamilyUniverse
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_universe.py
+      - tests/study2/gdelt/sweep/test_engine.py
+    wired_into: []
+    note: >
+      FILED 2026-09-11, `l2/` chunk 1 round 1 (finding K2), and unwired on this registry's own
+      definition. `defined_universe` is the only function in src/ that reads a `state_<id>`
+      column off an L2 table, and its ONLY references anywhere in src/ are the three lines of
+      the lazy re-export table in sweep/__init__.py (150, 207, 305). Every caller is a
+      `scripts/` validation harness (study2_analytic_tier1_validation, geometric_grid_
+      measurement, sweep_sample_validation, structure_sample_validation) or a test.
+
+
+      THE SHARP VERSION, which is why this is filed separately from s2-l2-01: sweep/engine.py
+      imports `FamilyUniverse, salience_order` from this same module and NOT
+      `defined_universe`. So the TIE rule (s2-02e) is composed — engine.py:247 calls
+      `salience_order` — while the DEFINED-only filter beside it is not. `run_sweep` and
+      `run_sweep_draws` take a `FamilyUniverse` they do not construct; split.py:218,224 only
+      re-wraps one it was handed. The rule that decides which bins are shufflable slots in the
+      permutation null has no composed implementation in the library; its sibling rule that
+      decides tie ordering does.
+
+
+      Same shape as s2-02a and the `split_by_time` failure this registry was built for. The
+      consequence is LATENT, not actual: the four scripts do call it, so no recorded number is
+      wrong — the exposure is that the next driver written in src/ has no composed rule to
+      inherit. Retire to `implemented` when a src/ driver builds the universe from L2.
+
+  - id: s2-l2-04-excluded-bins-reason-and-count-reported
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-binning ("Excluded bins are recorded with their reason and
+      their count is reported, so that a curve computed on a heavily-gapped era is visible as
+      such")
+    statement: >
+      exclusions are recorded with their reason and their counts REPORTED — the per-series
+      six-state distribution and the per-stream bin_status distribution over the spine.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.l2.report.series_state_counts
+      - gcpsig.study2.gdelt.l2.report.bin_status_distribution
+      - gcpsig.study2.gdelt.l2.report.render_summary
+    exercised_by:
+      - tests/study2/gdelt/l2/test_chunked.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/l2/__main__.py
+    note: >
+      FILED 2026-09-11, `l2/` chunk 1 round 1 (finding K5). Composed at __main__.py:180 and
+      :252, and it has a measured use: scripts/study2_l2_sample_validation.py consumed
+      `series_state_counts` for the 2026-06-22 sample validation.
+
+
+      HONEST LIMIT, and it is worse than "thin": `l2/report.py` has NO test module, and
+      `grep -rln "l2.report\|series_state_counts\|bin_status_distribution" tests/` returns
+      NOTHING — not one test file names any of these three symbols. The only tests that reach
+      them at all are test_chunked.py's two CliRunner cases, transitively through the
+      `__main__` import, and they assert `exit_code == 0` and parquet byte-identity. So every
+      number this commitment promises to REPORT is reached and unasserted. Carried forward as
+      an input to this chunk's vacuity round rather than closed here.
+
+  - id: s2-l2-05-full-roster-in-the-assembled-artifact
+    study: 2
+    source: >
+      docs/study2_l2_diagnostics.md 2026-06-22 ("The frozen 20-series roster") +
+      proposal_study2.tex sec:boundary-commit item 1 (the six families and their primary
+      functions, with the sibling and variant sets of app:families)
+    statement: >
+      the assembled L2 that the sweep reads carries the FULL frozen roster — every
+      pre-committed family, sibling, variant and labelled arm as a (sal_, state_) pair — so a
+      partial assembly cannot stand in for the analysis input.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. Filed 2026-09-11, `l2/` chunk 1 round 1 (finding K6). `exclude_ids=`
+      (assemble_l2) and `--exclude-series` / `specs=` / `gkg_breadth_specs=`
+      (assemble_l2_chunked) all narrow the roster, and `l2_schema` is built from the INCLUDED
+      ids only — "the schema absorbs new series by construction" — so a partial run writes a
+      schema-VALID L2 with fewer columns and nothing raises. The artifact carries no record of
+      which series it holds: `f.schema_arrow.metadata` on the committed parquet is None, and
+      the only key-value metadata is `ARROW:schema`. A 17-series artifact is distinguishable
+      from a 20-series one only by counting columns.
+
+
+      `series_ids()` appears twice in src/l2/ (chunked.py:642, :786) and both uses are ORDERING
+      only, never a count assertion. test_chunked.py:559 asserts
+      `set(PHASE123_IDS) | set(PHASE4_IDS) == set(series_ids())` — that the SPEC ROSTERS cover
+      the roster, not that a PRODUCED TABLE does. The roster is guarded; the artifact is not.
+
+
+      DEPENDENTS CHECKED (a completeness assertion is a tightening): the escape hatch is
+      deliberate and used — the 17-series Part-A run (docs/study2_l2_diagnostics.md
+      2026-07-23), the `--exclude-series` CLI, and 6 tests
+      (test_assemble.py:424, test_chunked.py:176, :370, :453, :531, :542, :578, :581). So the
+      check must NOT live inside `assemble_l2` / `assemble_l2_chunked`. The right seat is a
+      separate `verify_l2_is_complete(table)` on the READER side, or an opt-out flag
+      defaulting to strict. No deletion is proposed.
+
+
+      The committed artifact IS complete — 389,856 rows x 49 cols, 20 `sal_` columns verified
+      — so no recorded number is affected and the risk is LATENT.
