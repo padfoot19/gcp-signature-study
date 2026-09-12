@@ -1113,6 +1113,34 @@ def _entry(**overrides: object) -> dict[str, object]:
     return base
 
 
+def test_an_exercise_claim_needs_a_test_that_names_a_symbol(tmp_path: Path) -> None:
+    """A built entry whose ``exercised_by`` files name none of its symbols is a false claim.
+
+    Until 2026-09-12 the gate checked only that the files existed, and five built entries listed
+    test files naming none of their symbols — ``s2-l2-04``'s three reporting functions were named
+    by no test anywhere (the l2/ chunk-2 commitments lens). The fixture's file is real, so the
+    violation cannot be the missing-file one; its premise is asserted, not assumed.
+    """
+    unrelated = "tests/study2/gdelt/l2/test_schema.py"
+    text = (Path(__file__).resolve().parents[2] / unrelated).read_text(encoding="utf-8")
+    assert "check_registry" not in text  # the premise: this file names no symbol of the entry
+    report = check_registry(_registry_with(tmp_path, [_entry(exercised_by=[unrelated])]))
+    assert [v for v in report.violations if "no exercised_by file references" in v], format_report(
+        report
+    )
+
+    # lenient grain: one file naming a symbol carries the claim for a list that also has others
+    both = [unrelated, "tests/audit/test_commitment_registry.py"]
+    assert check_registry(_registry_with(tmp_path, [_entry(exercised_by=both)])).ok
+
+    # built statuses only: an `absent` entry's exercised_by documents the gap, it claims nothing
+    absent = _entry(
+        status="absent", exercised_by=[unrelated], wired_into=[], note="documents the gap"
+    )
+    report = check_registry(_registry_with(tmp_path, [absent]))
+    assert not [v for v in report.violations if "no exercised_by file references" in v]
+
+
 def test_the_clean_fixture_passes_the_gate(tmp_path: Path) -> None:
     """The control: a guard rejecting everything would satisfy every case below."""
     report = check_registry(_registry_with(tmp_path, [_entry()]))

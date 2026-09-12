@@ -767,6 +767,30 @@ def check_registry(path: Path | None = None) -> RegistryReport:
             if not (root / test_path).is_file():
                 report.violations.append(f"{entry.id}: exercised_by file missing: {test_path}")
 
+        # An exercise claim is checked the way a composition claim is, at the lenient grain: at
+        # least one listed test file must name one of the entry's symbols as an identifier. Until
+        # 2026-09-12 only the files' existence was checked, and five built entries listed test
+        # files naming none of their symbols — `s2-l2-04` among them, whose three reporting
+        # functions no test named at all, so every count it promises to report was reached and
+        # unasserted (the l2/ chunk-2 commitments lens). The per-file grain — every listed file
+        # must name a symbol — was measured and declined: it flags ten entries against five, and
+        # it would count a file that exercises its entry through a public wrapper as a violation,
+        # the false failure `_references_any`'s docstring warns pushes people to drop the claim.
+        # Built statuses only: under `absent` or `deferred` an `exercised_by` line documents the
+        # gap rather than claiming coverage.
+        listed = [root / test_path for test_path in entry.exercised_by]
+        present = [path for path in listed if path.is_file()]
+        if (
+            entry.status in BUILT_STATUSES
+            and entry.symbols
+            and present
+            and not any(_references_any(path, entry.symbols) for path in present)
+        ):
+            report.violations.append(
+                f"{entry.id}: no exercised_by file references any of its symbols "
+                "— the claim that a test exercises them is not shown"
+            )
+
         if entry.status == "implemented" and not entry.wired_into:
             report.violations.append(
                 f"{entry.id}: status 'implemented' claims a production path but wired_into is "

@@ -4146,3 +4146,45 @@ were computed under exactly the construction now described. No construction, thr
 denominator or decision cut moves anywhere in this entry, so no other dated measurement is
 disturbed: the change is to a count of rules and to the removal of a duplicated statement of
 one of them.
+
+## 2026-09-12 — a `sec:data-binning` sentence was split by an insertion, leaving its second half after a full stop
+
+**Status of analysis at time of amendment:** none run on the real archive for Study 2's
+inference layer — the GCP RNG archive has been inaccessible since ~2026-05, so no sweep, no
+permutation and no verdict has been computed. **Editorial: no rule, construction, threshold or
+commitment changes.** Found in the `l2/` chunk-2 review round, while verifying a commitments-lens
+finding that quotes the same paragraph.
+
+**Sections affected:** `proposal_study2.tex` `sec:data-binning` (one paragraph). This **is** the
+binding Study-2 proposal, so the cascade begins and ends in this document. **No cascade to
+`proposal_v2.tex` or `pre_registration.md`:** both are Study-1 documents, and neither contains
+`scorable` or the restored clause, verified by grep.
+
+**What was wrong.** The original Study-2 proposal (`74fb8c3`) had one sentence: the RNG side
+supplies 900 one-second samples, *while the GDELT side supplies the records timestamped in that
+interval*. The 2026-08-16 multi-agent review of this proposal (`85c3135`) inserted the RNG-side
+bin-inclusion rule — four sentences, recorded in its own amendment — between the two halves of
+that sentence rather than after it. The second half was left at the end of the paragraph,
+lowercase, after the full stop of the inclusion rule's last sentence, and has read that way in
+the rendered PDF since.
+
+**Original text:** "Within a bin, the RNG side supplies 900 one-second samples --- the
+network-aggregate path that becomes the signature --- subject to an inclusion rule that mirrors
+the GDELT side's. [four sentences of the inclusion rule] Excluded bins are recorded with their
+reason and their count is reported, so that a curve computed on a heavily-gapped era is visible
+as such. while the GDELT side supplies the records timestamped in that interval, from which the
+salience score is computed."
+
+**Amended text:** "Within a bin, the RNG side supplies 900 one-second samples --- the
+network-aggregate path that becomes the signature --- while the GDELT side supplies the records
+timestamped in that interval, from which the salience score is computed. The RNG samples are
+subject to an inclusion rule that mirrors the GDELT side's. [the same four sentences, unchanged]
+Excluded bins are recorded with their reason and their count is reported, so that a curve
+computed on a heavily-gapped era is visible as such."
+
+**Reason.** A binding document should parse. The inclusion rule's content, its position after
+the samples it governs, and every other word of the paragraph are unchanged; the only added words
+are "The RNG samples are", which the restored sentence boundary requires.
+
+**Measurements affected:** none. No construction, threshold, denominator or decision rule moves,
+so no dated measurement is disturbed.

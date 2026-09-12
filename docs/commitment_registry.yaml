@@ -30,6 +30,14 @@
 
 coverage:
   audited_sources:
+    - "docs/study2_translation_b_measure_spec.md — SWEPT 2026-09-12, `l2/` chunk 2 round 1 (it
+       had been recorded under not_audited with 'sweep it there'). All eight sections: §1
+       inputs, §2 steps 1-5, §3's twelve-row parameter table, §4 Stage-A selection, §5's four
+       validation items, §6 siblings, §7 fold integration, §8 reuse map. One commitment was
+       unregistered — the {60, 90, 120}-day baseline band (§3, §5.4) -> s2-r7b. The rest
+       reconcile to s2-r7, s2-p7 and s2-p8. §6's four taxonomy / distance siblings are covered
+       by s2-r7 only loosely; `families/novelty.py` is not this chunk's surface, so they are
+       flagged rather than filed."
     - "proposal_study2.tex sec:boundary-commit (the 8-item pre-committed ledger)"
     - "proposal_study2.tex sec:boundary-commit (the 5-item read-from-results ledger)"
     - "proposal_study2.tex END-TO-END, swept 2026-07-29: all 563 lines scanned for
@@ -89,13 +97,6 @@ coverage:
        than commitments and whose commitment-bearing content is already priced in
        docs/optimization_ledger.md rows 1-3, 6, 7. That is the honest remaining edge here and
        it is low-yield."
-    - "docs/study2_translation_b_measure_spec.md — NOT SWEPT, and recorded here because the
-       `l2/` chunk-1 round found it in the same gap: it is cited twice in this registry as a
-       source (s2-r7) and `families/novelty.py:49` calls it 'the frozen spec', but it was
-       named nowhere in this coverage block, so its sweep status was unstated rather than
-       negative. It is the frozen S(b) measure spec; its surface is
-       `families/novelty.py` + `l2/novelty_column.py`, which is `l2/` CHUNK 2. Sweep it
-       there."
     - "docs/study2_market_arm_measure_spec.md — NOT SWEPT. Found in the same 2026-09-11 pass.
        It declares `Status: FROZEN 2026-09-04` in its own header and was named nowhere in this
        coverage block. Nothing in src/ cites it because nothing implements it yet
@@ -428,7 +429,11 @@ commitments:
   - id: s2-01-six-salience-families
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 1"
-    statement: "the six salience families and their primary functions, with siblings/variants"
+    statement: >
+      the six salience families and their primary functions. The item's "with the sibling and
+      variant sets of Appendix app:families" is a separate commitment, not implemented:
+      s2-01b-family-sibling-and-variant-sets (absent). Until 2026-09-12 this statement read
+      "with siblings/variants" under `status: implemented` (the l2/ chunk-2 commitments lens).
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.families.attention.coverage_volume_salience
@@ -499,7 +504,7 @@ commitments:
       - gcpsig.study2.gdelt.families.base.ANNIVERSARY_MAX_LAG_DAYS
       - gcpsig.study2.gdelt.families.base.contemporaneous_mask
     exercised_by:
-      - tests/study2/gdelt/families/test_base.py
+      - tests/study2/gdelt/families/test_anniversary_filter.py
     wired_into:
       - src/gcpsig/study2/gdelt/families/attention.py
 
@@ -984,9 +989,14 @@ commitments:
     study: 2
     source: "proposal_study2.tex sec:boundary-commit read-from-results item 3; sec:families-contrasts"
     statement: >
-      the pattern across families — six named contrasts. "What Study 2 produces is NOT six
-      significance values but the pattern across the six family curves and the
-      content-novelty spoke."
+      the pattern across families — the EIGHT function-dependence contrasts of
+      sec:families-contrasts, each with its pre-committed direction (sec:boundary-commit item 5),
+      read as a pattern across the six families, the content-novelty spoke and the market family.
+      Five are built as curve contrasts (CURVE_CONTRASTS), one as the novelty discordant-quadrant
+      population check; the market-against-attention and volatility-against-coherence contrasts
+      await the market family (s2-r8, absent). Until 2026-09-12 this statement said "six named
+      contrasts": the protocol was amended to eight on 2026-09-04 when the market family was
+      frozen, and this entry was not (the l2/ chunk-2 commitments lens).
     status: implemented_unwired
     symbols:
       - gcpsig.study2.gdelt.sweep.contrasts.CURVE_CONTRASTS
@@ -1100,6 +1110,7 @@ commitments:
     exercised_by:
       - tests/study2/gdelt/families/test_attention.py
       - tests/study2/gdelt/families/test_surprise.py
+      - tests/study2/gdelt/families/test_base.py
     wired_into:
       - src/gcpsig/study2/gdelt/families/attention.py
       - src/gcpsig/study2/gdelt/families/surprise.py
@@ -1150,7 +1161,7 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.sweep.reference.gaussian_null_shape
     exercised_by:
-      - tests/study2/gdelt/sweep/test_readout_laws.py
+      - tests/study2/gdelt/sweep/test_analytic.py
     wired_into:
       - src/gcpsig/study2/gdelt/sweep/reference.py
     note: >
@@ -1184,8 +1195,13 @@ commitments:
       (`build_salience_table`, `trailing_robust_z`, `percentile_rank`, `strata_of_bins`, the
       six-state SalienceState taxonomy, `sweep/structure/reducers.py`, the sweep engine); new
       code is confined to the market OHLC loaders, the Parkinson and correlation computation,
-      the announcement filter, the six-state mapper, the SeriesSpec rows and the validation
-      harness. The 1998-2015 extension arm is frozen as METHOD and deliberately unscheduled —
+      the announcement filter, the six-state mapper, an `attach_*_column` column-add on the L2
+      and the validation harness. (This read "the SeriesSpec rows" until 2026-09-12. It cannot
+      be: `l2/series.py`'s roster contract is `Callable[[L1Tables], pa.Table]`, GDELT-only, and a
+      market series reads no GDELT stream — the documented reason `l2/novelty_column.py` attaches
+      Translation B after assembly rather than as a roster row. A column-add is invisible to a
+      reader auditing the roster, which is how the novelty axis went unregistered; `series.py`'s
+      docstring now says so. The l2/ chunk-2 commitments lens.) The 1998-2015 extension arm is frozen as METHOD and deliberately unscheduled —
       it needs ~2.5x the bins on the RNG side and is not in the submitted allocation.
 
   - id: s2-08f-announcement-calendar
@@ -3866,13 +3882,17 @@ commitments:
       such")
     statement: >
       exclusions are recorded with their reason and their counts REPORTED — the per-series
-      six-state distribution and the per-stream bin_status distribution over the spine.
+      six-state distribution and the per-stream bin_status distribution over the spine. The
+      sentence continues "so that a curve computed on a heavily-gapped era is visible as such";
+      that purpose clause is s2-l2-06 (absent). Until 2026-09-12 this statement quoted the
+      sentence without it, and so read as complete (the l2/ chunk-2 commitments lens).
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.l2.report.series_state_counts
       - gcpsig.study2.gdelt.l2.report.bin_status_distribution
       - gcpsig.study2.gdelt.l2.report.render_summary
     exercised_by:
+      - tests/study2/gdelt/l2/test_report.py
       - tests/study2/gdelt/l2/test_chunked.py
     wired_into:
       - src/gcpsig/study2/gdelt/l2/__main__.py
@@ -3889,6 +3909,15 @@ commitments:
       `__main__` import, and they assert `exit_code == 0` and parquet byte-identity. So every
       number this commitment promises to REPORT is reached and unasserted. Carried forward as
       an input to this chunk's vacuity round rather than closed here.
+
+
+      CLOSED 2026-09-12 (`l2/` chunk 2 round 1): `tests/study2/gdelt/l2/test_report.py` asserts
+      all three functions' output against a hand-counted table. It also found two ways the report
+      under-counted, both fixed: a `bin_status` value outside the four-value vocabulary vanished
+      from its stream's row (9 of 10 bins reported), and a column-add such as Translation B's
+      novelty pair was absent from the summary because the counts iterated the roster. The gate
+      now requires an `exercised_by` file that names a symbol, which is what let this entry pass
+      with none.
 
   - id: s2-l2-05-full-roster-in-the-assembled-artifact
     study: 2
@@ -3932,3 +3961,123 @@ commitments:
 
       The committed artifact IS complete — 389,856 rows x 49 cols, 20 `sal_` columns verified
       — so no recorded number is affected and the risk is LATENT.
+
+  # ------------------------------------------------------------ `l2/` chunk 2, round 1 (2026-09-12)
+  - id: s2-l2-06-gapped-era-visibility
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-binning ("Excluded bins are recorded with their reason and
+      their count is reported, so that a curve computed on a heavily-gapped era is visible as
+      such")
+    statement: >
+      the PURPOSE half of the exclusion-reporting rule — the exclusion record must resolve an
+      era, so that a curve computed over a heavily-gapped stretch is identifiable as one. A
+      whole-span total cannot discharge it, because the archive's gaps are concentrated rather
+      than uniform.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT. Filed 2026-09-12, `l2/` chunk 2 round 1 (finding K3), splitting the sentence
+      the way s2-l2-01 and s2-l2-03 split the rankable-universe rule. s2-l2-04 discharges the
+      first half and is correctly `implemented`; this is the clause it does not reach.
+      `l2/report.py` aggregates over the whole table with no time axis, though the spine it
+      reads carries `bin_start_utc`.
+
+
+      THE ARCHIVE CONTAINS THE CASE. docs/study2_acquisition_diagnostics.md records an
+      all-stream GDELT outage 2025-06-14 18:00 -> 2025-07-02 02:00, 1,665 consecutive slices,
+      ~17.3 d. Against the committed artifact's per-series totals (docs/study2_l2_diagnostics.md
+      2026-08-02: 379,700 defined + 2,772 empty + 7,384 missing = 389,856) that one outage is
+      ~22.5 % of every missing bin in eleven years, inside ~0.43 % of the span: a stretch where
+      the local missing rate is 100 % and the reported whole-span rate is 1.9 %.
+
+
+      OPEN QUESTION BEFORE IT IS BUILT, and possibly an E1 when it is: the protocol does not say
+      what an "era" is for this sentence. The sweep side has a related, more specific rule —
+      sec:families-contrasts / the roster-epoch stratification states the excluded fraction
+      "alongside every curve" for strata too small to permute — but that exclusion is a
+      different one (a stratum, not a data gap). Choosing the grain here (calendar unit, roster
+      epoch, time-split half) is a protocol decision, to be made and dated before the report
+      is written, not picked by whoever writes the group-by.
+
+  - id: s2-01b-family-sibling-and-variant-sets
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit item 1 ("the six GDELT salience families and their
+      primary functions, with the sibling and variant sets of Appendix app:families");
+      app:fam-attention, app:fam-emotion, app:fam-geography, app:fam-severity, app:fam-impact,
+      app:fam-surprise
+    statement: >
+      the SIBLING AND VARIANT SETS of app:families are pre-committed alongside the six
+      primaries — each family's logged siblings and sweep arms, fixed before any RNG contact.
+      Read from the appendix prose: volume's share-of-total sibling, Event-breadth's
+      top-decile-sum and full-sum arms, the V1THEMES surge-relative breadth sibling; emotion's
+      |tone| / negativity / positivity channels and the four GCAM bundles; geography's
+      distinct-country count, its growth-only comparator, the GKG V1LOCATIONS cross-check and
+      source-geography; severity's other three QuadClass shares, signed and absolute
+      coverage-weighted Goldstein, the CAMEO mass-violence root share and the surge-relative
+      variant; impact's deduplicated-sum arm, AFFECT, WOUND, V2.1AMOUNTS and the de-diurnalised
+      variant; surprise's rise-time, forecast residual and the other-substrate operator.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT, and until 2026-09-12 NOT RECORDED. Filed by `l2/` chunk 2 round 1 (finding K1).
+      s2-01 carried "with siblings/variants" inside its statement under `status: implemented`,
+      with the six primaries as its symbols; the sibling sets had no entry of any status. The
+      appendix names twenty-five constructs by one reading (twenty-four if signed and absolute
+      Goldstein count as one). Three are covered elsewhere, only because they also need a
+      build-deferred artifact: GCAM bundles (s2-08a), source-geography (s2-08b), AMOUNTS
+      (s2-08c). The other twenty-two need no artifact and nothing records them. None appears in
+      `l2/series.py`'s roster, and the families layer computes none — `severity.py`'s docstring
+      names the QuadClass shares, Goldstein and CAMEO root share as not built.
+
+
+      THE PART WORTH KEEPING: `l2/series.py` reads as the opposite. Its `DEFERRED_SERIES` is `()`
+      with "nothing remains deferred", which is true of the roster and reads, to an auditor, as
+      true of the protocol. s2-r7's note explains that the novelty axis slipped because it is
+      not a roster entry; the sibling sets slip the same way. Retire per family as each set
+      lands, or split into six per-family entries if that proves the more useful grain.
+
+  - id: s2-r7b-novelty-baseline-window-band
+    study: 2
+    source: >
+      proposal_study2.tex sec:boundary-commit item 10 ("the content-novelty spoke as a seventh
+      salience axis — its frozen theme vocabulary, its seeded value-blind subsample, and its
+      {60,90,120}-day baseline band"); sec:families-novelty ("swept over {sixty, ninety,
+      one-hundred-twenty} days as a robustness band, with the requirement that the orthogonality
+      conclusions hold across it"); docs/study2_translation_b_measure_spec.md §3, §5.4
+    statement: >
+      the content-novelty spoke's {60, 90, 120}-day BASELINE BAND — 90 d the frozen primary,
+      {60, 120} the stability arms — with the orthogonality battery run ACROSS ALL THREE:
+      "orthogonality must be robust to the window, not knife-edge at 90".
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.families.novelty.BASELINE_WINDOW_ARMS
+      - gcpsig.study2.gdelt.families.novelty.salience_from_inputs
+      - gcpsig.study2.gdelt.families.novelty_validation.family_orthogonality_report
+    exercised_by:
+      - tests/study2/gdelt/families/test_novelty.py
+    wired_into: []
+    note: >
+      FILED 2026-09-12, `l2/` chunk 2 round 1 (finding K2). The band is one of the three things
+      sec:boundary-commit item 10 pre-commits about the spoke; s2-r7 names the other two and the
+      validation, not this one, so the band was absent while the entry for its axis read as
+      complete.
+
+
+      UNWIRED. `BASELINE_WINDOW_ARMS` is defined and pinned by test_novelty.py, and otherwise
+      appears only in three docstrings: no code iterates it. `family_orthogonality_report` takes
+      one salience vector and tells its caller, in prose, to run the battery across every arm;
+      no caller exists. The composition point is `l2/novelty_column.py`: on the L2 the band is
+      three `(sal_, state_)` pairs, and that module's canonical composition
+      (`salience_from_inputs(load_novelty_inputs(root, start, end))` -> one
+      `attach_novelty_column`) passes no window and attaches one. `attach_novelty_column` takes
+      `series_id=`, so three attaches are mechanically free, and has no production caller at all
+      (s2-r7's "built, tested and UNCOMPOSED" still holds at 2f86291).
+      docs/study2_translation_b_measure_diagnostics.md lists "the §5.2 / §5.4 real-L2 runs (§5.4
+      across {60, 90, 120} d)" among the work that remains data-gated. Retire to `implemented`
+      when a src/ driver attaches the band.
