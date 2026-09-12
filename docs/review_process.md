@@ -176,8 +176,49 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**`study2/gdelt/l2/` — OPENED 2026-09-11, preconditions computed before spending. Chunk 1 closed
-2026-09-12 (above); chunk 2 is the open one.**
+**OPEN: `study2/gdelt/l2/` chunk 2 — at `de3b97c`, preconditions computed before spending.**
+
+**Surface: 1,745 lines** — `load.py` (264) + `__main__.py` (282) + `geid_map.py` (242) +
+`series.py` (207) + `novelty_column.py` (154) + `__init__.py` (139) + `report.py` (54) = 1,342 src,
+with `test_geid_map.py` (167) + `test_novelty_column.py` (236) = 403 tests. Half the budget, and
+the shortfall *is* the finding to expect: **only two of the seven modules have a mirror test
+module**, and `report.py` and `__init__.py` are named by **no test at all** (`grep -rl` over
+`tests/`). `load.py`, `series.py` and `__main__.py` are reached only transitively — the first two
+through chunk 1's fixtures, the third through two `CliRunner` cases that assert `exit_code == 0`.
+
+**What these modules are.** Chunk 1 was the assembly core; this is everything around it: the loader
+that reads the L1 tree, the roster the registry points at, the CLI the production job runs
+(`scripts/hpc/l2/run_l2.pbs:108`), the column-add that carries Translation B, the array-backed geid
+maps, the package's re-export table, and the reporter that prints the numbers a commitment
+promises to report.
+
+**Lens preconditions.**
+
+| lens | fires | why (computed at `de3b97c`, not predicted) |
+|---|---|---|
+| `review-commitments` | **yes, hard** | Two registry entries land here with known holes. `s2-l2-04` names `report.py`'s three symbols and records that *no test file names any of them*. The Translation-B entry names `novelty_column.attach_novelty_column`, carries `wired_into: []`, and says the frozen S(b) measure is "built, tested and **UNCOMPOSED**" — retire it only when a production path computes S(b). `series.py` is the roster the registry audits against, and is where that axis "slipped" from |
+| `review-claims` | yes | `series.py` carries 13 citation-bearing lines and cites the family freezes in `gcp3_exploratory_design_notes.md` §5–§13; `novelty_column.py` cites a 274-line frozen spec and a 461-line diagnostics; `geid_map.py` cites the ledger rows that priced the fold |
+| `review-invariants` | yes | 10 `raise` sites across the seven files, plus the degenerate paths chunk 1 carried here: the loader returning an empty table where `_read_stream` raises, and out-of-window present bins |
+| `review-seams` | **yes, hard** | Both directions are live. Upstream: `load.py` reads the L1 tree, `novelty_column.py` reads theme artifacts someone else computed. Downstream: 9 `sweep/` and `clustering/` modules read the artifact's `sal_` / `state_` columns, `scripts/study2_l2_sample_validation.py` imports `load_l1_tables`, `render_summary` and `series_state_counts`, and `run_l2.pbs` drives `__main__` |
+| `review-reuse` | yes | `geid_map.py` and `families/intern.py` are the same move twice (the latter's docstring says so); `load.py`'s `STREAM_COLUMNS` against `chunked.py`'s `_CHUNK_COLUMNS`; `__init__.py`'s re-export table against the modules it re-exports |
+| `review-conformance` | **no** | Computed: the three `References` sections cite **in-repo documents** (`study2_l2_diagnostics.md`, the family freezes, the Translation-B spec), not a published method; the only numerical constructs are `argsort` / `searchsorted` / `diff` plumbing in `geid_map.py`; and the only constants defined are ids, a stream map and `NULL_CODE = -1`. **Fifth surface in a row**, and the same reason each time — a composition layer implements no method |
+| mutation harness | yes | and its `no_tests` verdicts are the point here, not its kill rate |
+| `review-test-vacuity` | yes | with `s2-l2-04`'s own honest limit as its first input: every number that commitment promises to report is reached by two CLI tests and asserted by none |
+| `review-linear` | yes | last |
+
+**Carried into this chunk by chunk 1's eight rounds** — each already measured, none re-derivable for
+free: S6 provenance forwarding and its readers; whole-load conservation; the loader's empty-table
+asymmetry; out-of-window present bins labelled `undefined_present` on both producers;
+`--exclude-series` ignoring unknown ids; `GeidMap.get(None)` raising where the dict path returned
+`None`; `report.py` untested and dropping an out-of-vocabulary status from its totals; the novelty
+checkpoint's code identity and its `.part` debris (~10.8 GB each); and three fixtures whose
+`n_records` disagree with what they write (the golden corpus's 3,334 bins included — fixing that
+one is a ledgered regeneration).
+
+**Stake.** Same shape as chunk 1: `l2.parquet` is owed a regeneration, so findings here are
+`latent` and that is the whole stake, not a discount. Two differences. The CLI is the *production
+entry point* for that regeneration, and `report.py` is the only thing that describes the result to
+the operator — so a `record`-class defect here reaches a human decision rather than a document.
 
 **Surface: 4,858 lines** (2,904 src + 1,954 tests), ~39 % over the ceiling → two chunks, split
 by coupling rather than by size:
