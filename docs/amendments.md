@@ -4082,8 +4082,10 @@ triple:
 Five distinct rules across the two lists, overlapping only on the anniversary filter, which was
 therefore stated twice — once in full and once in a shorter form. `git log -S` settles which
 enumeration is the fossil: the second is from `74fb8c3`, the original Study-2 proposal commit;
-the first was added by `85c3135`, the 2026-08-16 multi-agent review of this proposal, **which
-did not remove the paragraph it superseded**.
+the first was added by `85c3135`, the 2026-08-07 multi-agent review of this proposal, **which
+did not remove the paragraph it superseded**. *(Corrected 2026-09-12: this read "2026-08-16". That
+is the date of the review of `proposal_v2.tex`, the Study-1 document; `85c3135` closed
+`docs/proposal_study2_review_2026-08-07.md`. Found by the `l2/` chunk-2 claims lens.)*
 
 The consequence is not cosmetic, because `sec:boundary-commit` item 2 — a *pre-committed
 ledger* item, the list a reader checks a commitment against — transcribed the **fossil** triple:
@@ -4162,15 +4164,17 @@ binding Study-2 proposal, so the cascade begins and ends in this document. **No 
 
 **What was wrong.** The original Study-2 proposal (`74fb8c3`) had one sentence: the RNG side
 supplies 900 one-second samples, *while the GDELT side supplies the records timestamped in that
-interval*. The 2026-08-16 multi-agent review of this proposal (`85c3135`) inserted the RNG-side
-bin-inclusion rule — four sentences, recorded in its own amendment — between the two halves of
-that sentence rather than after it. The second half was left at the end of the paragraph,
+interval*. The 2026-08-07 multi-agent review of this proposal (`85c3135`) inserted the RNG-side
+bin-inclusion rule, recorded in its own amendment (2026-08-07, third entry, item 4), between the
+two halves of that sentence rather than after it. *(This entry first dated that review
+2026-08-16, copying an error from the 2026-09-11 entry above, and counted the elided sentences as
+four; both corrected the same day by the `l2/` chunk-2 claims lens.)* The second half was left at the end of the paragraph,
 lowercase, after the full stop of the inclusion rule's last sentence, and has read that way in
 the rendered PDF since.
 
 **Original text:** "Within a bin, the RNG side supplies 900 one-second samples --- the
 network-aggregate path that becomes the signature --- subject to an inclusion rule that mirrors
-the GDELT side's. [four sentences of the inclusion rule] Excluded bins are recorded with their
+the GDELT side's. [three sentences of the inclusion rule] Excluded bins are recorded with their
 reason and their count is reported, so that a curve computed on a heavily-gapped era is visible
 as such. while the GDELT side supplies the records timestamped in that interval, from which the
 salience score is computed."
@@ -4178,7 +4182,7 @@ salience score is computed."
 **Amended text:** "Within a bin, the RNG side supplies 900 one-second samples --- the
 network-aggregate path that becomes the signature --- while the GDELT side supplies the records
 timestamped in that interval, from which the salience score is computed. The RNG samples are
-subject to an inclusion rule that mirrors the GDELT side's. [the same four sentences, unchanged]
+subject to an inclusion rule that mirrors the GDELT side's. [the same three sentences, unchanged]
 Excluded bins are recorded with their reason and their count is reported, so that a curve
 computed on a heavily-gapped era is visible as such."
 

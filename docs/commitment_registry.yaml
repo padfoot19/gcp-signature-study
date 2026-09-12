@@ -38,7 +38,9 @@ coverage:
        reconcile to s2-r7, s2-p7 and s2-p8. §6's four taxonomy / distance siblings are covered
        by s2-r7 only loosely; `families/novelty.py` is not this chunk's surface, so they are
        flagged rather than filed."
-    - "proposal_study2.tex sec:boundary-commit (the 8-item pre-committed ledger)"
+    - "proposal_study2.tex sec:boundary-commit (the pre-committed ledger: 8 items when first
+       audited, 15 by 2026-09-12, when every entry's item number was renumbered to the current
+       list — nine sources and s2-r7b had drifted, found by the l2/ chunk-2 claims lens)"
     - "proposal_study2.tex sec:boundary-commit (the 5-item read-from-results ledger)"
     - "proposal_study2.tex END-TO-END, swept 2026-07-29: all 563 lines scanned for
        commitment language (pre-committed / pre-specified / pre-named / frozen / fixed in
@@ -641,10 +643,10 @@ commitments:
       side to its evidence side, and would do so on the branch where it is least defensible:
       if Study 1 nulls, that transfers a tuning derived from an absence.
 
-  # ---------------------------------------------------------------- ledger item 4
+  # ------------------------------------------- ledger item 10 (item 4 of the 2026-07-29 ledger)
   - id: s2-04a-threshold-grid
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 4"
+    source: "proposal_study2.tex sec:boundary-commit item 10"
     statement: "the threshold grid — log-spaced, eighty points over (0.2%, 50%]"
     status: implemented
     symbols:
@@ -663,7 +665,7 @@ commitments:
 
   - id: s2-04b-phi-scaling-c-grid
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 4; sec:pipeline-phi"
+    source: "proposal_study2.tex sec:boundary-commit item 10; sec:pipeline-phi"
     statement: >
       the phi-scaling c-grid — c as a FOURTH SWEPT AXIS alongside threshold, salience
       function and aggregation rule; c=1 the reference curve, a small pre-specified
@@ -696,7 +698,7 @@ commitments:
       (docs/study2_sweep_diagnostics.md 2026-07-29). Unwired because the production sweep
       driver does not exist yet (archive-gated); retire to `implemented` when one calls it.
 
-  # ---------------------------------------------------------------- ledger item 5
+  # ------------------------------------------- ledger item 11 (item 5 of the 2026-07-29 ledger)
   - id: s2-04c-rbf-companion-rff
     study: 2
     source: >
@@ -738,7 +740,7 @@ commitments:
 
   - id: s2-05a-complement-baseline
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 5"
+    source: "proposal_study2.tex sec:boundary-commit item 11"
     statement: "the complement baseline — every bin not selected into E_k, the primary"
     status: implemented
     symbols:
@@ -750,7 +752,7 @@ commitments:
 
   - id: s2-05b-stratified-reference-baseline
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 5; sec:pipeline-rest"
+    source: "proposal_study2.tex sec:boundary-commit item 11; sec:pipeline-rest"
     statement: >
       the fixed time-of-day-stratified reference baseline — the COMPANION to the
       complement, guarding against the complement itself being shaped by the diurnal
@@ -779,7 +781,7 @@ commitments:
 
   - id: s2-05c-48-stratum-matching
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 5"
+    source: "proposal_study2.tex sec:boundary-commit item 11"
     statement: "48-stratum matching (24 UTC hours x weekday/weekend) with within-stratum permutation"
     status: implemented
     symbols:
@@ -792,7 +794,7 @@ commitments:
 
   - id: s2-05d-two-tier-estimation
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 5; sec:pipeline-z"
+    source: "proposal_study2.tex sec:boundary-commit item 11; sec:pipeline-z"
     statement: "the two-tier estimation protocol (Tier-1 analytic moments, Tier-2 empirical permutation)"
     status: deferred
     symbols:
@@ -808,10 +810,10 @@ commitments:
       Tier-1 production fast path is deferred to the full pull+archive-gated sweep"). This
       is the healthy deferral case: unbuilt, but written down.
 
-  # ---------------------------------------------------------------- ledger item 6
+  # ------------------------------------------- ledger item 12 (item 6 of the 2026-07-29 ledger)
   - id: s2-06-time-split-protocol
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 6; sec:boundary-split"
+    source: "proposal_study2.tex sec:boundary-commit item 12; sec:boundary-split"
     statement: >
       the time-split protocol — locate the curve's shape and peak on the first half, ask
       the held-out second half whether the same shape recurs at the same place. The
@@ -833,10 +835,10 @@ commitments:
       and was called by nothing, and no gate could see it. Retire to `implemented` when a
       production readout calls run_time_split.
 
-  # ---------------------------------------------------------------- ledger item 7
+  # ------------------------------------------- ledger item 13 (item 7 of the 2026-07-29 ledger)
   - id: s2-07a-correlation-structure-arm
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 7; sec:pipeline-structure"
+    source: "proposal_study2.tex sec:boundary-commit item 13; sec:pipeline-structure"
     statement: "the arm's statistic set, supremum-envelope calibration, peak co-location bands, template discriminants"
     status: implemented
     symbols:
@@ -851,7 +853,7 @@ commitments:
 
   - id: s2-07b-roster-epoch-strata
     study: 2
-    source: "proposal_study2.tex sec:boundary-commit item 7; sec:pipeline-structure"
+    source: "proposal_study2.tex sec:boundary-commit item 13; sec:pipeline-structure"
     statement: >
       permutation strata AUGMENTED BY ROSTER EPOCH, so a small-k selection cannot sit on a
       different egg support than its permutation companions.
@@ -897,7 +899,7 @@ commitments:
       gcp3_exploratory_design_notes.md §16 (Wayback of the egg-status page, published
       per-paper network statements, asking the GCP team).
 
-  # ---------------------------------------------------------------- ledger item 8
+  # ------------------------------------------- ledger item 14 (item 8 of the 2026-07-29 ledger)
   # ledger item 8 — the five build-deferred artifacts, audited individually 2026-07-29.
   # All five are recorded as deferred in gcp3_exploratory_design_notes.md §16, and the
   # proposal is explicit that it "commits to constructing these artifacts; it does not
@@ -3778,7 +3780,8 @@ commitments:
       (rankable universe / ties / anniversary) and (declustering / anniversary /
       de-diurnalisation), five distinct rules overlapping only on the anniversary filter. The
       second paragraph is the ORIGINAL (74fb8c3); the first was added by 85c3135, the
-      2026-08-16 multi-agent proposal review, which did not remove the one it superseded.
+      2026-08-07 multi-agent proposal review, which did not remove the one it superseded.
+      (Dated 2026-08-16 here until 2026-09-12 — that is the Study-1 proposal's review.)
       `sec:boundary-commit` item 2 cites the fossil triple, and this registry implemented
       exactly that triple — s2-02a declustering, s2-02b anniversary, s2-02c de-diurnalisation
       — plus s2-02e for ties. The rankable universe is the rule that fell through the gap
@@ -3996,7 +3999,7 @@ commitments:
 
       OPEN QUESTION BEFORE IT IS BUILT, and possibly an E1 when it is: the protocol does not say
       what an "era" is for this sentence. The sweep side has a related, more specific rule —
-      sec:families-contrasts / the roster-epoch stratification states the excluded fraction
+      sec:pipeline-rest's roster-epoch stratification states the excluded fraction
       "alongside every curve" for strata too small to permute — but that exclusion is a
       different one (a stratum, not a data gap). Choosing the grain here (calendar unit, roster
       epoch, time-split half) is a protocol decision, to be made and dated before the report
@@ -4031,7 +4034,8 @@ commitments:
       appendix names twenty-five constructs by one reading (twenty-four if signed and absolute
       Goldstein count as one). Three are covered elsewhere, only because they also need a
       build-deferred artifact: GCAM bundles (s2-08a), source-geography (s2-08b), AMOUNTS
-      (s2-08c). The other twenty-two need no artifact and nothing records them. None appears in
+      (s2-08c). The other twenty-two need no build-deferred artifact — the V1THEMES breadth
+      sibling reads the theme fold, which is built — and nothing records them. None appears in
       `l2/series.py`'s roster, and the families layer computes none — `severity.py`'s docstring
       names the QuadClass shares, Goldstein and CAMEO root share as not built.
 
@@ -4045,9 +4049,9 @@ commitments:
   - id: s2-r7b-novelty-baseline-window-band
     study: 2
     source: >
-      proposal_study2.tex sec:boundary-commit item 10 ("the content-novelty spoke as a seventh
+      proposal_study2.tex sec:boundary-commit item 7 ("the content-novelty spoke as a seventh
       salience axis — its frozen theme vocabulary, its seeded value-blind subsample, and its
-      {60,90,120}-day baseline band"); sec:families-novelty ("swept over {sixty, ninety,
+      {60,90,120}-day baseline band"); app:fam-novelty ("swept over {sixty, ninety,
       one-hundred-twenty} days as a robustness band, with the requirement that the orthogonality
       conclusions hold across it"); docs/study2_translation_b_measure_spec.md §3, §5.4
     statement: >
@@ -4064,7 +4068,7 @@ commitments:
     wired_into: []
     note: >
       FILED 2026-09-12, `l2/` chunk 2 round 1 (finding K2). The band is one of the three things
-      sec:boundary-commit item 10 pre-commits about the spoke; s2-r7 names the other two and the
+      sec:boundary-commit item 7 pre-commits about the spoke; s2-r7 names the other two and the
       validation, not this one, so the band was absent while the entry for its axis read as
       complete.
 
@@ -4077,7 +4081,8 @@ commitments:
       (`salience_from_inputs(load_novelty_inputs(root, start, end))` -> one
       `attach_novelty_column`) passes no window and attaches one. `attach_novelty_column` takes
       `series_id=`, so three attaches are mechanically free, and has no production caller at all
-      (s2-r7's "built, tested and UNCOMPOSED" still holds at 2f86291).
-      docs/study2_translation_b_measure_diagnostics.md lists "the §5.2 / §5.4 real-L2 runs (§5.4
-      across {60, 90, 120} d)" among the work that remains data-gated. Retire to `implemented`
-      when a src/ driver attaches the band.
+      (s2-r7's "built, tested and UNCOMPOSED" still holds at 2f86291). It is not waiting on
+      data: docs/study2_translation_b_measure_diagnostics.md's 2026-08-02 entry ("the fold gate is
+      met") satisfied the gates its earlier "Still outstanding" list named — which this note
+      quoted as current until the l2/ chunk-2 claims lens found it superseded. The band is
+      unwired because no driver exists. Retire to `implemented` when a src/ driver attaches it.

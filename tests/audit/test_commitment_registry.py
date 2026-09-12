@@ -1116,7 +1116,7 @@ def _entry(**overrides: object) -> dict[str, object]:
 def test_an_exercise_claim_needs_a_test_that_names_a_symbol(tmp_path: Path) -> None:
     """A built entry whose ``exercised_by`` files name none of its symbols is a false claim.
 
-    Until 2026-09-12 the gate checked only that the files existed, and five built entries listed
+    Until 2026-09-12 the gate checked only that the files existed, and four built entries listed
     test files naming none of their symbols — ``s2-l2-04``'s three reporting functions were named
     by no test anywhere (the l2/ chunk-2 commitments lens). The fixture's file is real, so the
     violation cannot be the missing-file one; its premise is asserted, not assumed.
