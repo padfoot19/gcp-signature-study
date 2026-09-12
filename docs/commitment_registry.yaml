@@ -2899,6 +2899,16 @@ commitments:
       retrospective study's exploratory decomposition". A reader who later relaxes the
       complete-case binning rule must revisit this coupling.
 
+
+      AND NOBODY HAS BUILT THAT RULE. Measured 2026-09-12 (`l2/` chunk 2 round 4, seams lens,
+      finding S1): the scorable-bin rule has NO implementation anywhere in src/ — one
+      `grep -rni scorable --include=*.py` hit, an unrelated comment — and no registry entry of
+      any status until s2-l2-07 was filed the same day. The "UNREACHABLE for a stated reason"
+      verdict above therefore rests on a pre-registered sentence that no code holds, which is a
+      weaker position than it reads as. It is still right today — the archive has been
+      inaccessible since 2026-05-06, so no RNG bin has been scored at all — but it is right for
+      the second reason, not the first. Track it at s2-l2-07.
+
   - id: s1-phase5-coverage-matching
     study: 1
     source: >
@@ -3884,11 +3894,14 @@ commitments:
       their count is reported, so that a curve computed on a heavily-gapped era is visible as
       such")
     statement: >
-      exclusions are recorded with their reason and their counts REPORTED — the per-series
-      six-state distribution and the per-stream bin_status distribution over the spine. The
-      sentence continues "so that a curve computed on a heavily-gapped era is visible as such";
-      that purpose clause is s2-l2-06 (absent). Until 2026-09-12 this statement quoted the
-      sentence without it, and so read as complete (the l2/ chunk-2 commitments lens).
+      exclusions are recorded with their reason and their counts REPORTED, **on the GDELT
+      side** — the per-series six-state distribution and the per-stream bin_status distribution
+      over the spine's three streams. The sentence continues "so that a curve computed on a
+      heavily-gapped era is visible as such"; that purpose clause is s2-l2-06 (absent). Until
+      2026-09-12 this statement quoted the sentence without it, and so read as complete (the
+      l2/ chunk-2 commitments lens). Scoped to the GDELT side the same day by round 4's seams
+      lens: the two sentences preceding the one quoted here are entirely RNG-side, and that
+      half is s2-l2-07 (absent).
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.l2.report.series_state_counts
@@ -4004,6 +4017,78 @@ commitments:
       different one (a stratum, not a data gap). Choosing the grain here (calendar unit, roster
       epoch, time-split half) is a protocol decision, to be made and dated before the report
       is written, not picked by whoever writes the group-by.
+
+
+      SECOND HALF, measured 2026-09-12 (`l2/` chunk 2 round 4, seams lens, finding S6): even a
+      perfectly time-resolved `report.py` would not reach a reader. `bin_status_distribution`
+      and `series_state_counts` return to **stdout**; the one downstream consumer of the L2's
+      `sal_`/`state_` pair is `sweep.universe.defined_universe`, whose `FamilyUniverse` carries
+      `series_id`, `bins`, `salience`, `stratum` and no exclusion field at all. Measured on the
+      committed artifact: the recorded outage occupies bins [361800, 363464), every one of them
+      state 4 (MISSING), zero DEFINED — so `defined_universe` returns n = 379,700 with the
+      1,664-bin hole leaving no trace in the object a curve is computed from.
+      `git grep -n 'status_' -- sweep clustering` and `git grep -n 'n_records_' -- src scripts |
+      grep -v gdelt/l2/` find NO reader of any of the six exclusion columns outside `l2/`. So
+      this entry needs a carrier as well as a time axis, and the carrier is in `sweep/`, which
+      is unreviewed.
+
+  # ------------------------------------------------------------ `l2/` chunk 2, round 4 (2026-09-12)
+  - id: s2-l2-07-rng-scorable-bin-rule-and-exclusion-record
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-binning ("A bin is scorable on the RNG side only if it
+      carries a complete 900-second grid and at least $N_{\min}$ eggs reporting across it,
+      $N_{\min}$ being the egg-count floor of the pre-execution power condition
+      (Section~\ref{sec:power}); a bin short of either is excluded from the universe entirely
+      rather than imputed, interpolated, or scored at a reduced egg count" — and the
+      "Excluded bins are recorded with their reason and their count is reported" sentence that
+      closes the same paragraph, whose subject is BOTH sides)
+    statement: >
+      the RNG-side inclusion rule: a bin enters the universe only with a complete 900-second
+      grid and at least N_min eggs reporting across it; one short of either is EXCLUDED, not
+      imputed, interpolated, or scored at a reduced egg count — and its exclusion is recorded
+      with its reason and counted in the report, symmetrically with the GDELT side.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      NOT BUILT, and until 2026-09-12 NOT RECORDED. Filed by `l2/` chunk 2 round 4 (seams lens,
+      finding S1), splitting sec:data-binning's exclusion-record sentence by SIDE the way
+      s2-l2-06 split it by grain. s2-l2-04 is correctly `implemented` for the GDELT half and its
+      statement now says so; this is the half no code reaches.
+
+
+      MEASURED: `grep -ci rng src/gcpsig/study2/gdelt/l2/report.py` -> 0; `grep -ci egg` -> 0;
+      `grep -c 'n_min\|N_min'` -> 0; `grep -rni scorable --include=*.py src/` -> ONE hit, an
+      unrelated comment in `streaming/manifest.py:104`. `STREAM_ORDER` is (events, mentions,
+      gkg), so `bin_status_distribution` enumerates three GDELT streams and nothing else, and
+      the L2 spine carries no RNG-side status column. The rule has no implementation anywhere.
+
+
+      WHY IT IS MORE THAN A BACKLOG ROW. The rule is load-bearing for a DIFFERENT entry's
+      unreachability argument. proposal_study2.tex:233 reads "Because a scorable bin carries a
+      complete 900-second grid on every egg retained in it ... the matrix is a complete-case
+      object with no pairwise-complete correction and no minimum-overlap rule to state", and
+      that sentence is the whole justification for `sweep/structure/matrix.py`, which takes a
+      dense (n_eggs, 900) array with no missingness branch. It is also what the 2026-09-08
+      `network/` round relied on to call the s1-phase5-coverage-matching divergence
+      UNREACHABLE for Study 2 (see that entry's COVERAGE-CONDITIONAL note). The chain that
+      would enforce it — `defined_universe` -> `provider.signatures` — selects on
+      `state_<f> == DEFINED`, which is GDELT-side only, and
+      `ArchiveSubpathSignatureProvider.signatures` raises only on ZERO eggs while explicitly
+      declining the rule: "The provider makes no exclusion decision: any bin-exclusion rule
+      under real archive gaps belongs to the frozen sweep spec." The frozen spec states it; no
+      code holds it; the L2 — the one surface carrying a per-bin status column for every other
+      exclusion — has no column for it.
+
+
+      LATENT, and for a stated reason: the GCP archive has been inaccessible since 2026-05-06,
+      so no RNG bin has been scored and no recorded number is affected. It becomes actual the
+      moment the archive returns. Whoever builds it should decide first whether the record
+      belongs on the L2 spine (a `status_rng` / `n_eggs` column pair, which is what would make
+      `bin_status_distribution` symmetric) or in the sweep's own envelope — the same carrier
+      question s2-l2-06 is now blocked on.
 
   - id: s2-01b-family-sibling-and-variant-sets
     study: 2
