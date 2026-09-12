@@ -68,7 +68,7 @@ And the evidence *scale*, which matters more than it looks — see "The honest g
 |---|---|---|---|---|---|---|
 | 1 | 2026-07-23 | **Chunked L2 assembly** (`c0a6044`) — iterate time-chunks instead of loading the span; a chunk owns a `bin_index` range and reads a 1-day halo. | byte-identical | Per-phase equivalence vs `assemble_l2`; order-sensitive `N_eff` entropy sum reproduced exactly; prebuilt geid maps passed to families verbatim. | fixture | Chunk-boundary spillover is tiny-but-nonzero (guard ≤5%; measured 0.0000%). |
 | 2 | 2026-07-24 | **`gkg_breadth` aggregate rework** (`a08b7c9`) — O(k) order-statistic baseline replacing per-window-bin `np.median`; surges computed once for all three arms; reach as int32 COO triples + `name→int` vocab. | byte-identical **for `max_share`**; **≤ULP** for the two surge-sum arms | `test_gkg_breadth.py` pins the perennial-baseline path against an independent O(window) reference for all three arms. Sorted-sum measured 0 difference on the fixture. | fixture | See "Row 2 in full" below — this is the one row that is not a pure equivalence. |
-| 3 | 2026-07-26 | **accumulate / checkpoint / finalize split** (`c025a60`) — `assemble_l2_chunked = finalize_l2(accumulate_l2_chunked(...))`; geid maps freed before finalization; checkpoint drops the vocab and carries `n_names`. | byte-identical | Round-trip through disk for all 20 series + reach; stub-vocab reload reproduces the arms. | fixture | Vocab-dropping relies on the surge pass reading ids only — true by construction, tested. |
+| 3 | 2026-07-26 | **accumulate / checkpoint / finalize split** (`c025a60`) — `assemble_l2_chunked = finalize_l2(accumulate_l2_chunked(...))`; geid maps freed before finalization; checkpoint drops the vocab and carries `n_names`. | byte-identical | `test_the_checkpoint_path_reproduces_the_frozen_golden_reference` — the 130-day golden corpus through accumulate → checkpoint → finalize(`consume=True`), against the 40 committed digests (2026-09-12). **The evidence this cell used to name was the round-trip fixture, and it could not see a value change:** 15 of its 20 salience columns are NaN on every row, and rounding the reloaded raw arrays through float32 passed it (`docs/study2_l2_diagnostics.md` 2026-09-12, second entry). | fixture (golden corpus) | Vocab-dropping relies on the surge pass reading ids only — true by construction, tested. |
 | 4 | 2026-07-29 | **Array-backed geid maps** (`3ac4de1`) — `dict` → sorted arrays + `searchsorted`. | byte-identical | Stable sort preserves original row order within ties, so run-ends select exactly the winners `dict.update` would leave; verified against a real dict. | fixture | Null handling ("no entry") is explicit and tested. |
 | 5 | 2026-07-29 | **Shared key column across the two geid maps** (`7450949`) — 24 → 16 B/key. | byte-identical | Re-verified against **two independent dicts** over interleaved duplicates and nulls; a test asserts the arrays are the *same object*, so a copy regresses loudly. | fixture | — |
 | 6 | 2026-07-29 | **Array-backed name interner** (`bde0733`) — run-wide `dict[str,int]` → sorted 128-bit BLAKE2b digest table, 20 B/name. Measured 4.8×. | byte-identical **+ accepted-risk** | `test_intern.py`: ids vs the `dict.setdefault` reference over 25 merges; digests pinned to literals; two `test_attention.py` tests for id→name association and cross-chunk recurrence. | real-sub (6 real GKG weeks reproduced the prior baseline digit-for-digit) | **A 128-bit digest collision silently merges two names' reach.** p ≈ 10⁻²¹ at 5×10⁸ names. Within-batch collisions raise; new-vs-existing collisions are undetectable by construction. |
@@ -208,7 +208,7 @@ doing it deliberately and once, across the pipeline, would close the gap.
 ## Golden-reference regenerations
 
 The gate's policy is that regenerating `golden/l2_reference.json` is an auditable act and the
-justification is recorded here. Two regenerations so far.
+justification is recorded here. Three regenerations so far.
 
 ### 2026-08-04 — corpus gained commemorative mentions (not a performance change)
 
@@ -287,6 +287,35 @@ regenerated file matches the independently computed digests exactly.
 `gkg.v15_tone`, `gkg.v1_counts`, `bin_status.status` — and the unperturbed gate passes. Reverted
 code against the new file fails with exit 1, naming the 9 new fields, so a revert of the fix
 cannot pass silently.
+
+### 2026-09-12 — the corpus gained commemorative GKG articles (not a performance change)
+
+**Claim class: not applicable — this widens what the gate can see, and moves three outputs.**
+Recorded here because the regeneration policy points at this file.
+
+The 2026-08-04 entry above fixed exactly this hole on the **mentions** side of §4/§6. The **GKG**
+side was left as it was: every row of the corpus carried an empty `v21_enhanced_dates`, so
+`_dominant_enhanced_date` returned `None` for all 13,280 articles and the lag test never ran.
+Measured by the `l2/` linear lens (2026-09-12) with the rule inverted
+(`lag_days <= max_lag_days` → `>`, i.e. keep *only* commemorative articles): **0 of 13,280 rows
+changed hands, and all five golden tests passed — the whole-load gate, the chunked producer and
+the checkpoint path.** Coverage confirms it: `families/attention.py:375-384,403-404` — the body of
+`_dominant_enhanced_date` and the lag comparison — were unexecuted by the golden run.
+
+**The change.** 18 % of articles now carry a dominant fully-resolved ENHANCED date 400–4,000 days
+before publication and 12 % carry a contemporaneous one, so both branches of the rule run. Drawn
+from **its own generator** (`_SEED + 2`), as the mentions fix was, so no other draw moves.
+
+**What moved, and that is the check that nothing else did.** Of 19 corpus digests, exactly
+**one**: `gkg.v21_enhanced_dates`. Of 49 L2 digests, exactly **three**:
+`sal_gkg_breadth`, `sal_gkg_breadth_topdecile_surge`, `sal_gkg_breadth_total_surge` — §6 is
+numerator-only, so it moves the share and not which bins have a row, and the three `state_`
+columns are unchanged.
+
+**Power, after.** The same inverted rule now fails all three producer paths, 3 digests each
+(37 verified unchanged). `test_the_corpus_actually_reaches_the_paths_it_claims_to` also asserts
+directly that the filter drops some articles and changes a `gkg_breadth` value, so a future corpus
+tweak that flattens this fails there rather than quietly reducing the gate's reach again.
 
 ---
 
