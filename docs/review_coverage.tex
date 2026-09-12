@@ -25,7 +25,7 @@
 \begin{document}
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
-{\small Regenerated 2026-09-11, after \texttt{streaming/} closed (both chunks). \textbf{A snapshot, not a
+{\small Regenerated 2026-09-12, after \texttt{l2/} chunk 1 closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -56,7 +56,7 @@ revision called \texttt{sweep/} unreviewed because
       [\D{sweep/}{4,213 --- swept axes vs the proposal}]
       [\D{sweep/structure/}{the §15 correlation arm}]
       [\D{streaming/}{5,055 --- \textbf{BOTH CHUNKS DONE} 2026-09-11, 14 lenses + 2 mutation campaigns, $\ge$106 findings, \textbf{0$\to$10 registered commitments}, 2 spec amendments. Produced the L1 that will not be regenerated, so \emph{actual} was live: \textbf{4 findings reached the artifact or a published number} --- an all-malformed slice scored 0 instead of excluded (2,775 bins), a ``measured'' footprint 47\,\% low, a frozen spec claiming 100\,\% coverage where the artifact has 89.8\,\%, and a terminal manifest row regressing to \texttt{error}}]
-      [\T{l2/}{2,904 --- chunked assembly; built l2.parquet}]
+      [\Pt{l2/}{2,904 --- \textbf{CHUNK 1 DONE} 2026-09-12 (\texttt{chunked}/\texttt{assemble}/\texttt{schema}, 3,143$\to$5,079 lines): 7 lenses + a 280-mutant campaign (61.2\,\%$\to$77.7\,\%), 46 findings, 1 E1, \textbf{0$\to$5 registered commitments}. Built \texttt{l2.parquet}, which is \emph{already owed a regeneration} --- so \textbf{no finding moved a number in it, and every one decides whether that regeneration can be wrong silently}. Chunk 2 (the loaders, roster and CLI, 1,312 src / 403 tests) open}]
       [\T{acquisition/}{2,503 --- the GDELT pull + slice manifest}]
       [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
       [\T{anomaly/}{1,181 --- Translation A's RNG scan}]
@@ -262,9 +262,26 @@ second of which the mutation harness structurally cannot see, since its \texttt{
 flips \texttt{and}$\leftrightarrow$\texttt{or} and never \emph{drops} a conjunct. Write-ups:
 \texttt{docs/streaming\_chunk1\_review\_2026-09-10.md},
 \texttt{docs/streaming\_chunk2\_review\_2026-09-11.md}.\\[6pt]
-\textbf{Next: \texttt{l2/}} (2,904) --- it assembled the 389,856-bin \texttt{l2.parquet} from
-the L1 this review just finished. Then \texttt{clustering/} (1,605) and
-\texttt{controls/runners/} (8,588, five chunks; it gates Phases 3--5) follow.\\[6pt]
+\textbf{\texttt{study2/gdelt/l2/} chunk 1 is done --- 2026-09-12.} \texttt{chunked} +
+\texttt{assemble} + \texttt{schema} and their four test files, 3,143$\to$5,079 lines.
+\textbf{7 lenses} (conformance's precondition computed and failed --- a fourth composition layer
+in a row that implements no method), \textbf{46 findings}, \textbf{1 E1}, and a \textbf{280-mutant
+campaign}: 170 killed, 108 adjudicated, \textbf{46 test gaps closed} and individually verified,
+61.2\,\%$\to$77.7\,\%. Registry \texttt{l2} symbols \textbf{0$\to$5}. \textbf{The stake profile
+inverts \texttt{streaming/}'s again}: that L1 exists and will not be rebuilt, whereas
+\texttt{l2.parquet} \emph{is already owed a regeneration} (it predates the 2026-08-04
+anniversary-filter fix), so no finding moved a number in the artifact and all of them decide
+whether the rebuild can be wrong silently --- a checkpoint that accepted a mid-run deploy
+(\texttt{attn\_volume} 2.0 where the code computes 4.0), records counted but never loaded, a lost
+\texttt{events} partition moving \texttt{geo\_neff} 1.89$\to$1.0, and a frozen reference that never
+ran half of \S6. \textbf{Both recurring patterns fired again}: a rule wired at two producers and
+pinned at one (six times), and a fixture that saturates a conjunct (five times, one of them found
+three rounds after its twin). Write-up:
+\texttt{docs/l2\_chunk1\_review\_2026-09-12.md}.\\[6pt]
+\textbf{Next: \texttt{l2/} chunk 2} (1,312 src / 403 tests) --- the loaders, the 20-series roster
+and the CLI, \textbf{four of whose modules have no mirror test at all}. Then
+\texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five chunks; it gates
+Phases 3--5).\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade

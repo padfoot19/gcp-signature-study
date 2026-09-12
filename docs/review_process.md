@@ -176,7 +176,8 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
-**`study2/gdelt/l2/` — OPENED 2026-09-11, preconditions computed before spending.**
+**`study2/gdelt/l2/` — OPENED 2026-09-11, preconditions computed before spending. Chunk 1 closed
+2026-09-12 (above); chunk 2 is the open one.**
 
 **Surface: 4,858 lines** (2,904 src + 1,954 tests), ~39 % over the ceiling → two chunks, split
 by coupling rather than by size:
@@ -228,6 +229,32 @@ spent 2 of 14 findings re-deriving work already priced and declined in that file
 has five chances to repeat that. Also `docs/study2_l2_diagnostics.md` (16 dated entries,
 including four OOMs), `docs/commitment_registry.yaml`, `docs/amendments.md`,
 `docs/freeze_provenance.md`.
+
+**`study2/gdelt/l2/` chunk 1 — DONE 2026-09-12** (`chunked.py` + `assemble.py` + `schema.py` with
+their four test files, 3,143 lines at open → 5,079 at close; the test half nearly doubled).
+**7 lenses, not 8** — conformance's precondition computed and failed for the fourth surface in a
+row. **46 findings** annotated by id, **1 E1**; one mutation campaign, 280 mutants, 61.2 % → 77.7 %
+with all 46 closed gaps verified one mutant at a time. Registry `l2` symbols **0 → 5**. Write-up:
+`docs/l2_chunk1_review_2026-09-12.md`.
+
+> **The stake profile inverts `streaming/`'s, and it changes what `latent` means.** That surface
+> produced an L1 that exists and will not be rebuilt, so `actual` was live and four findings landed
+> in it. `l2.parquet` is **already owed a regeneration** (it predates the 2026-08-04
+> anniversary-filter fix), so **no finding moved a number in the artifact** and every one decides
+> whether the rebuild can be wrong *silently*. When the next artifact is owed rather than frozen,
+> `latent` is not a discount — it is the whole stake.
+
+> **Both recurring patterns fired again, and the second one fired on a twin three rounds apart.**
+> A rule wired at two producers and pinned at one: six times, including the CLI defect fixed at one
+> of its two sites in August. A fixture that saturates a conjunct: five times — and the last was
+> the *GKG half* of the same anniversary filter whose *mentions* half had been fixed, for exactly
+> this reason, in August. **When a fix plants data to un-saturate a fixture, enumerate the other
+> halves of the rule it serves** — the round-8 finding was one grep away from round 4's.
+
+> **Two instruments, no overlap, both paid.** The mutation harness measured 46 source-side gaps
+> that no reading lens had named; the vacuity lens found 8 tests that could not fail, which no
+> source mutation can reveal. The harness also cannot see a saturated fixture, and three of this
+> chunk's five saturation findings came from lenses.
 
 **`study2/gdelt/streaming/` chunk 2 — DONE 2026-09-11** (`run.py` + `stage.py` + `themes.py` +
 `__init__` + `__main__`, 4,637 lines src+tests at open → 6,056 at close, plus a 306-line CI
