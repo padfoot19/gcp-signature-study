@@ -477,7 +477,7 @@ ROUND2: tuple[Bug, ...] = (
     ),
     Bug(
         bug_id="B06",
-        target="study2/gdelt/l2/geid_map.py::from_pairs",
+        target="study2/gdelt/l2/geid_map.py::_reduce_last_row_wins",
         summary="use an unstable sort where the docstring promises last-row-wins",
         bug_class="tie-break",
         rationale='`kind="stable"` reads as a performance hint, so it is the kind of '
@@ -488,15 +488,21 @@ ROUND2: tuple[Bug, ...] = (
         "event->cluster map silently depends on sort internals rather than on "
         "input order.",
         prediction="missed",
+        # RE-ANCHORED 2026-09-12 (the l2/ chunk-2 reuse lens, R1). The edit below used to
+        # anchor inside `GeidMap.from_pairs`, whose three-line body occurred exactly once —
+        # and which NO production caller reaches: raising from it left all 13 CLI mirror tests
+        # green on both producers. So this bug was injected into, and caught in, code the
+        # 389,856-row artifact never executes, while its own `harm` field describes the
+        # production map. The reduction now has one declaration, on the path production runs.
         edits=(
             (
                 "src/gcpsig/study2/gdelt/l2/geid_map.py",
-                '        order = np.argsort(keys, kind="stable")\n'
-                "        sorted_keys, sorted_codes = keys[order], codes[order]\n"
-                "        run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
-                '        order = np.argsort(keys, kind="quicksort")\n'
-                "        sorted_keys, sorted_codes = keys[order], codes[order]\n"
-                "        run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
+                '    order = np.argsort(keys, kind="stable")\n'
+                "    sorted_keys = keys[order]\n"
+                "    run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
+                '    order = np.argsort(keys, kind="quicksort")\n'
+                "    sorted_keys = keys[order]\n"
+                "    run_ends = np.append(np.flatnonzero(np.diff(sorted_keys)), sorted_keys.size - 1)",
             ),
         ),
     ),

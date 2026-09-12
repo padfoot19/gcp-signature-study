@@ -2269,6 +2269,12 @@ def test_the_acquisition_export_roster_does_not_drift() -> None:
     analysis, so a test closes the drift". The rule was written once and applied to one
     package; `registry.py` contributes 11 of `acquisition`'s 27 exports and had no such
     guard. Nothing is wrong today — this keeps it that way.
+
+    GENERALISED 2026-09-12 (the l2/ chunk-2 reuse lens, R6). Applying the rule a second time
+    was the finding restated rather than closed: sixteen lazy packages still had no guard,
+    including `study2.gdelt.l2`. `tests/audit/test_lazy_export_rosters.py` now discovers every
+    package defining `_EXPORTS` and asserts both directions plus name resolution. This stays
+    as `acquisition`'s own instance.
     """
     import gcpsig.acquisition as package
 

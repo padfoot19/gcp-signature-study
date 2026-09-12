@@ -1009,7 +1009,13 @@ def test_a_leaf_name_is_not_matched_inside_a_longer_identifier(tmp_path: Path) -
 
 
 def test_the_two_export_rosters_agree() -> None:
-    """`__all__` is written out for ruff's re-export analysis, so a test closes the drift."""
+    """`__all__` is written out for ruff's re-export analysis, so a test closes the drift.
+
+    Kept as this package's own instance; the general case — all 18 lazy packages, both
+    directions, plus "every declared name resolves" — is `tests/audit/test_lazy_export_rosters.py`
+    (the l2/ chunk-2 reuse lens, R6: the rule was written once and applied to one package,
+    then a second, while sixteen had no guard).
+    """
     import gcpsig.audit as package
 
     assert set(package.__all__) == set(package._EXPORTS)
