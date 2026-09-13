@@ -34,6 +34,7 @@ import sys
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 # ── operator tables ───────────────────────────────────────────────────────────
 
@@ -174,27 +175,49 @@ class _Collector(ast.NodeVisitor):
     def __init__(self, path: Path, src: str) -> None:
         self.path = path
         self.src = src
+        self.src_lines = src.splitlines(keepends=True)
         self.offs = _offsets(src)
+        self.n_uncompilable = 0
         self.qual = _qualname_map(ast.parse(src))
         self.out: list[Mutant] = []
         self.skip_lines: set[int] = set()
         self._n = 0
 
+    def _char_col(self, lineno: int, byte_col: int) -> int:
+        """Turn an AST column — a UTF-8 BYTE offset — into the character offset ``str`` indexes.
+
+        Every consumer of a mutant (``_span`` here, ``run_slice.apply_mutant`` on the node) slices
+        a ``str``. Using the byte offset directly is exact on ASCII lines and wrong on any other:
+        on ``l2/load.py:173`` at 9e8de70 an em dash (3 bytes, 1 character) before the node made
+        the span overshoot by two characters, so the recorded ``original`` swallowed the newline
+        and indentation, the ``stmt:drop-call`` mutant spliced ``pass`` onto the next line, and
+        the unparseable module was scored ``killed`` (the l2/ chunk-2 close, 2026-09-13). Both
+        sides indexed the same wrong way, so ``apply_mutant``'s span check agreed with it.
+        """
+        return len(self.src_lines[lineno - 1].encode("utf-8")[:byte_col].decode("utf-8"))
+
     def _emit(self, node: ast.AST, new_src: str, operator: str, family: str) -> None:
         lineno = getattr(node, "lineno", None)
         if lineno is None or lineno in self.skip_lines:
             return
-        start, end = _span(
-            self.offs,
-            lineno,
-            node.col_offset,  # type: ignore[attr-defined]
-            node.end_lineno or lineno,  # type: ignore[attr-defined]
+        end_lineno = node.end_lineno or lineno  # type: ignore[attr-defined]
+        col = self._char_col(lineno, node.col_offset)  # type: ignore[attr-defined]
+        end_col = self._char_col(
+            end_lineno,
             node.end_col_offset or node.col_offset,  # type: ignore[attr-defined]
         )
+        start, end = _span(self.offs, lineno, col, end_lineno, end_col)
         original = self.src[start:end]
         if original == new_src:
             return
         if "\n" in original and len(original) > 400:
+            return
+        try:
+            compile(self.src[:start] + new_src + self.src[end:], str(self.path), "exec")
+        except SyntaxError:
+            # Not a mutant of the program — a different, broken file. Scored, it could only
+            # ever read `killed` (collection fails), which is the direction that flatters.
+            self.n_uncompilable += 1
             return
         self._n += 1
         self.out.append(
@@ -202,9 +225,9 @@ class _Collector(ast.NodeVisitor):
                 mid=f"{self.path}:{lineno}:{self._n}",
                 file=str(self.path),
                 line=lineno,
-                end_line=node.end_lineno or lineno,  # type: ignore[attr-defined]
-                col=node.col_offset,  # type: ignore[attr-defined]
-                end_col=node.end_col_offset or node.col_offset,  # type: ignore[attr-defined]
+                end_line=end_lineno,
+                col=col,
+                end_col=end_col,
                 operator=operator,
                 family=family,
                 original=original,
@@ -327,13 +350,13 @@ class _Collector(ast.NodeVisitor):
                 if kw.value.value in table:
                     target = table[kw.value.value]
 
-                    def flip(c: ast.Call, idx: int = i, t: object = target) -> None:
+                    def flip(c: ast.Call, idx: int = i, t: Any = target) -> None:
                         c.keywords[idx].value = ast.Constant(value=t)
 
                     new = self._unparse_with(node, flip)
                     if new:
                         self._emit(
-                            node, new, f"domain:{kw.arg}={kw.value.value}->{target}", "domain"
+                            node, new, f"domain:{kw.arg}={kw.value.value!r}->{target}", "domain"
                         )
 
         fname: str | None = None
@@ -369,7 +392,7 @@ class _Collector(ast.NodeVisitor):
             if isinstance(arg, ast.Constant) and isinstance(arg.value, int | float):
                 comp = (100 - arg.value) if "percentile" in fname else (1 - arg.value)
 
-                def complement(c: ast.Call, t: object = comp) -> None:
+                def complement(c: ast.Call, t: Any = comp) -> None:
                     c.args[1] = ast.Constant(value=t)
 
                 new = self._unparse_with(node, complement)
@@ -379,8 +402,12 @@ class _Collector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+#: Candidate mutants dropped because the spliced module did not compile, across the last run.
+UNCOMPILABLE: Counter[str] = Counter()
+
+
 def collect_file(path: Path, root: Path) -> list[Mutant]:
-    """Generate every mutant admitted by one source file."""
+    """Generate every mutant admitted by one source file (uncompilable splices are counted, not emitted)."""
     src = path.read_text(encoding="utf-8")
     try:
         tree = ast.parse(src)
@@ -392,6 +419,8 @@ def collect_file(path: Path, root: Path) -> list[Mutant]:
             for line in range(node.lineno, (node.end_lineno or node.lineno) + 1):  # type: ignore[attr-defined]
                 collector.skip_lines.add(line)
     collector.visit(tree)
+    if collector.n_uncompilable:
+        UNCOMPILABLE[str(collector.path)] += collector.n_uncompilable
     return collector.out
 
 
@@ -416,6 +445,9 @@ def main(src_root: str, repo_root: str, out_path: str) -> None:
     print(f"  by family       : {dict(fam)}")
     print(f"  by operator     : {dict(ops)}")
     print(f"  files touched   : {len(files)}")
+    print(
+        f"  dropped (did not compile after splicing) : {sum(UNCOMPILABLE.values())} {dict(UNCOMPILABLE)}"
+    )
     print(f"wrote {out_path}")
 
 

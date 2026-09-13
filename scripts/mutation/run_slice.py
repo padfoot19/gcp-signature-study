@@ -107,7 +107,19 @@ def apply_mutant(repo: Path, mutant: Mutant) -> str:
             f"expected {mutant['original']!r}, found {src[start:end]!r}"
         )
 
-    target.write_text(src[:start] + mutant["mutated"] + src[end:], encoding="utf-8")
+    mutated = src[:start] + mutant["mutated"] + src[end:]
+    try:
+        compile(mutated, str(target), "exec")
+    except SyntaxError as exc:
+        # A module that does not parse fails at test COLLECTION and pytest exits 1 with a full
+        # report, so neither the exit code nor the empty-stdout guard in `run_tests` separates it
+        # from a kill. On the l2/ chunk-2 campaign exactly one of 303 mutants did this, and was
+        # scored `killed` (generate.py's byte-vs-character column defect). Refused here too, so a
+        # shard generated before that fix cannot score one either.
+        raise ValueError(
+            f"mutant {mutant['mid']} does not compile: {exc.msg} (line {exc.lineno})"
+        ) from exc
+    target.write_text(mutated, encoding="utf-8")
     return str(src)
 
 
