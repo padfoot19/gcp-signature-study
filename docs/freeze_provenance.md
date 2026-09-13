@@ -299,7 +299,9 @@ first commit, and the date of a recorded live sample — and reduced by 2026-07-
 today is unrecorded. The conclusion stands on the other leg alone, but that leg is a decision, not
 an impossibility. The phrase had no source when first written (`8b88fe8`, 2026-08-06) and had been
 copied into thirteen other places; measured and corrected in
-`study2_acquisition_diagnostics.md` 2026-09-13 (`acquisition/` chunk 1, finding K3). Recorded here
+`study2_acquisition_diagnostics.md` 2026-09-13 (`acquisition/` chunk 1, finding K3). Twelve of the
+thirteen were corrected in round 1. The thirteenth, worded "a dead CDN" in `test_stage.py`, did not
+match round 1's search and was corrected by the round-2 claims lens (C3). Recorded here
 rather than silently edited, for the reason §2's retraction gives.
 
 **So the key is pinned here instead.** The 295 slots of every `gcam` vector in those artifacts

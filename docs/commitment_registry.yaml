@@ -3510,9 +3510,12 @@ commitments:
       round 1 (finding K1). "Present-but-empty counts as silence" is also reached by a file whose
       every row `parse_slice` rejects for the wrong column count: `n_rows_parsed == 0`, so
       `reduce_staged` files it EMPTY, not ERROR. Review S1 made the count visible (`n_malformed`)
-      but nothing consumes it. Measured absent from the committed manifest, where the column is
-      null: every zero-row slice has the archive size of an empty file; see s2-l2-01's note and
-      docs/study2_acquisition_diagnostics.md 2026-09-13.
+      but nothing consumes it. In the committed manifest, where that column is null, at most 208
+      slices could be affected, and the inference is that none was: every zero-row slice has the
+      archive size of an empty file under the Info-ZIP header layout, and that GDELT writes that
+      layout is the one unobserved step. See s2-l2-01's note and
+      docs/study2_acquisition_diagnostics.md 2026-09-13. (This said "measured absent" until the
+      round-2 claims lens, C1.)
 
   - id: s2-p4-gcam-intensive-normalization
     study: 2
@@ -3830,18 +3833,22 @@ commitments:
       Reconciled in the binding document on the same day; see docs/amendments.md 2026-09-11.
 
 
-      ONE COLLAPSE UPSTREAM, AND ITS MEASURED EXPOSURE IS ZERO — `acquisition/` chunk 1 round 1,
-      finding K1, 2026-09-13. "Never collapsed" holds from the manifest onward and not before
+      ONE COLLAPSE UPSTREAM; ITS EXPOSURE IS AT MOST 208 SLICES, INFERRED ZERO — `acquisition/`
+      chunk 1 round 1, finding K1, 2026-09-13. "Never collapsed" holds from the manifest onward and not before
       it: the proposal's ERROR is "a file that failed to parse", and a file whose EVERY row has
       the wrong column count reaches `n_rows_parsed == 0` in `parse_slice` and is filed EMPTY
       (`reduce_staged.py`: `EMPTY if n_parsed == 0`), which `derive_bin_status` scores as
       silence. This is review S1 (`streaming_chunk2_review_2026-09-11.md`), still open as code:
       `n_malformed` is now written to the manifest and read by no consumer. In the COMMITTED
-      artifact it did not happen, measured: 5,450 of the 5,658 empty bins join FETCHED slices
-      that parsed at least one row, and all 208 zero-row slices carry one archive size per stream
-      (events 200, mentions 204, gkg 194 bytes), below every file holding a row
+      artifact, MEASURED: 5,450 of the 5,658 empty bins join FETCHED slices that parsed at least
+      one row, so they cannot be affected; all 208 zero-row slices carry one archive size per
+      stream (events 200, mentions 204, gkg 194 bytes), below every file holding a row, and a
+      reference Info-ZIP writer produces exactly those sizes for an empty member. INFERRED, one
+      unobserved step: that GDELT's zipper uses that header layout — with no extra fields, 200
+      bytes could hold ~52 bytes of identical content in every one of the 208 files
       (docs/study2_acquisition_diagnostics.md 2026-09-13). So no state in `l2.parquet` is a
-      collapsed ERROR.
+      collapsed ERROR, on that inference. (Until the round-2 claims lens, C1, this note called
+      the zero "measured".)
 
   - id: s2-l2-02-canonical-grid-rng-join-key
     study: 2
@@ -4245,11 +4252,15 @@ commitments:
       time, not event time ... the mention timestamp MentionTimeDate for events, V2.1DATE for
       GKG records"); app:gdelt, row "Binning (all)"
     statement: >
-      every GDELT record is assigned to its 900 s bin by ATTENTION time — the Mentions
-      MentionTimeDate (0-indexed position 2) for the Event stream, GKG V2.1DATE (position 1) —
-      never by Mentions EventTimeDate, Event DATEADDED or the slice filename. Acquisition keeps
-      both Mentions timestamps, so the Event-side anniversary filter (s2-02b) can read their
-      difference.
+      every Mentions and GKG record is assigned to its 900 s bin by ATTENTION time — the
+      Mentions MentionTimeDate (0-indexed position 2), the GKG V2.1DATE (position 1) — never by
+      the Mentions EventTimeDate, and DATEADDED is never used for binning. Event (export) rows
+      are not row-binned: their per-bin status and counts come from the slice manifest
+      (`manifest_only`, at the slice stamp), and they reach salience bins only through a
+      mention's MentionTimeDate via GlobalEventID. Acquisition keeps both Mentions timestamps,
+      so the Event-side anniversary filter (s2-02b) can read their difference. (The statement
+      said "every GDELT record ... never by ... the slice filename" until the round-2 claims
+      lens, C2: event rows are counted at their slice stamp.)
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.binning.assign.ATTENTION_COLUMN
