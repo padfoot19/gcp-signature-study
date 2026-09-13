@@ -25,7 +25,7 @@
 \begin{document}
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
-{\small Regenerated 2026-09-12, after \texttt{l2/} chunk 1 closed. \textbf{A snapshot, not a
+{\small Regenerated 2026-09-13, after \texttt{l2/} closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -56,8 +56,8 @@ revision called \texttt{sweep/} unreviewed because
       [\D{sweep/}{4,213 --- swept axes vs the proposal}]
       [\D{sweep/structure/}{the §15 correlation arm}]
       [\D{streaming/}{5,055 --- \textbf{BOTH CHUNKS DONE} 2026-09-11, 14 lenses + 2 mutation campaigns, $\ge$106 findings, \textbf{0$\to$10 registered commitments}, 2 spec amendments. Produced the L1 that will not be regenerated, so \emph{actual} was live: \textbf{4 findings reached the artifact or a published number} --- an all-malformed slice scored 0 instead of excluded (2,775 bins), a ``measured'' footprint 47\,\% low, a frozen spec claiming 100\,\% coverage where the artifact has 89.8\,\%, and a terminal manifest row regressing to \texttt{error}}]
-      [\Pt{l2/}{2,904 --- \textbf{CHUNK 1 DONE} 2026-09-12 (\texttt{chunked}/\texttt{assemble}/\texttt{schema}, 3,143$\to$5,079 lines): 7 lenses + a 280-mutant campaign (61.2\,\%$\to$77.7\,\%), 46 findings, 1 E1, \textbf{0$\to$5 registered commitments}. Built \texttt{l2.parquet}, which is \emph{already owed a regeneration} --- so \textbf{no finding moved a number in it, and every one decides whether that regeneration can be wrong silently}. Chunk 2 (the loaders, roster and CLI, 1,312 src / 403 tests) open}]
-      [\T{acquisition/}{2,503 --- the GDELT pull + slice manifest}]
+      [\D{l2/}{3,989 --- \textbf{BOTH CHUNKS DONE} 2026-09-13: 14 lenses + 2 mutation campaigns, 98 findings, 1 E1. Chunk 2: 52 findings, 0 E1, 14 self-inflicted (8 found by the last two lenses); 303 mutants, 56.3\,\%$\to$68.1\,\%. \texttt{l2.parquet} is owed a regeneration, so no finding moved a number in it. Found a mutation-harness defect (byte offsets as string indices)}]
+      [\Pt{acquisition/}{4,721 (was listed as 2,503) --- two chunks. \textbf{Chunk 1 OPEN} 2026-09-13 (\texttt{schemas}/\texttt{timegrid}/\texttt{span}/\texttt{parse}/\texttt{cache}); all eight lenses fire, conformance for the first time in seven surfaces. Rounds 1--2: 15 findings, 0 E1. Its L1 will not be regenerated, so \emph{actual} is live}]
       [\T{clustering/}{1,605 --- dedup key, KILL reducers}]
       [\T{anomaly/}{1,181 --- Translation A's RNG scan}]
     ]
@@ -278,10 +278,26 @@ ran half of \S6. \textbf{Both recurring patterns fired again}: a rule wired at t
 pinned at one (six times), and a fixture that saturates a conjunct (five times, one of them found
 three rounds after its twin). Write-up:
 \texttt{docs/l2\_chunk1\_review\_2026-09-12.md}.\\[6pt]
-\textbf{Next: \texttt{l2/} chunk 2} (1,312 src / 403 tests) --- the loaders, the 20-series roster
-and the CLI, \textbf{four of whose modules have no mirror test at all}. Then
-\texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five chunks; it gates
-Phases 3--5).\\[6pt]
+\textbf{\texttt{study2/gdelt/l2/} is done --- chunk 2 closed 2026-09-13.} The loaders, the
+20-series roster, the CLI the production job runs, the Translation-B column-add and the reporter,
+1,745$\to$3,563 lines; when the round opened two of the seven modules had a mirror test, and now all
+do, as does the PBS driver, run as real bash for the first time. \textbf{7 lenses, 52 findings,
+0 E1}, and a \textbf{303-mutant campaign} on Atlas: 170 of 302 valid killed (56.3\,\%), 21 gaps
+closed and each replayed, 68.1\,\% at HEAD. \textbf{The transferable result is about order:} 14 of
+the 52 findings were in code the chunk's own rounds wrote, distributed 0-4-0-1-1-$\cdot$-3-5 by
+round, so the last two lenses found 8. In a fan-out every fix lands after every lens has run and
+\emph{no lens ever reads a fix} --- those 14 would have shipped. And \textbf{the chunk's first
+pattern turned up inside the instrument}: the mutation harness used \texttt{ast}'s byte column
+offsets as string indices at both of its producers, so an unparseable file scored
+\texttt{killed}; 25 of 10,440 mutants tree-wide carried such a span, earlier campaigns bounded
+rather than re-derived. Write-up: \texttt{docs/l2\_chunk2\_review\_2026-09-13.md}.\\[6pt]
+\textbf{Next: finish Study-2 \texttt{acquisition/} chunk 1} (six lenses and a campaign to go;
+round 3, invariants, inherits an open question --- whether the committed events/mentions L1
+carries a non-finite float, which a footer scan of every file is measuring). Then its chunk 2
+(\texttt{masterfilelist}/\texttt{plan}/\texttt{fetch}/\texttt{acquire}, 2,623), then
+\texttt{scripts/mutation/} --- \textbf{it produces every kill rate quoted here and has never had a
+review round} --- then \texttt{clustering/} (1,605) and \texttt{controls/runners/} (8,588, five
+chunks; it gates Phases 3--5).\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade

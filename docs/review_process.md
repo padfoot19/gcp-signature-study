@@ -238,7 +238,32 @@ them.
 > seams lens measured as **two lines**. Compute the precondition with a positive control, or it is
 > a prediction wearing a measurement's clothes.
 
-**OPEN: `study2/gdelt/l2/` chunk 2 — at `de3b97c`, preconditions computed before spending.**
+**`study2/gdelt/l2/` chunk 2 — DONE 2026-09-13** (`load` + `__main__` + `geid_map` + `series` +
+`novelty_column` + `__init__` + `report`, 1,745 lines at open → 3,563 at close; tests 403 → 1,833).
+**7 lenses** — conformance's precondition failed at open and again when recomputed after round 4 —
+**52 findings** annotated by id, **0 E1**; one mutation campaign on Atlas, 303 mutants, **170 of
+302 valid killed (56.3 %) → 196 of 288 at HEAD (68.1 %)**, 21 gaps each replayed one mutant at a
+time. Every module and the PBS driver now have a mirror test; when the round opened two of seven
+did. Write-up: `docs/l2_chunk2_review_2026-09-13.md`.
+
+> **In a serial round the late lenses find the early rounds' repairs.** 14 of 52 findings were in
+> code this chunk wrote, distributed 0-4-0-1-1-·-3-5 by round: the last two lenses found 8. A
+> fan-out would not have missed them — they did not yet exist — it would have *shipped* them,
+> because in a fan-out no lens reads a fix. That is the strongest evidence yet for the 2026-09-07
+> decision to run lenses one at a time.
+
+> **The measuring instrument had the chunk's own defect.** The mutation harness took `ast`'s
+> byte column offsets as string indices at both of its producers, so a file that did not parse
+> was scored `killed` — both sides wrong in the same direction, so the check between them agreed.
+> Measured across `src/gcpsig`: 25 of 10,440 mutants carried such a span. Fixed at both; earlier
+> campaigns are bounded, not re-derived. **`scripts/mutation/` produces every kill rate this
+> project quotes and has never had a review round.**
+
+> **Replay every mutant a gap claims, not one per group.** Part 1 replayed 10 mutants for 14 gap
+> verdicts; at the close one of the unreplayed four survived. And run an unmutated control before
+> any replay: four false kills came from a scratch copy that could not run one test at all.
+
+**Preconditions at open — `study2/gdelt/l2/` chunk 2, at `de3b97c`, computed before spending.**
 
 **Surface: 1,745 lines** — `load.py` (264) + `__main__.py` (282) + `geid_map.py` (242) +
 `series.py` (207) + `novelty_column.py` (154) + `__init__.py` (139) + `report.py` (54) = 1,342 src,
