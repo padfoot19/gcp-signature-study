@@ -59,10 +59,18 @@ def test_the_package_sweep_remains_the_last_resort() -> None:
 
     `mirror_candidates`' docstring is explicit that selecting too few tests *invents survivors*,
     which is the worse direction. The sweep is what stops that.
+
+    The module is fictional ON PURPOSE. This used `l2/series.py`, which had no mirror when the
+    test was written (`44b8971`) and got one hours later, when the same campaign's first
+    adjudication commit (`c99d3fc`) closed a gap in `tests/study2/gdelt/l2/test_series.py` —
+    so the test went red and two further commits landed without the whole of `tests/audit/`
+    being run. A real module can always acquire a mirror; a name nothing defines cannot.
     """
-    candidates = mirror_candidates("src/gcpsig/study2/gdelt/l2/series.py")
+    source = "src/gcpsig/study2/gdelt/l2/_a_module_with_no_mirror.py"
+    assert not (REPO / source).exists()
+    candidates = mirror_candidates(source)
     assert candidates[-1] == "tests/study2/gdelt/l2"
-    assert _first_existing("src/gcpsig/study2/gdelt/l2/series.py") == "tests/study2/gdelt/l2"
+    assert _first_existing(source) == "tests/study2/gdelt/l2"
 
 
 def test_a_source_path_too_short_to_mirror_returns_nothing() -> None:
