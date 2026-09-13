@@ -4334,9 +4334,11 @@ commitments:
       proposal_study2.tex sec:data-gdelt ("Throughout, we restrict to the web-news source
       collection (V2SOURCECOLLECTIONIDENTIFIER=1)"); app:gdelt ("applies to every GKG query");
       app:fam-attention Volume ("web mentions (MentionType=1)");
-      docs/study2_acquisition_diagnostics.md 2026-06-06 (Events not web-filtered, PI-confirmed)
+      docs/study2_acquisition_diagnostics.md 2026-06-06 (Events not web-filtered, PI-confirmed);
+      GKG Codebook V2.1 p.2, p.5 and docs/amendments.md 2026-09-14 (the English-language stream)
     statement: >
-      the corpus is web news only, applied at acquisition: GKG keeps
+      the corpus is web news only, from GDELT's English-language stream (no Translingual
+      files), applied at acquisition: GKG keeps
       V2SourceCollectionIdentifier == 1 (position 2), Mentions keeps MentionType == 1
       (position 3), and every other value is dropped; the Event stream carries no collection
       field and is not filtered.
@@ -4345,9 +4347,11 @@ commitments:
       - gcpsig.study2.gdelt.acquisition.schemas.WEB_FILTER_POS
       - gcpsig.study2.gdelt.acquisition.parse.parse_slice
       - gcpsig.study2.gdelt.acquisition.cache.refuse_web_only_mismatch
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.MASTERFILELIST_URL
     exercised_by:
       - tests/study2/gdelt/acquisition/test_parse.py
       - tests/study2/gdelt/acquisition/test_schemas.py
+      - tests/study2/gdelt/acquisition/test_masterfilelist.py
       - tests/study2/gdelt/acquisition/test_acquire.py
       - tests/study2/gdelt/streaming/test_run.py
       - tests/study2/gdelt/streaming/test_reduce_staged.py
@@ -4370,4 +4374,10 @@ commitments:
       web_only=False appended unfiltered slices to a filtered L1 and both conservation checks
       passed. Every run entry now refuses a manifest written under the other setting, and the
       bin index and the conservation reader refuse any row that is not web_only=True
-      (docs/study2_acquisition_diagnostics.md 2026-09-13 §6).
+      (docs/study2_acquisition_diagnostics.md 2026-09-13 §6). THE ENGLISH-LANGUAGE STREAM (round 6,
+      conformance finding C1, 2026-09-14): a second corpus restriction this entry did not name.
+      The binding text described GDELT as "largely machine-translated"; the corpus holds no
+      Translingual record — 0 of 1,168,953 master-list lines contain "translation", 0 of
+      1,169,568 manifest URLs, 0 of 539,864 sampled GKG record ids carry the "T" marker. No
+      decision record was found. Disclosed and the proposal corrected by amendment 2026-09-14;
+      not re-acquirable (docs/study2_acquisition_diagnostics.md 2026-09-13 §8).
