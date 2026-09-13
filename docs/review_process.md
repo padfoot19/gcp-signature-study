@@ -25,6 +25,15 @@ three of them measured:
   number-changing findings were regressions introduced by that same round's fixes. Parallel
   agents all read the pre-fix tree and structurally cannot see that class; serial makes every
   agent after the first a check on the preceding fixes.
+
+  *Measured most clearly on `l2/` chunk 2, 2026-09-13* (`docs/l2_chunk2_review_2026-09-13.md` §3).
+  14 of 52 findings targeted code written by an earlier round of the same chunk, and they rose
+  by round — `0, 4, 0, 1, 1, –, 3, 5` — so **the last two lenses found 8 of the 14**: a guard
+  that suppressed the invariant beside it, a flag that blocked the job that writes the artifact,
+  a test pinning a sentence that was false. State the comparison carefully, because it is easy to
+  state wrongly: a fan-out over the opening commit would not have *missed* those 14 — they did not
+  exist yet. It is that **in a fan-out every fix lands after every lens has run, so no lens ever
+  reads a fix**, and all 14 would have shipped as written.
 - **Duplicate suppression becomes real.** 4 of 11 findings in the 2026-09-01 round were
   cross-lens duplicates — 36% of the budget against a hard cap of 8 per agent. Each brief
   carries the running closed-findings list, so the cap buys eight *new* findings.
@@ -938,7 +947,17 @@ the round.
 
 That is worse than the defect it claimed to close. A stale docstring is found by the next
 reader; **a stale docstring recorded as fixed is not looked at again** — the write-up
-actively redirects attention away from it. This is the same failure `docs/amendments.md`'s
+actively redirects attention away from it.
+
+**A correction can over-claim in its turn, and the test written for it can pin the over-claim.**
+`l2/` chunk 2 corrected the sample-validation script's present-subset verdict three times, and the
+first two corrections were each false. The test written for the second pinned its *wording*, so
+deleting the invariant left it green while correcting the sentence failed it; and a progress line
+nine prints above stayed byte-identical through all three versions, including the two commits
+whose messages said the claim had been corrected. **Fix the claim, not the sentence you were
+shown:** grep the output for every line that makes it, and assert negatively over the whole output
+— a positive assertion over the edited line cannot see its sibling. The same chunk's round-5
+commit message states "22 power-check sites"; the harness has 18. Count from the artifact. This is the same failure `docs/amendments.md`'s
 cascade gate exists to prevent for section citations (a 2026-07-08 entry recorded a cascade as
 discharged against the wrong section, and the claim stopped anyone looking for five weeks), now
 observed in review write-ups, which have no gate. Until they do, `grep` each claim before
@@ -1012,6 +1031,21 @@ This is the third vacuous verification of the same family in one session — the
 zeros, and a mypy probe placed outside the project's own scope. All three shared one shape: **a
 tool that never ran, reporting success.** Check that the instrument fired before reading the
 dial.
+
+### A power check aimed at the wrong test reads as a gap, and a rename reads as a kill
+
+Reverting a fix and seeing its test still pass means *either* the fix is unpinned *or* the
+perturbation was aimed at a test that never owned the property. `l2/` chunk 2 hit the second five
+times in two rounds: zeroing a series' salience against a test that compares only the *other*
+columns; deleting an invariant against a test that asserts the invariant's *reason*; dropping a
+CLI argument against a test that calls the function directly. Before recording "unpinned", name
+the test that owns the property and aim there — and if no test owns it, *that* is the finding
+(it was, once: a wiring point needs a test at the wiring point).
+
+The opposite error is quieter. A perturbation written as a **rename** broke collection and pytest
+returned **exit 4**. Read as "non-zero", it is a kill; it is a check that did not run. Perturb
+the semantics (`return 2.0 * f(x)`), never the names, and report the exit code itself — this is
+§6's `pytest --timeout` lesson in a different form, caught only because the harness printed `4`.
 
 ## Known blind spots
 
