@@ -185,6 +185,59 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `study2/gdelt/acquisition/` chunk 1 — at `c99d3fc`, preconditions computed before
+spending.** Opened while `l2/` chunk 2's mutation campaign finished on Atlas (all eight of its
+lenses were done); that chunk's close is recorded separately when the campaign lands.
+
+**Surface: 4,589 lines**, not the 2,503 `review_coverage.tex` carries — 2,605 src + 1,984 tests,
+so **two chunks**. The cut is taken from the package's own import graph, which is cleanly layered:
+`schemas`, `timegrid`, `span` and `fetch` import nothing intra-package; `cache`, `masterfilelist`
+and `parse` sit on `schemas`/`timegrid`; `plan` on `masterfilelist`; `acquire` and `__init__` on
+everything.
+
+- **Chunk 1 — what a slice is:** `schemas.py` (308) + `timegrid.py` (215) + `span.py` (60) +
+  `parse.py` (273) + `cache.py` (315) = 1,171 src, with `test_schemas` (139) + `test_timegrid` (135)
+  + `test_parse` (186) + `test_cache` (205) + the shared `synthetic.py` (129) = 794 tests.
+  **≈ 1,965.** Under budget; coupling decides the cut, not balance.
+- **Chunk 2 — which slices, and fetching them:** `masterfilelist` (253) + `plan` (314) + `fetch`
+  (162) + `acquire` (473) + `__init__` (232) = 1,434 src, with 1,189 tests. **≈ 2,623.**
+  `masterfilelist` goes with `plan` because together they are the "which slices" decision.
+
+Mirror coverage is already good — **8 of 10 modules** — unlike `l2/` chunk 2's two of seven. None:
+`__init__` (now covered by the parametrised export-roster gate) and `span.py`.
+
+**Stake — `streaming/`'s profile, not `l2/`'s.** This code produced the L1 at
+`/mnt/d/gcp-study2/study2_l1`, which **will not be regenerated** (the stream is a standing
+do-not-re-run). So `actual` is live here: a defect in `schemas`' column manifest or `parse`'s row
+handling is already in 20,220 partitions, and the question for each finding is whether it reached
+them.
+
+**Lens preconditions (chunk 1).**
+
+| lens | fires | why (computed at `c99d3fc`, not predicted) |
+|---|---|---|
+| `review-commitments` | **yes, hard** | Only **two** registry entries touch the chunk — `s2-p2-l1-storage-format` (`cache.write_slice_table`, `slice_parquet_path`) and `s2-p9-web-filter-recorded-per-slice` (`cache.ManifestRow`, `schemas.MANIFEST_SCHEMA`). **No entry names `timegrid`, `span` or `parse`**, while `timegrid` implements `sec:data-binning`'s "900-second bin aligned to the UTC quarter-hour grid" and `span` the frozen analysed span |
+| `review-claims` | yes | every module carries a `References` block and docstring claims; `schemas.py` transcribes two external codebooks |
+| `review-invariants` | yes | the parser, the grid arithmetic and the manifest rows are all degenerate-input surface |
+| `review-seams` | **yes, hard** | Importers from outside the package, **import statements only**: `schemas` **15**, `timegrid` **8**, `cache` **6**, `span` **5**, `parse` **2** — across `binning/`, `families/`, `l2/`, `streaming/` and `scripts/study2_l2_sample_validation.py`. `schemas` is the most widely consumed module in Study 2's pipeline |
+| `review-reuse` | yes | `acquisition/timegrid.py` and `binning/grid.py` both do slice/bin arithmetic on one 900 s grid |
+| `review-conformance` | **YES — first time in seven surfaces** | The numerical-construct grep is **0** on all five files (disjunct b fails). But `schemas.py` cites **GDELT-Event_Codebook-V2_0.pdf** and **GDELT-Global_Knowledge_Graph_Codebook-V2_1.pdf** — published external specifications whose column manifest it transcribes and `parse.py` applies — and **neither has a row in `test_provenance_audit.md` §12.1** (disjunct a holds). This is the shape of Study-1 `acquisition/` chunk 2, which fired on `basket_CSV_v2.html` (also absent from §12.1), and not of chunk 3, whose `registry.py` cited no external work. Both codebooks are in the repo at `docs/papers/`; raw GDELT CSV is not retained, and GDELT is not to be fetched, so byte-level format claims need synthetic bytes |
+| mutation harness | yes | on the cluster, as for `l2/` |
+| `review-test-vacuity` | yes | four mirror test modules and a shared synthetic generator — the fixture-saturation pattern's natural habitat |
+| `review-linear` | yes | last |
+
+**All eight fire.**
+
+> **Two checks nearly came out vacuous while computing this table**, and both are recorded because
+> they are the same error the `l2/` chunk-2 opening made. The first `References` grep used a
+> pattern that did not fit this file layout and matched **nothing** — which would have read as "no
+> citations; conformance does not fire". A looser grep found a `References` block in all five
+> files. And the first importer count used a pattern that also matched docstring prose, and gave
+> `parse` 5 importers; import statements alone give **2**. That is the mechanism behind the `l2/`
+> chunk-2 opening's "nine `sweep/` and `clustering/` modules read the artifact's columns", which the
+> seams lens measured as **two lines**. Compute the precondition with a positive control, or it is
+> a prediction wearing a measurement's clothes.
+
 **OPEN: `study2/gdelt/l2/` chunk 2 — at `de3b97c`, preconditions computed before spending.**
 
 **Surface: 1,745 lines** — `load.py` (264) + `__main__.py` (282) + `geid_map.py` (242) +
