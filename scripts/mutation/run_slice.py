@@ -131,6 +131,16 @@ def mirror_candidates(source_file: str) -> list[str]:
     out = [
         str(Path("tests") / sub.parent / f"test_{stem}.py"),
         str(Path("tests") / sub.parent / f"test_{stem.lstrip('_')}.py"),
+        # `strip`, not `lstrip`: a DUNDER module's mirror has no trailing underscores either.
+        # `"__main__".lstrip("_")` is `"main__"`, so `l2/__main__.py` matched neither
+        # `test___main__.py` nor `test_main__.py` and fell through to the whole-package sweep —
+        # measured on the l2/ chunk-2 campaign (2026-09-13): all 122 `__main__.py` mutants ran
+        # the entire `tests/study2/gdelt/l2` directory, ~30 min each, and 28 of the first 54
+        # results came back `timeout` at a 900 s budget, i.e. UNDECIDED. `test_main.py` is the
+        # module's real mirror and the covmap lists it. Narrowing the fallback from a directory
+        # to a file that exists can only make selection more precise; the covmap still supplies
+        # every other covering file.
+        str(Path("tests") / sub.parent / f"test_{stem.strip('_')}.py"),
         str(Path("tests") / sub.parent),  # whole mirrored package
     ]
     seen: list[str] = []
