@@ -48,7 +48,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 COPY_IGNORE = shutil.ignore_patterns(
     ".git",
@@ -64,7 +64,7 @@ COPY_IGNORE = shutil.ignore_patterns(
 )
 
 
-def apply_mutant(repo: Path, mutant: dict) -> str:
+def apply_mutant(repo: Path, mutant: Mutant) -> str:
     """Splice the mutant into the working copy; return the original file text.
 
     Every way the recorded span can fail to exist in the deployed source raises
@@ -108,7 +108,14 @@ def apply_mutant(repo: Path, mutant: dict) -> str:
         )
 
     target.write_text(src[:start] + mutant["mutated"] + src[end:], encoding="utf-8")
-    return src
+    return str(src)
+
+
+#: One mutant record as it travels through this module: the JSONL row `generate.py` wrote,
+#: plus whatever `_slim` keeps. Values are heterogeneous (str / int), so this is the honest
+#: annotation rather than a false `dict[str, str]`. Added 2026-09-13, when a test importing
+#: this module brought it into `mypy src tests`' scope for the first time.
+Mutant = dict[str, Any]
 
 
 def mirror_candidates(source_file: str) -> list[str]:
@@ -171,7 +178,7 @@ MAX_COVERING_TESTS = int(os.environ.get("GCPSIG_MAX_COVERING_TESTS", "8"))
 FULL_SUITE = os.environ.get("GCPSIG_FULL_SUITE", "") not in ("", "0", "false")
 
 
-def _cap(tests: list[str], mutant: dict) -> list[str]:
+def _cap(tests: list[str], mutant: Mutant) -> list[str]:
     """Order covering tests by proximity to the mutated module, then cap."""
     mirrors = set(mirror_candidates(mutant["file"]))
     parts = Path(mutant["file"]).parts
@@ -188,7 +195,9 @@ def _cap(tests: list[str], mutant: dict) -> list[str]:
     return ordered if MAX_COVERING_TESTS <= 0 else ordered[:MAX_COVERING_TESTS]
 
 
-def select_tests(mutant: dict, covmap: dict[str, list[str]], repo: Path | None = None) -> list[str]:
+def select_tests(
+    mutant: Mutant, covmap: dict[str, list[str]], repo: Path | None = None
+) -> list[str]:
     """Test files that execute the mutated line.
 
     A coverage map, when supplied, is exact and every entry runs. The mirror
@@ -420,7 +429,7 @@ def assert_import_provenance(repo: Path) -> None:
     )
 
 
-def _slim(mutant: dict) -> dict:
+def _slim(mutant: Mutant) -> Mutant:
     keys = ("mid", "file", "line", "operator", "family", "original", "mutated", "context")
     return {k: mutant[k] for k in keys}
 
