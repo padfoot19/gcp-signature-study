@@ -4344,9 +4344,13 @@ commitments:
     symbols:
       - gcpsig.study2.gdelt.acquisition.schemas.WEB_FILTER_POS
       - gcpsig.study2.gdelt.acquisition.parse.parse_slice
+      - gcpsig.study2.gdelt.acquisition.cache.refuse_web_only_mismatch
     exercised_by:
       - tests/study2/gdelt/acquisition/test_parse.py
       - tests/study2/gdelt/acquisition/test_schemas.py
+      - tests/study2/gdelt/acquisition/test_acquire.py
+      - tests/study2/gdelt/streaming/test_run.py
+      - tests/study2/gdelt/streaming/test_reduce_staged.py
     wired_into:
       - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
       - src/gcpsig/study2/gdelt/streaming/run.py
@@ -4361,4 +4365,9 @@ commitments:
       replacing `== "1"` with `!= "2"`
       survived 323 tests, because 2 was the only non-web value any fixture used. Closed by
       test_parse.py::test_the_web_filter_keeps_collection_one_not_everything_but_two (values 1-6
-      and blank, on both filtered streams).
+      and blank, on both filtered streams). ONE L1, ONE SETTING (round 4, finding S1, 2026-09-13):
+      the rule was applied per run and never checked across runs, so a resume under
+      web_only=False appended unfiltered slices to a filtered L1 and both conservation checks
+      passed. Every run entry now refuses a manifest written under the other setting, and the
+      bin index and the conservation reader refuse any row that is not web_only=True
+      (docs/study2_acquisition_diagnostics.md 2026-09-13 §6).
