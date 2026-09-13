@@ -500,15 +500,31 @@ commitments:
   - id: s2-02b-anniversary-filter
     study: 2
     source: "proposal_study2.tex sec:boundary-commit item 2"
-    statement: "the anniversary filter (gap <= 3 d on ENHANCEDDATES references)"
+    statement: >
+      the anniversary filter at a gap of at most 3 days, in its two corpus forms: on the Event
+      stream a mention is dropped when MentionTimeDate - EventTimeDate > 3 d (one-sided; a
+      mention missing either timestamp is dropped); on GKG an article is dropped when the
+      dominant fully-resolved V2.1ENHANCEDDATES reference is more than 3 d before V2.1DATE.
     status: implemented
     symbols:
       - gcpsig.study2.gdelt.families.base.ANNIVERSARY_MAX_LAG_DAYS
       - gcpsig.study2.gdelt.families.base.contemporaneous_mask
+      - gcpsig.study2.gdelt.families.attention._contemporaneous_articles
     exercised_by:
       - tests/study2/gdelt/families/test_anniversary_filter.py
+      - tests/study2/gdelt/families/test_attention.py
     wired_into:
       - src/gcpsig/study2/gdelt/families/attention.py
+    note: >
+      AMENDED 2026-09-13, `acquisition/` chunk 1 round 1 (finding K7, found while verifying K5).
+      The statement read "gap <= 3 d on ENHANCEDDATES references" — the GKG form — while the
+      only filter symbol was `contemporaneous_mask`, which never reads ENHANCEDDATES: it takes
+      `mention_time_date - event_time_date` from the Mentions table (and is also wired into
+      `geography.py` and `severity.py`). The GKG form, `_contemporaneous_articles`, was built
+      and tested but not registered. So the statement described one half and the symbols
+      pointed at the other. Appendix C of proposal_study2.tex carried the same half-omission
+      (its "Anniversary filter (all)" row listed only V2.1ENHANCEDDATES), reconciled by
+      docs/amendments.md 2026-09-13. No code changed.
 
   - id: s2-02c-de-diurnalisation
     study: 2
@@ -3489,6 +3505,15 @@ commitments:
       (the only non-terminal StageStatus, "re-fetched on a later staging run") and what the
       driver's burst loop already handles correctly.
 
+
+      A SECOND PATH TO A WRONG STATE, ON THE REDUCE SIDE — 2026-09-13, `acquisition/` chunk 1
+      round 1 (finding K1). "Present-but-empty counts as silence" is also reached by a file whose
+      every row `parse_slice` rejects for the wrong column count: `n_rows_parsed == 0`, so
+      `reduce_staged` files it EMPTY, not ERROR. Review S1 made the count visible (`n_malformed`)
+      but nothing consumes it. Measured absent from the committed manifest, where the column is
+      null: every zero-row slice has the archive size of an empty file; see s2-l2-01's note and
+      docs/study2_acquisition_diagnostics.md 2026-09-13.
+
   - id: s2-p4-gcam-intensive-normalization
     study: 2
     source: "docs/study2_gkg_projection_spec.md §3.2 + §6 ledger item 4"
@@ -3553,8 +3578,10 @@ commitments:
 
 
       FORWARD FIX ONLY, and this is the part that matters. The committed full-span L1 (20,220
-      partitions, transferred 2026-07-22) has no metadata and CANNOT be re-emitted: raw zips are
-      deleted after reduce by route-A design and the GDELT CDN has been dead since 2026-04-03.
+      partitions, transferred 2026-07-22) has no metadata and WILL NOT be re-emitted: raw zips are
+      deleted after reduce by route-A design, and re-emitting means re-streaming the span, which
+      the project does not do. (Until 2026-09-13 this also said "the GDELT CDN has been dead since
+      2026-04-03" — false; that is the GCP's outage date. `acquisition/` chunk 1, finding K3.)
       For that artifact the key is pinned by digest in `docs/freeze_provenance.md` instead. Also
       note L1 written from here on is not byte-identical to the committed L1 for the same input,
       because the metadata block differs; nothing compares them (the stream is not being re-run)
@@ -3583,7 +3610,8 @@ commitments:
       It was NOT obtained through this function on a production path and cannot be re-obtained.
       Parameter 1 is a raw `V1Counts`@5 string, and @5 is not in `GKG_COLUMNS` — `schemas.py`
       has no position-5 GKG entry — so no persisted artifact contains an input for it; the raw
-      zips are deleted after reduce by design and the CDN has been dead since 2026-04-03.
+      zips are deleted after reduce by design, so one exists only if the span is re-fetched.
+      (This read "and the CDN has been dead since 2026-04-03" until 2026-09-13 — false, K3.)
       `grep -rn counts_match_modulo_offset` finds the definition, one test, and the lazy
       re-export table: no caller. So the spec's standing clause "revisit only if they diverge"
       has no mechanism — nothing will ever notice a divergence. Kept as documentation of the
@@ -3656,8 +3684,11 @@ commitments:
     note: >
       FILED 2026-09-10, `streaming/` chunk 2 round 1. DISCHARGED AND NON-REPEATABLE: the
       `_bundle_manifest` carries 389,856 rows with zero `error`, so every re-derived pooled
-      table matched the committed artifact, and the CDN has been dead since 2026-04-03 so the
-      gate cannot run again. Registered anyway because the *ordering* it establishes is the
+      table matched the committed artifact, and the gate re-derives from raw it must re-fetch, so
+      it runs again only if the GKG span is re-streamed, which the project does not do. (Until
+      2026-09-13 this said the gate "cannot run again" because "the CDN has been dead since
+      2026-04-03" — false; that is the GCP's outage date. `acquisition/` chunk 1, finding K3.)
+      Registered anyway because the *ordering* it establishes is the
       commitment and is still load-bearing in the code: the worker runs the verify BEFORE any
       theme write, so a mismatch returns early with the raw kept and a match rewrites bytes it
       has already proven identical. That ordering is what made `verify_themes` safe to leave
@@ -3798,18 +3829,39 @@ commitments:
       between the two enumerations, and it is the most calibration-critical of the five.
       Reconciled in the binding document on the same day; see docs/amendments.md 2026-09-11.
 
+
+      ONE COLLAPSE UPSTREAM, AND ITS MEASURED EXPOSURE IS ZERO — `acquisition/` chunk 1 round 1,
+      finding K1, 2026-09-13. "Never collapsed" holds from the manifest onward and not before
+      it: the proposal's ERROR is "a file that failed to parse", and a file whose EVERY row has
+      the wrong column count reaches `n_rows_parsed == 0` in `parse_slice` and is filed EMPTY
+      (`reduce_staged.py`: `EMPTY if n_parsed == 0`), which `derive_bin_status` scores as
+      silence. This is review S1 (`streaming_chunk2_review_2026-09-11.md`), still open as code:
+      `n_malformed` is now written to the manifest and read by no consumer. In the COMMITTED
+      artifact it did not happen, measured: 5,450 of the 5,658 empty bins join FETCHED slices
+      that parsed at least one row, and all 208 zero-row slices carry one archive size per stream
+      (events 200, mentions 204, gkg 194 bytes), below every file holding a row
+      (docs/study2_acquisition_diagnostics.md 2026-09-13). So no state in `l2.parquet` is a
+      collapsed ERROR.
+
   - id: s2-l2-02-canonical-grid-rng-join-key
     study: 2
     source: >
       proposal_study2.tex sec:data-binning (the common 900 s bin aligned to the UTC
-      quarter-hour grid); docs/study2_l2_diagnostics.md 2026-06-22 Decision 4
+      quarter-hour grid); proposal_study2.tex sec:data-gdelt (the usable span: "bounded below
+      by the launch of the GDELT 2.0 / GKG 2.1 format on 19 February 2015 ... and above by the
+      close of the GCP archive on 3 April 2026"); docs/study2_l2_diagnostics.md 2026-06-22
+      Decision 4
     statement: >
       the canonical bin grid and the SOLE RNG-join key — 900 s bins on the UTC quarter-hour
-      grid, `bin_index` the int32 offset from SPAN_START over [0, 389_856), verified on the
+      grid over the half-open span [2015-02-19 00:00, 2026-04-03 00:00) UTC (SPAN_START is
+      GDELT 2.0's launch, SPAN_END the GCP archive's close, and 3 April itself is excluded),
+      `bin_index` the int32 offset from SPAN_START over [0, 389_856), verified on the
       BARE spine before any family attaches, with the in-range join-key guard and the
       present-subset invariant raising L2ContractError rather than joining silently.
     status: implemented
     symbols:
+      - gcpsig.study2.gdelt.binning.grid.SPAN_START
+      - gcpsig.study2.gdelt.binning.grid.SPAN_END
       - gcpsig.study2.gdelt.binning.grid.EXPECTED_N_BINS
       - gcpsig.study2.gdelt.binning.grid.verify_grid_count
       - gcpsig.study2.gdelt.l2.assemble.verify_spine_is_canonical_grid
@@ -3841,6 +3893,19 @@ commitments:
       and the contiguity of `bin_index` ARE checked in full. Strength-of-check is an E3/E4
       question, recorded here rather than argued: the commitment is registered, its pin is
       partial.
+
+
+      THE SPAN, AMENDED 2026-09-13 — `acquisition/` chunk 1 round 1, finding K3. The entry
+      registered 389,856 bins without the two bounds that produce them or the section that
+      states them. Added: `sec:data-gdelt` as a source, the half-open span in the statement,
+      and SPAN_START / SPAN_END as symbols (`test_grid.py` pins the start literally and the end
+      as exclusive and by count). The artifact matches: the manifest runs 2015-02-19 00:00 to
+      2026-04-02 23:45 on every stream. `acquisition/span.py` had given the upper bound's reason
+      as "GDELT's collection ended" on 3 April; it is the GCP's (freeze_provenance.md §2), and
+      the comment is corrected. UNDER-SPECIFIED, NOT E1: "above by the close of the GCP archive
+      on 3 April 2026" does not say whether 3 April is in the span. The code excludes it. That
+      decides at most 96 of 389,856 bins, and GDELT data for 3 April was never acquired, so
+      the exclusion is the only reading the committed artifact can implement.
 
   - id: s2-l2-03-defined-only-sweep-universe
     study: 2
@@ -4171,3 +4236,118 @@ commitments:
       met") satisfied the gates its earlier "Still outstanding" list named — which this note
       quoted as current until the l2/ chunk-2 claims lens found it superseded. The band is
       unwired because no driver exists. Retire to `implemented` when a src/ driver attaches it.
+
+  # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 1
+  - id: s2-acq-01-attention-time-bin-index
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-binning, second paragraph ("A bin is indexed by attention
+      time, not event time ... the mention timestamp MentionTimeDate for events, V2.1DATE for
+      GKG records"); app:gdelt, row "Binning (all)"
+    statement: >
+      every GDELT record is assigned to its 900 s bin by ATTENTION time — the Mentions
+      MentionTimeDate (0-indexed position 2) for the Event stream, GKG V2.1DATE (position 1) —
+      never by Mentions EventTimeDate, Event DATEADDED or the slice filename. Acquisition keeps
+      both Mentions timestamps, so the Event-side anniversary filter (s2-02b) can read their
+      difference.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.binning.assign.ATTENTION_COLUMN
+      - gcpsig.study2.gdelt.binning.assign.assign_bins
+      - gcpsig.study2.gdelt.acquisition.schemas.MENTIONS_COLUMNS
+      - gcpsig.study2.gdelt.acquisition.schemas.GKG_COLUMNS
+    exercised_by:
+      - tests/study2/gdelt/binning/test_assign.py
+      - tests/study2/gdelt/acquisition/test_parse.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/binning/index.py
+      - src/gcpsig/study2/gdelt/l2/chunked.py
+    note: >
+      FILED 2026-09-13, `acquisition/` chunk 1 round 1 (finding K2). docs/amendments.md
+      2026-09-11 records sec:data-binning as reconciled by the `l2/` chunk-1 round, which
+      registered its grid (s2-l2-02) and exclusion record (s2-l2-04/06/07) but not this
+      paragraph — the one the proposal says "directly answers the window-selection objection".
+      VERIFIED IN THE COMMITTED ARTIFACT, read-only, on a sample drawn for the check: 32 mentions
+      files across 8 dates (194,918 rows) have mention_time_date == slice_dt on every row, and
+      16 gkg files (35,793 rows) have v21_date == slice_dt on every row; a control comparing
+      event_time_date to slice_dt fails on 2,017 of 3,384 rows
+      (docs/study2_acquisition_diagnostics.md 2026-09-13). THE POSITION MAPPING WAS UNPINNED
+      until the same commit: swapping the two Mentions timestamp positions in MENTIONS_COLUMNS
+      survived all 323 acquisition, binning and streaming tests, because no test read either
+      timestamp back after parsing. Closed by
+      test_parse.py::test_attention_time_is_read_from_its_own_codebook_position, whose oracle is
+      the positions pinned against the codebooks on 2026-06-06. Not a number for the committed
+      artifact, which was verified directly above.
+
+  - id: s2-acq-02-events-mentions-raw-column-subset
+    study: 2
+    source: >
+      docs/study2_gkg_projection_spec.md §0 ("Boundary — this spec is GKG-only. Events +
+      mentions are persisted raw ... by the Chunk 1 acquisition cache") + §6 ledger item 8, its
+      second half ("events + mentions persisted raw by Chunk 1"); proposal_study2.tex app:gdelt
+    statement: >
+      Events and Mentions are persisted RAW, as the column set EVENTS_COLUMNS / MENTIONS_COLUMNS
+      types — Appendix C's event and mention fields plus the GlobalEventID dedup and bridge keys
+      and the other fields schemas.py names — with every timestamp twice (tz-aware UTC and the
+      raw YYYYMMDDHHMMSS int64), CAMEO codes as strings and GlobalEventID int64. So the committed
+      events and mentions L1 partitions are exactly SCHEMAS[EVENTS] / SCHEMAS[MENTIONS], which
+      are also the L2 loader's read contract for them.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.schemas.EVENTS_SCHEMA
+      - gcpsig.study2.gdelt.acquisition.schemas.MENTIONS_SCHEMA
+      - gcpsig.study2.gdelt.acquisition.schemas.SCHEMAS
+      - gcpsig.study2.gdelt.acquisition.parse.parse_slice
+    exercised_by:
+      - tests/study2/gdelt/acquisition/test_parse.py
+      - tests/study2/gdelt/acquisition/test_schemas.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/l2/load.py
+    note: >
+      FILED 2026-09-13, `acquisition/` chunk 1 round 1 (finding K5). s2-p1 cites ledger item 8
+      for its GKG-only half, so the half that defines two of the committed L1 datasets had no
+      entry. `reduce_staged` writes `parsed.table` unchanged for non-GKG streams. VERIFIED IN
+      THE COMMITTED ARTIFACT: 48 of 48 events and mentions files sampled across 8 dates have
+      exactly today's SCHEMAS (docs/study2_acquisition_diagnostics.md 2026-09-13). The pin was
+      self-consistency only — every whole-schema check compared a parsed table to SCHEMAS — and
+      widening goldstein_scale to float64 survived 330 tests. Closed by
+      test_schemas.py::test_events_and_mentions_schemas_are_the_committed_artifacts, a golden
+      transcribed from the committed files rather than from SCHEMAS. The spec's "the full
+      Appendix-C column subset" was inexact (the set is a superset of the appendix's event and
+      mention fields) and is corrected in its §8, 2026-09-13.
+
+  - id: s2-acq-03-web-news-source-restriction
+    study: 2
+    source: >
+      proposal_study2.tex sec:data-gdelt ("Throughout, we restrict to the web-news source
+      collection (V2SOURCECOLLECTIONIDENTIFIER=1)"); app:gdelt ("applies to every GKG query");
+      app:fam-attention Volume ("web mentions (MentionType=1)");
+      docs/study2_acquisition_diagnostics.md 2026-06-06 (Events not web-filtered, PI-confirmed)
+    statement: >
+      the corpus is web news only, applied at acquisition: GKG keeps
+      V2SourceCollectionIdentifier == 1 (position 2), Mentions keeps MentionType == 1
+      (position 3), and every other value is dropped; the Event stream carries no collection
+      field and is not filtered.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.schemas.WEB_FILTER_POS
+      - gcpsig.study2.gdelt.acquisition.parse.parse_slice
+    exercised_by:
+      - tests/study2/gdelt/acquisition/test_parse.py
+      - tests/study2/gdelt/acquisition/test_schemas.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/reduce_staged.py
+      - src/gcpsig/study2/gdelt/streaming/run.py
+    note: >
+      FILED 2026-09-13, `acquisition/` chunk 1 round 1 (finding K6). s2-p9 registers the RECORD
+      of this filter (web_only plus the two row counts), not the rule. VERIFIED IN THE COMMITTED
+      ARTIFACT, on the rows that survived it: 194,918 sampled mentions rows all hold
+      mention_type == 1 (docs/study2_acquisition_diagnostics.md 2026-09-13); web_only is true on
+      all 1,169,568 manifest rows, and every fetched events slice kept exactly the rows it
+      parsed (382,360 of 382,360). A post-filter sample would show a filter that kept too much,
+      and cannot show one that kept too little. THE RULE WAS UNPINNED until the same commit:
+      replacing `== "1"` with `!= "2"`
+      survived 323 tests, because 2 was the only non-web value any fixture used. Closed by
+      test_parse.py::test_the_web_filter_keeps_collection_one_not_everything_but_two (values 1-6
+      and blank, on both filtered streams).

@@ -285,12 +285,22 @@ had an empty arrow `key_value_metadata`. The `gcam` column is a
 is uninterpretable without the resolving key.
 
 `l1_schema()` now stamps the order, the dimension count and the config schema version onto every
-table it builds — but **the committed artifact predates that and cannot be re-emitted**: the raw
-zips are deleted after reduce by route-A design, and the GDELT CDN has been dead since
-2026-04-03. The full-span L1 (20,220 partitions, transferred 2026-07-22) and the
-389,856-bin L2 built from it in 2026-08-02 therefore travel with no self-description, on media
-divorced from any git checkout — `/mnt/d/gcp-study2/study2_l1`, `/mnt/d/gcp-study2/l2.parquet`,
-and the Atlas copies.
+table it builds — but **the committed artifact predates that and will not be re-emitted**: the
+raw zips are deleted after reduce by route-A design, and re-emitting it would mean re-streaming
+the whole span, which this project does not do. The full-span L1 (20,220 partitions, transferred
+2026-07-22) and the 389,856-bin L2 built from it in 2026-08-02 therefore travel with no
+self-description, on media divorced from any git checkout — `/mnt/d/gcp-study2/study2_l1`,
+`/mnt/d/gcp-study2/l2.parquet`, and the Atlas copies.
+
+**Correction, 2026-09-13.** The sentence above also said *"the GDELT CDN has been dead since
+2026-04-03"*. **That was false, and is withdrawn.** 2026-04-03 is the GCP's hosting failure (§2),
+not GDELT's. Every slice of the committed pull was fetched after 2026-06-06 — the fetch code's
+first commit, and the date of a recorded live sample — and reduced by 2026-07-17; the CDN's state
+today is unrecorded. The conclusion stands on the other leg alone, but that leg is a decision, not
+an impossibility. The phrase had no source when first written (`8b88fe8`, 2026-08-06) and had been
+copied into thirteen other places; measured and corrected in
+`study2_acquisition_diagnostics.md` 2026-09-13 (`acquisition/` chunk 1, finding K3). Recorded here
+rather than silently edited, for the reason §2's retraction gives.
 
 **So the key is pinned here instead.** The 295 slots of every `gcam` vector in those artifacts
 are indexed by `column_order` in:

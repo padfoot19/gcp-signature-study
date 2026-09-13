@@ -4192,3 +4192,55 @@ are "The RNG samples are", which the restored sentence boundary requires.
 
 **Measurements affected:** none. No construction, threshold, denominator or decision rule moves,
 so no dated measurement is disturbed.
+
+## 2026-09-13 — the pre-committed ledger omitted the corpus and the bin, and Appendix C's anniversary row omitted the Event-side field
+
+**Status of analysis at time of amendment:** none run on the real archive for Study 2's
+inference layer — the GCP RNG archive has been inaccessible since ~2026-05, so no sweep, no
+permutation and no verdict has been computed. **Editorial: no rule, construction, threshold or
+commitment changes.** Both items restate rules the binding text already fixes elsewhere. Found by
+the `acquisition/` chunk-1 commitments lens (finding K4), and while verifying its finding K5
+(finding K7).
+
+**Sections affected:** `proposal_study2.tex` `sec:boundary-commit` (the pre-committed ledger)
+and `app:gdelt` (one table row). This **is** the binding Study-2 proposal, so the cascade begins
+and ends in this document. **No cascade to `proposal_v2.tex` or `pre_registration.md`:** both are
+Study-1 documents, and neither names `V2.1ENHANCEDDATES` or the Study-2 span.
+
+**1. The ledger (K4).** `sec:boundary-commit` closes with "everything that could be adjusted to
+manufacture an apparent signal is fixed before the archive is opened". Its fifteen items name no
+part of the corpus or the bin: not the span, not the 900-second bin, not attention-time indexing,
+not the web-news restriction. All four are levers, and all four are fixed: `sec:data-gdelt` states
+the span and the web-news restriction, `sec:data-binning` the bin and its attention-time index, and
+`sec:future` itself calls the 900-second bin one of "the locked choices". **Amended text** — one
+item appended after the fifteenth, whose closing full stop becomes a semicolon: "the corpus and the
+bin --- the web-news source collection over the span from 19 February 2015 up to, but not including,
+3 April 2026, reduced to the 900-second UTC quarter-hour bin and indexed by attention time (Sections
+[data-gdelt], [data-binning])." Appended rather than inserted because
+`docs/commitment_registry.yaml` cites ledger items by position; inserting would renumber every
+citation after it.
+
+The ledger gives 3 April as excluded, and says so in words. `sec:data-gdelt`'s "above by the close
+of the GCP archive on 3 April 2026" does not settle the day. The code, the committed artifact
+(its last slice is 2026-04-02 23:45) and the 389,856-bin count all exclude it, so the ledger
+records the reading every number in the study was computed under. It affects at most 96 of
+389,856 bins.
+
+**2. Appendix C's anniversary row (K7).** The table "collects the fields each component of the
+design reads", and its "Anniversary filter (all)" row listed only GKG `V2.1ENHANCEDDATES`. The
+Event-stream rule in `sec:families-layers` reads `MentionTimeDate - EventTimeDate`, and the GKG rule
+compares the date references against the article's `V2.1DATE`. **Original:** "Anniversary filter
+(all) & GKG V2.1ENHANCEDDATES". **Amended:** "Anniversary filter (all) & Event MentionTimeDate,
+EventTimeDate; GKG V2.1ENHANCEDDATES, V2.1DATE". The same half-omission sat in the registry
+(`s2-02b` described the GKG form while its symbols were the Event form), corrected the same day.
+
+**Reason.** A ledger that claims completeness is read as a checklist, and an omitted lever reads as
+a free one. The field reference is what an implementer transcribes, and the omitted field is the
+one the Event-side rule turns on.
+
+**Measurements affected:** `docs/study2_acquisition_diagnostics.md` 2026-09-13 — **basis**, the
+read-only checks of the committed manifest and L1 (the span's last slice, attention-time equality,
+the web-news restriction) establishing that the artifact already follows both restated rules. No
+recorded number is disturbed: no construction, threshold, denominator or decision rule moves.
+
+---
