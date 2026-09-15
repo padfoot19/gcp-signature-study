@@ -4397,5 +4397,6 @@ commitments:
       only, and no decision record exists. The committed L1, bin_status, the theme and bundle
       folds, l2.parquet and the novelty checkpoint all inherit the omission. A first disposition
       that amended the proposal to an English-only corpus (327adf3) was withdrawn on 2026-09-15
-      at the owner's instruction. Acquisition plan pending
-      (docs/study2_acquisition_diagnostics.md 2026-09-13 §8).
+      at the owner's instruction. SIZED 2026-09-15 from GDELT's translation master list: 3,860.8 GiB
+      compressed over the span (1.43x the English pull; GKG 3,804.7 GiB), 96.78% grid coverage.
+      Acquisition plan pending (docs/study2_acquisition_diagnostics.md 2026-09-13 §8 and 2026-09-15).
