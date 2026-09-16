@@ -122,6 +122,12 @@ INLINE_PERMUTATION_MODULES: Final[dict[str, str]] = {
         "The time-split replication verdict, same shape as `phi.py` — permutations inside "
         "`run_sweep`, floor asserted where the verdict is formed."
     ),
+    "study2/gdelt/sweep/contrasts.py": (
+        "The contrasts' shared-draw joint null (`sec:families-contrasts`, added 2026-09-16), same "
+        "shape again — `contrast_null` draws through the engine's `run_joint_sweep_draws`, whose "
+        "one relabelling per draw serves every ordering, and asserts the floor where the "
+        "contrast's p-values are formed."
+    ),
 }
 
 #: The engine's own module — it defines the function rather than calling it as a verdict.

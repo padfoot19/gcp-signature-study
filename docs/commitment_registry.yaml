@@ -1036,6 +1036,39 @@ commitments:
       NOT archive-gated — it needs only L2 salience and can run as soon as l2.parquet lands.
       Unwired because no production driver composes them yet.
 
+  - id: s2-r3c-contrast-joint-null
+    study: 2
+    source: "proposal_study2.tex sec:families-contrasts; sec:boundary-commit pre-committed item (the eight contrasts and 'the shared-draw calibration that gives them a joint null')"
+    statement: >
+      the contrasts are calibrated rather than read by eye: every salience function is a
+      different ordering of the same bins, so the same permutation draws are applied across all
+      of them, and any contrast defined on the joint null of the curve family -- a paired
+      difference of standardised curves, a ranking of families by sup-statistic, the separation
+      between two curves' peak locations -- inherits an exact permutation null. Sharing draws
+      preserves the between-function dependence that independent draws would destroy.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.sweep.engine.run_joint_sweep_draws
+      - gcpsig.study2.gdelt.sweep.contrasts.contrast_null
+      - gcpsig.study2.gdelt.sweep.contrasts.ContrastNull
+      - gcpsig.study2.gdelt.sweep.contrasts.on_common_bins
+    exercised_by:
+      - tests/study2/gdelt/sweep/test_contrast_joint_null.py
+    wired_into: []
+    note: >
+      Registered and BUILT 2026-09-16. The commitment sat in the pre-committed ledger with no
+      registry entry and no code: s2-r3 registered the contrast pairs and their readings only,
+      and contrasts.py compared peaks with the split's tolerance alone (E1 . verdict . latent,
+      brought to the protocol owner first). The owner chose to build it as committed and keep it
+      OUT of the location question: its null is no effect in either family, so the
+      peak-separation p-value says whether two peaks are further apart than effect-free curves
+      would put them, not whether two real peaks sit in the same place -- that is calibrated
+      separately. A draw is one within-stratum relabelling OF BINS applied to every ordering
+      (the same seed per ordering would relabel each differently); a test reads the relabelling
+      off one-hot draws, and an ordering contrasted with itself ties on every draw. Families with
+      different defined universes are contrasted on their common bins, and the loss is reported.
+      Unwired because no production driver composes the contrasts yet.
+
 
   # ------------------------------------- found by the 2026-07-29 end-to-end sweep
 
