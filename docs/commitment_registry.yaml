@@ -716,6 +716,9 @@ commitments:
       2026-09-17: the survival reading now asks the scales that DETECT to agree with the
       reference, not every scale to detect -- a design study found the all-six version
       almost never true (owner decision P1, docs/study2_contrast_phi_location_design.md).
+      The comparison itself is still the split's argmax tolerance; its calibration for this
+      geometry is P2 (sweep/location_calibration_phi.py, pre-committed 8a45c86), and any
+      change of rule waits for P2's result and the owner.
 
   # ------------------------------------------- ledger item 11 (item 5 of the 2026-07-29 ledger)
   - id: s2-04c-rbf-companion-rff
@@ -1070,7 +1073,11 @@ commitments:
       (the same seed per ordering would relabel each differently); a test reads the relabelling
       off one-hot draws, and an ordering contrasted with itself ties on every draw. Families with
       different defined universes are contrasted on their common bins, and the loss is reported.
-      Unwired because no production driver composes the contrasts yet.
+      Unwired because no production driver composes the contrasts yet. 2026-09-17: that
+      separate co-location calibration is C2 (sweep/location_calibration_contrast.py,
+      pre-committed e303b23, owner decision; docs/study2_contrast_phi_location_design.md §5).
+      Until it reports and the owner decides, contrasts.py still compares peaks with the
+      split's tolerance.
 
 
   # ------------------------------------- found by the 2026-07-29 end-to-end sweep
