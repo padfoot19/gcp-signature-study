@@ -9,8 +9,9 @@ tuple, so ``hash(obj)`` raises ``TypeError: unhashable type: 'numpy.ndarray'``. 
 built on either (``in``, ``set``, ``dict`` keys, ``assertEqual``, ``sorted``) fails too.
 
 There are two fixes. ``eq=False`` leaves ``object``'s identity comparison in place, and
-this codebase applies it to **25 of the 27 array-carrying dataclasses the walk below finds**
-(33 ``eq=False`` decorator sites across ``src/`` in total); ``anomaly/variance_norm.py``
+this codebase applies it to **26 of the 28 array-carrying dataclasses the walk below finds**
+(31 ``eq=False`` dataclass decorators across ``src/`` in total, counted by AST on 2026-09-16 — the
+33 this sentence carried before matched no version of the source: there were 30); ``anomaly/variance_norm.py``
 documents why. *This read "applied it four times" until 2026-09-08, naming four modules of
 which two — ``anomaly/score.py`` and ``anomaly/scan.py``'s ``HoldoutFit`` — are not
 array-carrying at all and so are outside the walk entirely. A reader sized the property's
