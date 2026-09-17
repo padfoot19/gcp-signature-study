@@ -1,0 +1,170 @@
+#!/bin/bash
+# ===========================================================================
+# §7.6 correlation persistence-conjunct verification (NUS Atlas, PBS Pro array, one subjob per cell)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# §7.6's correlation label (level-2 share >= 0.25 AND level-5 share <= 0.15, c = 0.5) cannot
+# tell inter-egg correlation that is fresh each second — the Bancel-Nelson locus §7.4 names —
+# from structure that persists across seconds: a push whose sign varies evenly across events
+# (detected at the GCP's own netvar size and labelled "correlation" 20/20), within-egg temporal
+# correlation, or inter-egg correlation with a persistent shared factor
+# (`docs/phase6_diagnostics.md` 2026-09-17, both entries). The project lead decided the label
+# means the 1-SECOND TIMESCALE. The proposal (`docs/preregistration_design_notes.md` 2026-09-18)
+# adds one conjunct: PERSISTENCE SHARE < 0.5 — the fresh-each-second part of the level-2
+# second-moment excess must be the majority. Read exactly from two level-2 coordinates (the
+# lead-lag area = sum of squared steps; the lag-lead word = cross-second products). The
+# threshold is FIXED BY ARGUMENT; this run CHECKS it and cannot move it.
+#
+# THE READING, PRE-COMMITTED (identical to the design note and to
+# `src/gcpsig/controls/runners/level_locus_persistence_verification.py`, committed BEFORE any
+# replicate). For each gated cell: base = live replicates in the 2026-08-24 correlation region;
+# removed = base replicates with persistence share >= 0.5.
+#   1. RETENTION   coherence rho_w, 5 rho_w; variance inflation 1.03; coherence 5 rho_w with an
+#                  AR(0.2) shared factor: removed <= 1% of base.
+#   2. EXCLUSION   sign-mixed push at the netvar-matched 0.0229 sigma; within-egg AR(1) 0.02;
+#                  coherence rho_w with an AR(0.9) shared factor: removed >= 95% of base.
+#   3. COVERAGE    every gated cell: base >= 50% of live replicates.
+#   4. COMPLETENESS every gated cell: exactly 200 replicates, <= 10% with total <= 0.
+# Reported, not gated: coherence at rho*; rho_w with AR(0.2) and AR(0.5) factors; three
+# coherence + sign-mixed-push blends at netvar ratio 1:2, 1:1, 2:1; the just-detectable push.
+#
+# ON FAIL: the conjunct is NOT adopted; the correlation region stays as written; §7.6 gains a
+# disclosure that its label cannot tell fresh-each-second from persistent structure, with the
+# persistence share reported beside it. ON PASS: adoption is still a separate, dated amendment.
+# Independent of the directional verification (array 1008732[], pinned to 5c82b21): every
+# criterion reads the correlation region only, conditioned on the 2026-08-24 region.
+#
+# SIZING: same geometry as the directional verification (450/4,500 windows, 12 cores): ~16 GB
+# measured at this geometry plus one transient odd-coordinate Gram per worker; the persistence
+# split adds two mean vectors. 32 GB, 24 h walltime (~2.5 h expected per cell). Resumable.
+#
+# THE CLONE. A dedicated clone (not the directional, C2/P2 or v4 clones, whose arrays pin
+# their own SHAs). PYTHONPATH puts this clone's src/ first; the guard checks gcpsig resolves there.
+#
+# SUBMIT (from the output directory)
+#   OUT=$HOME/s1_level_locus_persistence_verification && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-s1persist,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-s1persist/scripts/hpc/calibration/study1_level_locus_persistence_verification.pbs
+# EVALUATE (after all 14 subjobs finish)
+#   PYTHONPATH=$HOME/gcpsig-s1persist/src $HOME/gcpsig-mm/bin/python \
+#     scripts/study1_level_locus_persistence_verification.py evaluate --out "$OUT"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-13
+#PBS -j oe
+#PBS -N s1persist
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="e120f59"
+N_CELLS=14
+DRIVER=scripts/study1_level_locus_persistence_verification.py
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/cell_${PBS_ARRAY_INDEX}.log"
+
+{
+  echo "=== §7.6 persistence-conjunct verification: cell $PBS_ARRAY_INDEX of $N_CELLS ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code that was pre-committed, byte for byte.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain the pre-committed verification $PRECOMMIT_SHA" | tee -a "$LOG"
+  exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$DRIVER"; then
+  echo "FATAL: src/ or the driver differs from $PRECOMMIT_SHA (committed or in the tree): $CHANGED" | tee -a "$LOG"
+  exit 3
+fi
+
+# 2. gcpsig resolves to this clone, and the plan is the pre-committed one.
+if ! "$PY" -c "
+import os, sys
+import gcpsig
+from gcpsig.controls.runners import level_locus_persistence_verification as v
+here = os.path.realpath('$REPO/src') + os.sep
+ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and len(v.verification_plan()) == $N_CELLS
+    and (v.SEED, v.N_SIM, v.N_EVENT, v.N_BASELINE) == (2026091704, 200, 450, 4500)
+)
+sys.exit(0 if ok else 1)
+"; then
+  echo "FATAL: gcpsig does not resolve to $REPO/src, or the plan is not the pre-committed one" | tee -a "$LOG"
+  exit 3
+fi
+
+# 3. Behavioural guards — properties, not source lines (a textual guard went stale in
+#    silence on 2026-08-31 and killed job 994638 on a false FATAL).
+if GUARD_OUT="$("$PY" - <<'PYEOF' 2>&1
+import sys
+
+import numpy as np
+
+from gcpsig.paths.features import (
+    level2_persistence_words,
+    sign_flip_odd_mask,
+    subpath_expected_signature,
+)
+
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+TAU = 3
+# (a) the 2026-08-19 origin restart: every sub-window's first second moves the feature.
+base = subpath_expected_signature(net, tau=TAU, depth=4)
+perturbed = net.copy()
+perturbed[0::TAU] += 5.0
+moved = float(np.abs(base - subpath_expected_signature(perturbed, tau=TAU, depth=4)).max())
+# (b) the sign-flip identity the rule rests on, on the real feature map at L = 5.
+f = subpath_expected_signature(net[:45], tau=TAU, depth=5)
+g = subpath_expected_signature(-net[:45], tau=TAU, depth=5)
+mask = sign_flip_odd_mask(depth=5)
+identity = bool(np.array_equal(g, np.where(mask, -f, f))) and int(mask.sum()) == 682
+# (c) the persistence identities the conjunct rests on: lead-lag area = sum of squared steps,
+#     lag-lead word = cross-second products, on one sub-path through the real feature map.
+x = net[:TAU]
+level2 = subpath_expected_signature(x, tau=TAU, depth=4)[4:20]
+lead_lag, lag_lead = level2_persistence_words()
+squares = float((x**2).sum())
+cross = float((x.sum() ** 2 - squares) / 2)
+persist = abs(level2[lead_lag] - level2[lag_lead] - squares) < 1e-12 and abs(level2[lag_lead] - cross) < 1e-12
+print(f"  origin restart: max|delta| = {moved:.4g} (need > 1.0); sign-flip identity: {identity}; "
+      f"persistence identities: {persist}")
+sys.exit(0 if (moved > 1.0 and identity and persist) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a behavioural guard failed — this checkout does not compute what was pre-committed" | tee -a "$LOG"
+  exit 3
+fi
+
+"$PY" "$DRIVER" run --cell-index "$PBS_ARRAY_INDEX" --workers "$WORKERS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+
+{
+  echo "  finished: $(date -Is)"
+  echo "  lines   : $(cat "$OUTDIR"/*.jsonl 2>/dev/null | wc -l) across all cells so far"
+} | tee -a "$LOG"
