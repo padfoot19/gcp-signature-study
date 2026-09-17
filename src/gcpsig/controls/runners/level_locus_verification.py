@@ -1,0 +1,437 @@
+"""Verification of the rebuilt §7.6 directional rule — pre-committed 2026-09-17, before any replicate.
+
+What is being verified
+----------------------
+``docs/preregistration_design_notes.md`` 2026-09-17 proposes replacing §7.6's directional cut
+(level-5 share ≥ 0.45 ∧ level-2 share ≤ 0.10) with ``odd_share ≥ 0.5`` — a majority of the
+detected difference breaks the sign symmetry of the network path — implemented in
+:mod:`gcpsig.supervised.level_locus`. The threshold is fixed by that argument, not by this
+run. This run **checks** it, on the rule as implemented, through the real Test-B entry point,
+at the production geometry, and records what the retired rule would have produced on the same
+replicates. It adopts nothing: adoption is a separate, dated amendment written after the
+verdict, and only if the verdict passes.
+
+Everything below — the cells, their sizes, the replicate count, the seed and the pass criteria
+— is fixed in this commit, before the first replicate runs.
+
+The cells
+---------
+*Directional* — a consistent network mean shift, generator (i), from GCP scale to the retired
+rule's own calibration points:
+
+- ``push_mean_z_matched`` (δ = 0.00203σ per egg: a 900-s window's mean z equals Z₀ = 0.334)
+  — **reported, not gated**: the weakest anchor, where the whole set carries ≈ 5× the expected
+  signal of the design's 80%-power point, so a sensitivity shortfall there is a power statement.
+- ``push_netvar_matched`` (δ = 0.0229σ: the window's netvar Z equals Z₀ — the GCP's own
+  statistic), ``push_0.1``, ``push_0.3`` (where the population odd share is lowest, 0.59),
+  ``push_0.5`` and ``push_1.0`` (the retired rule's cells) — **gated for sensitivity**.
+
+*Direction-free* — effects whose law is unchanged by negating the z-series, so their expected
+odd share is exactly zero — **gated for specificity**:
+
+- ``coherence_rho_w``, ``coherence_5rho_w`` — generator (ii) at the §6.8.7 anchor and five
+  times it; also **gated for non-interference** (the tie-break must not bind on them).
+- ``mixed_push_netvar_matched`` — half the event windows pushed up by the netvar-matched δ,
+  half down: the valence-mixed push.
+- ``variance_inflation_1.03`` — generator (iii), 3.65× the expected signal of coherence at ρ_w.
+- ``temporal_ar_0.02`` — per-egg AR(1) with lag-1 correlation 0.02, 1.9× that signal.
+
+*Mixtures* — coherence at 5ρ_w plus a push of 0.005σ, 0.0065σ or 0.012σ, spanning population
+odd shares of 0.41, 0.54 and 0.77 in expectation, the middle one inside both regions —
+**reported, not gated**: they show the tie-break and
+the directional threshold acting on profiles that carry both mechanisms, which no pass
+criterion can fairly score.
+
+The pass criteria (all must hold; any failure fails the verification)
+---------------------------------------------------------------------
+1. **Sensitivity** — every gated directional cell reads ``DIRECTIONAL`` in at least
+   :data:`SENSITIVITY_MIN_FRACTION` of its non-degenerate replicates.
+2. **Specificity** — every gated direction-free cell reads ``DIRECTIONAL`` in at most
+   :data:`SPECIFICITY_MAX_FRACTION` of its non-degenerate replicates.
+3. **Non-interference** — in each coherence cell, the correlation and directional regions both
+   hold in at most :data:`NON_INTERFERENCE_MAX_FRACTION` of non-degenerate replicates, so the
+   rebuild changes the correlation branch's measured behaviour on its own calibration cells by
+   at most that much.
+4. **Completeness** — every gated cell has exactly :data:`N_SIM` replicates, of which at most
+   :data:`DEGENERATE_MAX_FRACTION` have a non-positive total (where no share is defined).
+
+If the verification fails, the rule is not adopted: §7.6 keeps its 2026-08-24 directional cut,
+the failure is recorded, and the cut's unreachability at GCP scale is disclosed in its place.
+
+References
+----------
+- ``docs/preregistration_design_notes.md`` 2026-09-17 (the proposal and the argument).
+- ``docs/phase6_diagnostics.md`` 2026-09-17 (the measurements that prompted it).
+- ``docs/pre_registration.md`` §7.6, §6.8 (generators), §6.8.7 (the anchors).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Final, Literal
+
+import numpy as np
+import numpy.typing as npt
+
+from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
+from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
+from gcpsig.controls.synthetic import TemporalCorrelationGenerator
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.supervised.level_locus import (
+    CORRELATION_LEVEL2_MIN,
+    CORRELATION_LEVEL5_MAX,
+    DIRECTIONAL_ODD_SHARE_MIN,
+    LEVEL_LOCUS_C,
+    LEVEL_LOCUS_DEPTH,
+    LevelLocus,
+    classify_level_locus,
+)
+from gcpsig.supervised.test_b import run_test_b_on_features
+
+#: Seed of the verification. Fixed here, before any replicate.
+SEED: Final[int] = 2026091703
+#: Production geometry (§6.8.7 event-set calibration): era-typical roster, headline window.
+N_EGGS: Final[int] = 30
+T_SECONDS: Final[int] = 900
+N_EVENT: Final[int] = 450
+N_BASELINE: Final[int] = 4500
+#: Replicates per cell — the §7.6 re-measurement scale (2026-08-25, 2026-08-26).
+N_SIM: Final[int] = 200
+#: Test-B permutations. Shares and the odd share are computed from the observed statistic
+#: only, so B moves none of the quantities read here; it is kept at the harness's value.
+B_SHARES: Final[int] = 100
+EXPLORATORY_REASON: Final[str] = (
+    "§7.6 rule verification: level shares and the odd share are read from the observed "
+    "statistic only, which no permutation draw enters"
+)
+
+SENSITIVITY_MIN_FRACTION: Final[float] = 0.95
+SPECIFICITY_MAX_FRACTION: Final[float] = 0.01
+NON_INTERFERENCE_MAX_FRACTION: Final[float] = 0.01
+DEGENERATE_MAX_FRACTION: Final[float] = 0.10
+
+
+class Role(str, Enum):
+    """What a cell's injection is, relative to the rule."""
+
+    DIRECTIONAL = "directional"
+    DIRECTION_FREE = "direction_free"
+    MIXTURE = "mixture"
+
+
+Generator = Literal[
+    "push", "mixed_push", "coherence", "variance_inflation", "temporal_ar", "coherence_plus_push"
+]
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One injection of the verification plan."""
+
+    label: str
+    role: Role
+    gated: bool
+    generator: Generator
+    #: Per-egg mean shift, σ units of the trial sum.
+    delta: float = 0.0
+    #: Contemporaneous inter-egg correlation (generator (ii)).
+    rho: float = 0.0
+    #: Per-egg variance scale (generator (iii)).
+    scale: float = 1.0
+    #: Per-egg lag-1 autocorrelation.
+    phi: float = 0.0
+    #: Whether criterion 3 (non-interference) is read on this cell.
+    non_interference: bool = False
+
+
+def delta_mean_z_matched() -> float:
+    """Per-egg shift whose 900-s window mean z equals Z₀: ``√N·δ·√T = Z₀``."""
+    return float(GCP_ANCHOR_Z0 / (np.sqrt(N_EGGS) * np.sqrt(T_SECONDS)))
+
+
+def delta_netvar_matched() -> float:
+    """Per-egg shift whose 900-s window netvar Z equals Z₀.
+
+    Netvar, the GCP's per-event statistic, is ``Σ_t (Z_net² − 1)/√(2T)``; a network drift ``m``
+    adds ``m²`` per second, so ``m²·√(T/2) = Z₀`` — the relation ρ_w solves with ``(N−1)ρ`` for
+    ``m²`` (§6.8.7).
+    """
+    return float(np.sqrt(GCP_ANCHOR_Z0 / np.sqrt(T_SECONDS / 2)) / np.sqrt(N_EGGS))
+
+
+def verification_plan() -> tuple[Cell, ...]:
+    """Return the pre-committed cells, in run order."""
+    rho_w = float(rho_window_equivalent(N_EGGS, float(T_SECONDS)))
+    d_z, d_nv = delta_mean_z_matched(), delta_netvar_matched()
+    directional = Role.DIRECTIONAL
+    free = Role.DIRECTION_FREE
+    mixture = Role.MIXTURE
+    return (
+        Cell("push_mean_z_matched", directional, False, "push", delta=d_z),
+        Cell("push_netvar_matched", directional, True, "push", delta=d_nv),
+        Cell("push_0.1", directional, True, "push", delta=0.1),
+        Cell("push_0.3", directional, True, "push", delta=0.3),
+        Cell("push_0.5", directional, True, "push", delta=0.5),
+        Cell("push_1.0", directional, True, "push", delta=1.0),
+        Cell("coherence_rho_w", free, True, "coherence", rho=rho_w, non_interference=True),
+        Cell("coherence_5rho_w", free, True, "coherence", rho=5 * rho_w, non_interference=True),
+        Cell("mixed_push_netvar_matched", free, True, "mixed_push", delta=d_nv),
+        Cell("variance_inflation_1.03", free, True, "variance_inflation", scale=1.03),
+        Cell("temporal_ar_0.02", free, True, "temporal_ar", phi=0.02),
+        Cell("coherence_5rho_w_plus_push_0.005", mixture, False, "coherence_plus_push",
+             rho=5 * rho_w, delta=0.005),
+        Cell("coherence_5rho_w_plus_push_0.0065", mixture, False, "coherence_plus_push",
+             rho=5 * rho_w, delta=0.0065),
+        Cell("coherence_5rho_w_plus_push_0.012", mixture, False, "coherence_plus_push",
+             rho=5 * rho_w, delta=0.012),
+    )  # fmt: skip
+
+
+def replicate_seed_sequence(cell: Cell, replicate: int) -> np.random.SeedSequence:
+    """Return the seed of one replicate: the verification seed, the cell label, the index.
+
+    The label enters through ``blake2b``, never ``hash()``, which Python salts per process
+    (the defect that made the 2026-08-25 §7.6 re-measurement necessary).
+    """
+    label = int.from_bytes(hashlib.blake2b(cell.label.encode(), digest_size=4).digest(), "big")
+    return np.random.SeedSequence([SEED, label, replicate])
+
+
+def event_trial_sums(
+    cell: Cell, *, n_windows: int, seed_seq: np.random.SeedSequence
+) -> npt.NDArray[np.float32]:
+    """Draw ``(T, n_windows, N)`` event-window trial sums for ``cell``."""
+    shape_kwargs = {"T_seconds": T_SECONDS, "n_eggs_per_window": N_EGGS}
+    if cell.generator == "push":
+        return _generate_window_trial_sums(
+            injection="mean_shift",
+            magnitude=cell.delta,
+            n_paths=n_windows,
+            seed_seq=seed_seq,
+            **shape_kwargs,
+        )
+    if cell.generator == "mixed_push":
+        up_seq, down_seq = seed_seq.spawn(2)
+        n_up = n_windows // 2
+        up = _generate_window_trial_sums(
+            injection="mean_shift",
+            magnitude=cell.delta,
+            n_paths=n_up,
+            seed_seq=up_seq,
+            **shape_kwargs,
+        )
+        down = _generate_window_trial_sums(
+            injection="mean_shift",
+            magnitude=-cell.delta,
+            n_paths=n_windows - n_up,
+            seed_seq=down_seq,
+            **shape_kwargs,
+        )
+        return np.concatenate([up, down], axis=1)
+    if cell.generator == "coherence":
+        return _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=cell.rho,
+            n_paths=n_windows,
+            seed_seq=seed_seq,
+            **shape_kwargs,
+        )
+    if cell.generator == "variance_inflation":
+        return _generate_window_trial_sums(
+            injection="variance_inflation",
+            magnitude=cell.scale,
+            n_paths=n_windows,
+            seed_seq=seed_seq,
+            **shape_kwargs,
+        )
+    if cell.generator == "temporal_ar":
+        gen = TemporalCorrelationGenerator(rho=cell.phi)
+        blocks = [
+            gen.generate(T_SECONDS, N_EGGS, seed=int(s.generate_state(1, dtype=np.uint32)[0]))
+            for s in seed_seq.spawn(n_windows)
+        ]
+        return np.stack(blocks, axis=1)
+    if cell.generator == "coherence_plus_push":
+        sums = _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=cell.rho,
+            n_paths=n_windows,
+            seed_seq=seed_seq,
+            **shape_kwargs,
+        )
+        # Generator (ii) emits X = 100 + √50·z unclipped, so adding δ·√50 shifts every z by δ.
+        return (sums + np.float32(cell.delta * np.sqrt(50.0))).astype(np.float32)
+    raise ValueError(f"unknown generator {cell.generator!r}")  # pragma: no cover
+
+
+def baseline_trial_sums(
+    *, n_windows: int, seed_seq: np.random.SeedSequence
+) -> npt.NDArray[np.float32]:
+    """Draw ``(T, n_windows, N)`` Binomial(200, 0.5) null trial sums — the matched baselines."""
+    return _generate_window_trial_sums(
+        injection="mean_shift",
+        magnitude=0.0,
+        n_paths=n_windows,
+        T_seconds=T_SECONDS,
+        n_eggs_per_window=N_EGGS,
+        seed_seq=seed_seq,
+    )
+
+
+def window_features(trial_sums: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
+    """§5.1 features, one row per window: z-score, network average, sub-path signature."""
+    n_windows = trial_sums.shape[1]
+    mask = np.ones((trial_sums.shape[0], trial_sums.shape[2]), dtype=bool)
+    return np.vstack(
+        [
+            subpath_expected_signature(
+                network_average(z_score(trial_sums[:, i, :]), mask),
+                tau=SUBPATH_TAU_HEADLINE,
+                depth=LEVEL_LOCUS_DEPTH,
+            )[None, :]
+            for i in range(n_windows)
+        ]
+    )
+
+
+def retired_region_2026_08_24(level_share: Mapping[int, float], total: float) -> str:
+    """§7.6 as written since 2026-08-24 — what the unamended protocol would have read."""
+    if total <= 0.0:
+        return "neither"
+    if level_share[2] >= CORRELATION_LEVEL2_MIN and level_share[5] <= CORRELATION_LEVEL5_MAX:
+        return "correlation"
+    if level_share[5] >= 0.45 and level_share[2] <= 0.10:
+        return "directional"
+    return "neither"
+
+
+def measure_replicate(
+    cell: Cell, replicate: int, *, n_event: int = N_EVENT, n_baseline: int = N_BASELINE
+) -> dict[str, Any]:
+    """Run one replicate of ``cell`` through Test B and the §7.6 rule; return its record."""
+    event_seq, baseline_seq, test_seq = replicate_seed_sequence(cell, replicate).spawn(3)
+    ev = window_features(event_trial_sums(cell, n_windows=n_event, seed_seq=event_seq))
+    bl = window_features(baseline_trial_sums(n_windows=n_baseline, seed_seq=baseline_seq))
+    res = run_test_b_on_features(
+        ev,
+        bl,
+        depth=LEVEL_LOCUS_DEPTH,
+        T_seconds=T_SECONDS,
+        c_phi=LEVEL_LOCUS_C,
+        B=B_SHARES,
+        seed=int(test_seq.generate_state(1, dtype=np.uint32)[0]),
+        exploratory_reason=EXPLORATORY_REASON,
+    )
+    depth = LEVEL_LOCUS_DEPTH
+    shares = res.level_share
+    correlation_region = (
+        res.total_mmd_squared > 0.0
+        and shares[2] >= CORRELATION_LEVEL2_MIN
+        and shares[5] <= CORRELATION_LEVEL5_MAX
+    )
+    directional_region = res.total_mmd_squared > 0.0 and res.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+    return {
+        "cell": cell.label,
+        "replicate": replicate,
+        "total": res.total_mmd_squared,
+        "level_mmd_squared": [res.level_mmd_squared[n] for n in range(1, depth + 1)],
+        "level_mmd_squared_odd": [res.level_mmd_squared_odd[n] for n in range(1, depth + 1)],
+        "level_share": [shares[n] for n in range(1, depth + 1)],
+        "level_share_unscaled": [res.level_share_unscaled[n] for n in range(1, depth + 1)],
+        "odd_share": res.odd_share,
+        "odd_share_unscaled": res.odd_share_unscaled,
+        "locus": classify_level_locus(res).value,
+        "retired_region": retired_region_2026_08_24(shares, res.total_mmd_squared),
+        "correlation_region": correlation_region,
+        "directional_region": directional_region,
+    }
+
+
+def summarise_cell(cell: Cell, records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Summarise one cell's replicates: locus counts, retired-rule counts, odd-share quantiles."""
+    live = [r for r in records if r["total"] > 0.0]
+    n_live = len(live)
+
+    def count(key: str, value: Any) -> int:
+        return sum(1 for r in live if r[key] == value)
+
+    odd = np.asarray([r["odd_share"] for r in live], dtype=np.float64)
+    summary: dict[str, Any] = {
+        "label": cell.label,
+        "role": cell.role.value,
+        "gated": cell.gated,
+        "n": len(records),
+        "n_degenerate": len(records) - n_live,
+        "locus": {loc.value: count("locus", loc.value) for loc in LevelLocus},
+        "retired_region": {k: count("retired_region", k) for k in ("correlation", "directional", "neither")},
+        "both_regions": sum(1 for r in live if r["correlation_region"] and r["directional_region"]),
+    }  # fmt: skip
+    if n_live:
+        summary["odd_share_quantiles"] = {
+            q: float(np.quantile(odd, float(q))) for q in ("0", "0.01", "0.05", "0.5", "0.95", "0.99", "1")
+        }  # fmt: skip
+        summary["median_level_share"] = np.median(
+            np.asarray([r["level_share"] for r in live]), axis=0
+        ).tolist()
+    return summary
+
+
+@dataclass(frozen=True)
+class VerificationVerdict:
+    """The pre-committed verdict: ``passed`` only if no criterion failed."""
+
+    passed: bool
+    failures: tuple[str, ...]
+    summaries: tuple[dict[str, Any], ...]
+
+
+def evaluate(
+    records_by_label: Mapping[str, Sequence[Mapping[str, Any]]],
+    plan: Sequence[Cell] | None = None,
+) -> VerificationVerdict:
+    """Apply the four pass criteria to the replicates of every planned cell."""
+    cells = verification_plan() if plan is None else tuple(plan)
+    failures: list[str] = []
+    summaries = []
+    for cell in cells:
+        records = records_by_label.get(cell.label, ())
+        summary = summarise_cell(cell, records)
+        summaries.append(summary)
+        if not cell.gated:
+            continue
+        n, n_live = summary["n"], summary["n"] - summary["n_degenerate"]
+        if n != N_SIM:
+            failures.append(f"{cell.label}: completeness — {n} replicates, expected {N_SIM}")
+            continue
+        if summary["n_degenerate"] > DEGENERATE_MAX_FRACTION * n:
+            failures.append(
+                f"{cell.label}: completeness — {summary['n_degenerate']}/{n} degenerate, "
+                f"above {DEGENERATE_MAX_FRACTION:.0%}"
+            )
+            continue
+        directional = summary["locus"][LevelLocus.DIRECTIONAL.value]
+        if cell.role is Role.DIRECTIONAL and directional < SENSITIVITY_MIN_FRACTION * n_live:
+            failures.append(
+                f"{cell.label}: sensitivity — directional in {directional}/{n_live}, "
+                f"below {SENSITIVITY_MIN_FRACTION:.0%}"
+            )
+        if cell.role is Role.DIRECTION_FREE and directional > SPECIFICITY_MAX_FRACTION * n_live:
+            failures.append(
+                f"{cell.label}: specificity — directional in {directional}/{n_live}, "
+                f"above {SPECIFICITY_MAX_FRACTION:.0%}"
+            )
+        if (
+            cell.non_interference
+            and summary["both_regions"] > NON_INTERFERENCE_MAX_FRACTION * n_live
+        ):
+            failures.append(
+                f"{cell.label}: non-interference — both regions held in "
+                f"{summary['both_regions']}/{n_live}, above {NON_INTERFERENCE_MAX_FRACTION:.0%}"
+            )  # fmt: skip
+    return VerificationVerdict(
+        passed=not failures, failures=tuple(failures), summaries=tuple(summaries)
+    )

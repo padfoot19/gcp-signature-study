@@ -35,6 +35,7 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     TemporalCorrelationGenerator,
 )
+from gcpsig.paths.features import sign_flip_odd_mask, subpath_expected_signature
 from gcpsig.paths.signature import truncated_signature
 from gcpsig.supervised import TestBResult, run_test_a, run_test_b, run_test_b_on_features
 from gcpsig.supervised.test_b import _resolve_rng
@@ -644,3 +645,199 @@ class TestLevelShareIsComputed:
         assert res.level_share[1] != pytest.approx(res.level_share[4]), (
             "a degenerate fixture with equal shares could not see an index shift"
         )
+
+
+def _published_unbiased_linear_mmd2(
+    x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]
+) -> float:
+    """Gretton et al. (2012), Lemma 6, for the linear kernel — written out, not imported."""
+    m, n = x.shape[0], y.shape[0]
+    kxx, kyy, kxy = x @ x.T, y @ y.T, x @ y.T
+    return float(
+        (kxx.sum() - np.trace(kxx)) / (m * (m - 1))
+        + (kyy.sum() - np.trace(kyy)) / (n * (n - 1))
+        - 2.0 * kxy.mean()
+    )
+
+
+def _subpath_rows(
+    rng: np.random.Generator, n: int, *, scale: float = 1.0, shift: float = 0.0
+) -> npt.NDArray[np.float64]:
+    """§5.1 sub-path features of ``n`` synthetic 300-s network z-series, N(shift, scale²)."""
+    return np.vstack(
+        [
+            subpath_expected_signature(scale * rng.standard_normal(300) + shift, tau=3, depth=5)
+            for _ in range(n)
+        ]
+    )
+
+
+class TestSignFlipSplit:
+    """The odd/even split of Test B's observed statistic that §7.6's directional region reads.
+
+    Oracles: (1) the published unbiased estimator (Gretton Lemma 6) recomputed independently on
+    each column set; (2) the linear kernel's additivity over a partition of coordinates; (3) the
+    sign-flip identity of :func:`gcpsig.paths.features.sign_flip_odd_mask`, whose consequence is
+    that a direction-free effect has *expected* odd MMD² exactly zero and a consistent shift puts
+    nearly all of it there. (3) is probabilistic; the fixtures below are fixed-seed, and their
+    margins were measured across five seeds before the thresholds were written: coherence gave
+    ``|odd_share| ≤ 0.021``, a 0.1-per-second shift gave ``odd_share ≥ 0.990``.
+    """
+
+    def test_each_part_is_the_published_estimator_on_its_own_columns(self) -> None:
+        rng = np.random.default_rng(20260917)
+        ev, ba = _subpath_rows(rng, 30, shift=0.05, scale=1.1), _subpath_rows(rng, 30)
+        c = 0.5
+        res = run_test_b_on_features(
+            ev, ba, depth=5, T_seconds=300, c_phi=c, B=1, seed=0, exploratory_reason=SUB_FLOOR_TEST
+        )
+        mask = sign_flip_odd_mask(depth=5)
+        start = 0
+        for level in range(1, 6):
+            end = start + 4**level
+            odd = mask[start:end]
+            xe, xb = ev[:, start:end] * c**level, ba[:, start:end] * c**level
+            odd_part = _published_unbiased_linear_mmd2(xe[:, odd], xb[:, odd])
+            even_part = _published_unbiased_linear_mmd2(xe[:, ~odd], xb[:, ~odd])
+            assert res.level_mmd_squared_odd[level] == pytest.approx(odd_part, rel=1e-9, abs=1e-15)
+            assert odd_part + even_part == pytest.approx(
+                res.level_mmd_squared[level], rel=1e-9, abs=1e-15
+            )
+            # Not saturated: the parts differ at every level, so a swapped or shifted mask moves
+            # the first assertion. (Level 1's even part is structurally zero — its even words
+            # are the two time channels, identical in every window.)
+            assert odd_part != pytest.approx(even_part, rel=1e-3, abs=1e-12)
+            start = end
+        assert res.odd_share == pytest.approx(
+            sum(res.level_mmd_squared_odd.values()) / res.total_mmd_squared, rel=1e-12
+        )
+
+    def test_a_direction_free_effect_puts_almost_nothing_on_the_sign_flipping_part(self) -> None:
+        rng = np.random.default_rng(0)
+        ba = _subpath_rows(rng, 40)
+        ev = _subpath_rows(rng, 40, scale=np.sqrt(1.5))
+        res = run_test_b_on_features(
+            ev,
+            ba,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert res.total_mmd_squared > 0.0
+        assert abs(res.odd_share) < 0.1
+        assert abs(res.odd_share_unscaled) < 0.1
+
+    def test_a_consistent_shift_puts_almost_everything_on_it(self) -> None:
+        rng = np.random.default_rng(0)
+        ba = _subpath_rows(rng, 40)
+        _ = _subpath_rows(rng, 40, scale=np.sqrt(1.5))  # keep the draw order of the case above
+        ev = _subpath_rows(rng, 40, shift=0.1)
+        res = run_test_b_on_features(
+            ev,
+            ba,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert res.total_mmd_squared > 0.0
+        assert res.odd_share > 0.9
+        assert res.odd_share_unscaled > 0.9
+
+    def test_the_unscaled_value_is_what_a_run_at_c_equal_one_reports(self) -> None:
+        """Identity: for the linear kernel MMD²_(n)(c) = c^{2n}·MMD²_(n)(1), part by part."""
+        rng = np.random.default_rng(11)
+        ev, ba = _subpath_rows(rng, 25, shift=0.08), _subpath_rows(rng, 25, scale=1.2)
+        kwargs = {"depth": 5, "T_seconds": 300, "B": 1, "seed": 0}
+        scaled = run_test_b_on_features(
+            ev, ba, c_phi=0.5, exploratory_reason=SUB_FLOOR_TEST, **kwargs
+        )
+        unscaled = run_test_b_on_features(
+            ev, ba, c_phi=1.0, exploratory_reason=SUB_FLOOR_TEST, **kwargs
+        )
+        assert scaled.odd_share != pytest.approx(unscaled.odd_share, rel=1e-3), (
+            "fixture must separate c"
+        )
+        assert scaled.odd_share_unscaled == pytest.approx(unscaled.odd_share, rel=1e-9)
+
+    def test_zero_when_the_observed_total_is_not_positive(self) -> None:
+        """Identical samples: the unbiased total is ≤ 0 by Cauchy–Schwarz, as for ``level_share``."""
+        rows = _subpath_rows(np.random.default_rng(3), 12)
+        res = run_test_b_on_features(
+            rows,
+            rows,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert res.total_mmd_squared <= 0.0
+        assert res.odd_share == 0.0
+        assert res.odd_share_unscaled == 0.0
+        assert all(np.isfinite(v) for v in res.level_mmd_squared_odd.values())
+
+    def test_the_path_entry_splits_the_section_5_1_lift_too(self) -> None:
+        """The whole-window path entry routes the same split, checked against Lemma 6 directly.
+
+        No claim about the *size* of the share here: on whole-window paths at an even depth a
+        large shift's top level is dominated by its even words (the displacement to the fourth
+        power), so the share is small — §7.6 reads the L = 5 sub-path decomposition, where the
+        top level's leading term is odd.
+        """
+        ev = make_paths_from_generator(
+            MeanShiftGenerator(delta_sigma=1.0), n_paths=12, n_seconds=60, n_eggs=4, seed=41_000
+        )
+        ba = make_paths_from_generator(
+            BinomialNullGenerator(), n_paths=12, n_seconds=60, n_eggs=4, seed=42_000
+        )
+        c = 0.5
+        res = run_test_b(
+            ev, ba, depth=4, T_seconds=60, c_phi=c, B=1, seed=0, exploratory_reason=SUB_FLOOR_TEST
+        )
+        fe, fb = _raw_features(ev, depth=4), _raw_features(ba, depth=4)
+        mask = sign_flip_odd_mask(depth=4)
+        start = 0
+        for level in range(1, 5):
+            end = start + 4**level
+            odd = mask[start:end]
+            expected = _published_unbiased_linear_mmd2(
+                fe[:, start:end][:, odd] * c**level, fb[:, start:end][:, odd] * c**level
+            )
+            assert res.level_mmd_squared_odd[level] == pytest.approx(expected, rel=1e-9)
+            start = end
+
+    def test_nan_when_the_features_are_not_the_section_5_1_lift(self) -> None:
+        rng = np.random.default_rng(5)
+        two_channel = [rng.standard_normal((20, 2)).cumsum(axis=0) for _ in range(16)]
+        res = run_test_b(
+            two_channel[:8],
+            two_channel[8:],
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert all(np.isnan(v) for v in res.level_mmd_squared_odd.values())
+        assert np.isnan(res.odd_share) and np.isnan(res.odd_share_unscaled)
+        feats = rng.standard_normal((16, 2 + 4 + 8 + 16))
+        res_f = run_test_b_on_features(
+            feats[:8],
+            feats[8:],
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+            n_channels=2,
+        )
+        assert np.isnan(res_f.odd_share)

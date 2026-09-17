@@ -414,3 +414,155 @@ The reason to keep it now rather than when the question is decided is that the i
 the full page is reachable; discarding it means the count can never be taken from a stored
 registry. Exactly one of the eleven committed rows is hedged (event 17), which is the only
 frequency evidence that exists — the scrape recorded no Include-column counts.
+
+---
+
+## 2026-09-17 — §7.6 directional region: rebuilt on the sign-flip parity, its threshold fixed by argument, its verification pre-committed
+
+**Status: proposed, not adopted.** §7.6 keeps its 2026-08-24 directional cut until the verification
+below has run and `docs/amendments.md` records the change. This entry is the pre-commitment: the
+quantity, the threshold, the cells, the sizes, the seed, the pass criteria and the fallback are all
+fixed here, in the same commit as the code that implements them, before any replicate at the
+verification geometry has run.
+
+**What prompted it.** `docs/phase6_diagnostics.md` 2026-09-17 measured what §7.6's directional
+region (level-5 share ≳ 0.45 ∧ level-2 share ≲ 0.10, at c = 0.5) does across effect sizes. It
+reaches its region only above **≈ 0.375σ per egg — about 60σ per 900-s window**. Its calibration
+cells were 0.5σ and 1.0σ (82σ and 164σ per window). At the GCP's scale — whichever way that is
+sized, a window whose mean z is Z₀ (δ = 0.00203σ) or one whose netvar Z is Z₀ (δ = 0.0229σ) — a
+consistent shift reads **"neither"**: its level profile is [0.43, 0.11, 0.35, 0.05, 0.07], its energy
+at levels 1 and 3. Confirmed through the real harness: 0 directional reads in 52 small-shift
+replicates. §7.6's stated reason — the sub-path lead-lag "moves a directional effect's signature
+energy to the top levels" — describes a steep ramp, true only far above the scale that matters, so
+Outcome 12 was unreachable exactly where it would be read.
+
+The project lead's decision (2026-09-17): record the measurements first, then rebuild the directional
+rule in its own dated amendment, with its own argument and calibration.
+
+### The quantity: the sign-breaking share of the detected difference
+
+A level-*n* signature coordinate of the §5.1 lift is an iterated integral over a word of *n* letters
+from four channels — two time, two path (`S_lead`, `S_lag`). It is multilinear in the increments of
+the channels its word names, and negating the network z-series negates the path channels and fixes
+the time channels. So a word with *k* path letters obeys
+
+    S^w(lift(−z)) = (−1)^k · S^w(lift(z)),
+
+and the whole feature map satisfies `f(−z) = D·f(z)` with `D = diag(±1)`. Checked on the real feature
+map: all 1,364 coordinates at L = 5 are exactly ±1 under negation, 682 each way.
+
+The consequence is exact. If an effect leaves the law of the z-series unchanged under negation — it
+has no preferred direction — then every sign-flipping ("odd") coordinate has expectation zero in the
+event windows *and* the baselines, and so contributes **exactly zero** to the expected linear-kernel
+MMD², at every size. Inter-egg correlation, variance inflation, temporal correlation, and a shift
+whose sign varies evenly across events are all of this kind. Only a direction-preferring effect can
+put expected MMD² on the odd coordinates. The rule reads
+
+    odd_share = Σ_n MMD²_(n),odd / MMD²_{≤5}
+
+computed from Test B's observed statistic on the same φ-scaled blocks (`TestBResult.odd_share`).
+
+**Why this is not size-dependent the way level shares are.** A level share asks *where across levels*
+an effect's movement lands, which for a shift depends on how nonlinear the shift's contribution is at
+its size — linear terms dominate a faint tilt, high powers a steep ramp. The odd share asks *which
+kind of coordinate* moved, and the answer is fixed by the effect's symmetry, not its size. Measured
+in expectation at L = 5, c = 0.5 (K = 300,000 sub-paths, common random numbers; diagnostics
+2026-09-17): a consistent shift gives **0.9999** at δ = 0.00203σ, **0.985** at the netvar-matched
+0.0229σ, falling to a minimum of **0.59** at 0.25–0.3σ, and rising again to **0.86** at 1σ.
+Direction-free effects give 0 (Monte Carlo residue ~10⁻⁵).
+
+### The threshold, fixed by argument: `odd_share ≥ 0.5`
+
+"Directional dominant" is read literally: the sign-breaking part is the **majority** of the detected
+difference. The number follows from that meaning, not from a calibration run, which removes the one
+choice a verification could otherwise be accused of steering. Its expected margins are 0.09 below the
+lowest pure-shift value (0.59) and 0.5 above every direction-free effect. Whether finite samples
+respect those margins at the production geometry is the question the verification answers; it does
+not get to move the number.
+
+The retired cut was calibrated on the only two shift sizes it had been measured at; reading them
+again under the new rule, both remain directional (0.67 and 0.86), so no case the old region
+classified as directional is lost.
+
+### The correlation region is unchanged; one tie-break is added
+
+Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 stays exactly as re-derived 2026-08-24 and retained
+2026-09-01. With the directional region now reading a different quantity, the two regions are no
+longer disjoint by construction: a mixture of the two mechanisms can carry a correlational level
+profile while most of its detected difference breaks sign symmetry. In expectation that happens in a
+narrow band — coherence at 5ρ_w plus a shift of 0.005σ, 0.0065σ, 0.008σ and 0.012σ has odd share
+0.41, 0.54, 0.63 and 0.77, with level-2 shares 0.31, 0.26, 0.23 and 0.18, so only the 0.0065σ mixture
+sits in both regions.
+
+**A profile both regions claim is reported as neither.** Handing it to either branch would put a
+single mechanism label on a profile that singles out neither. Abstaining is a reported outcome under
+§7.3, and — the property that decides it — the clause can only *remove* a correlational label, never
+add one, which is the safe direction for the branch that carries the study's expected outcome
+(2026-09-01's third reason, applied the other way round). The verification gates that the clause
+binds on at most 1% of the correlation branch's own calibration cells.
+
+### Scope
+
+The rule is defined at L = 5 and c = 0.5 — where §7.6 already is — and the implementation refuses any
+other depth or c. The parity identity holds at every depth and c, but the directional lower bound
+(0.59) was measured only at L = 5, c = 0.5.
+
+**What the rebuild does not fix.** A shift whose sign varies evenly across events has odd share 0, so
+it is correctly *not* directional: pooled over events it has no direction. But its level profile
+matches inter-egg correlation ([0.00, 0.49, 0.09, 0.38, 0.04] against [0.00, 0.46, 0.10, 0.39, 0.05]),
+and at the GCP's own netvar size it is detected (Test A 20/20 at 450/1,500 windows) and labelled
+correlational by §7.6 (20/20). That is a limitation of the **correlation** branch, recorded in the
+2026-09-17 diagnostics with the discriminator that would address it — within level 2, coherence
+raises the squared 3-second displacement and the sum of squared steps equally, while a window-long
+shift raises the first three times as much — and left as a decision of its own. §7.8-C2 already
+discloses the Outcome-4 ambiguity it belongs to.
+
+### The verification, pre-committed
+
+Implemented in `src/gcpsig/controls/runners/level_locus_verification.py` (plan, generators, per-
+replicate measurement through `run_test_b_on_features` and `classify_level_locus`, criteria) and run
+by `scripts/study1_level_locus_verification.py`. The rule under test is the one in
+`src/gcpsig/supervised/level_locus.py`, not a copy of its thresholds.
+
+**Geometry:** production — N = 30 eggs, T = 900 s, 450 event and 4,500 baseline windows, τ_s = 3,
+L = 5, c = 0.5. **Replicates:** 200 per cell. **Seed:** 2026091703, combined with each cell label
+through `blake2b` (never the salted `hash()`) and the replicate index. B = 100: neither the shares nor
+the odd share depend on it.
+
+| cell | injection | role |
+|---|---|---|
+| `push_mean_z_matched` | shift δ = 0.00203σ (window mean z = Z₀) | directional, **reported** |
+| `push_netvar_matched` | shift δ = 0.0229σ (window netvar Z = Z₀) | directional, gated |
+| `push_0.1`, `push_0.3`, `push_0.5`, `push_1.0` | shift δ | directional, gated |
+| `coherence_rho_w`, `coherence_5rho_w` | generator (ii) at ρ_w, 5ρ_w | direction-free, gated (+ non-interference) |
+| `mixed_push_netvar_matched` | half the windows +0.0229σ, half −0.0229σ | direction-free, gated |
+| `variance_inflation_1.03` | generator (iii), scale 1.03 | direction-free, gated |
+| `temporal_ar_0.02` | per-egg AR(1), lag-1 correlation 0.02 | direction-free, gated |
+| `coherence_5rho_w_plus_push_{0.005, 0.0065, 0.012}` | both mechanisms | mixture, **reported** |
+
+The weakest directional anchor is reported rather than gated because it carries only ≈ 5× the
+expected signal of the design's 80%-power point, so a shortfall there is a power statement, not a
+misclassification. The mixtures are reported because no pass criterion can score a profile that
+carries both mechanisms fairly; they exist to show the threshold and the tie-break acting.
+
+**Pass criteria — all must hold:**
+
+1. **Sensitivity.** Every gated directional cell reads directional in ≥ 95% of its non-degenerate
+   replicates.
+2. **Specificity.** Every gated direction-free cell reads directional in ≤ 1% of its non-degenerate
+   replicates.
+3. **Non-interference.** In each coherence cell, both regions hold in ≤ 1% of non-degenerate
+   replicates.
+4. **Completeness.** Every gated cell has exactly 200 replicates, at most 10% with a non-positive total.
+
+**Fallback.** If any criterion fails, the rule is not adopted: §7.6 keeps its 2026-08-24 cut, the
+failure is recorded in the diagnostics, and §7.6 gains a disclosure that its directional region
+cannot be reached by a directional effect at the scale the study is built for.
+
+**What the unamended protocol would have produced** is recorded on every replicate
+(`retired_region`), as the lock-in clause asks of any change.
+
+**Provenance.** Measurements: `docs/phase6_diagnostics.md` 2026-09-17 and
+`scripts/study1_level_locus_parity.py`. Decision to rebuild: the project lead, 2026-09-17. A smoke
+run of every cell at 20 event / 40 baseline windows checked the pipeline before this commit; no
+replicate at the verification geometry had run.

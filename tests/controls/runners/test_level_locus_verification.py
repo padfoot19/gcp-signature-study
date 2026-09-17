@@ -1,0 +1,331 @@
+"""Tests for the pre-committed §7.6 directional-rule verification.
+
+Two kinds of test, labelled as such:
+
+- **Plan pins** are change-detectors (``docs/testing_instructions.md`` §5). Their oracle is the
+  pre-commitment itself — ``docs/preregistration_design_notes.md`` 2026-09-17 and the module
+  docstring — and their job is to make any post-hoc edit to the cells, sizes, seed or criteria
+  fail loudly. The two "GCP-scale" push sizes and ρ_w are checked against their defining
+  formulas, written out here independently.
+- **Behaviour tests** check the generators against the property each is for, the verdict
+  against its truth table at every criterion's boundary, and the seed against the salted-hash
+  defect that forced the 2026-08-25 re-measurement.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import subprocess
+import sys
+from typing import Any
+
+import numpy as np
+import pytest
+
+from gcpsig.controls.runners import level_locus_verification as v
+from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
+from gcpsig.supervised.level_locus import LevelLocus
+
+# ------------------------------------------------------------------------------ plan pins
+
+
+class TestPlanPins:
+    def test_geometry_seed_and_criteria(self) -> None:
+        assert (v.SEED, v.N_EGGS, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM) == (
+            2026091703,
+            30,
+            900,
+            450,
+            4500,
+            200,
+        )
+        assert (
+            v.SENSITIVITY_MIN_FRACTION,
+            v.SPECIFICITY_MAX_FRACTION,
+            v.NON_INTERFERENCE_MAX_FRACTION,
+            v.DEGENERATE_MAX_FRACTION,
+        ) == (0.95, 0.01, 0.01, 0.10)
+
+    def test_the_two_gcp_scale_push_sizes_follow_their_definitions(self) -> None:
+        z0, n, t = 0.334, 30, 900
+        assert v.delta_mean_z_matched() == pytest.approx(
+            z0 / (math.sqrt(n) * math.sqrt(t)), rel=1e-12
+        )
+        assert v.delta_netvar_matched() == pytest.approx(
+            math.sqrt(z0 / math.sqrt(t / 2)) / math.sqrt(n), rel=1e-12
+        )
+        # The netvar-matched push raises E[Z_net^2] by exactly what coherence at rho_w does.
+        rho_w = z0 / ((n - 1) * math.sqrt(t / 2))
+        assert n * v.delta_netvar_matched() ** 2 == pytest.approx((n - 1) * rho_w, rel=1e-12)
+
+    def test_the_cells(self) -> None:
+        rho_w = 0.334 / (29 * math.sqrt(450))
+        d = v.Role.DIRECTIONAL
+        f = v.Role.DIRECTION_FREE
+        m = v.Role.MIXTURE
+        expected: list[tuple[Any, ...]] = [
+            ("push_mean_z_matched", d, False, "push", v.delta_mean_z_matched(), 0.0, 1.0, 0.0, False),
+            ("push_netvar_matched", d, True, "push", v.delta_netvar_matched(), 0.0, 1.0, 0.0, False),
+            ("push_0.1", d, True, "push", 0.1, 0.0, 1.0, 0.0, False),
+            ("push_0.3", d, True, "push", 0.3, 0.0, 1.0, 0.0, False),
+            ("push_0.5", d, True, "push", 0.5, 0.0, 1.0, 0.0, False),
+            ("push_1.0", d, True, "push", 1.0, 0.0, 1.0, 0.0, False),
+            ("coherence_rho_w", f, True, "coherence", 0.0, rho_w, 1.0, 0.0, True),
+            ("coherence_5rho_w", f, True, "coherence", 0.0, 5 * rho_w, 1.0, 0.0, True),
+            ("mixed_push_netvar_matched", f, True, "mixed_push", v.delta_netvar_matched(), 0.0, 1.0, 0.0, False),
+            ("variance_inflation_1.03", f, True, "variance_inflation", 0.0, 0.0, 1.03, 0.0, False),
+            ("temporal_ar_0.02", f, True, "temporal_ar", 0.0, 0.0, 1.0, 0.02, False),
+            ("coherence_5rho_w_plus_push_0.005", m, False, "coherence_plus_push", 0.005, 5 * rho_w, 1.0, 0.0, False),
+            ("coherence_5rho_w_plus_push_0.0065", m, False, "coherence_plus_push", 0.0065, 5 * rho_w, 1.0, 0.0, False),
+            ("coherence_5rho_w_plus_push_0.012", m, False, "coherence_plus_push", 0.012, 5 * rho_w, 1.0, 0.0, False),
+        ]  # fmt: skip
+        plan = v.verification_plan()
+        assert len(plan) == len(expected)
+        for cell, row in zip(plan, expected, strict=True):
+            label, role, gated, gen, delta, rho, scale, phi, non_int = row
+            assert (cell.label, cell.role, cell.gated, cell.generator, cell.non_interference) == (
+                label,
+                role,
+                gated,
+                gen,
+                non_int,
+            )
+            assert (cell.delta, cell.rho, cell.scale, cell.phi) == pytest.approx(
+                (delta, rho, scale, phi), rel=1e-12, abs=0.0
+            )
+
+
+# ---------------------------------------------------------------------------- generators
+
+
+def _cell(**kwargs: Any) -> v.Cell:
+    base: dict[str, Any] = {"label": "t", "role": v.Role.MIXTURE, "gated": False}
+    return v.Cell(**(base | kwargs))
+
+
+class TestGenerators:
+    def test_the_mixed_push_pushes_half_the_windows_up_and_half_down(self) -> None:
+        sums = v.event_trial_sums(
+            _cell(generator="mixed_push", delta=0.5),
+            n_windows=6,
+            seed_seq=np.random.SeedSequence(1),
+        )
+        window_mean_z = (sums.astype(np.float64) - 100.0).mean(axis=(0, 2)) / math.sqrt(50.0)
+        # 900 s x 30 eggs per window: the mean's standard error is 0.006, the shift 0.5.
+        np.testing.assert_allclose(window_mean_z, [0.5, 0.5, 0.5, -0.5, -0.5, -0.5], atol=0.05)
+
+    def test_coherence_plus_push_is_coherence_shifted_by_delta_sigma(self) -> None:
+        cell = _cell(generator="coherence_plus_push", rho=0.01, delta=0.2)
+        got = v.event_trial_sums(cell, n_windows=3, seed_seq=np.random.SeedSequence(7))
+        plain = _generate_window_trial_sums(
+            injection="inter_egg_correlation",
+            magnitude=0.01,
+            n_paths=3,
+            T_seconds=900,
+            n_eggs_per_window=30,
+            seed_seq=np.random.SeedSequence(7),
+        )
+        np.testing.assert_allclose(
+            got, plain + np.float32(0.2 * math.sqrt(50.0)), rtol=0, atol=1e-4
+        )
+
+    def test_temporal_ar_carries_its_lag_one_correlation(self) -> None:
+        sums = v.event_trial_sums(
+            _cell(generator="temporal_ar", phi=0.5), n_windows=4, seed_seq=np.random.SeedSequence(3)
+        )
+        y = sums.astype(np.float64) - 100.0  # (T, windows, eggs)
+        lag1 = (y[1:] * y[:-1]).mean() / (y * y).mean()
+        assert lag1 == pytest.approx(0.5, abs=0.02)
+
+    def test_variance_inflation_scales_the_trial_variance(self) -> None:
+        sums = v.event_trial_sums(
+            _cell(generator="variance_inflation", scale=1.5),
+            n_windows=4,
+            seed_seq=np.random.SeedSequence(4),
+        )
+        assert float(np.var(sums.astype(np.float64))) == pytest.approx(75.0, rel=0.03)
+
+    def test_the_baseline_is_the_binomial_null(self) -> None:
+        sums = v.baseline_trial_sums(n_windows=4, seed_seq=np.random.SeedSequence(5)).astype(
+            np.float64
+        )
+        assert np.all(sums == np.round(sums))
+        assert float(sums.mean()) == pytest.approx(100.0, abs=0.1)
+        assert float(sums.var()) == pytest.approx(50.0, rel=0.03)
+
+
+# ------------------------------------------------------------------------------- measure
+
+
+class TestMeasureReplicate:
+    def test_a_record_is_deterministic_and_internally_consistent(self) -> None:
+        cell = v.verification_plan()[2]  # push_0.1
+        first = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        second = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        assert first == second
+        assert first["locus"] in {loc.value for loc in LevelLocus}
+        assert first["directional_region"] == (first["total"] > 0.0 and first["odd_share"] >= 0.5)
+        assert first["retired_region"] == v.retired_region_2026_08_24(
+            dict(enumerate(first["level_share"], start=1)), first["total"]
+        )
+
+    def test_the_record_carries_the_verdict_of_the_rule_under_test(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Wiring: the locus comes from :func:`classify_level_locus`, not from a copy of it."""
+        cell = v.verification_plan()[6]  # coherence_rho_w
+        monkeypatch.setattr(v, "classify_level_locus", lambda _result: LevelLocus.DIRECTIONAL)
+        assert v.measure_replicate(cell, 0, n_event=8, n_baseline=12)["locus"] == "directional"
+        monkeypatch.setattr(v, "classify_level_locus", lambda _result: LevelLocus.CORRELATION)
+        assert v.measure_replicate(cell, 0, n_event=8, n_baseline=12)["locus"] == "correlation"
+
+    def test_different_replicates_draw_differently(self) -> None:
+        cell = v.verification_plan()[2]
+        a = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        b = v.measure_replicate(cell, 1, n_event=8, n_baseline=12)
+        assert a["total"] != b["total"]
+
+
+class TestRetiredRegion:
+    """§7.6 as written since 2026-08-24 (oracle: the pre-registration text, quoted):
+    correlation "level-2 ≳ 0.25 ∧ level-5 ≲ 0.15"; directional "level-5 ≳ 0.45 ∧ level-2 ≲ 0.10"."""
+
+    EPS = 2.0**-20
+
+    @staticmethod
+    def _shares(l2: float, l5: float) -> dict[int, float]:
+        return {1: 0.0, 2: l2, 3: 0.0, 4: 0.0, 5: l5}
+
+    def test_correlation_bounds(self) -> None:
+        r = v.retired_region_2026_08_24
+        assert r(self._shares(0.25, 0.15), 1.0) == "correlation"
+        assert r(self._shares(0.25 - self.EPS, 0.15), 1.0) == "neither"
+        assert r(self._shares(0.25, 0.15 + self.EPS), 1.0) == "neither"
+
+    def test_directional_bounds(self) -> None:
+        r = v.retired_region_2026_08_24
+        assert r(self._shares(0.10, 0.45), 1.0) == "directional"
+        assert r(self._shares(0.10 + self.EPS, 0.45), 1.0) == "neither"
+        assert r(self._shares(0.10, 0.45 - self.EPS), 1.0) == "neither"
+
+    def test_a_non_positive_total_is_neither(self) -> None:
+        assert v.retired_region_2026_08_24(self._shares(0.46, 0.05), 0.0) == "neither"
+
+
+class TestSeed:
+    def test_the_replicate_seed_does_not_depend_on_the_hash_salt(self) -> None:
+        """The 2026-08-25 defect: ``hash(label)`` changed per process, so seeds did not replay."""
+        code = (
+            "from gcpsig.controls.runners import level_locus_verification as v;"
+            "print(v.replicate_seed_sequence(v.verification_plan()[6], 17).generate_state(2).tolist())"
+        )
+        outputs = set()
+        for salt in ("0", "1", "12345"):
+            env = os.environ | {"PYTHONHASHSEED": salt}
+            out = subprocess.run(
+                [sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True
+            )
+            outputs.add(out.stdout.strip())
+        assert len(outputs) == 1
+
+
+# ------------------------------------------------------------------------------ evaluate
+
+
+def _records(
+    label: str,
+    *,
+    n: int = 200,
+    directional: int = 0,
+    both: int = 0,
+    degenerate: int = 0,
+) -> list[dict[str, Any]]:
+    out = []
+    for i in range(n):
+        dead = i < degenerate
+        live_i = i - degenerate
+        is_dir = not dead and live_i < directional
+        is_both = not dead and live_i < both
+        out.append(
+            {
+                "cell": label,
+                "replicate": i,
+                "total": -1.0 if dead else 1.0,
+                "odd_share": 0.9 if is_dir else 0.0,
+                "locus": (LevelLocus.DIRECTIONAL if is_dir else LevelLocus.NEITHER).value,
+                "retired_region": "neither",
+                "correlation_region": is_both,
+                "directional_region": is_both or is_dir,
+                "level_share": [0.0, 0.3, 0.0, 0.0, 0.05],
+            }
+        )
+    return out
+
+
+def _all_passing() -> dict[str, list[dict[str, Any]]]:
+    records = {}
+    for cell in v.verification_plan():
+        if cell.role is v.Role.DIRECTIONAL:
+            records[cell.label] = _records(cell.label, directional=200)
+        else:
+            records[cell.label] = _records(cell.label)
+    return records
+
+
+class TestEvaluate:
+    def test_a_clean_run_passes(self) -> None:
+        verdict = v.evaluate(_all_passing())
+        assert verdict.passed and verdict.failures == ()
+
+    @pytest.mark.parametrize(("n_directional", "passes"), [(190, True), (189, False)])
+    def test_sensitivity_boundary(self, n_directional: int, passes: bool) -> None:
+        records = _all_passing()
+        records["push_0.3"] = _records("push_0.3", directional=n_directional)
+        assert v.evaluate(records).passed is passes
+
+    def test_sensitivity_counts_against_live_replicates(self) -> None:
+        records = _all_passing()
+        # 10 degenerate: 190 live, 0.95 x 190 = 180.5, so 180 fails and 181 passes.
+        records["push_1.0"] = _records("push_1.0", directional=180, degenerate=10)
+        assert not v.evaluate(records).passed
+        records["push_1.0"] = _records("push_1.0", directional=181, degenerate=10)
+        assert v.evaluate(records).passed
+
+    @pytest.mark.parametrize(("n_directional", "passes"), [(2, True), (3, False)])
+    def test_specificity_boundary(self, n_directional: int, passes: bool) -> None:
+        records = _all_passing()
+        records["temporal_ar_0.02"] = _records("temporal_ar_0.02", directional=n_directional)
+        assert v.evaluate(records).passed is passes
+
+    @pytest.mark.parametrize(("n_both", "passes"), [(2, True), (3, False)])
+    def test_non_interference_boundary(self, n_both: int, passes: bool) -> None:
+        records = _all_passing()
+        records["coherence_rho_w"] = _records("coherence_rho_w", both=n_both)
+        assert v.evaluate(records).passed is passes
+
+    def test_non_interference_is_read_only_on_the_coherence_cells(self) -> None:
+        records = _all_passing()
+        records["variance_inflation_1.03"] = _records("variance_inflation_1.03", both=50)
+        assert v.evaluate(records).passed
+
+    @pytest.mark.parametrize(
+        ("n", "degenerate", "passes"), [(199, 0, False), (200, 20, True), (200, 21, False)]
+    )
+    def test_completeness(self, n: int, degenerate: int, passes: bool) -> None:
+        records = _all_passing()
+        records["coherence_5rho_w"] = _records("coherence_5rho_w", n=n, degenerate=degenerate)
+        assert v.evaluate(records).passed is passes
+
+    def test_a_missing_gated_cell_fails(self) -> None:
+        records = _all_passing()
+        del records["mixed_push_netvar_matched"]
+        assert not v.evaluate(records).passed
+
+    def test_ungated_cells_cannot_fail_the_verdict(self) -> None:
+        records = _all_passing()
+        records["push_mean_z_matched"] = _records("push_mean_z_matched", n=3)
+        records["coherence_5rho_w_plus_push_0.0065"] = _records(
+            "coherence_5rho_w_plus_push_0.0065", directional=200, both=200
+        )
+        assert v.evaluate(records).passed

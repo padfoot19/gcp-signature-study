@@ -59,8 +59,8 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
-from gcpsig.paths.features import N_CHANNELS, phi_weight_levels
-from gcpsig.paths.signature import LOCKED_DEPTHS, signature_levels
+from gcpsig.paths.features import N_CHANNELS, phi_weight_levels, sign_flip_odd_mask
+from gcpsig.paths.signature import LOCKED_DEPTHS, _level_offsets, signature_levels
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
 #: Appendix A. Same set as Test A; duplicated rather than imported
@@ -96,11 +96,36 @@ class TestBResult:
         test (``test_total_matches_test_a``).
     level_share
         ``{n: MMD²_(n) / total_mmd_squared}``: relative share of
-        each level. Drives the §7.6 interpretation rule (level-1
-        > 60% / < 40% thresholds). When ``total_mmd_squared`` is
-        non-positive the dictionary maps every level to ``0.0``;
-        the `level_share` field is intended for headline cases
-        where the total is positive (rejecting H₀).
+        each level at the run's ``c_phi``. Read by the §7.6 correlation
+        region (level-2 and level-5 shares; the level-1 > 60% / < 40% rule
+        this field once drove was retired 2026-07-14). When
+        ``total_mmd_squared`` is non-positive the dictionary maps every
+        level to ``0.0``; the field is intended for headline cases where
+        the total is positive (rejecting H₀).
+    level_share_unscaled
+        The same shares at ``c = 1``, recovered exactly from the observed
+        statistic (§7.6's dual-c reporting obligation).
+    level_mmd_squared_odd
+        ``{n: MMD²_(n), odd}``: the part of each level's observed MMD² carried
+        by the coordinates that flip sign when the z-series is negated
+        (:func:`gcpsig.paths.features.sign_flip_odd_mask`). Computed with the
+        same unbiased estimator on the same φ-scaled blocks, restricted to
+        those columns; the remainder of ``level_mmd_squared`` is the
+        sign-blind part. ``nan`` for every level when the features are not
+        the §5.1 4-channel lift, whose path letters are the only ones known.
+    odd_share
+        ``Σ_n MMD²_(n), odd / total_mmd_squared`` at the run's ``c_phi`` — the
+        fraction of the detected difference that breaks the sign symmetry of
+        the network path. Its expectation is exactly ``0`` for any effect with
+        no preferred direction, whatever its size, and it tends to ``1`` for a
+        small consistent-direction shift. The quantity the rebuilt §7.6
+        directional region reads (``docs/preregistration_design_notes.md``
+        2026-09-17). ``0.0`` when ``total_mmd_squared`` is non-positive, as for
+        ``level_share``; ``nan`` under the same condition as
+        ``level_mmd_squared_odd``.
+    odd_share_unscaled
+        ``odd_share`` at ``c = 1``, recovered exactly as ``level_share_unscaled``
+        is. Same ``0.0`` / ``nan`` conventions, on the ``c = 1`` total.
     permutation_distribution_max
         Length-``B`` array of the per-permutation max-over-levels
         statistic, in draw order. Used by
@@ -126,6 +151,9 @@ class TestBResult:
     total_mmd_squared: float
     level_share: dict[int, float]
     level_share_unscaled: dict[int, float]
+    level_mmd_squared_odd: dict[int, float]
+    odd_share: float
+    odd_share_unscaled: float
     permutation_distribution_max: npt.NDArray[np.float64]
     B: int
     depth: int
@@ -266,7 +294,14 @@ def run_test_b(
     event_levels = _stack_level_features(event_paths, depth=depth, c_phi=c_phi)
     baseline_levels = _stack_level_features(baseline_paths, depth=depth, c_phi=c_phi)
     return _test_b_from_levels(
-        event_levels, baseline_levels, depth=depth, T_seconds=T_seconds, c_phi=c_phi, B=B, seed=seed
+        event_levels,
+        baseline_levels,
+        depth=depth,
+        T_seconds=T_seconds,
+        c_phi=c_phi,
+        B=B,
+        seed=seed,
+        odd_masks=_odd_masks_for(n_channels=int(np.asarray(event_paths[0]).shape[1]), depth=depth),
     )
 
 
@@ -310,8 +345,28 @@ def run_test_b_on_features(
         baseline_features, c=c_phi, n_channels=n_channels, depth=depth
     )
     return _test_b_from_levels(
-        event_levels, baseline_levels, depth=depth, T_seconds=T_seconds, c_phi=c_phi, B=B, seed=seed
+        event_levels,
+        baseline_levels,
+        depth=depth,
+        T_seconds=T_seconds,
+        c_phi=c_phi,
+        B=B,
+        seed=seed,
+        odd_masks=_odd_masks_for(n_channels=n_channels, depth=depth),
     )
+
+
+def _odd_masks_for(*, n_channels: int, depth: int) -> list[npt.NDArray[np.bool_]] | None:
+    """Per-level sign-flip masks for the §5.1 4-channel lift; ``None`` for any other layout.
+
+    Only the §5.1 lift has known path channels, so only it has a defined sign-flip parity.
+    A different channel count is a legitimate Test-B input (unit fixtures use them) that
+    simply has no odd/even split, and is reported as ``nan`` rather than guessed.
+    """
+    if n_channels != N_CHANNELS:
+        return None
+    flat = sign_flip_odd_mask(depth=depth, n_channels=n_channels)
+    return [flat[start:end] for start, end in _level_offsets(n_channels, depth)]
 
 
 def _test_b_from_levels(
@@ -323,6 +378,7 @@ def _test_b_from_levels(
     c_phi: float,
     B: int,
     seed: int | None,
+    odd_masks: Sequence[npt.NDArray[np.bool_]] | None,
 ) -> TestBResult:
     """Test B core: φ-scaled per-level feature matrices → decomposed MMD.
 
@@ -406,6 +462,35 @@ def _test_b_from_levels(
         # anyway, so this branch is only hit under H₀.
         level_share = {n + 1: 0.0 for n in range(depth)}
 
+    # The sign-flip split of the OBSERVED statistic only — no permutation pass, like the shares.
+    # For the linear kernel the Gram of a level is the sum of the Grams of any partition of its
+    # columns, so the unbiased MMD² splits the same way; each part is computed on its own
+    # columns rather than as a difference, so the additivity stays a checkable identity.
+    if odd_masks is None:
+        level_mmd_squared_odd = {n + 1: float("nan") for n in range(depth)}
+        odd_share = float("nan")
+        odd_share_unscaled = float("nan")
+    else:
+        obs_odd = np.array(
+            [
+                _level_mmd_from_pooled_gram(
+                    pooled[n][:, odd_masks[n]] @ pooled[n][:, odd_masks[n]].T,
+                    idx_event,
+                    idx_baseline,
+                )
+                for n in range(depth)
+            ],
+            dtype=np.float64,
+        )
+        level_mmd_squared_odd = {n + 1: float(obs_odd[n]) for n in range(depth)}
+        odd_share = float(obs_odd.sum() / obs_total) if obs_total > 0.0 else 0.0
+        unscaled_odd = np.array(
+            [obs_odd[n] / (c_phi ** (2 * (n + 1))) for n in range(depth)], dtype=np.float64
+        )
+        odd_share_unscaled = (
+            float(unscaled_odd.sum() / unscaled_total) if unscaled_total > 0.0 else 0.0
+        )
+
     return TestBResult(
         level_mmd_squared=level_mmd_squared,
         level_p_values=level_p_values,
@@ -413,6 +498,9 @@ def _test_b_from_levels(
         total_mmd_squared=obs_total,
         level_share=level_share,
         level_share_unscaled=level_share_unscaled,
+        level_mmd_squared_odd=level_mmd_squared_odd,
+        odd_share=odd_share,
+        odd_share_unscaled=odd_share_unscaled,
         permutation_distribution_max=perm_max,
         B=B,
         depth=depth,

@@ -63,6 +63,12 @@ if TYPE_CHECKING:
 #: τ_lag, S_lag).
 N_CHANNELS: Final[int] = 4
 
+#: The two channels of the §5.1 lift that carry the path itself (``S_lead``, ``S_lag``), as
+#: 0-based column indices of :func:`gcpsig.paths.transforms.lift_to_path`. The other two are
+#: time, which negating the z-series leaves unchanged — the fact
+#: :func:`sign_flip_odd_mask` is built on.
+PATH_CHANNELS: Final[tuple[int, int]] = (1, 3)
+
 #: §5.1 headline sub-path scale τ_s\* (seconds). Fixed by the 2026-07-11
 #: amendment, not tuning-selected: the smallest scale whose sub-paths
 #: carry both lag-1 and lag-2 dependence (three increments — minimal
@@ -261,3 +267,69 @@ def phi_weight_levels(
         np.ascontiguousarray(arr[:, start:end]) * (float(c) ** level)
         for level, (start, end) in enumerate(offsets, start=1)
     ]
+
+
+def sign_flip_odd_mask(
+    *,
+    depth: int,
+    n_channels: int = N_CHANNELS,
+    path_channels: tuple[int, ...] = PATH_CHANNELS,
+) -> npt.NDArray[np.bool_]:
+    r"""Mark the signature coordinates that flip sign when the z-series is negated.
+
+    A level-``n`` coordinate is an iterated integral over a word of ``n`` channel letters, and
+    it is multilinear in the increments of the channels it names. Negating the z-series
+    negates the two path channels of the §5.1 lift and leaves the two time channels
+    unchanged, so a word with ``k`` path letters picks up ``(−1)^k``:
+
+    .. math::
+
+       S^{w}(\mathrm{lift}(-z)) = (-1)^{k(w)}\, S^{w}(\mathrm{lift}(z)).
+
+    Hence ``f(−z) = D·f(z)`` for the whole feature map, with ``D = diag(±1)`` and ``−1``
+    exactly where this mask is ``True``. The consequence §7.6 uses (amendment 2026-09-17):
+    if the law of the network z-series is unchanged by negation — any effect with no
+    preferred direction, such as inter-egg correlation, variance inflation, temporal
+    correlation, or a push whose sign varies evenly across events — then every ``True``
+    coordinate has expectation zero in event and baseline windows alike, and so contributes
+    **exactly zero** to the expected linear-kernel MMD². Only a direction-preferring effect
+    can put expected MMD² on these coordinates.
+
+    Parameters
+    ----------
+    depth
+        Truncation depth. Levels ``1..depth`` are concatenated in the order
+        :func:`gcpsig.paths.signature.truncated_signature` uses.
+    n_channels
+        Channel count of the lifted path (the §5.1 lift has 4).
+    path_channels
+        0-based channels negated by ``z → −z`` (the §5.1 lift's ``S_lead`` and ``S_lag``).
+
+    Returns
+    -------
+    np.ndarray of bool, shape ``(Σ_{n=1}^{depth} n_channels**n,)``
+        ``True`` where the word has an odd number of path letters. With 4 channels, 2 of them
+        path channels, exactly half of every level is ``True``.
+
+    References
+    ----------
+    - ``docs/phase6_diagnostics.md`` 2026-09-17 — the identity checked on the real feature
+      map (all 1,364 coordinates at L = 5 exactly ±1 under negation), and what it separates.
+    - ``docs/preregistration_design_notes.md`` 2026-09-17 — the §7.6 directional rule
+      proposed on it, and the verification pre-committed before it is adopted.
+    """
+    if not path_channels or any(not 0 <= ch < n_channels for ch in path_channels):
+        raise ValueError(f"path_channels must lie in 0..{n_channels - 1}; got {path_channels}")
+    if len(set(path_channels)) != len(path_channels):
+        raise ValueError(f"path_channels must be distinct; got {path_channels}")
+    is_path = np.zeros(n_channels, dtype=bool)
+    is_path[list(path_channels)] = True
+    blocks = []
+    for level, (start, end) in enumerate(_level_offsets(n_channels, depth), start=1):
+        index = np.arange(end - start)
+        path_letters = np.zeros(end - start, dtype=np.int64)
+        for _ in range(level):
+            path_letters += is_path[index % n_channels]
+            index //= n_channels
+        blocks.append(path_letters % 2 == 1)
+    return np.concatenate(blocks)

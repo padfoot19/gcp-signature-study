@@ -9,6 +9,7 @@ from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
     phi_weight,
+    sign_flip_odd_mask,
     subpath_expected_signature,
 )
 from gcpsig.paths.signature import _level_offsets, truncated_signature
@@ -154,3 +155,60 @@ class TestFeatureLayerDepthContract:
         """
         out = phi_weight(np.ones((2, 4)), c=2.0, depth=1)
         np.testing.assert_allclose(out, np.full((2, 4), 2.0))
+
+
+class TestSignFlipOddMask:
+    """The sign-flip parity of the §5.1 feature coordinates (§7.6's directional region).
+
+    Oracle — a mathematical identity: an iterated integral is multilinear in the increments of
+    the channels its word names, and negating the z-series negates the two path channels of the
+    lift while leaving both time channels fixed, so ``S^w(lift(−z)) = (−1)^k S^w(lift(z))`` for
+    a word with ``k`` path letters. Every test below checks the mask against that identity on
+    the real feature map, or against a count that follows from it, never against the mask's own
+    construction.
+    """
+
+    @pytest.mark.parametrize("tau", [SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS])
+    @pytest.mark.parametrize("depth", [4, 5, 6])
+    def test_negating_the_series_negates_exactly_the_marked_coordinates(
+        self, tau: int, depth: int
+    ) -> None:
+        """Exact equality: negation is exact in IEEE arithmetic, so no tolerance is needed.
+
+        A coordinate that is zero reads the same under either sign, so it cannot test its mask
+        entry. At τ_s = 15 every coordinate is live at every locked depth, which is asserted, so
+        that case tests the whole mask. At τ_s = 3 and depth 6 some level-6 words are
+        *structurally* zero — the 3-second lift has only six linear pieces — and are exactly
+        zero in both directions, so they are consistent with any mask and are covered by the
+        τ_s = 15 case instead.
+        """
+        net = np.random.default_rng(20260917 + tau + depth).standard_normal(4 * tau)
+        forward = subpath_expected_signature(net, tau=tau, depth=depth)
+        negated = subpath_expected_signature(-net, tau=tau, depth=depth)
+        if tau == SUBPATH_TAU_ROBUSTNESS:
+            assert np.all(forward != 0.0)
+        mask = sign_flip_odd_mask(depth=depth)
+        np.testing.assert_array_equal(negated, np.where(mask, -forward, forward))
+
+    def test_a_wrong_channel_assignment_fails_the_identity(self) -> None:
+        """The identity has power against the likely transcription error: a wrong column pair."""
+        net = np.random.default_rng(7).standard_normal(12)
+        forward = subpath_expected_signature(net, tau=3, depth=5)
+        negated = subpath_expected_signature(-net, tau=3, depth=5)
+        for wrong in [(0, 2), (1, 2), (0, 1), (1,), (3,)]:
+            mask = sign_flip_odd_mask(depth=5, path_channels=wrong)
+            assert not np.array_equal(negated, np.where(mask, -forward, forward)), wrong
+
+    @pytest.mark.parametrize("depth", [4, 5, 6])
+    def test_exactly_half_of_every_level_is_marked(self, depth: int) -> None:
+        """Counting identity: over a 4-letter alphabet with 2 path letters, the words of length n
+        with an odd number of path letters number (4ⁿ − (4 − 2·2)ⁿ) / 2 = 4ⁿ / 2 — the odd
+        coefficients of (2 + 2x)ⁿ."""
+        mask = sign_flip_odd_mask(depth=depth)
+        for level, (start, end) in enumerate(_level_offsets(4, depth), start=1):
+            assert int(mask[start:end].sum()) == 4**level // 2
+
+    @pytest.mark.parametrize("bad", [(), (4,), (-1,), (1, 1)])
+    def test_rejects_an_undescribable_channel_set(self, bad: tuple[int, ...]) -> None:
+        with pytest.raises(ValueError):
+            sign_flip_odd_mask(depth=5, path_channels=bad)
