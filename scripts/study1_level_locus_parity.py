@@ -31,11 +31,20 @@ synthetic, no real-archive data:
     and Test A's power do. B = 200 (Test A) / 100 (Test B): a p-value resolution of 1/201 is
     enough to read rejection at α = 0.05, and shares are permutation-independent.
 
+``persistence`` (added for ``docs/phase6_diagnostics.md`` 2026-09-17, second entry)
+    The level-2 persistence share π — the fraction of the level-2 second-moment excess carried by
+    cross-second products rather than by fresh-each-second variance — for every effect the
+    correlation-branch amendment turns on: its exact per-path identities, exact values from the
+    effect's covariances, a common-random-number simulation check (K sub-paths), the expected
+    level profile, and a Gaussian-approximation rate at which the plug-in estimate reaches 0.5 at
+    the production geometry.
+
 Usage::
 
     uv run python scripts/study1_level_locus_parity.py xor
     uv run python scripts/study1_level_locus_parity.py profiles --k 300000
     uv run python scripts/study1_level_locus_parity.py harness --workers 5
+    uv run python scripts/study1_level_locus_parity.py persistence --k 300000
 """
 
 from __future__ import annotations
@@ -572,6 +581,168 @@ def cmd_harness(args: argparse.Namespace) -> dict[str, Any]:
     return out
 
 
+# ------------------------------------------------------------------------------ persistence
+
+#: Level-2 words of the flat §5.1 signature (channels 0 τ_lead, 1 S_lead, 2 τ_lag, 3 S_lag).
+#: Per sub-path with steps x_1..x_τ: S^{lead,lead} = D²/2 with D = Σx; S^{lag,lead} = Σ_{i<j} x_i x_j;
+#: S^{lead,lag} − S^{lag,lead} = Q = Σ x_i² (the lead-lag area identity).
+W_LEAD_LEAD = 4 + 4 * 1 + 1
+W_LEAD_LAG = 4 + 4 * 1 + 3
+W_LAG_LEAD = 4 + 4 * 3 + 1
+
+
+def _persistence_of(dv: npt.NDArray[np.float64]) -> dict[str, float]:
+    """Return p = 2·Δ(cross-second products), q = Δ(sum of squared steps), π = |p|/(|p|+|q|)."""
+    p = 2.0 * float(dv[W_LAG_LEAD])
+    q = float(dv[W_LEAD_LAG] - dv[W_LAG_LEAD])
+    return {"p": p, "q": q, "pi": abs(p) / (abs(p) + abs(q))}
+
+
+def _analytic(var_excess: float, gamma1: float, gamma2: float) -> dict[str, float]:
+    """Exact p, q, π for a stationary effect on the network series at τ_s = 3.
+
+    q = 3·(per-second variance excess); p = 2·(2γ₁ + γ₂) — two lag-1 pairs and one lag-2 pair.
+    """
+    p = 2.0 * (2.0 * gamma1 + gamma2)
+    q = 3.0 * var_excess
+    return {"p": p, "q": q, "pi": abs(p) / (abs(p) + abs(q))}
+
+
+def _factor_ar_series(rho: float, phi: float) -> npt.NDArray[np.float64]:
+    """Network series of generator (ii) with an AR(1) common factor: √(1−ρ)·e + √(Nρ)·g."""
+    assert _Z is not None
+    g_innov = np.random.default_rng(SEED + 1).standard_normal(_Z.shape[0])
+    g = np.empty_like(g_innov)
+    g[0] = g_innov[0]
+    c = np.sqrt(1 - phi * phi)
+    for t in range(1, g.shape[0]):
+        g[t] = phi * g[t - 1] + c * g_innov[t]
+    return np.sqrt(1 - rho) * _Z + np.sqrt(N_EGGS * rho) * g
+
+
+def _persistence_job(job: tuple[str, float, float]) -> npt.NDArray[np.float64]:
+    kind, a, b = job
+    if kind == "factor_ar":
+        assert _Z is not None
+        return subpath_expected_signature(_factor_ar_series(a, b), tau=TAU, depth=DEPTH)
+    return _mean_feature((kind, a, b))
+
+
+def cmd_persistence(args: argparse.Namespace) -> dict[str, Any]:
+    """Level-2 persistence share: exact identities, exact values, simulation checks, coverage."""
+    rng = np.random.default_rng(SEED)
+    # 1. The per-path identities, on random sub-paths through the real lift and signature.
+    worst = 0.0
+    for _ in range(2000):
+        x = rng.standard_normal(TAU)
+        sig = subpath_expected_signature(x, tau=TAU, depth=DEPTH)
+        d2, q_, cross = (
+            float(x.sum() ** 2),
+            float((x**2).sum()),
+            float(x[0] * x[1] + x[0] * x[2] + x[1] * x[2]),
+        )
+        worst = max(
+            worst,
+            abs(sig[W_LEAD_LEAD] - d2 / 2),
+            abs(sig[W_LAG_LEAD] - cross),
+            abs(sig[W_LEAD_LAG] - sig[W_LAG_LEAD] - q_),
+        )
+    k = int(args.k)
+    z = np.random.default_rng(SEED).standard_normal(TAU * k)
+    rho_w = float(rho_window_equivalent(N_EGGS, float(T_WINDOW)))
+    a_w = (N_EGGS - 1) * rho_w
+    d_nv = delta_netvar_matched()
+    d_eq = 0.012750415324899803  # mixed shift matching coherence at rho* (profiles, 2026-09-17)
+    boundary_phi = float(-1 + np.sqrt(1 + 1.5 * (N_EGGS - 1) / N_EGGS))
+    effects: dict[str, tuple[dict[str, float], list[tuple[str, float, float]]]] = {}
+
+    def push_moments(d: float) -> tuple[float, float, float]:
+        m2 = N_EGGS * d * d
+        return m2 - d * d / 8, m2, m2  # variance excess (binomial loss), gamma1, gamma2
+
+    def add(name: str, analytic: dict[str, float], jobs: list[tuple[str, float, float]]) -> None:
+        effects[name] = (analytic, jobs)
+
+    for label, rho in (("rho_star", RHO_STAR), ("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
+        a = (N_EGGS - 1) * rho
+        add(f"coherence_{label}", _analytic(a, 0, 0), [("gauss", float(np.sqrt(1 + a)), 0.0)])
+    add("variance_inflation_1.03", _analytic(0.03, 0, 0), [("gauss", float(np.sqrt(1.03)), 0.0)])
+    for name, d in (("mixed_push_netvar_matched", d_nv), ("mixed_push_rho_star_equivalent", d_eq)):
+        v, g1, g2 = push_moments(d)
+        s, m = float(np.sqrt(1 - d * d / 8)), float(np.sqrt(N_EGGS) * d)
+        add(name, _analytic(v, g1, g2), [("gauss", s, m), ("gauss", s, -m)])
+    v, g1, g2 = push_moments(d_nv)
+    s, m = float(np.sqrt(1 - d_nv * d_nv / 8)), float(np.sqrt(N_EGGS) * d_nv)
+    add("consistent_push_netvar_matched", _analytic(v, g1, g2), [("gauss", s, m)])
+    for phi in (0.02, 0.2):
+        add(f"temporal_ar_{phi}", _analytic(0.0, phi, phi * phi), [("ar", phi, 0.0)])
+    for label, rho in (("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
+        a, nr = (N_EGGS - 1) * rho, N_EGGS * rho
+        for phi in (0.2, 0.5, 0.9):
+            add(
+                f"coherence_{label}_factor_ar_{phi}",
+                _analytic(a, nr * phi, nr * phi * phi),
+                [("factor_ar", rho, phi)],
+            )
+    for label, frac in (("half", 0.5), ("equal", 1.0), ("double", 2.0)):
+        m2 = frac * a_w
+        m = float(np.sqrt(m2))
+        add(
+            f"coherence_rho_w_plus_mixed_push_{label}",
+            _analytic(a_w + m2, m2, m2),
+            [("gauss", float(np.sqrt(1 + a_w)), m), ("gauss", float(np.sqrt(1 + a_w)), -m)],
+        )
+    all_jobs = sorted({j for _, jobs in effects.values() for j in jobs} | {("gauss", 1.0, 0.0)})
+    with ProcessPoolExecutor(
+        max_workers=args.workers, initializer=_init_worker, initargs=(z,)
+    ) as ex:
+        feats = dict(zip(all_jobs, ex.map(_persistence_job, all_jobs), strict=True))
+    base = feats[("gauss", 1.0, 0.0)]
+    sl = _level_slices()
+    # Production-geometry standard errors of the plug-in p and q, Gaussian null: per sub-path
+    # Var(Σ_{i<j} x_i x_j) = 3 and Var(Σ x_i²) = 6; each window averages 300 sub-paths.
+    n_sub = T_WINDOW // TAU
+    se_p = float(2 * np.sqrt(3 / n_sub * (1 / 450 + 1 / 4500)))
+    se_q = float(np.sqrt(6 / n_sub * (1 / 450 + 1 / 4500)))
+    draws = np.random.default_rng(SEED + 2).standard_normal((1_000_000, 2))
+    out: dict[str, Any] = {
+        "identity_max_error": worst,
+        "k_subpaths": k,
+        "a_w": a_w,
+        "boundary_factor_phi": boundary_phi,
+        "se_p_production": se_p,
+        "se_q_production": se_q,
+        "effects": {},
+    }
+    for name, (analytic, jobs) in effects.items():
+        dv = np.mean([feats[j] for j in jobs], axis=0) - base
+        w = _weighted(dv, sl, C_LOCKED)
+        shares = [x / sum(w) for x in w]
+        simulated = _persistence_of(dv)
+        # Gaussian-approximation rate at which the plug-in π̂ reaches 0.5 at production geometry.
+        p_hat = analytic["p"] + se_p * draws[:, 0]
+        q_hat = analytic["q"] + se_q * draws[:, 1]
+        rate = float(np.mean(np.abs(p_hat) >= np.abs(q_hat)))
+        out["effects"][name] = {
+            "analytic": analytic,
+            "simulated": simulated,
+            "shares_c05": shares,
+            "region_2026_08_24": _region_2026_08_24(shares),
+            "predicted_rate_pi_at_least_half": rate,
+        }
+        print(
+            f"{name:<44} pi exact {analytic['pi']:.3f} sim {simulated['pi']:.3f} | "
+            f"shares {np.array2string(np.array(shares), precision=3, floatmode='fixed')} "
+            f"-> {_region_2026_08_24(shares):<11} | predicted P(pi_hat>=0.5) {rate:.4f}",
+            flush=True,
+        )
+    print(
+        f"identity max error {worst:.2e}; boundary factor phi {boundary_phi:.4f}; "
+        f"SE p {se_p:.4f} q {se_q:.4f}"
+    )
+    return out
+
+
 def main() -> None:
     """Dispatch a subcommand and write its JSON under ``results/``."""
     parser = argparse.ArgumentParser(
@@ -586,9 +757,17 @@ def main() -> None:
     h.add_argument("--workers", type=int, default=5)
     h.add_argument("--n-event", type=int, default=450)
     h.add_argument("--n-baseline", type=int, default=1500)
+    ps = sub.add_parser("persistence")
+    ps.add_argument("--k", type=int, default=300_000)
+    ps.add_argument("--workers", type=int, default=10)
     args = parser.parse_args()
     t0 = time.time()
-    result = {"xor": cmd_xor, "profiles": cmd_profiles, "harness": cmd_harness}[args.cmd](args)
+    result = {
+        "xor": cmd_xor,
+        "profiles": cmd_profiles,
+        "harness": cmd_harness,
+        "persistence": cmd_persistence,
+    }[args.cmd](args)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / f"{args.cmd}.json"
     path.write_text(

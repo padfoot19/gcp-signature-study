@@ -1872,3 +1872,95 @@ For the verification pre-committed in the design note, in expectation:
 - **Nothing here is a rule change.** The directional rebuild is a separate, dated act
   (`docs/preregistration_design_notes.md` 2026-09-17, verification pending). Finding 5 concerns the
   correlation branch and is left as a decision of its own.
+
+## 2026-09-17 (second entry) — the level-2 persistence share: exact identities, exact values, and what the correlation label is to mean
+
+All synthetic. Code: `scripts/study1_level_locus_parity.py persistence` (K = 300,000 sub-paths, seed
+20260917); artifact `results/level_locus_parity_2026-09-17/persistence.json`. Local workstation.
+
+Finding 5 of the first entry — a sign-mixed push reads as the correlational locus — was raised with the
+project lead, who asked for it to be fixed by its own amendment under the same discipline as the
+directional rebuild. This entry records what the design turned on, **including a decision about the
+correlation label's meaning that the measurements forced and the lead made.** No rule is changed here.
+
+### 1. Three exact per-path identities
+
+For a τ_s = 3 sub-path with one-second steps x₁, x₂, x₃, three level-2 coordinates of the §5.1 lift
+(channels τ_lead, S_lead, τ_lag, S_lag) are, **exactly and per path**:
+
+- S^{lead,lead} = D²/2, with D = x₁ + x₂ + x₃ (the shuffle identity);
+- S^{lead,lag} − S^{lag,lead} = Q = x₁² + x₂² + x₃² (the lead-lag area identity);
+- S^{lag,lead} = C = x₁x₂ + x₁x₃ + x₂x₃ (their combination).
+
+Checked through the real feature map on 2,000 random sub-paths: maximum error **3.6 × 10⁻¹⁵**.
+
+So the mean-embedding difference between event and baseline windows carries, in two coordinates, the
+change in the sum of squared steps (**q**, the fresh-each-second part of the second-moment excess) and in
+twice the cross-second products (**p**, the part that carries over from one second to the next). Define
+the **persistence share** π = |p| / (|p| + |q|). For a stationary effect with per-second variance excess v
+and cross-second covariances γ₁ (lag 1) and γ₂ (lag 2) on the network series, q = 3v and p = 2(2γ₁ + γ₂)
+exactly.
+
+### 2. The values
+
+| effect | π exact | π simulated | §7.6 as written | P(π̂ ≥ 0.5), predicted |
+|---|---|---|---|---|
+| coherence (generator (ii)), ρ*, ρ_w, 5·ρ_w | 0 | 0.000 | correlation | 0.0032 / 0.0001 / 0.0000 |
+| variance inflation 1.03 (generator (iii)) | 0 | 0.000 | correlation | 0.0000 |
+| sign-mixed push, netvar-matched (0.0229σ) | 0.668 | 0.668 | **correlation** | 0.9999 |
+| sign-mixed push matching ρ* (0.01275σ) | 0.668 | 0.668 | **correlation** | 0.8875 |
+| consistent push, netvar-matched | 0.668 | 0.668 | neither | — |
+| within-egg AR(1), φ = 0.02 / 0.2 | 1.000 | 0.999 | **correlation** | 1.0000 |
+| coherence ρ_w, common factor AR 0.2 | 0.233 | 0.192 | correlation | 0.0033 |
+| coherence ρ_w, common factor AR 0.5 | 0.463 | 0.444 | correlation | 0.2940 |
+| coherence ρ_w, common factor AR 0.9 | 0.643 | 0.641 | **correlation** | 0.9991 |
+| coherence 5·ρ_w, common factor AR 0.2 / 0.5 / 0.9 | 0.233 / 0.463 / 0.643 | 0.214 / 0.454 / 0.642 | correlation | 0.0000 / 0.0035 / 1.0000 |
+| coherence ρ_w + sign-mixed push, m² = a/2 | 0.400 | 0.400 | correlation | 0.0255 |
+| coherence ρ_w + sign-mixed push, m² = a | 0.500 | 0.500 | correlation | 0.4992 |
+| coherence ρ_w + sign-mixed push, m² = 2a | 0.571 | 0.571 | correlation | 0.9999 |
+
+(a = (N−1)ρ_w = 0.01574, the per-second netvar excess of coherence at ρ_w; m² the push's. "Simulated" is
+the population feature displacement by common random numbers; the common-factor rows draw the factor
+independently, so their simulated values carry Monte Carlo error of a few hundredths.)
+
+**The last column is a prediction, not a measurement:** the plug-in π̂ at the production geometry (450
+event / 4,500 baseline windows) under a Gaussian approximation with p̂ and q̂ independent and their null
+standard errors, 0.0099 and 0.0070. The pre-committed verification measures it.
+
+### 3. What the values force
+
+**Every persistent effect reads "correlation" under §7.6 as written** — within-egg temporal structure and
+persistent common factors, not only the sign-mixed push. The level profiles are all correlational
+(level-2 share 0.43–0.50, level-5 ≤ 0.05).
+
+**No level-2 rule can single out the sign-mixed push.** A push constant over a window with a random sign
+per event is, mathematically, inter-egg correlation whose shared factor never refreshes within the window
+— the φ → 1 end of a continuum whose other end is fresh-each-second coherence. π moves continuously along
+it (0.233, 0.463, 0.643 at factor persistence 0.2, 0.5, 0.9), crossing 0.5 at factor autocorrelation
+**0.5652** (exactly −1 + √(1 + 1.5·(N−1)/N) at N = 30). For a blend of coherence and a sign-mixed push,
+π < 0.5 exactly when the push's share of the netvar excess is smaller than coherence's (m² < a).
+
+So the fix could not be scoped to "the push". The question became what the correlation label — the
+Outcome 4 / Outcome 1 locus, "the network variance (inter-egg correlation) … consistent with Bancel–Nelson
+(2008)" (§7.4) — should mean. Put to the project lead on 2026-09-17 with three options:
+
+1. **The 1-second timescale** — keep the label only when most of the level-2 excess is fresh each second
+   (π < 0.5); persistent structure reads "neither" with π reported.
+2. **Push-only** — remove the label only when the cross-second excess is flat across lags 1 and 2, using
+   time-weighted level-3 coordinates; within-egg temporal structure and persistent correlation keep it.
+3. **Disclosure only.**
+
+**The lead chose option 1.** It is the reading Bancel & Nelson's blocking result gives the effect ("driven
+by inter-RNG correlations on a 1-second time scale"), it rests on an exact identity with one statistic,
+and it resolves both alternative readings §7.8-C2 attaches to Outcome 4 — temporal structure and a
+bidirectional mean shift — instead of neither.
+
+### What this does not establish
+
+- **The finite-sample rates are predictions.** Under an effect the standard errors of p̂ and q̂ grow and
+  the two need not be independent; the verification in `docs/preregistration_design_notes.md` 2026-09-17
+  (second entry) measures the rule instead.
+- **Option 1 changes more than the push's label.** Within-egg temporal structure and inter-egg correlation
+  whose shared factor persists past ≈ 2 s would also leave the correlation locus. That is the decision as
+  made, recorded here so the amendment cannot present it as incidental.
+- **Nothing here is a rule change.**
