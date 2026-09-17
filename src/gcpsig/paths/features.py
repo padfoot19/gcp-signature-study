@@ -333,3 +333,49 @@ def sign_flip_odd_mask(
             index //= n_channels
         blocks.append(path_letters % 2 == 1)
     return np.concatenate(blocks)
+
+
+def level2_persistence_words(
+    *,
+    n_channels: int = N_CHANNELS,
+    path_channels: tuple[int, int] = PATH_CHANNELS,
+) -> tuple[int, int]:
+    r"""Return the positions of ``S^{lead,lag}`` and ``S^{lag,lead}`` within the level-2 block.
+
+    For a sub-path with one-second steps ``x_1 … x_τ`` the §5.1 lift satisfies, exactly and per
+    path,
+
+    .. math::
+
+       S^{lead,lag} - S^{lag,lead} = \sum_i x_i^2, \qquad
+       S^{lag,lead} = \sum_{i<j} x_i x_j,
+
+    the first being the lead-lag area identity the construction exists for and the second its
+    combination with the shuffle identity ``S^{lead,lag} + S^{lag,lead} = (\sum_i x_i)^2``. The
+    event-minus-baseline difference of these two coordinates therefore splits the second-moment
+    excess of the network series into the part that is fresh each second (the squared steps) and
+    the part carried over between seconds (the cross products) — the split the proposed §7.6
+    persistence share reads (``docs/preregistration_design_notes.md`` 2026-09-18).
+
+    Parameters
+    ----------
+    n_channels
+        Channel count of the lift (4 for §5.1).
+    path_channels
+        ``(lead, lag)`` 0-based path channels (``S_lead``, ``S_lag`` for §5.1).
+
+    Returns
+    -------
+    tuple of int
+        ``(lead_lag, lag_lead)``: offsets into the level-2 block (``n_channels**2`` entries in
+        lexicographic word order), not into the flat signature.
+
+    References
+    ----------
+    - ``docs/phase6_diagnostics.md`` 2026-09-17 (second entry) — the identities checked through
+      the real feature map (error 3.6e-15 over 2,000 sub-paths) and the values they give.
+    """
+    lead, lag = path_channels
+    if not (0 <= lead < n_channels and 0 <= lag < n_channels) or lead == lag:
+        raise ValueError(f"path_channels must be two distinct channels in 0..{n_channels - 1}")
+    return lead * n_channels + lag, lag * n_channels + lead

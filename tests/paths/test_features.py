@@ -8,6 +8,7 @@ import pytest
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
+    level2_persistence_words,
     phi_weight,
     sign_flip_odd_mask,
     subpath_expected_signature,
@@ -212,3 +213,45 @@ class TestSignFlipOddMask:
     def test_rejects_an_undescribable_channel_set(self, bad: tuple[int, ...]) -> None:
         with pytest.raises(ValueError):
             sign_flip_odd_mask(depth=5, path_channels=bad)
+
+
+class TestLevel2PersistenceWords:
+    """The two level-2 coordinates the proposed §7.6 persistence share reads.
+
+    Oracle — two mathematical identities of the lead-lag lift, applied to a single sub-path so
+    the feature is that path's signature: the area identity ``S^{lead,lag} − S^{lag,lead} =
+    Σ(Δx)²`` (the property lead-lag exists for; ``docs/testing_instructions.md`` §1) and the
+    shuffle identity ``S^{lead,lag} + S^{lag,lead} = (ΣΔx)²``. Right-hand sides are computed from
+    the steps directly, with no signature code.
+    """
+
+    @pytest.mark.parametrize("tau", [SUBPATH_TAU_HEADLINE, SUBPATH_TAU_ROBUSTNESS])
+    def test_the_coordinates_are_the_squared_steps_and_the_cross_products(self, tau: int) -> None:
+        lead_lag, lag_lead = level2_persistence_words()
+        rng = np.random.default_rng(20260917 + tau)
+        for _ in range(20):
+            x = rng.standard_normal(tau)
+            level2 = subpath_expected_signature(x, tau=tau, depth=4)[4:20]
+            squares = float((x**2).sum())
+            cross = float((x.sum() ** 2 - squares) / 2)
+            assert level2[lead_lag] - level2[lag_lead] == pytest.approx(
+                squares, rel=1e-12, abs=1e-12
+            )
+            assert level2[lag_lead] == pytest.approx(cross, rel=1e-12, abs=1e-12)
+
+    def test_the_positions_are_not_the_symmetric_words(self) -> None:
+        """Power check: the lead-lead word (D²/2) satisfies neither identity on a live path."""
+        lead_lag, lag_lead = level2_persistence_words()
+        x = np.array([0.7, -1.3, 0.4])
+        level2 = subpath_expected_signature(x, tau=3, depth=4)[4:20]
+        lead_lead = 1 * 4 + 1
+        squares = float((x**2).sum())
+        cross = float((x.sum() ** 2 - squares) / 2)
+        assert level2[lead_lead] != pytest.approx(cross, abs=1e-6)
+        assert level2[lead_lag] - level2[lead_lead] != pytest.approx(squares, abs=1e-6)
+        assert (lead_lag, lag_lead) == (7, 13)
+
+    @pytest.mark.parametrize("bad", [(1, 1), (4, 1), (-1, 3)])
+    def test_rejects_an_undescribable_pair(self, bad: tuple[int, int]) -> None:
+        with pytest.raises(ValueError):
+            level2_persistence_words(path_channels=bad)

@@ -59,7 +59,12 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
-from gcpsig.paths.features import N_CHANNELS, phi_weight_levels, sign_flip_odd_mask
+from gcpsig.paths.features import (
+    N_CHANNELS,
+    level2_persistence_words,
+    phi_weight_levels,
+    sign_flip_odd_mask,
+)
 from gcpsig.paths.signature import LOCKED_DEPTHS, _level_offsets, signature_levels
 
 #: Window sizes locked in ``docs/pre_registration.md`` §5.3 /
@@ -126,6 +131,22 @@ class TestBResult:
     odd_share_unscaled
         ``odd_share`` at ``c = 1``, recovered exactly as ``level_share_unscaled``
         is. Same ``0.0`` / ``nan`` conventions, on the ``c = 1`` total.
+    level2_contemporaneous_excess
+        ``q̂``: the event-minus-baseline difference in the mean sum of squared one-second steps
+        per sub-path, read from the level-2 lead-lag area (``S^{lead,lag} − S^{lag,lead} =
+        Σ x_i²``, exactly per path). The part of the second-moment excess that is fresh each
+        second. In z units (c = 1). ``nan`` off the §5.1 lift.
+    level2_persistent_excess
+        ``p̂``: twice the difference in the mean cross-second products per sub-path, read from
+        ``S^{lag,lead} = Σ_{i<j} x_i x_j`` (exact per path). The part carried over between
+        seconds. In z units (c = 1). ``nan`` off the §5.1 lift.
+    persistence_share
+        ``|p̂| / (|p̂| + |q̂|)``: the fraction of the level-2 second-moment excess that
+        persists across seconds. Exactly ``0`` in expectation for any effect that is fresh each
+        second (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of
+        either sign, ``1`` for within-egg temporal correlation. Read by the proposed §7.6
+        correlation conjunct (``docs/preregistration_design_notes.md`` 2026-09-18). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
+        parts are exactly zero; ``nan`` off the §5.1 lift.
     permutation_distribution_max
         Length-``B`` array of the per-permutation max-over-levels
         statistic, in draw order. Used by
@@ -154,6 +175,9 @@ class TestBResult:
     level_mmd_squared_odd: dict[int, float]
     odd_share: float
     odd_share_unscaled: float
+    level2_contemporaneous_excess: float
+    level2_persistent_excess: float
+    persistence_share: float
     permutation_distribution_max: npt.NDArray[np.float64]
     B: int
     depth: int
@@ -302,6 +326,9 @@ def run_test_b(
         B=B,
         seed=seed,
         odd_masks=_odd_masks_for(n_channels=int(np.asarray(event_paths[0]).shape[1]), depth=depth),
+        persistence_words=_persistence_words_for(
+            n_channels=int(np.asarray(event_paths[0]).shape[1])
+        ),
     )
 
 
@@ -353,6 +380,7 @@ def run_test_b_on_features(
         B=B,
         seed=seed,
         odd_masks=_odd_masks_for(n_channels=n_channels, depth=depth),
+        persistence_words=_persistence_words_for(n_channels=n_channels),
     )
 
 
@@ -369,6 +397,13 @@ def _odd_masks_for(*, n_channels: int, depth: int) -> list[npt.NDArray[np.bool_]
     return [flat[start:end] for start, end in _level_offsets(n_channels, depth)]
 
 
+def _persistence_words_for(*, n_channels: int) -> tuple[int, int] | None:
+    """``(S^{lead,lag}, S^{lag,lead})`` level-2 positions for the §5.1 lift; ``None`` otherwise."""
+    if n_channels != N_CHANNELS:
+        return None
+    return level2_persistence_words(n_channels=n_channels)
+
+
 def _test_b_from_levels(
     event_levels: Sequence[npt.NDArray[np.float64]],
     baseline_levels: Sequence[npt.NDArray[np.float64]],
@@ -379,6 +414,7 @@ def _test_b_from_levels(
     B: int,
     seed: int | None,
     odd_masks: Sequence[npt.NDArray[np.bool_]] | None,
+    persistence_words: tuple[int, int] | None,
 ) -> TestBResult:
     """Test B core: φ-scaled per-level feature matrices → decomposed MMD.
 
@@ -491,6 +527,18 @@ def _test_b_from_levels(
             float(unscaled_odd.sum() / unscaled_total) if unscaled_total > 0.0 else 0.0
         )
 
+    # The level-2 persistence split: plug-in mean differences of two coordinates, undoing the
+    # c² level scaling so p̂ and q̂ are in z units. Their ratio is scale-free either way.
+    if persistence_words is None:
+        contemporaneous = persistent = persistence_share = float("nan")
+    else:
+        lead_lag, lag_lead = persistence_words
+        delta = (event_levels[1].mean(axis=0) - baseline_levels[1].mean(axis=0)) / c_phi**2
+        persistent = float(2.0 * delta[lag_lead])
+        contemporaneous = float(delta[lead_lag] - delta[lag_lead])
+        magnitude = abs(persistent) + abs(contemporaneous)
+        persistence_share = abs(persistent) / magnitude if magnitude > 0.0 else 0.0
+
     return TestBResult(
         level_mmd_squared=level_mmd_squared,
         level_p_values=level_p_values,
@@ -501,6 +549,9 @@ def _test_b_from_levels(
         level_mmd_squared_odd=level_mmd_squared_odd,
         odd_share=odd_share,
         odd_share_unscaled=odd_share_unscaled,
+        level2_contemporaneous_excess=contemporaneous,
+        level2_persistent_excess=persistent,
+        persistence_share=persistence_share,
         permutation_distribution_max=perm_max,
         B=B,
         depth=depth,

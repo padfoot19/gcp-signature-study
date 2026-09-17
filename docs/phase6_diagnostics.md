@@ -1958,8 +1958,9 @@ bidirectional mean shift — instead of neither.
 ### What this does not establish
 
 - **The finite-sample rates are predictions.** Under an effect the standard errors of p̂ and q̂ grow and
-  the two need not be independent; the verification in `docs/preregistration_design_notes.md` 2026-09-17
-  (second entry) measures the rule instead.
+  the two need not be independent; the verification pre-committed in
+  `docs/preregistration_design_notes.md` 2026-09-18 measures the rule instead. *(Corrected 2026-09-18:
+  this line first pointed at a design-note entry dated 2026-09-17; the entry was written the next day.)*
 - **Option 1 changes more than the push's label.** Within-egg temporal structure and inter-egg correlation
   whose shared factor persists past ≈ 2 s would also leave the correlation locus. That is the decision as
   made, recorded here so the amendment cannot present it as incidental.

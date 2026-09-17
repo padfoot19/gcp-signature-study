@@ -566,3 +566,138 @@ cannot be reached by a directional effect at the scale the study is built for.
 `scripts/study1_level_locus_parity.py`. Decision to rebuild: the project lead, 2026-09-17. A smoke
 run of every cell at 20 event / 40 baseline windows checked the pipeline before this commit; no
 replicate at the verification geometry had run.
+
+---
+
+## 2026-09-18 — §7.6 correlation region: a persistence conjunct for the 1-second timescale, its threshold fixed by argument, its verification pre-committed
+
+**Status: proposed, not adopted.** §7.6's correlation region keeps its 2026-08-24 form until the
+verification below has run and `docs/amendments.md` records the change. This entry is the
+pre-commitment, made in the same commit as the code, before any replicate at the verification
+geometry. It is a proposal of its own, separate from the directional rebuild of 2026-09-17, and can be
+adopted or refused independently of it.
+
+**What prompted it.** `docs/phase6_diagnostics.md` 2026-09-17 (Finding 5): a push whose sign varies
+evenly across events has the level profile of inter-egg correlation, is detected at the GCP's own
+netvar size (Test A 20/20), and §7.6 labels it the correlational — Outcome 4 / Outcome 1 — locus
+(20/20). The project lead asked on 2026-09-17 for it to be fixed by its own amendment under the same
+discipline. The measurements the design turned on are the 2026-09-17 second entry.
+
+### What the label is to mean — decided before the rule was written
+
+Those measurements showed the fix could not be scoped to the push. A push constant over a window with
+a random sign per event is inter-egg correlation whose shared factor never refreshes within the
+window; it lies at one end of a continuum whose other end is the fresh-each-second correlation §7.4
+names ("the network variance (inter-egg correlation) … consistent with Bancel–Nelson (2008)"), and
+every persistent effect — within-egg temporal correlation, inter-egg correlation with a persistent
+shared factor — reads "correlation" under the 2026-08-24 rule. So the choice was what the label means,
+and it was put to the lead with three options: the 1-second timescale; push-only via level-3 lag
+structure; disclosure only. **The lead chose the 1-second timescale** — the reading of Bancel & Nelson's
+blocking result ("driven by inter-RNG correlations on a 1-second time scale"). Everything below
+follows from that choice; none of it chose it.
+
+### The quantity: the persistence share
+
+Per τ_s = 3 sub-path, exactly: `S^{lead,lag} − S^{lag,lead}` is the sum of squared steps Q, and
+`S^{lag,lead}` is the sum of cross-second products C (lead-lag area and shuffle identities; error
+3.6 × 10⁻¹⁵ through the real feature map). From the event-minus-baseline mean differences of those two
+coordinates, in z units:
+
+    q̂ = Δ̂Q  (fresh each second),   p̂ = 2·Δ̂C  (carried over between seconds),
+    persistence share π̂ = |p̂| / (|p̂| + |q̂|).
+
+For a stationary effect with per-second variance excess v and cross-second covariances γ₁, γ₂, exactly
+q = 3v and p = 2(2γ₁ + γ₂). So π = 0 for inter-egg correlation and variance inflation (any effect fresh
+each second); 2/3 for a window-long shift of either sign; 1 for within-egg AR; and for inter-egg
+correlation whose shared factor has lag-1 autocorrelation φ, π rises continuously with φ, reaching 0.5
+at φ = 0.5652 (N = 30). For a blend of coherence and a sign-mixed push, π < 0.5 exactly when the push's
+share of the netvar excess is the smaller.
+
+It is computed in Test B (`TestBResult.persistence_share`, with `level2_persistent_excess` and
+`level2_contemporaneous_excess`), from the observed samples only, like the level shares.
+
+### The rule and its threshold, fixed by argument
+
+    correlation region := level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5
+
+**The fresh-each-second part must be the majority** of the level-2 second-moment excess — the same
+"majority" reading that fixed the directional threshold, and strict, because exactly half is not a
+majority. The 0.25 and 0.15 cuts are untouched. The conjunct can only **remove** a correlational label,
+never add one.
+
+### What changes, stated so the amendment cannot present it as incidental
+
+- A sign-mixed push, within-egg temporal correlation, and inter-egg correlation whose shared factor
+  persists past φ ≈ 0.57 (correlation time beyond ≈ 2 s) leave the correlation locus and read
+  **neither**, with π reported beside the full level profile.
+- §7.8-C2's disclosure — that "level-1 null + level-2+ reject" admits a temporal-structure reading and a
+  bidirectional mean-shift reading — becomes a separation: both readings now sit outside the label, and
+  C2's supplementary per-category level-1 check still bears on the second. `proposal_v2.tex` §3.6's
+  second source of a correlational signal (correlated changes in within-egg temporal structure) would no
+  longer produce the correlational label. Both are cascades for the adoption amendment.
+- Variance inflation (generator (iii)) keeps the label, exactly as now; Phase 5 still separates
+  Outcome 1 from Outcome 6.
+
+### Independence from the directional proposal
+
+The rule is two predicates in `src/gcpsig/supervised/level_locus.py` — `in_correlation_region` and
+`in_directional_region` — joined by the tie-break (both → neither). Every criterion below reads the
+correlation region only, conditioned on the 2026-08-24 correlation region holding, so the verdict
+means the same whichever directional region is adopted.
+
+**If both proposals are adopted,** one interaction remains: a direction-free replicate that the
+directional verification (5c82b21, array 1008732[]) counted as *neither* by the tie-break — odd share
+≥ 0.5 and inside the old correlation region — would read *directional* once the conjunct removes it from
+the correlation region. That verification records `directional_region` on every replicate independently
+of the tie-break, and that count is an upper bound on the combined rule's directional reads. **The
+adoption amendment for whichever proposal is adopted second reports the combined rule's directional
+specificity from those recorded counts**, against the same ≤ 1% criterion; no re-run is needed to know
+it.
+
+### The verification, pre-committed
+
+Implemented in `src/gcpsig/controls/runners/level_locus_persistence_verification.py`, run by
+`scripts/study1_level_locus_persistence_verification.py`, reading the rule through
+`in_correlation_region` itself. **Geometry:** production (N = 30, T = 900 s, 450 event / 4,500 baseline
+windows, τ_s = 3, L = 5, c = 0.5). **Replicates:** 200 per cell. **Seed:** 2026091704 (blake2b of the
+label, replicate index). B = 100, which moves nothing read here.
+
+| cell | injection | expected π | role |
+|---|---|---|---|
+| `coherence_rho_w`, `coherence_5rho_w` | generator (ii) | 0 | retain, gated |
+| `variance_inflation_1.03` | generator (iii) | 0 | retain, gated |
+| `coherence_5rho_w_factor_ar_0.2` | (ii) with AR(0.2) shared factor | 0.233 | retain, gated |
+| `mixed_push_netvar_matched` | half +0.0229σ, half −0.0229σ | 0.668 | exclude, gated |
+| `temporal_ar_0.02` | within-egg AR(1) | 1 | exclude, gated |
+| `coherence_rho_w_factor_ar_0.9` | (ii) with AR(0.9) shared factor | 0.643 | exclude, gated |
+| `coherence_rho_star` | generator (ii) at ρ* | 0 | reported |
+| `coherence_rho_w_factor_ar_0.2`, `_0.5` | persistent factor at the weak anchor | 0.233, 0.463 | reported |
+| `coherence_rho_w_plus_mixed_push_{half,equal,double}` | blends at push:coherence netvar 1:2, 1:1, 2:1 | 0.40, 0.50, 0.57 | reported |
+| `mixed_push_rho_star_equivalent` | the mixed push only just detectable (0.01275σ) | 0.668 | reported |
+
+Reported cells are those where finite-sample noise at a weak anchor, or the boundary itself, decides —
+no pass criterion scores them fairly. The retention cell for a persistent factor is placed at 5·ρ_w,
+where the signal makes π̂ informative; the same factor at ρ_w is reported.
+
+**Pass criteria — all must hold.** For each gated cell, *base* = live replicates (positive total) in
+which the 2026-08-24 correlation region holds; *removed* = base replicates with π̂ ≥ 0.5.
+
+1. **Retention.** Every retain cell: removed ≤ 1% of base.
+2. **Exclusion.** Every exclude cell: removed ≥ 95% of base.
+3. **Coverage.** Every gated cell: base ≥ 50% of live replicates.
+4. **Completeness.** Every gated cell: exactly 200 replicates, at most 10% with a non-positive total.
+
+The 1% and 95% bounds are the directional verification's, carried over rather than chosen again.
+
+**Fallback.** If any criterion fails, the conjunct is not adopted: the correlation region stays as
+written, the failure is recorded in the diagnostics, and §7.6 gains a disclosure that its correlation
+label cannot tell fresh-each-second structure from persistent structure — including a sign-mixed push —
+with the persistence share reported beside the label.
+
+**Every replicate also records** the 2026-08-24 reading, both directional regions and the combined
+locus, so the report can say what the unamended protocol would have produced.
+
+**Provenance.** Measurements: `docs/phase6_diagnostics.md` 2026-09-17, both entries;
+`scripts/study1_level_locus_parity.py persistence`. Scope decision and the request for this amendment:
+the project lead, 2026-09-17. A smoke run of every cell at 20 event / 40 baseline windows checked the
+pipeline before this commit; no replicate at the verification geometry has run.

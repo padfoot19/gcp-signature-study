@@ -1,60 +1,62 @@
 """§7.6 — which mechanism locus a Test-B rejection points to: correlation, directional, or neither.
 
-Status — proposed, not yet adopted
-----------------------------------
-This module implements §7.6 in the form **proposed on 2026-09-17**
-(``docs/preregistration_design_notes.md`` 2026-09-17). §7.6 as written still carries the
-directional cut re-derived 2026-08-24 (level-5 share ≳ 0.45 ∧ level-2 share ≲ 0.10), and it
-keeps carrying it until the verification pre-committed in that note has run and
-``docs/amendments.md`` records the change. Nothing on the confirmatory path calls this module
-yet; the verification does, so that it measures the rule as implemented rather than a copy of
-its thresholds typed into a harness.
+Status — two proposals, neither yet adopted
+-------------------------------------------
+This module implements §7.6 with **two proposed changes**, each with its own
+pre-committed verification and each to be adopted, or not, by its own dated amendment:
 
-Why the directional region is rebuilt
--------------------------------------
+1. **The directional region is rebuilt** (``docs/preregistration_design_notes.md`` 2026-09-17;
+   verification pre-committed in 5c82b21, Atlas array 1008732[]).
+2. **The correlation region gains a persistence conjunct** (same file, 2026-09-18; its
+   verification is pre-committed separately).
+
+§7.6 as written still carries the 2026-08-24 rule — directional: level-5 share ≳ 0.45 ∧ level-2
+share ≲ 0.10; correlation: level-2 share ≳ 0.25 ∧ level-5 share ≲ 0.15 — until
+``docs/amendments.md`` records a change. The two regions are separate predicates,
+:func:`in_directional_region` and :func:`in_correlation_region`, so that each proposal can be
+adopted or reverted without touching the other. Nothing on the confirmatory path calls this
+module yet; the verifications do, so each measures the rule as implemented.
+
+The directional region: the sign-breaking share
+-----------------------------------------------
 The retired region reads the level-5 share. At the locked c = 0.5 a consistent-direction shift
 reaches it only when the shift is enormous — about 0.37σ per egg, some 60σ per 900-s window,
-roughly 180× the GCP's reported per-event effect — because below that the shift's energy sits
-at levels 1 and 3, not 5 (``docs/phase6_diagnostics.md`` 2026-09-17). A directional effect at
-the scale the study is built for was routed to "neither", so Outcome 12 was unreachable where
-it would matter.
+roughly 180× the GCP's reported per-event effect — because below that the shift's energy sits at
+levels 1 and 3, not 5 (``docs/phase6_diagnostics.md`` 2026-09-17). The rebuilt region reads
+:attr:`TestBResult.odd_share`, the fraction of the detected difference carried by the coordinates
+that flip sign when the network z-series is negated. Direction-free effects give it expectation
+exactly 0 at every size (:func:`gcpsig.paths.features.sign_flip_odd_mask`); a consistent shift
+gives 0.59–1.00 at every size from GCP scale to 1σ per egg. The threshold is fixed by what
+"directional dominant" means — the sign-breaking part is the **majority** of the detected
+difference, ``odd_share ≥ 0.5`` — not selected from a calibration run.
 
-The rebuilt region reads a different quantity, :attr:`TestBResult.odd_share`: the fraction of
-the detected difference carried by the signature coordinates that flip sign when the network
-z-series is negated. That quantity is tied to the mechanism by an identity rather than by a
-calibrated spread across levels:
+The correlation region: the 1-second timescale
+----------------------------------------------
+The level shares cannot tell inter-egg correlation that is fresh each second — the locus §7.4
+names, "consistent with Bancel–Nelson (2008)", whose blocking analysis places the effect "on a
+1-second time scale" — from structure that persists across seconds: a shift whose sign varies
+evenly across events, within-egg temporal correlation, or inter-egg correlation whose shared
+factor persists. All read "correlation" under the 2026-08-24 rule (``docs/phase6_diagnostics.md``
+2026-09-17, both entries). The proposed conjunct reads :attr:`TestBResult.persistence_share`,
+the fraction of the level-2 second-moment excess carried by cross-second products rather than by
+the squared steps — exactly 0 in expectation for a fresh-each-second effect, 2/3 for a
+window-long shift of either sign, 1 for within-egg temporal correlation — and keeps the label
+only when the fresh-each-second part is the **majority**: ``persistence_share < 0.5``. The
+project lead chose this meaning of the label on 2026-09-17, knowing it also moves within-egg
+temporal structure and inter-egg correlation whose shared factor has lag-1 autocorrelation above
+0.565 out of the correlation locus.
 
-- **Direction-free effects give it expectation exactly 0**, at every size — inter-egg
-  correlation, variance inflation, temporal correlation, and a shift whose sign varies evenly
-  across events (:func:`gcpsig.paths.features.sign_flip_odd_mask`).
-- **A consistent-direction shift gives it 0.59–1.00** in expectation across every size from
-  GCP scale to 1σ per egg, tending to 1 as the shift shrinks.
-
-So the threshold is fixed by what "directional dominant" means — the sign-breaking part is the
-**majority** of the detected difference, ``odd_share ≥ 0.5`` — not selected from a calibration
-run. The verification checks that choice; it does not make it.
-
-The correlation region is unchanged
------------------------------------
-Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15, at c = 0.5, re-derived 2026-08-24 and retained
-2026-09-01. The one new interaction: a profile both regions claim (a correlational level
-profile whose detected difference is nonetheless mostly sign-breaking — a mixture of the two
-mechanisms) is reported as **neither**. The alternatives were to hand it to either branch;
-abstaining is the only choice that cannot put a label on a mechanism the profile does not
-single out, and it can only *remove* a correlational label, never add one — the safe
-direction for the branch that carries the study's expected outcome.
-
-What this rule does not do: a shift whose sign varies evenly across events has no consistent
-direction, so it is correctly not directional — but its level profile matches inter-egg
-correlation, and the correlation region labels it correlational. That is a limitation of the
-correlation branch, measured and recorded in ``docs/phase6_diagnostics.md`` 2026-09-17, and
-left as a decision of its own.
+Where the regions meet
+----------------------
+A profile both regions claim is reported as **neither**: abstaining cannot put a single label on
+a profile that singles out neither mechanism, and it can only remove a correlational label, the
+safe direction for the branch that carries the study's expected outcome.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.6 (the rule), §7.4 Outcomes 4 and 12 (what the loci mean).
-- ``docs/preregistration_design_notes.md`` 2026-09-17 (the proposal and its verification).
-- ``docs/phase6_diagnostics.md`` 2026-09-17 (the measurements behind it).
+- ``docs/pre_registration.md`` §7.6 (the rule), §7.4 Outcomes 1, 4 and 12 (what the loci mean).
+- ``docs/preregistration_design_notes.md`` 2026-09-17 and 2026-09-18 (the proposals).
+- ``docs/phase6_diagnostics.md`` 2026-09-17, both entries (the measurements behind them).
 """
 
 from __future__ import annotations
@@ -73,14 +75,17 @@ LEVEL_LOCUS_C: Final[float] = 0.5
 CORRELATION_LEVEL2_MIN: Final[float] = 0.25
 #: Correlation region, level-5 share upper bound (§7.6, re-derived 2026-08-24; retained 2026-09-01).
 CORRELATION_LEVEL5_MAX: Final[float] = 0.15
-#: Directional region, sign-breaking share lower bound — fixed by argument, not calibrated.
+#: Correlation region, persistence share strict upper bound — fixed by argument (proposed in the
+#: design note of 2026-09-18): the fresh-each-second part must be the majority of the level-2 excess.
+PERSISTENCE_SHARE_MAX: Final[float] = 0.5
+#: Directional region, sign-breaking share lower bound — fixed by argument (proposed 2026-09-17).
 DIRECTIONAL_ODD_SHARE_MIN: Final[float] = 0.5
 
 
 class LevelLocus(str, Enum):
     """§7.6's three readings of a Test-B level decomposition."""
 
-    #: The Outcome 4 / Outcome 1 locus — the inter-egg-correlation structure.
+    #: The Outcome 4 / Outcome 1 locus — inter-egg correlation on the 1-second timescale.
     CORRELATION = "correlation"
     #: The Outcome 12 locus — a consistent-direction shift surviving XOR.
     DIRECTIONAL = "directional"
@@ -88,11 +93,59 @@ class LevelLocus(str, Enum):
     NEITHER = "neither"
 
 
+def _require_readable(result: TestBResult) -> None:
+    if result.depth != LEVEL_LOCUS_DEPTH:
+        raise ValueError(
+            f"§7.6 reads the L = {LEVEL_LOCUS_DEPTH} decomposition; got depth={result.depth}"
+        )
+    if result.c_phi != LEVEL_LOCUS_C:
+        raise ValueError(
+            f"§7.6's cuts are defined at the locked c = {LEVEL_LOCUS_C}; got c_phi={result.c_phi}"
+        )
+    if math.isnan(result.odd_share) or math.isnan(result.persistence_share):
+        raise ValueError(
+            "result carries no sign-flip or persistence split — its features are not the §5.1 lift"
+        )
+
+
+def in_correlation_region(result: TestBResult) -> bool:
+    """Return whether ``result`` lies in the proposed §7.6 correlation region.
+
+    Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5, with a positive total.
+
+    Raises
+    ------
+    ValueError
+        As :func:`classify_level_locus`.
+    """
+    _require_readable(result)
+    return (
+        result.total_mmd_squared > 0.0
+        and result.level_share[2] >= CORRELATION_LEVEL2_MIN
+        and result.level_share[5] <= CORRELATION_LEVEL5_MAX
+        and result.persistence_share < PERSISTENCE_SHARE_MAX
+    )
+
+
+def in_directional_region(result: TestBResult) -> bool:
+    """Return whether ``result`` lies in the proposed §7.6 directional region.
+
+    Odd share ≥ 0.5, with a positive total.
+
+    Raises
+    ------
+    ValueError
+        As :func:`classify_level_locus`.
+    """
+    _require_readable(result)
+    return result.total_mmd_squared > 0.0 and result.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+
+
 def classify_level_locus(result: TestBResult) -> LevelLocus:
     """Return the §7.6 locus of a Test-B result.
 
-    Read only conditionally on a Test-A rejection (§7.6's heading); this function does not
-    check that, because the rejection is Test A's verdict, not Test B's.
+    Read only conditionally on a Test-A rejection (§7.6's heading); this function does not check
+    that, because the rejection is Test A's verdict, not Test B's.
 
     Parameters
     ----------
@@ -102,34 +155,17 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     Returns
     -------
     LevelLocus
-        ``NEITHER`` when the observed total MMD² is not positive (no share is defined), or when
-        the correlation and directional regions both hold.
+        ``NEITHER`` when the observed total MMD² is not positive (no share is defined), when
+        neither region holds, or when both do.
 
     Raises
     ------
     ValueError
-        If ``result`` is not at depth 5 and c = 0.5 — the only point the correlation cuts are
-        defined at — or carries no sign-flip split (features that are not the §5.1 lift).
+        If ``result`` is not at depth 5 and c = 0.5 — the only point the cuts are defined at — or
+        carries no sign-flip or persistence split (features that are not the §5.1 lift).
     """
-    if result.depth != LEVEL_LOCUS_DEPTH:
-        raise ValueError(
-            f"§7.6 reads the L = {LEVEL_LOCUS_DEPTH} decomposition; got depth={result.depth}"
-        )
-    if result.c_phi != LEVEL_LOCUS_C:
-        raise ValueError(
-            f"§7.6's cuts are defined at the locked c = {LEVEL_LOCUS_C}; got c_phi={result.c_phi}"
-        )
-    if math.isnan(result.odd_share):
-        raise ValueError(
-            "result carries no sign-flip split — its features are not the §5.1 4-channel lift"
-        )
-    if result.total_mmd_squared <= 0.0:
-        return LevelLocus.NEITHER
-    correlation = (
-        result.level_share[2] >= CORRELATION_LEVEL2_MIN
-        and result.level_share[5] <= CORRELATION_LEVEL5_MAX
-    )
-    directional = result.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+    correlation = in_correlation_region(result)
+    directional = in_directional_region(result)
     if correlation and directional:
         return LevelLocus.NEITHER
     if correlation:

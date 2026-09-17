@@ -1,9 +1,10 @@
 """Tests for ``gcpsig.supervised.level_locus`` — the §7.6 level-locus rule.
 
-Oracle: the decision table in ``docs/preregistration_design_notes.md`` 2026-09-17, quoted here
-so the expected values can be checked without re-deriving them:
+Oracle: the decision table in ``docs/preregistration_design_notes.md`` 2026-09-17 and
+2026-09-18, quoted here so the expected values can be checked without re-deriving them:
 
-    correlation  := level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15   (c = 0.5, L = 5)
+    correlation  := level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5
+                    (c = 0.5, L = 5)
     directional  := odd_share ≥ 0.5
     both         → neither;  correlation only → correlation;  directional only → directional
     total MMD² ≤ 0 → neither
@@ -25,8 +26,11 @@ from gcpsig.supervised.level_locus import (
     CORRELATION_LEVEL2_MIN,
     CORRELATION_LEVEL5_MAX,
     DIRECTIONAL_ODD_SHARE_MIN,
+    PERSISTENCE_SHARE_MAX,
     LevelLocus,
     classify_level_locus,
+    in_correlation_region,
+    in_directional_region,
 )
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 
@@ -40,6 +44,7 @@ def _result(
     l2: float = 0.0,
     l5: float = 0.0,
     odd: float = 0.0,
+    persistence: float = 0.0,
     total: float = 1.0,
     depth: int = 5,
     c_phi: float = 0.5,
@@ -58,6 +63,9 @@ def _result(
         level_mmd_squared_odd=dict.fromkeys(shares, 0.0),
         odd_share=odd,
         odd_share_unscaled=odd,
+        level2_contemporaneous_excess=1.0 - persistence,
+        level2_persistent_excess=persistence,
+        persistence_share=persistence,
         permutation_distribution_max=np.zeros(1),
         B=1,
         depth=depth,
@@ -70,10 +78,26 @@ def _result(
 
 class TestDecisionTable:
     def test_the_thresholds_are_the_ones_the_design_note_fixes(self) -> None:
-        assert (CORRELATION_LEVEL2_MIN, CORRELATION_LEVEL5_MAX, DIRECTIONAL_ODD_SHARE_MIN) == (
-            0.25,
-            0.15,
-            0.5,
+        assert (
+            CORRELATION_LEVEL2_MIN,
+            CORRELATION_LEVEL5_MAX,
+            PERSISTENCE_SHARE_MAX,
+            DIRECTIONAL_ODD_SHARE_MIN,
+        ) == (0.25, 0.15, 0.5, 0.5)
+
+    def test_a_correlational_profile_that_persists_is_not_correlation(self) -> None:
+        # The sign-mixed push (π = 2/3) and within-egg temporal correlation (π = 1) carry the
+        # coherence level profile and read "correlation" under the 2026-08-24 rule.
+        assert (
+            classify_level_locus(_result(l2=0.49, l5=0.04, persistence=0.668)) is LevelLocus.NEITHER
+        )
+        assert (
+            classify_level_locus(_result(l2=0.48, l5=0.05, persistence=1.0)) is LevelLocus.NEITHER
+        )
+        # Mildly persistent inter-egg correlation (shared factor AR 0.2, π = 0.23) keeps the label.
+        assert (
+            classify_level_locus(_result(l2=0.47, l5=0.05, persistence=0.233))
+            is LevelLocus.CORRELATION
         )
 
     def test_a_correlational_profile_with_no_sign_breaking_part_is_correlation(self) -> None:
@@ -127,6 +151,13 @@ class TestBoundaries:
         assert classify_level_locus(at) is LevelLocus.DIRECTIONAL
         assert classify_level_locus(below) is LevelLocus.NEITHER
 
+    def test_persistence_bound_is_strict(self) -> None:
+        """ "The fresh-each-second part is the majority": exactly half persistent is not."""
+        at = _result(l2=0.46, l5=0.05, persistence=PERSISTENCE_SHARE_MAX)
+        below = _result(l2=0.46, l5=0.05, persistence=PERSISTENCE_SHARE_MAX - EPS)
+        assert classify_level_locus(at) is LevelLocus.NEITHER
+        assert classify_level_locus(below) is LevelLocus.CORRELATION
+
     def test_the_tie_break_turns_on_the_same_odd_share_bound(self) -> None:
         both = _result(l2=0.46, l5=0.05, odd=DIRECTIONAL_ODD_SHARE_MIN)
         only_correlation = _result(l2=0.46, l5=0.05, odd=DIRECTIONAL_ODD_SHARE_MIN - EPS)
@@ -148,6 +179,19 @@ class TestRefusals:
     def test_rejects_a_result_without_a_sign_flip_split(self) -> None:
         with pytest.raises(ValueError):
             classify_level_locus(_result(l2=0.46, l5=0.05, odd=float("nan")))
+
+    def test_rejects_a_result_without_a_persistence_split(self) -> None:
+        with pytest.raises(ValueError):
+            classify_level_locus(_result(l2=0.46, l5=0.05, persistence=float("nan")))
+
+    @pytest.mark.parametrize("predicate", [in_correlation_region, in_directional_region])
+    def test_each_region_predicate_refuses_on_its_own(self, predicate: object) -> None:
+        """The predicates are entry points too — the verifications read them directly."""
+        assert callable(predicate)
+        with pytest.raises(ValueError):
+            predicate(_result(l2=0.46, l5=0.05, c_phi=1.0))
+        with pytest.raises(ValueError):
+            predicate(_result(l2=0.46, l5=0.05, persistence=float("nan")))
 
     def test_the_refusal_is_not_a_rejection_of_everything(self) -> None:
         """Mirror case (§2.6): a result at the defined point classifies rather than raising."""
@@ -193,6 +237,32 @@ class TestThroughTheRealEntryPoint:
         assert classify_level_locus(res) is LevelLocus.DIRECTIONAL
         retired = res.level_share[5] >= 0.45 and res.level_share[2] <= 0.10
         assert not retired
+
+    def test_within_egg_temporal_correlation_loses_the_correlation_label(self) -> None:
+        """AR(1) at φ = 0.2 on the network series: correlational profile, π̂ near 1."""
+        rng = np.random.default_rng(0)
+        base = _rows(rng, 40)
+        rows = []
+        for _ in range(40):
+            e = rng.standard_normal(300)
+            x = np.empty(300)
+            x[0] = e[0]
+            for t in range(1, 300):
+                x[t] = 0.2 * x[t - 1] + np.sqrt(1 - 0.04) * e[t]
+            rows.append(subpath_expected_signature(x, tau=3, depth=5))
+        res = run_test_b_on_features(
+            np.vstack(rows),
+            base,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert res.level_share[2] >= 0.25 and res.level_share[5] <= 0.15  # the old rule's region
+        assert res.persistence_share > 0.9
+        assert classify_level_locus(res) is LevelLocus.NEITHER
 
     def test_inter_egg_style_coherence_is_correlation(self) -> None:
         rng = np.random.default_rng(0)

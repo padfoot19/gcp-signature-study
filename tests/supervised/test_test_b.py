@@ -37,6 +37,7 @@ from gcpsig.controls.synthetic import (
 )
 from gcpsig.paths.features import sign_flip_odd_mask, subpath_expected_signature
 from gcpsig.paths.signature import truncated_signature
+from gcpsig.paths.transforms import lift_to_path
 from gcpsig.supervised import TestBResult, run_test_a, run_test_b, run_test_b_on_features
 from gcpsig.supervised.test_b import _resolve_rng
 
@@ -841,3 +842,121 @@ class TestSignFlipSplit:
             n_channels=2,
         )
         assert np.isnan(res_f.odd_share)
+
+
+def _subpath_moments(z: npt.NDArray[np.float64], tau: int = 3) -> tuple[float, float]:
+    """Mean over sub-paths of Σ x_i² and Σ_{i<j} x_i x_j — computed from the series itself."""
+    m = z.shape[0] // tau
+    steps = z[: m * tau].reshape(m, tau)
+    squares = (steps**2).sum(axis=1)
+    cross = (steps.sum(axis=1) ** 2 - squares) / 2.0
+    return float(squares.mean()), float(cross.mean())
+
+
+class TestPersistenceSplit:
+    """The level-2 persistence split the proposed §7.6 correlation conjunct reads.
+
+    Oracle for the first two tests: the moments themselves, computed from the raw z-series with
+    no signature at all — the mean over sub-paths of the squared steps and of the cross-second
+    products, differenced between the event and baseline sets. The lead-lag area identity and
+    the shuffle identity make the signature coordinates equal to them exactly.
+
+    The probabilistic cases below were measured on five seeds before the thresholds were
+    written: a variance-only effect gave persistence share 0.012–0.089; a window-long ±0.4 shift
+    gave 0.633–0.689; within-egg AR(1) is covered through the classifier.
+    """
+
+    def test_the_parts_are_the_moments_they_name(self) -> None:
+        rng = np.random.default_rng(20260917)
+        ev_series = [1.2 * rng.standard_normal(300) + (0.3 if i % 2 else -0.3) for i in range(24)]
+        bl_series = [rng.standard_normal(300) for _ in range(24)]
+        ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])
+        bl = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in bl_series])
+        res = run_test_b_on_features(
+            ev,
+            bl,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        ev_m = np.array([_subpath_moments(z) for z in ev_series]).mean(axis=0)
+        bl_m = np.array([_subpath_moments(z) for z in bl_series]).mean(axis=0)
+        q, p = ev_m[0] - bl_m[0], 2.0 * (ev_m[1] - bl_m[1])
+        # Not saturated: both parts are live, of different sizes, so a swap or a lost c² moves them.
+        assert abs(p) > 0.1 and abs(q) > 0.1 and abs(abs(p) - abs(q)) > 0.1
+        assert res.level2_contemporaneous_excess == pytest.approx(q, rel=1e-9)
+        assert res.level2_persistent_excess == pytest.approx(p, rel=1e-9)
+        assert res.persistence_share == pytest.approx(abs(p) / (abs(p) + abs(q)), rel=1e-9)
+
+    def test_the_path_entry_splits_whole_window_paths_the_same_way(self) -> None:
+        """A whole-window path is one sub-path of T steps; the identities hold at any length."""
+        rng = np.random.default_rng(3)
+        ev_series = [1.3 * rng.standard_normal(60) + 0.2 for _ in range(10)]
+        bl_series = [rng.standard_normal(60) for _ in range(10)]
+        res = run_test_b(
+            [lift_to_path(z, T=60.0) for z in ev_series],
+            [lift_to_path(z, T=60.0) for z in bl_series],
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        ev_m = np.array([_subpath_moments(z, tau=60) for z in ev_series]).mean(axis=0)
+        bl_m = np.array([_subpath_moments(z, tau=60) for z in bl_series]).mean(axis=0)
+        assert res.level2_contemporaneous_excess == pytest.approx(ev_m[0] - bl_m[0], rel=1e-9)
+        assert res.level2_persistent_excess == pytest.approx(2.0 * (ev_m[1] - bl_m[1]), rel=1e-9)
+
+    def test_a_variance_effect_is_fresh_and_a_window_long_shift_persists(self) -> None:
+        rng = np.random.default_rng(0)
+        base = _subpath_rows(rng, 40)
+        variance = _subpath_rows(rng, 40, scale=np.sqrt(1.5))
+        shifted = np.vstack(
+            [
+                subpath_expected_signature(
+                    rng.standard_normal(300) + (0.4 if i < 20 else -0.4), tau=3, depth=5
+                )
+                for i in range(40)
+            ]
+        )
+        fresh, persistent = (
+            run_test_b_on_features(
+                ev,
+                base,
+                depth=5,
+                T_seconds=300,
+                c_phi=0.5,
+                B=1,
+                seed=0,
+                exploratory_reason=SUB_FLOOR_TEST,
+            )
+            for ev in (variance, shifted)
+        )
+        assert fresh.persistence_share < 0.2
+        assert 0.55 < persistent.persistence_share < 0.8
+        # Both carry the correlational level profile the 2026-08-24 rule reads.
+        for res in (fresh, persistent):
+            assert res.level_share[2] >= 0.25 and res.level_share[5] <= 0.15
+
+    def test_nan_off_the_section_5_1_lift(self) -> None:
+        rng = np.random.default_rng(5)
+        feats = rng.standard_normal((16, 2 + 4 + 8 + 16))
+        res = run_test_b_on_features(
+            feats[:8],
+            feats[8:],
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+            n_channels=2,
+        )
+        assert np.isnan(res.persistence_share)
+        assert np.isnan(res.level2_persistent_excess) and np.isnan(
+            res.level2_contemporaneous_excess
+        )
