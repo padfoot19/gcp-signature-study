@@ -1,0 +1,163 @@
+#!/bin/bash
+# ===========================================================================
+# §7.6 directional-rule verification (NUS Atlas, PBS Pro array, one subjob per cell)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# §7.6's directional region (level-5 share >= 0.45 AND level-2 share <= 0.10, at c = 0.5)
+# is unreachable by a directional effect below ~0.375 sigma per egg — ~60 sigma per
+# 900-s window, ~180x the GCP's scale (`docs/phase6_diagnostics.md` 2026-09-17). The
+# rebuild proposed in `docs/preregistration_design_notes.md` 2026-09-17 reads instead the
+# ODD SHARE: the fraction of Test B's observed MMD^2 on coordinates that flip sign when the
+# network z-series is negated. Direction-free effects give it expectation exactly 0 at any
+# size; a consistent shift gives 0.59-1.00 at every size from GCP scale to 1 sigma. The
+# threshold, odd_share >= 0.5, is FIXED BY ARGUMENT ("directional dominant" = the
+# sign-breaking part is the majority of the detected difference). This run CHECKS it; it
+# cannot move it.
+#
+# THE READING, PRE-COMMITTED (identical to the design note and to
+# `src/gcpsig/controls/runners/level_locus_verification.py`, committed BEFORE any replicate)
+# ---------------------------------------------------------------------------
+# PASS iff all four hold:
+#   1. SENSITIVITY   every gated directional cell (push at the netvar-matched 0.0229 sigma,
+#                    0.1, 0.3, 0.5, 1.0) reads directional in >= 95% of live replicates.
+#   2. SPECIFICITY   every gated direction-free cell (coherence at rho_w and 5 rho_w; the
+#                    half-up/half-down push at 0.0229 sigma; variance inflation 1.03; AR(1)
+#                    0.02) reads directional in <= 1% of live replicates.
+#   3. NON-INTERFERENCE  in each coherence cell, the correlation and directional regions
+#                    both hold (the new tie-break binds) in <= 1% of live replicates.
+#   4. COMPLETENESS  every gated cell has exactly 200 replicates, <= 10% with total <= 0.
+# Reported, not gated: the push at the mean-z-matched 0.00203 sigma (a power statement) and
+# three coherence+push mixtures (no criterion can score a profile carrying both mechanisms).
+#
+# ON FAIL: the rule is NOT adopted. §7.6 keeps the 2026-08-24 cut; the failure is recorded;
+# §7.6 gains a disclosure that its directional region cannot be reached at GCP scale.
+# ON PASS: adoption is still a separate, dated amendment written afterwards.
+# Neither outcome licenses changing a cell, a criterion or the threshold after the fact.
+#
+# Every replicate also records `retired_region` — what the unamended §7.6 would have read.
+#
+# SIZING — from measurement at this exact geometry
+# ------------------------------------------------
+# Job 991982 ran generator-(ii) cells of 200 replicates at 450/4,500 windows on 12 cores in
+# 6,848 s and 8,382 s, peak 16.26 GB (job 994645: 16.21 GB). Each replicate here adds one
+# transient odd-coordinate Gram per level (at most 4,950^2 x 8 B = 196 MB), so memory is
+# sized at ~18 GB measured-plus-increment, +~75% headroom: 32 GB. Walltime: ~2.5 h per cell
+# expected; 24 h requested because a walltime kill loses the subjob and over-asking is nearly
+# free. Each subjob RESUMES from its JSON-lines file, so a killed subjob is resubmitted as is.
+#
+# THE CLONE. Run from a dedicated clone (not the C2/P2 or v4 clones, whose arrays pin their
+# own SHAs). PYTHONPATH puts this clone's src/ first; the guard checks gcpsig resolves there.
+#
+# SUBMIT (from the output directory)
+#   OUT=$HOME/s1_level_locus_verification && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-s1locus,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-s1locus/scripts/hpc/calibration/study1_level_locus_verification.pbs
+# EVALUATE (after all 14 subjobs finish; light, may run on the login node)
+#   $HOME/gcpsig-mm/bin/python scripts/study1_level_locus_verification.py evaluate --out "$OUT"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-13
+#PBS -j oe
+#PBS -N s1locus
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="5c82b21"
+N_CELLS=14
+DRIVER=scripts/study1_level_locus_verification.py
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/cell_${PBS_ARRAY_INDEX}.log"
+
+{
+  echo "=== §7.6 directional-rule verification: cell $PBS_ARRAY_INDEX of $N_CELLS ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code that was pre-committed, byte for byte.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain the pre-committed verification $PRECOMMIT_SHA" | tee -a "$LOG"
+  exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$DRIVER"; then
+  echo "FATAL: src/ or the driver differs from $PRECOMMIT_SHA (committed or in the tree): $CHANGED" | tee -a "$LOG"
+  exit 3
+fi
+
+# 2. gcpsig resolves to this clone, and the plan is the pre-committed one.
+if ! "$PY" -c "
+import os, sys
+import gcpsig
+from gcpsig.controls.runners import level_locus_verification as v
+here = os.path.realpath('$REPO/src') + os.sep
+ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and len(v.verification_plan()) == $N_CELLS
+    and (v.SEED, v.N_SIM, v.N_EVENT, v.N_BASELINE) == (2026091703, 200, 450, 4500)
+)
+sys.exit(0 if ok else 1)
+"; then
+  echo "FATAL: gcpsig does not resolve to $REPO/src, or the plan is not the pre-committed one" | tee -a "$LOG"
+  exit 3
+fi
+
+# 3. Behavioural guards — properties, not source lines (a textual guard went stale in
+#    silence on 2026-08-31 and killed job 994638 on a false FATAL).
+if GUARD_OUT="$("$PY" - <<'PYEOF' 2>&1
+import sys
+
+import numpy as np
+
+from gcpsig.paths.features import sign_flip_odd_mask, subpath_expected_signature
+
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+TAU = 3
+# (a) the 2026-08-19 origin restart: every sub-window's first second moves the feature.
+base = subpath_expected_signature(net, tau=TAU, depth=4)
+perturbed = net.copy()
+perturbed[0::TAU] += 5.0
+moved = float(np.abs(base - subpath_expected_signature(perturbed, tau=TAU, depth=4)).max())
+# (b) the sign-flip identity the rule rests on, on the real feature map at L = 5.
+f = subpath_expected_signature(net[:45], tau=TAU, depth=5)
+g = subpath_expected_signature(-net[:45], tau=TAU, depth=5)
+mask = sign_flip_odd_mask(depth=5)
+identity = bool(np.array_equal(g, np.where(mask, -f, f))) and int(mask.sum()) == 682
+print(f"  origin restart: max|delta| = {moved:.4g} (need > 1.0); sign-flip identity: {identity}")
+sys.exit(0 if (moved > 1.0 and identity) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a behavioural guard failed — this checkout does not compute what was pre-committed" | tee -a "$LOG"
+  exit 3
+fi
+
+"$PY" "$DRIVER" run --cell-index "$PBS_ARRAY_INDEX" --workers "$WORKERS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+
+{
+  echo "  finished: $(date -Is)"
+  echo "  lines   : $(cat "$OUTDIR"/*.jsonl 2>/dev/null | wc -l) across all cells so far"
+} | tee -a "$LOG"
