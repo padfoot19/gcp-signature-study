@@ -1678,3 +1678,197 @@ samples both cross 0.15 is the finding, not that the tail grows with n.
 
 **No cut is moved here, and none is recommended by this entry.** The measurement licenses a
 decision; it is not one. Per `CLAUDE.md`'s do-not list, re-cutting is a separate, dated act.
+
+## 2026-09-17 — §7.6's directional region is unreachable at GCP scale; level shares cannot see sign symmetry; and a sign-mixed push reads as correlational
+
+All synthetic. Code: `scripts/study1_level_locus_parity.py` — subcommands `xor`, `profiles`
+(K = 300,000 sub-paths) and `harness`; artifacts `results/level_locus_parity_2026-09-17/`. Local
+workstation, 12 cores. Seeds: `xor` and `profiles` draw from `default_rng(20260917)`; `harness`
+draws from `SeedSequence([RNG_SEED, blake2b(label), replicate])`, the §7.6 harness's own scheme.
+
+Prompted by a conceptual question — what kind of egg response survives the XOR mask — whose answer
+runs through §7.6's level decomposition. **No cut is moved here.** The project lead decided the same
+day to rebuild the directional rule in its own dated amendment; the proposal and its pre-committed
+verification follow, in `docs/preregistration_design_notes.md` 2026-09-17.
+
+### 1. The XOR mask at the bit level
+
+30 eggs, 200 bits per trial, 6,000 trials; alternating masks, 15 eggs in each phase. A shared tilt ε
+on the probability of a 1, acting on the raw bits (before the mask) or on the recorded bits (after).
+"Mask-signed" counts a pair's correlation as positive when the two masks line up, negative otherwise.
+Pure NumPy — no project code.
+
+| shared tilt | acts | mean z | mean pair r | mask-signed r | netvar excess |
+|---|---|---|---|---|---|
+| none | — | +0.0020 | −0.0003 | −0.0002 | −0.0069 |
+| steady, ε = 0.01 | before | +0.0005 | −0.0001 | −0.0001 | −0.0050 |
+| steady, ε = 0.01 | after | **+0.2792** | +0.0001 | +0.0003 | **+2.3417** |
+| per second, sd 0.02 | before | −0.0007 | −0.0003 | −0.0002 | −0.0072 |
+| per second, sd 0.02 | after | +0.0059 | **+0.2437** | −0.0095 | **+9.6246** |
+| per bit, sd 0.10 | before | −0.0008 | −0.0017 | **+0.0411** | −0.0480 |
+| per bit, sd 0.10 | after | +0.0041 | **+0.0405** | −0.0022 | **+1.1683** |
+
+Null standard errors: mean z 0.0024, netvar excess 0.018. Hand calculations: 0.2828, 0.2427, ±0.0400
+(mean over pairs −0.0014), 0.0400, 1.160 — each within noise.
+
+- **A tilt constant across a trial's 200 bits is erased before the mask — the correlation as well as
+  the mean.** The expected count is 100 whatever the tilt, so a shared tilt gives the eggs nothing in
+  common to co-vary on.
+- **A tilt varying bit by bit survives, with a sign each pair's relative mask phase sets**: +0.04 for
+  aligned pairs, −0.04 for opposed ones, cancelling in the network total. This is proposal §3.6's
+  third, instrumental route; only a pairwise analysis (Phase 5, Outcome 8) can see it. The simulation
+  aligns bits across eggs, which the real network does not; the row shows the mechanism, not its size.
+- **Only an influence on the recorded numbers produces a positive correlation visible in the network
+  total** — the pattern the GCP reports.
+
+### 2. The sign-flip identity of the §5.1 feature map
+
+Negating the network z-series negates the lift's two path channels and fixes its two time channels,
+so a signature word with *k* path letters picks up (−1)^k. On the real feature map: **all 1,364
+coordinates at L = 5 are exactly ±1 under negation, 682 each way** (exact equality; checked at
+τ_s = 3 by `profiles`, and pinned at τ_s = 3 and 15, L = 4–6, by
+`tests/paths/test_features.py::TestSignFlipOddMask` in the rebuild's commit).
+Consequence, exact: an effect with no preferred direction puts **zero** expected linear-kernel MMD² on
+the sign-flipping coordinates, at any size. Measured on coherence at ρ*, ρ_w and 5·ρ_w: the
+sign-flipping part is at most 6.5 × 10⁻⁵ of any level's energy (levels 2–5; Monte Carlo residue).
+
+### 3. The directional level profile across push size
+
+Expected shares under the unbiased estimator are a function of the mean feature displacement alone
+(`E[MMD²_(n)] = ‖c^n Δ_n‖²`), estimated with common random numbers. Generator (ii) is modelled exactly
+in law (the network series is N(0, 1 + (N−1)ρ)); generator (i) as N(√N·δ, 1 − δ²/8), which carries the
+binomial variance loss. **Validation:** the method reproduces the 2026-08-26 production medians to
+within 0.002 in every strong cell (0.5σ: [.002, .019, .099, .288, .592] against
+[.002, .019, .098, .287, .594]; 1σ level 5 0.855 against 0.856; 5·ρ_w level 2 0.450 against 0.450),
+and the §9.2 clean-rejection threshold, 2.59 × 10⁻⁴, as 2.586 × 10⁻⁴.
+
+"Odd share" is the fraction of the expected MMD² on sign-flipping coordinates.
+
+| push per egg | z per 900-s window | E[MMD²] ÷ at ρ* | shares L1…L5 (c = 0.5) | odd share c = 0.5 / c = 1 | §7.6 as written |
+|---|---|---|---|---|---|
+| 0.00203σ (window mean z = Z₀) | 0.33 | 5.03 | .429 .113 .345 .047 .066 | 0.9999 / 0.9998 | **neither** |
+| 0.01σ | 1.64 | 122 | .426 .114 .345 .049 .066 | 0.9971 / 0.9957 | **neither** |
+| 0.0229σ (window netvar Z = Z₀) | 3.76 | 658 | .416 .117 .345 .053 .068 | 0.9846 / 0.9778 | **neither** |
+| 0.1σ | 16.4 | 2.0 × 10⁴ | .257 .158 .342 .135 .107 | 0.793 / 0.789 | **neither** |
+| 0.3σ | 49.3 | 2.0 × 10⁶ | .024 .082 .228 .317 .350 | 0.592 / 0.762 | **neither** |
+| 0.35σ | 57.5 | 5.1 × 10⁶ | .013 .058 .189 .323 .418 | 0.604 / 0.787 | **neither** |
+| 0.4σ | 65.7 | 1.2 × 10⁷ | .007 .040 .154 .318 .482 | 0.624 / 0.810 | directional |
+| 0.5σ (§7.6's cell) | 82.2 | 6.3 × 10⁷ | .002 .019 .099 .288 .592 | 0.673 / 0.851 | directional |
+| 1.0σ (§7.6's cell) | 164 | 2.4 × 10¹⁰ | .000 .001 .013 .131 .855 | 0.856 / 0.947 | directional |
+
+(0.2σ and 0.25σ, in the JSON, fill the gap: odd share 0.616 and 0.592, both "neither".)
+
+**Finding 1 — the directional region is reached only above ≈ 0.375σ per egg** (level 5 crosses 0.45
+between 0.35σ and 0.4σ): about 60σ per 900-s window, ~180× the GCP per-event scale. A GCP-scale shift
+reads "neither" however "GCP scale" is sized — by its own window mean z (0.00203σ) or by the GCP's
+netvar statistic (0.0229σ, 11× larger). Outcome 12 is unreachable where the study is built to operate.
+
+**Finding 2 — §7.6's stated mechanism holds only far above that scale.** "The sub-path lead-lag
+embedding moves a directional effect's signature energy to the top levels, not level 1"
+(`pre_registration.md` §7.6, from the 2026-07-14 measurement at 0.5σ and 1.0σ) describes a steep ramp
+— drift 2.7–5.5 per second against noise 1 — where high powers of the drift dominate. A faint tilt is
+in the linear regime: its energy is at levels **1 and 3** (0.43 and 0.35), and level 1 is its largest
+share. The magnitude dependence was visible in the original two cells (0.59 → 0.86) and was not
+extrapolated downward.
+
+**Finding 3 — it is specific to the locked c.** Unweighted (c = 1) the same faint tilt is level-5
+dominated (0.64); c = 0.5 multiplies level 5's contribution by 0.5¹⁰ ≈ 0.001 against 0.25 for level 1.
+
+**Finding 4 — the odd share does not have the problem.** It is 0.59–1.00 for a consistent push at
+every size in the table and exactly 0 in expectation for any direction-free effect, because it reads
+which *kind* of coordinate moved — fixed by the effect's symmetry — rather than where across levels
+the movement lands, which depends on the effect's size.
+
+### 4. Through the real harness
+
+`scripts/study1_level_share_directional.py`'s `_run_cell` — the function that produced the §7.6 cuts —
+at 450 event / 1,500 baseline windows (production uses 4,500 baselines; expected shares do not depend
+on the count), B = 100.
+
+| cell | n | median shares L1…L5 (c = 0.5) | §7.6 as written |
+|---|---|---|---|
+| push 0.5σ (control) | 6 | .002 .019 .098 .287 .594 | directional 6/6 |
+| coherence 5·ρ_w (control) | 12 | −.001 .452 .093 .403 .051 | correlation 12/12 |
+| push 0.00203σ | 20 | .423 .113 .351 .050 .064 | **neither 20/20** |
+| push 0.01σ | 20 | .429 .114 .346 .048 .063 | **neither 20/20** |
+| push 0.03σ | 12 | .407 .120 .347 .057 .069 | **neither 12/12** |
+
+Both controls reproduce the production medians; **0 of 52 small-push replicates read as directional**,
+none degenerate. Push 0.00203σ's level-1 interquartile range is [0.368, 0.463].
+
+### 5. The sign-mixed push: a directional mechanism the correlation branch labels
+
+Half the event windows pushed up by δ, half down. By §2 the sign-flipping coordinates cancel exactly in
+the pooled event mean; what is left is second order in δ and spreads across levels almost exactly as
+coherence does:
+
+| | L1 | L2 | L3 | L4 | L5 | §7.6 |
+|---|---|---|---|---|---|---|
+| coherence, ρ_w | .000 | .463 | .097 | .390 | .050 | correlation |
+| sign-mixed push, 0.0229σ | .000 | .488 | .087 | .383 | .042 | **correlation** |
+
+**How big does it have to be to matter?** On the two sizings of "GCP scale":
+
+- *Sized by its own window mean z* (0.00203σ): expected MMD² 1.7 × 10⁻⁷ — undetectable. Matching
+  coherence at ρ* needs δ = 0.01275σ (window |z| 2.10, 6.27 Z₀).
+- *Sized by the GCP's netvar statistic* (0.0229σ — the statistic the reported Z₀ is in, and the one ρ_w
+  reproduces; netvar is blind to sign and to persistence, so this push raises E[Z_net²] − 1 by exactly
+  (N−1)ρ_w = 0.01574 per second): expected MMD² **10.5×** the ρ* point and **6.0×** coherence at ρ_w.
+
+Through the real entry points (`run_test_a_on_features`, B = 200; `run_test_b_on_features`; 450/1,500
+windows; 20 replicates each):
+
+| cell | Test A rejects at α = 0.05 | median shares L1…L5 | §7.6 as written |
+|---|---|---|---|
+| sign-mixed push, 0.0229σ | **20/20** (median p 0.005, the B = 200 floor) | −.071 .560 .046 .430 .037 | **correlation 20/20** |
+| coherence, ρ_w | 20/20 (median p 0.005) | −.020 .490 .081 .392 .044 | correlation 20/20 |
+
+**Finding 5 — at the GCP's own size, a sign-mixed push is detected and labelled as the correlational
+(Outcome 4 / Outcome 1) locus.** Not conservative: it attaches the study's expected mechanism to a push.
+§7.8-C2 discloses the Outcome-4 ambiguity with a bidirectional mean shift and names a supplementary
+check (level-1 MMD within valence categories); it does not gate the §7.6 label. *Correction recorded:*
+in the discussion that led here, this was first described as limited to effects ~6× the GCP's — that
+figure sized the push by mean z, which is not the unit the GCP's Z₀ is in.
+
+### 6. Where the two separate: persistence, inside level 2
+
+A sub-path's level-2 sign-blind coordinates carry two numbers: the squared 3-second displacement D²
+(the symmetric words; lead–lead is D²/2) and the sum of squared steps Q (the lead–lag area, by the
+identity lead–lag exists for). D² − Q is twice the sum of cross-second products, so their comparison
+asks whether the excess persists from one second to the next:
+
+| effect | rise in E[D²] | rise in E[Q] | ratio |
+|---|---|---|---|
+| coherence (a fresh shared factor each second) | 3(N−1)ρ | 3(N−1)ρ | 1 |
+| push lasting the window, either sign | 9m² | 3m² | 3 |
+| temporal correlation (lag-1 φ), variance unchanged | 4φ + 2φ² | 0 | unbounded |
+
+Measured (area ÷ symmetric-word movement): **2.000** for coherence at 5·ρ_w, **0.665** for a sign-mixed
+push at 0.03σ — a factor of **3.01**. This is a variance ratio, and the b = 3 case of Bancel & Nelson's
+blocking analysis; §7.6's shares add both kinds of word within a level and so discard it. A ratio above
+1 means "persists", not "push": temporal correlation raises it too, and separating those two needs the
+lag structure carried by the time-weighted words at level 3.
+
+### 7. Sizing the verification's other cells
+
+For the verification pre-committed in the design note, in expectation:
+
+| injection | E[MMD²] ÷ coherence at ρ_w | shares L1…L5 | odd share | §7.6 as written |
+|---|---|---|---|---|
+| variance inflation 1.03 (generator (iii)) | 3.65 | .000 .460 .096 .393 .050 | 7 × 10⁻⁶ | correlation |
+| per-egg AR(1), φ = 0.02 | 1.90 | .000 .477 .089 .389 .045 | 3 × 10⁻⁵ | correlation |
+| coherence 5·ρ_w + push 0.005σ | — | .163 .307 .207 .258 .064 | 0.414 | correlation |
+| coherence 5·ρ_w + push 0.0065σ | — | .212 .264 .241 .214 .068 | 0.537 | correlation |
+| coherence 5·ρ_w + push 0.008σ | — | .248 .233 .267 .182 .071 | 0.630 | neither |
+| coherence 5·ρ_w + push 0.012σ | — | .304 .183 .306 .132 .075 | 0.772 | neither |
+
+### What this does not establish
+
+- **§§3, 5 (population), 6 and 7 are expectations**, not finite-sample distributions. The harness
+  counts in §§4–5 are finite-sample, at a third of the production baseline count and 6–20 replicates
+  per cell. The verification in the design note is where the rule's finite-sample behaviour is gated.
+- **The XOR table idealises bit alignment** across eggs; it establishes which forms of influence can
+  survive the mask, not how large any real one is.
+- **Nothing here is a rule change.** The directional rebuild is a separate, dated act
+  (`docs/preregistration_design_notes.md` 2026-09-17, verification pending). Finding 5 concerns the
+  correlation branch and is left as a decision of its own.
