@@ -4244,3 +4244,72 @@ the web-news restriction) establishing that the artifact already follows both re
 recorded number is disturbed: no construction, threshold, denominator or decision rule moves.
 
 ---
+
+---
+
+## 2026-09-18 — §7.6's directional region re-based on the sign-flip parity: the level-5 cut could not be reached at the scale the study is built for
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+Both the measurement that exposed the defect and the verification that licenses the replacement are
+synthetic, and both were recorded before this entry. The rule retired here has never been applied to
+data.
+
+**Sections affected:** `pre_registration.md` §7.6 (the opening premise, the directional bullet, the
+"neither" bullet, the asymmetric-confidence paragraph), §7.4 Outcome 12, and **Appendix A** (the
+directional-locus row). **Cascade — `proposal_v2.tex` §7.2** (Outcome 12), **§7.4** (the level-share
+reading and the sentence stating the cuts) and **§8** (the decision-tree paragraph, the directional
+edge label and the caption's abbreviations); the PDF is rebuilt in this commit. **Cascade —
+`proposal_study2.tex`: none** — Study 2 has no level-share cut.
+
+**Measurements affected:** `docs/phase6_diagnostics.md` 2026-09-17 — **basis** (the measurement that
+exposed the defect). `docs/phase6_diagnostics.md` 2026-09-18 — **basis** (the pre-committed
+verification that licenses the replacement; PASS). `docs/phase6_diagnostics.md` 2026-08-25 —
+**superseded** in its directional half: the level-share profiles it records stand as measurements and
+its seeding fix stands, but the directional cut it re-measured is retired here; its correlational
+content is untouched. `docs/phase6_diagnostics.md` 2026-08-26 — **superseded** in the same half and
+for the same reason, at production geometry. `docs/phase6_diagnostics.md` 2026-09-01 — **unaffected**:
+it measures the correlation branch's level-5 tail, which this entry does not touch.
+
+**The defect.** §7.6's directional region — level-5 share ≳ 0.45 ∧ level-2 share ≲ 0.10 at the locked
+c = 0.5 — was re-based on 2026-07-14 and re-derived 2026-08-24 from two injected mean shifts, 0.5σ and
+1.0σ per egg. At 30 eggs those make a 900-second window an 82σ and a 164σ event. The GCP's reported
+per-event effect is 0.33σ. Across sizes the region is reached only above **≈ 0.375σ per egg**, roughly
+60σ per window and some 180× the GCP scale; below it a directional effect's energy sits at levels 1
+and 3, not 5, because a faint tilt is in the linear regime where the "steep ramp" reasoning does not
+apply. **Outcome 12 was therefore unreachable at the scale the design is powered for**, and §7.6's
+stated premise — that a directional effect has level-1 share ≈ 0 — is true only far above it.
+
+**What the unamended protocol would have produced.** On the verification's own replicates: a
+directional shift at the GCP scale read **"neither dominant — no single mechanism localised" in
+200/200**; the same at 0.0229σ (the shift matching the GCP's netvar statistic), at 0.1σ and at 0.3σ.
+Only at 0.5σ and 1.0σ — the two sizes it was calibrated on — would the retired rule have returned
+Outcome 12. Its correlational readings are unchanged by this entry.
+
+**The change.** The directional region becomes **odd share ≥ 0.5**: the fraction of the observed
+MMD² carried by the signature coordinates that flip sign when the network z-series is negated.
+Its justification is an identity, not a calibration. A level-*n* word is multilinear in the increments
+of the channels it names; negating the z-series negates the §5.1 lift's two path channels and leaves
+its two time channels alone, so a word with *k* path letters picks up (−1)^k (checked on the real
+feature map: all 1,364 coordinates at L = 5 are exactly ±1 under negation, 682 each way). Therefore
+**every effect with no preferred direction has expected MMD² of exactly zero on those coordinates, at
+any size** — inter-egg correlation, variance inflation, temporal correlation, and a shift whose sign
+varies evenly across events — while a consistent-direction shift puts 0.59–1.00 of it there at every
+size from GCP scale to 1σ. The threshold follows from what "directional dominant" means: the
+sign-breaking part is the **majority**. It was not selected from the verification, which could only
+have refused it.
+
+**Scope.** L = 5 and c = 0.5, where §7.6 already is; the implementation refuses any other depth or c.
+The **correlation region is untouched** by this entry. Because the two regions now read different
+quantities, they are no longer disjoint by construction, so a profile both claim is reported as
+**neither** — a rule that can only remove a correlational label, never add one.
+
+**The verification, pre-committed and passed.** Plan, criteria, seed (2026091703) and code were fixed
+in `5c82b21` before any replicate; the run is Atlas array 1008732[], 14 cells × 200 replicates at the
+production geometry (450 event / 4,500 baseline windows, N = 30, T = 900 s). Criteria and outcomes:
+sensitivity ≥ 95% — met at **100%** in all five gated shifts; specificity ≤ 1% — worst case **1/200
+(0.5%)**, at generator (ii) at ρ_w, and 0/200 in the four other direction-free cells; non-interference
+≤ 1% — the tie-break fired in **0** replicates of either coherence cell; completeness — 200 replicates
+per cell, 0 degenerate. Had any criterion failed, the pre-committed fallback was to keep the
+2026-08-24 cut and disclose its unreachability instead.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

@@ -315,8 +315,8 @@ def sign_flip_odd_mask(
     ----------
     - ``docs/phase6_diagnostics.md`` 2026-09-17 — the identity checked on the real feature
       map (all 1,364 coordinates at L = 5 exactly ±1 under negation), and what it separates.
-    - ``docs/preregistration_design_notes.md`` 2026-09-17 — the §7.6 directional rule
-      proposed on it, and the verification pre-committed before it is adopted.
+    - ``docs/amendments.md`` 2026-09-18 — the §7.6 directional rule re-based on this identity,
+      adopted after the verification recorded in ``docs/phase6_diagnostics.md`` 2026-09-18.
     """
     if not path_channels or any(not 0 <= ch < n_channels for ch in path_channels):
         raise ValueError(f"path_channels must lie in 0..{n_channels - 1}; got {path_channels}")

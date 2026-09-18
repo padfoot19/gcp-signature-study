@@ -1,21 +1,19 @@
 """§7.6 — which mechanism locus a Test-B rejection points to: correlation, directional, or neither.
 
-Status — two proposals, neither yet adopted
--------------------------------------------
-This module implements §7.6 with **two proposed changes**, each with its own
-pre-committed verification and each to be adopted, or not, by its own dated amendment:
+Status — one change adopted, one proposed
+-----------------------------------------
+1. **The directional region, rebuilt on the sign-flip parity: ADOPTED** by
+   ``docs/amendments.md`` 2026-09-18, after the verification pre-committed in 5c82b21 passed
+   (Atlas array 1008732[]; ``docs/phase6_diagnostics.md`` 2026-09-18).
+2. **The correlation region's persistence conjunct: PROPOSED** — pre-committed in e120f59, its
+   verification passed (array 1008810[]; same diagnostics file, second entry), and its adoption
+   is a separate dated amendment. Until that entry exists, §7.6's correlation region as written
+   is level-2 share ≳ 0.25 ∧ level-5 share ≲ 0.15 alone, and the conjunct below is ahead of it.
 
-1. **The directional region is rebuilt** (``docs/preregistration_design_notes.md`` 2026-09-17;
-   verification pre-committed in 5c82b21, Atlas array 1008732[]).
-2. **The correlation region gains a persistence conjunct** (same file, 2026-09-18; its
-   verification is pre-committed separately).
-
-§7.6 as written still carries the 2026-08-24 rule — directional: level-5 share ≳ 0.45 ∧ level-2
-share ≲ 0.10; correlation: level-2 share ≳ 0.25 ∧ level-5 share ≲ 0.15 — until
-``docs/amendments.md`` records a change. The two regions are separate predicates,
-:func:`in_directional_region` and :func:`in_correlation_region`, so that each proposal can be
-adopted or reverted without touching the other. Nothing on the confirmatory path calls this
-module yet; the verifications do, so each measures the rule as implemented.
+The two regions are separate predicates, :func:`in_directional_region` and
+:func:`in_correlation_region`, so that either can be adopted or reverted without touching the
+other. Nothing on the confirmatory path calls this module yet; the verifications do, so each
+measures the rule as implemented (registry: ``s1-level-locus-rule``, implemented_unwired).
 
 The directional region: the sign-breaking share
 -----------------------------------------------
@@ -28,7 +26,9 @@ that flip sign when the network z-series is negated. Direction-free effects give
 exactly 0 at every size (:func:`gcpsig.paths.features.sign_flip_odd_mask`); a consistent shift
 gives 0.59–1.00 at every size from GCP scale to 1σ per egg. The threshold is fixed by what
 "directional dominant" means — the sign-breaking part is the **majority** of the detected
-difference, ``odd_share ≥ 0.5`` — not selected from a calibration run.
+difference, ``odd_share ≥ 0.5`` — not selected from a calibration run. Verified before adoption:
+200/200 directional in every injected shift from the netvar-matched 0.0229σ to 1σ and at the GCP
+scale itself, against at most 1 replicate in 200 of any direction-free injection.
 
 The correlation region: the 1-second timescale
 ----------------------------------------------
@@ -55,8 +55,10 @@ safe direction for the branch that carries the study's expected outcome.
 References
 ----------
 - ``docs/pre_registration.md`` §7.6 (the rule), §7.4 Outcomes 1, 4 and 12 (what the loci mean).
-- ``docs/preregistration_design_notes.md`` 2026-09-17 and 2026-09-18 (the proposals).
-- ``docs/phase6_diagnostics.md`` 2026-09-17, both entries (the measurements behind them).
+- ``docs/amendments.md`` 2026-09-18 (the adopted directional rebuild).
+- ``docs/preregistration_design_notes.md`` 2026-09-17 and 2026-09-18 (the arguments).
+- ``docs/phase6_diagnostics.md`` 2026-09-17 and 2026-09-18, both entries each (the measurements
+  that prompted the changes and the verifications that checked them).
 """
 
 from __future__ import annotations
