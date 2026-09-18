@@ -44,6 +44,7 @@ References
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 from typing import TYPE_CHECKING, Final
 
 import numpy as np
@@ -318,6 +319,23 @@ def sign_flip_odd_mask(
     - ``docs/amendments.md`` 2026-09-18 — the §7.6 directional rule re-based on this identity,
       adopted after the verification recorded in ``docs/phase6_diagnostics.md`` 2026-09-18.
     """
+    counts = _path_letter_counts(depth=depth, n_channels=n_channels, path_channels=path_channels)
+    return np.asarray(counts % 2 == 1, dtype=np.bool_)
+
+
+def _path_letter_counts(
+    *,
+    depth: int,
+    n_channels: int,
+    path_channels: tuple[int, ...],
+) -> npt.NDArray[np.int64]:
+    """Return, per flat signature coordinate, how many letters of its word are path channels.
+
+    The one place the word → letter-count decoding lives: :func:`sign_flip_odd_mask` reads its
+    parity, :func:`quadratic_word_mask` reads its value. Words are enumerated in the
+    lexicographic order :func:`gcpsig.paths.signature.truncated_signature` uses, so the digit
+    extraction below is that order's base-``n_channels`` decoding.
+    """
     if not path_channels or any(not 0 <= ch < n_channels for ch in path_channels):
         raise ValueError(f"path_channels must lie in 0..{n_channels - 1}; got {path_channels}")
     if len(set(path_channels)) != len(path_channels):
@@ -327,12 +345,196 @@ def sign_flip_odd_mask(
     blocks = []
     for level, (start, end) in enumerate(_level_offsets(n_channels, depth), start=1):
         index = np.arange(end - start)
-        path_letters = np.zeros(end - start, dtype=np.int64)
+        counts = np.zeros(end - start, dtype=np.int64)
         for _ in range(level):
-            path_letters += is_path[index % n_channels]
+            counts += is_path[index % n_channels]
             index //= n_channels
-        blocks.append(path_letters % 2 == 1)
+        blocks.append(counts)
     return np.concatenate(blocks)
+
+
+def quadratic_word_mask(
+    *,
+    depth: int,
+    n_channels: int = N_CHANNELS,
+    path_channels: tuple[int, ...] = PATH_CHANNELS,
+) -> npt.NDArray[np.bool_]:
+    r"""Mark the signature coordinates that are exactly quadratic in the z-steps.
+
+    A word with ``k`` path letters is a homogeneous polynomial of degree exactly ``k`` in the
+    sub-path's one-second steps ``x_1 … x_τ``, because each path channel of the §5.1 lift has
+    increments linear in ``x`` and each time channel has increments independent of it. The
+    ``k = 2`` words are therefore **quadratic forms** in ``x``:
+
+    .. math::
+
+       S^{w}(\mathrm{lift}(x)) = \sum_{i \le j} c^{w}_{ij}\, x_i x_j ,
+
+    with coefficients fixed by the construction alone. They carry the sub-path's second-moment
+    structure — and nothing else, since the coefficients do not depend on the data — which is
+    what :func:`pair_moment_readout` inverts.
+
+    Parameters
+    ----------
+    depth
+        Truncation depth; levels ``1..depth`` concatenated in signature order.
+    n_channels
+        Channel count of the lifted path (4 for §5.1).
+    path_channels
+        0-based channels carrying the path (``S_lead``, ``S_lag`` for §5.1).
+
+    Returns
+    -------
+    np.ndarray of bool, shape ``(Σ_{n=1}^{depth} n_channels**n,)``
+        ``True`` where the word has exactly two path letters: none at level 1, then
+        ``C(n,2)·2^n`` per level ``n`` — 4, 24, 96 and 320 at levels 2–5 of the §5.1 lift.
+
+    References
+    ----------
+    - ``docs/phase6_diagnostics.md`` 2026-09-18 (third entry) — the degree identity checked on
+      the real feature map, and what each level of these coordinates can and cannot resolve.
+    """
+    counts = _path_letter_counts(depth=depth, n_channels=n_channels, path_channels=path_channels)
+    return np.asarray(counts == 2, dtype=np.bool_)
+
+
+def pair_moment_readout(
+    *,
+    tau: int,
+    depth: int,
+) -> tuple[npt.NDArray[np.float64], tuple[tuple[int, int], ...]]:
+    r"""Return the exact linear map from §5.1 features back to a sub-path's second moments.
+
+    The quadratic coordinates (:func:`quadratic_word_mask`) are an exact linear image of the
+    ``τ(τ+1)/2`` products ``x_i x_j``, ``i ≤ j``. When that image is injective the map inverts,
+    and the inverse is an **identity, not a fit**: applied to any §5.1 feature vector it returns
+    the sub-path's second moments — averaged over the window's sub-paths, since the feature map
+    averages and the moment map is linear — to machine precision, for any distribution of ``x``.
+
+    At the headline ``τ_s = 3`` the image is injective from depth 4 up; levels 2 and 3 alone are
+    one dimension short, blind exactly to ``m_22 − (m_11 + m_33)/2`` — a *within*-sub-path
+    variance profile, which stationarity sets to zero, so the stationary triple (mean square,
+    lag-1, lag-2) is already identified there. Level 2 alone sees only two combinations, the
+    total of the squares and the total of the cross products, which is why §7.6's persistence
+    share cannot separate lag 1 from lag 2 and this readout can.
+
+    Parameters
+    ----------
+    tau
+        Sub-path scale the features were built at (§5.1 ``τ_s``).
+    depth
+        Truncation depth of the features.
+
+    Returns
+    -------
+    readout : np.ndarray of float64, shape ``(τ(τ+1)/2, Σ_n 4**n)``
+        Row ``p`` maps a full §5.1 feature vector to moment ``pairs[p]``; zero off the quadratic
+        coordinates.
+    pairs : tuple of (int, int)
+        ``(i, j)`` with ``0 ≤ i ≤ j < τ``, in row order: the diagonal ``(i, i)`` first, then the
+        off-diagonals by increasing ``i`` then ``j``.
+
+    Raises
+    ------
+    ValueError
+        If the moments are not recoverable at this ``(tau, depth)`` — the map is not injective,
+        or is too ill-conditioned to invert. Refused rather than returned approximately: at
+        ``τ_s = 15`` the 444 quadratic coordinates of ``L = 5`` span only 14 of the 120 moments,
+        so a silently returned pseudo-inverse would be a biased projection wearing the name of
+        a moment.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §5.1 (the construction), §7.8-A5 (that τ_s = 3 carries lags
+      1 and 2 — this readout is what extracts them separately).
+    - ``docs/phase6_diagnostics.md`` 2026-09-18 (third entry) — ranks per level, the blind
+      direction, the recovery error, and the τ_s = 15 refusal.
+    """
+    readout, pairs = _pair_moment_readout_cached(tau=int(tau), depth=int(depth))
+    return readout, pairs
+
+
+@lru_cache(maxsize=8)
+def _pair_moment_readout_cached(
+    *, tau: int, depth: int
+) -> tuple[npt.NDArray[np.float64], tuple[tuple[int, int], ...]]:
+    """Build and invert the quadratic design. Cached: the result depends on nothing else."""
+    if tau < 2:
+        raise ValueError(f"tau must be ≥ 2 (a 1-second slice is not a path); got {tau}")
+    mask = quadratic_word_mask(depth=depth)
+    pairs = tuple(
+        [(i, i) for i in range(tau)] + [(i, j) for i in range(tau) for j in range(i + 1, tau)]
+    )
+
+    def feature(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return subpath_expected_signature(x, tau=tau, depth=depth)[mask]
+
+    basis = np.eye(tau, dtype=np.float64)
+    # Polarisation, exact because these coordinates are homogeneous of degree 2: the (i,i)
+    # column is the form at e_i, and the (i,j) column its mixed part, x_i x_j's coefficient.
+    single = [feature(basis[i]) for i in range(tau)]
+    columns = [single[i] for i in range(tau)] + [
+        feature(basis[i] + basis[j]) - single[i] - single[j]
+        for i in range(tau)
+        for j in range(i + 1, tau)
+    ]
+    design = np.stack(columns, axis=1)
+    inverse = np.linalg.pinv(design)
+    round_trip = float(np.abs(inverse @ design - np.eye(len(pairs))).max())
+    if round_trip > 1e-8:
+        raise ValueError(
+            f"sub-path second moments are not recoverable at tau={tau}, depth={depth}: "
+            f"the {int(mask.sum())} quadratic coordinates span {np.linalg.matrix_rank(design)} "
+            f"of the {len(pairs)} moments (inversion error {round_trip:.2e}, condition number "
+            f"{np.linalg.cond(design):.2e})"
+        )
+    readout = np.zeros((len(pairs), mask.shape[0]), dtype=np.float64)
+    readout[:, mask] = inverse
+    readout.flags.writeable = False
+    return readout, pairs
+
+
+def lag_moment_readout(*, tau: int, depth: int) -> npt.NDArray[np.float64]:
+    r"""Return the exact map from §5.1 features to a sub-path's per-lag mean second moments.
+
+    Row ``k`` averages the moments of :func:`pair_moment_readout` over the ``τ − k`` pairs at
+    separation ``k``, so applied to a feature vector it gives ``(1/(τ−k)) Σ_i x_i x_{i+k}`` — an
+    unbiased estimate of the network series' lag-``k`` autocovariance under stationarity, and
+    for ``k = 0`` of its variance. Differencing event against baseline gives the excesses the
+    §7.8-C2 disambiguation reads: an effect that is constant across the sub-path (a window-long
+    push, of one sign or of mixed sign) puts the **same** excess on every lag, while temporal
+    correlation with per-second decay ``φ`` puts ``φ^k`` times the lag-0 excess on lag ``k``.
+
+    Parameters
+    ----------
+    tau
+        Sub-path scale the features were built at. Lags ``0 … τ−1`` are returned; the
+        construction carries no information about longer ones (§7.8-A5).
+    depth
+        Truncation depth of the features.
+
+    Returns
+    -------
+    np.ndarray of float64, shape ``(tau, Σ_n 4**n)``
+        Read-only. Row ``k`` is the lag-``k`` functional.
+
+    Raises
+    ------
+    ValueError
+        As :func:`pair_moment_readout`.
+
+    References
+    ----------
+    - ``docs/phase6_diagnostics.md`` 2026-09-18 (third entry) — the recovery, its production
+      standard errors, and the decay each mechanism predicts.
+    """
+    readout, pairs = pair_moment_readout(tau=tau, depth=depth)
+    rows = np.zeros((tau, readout.shape[1]), dtype=np.float64)
+    for lag in range(tau):
+        members = [p for p, (i, j) in enumerate(pairs) if j - i == lag]
+        rows[lag] = readout[members].mean(axis=0)
+    rows.flags.writeable = False
+    return rows
 
 
 def level2_persistence_words(

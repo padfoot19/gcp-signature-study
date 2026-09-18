@@ -960,3 +960,124 @@ class TestPersistenceSplit:
         assert np.isnan(res.level2_persistent_excess) and np.isnan(
             res.level2_contemporaneous_excess
         )
+
+
+def _lag_moments(z: npt.NDArray[np.float64], tau: int = 3) -> npt.NDArray[np.float64]:
+    """Per-lag mean products over a window's sub-paths — computed from the series itself."""
+    m = z.shape[0] // tau
+    steps = z[: m * tau].reshape(m, tau)
+    return np.array([np.mean(steps[:, : tau - k] * steps[:, k:]) for k in range(tau)])
+
+
+class TestLagReadout:
+    """The per-lag second-moment excesses §7.8-C2's lag reading consumes.
+
+    Oracle: the per-lag moments computed from the raw z-series with no signature at all — the
+    mean over sub-paths of ``x_i x_{i+k}`` — differenced between the event and baseline sets, and
+    their per-window sample covariance. The readout inverts the quadratic signature coordinates
+    exactly, so the two must agree to rounding. A second, independent oracle is the level-2
+    persistence split, which reads two *other* coordinates through two identities of their own.
+    """
+
+    @staticmethod
+    def _sets(
+        rng: np.random.Generator,
+    ) -> tuple[list[npt.NDArray[np.float64]], list[npt.NDArray[np.float64]]]:
+        # A mixed push on inflated variance, plus within-window AR structure on a third of the
+        # windows, so all three lags carry distinct, live excesses.
+        ev: list[npt.NDArray[np.float64]] = []
+        for i in range(30):
+            e = rng.standard_normal(301)
+            z = 1.1 * e[1:] + (0.6 * e[:-1] if i % 3 == 0 else 0.0) + (0.3 if i % 2 else -0.3)
+            ev.append(np.asarray(z, dtype=np.float64))
+        bl = [rng.standard_normal(300) for _ in range(30)]
+        return ev, bl
+
+    @staticmethod
+    def _run(ev: npt.NDArray[np.float64], bl: npt.NDArray[np.float64], **kw: object) -> TestBResult:
+        args: dict[str, object] = {
+            "depth": 5,
+            "T_seconds": 300,
+            "c_phi": 0.5,
+            "B": 1,
+            "seed": 0,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "tau": 3,
+        }
+        args.update(kw)
+        return run_test_b_on_features(ev, bl, **args)  # type: ignore[arg-type]
+
+    def test_the_excesses_are_the_per_lag_moments_they_name(self) -> None:
+        ev_series, bl_series = self._sets(np.random.default_rng(20260918))
+        ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])
+        bl = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in bl_series])
+        res = self._run(ev, bl)
+        ev_m = np.array([_lag_moments(z) for z in ev_series])
+        bl_m = np.array([_lag_moments(z) for z in bl_series])
+        diff = ev_m.mean(axis=0) - bl_m.mean(axis=0)
+        cov = np.cov(ev_m, rowvar=False) / len(ev_m) + np.cov(bl_m, rowvar=False) / len(bl_m)
+        # Not saturated: three live excesses, pairwise distinct, so a swapped key moves them.
+        assert np.all(np.abs(diff) > 0.05)
+        assert min(abs(diff[0] - diff[1]), abs(diff[1] - diff[2]), abs(diff[0] - diff[2])) > 0.02
+        assert sorted(res.lag_excess) == [0, 1, 2]
+        np.testing.assert_allclose(
+            [res.lag_excess[k] for k in range(3)], diff, rtol=1e-9, atol=1e-12
+        )
+        np.testing.assert_allclose(res.lag_excess_covariance, cov, rtol=1e-9, atol=1e-14)
+        assert res.lag_decay_ratio == pytest.approx(diff[2] / diff[1], rel=1e-9)
+
+    def test_the_readout_does_not_depend_on_c(self) -> None:
+        ev_series, bl_series = self._sets(np.random.default_rng(1))
+        ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])
+        bl = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in bl_series])
+        results = [self._run(ev, bl, c_phi=c) for c in (0.5, 1.0, 2.0)]
+        for res in results[1:]:
+            for k in range(3):
+                assert res.lag_excess[k] == pytest.approx(results[0].lag_excess[k], rel=1e-9)
+            np.testing.assert_allclose(
+                res.lag_excess_covariance, results[0].lag_excess_covariance, rtol=1e-8
+            )
+
+    def test_it_agrees_with_the_level_two_persistence_split(self) -> None:
+        """q̂ = 3·γ̂_0 and p̂ = 2·(2γ̂_1 + γ̂_2): two lag-1 pairs and one lag-2 pair."""
+        ev_series, bl_series = self._sets(np.random.default_rng(2))
+        ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])
+        bl = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in bl_series])
+        res = self._run(ev, bl)
+        g = res.lag_excess
+        assert res.level2_contemporaneous_excess == pytest.approx(3.0 * g[0], rel=1e-9)
+        assert res.level2_persistent_excess == pytest.approx(2.0 * (2.0 * g[1] + g[2]), rel=1e-9)
+
+    def test_empty_without_a_sub_path_scale(self) -> None:
+        rng = np.random.default_rng(4)
+        res = self._run(_subpath_rows(rng, 6), _subpath_rows(rng, 6), tau=None)
+        assert res.lag_excess == {}
+        assert res.lag_excess_covariance.shape == (0, 0)
+        assert np.isnan(res.lag_decay_ratio)
+
+    def test_the_path_entry_has_no_lag_readout(self) -> None:
+        rng = np.random.default_rng(6)
+        res = run_test_b(
+            [lift_to_path(rng.standard_normal(60), T=60.0) for _ in range(6)],
+            [lift_to_path(rng.standard_normal(60), T=60.0) for _ in range(6)],
+            depth=4,
+            T_seconds=60,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert res.lag_excess == {} and np.isnan(res.lag_decay_ratio)
+
+    def test_empty_off_the_section_5_1_lift(self) -> None:
+        feats = np.random.default_rng(5).standard_normal((16, 2 + 4 + 8 + 16))
+        res = self._run(feats[:8], feats[8:], depth=4, T_seconds=60, n_channels=2)
+        assert res.lag_excess == {} and res.lag_excess_covariance.shape == (0, 0)
+
+    def test_an_unresolvable_scale_is_refused_through_the_entry_point(self) -> None:
+        """τ_s = 15 features exist (the robustness rung); a lag readout of them does not."""
+        rng = np.random.default_rng(7)
+        rows = [subpath_expected_signature(rng.standard_normal(300), tau=15, depth=5)]
+        feats = np.vstack(rows * 4)
+        with pytest.raises(ValueError):
+            self._run(feats[:2], feats[2:], tau=15)

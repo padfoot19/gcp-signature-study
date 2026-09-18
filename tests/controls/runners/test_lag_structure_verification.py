@@ -1,0 +1,244 @@
+"""Tests for the pre-committed §7.8-C2 lag-reading verification.
+
+- **Plan pins** are change-detectors (``docs/testing_instructions.md`` §5); their oracle is the
+  pre-commitment — ``docs/preregistration_design_notes.md`` 2026-09-18 (second entry) and the
+  module docstring — and their job is to make a post-hoc edit to the cells, expectations, seed or
+  criteria fail loudly.
+- **Reuse tests** check the claim the plan rests on: every cell is an earlier verification's cell,
+  drawn by that verification's own generator. Oracle: the earlier runners themselves.
+- **Behaviour tests** check the record against the reading it reports and the verdict against its
+  truth table at every boundary.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from typing import Any
+
+import numpy as np
+import pytest
+
+from gcpsig.controls.runners import lag_structure_verification as v
+from gcpsig.controls.runners import level_locus_persistence_verification as persistence
+from gcpsig.controls.runners import level_locus_verification as directional
+from gcpsig.supervised.lag_structure import LagStructure
+
+# ------------------------------------------------------------------------------ plan pins
+
+
+class TestPlanPins:
+    def test_geometry_seed_and_criteria(self) -> None:
+        assert (v.SEED, v.N_EGGS, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM, v.B_SHARES) == (
+            2026091805,
+            30,
+            900,
+            450,
+            4500,
+            200,
+            100,
+        )
+        assert (v.MISREAD_MAX, v.RESOLUTION_MIN, v.FRESH_MAX_LABELLED) == (0.01, 0.50, 0.05)
+        assert v.READING_CONSTANTS == (0.5, 1.96)
+
+    def test_the_cells(self) -> None:
+        f, d, s, n = v.Expect.FLAT, v.Expect.DECAYING, v.Expect.FRESH, v.Expect.NONE
+        expected = [
+            ("mixed_push_netvar_matched", "persistence", f, True),
+            ("push_netvar_matched", "directional", f, True),
+            ("push_0.1", "directional", f, True),
+            ("coherence_rho_w_plus_mixed_push_equal", "persistence", f, True),
+            ("coherence_rho_w_plus_mixed_push_double", "persistence", f, True),
+            ("coherence_rho_w_plus_mixed_push_half", "persistence", f, False),
+            ("mixed_push_rho_star_equivalent", "persistence", f, False),
+            ("temporal_ar_0.02", "persistence", d, True),
+            ("coherence_5rho_w_factor_ar_0.2", "persistence", d, False),
+            ("coherence_rho_w_factor_ar_0.2", "persistence", d, False),
+            ("coherence_rho_star", "persistence", s, False),
+            ("coherence_rho_w", "persistence", s, False),
+            ("coherence_5rho_w", "persistence", s, False),
+            ("variance_inflation_1.03", "persistence", s, False),
+            ("coherence_rho_w_factor_ar_0.5", "persistence", n, False),
+            ("coherence_rho_w_factor_ar_0.9", "persistence", n, False),
+        ]
+        got = [(c.label, c.source, c.expect, c.resolution) for c in v.verification_plan()]
+        assert got == expected
+
+
+# ---------------------------------------------------------------------------------- reuse
+
+
+class TestTheCellsAreTheEarlierVerificationsCells:
+    def test_every_cell_resolves_to_exactly_one_committed_cell(self) -> None:
+        for cell in v.verification_plan():
+            plan = (
+                directional.verification_plan()
+                if cell.source == "directional"
+                else persistence.verification_plan()
+            )
+            assert v.source_cell(cell) is not None
+            assert [c.label for c in plan].count(cell.label) == 1
+
+    def test_the_expectation_matches_the_source_generator(self) -> None:
+        """Flat cells are pushes (with or without coherence); decaying ones carry an AR with
+        φ ≤ 0.2; fresh ones have no temporal structure at all."""
+        for cell in v.verification_plan():
+            src = v.source_cell(cell)
+            if cell.expect is v.Expect.FLAT:
+                assert src.generator in ("push", "mixed_push", "coherence_plus_mixed_push")
+                assert src.delta > 0.0
+            elif cell.expect is v.Expect.DECAYING:
+                assert src.generator in ("temporal_ar", "factor_ar") and 0.0 < src.phi <= 0.2
+            elif cell.expect is v.Expect.FRESH:
+                assert src.generator in ("coherence", "variance_inflation") and src.phi == 0.0
+
+    def test_a_stale_reference_is_refused(self) -> None:
+        with pytest.raises(KeyError):
+            v.source_cell(v.Cell("no_such_cell", "persistence", v.Expect.FLAT))
+
+    @pytest.mark.parametrize("label", ["push_netvar_matched", "temporal_ar_0.02"])
+    def test_the_draw_is_the_source_runners_own(self, label: str) -> None:
+        cell = next(c for c in v.verification_plan() if c.label == label)
+        src = v.source_cell(cell)
+        runner = directional if cell.source == "directional" else persistence
+        seq = np.random.SeedSequence([1, 2, 3])
+        ours = v.event_trial_sums(cell, n_windows=4, seed_seq=seq)
+        theirs = runner.event_trial_sums(
+            src, n_windows=4, seed_seq=np.random.SeedSequence([1, 2, 3])
+        )
+        np.testing.assert_array_equal(ours, theirs)
+
+
+# ------------------------------------------------------------------------------- measure
+
+
+class TestMeasureReplicate:
+    def test_a_record_is_deterministic_and_internally_consistent(self) -> None:
+        cell = v.verification_plan()[0]  # mixed_push_netvar_matched
+        first = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        assert first == v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        # The readout ran at the headline τ_s: three lags.
+        assert len(first["lag_excess"]) == 3 and len(first["lag_se"]) == 3
+        g = first["lag_excess"]
+        assert first["contrast"] == pytest.approx(g[2] - 0.5 * g[1], rel=1e-12)
+        assert first["lag_decay_ratio"] == pytest.approx(g[2] / g[1], rel=1e-12)
+        assert first["reading"] in {"flat", "decaying", "unresolved"}
+
+    def test_the_record_carries_the_reading_under_test(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Wiring: the reading comes from the classifier module, not from a copy."""
+        cell = v.verification_plan()[0]
+        for structure in (LagStructure.FLAT, LagStructure.DECAYING):
+            monkeypatch.setattr(v, "classify_lag_structure", lambda _r, s=structure: s)
+            record = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+            assert record["reading"] == structure.value
+
+    def test_the_seed_does_not_depend_on_the_hash_salt(self) -> None:
+        code = (
+            "from gcpsig.controls.runners import lag_structure_verification as v;"
+            "print(v.replicate_seed_sequence(v.verification_plan()[7], 9).generate_state(2).tolist())"
+        )
+        outs = {
+            subprocess.run(
+                [sys.executable, "-c", code],
+                env=os.environ | {"PYTHONHASHSEED": salt},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+            for salt in ("0", "1", "4242")
+        }
+        assert len(outs) == 1
+
+
+# ------------------------------------------------------------------------------ evaluate
+
+
+def _records(label: str, *, n: int = 200, flat: int = 0, decaying: int = 0) -> list[dict[str, Any]]:
+    readings = ["flat"] * flat + ["decaying"] * decaying + ["unresolved"] * (n - flat - decaying)
+    return [
+        {
+            "cell": label,
+            "replicate": i,
+            "reading": reading,
+            "persistence_share": 0.7,
+            "lag_decay_ratio": 1.0,
+            "contrast": 0.1,
+            "contrast_se": 0.05,
+        }
+        for i, reading in enumerate(readings[:n])
+    ]
+
+
+def _all_passing() -> dict[str, list[dict[str, Any]]]:
+    out = {}
+    for c in v.verification_plan():
+        if c.expect is v.Expect.FLAT:
+            out[c.label] = _records(c.label, flat=150 if c.resolution else 0)
+        elif c.expect is v.Expect.DECAYING:
+            out[c.label] = _records(c.label, decaying=150 if c.resolution else 0)
+        else:
+            out[c.label] = _records(c.label)
+    return out
+
+
+class TestEvaluate:
+    def test_a_clean_run_passes(self) -> None:
+        verdict = v.evaluate(_all_passing())
+        assert verdict.passed and verdict.failures == ()
+
+    @pytest.mark.parametrize(("misread", "passes"), [(2, True), (3, False)])
+    def test_misread_boundary_on_a_flat_cell(self, misread: int, passes: bool) -> None:
+        records = _all_passing()
+        records["mixed_push_rho_star_equivalent"] = _records(
+            "mixed_push_rho_star_equivalent", decaying=misread
+        )
+        assert v.evaluate(records).passed is passes
+
+    @pytest.mark.parametrize(("misread", "passes"), [(2, True), (3, False)])
+    def test_misread_boundary_on_a_decaying_cell(self, misread: int, passes: bool) -> None:
+        records = _all_passing()
+        records["temporal_ar_0.02"] = _records("temporal_ar_0.02", decaying=150, flat=misread)
+        assert v.evaluate(records).passed is passes
+
+    @pytest.mark.parametrize(("resolved", "passes"), [(100, True), (99, False)])
+    def test_resolution_boundary(self, resolved: int, passes: bool) -> None:
+        records = _all_passing()
+        records["push_netvar_matched"] = _records("push_netvar_matched", flat=resolved)
+        assert v.evaluate(records).passed is passes
+
+    def test_misread_only_cells_are_not_resolution_gated(self) -> None:
+        records = _all_passing()
+        for label in ("coherence_rho_w_plus_mixed_push_half", "coherence_rho_w_factor_ar_0.2"):
+            records[label] = _records(label)
+        assert v.evaluate(records).passed
+
+    @pytest.mark.parametrize(
+        ("flat", "decaying", "passes"), [(5, 5, True), (6, 5, False), (0, 11, False)]
+    )
+    def test_fresh_boundary_counts_both_labels(
+        self, flat: int, decaying: int, passes: bool
+    ) -> None:
+        records = _all_passing()
+        records["coherence_5rho_w"] = _records("coherence_5rho_w", flat=flat, decaying=decaying)
+        assert v.evaluate(records).passed is passes
+
+    def test_completeness(self) -> None:
+        records = _all_passing()
+        records["variance_inflation_1.03"] = _records("variance_inflation_1.03", n=199)
+        assert not v.evaluate(records).passed
+
+    def test_a_missing_gated_cell_fails(self) -> None:
+        records = _all_passing()
+        del records["coherence_rho_w_factor_ar_0.2"]
+        assert not v.evaluate(records).passed
+
+    def test_reported_cells_cannot_fail_the_verdict(self) -> None:
+        records = _all_passing()
+        records["coherence_rho_w_factor_ar_0.5"] = _records("coherence_rho_w_factor_ar_0.5", n=3)
+        records["coherence_rho_w_factor_ar_0.9"] = _records(
+            "coherence_rho_w_factor_ar_0.9", flat=100, decaying=100
+        )
+        assert v.evaluate(records).passed

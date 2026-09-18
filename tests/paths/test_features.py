@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pytest
 
 from gcpsig.paths.features import (
     SUBPATH_TAU_HEADLINE,
     SUBPATH_TAU_ROBUSTNESS,
+    lag_moment_readout,
     level2_persistence_words,
+    pair_moment_readout,
     phi_weight,
+    quadratic_word_mask,
     sign_flip_odd_mask,
     subpath_expected_signature,
 )
@@ -255,3 +260,139 @@ class TestLevel2PersistenceWords:
     def test_rejects_an_undescribable_pair(self, bad: tuple[int, int]) -> None:
         with pytest.raises(ValueError):
             level2_persistence_words(path_channels=bad)
+
+
+class TestQuadraticWordMask:
+    """The coordinates exactly quadratic in the z-steps (the lag readout's inputs).
+
+    Oracle — degree: a word with ``k`` path letters is homogeneous of degree ``k`` in the steps,
+    so scaling the series by ``s`` scales exactly the ``k = 2`` coordinates by ``s²``. The count
+    oracle is combinatorial: choose the two path positions, two path channels for each, two time
+    channels for each of the other ``n − 2`` letters.
+    """
+
+    def test_the_marked_coordinates_scale_as_the_square_and_no_others_do(self) -> None:
+        """At τ_s = 15 every coordinate is live (asserted), so every mask entry is tested."""
+        net = np.random.default_rng(20260918).standard_normal(4 * SUBPATH_TAU_ROBUSTNESS)
+        base = subpath_expected_signature(net, tau=SUBPATH_TAU_ROBUSTNESS, depth=5)
+        scaled = subpath_expected_signature(2.0 * net, tau=SUBPATH_TAU_ROBUSTNESS, depth=5)
+        assert np.all(base != 0.0)
+        mask = quadratic_word_mask(depth=5)
+        np.testing.assert_allclose(scaled[mask], 4.0 * base[mask], rtol=1e-12, atol=0.0)
+        assert not np.any(np.isclose(scaled[~mask], 4.0 * base[~mask], rtol=1e-9, atol=0.0))
+
+    @pytest.mark.parametrize("depth", [4, 5, 6])
+    def test_the_count_per_level_is_combinatorial(self, depth: int) -> None:
+        mask = quadratic_word_mask(depth=depth)
+        for level, (start, end) in enumerate(_level_offsets(4, depth), start=1):
+            expected = math.comb(level, 2) * 2**level
+            assert int(mask[start:end].sum()) == expected, level
+
+
+class TestPairMomentReadout:
+    """The exact inverse from §5.1 features to the sub-path second moments.
+
+    Oracle — the moments themselves, computed from the steps with no signature code. A single
+    sub-path's feature is that path's signature, so its readout must return ``x_i x_j``; a
+    window's is the mean over sub-paths. The two design claims the §7.8-C2 argument rests on —
+    level 2 sees only the totals, levels 2–3 are blind exactly to the middle step's variance
+    against the outer two — are tested on pairs of windows constructed by hand to differ only
+    in what the claim says is invisible.
+    """
+
+    @pytest.mark.parametrize("depth", [4, 5, 6])
+    def test_it_returns_the_products_of_the_steps(self, depth: int) -> None:
+        readout, pairs = pair_moment_readout(tau=SUBPATH_TAU_HEADLINE, depth=depth)
+        assert pairs == ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+        rng = np.random.default_rng(20260918 + depth)
+        for _ in range(50):
+            # Unequal scales: the identity must not lean on stationarity.
+            x = rng.standard_normal(3) * rng.uniform(0.2, 3.0, 3)
+            feature = subpath_expected_signature(x, tau=SUBPATH_TAU_HEADLINE, depth=depth)
+            direct = np.array([x[i] * x[j] for i, j in pairs])
+            np.testing.assert_allclose(readout @ feature, direct, rtol=0.0, atol=1e-10)
+
+    def test_on_a_window_it_returns_the_mean_over_sub_paths(self) -> None:
+        readout, pairs = pair_moment_readout(tau=SUBPATH_TAU_HEADLINE, depth=5)
+        z = np.random.default_rng(3).standard_normal(900)
+        blocks = z.reshape(300, 3)
+        direct = np.array([np.mean(blocks[:, i] * blocks[:, j]) for i, j in pairs])
+        feature = subpath_expected_signature(z, tau=SUBPATH_TAU_HEADLINE, depth=5)
+        np.testing.assert_allclose(readout @ feature, direct, rtol=0.0, atol=1e-12)
+
+    def test_level_two_sees_only_the_totals(self) -> None:
+        """(1, 1, 0) and (1, 0, 1): equal Σx² and Σ_{i<j} x_i x_j, lag-1 against lag-2."""
+        lag1 = subpath_expected_signature(np.array([1.0, 1.0, 0.0]), tau=3, depth=5)
+        lag2 = subpath_expected_signature(np.array([1.0, 0.0, 1.0]), tau=3, depth=5)
+        mask = quadratic_word_mask(depth=5)
+        (l2_start, l2_end), (l3_start, l3_end) = _level_offsets(4, 5)[1:3]
+        l2, l3 = slice(l2_start, l2_end), slice(l3_start, l3_end)
+        np.testing.assert_allclose(lag1[l2][mask[l2]], lag2[l2][mask[l2]], rtol=0.0, atol=1e-14)
+        assert not np.allclose(lag1[l3][mask[l3]], lag2[l3][mask[l3]], rtol=0.0, atol=1e-6)
+        readout, pairs = pair_moment_readout(tau=3, depth=5)
+        assert dict(zip(pairs, readout @ lag1, strict=True))[(0, 1)] == pytest.approx(1.0)
+        assert dict(zip(pairs, readout @ lag2, strict=True))[(0, 2)] == pytest.approx(1.0)
+
+    def test_levels_two_and_three_are_blind_to_the_middle_step_variance(self) -> None:
+        """Windows whose mean moments differ by exactly (−½, 1, −½, 0, 0, 0)·1: equal at levels
+        2–3, told apart at level 4 — which is why depth 4 is the least that inverts."""
+        outer = subpath_expected_signature(np.array([1.0, 0, 0, 0, 0, 1.0]), tau=3, depth=5)
+        middle = subpath_expected_signature(np.array([0, 1.0, 0, 0, 1.0, 0]), tau=3, depth=5)
+        mask = quadratic_word_mask(depth=5)
+        offsets = _level_offsets(4, 5)
+        low = np.zeros_like(mask)
+        low[offsets[1][0] : offsets[2][1]] = True
+        np.testing.assert_allclose(outer[mask & low], middle[mask & low], rtol=0.0, atol=1e-14)
+        level4 = np.zeros_like(mask)
+        level4[offsets[3][0] : offsets[3][1]] = True
+        assert not np.allclose(outer[mask & level4], middle[mask & level4], rtol=0.0, atol=1e-6)
+
+    def test_the_readout_is_read_only(self) -> None:
+        readout, _ = pair_moment_readout(tau=3, depth=5)
+        with pytest.raises(ValueError):
+            readout[0, 0] = 1.0
+
+    def test_the_robustness_rung_is_refused(self) -> None:
+        """τ_s = 15: 444 quadratic coordinates cannot carry 120 moments."""
+        with pytest.raises(ValueError):
+            pair_moment_readout(tau=SUBPATH_TAU_ROBUSTNESS, depth=5)
+
+
+class TestLagMomentReadout:
+    """Per-lag means of the sub-path products.
+
+    Oracle — the same products computed from the series directly: row ``k`` of the readout
+    applied to a window's feature equals the mean over sub-paths of
+    ``(1/(τ−k)) Σ_i x_i x_{i+k}``.
+    """
+
+    def test_rows_are_the_per_lag_means_over_the_window(self) -> None:
+        z = np.random.default_rng(11).standard_normal(900)
+        blocks = z.reshape(300, 3)
+        direct = [
+            np.mean(blocks**2),
+            np.mean(blocks[:, :2] * blocks[:, 1:]),
+            np.mean(blocks[:, 0] * blocks[:, 2]),
+        ]
+        feature = subpath_expected_signature(z, tau=3, depth=5)
+        np.testing.assert_allclose(
+            lag_moment_readout(tau=3, depth=5) @ feature, direct, rtol=0.0, atol=1e-12
+        )
+
+    def test_a_window_long_offset_adds_its_square_to_every_lag(self) -> None:
+        """The mechanism the reading calls flat: a constant μ adds μ² to every lag, plus a cross
+        term with mean zero."""
+        z = np.random.default_rng(12).standard_normal(900)
+        readout = lag_moment_readout(tau=3, depth=5)
+        base = readout @ subpath_expected_signature(z, tau=3, depth=5)
+        shifted = readout @ subpath_expected_signature(z + 0.5, tau=3, depth=5)
+        blocks = z.reshape(300, 3)
+        # μ² plus the cross term μ·(mean of the two steps in each product), computed directly.
+        cross = [
+            2 * np.mean(blocks),
+            np.mean(blocks[:, :2] + blocks[:, 1:]),
+            np.mean(blocks[:, 0] + blocks[:, 2]),
+        ]
+        np.testing.assert_allclose(
+            shifted - base, 0.25 + 0.5 * np.asarray(cross), rtol=0.0, atol=1e-12
+        )

@@ -61,6 +61,7 @@ from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.mmd.statistic import unbiased_mmd_squared_from_grams
 from gcpsig.paths.features import (
     N_CHANNELS,
+    lag_moment_readout,
     level2_persistence_words,
     phi_weight_levels,
     sign_flip_odd_mask,
@@ -147,6 +148,32 @@ class TestBResult:
         either sign, ``1`` for within-egg temporal correlation. Read by the §7.6
         correlation conjunct (``docs/amendments.md`` 2026-09-18, second entry). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
         parts are exactly zero; ``nan`` off the §5.1 lift.
+    lag_excess
+        ``{k: γ̂_k}`` for ``k = 0 … τ_s−1``: the event-minus-baseline difference in the mean
+        product of one-second steps ``k`` apart within a sub-path, recovered exactly from the
+        quadratic signature coordinates (:func:`gcpsig.paths.features.lag_moment_readout`).
+        ``γ̂_0`` is the variance excess; ``γ̂_1`` and ``γ̂_2`` are the lag-1 and lag-2
+        autocovariance excesses §7.8-A5 says the headline τ_s carries. In z units (c = 1).
+        **Empty** — not ``nan`` — when no τ_s was passed to :func:`run_test_b_on_features`, on
+        :func:`run_test_b`'s whole-window paths, and off the §5.1 lift: the lag keys themselves
+        are then undefined.
+    lag_excess_covariance
+        ``(τ_s, τ_s)`` sampling covariance of the ``lag_excess`` vector — the two-sample
+        ``Cov_event/n_e + Cov_baseline/n_b`` of the per-window readouts, plug-in, no permutation
+        pass. The full matrix rather than per-lag errors because the reading of these excesses
+        is a *contrast* between lags, whose error depends on their covariance: under a push every
+        per-window product moves together. Shape ``(0, 0)`` under the same condition as
+        ``lag_excess`` is empty.
+    lag_decay_ratio
+        ``γ̂_2 / γ̂_1`` — how much of the lag-1 excess is still there one second later. Exactly
+        ``1`` in expectation for an effect constant across the sub-path (a window-long push, of
+        one sign or of mixed sign) and ``φ`` for temporal correlation decaying by ``φ`` per
+        second, which is the separation §7.8-C2's persistence reading could not make on its own
+        (``docs/preregistration_design_notes.md`` 2026-09-18, second entry). Reported for
+        reading only: :func:`gcpsig.supervised.lag_structure.classify_lag_structure` tests the
+        equivalent linear contrast ``γ̂_2 − γ̂_1/2`` instead, because a ratio whose denominator
+        is noisy has no usable standard error. ``nan`` when ``lag_excess`` is empty, when
+        ``τ_s < 3``, or when ``γ̂_1`` is exactly zero.
     permutation_distribution_max
         Length-``B`` array of the per-permutation max-over-levels
         statistic, in draw order. Used by
@@ -178,6 +205,9 @@ class TestBResult:
     level2_contemporaneous_excess: float
     level2_persistent_excess: float
     persistence_share: float
+    lag_excess: dict[int, float]
+    lag_excess_covariance: npt.NDArray[np.float64]
+    lag_decay_ratio: float
     permutation_distribution_max: npt.NDArray[np.float64]
     B: int
     depth: int
@@ -329,6 +359,9 @@ def run_test_b(
         persistence_words=_persistence_words_for(
             n_channels=int(np.asarray(event_paths[0]).shape[1])
         ),
+        # A whole-window path is one sub-path of T − 1 steps: its (T−1)T/2 moments are far
+        # beyond what the quadratic coordinates can span, so there is no lag readout here.
+        lag_readout=None,
     )
 
 
@@ -343,6 +376,7 @@ def run_test_b_on_features(
     seed: int | None = None,
     exploratory_reason: str | None = None,
     n_channels: int = N_CHANNELS,
+    tau: int | None = None,
 ) -> TestBResult:
     """Run Test B on precomputed **raw** (c = 1) §5.1 feature matrices.
 
@@ -354,6 +388,15 @@ def run_test_b_on_features(
     :func:`run_test_b` on the corresponding whole-window signatures
     (asserted in the test suite). ``T_seconds`` is metadata and is not
     validated against the locked set.
+
+    ``tau`` is the sub-path scale τ_s the features were built at. Given, the result carries the
+    per-lag second-moment excesses (:attr:`TestBResult.lag_excess` and the two fields after
+    it); omitted, those are empty. There is no default scale because the features do not
+    record their own τ_s, and the readout for the wrong one returns a biased projection with no
+    error. A τ_s whose moments the depth cannot resolve — the τ_s = 15 robustness rung —
+    raises ``ValueError`` from :func:`gcpsig.paths.features.lag_moment_readout` rather than
+    reporting an empty readout, because naming it is a request for something that does not
+    exist.
     """
     require_prereg_permutations(
         B,
@@ -381,7 +424,21 @@ def run_test_b_on_features(
         seed=seed,
         odd_masks=_odd_masks_for(n_channels=n_channels, depth=depth),
         persistence_words=_persistence_words_for(n_channels=n_channels),
+        lag_readout=_lag_readout_for(n_channels=n_channels, depth=depth, tau=tau),
     )
+
+
+def _lag_readout_for(
+    *, n_channels: int, depth: int, tau: int | None
+) -> list[npt.NDArray[np.float64]] | None:
+    """Per-level blocks of the §5.1 lag readout; ``None`` without a τ_s or off the 4-channel lift.
+
+    Split by level like :func:`_odd_masks_for`, so the core can undo each level's ``c^n``.
+    """
+    if tau is None or n_channels != N_CHANNELS:
+        return None
+    flat = lag_moment_readout(tau=tau, depth=depth)
+    return [np.asarray(flat[:, start:end]) for start, end in _level_offsets(n_channels, depth)]
 
 
 def _odd_masks_for(*, n_channels: int, depth: int) -> list[npt.NDArray[np.bool_]] | None:
@@ -415,6 +472,7 @@ def _test_b_from_levels(
     seed: int | None,
     odd_masks: Sequence[npt.NDArray[np.bool_]] | None,
     persistence_words: tuple[int, int] | None,
+    lag_readout: Sequence[npt.NDArray[np.float64]] | None,
 ) -> TestBResult:
     """Test B core: φ-scaled per-level feature matrices → decomposed MMD.
 
@@ -539,6 +597,29 @@ def _test_b_from_levels(
         magnitude = abs(persistent) + abs(contemporaneous)
         persistence_share = abs(persistent) / magnitude if magnitude > 0.0 else 0.0
 
+    # The per-lag second-moment excesses: an exact linear readout of each window's features
+    # (level n's block undone by c^n), then a two-sample difference of means with its plug-in
+    # covariance. Per-window values rather than the mean difference alone, so the error is
+    # measured on the same functional instead of assumed from a null model.
+    lag_excess: dict[int, float] = {}
+    lag_covariance = np.empty((0, 0), dtype=np.float64)
+    lag_decay_ratio = float("nan")
+    if lag_readout is not None:
+        ev, bl = (
+            np.asarray(
+                sum((levels[n] @ lag_readout[n].T) / c_phi ** (n + 1) for n in range(depth)),
+                dtype=np.float64,
+            )
+            for levels in (event_levels, baseline_levels)
+        )
+        diff = ev.mean(axis=0) - bl.mean(axis=0)
+        lag_covariance = np.atleast_2d(
+            np.cov(ev, rowvar=False, ddof=1) / n_e + np.cov(bl, rowvar=False, ddof=1) / n_b
+        )
+        lag_excess = {k: float(diff[k]) for k in range(diff.shape[0])}
+        if len(lag_excess) >= 3 and lag_excess[1] != 0.0:
+            lag_decay_ratio = lag_excess[2] / lag_excess[1]
+
     return TestBResult(
         level_mmd_squared=level_mmd_squared,
         level_p_values=level_p_values,
@@ -552,6 +633,9 @@ def _test_b_from_levels(
         level2_contemporaneous_excess=contemporaneous,
         level2_persistent_excess=persistent,
         persistence_share=persistence_share,
+        lag_excess=lag_excess,
+        lag_excess_covariance=lag_covariance,
+        lag_decay_ratio=lag_decay_ratio,
         permutation_distribution_max=perm_max,
         B=B,
         depth=depth,

@@ -2079,3 +2079,139 @@ shrinks the correlation region. **The combined rule's directional specificity is
 - **Effects sitting on the boundary are decided by noise**, by construction: the equal blend and the
   factor-AR(0.5) cell are reported, not gated, for exactly that reason.
 - **Adoption is a separate, dated act**, in `docs/amendments.md`.
+
+## 2026-09-18 (third entry) — the lag structure of the persistent part: level 2 sums over lags, levels 2–4 recover them exactly
+
+All synthetic. Code: `scripts/study1_level_locus_parity.py lag` (K = 300,000 sub-paths, seed 20260917;
+1,500 generator-(0) baseline windows for the measured errors); artifact
+`results/level_locus_parity_2026-09-17/lag.json`. Local workstation, 98 s. The library code measured is
+`gcpsig.paths.features.{quadratic_word_mask, pair_moment_readout, lag_moment_readout}` and the new
+`TestBResult.lag_*` fields.
+
+The persistence conjunct adopted this morning (`docs/amendments.md` 2026-09-18, second entry) disclosed a
+limit in §7.8-C2: it moves a window-long bidirectional push and within-egg temporal correlation out of the
+correlation locus, but cannot tell them from each other, because "they differ in how the cross-second
+excess depends on lag, which the level-2 coordinates sum over". The project lead asked for that to be
+taken care of. This entry measures what the feature map can resolve. No rule is changed here.
+
+*Provenance note.* The `persistence` subcommand's effect table was factored into a function shared with
+`lag`, so both read the same effects. The refactor was checked before use: `persistence --k 3000` printed
+output and JSON are identical before and after, all 18 effects.
+
+### 1. What each level can see — exact
+
+A signature word with k path letters is a homogeneous polynomial of degree exactly k in a sub-path's
+steps (checked: scaling the series by s scales exactly the k = 2 coordinates by s², on every coordinate of
+a τ_s = 15 window, where all are live). The **k = 2 words are quadratic forms**, so they are an exact linear
+image of the six products x_i x_j (i ≤ j) of a τ_s = 3 sub-path. There are 4, 24, 96 and 320 of them at
+levels 2–5 (C(n,2)·2ⁿ). Their rank over the six moments:
+
+| coordinates used | rows | rank over the 6 moments | rank over (variance, γ₁, γ₂) |
+|---|---|---|---|
+| level 2 | 4 | **2** | **2** |
+| level 3 | 24 | 5 | **3** |
+| levels 2–3 | 28 | 5 | 3 |
+| levels 2–4 | 124 | **6** | 3 |
+| levels 2–5 | 444 | 6 | 3 |
+
+- **Level 2 sees exactly two things: the total of the squares and the total of the cross products** (its
+  row space equals their span; residual 1.2 × 10⁻¹⁵). This is the disclosed limit, stated algebraically:
+  lag 1 and lag 2 enter level 2 only through 2γ₁ + γ₂.
+- **Level 3 separates the lags.** Under stationarity (the three unknowns variance, γ₁, γ₂) level 3 alone
+  has full rank.
+- **Levels 2–3 are blind in one direction only: m₂₂ − (m₁₁ + m₃₃)/2**, the middle step's variance against
+  the outer two — a within-sub-path variance profile, whose overlap with the variance, lag-1 and lag-2
+  functionals is zero (≤ 7 × 10⁻¹⁷). Checked on hand-built windows differing only along it: equal at
+  levels 2–3, different at level 4 (`tests/paths/test_features.py`).
+- **Levels 2–4 recover all six moments exactly.** The library readout
+  (`pair_moment_readout`, the pseudo-inverse of this design, refused unless it inverts to 10⁻⁸) returns
+  x_i x_j to **3.4 × 10⁻¹³** on 2,000 random non-stationary sub-paths. It is an identity, not a fit: no
+  distributional assumption, no estimator choice.
+- **τ_s = 15 has no lag readout.** Its 444 quadratic coordinates span 14 of the 120 moments; the 15 lag
+  functionals, rank 5 at condition number 9.7 × 10¹⁶. The library refuses it. So the lag structure is
+  readable at the headline τ_s = 3 only, and there only at lags 1 and 2 (§7.8-A5 already records that
+  τ_s = 3 carries exactly these).
+
+### 2. The values
+
+γ₁, γ₂: the lag-1 and lag-2 autocovariance excesses of the network series (z units). λ = γ₂/γ₁: exactly 1
+for a push of either sign (every product gains μ²), φ for AR(1) temporal correlation. "Simulated" applies
+the library readout to the common-random-number mean feature displacement.
+
+| effect | γ₁ / γ₂ exact | γ₁ / γ₂ simulated | λ |
+|---|---|---|---|
+| coherence ρ*, ρ_w, 5·ρ_w; variance inflation 1.03 | 0 / 0 | ≤ 2 × 10⁻⁴ in magnitude | — |
+| sign-mixed push, netvar-matched (0.0229σ) | 0.0157 / 0.0157 | 0.0157 / 0.0157 | 1 |
+| consistent push, netvar-matched | 0.0157 / 0.0157 | 0.0154 / 0.0153 | 1 |
+| sign-mixed push at the ρ* size (0.01275σ) | 0.00488 / 0.00488 | 0.00488 / 0.00488 | 1 |
+| within-egg AR(1) 0.02 | 0.0200 / 0.0004 | 0.0201 / 0.00046 | 0.02 |
+| within-egg AR(1) 0.2 | 0.200 / 0.040 | 0.200 / 0.0405 | 0.2 |
+| coherence ρ_w, shared factor AR 0.2 / 0.5 / 0.9 | 0.0033 / 0.0007; 0.0081 / 0.0041; 0.0147 / 0.0132 | 0.0029 / −0.0000; 0.0077 / 0.0035; 0.0145 / 0.0131 | 0.2 / 0.5 / 0.9 |
+| coherence 5·ρ_w, shared factor AR 0.2 / 0.5 / 0.9 | 0.0163 / 0.0033; 0.0407 / 0.0204; 0.0733 / 0.0660 | 0.0153 / 0.0017; 0.0398 / 0.0191; 0.0729 / 0.0657 | 0.2 / 0.5 / 0.9 |
+| coherence ρ_w + sign-mixed push, m² = a/2, a, 2a | 0.0079, 0.0157, 0.0315 (γ₂ = γ₁) | 0.0079, 0.0157, 0.0315 | 1 |
+
+The mixed push agrees to four digits because its ±μ halves cancel the linear noise term by symmetry; the
+consistent push carries it (2%), and the factor rows draw their factor independently (a few hundredths of
+Monte Carlo error, as in the second 2026-09-17 entry).
+
+### 3. Production standard errors
+
+Closed form under the Gaussian null (per sub-path Var(x²) = 2, Var(x_i x_j) = 1; 300 sub-paths per
+window; 450 event / 4,500 baseline windows), against the per-window spread of the library readout on 1,500
+generator-(0) windows:
+
+| | variance (lag 0) | γ₁ | γ₂ |
+|---|---|---|---|
+| closed form | 2.33 × 10⁻³ | 2.02 × 10⁻³ | 2.85 × 10⁻³ |
+| measured | 2.32 × 10⁻³ | 1.97 × 10⁻³ | 2.80 × 10⁻³ |
+
+corr(γ̂₁, γ̂₂) = −0.013 under the null. At the netvar-matched push γ₁ is **8.0** standard errors; at the
+within-egg AR(0.02), **10.1**.
+
+### 4. The reading — why an interval, not a point cut
+
+The design note (2026-09-18, second entry) proposes reading the contrast d = γ̂₂ − γ̂₁/2: **flat** when γ̂₁
+and d are both resolved above 0 at z = 1.96, **decaying** when γ̂₁ is resolved and d below, **unresolved**
+otherwise. Predicted rates at production geometry (Gaussian approximation, null covariance; 10⁶ draws):
+
+| effect | γ₁ z | d z | flat | decaying | unresolved | point cut λ̂ < ½ |
+|---|---|---|---|---|---|---|
+| fresh (coherence, variance) | 0 | 0 | 0 | 0.0028 | 0.9972 | 0.61 (noise) |
+| sign-mixed / consistent push, netvar-matched | 7.97 | +2.64 | **0.752** | **1 × 10⁻⁶** | 0.248 | 0.0042 |
+| sign-mixed push at the ρ* size | 2.47 | +0.82 | 0.060 | 0.0026 | 0.937 | 0.213 |
+| within-egg AR(1) 0.02 | 10.13 | −3.22 | **0** | **0.896** | 0.104 | 0.9994 |
+| within-egg AR(1) 0.2 | 101 | −20.1 | 0 | 1.000 | 0 | 1.000 |
+| coherence ρ_w, factor AR 0.2 | 1.65 | −0.33 | 0.0011 | 0.034 | 0.965 | 0.645 |
+| coherence 5·ρ_w, factor AR 0.2 | 8.25 | −1.64 | 0.0002 | 0.374 | 0.626 | 0.949 |
+| coherence ρ_w / 5·ρ_w, factor AR 0.5 | 4.12 / 20.6 | 0 | 0.023 / 0.025 | 0.025 / 0.025 | 0.95 | 0.50 |
+| coherence ρ_w, factor AR 0.9 | 7.42 | +1.97 | 0.503 | 5 × 10⁻⁵ | 0.497 | 0.025 |
+| coherence 5·ρ_w, factor AR 0.9 | 37.1 | +9.84 | 1.000 | 0 | 0 | 0 |
+| coherence ρ_w + mixed push, m² = a/2, a, 2a | 3.99, 7.97, 15.9 | +1.32, +2.64, +5.28 | 0.248, 0.752, 0.9995 | ≤ 6 × 10⁻⁴ | 0.751, 0.248, 0.0005 | 0.094, 0.004, 0 |
+
+The case for the interval: **a flat effect whose γ₁ is three standard errors** is read "decaying" by the
+point cut λ̂ < ½ **16.2%** of the time (one in six), and by the interval reading **0.155%** (one in 645) —
+while the interval says "unresolved" 88% of the time instead of guessing. The point cut buys its extra
+resolution at large effects with confident misreadings at small ones; the interval does not.
+
+### 5. What it cannot separate
+
+- **A push from slowly decaying correlation.** A shared factor with φ = 0.9 has λ = 0.9 and reads flat, as
+  it should under "at least half survives a second": at ρ_w, 50% flat, never decaying. With lags 1 and 2
+  only (τ_s = 15 has no readout, §1), decay slower than about 0.7 per second cannot be told from none.
+- **Within-egg from inter-egg temporal correlation.** Both decay. Their lag-0 excess differs — 0 for a
+  variance-preserving within-egg AR(1) (the generator's innovation variance is 50(1 − φ²)), (N−1)ρ for a
+  correlated factor — and the readout reports it, but no reading is built on it here.
+- **A push's sign structure.** Mixed and consistent pushes are both flat; §7.6's sign-breaking share
+  separates those.
+- **Effects on the boundary** (factor AR 0.5, λ = ½ exactly) split evenly and mostly read unresolved, by
+  construction.
+
+### What this does not establish
+
+- **§4's rates are predictions** under a Gaussian approximation with the null covariance. Under an effect
+  the per-window products gain variance (a push adds 2μ² per pair) and the lags covary; the verification
+  pre-committed in `docs/preregistration_design_notes.md` 2026-09-18 (second entry) measures the reading
+  through the real pipeline instead.
+- **Synthetic injections**, with the same operating-point caveat as every entry above.
+- **Nothing here is a rule change**, and the reading moves no §7.4 outcome; it would add a reading to
+  §7.8-C2's disambiguation.

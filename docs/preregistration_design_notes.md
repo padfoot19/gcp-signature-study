@@ -701,3 +701,133 @@ locus, so the report can say what the unamended protocol would have produced.
 `scripts/study1_level_locus_parity.py persistence`. Scope decision and the request for this amendment:
 the project lead, 2026-09-17. A smoke run of every cell at 20 event / 40 baseline windows checked the
 pipeline before this commit; no replicate at the verification geometry has run.
+
+## 2026-09-18 (second entry) — §7.8-C2: a lag reading that separates the two persistent mechanisms, its thresholds fixed by argument, its verification pre-committed
+
+**Status: proposed, not adopted.** §7.8-C2 keeps its adopted text — including the disclosed limit this
+entry addresses — until the verification below has run and `docs/amendments.md` records the change.
+This entry is the pre-commitment, made in the same commit as the code, before any replicate of the
+verification's plan beyond one smoke replicate.
+
+**What prompted it.** Adopting the persistence conjunct (`docs/amendments.md` 2026-09-18, second entry)
+left a disclosed limit in §7.8-C2: the conjunct moves a window-long bidirectional push and within-egg
+temporal correlation out of the correlation locus, but "does **not** … tell those two apart from each
+other — they differ in how the cross-second excess depends on lag, which the level-2 coordinates sum
+over". On 2026-09-18 the project lead asked for that to be taken care of. The measurements this design
+turned on are `docs/phase6_diagnostics.md` 2026-09-18, third entry.
+
+### What this is not
+
+It is **not** option 2 of 2026-09-17 ("push-only via level-3 lag structure"), which would have changed
+what the correlation label means. The lead chose the 1-second timescale; that stands, and nothing here
+touches §7.6. This adds a reading *inside* §7.8-C2, among profiles the conjunct has already removed from
+the correlation locus, to say which persistent mechanism they carry. **It moves no §7.4 outcome and no
+§7.6 region.**
+
+### The quantity: per-lag excesses, recovered exactly
+
+The quadratic signature coordinates (words with two path letters) of the §5.1 lift are an exact linear
+image of a τ_s = 3 sub-path's six moments x_i x_j; from depth 4 the image is injective, and its inverse
+returns those moments to 3.4 × 10⁻¹³ with no distributional assumption. Level 2 alone sees only the two
+totals, which is the disclosed limit; level 3 is where lags 1 and 2 separate. Averaging by separation
+gives, per window, the mean products at lags 0, 1 and 2; differencing event against baseline gives the
+excesses γ̂₀ (variance), γ̂₁, γ̂₂, with their sampling covariance from the per-window spread
+(`TestBResult.lag_excess`, `lag_excess_covariance`, `lag_decay_ratio = γ̂₂/γ̂₁`; computed only when the
+caller passes τ_s, and refused at τ_s = 15, where no readout exists).
+
+A push of either sign adds μ² to every product in its window, so **γ₂ = γ₁**. Temporal correlation with
+per-second decay φ gives **γ₂ = φ·γ₁**. That is the separation the level-2 total cannot make.
+
+### The reading, and its thresholds fixed by argument
+
+    d = γ̂₂ − γ̂₁/2,    SE(d) from the covariance
+    FLAT        if γ̂₁ > 1.96·SE(γ̂₁)  and  d >  1.96·SE(d)
+    DECAYING    if γ̂₁ > 1.96·SE(γ̂₁)  and  d < −1.96·SE(d)
+    UNRESOLVED  otherwise
+
+- **½** — "at least half the lag-1 excess survives one more second", i.e. a correlation time of
+  1/ln 2 ≈ 1.44 s: the persistent part either carries across the second or it does not, on the same
+  one-second scale the lead gave the correlation label. It is the midpoint of the flat case (1) and a
+  structure that has gone within a second (0), and it is not selected from any run.
+- **1.96** — the protocol's α = 0.05, two-sided: a reading is given only when its interval excludes the
+  threshold, and the lag-1 excess must itself be resolved, so there is a persistent part to read.
+- **Why an interval, not a point cut on γ̂₂/γ̂₁**: measured (diagnostics §4). For a flat effect whose γ₁
+  is three standard errors, the point cut reads "decaying" one time in six; the interval, one time in 645,
+  saying "unresolved" instead of guessing. The ratio has no usable error when its denominator is noisy,
+  and the contrast's error needs the lag covariance, which a push makes non-zero.
+
+It lives in `src/gcpsig/supervised/lag_structure.py` (`classify_lag_structure`, `lag_contrast`).
+
+### What changes, if adopted
+
+- §7.8-C2: the per-category level-1 check stops being the only disambiguator. Among profiles the
+  persistence conjunct removes, **FLAT** indicates a window-long push — bidirectional if the §7.6
+  sign-breaking share is small, directional if it is large (those already read *directional*) — and
+  **DECAYING** indicates temporal correlation on the one-second scale. The per-category check remains
+  as corroboration of the bidirectional reading, from an independent direction (labels, not lags).
+- Test B reports the three lag excesses and their covariance at the headline τ_s.
+- Nothing else.
+
+### What it cannot do — disclosed with the reading, not after it
+
+- **Slow decay reads flat.** A shared factor with φ = 0.9 has γ₂/γ₁ = 0.9 and is FLAT by definition. With
+  lags 1 and 2 only, decay slower than about 0.7 per second cannot be told from none; τ_s = 15 cannot help.
+- **Within-egg and inter-egg temporal correlation both read DECAYING.** Their lag-0 excess differs and
+  is reported; no reading is built on it.
+- **Mixed and consistent pushes both read FLAT**; the sign-breaking share separates them.
+- **On the boundary** (φ = ½) the reading is decided by noise and is mostly UNRESOLVED.
+
+### The verification, pre-committed
+
+Implemented in `src/gcpsig/controls/runners/lag_structure_verification.py`, run by
+`scripts/study1_lag_structure_verification.py`, reading through `classify_lag_structure` itself.
+**Every injection is a cell the two §7.6 verifications already ran**, referenced by label from their
+committed plans and drawn by their own generators, so no size is re-derived. **Geometry:** production
+(N = 30, T = 900 s, 450 / 4,500 windows, τ_s = 3, L = 5, c = 0.5). **Replicates:** 200 per cell.
+**Seed:** 2026091805 (blake2b of the label, replicate index). B = 100, which moves nothing read here.
+
+| cell | source plan | expected | predicted flat / decaying (diagnostics §4) | gated |
+|---|---|---|---|---|
+| `mixed_push_netvar_matched` | persistence | flat | 0.752 / 1 × 10⁻⁶ | misread + resolution |
+| `push_netvar_matched` | directional | flat | 0.752 / 1 × 10⁻⁶ | misread + resolution |
+| `push_0.1` | directional | flat | ≈ 1 / 0 — not in §4; estimated: γ₁ = N·δ² = 0.30, some 120 SE even allowing for the push's own variance | misread + resolution |
+| `coherence_rho_w_plus_mixed_push_equal`, `_double` | persistence | flat | 0.752, 0.9995 / ≤ 1 × 10⁻⁶ | misread + resolution |
+| `coherence_rho_w_plus_mixed_push_half` | persistence | flat | 0.248 / 5.5 × 10⁻⁴ | misread |
+| `mixed_push_rho_star_equivalent` | persistence | flat | 0.060 / 2.6 × 10⁻³ | misread |
+| `temporal_ar_0.02` | persistence | decaying | 0 / 0.896 | misread + resolution |
+| `coherence_5rho_w_factor_ar_0.2` | persistence | decaying | 2 × 10⁻⁴ / 0.374 | misread |
+| `coherence_rho_w_factor_ar_0.2` | persistence | decaying | 1.1 × 10⁻³ / 0.034 | misread |
+| `coherence_rho_star`, `_rho_w`, `_5rho_w`, `variance_inflation_1.03` | persistence | fresh | labelled 0.0028 | fresh |
+| `coherence_rho_w_factor_ar_0.5` | persistence | — (on the threshold) | 0.023 / 0.025 | reported |
+| `coherence_rho_w_factor_ar_0.9` | persistence | — (flat by definition) | 0.503 / 5 × 10⁻⁵ | reported |
+
+**Pass criteria — all must hold.** Every replicate is read; the reading does not depend on the MMD
+total.
+
+1. **No misreading.** Every flat cell: DECAYING in ≤ 1% of replicates. Every decaying cell: FLAT in ≤ 1%.
+2. **Resolution.** Every resolution-gated cell: its expected reading in ≥ 50% of replicates — at the
+   disguise's own size the reading must resolve more often than not, or it does not do the job it is
+   built for.
+3. **Fresh stays unlabelled.** Every fresh cell: FLAT or DECAYING in ≤ 5% — the two-sided resolution
+   level itself.
+4. **Completeness.** Every gated cell: exactly 200 replicates.
+
+The 1% misread bound is the directional verification's specificity bound, carried over. Its tightest
+cell is the push at the ρ* size (predicted 0.26% decaying), where chance alone fails the criterion about
+one time in 60 — accepted, because the claim being tested is exactly that a flat effect is rarely read
+as decaying, and that is where it is hardest.
+
+**Fallback.** If any criterion fails, the reading is not adopted: §7.8-C2 keeps its disclosed limit,
+Test B still reports the per-lag excesses and their covariance, and the per-category level-1 check stays
+the only disambiguator. The failure is recorded in the diagnostics.
+
+**Every replicate also records** the persistence share, the odd share and the correlation region, so the
+report can give the reading's rates among the replicates the conjunct actually removes.
+
+**Provenance.** Measurements: `docs/phase6_diagnostics.md` 2026-09-18, third entry;
+`scripts/study1_level_locus_parity.py lag`. Request: the project lead, 2026-09-18. Before this commit the
+pipeline was checked by the unit tests at 8 / 12 windows and by one replicate of `temporal_ar_0.02` at
+the verification geometry (seed 2026091805, replicate 0, which the run will recompute identically). It
+read DECAYING — γ̂₁ = 0.0210 at 10.5 standard errors, contrast at −4.0 — in 136 s and 1.6 GB on one core.
+Disclosed because it was seen before this commit; no other replicate at the verification geometry has
+run.

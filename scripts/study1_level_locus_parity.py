@@ -628,6 +628,60 @@ def _persistence_job(job: tuple[str, float, float]) -> npt.NDArray[np.float64]:
     return _mean_feature((kind, a, b))
 
 
+Job = tuple[str, float, float]
+
+
+def _moment_effects() -> dict[str, tuple[tuple[float, float, float], list[Job]]]:
+    """Every effect the §7.6 amendments and the §7.8-C2 lag reading are measured on.
+
+    For each: the exact ``(variance excess, γ₁, γ₂)`` of the network series — the per-second
+    variance excess and the lag-1 and lag-2 autocovariance excesses — and the common-random-number
+    jobs that simulate it. Shared by ``persistence`` (added 2026-09-17) and ``lag`` (2026-09-18),
+    so the two read the same effects by construction.
+    """
+    rho_w = float(rho_window_equivalent(N_EGGS, float(T_WINDOW)))
+    a_w = (N_EGGS - 1) * rho_w
+    d_nv = delta_netvar_matched()
+    d_eq = 0.012750415324899803  # mixed shift matching coherence at rho* (profiles, 2026-09-17)
+    effects: dict[str, tuple[tuple[float, float, float], list[Job]]] = {}
+
+    def push_moments(d: float) -> tuple[float, float, float]:
+        m2 = N_EGGS * d * d
+        return m2 - d * d / 8, m2, m2  # variance excess (binomial loss), gamma1, gamma2
+
+    def add(name: str, moments: tuple[float, float, float], jobs: list[Job]) -> None:
+        effects[name] = (moments, jobs)
+
+    for label, rho in (("rho_star", RHO_STAR), ("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
+        a = (N_EGGS - 1) * rho
+        add(f"coherence_{label}", (a, 0.0, 0.0), [("gauss", float(np.sqrt(1 + a)), 0.0)])
+    add("variance_inflation_1.03", (0.03, 0.0, 0.0), [("gauss", float(np.sqrt(1.03)), 0.0)])
+    for name, d in (("mixed_push_netvar_matched", d_nv), ("mixed_push_rho_star_equivalent", d_eq)):
+        s, m = float(np.sqrt(1 - d * d / 8)), float(np.sqrt(N_EGGS) * d)
+        add(name, push_moments(d), [("gauss", s, m), ("gauss", s, -m)])
+    s, m = float(np.sqrt(1 - d_nv * d_nv / 8)), float(np.sqrt(N_EGGS) * d_nv)
+    add("consistent_push_netvar_matched", push_moments(d_nv), [("gauss", s, m)])
+    for phi in (0.02, 0.2):
+        add(f"temporal_ar_{phi}", (0.0, phi, phi * phi), [("ar", phi, 0.0)])
+    for label, rho in (("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
+        a, nr = (N_EGGS - 1) * rho, N_EGGS * rho
+        for phi in (0.2, 0.5, 0.9):
+            add(
+                f"coherence_{label}_factor_ar_{phi}",
+                (a, nr * phi, nr * phi * phi),
+                [("factor_ar", rho, phi)],
+            )
+    for label, frac in (("half", 0.5), ("equal", 1.0), ("double", 2.0)):
+        m2 = frac * a_w
+        m = float(np.sqrt(m2))
+        add(
+            f"coherence_rho_w_plus_mixed_push_{label}",
+            (a_w + m2, m2, m2),
+            [("gauss", float(np.sqrt(1 + a_w)), m), ("gauss", float(np.sqrt(1 + a_w)), -m)],
+        )
+    return effects
+
+
 def cmd_persistence(args: argparse.Namespace) -> dict[str, Any]:
     """Level-2 persistence share: exact identities, exact values, simulation checks, coverage."""
     rng = np.random.default_rng(SEED)
@@ -651,47 +705,8 @@ def cmd_persistence(args: argparse.Namespace) -> dict[str, Any]:
     z = np.random.default_rng(SEED).standard_normal(TAU * k)
     rho_w = float(rho_window_equivalent(N_EGGS, float(T_WINDOW)))
     a_w = (N_EGGS - 1) * rho_w
-    d_nv = delta_netvar_matched()
-    d_eq = 0.012750415324899803  # mixed shift matching coherence at rho* (profiles, 2026-09-17)
     boundary_phi = float(-1 + np.sqrt(1 + 1.5 * (N_EGGS - 1) / N_EGGS))
-    effects: dict[str, tuple[dict[str, float], list[tuple[str, float, float]]]] = {}
-
-    def push_moments(d: float) -> tuple[float, float, float]:
-        m2 = N_EGGS * d * d
-        return m2 - d * d / 8, m2, m2  # variance excess (binomial loss), gamma1, gamma2
-
-    def add(name: str, analytic: dict[str, float], jobs: list[tuple[str, float, float]]) -> None:
-        effects[name] = (analytic, jobs)
-
-    for label, rho in (("rho_star", RHO_STAR), ("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
-        a = (N_EGGS - 1) * rho
-        add(f"coherence_{label}", _analytic(a, 0, 0), [("gauss", float(np.sqrt(1 + a)), 0.0)])
-    add("variance_inflation_1.03", _analytic(0.03, 0, 0), [("gauss", float(np.sqrt(1.03)), 0.0)])
-    for name, d in (("mixed_push_netvar_matched", d_nv), ("mixed_push_rho_star_equivalent", d_eq)):
-        v, g1, g2 = push_moments(d)
-        s, m = float(np.sqrt(1 - d * d / 8)), float(np.sqrt(N_EGGS) * d)
-        add(name, _analytic(v, g1, g2), [("gauss", s, m), ("gauss", s, -m)])
-    v, g1, g2 = push_moments(d_nv)
-    s, m = float(np.sqrt(1 - d_nv * d_nv / 8)), float(np.sqrt(N_EGGS) * d_nv)
-    add("consistent_push_netvar_matched", _analytic(v, g1, g2), [("gauss", s, m)])
-    for phi in (0.02, 0.2):
-        add(f"temporal_ar_{phi}", _analytic(0.0, phi, phi * phi), [("ar", phi, 0.0)])
-    for label, rho in (("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
-        a, nr = (N_EGGS - 1) * rho, N_EGGS * rho
-        for phi in (0.2, 0.5, 0.9):
-            add(
-                f"coherence_{label}_factor_ar_{phi}",
-                _analytic(a, nr * phi, nr * phi * phi),
-                [("factor_ar", rho, phi)],
-            )
-    for label, frac in (("half", 0.5), ("equal", 1.0), ("double", 2.0)):
-        m2 = frac * a_w
-        m = float(np.sqrt(m2))
-        add(
-            f"coherence_rho_w_plus_mixed_push_{label}",
-            _analytic(a_w + m2, m2, m2),
-            [("gauss", float(np.sqrt(1 + a_w)), m), ("gauss", float(np.sqrt(1 + a_w)), -m)],
-        )
+    effects = {name: (_analytic(*m), jobs) for name, (m, jobs) in _moment_effects().items()}
     all_jobs = sorted({j for _, jobs in effects.values() for j in jobs} | {("gauss", 1.0, 0.0)})
     with ProcessPoolExecutor(
         max_workers=args.workers, initializer=_init_worker, initargs=(z,)
@@ -743,6 +758,218 @@ def cmd_persistence(args: argparse.Namespace) -> dict[str, Any]:
     return out
 
 
+# ---------------------------------------------------------------------------------------- lag
+
+#: Pair moments of a 3-step sub-path, in the order the library readout uses.
+PAIRS = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+
+
+def _pair_design(tau: int, depth: int) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int64]]:
+    """Return the quadratic-word design over the pair moments, and each row's signature level.
+
+    Built here by polarisation from the feature map — independently of
+    ``gcpsig.paths.features.pair_moment_readout``, so the ranks recorded are not the library
+    readout's own.
+    """
+    counts = []
+    levels = []
+    for level in range(1, depth + 1):
+        index = np.arange(4**level)
+        k = np.zeros(4**level, dtype=np.int64)
+        for _ in range(level):
+            k += np.isin(index % 4, (1, 3))
+            index //= 4
+        counts.append(k)
+        levels.append(np.full(4**level, level))
+    quad = np.concatenate(counts) == 2
+    level_of = np.concatenate(levels)[quad]
+
+    def feature(x: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+        return np.asarray(subpath_expected_signature(x, tau=tau, depth=depth)[quad])
+
+    pairs = [(i, i) for i in range(tau)] + [(i, j) for i in range(tau) for j in range(i + 1, tau)]
+    e = np.eye(tau)
+    single = [feature(e[i]) for i in range(tau)]
+    cols = [single[i] if i == j else feature(e[i] + e[j]) - single[i] - single[j] for i, j in pairs]
+    return np.stack(cols, axis=1), level_of
+
+
+def cmd_lag(args: argparse.Namespace) -> dict[str, Any]:
+    """Lag structure of the quadratic coordinates: ranks, exact recovery, SEs, predicted readings."""
+    from gcpsig.controls.runners.level_locus_verification import (
+        baseline_trial_sums,
+        window_features,
+    )
+    from gcpsig.paths.features import lag_moment_readout, pair_moment_readout
+
+    out: dict[str, Any] = {}
+    # 1. What each level can see, over the six pair moments of a 3-step sub-path.
+    design, level_of = _pair_design(TAU, DEPTH)
+    stationary = np.stack(
+        [design[:, :3].sum(axis=1), design[:, 3] + design[:, 5], design[:, 4]], axis=1
+    )
+    ranks: dict[str, Any] = {}
+    for name, rows in (
+        ("level 2", level_of == 2),
+        ("level 3", level_of == 3),
+        ("levels 2-3", level_of <= 3),
+        ("levels 2-4", level_of <= 4),
+        ("levels 2-5", level_of <= 5),
+    ):
+        a, st = design[rows], stationary[rows]
+        ranks[name] = {
+            "rows": int(rows.sum()),
+            "rank_of_6_moments": int(np.linalg.matrix_rank(a)),
+            "rank_of_3_stationary": int(np.linalg.matrix_rank(st)),
+        }
+        print(
+            f"{name:<11} rows {int(rows.sum()):3d}  rank {ranks[name]['rank_of_6_moments']}/6  "
+            f"stationary rank {ranks[name]['rank_of_3_stationary']}/3",
+            flush=True,
+        )
+    _, sv2, vt2 = np.linalg.svd(design[level_of == 2])
+    visible = vt2[: int((sv2 > 1e-9).sum())]
+    # Level 2 sees exactly span{Σ m_ii, Σ_{i<j} m_ij}: project those two onto its row space.
+    totals = np.array([[1, 1, 1, 0, 0, 0], [0, 0, 0, 1, 1, 1]], dtype=np.float64)
+    residual = totals - (totals @ visible.T) @ visible
+    _, _, vt23 = np.linalg.svd(design[level_of <= 3])
+    blind = vt23[-1] / np.abs(vt23[-1]).max()
+    targets = {
+        "mean_square": np.array([1, 1, 1, 0, 0, 0]) / 3,
+        "lag1_mean": np.array([0, 0, 0, 0.5, 0, 0.5]),
+        "lag2": np.array([0, 0, 0, 0, 1.0, 0]),
+    }
+    out["ranks_tau3"] = ranks
+    out["level2_visible_is_the_two_totals_residual"] = float(np.abs(residual).max())
+    out["levels23_blind_direction"] = blind.tolist()
+    out["levels23_blind_overlap_with_targets"] = {k: float(blind @ v) for k, v in targets.items()}
+    print(
+        f"level-2 row space = span(total squares, total cross products): residual "
+        f"{out['level2_visible_is_the_two_totals_residual']:.1e}"
+    )
+    print(
+        f"levels 2-3 blind direction (m11,m22,m33,m12,m13,m23): {np.round(blind, 6)}; overlap "
+        f"with targets {out['levels23_blind_overlap_with_targets']}"
+    )
+    d15, _ = _pair_design(15, DEPTH)
+    lags15 = np.stack(
+        [
+            sum(
+                d15[:, p]
+                for p, (i, j) in enumerate(
+                    [(i, i) for i in range(15)]
+                    + [(i, j) for i in range(15) for j in range(i + 1, 15)]
+                )
+                if j - i == k
+            )
+            for k in range(15)
+        ],
+        axis=1,
+    )
+    out["tau15"] = {
+        "rank_of_120_moments": int(np.linalg.matrix_rank(d15)),
+        "rank_of_15_lags": int(np.linalg.matrix_rank(lags15)),
+        "lag_condition_number": float(np.linalg.cond(lags15)),
+    }
+    print(
+        f"tau_s = 15: rank {out['tau15']['rank_of_120_moments']}/120 moments, "
+        f"{out['tau15']['rank_of_15_lags']}/15 lags, cond {out['tau15']['lag_condition_number']:.1e}"
+    )
+
+    # 2. The library readout is exact: products of the steps, on non-stationary sub-paths.
+    readout, pairs = pair_moment_readout(tau=TAU, depth=DEPTH)
+    rng = np.random.default_rng(SEED + 18)
+    worst = 0.0
+    for _ in range(2000):
+        x = rng.standard_normal(TAU) * rng.uniform(0.2, 3.0, TAU)
+        f = subpath_expected_signature(x, tau=TAU, depth=DEPTH)
+        worst = max(worst, float(np.abs(readout @ f - [x[i] * x[j] for i, j in pairs]).max()))
+    out["readout_max_error"] = worst
+    print(f"library readout vs direct products, 2,000 non-stationary sub-paths: {worst:.2e}")
+
+    # 3. Common-random-number check per effect: the readout applied to the mean feature
+    #    displacement against the exact (variance excess, gamma1, gamma2).
+    lags = lag_moment_readout(tau=TAU, depth=DEPTH)
+    effects = _moment_effects()
+    k = int(args.k)
+    z = np.random.default_rng(SEED).standard_normal(TAU * k)
+    all_jobs = sorted({j for _, jobs in effects.values() for j in jobs} | {("gauss", 1.0, 0.0)})
+    with ProcessPoolExecutor(
+        max_workers=args.workers, initializer=_init_worker, initargs=(z,)
+    ) as ex:
+        feats = dict(zip(all_jobs, ex.map(_persistence_job, all_jobs), strict=True))
+    base = feats[("gauss", 1.0, 0.0)]
+
+    # 4. Production standard errors: closed form under the Gaussian null (per sub-path
+    #    Var(x²) = 2 over three squares, Var(x_i x_j) = 1), and measured on real-generator windows.
+    n_sub = T_WINDOW // TAU
+    geometry = 1 / 450 + 1 / 4500
+    se_closed = np.sqrt(np.array([2 / 3, 1 / 2, 1.0]) / n_sub * geometry)
+    feats_bl = window_features(
+        baseline_trial_sums(n_windows=args.n_windows, seed_seq=np.random.SeedSequence(SEED + 19))
+    )
+    per_window = feats_bl @ lags.T
+    cov_null = np.cov(per_window, rowvar=False) * geometry
+    se_measured = np.sqrt(np.diag(cov_null))
+    out["production_se"] = {
+        "closed_form": se_closed.tolist(),
+        "measured": se_measured.tolist(),
+        "measured_corr_lag1_lag2": float(cov_null[1, 2] / np.sqrt(cov_null[1, 1] * cov_null[2, 2])),
+        "n_windows": int(args.n_windows),
+    }
+    print(
+        f"production SE (450/4500): closed {np.round(se_closed, 6)}  measured "
+        f"{np.round(se_measured, 6)} ({args.n_windows} generator-(0) windows); corr(lag1, lag2) "
+        f"{out['production_se']['measured_corr_lag1_lag2']:+.3f}"
+    )
+
+    # 5. Predicted readings at production geometry (Gaussian approximation, null covariance):
+    #    the contrast reading against a point cut on the ratio.
+    c11, c22, c12 = cov_null[1, 1], cov_null[2, 2], cov_null[1, 2]
+    draws = np.random.default_rng(SEED + 20).multivariate_normal(
+        [0.0, 0.0], [[c11, c12], [c12, c22]], size=1_000_000
+    )
+    se1, se_d = np.sqrt(c11), np.sqrt(c22 + 0.25 * c11 - c12)
+
+    def readings(g1: float, g2: float) -> dict[str, float]:
+        h1, h2 = g1 + draws[:, 0], g2 + draws[:, 1]
+        resolved = h1 > 1.96 * se1
+        d = h2 - 0.5 * h1
+        return {
+            "flat": float(np.mean(resolved & (d > 1.96 * se_d))),
+            "decaying": float(np.mean(resolved & (d < -1.96 * se_d))),
+            "unresolved": float(np.mean(~(resolved & (np.abs(d) > 1.96 * se_d)))),
+            "point_cut_ratio_below_half": float(np.mean(h2 / h1 < 0.5)),
+        }
+
+    out["effects"] = {}
+    for name, ((v, g1, g2), jobs) in effects.items():
+        dv = np.mean([feats[j] for j in jobs], axis=0) - base
+        simulated = (lags @ dv).tolist()
+        rate = readings(g1, g2)
+        out["effects"][name] = {
+            "exact": [v, g1, g2],
+            "simulated": simulated,
+            "lambda": g2 / g1 if g1 else float("nan"),
+            "lag1_z": g1 / se1,
+            "contrast_z": (g2 - 0.5 * g1) / se_d,
+            "predicted": rate,
+        }
+        print(
+            f"{name:<44} exact ({v:.3e}, {g1:.3e}, {g2:.3e}) sim ({simulated[0]:.3e}, "
+            f"{simulated[1]:.3e}, {simulated[2]:.3e}) | lambda "
+            f"{out['effects'][name]['lambda']:.3f} z1 {g1 / se1:6.2f} zd "
+            f"{(g2 - 0.5 * g1) / se_d:6.2f} | flat {rate['flat']:.4f} decaying "
+            f"{rate['decaying']:.2e} unresolved {rate['unresolved']:.4f} | point<0.5 "
+            f"{rate['point_cut_ratio_below_half']:.4f}",
+            flush=True,
+        )
+    # The size comparison the reading's docstring cites: a flat effect at lag-1 z = 3.
+    out["flat_at_lag1_z3"] = readings(3 * se1, 3 * se1)
+    print(f"flat effect at lag-1 z = 3: {out['flat_at_lag1_z3']}")
+    return out
+
+
 def main() -> None:
     """Dispatch a subcommand and write its JSON under ``results/``."""
     parser = argparse.ArgumentParser(
@@ -760,6 +987,10 @@ def main() -> None:
     ps = sub.add_parser("persistence")
     ps.add_argument("--k", type=int, default=300_000)
     ps.add_argument("--workers", type=int, default=10)
+    lg = sub.add_parser("lag")
+    lg.add_argument("--k", type=int, default=300_000)
+    lg.add_argument("--workers", type=int, default=10)
+    lg.add_argument("--n-windows", type=int, default=1500)
     args = parser.parse_args()
     t0 = time.time()
     result = {
@@ -767,6 +998,7 @@ def main() -> None:
         "profiles": cmd_profiles,
         "harness": cmd_harness,
         "persistence": cmd_persistence,
+        "lag": cmd_lag,
     }[args.cmd](args)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / f"{args.cmd}.json"
