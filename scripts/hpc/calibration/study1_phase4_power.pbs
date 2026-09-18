@@ -10,7 +10,7 @@
 # anomaly SCORE, so its curves have no physical scale. The project lead asked for the
 # measurement before deciding (2026-09-18).
 #
-# WHAT IT RUNS: `scripts/study1_phase4_power_gcp_scale.py score`, committed in 4a1789f before any
+# WHAT IT RUNS: `scripts/study1_phase4_power_gcp_scale.py score`, committed in 2c8800e (import placement fixed after 4a1789f) before any
 # production-scale run. The production scorer (fit_variance_norm + KNNAnomalyScorer, k = 50) on a
 # 157,788-window null corpus (the production holdout size), scoring 20,000 null windows and
 # 1,000 event windows in each of 11 cells (generator (ii) in network form and a consistent push at
@@ -38,7 +38,7 @@ set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="4a1789f"
+PRECOMMIT_SHA="2c8800e"
 SCRIPT=scripts/study1_phase4_power_gcp_scale.py
 WORKERS="${WORKERS:-12}"
 
