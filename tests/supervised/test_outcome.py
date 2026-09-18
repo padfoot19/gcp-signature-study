@@ -24,6 +24,7 @@ from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
+    SECTION_7_5_NO_PHASE5_VERDICT,
     UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
     BaseOutcome,
     GenuinenessGate,
@@ -161,9 +162,22 @@ class TestPrecedence:
         assert result.outcome is BaseOutcome.INSTRUMENTAL_CONFOUNDS
         assert result.battery_overlay_applies is False
 
-    def test_a_pattern_satisfying_outcomes_1_and_4_reads_as_1(self) -> None:
-        """§7.4: 'a result satisfying both as written is reported as Outcome 1'."""
+    def test_outcomes_1_and_4_differ_only_on_phase_4_enrichment(self) -> None:
+        """§7.4 as amended 2026-09-18 (third entry): 'a correlation-localised rejection satisfies
+        Outcome 1 or 4 when Phase 5 is relational — 1 with Phase-4 enrichment, 4 without'."""
         assert assemble_base_outcome(_inputs()).outcome is BaseOutcome.STRONG_CONFIRMATION
+        partial = assemble_base_outcome(_inputs(phase4_enrichment=False))
+        assert partial.outcome is BaseOutcome.LOCALISED_TO_CORRELATION
+        assert partial.battery_overlay_applies is True
+
+    def test_outcome_4_takes_precedence_over_outcome_3s_enrichment_arm(self) -> None:
+        """§7.4 preamble: 'the outcome with the more specific — strictly larger — satisfied
+        conjunct set takes precedence'. Outcome 3's 'fails Phase 4 enrichment' holds here too;
+        Outcome 4's conjuncts contain it, so Outcome 4 is the reading, not a refusal."""
+        result = assemble_base_outcome(_inputs(phase4_enrichment=False))
+        assert result.outcome is BaseOutcome.LOCALISED_TO_CORRELATION
+        assert result.undetermined is None and result.section_7_5 is None
+        assert "Outcome 3" in result.basis
 
     def test_test_d_fragility_caps_a_rejection_before_any_locus_is_read(self) -> None:
         result = assemble_base_outcome(
@@ -246,19 +260,28 @@ class TestRefusals:
     """Each refusal names the clauses in tension; none of them invents a routing."""
 
     def test_a_rejection_failing_only_enrichment_is_refused(self) -> None:
-        result = assemble_base_outcome(_inputs(phase4_enrichment=False))
+        result = assemble_base_outcome(
+            _inputs(phase5=Phase5Resolution.NULL, phase4_enrichment=False)
+        )
         assert result.outcome is None
         assert "Outcome 3" in (result.undetermined or "")
         assert "§7.7" in (result.undetermined or "")
 
     @pytest.mark.parametrize(
-        "locus", [LevelLocus.CORRELATION, LevelLocus.DIRECTIONAL, LevelLocus.NEITHER]
+        ("locus", "phase5"),
+        [
+            (locus, phase5)
+            for locus in (LevelLocus.CORRELATION, LevelLocus.DIRECTIONAL, LevelLocus.NEITHER)
+            for phase5 in Phase5Resolution
+            # The one cell §7.4 settles itself — Outcome 4 (amendment 2026-09-18, third entry).
+            if (locus, phase5) != (LevelLocus.CORRELATION, Phase5Resolution.RELATIONAL)
+        ],
     )
-    @pytest.mark.parametrize("phase5", list(Phase5Resolution))
-    def test_the_enrichment_question_is_refused_in_every_locus_and_phase5_state(
+    def test_the_enrichment_question_is_refused_in_every_other_locus_and_phase5_state(
         self, locus: LevelLocus, phase5: Phase5Resolution
     ) -> None:
-        """§7.4 Outcome 3's "fails Phase 4 enrichment" is in tension with §7.7 wherever it applies.
+        """§7.4 Outcome 3's "fails Phase 4 enrichment" is in tension with §7.7 wherever §7.4's own
+        precedence does not settle it.
 
         Regression: as first written, a Phase-5-null correlation rejection went to Outcome 6
         before enrichment was read, resolving the question toward §7.7 without saying so.
@@ -267,9 +290,19 @@ class TestRefusals:
         assert result.outcome is None
         assert result.undetermined == UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT
 
-    def test_a_rejection_without_phase_5_is_refused(self) -> None:
+    def test_a_correlation_rejection_without_phase_5_goes_to_section_7_5(self) -> None:
+        """§7.4 as amended: 'With no Phase-5 verdict none of the three is satisfied, and the
+        result is reported under whatever other named outcome it satisfies or, failing that,
+        under §7.5, with its Phase-3 localisation stated.' Settled — not a refusal."""
         result = assemble_base_outcome(_inputs(phase5=Phase5Resolution.NOT_RUN))
-        assert result.outcome is None and "1 / 6 / 8" in (result.undetermined or "")
+        assert result.outcome is None and result.undetermined is None
+        assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
+        assert "localisation" in result.section_7_5
+        # Without enrichment as well, Outcome 3's arm applies — the open question, refused.
+        both = assemble_base_outcome(
+            _inputs(phase5=Phase5Resolution.NOT_RUN, phase4_enrichment=False)
+        )
+        assert both.undetermined == UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT
 
     def test_inconsistent_inputs_are_refused_rather_than_resolved(self) -> None:
         result = assemble_base_outcome(_inputs(test_a_zone=Zone.CLEAN_NULL))
@@ -298,7 +331,8 @@ class TestExhaustiveEnumeration:
     def test_the_function_is_total_and_exclusive(self) -> None:
         for inputs in self._space():
             result = assemble_base_outcome(inputs)
-            assert (result.outcome is None) == (result.undetermined is not None)
+            set_fields = [result.outcome, result.undetermined, result.section_7_5]
+            assert sum(f is not None for f in set_fields) == 1
             assert result.basis
             if result.outcome is not None:
                 assert result.battery_overlay_applies == (
@@ -315,6 +349,7 @@ class TestExhaustiveEnumeration:
             1: 64,
             2: 112,
             3: 960,
+            4: 64,
             5: 448,
             6: 64,
             7: 2400,
@@ -323,30 +358,40 @@ class TestExhaustiveEnumeration:
             12: 192,
             13: 896,
         }
-        assert sum(counts.values()) == 5488
+        assert sum(counts.values()) == 5552
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
             (result.undetermined or "")[:40]
             for result in map(assemble_base_outcome, self._space())
-            if result.outcome is None
+            if result.undetermined is not None
         )
-        assert sorted(refusals.values(), reverse=True) == [576, 384, 384, 192, 112, 64]
-        assert sum(refusals.values()) == 1712
-        assert len(refusals) == 6, "six distinct refusal reasons, each a protocol question"
+        assert sorted(refusals.values(), reverse=True) == [512, 384, 384, 192, 112]
+        assert sum(refusals.values()) == 1584
+        assert len(refusals) == 5, "five distinct refusal reasons, each a protocol question"
 
-    def test_outcome_4_is_the_only_named_outcome_with_no_cell_of_its_own(self) -> None:
-        """A finding, pinned: §7.4 and §7.7 disagree about the one cell Outcome 4 could hold.
+    def test_section_7_5_cell_count(self) -> None:
+        """64 cells: a correlation-localised rejection with enrichment and no Phase-5 verdict."""
+        routed = [r for r in map(assemble_base_outcome, self._space()) if r.section_7_5]
+        assert len(routed) == 64
+        assert {r.section_7_5 for r in routed} == {SECTION_7_5_NO_PHASE5_VERDICT}
 
-        With enrichment present, Outcome 1 takes the correlation locus when Phase 5 is relational
-        and Outcome 6 when it is null. Every enrichment-failing rejection is refused (§7.4
-        Outcome 3 against §7.7's assembly sentence), and the cell the proposal's §8 tree gives
-        Outcome 4 — enrichment failing, Phase 5 relational — is one of them. If that is resolved
-        this test changes, which is the point of pinning it.
-        """
+    def test_every_outcome_this_layer_assembles_has_a_cell(self) -> None:
+        """Pinned because Outcome 4 had none until amendment 2026-09-18 (third entry)."""
         reached = {
             result.outcome
             for result in map(assemble_base_outcome, self._space())
             if result.outcome is not None
         }
-        assert set(BaseOutcome) - reached == {BaseOutcome.LOCALISED_TO_CORRELATION}
+        assert set(BaseOutcome) - reached == set()
+
+    def test_outcome_4_is_exactly_the_trees_partial_leaf(self) -> None:
+        """Every Outcome-4 cell is a rejection in the correlation locus, Phase 5 relational,
+        failing Phase-4 enrichment — the proposal §8 tree's 'partial' edge — and no other."""
+        for inputs in self._space():
+            if assemble_base_outcome(inputs).outcome is BaseOutcome.LOCALISED_TO_CORRELATION:
+                assert inputs.verdict in (Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION)
+                assert inputs.locus is LevelLocus.CORRELATION
+                assert inputs.phase5 is Phase5Resolution.RELATIONAL
+                assert inputs.phase4_enrichment is False
+                assert inputs.genuineness_gate is not GenuinenessGate.TRIGGERED

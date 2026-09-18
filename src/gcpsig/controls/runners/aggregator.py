@@ -206,7 +206,7 @@ _OUTCOME_NAMES: Final[dict[int, str]] = {
     1: "Strong confirmation",
     2: "Full null",
     3: "Fragile signal",
-    4: "Localised to correlation, not mean",
+    4: "Localised to correlation, not corroborated by Phase 4",
     5: "Event-independent anomaly structure",
     6: "Aggregate deviation without coordination",
     7: "Apparent signal traced to instrumental confounds",
@@ -366,8 +366,10 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: two-generator; amendment 2026-07-08). Unlike the two Phase-5 markers above,
 #: this is an **open** debt (non-empty): the control exists as a synthetic
 #: stand-in but the pseudorandom / real-scan wiring is archive-gated. The set is
-#: {1, 3, 5} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
-#: "fails Phase 4 enrichment" arm, and Outcome 5 (event-independent anomaly).
+#: {1, 3, 4, 5} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
+#: "fails Phase 4 enrichment" arm, Outcome 4's "fails Phase 4 enrichment" conjunct (since
+#: amendment 2026-09-18, third entry — a Phase-4 verdict that is wrong in either direction
+#: moves a result between Outcomes 1 and 4), and Outcome 5 (event-independent anomaly).
 #: **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
 #: without coordination" outcome and is not gated by any Phase-4 control** (the
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
@@ -375,7 +377,7 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: :func:`_warning_entries_for_phase4_control` (the generator-(v) precedent); the
 #: real-scan / pseudorandom requirement is separately enforced by
 #: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
-_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 5})
+_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5})
 
 #: Outcomes whose §7.7 **mundane-mechanism attribution route** does not exist yet.
 #:
@@ -421,23 +423,27 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
     # §6.8.1 Phase-5 arm (the null substrate through the M_b primary + D⁽²⁾,
     # asserted null) calibrates the Type-I of the *Phase-5* rejection side:
-    # 1 (inter-egg confirmation), 6 (Phase-5 null), 8 (Phase-5-only rejection —
-    # this is where 8's null-side control finally lives).
-    PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 6, 8}),
+    # 1 (inter-egg confirmation), 4 (inter-egg correlation without Phase-4
+    # corroboration — it needs the Phase-5 relational resolution since
+    # amendment 2026-09-18, third entry), 6 (Phase-5 null), 8 (Phase-5-only
+    # rejection — this is where 8's null-side control finally lives).
+    PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
     # §6.8.2 failure (matching may introduce spurious signal) demotes the same
     # Phase-3 rejection-side set; its Phase-5 arm the same Phase-5 set.
     SHUFFLED_EVENT_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
-    SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 6, 8}),
+    SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
     # §6.8.3 failure (Phase-3 network-path power inadequate) demotes the
     # positive-detection outcomes. Retargeted to generator (ii) per amendment
     # item 4 (2026-06-15), so this now rests on the correct level-2 injection.
     POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 6}),
     # §6.8.3 Phase-5 arm (generator (ii) through the M_b primary) is the
-    # positive-detection gate for the Phase-5 primary: 1 and 6. NOT 8 — (ii) is
-    # uniform linear coupling the aggregate also catches, so it does not
-    # exercise 8's structured/nonlinear-invisible-to-aggregate content; that
-    # gap is in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.
-    POWER_SWEEP_CONTROL_ID + ".phase5": frozenset({1, 6}),
+    # positive-detection gate for the Phase-5 primary: 1, 4 and 6 (4 since
+    # amendment 2026-09-18, third entry: it now requires the Phase-5 relational
+    # resolution, as 1 does). NOT 8 — (ii) is uniform linear coupling the
+    # aggregate also catches, so it does not exercise 8's
+    # structured/nonlinear-invisible-to-aggregate content; that gap is in
+    # _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.
+    POWER_SWEEP_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
     # §6.8.4 failure (level-decomposition §7.6 interpretation invalid) demotes
     # the two level-interpretation outcomes: 4 (level-2 dominant) and 12
     # (level-1 dominant).
@@ -1092,7 +1098,7 @@ def _warning_entries_for_phase4_control(
     enrichment verdict interpretable — event-aligned injection detects,
     event-independent stays null (licensing an enrichment null as Outcome 5,
     did-not-occur, rather than a power failure). It is owed by the outcomes that
-    consume that verdict, :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 5}.
+    consume that verdict, :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 4, 5}.
     **Outcome 6 (a Phase-5 outcome) is deliberately not among them.**
 
     Absent verdict → "not run"; present with ``passed: false`` → a reported

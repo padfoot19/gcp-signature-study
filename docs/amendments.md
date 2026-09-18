@@ -4394,3 +4394,97 @@ no replicate into the directional reading. The combined rule's directional speci
 measured **1/200 at generator (ii) at ρ_w and 0/200 elsewhere** — inside the 1% criterion.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-18 (third entry) — §7.4 Outcome 4 had no cell of its own: it is now written as the decision tree's "partial" leaf
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+Found by transcription, not by data: the first implementation of §7.4/§7.7 as code
+(`gcpsig.supervised.outcome`, `a350f70`) enumerates every combination of its inputs, and Outcome 4
+was the only named outcome it could never return.
+
+**Sections affected:** `pre_registration.md` §7.4 Outcome 4 (rewritten with its conjuncts explicit;
+its subordination clause to Outcome 1 replaced by a statement that Outcomes 1, 4 and 6 do not
+overlap; a sentence naming what happens with no Phase-5 verdict). **Cascade — `proposal_v2.tex`
+§7.2** (the Outcome 4 item rewritten to match) **and §8** (the tree's O4 leaf relabelled
+"Correlation, not corroborated" on a "partial: not enriched" edge, and the governance note's worked
+example replaced, since the pattern it described — one satisfying both Outcome 4 and Outcome 1 —
+can no longer arise); the PDF is rebuilt in this commit. **Cascade — `proposal_study2.tex`: none** —
+Study 2 has no named-outcome table of this form. **Code cascade:** `gcpsig.supervised.outcome`
+(Outcome 4 routed; the no-Phase-5 cell reported under §7.5 as a settled routing) and
+`gcpsig.controls.runners.aggregator` (Outcome 4 added to the Phase-5 null-side and power dependency
+sets and to the outcomes owing the Phase-4 enrichment control, because it now consumes both
+verdicts).
+
+**Measurements affected:** None. No recorded measurement routes a result to Outcome 4 — nothing
+could — and the change moves no §7.6 locus, no §7.1 zone and no §7.2 verdict. The per-outcome cell
+counts pinned in `tests/supervised/test_outcome.py` are change-detectors over the assembly, not
+measurements, and are re-pinned in this commit.
+
+**The defect.** As §7.4 stood, Outcome 4 was written as the level-2 locus alone — "the network-path
+effect localises to the level-2 correlation share with the excess fresh each second" — and
+subordinated to Outcome 1 ("Outcome 4 applies only when the fuller Outcome-1 pattern does not"). Its
+territory was then taken in full: a correlation-localised rejection went to Outcome 1 with Phase-4
+enrichment and a relational Phase 5, and to Outcome 6 with a null Phase 5 (§7.7: "Phase 5 resolves
+the 1 / 6 / 8 split"). The one cell left — enrichment failing, Phase 5 relational — was also claimed
+by Outcome 3 ("supervised marginal/rejection that fails Test D window robustness or fails Phase 4
+enrichment"). Outcome 3's satisfied conjuncts there, {rejection, fails enrichment}, and Outcome 4's,
+{rejection, level-2 locus}, are incomparable, so the preamble's precedence sent the cell to §7.5.
+Outcome 4 was named, interpreted, carried into the proposal and given a battery overlay, and had no
+pattern that could produce it.
+
+**How it arose — not in this week's amendments.** Three steps, each reasonable alone:
+
+1. **2026-05-04 (`aac943c`).** Outcome 3 was written with its "or fails Phase 4 enrichment" arm, when
+   Outcome 4 was a Test-B-only pattern ("level-1 MMD null but level-2+ rejects") and Outcome 1 had no
+   level-decomposition conjunct.
+2. **2026-06-06 and 2026-06-12 (`6931fd5`, `7ec9af3`).** Outcome 1 took Outcome 4's locus ("level-2
+   (variance) contribution dominant") and the Phase-5 relational conjunct; Outcome 6 took the
+   Phase-5-null branch; and the proposal's §8 decision tree gave Outcome 4 exactly one leaf — a
+   robust, genuine, level-2-localised, Phase-5-relational rejection on the edge labelled *partial*,
+   the sibling of Outcome 1's "enrich + robust". Outcome 3's enrichment arm was not updated, so that
+   leaf existed in the tree and was double-claimed in §7.4.
+3. **2026-07-08 (`b367121`).** The precedence rule was added and §7.4 declared normative over the
+   tree. Its stated reason was the Outcome-1/Outcome-4 overlap, which it resolved correctly. But
+   making §7.4 govern also overrode the tree's partial leaf — the only place Outcome 4 had a cell.
+
+The two 2026-09-18 amendments before this one changed what the correlation locus contains (the
+persistence conjunct) and the directional region. Outcomes 1 and 4 share that locus, so they moved
+which profiles reach it, not whether Outcome 4 has a cell. They did edit Outcome 4's wording without
+noticing it was unreachable — the same way the directional region's unreachability survived seven
+weeks, and the reason an exhaustive enumeration of the outcome table is now a pinned test.
+
+**The change.** Outcome 4 is written as the tree's partial leaf, with every conjunct stated:
+network-path rejection + window-robust (Test D) + survives the §6.8.6 gate + the §7.6 correlation
+locus + Phase 5 relational — **but fails Phase 4 enrichment**. Named "Localised to correlation, not
+corroborated by Phase 4". Then, with no new rule:
+
+- **Outcomes 1, 4 and 6 do not overlap.** With Phase 5 relational, enrichment separates 1 from 4;
+  Phase 5 null gives 6.
+- **In the partial cell Outcome 4 takes precedence over Outcome 3**, because its satisfied conjunct
+  set now contains Outcome 3's ("fails Phase 4 enrichment" is written into both in the same words).
+- **With no Phase-5 verdict, none of the three is satisfied**, and the result is reported under
+  whatever other named outcome it satisfies or, failing that, under §7.5, with its Phase-3
+  localisation stated. This was in tension before (§7.4 alone gave Outcome 4; §7.7 made Phase 5
+  decide) and is settled now.
+
+The owner approved this fix on 2026-09-18, after the history above was set out.
+
+**What moves, measured over the assembly's 7,200-cell input space:** 64 cells move from "refused" to
+Outcome 4 — the mirror of Outcome 1's 64 — and 64 move from "refused" to a §7.5 routing the protocol
+now makes itself. No routed cell changes outcome. In the lock-in aggregator Outcome 4 is now demoted
+when the Phase-5 null-side controls (§6.8.1, §6.8.2 Phase-5 arms) or the Phase-5 power control
+(§6.8.3 Phase-5 arm) fail, as Outcome 1 is, and it joins Outcomes 1, 3 and 5 in owing the §6.8.5
+Phase-4 enrichment control: a Phase-4 verdict wrong in either direction now moves a result between
+Outcomes 1 and 4.
+
+**What this does not settle — disclosed, and next.** Outcome 3's enrichment arm still meets every
+other rejection that fails Phase-4 enrichment: a directional one (the tree sends it to Outcome 12),
+a correlation-localised one with a null Phase 5 (the tree sends it to Outcome 6), one with no Phase-5
+verdict, and one §7.6 does not localise. In each, §7.4's precedence cannot decide and §7.7 and the
+tree name a rejection outcome where §7.4 gives Outcome 3 or §7.5. The assembly refuses those 512
+cells rather than choosing. What failing Phase-4 enrichment means for a rejection that survived
+Test D — fragility, or the absence of corroboration — is the owner's decision, taken next.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

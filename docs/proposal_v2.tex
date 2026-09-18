@@ -428,7 +428,7 @@ This policy preserves pre-registration discipline on the primary decisions while
 
 \item \textbf{Outcome 3 --- Fragile signal.} A supervised marginal or rejection that fails Test D window robustness, or fails Phase 4 enrichment. The route is \emph{structural} rather than a $p$-band: per \S7.3 a fragile Test D \textbf{caps any rejection here}, however clean the rejection was --- so Outcome 3 is reached from a clean rejection just as readily as from a marginal one, which is the point of making D a gate rather than a counted test. A small real effect may exist but is amplified by GCP analytical choices into the headline figure.
 
-\item \textbf{Outcome 4 --- Localised to correlation, not mean.} The network-path level-1 MMD is null but level-2 rejects, with the excess fresh each second (persistence share $< 0.5$, amendment 2026-09-18): the effect lives in the network variance --- inter-egg correlation on the one-second timescale --- rather than a directional mean shift or structure that persists across seconds, consistent with the Bancel--Nelson (2008) reframing. Per \S3.6 this is \emph{not} a refutation of the XOR critique but a consequence of it: because XOR cancels the common-mode route at level-2, a real level-2 effect must arise from a post-XOR or non-common-mode mechanism --- itself a sharp and consequential interpretive direction, and one Phase 5 then resolves into its pairwise structure.
+\item \textbf{Outcome 4 --- Localised to correlation, not corroborated by Phase 4.} The network-path test rejects, survives the window-robustness analysis and Phase 6, and Test B localises it to the level-2 correlation share with the excess fresh each second (persistence share $< 0.5$); Phase 5 confirms genuine inter-egg correlation --- but the Phase 4 scan does not enrich for events. The effect lives in the network variance --- inter-egg correlation on the one-second timescale --- rather than a directional mean shift or structure that persists across seconds, consistent with the Bancel--Nelson (2008) reframing, and it is relational; what it lacks is the label-free corroboration that makes Outcome 1. Per \S3.6 this is \emph{not} a refutation of the XOR critique but a consequence of it: because XOR cancels the common-mode route at level-2, a real level-2 effect must arise from a post-XOR or non-common-mode mechanism --- itself a sharp and consequential interpretive direction. It is the \emph{partial} leaf of the decision tree (\S\ref{sec:decision-tree}); until amendment 2026-09-18 (third entry) the pre-registration wrote it as the locus alone, which left it no cell of its own.
 
 
 \item \textbf{Outcome 5 --- Event-independent anomaly structure.} Unsupervised scan identifies anomalous periods, but these do not coincide with registered events. This would suggest real non-stationarity in the RNG network from instrumental causes --- a significant finding for RNG hardware research even if null for the GCP hypothesis.
@@ -577,7 +577,7 @@ for tree={
         [{\textbf{O6}\\Aggregate dev.\\w/o coordination}, fill=rowgrey, edge label={node[el]{P5 null\\(indiv. var.)}}]
         [{\textbf{+ Phase 4}\\+ robustness}, fill=midnavy!12, edge label={node[el]{P5\\relational}}
           [{\textbf{O1}\\Strong\\confirmation}, fill=rowgrey, edge label={node[el]{enrich\\+ robust}}]
-          [{\textbf{O4}\\Correlation,\\not mean}, fill=rowgrey, edge label={node[el]{partial}}]
+          [{\textbf{O4}\\Correlation,\\not corroborated}, fill=rowgrey, edge label={node[el]{partial:\\not enriched}}]
         ]
       ]
     ]
@@ -593,7 +593,11 @@ for tree={
 pre-registration (\texttt{pre\_registration.md}~\S7.4) and its precedence rule, which
 \emph{supersedes this tree} where they differ: (a)~a result satisfying more than one named
 outcome is reported under the one with the strictly larger satisfied conjunct set --- in
-particular, a pattern satisfying both Outcome~4 and Outcome~1 is reported as Outcome~1;
+particular, where Outcome~4 and Outcome~3's ``fails Phase~4 enrichment'' arm both hold, Outcome~4,
+whose conjuncts contain Outcome~3's, is reported. \emph{(Until 2026-09-18 this example read ``a
+pattern satisfying both Outcome~4 and Outcome~1 is reported as Outcome~1''. The third 2026-09-18
+amendment wrote Outcome~4 as this tree's \emph{partial} leaf, which makes Outcomes~1 and~4
+disjoint, so that pattern no longer arises; the tree and \S7.4 now route Outcome~4 alike.)};
 (b)~the alternative-mechanism battery overlay applies to \emph{every} Phase-3/5 rejection
 leaf --- Outcomes 1, 4, 6, 8, \emph{and}~12. \emph{(The 2026-07-08 form of this note asked the
 reader to mentally correct the caption's enumeration from $\{1,4,6,8\}$; the caption itself was

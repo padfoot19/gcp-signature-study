@@ -1889,6 +1889,12 @@ commitments:
       the wrong rule. Nothing currently implements either, so no harm yet done; recorded so
       that when s1-combination-rule is built, the outcome mapping it feeds is taken from
       §7.4 (as further amended 2026-06-24, 2026-06-25 and 2026-07-19) rather than the tree.
+      UPDATE 2026-09-18: the §7.4 half now has an implementation - gcpsig.supervised.outcome
+      (s1-base-outcome-assembly) transcribes §7.4 and §7.7, not the tree - and the one routing
+      on which the two had diverged for a named outcome was reconciled the same day in the
+      tree's favour: docs/amendments.md 2026-09-18 (third entry) wrote Outcome 4 as the tree's
+      "partial" leaf, the only cell the tree ever gave it. Status left absent because the §7.7
+      attribution half (the §6.9 battery rules) is still unbuilt.
 
   - id: s1-test-c-label-permutation
     study: 1
@@ -2417,15 +2423,18 @@ commitments:
       deliberate. (a) The §6.9 battery overlay - Outcomes 9, 10 and the rule-3 route to 7 - is NOT
       applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are
       mostly absent (s1-battery-*), so the result carries `battery_overlay_applies` and stops.
-      (b) SIX input patterns are REFUSED rather than routed, each naming the clauses in tension;
-      the exhaustive test pins their counts (1,648 of 7,200 cells). The sharpest is that
-      **Outcome 4 is unreachable as §7.4 and §7.7 stand**: Outcome 1 takes the correlation locus
-      with enrichment and a relational Phase 5, Outcome 6 takes it with a null Phase 5, and the
-      one remaining cell is claimed by §7.4's Outcome 3 ("fails Phase 4 enrichment") and assigned
-      to a rejection outcome by §7.7's assembly sentence. Reported to the owner as protocol
-      findings; nothing here chooses between the sections. Unwired above: no runner composes it,
-      because no Phase-3 test has been run (archive gone) - the same status s1-combination-rule
-      carries.
+      (b) FIVE input patterns are REFUSED rather than routed, each naming the clauses in tension;
+      the exhaustive test pins their counts (1,584 of 7,200 cells), and 64 more are routed to §7.5
+      by the protocol itself (`section_7_5`, a settled routing, not a refusal). The largest refusal
+      is §7.4 Outcome 3's "fails Phase 4 enrichment" against §7.7's assembly sentence and the
+      proposal §8 tree - 512 cells, owed to the owner. **Outcome 4 was unreachable as first
+      transcribed** (written as the locus alone: Outcome 1 took the enriched cells, Outcome 6 the
+      Phase-5-null ones, and the tree's "partial" leaf was also Outcome 3's); docs/amendments.md
+      2026-09-18 (third entry) wrote it as that leaf, and it now holds 64 cells. Correction
+      d17049f: the first build read enrichment only where it reached it, sending 64
+      Phase-5-null cells to Outcome 6 - §7.7's side of the open question, taken silently.
+      Unwired above: no runner composes it, because no Phase-3 test has been run (archive gone) -
+      the same status s1-combination-rule carries.
 
   # ---------------------------------------------------------------- the §6.9 battery
   # Added 2026-09-01 by the first reconciliation of §6.9 — 10 of the 43 commitment-bearing

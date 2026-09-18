@@ -305,7 +305,7 @@ class TestAllPass:
         # positive-detection (power) control; outcome 8 *also* has no §7.7
         # mundane-mechanism attribution route until §6.9.9 is built (added
         # 2026-09-02); and the §6.8.5 Phase-4 enrichment control (owed by
-        # outcomes {1, 3, 5}) is absent here → "not run" — six warnings.
+        # outcomes {1, 3, 4, 5}) is absent here → "not run" — six warnings.
         # Outcomes 1 and 6 are otherwise fully gated.
         warnings = _warnings(verdict)
         assert len(warnings) == 6
@@ -317,11 +317,11 @@ class TestAllPass:
         # report Outcome 8 as confirmatory with nothing saying the battery could not have
         # attributed it.
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
-        # §6.8.5 Phase-4 enrichment control owed by {1, 3, 5} (Outcome 6, a
+        # §6.8.5 Phase-4 enrichment control owed by {1, 3, 4, 5} (Outcome 6, a
         # Phase-5 outcome, is deliberately not among them).
         phase4_w = [w for w in warnings if "Phase-4 enrichment verdict" in w]
         assert len(phase4_w) == 1
-        assert "{1, 3, 5}" in phase4_w[0]
+        assert "{1, 3, 4, 5}" in phase4_w[0]
         assert "has not been run" in phase4_w[0]
         # The old null-side owed-control warning is gone (debt closed).
         assert not any("null-side calibration control" in w for w in warnings)
@@ -829,8 +829,10 @@ class TestPassThroughGates:
     ) -> None:
         # §6.8.1 Phase-3 K-S passes but its *Phase-5* arm is non-null
         # (phase5_passed=False): the ".phase5" gate fails and demotes the
-        # Phase-5 rejection side {1, 6, 8} — this is where outcome 8's null-side
-        # control finally bites. Phase-3-only outcomes (3, 4, 12) stay reachable.
+        # Phase-5 rejection side {1, 4, 6, 8} — this is where outcome 8's null-side
+        # control finally bites, and where outcome 4 has rested since amendment
+        # 2026-09-18 (third entry) made it need the Phase-5 relational resolution.
+        # Phase-3-only outcomes (3, 12) stay reachable.
         _write(
             verdict_dir / "pseudorandom.json",
             _envelope(
@@ -840,13 +842,13 @@ class TestPassThroughGates:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        for outcome in (1, 6, 8):
+        for outcome in (1, 4, 6, 8):
             assert outcome in verdict.unreachable_outcomes
             assert any("phase5_passed=False" in r for r in verdict.unreachable_outcomes[outcome])
-        for outcome in (2, 3, 4, 5, 12):
+        for outcome in (2, 3, 5, 12):
             assert verdict.reachable_outcomes.get(outcome) is True
 
-    def test_power_sweep_phase5_failure_demotes_1_and_6_not_8(
+    def test_power_sweep_phase5_failure_demotes_1_4_and_6_not_8(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         # §6.8.3's Phase-5 power arm fails (phase5_injection_passed=False) while
@@ -863,7 +865,7 @@ class TestPassThroughGates:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        for outcome in (1, 6):
+        for outcome in (1, 4, 6):
             assert outcome in verdict.unreachable_outcomes
             assert any(
                 "phase5_injection_passed=False" in r for r in verdict.unreachable_outcomes[outcome]
@@ -871,7 +873,7 @@ class TestPassThroughGates:
         # Outcome 8 is NOT demoted by the §6.8.3 Phase-5 gate.
         assert verdict.reachable_outcomes.get(8) is True
         # And outcomes gated only by other controls stay reachable.
-        for outcome in (2, 3, 4, 5, 12):
+        for outcome in (2, 3, 5, 12):
             assert verdict.reachable_outcomes.get(outcome) is True
 
 
@@ -1082,12 +1084,13 @@ def _phase4_enrichment_result(
 
 
 class TestPhase4EnrichmentControlMarker:
-    def test_marker_is_1_3_5_not_6(self) -> None:
+    def test_marker_is_1_3_4_5_not_6(self) -> None:
         # Canonical §7.4: the outcomes consuming the Phase-4 enrichment verdict
-        # are 1 (enrichment conjunct), 3 (fails-enrichment arm), 5
+        # are 1 (enrichment conjunct), 3 (fails-enrichment arm), 4 (its
+        # fails-enrichment conjunct, since amendment 2026-09-18, third entry) and 5
         # (event-independent anomaly). Outcome 6 is the Phase-5 "aggregate
         # deviation" outcome and must never be gated by a Phase-4 control.
-        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 5})
+        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 4, 5})
         assert 6 not in _OUTCOMES_MISSING_PHASE4_CONTROL
 
     def test_control_id_in_sync(self) -> None:
@@ -1099,7 +1102,7 @@ class TestPhase4EnrichmentControlMarker:
         w = [x for x in _warnings(verdict) if "Phase-4 enrichment verdict" in x]
         assert len(w) == 1
         assert "has not been run" in w[0]
-        assert "{1, 3, 5}" in w[0]
+        assert "{1, 3, 4, 5}" in w[0]
 
     def test_passed_control_clears_warning(self, verdict_dir: Path, config_path: Path) -> None:
         _write(
