@@ -247,6 +247,8 @@ Windows are ranked by anomaly score (descending). Event labels are merged **only
 
 The SigMahaKNN score is used **without φ-scaling**: a variance-normalised (Mahalanobis) distance is invariant to the per-level rescaling φ-scaling applies (it is absorbed by the variance normalisation), so scaling would leave the ranking — and every downstream enrichment statistic — unchanged; tuning sensitivity toward any signature level would also compromise the scan's deliberately assumption-free character. (The truncated-SVD inverse breaks this invariance only as a finite-sample numerical residual, not a usable tuning knob.)
 
+**What the scan can see (disclosure, amendment 2026-09-18, fourth entry).** Each coordinate of the §5.1 feature is an exact polynomial of degree ≤ 5 in a 3-second sub-path's three one-second steps, and the 1,364 coordinates span exactly **44** dimensions — every monomial of degree ≤ 3, 14 of the 15 of degree 4 and 11 of the 21 of degree 5 (`docs/phase4_diagnostics.md` 2026-09-18). The variance-norm fit keeps all 44 and drops only exact nulls. The scan is therefore assumption-free *within* those 44 statistics — it compares windows on their averages over the window's sub-paths, with no choice among them — and sees nothing else of a window. Temporal structure longer than the sub-path moves none of their expected values, as for Test A (§7.8-A5); it can still reach the scan through the window-to-window spread of the averages, to which a nearest-neighbour distance responds.
+
 Enrichment test:
 - **k = 500** top-ranked windows.
 - Test statistic: number of registered events whose registry-specified window overlaps any top-k window.

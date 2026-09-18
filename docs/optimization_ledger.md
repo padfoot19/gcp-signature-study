@@ -384,6 +384,7 @@ speedup, no row explaining its absence, and reasonably assumes it was overlooked
 | replace `linear_mmd_squared`'s n×n Gram with the O(n·d) sum form | 34–150× per evaluation | ~25 core-hr across Test A's locked grid | **declined** |
 | hoist the pool-invariant σ and pooled Gram out of `permutation_test`'s draw loop (RBF) | 22× per draw | 6.11 → 0.275 core-hr per configuration | **declined** |
 | replace `pairwise_squared_distances`'s expansion with `scipy.spatial.distance.cdist` | "retires the cancellation site", accuracy | **negative** — 4.9× *slower* | **declined** |
+| score Phase-4 queries in the 44 coordinates of the feature's exact span instead of the 1,364 ambient ones (`docs/phase4_diagnostics.md` 2026-09-18) | removes the `n·m` term of `score_query` | derived, not measured: at the real rank a pass already costs about half the recorded 547–808 core-hr, and this would save most of the rest — ~270–390 core-hr per pass (≈ $3–4) | **declined** — a changed float path on a verdict-bearing score for a few dollars |
 
 **The `cdist` row is the odd one out — it was offered as an accuracy fix, and measured as
 neither.** `/code-review xhigh` (2026-08-27) proposed replacing the hand-rolled

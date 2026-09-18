@@ -4488,3 +4488,39 @@ cells rather than choosing. What failing Phase-4 enrichment means for a rejectio
 Test D — fragility, or the absence of corroboration — is the owner's decision, taken next.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-18 (fourth entry) — §6.6 discloses what the Phase-4 scan can see: 44 statistics of three consecutive seconds
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+A disclosure: no rule, threshold or routing changes.
+
+**Sections affected:** `pre_registration.md` §6.6 (one paragraph, after the φ-scaling paragraph that
+calls the scan "deliberately assumption-free"). **Cascade — `proposal_v2.tex`: none** — its Phase-4
+description does not make the assumption-free claim this paragraph qualifies, and nothing it says is
+contradicted. **Cascade — `proposal_study2.tex`: none** — Study 2's signatures are of different
+paths; this is a property of the §5.1 sub-path construction.
+
+**Measurements affected:** `docs/phase4_diagnostics.md` 2026-09-18 — **basis** (the exact span and
+what the variance-norm fit keeps).
+
+**What was found.** A 3-second sub-path has three one-second steps, and a signature word with *k*
+path letters is homogeneous of degree *k* in them, so every coordinate of the §5.1 feature at L = 5
+is a polynomial of degree ≤ 5 in three variables — exact to 7.9 × 10⁻¹⁴ on held-out sub-paths. The
+1,364 coordinates span exactly **44** dimensions: every monomial of degree ≤ 3, 14 of the 15 of
+degree 4, 11 of the 21 of degree 5. The production variance-norm fit keeps all 44, with about twelve
+orders of magnitude between the smallest singular value kept and the largest dropped.
+
+**Why it is disclosed in §6.6.** §6.6 describes the scan as "deliberately assumption-free", and a
+reader would take that to mean it looks at a window without restriction. It is assumption-free only
+within those 44 statistics — it makes no choice among them — and sees nothing else of a window. The
+paragraph also states the one qualification that keeps the disclosure from over-claiming blindness:
+temporal structure longer than the sub-path leaves the statistics' expected values unmoved, as
+§7.8-A5 says of Test A, but can still reach a nearest-neighbour score through the window-to-window
+spread of their averages.
+
+**The change.** The paragraph "What the scan can see" is added to §6.6. Approved by the owner on
+2026-09-18.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

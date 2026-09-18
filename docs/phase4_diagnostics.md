@@ -1865,3 +1865,81 @@ features are correlated and plausibly lower-rank, which would make `corpus_proje
 and scoring cheaper still — so these numbers are an upper bound on the production cost, in the
 safe direction, but they are not a measurement of the production object. That needs the
 archive.
+
+## 2026-09-18 — the scan's feature spans exactly 44 dimensions, and the variance norm keeps all of them
+
+All synthetic. Code: `scripts/study1_feature_span.py` (seed 2026091807); artifact
+`results/feature_span_2026-09-18/span.json`. Local workstation, seconds.
+
+**How this surfaced.** Setting up the Phase-4 power measurement (`scripts/study1_phase4_power_gcp_scale.py`,
+Atlas job 1009265), a toy-scale fit of the production variance norm reported numerical rank **44
+of 1,364**. The construction explains why, and this entry checks the explanation exactly rather than
+trusting a 600-window fit.
+
+### 1. Every coordinate is an exact polynomial of the sub-path's three steps
+
+A τ_s = 3 sub-path has three one-second increments, and a signature word with *k* path letters is
+homogeneous of degree *k* in them (`docs/phase6_diagnostics.md` 2026-09-18, third entry). So each of
+the 1,364 coordinates at L = 5 should be a polynomial of degree ≤ 5 in three variables — at most 56
+monomials. Fitted on 400 random sub-paths and checked on 400 **held-out** ones: maximum residual
+**7.9 × 10⁻¹⁴**. Exact.
+
+### 2. The span: 44 dimensions
+
+Because every coordinate is homogeneous, the coefficient matrix is block-diagonal by degree, and the
+span's dimension is the sum of the per-degree ranks:
+
+| degree | monomials | rank |
+|---|---|---|
+| 1 | 3 | **3** |
+| 2 | 6 | **6** |
+| 3 | 10 | **10** |
+| 4 | 15 | 14 |
+| 5 | 21 | 11 |
+| **total** | **55** | **44** |
+
+The whole-matrix rank agrees (44), with a clean cut: the next singular value is exactly zero. So the
+feature carries **every** moment of the three steps up to third order, all but one fourth-order
+combination and about half of the fifth-order ones — and nothing else. A window's feature is the
+average of these 44 statistics over its sub-paths.
+
+### 3. The production fit keeps all 44 and drops only exact nulls
+
+`fit_variance_norm` on window-level null features (its default truncation, `max(n, m) · eps` relative
+to the largest singular value):
+
+| corpus | numerical rank | smallest kept (relative) | largest dropped (relative) |
+|---|---|---|---|
+| 600 windows | 44 | 5.6 × 10⁻³ | 5.8 × 10⁻¹⁵ |
+| 5,000 windows | 44 | 5.8 × 10⁻³ | 2.8 × 10⁻¹⁴ |
+
+About twelve orders of magnitude separate what is kept from what is dropped: the truncation discards
+nothing real and cannot be moved by the corpus size in the plausible range.
+
+### What it bears on
+
+- **What Phase 4 can see.** The scan is assumption-free *within* these 44 statistics — it compares
+  windows on their sub-path averages with no choice among them — and sees nothing else of a window.
+  Temporal structure longer than the sub-path moves none of their expected values, exactly as
+  §7.8-A5 says of Test A; it can still reach a nearest-neighbour score through the window-to-window
+  **spread** of the averages, the same route by which A5's RBF kernel is "not blind". Disclosed in
+  §6.6 by `docs/amendments.md` 2026-09-18 (fourth entry).
+- **The supervised tests share the span.** Test A's linear kernel on the 1,364 coordinates is a
+  linear kernel on this same 44-dimensional space under a particular metric (φ-scaling reweights
+  coordinates; it cannot add directions). Recorded here, not acted on: nothing in the supervised
+  protocol claims more.
+- **Cost.** The 2026-08-28 entry measured the scoring kernel on a full-rank synthetic corpus and
+  called its figures an upper bound because real features were "plausibly lower-rank". They are rank
+  44, so the `n·k` term of the per-query cost is ~31× smaller than benchmarked while the `n·m` term is
+  unchanged — by the operation count, roughly half the recorded 547–808 core-hr per pass (derived,
+  not measured; job 1009265's `seconds_per_query_median` measures it). Scoring directly in the 44
+  span coordinates would remove the `n·m` term as well — offered and declined in
+  `docs/optimization_ledger.md` (Declined), priced below any risk to exactness.
+
+### What this does not establish
+
+- **The production-size rank is pending.** Job 1009265 fits the variance norm on the production
+  holdout size, 157,788 windows, and records its numerical rank in `meta.json`. Anything other than 44
+  would be a finding of its own.
+- **Real archive features** are the same polynomials of real steps, so the span is a property of the
+  construction and holds there too; the variance-norm spectrum inside it will differ.
