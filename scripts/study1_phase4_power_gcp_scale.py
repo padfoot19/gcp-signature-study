@@ -71,11 +71,6 @@ from typing import Any, Final
 import numpy as np
 import numpy.typing as npt
 
-from gcpsig.anomaly.enrichment import (
-    BOOTSTRAP_P_THRESHOLD,
-    PRECISION_MULTIPLIER_THRESHOLD,
-    TOP_K_WINDOWS,
-)
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS, KNNAnomalyScorer
 from gcpsig.anomaly.variance_norm import fit_variance_norm
@@ -304,14 +299,22 @@ def _geometry(
     return owner, counts
 
 
-def _count_hits(scores: npt.NDArray[np.float64], owner: npt.NDArray[np.int64]) -> int:
-    top = np.argpartition(scores, -TOP_K_WINDOWS)[-TOP_K_WINDOWS:]
+def _count_hits(scores: npt.NDArray[np.float64], owner: npt.NDArray[np.int64], top_k: int) -> int:
+    top = np.argpartition(scores, -top_k)[-top_k:]
     hit = owner[top]
     return int(np.unique(hit[hit >= 0]).size)
 
 
 def cmd_analyse(args: argparse.Namespace) -> int:
     """Score shift and AUC per cell; the §6.6 decision's power by Monte Carlo."""
+    # Imported here, not at module level: `gcpsig.anomaly.enrichment` needs PyYAML, which the
+    # Atlas calibration venv lacks, and the `score` stage there has no use for these constants.
+    from gcpsig.anomaly.enrichment import (
+        BOOTSTRAP_P_THRESHOLD,
+        PRECISION_MULTIPLIER_THRESHOLD,
+        TOP_K_WINDOWS,
+    )
+
     data = np.load(args.scores)
     null = data["null"]
     rng = np.random.default_rng(np.random.SeedSequence([SEED, 99]))
@@ -358,7 +361,10 @@ def cmd_analyse(args: argparse.Namespace) -> int:
             base_per_event = float(counts.sum() / (M_EVENTS * N_ARCHIVE))
             base_archive = float(counts.sum() / N_ARCHIVE)
             null_counts = np.asarray(
-                [_count_hits(model.draw(rng, N_ARCHIVE), owner) for _ in range(args.null_reps)]
+                [
+                    _count_hits(model.draw(rng, N_ARCHIVE), owner, TOP_K_WINDOWS)
+                    for _ in range(args.null_reps)
+                ]
             )
             crit = float(np.quantile(null_counts, 1 - BOOTSTRAP_P_THRESHOLD))
             coded_min = PRECISION_MULTIPLIER_THRESHOLD * TOP_K_WINDOWS * base_per_event
@@ -396,7 +402,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
                             s[is_event] += alpha
                         else:
                             s[is_event] = alpha + beta * model.draw(rng, n_ev)
-                        hits.append(_count_hits(s, owner))
+                        hits.append(_count_hits(s, owner, TOP_K_WINDOWS))
                     h = np.asarray(hits)
                     p_ok = np.asarray(
                         [
