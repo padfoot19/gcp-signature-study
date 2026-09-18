@@ -24,6 +24,7 @@ from gcpsig.supervised.combination import Verdict, Zone
 from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
+    UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
     BaseOutcome,
     GenuinenessGate,
     OutcomeInputs,
@@ -250,6 +251,22 @@ class TestRefusals:
         assert "Outcome 3" in (result.undetermined or "")
         assert "§7.7" in (result.undetermined or "")
 
+    @pytest.mark.parametrize(
+        "locus", [LevelLocus.CORRELATION, LevelLocus.DIRECTIONAL, LevelLocus.NEITHER]
+    )
+    @pytest.mark.parametrize("phase5", list(Phase5Resolution))
+    def test_the_enrichment_question_is_refused_in_every_locus_and_phase5_state(
+        self, locus: LevelLocus, phase5: Phase5Resolution
+    ) -> None:
+        """§7.4 Outcome 3's "fails Phase 4 enrichment" is in tension with §7.7 wherever it applies.
+
+        Regression: as first written, a Phase-5-null correlation rejection went to Outcome 6
+        before enrichment was read, resolving the question toward §7.7 without saying so.
+        """
+        result = assemble_base_outcome(_inputs(locus=locus, phase5=phase5, phase4_enrichment=False))
+        assert result.outcome is None
+        assert result.undetermined == UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT
+
     def test_a_rejection_without_phase_5_is_refused(self) -> None:
         result = assemble_base_outcome(_inputs(phase5=Phase5Resolution.NOT_RUN))
         assert result.outcome is None and "1 / 6 / 8" in (result.undetermined or "")
@@ -299,14 +316,14 @@ class TestExhaustiveEnumeration:
             2: 112,
             3: 960,
             5: 448,
-            6: 128,
+            6: 64,
             7: 2400,
             8: 128,
             11: 224,
             12: 192,
             13: 896,
         }
-        assert sum(counts.values()) == 5552
+        assert sum(counts.values()) == 5488
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
@@ -314,18 +331,18 @@ class TestExhaustiveEnumeration:
             for result in map(assemble_base_outcome, self._space())
             if result.outcome is None
         )
-        assert sorted(refusals.values(), reverse=True) == [384, 384, 384, 256, 128, 112]
-        assert sum(refusals.values()) == 1648
+        assert sorted(refusals.values(), reverse=True) == [576, 384, 384, 192, 112, 64]
+        assert sum(refusals.values()) == 1712
         assert len(refusals) == 6, "six distinct refusal reasons, each a protocol question"
 
     def test_outcome_4_is_the_only_named_outcome_with_no_cell_of_its_own(self) -> None:
         """A finding, pinned: §7.4 and §7.7 disagree about the one cell Outcome 4 could hold.
 
-        Outcome 1 takes the correlation locus when enrichment and the Phase-5 relational
-        resolution are both present; Outcome 6 takes it when Phase 5 is null. The remaining cell
-        — enrichment fails, Phase 5 relational — is claimed by §7.4's Outcome 3 and assigned to a
-        rejection outcome by §7.7's assembly sentence, so the assembly refuses it. If that is
-        resolved toward §7.7 this test changes, which is the point of pinning it.
+        With enrichment present, Outcome 1 takes the correlation locus when Phase 5 is relational
+        and Outcome 6 when it is null. Every enrichment-failing rejection is refused (§7.4
+        Outcome 3 against §7.7's assembly sentence), and the cell the proposal's §8 tree gives
+        Outcome 4 — enrichment failing, Phase 5 relational — is one of them. If that is resolved
+        this test changes, which is the point of pinning it.
         """
         reached = {
             result.outcome
