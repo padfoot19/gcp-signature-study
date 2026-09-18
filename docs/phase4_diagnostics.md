@@ -1940,6 +1940,123 @@ nothing real and cannot be moved by the corpus size in the plausible range.
 
 - **The production-size rank is pending.** Job 1009265 fits the variance norm on the production
   holdout size, 157,788 windows, and records its numerical rank in `meta.json`. Anything other than 44
-  would be a finding of its own.
+  would be a finding of its own. *(Resolved 2026-09-19: 44 at 157,788 — see that day's entry.)*
 - **Real archive features** are the same polynomials of real steps, so the span is a property of the
   construction and holds there too; the variance-norm spectrum inside it will differ.
+
+## 2026-09-19 — Phase-4 enrichment power at GCP scale: none under the adopted criterion, and the precision bar that could not bind
+
+Atlas job **1009265** (parallel, `cnode-33-43-25`, 12 cores; started 2026-09-18T23:33:05+08, exit 0 at
+23:55:59; peak RSS 10.2 GB). Clone `~/gcpsig-p4power` at `f97d759`, `src/` and the script
+byte-identical to `2c8800e` — the plan committed in `4a1789f`, with only the score stage's import
+placement changed (the Atlas venv lacks PyYAML). Seed 2026091806. Artifacts:
+`results/phase4_power_2026-09-18/{scores.npz, meta.json, analysis.json, analysis.hits.npz,
+analysis.log}`. Code: `scripts/study1_phase4_power_gcp_scale.py` (`score` on Atlas, `analyse`
+locally).
+
+**Why it was run.** §7.4 Outcome 3's "fails Phase 4 enrichment" arm is in dispute
+(`docs/amendments.md` 2026-09-18, third entry): is a robust rejection that Phase 4 does not enrich
+*fragile*, or only *uncorroborated*? What it costs to read it either way depends on whether Phase 4
+can detect a GCP-scale effect at all, and that had never been measured — the §6.8.5 control injects
+into the anomaly score, not into RNG data, so its curves carry no physical scale. The project lead
+asked for the measurement before deciding.
+
+### What was measured
+
+The production scorer — `fit_variance_norm` + `KNNAnomalyScorer`, k = 50 — fitted on **157,788**
+null windows (the production holdout size), scoring 20,000 fresh null windows and 1,000 event
+windows in each of 11 cells. Every window is a 900-s network z-series through the §5.1 feature, as
+`scan._signature_for_window` builds it. 1× is a per-window z of Z₀ = 0.334 — the window-concentrated
+anchor ρ_w; the field reading ξ₀ is below 1×.
+
+- **Rank at production size: 44 of 1,364**, as the 2026-09-18 entry predicted exactly. Resolved.
+- **Cost:** 0.415 s per query (median, 12 concurrent workers) — about 182 core-hr for a full
+  1,577,878-window pass, against the 547–808 recorded on 2026-08-28 from a full-rank synthetic corpus.
+  Better than the 2026-09-18 entry's operation-count estimate of "roughly half".
+
+### 1. How far apart event and null windows are
+
+| cell | score shift (null SD) | AUC P(event > null), 95% CI |
+|---|---|---|
+| netvar (inter-egg correlation) 1× | +0.14 | 0.551 [0.538, 0.572] |
+| netvar 3× / 10× / 30× | +0.55 / +2.37 / +18.3 | 0.657 / 0.902 / 0.9997 |
+| push (consistent direction) 1× | +0.06 | 0.510 [0.493, 0.527] |
+| push 3× / 10× / 30× | +0.07 / +0.61 / +7.8 | 0.527 / 0.692 / 0.998 |
+| push, netvar-matched (mean z 3.76) | +0.89 | 0.748 |
+
+At GCP scale a correlation-type event window is weakly but genuinely separable from a null window;
+a push matched on the window's mean z is not. **The analytic prior in the working notes — that the
+shift would be ~0.2% of the null SD — was wrong by two orders of magnitude**, because it assumed
+1,364 effective dimensions (§ the 2026-09-18 entry: there are 44).
+
+### 2. The null's tail decides the rest — and the data fix it
+
+Enrichment turns on whether event windows reach the archive's top 500 of 1,577,878 windows, the null
+quantile 1 − 3.17 × 10⁻⁴ — observed directly here as about the 6th largest of 20,000 null scores. The
+null scores are **heavily tailed** (skewness 4.0, excess kurtosis 54):
+
+| upper quantile | empirical (SD above mean) | GPD tail fitted above the 99th percentile | Gaussian |
+|---|---|---|---|
+| 0.99 | 3.36 | 3.36 | 2.33 |
+| 0.999 | 6.91 | 7.37 | 3.09 |
+| **0.999683 (top 500)** | **10.21** | **10.60** | **3.42** |
+
+The GPD model (shape 0.287) reproduces the data at the quantile that matters; a Gaussian tail puts the
+threshold three times too close. **The GPD results are therefore the measurement; the Gaussian-tail
+results are kept in `analysis.json` only as the light-tailed reference that shows how much the tail
+decides** — under it, p-only power at 1× reaches 0.95 for 24-h events, which the data contradict.
+
+### 3. Power of the §6.6 decision at the production geometry (GPD tail)
+
+Monte Carlo at 1,577,878 windows, M = 450 events of one length, top 500; 200 replicates per cell,
+2,000 null replicates per geometry for the p-value. Primary event model: event score = null score +
+the measured mean shift; "loc-scale" lets the event distribution also widen (β = 1.05 at 1×). Each
+entry is power **p < 0.01 alone / p < 0.01 and the event-hit odds ratio ≥ 10**.
+
+| cell | 900-s events | 3-h events | 24-h events |
+|---|---|---|---|
+| netvar 1× | 0.000 / **0.000** (ls 0.025 / 0.000) | 0.010 / **0.000** (ls 0.025 / 0.000) | 0.010 / **0.000** (ls 0.120 / 0.000) |
+| netvar 3× | 0.020 / 0.000 (ls 0.185 / 0.005) | 0.020 / 0.000 (ls 0.690 / 0.000) | 0.075 / 0.000 (ls 1.000 / 0.000) |
+| netvar 10× | 0.155 / 0.005 (ls 1.000 / 1.000) | 0.410 / 0.000 (ls 1.000 / 1.000) | 0.990 / 0.000 (ls 1.000 / 0.980) |
+| netvar 30× | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 1.000 |
+| push 1× | 0.010 / **0.000** | 0.000 / **0.000** | 0.020 / **0.000** |
+| push 10× | 0.020 / 0.000 (ls 0.110 / 0.000) | 0.035 / 0.000 (ls 0.335 / 0.000) | 0.120 / 0.000 (ls 0.990 / 0.000) |
+| push 30× | 1.000 / 1.000 | 1.000 / 1.000 | 1.000 / 0.185 (ls 1.000 / 1.000) |
+| push, netvar-matched | 0.020 / 0.000 (ls 0.410 / 0.025) | 0.030 / 0.000 (ls 0.985 / 0.000) | 0.295 / 0.000 (ls 1.000 / 0.000) |
+
+**At GCP scale Phase-4 enrichment has no power under the criterion adopted on 2026-09-18** — zero in
+every geometry, both event models and both effect types — and under p < 0.01 alone it sits at its
+own false-positive rate, reaching 12% only for 24-h events when the event distribution is allowed to
+widen. Detection begins near 10× and is certain by 30×.
+
+What follows, recorded as consequences rather than decisions:
+
+- **Phase-4 non-enrichment carries no evidence about a GCP-scale rejection.** It is what a real effect
+  of the reported size produces. Reading Outcome 3's enrichment arm as *fragility* would label every
+  GCP-scale robust rejection "fragile — amplified by GCP analytical choices" for a reason that has
+  nothing to do with either. That decision is the owner's (next).
+- **Outcome 1 is unreachable at GCP scale.** It needs Phase-4 enrichment, which needs an effect near
+  10–30× the reported size. A real correlation effect at the reported size reaches Outcome 4 at best —
+  the "partial" leaf written on 2026-09-18.
+
+### 4. The precision criterion as coded, measured at the same geometry
+
+`compute_base_rate` is the *per-event* single-window overlap probability, and the coded "precision
+multiplier" divided precision-at-k by it. Under the null replicates above, with no signal at all, it
+averaged **427, 458 and 431** (900-s, 3-h, 24-h events) — about M — against a bar of 10. The bar never
+bound; the §6.6 decision was the bootstrap p alone. Read instead as a plain ratio to the chance count
+it becomes unattainable once events are long (415 of 450 events needed at 24 h). The **event-hit odds
+ratio** needs 8, 51 and 222 hits at the three lengths, sits at 1 under a random ranking, and equals
+the plain ratio when chance is low. Adopted by `docs/amendments.md` 2026-09-19.
+
+### What this does not establish
+
+- **Every simplification overstates power**: scores are drawn i.i.d. per window, though an event's
+  overlapping windows are correlated; every window touching an event carries the full effect; and the
+  null is synthetic Gaussian RNG output, where the real archive's null tail also carries instrument
+  anomalies that make the top 500 harder to reach.
+- **The odds-ratio column was added to the analysis after the scores were computed**, because it is
+  the criterion the owner adopted on 2026-09-18 pending this run. The two readings planned in
+  `4a1789f` (as coded; plain ratio) are reported unchanged in `analysis.json`.
+- **Event lengths are bracketed, not known**: the registry is not available (Phase 1). The conclusion
+  at 1× does not depend on the length; where detection begins does.

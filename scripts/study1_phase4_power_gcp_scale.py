@@ -305,6 +305,99 @@ def _count_hits(scores: npt.NDArray[np.float64], owner: npt.NDArray[np.int64], t
     return int(np.unique(hit[hit >= 0]).size)
 
 
+_TAILS: Final[tuple[str, ...]] = ("gpd", "gaussian")
+_GEOMETRIES: Final[dict[str, float]] = {"900s": 900.0, "3h": 3 * 3600.0, "24h": 24 * 3600.0}
+_ANALYSIS: dict[str, Any] = {}
+
+
+def _odds_min(null_mean: float, ratio: float) -> int:
+    """Smallest event-hit count whose odds are ``ratio`` × the chance odds (M if none)."""
+    chance = null_mean / (M_EVENTS - null_mean)
+    for n in range(M_EVENTS):
+        if n / (M_EVENTS - n) >= ratio * chance:
+            return n
+    return M_EVENTS
+
+
+def _power_task(task: tuple[int, int]) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
+    """Power of the §6.6 decision for every cell, in one (null tail, event geometry) setting.
+
+    The decision is read four ways: the bootstrap p alone; with the precision criterion as coded
+    (per-event base rate); as a plain ratio to the archive-wide rate; and as the event-hit odds
+    ratio the owner adopted on 2026-09-18 — added to this analysis after the scores were computed,
+    because that is the criterion that will be in force.
+    """
+    a = _ANALYSIS
+    tail, gname = _TAILS[task[0]], list(_GEOMETRIES)[task[1]]
+    rng = np.random.default_rng(np.random.SeedSequence([SEED, 99, task[0], task[1]]))
+    data, null = a["data"], a["data"]["null"]
+    model = NullModel(null, tail)
+    owner, counts = _geometry(rng, np.full(M_EVENTS, _GEOMETRIES[gname]))
+    is_event = owner >= 0
+    n_ev = int(is_event.sum())
+    base_per_event = float(counts.sum() / (M_EVENTS * N_ARCHIVE))
+    base_archive = float(counts.sum() / N_ARCHIVE)
+    null_counts = np.asarray(
+        [_count_hits(model.draw(rng, N_ARCHIVE), owner, a["top_k"]) for _ in range(a["null_reps"])]
+    )
+    coded_min = a["ratio"] * a["top_k"] * base_per_event
+    ratio_min = a["ratio"] * a["top_k"] * base_archive
+    odds_min = _odds_min(float(null_counts.mean()), a["ratio"])
+    row: dict[str, Any] = {
+        "null_tail_params": model.params,
+        "windows_per_event": float(counts.mean()),
+        "base_rate_per_event": base_per_event,
+        "base_rate_archive": base_archive,
+        "null_hits_mean": float(null_counts.mean()),
+        "null_hits_p99": float(np.quantile(null_counts, 1 - a["p_threshold"])),
+        "coded_multiplier_under_null_mean": float(
+            (null_counts.mean() / a["top_k"]) / base_per_event
+        ),
+        "hits_needed_coded": coded_min,
+        "hits_needed_archive_reading": ratio_min,
+        "hits_needed_odds": odds_min,
+        "cells": {},
+    }
+    hits_out: dict[str, Any] = {"null": null_counts}
+    for c in cells():
+        ls = a["per_cell"][c.label]["location_scale"]
+        models = {
+            # Primary: event = null + the measured mean shift — robust in the tail, exact to
+            # first order for small effects.
+            "shift": (float(np.mean(data[c.label]) - np.mean(null)), 1.0),
+            # Sensitivity: the location-scale fit lets a wider event distribution reach the tail,
+            # and lets a noisy β do the same, which is why it is secondary.
+            "location_scale": (ls["alpha"], ls["beta"]),
+        }
+        cell_row: dict[str, Any] = {}
+        for mname, (alpha, beta) in models.items():
+            hits = []
+            for _ in range(a["reps"]):
+                s = model.draw(rng, N_ARCHIVE)
+                if mname == "shift":
+                    s[is_event] += alpha
+                else:
+                    s[is_event] = alpha + beta * model.draw(rng, n_ev)
+                hits.append(_count_hits(s, owner, a["top_k"]))
+            h = np.asarray(hits)
+            hits_out[f"{c.label}/{mname}"] = h
+            p_ok = np.asarray(
+                [
+                    (1 + (null_counts >= x).sum()) / (1 + null_counts.size) < a["p_threshold"]
+                    for x in h
+                ]
+            )
+            cell_row[mname] = {
+                "hits_mean": float(h.mean()),
+                "power_p_only": float(np.mean(p_ok)),
+                "power_as_coded": float(np.mean(p_ok & (h >= coded_min))),
+                "power_archive_reading": float(np.mean(p_ok & (h >= ratio_min))),
+                "power_odds": float(np.mean(p_ok & (h >= odds_min))),
+            }
+        row["cells"][c.label] = cell_row
+    return tail, gname, row, hits_out
+
+
 def cmd_analyse(args: argparse.Namespace) -> int:
     """Score shift and AUC per cell; the §6.6 decision's power by Monte Carlo."""
     # Imported here, not at module level: `gcpsig.anomaly.enrichment` needs PyYAML, which the
@@ -346,93 +439,45 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         )
     out["cells"] = per_cell
 
-    geometries = {
-        "900s": np.full(M_EVENTS, 900.0),
-        "3h": np.full(M_EVENTS, 3 * 3600.0),
-        "24h": np.full(M_EVENTS, 24 * 3600.0),
+    global _ANALYSIS
+    _ANALYSIS = {
+        "data": {k: data[k] for k in data.files},
+        "per_cell": per_cell,
+        "reps": args.reps,
+        "null_reps": args.null_reps,
+        "p_threshold": BOOTSTRAP_P_THRESHOLD,
+        "ratio": PRECISION_MULTIPLIER_THRESHOLD,
+        "top_k": TOP_K_WINDOWS,
     }
+    tasks = [(t, g) for t in range(len(_TAILS)) for g in range(len(_GEOMETRIES))]
+    with mp.get_context("fork").Pool(min(len(tasks), args.workers)) as pool:
+        results = pool.map(_power_task, tasks)
     out["power"] = {}
-    for tail in ("gpd", "gaussian"):
-        model = NullModel(null, tail)
-        out["power"][tail] = {"null_tail_params": model.params}
-        for gname, durations in geometries.items():
-            owner, counts = _geometry(rng, durations)
-            is_event = owner >= 0
-            base_per_event = float(counts.sum() / (M_EVENTS * N_ARCHIVE))
-            base_archive = float(counts.sum() / N_ARCHIVE)
-            null_counts = np.asarray(
-                [
-                    _count_hits(model.draw(rng, N_ARCHIVE), owner, TOP_K_WINDOWS)
-                    for _ in range(args.null_reps)
-                ]
-            )
-            crit = float(np.quantile(null_counts, 1 - BOOTSTRAP_P_THRESHOLD))
-            coded_min = PRECISION_MULTIPLIER_THRESHOLD * TOP_K_WINDOWS * base_per_event
-            archive_min = PRECISION_MULTIPLIER_THRESHOLD * TOP_K_WINDOWS * base_archive
-            row: dict[str, Any] = {
-                "windows_per_event": float(counts.mean()),
-                "base_rate_per_event": base_per_event,
-                "base_rate_archive": base_archive,
-                "null_hits_mean": float(null_counts.mean()),
-                "null_hits_p99": crit,
-                "coded_multiplier_under_null_mean": float(
-                    (null_counts.mean() / TOP_K_WINDOWS) / base_per_event
-                ),
-                "hits_needed_coded": coded_min,
-                "hits_needed_archive_reading": archive_min,
-                "cells": {},
-            }
-            n_ev = int(is_event.sum())
-            for c in cells():
-                ls = per_cell[c.label]["location_scale"]
-                models = {
-                    # Primary: event = null + the measured mean shift. Robust in the tail and
-                    # exact to first order for small effects.
-                    "shift": (float(np.mean(data[c.label]) - np.mean(null)), 1.0),
-                    # Sensitivity: the location-scale fit lets a wider event distribution reach the
-                    # tail — and lets a noisy β do the same, which is why it is secondary.
-                    "location_scale": (ls["alpha"], ls["beta"]),
-                }
-                cell_row: dict[str, Any] = {}
-                for mname, (alpha, beta) in models.items():
-                    hits = []
-                    for _ in range(args.reps):
-                        s = model.draw(rng, N_ARCHIVE)
-                        if mname == "shift":
-                            s[is_event] += alpha
-                        else:
-                            s[is_event] = alpha + beta * model.draw(rng, n_ev)
-                        hits.append(_count_hits(s, owner, TOP_K_WINDOWS))
-                    h = np.asarray(hits)
-                    p_ok = np.asarray(
-                        [
-                            (1 + (null_counts >= x).sum()) / (1 + null_counts.size)
-                            < BOOTSTRAP_P_THRESHOLD
-                            for x in h
-                        ]
-                    )
-                    cell_row[mname] = {
-                        "hits_mean": float(h.mean()),
-                        "power_p_only": float(np.mean(p_ok)),
-                        "power_as_coded": float(np.mean(p_ok & (h >= coded_min))),
-                        "power_archive_reading": float(np.mean(p_ok & (h >= archive_min))),
-                    }
-                row["cells"][c.label] = cell_row
-            out["power"][tail][gname] = row
+    all_hits: dict[str, npt.NDArray[np.int64]] = {}
+    for tail, gname, row, hits in results:
+        out["power"].setdefault(tail, {})[gname] = row
+        all_hits.update({f"{tail}/{gname}/{k}": v for k, v in hits.items()})
+    for tail in _TAILS:
+        for gname in _GEOMETRIES:
+            row = out["power"][tail][gname]
             print(
-                f"[{tail} tail, {gname}] null hits {row['null_hits_mean']:.2f} (p99 {crit:.0f}); "
-                f"coded multiplier under null {row['coded_multiplier_under_null_mean']:.0f}; "
-                f"hits needed: coded {coded_min:.2f}, archive reading {archive_min:.1f}",
+                f"[{tail} tail, {gname}] null hits {row['null_hits_mean']:.2f} (p99 "
+                f"{row['null_hits_p99']:.0f}); coded multiplier under null "
+                f"{row['coded_multiplier_under_null_mean']:.0f}; hits needed: coded "
+                f"{row['hits_needed_coded']:.2f}, ratio {row['hits_needed_archive_reading']:.1f}, "
+                f"odds {row['hits_needed_odds']}",
                 flush=True,
             )
             for c in cells():
                 r, q = row["cells"][c.label]["shift"], row["cells"][c.label]["location_scale"]
                 print(
-                    f"    {c.label:<22} shift: hits {r['hits_mean']:7.2f}, power as coded "
-                    f"{r['power_as_coded']:.3f}, archive reading {r['power_archive_reading']:.3f} "
-                    f"| loc-scale: hits {q['hits_mean']:7.2f}, as coded {q['power_as_coded']:.3f}",
+                    f"    {c.label:<22} shift: hits {r['hits_mean']:7.2f} | power: p only "
+                    f"{r['power_p_only']:.3f}, as coded {r['power_as_coded']:.3f}, ratio "
+                    f"{r['power_archive_reading']:.3f}, odds {r['power_odds']:.3f} | loc-scale: "
+                    f"hits {q['hits_mean']:7.2f}, odds {q['power_odds']:.3f}",
                     flush=True,
                 )
+    np.savez_compressed(Path(args.json).with_suffix(".hits.npz"), **all_hits)
     Path(args.json).write_text(json.dumps(out, indent=1))
     print(f"wrote {args.json}")
     return 0
@@ -455,6 +500,7 @@ def main() -> int:
     an.add_argument("--json", default="results/phase4_power_2026-09-18/analysis.json")
     an.add_argument("--reps", type=int, default=200)
     an.add_argument("--null-reps", type=int, default=2000)
+    an.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
     if args.cmd == "analyse":
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
