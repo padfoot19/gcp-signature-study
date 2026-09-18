@@ -354,8 +354,8 @@ def level2_persistence_words(
     combination with the shuffle identity ``S^{lead,lag} + S^{lag,lead} = (\sum_i x_i)^2``. The
     event-minus-baseline difference of these two coordinates therefore splits the second-moment
     excess of the network series into the part that is fresh each second (the squared steps) and
-    the part carried over between seconds (the cross products) — the split the proposed §7.6
-    persistence share reads (``docs/preregistration_design_notes.md`` 2026-09-18).
+    the part carried over between seconds (the cross products) — the split the §7.6 persistence
+    share reads (``docs/amendments.md`` 2026-09-18, second entry).
 
     Parameters
     ----------

@@ -1,19 +1,18 @@
 """§7.6 — which mechanism locus a Test-B rejection points to: correlation, directional, or neither.
 
-Status — one change adopted, one proposed
------------------------------------------
-1. **The directional region, rebuilt on the sign-flip parity: ADOPTED** by
-   ``docs/amendments.md`` 2026-09-18, after the verification pre-committed in 5c82b21 passed
-   (Atlas array 1008732[]; ``docs/phase6_diagnostics.md`` 2026-09-18).
-2. **The correlation region's persistence conjunct: PROPOSED** — pre-committed in e120f59, its
-   verification passed (array 1008810[]; same diagnostics file, second entry), and its adoption
-   is a separate dated amendment. Until that entry exists, §7.6's correlation region as written
-   is level-2 share ≳ 0.25 ∧ level-5 share ≲ 0.15 alone, and the conjunct below is ahead of it.
+Status — both changes adopted
+-----------------------------
+1. **The directional region, rebuilt on the sign-flip parity**, adopted by ``docs/amendments.md``
+   2026-09-18 after the verification pre-committed in 5c82b21 passed (Atlas array 1008732[]).
+2. **The correlation region's timescale conjunct**, adopted by the same file's 2026-09-18 second
+   entry after the verification pre-committed in e120f59 passed (array 1008810[]).
 
-The two regions are separate predicates, :func:`in_directional_region` and
-:func:`in_correlation_region`, so that either can be adopted or reverted without touching the
-other. Nothing on the confirmatory path calls this module yet; the verifications do, so each
-measures the rule as implemented (registry: ``s1-level-locus-rule``, implemented_unwired).
+Each was verified before adoption and each is separately reversible: the regions are separate
+predicates, :func:`in_correlation_region` and :func:`in_directional_region`. Nothing on the
+confirmatory path calls this module yet — the §7.4 outcome assembly in
+``controls.runners.aggregator`` has never read a level-locus verdict, and wiring it is owed at
+§9 lock-in (registry: ``s1-level-locus-rule``, implemented_unwired). The verifications do call it,
+so both rules were measured as implemented rather than as copies of their thresholds.
 
 The directional region: the sign-breaking share
 -----------------------------------------------
@@ -30,8 +29,8 @@ difference, ``odd_share ≥ 0.5`` — not selected from a calibration run. Verif
 200/200 directional in every injected shift from the netvar-matched 0.0229σ to 1σ and at the GCP
 scale itself, against at most 1 replicate in 200 of any direction-free injection.
 
-The correlation region: the 1-second timescale
-----------------------------------------------
+The correlation region: the 1-second timescale (adopted 2026-09-18, second entry)
+---------------------------------------------------------------------------------
 The level shares cannot tell inter-egg correlation that is fresh each second — the locus §7.4
 names, "consistent with Bancel–Nelson (2008)", whose blocking analysis places the effect "on a
 1-second time scale" — from structure that persists across seconds: a shift whose sign varies
@@ -44,7 +43,9 @@ window-long shift of either sign, 1 for within-egg temporal correlation — and 
 only when the fresh-each-second part is the **majority**: ``persistence_share < 0.5``. The
 project lead chose this meaning of the label on 2026-09-17, knowing it also moves within-egg
 temporal structure and inter-egg correlation whose shared factor has lag-1 autocorrelation above
-0.565 out of the correlation locus.
+0.565 out of the correlation locus. Verified before adoption, conditional on the 2026-08-24 region
+holding: **0** labels removed in four fresh-each-second injections, and 100% / 100% / 99.5% removed
+in the three persistent ones.
 
 Where the regions meet
 ----------------------
@@ -55,7 +56,7 @@ safe direction for the branch that carries the study's expected outcome.
 References
 ----------
 - ``docs/pre_registration.md`` §7.6 (the rule), §7.4 Outcomes 1, 4 and 12 (what the loci mean).
-- ``docs/amendments.md`` 2026-09-18 (the adopted directional rebuild).
+- ``docs/amendments.md`` 2026-09-18 and its second entry (the two adopted changes).
 - ``docs/preregistration_design_notes.md`` 2026-09-17 and 2026-09-18 (the arguments).
 - ``docs/phase6_diagnostics.md`` 2026-09-17 and 2026-09-18, both entries each (the measurements
   that prompted the changes and the verifications that checked them).
@@ -77,10 +78,10 @@ LEVEL_LOCUS_C: Final[float] = 0.5
 CORRELATION_LEVEL2_MIN: Final[float] = 0.25
 #: Correlation region, level-5 share upper bound (§7.6, re-derived 2026-08-24; retained 2026-09-01).
 CORRELATION_LEVEL5_MAX: Final[float] = 0.15
-#: Correlation region, persistence share strict upper bound — fixed by argument (proposed in the
-#: design note of 2026-09-18): the fresh-each-second part must be the majority of the level-2 excess.
+#: Correlation region, persistence share strict upper bound — fixed by argument (amendment
+#: 2026-09-18, second entry): the fresh-each-second part must be the majority of the level-2 excess.
 PERSISTENCE_SHARE_MAX: Final[float] = 0.5
-#: Directional region, sign-breaking share lower bound — fixed by argument (proposed 2026-09-17).
+#: Directional region, sign-breaking share lower bound — fixed by argument (amendment 2026-09-18).
 DIRECTIONAL_ODD_SHARE_MIN: Final[float] = 0.5
 
 

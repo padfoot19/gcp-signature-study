@@ -2352,32 +2352,38 @@ commitments:
     source: >
       docs/pre_registration.md §7.6 (the level-decomposition interpretation rule, read conditional
       on a Test-A rejection) and §7.4 Outcomes 4 and 12, as amended 2026-09-18 (the directional
-      region re-based on the sign-flip parity)
+      region re-based on the sign-flip parity) and 2026-09-18 second entry (the correlation
+      region's timescale conjunct)
     statement: >
       When Test A rejects, Test B's decomposition at L = 5 and the locked c routes to exactly one of
-      three readings: correlation (level-2 share >= 0.25 and level-5 share <= 0.15), directional
-      (sign-breaking "odd" share >= 0.5), or neither - including when both regions hold.
+      three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
+      share < 0.5 - the excess fresh each second), directional (sign-breaking "odd" share >= 0.5),
+      or neither - including when both regions hold.
     status: implemented_unwired
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
       - gcpsig.supervised.level_locus.in_correlation_region
       - gcpsig.supervised.level_locus.in_directional_region
       - gcpsig.supervised.test_b.TestBResult.odd_share
+      - gcpsig.supervised.test_b.TestBResult.persistence_share
       - gcpsig.paths.features.sign_flip_odd_mask
+      - gcpsig.paths.features.level2_persistence_words
     exercised_by:
       - tests/supervised/test_level_locus.py
       - tests/paths/test_features.py
       - tests/supervised/test_test_b.py
       - tests/controls/runners/test_level_locus_verification.py
+      - tests/controls/runners/test_level_locus_persistence_verification.py
     wired_into: []
     note: >
       UNWIRED IS THE HONEST STATUS: nothing on the confirmatory path calls the classifier yet -
       controls/runners/aggregator.py composes the §7.4 outcomes but has never read a level-locus
       verdict, which is why the 2026-09-18 defect (the directional region unreachable below ~0.375
       sigma per egg, ~180x the GCP scale) could sit in the protocol undetected: the rule existed
-      only as prose until this module. What DOES call it is the pre-committed verification
-      (controls/runners/level_locus_verification.py, Atlas array 1008732[]), so the rule is
-      exercised as implemented rather than as a copy of its thresholds. Wiring it into the
+      only as prose until this module. What DOES call it is the pre-committed verifications
+      (controls/runners/level_locus_verification.py, Atlas array 1008732[], and
+      level_locus_persistence_verification.py, array 1008810[]), so both adopted rules were
+      measured as implemented rather than as copies of their thresholds. Wiring it into the
       aggregator is owed at §9 lock-in, when the §7.4 outcome assembly consumes Test B.
 
   # ---------------------------------------------------------------- the §6.9 battery

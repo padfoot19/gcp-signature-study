@@ -144,8 +144,8 @@ class TestBResult:
         ``|p̂| / (|p̂| + |q̂|)``: the fraction of the level-2 second-moment excess that
         persists across seconds. Exactly ``0`` in expectation for any effect that is fresh each
         second (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of
-        either sign, ``1`` for within-egg temporal correlation. Read by the proposed §7.6
-        correlation conjunct (``docs/preregistration_design_notes.md`` 2026-09-18). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
+        either sign, ``1`` for within-egg temporal correlation. Read by the §7.6
+        correlation conjunct (``docs/amendments.md`` 2026-09-18, second entry). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
         parts are exactly zero; ``nan`` off the §5.1 lift.
     permutation_distribution_max
         Length-``B`` array of the per-permutation max-over-levels

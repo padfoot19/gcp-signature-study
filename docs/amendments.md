@@ -4313,3 +4313,84 @@ per cell, 0 degenerate. Had any criterion failed, the pre-committed fallback was
 2026-08-24 cut and disclose its unreachability instead.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-18 (second entry) — §7.6's correlation region gains a timescale conjunct: the label now means inter-egg correlation that is fresh each second
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The measurements, the decision about what the label means, and the verification were all recorded
+before this entry.
+
+**Sections affected:** `pre_registration.md` §7.6 (the correlation bullet and a new paragraph
+stating the conjunct and its scope), §7.4 Outcome 4, §7.8-C2 (its Outcome-4 ambiguity is narrowed),
+and **Appendix A** (the correlation-locus row). **Cascade — `proposal_v2.tex` §3.6** (which of the
+three post-XOR routes the level-2 label now covers), **§7.2** (Outcome 4) and **§7.4** (the
+level-share reading); the PDF is rebuilt in this commit. **Cascade — `proposal_study2.tex`: none** —
+Study 2 has no level-share cut.
+
+**Measurements affected:** `docs/phase6_diagnostics.md` 2026-09-17 — **basis** (Finding 5: a
+sign-mixed shift is detected at the GCP's netvar size and labelled correlational).
+`docs/phase6_diagnostics.md` 2026-09-17 (second entry) — **basis** (the identities, the exact values
+of the persistence share, and the boundary this rule turns on).
+`docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **basis** (the pre-committed verification;
+PASS). `docs/phase6_diagnostics.md` 2026-09-01 — **re-measured**: its 392/400 (98.0%) firing rate for
+the correlation branch at ρ_w was measured without this conjunct; under the amended rule the same
+injection fires 197/200 (98.5%) with **0** of its labels removed by the conjunct, so the branch's
+cost is unchanged and its level-5 tail finding stands. `docs/phase6_diagnostics.md` 2026-08-26 — it
+is **unaffected**: it records level-share profiles, which the conjunct neither uses nor changes.
+
+**The defect.** §7.6's correlation label names the Outcome 4 / Outcome 1 locus — "the network
+variance (inter-egg correlation) … consistent with Bancel–Nelson (2008)", whose blocking analysis
+localises the reported effect "on a 1-second time scale". The level shares cannot see a timescale.
+Measured at the production geometry, the label fires on every effect with a correlational level
+profile regardless of how long its structure lasts: a shift whose sign varies evenly across events
+(detected at the GCP's own netvar size — Test A rejected 20/20 — and labelled correlational 20/20),
+within-egg temporal correlation, and inter-egg correlation whose shared factor outlives a second.
+
+**Why the fix could not be narrower.** A shift constant within a window with a random sign per event
+*is* inter-egg correlation whose shared factor never refreshes inside the window: it is one end of a
+continuum whose other end is the fresh-each-second correlation the label names. The persistence
+share moves continuously along it (0.233, 0.463, 0.643 at shared-factor autocorrelation 0.2, 0.5,
+0.9). So the question was not how to exclude one mechanism but what the label means. Put to the
+project lead on 2026-09-17 with three options — the 1-second timescale; a push-only rule using
+level-3 lag structure; disclosure only — **the lead chose the 1-second timescale**.
+
+**The change.** The correlation region becomes level-2 share ≳ 0.25 ∧ level-5 share ≲ 0.15 **∧
+persistence share < 0.5**. Per sub-path, three level-2 coordinates of the §5.1 lift are exactly the
+squared 3-second displacement, the sum of squared one-second steps (q) and the cross-second products
+(p); π = |p| / (|p| + |q|) from their event-minus-baseline mean differences is exactly 0 in
+expectation for anything fresh each second, 2/3 for a window-long shift of either sign, 1 for
+within-egg temporal correlation. The threshold follows from the meaning: the fresh-each-second part
+must be the **majority**. The two level-share cuts are untouched, and the conjunct can only remove a
+correlational label, never add one.
+
+**What the unamended protocol would have produced**, on the verification's own replicates: the
+correlation label on **200/200** replicates of the netvar-matched sign-mixed shift, **200/200** of
+within-egg AR(1), and **200/200** of persistent-factor inter-egg correlation — the three cases this
+entry removes it from — while giving the same label to the four fresh-each-second injections it
+still gives it to.
+
+**Scope, stated as a decision rather than a detail.** This moves within-egg temporal structure, and
+inter-egg correlation whose shared factor has lag-1 autocorrelation above 0.5652, out of the
+correlation locus along with the sign-mixed shift. They read "neither dominant" with the persistence
+share reported. §7.8-C2's Outcome-4 ambiguity is narrowed accordingly, and `proposal_v2.tex` §3.6's
+within-egg temporal-structure route no longer produces the correlational label.
+
+**The verification, pre-committed and passed.** Plan, criteria, seed (2026091704) and code were fixed
+in `e120f59` before any replicate; the run is Atlas array 1008810[], 14 cells × 200 replicates at the
+production geometry, every rate conditional on the 2026-08-24 correlation region holding. Retention
+≤ 1% — **0 removed** in all four fresh-each-second cells; exclusion ≥ 95% — **100%, 100%, 99.5%**;
+coverage ≥ 50% — lowest gated base 199/200; completeness — 200 replicates each, 0 degenerate. The
+boundary cells behave as the identity requires and were reported, not gated: the equal blend, where
+the shift and the correlation contribute the same netvar excess, loses the label in 108/200.
+
+**Interaction with the same day's directional amendment, discharged as pre-committed.** The
+`docs/preregistration_design_notes.md` entry of 2026-09-18 required this second-adopted amendment to
+report the combined rule's directional specificity from the directional verification's recorded
+`directional_region` counts rather than by re-running. Those counts: the tie-break held in **0**
+replicates of every direction-free cell of array 1008732[], so shrinking the correlation region moves
+no replicate into the directional reading. The combined rule's directional specificity is the
+measured **1/200 at generator (ii) at ρ_w and 0/200 elsewhere** — inside the 1% criterion.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
