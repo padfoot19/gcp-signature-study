@@ -1,0 +1,169 @@
+#!/bin/bash
+# ===========================================================================
+# §7.8-C2 lag-reading verification (NUS Atlas, PBS Pro array, one subjob per cell)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# The §7.6 persistence conjunct (adopted 2026-09-18) moves a window-long bidirectional push and
+# within-egg temporal correlation out of the correlation locus, but cannot tell them apart: they
+# differ in how the cross-second excess depends on LAG, and level 2 sees only the lag TOTAL
+# (`docs/phase6_diagnostics.md` 2026-09-18, third entry: level 2 has rank 2 over a sub-path's six
+# moments — exactly the two totals). Levels 2-4 recover all six moments exactly, so the lag-1 and
+# lag-2 excesses separate: a push is FLAT (gamma2 = gamma1), temporal correlation DECAYS
+# (gamma2 = phi * gamma1). The proposal (`docs/preregistration_design_notes.md` 2026-09-18, second
+# entry) reads the contrast d = gamma2 - gamma1/2 with its covariance-based error: FLAT / DECAYING
+# when gamma1 and d are resolved at z = 1.96, UNRESOLVED otherwise. The threshold 1/2 ("halves
+# within a second") and z = 1.96 (alpha = 0.05) are FIXED BY ARGUMENT; this run CHECKS the reading
+# and cannot move them. It moves no §7.4 outcome and no §7.6 region.
+#
+# THE READING, PRE-COMMITTED (identical to the design note and to
+# `src/gcpsig/controls/runners/lag_structure_verification.py`, committed BEFORE any replicate
+# except one disclosed smoke replicate). Every cell is a cell of the two §7.6 verifications,
+# referenced by label and drawn by their own generators. Every replicate is read.
+#   1. NO MISREAD    flat cells (pushes, coherence+push blends): DECAYING <= 1%;
+#                    decaying cells (within-egg AR 0.02; factor AR 0.2 at rho_w, 5 rho_w): FLAT <= 1%.
+#   2. RESOLUTION    mixed/consistent push at 0.0229 sigma, push 0.1, blends 1:1 and 2:1, within-egg
+#                    AR 0.02: the expected reading in >= 50%.
+#   3. FRESH         coherence rho*, rho_w, 5 rho_w; variance 1.03: FLAT or DECAYING in <= 5%.
+#   4. COMPLETENESS  every gated cell: exactly 200 replicates.
+# Reported, not gated: factor AR 0.5 (on the threshold) and 0.9 (flat by definition).
+#
+# ON FAIL: the reading is NOT adopted; §7.8-C2 keeps its disclosed limit; Test B still reports the
+# per-lag excesses. ON PASS: adoption is still a separate, dated amendment.
+#
+# SIZING: production geometry (450/4,500 windows, N = 30, T = 900 s). One replicate measured
+# locally at 136 s and 1.6 GB on one core; 12 workers -> ~20 GB peak, 200 replicates -> ~40 min per
+# cell at that speed (the §7.6 arrays took ~2.5-3 h per cell on Atlas). 32 GB, 24 h walltime.
+# Resumable.
+#
+# THE CLONE. A dedicated clone (not the directional, persistence, C2/P2 or v4 clones, whose arrays
+# pin their own SHAs). PYTHONPATH puts this clone's src/ first; the guard checks gcpsig resolves there.
+#
+# SUBMIT (from the output directory)
+#   OUT=$HOME/s1_lag_structure_verification && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-s1lag,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-s1lag/scripts/hpc/calibration/study1_lag_structure_verification.pbs
+# EVALUATE (after all 16 subjobs finish)
+#   PYTHONPATH=$HOME/gcpsig-s1lag/src $HOME/gcpsig-mm/bin/python \
+#     scripts/study1_lag_structure_verification.py evaluate --out "$OUT"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-15
+#PBS -j oe
+#PBS -N s1lag
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="9eede70"
+N_CELLS=16
+DRIVER=scripts/study1_lag_structure_verification.py
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/cell_${PBS_ARRAY_INDEX}.log"
+
+{
+  echo "=== §7.8-C2 lag-reading verification: cell $PBS_ARRAY_INDEX of $N_CELLS ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code that was pre-committed, byte for byte.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain the pre-committed verification $PRECOMMIT_SHA" | tee -a "$LOG"
+  exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$DRIVER" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$DRIVER"; then
+  echo "FATAL: src/ or the driver differs from $PRECOMMIT_SHA (committed or in the tree): $CHANGED" | tee -a "$LOG"
+  exit 3
+fi
+
+# 2. gcpsig resolves to this clone, and the plan is the pre-committed one.
+if ! "$PY" -c "
+import os, sys
+import gcpsig
+from gcpsig.controls.runners import lag_structure_verification as v
+here = os.path.realpath('$REPO/src') + os.sep
+ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and len(v.verification_plan()) == $N_CELLS
+    and (v.SEED, v.N_SIM, v.N_EVENT, v.N_BASELINE) == (2026091805, 200, 450, 4500)
+    and v.READING_CONSTANTS == (0.5, 1.96)
+    and all(v.source_cell(c) is not None for c in v.verification_plan())
+)
+sys.exit(0 if ok else 1)
+"; then
+  echo "FATAL: gcpsig does not resolve to $REPO/src, or the plan is not the pre-committed one" | tee -a "$LOG"
+  exit 3
+fi
+
+# 3. Behavioural guards — properties, not source lines (a textual guard went stale in
+#    silence on 2026-08-31 and killed job 994638 on a false FATAL).
+if GUARD_OUT="$("$PY" - <<'PYEOF' 2>&1
+import sys
+
+import numpy as np
+
+from gcpsig.paths.features import lag_moment_readout, pair_moment_readout, subpath_expected_signature
+
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+TAU = 3
+# (a) the 2026-08-19 origin restart: every sub-window's first second moves the feature.
+base = subpath_expected_signature(net, tau=TAU, depth=4)
+perturbed = net.copy()
+perturbed[0::TAU] += 5.0
+moved = float(np.abs(base - subpath_expected_signature(perturbed, tau=TAU, depth=4)).max())
+# (b) the readout the reading rests on is an identity: the products of the steps, exactly.
+readout, pairs = pair_moment_readout(tau=TAU, depth=5)
+worst = 0.0
+for _ in range(50):
+    x = rng.standard_normal(TAU) * rng.uniform(0.2, 3.0, TAU)
+    f = subpath_expected_signature(x, tau=TAU, depth=5)
+    worst = max(worst, float(np.abs(readout @ f - [x[i] * x[j] for i, j in pairs]).max()))
+# (c) on a whole window, the lag rows are the per-lag mean products.
+blocks = net.reshape(300, 3)
+direct = [np.mean(blocks**2), np.mean(blocks[:, :2] * blocks[:, 1:]), np.mean(blocks[:, 0] * blocks[:, 2])]
+lag_err = float(np.abs(lag_moment_readout(tau=TAU, depth=5) @ subpath_expected_signature(net, tau=TAU, depth=5) - direct).max())
+# (d) tau_s = 15 has no readout, and is refused.
+try:
+    pair_moment_readout(tau=15, depth=5)
+    refused = False
+except ValueError:
+    refused = True
+print(f"  origin restart: max|delta| = {moved:.4g} (need > 1.0); readout error {worst:.2e}; "
+      f"lag rows error {lag_err:.2e}; tau_s = 15 refused: {refused}")
+sys.exit(0 if (moved > 1.0 and worst < 1e-10 and lag_err < 1e-10 and refused) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a behavioural guard failed — this checkout does not compute what was pre-committed" | tee -a "$LOG"
+  exit 3
+fi
+
+"$PY" "$DRIVER" run --cell-index "$PBS_ARRAY_INDEX" --workers "$WORKERS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+
+{
+  echo "  finished: $(date -Is)"
+  echo "  lines   : $(cat "$OUTDIR"/*.jsonl 2>/dev/null | wc -l) across all cells so far"
+} | tee -a "$LOG"
