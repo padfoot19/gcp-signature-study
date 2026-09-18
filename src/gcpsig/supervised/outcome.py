@@ -1,0 +1,379 @@
+"""§7.4/§7.7 — assembling a named base outcome from the verdicts the protocol names.
+
+What this is
+------------
+:func:`assemble_base_outcome` is the layer above :mod:`gcpsig.supervised.combination`. The
+combination rule turns per-test zones into Study 1's Phase-3 verdict (§7.2); this turns that
+verdict, **the §7.6 level locus**, the Phase-4 readings, the Phase-5 resolution and the §6.8.6
+genuineness gate into the named outcome §7.4 commits to. It is the caller the §7.6 rule was
+missing: until this module, `classify_level_locus` was computed by nothing on the confirmatory
+path, which is how a directional region unreachable at the GCP's scale sat in the protocol for
+seven weeks (``docs/amendments.md`` 2026-09-18).
+
+The sources, per §7.7: the §7.2 {A, B, C, D} combination yields Outcomes 2, 3 and 11 and the
+Phase-3-rejection outcomes {1, 4, 6, 8, 12}; Phase 4 supplies Outcome 5 and the enrichment
+conjunct of Outcome 1; Phase 5 resolves the 1 / 6 / 8 split; the §6.8.6 gate runs **first** and
+yields Outcome 7 when it triggers. Outcome 1 is the *conjunction* of a network rejection, Phase-4
+enrichment and the Phase-5 relational resolution — the intersection, not a triple listing.
+
+What it deliberately does not do
+--------------------------------
+- **The §6.9 battery overlay (Outcomes 7 via rule 3, 9 and 10) is not applied here.** §7.7 makes
+  it a modifier on rejection leaves, keyed on the §6.9.1–§6.9.4 verdicts, and those runners are
+  mostly unbuilt (registry: ``s1-battery-*``, absent). :attr:`BaseOutcomeResult.battery_overlay_applies`
+  says whether the overlay is owed on this result; applying it is a separate layer.
+- **It invents nothing where the protocol is in tension with itself.** Six input patterns are
+  returned as :attr:`BaseOutcomeResult.undetermined` with the clauses that disagree quoted. They
+  are protocol findings for the owner, not implementation choices; see the ``UNDETERMINED_*``
+  constants below.
+
+  One consequence is worth stating at the top, because it is a finding and not a design choice:
+  **Outcome 4 is unreachable as §7.4 and §7.7 currently stand.** A rejection with the correlation
+  locus goes to Outcome 1 when Phase-4 enrichment and the Phase-5 relational resolution are both
+  present, and to Outcome 6 when Phase 5 is null (§7.7 gives Phase 5 the 1 / 6 / 8 split). The only
+  remaining cell — enrichment fails, Phase 5 relational — is the one §7.4's Outcome 3 claims
+  ("fails Phase 4 enrichment") and §7.7's assembly sentence assigns to a rejection outcome. Until
+  that is resolved the cell is refused, and Outcome 4 therefore has no cell of its own. Resolving
+  it toward §7.7 makes that cell Outcome 4; resolving it toward §7.4's Outcome 3 leaves Outcome 4
+  reachable only if some other clause is added.
+- **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
+  verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
+  Phase-5, §6.8.6 and §11 readings from their own runners.
+
+References
+----------
+- ``docs/pre_registration.md`` §7.4 (the named outcomes and their precedence), §7.7 (assembly,
+  the genuineness gate's ordering, and the battery overlay), §7.6 (the locus), §7.1–§7.3 (zones,
+  combination, replication).
+- ``docs/amendments.md`` 2026-07-08 (§7.4 declared normative over the proposal's decision tree;
+  §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Final
+
+from gcpsig.supervised.combination import Verdict, Zone
+from gcpsig.supervised.level_locus import LevelLocus, classify_level_locus
+from gcpsig.supervised.test_b import TestBResult
+
+
+class BaseOutcome(int, Enum):
+    """The §7.4 outcomes this layer can assemble, by their protocol numbers."""
+
+    STRONG_CONFIRMATION = 1
+    FULL_NULL = 2
+    FRAGILE_SIGNAL = 3
+    LOCALISED_TO_CORRELATION = 4
+    EVENT_INDEPENDENT_ANOMALY = 5
+    AGGREGATE_WITHOUT_COORDINATION = 6
+    #: Reached here only by the §6.8.6 genuineness gate triggering (§7.7, "genuineness first").
+    #: Its other route — §7.7 attribution rule 3, a gate *survivor* concentrated in one device
+    #: family — belongs to the battery overlay and is not assembled here.
+    INSTRUMENTAL_CONFOUNDS = 7
+    STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE = 8
+    INSUFFICIENT_RESOLUTION = 11
+    DIRECTIONAL_SHIFT_SURVIVING_XOR = 12
+    LABEL_FREE_ENRICHMENT = 13
+
+
+class Phase5Resolution(str, Enum):
+    """What Phase 5 says about the pairwise structure (§6.7, §7.4 Outcomes 1, 6 and 8)."""
+
+    #: The pairwise matrix tests reject — genuine inter-egg correlation.
+    RELATIONAL = "relational"
+    #: The pairwise matrix tests are null — an aggregate rise carried by individual-egg variance.
+    NULL = "null"
+    #: Not run or not reportable; the 1 / 6 / 8 split cannot be made.
+    NOT_RUN = "not_run"
+
+
+class GenuinenessGate(str, Enum):
+    """The §6.8.6 gate, which §7.7 runs before anything else."""
+
+    TRIGGERED = "triggered"
+    SURVIVED = "survived"
+    #: No network-path rejection surviving Test D, so the gate does not apply.
+    NOT_APPLICABLE = "not_applicable"
+
+
+@dataclass(frozen=True)
+class OutcomeInputs:
+    """Everything §7.4/§7.7 reads, each from the section that produces it."""
+
+    #: §7.2 (optionally after §7.3's replication disposition — the caller decides which).
+    verdict: Verdict
+    #: §7.1 zone of Test A alone. Outcome 8 turns on it, not on the combined verdict (§7.7).
+    test_a_zone: Zone
+    #: §7.6, read only conditional on a Test-A rejection; ``None`` when it was not read.
+    locus: LevelLocus | None
+    #: §6.6: the Phase-4 ranking meets the enrichment criterion.
+    phase4_enrichment: bool
+    #: §6.6/§7.4 Outcome 5: Phase 4 found anomalous periods that do not enrich for events.
+    phase4_event_independent_anomalies: bool
+    #: §6.7.
+    phase5: Phase5Resolution
+    #: §6.8.6.
+    genuineness_gate: GenuinenessGate
+    #: §11: the published Stouffer Z = 7.31 reproduced on the same cleaned data — a conjunct of
+    #: Outcome 2 as §7.4 writes it.
+    phase1_integrity_reproduced: bool
+
+
+@dataclass(frozen=True)
+class BaseOutcomeResult:
+    """The assembled outcome, or an explicit refusal to assemble one."""
+
+    outcome: BaseOutcome | None
+    #: Set exactly when ``outcome`` is ``None``: which clauses disagree, quoted.
+    undetermined: str | None
+    #: §7.7: the §6.9 battery overlay is owed on Outcomes 1, 4, 6, 8 and 12.
+    battery_overlay_applies: bool
+    #: The clause this reading rests on, for the write-up and for review.
+    basis: str
+
+
+#: §7.2 verdicts that are network-path rejections for §7.7's purposes.
+REJECTION_VERDICTS: Final[frozenset[Verdict]] = frozenset(
+    {Verdict.STRONG_REJECTION, Verdict.SUGGESTIVE_CONFIRMATION}
+)
+#: §7.7: the base outcomes the §6.9 battery modifies.
+BATTERY_OVERLAY_OUTCOMES: Final[frozenset[BaseOutcome]] = frozenset(
+    {
+        BaseOutcome.STRONG_CONFIRMATION,
+        BaseOutcome.LOCALISED_TO_CORRELATION,
+        BaseOutcome.AGGREGATE_WITHOUT_COORDINATION,
+        BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
+        BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR,
+    }
+)
+
+#: A rejection whose locus §7.6 does not localise. §7.4's rejection outcomes are each defined by
+#: a locus (4 and 1 by the correlation share, 12 by the directional reading) or by a Phase-5 null
+#: (6, which also says "level-2 variance elevated"), so a rejection reading "neither dominant"
+#: matches none of them as written.
+UNDETERMINED_UNLOCALISED_REJECTION: Final[str] = (
+    "§7.6 returns 'neither dominant — no single mechanism localised' while §7.2 gives a "
+    "rejection. §7.4's rejection outcomes are each written around a locus: Outcome 1 and "
+    "Outcome 4 around the level-2 correlation share, Outcome 12 around the directional "
+    "reading, Outcome 6 around 'level-2 variance elevated' with a Phase-5 null. No clause "
+    "assigns an outcome to a rejection the decomposition does not localise."
+)
+#: §7.4 Outcome 3 vs §7.7's assembly sentence.
+UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT: Final[str] = (
+    "§7.4 Outcome 3 reads 'supervised marginal/rejection that fails Test D window robustness "
+    "OR fails Phase 4 enrichment', which covers this pattern; §7.7 instead assembles it as a "
+    "rejection outcome — 'Outcome 1 is the conjunction across all three sources … the other "
+    "rejection outcomes are the patterns where one or more of those conjuncts fails' — which "
+    "makes it Outcome 4 (correlation locus) or Outcome 12 (directional locus). The two "
+    "sections disagree about a rejection that fails only the Phase-4 enrichment conjunct."
+)
+#: A rejection whose Phase 5 has not run.
+UNDETERMINED_REJECTION_WITHOUT_PHASE5: Final[str] = (
+    "§7.7 gives Phase 5 the 1 / 6 / 8 split among the rejection outcomes, and §7.4 Outcome 1 "
+    "requires the relational resolution while Outcome 6 requires the pairwise null. With "
+    "Phase 5 not run, the split cannot be made and no clause names a fallback."
+)
+#: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
+UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
+    "§7.4 Outcome 8 requires the network-path test to be 'in the null zone (§7.1)', which "
+    "Test A is here, but the §7.2 combined verdict is a rejection or fragile — a combination "
+    "Test A's own zone cannot produce. The inputs are mutually inconsistent; no clause says "
+    "which to believe."
+)
+
+
+def locus_for(test_b: TestBResult | None, *, test_a_rejected: bool) -> LevelLocus | None:
+    """Return the §7.6 locus of a Test-B result, or ``None`` when §7.6 is not read.
+
+    §7.6 is headed "conditional on rejection", so the locus exists only where Test A rejects.
+    This is where :func:`gcpsig.supervised.level_locus.classify_level_locus` is called on the
+    confirmatory path: the assembly reads the rule rather than a transcription of its thresholds.
+
+    Parameters
+    ----------
+    test_b
+        The headline Test-B result (L = 5, T = 900 s, the locked c), or ``None`` if not run.
+    test_a_rejected
+        Whether Test A rejected — §7.1's clean-rejection or marginal zone as §7.2 combines them.
+
+    Returns
+    -------
+    LevelLocus or None
+        ``None`` when Test A did not reject or no Test-B result is available.
+    """
+    if not test_a_rejected or test_b is None:
+        return None
+    return classify_level_locus(test_b)
+
+
+def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
+    """Assemble the §7.4 rejection outcomes {1, 4, 6, 12} (§7.7's sources)."""
+    if inputs.locus is None:
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=(
+                "§7.6 is read conditional on a Test-A rejection and the caller supplied no "
+                "locus for one. Nothing in §7.4 assigns a rejection outcome without it."
+            ),
+            battery_overlay_applies=False,
+            basis="§7.6 (conditional on rejection)",
+        )
+    if inputs.locus is LevelLocus.NEITHER:
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=UNDETERMINED_UNLOCALISED_REJECTION,
+            battery_overlay_applies=False,
+            basis="§7.6 'neither dominant'; §7.4 rejection outcomes",
+        )
+    if inputs.locus is LevelLocus.DIRECTIONAL:
+        if not inputs.phase4_enrichment:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
+                battery_overlay_applies=False,
+                basis="§7.4 Outcome 3 vs §7.7 assembly",
+            )
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR,
+            undetermined=None,
+            battery_overlay_applies=True,
+            basis="§7.4 Outcome 12 — rejection surviving Phase 6 and Test D with the §7.6 "
+            "directional reading (sign-breaking share ≥ 0.5, amendment 2026-09-18)",
+        )
+    # Correlation locus: §7.7 hands the 1 / 6 split to Phase 5, and Outcome 1 additionally
+    # requires the Phase-4 enrichment conjunct.
+    if inputs.phase5 is Phase5Resolution.NOT_RUN:
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=UNDETERMINED_REJECTION_WITHOUT_PHASE5,
+            battery_overlay_applies=False,
+            basis="§7.7 (Phase 5 resolves the 1 / 6 / 8 split)",
+        )
+    if inputs.phase5 is Phase5Resolution.NULL:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.AGGREGATE_WITHOUT_COORDINATION,
+            undetermined=None,
+            battery_overlay_applies=True,
+            basis="§7.4 Outcome 6 — level-2 variance elevated, gate survived, Phase-5 pairwise "
+            "tests null",
+        )
+    if not inputs.phase4_enrichment:
+        return BaseOutcomeResult(
+            outcome=None,
+            undetermined=UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
+            battery_overlay_applies=False,
+            basis="§7.4 Outcome 3 vs §7.7 assembly",
+        )
+    return BaseOutcomeResult(
+        outcome=BaseOutcome.STRONG_CONFIRMATION,
+        undetermined=None,
+        battery_overlay_applies=True,
+        basis="§7.4 Outcome 1 — the conjunction of a §7.2 rejection, the §7.6 correlation "
+        "locus, Phase-4 enrichment and the Phase-5 relational resolution (§7.7)",
+    )
+
+
+def _non_rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
+    """Assemble the outcomes available without a network-path rejection: 2, 5, 8, 11, 13."""
+    if inputs.test_a_zone is Zone.CLEAN_NULL and inputs.phase5 is Phase5Resolution.RELATIONAL:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE,
+            undetermined=None,
+            battery_overlay_applies=True,
+            basis="§7.4 Outcome 8 — Test A in the null zone while Phase 5 rejects on M_b "
+            "(§7.7: the 1 / 8 split is fixed by the Test-A verdict)",
+        )
+    if inputs.phase4_enrichment:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.LABEL_FREE_ENRICHMENT,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 Outcome 13 — the Phase-4 ranking meets the §6.6 enrichment criterion "
+            "while the network-path test is in the null or indeterminate zone",
+        )
+    if inputs.phase4_event_independent_anomalies:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.EVENT_INDEPENDENT_ANOMALY,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 Outcome 5 — Phase 4 identifies anomalous periods that do not enrich "
+            "for events",
+        )
+    if inputs.verdict is Verdict.SUGGESTIVE_NULL:
+        if not inputs.phase1_integrity_reproduced:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=(
+                    "§7.4 Outcome 2 is written as 'all tests clean null; original Stouffer "
+                    "Z = 7.31 nonetheless reproduced on the same cleaned data'. The §11 "
+                    "reproduction is reported as not achieved, so the conjunct fails and no "
+                    "clause names the outcome for a clean null on an archive that did not "
+                    "reproduce."
+                ),
+                battery_overlay_applies=False,
+                basis="§7.4 Outcome 2; §11",
+            )
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.FULL_NULL,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 Outcome 2 — all tests clean null with the §11 reproduction achieved "
+            "(scope: §6.8.7 and §7.8-A4 — a null is evidence against window-concentrated "
+            "effects only)",
+        )
+    return BaseOutcomeResult(
+        outcome=BaseOutcome.INSUFFICIENT_RESOLUTION,
+        undetermined=None,
+        battery_overlay_applies=False,
+        basis="§7.4 Outcome 11 — primary tests in marginal or indeterminate zones, no §7.2 "
+        "combination satisfied",
+    )
+
+
+def assemble_base_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
+    """Return the §7.4 base outcome for ``inputs``, or an explicit refusal.
+
+    Order of reading, per §7.7: the §6.8.6 genuineness gate first, then the §7.2 verdict, with
+    §7.6 localising a rejection and Phase 5 splitting 1 / 6 / 8.
+
+    Parameters
+    ----------
+    inputs
+        One reading from each source §7.4/§7.7 names. The caller is responsible for their
+        mutual consistency (this function checks one pair it can — see
+        :data:`UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH`).
+
+    Returns
+    -------
+    BaseOutcomeResult
+        With ``outcome`` set, or with ``undetermined`` explaining which clauses disagree.
+    """
+    if inputs.genuineness_gate is GenuinenessGate.TRIGGERED:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.INSTRUMENTAL_CONFOUNDS,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.7 — the §6.8.6 genuineness gate runs first and, when it triggers, gives "
+            "Outcome 7; the §6.9 attribution rules do not apply",
+        )
+    if inputs.verdict is Verdict.FRAGILE_SIGNAL:
+        return BaseOutcomeResult(
+            outcome=BaseOutcome.FRAGILE_SIGNAL,
+            undetermined=None,
+            battery_overlay_applies=False,
+            basis="§7.4 Outcome 3 — a supervised rejection that fails Test D window robustness "
+            "(§7.2 caps it there)",
+        )
+    if inputs.verdict in REJECTION_VERDICTS:
+        if inputs.test_a_zone is Zone.CLEAN_NULL:
+            return BaseOutcomeResult(
+                outcome=None,
+                undetermined=UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH,
+                battery_overlay_applies=False,
+                basis="§7.4 Outcome 8; §7.2",
+            )
+        return _rejection_outcome(inputs)
+    return _non_rejection_outcome(inputs)

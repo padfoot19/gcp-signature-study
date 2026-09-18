@@ -1326,7 +1326,8 @@ commitments:
       - gcpsig.supervised.combination.Verdict
     exercised_by:
       - tests/supervised/test_combination.py
-    wired_into: []
+    wired_into:
+      - src/gcpsig/supervised/outcome.py
     note: >
       BUILT 2026-07-29 from the 2026-07-08 rewritten table (NOT §7.2's original prose — see
       below). All 128 cells are enumerated by a test that reproduces the per-row cell counts
@@ -2359,7 +2360,7 @@ commitments:
       three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
       share < 0.5 - the excess fresh each second), directional (sign-breaking "odd" share >= 0.5),
       or neither - including when both regions hold.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
       - gcpsig.supervised.level_locus.in_correlation_region
@@ -2374,17 +2375,57 @@ commitments:
       - tests/supervised/test_test_b.py
       - tests/controls/runners/test_level_locus_verification.py
       - tests/controls/runners/test_level_locus_persistence_verification.py
-    wired_into: []
+      - tests/supervised/test_outcome.py
+    wired_into:
+      - src/gcpsig/supervised/outcome.py
     note: >
-      UNWIRED IS THE HONEST STATUS: nothing on the confirmatory path calls the classifier yet -
-      controls/runners/aggregator.py composes the §7.4 outcomes but has never read a level-locus
-      verdict, which is why the 2026-09-18 defect (the directional region unreachable below ~0.375
-      sigma per egg, ~180x the GCP scale) could sit in the protocol undetected: the rule existed
-      only as prose until this module. What DOES call it is the pre-committed verifications
+      WIRED 2026-09-18 into the §7.4/§7.7 assembly, which reads the locus to separate Outcomes 1,
+      6 and 12 and refuses rather than guesses when the decomposition localises nothing. Before
+      that the rule was computed by nothing on the confirmatory path, which is how the 2026-09-18
+      defect (the directional region unreachable below ~0.375 sigma per egg, ~180x the GCP scale)
+      could sit in the protocol undetected: it existed only as prose. Note the layer ABOVE is
+      still unwired - no runner composes the assembly, because no Phase-3 test has been run. What
+      also calls it is the pre-committed verifications
       (controls/runners/level_locus_verification.py, Atlas array 1008732[], and
       level_locus_persistence_verification.py, array 1008810[]), so both adopted rules were
       measured as implemented rather than as copies of their thresholds. Wiring it into the
       aggregator is owed at §9 lock-in, when the §7.4 outcome assembly consumes Test B.
+
+  - id: s1-base-outcome-assembly
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 (the named outcomes and their precedence) and §7.7 (the
+      assembly: which source supplies which outcome, the genuineness gate running first, and the
+      §6.9 overlay's scope), both declared normative by docs/amendments.md 2026-07-08
+    statement: >
+      A named §7.4 base outcome is assembled from the §7.2 combined verdict, Test A's own §7.1
+      zone, the §7.6 level locus, the Phase-4 enrichment and event-independent-anomaly readings,
+      the Phase-5 resolution, the §6.8.6 genuineness gate and the §11 reproduction - the gate read
+      first, Phase 5 resolving the 1 / 6 / 8 split, and Outcome 1 the conjunction of a rejection,
+      enrichment and the relational resolution.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.outcome.assemble_base_outcome
+      - gcpsig.supervised.outcome.BaseOutcome
+      - gcpsig.supervised.outcome.OutcomeInputs
+      - gcpsig.supervised.outcome.BATTERY_OVERLAY_OUTCOMES
+    exercised_by:
+      - tests/supervised/test_outcome.py
+    wired_into: []
+    note: >
+      BUILT 2026-09-18, and it is the caller §7.6 was missing. Two scope statements, both
+      deliberate. (a) The §6.9 battery overlay - Outcomes 9, 10 and the rule-3 route to 7 - is NOT
+      applied here: §7.7 makes it a modifier keyed on §6.9.1-§6.9.4 verdicts whose runners are
+      mostly absent (s1-battery-*), so the result carries `battery_overlay_applies` and stops.
+      (b) SIX input patterns are REFUSED rather than routed, each naming the clauses in tension;
+      the exhaustive test pins their counts (1,648 of 7,200 cells). The sharpest is that
+      **Outcome 4 is unreachable as §7.4 and §7.7 stand**: Outcome 1 takes the correlation locus
+      with enrichment and a relational Phase 5, Outcome 6 takes it with a null Phase 5, and the
+      one remaining cell is claimed by §7.4's Outcome 3 ("fails Phase 4 enrichment") and assigned
+      to a rejection outcome by §7.7's assembly sentence. Reported to the owner as protocol
+      findings; nothing here chooses between the sections. Unwired above: no runner composes it,
+      because no Phase-3 test has been run (archive gone) - the same status s1-combination-rule
+      carries.
 
   # ---------------------------------------------------------------- the §6.9 battery
   # Added 2026-09-01 by the first reconciliation of §6.9 — 10 of the 43 commitment-bearing

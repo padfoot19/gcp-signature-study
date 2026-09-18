@@ -1,0 +1,335 @@
+"""Tests for ``gcpsig.supervised.outcome`` — the §7.4/§7.7 base-outcome assembly.
+
+Oracle: the pre-registration text, quoted in each test that depends on a clause. §7.4 is
+normative over the proposal's decision tree and §7.7's rules are normative (``docs/amendments.md``
+2026-07-08), so the transcription target is those two sections and nothing in ``proposal_v2.tex``.
+
+The exhaustive enumeration is the counterpart of ``test_combination.py``'s 128-cell test: its
+per-outcome counts are **change-detectors** (``docs/testing_instructions.md`` §5) over the whole
+input space, so a routing change that is not intended fails here rather than silently moving
+Study 1's reported outcome. What they do *not* establish is that the routing is right — the
+per-clause tests above them carry that.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections import Counter
+
+import numpy as np
+import pytest
+
+from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.supervised.combination import Verdict, Zone
+from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.outcome import (
+    BATTERY_OVERLAY_OUTCOMES,
+    BaseOutcome,
+    GenuinenessGate,
+    OutcomeInputs,
+    Phase5Resolution,
+    assemble_base_outcome,
+    locus_for,
+)
+from gcpsig.supervised.test_b import run_test_b_on_features
+
+from .conftest import SUB_FLOOR_TEST
+
+
+def _inputs(**overrides: object) -> OutcomeInputs:
+    """A full Outcome-1 pattern, with fields overridden per test."""
+    base = {
+        "verdict": Verdict.STRONG_REJECTION,
+        "test_a_zone": Zone.CLEAN_REJECTION,
+        "locus": LevelLocus.CORRELATION,
+        "phase4_enrichment": True,
+        "phase4_event_independent_anomalies": False,
+        "phase5": Phase5Resolution.RELATIONAL,
+        "genuineness_gate": GenuinenessGate.SURVIVED,
+        "phase1_integrity_reproduced": True,
+    }
+    return OutcomeInputs(**(base | overrides))  # type: ignore[arg-type]
+
+
+class TestTheOutcomesItAssembles:
+    def test_outcome_1_is_the_conjunction_of_all_three_sources(self) -> None:
+        """§7.7: 'Outcome 1 is the conjunction across all three sources … the intersection'."""
+        result = assemble_base_outcome(_inputs())
+        assert result.outcome is BaseOutcome.STRONG_CONFIRMATION
+        assert result.battery_overlay_applies is True
+
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            ({"locus": LevelLocus.DIRECTIONAL}, BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR),
+            ({"phase5": Phase5Resolution.NULL}, BaseOutcome.AGGREGATE_WITHOUT_COORDINATION),
+            ({"verdict": Verdict.FRAGILE_SIGNAL}, BaseOutcome.FRAGILE_SIGNAL),
+            ({"genuineness_gate": GenuinenessGate.TRIGGERED}, BaseOutcome.INSTRUMENTAL_CONFOUNDS),
+        ],
+    )
+    def test_one_changed_reading_moves_the_outcome(
+        self, overrides: dict[str, object], expected: BaseOutcome
+    ) -> None:
+        assert assemble_base_outcome(_inputs(**overrides)).outcome is expected
+
+    def test_outcome_8_is_a_null_test_a_with_phase_5_rejecting(self) -> None:
+        """§7.4 Outcome 8; §7.7: 'the split … is fixed by the Test A (aggregate) verdict'."""
+        result = assemble_base_outcome(
+            _inputs(
+                verdict=Verdict.SUGGESTIVE_NULL,
+                test_a_zone=Zone.CLEAN_NULL,
+                locus=None,
+                phase4_enrichment=False,
+                phase5=Phase5Resolution.RELATIONAL,
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.outcome is BaseOutcome.STRUCTURED_CORRELATION_INVISIBLE_TO_AGGREGATE
+        assert result.battery_overlay_applies is True
+
+    def test_outcome_13_is_enrichment_without_a_supervised_rejection(self) -> None:
+        result = assemble_base_outcome(
+            _inputs(
+                verdict=Verdict.INCONCLUSIVE,
+                test_a_zone=Zone.INDETERMINATE,
+                locus=None,
+                phase4_enrichment=True,
+                phase5=Phase5Resolution.NULL,
+                genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+            )
+        )
+        assert result.outcome is BaseOutcome.LABEL_FREE_ENRICHMENT
+        assert result.battery_overlay_applies is False
+
+    def test_outcome_5_needs_anomalies_that_do_not_enrich(self) -> None:
+        shared = {
+            "verdict": Verdict.SUGGESTIVE_NULL,
+            "test_a_zone": Zone.CLEAN_NULL,
+            "locus": None,
+            "phase5": Phase5Resolution.NULL,
+            "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
+            "phase4_event_independent_anomalies": True,
+        }
+        assert (
+            assemble_base_outcome(_inputs(**shared, phase4_enrichment=False)).outcome
+            is BaseOutcome.EVENT_INDEPENDENT_ANOMALY
+        )
+        # With enrichment the same anomalies are Outcome 13, not Outcome 5 (§7.4 items 5 and 13).
+        assert (
+            assemble_base_outcome(_inputs(**shared, phase4_enrichment=True)).outcome
+            is BaseOutcome.LABEL_FREE_ENRICHMENT
+        )
+
+    def test_outcome_2_needs_the_section_11_reproduction(self) -> None:
+        """§7.4 Outcome 2: 'original Stouffer Z = 7.31 nonetheless reproduced'."""
+        shared = {
+            "verdict": Verdict.SUGGESTIVE_NULL,
+            "test_a_zone": Zone.CLEAN_NULL,
+            "locus": None,
+            "phase4_enrichment": False,
+            "phase5": Phase5Resolution.NULL,
+            "genuineness_gate": GenuinenessGate.NOT_APPLICABLE,
+        }
+        assert (
+            assemble_base_outcome(_inputs(**shared, phase1_integrity_reproduced=True)).outcome
+            is BaseOutcome.FULL_NULL
+        )
+        refused = assemble_base_outcome(_inputs(**shared, phase1_integrity_reproduced=False))
+        assert refused.outcome is None and "§11" in (refused.undetermined or "")
+
+    def test_outcome_11_is_the_residual_of_the_non_rejection_path(self) -> None:
+        assert (
+            assemble_base_outcome(
+                _inputs(
+                    verdict=Verdict.INCONCLUSIVE,
+                    test_a_zone=Zone.INDETERMINATE,
+                    locus=None,
+                    phase4_enrichment=False,
+                    phase5=Phase5Resolution.NULL,
+                    genuineness_gate=GenuinenessGate.NOT_APPLICABLE,
+                )
+            ).outcome
+            is BaseOutcome.INSUFFICIENT_RESOLUTION
+        )
+
+
+class TestPrecedence:
+    def test_the_genuineness_gate_runs_first(self) -> None:
+        """§7.7: 'the §6.8.6 genuineness gate runs first — before the §6.9 attribution rules'."""
+        result = assemble_base_outcome(_inputs(genuineness_gate=GenuinenessGate.TRIGGERED))
+        assert result.outcome is BaseOutcome.INSTRUMENTAL_CONFOUNDS
+        assert result.battery_overlay_applies is False
+
+    def test_a_pattern_satisfying_outcomes_1_and_4_reads_as_1(self) -> None:
+        """§7.4: 'a result satisfying both as written is reported as Outcome 1'."""
+        assert assemble_base_outcome(_inputs()).outcome is BaseOutcome.STRONG_CONFIRMATION
+
+    def test_test_d_fragility_caps_a_rejection_before_any_locus_is_read(self) -> None:
+        result = assemble_base_outcome(
+            _inputs(verdict=Verdict.FRAGILE_SIGNAL, locus=LevelLocus.DIRECTIONAL)
+        )
+        assert result.outcome is BaseOutcome.FRAGILE_SIGNAL
+
+
+class TestTheLocusIsRead:
+    """The wiring this module exists for: §7.6's verdict reaches the outcome."""
+
+    def test_a_test_b_result_flows_through_the_rule_into_the_outcome(self) -> None:
+        """End to end: features → Test B → §7.6 → §7.4, with nothing transcribed in between."""
+        rng = np.random.default_rng(0)
+        baseline = np.vstack(
+            [
+                subpath_expected_signature(rng.standard_normal(300), tau=3, depth=5)
+                for _ in range(40)
+            ]
+        )
+        shifted = np.vstack(
+            [
+                subpath_expected_signature(rng.standard_normal(300) + 0.1, tau=3, depth=5)
+                for _ in range(40)
+            ]
+        )
+        result = run_test_b_on_features(
+            shifted,
+            baseline,
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        locus = locus_for(result, test_a_rejected=True)
+        assert locus is LevelLocus.DIRECTIONAL
+        assert (
+            assemble_base_outcome(_inputs(locus=locus)).outcome
+            is BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR
+        )
+
+    def test_the_locus_is_not_read_without_a_rejection(self) -> None:
+        """§7.6 is headed "conditional on rejection"."""
+        rng = np.random.default_rng(1)
+        rows = np.vstack(
+            [subpath_expected_signature(rng.standard_normal(300), tau=3, depth=5) for _ in range(8)]
+        )
+        result = run_test_b_on_features(
+            rows[:4],
+            rows[4:],
+            depth=5,
+            T_seconds=300,
+            c_phi=0.5,
+            B=1,
+            seed=0,
+            exploratory_reason=SUB_FLOOR_TEST,
+        )
+        assert locus_for(result, test_a_rejected=False) is None
+        assert locus_for(None, test_a_rejected=True) is None
+
+    def test_the_locus_alone_separates_outcomes_1_and_12(self) -> None:
+        correlation = assemble_base_outcome(_inputs(locus=LevelLocus.CORRELATION))
+        directional = assemble_base_outcome(_inputs(locus=LevelLocus.DIRECTIONAL))
+        assert correlation.outcome is BaseOutcome.STRONG_CONFIRMATION
+        assert directional.outcome is BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR
+
+    def test_an_unlocalised_rejection_is_refused_rather_than_guessed(self) -> None:
+        result = assemble_base_outcome(_inputs(locus=LevelLocus.NEITHER))
+        assert result.outcome is None
+        assert "neither dominant" in (result.undetermined or "")
+
+    def test_a_rejection_without_a_locus_is_refused(self) -> None:
+        result = assemble_base_outcome(_inputs(locus=None))
+        assert result.outcome is None and "§7.6" in (result.undetermined or "")
+
+
+class TestRefusals:
+    """Each refusal names the clauses in tension; none of them invents a routing."""
+
+    def test_a_rejection_failing_only_enrichment_is_refused(self) -> None:
+        result = assemble_base_outcome(_inputs(phase4_enrichment=False))
+        assert result.outcome is None
+        assert "Outcome 3" in (result.undetermined or "")
+        assert "§7.7" in (result.undetermined or "")
+
+    def test_a_rejection_without_phase_5_is_refused(self) -> None:
+        result = assemble_base_outcome(_inputs(phase5=Phase5Resolution.NOT_RUN))
+        assert result.outcome is None and "1 / 6 / 8" in (result.undetermined or "")
+
+    def test_inconsistent_inputs_are_refused_rather_than_resolved(self) -> None:
+        result = assemble_base_outcome(_inputs(test_a_zone=Zone.CLEAN_NULL))
+        assert result.outcome is None and "mutually inconsistent" in (result.undetermined or "")
+
+
+class TestExhaustiveEnumeration:
+    """Change-detector over the whole input space (see the module docstring)."""
+
+    @staticmethod
+    def _space() -> list[OutcomeInputs]:
+        return [
+            OutcomeInputs(v, z, locus, enrich, anomalies, p5, gate, reproduced)
+            for v, z, locus, enrich, anomalies, p5, gate, reproduced in itertools.product(
+                Verdict,
+                Zone,
+                [*LevelLocus, None],
+                (True, False),
+                (True, False),
+                Phase5Resolution,
+                GenuinenessGate,
+                (True, False),
+            )
+        ]
+
+    def test_the_function_is_total_and_exclusive(self) -> None:
+        for inputs in self._space():
+            result = assemble_base_outcome(inputs)
+            assert (result.outcome is None) == (result.undetermined is not None)
+            assert result.basis
+            if result.outcome is not None:
+                assert result.battery_overlay_applies == (
+                    result.outcome in BATTERY_OVERLAY_OUTCOMES
+                )
+
+    def test_per_outcome_cell_counts(self) -> None:
+        counts = Counter(
+            result.outcome.value
+            for result in map(assemble_base_outcome, self._space())
+            if result.outcome is not None
+        )
+        assert dict(sorted(counts.items())) == {
+            1: 64,
+            2: 112,
+            3: 960,
+            5: 448,
+            6: 128,
+            7: 2400,
+            8: 128,
+            11: 224,
+            12: 192,
+            13: 896,
+        }
+        assert sum(counts.values()) == 5552
+
+    def test_refusal_cell_counts(self) -> None:
+        refusals = Counter(
+            (result.undetermined or "")[:40]
+            for result in map(assemble_base_outcome, self._space())
+            if result.outcome is None
+        )
+        assert sorted(refusals.values(), reverse=True) == [384, 384, 384, 256, 128, 112]
+        assert sum(refusals.values()) == 1648
+        assert len(refusals) == 6, "six distinct refusal reasons, each a protocol question"
+
+    def test_outcome_4_is_the_only_named_outcome_with_no_cell_of_its_own(self) -> None:
+        """A finding, pinned: §7.4 and §7.7 disagree about the one cell Outcome 4 could hold.
+
+        Outcome 1 takes the correlation locus when enrichment and the Phase-5 relational
+        resolution are both present; Outcome 6 takes it when Phase 5 is null. The remaining cell
+        — enrichment fails, Phase 5 relational — is claimed by §7.4's Outcome 3 and assigned to a
+        rejection outcome by §7.7's assembly sentence, so the assembly refuses it. If that is
+        resolved toward §7.7 this test changes, which is the point of pinning it.
+        """
+        reached = {
+            result.outcome
+            for result in map(assemble_base_outcome, self._space())
+            if result.outcome is not None
+        }
+        assert set(BaseOutcome) - reached == {BaseOutcome.LOCALISED_TO_CORRELATION}
