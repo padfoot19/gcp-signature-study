@@ -537,3 +537,38 @@ class TestPhipsonSmythP:
             assert _phipson_smyth_p(observed, null_counts) == _bootstrap_p_value(
                 observed, null_counts
             )
+
+
+class TestPositiveArmCountsTheVerdict:
+    """Wiring: the positive arm's detection is the §6.6 verdict, not the p-value (2026-09-19).
+
+    Oracle: a stubbed verdict whose p-value clears 0.01 while its zone does not. Under the retired
+    precision multiplier the two could not disagree, so counting p alone was the decision; once the
+    effect-size bar binds they can, and a control counting p would measure a different rule. The
+    existing discrimination assertions pass either way, which is why this test exists.
+    """
+
+    @staticmethod
+    def _run_with(zone: str, monkeypatch: pytest.MonkeyPatch) -> PositiveControlResult:
+        from types import SimpleNamespace
+
+        from gcpsig.controls.runners import phase4_enrichment_control as control
+
+        def stub(*_a: object, **_k: object) -> object:
+            return SimpleNamespace(p_value=0.001, verdict_zone=zone, event_odds_ratio=2.0)
+
+        monkeypatch.setattr(control, "_enrichment_verdict", stub)
+        kw = dict(_KW, n_reps=2, magnitude_grid=(0.0, 4.0), k_grid=(20,))
+        return run_phase4_positive_control(**kw)  # type: ignore[arg-type]
+
+    def test_p_below_alpha_without_the_effect_size_bar_is_not_detection(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = self._run_with("not_enriched_low_precision", monkeypatch)
+        assert set(result.power_aligned.values()) == {0.0}
+        assert set(result.power_vs_k.values()) == {0.0}
+
+    def test_the_enriched_zone_is_detection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        result = self._run_with("enriched", monkeypatch)
+        assert set(result.power_aligned.values()) == {1.0}
+        assert set(result.power_vs_k.values()) == {1.0}

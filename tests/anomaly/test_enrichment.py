@@ -49,8 +49,8 @@ from gcpsig.acquisition.registry import EventRecord, EventRegistry
 from gcpsig.anomaly import (
     BLOCK_LENGTH_CAP_SECONDS,
     BOOTSTRAP_P_THRESHOLD,
+    EVENT_ODDS_RATIO_THRESHOLD,
     N_BOOTSTRAP_RESAMPLES,
-    PRECISION_MULTIPLIER_THRESHOLD,
     TOP_K_WINDOWS,
     WINDOW_SECONDS,
     CalibrationPendingError,
@@ -63,6 +63,7 @@ from gcpsig.anomaly import (
     compute_enrichment_observation,
     compute_enrichment_verdict,
     count_event_overlaps,
+    event_odds_ratio,
     from_event_registry,
     run_rank,
     select_top_k,
@@ -522,7 +523,9 @@ class TestComputeEnrichmentObservation:
         expected_base_rate = 2.0 / 100.0
         assert np.isclose(obs.base_rate, expected_base_rate)
         assert np.isclose(obs.precision_at_k, 1.0 / 10.0)
-        assert np.isclose(obs.precision_multiplier, 0.1 / 0.02)
+        # The retired precision multiplier (precision / per-event base rate) is gone: a random
+        # ranking puts it at about the number of events (amendment 2026-09-19).
+        assert not hasattr(obs, "precision_multiplier")
         # expected_overlap_count = n_events_total × top_k × base_rate
         assert np.isclose(obs.expected_overlap_count, 1 * 10 * expected_base_rate)
 
@@ -533,7 +536,6 @@ class TestComputeEnrichmentObservation:
         assert obs.n_events_overlapping == 0
         assert obs.base_rate == 0.0
         assert obs.precision_at_k == 0.0
-        assert obs.precision_multiplier == 0.0
         assert obs.expected_overlap_count == 0.0
 
     def test_empty_ranked_zero_top_k(self) -> None:
@@ -552,7 +554,6 @@ class TestComputeEnrichmentObservation:
         obs = compute_enrichment_observation(empty_ranked, events)
         assert obs.top_k == 0
         assert obs.precision_at_k == 0.0
-        assert obs.precision_multiplier == 0.0
 
     def test_short_archive_uses_actual_top_k(self) -> None:
         # 10 windows, default top_k=500 → actual top_k=10.
@@ -890,9 +891,9 @@ class TestChunk5bConstants:
         # Pre-reg §6.6 decision criterion.
         assert BOOTSTRAP_P_THRESHOLD == 0.01
 
-    def test_precision_multiplier_threshold(self) -> None:
-        # Pre-reg Appendix A row "Enrichment precision multiplier".
-        assert PRECISION_MULTIPLIER_THRESHOLD == 10.0
+    def test_event_odds_ratio_threshold(self) -> None:
+        # Pre-reg Appendix A row "Enrichment event-hit odds ratio" (amendment 2026-09-19).
+        assert EVENT_ODDS_RATIO_THRESHOLD == 10.0
 
     def test_block_length_cap_seconds(self) -> None:
         # 23 h = one-hour slack below the §9.3 24-hour cap.
@@ -1272,7 +1273,7 @@ class TestVerdictZone:
 
         zone = _classify_verdict_zone(
             p_value=0.005,
-            precision_multiplier=15.0,
+            event_odds_ratio=15.0,
             block_length_seconds=3600,
         )
         assert zone == "enriched"
@@ -1280,10 +1281,10 @@ class TestVerdictZone:
     def test_not_enriched_low_precision(self) -> None:
         from gcpsig.anomaly.enrichment import _classify_verdict_zone
 
-        # p < 0.01 but precision multiplier < 10.
+        # p < 0.01 but the event-hit odds ratio < 10.
         zone = _classify_verdict_zone(
             p_value=0.005,
-            precision_multiplier=5.0,
+            event_odds_ratio=5.0,
             block_length_seconds=3600,
         )
         assert zone == "not_enriched_low_precision"
@@ -1293,7 +1294,7 @@ class TestVerdictZone:
 
         zone = _classify_verdict_zone(
             p_value=0.5,
-            precision_multiplier=20.0,
+            event_odds_ratio=20.0,
             block_length_seconds=3600,
         )
         assert zone == "not_enriched_low_p"
@@ -1305,7 +1306,7 @@ class TestVerdictZone:
         # length downgrades to descriptive.
         zone = _classify_verdict_zone(
             p_value=0.0001,
-            precision_multiplier=100.0,
+            event_odds_ratio=100.0,
             block_length_seconds=BLOCK_LENGTH_CAP_SECONDS + 1,
         )
         assert zone == "descriptive_only"
@@ -1316,7 +1317,7 @@ class TestVerdictZone:
         # Cap is inclusive (≥), so equality triggers.
         zone = _classify_verdict_zone(
             p_value=0.5,
-            precision_multiplier=1.0,
+            event_odds_ratio=1.0,
             block_length_seconds=BLOCK_LENGTH_CAP_SECONDS,
         )
         assert zone == "descriptive_only"
@@ -1811,21 +1812,20 @@ class TestConfigBlockLengthBounds:
 
 
 class TestVerdictZoneThresholdInclusivity:
-    """``precision_multiplier`` exactly at the pre-registered threshold.
+    """The event-hit odds ratio exactly at the pre-registered threshold.
 
-    ``TestVerdictZone`` drives the precision branch from 15.0 (above) and
+    ``TestVerdictZone`` drives the effect-size branch from 15.0 (above) and
     5.0 (below); neither locates the comparison, so ``>=`` could weaken
-    to ``>``. The pre-registration states the rule as
-    "precision-at-``k`` **≥** 10 × base rate" (§6.6, Appendix A row
-    "Enrichment precision multiplier"), so equality must return
-    ``enriched``. The sibling cap comparison already has its
+    to ``>``. The pre-registration states the rule as "odds **≥** 10 × the
+    chance odds" (§6.6 and Appendix A row "Enrichment event-hit odds ratio",
+    amendment 2026-09-19), so equality must return ``enriched``. The sibling cap comparison already has its
     equality case (``test_descriptive_only_at_exact_cap``); this is the
     missing half of that pair.
 
     Written against the symbol rather than the literal so it survives a
     legitimate amendment to the threshold's *value*; the value itself is
     pinned literally by
-    :meth:`TestChunk5bConstants.test_precision_multiplier_threshold`.
+    :meth:`TestChunk5bConstants.test_event_odds_ratio_threshold`.
     """
 
     def test_enriched_at_exact_precision_threshold(self) -> None:
@@ -1833,7 +1833,7 @@ class TestVerdictZoneThresholdInclusivity:
 
         zone = _classify_verdict_zone(
             p_value=0.005,
-            precision_multiplier=PRECISION_MULTIPLIER_THRESHOLD,
+            event_odds_ratio=EVENT_ODDS_RATIO_THRESHOLD,
             block_length_seconds=3600,
         )
         assert zone == "enriched"
@@ -1843,7 +1843,156 @@ class TestVerdictZoneThresholdInclusivity:
 
         zone = _classify_verdict_zone(
             p_value=0.005,
-            precision_multiplier=np.nextafter(PRECISION_MULTIPLIER_THRESHOLD, 0.0),
+            event_odds_ratio=np.nextafter(EVENT_ODDS_RATIO_THRESHOLD, 0.0),
             block_length_seconds=3600,
         )
         assert zone == "not_enriched_low_precision"
+
+
+# ---------------------------------------------------------------------------
+# The event-hit odds ratio (amendment 2026-09-19)
+# ---------------------------------------------------------------------------
+
+
+class TestEventOddsRatio:
+    """The §6.6 effect-size bar: event-hit odds against the chance odds.
+
+    Oracles: hand arithmetic for the pure function; for the verdict, a random ranking, where the
+    observed hit count *is* a draw from chance by construction. The retired precision multiplier
+    is measured alongside on the same rankings, because what it did there is the defect.
+    """
+
+    def test_known_value(self) -> None:
+        # (20 / 80) / (5 / 95) = 0.25 / 0.0526315... = 4.75
+        assert event_odds_ratio(20, 100, 5.0) == pytest.approx(4.75, rel=1e-12)
+
+    def test_it_is_the_plain_ratio_when_chance_is_small(self) -> None:
+        # M = 10,000, chance 2: (20/9980) / (2/9998) = 10.018...
+        assert event_odds_ratio(20, 10_000, 2.0) == pytest.approx(20 / 2, rel=0.002)
+
+    def test_it_stays_attainable_when_chance_is_large(self) -> None:
+        """24-h events at the production geometry: chance hits 40 of 450. The plain ratio would
+        need 400 hits; the odds ratio reaches 10 at 223 (docs/phase4_diagnostics.md 2026-09-19)."""
+        assert event_odds_ratio(223, 450, 40.0) >= 10.0
+        assert event_odds_ratio(222, 450, 40.0) < 10.0
+
+    @pytest.mark.parametrize(
+        ("n_hit", "n_events", "null_mean", "expected"),
+        [
+            (0, 0, 0.0, 0.0),  # no events
+            (5, 10, 10.0, 0.0),  # chance already hits every event
+            (10, 10, 12.0, 0.0),  # ... even when every event is hit
+            (10, 10, 3.0, float("inf")),  # every event hit, chance does not
+            (3, 10, 0.0, float("inf")),  # chance hits none, some hit
+            (0, 10, 0.0, 0.0),  # nothing either way
+        ],
+    )
+    def test_conventions(
+        self, n_hit: int, n_events: int, null_mean: float, expected: float
+    ) -> None:
+        assert event_odds_ratio(n_hit, n_events, null_mean) == expected
+
+    @pytest.mark.parametrize(("n_hit", "null_mean"), [(-1, 1.0), (11, 1.0), (5, -0.5)])
+    def test_rejects_impossible_inputs(self, n_hit: int, null_mean: float) -> None:
+        with pytest.raises(ValueError):
+            event_odds_ratio(n_hit, 10, null_mean)
+
+    @staticmethod
+    def _archive(
+        rng: np.random.Generator,
+        *,
+        n: int,
+        n_events: int,
+        length: int,
+        scores: np.ndarray | None = None,
+    ) -> tuple[pd.DataFrame, list[EventWindow], list[int]]:
+        scan = _scan_result_df(n=n, scores=rng.standard_normal(n) if scores is None else scores)
+        starts = scan["window_start"]
+        slots = rng.choice(n // length, size=n_events, replace=False) * length
+        events = [
+            EventWindow(
+                event_id=i,
+                start=starts.iloc[s] + pd.Timedelta(seconds=1),
+                end=starts.iloc[s + length - 1] + pd.Timedelta(seconds=1),
+            )
+            for i, s in enumerate(slots)
+        ]
+        return scan, events, [int(x) for x in slots]
+
+    def test_a_random_ranking_sits_at_chance_and_the_retired_multiplier_did_not(self) -> None:
+        rng = np.random.default_rng(20260919)
+        odds, retired = [], []
+        for _ in range(12):
+            scan, events, _ = self._archive(rng, n=3_000, n_events=30, length=12)
+            v = compute_enrichment_verdict(
+                scan,
+                events,
+                block_length_seconds=900,
+                n_resamples=200,
+                top_k=60,
+                seed=int(rng.integers(1 << 30)),
+            )
+            odds.append(v.event_odds_ratio)
+            retired.append(v.observation.precision_at_k / v.observation.base_rate)
+        # Chance by construction: the odds ratio averages about 1 ...
+        assert 0.6 < float(np.mean(odds)) < 1.5
+        # ... while the retired multiplier averaged about the number of events, clearing its 10×
+        # bar on a ranking that carries no signal at all.
+        assert float(np.mean(retired)) > 15.0
+
+    def test_detected_but_below_the_bar_is_not_enriched(self) -> None:
+        """The defect, end to end: long events, a ranking that hits more of them than chance (the
+        bootstrap rejects) but not an order of magnitude more in odds. Under the retired
+        multiplier this verdict read ``enriched``."""
+        rng = np.random.default_rng(7)
+        n, length = 2_000, 20
+        scores = rng.standard_normal(n)
+        scan, events, slots = self._archive(rng, n=n, n_events=40, length=length, scores=scores)
+        # Lift the first window of 24 events into the top 40: well above chance, below 10× odds.
+        first = slots[:24]
+        scores = scores.copy()
+        scores[first] = 10.0 + rng.random(len(first))
+        scan = scan.assign(score=scores)
+        v = compute_enrichment_verdict(
+            scan, events, block_length_seconds=900, n_resamples=200, top_k=40, seed=3
+        )
+        assert v.p_value < BOOTSTRAP_P_THRESHOLD
+        assert v.event_odds_ratio < EVENT_ODDS_RATIO_THRESHOLD
+        assert v.verdict_zone == "not_enriched_low_precision"
+        retired = v.observation.precision_at_k / v.observation.base_rate
+        assert retired >= 10.0  # what the old rule would have read as "enriched"
+
+
+class TestTheChanceCountIsTheBootstrapMean:
+    """The odds ratio's chance count is the mean of the verdict's own bootstrap null.
+
+    Oracle: an independent call to the public :func:`bootstrap_enrichment_null` with the verdict's
+    arguments and seed, which reproduces its counts exactly. The linear approximation
+    ``expected_overlap_count`` is a different quantity — it overstates chance once events are long
+    enough to be hit more than once, which would make the bar silently harder — and substituting
+    it passed every other test (mutation replay, 2026-09-19); the geometry below separates them.
+    """
+
+    def test_it_is_the_bootstrap_mean_and_not_the_linear_approximation(self) -> None:
+        rng = np.random.default_rng(11)
+        n, length = 2_000, 20
+        scan = _scan_result_df(n=n, scores=rng.standard_normal(n))
+        starts = scan["window_start"]
+        slots = rng.choice(n // length, size=40, replace=False) * length
+        events = [
+            EventWindow(
+                event_id=i,
+                start=starts.iloc[s] + pd.Timedelta(seconds=1),
+                end=starts.iloc[s + length - 1] + pd.Timedelta(seconds=1),
+            )
+            for i, s in enumerate(slots)
+        ]
+        v = compute_enrichment_verdict(
+            scan, events, block_length_seconds=900, n_resamples=300, top_k=40, seed=5
+        )
+        counts = bootstrap_enrichment_null(
+            scan, events, block_length=3, top_k=40, window_seconds=900, n_resamples=300, seed=5
+        )
+        assert v.null_mean_overlap_count == pytest.approx(float(np.mean(counts)), rel=1e-12)
+        # The two notions of "chance" differ here by more than a hit, so the check has power.
+        assert v.observation.expected_overlap_count - v.null_mean_overlap_count > 1.0

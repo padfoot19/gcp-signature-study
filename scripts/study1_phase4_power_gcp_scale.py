@@ -404,7 +404,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
     # Atlas calibration venv lacks, and the `score` stage there has no use for these constants.
     from gcpsig.anomaly.enrichment import (
         BOOTSTRAP_P_THRESHOLD,
-        PRECISION_MULTIPLIER_THRESHOLD,
+        EVENT_ODDS_RATIO_THRESHOLD,
         TOP_K_WINDOWS,
     )
 
@@ -446,7 +446,7 @@ def cmd_analyse(args: argparse.Namespace) -> int:
         "reps": args.reps,
         "null_reps": args.null_reps,
         "p_threshold": BOOTSTRAP_P_THRESHOLD,
-        "ratio": PRECISION_MULTIPLIER_THRESHOLD,
+        "ratio": EVENT_ODDS_RATIO_THRESHOLD,
         "top_k": TOP_K_WINDOWS,
     }
     tasks = [(t, g) for t in range(len(_TAILS)) for g in range(len(_GEOMETRIES))]

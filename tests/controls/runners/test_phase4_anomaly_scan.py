@@ -176,7 +176,7 @@ def _make_phase4_envelope(
     synthetic_stand_in: bool,
     verdict_zone: str = "not_enriched_low_p",
     p_value: float = 0.5,
-    precision_multiplier: float = 0.0,
+    event_odds_ratio: float = 0.0,
     n_events_overlapping: int = 0,
     git_commit: str = _FIXED_GIT_COMMIT,
     timestamp: datetime = _FIXED_TIMESTAMP,
@@ -200,6 +200,8 @@ def _make_phase4_envelope(
                 "p_value": p_value,
                 "block_length_seconds": 3600,
                 "n_bootstrap_resamples": 200,
+                "null_mean_overlap_count": 0.0,
+                "event_odds_ratio": event_odds_ratio,
                 "observation": {
                     "n_events_overlapping": n_events_overlapping,
                     "n_events_total": 1,
@@ -207,7 +209,6 @@ def _make_phase4_envelope(
                     "base_rate": 0.001,
                     "expected_overlap_count": 0.0,
                     "precision_at_k": 0.0,
-                    "precision_multiplier": precision_multiplier,
                     "n_inf_in_top_k": 0,
                 },
                 "config_echo": {},
@@ -390,7 +391,7 @@ class TestTwelveConstantAuditTable:
         "top_k",
         "n_bootstrap_resamples",
         "bootstrap_p_threshold",
-        "precision_multiplier_threshold",
+        "event_odds_ratio_threshold",
         "block_length_cap_seconds",
     )
 
@@ -431,7 +432,7 @@ class TestProductionDefaults:
         # SVD_RCOND_FACTOR == float64 eps
         assert result.config_echo["svd_rcond_factor"] == float(np.finfo(np.float64).eps)
         assert result.config_echo["bootstrap_p_threshold"] == 0.01
-        assert result.config_echo["precision_multiplier_threshold"] == 10.0
+        assert result.config_echo["event_odds_ratio_threshold"] == 10.0
         assert result.config_echo["block_length_cap_seconds"] == 23 * 3600
 
     def test_non_default_override_surfaces_in_config_echo(self, tmp_path: Path) -> None:
@@ -560,7 +561,7 @@ class TestAggregatorIntegration:
             synthetic_stand_in=False,
             verdict_zone="not_enriched_low_precision",
             p_value=0.001,
-            precision_multiplier=5.0,
+            event_odds_ratio=5.0,
         )
         _write_envelope(tmp_path / "phase4.json", envelope)
         config_path = tmp_path / "registered.yaml"
@@ -587,7 +588,7 @@ class TestAggregatorIntegration:
             synthetic_stand_in=False,
             verdict_zone="enriched",
             p_value=0.001,
-            precision_multiplier=20.0,
+            event_odds_ratio=20.0,
             n_events_overlapping=10,
         )
         _write_envelope(tmp_path / "phase4.json", envelope)

@@ -1838,7 +1838,8 @@ commitments:
     statement: >
       Outcome 13 — label-free enrichment without supervised rejection: the Phase-4 anomaly
       ranking meets the §6.6 enrichment criterion (block-bootstrap p < 0.01 and
-      precision-at-k ≥ 10× base rate at k = 500) while the Phase-3 network-path test is in
+      event-hit odds ≥ 10× the chance odds at k = 500 — amendment 2026-09-19; it was a
+      precision multiplier that could not bind) while the Phase-3 network-path test is in
       the null or indeterminate zone (§7.1). Carries a pre-committed reading, a
       pre-committed time-of-day-preserving diagnostic, and an escalation branch to a
       reported anomaly.

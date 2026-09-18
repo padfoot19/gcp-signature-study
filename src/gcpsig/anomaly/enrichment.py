@@ -59,10 +59,11 @@ throughout the project.
 References
 ----------
 - ``docs/pre_registration.md`` §6.6 (top-``k = 500``, overlap
-  definition, precision-at-``k`` decision rule); Appendix A rows
-  "Enrichment top-k" (``500``) and "Enrichment precision multiplier"
-  (``10×``).
-- ``docs/phase4_diagnostics.md`` chunk-5a entry.
+  definition, the decision rule); Appendix A rows "Enrichment top-k"
+  (``500``) and "Enrichment event-hit odds ratio" (``10×``, amendment
+  2026-09-19 — it was a precision multiplier that could not bind).
+- ``docs/phase4_diagnostics.md`` chunk-5a entry; 2026-09-19 (the
+  multiplier measured under a random ranking, and the odds ratio).
 """
 
 from __future__ import annotations
@@ -88,8 +89,8 @@ from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 __all__ = [
     "BLOCK_LENGTH_CAP_SECONDS",
     "BOOTSTRAP_P_THRESHOLD",
+    "EVENT_ODDS_RATIO_THRESHOLD",
     "N_BOOTSTRAP_RESAMPLES",
-    "PRECISION_MULTIPLIER_THRESHOLD",
     "TOP_K_WINDOWS",
     "CalibrationPendingError",
     "EnrichmentObservation",
@@ -101,6 +102,7 @@ __all__ = [
     "compute_enrichment_observation",
     "compute_enrichment_verdict",
     "count_event_overlaps",
+    "event_odds_ratio",
     "from_event_registry",
     "select_top_k",
     "write_enrichment_verdict",
@@ -186,19 +188,15 @@ class EnrichmentObservation:
     expected_overlap_count
         Expected number of event-window overlap *pairs* in a
         uniformly-random selection of ``top_k`` windows from the
-        full archive: ``n_events × top_k × base_rate``. Reported
-        for audit alongside the multiplier; not used in the
-        decision rule directly.
+        full archive: ``n_events × top_k × base_rate`` — the linear
+        approximation to the chance hit count, which overstates it once
+        events are long enough to be hit more than once. Reported for
+        audit; the decision uses the bootstrap's own mean
+        (:attr:`EnrichmentVerdict.null_mean_overlap_count`).
     precision_at_k
         ``n_events_overlapping / top_k``. Units: distinct events
-        per top-``k`` window. ``0.0`` when ``top_k == 0``.
-    precision_multiplier
-        ``precision_at_k / base_rate``. The pre-reg's §6.6
-        decision rule requires ``precision_multiplier ≥ 10`` for
-        enrichment to be declared (alongside the chunk-5b
-        bootstrap ``p < 0.01``). ``0.0`` when ``base_rate == 0``
-        — see the chunk-5a diagnostics' "0/0 convention" paragraph
-        for the rationale.
+        per top-``k`` window. ``0.0`` when ``top_k == 0``. Descriptive:
+        not part of the decision rule since amendment 2026-09-19.
     n_inf_in_top_k
         Count of top-``k`` rows with score ``+∞``. Surfaced as a
         diagnostic — a value close to ``top_k`` flags that the
@@ -212,7 +210,6 @@ class EnrichmentObservation:
     base_rate: float
     expected_overlap_count: float
     precision_at_k: float
-    precision_multiplier: float
     n_inf_in_top_k: int
 
 
@@ -423,13 +420,11 @@ def compute_enrichment_observation(
     whatever frame the caller passed).
 
     The 0/0 case (empty events, or events with no archive
-    overlap) returns ``base_rate = 0.0`` and
-    ``precision_multiplier = 0.0`` rather than ``NaN``. The
-    convention is documented in
-    ``docs/phase4_diagnostics.md`` chunk-5a entry — chunk-5b's
-    decision rule ``precision_multiplier ≥ 10`` then evaluates as
-    ``0 ≥ 10 → False`` (no enrichment), which is the
-    methodologically right behaviour for "no events to test".
+    overlap) returns ``base_rate = 0.0`` rather than ``NaN``
+    (``docs/phase4_diagnostics.md`` chunk-5a entry). The decision's
+    effect-size bar no longer reads it: it is the event-hit odds ratio
+    computed with the bootstrap in :func:`compute_enrichment_verdict`
+    (amendment 2026-09-19).
     """
     if top_k < 0:
         raise ValueError(f"top_k must be non-negative; got {top_k}")
@@ -444,7 +439,6 @@ def compute_enrichment_observation(
 
     expected_overlap_count = float(n_events_total * actual_top_k * base_rate)
     precision_at_k = float(n_events_overlapping / actual_top_k) if actual_top_k > 0 else 0.0
-    precision_multiplier = float(precision_at_k / base_rate) if base_rate > 0.0 else 0.0
 
     n_inf_in_top_k = int(np.isinf(top_k_slice["score"].to_numpy()).sum()) if actual_top_k > 0 else 0
 
@@ -455,7 +449,6 @@ def compute_enrichment_observation(
         base_rate=float(base_rate),
         expected_overlap_count=float(expected_overlap_count),
         precision_at_k=float(precision_at_k),
-        precision_multiplier=float(precision_multiplier),
         n_inf_in_top_k=int(n_inf_in_top_k),
     )
 
@@ -606,9 +599,15 @@ N_BOOTSTRAP_RESAMPLES: Final[int] = 10_000
 #: P-value threshold for the §6.6 enrichment decision rule.
 BOOTSTRAP_P_THRESHOLD: Final[float] = 0.01
 
-#: Precision-multiplier threshold for the §6.6 enrichment decision rule
-#: (pre-reg Appendix A row "Enrichment precision multiplier", ``10×``).
-PRECISION_MULTIPLIER_THRESHOLD: Final[float] = 10.0
+#: Effect-size bar of the §6.6 enrichment decision rule (pre-reg Appendix A row "Enrichment
+#: event-hit odds ratio", ``10×``): the odds that an event is hit by the top-``k`` must be at
+#: least this multiple of the chance odds, chance being the mean hit count under the same block
+#: bootstrap the p-value uses (amendment 2026-09-19).
+#:
+#: It replaced a "precision multiplier" — precision-at-``k`` over the *per-event* base rate —
+#: that a random ranking puts at about the number of events (≈ 450 at the production geometry,
+#: measured, ``docs/phase4_diagnostics.md`` 2026-09-19), so the bar could never bind.
+EVENT_ODDS_RATIO_THRESHOLD: Final[float] = 10.0
 
 #: Block-length seconds at or beyond which the verdict is downgraded to
 #: ``descriptive_only`` per pre-reg §10's "Phase 4 block bootstrap fails
@@ -702,6 +701,15 @@ class EnrichmentVerdict:
         to :data:`N_BOOTSTRAP_RESAMPLES` (= 10,000) per pre-reg
         Appendix A; smaller values are allowed in tests but recorded
         so the lock-in audit catches non-default production runs.
+    null_mean_overlap_count
+        Mean of the bootstrap distribution of the event-hit count — the chance count under the
+        same null the p-value uses, exact where ``expected_overlap_count`` is a linear
+        approximation.
+    event_odds_ratio
+        :func:`event_odds_ratio` of the observed and chance hit counts: the §6.6 effect-size bar
+        is ``≥ EVENT_ODDS_RATIO_THRESHOLD`` (amendment 2026-09-19). ``inf`` when every event is
+        hit and chance does not hit them all — written to JSON as ``Infinity``, which Python's
+        reader accepts.
     verdict_zone
         One of the four returnable :class:`VerdictZone` values
         (``"calibration_pending"`` never appears here — that case
@@ -719,6 +727,8 @@ class EnrichmentVerdict:
     p_value: float
     block_length_seconds: int
     n_bootstrap_resamples: int
+    null_mean_overlap_count: float
+    event_odds_ratio: float
     verdict_zone: VerdictZone
     config_echo: dict[str, Any] = field(default_factory=dict)
 
@@ -950,29 +960,70 @@ def _load_block_length_from_config(config_path: Path) -> int:
     return int(cursor)
 
 
+def event_odds_ratio(n_hit: int, n_events: int, null_mean: float) -> float:
+    r"""Return the odds that an event is hit, relative to the chance odds.
+
+    .. math::
+
+       \mathrm{OR} = \frac{n / (M - n)}{\bar c / (M - \bar c)},
+
+    with ``n`` the events the top-``k`` hits, ``M`` the events, ``c̄`` the chance hit count.
+
+    Why odds (amendment 2026-09-19): §6.6 asks for an effect "an order of magnitude above
+    chance". While chance hits few events the odds ratio *is* the ratio ``n / c̄`` to within a
+    few events; once events are long enough that chance hits a sizeable share of them, "10×
+    chance" in the ratio sense exceeds the number of events and cannot be met, while the odds
+    ratio stays attainable. Measured at the production geometry (450 events, top 500): the hits
+    needed are 8 / 50 / 223 / 342 for 900-s / 3-h / 24-h / 72-h events, against 7 / 55 / 400 /
+    1,082 for the ratio (``docs/phase4_diagnostics.md`` 2026-09-19).
+
+    Conventions: ``0.0`` when there are no events or chance already hits every one (no excess is
+    possible); ``inf`` when every event is hit and chance does not hit them all; ``inf`` when
+    ``c̄ = 0`` and ``n > 0``, ``0.0`` when both are zero.
+
+    Raises
+    ------
+    ValueError
+        If ``n_hit`` is outside ``[0, n_events]`` or ``null_mean`` is negative.
+    """
+    if n_events <= 0:
+        return 0.0
+    if not 0 <= n_hit <= n_events:
+        raise ValueError(f"n_hit must lie in [0, {n_events}]; got {n_hit}")
+    if null_mean < 0.0:
+        raise ValueError(f"null_mean must be non-negative; got {null_mean}")
+    if null_mean >= n_events:
+        return 0.0
+    if n_hit == n_events:
+        return float("inf")
+    if null_mean == 0.0:
+        return float("inf") if n_hit > 0 else 0.0
+    return float((n_hit / (n_events - n_hit)) / (null_mean / (n_events - null_mean)))
+
+
 def _classify_verdict_zone(
     *,
     p_value: float,
-    precision_multiplier: float,
+    event_odds_ratio: float,
     block_length_seconds: int,
 ) -> VerdictZone:
-    """Map (p, precision_multiplier, block_length_seconds) to a verdict zone.
+    """Map (p, event-hit odds ratio, block_length_seconds) to a verdict zone.
 
     Precedence:
 
     1. Block length at or beyond the §9.3 cap → ``descriptive_only``
-       regardless of ``p`` or ``precision_multiplier`` (the inference
-       is computed and reported, but the decision rule does not apply
+       regardless of ``p`` or the odds ratio (the inference is
+       computed and reported, but the decision rule does not apply
        per pre-reg §10).
-    2. ``p < 0.01 AND precision_multiplier ≥ 10`` → ``enriched``.
-    3. ``p < 0.01 AND precision_multiplier < 10`` →
-       ``not_enriched_low_precision``.
+    2. ``p < 0.01 AND odds ratio ≥ 10`` → ``enriched``.
+    3. ``p < 0.01 AND odds ratio < 10`` → ``not_enriched_low_precision`` — the name kept from
+       the retired precision multiplier; the zone is "detected, below the effect-size bar".
     4. Otherwise → ``not_enriched_low_p``.
     """
     if block_length_seconds >= BLOCK_LENGTH_CAP_SECONDS:
         return "descriptive_only"
     if p_value < BOOTSTRAP_P_THRESHOLD:
-        if precision_multiplier >= PRECISION_MULTIPLIER_THRESHOLD:
+        if event_odds_ratio >= EVENT_ODDS_RATIO_THRESHOLD:
             return "enriched"
         return "not_enriched_low_precision"
     return "not_enriched_low_p"
@@ -1069,10 +1120,14 @@ def compute_enrichment_verdict(
         seed=seed,
     )
     p_value = _bootstrap_p_value(observation.n_events_overlapping, bootstrap_counts)
+    null_mean = float(np.mean(bootstrap_counts)) if bootstrap_counts.size else 0.0
+    odds_ratio = event_odds_ratio(
+        observation.n_events_overlapping, observation.n_events_total, null_mean
+    )
 
     verdict_zone = _classify_verdict_zone(
         p_value=p_value,
-        precision_multiplier=observation.precision_multiplier,
+        event_odds_ratio=odds_ratio,
         block_length_seconds=block_length_seconds,
     )
 
@@ -1087,7 +1142,7 @@ def compute_enrichment_verdict(
         "config_source": config_source,
         "config_file": config_file_for_echo,
         "bootstrap_p_threshold": BOOTSTRAP_P_THRESHOLD,
-        "precision_multiplier_threshold": PRECISION_MULTIPLIER_THRESHOLD,
+        "event_odds_ratio_threshold": EVENT_ODDS_RATIO_THRESHOLD,
         "block_length_cap_seconds": BLOCK_LENGTH_CAP_SECONDS,
     }
 
@@ -1096,6 +1151,8 @@ def compute_enrichment_verdict(
         p_value=float(p_value),
         block_length_seconds=int(block_length_seconds),
         n_bootstrap_resamples=int(n_resamples),
+        null_mean_overlap_count=null_mean,
+        event_odds_ratio=odds_ratio,
         verdict_zone=verdict_zone,
         config_echo=config_echo,
     )

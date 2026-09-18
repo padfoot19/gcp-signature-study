@@ -117,7 +117,7 @@ _ZERO_TOLERANCE: Final[float] = 1e-15  # gcpsig.anomaly.ZERO_TOLERANCE
 _SUBSPACE_THRESHOLD: Final[float] = 1e-3  # gcpsig.anomaly.SUBSPACE_THRESHOLD
 _SVD_RCOND_FACTOR: Final[float] = float(np.finfo(np.float64).eps)  # SVD_RCOND_FACTOR
 _BOOTSTRAP_P_THRESHOLD: Final[float] = 0.01  # gcpsig.anomaly.BOOTSTRAP_P_THRESHOLD
-_PRECISION_MULTIPLIER_THRESHOLD: Final[float] = 10.0  # PRECISION_MULTIPLIER_THRESHOLD
+_EVENT_ODDS_RATIO_THRESHOLD: Final[float] = 10.0  # EVENT_ODDS_RATIO_THRESHOLD
 _BLOCK_LENGTH_CAP_SECONDS: Final[int] = 23 * 3600  # gcpsig.anomaly.BLOCK_LENGTH_CAP_SECONDS
 
 # The severity-tier strings used by the lock-in aggregator
@@ -550,6 +550,6 @@ def _build_config_echo(
         "top_k": int(top_k),  # TOP_K_WINDOWS default
         "n_bootstrap_resamples": int(n_bootstrap_resamples),  # N_BOOTSTRAP_RESAMPLES default
         "bootstrap_p_threshold": float(_BOOTSTRAP_P_THRESHOLD),
-        "precision_multiplier_threshold": float(_PRECISION_MULTIPLIER_THRESHOLD),
+        "event_odds_ratio_threshold": float(_EVENT_ODDS_RATIO_THRESHOLD),
         "block_length_cap_seconds": int(_BLOCK_LENGTH_CAP_SECONDS),
     }

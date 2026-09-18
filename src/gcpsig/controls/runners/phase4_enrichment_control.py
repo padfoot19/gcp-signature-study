@@ -76,7 +76,7 @@ if TYPE_CHECKING:
     # ``gcpsig.controls.runners.__init__`` to eagerly import this runner while
     # ``enrichment`` is still mid-load — the same cycle ``phase4_anomaly_scan``
     # documents. Type-only imports here; runtime imports in the functions.
-    from gcpsig.anomaly.enrichment import EventWindow
+    from gcpsig.anomaly.enrichment import EnrichmentVerdict, EventWindow
 
 __all__ = [
     "CONTROL_ID",
@@ -187,6 +187,30 @@ def _enrichment_p(
     seed: int,
 ) -> float:
     """One enrichment bootstrap p-value via the real verdict path."""
+    return _enrichment_verdict(
+        frame,
+        events,
+        block_length_seconds=block_length_seconds,
+        top_k=top_k,
+        window_seconds=window_seconds,
+        stride_seconds=stride_seconds,
+        n_resamples=n_resamples,
+        seed=seed,
+    ).p_value
+
+
+def _enrichment_verdict(
+    frame: pd.DataFrame,
+    events: Sequence[EventWindow],
+    *,
+    block_length_seconds: int,
+    top_k: int,
+    window_seconds: int,
+    stride_seconds: int,
+    n_resamples: int,
+    seed: int,
+) -> EnrichmentVerdict:
+    """Return the full enrichment verdict — p-value, odds ratio and zone — via the real path."""
     from gcpsig.anomaly.enrichment import compute_enrichment_verdict  # deferred
 
     return compute_enrichment_verdict(
@@ -198,7 +222,7 @@ def _enrichment_p(
         stride_seconds=stride_seconds,
         n_resamples=n_resamples,
         seed=seed,
-    ).p_value
+    )
 
 
 def _type_i_tolerance(alpha: float, n_reps: int) -> float:
@@ -515,8 +539,12 @@ def run_phase4_positive_control(
     sorted_mags = sorted(float(m) for m in magnitude_grid)
     top_mag = sorted_mags[-1]
 
-    def _p(frame: pd.DataFrame, evs: Sequence[EventWindow], k: int) -> float:
-        return _enrichment_p(
+    def _enriched(frame: pd.DataFrame, evs: Sequence[EventWindow], k: int) -> bool:
+        # Detection is the §6.6 verdict — p < 0.01 AND the event-hit odds ratio ≥ 10 — not the
+        # p-value alone. Under the retired precision multiplier the two coincided, because the
+        # effect-size bar could never bind; since amendment 2026-09-19 it can, and a positive
+        # control that counted p alone would measure a rule that is no longer the decision.
+        verdict = _enrichment_verdict(
             frame,
             evs,
             block_length_seconds=block_length_seconds,
@@ -526,6 +554,7 @@ def run_phase4_positive_control(
             n_resamples=n_resamples,
             seed=int(rng.integers(1, 2**31)),
         )
+        return bool(verdict.verdict_zone == "enriched")
 
     power_aligned: dict[float, float] = {}
     power_independent: dict[float, float] = {}
@@ -534,8 +563,8 @@ def run_phase4_positive_control(
         for _ in range(n_reps):
             frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
             indep = sorted(int(x) for x in rng.choice(non_event, size=n_events, replace=False))
-            det_a += _p(_inject(frame, event_positions, mag), events, top_k) < alpha
-            det_i += _p(_inject(frame, indep, mag), events, top_k) < alpha
+            det_a += _enriched(_inject(frame, event_positions, mag), events, top_k)
+            det_i += _enriched(_inject(frame, indep, mag), events, top_k)
         power_aligned[mag] = det_a / n_reps
         power_independent[mag] = det_i / n_reps
 
@@ -544,7 +573,7 @@ def run_phase4_positive_control(
         det = 0
         for _ in range(n_reps):
             frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-            det += _p(_inject(frame, event_positions, top_mag), events, k) < alpha
+            det += _enriched(_inject(frame, event_positions, top_mag), events, k)
         power_vs_k[k] = det / n_reps
 
     rec_a: list[float] = []

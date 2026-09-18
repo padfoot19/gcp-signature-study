@@ -505,6 +505,8 @@ class TestAllPass:
                     "p_value": 0.001,
                     "block_length_seconds": 3600,
                     "n_bootstrap_resamples": 200,
+                    "null_mean_overlap_count": 0.5,
+                    "event_odds_ratio": 20.0,
                     "observation": {
                         "n_events_overlapping": 10,
                         "n_events_total": 1,
@@ -512,7 +514,6 @@ class TestAllPass:
                         "base_rate": 0.001,
                         "expected_overlap_count": 0.5,
                         "precision_at_k": 0.02,
-                        "precision_multiplier": 20.0,
                         "n_inf_in_top_k": 0,
                     },
                     "config_echo": {},

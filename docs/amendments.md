@@ -4524,3 +4524,67 @@ spread of their averages.
 2026-09-18.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-19 — §6.6's effect-size bar could never bind: it is now an event-hit odds ratio
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The measurement that prompted it and the one that sized the replacement were recorded first.
+
+**Sections affected:** `pre_registration.md` §6.6 (the decision criterion, and the constant-rationale
+sentence on the bar, with the history), §6.8.5 (what "enrichment detects" means in the positive
+control, and the list of outcomes consuming the Phase-4 verdict), §7.4 Outcome 13 (its restatement of
+the criterion), and **Appendix A** (the row). **Cascade — `proposal_v2.tex` §5.1** (the Phase-4
+paragraph's decision criteria); the PDF is rebuilt in this commit. **Cascade — `proposal_study2.tex`:
+none** — Study 2's enrichment is its own statistic. **Code cascade:** `gcpsig.anomaly.enrichment`
+(the verdict), `gcpsig.controls.runners.phase4_enrichment_control` (the positive arm counts the
+verdict, not the p-value), `phase4_anomaly_scan` and `aggregator` (the threshold's name and the
+warning text).
+
+**Measurements affected:** `docs/phase4_diagnostics.md` 2026-09-19 — **basis** (the multiplier
+measured under pure chance at the production geometry; the attainability of the plain ratio and of
+the odds ratio; Phase-4 power under each).
+
+**The defect.** §6.6 required "precision-at-k ≥ 10 × the base rate of events in the archive", with the
+stated purpose of "a pre-frozen large-effect bar — an order of magnitude above chance". The
+implementation (chunk-5a "Decision 5", 2026-05-15) took the base rate *per event* — the probability
+that one window overlaps one given event — and divided precision-at-k by it. Under a random ranking
+the expected precision is the per-event rate times the number of events, so the multiplier sits at
+about M: measured at the production geometry under pure chance, **427, 458 and 431** for 900-s, 3-h
+and 24-h events, against a bar of 10. The bar could not bind; the §6.6 decision was the bootstrap
+p-value alone, and the `not_enriched_low_precision` zone was unreachable in practice.
+
+**Why not the plain ratio.** Normalising by the chance hit count instead fixes the null (it sits at 1)
+but makes "10 × chance" exceed the number of events once events are long: at 24-h events chance
+already hits 40 of 450, so the bar would need 400; at 72-h events, more events than exist.
+
+**The change.** The bar is the **event-hit odds ratio**,
+[n / (M − n)] / [c̄ / (M − c̄)] ≥ 10 — n the events the top-k hits, M the events, c̄ the mean hit count
+under the same block bootstrap the p-value uses. It sits at 1 under a random ranking; where chance is
+low it asks for what "10 × chance" meant (8 hits against the ratio's 7 at 900-s events, 51 against 55
+at 3-h); where chance is high it stays attainable (222 of 450 at 24-h). The constant 10 and the
+rationale are unchanged. Approved by the owner on 2026-09-18, to be made after the Phase-4 power
+measurement reported; it reported on 2026-09-19.
+
+**What moves.** The verdict gains `null_mean_overlap_count` and `event_odds_ratio`, and its zone reads
+the odds ratio; the observation loses `precision_multiplier`, the quantity that could not bind. Tested
+through the real entry point with a case the old rule called `enriched` — p < 0.01, retired multiplier
+above 10, odds ratio below 10 — which now reads `not_enriched_low_precision`; and on random rankings,
+where the odds ratio averages about 1 and the retired multiplier cleared its bar. The zone keeps its
+name.
+
+**A cascade this forces, and one it repairs.** The §6.8.5 positive control counted detection by the
+p-value alone. While the bar could not bind that was the decision; now it is not, so the positive arm
+counts the §6.6 verdict (its Type-I arm and the time-of-day diagnostic stay on the p-value, as §6.8.5
+specifies them). And §6.8.5's list of outcomes consuming the Phase-4 verdict still read 1, 3 and 5:
+the 2026-09-18 (third entry) amendment made Outcome 4 consume it and updated the aggregator, not this
+sentence. Both are corrected here.
+
+**What the measurement adds, recorded as consequence rather than decision.** Under this criterion
+Phase 4 has no power at the GCP's reported effect size (0.000 in every bracketed geometry), so
+Outcome 1 — which requires enrichment — is unreachable at that size; a real effect of the reported size
+reaches Outcome 4 at best. The meaning of Outcome 3's enrichment arm for a robust rejection is the
+owner's decision, taken next.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

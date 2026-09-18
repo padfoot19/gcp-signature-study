@@ -725,8 +725,9 @@ def _audit_phase4_anomaly_scan(
       bootstrap p-value is reported as descriptive only and Phase 4
       cannot lock.
     - ``not_enriched_low_precision`` → ``WARNING``: the bootstrap
-      rejected the null but the precision multiplier sits below
-      the §6.6 10× practical-significance bar.
+      rejected the null but the event-hit odds ratio sits below the
+      §6.6 10× effect-size bar (a precision multiplier until amendment
+      2026-09-19; the zone keeps its name).
     - ``enriched`` and ``not_enriched_low_p`` → no finding.
     - ``calibration_pending`` → no finding (the runner raises
       :class:`gcpsig.anomaly.CalibrationPendingError` before
@@ -763,7 +764,7 @@ def _audit_phase4_anomaly_scan(
             [
                 f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
                 f"'not_enriched_low_precision' (bootstrap rejected null but "
-                f"precision multiplier below §6.6 10x practical-significance bar)"
+                f"event-hit odds ratio below the §6.6 10x effect-size bar)"
             ],
         )
     return ([], [])
