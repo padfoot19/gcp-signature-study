@@ -1965,3 +1965,117 @@ bidirectional mean shift — instead of neither.
   whose shared factor persists past ≈ 2 s would also leave the correlation locus. That is the decision as
   made, recorded here so the amendment cannot present it as incidental.
 - **Nothing here is a rule change.**
+
+## 2026-09-18 — the §7.6 directional rebuild, verified at production geometry: PASS, and it reaches GCP scale
+
+Atlas array **1008732[]** (14 subjobs, 12 cores / 32 GB each, `parallel`; nodes cnode-33-43-28 and
+neighbours; started 2026-09-18T00:20:48+08, last finished 05:11:24+08; no FATAL, traceback or kill in
+any subjob log). Clone `~/gcpsig-s1locus` at `2cbaec7`, code byte-identical to the pre-commitment
+`5c82b21`; env `~/gcpsig-mm` (Python 3.11.16, numpy 2.4.6, scipy 1.17.1). Plan, criteria and seed
+(2026091703) fixed before the first replicate in `docs/preregistration_design_notes.md` 2026-09-17.
+Geometry: N = 30, T = 900 s, 450 event / 4,500 baseline windows, τ_s = 3, L = 5, c = 0.5, 200
+replicates per cell, B = 100. Artifacts: `~/s1_level_locus_verification/` on Atlas;
+`results/level_locus_verification_2026-09-18/directional_verdict.json` locally.
+
+**VERDICT: PASS — no criterion failed.** Every cell ran 200 replicates with **0 degenerate**.
+
+### Gated cells
+
+| cell | rule reads directional | odd share q01 / q50 / q99 | the 2026-08-24 rule reads |
+|---|---|---|---|
+| push 0.0229σ (netvar-matched) | **200/200** | 0.976 / 0.984 / 0.989 | neither 200/200 |
+| push 0.1σ | **200/200** | 0.788 / 0.791 / 0.795 | neither 200/200 |
+| push 0.3σ | **200/200** | 0.591 / 0.592 / 0.592 | neither 200/200 |
+| push 0.5σ | **200/200** | 0.673 / 0.674 / 0.675 | directional 200/200 |
+| push 1.0σ | **200/200** | 0.857 / 0.857 / 0.857 | directional 200/200 |
+| coherence ρ_w | **1/200** | −0.301 / −0.038 / 0.291 | correlation 198, neither 2 |
+| coherence 5·ρ_w | 0/200 | −0.005 / −0.002 / 0.022 | correlation 200 |
+| sign-mixed push, netvar-matched | 0/200 | −0.305 / −0.164 / −0.072 | correlation 200 |
+| variance inflation 1.03 | 0/200 | −0.033 / −0.009 / 0.108 | correlation 200 |
+| within-egg AR(1) 0.02 | 0/200 | −0.111 / −0.021 / 0.156 | correlation 200 |
+
+Sensitivity ≥ 95%: met at 100% in all five gated push cells. Specificity ≤ 1%: the worst is coherence
+at ρ_w, **1 replicate in 200 (0.5%)**, where the odd share is noisiest because the signal is weakest;
+every other direction-free cell is 0. Non-interference ≤ 1%: the tie-break fired in **0** replicates of
+either coherence cell. Completeness: 200/200 with 0 degenerate everywhere.
+
+### Reported, not gated
+
+- **The GCP-scale push (0.00203σ, window mean z = Z₀): 200/200 directional**, odd share 0.931–1.043,
+  against **0/200** under the 2026-08-24 rule, which reads neither 200/200. That is the gap the
+  rebuild closes, measured at the scale the study is built for. Its median level profile is
+  [0.431, 0.113, 0.342, 0.045, 0.061] — the level-1/level-3 shape of a faint tilt.
+- **Mixtures** (coherence 5·ρ_w plus a consistent push of 0.005σ / 0.0065σ / 0.012σ): correlation
+  197, neither 3 — both regions held in 3; then the overlap band, where the tie-break does its work:
+  **both regions held in 157 of 200**, giving neither 157, correlation 24, directional 19; then
+  directional 200/200 at 0.012σ, where the 2026-08-24 rule reads neither 200/200.
+
+### What this does not establish
+
+- **It is a synthetic-injection verification of a decision rule**, not evidence about the archive.
+- **The 0.5% specificity at ρ_w is a measured rate at one operating point**, not a bound: the odd
+  share's spread there ([−0.60, 0.63] over 200 replicates) is what a weak total does to a ratio.
+- **No real-archive analysis has run**, and the amendment adopting the rule is a separate, dated act.
+
+## 2026-09-18 (second entry) — the §7.6 persistence conjunct, verified at production geometry: PASS
+
+Atlas array **1008810[]** (same shape and settings; node cnode-33-43-47 and neighbours; started
+2026-09-18T04:20:30+08, last finished 07:10:08+08; no FATAL, traceback or kill). Clone
+`~/gcpsig-s1persist` at `4e4e88f`, code byte-identical to the pre-commitment `e120f59`. Plan, criteria
+and seed (2026091704) fixed before the first replicate in `docs/preregistration_design_notes.md`
+2026-09-18. Same geometry and replicate count. Artifacts:
+`~/s1_level_locus_persistence_verification/` on Atlas;
+`results/level_locus_verification_2026-09-18/persistence_verdict.json` locally.
+
+**VERDICT: PASS — no criterion failed.** Rates are conditional on the 2026-08-24 correlation region
+holding (*base*), as pre-committed.
+
+### Gated cells
+
+| cell | base | conjunct removes the label | persistence share q01 / q50 / q99 |
+|---|---|---|---|
+| coherence ρ_w | 199/200 | **0** | 0.006 / 0.115 / 0.350 |
+| coherence 5·ρ_w | 200/200 | **0** | 0.001 / 0.026 / 0.082 |
+| variance inflation 1.03 | 200/200 | **0** | 0.000 / 0.074 / 0.216 |
+| coherence 5·ρ_w, shared factor AR(0.2) | 200/200 | **0** | 0.160 / 0.235 / 0.285 |
+| sign-mixed push, netvar-matched | 200/200 | **200 (100%)** | 0.558 / 0.661 / 0.752 |
+| within-egg AR(1) 0.02 | 200/200 | **200 (100%)** | 0.786 / 0.950 / 0.998 |
+| coherence ρ_w, shared factor AR(0.9) | 200/200 | **199 (99.5%)** | 0.520 / 0.645 / 0.726 |
+
+Retention ≤ 1%: met at 0% in all four cells. Exclusion ≥ 95%: met at 100%, 100% and 99.5%. Coverage
+≥ 50%: the lowest gated base is 199/200. Completeness: 200 replicates each, 0 degenerate.
+
+### Reported, not gated
+
+| cell | base | removed | persistence share q50 | note |
+|---|---|---|---|---|
+| coherence ρ* | 187/200 (2 degenerate) | 0 | 0.167 | the weakest anchor; the label survives |
+| coherence ρ_w, factor AR(0.2) | 200 | 0 | 0.234 | mild persistence at the weak anchor |
+| coherence ρ_w, factor AR(0.5) | 200 | 61 (30.5%) | 0.469 | just below the 0.5652 factor boundary |
+| coherence ρ_w + mixed push, ½ | 200 | 2 (1%) | 0.394 | push is half of coherence's netvar share |
+| coherence ρ_w + mixed push, equal | 200 | 108 (54%) | 0.504 | **on** the boundary, by construction |
+| coherence ρ_w + mixed push, double | 200 | 200 (100%) | 0.572 | push exceeds coherence |
+| sign-mixed push at the ρ* size | 149/200 (43 degenerate) | 137 (92%) | 0.639 | barely detectable, so noisy |
+
+The boundary behaves as the identity says it must: at the equal blend, where the push and coherence
+contribute the same netvar excess, π sits at 0.504 and the label is removed in about half the
+replicates. The predicted rates recorded on 2026-09-17 (second entry) — 0.0001, 0.0000, 0.0000,
+0.0033 for the retention cells and 0.9999, 1.0000, 0.9991 for the exclusion cells — match the measured
+0, 0, 0, 0 and 1.000, 1.000, 0.995; the boundary cells' predictions (0.294 and 0.499) match 0.305 and
+0.540.
+
+### The combined rule, discharged from the recorded counts
+
+`docs/preregistration_design_notes.md` 2026-09-18 pre-committed that if both proposals are adopted,
+the combined rule's directional specificity is read from the directional run's recorded
+`directional_region` counts rather than re-run. Those counts: the tie-break held in **0** replicates
+of every direction-free cell of array 1008732[], so no replicate changes its reading when the conjunct
+shrinks the correlation region. **The combined rule's directional specificity is therefore the measured
+1/200 at coherence ρ_w and 0/200 elsewhere — unchanged, and inside the 1% criterion.**
+
+### What this does not establish
+
+- **Synthetic injections again**, and the same operating-point caveat.
+- **Effects sitting on the boundary are decided by noise**, by construction: the equal blend and the
+  factor-AR(0.5) cell are reported, not gated, for exactly that reason.
+- **Adoption is a separate, dated act**, in `docs/amendments.md`.
