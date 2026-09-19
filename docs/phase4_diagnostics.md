@@ -2060,3 +2060,234 @@ the plain ratio when chance is low. Adopted by `docs/amendments.md` 2026-09-19.
   `4a1789f` (as coded; plain ratio) are reported unchanged in `analysis.json`.
 - **Event lengths are bracketed, not known**: the registry is not available (Phase 1). The conclusion
   at 1× does not depend on the length; where detection begins does.
+
+## 2026-09-19 (second entry) — raising Phase-4 power at GCP scale: targeted statistics, a reweighted kNN, and the seasonal gap
+
+The first entry today found that Phase-4 enrichment has no power at the GCP's reported size. The
+project lead asked for ways to raise it. Three pre-committed measurements followed, each plan
+committed before its production run:
+
+- **Targeted statistics** — sensitivity, set-level power and Type-I error. Atlas array
+  **1009364[]**, plan `58dbf5a`, `scripts/study1_phase4_targeted_power.py`.
+- **The omnibus kNN reweighted toward low signature levels**, which the lead asked to see measured
+  although I had not recommended it. Job **1009365**, `scripts/study1_phase4_lowlevel_knn.py`.
+- **Three ways to close the seasonal gap** that the first measurement exposed. Array **1009481[]**,
+  plan `af5b343`, `scripts/study1_phase4_seasonal_fixes.py`.
+
+Nothing here is gated and nothing in the protocol moved with it; the choice is the lead's.
+
+Provenance:
+- 1009364[]: 21 subjobs, 2026-09-19 10:10–14:24 +08, clone `~/gcpsig-p4target` at `c69bc58`.
+- 1009365: node cnode-33-43-22, 13:50–15:44, 10.9 GB, same clone.
+- 1009481[]: 31 subjobs, 16:35–21:55, clone `~/gcpsig-p4season` at `63a8b22`.
+- Every subjob exited 0. Code was byte-identical to its plan.
+- Seeds: 2026091901 (windows), 2026091902 (archives), 2026091903 (kNN corpus).
+
+Artifacts: `results/phase4_targeted_2026-09-19/`, `results/phase4_lowlevel_knn_2026-09-19/`,
+`results/phase4_seasonal_2026-09-19/`, each with `evaluation.json` or `analysis.json`.
+
+The event geometry is the real main-set calendar. The public registry page
+(`global-mind.org/pred_formal.html`) was reachable on 2026-09-19. Its snapshot — HTML sha256
+`ee5479c1…`, calendar sha256 `00f32529…` — was parsed by the production parser with the override
+table, giving **443 events**. It is not committed: it is raw registry content. Durations run from 1 min
+to 42 days, with a median of 6 h. Starts cluster at 00 UTC, at weekends and in December. This
+replaces the bracketed lengths of the first entry *for these measurements only*; the Phase-1
+definitive snapshot is still owed.
+
+### Why the omnibus score cannot see a GCP-scale effect (from job 1009265)
+
+- **It is blind to a push at first order.** Negating the network series multiplies each §5.1
+  coordinate by (−1)^k, and the null is symmetric, so an assumption-free score treats a window and
+  its mirror alike. The measured push d′ is 0.035 at 1×, with a CI spanning 0.
+- **Its correlation response is first order but incidental.** d′ is 0.546, 0.572 and 0.547 of the
+  optimum at 1×, 3× and 10×. The response comes from the null's outlying windows also being its
+  high-variance ones.
+- **No score can meet the top-500 criterion at 1×.** A window carrying 0.334σ is at most **3.2×**
+  over-represented in the top 500 of 1.58 M, by the Neyman–Pearson bound; 10× needs 2.06× the GCP
+  scale. An ideal score under the adopted rule has power 0.007. The statistic must aggregate over
+  event windows instead.
+
+### 1. Targeted statistics (1009364[])
+
+Six signed functionals of each 900-s window, each an **exact linear readout of the §5.1 feature**.
+The readout matched the direct computation to 4.6 × 10⁻¹³ on all 340,000 Part-A windows, and probe
+windows in the simulated archives matched to ~10⁻¹³:
+
+| name | what it reads |
+|---|---|
+| H1 | Σx, the network mean |
+| H2 | Σ(x² − 1), the GCP's netvar |
+| H3 | Σ(x³ − 3x), skewness |
+| H4 | Σ(x⁴ − 6x² + 3), excess kurtosis |
+| L1 | within-sub-path lag-1 products |
+| L2 | within-sub-path lag-2 products |
+
+The batteries are T1 = {H2}, T2 = {H2, H1, L1} and T2+ = {T2, H4}, Bonferroni. H2 and H4 are
+one-sided; the rest are two-sided on the event-set total. Each event's windows are aggregated by
+archive-wide normal scores, and T = Σ z_e / √M. The null is every whole-day circular shift of the
+calendar (5,473). The archive is 15 synthetic years, 1,576,512 windows.
+
+**Per window (Part A)**: 20,000 windows per cell from the §6.8.3 generators at 30 eggs, through the
+real feature. Each statistic is fully efficient for its matched generator:
+
+| generator | matched statistic | d′ at 1× / 3× / 10× | efficiency |
+|---|---|---|---|
+| (i) push | H1 | 0.326 / 0.999 / 3.357 | 0.98–1.01 |
+| (ii) inter-egg correlation | H2 | 0.338 / 1.013 / 3.349 | 1.00–1.01 |
+| (iii) variance inflation | H2 | 0.331 / 1.006 / 3.352 | 0.99–1.00 |
+| (iv) shared volatility | H4 | 0.339 / 0.997 / 3.331 | 1.00–1.02 |
+| temporal AR(1) | L1 | 0.250 / 0.796 / 2.691 | 0.75–0.81 |
+
+L1's lower efficiency is expected: only 600 of the 899 lag-1 pairs lie inside the sub-paths, and
+√(600/899) = 0.82. Cross-talk is nil at 1×; the second-order terms appear at 10× as the algebra
+predicts. The Gaussian null differs from the binomial null by at most 0.024. The network-level law
+used in Parts B and C agrees with the multi-egg generators to within 2.44 SE across 96 comparisons.
+
+**Set-level power (Part B)**: 400 replicates, p < 0.01, with each profile scored by its matched
+window choice — *full* registered period for a spread effect, the *central* §5.3 window for a
+concentrated one:
+
+| effect | profile (window choice) | T1 at 1× / ½× | T2 at 1× / ½× | T2+ at 1× / ½× |
+|---|---|---|---|---|
+| netvar | spread (full) | 1.000 / 0.907 | 1.000 / 0.815 | 1.000 / 0.790 |
+| netvar | concentrated (central) | 1.000 / 0.743 | 1.000 / 0.608 | 1.000 / 0.560 |
+| push | spread / concentrated | ≈ α | 1.000 / 0.675, 1.000 / 0.542 | 1.000 / 0.627, 1.000 / 0.482 |
+| temporal | spread / concentrated | ≈ α | 0.998 / 0.480, 0.968 / 0.287 | 0.998 / 0.455, 0.960 / 0.268 |
+| volatility | spread / concentrated | ≈ α | ≈ α | 1.000 / 0.745, 1.000 / 0.557 |
+
+- **The window choice matters as much as the statistic.** With the mismatched choice, power at 1×
+  is 0.06–0.30.
+- **Overlap and ranks cost nothing.** netvar spread at 1× raised T by 7.09, against the idealised
+  0.334·√443 = 7.03.
+- **The stationary Type-I is nominal**: at most 0.013.
+
+### 2. The kNN reweighted toward low levels (1009365)
+
+Literal φ-scaling before the variance norm is a no-op: measured on 4,000 queries, scores differ by at
+most 5 × 10⁻¹⁵, Spearman 1. The reweighting therefore acts after normalisation. With Q_L the production
+variance-norm distance on the feature truncated at level L, the reweighted distance is
+Σ (w_L² − w_{L+1}²) Q_L. That is a positive combination of production `score_query` calls, so the
+production variant V5 reproduces `KNNAnomalyScorer` bit for bit.
+
+The setup was a corpus of 157,788 binomial-null windows, k = 50, and the same Part-A windows as §1:
+5,000 per cell and 20,000 null. The truncated ranks are 1, 4, 12, 25 and 44. d′ at 1×:
+
+| effect | V5 (production) | soft 0.75 | soft 0.5 | soft 0.25 | soft 0.1 | levels ≤ 2 |
+|---|---|---|---|---|---|---|
+| correlation (ii) | **0.203** [0.17, 0.23] | 0.206 | 0.178 | 0.122 | 0.099 | 0.089 |
+| implied rank-sum power | 0.97 | 0.97 | 0.91 | 0.57 | 0.39 | 0.31 |
+| push (i) | −0.001 | 0.005 | 0.011 | 0.015 | 0.034 | 0.044 |
+| volatility (iv) | 0.174 | 0.159 | 0.117 | 0.050 | 0.028 | 0.024 |
+| temporal | 0.017 | 0.022 | 0.031 | 0.033 | 0.040 | 0.036 |
+
+- **At GCP scale the reweighting buys nothing.** Correlation sensitivity falls by up to half. No
+  variant sees a push, since every variant is sign-symmetric. Volatility is lost.
+- **At 3× the low levels win** for push (0.06 → 0.31) and lag (0.07 → 0.18), and mildly for
+  correlation (0.54 → 0.59). But the targeted statistics of §1 already reach ~0.33 at 1×.
+- **V5's correlation d′ of 0.203 agrees with job 1009265's 0.182**, whose CI was [0.134, 0.255].
+- **The implied power is analytic**, not simulated: one fully carrying window per event,
+  independent windows, M = 443.
+- **The level-1-only variant V1 carries an artifact.** It is the window mean alone, and binomial trial
+  sums put every mean on a lattice. A Gaussian-generated query falls between lattice points and looks
+  anomalous, reading d′ ≈ 0.2 even for the Gaussian null. Only its push row, which is binomial, is
+  interpretable. V2 and above are clean (Gaussian null ≤ 0.015).
+
+### 3. The seasonal gap and three ways to close it (1009481[])
+
+§1's Part C found that the day-shift null holds Type-I against era, diurnal, weekly and burst
+structure, but not against a **seasonal variance swing in phase with the calendar's December
+clustering**. The fixes measured here:
+
+- **Fix 1, a season-preserving null:** whole years ± 0–28 days, 798 shifts.
+- **Fix 2, label-free de-seasonalisation before ranking**, then the day-shift null, in two forms:
+  - `dsh`: a global annual + semiannual harmonic fit;
+  - `dsl`: a local ±15-day baseline excluding the window's own day.
+- **Fix 3, a Phase-1 measurement of the swing** — the annual-harmonic amplitude of the per-second
+  variance, label-free from the archive's own H2 block sums — plus an adaptive rule.
+
+The job re-ran §1's Part-B archives and its 16 Part-C models exactly: every p-value was reproduced,
+with a largest gap of 0.0. It added seven new models.
+
+**Type-I at α = 0.01** (1,000 replicates per model; H2, the netvar statistic, full window sets; T2 in
+brackets for two of the methods):
+
+| archive | naive | current (day null) | fix 1: year null | fix 2: dsh | fix 2: dsl |
+|---|---|---|---|---|---|
+| stationary | 0.009 | 0.008 [0.012] | 0.008 | 0.008 [0.012] | 0.010 |
+| era 1× | 0.251 | 0.014 [0.010] | **0.032** [0.043] | 0.013 | 0.007 |
+| weekly 1× | 0.107 | 0.000 | 0.000 | 0.000 | 0.000 |
+| seasonal (Dec peak) 0.03× / 0.05× / 0.07× | 0.013 / 0.018 / 0.024 | 0.012 / 0.015 / 0.015 | 0.008 / 0.012 / 0.010 | 0.009 / 0.013 / 0.008 | 0.011 / 0.013 / 0.011 |
+| seasonal (Dec peak) 0.1× / 0.3× / 1× | 0.036 / 0.124 / 0.899 | **0.027 / 0.034 / 0.035** | 0.012 / 0.008 / 0.008 | 0.015 / 0.013 / 0.010 | 0.015 / 0.015 / 0.012 |
+| seasonal 1×, peak June / March | 0.000 / 0.000 | 0.000 / 0.000 | 0.004 / 0.001 | 0.013 / 0.011 | 0.012 / 0.012 |
+| semiannual 1× | 0.000 | 0.000 | 0.000 | 0.009 | 0.008 |
+| bursts | 0.074 | 0.013 | 0.013 | 0.014 | 0.012 |
+| mix 0.1× / 1× | 0.101 / 0.570 | 0.013 / 0.034 | 0.010 / 0.013 | 0.010 / 0.008 | 0.009 / 0.003 |
+| **New-Year bump 0.3× / 1×** | 0.126 / 0.934 | **0.110 / 0.760** | **0.064 / 0.209** | **0.102 / 0.751** | **0.077 / 0.666** |
+
+The diurnal and era-0.1× models are nominal under every method and are omitted. At α = 0.05 the
+current test is already inflated at 0.05× (0.074), and dsh is nominal there (0.047).
+
+The power cost of each fix, for T2+ at ½× (400 replicates; T1 and T2 show the same pattern):
+
+| cell | current | year null | dsh | dsl |
+|---|---|---|---|---|
+| netvar spread | 0.790 | 0.660 | 0.792 | 0.767 |
+| netvar concentrated | 0.560 | 0.432 | 0.560 | 0.562 |
+| push spread | 0.627 | 0.522 | 0.630 | 0.623 |
+| volatility spread | 0.745 | 0.605 | 0.743 | 0.723 |
+
+What the fixes do:
+
+- **Fix 2 with the harmonic fit (dsh) is nominal under every smooth seasonal shape** — any amplitude,
+  any phase, semiannual — and under era, weekly, diurnal, bursts and both mixes, **at no power cost**.
+- **The current test fails in both directions.** Under anti-phase, quadrature and semiannual structure
+  it becomes conservative (Type-I 0.000), which costs power. dsh corrects both directions.
+- **Fix 1 (the year null) trades the seasonal failure for an era failure**: 3–4× nominal under
+  year-to-year drift. Year shifts produce only about 15 distinct year alignments, so with strong drift
+  the observed calendar tops all of them about one time in 15. It also costs power (0.79 → 0.66).
+- **The local baseline (dsl) is nominal, at a small power cost** (0.79 → 0.77).
+- **Fix 3's estimator is unbiased**: at 0.03, 0.05, 0.07, 0.1, 0.3 and 1× it returns those values,
+  with SD 0.006×. On stationary archives it floors at 0.007.
+- **Fix 3's adaptive rule works but is dominated.** With τ = 0.03× it switches on 98–100% of seasonal
+  archives, about 1% of stationary ones, and at most 1% of the effect archives, so power is
+  unchanged.
+  But it can only be as good as the fix it switches to, and dsh costs nothing on its own. **"Always
+  de-seasonalise" dominates "measure, then decide".**
+
+**The New-Year bump defeats every method.** 34 of the 443 events (7.7%, median length 26 h) overlap
+29 December – 4 January. A variance bump fixed to those dates — +0.47% for seven days at 0.3× —
+inflates H2 to 0.064–0.110 at α = 0.01 under every method, and to 0.21–0.76 at 1×. It moves no other
+statistic.
+
+It is not a defect of these fixes. A recurring fixed-date event cannot be told from an instrument
+feature on the same date by any label-free method: both recur on the date every year. dsh cannot
+remove a seven-day feature by design; dsl removes about a fifth of it; the year null keeps alignment
+only at small offsets. The annual-harmonic estimator barely registers it (0.013 at 0.3×).
+
+**Central windows are much less exposed**: H2 is 0.021–0.022 at 0.3× and 0.023–0.028 at 1×. Slow or
+calendar-fixed structure accumulates over long full-period sets exactly as a spread effect does.
+Phase 3 shares the exposure: its matched baselines cannot sit on another year's New Year, because
+those windows are themselves event windows.
+
+### What this does not establish
+
+- **Synthetic archives.** Per-second network z is drawn from the network-level law; Part A checked
+  that law against the multi-egg generators at window level, not binomial discreteness at archive
+  scale.
+- **The real archive's structure is unknown.** Every amplitude above is a stress level, not an
+  estimate. The tolerances — about 0.03× for a seasonal swing under the current test at α = 0.05, and
+  somewhere below 0.3× for a New-Year bump — are what a Phase-1 measurement would be compared against.
+- **One narrow shape was modelled.** Other fixed-date clusters, and structure seasonal in some years
+  only, were not.
+- **The kNN's set-level power and Type-I were not simulated.** A full-archive kNN pass costs about
+  180 core-hours per replicate; §2's set-level numbers are an analytic translation.
+- **The shift nulls enumerate their groups exhaustively** — 5,473, 781, 364 and 798 shifts — rather
+  than drawing B = 10,000 resamples. That bears on adoption under the B ≥ 10,000 rule. The 364-shift
+  local null cannot resolve α/4.
+- **Calendar details.**
+  - The snapshot is the 2026-09-19 live registry, not the Phase-1 snapshot.
+  - M = 443: event 493 (2014-12-28) lies past the 782-week circular archive.
+  - For the 12 multi-window events, the §5.3 central window uses the first window's midpoint, which
+    the protocol does not yet fix.
+- **The adaptive rule's τ values were pre-declared, not tuned.** Nothing here was selected from the
+  results.
