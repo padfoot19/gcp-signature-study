@@ -1,0 +1,129 @@
+#!/bin/bash
+# ===========================================================================
+# Targeted Phase-4 statistics: sensitivity, set-level power, Type-I (NUS Atlas, PBS Pro array)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# Phase-4 enrichment has no power at GCP scale (job 1009265, docs/phase4_diagnostics.md
+# 2026-09-19). The project lead asked on 2026-09-19 for a pre-committed measurement of the
+# targeted candidates before any amendment:
+#   - each statistic's per-window sensitivity to generators (i)-(iv), through the real feature;
+#   - set-level power at 1x and 1/2x, with overlapping windows, the real mixed event lengths,
+#     both time profiles and both event-window choices;
+#   - Type-I error on non-stationary synthetic archives under the calendar-shift null.
+# Nothing is gated, and no protocol text moves with it.
+#
+# WHAT IT RUNS: scripts/study1_phase4_targeted_power.py, committed in 58dbf5a before any
+# production-scale run. The only earlier runs were one disclosed smoke run per part, at tiny
+# scale, locally. Array index:
+#   0      Part A: 17 cells x 20,000 windows through the §5.1 feature (seed 2026091901)
+#   1-4    Part B: 100 archive replicates each, 16 effect cells (seed 2026091902)
+#   5-20   Part C: 1,000 archive replicates of one non-stationary model each
+# The event calendar is the 443-event main set of the 2026-09-19 registry snapshot, pinned by
+# sha256 in the script. It is raw registry content, so it is not in the repository; it is copied
+# to $OUTDIR/calendar.json before submission, and the guard checks its hash.
+#
+# SIZING (smoke-measured locally): Part A ~25 ms per window -> ~12 min on 12 cores; Part B
+# ~90 s per replicate -> ~13 min; Part C 23-38 s per replicate -> 30-55 min; ~1.1 GB RSS per
+# worker. 32 GB, 24 h walltime.
+#
+# THE CLONE. A dedicated clone, ~/gcpsig-p4target, shared only with the companion
+# study1_phase4_lowlevel_knn.pbs, which pins the same commit. Do not move it until every subjob
+# of both has started: each subjob re-checks byte-identity when it starts.
+#
+# SUBMIT (from the output directory, calendar copied first)
+#   OUT=$HOME/s1_phase4_targeted && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4target,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4target/scripts/hpc/calibration/study1_phase4_targeted.pbs
+# EVALUATE (after all 21 subjobs finish; locally, after copying task_*.npz / task_*.json)
+#   uv run python scripts/study1_phase4_targeted_power.py evaluate --out DIR
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-20
+#PBS -j oe
+#PBS -N s1p4tgt
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="58dbf5a"
+SCRIPT=scripts/study1_phase4_targeted_power.py
+CALENDAR="$OUTDIR/calendar.json"
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/run_task_$(printf %02d "$PBS_ARRAY_INDEX").log"
+
+{
+  echo "=== Targeted Phase-4 statistics, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code committed before the run, byte for byte.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or the script differs from $PRECOMMIT_SHA: $CHANGED" | tee -a "$LOG"; exit 3
+fi
+
+# 2. gcpsig resolves to this clone; the plan and the calendar are the committed ones; every
+#    statistic is an exact readout of the feature; the origin restart is in force.
+if GUARD_OUT="$("$PY" - <<PYEOF 2>&1
+import hashlib, os, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import numpy as np
+import gcpsig
+import study1_phase4_targeted_power as m
+from gcpsig.paths.features import subpath_expected_signature
+here = os.path.realpath("$REPO/src") + os.sep
+cal = Path("$CALENDAR")
+plan_ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and (m.SEED_WINDOWS, m.SEED_ARCHIVE, m.N_A, m.R_B, m.B_TASKS, m.R_C)
+    == (2026091901, 2026091902, 20000, 400, 4, 1000)
+    and (len(m.cells_a()), len(m.cells_b()), len(m.MODELS_C), m.N_TASKS) == (17, 16, 16, 21)
+    and hashlib.sha256(cal.read_bytes()).hexdigest() == m.CALENDAR_SHA256
+)
+geo_ok = m.build_geometry(m.load_calendar(cal)).n_events == 443
+readout, resid = m.functional_readouts()
+x = m.network_window(3, 0)
+f = subpath_expected_signature(x, tau=3, depth=5)
+gap = float(np.abs(readout @ f * 300 / m.WINDOW_SD - m.direct_functionals(x)).max())
+readout_ok = resid < 1e-9 and gap < 1e-9
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+base = subpath_expected_signature(net, tau=3, depth=4)
+pert = net.copy(); pert[0::3] += 5.0
+restart_ok = float(np.abs(base - subpath_expected_signature(pert, tau=3, depth=4)).max()) > 1.0
+print(f"  plan {plan_ok}; calendar 443 events {geo_ok}; readout {readout_ok} "
+      f"(solve {resid:.1e}, window gap {gap:.1e}); origin restart {restart_ok}")
+sys.exit(0 if (plan_ok and geo_ok and readout_ok and restart_ok) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a guard failed" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --calendar "$CALENDAR" \
+  --out "$OUTDIR" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+echo "  finished: $(date -Is)" | tee -a "$LOG"

@@ -1,0 +1,118 @@
+#!/bin/bash
+# ===========================================================================
+# The Phase-4 kNN with its higher signature levels down-weighted (NUS Atlas, PBS Pro, one job)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# On 2026-09-19 the project lead asked for numbers on reweighting the omnibus SigMahaKNN score
+# toward the low signature levels, an option I had not recommended. My unmeasured expectation was
+# that it still cannot see a push and loses correlation sensitivity. Literal phi before the
+# variance norm is a no-op, so the reweighting acts after normalisation, as a positive
+# combination of production variance-norm distances on the truncated feature:
+#   hard truncation V1-V5 (V5 = production); soft S(c), c in {0.75, 0.5, 0.25, 0.1}.
+# Literal phi at c = 0.5 is scored on 4,000 queries as the no-op check.
+#
+# WHAT IT RUNS: scripts/study1_phase4_lowlevel_knn.py score, committed in 58dbf5a before any
+# production-scale run (one disclosed smoke run at a 3,000-window corpus, locally).
+#   - Corpus: 157,788 binomial-null windows at 30 eggs (seed 2026091903).
+#   - Queries: the Part-A windows of study1_phase4_targeted_power.py (seed 2026091901) — all
+#     20,000 null windows, and 5,000 from each of the 16 other cells.
+# The analysis runs locally on the copied scores.npz.
+#
+# SIZING: corpus 157,788 x 1,364 float64 = 1.7 GB; five truncated states + the literal-phi state
+# ~4 GB; the full fits' SVDs peak near 7 GB. A query runs five production distance passes, about
+# 1.33x the production cost (0.415 s at 12 workers, job 1009265), so ~0.55 s. 100,000 queries on
+# 12 cores comes to ~1.3 h. 32 GB, 24 h walltime.
+#
+# THE CLONE: ~/gcpsig-p4target, shared with study1_phase4_targeted.pbs (same pinned commit).
+#
+# SUBMIT (from the output directory)
+#   OUT=$HOME/s1_phase4_lowlevel_knn && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4target,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4target/scripts/hpc/calibration/study1_phase4_lowlevel_knn.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4knn
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="58dbf5a"
+SCRIPT=scripts/study1_phase4_lowlevel_knn.py
+SIBLING=scripts/study1_phase4_targeted_power.py
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR"
+LOG="$OUTDIR/run.log"
+
+{
+  echo "=== Phase-4 kNN, low-level reweighting ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code committed before the run, byte for byte (the sibling script
+#    supplies the query windows, so it is pinned too).
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "$SIBLING" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$SCRIPT" "$SIBLING"; then
+  echo "FATAL: src/ or a script differs from $PRECOMMIT_SHA: $CHANGED" | tee -a "$LOG"; exit 3
+fi
+
+# 2. gcpsig resolves to this clone; the plan is the committed one; the scorer runs; the origin
+#    restart is in force.
+if GUARD_OUT="$("$PY" - <<PYEOF 2>&1
+import os, sys
+sys.path.insert(0, "scripts")
+import numpy as np
+import gcpsig
+import study1_phase4_lowlevel_knn as m
+from gcpsig.anomaly.score import KNNAnomalyScorer
+from gcpsig.anomaly.variance_norm import fit_variance_norm
+from gcpsig.paths.features import subpath_expected_signature
+here = os.path.realpath("$REPO/src") + os.sep
+plan_ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and (m.SEED_CORPUS, m.N_CORPUS, m.N_NULL_QUERIES, m.N_CELL_QUERIES)
+    == (2026091903, 157788, 20000, 5000)
+    and m.LEVEL_DIMS == (4, 20, 84, 340, 1364)
+    and m.SOFT_C == (0.75, 0.5, 0.25, 0.1)
+    and len(m.variant_names()) == 9
+)
+corpus = np.vstack([m.corpus_window(i) for i in range(120)])
+s = KNNAnomalyScorer(fit_variance_norm(corpus), k=50).score(m.corpus_window(10_000_000))
+scorer_ok = bool(np.isfinite(s) and s > 0)
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+base = subpath_expected_signature(net, tau=3, depth=4)
+pert = net.copy(); pert[0::3] += 5.0
+restart_ok = float(np.abs(base - subpath_expected_signature(pert, tau=3, depth=4)).max()) > 1.0
+print(f"  plan {plan_ok}; scorer finite {scorer_ok} ({s:.3f}); origin restart {restart_ok}")
+sys.exit(0 if (plan_ok and scorer_ok and restart_ok) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a guard failed" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$SCRIPT" score --workers "$WORKERS" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "  finished: $(date -Is)" | tee -a "$LOG"
