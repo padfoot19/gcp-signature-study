@@ -4592,3 +4592,84 @@ reaches Outcome 4 at best. The meaning of Outcome 3's enrichment arm for a robus
 owner's decision, taken next.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+---
+
+## 2026-09-19 (second entry) — §7.8-C2 gains a lag reading: the two persistent mechanisms the persistence conjunct removes together are now told apart
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The measurements, the design and its verification were all recorded before this entry.
+
+**Sections affected:** `pre_registration.md` §7.8 (item C2: the disclosed limit is replaced by the
+reading; the per-category level-1 supplementary becomes corroboration), §6.2 (Test B reports the lag
+excesses), and **Appendix A** (two rows: the reading's threshold and its resolution). **Cascade —
+`proposal_v2.tex` §3.6** (the within-egg temporal-structure route is now also told from a
+window-long push), **§7.4** (the "Neither dominant" reading gains the lag reading) and **§7.6** (the
+bidirectional-coupling scope item); the PDF is rebuilt in this commit. **Cascade —
+`proposal_study2.tex`: none** — Study 2 has no level decomposition. **Code cascade:** none — the
+reading, the readout and Test B's lag fields were built with the pre-commitment
+(`gcpsig.supervised.lag_structure`, `TestBResult.lag_excess`); only the module's status text changes.
+Registered as `s1-lag-structure-reading` (`implemented_unwired`: no confirmatory caller yet).
+
+**Measurements affected:** `docs/phase6_diagnostics.md` 2026-09-18 (third entry) — **basis** (what
+each level can see, the exact readout, the production standard errors, and why an interval rather
+than a point cut). `docs/phase6_diagnostics.md` 2026-09-19 — **basis** (the pre-committed
+verification; PASS). `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **unaffected**: the
+persistence conjunct's verification measured a region this reading does not touch.
+
+**The gap.** Adopting the persistence conjunct (2026-09-18, second entry) removed two different
+mechanisms from the correlation locus together, and §7.8-C2 disclosed that it could not tell them
+apart: a window-long push of mixed sign, and temporal correlation. They differ in how the cross-second
+excess depends on lag, and the level-2 coordinates see only its total. On 2026-09-18 the project lead
+asked for that limit to be taken care of.
+
+**The change.** Levels 2–4 of the headline τ_s = 3 sub-path recover its six second moments exactly,
+so Test B reports the lag-1 and lag-2 excesses γ̂₁, γ̂₂ and their covariance. A push adds the same μ²
+to every product (γ₂ = γ₁); temporal correlation decaying by φ per second gives γ₂ = φ·γ₁. The reading
+tests the contrast d = γ̂₂ − γ̂₁/2:
+
+- **FLAT** — γ̂₁ resolved above 0 and d resolved above 0;
+- **DECAYING** — γ̂₁ resolved above 0 and d resolved below 0;
+- **UNRESOLVED** — anything else.
+
+"Resolved" means outside a two-sided interval at z = 1.96. Among the profiles the conjunct removes,
+FLAT indicates a window-long push and DECAYING temporal correlation on the one-second scale.
+
+**Why these thresholds, and why they are not calibrated.** The ½ means "at least half the lag-1 excess
+survives one more second" — a correlation time of 1/ln 2 ≈ 1.44 s, on the one-second scale the lead
+gave the correlation label on 2026-09-17. It is the midpoint of the flat case (1) and structure gone
+within a second (0). The 1.96 is the protocol's α = 0.05, two-sided. Neither was selected from any run.
+It is an interval rather than a point cut on γ̂₂/γ̂₁ because, measured, a point cut reads a flat effect
+whose γ₁ is three standard errors as decaying about one time in six; the interval does so one time in
+645 and says "unresolved" instead.
+
+**The verification, pre-committed and passed.** Plan, criteria, seed (2026091805) and code were fixed
+in `9eede70` before any replicate but one disclosed smoke replicate. The run was Atlas array
+1009207[]: 16 cells × 200 replicates at the production geometry, read through the adopted function
+itself.
+
+- **Misreading ≤ 1%.** Flat cells were read DECAYING at worst 1/200. Decaying cells were read FLAT at
+  worst **2/200 — exactly the bound**. That cell is coherence at ρ_w with a factor AR(0.2), where 0.2
+  misreads were predicted; the pass is recorded as sitting on its boundary. None of that cell's
+  replicates is one the reading applies to: the conjunct keeps all 200 in the correlation locus.
+- **Resolution ≥ 50%.** At worst 71%. The netvar-matched pushes read FLAT in 73% and 74%, and
+  within-egg AR 0.02 read DECAYING in 89% (predicted 75% and 90%).
+- **Fresh stays unlabelled.** 0 of 800.
+- **Completeness.** 200 replicates in every cell.
+
+Among the replicates the conjunct actually removes, the push-like cells were read DECAYING once in
+1,094, and within-egg temporal correlation was read FLAT in 0 of 200.
+
+**What it cannot do — stated with the reading, not after it.**
+
+- Decay slower than about 0.7 per second reads FLAT; a shared factor with φ = 0.9 is flat by
+  definition, and τ_s = 15 has no readout.
+- Within-egg and inter-egg temporal correlation both read DECAYING.
+- Mixed and consistent pushes both read FLAT; the §7.6 sign-breaking share separates them.
+- On the boundary (φ ≈ ½) the reading is mostly UNRESOLVED.
+
+**What does not change.** No §7.4 outcome and no §7.6 region moves; the reading describes a profile
+the conjunct has already placed in "neither dominant". The per-category level-1 supplementary
+remains, as corroboration from an independent direction (labels, not lags).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.

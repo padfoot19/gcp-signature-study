@@ -1,10 +1,15 @@
 """§7.8-C2 — whether the persistent part of a detected difference lasts across the second.
 
-Status — proposed, not adopted
-------------------------------
-Proposed in ``docs/preregistration_design_notes.md`` 2026-09-18 (second entry); adoption waits
-on the verification pre-committed there. Nothing on the confirmatory path calls this module:
-it adds a reading to §7.8-C2's disambiguation and moves no §7.4 outcome.
+Status — adopted 2026-09-19
+---------------------------
+Adopted by ``docs/amendments.md`` 2026-09-19 (second entry). That followed the verification
+pre-committed in ``docs/preregistration_design_notes.md`` 2026-09-18 (second entry), which passed
+at the production geometry (Atlas array 1009207[], ``docs/phase6_diagnostics.md`` 2026-09-19).
+The reading adds to §7.8-C2's disambiguation. It moves no §7.4 outcome and no §7.6 region.
+
+**Not yet on the confirmatory path.** Its only callers are the verification runner and the tests.
+The Phase-3 reporting layer that will read it off Test B's result is owed with the rest of that
+layer (``docs/commitment_registry.yaml``, ``s1-lag-structure-reading``).
 
 The gap it closes
 -----------------
@@ -60,7 +65,9 @@ References
   lags the headline sub-path carries), §7.6 (the persistence conjunct whose two mechanisms it
   separates).
 - ``docs/preregistration_design_notes.md`` 2026-09-18, second entry (the argument).
-- ``docs/phase6_diagnostics.md`` 2026-09-18, third entry (the measurements).
+- ``docs/phase6_diagnostics.md`` 2026-09-18, third entry (the measurements), and 2026-09-19 (the
+  pre-committed verification: PASS, one misread criterion met exactly on its bound).
+- ``docs/amendments.md`` 2026-09-19, second entry (the adoption).
 """
 
 from __future__ import annotations

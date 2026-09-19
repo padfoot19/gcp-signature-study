@@ -2398,6 +2398,47 @@ commitments:
       measured as implemented rather than as copies of their thresholds. Wiring it into the
       aggregator is owed at §9 lock-in, when the §7.4 outcome assembly consumes Test B.
 
+  - id: s1-lag-structure-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 (item C2, the lag reading) and §6.2 (Test B reports the lag
+      excesses), as amended 2026-09-19 (second entry)
+    statement: >
+      At the headline tau_s = 3, Test B reports the lag-0, lag-1 and lag-2 excesses - exact
+      readouts of the quadratic coordinates of levels 2-4 - with their sampling covariance. The
+      lag reading then reads the persistent part as FLAT (gamma_1 resolved and
+      gamma_2 - gamma_1/2 resolved above 0), DECAYING (resolved below 0) or UNRESOLVED, at a
+      two-sided z of 1.96. Both thresholds are fixed by argument. No readout exists at
+      tau_s = 15.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.lag_structure.classify_lag_structure
+      - gcpsig.supervised.lag_structure.lag_contrast
+      - gcpsig.supervised.lag_structure.LAG_DECAY_THRESHOLD
+      - gcpsig.supervised.lag_structure.LAG_RESOLUTION_Z
+      - gcpsig.supervised.test_b.TestBResult.lag_excess
+      - gcpsig.supervised.test_b.TestBResult.lag_excess_covariance
+      - gcpsig.paths.features.lag_moment_readout
+    exercised_by:
+      - tests/supervised/test_lag_structure.py
+      - tests/supervised/test_test_b.py
+      - tests/paths/test_features.py
+      - tests/controls/runners/test_lag_structure_verification.py
+    note: >
+      ADOPTED 2026-09-19, after the verification pre-committed on 2026-09-18 passed. That run was
+      Atlas array 1009207[], 16 cells x 200 replicates at the production geometry
+      (docs/phase6_diagnostics.md 2026-09-19). Misreading stayed <= 1%, with one cell exactly
+      on the bound, a cell the persistence conjunct never removes. Resolution was >= 71%, and
+      fresh profiles were never labelled.
+
+      UNWIRED: nothing on the confirmatory path calls classify_lag_structure. Its callers are the
+      verification runner (controls/runners/lag_structure_verification.py) and the tests. Test
+      B's result already carries the excesses and their covariance at the headline tau_s. The
+      reporting layer that will read the reading off that result is owed with the rest of the
+      Phase-3 reporting; the §7.4/§7.7 assembly above it is itself unwired. The reading moves no
+      §7.4 outcome and no §7.6 region, so wiring it will change what is reported, not what is
+      concluded.
+
   - id: s1-base-outcome-assembly
     study: 1
     source: >

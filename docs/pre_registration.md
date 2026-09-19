@@ -213,6 +213,8 @@ For each level n ∈ {1, ..., L}, the contribution MMD²_{(n)} and its permutati
 
 The relative share of each level — MMD²_{(n)} / MMD²_{≤L} — is reported for the headline (L = 5, T = 900 s) result.
 
+**Lag excesses (amendment 2026-09-19, second entry).** At the headline τ_s = 3, Test B also reports the event-minus-baseline excesses of the mean products of one-second steps at lags 0, 1 and 2 (γ̂₀, γ̂₁, γ̂₂), with their sampling covariance, for the §7.8-C2 lag reading. They are exact readouts of the quadratic coordinates of levels 2–4. No readout exists at τ_s = 15, and none is reported there.
+
 ### 6.3 Test C — Signature feature classification
 
 The §5.1 feature vectors at L = 5 (the τ_s-scale sub-path expected signatures; amendment 2026-07-11) are used as features for L2-regularised logistic regression — the **raw** vectors as §5.1 defines them, with **no φ-scaling**, which is a §6.1 construction belonging to Test A's MMD statistic (clarified 2026-08-21; see `docs/amendments.md`). Performance is measured by AUC under nested 5 × 5 cross-validation. Chance-level performance (95% CI of AUC contains 0.5) constitutes evidence consistent with H₀ˢᵘᵖ.
@@ -812,7 +814,30 @@ If Test A rejects, the level-decomposition (Test B) localises the mechanism. A c
 
 **C1 — Homoscedasticity across events.** The MMD treats events as exchangeable draws; if 95% of events carry no effect and 5% carry large effects, the MMD is driven by the few, behaving more like outlier-detection than distribution-shift detection — a different interpretation of the same rejection. *Mitigation:* the per-event ranked effect-size distribution is reported (§8); a rejection driven by a handful of events with near-zero median effect is flagged as heteroscedastic and interpreted accordingly.
 
-**C2 — Effect-direction consistency.** The φ-kernel and the level-1 decomposition test for a *consistent-direction* mean displacement. A bidirectional, valence-dependent signal (positive deviations for some event types, negative for others) partially cancels in the pooled level-1 statistic — **exactly**, not partially, when the split is even: every sign-flipping signature coordinate then has expectation zero (§7.6). **Consequence for Outcome 4, narrowed 2026-09-18 (second entry):** "level-1 null + level-2+ reject" was consistent with *both* the XOR-surviving temporal-structure reading *and* a bidirectional mean-shift signal. The §7.6 persistence conjunct now separates both of those from the label: a window-long bidirectional shift has persistence share ≈ 2/3 and within-egg temporal correlation ≈ 1, so each reads "neither dominant" with the share reported, and the correlation locus keeps only what is fresh each second. What the conjunct does **not** do is tell those two apart from each other — they differ in how the cross-second excess depends on lag, which the level-2 coordinates sum over. *Disambiguation between them:* the per-category level-1 MMD supplementary (below) — if level-1 rejects *within* event/valence categories but not pooled, the bidirectional reading is indicated.
+**C2 — Effect-direction consistency.** The φ-kernel and the level-1 decomposition test for a *consistent-direction* mean displacement. A bidirectional, valence-dependent signal (positive deviations for some event types, negative for others) partially cancels in the pooled level-1 statistic — **exactly**, not partially, when the split is even: every sign-flipping signature coordinate then has expectation zero (§7.6). **Consequence for Outcome 4, narrowed 2026-09-18 (second entry):** "level-1 null + level-2+ reject" was consistent with *both* the XOR-surviving temporal-structure reading *and* a bidirectional mean-shift signal. The §7.6 persistence conjunct now separates both of those from the label: a window-long bidirectional shift has persistence share ≈ 2/3 and within-egg temporal correlation ≈ 1, so each reads "neither dominant" with the share reported, and the correlation locus keeps only what is fresh each second. The conjunct cannot on its own tell those two apart from each other — they differ in how the cross-second excess depends on lag, which the level-2 coordinates sum over. **The lag reading (amendment 2026-09-19, second entry) separates them.** Levels 2–4 of the headline sub-path recover its second moments exactly, so Test B reports the lag-1 and lag-2 excesses γ̂₁, γ̂₂ with their covariance (§6.2). A window-long push of either sign adds the same μ² to every product, so γ₂ = γ₁; temporal correlation decaying by φ per second gives γ₂ = φ·γ₁. With d = γ̂₂ − γ̂₁/2 and its standard error from the covariance:
+
+- **FLAT** if γ̂₁ > 1.96·SE(γ̂₁) and d > 1.96·SE(d);
+- **DECAYING** if γ̂₁ > 1.96·SE(γ̂₁) and d < −1.96·SE(d);
+- **UNRESOLVED** otherwise.
+
+Among the profiles the persistence conjunct removes from the correlation locus, FLAT indicates a window-long push. The push is bidirectional when the §7.6 sign-breaking share is small; a large share already reads *directional*. DECAYING indicates temporal correlation on the one-second scale.
+
+Both thresholds are fixed by argument, not selected. The ½ means "at least half the lag-1 excess survives one more second", a correlation time of 1/ln 2 ≈ 1.44 s — the one-second scale the correlation label was given on 2026-09-17. The 1.96 is α = 0.05, two-sided.
+
+It was verified before adoption at the production geometry (Atlas array 1009207[], `docs/phase6_diagnostics.md` 2026-09-19):
+- no misreading above 1% — one criterion met exactly on its bound, in a cell the conjunct never removes;
+- the expected reading in at least 71% of every resolution-gated cell;
+- fresh-each-second profiles never labelled.
+
+**The reading moves no §7.4 outcome and no §7.6 region.**
+
+*What it cannot do:*
+- Decay slower than about 0.7 per second reads FLAT. A shared factor with φ = 0.9 is flat by definition; lags 1 and 2 are all the headline sub-path carries (§7.8-A5), and τ_s = 15 has no readout.
+- Within-egg and inter-egg temporal correlation both read DECAYING. Their lag-0 excess differs and is reported, but no reading is built on it.
+- Mixed and consistent pushes both read FLAT; the sign-breaking share separates them.
+- On the boundary (φ ≈ ½) the reading is mostly UNRESOLVED.
+
+*Corroboration from an independent direction:* the per-category level-1 MMD supplementary (below). If level-1 rejects *within* event/valence categories but not pooled, the bidirectional reading is indicated. *(Until 2026-09-19 that check was the only disambiguator, and this item disclosed the conjunct's inability to separate the two as a limit.)*
 
 **D1 — Finite signature-truncation order.** The primary is the *truncated* signature MMD at depth L (headline L = 5) — a finite-dimensional moment projection of the path law, not the untruncated signature kernel. The characteristic/universal property that separates any two path laws is a property of the *untruncated* kernel and holds asymptotically in L; at finite L a distributional difference living purely in signature terms of order > L is invisible to the headline. *Mitigation (built in):* the locked multi-depth reporting L ∈ {4, 5, 6} (§6.1) is exactly the finite-order robustness — a result that depends on the truncation choice shows as disagreement across depths, and stability across {4, 5, 6} is evidence the effect is captured within the retained orders. The untruncated PDE-kernel variant is a clearly-marked supplementary option (Library hierarchy), not the primary. (This scopes the "characteristic / universal / statistic-free" framing of proposal §3, which is a property of the untruncated object.)
 
@@ -825,7 +850,7 @@ If Test A rejects, the level-decomposition (Test B) localises the mechanism. A c
 **Supplementary analyses (all exploratory; descriptive; do not gate any §7.4 outcome).**
 - **Lagged-kernel (probes A1):** Phase 5 pairwise signature kernels recomputed at lags τ ∈ {−300, −150, −60, −15, 0, 15, 60, 150, 300} s; per-pair maximum-over-τ kernel forms a lag-augmented matrix, its three statistics (§6.7) compared event-vs-baseline. Reported alongside the zero-lag Phase 5 result as robustness against finite-propagation coupling.
 - **Sub-window scan (probes A2):** within each event window, a sliding 120 s sub-window; per-event maximum-MMD sub-window compared against baseline maxima computed identically (the matched-maxima null controls the look-elsewhere effect). Detects concentrated transients.
-- **Per-category level-1 MMD (probes C2):** level-1 MMD computed within event categories (§6.9.3 coding) and by a coarse valence split; pooled-vs-within comparison disambiguates bidirectional from temporal-structure readings of Outcome 4.
+- **Per-category level-1 MMD (probes C2):** level-1 MMD computed within event categories (§6.9.3 coding) and by a coarse valence split. The pooled-vs-within comparison disambiguates a bidirectional push from temporal structure. Since 2026-09-19 it corroborates the C2 lag reading from an independent direction (labels rather than lags); before then it was the only disambiguator. *(It read "readings of Outcome 4" until the persistence conjunct of 2026-09-18 moved both profiles to "neither dominant".)*
 - **Per-event effect-size distribution (probes C1):** ranked per-event contributions to the headline MMD, reported as a figure; exposes outlier-driven rejections.
 - **Event-origin-type stratification (probes B1):** headline effect stratified by localised-origin vs diffuse-origin events (§8); a localised-vs-diffuse disparity in the direction finite-propagation predicts is diagnostic.
 
@@ -1019,6 +1044,8 @@ Amendments are not retroactive: any analysis run before the amendment is reporte
 | Genuineness-gate attenuation floor | — | ES_without_s < §9.2 clean-rejection threshold _(value anchor-gated, §9.2)_ | §6.8.6 |
 | Directional-locus cut (sign-breaking share) | — | odd share ≳ 0.5 _(c = 0.5, L = 5; fixed by argument and verified 2026-09-18, replacing level-5 ≳ 0.45 ∧ level-2 ≲ 0.10)_ | §7.6 |
 | Correlation-locus cut (level-2 share, persistence) | — | level-2 ≳ 0.25 ∧ level-5 ≲ 0.15 ∧ persistence share < 0.5 _(c = 0.5, L = 5; shares re-derived 2026-08-24 from the origin-restart §9 re-run, persistence conjunct fixed by argument and verified 2026-09-18)_ | §7.6 |
+| Lag-reading threshold (C2) | — | FLAT when γ̂₂ − γ̂₁/2 is resolved above 0, DECAYING when resolved below _(τ_s = 3; "at least half the lag-1 excess survives one more second" — fixed by argument and verified 2026-09-19)_ | §7.8 |
+| Lag-reading resolution (C2) | — | z = 1.96 on γ̂₁ and on the contrast, two-sided α = 0.05 _(fixed by argument and verified 2026-09-19)_ | §7.8 |
 | Tuning set | — | 1998-08-01 to 1999-12-31 | §4.3 |
 | Main set | — | 2000-01-01 to 2014-12-31 | §4.3 |
 | Replication set | — | 2015-01-01 to 2015-12-31 | §4.3 |
