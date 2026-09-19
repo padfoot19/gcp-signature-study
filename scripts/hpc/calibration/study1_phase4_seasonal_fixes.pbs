@@ -1,0 +1,134 @@
+#!/bin/bash
+# ===========================================================================
+# Closing the Phase-4 seasonal gap: three fixes, measured (NUS Atlas, PBS Pro array)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# Job 1009364 found that the calendar-shift null fails under a seasonal variance swing in phase
+# with the calendar's December clustering. At alpha = 0.01, the netvar statistic H2 rejects at
+# 0.027-0.035 from 0.1x upward. The project lead asked on 2026-09-19 for the measurements behind
+# the three ways to close it:
+#   - a season-preserving null (whole years +- 28 days, 798 shifts);
+#   - label-free de-seasonalisation before ranking (dsh: harmonic fit; dsl: local +-15-day
+#     baseline);
+#   - a Phase-1 measurement of the archive's own swing, plus an adaptive rule.
+# Nothing is gated, and no protocol text moves with it.
+#
+# WHAT IT RUNS: scripts/study1_phase4_seasonal_fixes.py, committed in af5b343 before any
+# production-scale run (one disclosed smoke run, locally). It imports the machinery of
+# scripts/study1_phase4_targeted_power.py, unchanged since 58dbf5a. Array index:
+#   0-7    Part B': power, 50 replicates each. Job 1009364's Part-B archives exactly, same seeds.
+#   8-30   Part C': Type-I, 1,000 replicates of one model each. Models 0-15 are job 1009364's
+#          archives exactly; 16-22 are new (seasonal 0.05x/0.07x; 1x peaking June/March;
+#          semiannual 1x; New-Year bump 0.3x/1x).
+# The calendar is job 1009364's (sha256 pinned in the targeted script), copied to
+# $OUTDIR/calendar.json before submission.
+#
+# SIZING (smoke-measured locally): Part B' ~150 s per replicate -> ~11 min per subjob;
+# Part C' ~40 s per replicate -> ~55 min per subjob; ~0.8 GB RSS per worker. 32 GB, 24 h
+# walltime.
+#
+# THE CLONE: a dedicated clone, ~/gcpsig-p4season. ~/gcpsig-p4target still serves the running
+# kNN job.
+#
+# SUBMIT (from the output directory, calendar copied first)
+#   OUT=$HOME/s1_phase4_seasonal && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4season,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4season/scripts/hpc/calibration/study1_phase4_seasonal_fixes.pbs
+# EVALUATE (locally, after copying task_*.npz / task_*.json; --previous = job 1009364's outputs)
+#   uv run python scripts/study1_phase4_seasonal_fixes.py evaluate --out DIR --previous DIR0
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=32gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-30
+#PBS -j oe
+#PBS -N s1p4sea
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="af5b343"
+SCRIPT=scripts/study1_phase4_seasonal_fixes.py
+BASE_SCRIPT=scripts/study1_phase4_targeted_power.py
+CALENDAR="$OUTDIR/calendar.json"
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/run_task_$(printf %02d "$PBS_ARRAY_INDEX").log"
+
+{
+  echo "=== Phase-4 seasonal fixes, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code committed before the run, byte for byte — both scripts,
+#    since the archives come from the targeted script's machinery.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "$BASE_SCRIPT" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$SCRIPT" "$BASE_SCRIPT"; then
+  echo "FATAL: src/ or a script differs from $PRECOMMIT_SHA: $CHANGED" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet 58dbf5a "$PRECOMMIT_SHA" -- "$BASE_SCRIPT"; then
+  echo "FATAL: the targeted script changed since job 1009364 (58dbf5a)" | tee -a "$LOG"; exit 3
+fi
+
+# 2. gcpsig resolves to this clone; the plan and the calendar are the committed ones; both
+#    de-seasonalisers remove a pure seasonal cosine; the origin restart is in force.
+if GUARD_OUT="$("$PY" - <<PYEOF 2>&1
+import hashlib, os, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import numpy as np
+import gcpsig
+import study1_phase4_seasonal_fixes as m
+base = m.base
+from gcpsig.paths.features import subpath_expected_signature
+here = os.path.realpath("$REPO/src") + os.sep
+cal = Path("$CALENDAR")
+plan_ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and (base.SEED_ARCHIVE, m.R_B, m.R_C, m.B_TASKS, m.N_TASKS) == (2026091902, 400, 1000, 8, 31)
+    and (len(m.MODELS_S), len(m.METHODS), m.YEAR_SHIFTS.size, m.DSL_HALF_DAYS) == (23, 9, 798, 15)
+    and [s.label for s in m.MODELS_S[:16]] == [c.label for c in base.MODELS_C]
+    and hashlib.sha256(cal.read_bytes()).hexdigest() == base.CALENDAR_SHA256
+)
+geo_ok = base.build_geometry(base.load_calendar(cal)).n_events == 443
+wave = np.repeat(np.cos(2 * np.pi * m._PHASE), base.BLOCKS_PER_DAY)[None, :].repeat(6, axis=0)
+dsh_left = float(np.abs(m.deseason_harmonic(wave)).max())
+dsl_left = float(np.abs(m.deseason_local(wave)).max())
+deseason_ok = dsh_left < 1e-9 and dsl_left < 0.05  # dsl: local-mean bias + wrap, 1.9e-2
+rng = np.random.default_rng(0)
+net = rng.standard_normal(900)
+b4 = subpath_expected_signature(net, tau=3, depth=4)
+pert = net.copy(); pert[0::3] += 5.0
+restart_ok = float(np.abs(b4 - subpath_expected_signature(pert, tau=3, depth=4)).max()) > 1.0
+print(f"  plan {plan_ok}; calendar 443 events {geo_ok}; de-seasonalisers {deseason_ok} "
+      f"(dsh residual {dsh_left:.1e}, dsl {dsl_left:.1e}); origin restart {restart_ok}")
+sys.exit(0 if (plan_ok and geo_ok and deseason_ok and restart_ok) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a guard failed" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --calendar "$CALENDAR" \
+  --out "$OUTDIR" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+echo "  finished: $(date -Is)" | tee -a "$LOG"
