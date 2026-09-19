@@ -4536,7 +4536,11 @@ The measurement that prompted it and the one that sized the replacement were rec
 sentence on the bar, with the history), §6.8.5 (what "enrichment detects" means in the positive
 control, and the list of outcomes consuming the Phase-4 verdict), §7.4 Outcome 13 (its restatement of
 the criterion), and **Appendix A** (the row). **Cascade — `proposal_v2.tex` §5.1** (the Phase-4
-paragraph's decision criteria); the PDF is rebuilt in this commit. **Cascade — `proposal_study2.tex`:
+paragraph's decision criteria); the PDF is rebuilt in this commit. **And §7.4** (the "Unsupervised
+corroboration" paragraph restates the criterion), **missed by this entry when it was committed**
+(`4be12a3`) and completed later the same day in its own commit: that paragraph still stated the
+superseded precision-multiplier bar. Found while mapping the cascade of the lag reading in
+`pre_registration.md` §7.8-C2. **Cascade — `proposal_study2.tex`:
 none** — Study 2's enrichment is its own statistic. **Code cascade:** `gcpsig.anomaly.enrichment`
 (the verdict), `gcpsig.controls.runners.phase4_enrichment_control` (the positive arm counts the
 verdict, not the p-value), `phase4_anomaly_scan` and `aggregator` (the threshold's name and the
