@@ -1,0 +1,123 @@
+#!/bin/bash
+# ===========================================================================
+# The literature-supported Phase-4 route, measured (NUS Atlas, PBS Pro array)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# The Phase-4 top-500 scan has no power at the GCP's reported size. A literature search the
+# project lead commissioned on 2026-09-19 found one supported unsupervised route:
+#   keep SigMahaKNN's label-free score, and replace the top-500 count with a combination over all
+#   event windows (per-event z -> Stouffer, against a calendar-shift null).
+# The lead asked for its power to be measured. Nothing is gated, and no protocol text moves.
+#
+# WHAT IT RUNS: scripts/study1_phase4_knn_aggregate.py, committed in 65b10ca before any
+# production-scale run (one disclosed smoke run per part, with a 5,000-window corpus). It uses
+# the frozen generators of study1_phase4_targeted_power.py (unchanged since 58dbf5a) and
+# study1_phase4_seasonal_fixes.py (unchanged since af5b343). The archives are therefore job
+# 1009364's and job 1009481's. The kNN score is the production score, computed exactly in the
+# 44-dim span of the §5.1 feature. Array index:
+#   0-7    power: 25 replicates each (0-199); 12 cells, re-scoring only the windows an effect
+#          touches
+#   8-11   Type-I, seasonal 0.3x: 100 replicates each (0-399)
+#   12-15  Type-I, New-Year bump 0.3x: 100 replicates each (0-399)
+#
+# SIZING (smoke-measured locally): one full-archive kNN pass is ~35 core-min at the production
+# corpus (157,651). Power replicates take ~48 core-min, so ~2.4 h per subjob; Type-I replicates
+# ~37 core-min, so ~5.5 h. Peak RSS is 2.6 GB per power worker. 48 GB, 24 h walltime.
+#
+# THE CLONE: a dedicated clone, ~/gcpsig-p4knn.
+#
+# SUBMIT (from the output directory, calendar copied first)
+#   OUT=$HOME/s1_phase4_knn_aggregate && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4knn,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4knn/scripts/hpc/calibration/study1_phase4_knn_aggregate.pbs
+# EVALUATE (locally, after copying task_*.npz / task_*.json)
+#   uv run python scripts/study1_phase4_knn_aggregate.py evaluate --out DIR
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-15
+#PBS -j oe
+#PBS -N s1p4knna
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="65b10ca"
+SCRIPT=scripts/study1_phase4_knn_aggregate.py
+BASE_SCRIPT=scripts/study1_phase4_targeted_power.py
+SEA_SCRIPT=scripts/study1_phase4_seasonal_fixes.py
+CALENDAR="$OUTDIR/calendar.json"
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/run_task_$(printf %02d "$PBS_ARRAY_INDEX").log"
+
+{
+  echo "=== Phase-4 kNN aggregate route, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code committed before the run, byte for byte — all three scripts.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "$BASE_SCRIPT" "$SEA_SCRIPT" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$SCRIPT" "$BASE_SCRIPT" "$SEA_SCRIPT"; then
+  echo "FATAL: src/ or a script differs from $PRECOMMIT_SHA: $CHANGED" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet 58dbf5a "$PRECOMMIT_SHA" -- "$BASE_SCRIPT" || \
+   ! git diff --quiet af5b343 "$PRECOMMIT_SHA" -- "$SEA_SCRIPT"; then
+  echo "FATAL: a frozen generator changed since jobs 1009364 / 1009481" | tee -a "$LOG"; exit 3
+fi
+
+# 2. gcpsig resolves to this clone; the plan and the calendar are the committed ones.
+if GUARD_OUT="$("$PY" - <<PYEOF 2>&1
+import hashlib, os, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import gcpsig
+import study1_phase4_knn_aggregate as m
+here = os.path.realpath("$REPO/src") + os.sep
+cal = Path("$CALENDAR")
+plan_ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and (m.SEED_KNN, m.N_CORPUS, m.R_POWER, m.POWER_TASKS, m.R_TYPE1, m.N_TASKS)
+    == (2026092001, 157651, 200, 8, 400, 16)
+    and [m.sea.MODELS_S[i].label for i in m.TYPE1_MODELS] == ["seasonal_0.3", "newyear_0.3"]
+    and len(m.power_cells()) == 12
+    and hashlib.sha256(cal.read_bytes()).hexdigest() == m.base.CALENDAR_SHA256
+)
+print(f"  plan {plan_ok}")
+sys.exit(0 if plan_ok else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a guard failed" | tee -a "$LOG"; exit 3
+fi
+
+# 3. The exact-score route equals KNNAnomalyScorer, and the wrapped generator equals the frozen
+#    one. Both are checked again inside every task.
+if ! "$PY" "$SCRIPT" check 2>&1 | tee -a "$LOG"; then
+  echo "FATAL: the equivalence check failed" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --calendar "$CALENDAR" \
+  --out "$OUTDIR" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+echo "  finished: $(date -Is)" | tee -a "$LOG"
