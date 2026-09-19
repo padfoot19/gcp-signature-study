@@ -2215,3 +2215,103 @@ resolution at large effects with confident misreadings at small ones; the interv
 - **Synthetic injections**, with the same operating-point caveat as every entry above.
 - **Nothing here is a rule change**, and the reading moves no §7.4 outcome; it would add a reading to
   §7.8-C2's disambiguation.
+
+## 2026-09-19 — the §7.8-C2 lag reading, verified at production geometry: PASS
+
+Atlas array **1009207[]** (16 subjobs, one per cell; nodes cnode-33-43-20, -22, -23, -25, -36, -44 and
+-47; first started 2026-09-18T18:37+08, last finished 2026-09-19T00:18+08; every subjob exit 0; no
+FATAL, traceback or kill). Clone `~/gcpsig-s1lag` at `9ee1519`, code byte-identical to the
+pre-commitment `9eede70`. Plan, criteria and seed (2026091805) were fixed before the first replicate in
+`docs/preregistration_design_notes.md` 2026-09-18 (second entry). That entry discloses one earlier
+smoke replicate (within-egg AR 0.02, replicate 0), which the run recomputed identically. Production
+geometry (N = 30, T = 900 s, 450 / 4,500 windows, τ_s = 3, L = 5, c = 0.5), 200 replicates per cell,
+read through `classify_lag_structure` itself. Evaluated 2026-09-19 by the committed `evaluate` step.
+Artifacts: `~/s1_lag_structure_verification/` on Atlas;
+`results/lag_structure_verification_2026-09-18/verdict.json` locally.
+
+**VERDICT: PASS — no criterion failed; one is met exactly on its bound.**
+
+### Gated cells
+
+| cell | expected | FLAT | DECAYING | UNRESOLVED | predicted flat / decaying | gate |
+|---|---|---|---|---|---|---|
+| push, netvar-matched, mixed sign | flat | 146 (73%) | 0 | 54 | 0.752 / 1 × 10⁻⁶ | misread + resolution |
+| push, netvar-matched, consistent | flat | 148 (74%) | 0 | 52 | 0.752 / 1 × 10⁻⁶ | misread + resolution |
+| push 0.1 | flat | 200 | 0 | 0 | ≈ 1 / 0 | misread + resolution |
+| coherence ρ_w + mixed push, equal | flat | 142 (71%) | 0 | 58 | 0.752 / ≤ 1 × 10⁻⁶ | misread + resolution |
+| coherence ρ_w + mixed push, double | flat | 200 | 0 | 0 | 0.9995 / ≤ 1 × 10⁻⁶ | misread + resolution |
+| coherence ρ_w + mixed push, half | flat | 45 (22.5%) | 0 | 155 | 0.248 / 5.5 × 10⁻⁴ | misread |
+| mixed push at the ρ* size | flat | 17 (8.5%) | **1 (0.5%)** | 182 | 0.060 / 2.6 × 10⁻³ | misread |
+| within-egg AR 0.02 | decaying | 0 | 178 (89%) | 22 | 0 / 0.896 | misread + resolution |
+| coherence 5ρ_w, factor AR 0.2 | decaying | 0 | 66 (33%) | 134 | 2 × 10⁻⁴ / 0.374 | misread |
+| coherence ρ_w, factor AR 0.2 | decaying | **2 (1.0%)** | 6 (3%) | 192 | 1.1 × 10⁻³ / 0.034 | misread |
+| coherence ρ*, ρ_w, 5ρ_w; variance 1.03 | fresh | 0 | 0 | 800 of 800 | labelled 0.0028 | fresh |
+
+1. **No misreading** (≤ 1%). Flat cells read DECAYING at worst 1/200, the push at the ρ* size. Decaying
+   cells read FLAT at worst **2/200 = 1.0%, exactly the bound**, in coherence ρ_w with factor AR 0.2.
+2. **Resolution** (≥ 50%). The lowest gated cell is the equal blend, at 142/200 (71%).
+3. **Fresh stays unlabelled** (≤ 5%). 0 of 800.
+4. **Completeness.** 200 replicates in every cell.
+
+### The bound, disclosed
+
+The factor-AR(0.2) cell at ρ_w read FLAT twice in 200, against a predicted 1.1 × 10⁻³ (0.2 expected).
+Under the prediction, two or more happens about 2% of the time. So the Gaussian §4 approximation
+understates this cell's misread rate; its contrast has a median z of −0.28, almost nothing to read.
+
+Two things bound the consequence:
+- **The reading is never applied to this cell.** The persistence conjunct keeps all 200 of its
+  replicates in the correlation locus (persistence share < 0.5), so §7.8-C2 never reads them.
+- **The criterion held as written.** It was pre-committed as ≤ 1% over all replicates, and it held.
+
+The pass is recorded as sitting on its boundary, not as a margin. That is the treatment the §9.1
+Type-I at exactly 0.0500 received.
+
+### Among the replicates the reading is for
+
+The pre-commitment asked for the reading's rates among the replicates the persistence conjunct actually
+removes from the correlation locus (persistence share ≥ 0.5):
+
+| cell | removed by the conjunct | FLAT | DECAYING |
+|---|---|---|---|
+| push, netvar-matched, mixed / consistent | 200 / 200 | 146 / 148 | 0 / 0 |
+| push 0.1 | 200 | 200 | 0 |
+| blend equal / double / half | 103 / 200 / 6 | 78 / 200 / 1 | 0 / 0 / 0 |
+| mixed push at the ρ* size | 185 | 17 | 1 |
+| within-egg AR 0.02 | 200 | 0 | 178 |
+| factor AR 0.2 at 5ρ_w and at ρ_w; the four fresh cells | 0 | — | — |
+| factor AR 0.5 / 0.9 (reported) | 50 / 200 | 2 / 90 | 0 / 0 |
+
+Within that population the push-like cells were read DECAYING once in 1,094 removed replicates. Within-egg
+temporal correlation was read FLAT in none of its 200.
+
+### Reported, not gated
+
+- **Factor AR 0.5**, on the threshold: 4 flat, 1 decaying, 195 unresolved (predicted 0.023 / 0.025).
+- **Factor AR 0.9**, flat by definition: 90 flat (45%), 0 decaying (predicted 0.503 / 5 × 10⁻⁵).
+
+Both behave as the definition requires.
+
+### Against the predictions
+
+The resolution rates match the §4 predictions within replicate noise:
+
+| cell | measured | predicted |
+|---|---|---|
+| netvar-matched pushes | 0.73 and 0.74 | 0.752 |
+| within-egg AR 0.02 | 0.89 | 0.896 |
+| equal blend | 0.71 | 0.752 |
+| factor AR 0.2 at 5ρ_w | 0.33 | 0.374 |
+| half blend | 0.225 | 0.248 |
+| push at the ρ* size | 0.085 | 0.060 |
+
+Misreads are higher than predicted only in the two weakest cells: 0.5% against 0.26%, and 1.0% against
+0.11%. Where the contrast is barely resolved, the approximation understates them. Everywhere else the
+misread count is zero, as predicted.
+
+### What this does not establish
+
+- **Synthetic injections**, with the same operating-point caveat as every verification above.
+- **The weakest cells' misread rates rest on one and two events.** The true rates could be several times
+  higher or lower.
+- **Adoption is a separate, dated act**, in `docs/amendments.md`.
