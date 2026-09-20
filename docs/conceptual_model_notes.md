@@ -365,7 +365,45 @@ already have. That is the version with teeth:
 Which reaches the lead's conclusion, attention over emotion, by a route the project can actually
 defend.
 
-### 5. What it cannot do
+### 5. Named prediction H1 — the ordering inside the attention family
+
+The criterion is sharper than "attention wins": it also orders the attention family's arms, which
+are four different things (`src/gcpsig/study2/gdelt/families/attention.py`, design notes §5–§6).
+
+| Arm | What it measures | Criterion reading |
+|---|---|---|
+| **breadth** `B(b) = R(b)/A(b)` | of the active WEB sources, the fraction converged on the single most-covered event — a *consensus* measure, diurnal-robust because dividing by `A(b)` removes the active-press cycle | **top** — it measures alignment itself, which is the conjunct doing the work |
+| **velocity** | rolling OLS slope of the substrate `a(b)` over τ_v = 4 bins (~1 h) — the onset rate | **top** — the fast transient; the criterion prefers onsets to levels |
+| **volume** `v(b)` | count of WEB mention rows: coverage *amount*, not alignment, and deliberately **not** de-diurnalised (the confounded anchor) | **below** — brightness rather than coherence, and the arm most exposed to §3's circadian cell |
+| **persistence** | elevated-episode duration on `a(b)` (θ = 2.0, one-bin dip bridging) | **last** — the slow arm by construction |
+
+**H1: breadth ≈ velocity > volume > persistence.**
+
+*Correction, same day:* in conversation I first put velocity alone at the top, with breadth beside
+volume. That was wrong about breadth. A consensus ratio is a direct measurement of the alignment
+this criterion is about, and it is diurnal-robust by construction — which is the other thing the
+criterion asks for.
+
+Three limits, all of which have to travel with the prediction:
+
+1. **It orders the human process, not the instrument.** No arm operates near one second: bins are
+   900 s and velocity's window is about an hour. The timescale argument of §4 is about the process
+   being proxied; H1 must not be read as a claim about measurement bandwidth.
+2. **Volume's diurnal exposure is deliberate** — it is the confounded anchor, and the matched
+   permutation controls time-of-day at the test level. The mark against it here is a preference of
+   this criterion, not a defect in the family.
+3. **Nothing has tested H1, and one existing number must not be mistaken for a test.** Translation
+   A's power measurement found attention-persistence behaving unlike the other arms
+   (`docs/study2_translation_a_diagnostics.md` 2026-09-19) — but that is a *tie-structure artifact*:
+   the series is exactly zero in 94.5% of bins, so its rank correlation concentrates on the 5.5%
+   that are not. It is a property of the salience series, not evidence about this ordering. Reading
+   it as confirmation would be reading an artifact as a result.
+
+H1 is written down now for one reason: a prior stated after the sweep has been read is worth
+nothing. It ranks nothing, weights nothing, and gates nothing — the sweep stays frozen, and
+promoting it to anything with consequences takes the amendment route in §7.
+
+### 6. What it cannot do
 
 - **It does not rank our families as written.** Study 2's families are properties of *news coverage*
   — `attn_volume`, `attn_velocity`, `emotion_polarity` and the rest — not of brains. Ranking brain
@@ -376,7 +414,7 @@ defend.
 - **The hormone conjunct contributes almost nothing** among the six families; the synchrony conjunct
   does all the discriminating. Worth remembering if the idea is ever given weight.
 
-### 6. Open threads
+### 7. Open threads
 
 1. **If this is ever to have teeth**, the form would be a pre-registered ordering over families used
    by a fixed-sequence or weighted multiple-comparison procedure — power if the ordering is right, a
