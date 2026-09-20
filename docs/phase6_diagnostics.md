@@ -1687,7 +1687,9 @@ workstation, 12 cores. Seeds: `xor` and `profiles` draw from `default_rng(202609
 draws from `SeedSequence([RNG_SEED, blake2b(label), replicate])`, the §7.6 harness's own scheme.
 
 Prompted by a conceptual question — what kind of egg response survives the XOR mask — whose answer
-runs through §7.6's level decomposition. **No cut is moved here.** The project lead decided the same
+runs through §7.6's level decomposition. (The picture behind the question, and what it predicts, is
+recorded in `docs/conceptual_model_notes.md` 2026-09-17, written up 2026-09-20; it is interpretive
+and governs nothing here.) **No cut is moved here.** The project lead decided the same
 day to rebuild the directional rule in its own dated amendment; the proposal and its pre-committed
 verification follow, in `docs/preregistration_design_notes.md` 2026-09-17.
 
