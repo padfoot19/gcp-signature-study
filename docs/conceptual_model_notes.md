@@ -265,6 +265,130 @@ correlational. That is why the correlation branch was amended and not merely dis
 
 ---
 
+## 2026-09-21 — the hormone test: which mental functional could be the one that couples?
+
+Source: the project lead's hypothesis of 2026-09-21, and the exchange that fixed its scope.
+Interpretive, as the whole file is. Nothing in Study 2's frozen sweep moves, no family is
+reweighted, and no ordering is pre-registered — the lead chose to keep this conceptual for now.
+
+### 1. The hypothesis
+
+Study 2's salience families read like functional aspects of a mind — attention, emotion, and so on.
+The lead's thought: **the functional behind the *true* salience, the one that would actually couple
+to the eggs, cannot be switched by a hormone.** Estrogen and progesterone move emotion around, so
+emotion is suspect; attention feels hormone-proof, but is it?
+
+The lead sharpened "affected by a hormone" before anyone could equivocate on it, and the sharpening
+is the substance of the idea:
+
+- **A toggle, not a dial.** The hormone must take the functional from non-existence to existence or
+  back. Turning its expression up or down does not count.
+- **In isolation.** There must be a hormone that does this to *that* functional and not to
+  everything at once — otherwise poison qualifies, because poison stops consciousness.
+
+Three further choices fix the test (the lead's, 2026-09-21): **both directions disqualify**, so
+inducing an absent functional counts as much as abolishing a present one; **any endogenous
+signalling molecule counts**, not only gland-to-bloodstream hormones; and the criterion is a
+**conjunction** — a functional qualifies only if it survives the toggle test in one brain *and*
+synchronises across a population.
+
+### 2. What the test actually kills
+
+Under those settings the test has real bite, and the casualties fall in one place:
+
+| Functional | Endogenous switch | Verdict |
+|---|---|---|
+| sexual motivation | androgen withdrawal abolishes, replacement restores | **fails** |
+| pair bonding / affiliation | vasopressin and oxytocin systems, cleanest in voles | **fails** |
+| maternal care | oxytocin induces it in animals that were not showing it | **fails** |
+| satiety / hunger | congenital leptin deficiency and its reversal on replacement | **fails** |
+| wake maintenance | hypocretin/orexin loss is narcolepsy; patients are cognitively intact awake | **fails** (the closest thing to a clean switch in relative isolation) |
+| pain | endogenous opioid gating can close it | borderline |
+| consciousness itself | allopregnanolone is endogenous and anaesthetic at dose | survives **only** on the isolation clause — it takes everything with it |
+| attention | no molecule abolishes it; cortisol and estradiol shift bias, which is a dial | **passes** |
+| emotion *as a capacity* | the sex steroids are dials; PMDD, postpartum and menopause are threshold shifts, not abolition | **passes** |
+| perception, surprise / prediction error, memory formation | modulated everywhere, switched nowhere | **pass** |
+
+The pattern is worth more than the list. **A functional has a switch exactly where evolution needed
+one.** Homeostatic and motivational states — eat now, mate now, bond now, sleep now — are regulated
+variables, so they come with dedicated signalling axes, and an axis is a place to put a switch.
+General-purpose information processing is not a regulated variable, has no dedicated axis, and is
+implemented redundantly enough that no single molecule gates it.
+
+So the answer to the lead's question is: the intuition about attention is **right**, and the reason
+is architectural rather than metaphysical — attention is hard to switch because it runs on several
+neuromodulator systems at once, not because it is closer to the bottom of anything.
+
+**And the intuition about emotion is wrong by the lead's own definition.** The hormones that move
+emotion move it; they do not remove it. Emotion passes the test it was supposed to fail. The hormone
+clause, taken seriously, does not separate the two families it was invented to separate.
+
+Two honest limits on the table above. The cleanest evidence — leptin deficiency, narcolepsy,
+hypogonadism — comes from *chronic deficiency states*, not from an acute injection, so it sits a
+little outside the lead's "application into the bloodstream" framing. And toggle-versus-dial is
+partly a question of dose: enough of almost anything is a switch.
+
+### 3. The conjunct that does the work is the other one
+
+Run the population half of the conjunction and the ranking the lead wanted appears — from a
+different clause:
+
+- **Attention synchronises.** Everyone turns to the same screen in the same second. Orienting is
+  100–300 ms and stimulus-driven.
+- **Emotion synchronises worse.** It is slower, and heterogeneous in valence — and by the 2026-09-17
+  simulation a valence-mixed push cancels *exactly* on the sign-flipping coordinates (entry above,
+  §7). Half the table shining red and half purple is, to this instrument, nothing at all.
+- **The drive functionals that fail the toggle test are also asynchronous.** Your hunger is not your
+  neighbour's. The conjunction removes them twice over, which is a mild sign it is not arbitrary.
+
+**The one dangerous cell is circadian arousal.** Melatonin and the cortisol rhythm are hormonal,
+population-synchronous across a timezone, and driven by a shared external clock — the only thing
+that scores high on both conjuncts. That is precisely the diurnal channel Study 2 already removes by
+de-diurnalisation, and Study 1's nulls preserve time-of-day for the same reason. The criterion
+independently fingers the confound the design was already built to control, which is the most
+reassuring thing about it.
+
+### 4. Where this rejoins the physics
+
+The 2026-09-17 entry's hardest constraint is a timescale: what survives the XOR mask and shows up in
+the network total has to **jitter in step at about one second**, and a steady shared state produces
+no correlation at all — the laser, not the chaotic source.
+
+Hormonal signalling is slow. Steroid effects run over hours, catecholamines over seconds at best.
+So **"hormonally governed" implies "too slow to produce the reported signature"**, on grounds
+already measured, and the hormone criterion turns out to be a proxy for the timescale criterion we
+already have. That is the version with teeth:
+
+> Prefer the functional that is **fast and externally synchronised**. Deprioritise the slow,
+> internally regulated and heterogeneous — whether or not a hormone can switch it.
+
+Which reaches the lead's conclusion, attention over emotion, by a route the project can actually
+defend.
+
+### 5. What it cannot do
+
+- **It does not rank our families as written.** Study 2's families are properties of *news coverage*
+  — `attn_volume`, `attn_velocity`, `emotion_polarity` and the rest — not of brains. Ranking brain
+  functionals ranks the families only through a second theory saying which media measurement tracks
+  which functional, and we do not have one.
+- **Nothing in the archive tests it.** No hormonal variable is observable in either study. This is a
+  prior, not a measurement, and a prior only has teeth if it is locked before unblinding.
+- **The hormone conjunct contributes almost nothing** among the six families; the synchrony conjunct
+  does all the discriminating. Worth remembering if the idea is ever given weight.
+
+### 6. Open threads
+
+1. **If this is ever to have teeth**, the form would be a pre-registered ordering over families used
+   by a fixed-sequence or weighted multiple-comparison procedure — power if the ordering is right, a
+   cost if it is wrong. That changes a frozen sweep, so it needs a `proposal_study2.tex` amendment
+   and must be locked before unblinding. Not proposed, not drafted; recorded as the only form in
+   which a prior over families is legitimate here.
+2. **The successor-study version is cheaper and stronger**: GCP 3.0 could pre-register a fast,
+   synchrony-based salience signal directly, rather than inferring one from coverage.
+3. **The lead's further ideas on this chain** belong as the next dated entry.
+
+---
+
 *Conventions for later entries: date the heading; attribute the picture; state plainly what is
 interpretation and what is measured; cite every number to a dated diagnostics entry rather than
 restating it here; and when something said earlier turns out to be wrong, correct it in place with
