@@ -424,6 +424,10 @@ promoting it to anything with consequences takes the amendment route in §7.
 2. **The successor-study version is cheaper and stronger**: GCP 3.0 could pre-register a fast,
    synchrony-based salience signal directly, rather than inferring one from coverage.
 3. **The lead's further ideas on this chain** belong as the next dated entry.
+4. **The successor-experiment designs this thread implies** are in
+   `docs/gcp3_instrument_design_notes.md` (2026-09-21) — chiefly that the XOR mask never destroyed
+   the field channel, the *summation* did, and that a uniform global grid minimises the very
+   quantity the criterion says matters.
 
 ---
 
