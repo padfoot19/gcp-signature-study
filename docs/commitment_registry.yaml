@@ -1007,6 +1007,11 @@ commitments:
       different thing from the *anticipation signal* — the filter removes commemorative
       coverage, the signal would down-weight forecastable scheduled events. Design notes §16
       lists the anticipation signal as "forward-looking, unique among families".
+      WHEN BUILT, THE SIGN IS A LIVE FORK, not a detail: down-weighting forecastable events is
+      surprise-family logic, but under the synchrony reading a scheduled event is where human
+      simultaneity is *maximal*, so the same quantity is a nuisance correction under one picture
+      and a positive salience axis under the other (`docs/conceptual_model_notes.md` 2026-09-21,
+      second entry). Sweep it as a contrast rather than closing the fork by construction.
 
   # ------------------------------------------------- read-from-results ledger item 3
   - id: s2-r3-family-contrasts

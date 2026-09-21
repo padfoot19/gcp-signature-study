@@ -427,6 +427,82 @@ promoting it to anything with consequences takes the amendment route in §7.
 
 ---
 
+## 2026-09-21 (second entry) — what the criterion says about the salience roster: keep all eight, and one sign is still free
+
+Source: the project lead's question of 2026-09-21, following the entry above — given that the
+criterion resolves to *fast and externally synchronised*, does Study 2 need another salience axis, or
+should a weak one be dropped? **Verdict: drop nothing, add nothing to the frozen sweep.** The frozen
+sweep is untouched, no family is reweighted, and nothing here is a protocol change. What the question
+did turn up is one framing decision that is still open, and one structural feature of the programme
+worth seeing plainly.
+
+### 1. Why nothing should be dropped
+
+- **The study's deliverable *is* the function-dependence.** Study 2 exists to identify which salience
+  structure, if any, an effect organises around. Removing an axis because a prior dislikes it answers
+  that question with an untested belief instead of with the sweep.
+- **The axis the criterion ranks last is the one the picture needs.** H1 puts `attn_persistence`
+  bottom because episode duration is the slow arm by construction. But persistence is precisely the
+  **paramagnet-versus-ferromagnet discriminator** of the first entry (§8): a paramagnet's alignment
+  rises and falls with coverage, a ferromagnet's mood *outlasts* it. The same picture that produced
+  the ranking needs the low-ranked axis to test its other half. **A ranking is not a deletion.**
+- **Keeping costs multiplicity; dropping costs the contrast permanently.** The design already handles
+  multiplicity, and the sweep is frozen pre-unblinding, so trimming buys nothing.
+
+### 2. The one decision still free: the anticipation signal's sign
+
+`s2-08e` — the Crane–Sornette exogenous/endogenous split with the ENHANCEDDATES anticipation signal —
+is `deferred` in `docs/commitment_registry.yaml`, and its note says the signal "would **down-weight**
+forecastable scheduled events". That is surprise-family logic, and on its own terms it is right:
+something you could have predicted is less of a shock.
+
+**Under the synchrony criterion the sign flips.** A scheduled event is where simultaneity is
+*maximal* — a final, a countdown, an eclipse, attended by millions at an instant fixed in advance, by
+appointment. Anticipation does not dilute that; it is what *manufactures* it.
+
+So the same computable quantity is a nuisance correction under one picture and a positive salience
+axis under the other. Because it is not built, the framing is still free, and the honest form is to
+sweep it as a **contrast** — letting the curve adjudicate — rather than hard-coding either sign into
+the construction. Recorded here so that whoever builds `s2-08e` meets the fork instead of closing it
+by default; the registry note points back at this entry.
+
+### 3. The programme removes fixed-date synchrony in three places and measures it in none
+
+| Where | What it removes | Why — each legitimate on its own terms |
+|---|---|---|
+| Study 2, the §6 anniversary filter | commemorative coverage on fixed dates | it is not news about a present event |
+| Study 2, the market family's scheduled-announcement filter (`s2-08f`, unbuilt) | bins within ±4 of a scheduled instant | mechanical market movers, not salience |
+| Study 1, the New-Year exclusion (owner decision, 2026-09-21) | the 34 events recurring 29 Dec – 4 Jan | confounded with a date-fixed instrument artifact |
+
+Taken together, the programme systematically excludes the bins where human simultaneity is highest —
+and if this picture is right, that is where the effect should be *largest*.
+
+This is **not** a defect, and none of the three should be undone: the Study-1 case in particular is a
+confound no label-free method can resolve (`docs/preregistration_design_notes.md` 2026-09-21). It is a
+disclosed consequence, it is the *same* confound appearing in both studies, and the template for
+handling it is the one the lead chose for Study 1: **exclude for the calibrated headline, report the
+arm.** Worth stating in a write-up rather than leaving a reader to notice it.
+
+### 4. The axis that really is missing, and what it would cost
+
+**GDELT measures media output; the criterion cares about audience.** The number of articles is not the
+number of people attending at the same second, and no transformation of a news corpus recovers it. The
+natural instrument is a population-attention series — **Wikipedia hourly pageviews** are free, public,
+hourly and global.
+
+It is not proposed. The cost is a new corpus, a new acquisition, a `proposal_study2.tex` amendment, and
+it would compete directly with the translingual stream already owed
+(`s2-acq-04-translingual-stream`). The recommendation is to carry it as a **GCP 3.0 handoff**, where the
+proposal already argues for instrumenting attention properly rather than inferring it.
+
+### 5. What cannot be built at all
+
+The purest expression of the criterion would be **within-bin simultaneity** — whether a bin's coverage
+arrives in one minute or spreads over fifteen. It is not available: bins are 900 s and GDELT's update
+cadence is the same fifteen minutes, so `mention_time_date` carries no sub-bin timing to read.
+
+---
+
 *Conventions for later entries: date the heading; attribute the picture; state plainly what is
 interpretation and what is measured; cite every number to a dated diagnostics entry rather than
 restating it here; and when something said earlier turns out to be wrong, correct it in place with
