@@ -1,0 +1,142 @@
+#!/bin/bash
+# ===========================================================================
+# Repairing the Phase-4 `full` window rule (NUS Atlas, PBS Pro array)
+#
+# WHY THIS RUN EXISTS
+# -------------------
+# Job 1009608 found the two window rules separate: `central` is calibrated but sees only
+# concentrated effects, while `full` carries the power against spread effects and inflates to
+# Type-I 0.050 at a nominal 0.01 under a 0.3x New-Year bump, which harmonic de-seasonalisation
+# does not repair (docs/phase4_diagnostics.md 2026-09-20). On 2026-09-21 the project lead chose to
+# pursue `full`. This measures the candidate repairs head to head — score side (dsh, dsy0, dsy3),
+# event-set side (all, excl, exclw) and null side (day, year, naive) — on the same archives.
+# The decision record, the New-Year confound and the pre-committed readings are in
+# docs/preregistration_design_notes.md 2026-09-21. Nothing is gated and no protocol text moves.
+#
+# WHAT IT RUNS: scripts/study1_phase4_fullrule_rescue.py, committed in ec6f8b4 before any
+# production run. It reuses job 1009608's scoring path by import, so that script is guarded
+# byte-identical to its own pre-commit (65b10ca), as are the frozen generators of 58dbf5a and
+# af5b343. The archives, effect seeds and corpus seeds are 1009608's, so this run's
+# raw/all/full/day cells must reproduce that job's numbers — `evaluate --previous` checks it.
+# Array index:
+#   0-7    power: 25 replicates each (0-199), 12 cells
+#   8-15   Type-I, New-Year 0.1x: 50 replicates each (0-399)
+#   16-23  Type-I, New-Year 0.3x: 50 replicates each (0-399)
+#   24-27  Type-I, New-Year 1.0x: 50 replicates each (0-199)
+#   28-31  Type-I, era 1x
+#   32-35  Type-I, seasonal 0.3x
+#   36-39  Type-I, mix 1x
+#
+# SIZING: per-replicate cost is job 1009608's — the extra aggregation measures +2.2 s per call
+# against ~1.7 h of scoring. Tasks are 50 replicates (25 for power) because 1009608's worst
+# 100-replicate task ran 20:52 against a 24 h wall; expect ~11 h here. 48 GB, 24 h.
+#
+# THE CLONE: a dedicated clone, ~/gcpsig-p4rescue.
+#
+# SUBMIT (from the output directory, calendar copied first)
+#   OUT=$HOME/s1_phase4_fullrule_rescue && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4rescue,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4rescue/scripts/hpc/calibration/study1_phase4_fullrule_rescue.pbs
+# EVALUATE (locally, after copying task_*.npz / task_*.json)
+#   uv run python scripts/study1_phase4_fullrule_rescue.py evaluate --out DIR \
+#       --previous results/phase4_knn_aggregate_2026-09-20
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -J 0-39
+#PBS -j oe
+#PBS -N s1p4resc
+
+set -euo pipefail
+
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="ec6f8b4"
+AGG_SHA="65b10ca"
+SCRIPT=scripts/study1_phase4_fullrule_rescue.py
+AGG_SCRIPT=scripts/study1_phase4_knn_aggregate.py
+BASE_SCRIPT=scripts/study1_phase4_targeted_power.py
+SEA_SCRIPT=scripts/study1_phase4_seasonal_fixes.py
+CALENDAR="$OUTDIR/calendar.json"
+WORKERS="${WORKERS:-12}"
+
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/run_task_$(printf %02d "$PBS_ARRAY_INDEX").log"
+
+{
+  echo "=== Phase-4 full-rule rescue, task $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  workers : $WORKERS"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+
+# 1. The code that runs is the code committed before the run, byte for byte — all four scripts.
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+CHANGED=$(git diff --name-only "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" "$AGG_SCRIPT" "$BASE_SCRIPT" "$SEA_SCRIPT" || true)
+if [ -n "$CHANGED" ] || ! git diff --quiet HEAD -- src "$SCRIPT" "$AGG_SCRIPT" "$BASE_SCRIPT" "$SEA_SCRIPT"; then
+  echo "FATAL: src/ or a script differs from $PRECOMMIT_SHA: $CHANGED" | tee -a "$LOG"; exit 3
+fi
+# 2. The reused scoring path and the frozen generators are the ones the earlier jobs measured.
+if ! git diff --quiet "$AGG_SHA" "$PRECOMMIT_SHA" -- "$AGG_SCRIPT" || \
+   ! git diff --quiet 58dbf5a "$PRECOMMIT_SHA" -- "$BASE_SCRIPT" || \
+   ! git diff --quiet af5b343 "$PRECOMMIT_SHA" -- "$SEA_SCRIPT"; then
+  echo "FATAL: a reused script changed since jobs 1009364 / 1009481 / 1009608" | tee -a "$LOG"; exit 3
+fi
+
+# 3. gcpsig resolves to this clone; the plan and the calendar are the committed ones.
+if GUARD_OUT="$("$PY" - <<PYEOF 2>&1
+import hashlib, os, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import gcpsig
+import study1_phase4_fullrule_rescue as m
+here = os.path.realpath("$REPO/src") + os.sep
+cal = Path("$CALENDAR")
+plan_ok = (
+    os.path.realpath(gcpsig.__file__).startswith(here)
+    and (m.N_TASKS, m.POWER_TASKS, m.R_POWER) == (40, 8, 200)
+    and m.VARIANTS == ("raw", "dsh", "dsy0", "dsy3")
+    and m.GEOMETRIES == ("all", "excl", "exclw")
+    and m.NULLS == ("day", "year", "naive")
+    and [t[0] for t in m.TYPE1_PLAN]
+    == ["newyear_0.1", "newyear_0.3", "newyear_1", "era_1", "seasonal_0.3", "mix_1"]
+    and len(m.type1_tasks()) == 32
+    and len(m.agg.power_cells()) == 12
+    and hashlib.sha256(cal.read_bytes()).hexdigest() == m.base.CALENDAR_SHA256
+)
+geos = m.geometries(m.base.load_calendar(cal, check=False))
+counts = {k: v.n_events for k, v in geos.items()}
+# The exclusion must remove the 34 events job 1009481 counted, and the wide window more.
+counts_ok = counts["all"] == 443 and counts["excl"] == 409 and counts["exclw"] < counts["excl"]
+print(f"  plan {plan_ok}; events {counts} ok {counts_ok}")
+sys.exit(0 if (plan_ok and counts_ok) else 1)
+PYEOF
+)"; then
+  echo "$GUARD_OUT" | tee -a "$LOG"
+else
+  echo "$GUARD_OUT" | tee -a "$LOG"
+  echo "FATAL: a guard failed" | tee -a "$LOG"; exit 3
+fi
+
+# 4. The scorer equals KNNAnomalyScorer, the wrapped generator equals the frozen one, and each
+#    dsy width removes what its construction implies. Checked again inside every task.
+if ! "$PY" "$SCRIPT" check --calendar "$CALENDAR" 2>&1 | tee -a "$LOG"; then
+  echo "FATAL: a startup check failed" | tee -a "$LOG"; exit 3
+fi
+
+/usr/bin/time -v "$PY" "$SCRIPT" run --task "$PBS_ARRAY_INDEX" --calendar "$CALENDAR" \
+  --out "$OUTDIR" --workers "$WORKERS" 2>&1 | tee -a "$LOG"
+echo "  finished: $(date -Is)" | tee -a "$LOG"
