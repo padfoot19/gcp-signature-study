@@ -831,3 +831,98 @@ the verification geometry (seed 2026091805, replicate 0, which the run will reco
 read DECAYING — γ̂₁ = 0.0210 at 10.5 standard errors, contrast at −4.0 — in 136 s and 1.6 GB on one core.
 Disclosed because it was seen before this commit; no other replicate at the verification geometry has
 run.
+
+## 2026-09-21 — Phase 4's fate: the owner chose the `full` window rule, and what that forces
+
+**Status: decisions recorded, nothing amended.** §6.6 keeps its adopted text. This entry records three
+owner decisions of 2026-09-21, the tension between two of them, and the pre-committed measurement that
+has to run before any of it can reach the protocol.
+
+**What prompted it.** Job 1009265 found Phase-4 enrichment has no power at the GCP's reported size, and
+the lead asked whether the phase should be trimmed. The measurements that followed — 1009364[], 1009365,
+1009481[], and 1009608[] — are recorded in `docs/phase4_diagnostics.md` 2026-09-19 (both entries) and
+2026-09-20. On 2026-09-21 the options were put to the lead with those numbers.
+
+### The decisions
+
+1. **Phase 4 pursues the `full` window rule** (option B of four). The literature-supported aggregation
+   route replaces the top-500 count, and the target is the configuration that weights *every* window of
+   an event's registered run — the one with 0.925/0.840 power against effects **spread** over the
+   registered period — rather than the `central` rule, which is already calibrated but sees only
+   concentrated effects. *Rationale (the lead's): it is the only option that would extend the design's
+   reach past the §7.8-A4 scope limit, under which a null is uninformative against the uniform-field
+   reading.*
+2. **The fixed-date exposure is handled by a pre-registered exclusion sensitivity**, not by an event-set
+   change made silently and not by disclosure alone: the 34 events recurring 29 Dec – 4 Jan get an arm
+   that reports the analysis with them removed.
+3. **Outcome 1 keeps its Phase-4 enrichment conjunct**, with the disclosed scope that it can fire for a
+   concentrated effect and, until the `full` rule is calibrated, not for a spread one. No §7.4 amendment.
+
+### The tension in 1 + 2, and why it is not a formality
+
+`full` is **not calibrated**: its Type-I reaches 0.050 at a nominal 0.01 under a 0.3× New-Year bump, and
+harmonic de-seasonalisation does not repair it (0.048; `docs/phase4_diagnostics.md` 2026-09-20). A
+*reported* sensitivity arm does not calibrate a headline. So decision 1 needs the repair **inside** the
+headline, while decision 2 as stated leaves the headline's event set intact.
+
+The candidate repairs are not interchangeable, and the reason is a confound that no method can undo:
+
+> **A fixed-date instrument artifact and a genuinely recurring annual event are the same object to any
+> label-free statistic.** The 34 events are largely New Year celebrations — a registered event class.
+> Both are elevated at the same day-of-year, every year.
+
+That has three consequences, and they decide the shape of the whole repair:
+
+- **A day-of-year profile removal deletes the effect it is meant to protect.** Pooling the window
+  statistic by day-of-year across the archive's 15 years — the natural fix, and the one `dsh` cannot
+  perform because annual + semiannual harmonics cannot represent a one-week bump — would subtract
+  exactly the elevation a real New-Year effect would produce. It is the Study-2 de-diurnalisation
+  pattern applied to the wrong axis: there, the removed structure is a nuisance by assumption; here it
+  is a candidate signal.
+- **Excluding the events removes the confound and the events together**, which is honest and is the only
+  operation that does not pretend to separate them. 1009481 said as much already: no label-free method
+  can separate a recurring event from a date-fixed instrument feature.
+- **Therefore the coherent form of decisions 1 + 2 is the lead's arm with its priorities swapped**: the
+  **excluded-event set becomes the calibrated headline**, and the **all-events result is the reported
+  sensitivity arm**. Nothing is discarded, both numbers are published, and the number carrying the
+  decision is the one whose Type-I is nominal. This is a *proposal*, put to the lead only after the
+  measurement below — it depends on exclusion actually restoring calibration, which has not been
+  measured.
+
+### The pre-committed measurement
+
+One array, evaluating candidate repairs of the `full` rule. All of them are re-aggregations of the same
+archive-wide normal scores, so the expensive part — one kNN pass per replicate, ~35 core-min — is shared,
+and the marginal cost of each extra repair, null and event geometry is negligible.
+
+**Repairs measured (all label-free):**
+
+- **`excl`** — the event set with every event whose registered run overlaps 29 Dec – 4 Jan removed
+  (M 443 → 409 at the 2026-09-19 registry snapshot). The headline candidate.
+- **`dsy`** — a day-of-year profile of the normal scores, pooled across years, **leave-one-year-out** so
+  a day's own year does not estimate its own baseline, smoothed over ±3 days. Measured *despite* the
+  confound above, because it bounds what the confound costs: the gap between its Type-I repair and its
+  power loss on a concentrated effect is the price of subtracting a candidate signal.
+- **`year`** — the 798-shift whole-year ± 28 d null, carried forward from 1009481 for reference; it
+  repaired smooth seasonality there and failed under era drift.
+- **`raw` and `dsh`** — the two already measured, as the comparison column.
+
+**Cells:**
+
+- **Type-I**, 400 replicates each: the New-Year bump at **0.1×, 0.3× and 1.0×** (a dose-response, which
+  1009481 flagged as owed and which fixes the tolerance), plus `era_1`, `seasonal_0.3` and `mix_1` as
+  regression checks that a repair does not break a case already nominal.
+- **Power**, 200 replicates: the 12 cells of 1009608 under the `full` rule, so the power cost of each
+  repair is measured on the same effects — in particular whether `excl` costs more than the √(409/443)
+  = 0.96 that event count alone predicts.
+
+**Pre-committed readings.** A repair is *adequate* if Type-I ≤ 0.015 at α = 0.01 and ≤ 0.06 at α = 0.05
+on every model above, at the 0.3× bump; its *tolerance* is the largest bump size at which it stays
+adequate; its *cost* is the mean power drop across the 12 cells. Adequacy at 0.3× is a screening bar,
+not a pre-registered cut: nothing in §6.6 moves on this run, and whichever repair is adopted will need
+its own §9-style calibration through the production pipeline.
+
+**What the run cannot settle.** Whether the real archive carries any fixed-date structure at all — the
+archive has been unreachable since 2026-05-06, so the tolerance this run measures is what a Phase-1
+day-of-year diagnostic would eventually be compared against, and that diagnostic remains owed. Nor can
+it separate the confound: it measures what each repair costs, not which of the two mechanisms is real.
