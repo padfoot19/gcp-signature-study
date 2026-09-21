@@ -4749,8 +4749,8 @@ detection, the contiguity argument, the shape diagnostic, and the tolerance cons
 Nothing here relaxes a threshold to make a result pass: the conjunct is removed because it cannot be
 made to work, and the entry that removes it also removes the reading it would have supported.
 
-**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF rebuild
-land in one commit once the wording above is approved.
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF
+rebuild land in this commit, approved by the protocol owner on 2026-09-21.
 
 ## 2026-09-21 (second entry) — the contrasts report a detection pattern: §sec:families-contrasts's shared peak-location tolerance is withdrawn
 
@@ -4797,8 +4797,8 @@ place. No contrast carries a co-location verdict.
 inverted readings, the shared permutation draws and the joint null, and the discordant-quadrant
 readings for novelty and the market family — none of which is a peak-location comparison.
 
-**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF rebuild
-land in one commit once the wording above is approved.
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF
+rebuild land in this commit, approved by the protocol owner on 2026-09-21.
 
 ## 2026-09-21 (third entry) — the φ axis reports a detection profile: "does the peak survive across c" becomes "which scales detect"
 
@@ -4851,4 +4851,4 @@ that carries the headline shape reading and the contrasts, the sharpening direct
 instrument-design readout, and the shared permutation draws across scales.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit, the `sweep.phi`
-demotion and the PDF rebuild land in one commit once the wording above is approved.
+demotion and the PDF rebuild land in this commit, approved by the protocol owner on 2026-09-21.
