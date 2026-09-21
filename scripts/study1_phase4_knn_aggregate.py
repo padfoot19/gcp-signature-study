@@ -58,6 +58,15 @@ What it does not establish
   their large-sample equivalent. Fisher's combination is not run, since it suits sparse signals and
   this one is dense.
 
+Result
+------
+Run as Atlas array **1009608[]**, 2026-09-20/21, all 16 subjobs exit 0. Recorded in
+``docs/phase4_diagnostics.md`` 2026-09-20. In one line: the route has power (0.925 for a spread
+correlational effect under ``full``, 0.800 for a concentrated one under ``central``, a push invisible
+in every cell), and the two window rules separate on calibration — ``central`` is nominal under both
+non-stationary models while ``full`` reaches Type-I 0.050 at α = 0.01 under the New-Year bump, which
+de-seasonalisation does not repair. No cut moved; the choice is the lead's.
+
 Usage::
 
     # Atlas: scripts/hpc/calibration/study1_phase4_knn_aggregate.pbs (array 0-15)

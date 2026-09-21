@@ -2291,3 +2291,148 @@ those windows are themselves event windows.
     the protocol does not yet fix.
 - **The adaptive rule's τ values were pre-declared, not tuned.** Nothing here was selected from the
   results.
+
+## 2026-09-20 — the literature-supported Phase-4 route: it has power, and its calibration decides which window rule is usable
+
+The 2026-09-19 entries left Phase 4 blind at the GCP's reported size and the lead weighing whether to
+trim the phase. A literature search the lead commissioned found one supported unsupervised route:
+**keep SigMahaKNN's label-free score, and replace the top-500 count with a combination over all event
+windows** — per-window normal scores, one z per event, Stouffer over events, against a calendar-shift
+null (Lemercier et al. arXiv:2511.08855; Magnani, Sesia & Solari arXiv:2308.05534). The lead asked for
+its power. This is that measurement. **Nothing is gated and no protocol text moves; the choice is the
+lead's.**
+
+The headline is not the power number. It is that **the two window rules separate**: the rule with
+power against effects spread over an event is the rule whose Type-I inflates under a realistic
+non-stationarity, and the rule that stays calibrated is the one that only sees concentrated effects.
+
+### Provenance
+
+- Atlas array **1009608[]**, 16 subjobs, plan `65b10ca` and PBS `eacb50f`, both committed before the
+  run. Clone `~/gcpsig-p4knn`. Submitted 2026-09-20, last subjob finished 2026-09-21 05:00 +08.
+- Every subjob exited 0; no FATAL, traceback or kill in any log. Walltime 3:37–20:52 per subjob
+  (24 h requested); peak RSS 2.61 GB on the power tasks, 1.16 GB on the Type-I tasks (48 GB
+  requested).
+- `scripts/study1_phase4_knn_aggregate.py`. Seed 2026092001 (corpus); the archives and the effect
+  geometry come from the frozen generators of `study1_phase4_targeted_power.py` (`58dbf5a`) and
+  `study1_phase4_seasonal_fixes.py` (`af5b343`), pinned by a guard in the PBS.
+- Artifacts: `task_00..15.npz/json`, `evaluation.json`.
+
+### The score is the production score, computed exactly
+
+Every §5.1 feature coordinate is a polynomial of degree ≤ 5 in a sub-path's three one-second steps,
+and the feature spans exactly 44 dimensions (2026-09-18 entry). Computing the kNN in that span rather
+than in 1,364 coordinates takes a full-archive pass from ~180 to ~35 core-hours. It is the **same
+score**, not an approximation:
+
+- `check` reports a worst relative gap to `KNNAnomalyScorer` of **5.56 × 10⁻¹⁵** at the production
+  rank 44;
+- in-task feature checks: worst **8.44 × 10⁻¹⁵** over all power tasks;
+- `reproduction_h2_gap = 0.0` in every task — the wrapped generator reproduces job 1009364's
+  archives bit for bit, so these are the same synthetic archives the targeted statistics were
+  measured on.
+- Corpus 157,651 windows (the 10% variance-norm holdout), k = 50.
+
+### 1. Power — 200 replicates, α = 0.01, day-shift null
+
+`full` gives every window of an event's registered run its weight; `central` uses the one §5.3
+central window per event. De-seasonalisation (`dsh`) changes nothing anywhere (±0.015), so only the
+raw column is shown.
+
+| Effect | Profile | Size | `full` | `central` |
+|---|---|---|---|---|
+| netvar | spread | 1× | 0.925 | 0.105 |
+| netvar | spread | ½× | 0.370 | 0.025 |
+| netvar | concentrated | 1× | 0.085 | 0.800 |
+| netvar | concentrated | ½× | 0.025 | 0.200 |
+| volatility | spread | 1× | 0.840 | 0.075 |
+| volatility | spread | ½× | 0.235 | 0.025 |
+| volatility | concentrated | 1× | 0.065 | 0.675 |
+| volatility | concentrated | ½× | 0.030 | 0.155 |
+| push | spread | 1× | 0.010 | 0.015 |
+| push | spread | ½× | 0.005 | 0.015 |
+| push | concentrated | 1× | 0.005 | 0.015 |
+| push | concentrated | ½× | 0.005 | 0.015 |
+| — | null archive | — | 0.000 | 0.015 |
+
+Read along the diagonal: each profile is detected by the window rule that matches it, at **0.925**
+(netvar spread, `full`) and **0.800** (netvar concentrated, `central`); volatility at 0.840 and 0.675.
+The mismatched rule costs about 9×. A **push is invisible in all eight of its cells** (0.005–0.015 ≈
+α) — the sign-flip parity of 2026-09-17, not a tuning failure, and no aggregation rule can repair it.
+At ½× the route holds 0.155–0.370.
+
+For comparison at the same scale: the top-500 enrichment scored **0** (2026-09-19, job 1009265), and
+the targeted statistics reached ≈1.00 at 1× and 0.91 at ½× while giving up the label-free design.
+
+### 2. Type-I under non-stationarity — 400 replicates per model
+
+The models are 1009481's: `seasonal_0.3` (a smooth annual variance swing at 0.3× the reference
+amplitude) and `newyear_0.3` (a fixed-date holiday coverage bump; 34 of 443 events recur 29 Dec –
+4 Jan).
+
+| Model | variant / choice | α = 0.01 | α = 0.05 |
+|---|---|---|---|
+| seasonal_0.3 | raw / full | 0.018 | 0.125 **←** |
+| seasonal_0.3 | raw / central | 0.015 | 0.068 |
+| seasonal_0.3 | dsh / full | 0.018 | 0.052 |
+| seasonal_0.3 | dsh / central | 0.015 | 0.060 |
+| newyear_0.3 | raw / full | 0.050 | 0.135 **←** |
+| newyear_0.3 | raw / central | 0.005 | 0.055 |
+| newyear_0.3 | dsh / full | 0.048 | 0.130 **←** |
+| newyear_0.3 | dsh / central | 0.005 | 0.052 |
+
+**The failure is a property of the window rule, not of the route.**
+
+- **`central` is nominal in every cell of both models** — 0.005–0.015 at α = 0.01 and 0.052–0.068 at
+  α = 0.05, for raw and `dsh` alike.
+- **`full` inflates.** Under the New-Year bump it reaches **0.050 at a nominal 0.01** — five times the
+  level — and **de-seasonalisation does not fix it** (0.048). Under the smooth seasonal swing it is
+  0.018 at α = 0.01 and 0.125 at α = 0.05, where `dsh` does repair the α = 0.05 cell (0.052) but not
+  the α = 0.01 one (0.018).
+- **Why the rules differ.** `full` averages many windows per event, which shrinks the per-event
+  sampling noise without shrinking a shared calendar-locked mean shift, so the shift grows relative to
+  the null spread. `central` contributes one window per event, where noise still dominates. This
+  reproduces 1009481's finding that central windows are far less exposed, now at the level of the test
+  rather than the statistic.
+- **`dsh` costs nothing and buys the smooth case only.** It is free (no power change) and it repairs
+  smooth seasonality at α = 0.05, consistent with 1009481. It cannot see a one-week fixed-date bump,
+  which is why the New-Year row is unmoved.
+
+### 3. What the two halves say together
+
+| Window rule | Type-I under §2's models | Power at 1× |
+|---|---|---|
+| `full` | **inflated** (0.050 at α = 0.01, New-Year; `dsh` no help) | 0.925 spread / 0.085 concentrated |
+| `central` | **nominal** (0.005–0.015 at α = 0.01) | 0.800 concentrated / 0.105 spread |
+
+The window rule is a pre-registered choice made before unblinding, so this is a fork, not a menu. As
+measured, the **calibrated** configuration is `central`: a valid test with **0.68–0.80 power against a
+GCP-scale concentrated correlational or volatility effect**, ≈0.16–0.20 at half that size, and blind
+to effects spread over the registered period (0.075–0.105) and to any push. That is the first
+calibrated Phase-4 configuration with non-trivial power at GCP scale.
+
+`full` is where the power against spread effects lives, and it is not usable as it stands. Three
+things could change that, each its own measurement and none run: a null that is invariant to
+fixed-date structure; excluding the exposed window from the event set; or a Phase-1 measurement
+showing the real archive's day-of-year structure sits below the tolerance, disclosed either way.
+
+### What this does not establish
+
+- **Synthetic archives.** Per-second network z is drawn from the network-level law; binomial
+  discreteness at archive scale is not modelled. The archives are byte-identical to 1009364's, so this
+  limit is inherited, not new.
+- **The real archive's structure is unknown.** Both Type-I models are stress levels, not estimates.
+  The tolerance a Phase-1 day-of-year measurement would be compared against is *below* 0.3× for a
+  fixed-date bump under the `full` rule.
+- **One fixed-date shape was modelled.** Other holiday clusters, and structure present in some years
+  only, were not.
+- **Replicate resolution.** 200 power replicates resolve about ±0.03; 400 Type-I replicates put a
+  binomial 95% interval of roughly ±0.007 on 0.010 and ±0.021 on 0.050. The `central`/α = 0.01 cells
+  (0.005) are consistent with nominal and cannot be shown to be *below* it.
+- **Two nulls, not three.** Only the day-shift and naive nulls run here. 1009481 already showed the
+  year-shift null fails under era drift and costs power, so it was not carried forward.
+- **The shift nulls enumerate their group exhaustively** (5,473 day shifts) rather than drawing
+  B = 10,000. That bears on adoption under the B ≥ 10,000 rule, as noted on 2026-09-19.
+- **Nothing here measures the enrichment criterion §6.6 currently names.** This is a different
+  statistic; adopting it would be an amendment, with its own §9 calibration.
+
