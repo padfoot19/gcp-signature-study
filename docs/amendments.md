@@ -4673,3 +4673,182 @@ the conjunct has already placed in "neither dominant". The per-category level-1 
 remains, as corroboration from an independent direction (labels, not lags).
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+## 2026-09-21 — §sec:boundary-split's peak-agreement conjunct is retired: the time split reports recurrence, not place
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+Four pre-committed calibrations, their design studies and one pre-committed stage-2 transfer were
+recorded before this entry; no binding text was edited before them.
+
+**Sections affected:** `proposal_study2.tex` §sec:boundary-split — the fourth operational point
+(*Location*), the sentence in the opening paragraph that defines replication as "a single clean peak
+at the same salience location", and the paragraph justifying the tolerance by size-matching — and
+§sec:boundary-commit, whose replication-criterion ledger item restates the same tolerance. **Cascade
+— `proposal_v2.tex`: none**: Study 1 has no time split, and its replication logic is the
+retrospective anchor arc, which reads no threshold curve. **Code cascade:** none required — `sweep.split.run_time_split`
+already returns detection and location as separate fields and `LOCATION_LOG10_TOLERANCE` remains the
+measured constant it is; what changes is which fields the verdict reads. Registered under
+`s2-06-time-split-protocol`, whose note carries the change.
+
+**Measurements affected:** `docs/study2_sweep_diagnostics.md` 2026-09-21 (the floor-90
+transfer) — **basis**, the last reading that could have kept a co-location verdict, and its cut
+does not transfer. `docs/study2_sweep_diagnostics.md` 2026-09-17 (the v4 split calibration) —
+**basis**, the pre-committed rule returned 0.482 against its 0.50 bar.
+`docs/study2_sweep_diagnostics.md` 2026-09-16 (the v4 design study, and the v3 confirmation it
+followed) — **basis** for the rule, grid and replicate count, fixed there before any replicate ran,
+and the v3 reading of the same question is **superseded** by v4.
+`docs/study2_sweep_diagnostics.md` 2026-09-15 (the ranking-noise measurement that opened the
+question) — **basis**: the 0.25-decade rule was calibrated with the effect planted on the measured
+ranking, and agreement falls to 0.55/0.50/0.88 at ρ = 0.9 when it is not.
+`docs/study2_sweep_diagnostics.md` 2026-09-18 (the contrast calibration) —
+**unaffected** by this entry, and `docs/study2_sweep_diagnostics.md` 2026-09-19 (the φ-axis
+calibration) — **unaffected** likewise: both measure the other two geometries, each amended in its
+own entry below.
+
+**The gap.** The committed rule reads: "*Location* is judged on the $Z$-curve, not the magnitude
+curve, and two peaks agree when $\lvert\log_{10}(k_1/k_2)\rvert\le0.25$." Its 2026-07-28/29
+calibration planted the effect on the *measured* salience, so the ranking was the effect's own
+organiser. That is ρ = 1, and ρ = 1 is unrealisable: validity is bounded by the square root of
+reliability, and the measured reliabilities cap ρ near 0.90. Read through the unchanged code at
+ρ = 0.9 the conjunct's agreement is 0.55–0.88; over v4's grid it covers genuinely same-place
+scenarios only 0.640 of the time, with 274 of 320 binding scenarios under 0.90. A conjunct that
+misreads a third of real replications as "moved" cannot gate the study's decisive test.
+
+**What was tried before retiring it.** Four calibrations searched for a replacement rather than
+assuming none exists: ~30 read-outs explored offline, then three pre-committed confirmations (v2, v3,
+v4) over a grid of depths, shapes, strengths and ranking qualities, and finally a stage-2 transfer of
+the one variant that reached the bar. The best rule under the pre-committed guarantee — every binding
+scenario keeps 95% coverage — separates depths a decade apart in 0.482 of cases, under the 0.50
+advisory bar. The weaker floor-90 guarantee reached 0.642 at n = 2,000, and its cut then failed to
+transfer at 32,000 and 128,000 bins (mean coverage 0.947 and 0.946 against the 0.95 it needs). Both
+readings are reported, each carrying its guarantee, for this geometry and the other two.
+
+**The change.** §sec:boundary-split's fourth operational point becomes:
+
+> *Location* is reported, not adjudicated. Each half's peak is reported with its curve, and no
+> tolerance is applied to the difference between them: four calibrations (2026-09-15 to 2026-09-21)
+> found no tolerance on any candidate statistic that both keeps a 95% same-place guarantee and
+> separates depths a decade apart in half of cases, and the one variant that reached that bar under a
+> 90% guarantee did not survive transfer to corpus scale.
+
+and the replication criterion, in the same section and in §sec:boundary-commit, becomes per-half
+ranking, the median-of-defined-bins cut, and **detection by each half's own sup-envelope**, with the
+peak locations and the curve shape reported as diagnostics that do not gate the verdict. The opening
+paragraph's "at the same salience location" is struck; replication means the recurrence of detection
+in the held-out half.
+
+**What is lost, stated plainly.** The split no longer distinguishes "the same shape in the same
+place" from "a peak somewhere in each half". That is a real reduction in what the decisive test
+delivers, and it is forced by measurement rather than chosen: the peak location on this lattice is a
+weakly identified quantity — the curve is locally Brownian, so its argmax converges at the cube-root
+rate — and ranking noise moves it. What remains is still out-of-sample: the second half, untouched
+during the search, is asked whether the effect recurs at all, and its sup-envelope verdict is exact.
+
+**What does not change.** The cut, the per-half ranking universe, each half's own sup-envelope
+detection, the contiguity argument, the shape diagnostic, and the tolerance constant in the code.
+Nothing here relaxes a threshold to make a result pass: the conjunct is removed because it cannot be
+made to work, and the entry that removes it also removes the reading it would have supported.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF rebuild
+land in one commit once the wording above is approved.
+
+## 2026-09-21 (second entry) — the contrasts report a detection pattern: §sec:families-contrasts's shared peak-location tolerance is withdrawn
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The calibration this rests on was pre-committed and run before this entry.
+
+**Sections affected:** `proposal_study2.tex` §sec:families-contrasts — the sentence "Peak-location
+comparisons within a contrast use the same calibrated $\log_{10}$ tolerance as the time-split" and
+its claim that "peaks in the same place" means one thing across the split, the φ-axis and the
+contrasts. §sec:boundary-commit's contrasts item is **unchanged**: the eight contrasts, their
+pre-committed directions and the shared-draw joint null all stand. **Cascade — `proposal_v2.tex`:
+none** — Study 1 has no function contrasts. **Code cascade:** `sweep.contrasts` keeps
+`contrast_null` and its peak-separation p-value, which was built for the joint null and is not a
+co-location verdict; its docstring's note that co-location "is calibrated separately" is replaced by
+this outcome. Registered under `s2-r3-family-contrasts` and `s2-r3c-contrast-joint-null`.
+
+**Measurements affected:** `docs/study2_sweep_diagnostics.md` 2026-09-18 (the C2 contrast
+calibration) — **basis**: the pre-committed rule returned 0.242 against its 0.50 bar, and no
+acceptable cut approaches it. `docs/study2_sweep_diagnostics.md` 2026-09-17 (the v4 split
+calibration) — **basis**: the tolerance this section borrows is the one v4 measured, and it fails in
+its own geometry too. `docs/study2_sweep_diagnostics.md` 2026-09-16 (the v4 design study, whose rule
+C2 reuses verbatim) — **basis**.
+
+**The gap.** This section borrowed the split's tolerance so that "same place" would mean one thing
+across three geometries. The borrowed rule was calibrated for neither of the other two, and in the
+contrasts' own geometry it covers same-place scenarios 0.663 of the time, with 197 of 264 binding
+scenarios under 0.90. The pre-committed search for a replacement returned 0.242 — not a near miss.
+
+**The mechanism, measured.** Two salience functions are two orderings of one corpus, so their
+organisers share variance. Read against the committed coverage set, a calibrated rule separates
+different-place effects 0.408 of the time when the two organisers are independent and 0.145 when they
+share half their variance; reaching 0.50 in the correlated case would need a cut at which 256 of 264
+binding scenarios fall below 0.95. The realistic case for this study is the correlated one.
+
+**The change.** The quoted sentence is withdrawn. The contrasts report a **detection pattern**: which
+families detect, their ranking by sup-statistic, and the paired difference of standardised curves —
+all on the shared-draw joint null, which is what makes them calibrated rather than read by eye. The
+separation between two curves' peak locations remains reportable as a *statistic with its joint-null
+p-value*, and the entry records what that p-value does and does not say: it asks whether two peaks
+are further apart than effect-free curves would put them, not whether two real peaks sit in the same
+place. No contrast carries a co-location verdict.
+
+**What does not change.** The eight contrasts, their pre-committed directions including the two
+inverted readings, the shared permutation draws and the joint null, and the discordant-quadrant
+readings for novelty and the market family — none of which is a peak-location comparison.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and its PDF rebuild
+land in one commit once the wording above is approved.
+
+## 2026-09-21 (third entry) — the φ axis reports a detection profile: "does the peak survive across c" becomes "which scales detect"
+
+**Status of analysis at time of amendment:** none run on the real archive — DRAFT, not OSF-locked.
+The design study and the pre-committed calibration behind this entry were recorded before it.
+
+**Sections affected:** `proposal_study2.tex` §sec:pipeline-phi — the companion question "does the
+peak survive across $c$, and does some $c\neq1$ sharpen it?", whose first half is a location claim.
+§sec:boundary-commit's φ-grid item is **unchanged**: the grid, its extension below unity and its role
+as a fourth swept axis all stand. **Cascade — `proposal_v2.tex`: none** — Study 1's φ-scaling
+selects a single $c$ on the tuning set and makes no cross-scale location claim. **Code cascade:**
+`sweep.phi` — `peak_survives_across_c` is demoted to a reported diagnostic that no verdict reads,
+and `detecting_scales` carries the profile. The field is kept rather than deleted so the measured
+contrast between the two readings stays visible. Registered under `s2-04b-phi-scaling-c-grid`.
+
+**Measurements affected:** `docs/study2_sweep_diagnostics.md` 2026-09-19 (the P2 φ-axis calibration)
+— **basis**: no cut on the grid keeps 95% coverage for the centroid or the subsample scale, and the
+one candidate that finds a cut discriminates 0.001. `docs/study2_sweep_diagnostics.md` 2026-09-16
+(the φ-axis design study) — **basis**: it measured that the all-six-scales conjunct is almost never
+satisfied and that among scales which both detect the argmax disagrees while the centroid moves less.
+`docs/study2_sweep_diagnostics.md` 2026-09-17 (the v4 split calibration, whose tolerance this axis
+also borrowed) — **basis**.
+
+**The gap.** Two defects, one already repaired. First, the readout required **every** scale on the
+grid to detect before it could report survival, and a level-1 effect strong enough to detect at
+c = 1 is invisible at c = 3; all-six detection was measured at ≤ 0.20 and survival at ≤ 0.08. On
+2026-09-17 the owner narrowed the reading to the scales that *do* detect (decision P1, committed in
+`db49edd`), which is what made the location half measurable at all. Second, that location half is the
+split's argmax tolerance again, and read on this axis it covers same-place cells 0.718 of the time,
+with 727 of 918 binding cells under 0.90.
+
+**The change.** The companion question becomes: **which scales detect, and does some $c\neq1$ sharpen
+the statistic?** The first half is a detection profile over the grid — the set of scales whose
+sup-envelope verdict rejects — and the second is unchanged, being a statement about sup-$Z$ magnitude
+rather than about place. No cross-scale co-location verdict is reported. The φ axis keeps its
+dividend: the *direction* of sharpening along $c$ still probes which signature orders carry
+structure, and that reading needs magnitudes, not peak locations.
+
+**A defect in the calibration's own truth, disclosed not repaired.** P2 defined "same place" for a
+two-component scenario as one component's mean-shift energy exceeding the other's by 4×. Measured,
+4:1 dominance is *not* co-location: at c = 1 the sub-dominant component still carries a fifth of the
+energy at its own depth and at c = 0.25 almost none, so some cells scored same-place move by
+construction, and the worst never agree in 250 of 250 replicates. Restricting the coverage side to
+one-component cells, where the truth is unambiguous, leaves the best candidate at 0.122 — so the
+verdict does not move, and re-running at ~660 CPU-hours would not change it. A future φ location
+calibration should define same-place on the curve's expected location rather than on energy.
+
+**What does not change.** The grid, its role as a fourth swept axis, the reference curve at c = 1
+that carries the headline shape reading and the contrasts, the sharpening direction as an
+instrument-design readout, and the shared permutation draws across scales.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit, the `sweep.phi`
+demotion and the PDF rebuild land in one commit once the wording above is approved.
