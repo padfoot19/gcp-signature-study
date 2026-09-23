@@ -185,6 +185,19 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
+drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
+part, by what a defect there could reach:
+
+| part | lines | decision | why |
+|---|---|---|---|
+| `scripts/mutation/` + `scripts/hpc/mutation/` | 2,733 + 405 | **one lens round, next** | it produces every kill rate; the two `acquisition/` campaigns now queued are read through it |
+| `scripts/hpc/` top-level drivers + `transfer/` | 1,681 | **one lens round** | the GDELT re-fetch runs them; carries the reopened driver items (reduce-exit-2 bound, click usage errors exiting 2, the watchdog's relaunch loop) |
+| `scripts/hpc/calibration/` (27 PBS) | 3,338 | **an audit gate, not a round** | one repeated pattern (pinned SHA, `git diff` guard over `src` and the driver, import provenance, thread pinning); its errors are loud but a guard that checks the wrong thing is silent, and that is a test's job |
+| `scripts/hpc/bench/` | 758 | **skipped** | throughput sizing only: a wrong number mis-sizes a job request and cannot reach a result |
+| `scripts/hpc/l2/run_l2.pbs` | 133 | covered | mirror-tested in the `l2/` chunk-2 round |
+| 25 top-level drivers added since 2026-08-25, `diagnostics/`, `prepare_review_branch.py` | 8,946 + 140 + 588 | later rounds | after the above |
+
 **OPEN: `study2/gdelt/acquisition/` chunk 2 — at `f6656e4`, preconditions computed before
 spending** (at `97190a6`; chunk 1's round 8 touched no chunk-2 file and not the registry). Opened
 while chunk 1's mutation campaign waits for Atlas — all eight of chunk 1's lenses are done (round 7
