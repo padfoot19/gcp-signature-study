@@ -4852,3 +4852,47 @@ instrument-design readout, and the shared permutation draws across scales.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit, the `sweep.phi`
 demotion and the PDF rebuild land in this commit, approved by the protocol owner on 2026-09-21.
+
+---
+
+## 2026-09-23 — `sec:data-gdelt`'s lower bound described accurately: GDELT 2.0's quarter-hour files begin an hour before the span
+
+**Status of analysis at time of amendment:** none run on the real archive for Study 2's
+inference layer — the GCP RNG archive has been inaccessible since ~2026-05, so no sweep, no
+permutation and no verdict has been computed. **Editorial: no rule, construction, threshold or
+commitment changes.** The span stays `[19 February 2015, 3 April 2026)`, as `sec:boundary-commit`
+item 16 fixes it. Found by the `acquisition/` chunk-2 commitments lens (finding K4). The four
+files' contents were measured on a fetch the owner authorised.
+
+**Sections affected:** `proposal_study2.tex` `sec:data-gdelt` (one sentence). This **is** the
+binding Study-2 proposal, so the cascade begins and ends in this document; item 16 already states
+the span by date and is unchanged. **No cascade to `proposal_v2.tex` or `pre_registration.md`:**
+both are Study-1 documents and neither states the Study-2 span.
+
+**The gap.** The sentence read: "The usable span is bounded below by the launch of the GDELT 2.0 /
+GKG 2.1 format on 19 February 2015 --- before which coverage is only daily and lacks GCAM". The
+English master list's first v2 files are stamped **2015-02-18 23:00 UTC**: four quarter-hours, 12
+files, before the span. Fetched from the listed URLs, every size and md5 matched the list. Parsed
+with the production parser, they are complete v2 quarter-hour files: 0 malformed rows, GCAM on
+every kept GKG record, and volumes of the span's own order. So "only daily and lacks GCAM" was
+false for those four quarter-hours, and the launch was not on the 19th.
+
+**Amended text:** "The usable span is bounded below by 19 February 2015, the first whole UTC day
+of the GDELT 2.0 / GKG 2.1 format. Its fifteen-minute files begin at 23:00 UTC on 18 February;
+before that, coverage is only daily and lacks GCAM. The span starts at the day boundary, so those
+first four quarter-hours fall outside it."
+
+**Why the span was not moved.** Including the four quarter-hours would add 4 of 389,856 bins. But
+`bin_index` counts from the span's start, so it would renumber every bin by +4, change item 16's
+frozen span, and open the series on a 4-bin partial day. The owner chose the description-only
+correction on 2026-09-23. The same day the owner decided GDELT is re-fetched after the code review
+(`docs/study2_acquisition_diagnostics.md` 2026-09-23 §3), so the data is recoverable either way;
+the choice was made on the grid, not on cost.
+
+**Measurements affected:** `docs/study2_acquisition_diagnostics.md` 2026-09-23 — **basis**, the
+master-list read, the authorised fetch of the 12 files and their parse. No recorded number is
+disturbed: no bin, span, construction or decision rule moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
+rebuild land in this commit, approved by the protocol owner on 2026-09-23.
+
