@@ -185,6 +185,42 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `study2/gdelt/acquisition/` chunk 2 — at `f6656e4`, preconditions computed before
+spending** (at `97190a6`; chunk 1's round 8 touched no chunk-2 file and not the registry). Opened
+while chunk 1's mutation campaign waits for Atlas — all eight of chunk 1's lenses are done (round 7
+`97190a6`, round 8 `f6656e4`), and its 276-mutant campaign is built and pinned but unsubmitted,
+the VPN being down. That close is recorded separately when the campaign lands.
+
+**Surface: 2,729 lines** — `masterfilelist.py` (267) + `plan.py` (314) + `fetch.py` (162) +
+`acquire.py` (480) + `__init__.py` (232) = 1,455 src, with `test_masterfilelist` (184) +
+`test_plan` (467) + `test_fetch` (103) + `test_acquire` (520) = 1,274 tests. The opening estimate
+was 2,623; chunk 1's rounds added the other 106 — `acquire.py` +7 and `masterfilelist.py` +14
+(`_process_one`/`_run`, `iter_master_entries`/`_FILENAME_RE`) and their tests +59 and +26.
+Those edits have had one lens each, plus chunk 1's round 8. Mirror coverage **4 of 5**;
+`__init__` is covered by `tests/audit/test_lazy_export_rosters.py`.
+
+**Stake — as chunk 1's.** This is the code that decided *which* slices the committed L1 holds and
+fetched them, and the L1 will not be regenerated, so `actual` is live — including the one open
+E1 this package already carries: the Translingual stream was never acquired, because
+`MASTERFILELIST_URL` is the English list and `_FILENAME_RE` is anchored against the translation
+infix (`s2-acq-04-translingual-stream`, absent; the acquisition decision is the owner's).
+
+**Lens preconditions (chunk 2).**
+
+| lens | fires | why (computed at `97190a6`, not predicted) |
+|---|---|---|
+| `review-commitments` | **yes, hard** | **No registry entry names a chunk-2 symbol** — 0 in `symbols`, `exercised_by` or `wired_into` for `masterfilelist`/`plan`/`fetch`/`acquire` (positive control, the same pattern over chunk 1's modules: **13**). Yet `masterfilelist` is the existence oracle behind the `missing`/`empty`/`fetched`/`error` distinction (`s2-p3`), `acquire` applies the web filter and the span, and `plan` sized the pull |
+| `review-claims` | yes | every module has a `References` block and dated docstring claims; `plan.py` states dry-run sizes |
+| `review-invariants` | yes | the master-list line parser, the retry/backoff loop and the plan arithmetic are degenerate-input surface |
+| `review-seams` | yes | importers from outside the package, import statements only: `fetch` **3** (`streaming/run`, `stage`, `reduce_staged`), `masterfilelist` **2**, `plan` 0, `acquire` 0 (a CLI). Positive control: `schemas` **15**, the count the chunk-1 opening recorded |
+| `review-reuse` | yes | `fetch.py` cites Study 1's `acquisition/download.py` as "the analogous retry policy"; and `acquire.py` and `streaming/run.py` both carry a `min_interval: float = 0.2` knob — only the second is bounds-checked (`run.py`'s L6 finiteness guard; `AcquisitionConfig(min_interval=nan)` is accepted, checked at open). Two producers, one guard: the recurring shape |
+| `review-conformance` | **no** | computed: the `References` blocks cite the master-list *data file* URL, `proposal_study2.tex`, in-repo diagnostics and a Study-1 module — no published method or specification; the numerical-construct grep finds only `backoff_base * 2**attempt` and a GiB conversion (positive control: `families/base.py`, **48**). A document a surface *reads* is not a method it *implements*. Chunk 1 fired only because `schemas.py` transcribes two published codebooks; this chunk transcribes none, which puts it back in the composition-layer pattern of the five surfaces before chunk 1 |
+| mutation harness | yes | on the cluster |
+| `review-test-vacuity` | yes | four mirror test modules, 1,274 lines |
+| `review-linear` | yes | last |
+
+**7 lenses + the campaign.**
+
 **OPEN: `study2/gdelt/acquisition/` chunk 1 — at `c99d3fc`, preconditions computed before
 spending.** Opened while `l2/` chunk 2's mutation campaign finished on Atlas (all eight of its
 lenses were done); that chunk's close is recorded separately when the campaign lands.
