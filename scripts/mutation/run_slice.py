@@ -8,7 +8,9 @@ Status recorded per mutant:
     Every selected test PASSED with the code deliberately broken.
 ``no_tests``
     No test covers this line at all, or pytest collected nothing to run (exit 5 — every
-    selected test deselected by ``-m "not network"``). Not a survivor — an absence.
+    selected test deselected by ``-m "not network"``). Not a survivor — an absence. With a
+    coverage map, a mutant on a line the map says no test executes still runs its file's
+    tests; if one fails, the line ran and the kill stands, and otherwise it is ``no_tests``.
 ``error``
     No test ran to a verdict because of the *mutant or its record*: a test module failed to
     import (the mutation broke something at import time — whatever pytest's exit code, see
@@ -53,12 +55,18 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any, Final
+
+try:  # imported as a package by the tests; run as a script from the repository root
+    from scripts.mutation.generate import source_lines
+except ImportError:
+    from generate import source_lines  # type: ignore[import-not-found,no-redef]
 
 COPY_IGNORE = shutil.ignore_patterns(
     ".git",
@@ -96,7 +104,7 @@ def apply_mutant(repo: Path, mutant: Mutant) -> str:
         raise ValueError(f"unreadable source for {mutant['mid']}: {exc}") from exc
 
     offs, total = [0], 0
-    for line in src.splitlines(keepends=True):
+    for line in source_lines(src):
         total += len(line)
         offs.append(total)
 
@@ -346,6 +354,15 @@ def _subprocess_env(repo: Path) -> dict[str, str]:
     )
 
 
+def _kill_group(proc: subprocess.Popen[str]) -> None:
+    """Kill every process in ``proc``'s session group, then reap ``proc``."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.communicate()
+
+
 def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
     """Run the selected tests against the mutated tree."""
     existing = [t for t in tests if (repo / t).exists()]
@@ -367,26 +384,33 @@ def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
         "-m",
         "not network",
     ]
+    # Its own session, so the whole group can be killed. `subprocess.run(timeout=)` kills the
+    # direct child only: a mutant that hangs a pool worker left the worker spinning on the
+    # shard's one core, every later selection ran slower, and a would-be survivor was pushed
+    # into `timeout` — out of the denominator (linear lens L4, 2026-09-24, measured 3.3x).
+    proc = subprocess.Popen(
+        cmd,
+        cwd=repo,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_subprocess_env(repo),
+        start_new_session=True,
+    )
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=_subprocess_env(repo),
-            check=False,
-        )
+        stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _kill_group(proc)
         return "timeout", f"exceeded {timeout}s"
+    _kill_group(proc)  # anything the run started and did not wait for
 
     # Capture BOTH streams. Recording only stdout hid a compute-node failure in
     # which pytest exited 1 in 0.09s having printed nothing at all: `detail` came
     # back empty, so 1,121 mutants were logged `killed` with no evidence that a
     # single test had run. A verdict with no diagnostic attached is not a verdict,
     # and `killed` is the direction that flatters the suite.
-    out = proc.stdout or ""
-    err = proc.stderr or ""
+    out = stdout or ""
+    err = stderr or ""
     tail = out[-1200:]
     if err.strip():
         tail = f"{tail}\n--- stderr ---\n{err[-800:]}"
@@ -715,12 +739,21 @@ def main() -> int:
                 original = apply_mutant(repo, mutant)
                 status, detail = run_tests(repo, tests, args.timeout)
                 mapped = None if FULL_SUITE else _mapped(mutant, covmap)
+                basis = selection_basis(mutant, covmap)
+                if basis == "file" and status == "survived":
+                    # The map says no test executes this line, and nothing it ran killed the
+                    # mutant: unreached, as the legend defines it — the audited campaign's
+                    # zero-coverage pass scored these `no_tests`, and chunk campaigns had been
+                    # counting them survivors (linear lens L3, 2026-09-24). A kill is kept:
+                    # a failing test proves the line ran, so the map missed it.
+                    status = "no_tests"
+                    detail = f"no test executes this line (coverage map); its file's tests passed\n{detail}"
                 record = {
                     **_slim(mutant),
                     "status": status,
                     "detail": detail,
                     "tests": tests,
-                    "basis": selection_basis(mutant, covmap),
+                    "basis": basis,
                     # What the selection was cut from: a `survived` with covering > cap > 0
                     # passed only the nearest `cap` of its covering files.
                     "covering": None if mapped is None else len(mapped),

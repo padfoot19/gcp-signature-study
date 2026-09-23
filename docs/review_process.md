@@ -219,6 +219,8 @@ Round 2 (invariants) closed 2026-09-24: 8 findings, and **the audited 75.3 % is 
 
 Round 3 (seams) closed 2026-09-24: 8 findings, three in round 2's own repairs. A status `unrun` now separates the machine's failures from the mutant's; coverage follows pool workers and keeps executed pragma lines (38 worker-body survivors had been dropped — 71.1 %); a covmap merge refuses a tree it did not measure (the audited shards keyed 1,017 mutants at the tag and 405 at HEAD — "973" was an earlier count); every shard first runs one selection unmutated in its own environment. The owed re-run must re-measure coverage at the tag.
 
+Round 4 (linear) closed 2026-09-24 and **the surface is closed**: 8 findings, two in round 3's code (thread tracing switched off by naming `multiprocessing`; nothing read the new `basis` field). The owed re-run's runbook would have run the tag's own 2026-08-12 harness — `HARNESS` is now separate from `REPO`. 32 findings in 4 rounds, 0 E1. Record: `docs/mutation_harness_review_2026-09-23.md`.
+
 **TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
 drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
 part, by what a defect there could reach:

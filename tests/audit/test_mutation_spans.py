@@ -119,3 +119,26 @@ def test_a_mutant_whose_splice_does_not_parse_is_refused_not_run(tmp_path: Path)
     with pytest.raises(ValueError):
         apply_mutant(tmp_path, broken)
     assert module.read_text(encoding="utf-8") == src
+
+
+def test_a_form_feed_in_a_string_does_not_shift_the_lines(tmp_path: Path) -> None:
+    """``str.splitlines`` breaks on ``\\x0c`` and ``ast`` does not (linear lens L8, 2026-09-24).
+
+    Every mutant after such a character was misplaced by a line and dropped as uncompilable,
+    silently. Oracle: ``ast.get_source_segment`` on the node the mutant names, and a clean splice.
+    """
+    root = tmp_path
+    module = root / "src" / "gcpsig" / "ff.py"
+    module.parent.mkdir(parents=True)
+    src = 'PAGE = "a\x0cb"\n\n\ndef f(a, b):\n    return a + b\n'
+    module.write_text(src, encoding="utf-8")
+    arith = [m for m in collect_file(module, root) if m.operator == "arith:Add->Sub"]
+    assert [(m.line, m.original) for m in arith] == [(5, "a + b")]
+    (node,) = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.BinOp)]
+    assert ast.get_source_segment(src, node) == arith[0].original
+    record = {
+        k: getattr(arith[0], k)
+        for k in ("mid", "file", "line", "end_line", "col", "end_col", "original", "mutated")
+    }
+    apply_mutant(root, record)
+    assert module.read_text(encoding="utf-8") == src.replace("a + b", "a - b")

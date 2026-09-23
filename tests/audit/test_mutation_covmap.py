@@ -179,3 +179,65 @@ class TestTheMergeRefusesASourceItDidNotMeasure:
         toy, out = self._measured(tmp_path)
         (out / "shard0.sources.json").unlink()  # the shape of every shard measured before
         assert _covmap_cli(toy, out, "--merge").returncode == 2
+
+
+_THREADS = """\
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+
+def _job(x):
+    y = x + 1
+    return y * 2
+
+
+def pooled():
+    with ThreadPoolExecutor(2) as ex:
+        return list(ex.map(_job, [1, 2]))
+
+
+def _target(out):
+    out.append(7)
+
+
+def threaded():
+    out = []
+    t = threading.Thread(target=_target, args=(out,))
+    t.start()
+    t.join()
+    return out
+"""
+
+
+def test_code_run_in_a_thread_is_keyed(tmp_path: Path) -> None:
+    """Naming only ``multiprocessing`` replaced coverage's default ``thread`` tracing (linear L2).
+
+    Round 3's fix for pool workers dropped every line a thread runs: on the real tree, 48
+    ``acquisition/`` and ``streaming/`` mutants lost five covering test files that way.
+    """
+    test = (
+        "from gcpsig.th import pooled, threaded\n\n\ndef test_th():\n"
+        "    assert pooled() == [4, 6] and threaded() == [7]\n"
+    )
+    toy = _toy_repo(tmp_path, {"th.py": _THREADS}, test)
+    out = tmp_path / "cov"
+    for extra in (("--shard", "0", "--of", "1"), ("--merge",)):
+        proc = _covmap_cli(toy, out, *extra)
+        assert proc.returncode == 0, proc.stderr
+    covmap = json.loads((out / "covmap.json").read_text(encoding="utf-8"))
+    for line in (6, 7, 16):  # the pool job's body, and the Thread target's
+        assert covmap.get(f"src/gcpsig/th.py:{line}") == ["tests/test_toy.py"], line
+
+
+def test_a_test_file_that_times_out_is_not_recorded_as_covering_nothing(tmp_path: Path) -> None:
+    """A timeout was stored as ``{}``, the shard exited 0, and a resume skipped it (linear L5)."""
+    slow = "import time\nfrom gcpsig.m import f\n\n\ndef test_slow():\n    time.sleep(4)\n    assert f() == 3\n"
+    toy = _toy_repo(tmp_path, {"m.py": _MODULE}, slow)
+    out = tmp_path / "cov"
+    first = _covmap_cli(toy, out, "--shard", "0", "--of", "1", "--timeout", "1")
+    assert first.returncode != 0  # the hole is loud
+    resumed = _covmap_cli(toy, out, "--shard", "0", "--of", "1", "--timeout", "600")
+    assert resumed.returncode == 0, resumed.stderr
+    assert _covmap_cli(toy, out, "--merge").returncode == 0
+    covmap = json.loads((out / "covmap.json").read_text(encoding="utf-8"))
+    assert covmap.get("src/gcpsig/m.py:17") == ["tests/test_toy.py"]  # measured on the resume

@@ -237,3 +237,57 @@ not hold and stay undecided. The committed predictions stand; the owner decides 
 
 For the `acquisition/` campaigns: score with the current `report.py` and pass the mutant list —
 it rescores both kinds of evidence-free kill from the record and names directory timeouts.
+
+---
+
+## Round 4 — linear lens (at `14c180c`), and the surface closes
+
+Eight findings, five of which would move a kill rate; two are in round 3's own code, as the
+record of every serial round here predicts.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | **The runbook for the owed re-run ran the harness the re-run exists to replace.** `mutation_slice.pbs` ran `$REPO/scripts/mutation/run_slice.py`, and the README's setup checks out the audited tag — so the tag's 2026-08-12 harness would have run, rebuilding S1, C7 and I2/S3; and neither driver accepted round 3's `reached` phase | `E4 · number · latent` | `HARNESS` (default `REPO`) is the checkout whose harness runs; both drivers accept `reached`; the README carries "The owed re-run" — two checkouts, coverage re-measured at the tag with the current `covmap.py`, then `prepare_phases`, then a merge pass added once its files exist. Pinned by a stand-in-`qsub` test of the submission |
+| L2 | **Round 3's coverage config switched thread tracing off**: naming `concurrency = multiprocessing` replaced the default `thread`. On the real `acquisition/` and `streaming/` tests, 48 mutants' covering sets lost five test files | `E4 · number · latent` | `concurrency = multiprocessing,thread`; a toy with a thread-pool job and a `Thread` target, run through the real `covmap.py`, keys both |
+| L3 | **Two definitions of `no_tests`.** The legend says "no test executes this line"; with a map, such a mutant ran its file's tests and counted `survived` — in every chunk campaign — while the audited campaign's zero pass counted it unreached. S6's `basis` field was read by nothing | `E4 · number · actual` | a `file`-basis survivor is scored `no_tests` (the declared definition); a `file`-basis **kill is kept** — a failing test proves the line ran, so the map missed it, and dropping the kill would flatter |
+| L4 | **A timed-out selection's pool workers outlived it** — `subprocess.run(timeout=)` kills the direct child only — and on a one-core subjob slowed later mutants 3.3×, pushing survivors into `timeout` | `E4 · number · latent` | pytest runs in its own session and the whole group is killed, on timeout and after every run |
+| L5 | A covmap shard stored a timed-out test file as `{}`, exited 0, and a resume never re-measured it | `E4 · number · latent` | an unmeasured file (timeout, or pytest exiting 2/3/4) is not recorded; the shard exits 1 and a resume measures it |
+| L6 | `adversarial_bugs --run` (round 1 by default) aborted at A04, whose anchor has been dead since `7330123`: A05–A14 never ran and no results file was written | `E4 · verdict · actual` | a stale anchor is recorded `ran=False` and the run goes on; results are saved after the loop too (a run of only stale bugs had saved nothing — caught writing the test) |
+| L7 | S8's scorer counted an `ERROR <module>.py` collection line as a failure (a caught bug under `-n 0`), and recorded a run with no verdict as a wrong prediction | `E4 · verdict · latent` | only test-level errors count; `agreed` is `None` when nothing ran |
+| L8 | `generate.py` and `apply_mutant` split lines with `str.splitlines`, which also breaks on form feeds and other characters `ast` does not count — every later mutant misplaced and dropped, silently. No `src/gcpsig` file has one today | `E4 · number · latent` | one `source_lines` (split on `\n` only) in `generate.py`, imported by `run_slice.py`; regenerating all 12,833 mutants is byte-identical |
+
+Also: `report.py` and the README still said the no-output kills scored `error` (round 3 renamed
+them `unrun`); `WORKERS` removed from `mutation_slice.pbs`; `final_report` printed a rate with
+nothing decided by crashing (overall and per family) — now `-`.
+
+### Verification
+
+- New cases in `test_mutation_scoring.py` (44), `test_mutation_covmap.py` (7) and
+  `test_mutation_spans.py` (5), each written first and seen to fail at `14c180c` before its fix.
+  Two older fixtures needed realistic line keys once L3 made a file-basis survivor `no_tests`.
+- **Power: fifteen perturbations, all caught**, unmutated control first (66 passed):
+
+  | perturbation | caught by |
+  |---|---|
+  | thread tracing dropped again | `test_code_run_in_a_thread_is_keyed` |
+  | an unmeasured file stored as `{}` / its shard exiting 0 | `test_a_test_file_that_times_out_is_not_recorded_as_covering_nothing` (both) |
+  | only the direct child killed on timeout | `test_a_timed_out_selection_leaves_no_process_behind` |
+  | unexecuted-line survivors left `survived` / the rule also dropping kills | `test_a_line_no_test_executes_is_unreached_unless_something_kills_it` (both) |
+  | `splitlines` in the applier / in the shared splitter | `test_a_form_feed_in_a_string_does_not_shift_the_lines` (both) |
+  | a stale anchor ending the run / not-run scored a wrong prediction / no save after the loop | `test_a_stale_anchor_is_recorded_not_run_and_the_run_goes_on` (all three) |
+  | a module `ERROR` line counted as a failure | `test_a_collection_error_is_not_an_adversarial_catch` |
+  | no rate guard | `test_nothing_decided_prints_no_rate_rather_than_crashing` |
+  | the driver ignoring `HARNESS` / falling back to `$VENV` | `test_the_phase_driver_runs_the_harness_it_is_given_on_the_tree_it_is_given` (both) |
+- `final_report.py ~/gcpsig-review`: 71.5 % (4,750 / 6,643), unchanged — the audited records
+  carry no `basis`, and none of round 4's changes reads them differently.
+
+### Closing the surface
+
+Four rounds, **32 findings**, 0 E1 — none touches the pre-registered protocol; every one is
+about the instrument. The instrument was wrong in the direction that flatters the suite more
+often than not: the audited kill rate falls from 75.3 % to **71.5 % on the records that ran a
+test (71.1 % with the worker-body survivors restored)**, bounded in [65.9 %, 74.2 %] before the
+1,055 wrongly "unreached" mutants are counted, and `l2/` chunk 1 from 61.2 % to 60.4 %.
+
+The re-run that turns those bounds into a result is written down, built and tested, and not
+run: the owner decides when, and the two `acquisition/` campaigns come first.

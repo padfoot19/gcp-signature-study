@@ -661,7 +661,7 @@ class Result:
     bug_id: str
     caught: bool
     prediction: str
-    agreed: bool
+    agreed: bool | None  # None when the suite ran to no verdict: no prediction was tested
     first_failure: str
     n_failed: int
     seconds: float
@@ -671,8 +671,21 @@ class Result:
     ran: bool = True
 
 
+class StaleAnchorError(Exception):
+    """A bug's anchor does not occur exactly once in this tree; nothing was left applied."""
+
+
 def _apply(bug: Bug) -> dict[str, str]:
-    """Apply every edit, returning the original text of each touched file."""
+    """Apply every edit, returning the original text of each touched file.
+
+    Raises
+    ------
+    StaleAnchorError
+        If an anchor matches other than exactly once, after restoring the bug's earlier edits.
+        It used to be ``SystemExit``, so one stale bug ended the whole run: A04's anchor has
+        been dead since ``7330123``, and ``--run`` (round 1 by default) stopped there, leaving
+        A05–A14 unrun and no results file (linear lens L6, 2026-09-24).
+    """
     originals: dict[str, str] = {}
     for relpath, old, new in bug.edits:
         path = REPO / relpath
@@ -682,7 +695,7 @@ def _apply(bug: Bug) -> dict[str, str]:
         if text.count(old) != 1:
             for done, original in originals.items():
                 (REPO / done).write_text(original, encoding="utf-8")
-            raise SystemExit(
+            raise StaleAnchorError(
                 f"{bug.bug_id}: anchor for {relpath} matched {text.count(old)} times, "
                 "expected exactly 1 — the catalogue is stale against this tree."
             )
@@ -761,9 +774,18 @@ def score_run(code: int, n_failed: int) -> tuple[bool, bool]:
 
 
 def _first_failure(output: str) -> tuple[str, int]:
+    """Return the first failing test and how many failed; an error counts only at a TEST.
+
+    ``ERROR <module>.py`` is a collection error — no test ran — and counting it made a bug
+    that broke an import "caught" under ``-n 0`` (linear lens L7, 2026-09-24).
+    """
     failures = [ln for ln in output.splitlines() if ln.startswith("FAILED ")]
     if not failures:
-        failures = [ln for ln in output.splitlines() if ln.startswith("ERROR ")]
+        failures = [
+            ln
+            for ln in output.splitlines()
+            if ln.startswith("ERROR ") and "::" in ln.split(" - ")[0]
+        ]
     name = failures[0].split(" ", 1)[1].split(" - ")[0] if failures else ""
     return name, len(failures)
 
@@ -782,7 +804,23 @@ def run(
         if only and bug.bug_id not in only:
             continue
         print(f"[{bug.bug_id}] {bug.target} — {bug.summary}", flush=True)
-        originals = _apply(bug)
+        try:
+            originals = _apply(bug)
+        except StaleAnchorError as exc:
+            print(f"    NOT RUN — {exc}", flush=True)
+            results.append(
+                Result(
+                    bug_id=bug.bug_id,
+                    caught=False,
+                    prediction=bug.prediction,
+                    agreed=None,
+                    first_failure=f"stale anchor: {exc}",
+                    n_failed=0,
+                    seconds=0.0,
+                    ran=False,
+                )
+            )
+            continue
         started = time.monotonic()
         try:
             code, output = _run_suite(workers, timeout)
@@ -797,7 +835,7 @@ def run(
             bug_id=bug.bug_id,
             caught=caught,
             prediction=bug.prediction,
-            agreed=ran and (bug.prediction == ("caught" if caught else "missed")),
+            agreed=(bug.prediction == ("caught" if caught else "missed")) if ran else None,
             first_failure=name,
             n_failed=n_failed,
             seconds=round(elapsed, 1),
@@ -806,7 +844,7 @@ def run(
         )
         results.append(res)
         verdict = "CAUGHT" if caught else ("*** MISSED ***" if ran else f"NOT RUN (exit {code})")
-        flag = "" if res.agreed else "   (prediction wrong)"
+        flag = "   (prediction wrong)" if res.agreed is False else ""
         print(f"    {verdict} in {elapsed:.0f}s — {name or 'no failure'}{flag}", flush=True)
         out_path.write_text(
             json.dumps(
@@ -818,6 +856,14 @@ def run(
             ),
             encoding="utf-8",
         )
+    # Once more after the loop: a bug skipped on a stale anchor writes nothing inside it.
+    out_path.write_text(
+        json.dumps(
+            {"catalogue": [asdict(b) for b in catalogue], "results": [asdict(r) for r in results]},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     missed = [r for r in results if r.ran and not r.caught]
     not_run = [r for r in results if not r.ran]
     print(

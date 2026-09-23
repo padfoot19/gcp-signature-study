@@ -80,11 +80,15 @@ def _env(repo: Path) -> dict[str, str]:
 #:   though the mirror pass had run them under the test file that executes the workers.
 #: - an empty ``exclude_lines``: coverage drops excluded lines from its statements, so an
 #:   executed ``# pragma: no cover`` line was never keyed either.
+#: - ``thread`` beside ``multiprocessing``: naming a concurrency replaces coverage's default,
+#:   which is ``thread``, and the first version of this file named only ``multiprocessing`` —
+#:   so every line a thread runs went unkeyed, and 48 real mutants lost five covering test
+#:   files (linear lens L2, 2026-09-24).
 _RCFILE = """\
 [run]
 source = src/gcpsig
 branch = True
-concurrency = multiprocessing
+concurrency = multiprocessing,thread
 parallel = True
 data_file = {data_file}
 
@@ -93,8 +97,21 @@ exclude_lines =
 """
 
 
+class MeasureError(RuntimeError):
+    """A test file could not be measured; its coverage is unknown, not empty."""
+
+
 def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str, list[int]]:
-    """Run one test file under coverage and return the src lines it executes, in any process."""
+    """Run one test file under coverage and return the src lines it executes, in any process.
+
+    Raises
+    ------
+    MeasureError
+        If pytest did not run the file to completion (an interrupted, internal or usage exit).
+    subprocess.TimeoutExpired
+        If the run exceeds ``timeout``. Both mean "unknown": the caller must not record the
+        file as covering nothing (linear lens L5, 2026-09-24).
+    """
     stem = test_file.replace("/", "__").removesuffix(".py")
     data_file = out_dir / f".coverage.{stem}"
     json_out = out_dir / f"{stem}.cov.json"
@@ -104,10 +121,10 @@ def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str
         stale.unlink(missing_ok=True)
     rcfile.write_text(_RCFILE.format(data_file=data_file), encoding="utf-8")
 
-    def coverage(command: str, *args: str) -> None:
+    def coverage(command: str, *args: str) -> subprocess.CompletedProcess[str]:
         # The rcfile goes before `args`: after `run -m pytest …` it is pytest's argument, and
         # pytest exits 4 on it, having measured nothing.
-        subprocess.run(
+        return subprocess.run(
             [sys.executable, "-m", "coverage", command, f"--rcfile={rcfile}", *args],
             cwd=repo,
             capture_output=True,
@@ -117,10 +134,15 @@ def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str
             check=False,
         )
 
-    coverage(
+    ran = coverage(
         "run", "-m", "pytest", test_file, "-q", "--no-header", "-p", "no:cacheprovider",
         "-m", "not network",
     )  # fmt: skip
+    # `coverage run` returns pytest's exit code. 0/1 ran the tests (failures still execute
+    # lines); 5 collected nothing. Anything else stopped short of the file's tests.
+    if ran.returncode not in (0, 1, 5):
+        rcfile.unlink(missing_ok=True)
+        raise MeasureError(f"{test_file}: pytest exit {ran.returncode}")
     coverage("combine", "--quiet")
     if not data_file.exists():
         rcfile.unlink(missing_ok=True)
@@ -264,14 +286,18 @@ def main() -> int:
         with open(sources_dest, encoding="utf-8") as fh:
             sources = json.load(fh)
 
+    failed: list[str] = []
     for i, test_file in enumerate(mine, 1):
         if test_file in done:
             continue
         try:
             done[test_file] = measure(repo, test_file, out_dir, args.timeout)
-        except subprocess.TimeoutExpired:
-            done[test_file] = {}
-            print(f"  TIMEOUT {test_file}", flush=True)
+        except (subprocess.TimeoutExpired, MeasureError) as exc:
+            # Not recorded: a file stored as `{}` is indistinguishable from one covering nothing,
+            # and a resume skips it. Left out, it is measured again next time.
+            failed.append(test_file)
+            print(f"  NOT MEASURED {test_file}: {type(exc).__name__}", flush=True)
+            continue
         for src in done[test_file]:
             sources.setdefault(src, source_digest(repo / src))
         with open(sources_dest, "w", encoding="utf-8") as fh:
@@ -281,6 +307,9 @@ def main() -> int:
         n_src = len(done[test_file])
         print(f"  [{args.shard}:{i}/{len(mine)}] {test_file} -> {n_src} src files", flush=True)
 
+    if failed:
+        print(f"shard {args.shard} INCOMPLETE: {len(failed)} test file(s) not measured — rerun it")
+        return 1
     print(f"shard {args.shard} complete: {len(done)} test files")
     return 0
 

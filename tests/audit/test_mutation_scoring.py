@@ -217,12 +217,12 @@ class TestFinalReport:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({**rec, "status": status, "detail": detail}) + "\n")
 
-    def _layout(self, root: Path) -> None:
-        """Every file of every pass, each recording the one mutant as surviving."""
+    def _layout(self, root: Path, status: str = "survived") -> None:
+        """Every file of every pass, each recording the one mutant with ``status``."""
         (root / "mutants.jsonl").write_text(json.dumps({"mid": "m1"}) + "\n", encoding="utf-8")
         for _, patterns, _ in final_report.PASSES:
             for name in final_report._files(patterns):
-                self._write(root, name, "survived")
+                self._write(root, name, status)
 
     def test_a_mutant_with_no_record_is_refused(self, tmp_path: Path) -> None:
         # Every file present is not every record present: an emptied shard printed 67.5% (S5).
@@ -269,6 +269,13 @@ class TestFinalReport:
         self._write(tmp_path, _LAST_UNCAPPED, "killed", detail="")
         final_report.main(str(tmp_path))
         assert "(0/1)" in capsys.readouterr().out
+
+    def test_nothing_decided_prints_no_rate_rather_than_crashing(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._layout(tmp_path, status="no_tests")
+        final_report.main(str(tmp_path))
+        assert "KILL RATE (decided)  : -   (0/0)" in capsys.readouterr().out
 
     def test_a_kill_with_test_output_is_a_kill(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -368,7 +375,10 @@ def test_a_mirror_directory_is_not_appended_to_a_covering_selection(tmp_path: Pa
     (tests / "test_slow.py").write_text(
         "import time\n\n\ndef test_slow():\n    time.sleep(6)\n", encoding="utf-8"
     )
-    covmap = {"src/gcpsig/pkg/mod.py": ["tests/pkg/test_cover.py"]}
+    covmap = {
+        "src/gcpsig/pkg/mod.py:1": ["tests/pkg/test_cover.py"],
+        "src/gcpsig/pkg/mod.py": ["tests/pkg/test_cover.py"],
+    }
     (record,) = _run_slice(
         tmp_path, repo, [_mutant("src/gcpsig/pkg/mod.py", "3", "4")], covmap, timeout=3
     )
@@ -402,7 +412,11 @@ def test_a_mutant_write_that_fails_leaves_the_next_mutant_a_clean_tree(
     (tmp_path / "mutants.jsonl").write_text(
         "".join(json.dumps(m) + "\n" for m in mutants), encoding="utf-8"
     )
-    covmap = {"src/gcpsig/a.py": ["tests/test_b.py"], "src/gcpsig/b.py": ["tests/test_b.py"]}
+    covmap = {
+        f"src/gcpsig/{name}{key}": ["tests/test_b.py"]
+        for name in ("a.py", "b.py")
+        for key in (":1", "")
+    }
     (tmp_path / "covmap.json").write_text(json.dumps(covmap), encoding="utf-8")
 
     real = Path.write_text
@@ -717,3 +731,153 @@ def test_the_phase_builder_selects_what_is_still_undecided(tmp_path: Path) -> No
         ["covering"],
         ["reached"],
     )
+
+
+def _processes_in(directory: Path) -> list[int]:
+    """Live processes whose working directory is inside ``directory`` (Linux ``/proc``)."""
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            cwd = os.readlink(entry / "cwd")
+        except OSError:
+            continue
+        if cwd == str(directory) or cwd.startswith(f"{directory}/"):
+            found.append(int(entry.name))
+    return found
+
+
+def test_a_timed_out_selection_leaves_no_process_behind(tmp_path: Path) -> None:
+    """Only the direct child was killed; its pool workers ran on into the next mutant (L4)."""
+    import signal
+    import time
+
+    body = (
+        "import multiprocessing as mp\nfrom concurrent.futures import ProcessPoolExecutor\n"
+        "from gcpsig.toy import LIMIT\n\n\ndef _spin(x):\n    while True:\n        x += LIMIT\n\n\n"
+        "def test_spin():\n"
+        "    with ProcessPoolExecutor(1, mp_context=mp.get_context('forkserver')) as ex:\n"
+        "        ex.submit(_spin, 1).result()\n"
+    )
+    repo = _toy(tmp_path / "repo", {"test_toy.py": body})
+    try:
+        assert run_tests(repo, ["tests/test_toy.py"], 3)[0] == "timeout"
+        deadline = time.monotonic() + 5
+        while _processes_in(repo) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert _processes_in(repo) == []
+    finally:
+        for pid in _processes_in(repo):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_a_line_no_test_executes_is_unreached_unless_something_kills_it(tmp_path: Path) -> None:
+    """``no_tests`` means no test executes the line; with a map it had scored ``survived`` (L3).
+
+    A kill is kept whatever the map says: a failing test proves the line ran, so the map missed
+    it, and dropping the kill would be the flattering direction.
+    """
+    repo = _toy(
+        tmp_path / "repo",
+        {"test_toy.py": _USES_TOY},
+        module="LIMIT = 3\n\n\ndef never():\n    return 7\n",
+    )
+    # A file key but no key for either line: line 5 is truly unexecuted; line 1 runs on import
+    # and the map has simply missed it.
+    covmap = {"src/gcpsig/toy.py": ["tests/test_toy.py"]}
+    mutants = [
+        _mutant("src/gcpsig/toy.py", "7", "8", line=5, col=11),
+        _mutant("src/gcpsig/toy.py", "3", "4", line=1, col=8),
+    ]
+    records = _run_slice(tmp_path, repo, mutants, covmap, timeout=120)
+    assert [(r["basis"], r["status"]) for r in records] == [
+        ("file", "no_tests"),
+        ("file", "killed"),
+    ]
+
+
+def test_a_stale_anchor_is_recorded_not_run_and_the_run_goes_on(tmp_path: Path) -> None:
+    """A04's dead anchor ended ``--run`` at A04, with no results file (linear lens L6).
+
+    Every bug here is stale by construction, so nothing is applied and no suite runs.
+    """
+    from scripts.mutation.adversarial_bugs import Bug, run
+
+    def stale(bug_id: str) -> Bug:
+        edit = ("src/gcpsig/config.py", "an anchor that occurs nowhere 7f3a9c", "x")
+        return Bug(bug_id, "config.py", "stale", "test", "none", "none", "caught", (edit,))
+
+    out = tmp_path / "adv.json"
+    run(workers=0, timeout=60, out_path=out, only=None, catalogue=(stale("Z01"), stale("Z02")))
+    results = json.loads(out.read_text(encoding="utf-8"))["results"]
+    assert [(r["bug_id"], r["ran"], r["agreed"]) for r in results] == [
+        ("Z01", False, None),
+        ("Z02", False, None),
+    ]
+
+
+def test_a_collection_error_is_not_an_adversarial_catch(tmp_path: Path) -> None:
+    """Under ``-n 0`` pytest exits 1 on it, and its ``ERROR <module>`` line counted as a failure (L7)."""
+    from scripts.mutation.adversarial_bugs import _first_failure
+
+    repo = _toy(
+        tmp_path / "repo",
+        {"test_toy.py": _USES_TOY, "test_other.py": _INDEPENDENT},
+        module=_IMPORT_FAILS,
+    )
+    proc = subprocess.run(
+        [
+            *(sys.executable, "-m", "pytest", "tests/test_toy.py", "tests/test_other.py", "-q"),
+            *("-x", "-p", "no:cacheprovider", "-n", "0", "--dist", "worksteal"),
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        check=False,
+    )
+    assert proc.returncode == 1  # the premise: the code that alone used to mean "caught"
+    _, n_failed = _first_failure(proc.stdout + proc.stderr)
+    assert score_run(proc.returncode, n_failed) == (False, False)
+
+
+def test_the_phase_driver_runs_the_harness_it_is_given_on_the_tree_it_is_given(
+    tmp_path: Path,
+) -> None:
+    """With one variable, testing the audited tag meant running its 2026-08-12 harness (L1)."""
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    args_file = tmp_path / "qsub.args"
+    (fake / "qsub").write_text(
+        f'#!/bin/bash\nprintf "%s\\n" "$@" > {args_file}\necho 1.fake\n', encoding="utf-8"
+    )
+    (fake / "qsub").chmod(0o755)
+    out = tmp_path / "out"
+    (out / "cov").mkdir(parents=True)
+    (out / "phase_reached.jsonl").write_text('{"mid": "m"}\n', encoding="utf-8")
+    (out / "cov" / "covmap.json").write_text("{}", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "REPO": "/the/audited/tag",
+        "HARNESS": "/the/current/harness",
+        "OUTDIR": str(out),
+        "VENV": "/must/not/be/used",
+    }
+    env.pop("MUT_VENV", None)
+    proc = subprocess.run(
+        ["bash", str(REPO / "scripts" / "hpc" / "mutation" / "run_mutation.sh"), "reached"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    submitted = args_file.read_text(encoding="utf-8").splitlines()
+    assert submitted[-1] == "/the/current/harness/scripts/hpc/mutation/mutation_slice.pbs"
+    variables = dict(kv.split("=", 1) for kv in submitted[submitted.index("-v") + 1].split(","))
+    assert variables["REPO"] == "/the/audited/tag"
+    assert variables["HARNESS"] == "/the/current/harness"
+    assert variables["PHASE"] == "reached"
+    assert variables["MUT_VENV"] == "/the/audited/tag/.venv"  # the tree's environment, never $VENV

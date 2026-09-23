@@ -128,10 +128,26 @@ class Mutant:
     context: str
 
 
+def source_lines(src: str) -> list[str]:
+    r"""Split source into the lines ``ast`` numbers, ends kept: on ``\n`` and nothing else.
+
+    ``str.splitlines`` also breaks on ``\x0c``, ``\x0b``, ``\x1c``–``\x1e``, ``\x85``,
+    ``\u2028`` and ``\u2029``. One of those inside a string literal put every later node a
+    line off, and each of its mutants was dropped as uncompilable, silently (linear lens L8,
+    2026-09-24). ``run_slice.apply_mutant`` splits with this function too, so the two sides
+    cannot disagree — the byte-column defect of 2026-09-13 was the same rule wired twice.
+    """
+    parts = src.split("\n")
+    lines = [part + "\n" for part in parts[:-1]]
+    if parts[-1]:
+        lines.append(parts[-1])
+    return lines
+
+
 def _offsets(src: str) -> list[int]:
     """Cumulative character offset at the start of each line."""
     offs, total = [0], 0
-    for line in src.splitlines(keepends=True):
+    for line in source_lines(src):
         total += len(line)
         offs.append(total)
     return offs
@@ -175,7 +191,7 @@ class _Collector(ast.NodeVisitor):
     def __init__(self, path: Path, src: str) -> None:
         self.path = path
         self.src = src
-        self.src_lines = src.splitlines(keepends=True)
+        self.src_lines = source_lines(src)
         self.offs = _offsets(src)
         self.n_uncompilable = 0
         self.qual = _qualname_map(ast.parse(src))

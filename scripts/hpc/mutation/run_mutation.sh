@@ -4,7 +4,7 @@
 #
 #   ./scripts/hpc/mutation/run_mutation.sh <phase> [nshards]
 #
-#   phase   timeouts | uncapped | fullsuite   (see README.md)
+#   phase   timeouts | uncapped | reached | fullsuite   (see README.md)
 #   nshards number of array subjobs (default per phase: timeouts 24, uncapped 12,
 #           fullsuite 96)
 #
@@ -17,14 +17,17 @@ PHASE="${1:-}"
 NSHARDS="${2:-12}"
 
 case "$PHASE" in
-  timeouts|uncapped|fullsuite) ;;
+  timeouts|uncapped|reached|fullsuite) ;;
   *)
-    echo "usage: $0 <timeouts|uncapped|fullsuite> [nshards]" >&2
+    echo "usage: $0 <timeouts|uncapped|reached|fullsuite> [nshards]" >&2
     exit 2
     ;;
 esac
 
 REPO="${REPO:-$HOME/gcp-signature-reanalysis}"
+# The checkout whose harness runs, if not REPO's own — mutation_slice.pbs, and README's
+# "The owed re-run".
+HARNESS="${HARNESS:-$REPO}"
 OUTDIR="${OUTDIR:-/hpctmp/$USER/mutation}"
 # Not `${VENV:-…}`: ~/.bashrc exports VENV for the GDELT work, and falling back to it
 # reintroduced the no-pytest interpreter MUT_VENV exists to avoid (mutation_slice.pbs).
@@ -45,6 +48,7 @@ PROJECT="${PROJECT:-gcp_gdelt_probe}"
 case "$PHASE" in
   timeouts)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=24 ;;
   uncapped)  MEM="${MEM:-4gb}";  WALL="${WALL:-24:00:00}"; DEF_SHARDS=12 ;;
+  reached)   MEM="${MEM:-4gb}";  WALL="${WALL:-48:00:00}"; DEF_SHARDS=24 ;;
   # fullsuite sizing is walltime-bound, not memory-bound. Every input is a
   # KNOWN survivor, so `-x` early-exit helps less than usual and the per-mutant
   # cap (14400s) is the number that matters: 96 shards x 21 mutants x 4h = 84h
@@ -85,8 +89,8 @@ JOBID=$(qsub \
   -J "0-$((NSHARDS - 1))" \
   -N "mut_${PHASE}" \
   -o "$OUTDIR/logs/" \
-  -v "REPO=$REPO,OUTDIR=$OUTDIR,PHASE=$PHASE,NSHARDS=$NSHARDS,MUT_VENV=$MUT_VENV" \
-  "$REPO/scripts/hpc/mutation/mutation_slice.pbs")
+  -v "REPO=$REPO,HARNESS=$HARNESS,OUTDIR=$OUTDIR,PHASE=$PHASE,NSHARDS=$NSHARDS,MUT_VENV=$MUT_VENV" \
+  "$HARNESS/scripts/hpc/mutation/mutation_slice.pbs")
 
 echo "submitted: $JOBID"
 echo

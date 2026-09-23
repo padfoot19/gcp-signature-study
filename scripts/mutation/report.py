@@ -51,8 +51,9 @@ def load(root: Path, pattern: str) -> list[Record]:
     ``run_slice.py`` appends, so a re-run shard writes its mutants again. The last
     record written for a mutant wins, as within a pass in ``final_report.py``.
     Counting every line double-counted them: 624 records for 576 mutants on the
-    audited ``timeouts`` pass (invariants lens I7, 2026-09-23). A ``killed`` with no
-    test output is scored ``error`` by the one rule ``final_report.evidenced`` holds.
+    audited ``timeouts`` pass (invariants lens I7, 2026-09-23). A ``killed`` the record
+    shows ran no test is rescored by the one rule ``final_report.evidenced`` holds:
+    ``unrun`` with no output at all, ``error`` if a test module failed to import.
     """
     by_mid: dict[str, Record] = {}
     for path in sorted(root.glob(pattern)):

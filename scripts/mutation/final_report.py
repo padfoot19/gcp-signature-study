@@ -292,7 +292,8 @@ def main(root_arg: str) -> None:
 
     print(f"mutants                : {len(records)}")
     print(f"  {dict(overall)}")
-    print(f"  KILL RATE (decided)  : {rate:.1f}%   ({overall['killed']}/{decided})")
+    shown_rate = f"{rate:.1f}%" if rate is not None else "-"
+    print(f"  KILL RATE (decided)  : {shown_rate}   ({overall['killed']}/{decided})")
     unreached_lines = {(r["file"], r["line"]) for r in records if r["status"] == "no_tests"}
     print(
         f"  mutants on unreached lines: {overall['no_tests']}"
@@ -319,7 +320,9 @@ def main(root_arg: str) -> None:
     print("=== by operator family ===")
     for fam, c in sorted(by_family.items()):
         _d, pct = _rate(c)
-        print(f"  {fam:8s} {pct:5.1f}%   killed {c['killed']:5d}  survived {c['survived']:5d}")
+        # A family with nothing decided has no rate (it crashed here; linear lens, 2026-09-24).
+        shown = f"{pct:5.1f}%" if pct is not None else "    -"
+        print(f"  {fam:8s} {shown}   killed {c['killed']:5d}  survived {c['survived']:5d}")
     print()
 
     by_file: dict[str, Counter[str]] = defaultdict(Counter)

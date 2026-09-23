@@ -20,6 +20,12 @@ Killed mutants are never re-run. `-x` stops at the first failure, so a kill unde
 the cap is exactly as sound as an uncapped one; only `survived` is weakened by
 selection.
 
+> **The sections from here to "Merging back" describe how the 2026-08 campaign ran.**
+> Its `timeouts` and `uncapped` phases wrote 717 kills that ran no test, and the audited
+> 75.3% does not reproduce (`docs/test_provenance_audit.md` §1). Re-running any part of it
+> follows **"The owed re-run"** below: the setup here checks out the tag and runs the
+> harness from it, which would run the 2026-08-12 harness and undo every fix since.
+
 ## One-time setup (login node — it has internet)
 
 ```bash
@@ -109,6 +115,47 @@ Then update `docs/test_provenance_audit.md` §1 and §9 — the kill rate will m
 once 576 timeouts become decided, and the "survivors are not automatically test
 gaps" caveat weakens substantially once every survivor has faced the whole suite.
 
+## The owed re-run (written 2026-09-24; not yet run — the owner decides when)
+
+What it decides: the 570 re-opened timeouts (`unrun`), the 436 survivors with no clean
+whole-suite record (393 quarantined + 43 that hit span drift), and the mutants the
+zero-coverage pass called unreached but a statement-exact, process-following map reaches
+(1,017 + 38 by the old shards; the new map decides). `docs/mutation_harness_review_2026-09-23.md`
+has the counts and the predictions committed before any run.
+
+Two checkouts, because the tree under test is the audited tag and the harness is today's:
+
+```bash
+REPO=$HOME/gcpsig-audit-tag            # git worktree/clone at audit-baseline-2026-08-12
+HARNESS=$HOME/gcp-signature-reanalysis # main, with every harness fix
+cd $REPO && uv sync --locked --extra dev   # the TAG's environment runs the tag's tests
+MUT_VENV=$REPO/.venv
+OUTDIR=/hpctmp/$USER/mutation_rerun
+```
+
+1. **Re-measure coverage at the tag with the current `covmap.py`.** The recorded shards
+   carry no source digests and the merge refuses them; they also predate statement keys
+   and process tracing. Shard it (`--shard i --of N`, one task each), then merge:
+   ```bash
+   $MUT_VENV/bin/python $HARNESS/scripts/mutation/covmap.py --repo $REPO --out $OUTDIR/cov --shard $i --of $N
+   $MUT_VENV/bin/python $HARNESS/scripts/mutation/covmap.py --repo $REPO --out $OUTDIR/cov --merge
+   ```
+   A shard that cannot measure a test file exits 1; rerun it, it resumes.
+2. **Build the phases** from the audited records and the new map:
+   ```bash
+   python $HARNESS/scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR $OUTDIR/cov/covmap.json
+   ```
+3. **Run each phase** with both variables set, so the tag is tested by the current harness:
+   `REPO=$REPO HARNESS=$HARNESS MUT_VENV=$MUT_VENV OUTDIR=$OUTDIR run_mutation.sh <phase>`
+   for `timeouts`, `reached`, `fullsuite` (and `uncapped`, if it emits any). Pack the
+   array onto the `parallel` queue with `scripts/hpc/pack_parallel.pbs` — the `serial`
+   queue started about 0.4 one-core tasks an hour on 2026-09-23. Each shard first runs one
+   selection unmutated and refuses to start if it fails.
+4. **Merge** by adding one pass after `fullsuite` in `final_report.PASSES`, naming each
+   phase's result files with their exact shard counts, policy `refine` (a kill is still
+   never revisited; `unrun`/`no_tests` may be replaced by a verdict). Add it only once the
+   files exist: `final_report` refuses a layout with any file absent.
+
 ---
 
 ## Campaign state (2026-08-14)
@@ -128,8 +175,8 @@ Kill rate moved 71.0% → **75.3%** (5,432 / 7,213) after merging those two.
 > **2026-09-23: those 717 kills ran no test.** Every one has empty output and took
 > 0.07–0.38 s. Both arrays ran under the interpreter with no pytest that `2fa2eda`
 > found in `fullsuite` later that day — the clobbered `VENV` below. `final_report.py`
-> now scores them `error`, and the merge reads **71.5%** (4,750 / 6,643) with the 576
-> timeouts undecided (`docs/test_provenance_audit.md` §1).
+> now scores them `unrun`, and the merge reads **71.5%** (4,750 / 6,643) with 570
+> `unrun` and 34 `error` undecided (`docs/test_provenance_audit.md` §1).
 Their result files were pulled to `~/gcpsig-review/` on the laptop.
 
 **`fullsuite`** — job `979382[]`, 96 shards, results in

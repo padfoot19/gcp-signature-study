@@ -25,7 +25,16 @@
 # the mutant list by its PBS_ARRAY_INDEX.
 #
 # Edit the project code below to your own. Variables come in through `qsub -v`:
-#   REPO OUTDIR PHASE NSHARDS MUT_VENV [TIMEOUT] [WORKERS]
+#   REPO OUTDIR PHASE NSHARDS MUT_VENV [HARNESS] [TIMEOUT]
+#
+# REPO is the tree under test; HARNESS (default: REPO) is the checkout whose
+# scripts/mutation/ runs. They differ for the owed re-run of the audited campaign —
+# the audited tree, measured by the current harness. With one variable, checking out
+# the tag also checked out the 2026-08-12 harness, and every fix since would have been
+# undone by the run meant to use them (linear lens L1, 2026-09-24).
+#
+#   PHASE=reached    mutants recorded `no_tests` whose line a newer coverage map says a
+#                    test executes (prepare_phases.py's fourth phase).
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 # ONE core, and a small memory footprint. Both are measured, not assumed, and
@@ -63,7 +72,7 @@ set -euo pipefail
 : "${OUTDIR:?OUTDIR not set}"
 : "${PHASE:?PHASE not set (timeouts|uncapped|fullsuite)}"
 NSHARDS="${NSHARDS:-12}"
-WORKERS="${WORKERS:-12}"
+HARNESS="${HARNESS:-$REPO}"
 # MUT_VENV, not VENV. PBS applies `qsub -v` FIRST and the job shell then sources
 # ~/.bashrc, which on this account exports `VENV=$HOME/gcpsig-env` for the GDELT
 # acquisition work. That silently overwrote the value passed in, so every subjob
@@ -79,8 +88,9 @@ MUT_VENV="${MUT_VENV:-$REPO/.venv}"
 case "$PHASE" in
   timeouts)  TIMEOUT="${TIMEOUT:-3600}"  ;;
   uncapped)  TIMEOUT="${TIMEOUT:-1800}"  ;;
+  reached)   TIMEOUT="${TIMEOUT:-2400}"  ;;
   fullsuite) TIMEOUT="${TIMEOUT:-14400}" ;;
-  *) echo "PHASE must be timeouts|uncapped|fullsuite, got '$PHASE'" >&2; exit 2 ;;
+  *) echo "PHASE must be timeouts|uncapped|reached|fullsuite, got '$PHASE'" >&2; exit 2 ;;
 esac
 
 IDX="${PBS_ARRAY_INDEX:-0}"
@@ -95,6 +105,7 @@ echo "  phase     : $PHASE"
 echo "  shard     : $IDX / $NSHARDS"
 echo "  timeout   : ${TIMEOUT}s"
 echo "  repo      : $REPO"
+echo "  harness   : $HARNESS"
 echo "  python    : $PY"
 echo "  node      : $(hostname)"
 echo "  started   : $(date -Is)"
@@ -147,15 +158,17 @@ if [[ "$PHASE" != "fullsuite" ]]; then
   COVMAP_ARG=(--covmap "$OUTDIR/cov/covmap.json")
 fi
 
-# Lifting the cap is what makes the `uncapped` phase mean anything.
+# Lifting the cap is what makes the `uncapped` phase mean anything, and the re-run
+# phases (`timeouts`, `reached`) run uncapped too, so a survivor there needs no second
+# pass. The 2026-08 `timeouts` phase ran at 8 (README, campaign state).
 export GCPSIG_MAX_COVERING_TESTS
 case "$PHASE" in
-  uncapped)  GCPSIG_MAX_COVERING_TESTS=0 ;;   # 0 = no cap
-  *)         GCPSIG_MAX_COVERING_TESTS=8 ;;
+  fullsuite) GCPSIG_MAX_COVERING_TESTS=8 ;;   # unused: FULL_SUITE selects every test
+  *)         GCPSIG_MAX_COVERING_TESTS=0 ;;   # 0 = no cap
 esac
 [[ "$PHASE" == "fullsuite" ]] && export GCPSIG_FULL_SUITE=1
 
-"$PY" scripts/mutation/run_slice.py \
+"$PY" "$HARNESS/scripts/mutation/run_slice.py" \
   --repo "$REPO" \
   --mutants "$SHARD" \
   ${COVMAP_ARG[@]+"${COVMAP_ARG[@]}"} \

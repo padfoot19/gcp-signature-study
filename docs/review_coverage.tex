@@ -26,7 +26,8 @@
 
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
 {\small Regenerated 2026-09-13, after \texttt{l2/} closed; \textbf{corrected 2026-09-23} (the
-\texttt{scripts/} node, and \texttt{acquisition/}'s progress). \textbf{A snapshot, not a
+\texttt{scripts/} node, and \texttt{acquisition/}'s progress); \textbf{regenerated 2026-09-24},
+after \texttt{scripts/mutation/} closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -77,7 +78,7 @@ revision called \texttt{sweep/} unreviewed because
       [\Pt{scripts/}{23,326}
         [\D{*.py of 2026-08-25}{18 files, 4,604 --- 23 findings}]
         [\T{*.py added since}{25 files, 8,946}]
-        [\T{mutation/}{2,733 --- every kill rate}]
+        [\D{mutation/}{2,733 --- 2026-09-24, 32 findings; 75.3\,\%$\to$71.5\,\%}]
         [\T{hpc/}{48 files, 6,315}]
         [\T{diagnostics/}{140}]
         [\T{prepare\_review\_branch.py}{588 --- excluded}]
@@ -308,13 +309,22 @@ pattern turned up inside the instrument}: the mutation harness used \texttt{ast}
 offsets as string indices at both of its producers, so an unparseable file scored
 \texttt{killed}; 25 of 10,440 mutants tree-wide carried such a span, earlier campaigns bounded
 rather than re-derived. Write-up: \texttt{docs/l2\_chunk2\_review\_2026-09-13.md}.\\[6pt]
-\textbf{Next: \texttt{scripts/mutation/}} --- \textbf{it produces every kill rate quoted here and has
-never had a review round}, and the two \texttt{acquisition/} campaigns now queued are read through
-it; their adjudication and the \texttt{acquisition/} close follow when they land. Then the rest of
-\texttt{scripts/} this tree used to show as done (the 25 drivers added since 2026-08-25,
-\texttt{hpc/}, \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}), \texttt{clustering/}
-(1,605), Study-2 \texttt{anomaly/} (1,181) and \texttt{controls/runners/} (8,588, five chunks; it
-gates Phases 3--5).\\[6pt]
+\textbf{\texttt{scripts/mutation/} is done --- 2026-09-24.} It produces every kill rate quoted here and
+had never had a round. Four lenses (claims, invariants, seams, linear; reuse and test-vacuity skipped
+by the owner, since a kill rate measures the suite, not a reported result), \textbf{32 findings, 0 E1},
+and the instrument had been wrong in the flattering direction: two cluster phases wrote \textbf{717
+kills that ran no test}, and 1,055 mutants were called unreached on lines tests execute. The audited
+\textbf{75.3\,\% is 71.5\,\%} on the records that ran a test, bounded in [65.9, 74.2]\,\% until a
+1,942-mutant re-run --- written down, built, tested, not yet run; \texttt{l2/} chunk 1's 61.2\,\% is
+60.4\,\%. As on every serial surface, the later lenses found the earlier ones' repairs: 3 of round
+3's 8 were in round 2's code, 2 of round 4's in round 3's. Write-up:
+\texttt{docs/mutation\_harness\_review\_2026-09-23.md}.\\[6pt]
+\textbf{Next:} adjudicate the two \texttt{acquisition/} campaigns when they land, scored with the
+current \texttt{report.py}, and close \texttt{acquisition/}. Then the rest of \texttt{scripts/} this
+tree used to show as done (the 25 drivers added since 2026-08-25, \texttt{hpc/},
+\texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}), \texttt{clustering/} (1,605), Study-2
+\texttt{anomaly/} (1,181) and \texttt{controls/runners/} (8,588, five chunks; it gates
+Phases 3--5).\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade
