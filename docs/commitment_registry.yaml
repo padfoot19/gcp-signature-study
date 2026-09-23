@@ -4658,3 +4658,12 @@ commitments:
       (null unlisted, 404 listed); that mutant and recording an unlisted slice as 404 now each
       fail it. Re-derived at adjudication, read-only: the 22,182 / 21,865 / 317 counts, the
       symmetric difference 0, the 61 odd lines, and the size agreement 1,147,385 of 1,147,386.
+
+
+      The rule is only as good as the list: an unlisted slice is terminal MISSING. Since
+      2026-09-23 (`acquisition/` chunk 2 round 3, I1) `iter_master_entries` raises
+      MasterListCoverageError unless every wanted stream has a listed file at or after the span's
+      end, and `build_slice_index` raises MasterListConflictError for one slice under two URLs
+      (I2). Before that, the translation list given to streaming.stage recorded a whole day
+      MISSING and exited 0; the committed L1 was measured clear of both (K1's symmetric
+      difference 0; 0 in-span duplicates).
