@@ -1447,3 +1447,23 @@ def test_the_real_verdict_surface_is_well_formed() -> None:
     # §7.5 is excluded as a SINK, not forgotten: it emits a label from a closed pair and
     # nothing routes out of it into a stamp.
     assert surface["open_sinks"] == ["7.5"]
+
+
+def test_a_shell_driver_in_wired_into_is_a_violation_not_a_crash(tmp_path: Path) -> None:
+    """The identifier check parses Python; a driver path made the gate raise SyntaxError.
+
+    ``load_registry`` promises that a malformed document is a *failed* gate, not a broken one, and
+    the same holds for a claim the checker cannot read. Found 2026-09-24 by the ``scripts/hpc/``
+    drivers commitments lens (K2): naming ``scripts/hpc/run_acquisition.sh`` in ``wired_into``
+    crashed ``check_registry``, so no entry could record a driver's part.
+    """
+    for driver in ("scripts/hpc/run_acquisition.sh", "scripts/hpc/reduce_chunk.pbs"):
+        for field in ("wired_into", "exercised_by"):
+            report = check_registry(_registry_with(tmp_path, [_entry(**{field: [driver]})]))
+            assert [v for v in report.violations if "not a Python file" in v], format_report(report)
+
+
+def test_an_entry_key_the_gate_does_not_read_is_refused(tmp_path: Path) -> None:
+    """An unknown field was dropped silently — even one naming a file that does not exist (K2)."""
+    with pytest.raises(ValueError):
+        load_registry(_registry_with(tmp_path, [_entry(driven_by=["scripts/hpc/nowhere.sh"])]))

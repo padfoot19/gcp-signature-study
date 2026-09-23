@@ -3769,6 +3769,17 @@ commitments:
       because the metadata block differs; nothing compares them (the stream is not being re-run)
       and self-description is worth more than a comparison nobody will make.
 
+
+      SUPERSEDED IN PART, annotated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens
+      K3). "WILL NOT be re-emitted" and "the stream is not being re-run" stopped being true on
+      2026-09-23, when the owner decided GDELT is re-fetched after the code review
+      (docs/study2_acquisition_diagnostics.md 2026-09-23 §3); that decision's list of superseded
+      records did not include this registry. For the re-fetch: the L1 it writes carries the key
+      itself, so docs/freeze_provenance.md's pin (it vouches for the committed L1's GCAM key
+      because that L1 records none) covers only the artifact being replaced. And any byte
+      comparison of the new L1 against the committed one differs on the metadata block alone, as
+      this note already says.
+
   - id: s2-p6-counts-offset-identity-check
     study: 2
     source: "docs/study2_gkg_projection_spec.md §7 (deferred sub-choices, item 4)"
@@ -3848,6 +3859,12 @@ commitments:
       takes `n_articles` from bundle rows and never from L1. Recorded in
       `docs/study2_translation_b_measure_diagnostics.md` (2026-09-10).
 
+
+      SUPERSEDED IN PART, annotated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens
+      K3): "non-regenerable" is no longer true. The owner decided on 2026-09-23 that GDELT is
+      re-fetched and the folds rebuilt (docs/study2_acquisition_diagnostics.md 2026-09-23 §3); the
+      route that does it is in s2-acq-08.
+
   - id: s2-p8-part-c-theme-content-verification
     study: 2
     source: "docs/study2_translation_b_measure_spec.md §7 (fold / re-stream integration, Part C)"
@@ -3878,6 +3895,17 @@ commitments:
       three cells — see the note there. Exercised by
       `test_part_c_backfills_bundles_and_verifies_committed_themes` and
       `test_part_c_verify_mismatch_fails_slice_and_keeps_raw`.
+
+
+      SUPERSEDED IN PART, annotated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens
+      K3). "The project does not do" it stopped being true on 2026-09-23, when the owner decided
+      GDELT is re-fetched (docs/study2_acquisition_diagnostics.md 2026-09-23 §3). This gate still
+      does not run on that re-fetch if it takes s2-acq-08's single-pass route: Part B writes the
+      bundles, and `themes resume --phase C` reads a chunk as done once its bundle-manifest rows
+      are terminal (read from `resume_chunk_start`, not run), so Part C stages nothing. That
+      loses nothing, because there is no second fetch to compare against. The integrity audit
+      this gate gave the front-half fold has no counterpart in a single-pass re-fetch, and none
+      is needed.
 
   - id: s2-p9-web-filter-recorded-per-slice
     study: 2
@@ -4096,6 +4124,21 @@ commitments:
       on 3 April 2026" does not say whether 3 April is in the span. The code excludes it. That
       decides at most 96 of 389,856 bins, and GDELT data for 3 April was never acquired, so
       the exclusion is the only reading the committed artifact can implement.
+
+
+      THE DRIVERS FOLLOW THE SPAN TO THE DAY ONLY, annotated 2026-09-24 (`scripts/hpc/` drivers
+      round 1, commitments lens K4). `run_acquisition.sh`, `run_themefold.sh`,
+      `status_themefold.sh` and `themefold_watchdog.sh` derive SPAN_START / SPAN_END from
+      `acquisition/span.py` as `d.date()` and append `T00:00:00` at every call. At today's midnight
+      bounds this is exact: 46 contiguous chunks covering [2015-02-19, 2026-04-03), measured with
+      the cluster and network commands stubbed. The span's lower bound is an open owner decision
+      to be settled before the re-fetch (docs/study2_acquisition_diagnostics.md 2026-09-23 §2),
+      and taking in the four pre-span slice-times makes it 2015-02-18 23:00. With `span.py` set
+      that way, `grid.SPAN_START` follows and the drivers stage from 2015-02-18T00:00:00; the stage
+      path refuses that (MasterListCoverageError: no listed file at or before the start). An
+      override cannot express it either: SPAN_START=2015-02-18T23:00:00 becomes
+      `--start 2015-02-18T23:00:00T00:00:00`, which `parse_utc` rejects. The failure is loud, but
+      the drivers cannot run that option as they stand.
 
   - id: s2-l2-03-defined-only-sweep-universe
     study: 2
@@ -4587,6 +4630,20 @@ commitments:
       at the owner's instruction. SIZED 2026-09-15 from GDELT's translation master list: 3,860.8 GiB
       compressed over the span (1.43x the English pull; GKG 3,804.7 GiB), 96.78% grid coverage.
       Acquisition plan pending (docs/study2_acquisition_diagnostics.md 2026-09-13 §8 and 2026-09-15).
+
+
+      DRIVER SITES, enumerated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens K2),
+      for whenever the stream is acquired; which of them move depends on how the pending plan
+      represents it. `stage --stream` is a click.Choice over the three English streams, so a new
+      value is a usage error and exits 2, the code both drivers read as "slices left in ERROR":
+      they retry it and report the CDN refusing requests (docs/study2_acquisition_diagnostics.md
+      2026-09-23 §3). `run_themefold.sh` hard-codes `--stream gkg` for Parts A and C, and
+      `reduce_chunk.pbs` reads an empty STREAMS as "all three". `transfer/pull_study2_ckpt.sh`
+      and `pull_study2_par.sh` enumerate only `events mentions gkg themes theme_bundles`, so a
+      stream written under a new directory is not pulled and the pull still logs TRANSFER
+      COMPLETE; `transfer/verify_study2.sh` counts the same five, and only its check 5 (a whole-
+      tree rsync dry run) would see the omission. The gate cannot name any of these files (a
+      shell path in `wired_into` raises SyntaxError), so this list is the record.
   # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 2
   - id: s2-acq-05-missing-means-no-gdelt-file
     study: 2
@@ -4699,6 +4756,19 @@ commitments:
       one site this note used to name (`run._fetch_raw`), the change reached two of four entry
       points. `tests/study2/gdelt/streaming/test_master_list_paths.py` asserts the four agree.
 
+
+      ENTRY POINT, annotated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens K2). The
+      re-fetch this entry is scoped to runs through `scripts/hpc/run_acquisition.sh` or
+      `scripts/hpc/run_themefold.sh`, which call `streaming.stage` with `--staging-root`,
+      `--start`, `--end`, `--workers` and `--no-summary` (plus `--stream gkg` in the fold's Parts A
+      and C) and nothing else, and `stage` has no option for this rule at 7c031d1. So a re-fetch
+      launched before this is built exits 0 under s2-acq-05's listed-only rule, and nothing at the
+      entry point says so. Built as the default inside `resolve_slice`, the drivers reach it
+      unchanged; built behind a flag, both drivers must pass it, and the gate cannot check that: a
+      shell path in `wired_into` makes `_references_any` raise SyntaxError (measured on
+      `run_acquisition.sh` and `reduce_chunk.pbs`), so a driver's part in a composition can be
+      recorded only here, in prose.
+
   - id: s2-acq-07-refetch-records-staged-md5
     study: 2
     source: >
@@ -4725,3 +4795,52 @@ commitments:
       lives under the purgeable /hpctmp staging roots where the production master-list copies were
       lost.
 
+
+      ENTRY POINT, annotated 2026-09-24 (`scripts/hpc/` drivers round 1, commitments lens K2). As
+      for s2-acq-06: both drivers call `streaming.stage` with no option this rule could hang on,
+      so a re-fetch launched before it is built records no fetched md5 and exits 0. The loss this
+      note describes has a mechanism in the drivers, and it is unchanged for the re-fetch: neither
+      passes `--master-path`, so the stage caches the list at
+      `<STAGING_ROOT>/_stage_manifest/masterfilelist.txt` under /hpctmp, a separate copy per
+      staging root (the pull and the fold's Parts A and C each downloaded their own), and
+      `transfer/pull_study2_ckpt.sh` and `pull_study2_par.sh` copy only `<OUTPUT_ROOT>` (the data
+      streams plus `_manifest _theme_manifest _bundle_manifest _logs _themefold`). Built into the
+      final manifest as this note says, the declared md5 and size travel home; the list itself
+      still does not.
+
+  - id: s2-acq-08-refetch-rebuilds-folds-from-the-same-fetch
+    study: 2
+    source: >
+      decided by the protocol's owner, 2026-09-23 (docs/study2_acquisition_diagnostics.md
+      2026-09-23 §3, "Everything derived is rebuilt: the L1, the theme and bundle folds,
+      bin_status.parquet, l2.parquet ... and the novelty checkpoint"); proposal_study2.tex
+      sec:boundary-commit item 7 (the content-novelty spoke, whose inputs are the two folds);
+      docs/study2_translation_b_measure_spec.md §7 (fold integration)
+    statement: >
+      the re-fetch rebuilds the theme fold (themes/) and the bundle fold (theme_bundles/) from the
+      same fetched GKG bytes as the re-fetched L1, so no spoke reads a fold made from the
+      superseded fetch beside an L1 made from the new one.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.study2.gdelt.streaming.reduce_staged.ReduceConfig
+      - gcpsig.study2.gdelt.streaming.reduce_staged.reduce_range
+    exercised_by:
+      - tests/study2/gdelt/streaming/test_reduce_themed.py
+    wired_into: []
+    note: >
+      FILED 2026-09-24, `scripts/hpc/` drivers round 1 (commitments lens, finding K1). The owner's
+      decision had no entry. BUILT: one reduce emits L1, themes and bundles from the same staged
+      bytes (`ReduceConfig` with emit_l1, emit_themes and emit_bundles; the fold's Part B), pinned
+      by test_reduce_themed.py::test_part_b_bundles_ride_along_without_perturbing_l1_or_themes.
+      NOT COMPOSED for a re-fetch. `scripts/hpc/README.md` presents `run_acquisition.sh` as the
+      campaign, and it emits neither fold (its `qsub -v` list carries no EMIT_* variable and
+      `reduce_chunk.pbs` defaults EMIT_THEMES=0, EMIT_BUNDLES=0). `run_themefold.sh` on a fresh
+      OUTPUT_ROOT aborts ("no gkg L1 frontier", measured with every cluster and network command
+      stubbed); with SPLIT_DATE set to the span start it skips Part A as an empty span and runs
+      Part B over the whole span with EMIT_L1=1 EMIT_THEMES=1 EMIT_BUNDLES=1, which is this
+      entry's route. The README documents SPLIT_DATE as "set this only to reproduce a past run or
+      to recover a lost split.txt". The gate cannot name a shell driver in `wired_into` (it raises
+      SyntaxError), so this entry cannot reach `implemented` through the drivers; retire it by
+      recording the route in the re-fetch plan and here. The other rebuilds the decision lists
+      (bin_status.parquet, l2.parquet, the novelty checkpoint) are downstream of this surface and
+      are not audited here.

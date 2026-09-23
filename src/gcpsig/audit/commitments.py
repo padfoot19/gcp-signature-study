@@ -111,6 +111,22 @@ def _load_document(resolved: Path) -> dict[str, Any]:
     return document
 
 
+#: Every key an entry may carry — the ones :func:`load_registry` reads.
+_ENTRY_KEYS: Final = frozenset(
+    {
+        "id",
+        "study",
+        "source",
+        "statement",
+        "status",
+        "symbols",
+        "exercised_by",
+        "wired_into",
+        "note",
+    }
+)
+
+
 def load_registry(path: Path | None = None) -> tuple[Commitment, ...]:
     """Load and structurally validate the registry file.
 
@@ -143,6 +159,15 @@ def load_registry(path: Path | None = None) -> tuple[Commitment, ...]:
         if missing:
             raise ValueError(
                 f"{resolved}: entry {raw.get('id', '<no id>')} missing {sorted(missing)}"
+            )
+        # A key the gate does not read is refused, not dropped: an unchecked field reads as a
+        # checked claim — `driven_by:` naming a file that does not exist passed (the
+        # `scripts/hpc/` drivers commitments lens, K2, 2026-09-24).
+        unknown = set(raw) - _ENTRY_KEYS
+        if unknown:
+            raise ValueError(
+                f"{resolved}: entry {raw.get('id', '<no id>')} has keys the gate does not read: "
+                f"{sorted(unknown)}"
             )
         commitments.append(
             Commitment(
@@ -766,6 +791,11 @@ def check_registry(path: Path | None = None) -> RegistryReport:
         for test_path in entry.exercised_by:
             if not (root / test_path).is_file():
                 report.violations.append(f"{entry.id}: exercised_by file missing: {test_path}")
+            elif not test_path.endswith(".py"):
+                report.violations.append(
+                    f"{entry.id}: exercised_by {test_path} is not a Python file — the exercise "
+                    "check cannot read it"
+                )
 
         # An exercise claim is checked with the same identifier predicate as a composition claim,
         # but at a more lenient grain: at least one listed test file must name one of the entry's
@@ -782,7 +812,7 @@ def check_registry(path: Path | None = None) -> RegistryReport:
         # Built statuses only: under `absent` or `deferred` an `exercised_by` line documents the
         # gap rather than claiming coverage.
         listed = [root / test_path for test_path in entry.exercised_by]
-        present = [path for path in listed if path.is_file()]
+        present = [path for path in listed if path.is_file() and path.suffix == ".py"]
         if (
             entry.status in BUILT_STATUSES
             and entry.symbols
@@ -804,6 +834,14 @@ def check_registry(path: Path | None = None) -> RegistryReport:
             resolved = root / module_path
             if not resolved.is_file():
                 report.violations.append(f"{entry.id}: wired_into file missing: {module_path}")
+            elif resolved.suffix != ".py":
+                # The identifier check parses Python, and on a shell driver it raised
+                # SyntaxError — a broken gate where a failed one was owed (K2, 2026-09-24). A
+                # driver's part in a composition is recorded in the entry's note.
+                report.violations.append(
+                    f"{entry.id}: wired_into {module_path} is not a Python file — the "
+                    "composition check cannot read it; record a driver's part in the note"
+                )
             elif not _references_any(resolved, entry.symbols):
                 report.violations.append(
                     f"{entry.id}: wired_into {module_path} references none of its symbols "

@@ -178,6 +178,17 @@ That collision already cost one campaign — see the note in
 
 ## Run the campaign (inside `screen`, so it survives disconnects)
 
+> **For the re-fetch the owner decided on 2026-09-23, this section is not the whole route.**
+> `run_acquisition.sh` writes the L1 only: its reduce submissions pass no `EMIT_*`, and
+> `reduce_chunk.pbs` defaults to `EMIT_L1=1 EMIT_THEMES=0 EMIT_BUNDLES=0`. The decision rebuilds
+> the theme and bundle folds too, from the same fetch (`s2-acq-08`). The single pass that does
+> that is `run_themefold.sh` with `SPLIT_DATE` set to the span start: Part A is then an empty
+> span and Part B runs the whole span with `EMIT_L1=1 EMIT_THEMES=1 EMIT_BUNDLES=1` — measured
+> with every cluster and network command stubbed, 2026-09-24. On a fresh `OUTPUT_ROOT` without
+> it, `run_themefold.sh` aborts ("no gkg L1 frontier"). Which route the re-fetch takes, and its
+> span's lower bound, are the owner's to settle (`docs/study2_acquisition_diagnostics.md`
+> 2026-09-23 §2–§3); the drivers can express only midnight bounds (`s2-l2-02`'s note).
+
 ```bash
 screen -S gdelt
 bash scripts/hpc/run_acquisition.sh
@@ -253,7 +264,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | Var | Default | Meaning |
 |-----|---------|---------|
 | `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows |
-| `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` override of the frozen Part-A/Part-B `SPLIT`. Normally the driver computes it once from the gkg L1 frontier and freezes it to `_themefold/split.txt`; set this only to reproduce a past run or to recover a lost `split.txt` |
+| `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` override of the frozen Part-A/Part-B `SPLIT`. Normally the driver computes it once from the gkg L1 frontier and freezes it to `_themefold/split.txt`; set it to reproduce a past run, to recover a lost `split.txt`, or — at the span start — for the re-fetch's single pass (`s2-acq-08`) |
 
 *(The four rows above and these two were added on 2026-09-11.
 `tests/audit/test_operator_script_duplication.py` gates that every `${VAR:-default}` **either**

@@ -258,7 +258,7 @@ pre-flight. It carries three items reopened by the `streaming/` rounds: the redu
 
 | lens | fires | why (computed at `b45e6f6`) |
 |---|---|---|
-| `review-commitments` | **yes** | the re-fetch's commitments reach the data through these drivers — the span, the streams (including the open E1 `s2-acq-04-translingual-stream`), and `s2-acq-05/06/07` — yet no structured registry field names any script: 0 of 115 entries in `symbols` / `exercised_by` / `wired_into` / `implemented_by` / `composed_by` (the drivers appear only in four entries' prose) |
+| `review-commitments` | **yes** | the re-fetch's commitments reach the data through these drivers — the span, the streams (including the open E1 `s2-acq-04-translingual-stream`), and `s2-acq-05/06/07` — yet no structured registry field names any script: 0 of 115 entries in `symbols` / `exercised_by` / `wired_into` (the drivers appear only in prose, four mentions in three entries; corrected by round 1 — `implemented_by` / `composed_by` are not registry fields) |
 | `review-claims` | yes | `README.md` sizes chunks, disk and runtime, and every script opens with a header of what it guarantees |
 | `review-invariants` | yes | cursor and resume arithmetic, disk guards, exit-code handling, and the three reopened items |
 | `review-seams` | yes | driver → `stage` / `reduce_staged` / `themes` CLI exit-code contracts, PBS environment, `rsync` → `verify` |
