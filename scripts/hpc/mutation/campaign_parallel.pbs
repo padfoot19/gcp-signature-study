@@ -1,0 +1,31 @@
+#!/bin/bash
+# ===========================================================================
+# A whole chunk mutation campaign as ONE parallel-queue job: coverage-map shards side by
+# side, then the merge and selection baseline, then the mutant shards side by side.
+#
+# The same three per-stage scripts the serial chain ran (covmap array -> merge -> mutant
+# array, each stage afterok on the last), unchanged; pack_parallel.sh runs the arrays'
+# tasks $NCPUS at a time. Moved to the parallel queue on 2026-09-23, when the serial queue
+# was starting ~0.4 of our one-core tasks an hour and the parallel queue ~12 cores an hour.
+# A failed stage stops the job, as afterok did: a baseline failure never reaches the mutants.
+#
+# SUBMIT:
+#   qsub -l select=1:ncpus=16:mem=48gb -l walltime=72:00:00 -N <name> \
+#     -v PACKER=$HOME/hpc-packers/pack_parallel.sh,COVMAP_TASK=<covmap .pbs>,N_COVMAP=16,\
+#        MERGE_TASK=<merge .pbs>,MUT_TASK=<mutant .pbs>,N_MUT=12,LOGDIR=<dir> \
+#     $HOME/hpc-packers/campaign_parallel.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -j oe
+
+set -uo pipefail
+: "${PACKER:?}" "${COVMAP_TASK:?}" "${N_COVMAP:?}" "${MERGE_TASK:?}" "${MUT_TASK:?}" \
+  "${N_MUT:?}" "${LOGDIR:?}"
+mkdir -p "$LOGDIR"
+echo "campaign: covmap x$N_COVMAP -> merge -> mutants x$N_MUT, $NCPUS cores, $(date -Is)"
+bash "$PACKER" "$COVMAP_TASK" "$LOGDIR/covmap" $(seq 0 $((N_COVMAP - 1))) \
+  || { echo "campaign: the coverage-map stage failed; stopping"; exit 1; }
+bash "$MERGE_TASK" > "$LOGDIR/merge.out" 2>&1 \
+  || { echo "campaign: merge or selection baseline failed; stopping"; tail -30 "$LOGDIR/merge.out"; exit 1; }
+bash "$PACKER" "$MUT_TASK" "$LOGDIR/mut" $(seq 0 $((N_MUT - 1)))
