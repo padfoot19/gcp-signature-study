@@ -199,8 +199,11 @@ was 2,623; chunk 1's rounds added the other 106 — `acquire.py` +7 and `masterf
 Those edits have had one lens each, plus chunk 1's round 8. Mirror coverage **4 of 5**;
 `__init__` is covered by `tests/audit/test_lazy_export_rosters.py`.
 
-**Stake — as chunk 1's.** This is the code that decided *which* slices the committed L1 holds and
-fetched them, and the L1 will not be regenerated, so `actual` is live — including the one open
+**Stake — as chunk 1's, then revised.** This is the code that decided *which* slices the committed L1
+holds and fetched them. At opening, the L1 was not to be regenerated, so `actual` was live. On
+2026-09-23 the owner decided GDELT is re-fetched once the whole review is done
+(`docs/study2_acquisition_diagnostics.md` 2026-09-23 §3). So every finding from here is also a
+defect the re-fetch must not repeat, and the review is its pre-flight. That includes the one open
 E1 this package already carries: the Translingual stream was never acquired, because
 `MASTERFILELIST_URL` is the English list and `_FILENAME_RE` is anchored against the translation
 infix (`s2-acq-04-translingual-stream`, absent; the acquisition decision is the owner's).
