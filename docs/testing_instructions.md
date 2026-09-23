@@ -457,7 +457,10 @@ class.
 **An environment fault is not a test result.** A node running out of `/var/tmp`
 made pytest fail, which the mutation harness scored as "the mutant was killed" —
 310 of 345 kills in one job, and the headline was wrong at 79.5 % for five days
-before being corrected to 75.3 %. Harnesses that infer a verdict from an exit
+before being corrected to 75.3 % — which was itself wrong, found 2026-09-23: two
+earlier cluster phases had run under an interpreter with no pytest, and their 717
+"kills" (empty output, 0.07–0.38 s each) had been merged as real. A record that
+cannot show a test ran is not a kill, however it was scored at the time. Harnesses that infer a verdict from an exit
 code must distinguish infrastructure failure from a genuine assertion failure.
 
 **Exception type is behaviour; message text is not.** Assert the type — a caller

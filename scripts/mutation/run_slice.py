@@ -118,8 +118,8 @@ def apply_mutant(repo: Path, mutant: Mutant) -> str:
     except SyntaxError as exc:
         # A module that does not parse is a defect of the GENERATOR, not a mutant, so it is
         # refused before any test runs. What pytest does with one depends on the selection: a
-        # test importing it at module level fails COLLECTION, which exits 2 with one file
-        # selected and 1 with two or more under `-x` (maxfail is reached during collection); a
+        # test importing it at module level fails COLLECTION, which under `-x` exits 1 when
+        # another selected file is collected after it and 2 when it is the last or only one; a
         # lazy import inside a test fails that test, exit 1. On the l2/ chunk-2 campaign exactly
         # one of 303 mutants did this, two files were selected, and it was scored `killed`
         # (generate.py's byte-vs-character column defect). `run_tests` now scores a collection
@@ -127,8 +127,26 @@ def apply_mutant(repo: Path, mutant: Mutant) -> str:
         raise ValueError(
             f"mutant {mutant['mid']} does not compile: {exc.msg} (line {exc.lineno})"
         ) from exc
-    target.write_text(mutated, encoding="utf-8")
+    _write_atomically(target, mutated)
     return str(src)
+
+
+def _write_atomically(path: Path, text: str) -> None:
+    """Replace a file's contents in one step, so a write that fails leaves the old file whole.
+
+    ``Path.write_text`` truncates before it writes. A mutant write that failed part-way —
+    a quota error on the shared ``/hpctmp`` every campaign's scratch lives on — left a
+    truncated file that nothing restored, because the caller learns the original only
+    when this function returns; the next mutant, in another file, then failed on it and
+    scored ``killed`` (invariants lens I4, 2026-09-23, measured with an injected
+    ``EDQUOT``). A rename either happens or does not.
+    """
+    tmp = path.with_name(f"{path.name}.mutation-tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 #: One mutant record as it travels through this module: the JSONL row `generate.py` wrote,
@@ -149,9 +167,13 @@ def mirror_candidates(source_file: str) -> list[str]:
 
     The directory fallback is deliberately broad. Selecting too many tests costs
     time; selecting too few invents survivors.
+
+    Only a path under ``src/gcpsig/`` mirrors. The rule strips two leading parts, so a
+    ``scripts/`` path mapped to the whole ``tests/`` tree (three parts) or to nothing
+    (two or four), neither of them its test (invariants lens I8, 2026-09-23).
     """
     parts = Path(source_file).parts
-    if len(parts) < 3:
+    if len(parts) < 3 or parts[:2] != ("src", "gcpsig"):
         return []
     sub = Path(*parts[2:])
     stem = sub.name.removesuffix(".py")
@@ -249,8 +271,13 @@ def select_tests(
     runs against newly-written tests specifically, which is exactly backwards for a
     campaign whose purpose is to check whether new tests add anything.
 
-    Adding the mirror can only turn ``survived`` into ``killed`` — it never removes
-    a test — so it cannot flatter a verdict, only correct one.
+    Only a mirror *file* is added. Appended tests run last, and under ``-x`` a kill
+    stops at the first failure, so only a would-be survivor ever pays for them: an
+    appended directory pushed survivors past the budget into ``timeout``, which
+    leaves the denominator — the flattering direction (invariants lens I3,
+    2026-09-23; 572 of 12,833 mutants had a whole package appended). A mirror file
+    can still turn ``survived`` into ``killed``, or, if it alone outruns the budget,
+    into ``timeout``.
 
     Under :data:`FULL_SUITE` no selection happens at all — the entire suite runs,
     so a ``survived`` verdict carries no selection caveat whatsoever.
@@ -271,7 +298,7 @@ def select_tests(
     mapped = _mapped(mutant, covmap)
     if mapped is not None:
         selected = _cap(mapped, mutant)
-        return selected + [m for m in mirror if m not in selected]
+        return selected + [m for m in mirror if m.endswith(".py") and m not in selected]
     return mirror
 
 
@@ -372,6 +399,14 @@ _INFRASTRUCTURE_SIGNATURES: Final = (
     "Cannot allocate memory",
     "MemoryError",
     "Read-only file system",
+    # The same conditions under other names (invariants lens I5, 2026-09-23). A full
+    # disk on a quota-managed filesystem — /hpctmp, where every campaign's scratch
+    # lives — is EDQUOT, not ENOSPC; each of these scored `killed`.
+    "Disk quota exceeded",
+    "[Errno 122]",
+    "Input/output error",
+    "Stale file handle",
+    "Too many open files",
 )
 
 
@@ -382,13 +417,14 @@ _INFRASTRUCTURE_SIGNATURES: Final = (
 #: test's captured stdout, above the summary, and matching it would score a real kill ``error``
 #: (measured on pytest 9.0.3 output, 2026-09-23).
 #:
-#: A collection error means no test ran, and the verdict must not depend on how many files were
-#: selected. It did: pytest exits 2 for one with one file selected, and 1 — the kill code — with
-#: two or more under ``-x``, because maxfail is reached during collection. So the same mutant was
-#: ``error`` in the audited campaign (20 of them, every one a single-file selection) and
-#: ``killed`` in the ``l2/`` chunk-1 campaign (5, each with seven files), and exit 2 already
-#: scored ``error``. Measured 2026-09-23 on the records (claims lens C7, corrected: the lens
-#: reproduced the one-file case and predicted the other).
+#: A collection error means no test ran, and the verdict must not depend on which files were
+#: selected or in what order. It did: under ``-x`` pytest exits 1 — the kill code — when another
+#: selected file is collected after the one that failed, and 2 when that one is the last or only
+#: file. So the same mutant was ``error`` in the audited campaign (20 of them, every one a
+#: single-file selection) and ``killed`` in the ``l2/`` chunk-1 campaign (5, each first of seven
+#: files), and exit 2 already scored ``error``. Measured 2026-09-23 on the records and on pytest
+#: 9.0.3 (claims lens C7, corrected: the lens reproduced the one-file case and predicted the
+#: other; the order dependence is the invariants lens's).
 _COLLECTION_ERROR: Final = re.compile(r"^_+ ERROR collecting (.+?) _+$", re.MULTILINE)
 
 
@@ -514,11 +550,11 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
             "def linear_mmd_squared(X, Y):  # type: ignore[no-redef]\n"
             "    return _selfcheck_original(X, Y) + 1.0\n"
         )
-        (repo / target).write_text(broken, encoding="utf-8")
+        _write_atomically(repo / target, broken)
         try:
             status, _ = run_tests(repo, tests, timeout)
         finally:
-            (repo / target).write_text(src, encoding="utf-8")
+            _write_atomically(repo / target, src)
         print(f"  wrong value    -> {status}  (want: killed)")
         ok &= status == "killed"
     else:
@@ -637,7 +673,7 @@ def main() -> int:
                 # Guaranteed even on the unexpected path: a mutated file left in
                 # place would silently contaminate every mutant after it.
                 if original is not None:
-                    (repo / mutant["file"]).write_text(original, encoding="utf-8")
+                    _write_atomically(repo / mutant["file"], original)
 
             status = record["status"]
             record["seconds"] = round(time.time() - started, 2)

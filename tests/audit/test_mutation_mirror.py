@@ -77,3 +77,13 @@ def test_a_source_path_too_short_to_mirror_returns_nothing() -> None:
     """The guard at the top: fewer than three parts has no `src/gcpsig/` prefix to strip."""
     assert mirror_candidates("setup.py") == []
     assert mirror_candidates("src/gcpsig") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["scripts/study2_l2_sample_validation.py", "scripts/mutation/run_slice.py", "scripts/a/b/c.py"],
+)
+def test_a_path_outside_the_package_does_not_mirror(source: str) -> None:
+    """The rule strips ``src/gcpsig``; on a ``scripts/`` path it mapped to the whole ``tests/`` tree
+    or to nothing, neither of them the file's test (invariants lens I8, 2026-09-23)."""
+    assert mirror_candidates(source) == []

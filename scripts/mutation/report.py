@@ -28,23 +28,40 @@ import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
+
+try:  # imported as a package by the tests; run as a script from the repository root
+    from scripts.mutation.final_report import evidenced
+except ImportError:
+    from final_report import evidenced  # type: ignore[import-not-found,no-redef]
 
 DECIDED = ("killed", "survived")
 
+#: One result record as ``run_slice.py`` writes it (typed 2026-09-23, on entering mypy's scope).
+Record = dict[str, Any]
 
-def load(root: Path, pattern: str) -> list[dict]:
-    """Read every result record matching ``pattern`` under ``root``."""
-    out: list[dict] = []
+
+def load(root: Path, pattern: str) -> list[Record]:
+    """Read the result records matching ``pattern`` under ``root``, one per mutant.
+
+    ``run_slice.py`` appends, so a re-run shard writes its mutants again. The last
+    record written for a mutant wins, as within a pass in ``final_report.py``.
+    Counting every line double-counted them: 624 records for 576 mutants on the
+    audited ``timeouts`` pass (invariants lens I7, 2026-09-23). A ``killed`` with no
+    test output is scored ``error`` by the one rule ``final_report.evidenced`` holds.
+    """
+    by_mid: dict[str, Record] = {}
     for path in sorted(root.glob(pattern)):
         with open(path, encoding="utf-8") as fh:
             for line in fh:
                 line = line.strip()
                 if line:
-                    out.append(json.loads(line))
-    return out
+                    rec = evidenced(json.loads(line))
+                    by_mid[rec["mid"]] = rec
+    return list(by_mid.values())
 
 
-def _rate(counter: Counter) -> tuple[int, float | None]:
+def _rate(counter: Counter[str]) -> tuple[int, float | None]:
     decided = sum(counter[s] for s in DECIDED)
     if decided == 0:
         return 0, None
@@ -62,13 +79,13 @@ def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
     overall = Counter(r["status"] for r in records)
     decided, rate = _rate(overall)
 
-    print(f"mutants executed : {len(records)}")
+    print(f"mutants          : {len(records)}")
     print(f"  status         : {dict(overall)}")
     if rate is not None:
         print(f"  KILL RATE      : {rate:.1f}%  ({overall['killed']}/{decided} decided)")
     print()
 
-    by_family: dict[str, Counter] = defaultdict(Counter)
+    by_family: dict[str, Counter[str]] = defaultdict(Counter)
     for r in records:
         by_family[r["family"]][r["status"]] += 1
     print("=== by operator family ===")
@@ -78,7 +95,7 @@ def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
         print(f"  {fam:10s} {shown}  killed {c['killed']:5d}  survived {c['survived']:5d}  n={d}")
     print()
 
-    by_op: dict[str, Counter] = defaultdict(Counter)
+    by_op: dict[str, Counter[str]] = defaultdict(Counter)
     for r in records:
         by_op[r["operator"].split(":")[0]][r["status"]] += 1
     print("=== by operator ===")
@@ -88,7 +105,7 @@ def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
         print(f"  {op:12s} {shown}  killed {c['killed']:5d}  survived {c['survived']:5d}  n={d}")
     print()
 
-    by_file: dict[str, Counter] = defaultdict(Counter)
+    by_file: dict[str, Counter[str]] = defaultdict(Counter)
     for r in records:
         by_file[r["file"]][r["status"]] += 1
 

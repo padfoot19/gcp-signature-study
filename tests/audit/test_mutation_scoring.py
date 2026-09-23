@@ -3,10 +3,11 @@
 The claims lens on ``scripts/mutation/`` (2026-09-23) found the harness's verdicts described
 better than they were made:
 
-- **A collection error was ``killed`` or ``error`` by selection size** (C7). A mutant that makes a
-  test module fail to import runs no test. pytest exits 2 for that with one file selected — scored
-  ``error`` — and 1, the kill code, with two or more under ``-x``. The audited campaign scored 20
-  such mutants ``error``; the ``l2/`` chunk-1 campaign scored 5 ``killed``.
+- **A collection error was ``killed`` or ``error`` by selection** (C7). A mutant that makes a
+  test module fail to import runs no test. Under ``-x`` pytest exits 1, the kill code, when another
+  selected file is collected after the failing one, and 2 — scored ``error`` — when it is last or
+  alone. The audited campaign scored 20 such mutants ``error``; ``l2/`` chunk 1 scored 5
+  ``killed``.
 - **The self-check never exercised the kill path** (C6). Its "real break" renamed a function, which
   fails collection, and it accepted ``error``.
 - **Capped survivors were "reported distinctly"** (C5). No record said what the selection was cut
@@ -30,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.mutation import final_report
+from scripts.mutation import final_report, report
 from scripts.mutation.run_slice import run_tests, selfcheck
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,7 +59,7 @@ _INDEPENDENT = "def test_nothing_to_do_with_toy():\n    assert True\n"
 class TestACollectionErrorIsNotAKill:
     """No test ran, so the suite noticed nothing — at either exit code."""
 
-    def test_with_two_files_selected_where_pytest_exits_with_the_kill_code(
+    def test_with_another_file_collected_after_it_where_pytest_exits_with_the_kill_code(
         self, tmp_path: Path
     ) -> None:
         repo = _toy(
@@ -199,47 +200,254 @@ def test_each_record_says_what_its_selection_was_cut_from(tmp_path: Path) -> Non
     assert len(record["tests"]) == cap + 1
 
 
-class TestFinalReportRefusesAPartialLayout:
-    """A merge over a subset of the passes prints a lower rate and nothing else."""
+#: Within a pass the last record written wins, so a case's record goes in the pass's last shard —
+#: written to shard 0, the survivor in shard 1 overwrote it and the case tested nothing.
+_LAST_UNCAPPED = "hpc_results/uncapped_11.jsonl"
+
+
+class TestFinalReport:
+    """The merge's rules, through ``final_report.main`` on the layout it is written for."""
 
     @staticmethod
-    def _write(root: Path, name: str, status: str) -> None:
+    def _write(root: Path, name: str, status: str, detail: str = "1 failed in 0.40s") -> None:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        rec = {"mid": "m1", "file": "src/gcpsig/a.py", "line": 1, "family": "f", "status": status}
-        path.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+        rec = {"mid": "m1", "file": "src/gcpsig/a.py", "line": 1, "family": "f"}
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**rec, "status": status, "detail": detail}) + "\n")
 
-    def test_a_root_holding_only_the_laptop_pass(self, tmp_path: Path) -> None:
+    def _layout(self, root: Path) -> None:
+        """Every file of every pass, each recording the one mutant as surviving."""
+        for _, patterns, _ in final_report.PASSES:
+            for name in final_report._files(patterns):
+                self._write(root, name, "survived")
+
+    def test_a_root_holding_only_the_laptop_pass_is_refused(self, tmp_path: Path) -> None:
         self._write(tmp_path, "results_0.jsonl", "survived")
         with pytest.raises(SystemExit):
             final_report.main(str(tmp_path))
 
-    def test_every_pass_present_prints_the_verdict(
+    def test_one_missing_shard_is_refused(self, tmp_path: Path) -> None:
+        # A presence-only check printed 73.4% from one `timeouts` shard of 24 (I6).
+        self._layout(tmp_path)
+        (tmp_path / "hpc_results" / "timeouts_7.jsonl").unlink()
+        with pytest.raises(SystemExit):
+            final_report.main(str(tmp_path))
+
+    def test_every_file_present_prints_the_verdict(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        for name in (
-            "results_0.jsonl",
-            "recheck_res_0.jsonl",
-            "hpc_results/timeouts_0.jsonl",
-            "hpc_results/uncapped_0.jsonl",
-            "fullsuite/fullsuite_0.jsonl",
-        ):
-            self._write(tmp_path, name, "survived")
+        self._layout(tmp_path)
         final_report.main(str(tmp_path))
         assert "KILL RATE (decided)  : 0.0%   (0/1)" in capsys.readouterr().out
 
     def test_the_quarantined_fullsuite_file_is_not_read(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        for name in (
-            "results_0.jsonl",
-            "recheck_res_0.jsonl",
-            "hpc_results/timeouts_0.jsonl",
-            "hpc_results/uncapped_0.jsonl",
-            "fullsuite/fullsuite_0.jsonl",
-        ):
-            self._write(tmp_path, name, "survived")
+        self._layout(tmp_path)
         # Restored under its old name, the file of environment faults must not re-merge as kills.
         self._write(tmp_path, "fullsuite/fullsuite_keep.jsonl", "killed")
         final_report.main(str(tmp_path))
         assert "(0/1)" in capsys.readouterr().out
+
+    def test_a_kill_with_no_test_output_is_not_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The shape of the `timeouts`/`uncapped` passes' 717: `killed`, empty `detail` (I1). A
+        # kill is never revisited, so admitted once it would have outlived every later pass.
+        self._layout(tmp_path)
+        self._write(tmp_path, _LAST_UNCAPPED, "killed", detail="")
+        final_report.main(str(tmp_path))
+        assert "(0/1)" in capsys.readouterr().out
+
+    def test_a_kill_with_test_output_is_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._layout(tmp_path)
+        self._write(tmp_path, _LAST_UNCAPPED, "killed")
+        final_report.main(str(tmp_path))
+        assert "(1/1)" in capsys.readouterr().out
+
+
+def test_report_counts_a_re_run_mutant_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``run_slice.py`` appends; a re-run shard writes its mutants again (I7)."""
+    rec = {"mid": "m1", "file": "src/gcpsig/a.py", "line": 1, "family": "f", "operator": "o"}
+    lines = [
+        {**rec, "status": "killed", "detail": ""},  # the environment-fault run...
+        {**rec, "status": "survived", "detail": "1 passed"},  # ...and the re-run that replaced it
+    ]
+    (tmp_path / "results.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in lines), encoding="utf-8"
+    )
+    report.main(str(tmp_path), "results.jsonl")
+    out = capsys.readouterr().out
+    assert "mutants          : 1" in out
+    assert "{'survived': 1}" in out
+
+
+def _run_slice(
+    tmp_path: Path, repo: Path, mutants: list[dict[str, object]], covmap: object, timeout: int
+) -> list[dict[str, object]]:
+    """Run ``run_slice.py`` as a campaign does, and return the records it wrote."""
+    (tmp_path / "mutants.jsonl").write_text(
+        "".join(json.dumps(m) + "\n" for m in mutants), encoding="utf-8"
+    )
+    (tmp_path / "covmap.json").write_text(json.dumps(covmap), encoding="utf-8")
+    out = tmp_path / "results.jsonl"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts" / "mutation" / "run_slice.py"),
+            "--repo",
+            str(repo),
+            "--mutants",
+            str(tmp_path / "mutants.jsonl"),
+            "--covmap",
+            str(tmp_path / "covmap.json"),
+            "--out",
+            str(out),
+            "--workdir",
+            str(tmp_path / "work"),
+            "--timeout",
+            str(timeout),
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GCPSIG_MAX_COVERING_TESTS": "8", "GCPSIG_FULL_SUITE": ""},
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+
+
+def _mutant(
+    file: str, original: str, mutated: str, line: int = 1, col: int = 4
+) -> dict[str, object]:
+    return {
+        "mid": f"{file}:{line}:{col}",
+        "file": file,
+        "line": line,
+        "end_line": line,
+        "col": col,
+        "end_col": col + len(original),
+        "operator": "const",
+        "family": "const",
+        "original": original,
+        "mutated": mutated,
+        "context": "<module>",
+    }
+
+
+def test_a_mirror_directory_is_not_appended_to_a_covering_selection(tmp_path: Path) -> None:
+    """A package appended last is paid for only by a would-be survivor, into ``timeout`` (I3)."""
+    repo = tmp_path / "repo"
+    pkg = repo / "src" / "gcpsig" / "pkg"
+    pkg.mkdir(parents=True)
+    for init in (repo / "src" / "gcpsig" / "__init__.py", pkg / "__init__.py"):
+        init.write_text("", encoding="utf-8")
+    (pkg / "mod.py").write_text("V = 3\n\n\ndef f():\n    return V\n", encoding="utf-8")
+    tests = repo / "tests" / "pkg"
+    tests.mkdir(parents=True)
+    # Covers the line and asserts nothing, so every mutant of it survives its covering set; the
+    # package has no `test_mod.py`, so its narrowest mirror is the `tests/pkg` directory.
+    (tests / "test_cover.py").write_text(
+        "from gcpsig.pkg.mod import f\n\n\ndef test_runs():\n    f()\n", encoding="utf-8"
+    )
+    (tests / "test_slow.py").write_text(
+        "import time\n\n\ndef test_slow():\n    time.sleep(6)\n", encoding="utf-8"
+    )
+    covmap = {"src/gcpsig/pkg/mod.py": ["tests/pkg/test_cover.py"]}
+    (record,) = _run_slice(
+        tmp_path, repo, [_mutant("src/gcpsig/pkg/mod.py", "3", "4")], covmap, timeout=3
+    )
+    assert record["tests"] == ["tests/pkg/test_cover.py"]
+    assert record["status"] == "survived"
+
+
+def test_a_mutant_write_that_fails_leaves_the_next_mutant_a_clean_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partial write must not survive into the next mutant, in another file (I4)."""
+    import errno
+
+    from scripts.mutation import run_slice
+
+    repo = tmp_path / "repo"
+    (repo / "src" / "gcpsig").mkdir(parents=True)
+    (repo / "src" / "gcpsig" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "src" / "gcpsig" / "a.py").write_text(
+        "X = 1\n\n\ndef helper():\n    return X\n", encoding="utf-8"
+    )
+    (repo / "src" / "gcpsig" / "b.py").write_text("Y = 5\n", encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_b.py").write_text(
+        "from gcpsig import a, b\n\n\ndef test_b():\n    assert a.helper() == 1 and b.Y > 0\n",
+        encoding="utf-8",
+    )
+    mutants = [_mutant("src/gcpsig/a.py", "1", "2"), _mutant("src/gcpsig/b.py", "5", "6")]
+    for m in mutants:
+        m["col"], m["end_col"] = 4, 5
+    (tmp_path / "mutants.jsonl").write_text(
+        "".join(json.dumps(m) + "\n" for m in mutants), encoding="utf-8"
+    )
+    covmap = {"src/gcpsig/a.py": ["tests/test_b.py"], "src/gcpsig/b.py": ["tests/test_b.py"]}
+    (tmp_path / "covmap.json").write_text(json.dumps(covmap), encoding="utf-8")
+
+    real = Path.write_text
+
+    def quota_exceeded_part_way(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if data.startswith("X = 2"):  # a's mutant: write part of it, then fail as /hpctmp can
+            real(self, data[:3], encoding="utf-8")
+            raise OSError(errno.EDQUOT, os.strerror(errno.EDQUOT), str(self))
+        return real(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", quota_exceeded_part_way)
+    out = tmp_path / "results.jsonl"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_slice.py",
+            "--repo",
+            str(repo),
+            "--mutants",
+            str(tmp_path / "mutants.jsonl"),
+            "--covmap",
+            str(tmp_path / "covmap.json"),
+            "--out",
+            str(out),
+            "--workdir",
+            str(tmp_path / "work"),
+            "--timeout",
+            "120",
+        ],
+    )
+    assert run_slice.main() == 0
+    first, second = (json.loads(line) for line in out.read_text(encoding="utf-8").splitlines())
+    assert first["status"] == "harness_error"
+    assert second["status"] == "survived"  # b's +1 still satisfies `b.Y > 0`
+    work_a = tmp_path / "work" / "repo" / "src" / "gcpsig" / "a.py"
+    assert work_a.read_text(encoding="utf-8") == "X = 1\n\n\ndef helper():\n    return X\n"
+
+
+@pytest.mark.parametrize("code", ["EDQUOT", "EIO", "ESTALE", "EMFILE"])
+def test_an_environment_fault_under_another_name_is_not_a_kill(tmp_path: Path, code: str) -> None:
+    """The machine failing, not the code: a full quota-managed disk is EDQUOT, not ENOSPC (I5)."""
+    body = (
+        "import errno, os\nfrom gcpsig.toy import LIMIT\n\n\ndef test_io():\n"
+        f"    raise OSError(errno.{code}, os.strerror(errno.{code}), 'scratch')\n"
+    )
+    repo = _toy(tmp_path, {"test_toy.py": body, "test_other.py": _INDEPENDENT})
+    assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "error"
+
+
+def test_an_ordinary_os_error_is_still_a_kill(tmp_path: Path) -> None:
+    """The fault list must not swallow a real failure that happens to be an ``OSError``."""
+    body = (
+        "import errno, os\nfrom gcpsig.toy import LIMIT\n\n\ndef test_io():\n"
+        "    raise OSError(errno.ENOENT, os.strerror(errno.ENOENT), 'missing.csv')\n"
+    )
+    repo = _toy(tmp_path, {"test_toy.py": body, "test_other.py": _INDEPENDENT})
+    assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "killed"

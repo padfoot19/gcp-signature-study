@@ -106,11 +106,71 @@ appended without truncation in `pack_parallel.sh` (seams). "The prior four campa
 
 ### Owed
 
-- **The 393 quarantined `fullsuite` mutants have never been re-run cleanly.** Priced at about
-  250 core-hours (393 × the measured 37.8 min median) on a clone of
-  `audit-baseline-2026-08-12` with the current harness. Prediction, committed before any run:
-  **at most 3 of the 359 surviving ones die**, moving 75.3 % by at most 0.05 points. Not
-  submitted today because the parallel queue is holding the two `acquisition/` campaigns.
-- **The `acquisition/` chunk 1 and 2 campaigns (`1011275`, `1011319`) run the harness at their
-  pinned commits**, before the collection rule. At adjudication, every `killed` whose summary
-  names a test module is rescored `error` before a rate is quoted.
+Superseded by round 2's — see the end of this record.
+
+---
+
+## Round 2 — invariants lens (at `73d671b`)
+
+Eight findings, all `E4` by the assignment rule (the harness is the checking apparatus), all
+E3-shaped: right on the path each rule was written for, wrong just outside it. Every one was
+re-measured before any edit; the first two were re-derived from the records by hand.
+
+**The headline: the audited 75.3 % is not reproducible under the harness's own current rules,
+and two independent defects inflate it.**
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **717 kills that ran no test are in 75.3 %.** Every `killed` the `timeouts` (570) and `uncapped` (147) cluster phases wrote has empty output and took 0.07–0.38 s, on selections of up to 47 files — jobs 979296[] / 979297[], run under the no-pytest interpreter `2fa2eda` found in `fullsuite` that day, whose "no published number was ever affected" was false of these two. A kill is never revisited, so the stale records also hid clean evidence: the whole suite let **78** of the 147 survive | `E4 · number · actual` | `final_report.evidenced` scores a kill with no output `error` at the merge (and `report.py` reads the same rule): **71.5 % (4,750 / 6,643)**, 576 undecided. Every resolution of the unknowns lies in [65.9 %, 74.2 %] — 75.3 % in none. Tier 2's 90.0 % is 87.5 % on the same basis. Audit §1, §8, §9, README, `testing_instructions.md` corrected |
+| I2 | **Coverage keys a statement by its first line; mutants sit on their node's line.** The audited zero-coverage pass called **973** mutants on executed statements "unreached" — 973 of 1,323, 840 of them recorded `survived` before that pass rewrote them. Sample of 30 at the audited tree: 20 survived, 3 killed, 7 timed out | `E4 · number · actual` | `covmap.py`'s merge keys every line of each executed statement (`statement_lines`: a simple statement's full span, a compound one's header, decorators included). The historical 1,323 are corrected in the record, not re-scored: they need running |
+| I3 | "Adding the mirror can only turn survived into killed": an appended mirror *directory* is paid for only by a would-be survivor (`-x`), and pushes it past the budget into `timeout`, out of the denominator. 572 of 12,833 mutants had a whole package appended | `E4 · number · latent` | only a mirror *file* is appended to a covering selection; the docstring states the residual (`timeout` from a slow file) |
+| I4 | A mutant write that fails part-way (`write_text` truncates first) was never restored — the caller learns the original only on return — and the next mutant, in another file, scored `killed` (injected `EDQUOT`) | `E4 · number · latent` | `_write_atomically` (temp file + `os.replace`) for the mutant, the restore and the self-check |
+| I5 | The environment-fault list caught ENOSPC but not EDQUOT — a full disk on the quota-managed `/hpctmp` every campaign uses — nor EIO, ESTALE, EMFILE; each scored `killed` | `E4 · number · latent` | added; an ordinary `OSError` (ENOENT) is pinned as still a kill |
+| I6 | Round 1's missing-pass refusal checked that each pass had *a* record: one `timeouts` shard of 24 plus `lost7` printed 73.4 % and exited 0 — C2 one level down | `E4 · number · latent` | `PASSES` now carries each pattern's exact file count; `main` refuses naming absent files |
+| I7 | `report.py` counted every appended line: 624 records for 576 mutants on the `timeouts` pass | `E4 · record · actual` | one record per mutant, last written wins (as within a pass in `final_report`) |
+| I8 | `mirror_candidates` on a `scripts/` path gave the whole `tests/` tree or nothing | `E4 · number · unreachable` | only `src/gcpsig/` paths mirror; the opening entry's "its own files fall to the mirror fallback" was wrong |
+
+**A round-1 statement it corrected in passing:** the collection-error exit code depends on
+*order*, not selection size — under `-x`, 1 when another selected file is collected after the
+failing one, 2 when it is last or alone (measured four ways on pytest 9.0.3). Round 1's rule
+(`error` at either code) is unaffected; its description is corrected in `run_slice.py`, the
+`l2/` record and the tests.
+
+### Verification
+
+- New cases in `test_mutation_scoring.py` (11 more, 22 in all), `test_mutation_covmap.py` (real
+  `coverage.py` run over a toy with multi-line, decorated and never-executed statements) and
+  `test_mutation_mirror.py`. **Power: eleven perturbations, each caught by the case written for
+  it**, unmutated control first:
+
+  | perturbation | caught by |
+  |---|---|
+  | evidence rule off / over-firing on every kill | `test_a_kill_with_no_test_output_is_not_a_kill` / `…_with_test_output_is_a_kill` |
+  | completeness back to presence-only | `test_one_missing_shard_is_refused` |
+  | no statement expansion / a compound header spanning its body | the covmap test (both conjuncts) |
+  | directory mirror appended | `test_a_mirror_directory_is_not_appended_to_a_covering_selection` |
+  | non-atomic mutant write | `test_a_mutant_write_that_fails_leaves_the_next_mutant_a_clean_tree` |
+  | EDQUOT dropped / any `OSError` treated as a fault | `…_under_another_name_is_not_a_kill[EDQUOT]` / `test_an_ordinary_os_error_is_still_a_kill` |
+  | `report.py` counting every line | `test_report_counts_a_re_run_mutant_once` |
+  | `scripts/` paths mirroring | `test_a_path_outside_the_package_does_not_mirror` |
+
+- One self-inflicted defect caught before commit: the first `final_report` cases wrote the
+  record under test into shard 0, where shard 1's survivor overwrote it, so the no-output case
+  passed while testing nothing. They now write into the pass's last shard.
+- `final_report.py ~/gcpsig-review` prints **71.5 % (4,750 / 6,643)**, undecided 604.
+
+### Owed — one re-run decides the audited figure
+
+The audited number cannot be restated as a result until **1,942 mutants** run cleanly at
+`audit-baseline-2026-08-12` with the current harness: the **576** re-opened timeouts (their
+covering sets, uncapped, a long budget), the **393** quarantined `fullsuite` mutants (whole
+suite; the 34 `uncapped` kills without a clean verdict are all among them), and the **973**
+continuation-line mutants (their statements' covering sets, from the audited coverage shards
+re-merged with the new `covmap.py` — the shards are kept). Roughly 500–1,000 core-hours by the
+recorded per-mutant costs. **Predictions, committed now:** the audited rate lands inside
+[65.9 %, 74.2 %] before the 973 are counted; the 973 then pull it down, not up (sample: 20 of 30
+survived); at most 3 of the 359 quarantined survivors die.
+
+The `acquisition/` chunk 1 and 2 campaigns (`1011275`, `1011319`) run the harness at their
+pinned commits, before rounds 1–2. At adjudication: rescore every `killed` whose summary names a
+test module, and every `killed` with no output, as `error`, before a rate is quoted.

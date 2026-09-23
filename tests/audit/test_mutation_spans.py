@@ -90,7 +90,8 @@ def test_a_mutant_whose_splice_does_not_parse_is_refused_not_run(tmp_path: Path)
 
     A module that does not parse is the generator's defect, not a mutant. Imported by a test module,
     it fails collection, which ``run_tests`` scores ``error`` since 2026-09-23 (before, it scored
-    ``killed`` whenever two or more files were selected: pytest exits 1 then under ``-x``). Imported
+    ``killed`` whenever another selected file was collected after it: pytest exits 1 then under
+    ``-x``). Imported
     lazily inside a test, it fails that test — a real ``failed`` line, exit 1 — and nothing after
     the run can tell it from a kill. ``apply_mutant`` refuses it before any test runs, with
     ``ValueError``, which the campaign loop records as a per-mutant ``error``, and leaves the file

@@ -89,42 +89,67 @@ DECIDED = ("killed", "survived")
 #
 # "refine" — this pass reuses the same coverage-exact selection and only removes
 # a limit, so it may sharpen a verdict but never un-decide one. See _supersedes.
-PASSES: tuple[tuple[str, tuple[str, ...], int, str], ...] = (
-    ("mirror", ("results_%d.jsonl",), 6, "reselect"),
+#
+# Each pattern carries the EXACT number of files the campaign wrote for it, so a
+# layout missing one shard is refused rather than merged: a presence-only check
+# printed 73.4% from one `timeouts` shard of 24 (invariants lens I6, 2026-09-23).
+PASSES: tuple[tuple[str, tuple[tuple[str, int], ...], str], ...] = (
+    ("mirror", (("results_%d.jsonl", 5),), "reselect"),
     (
         "coverage-exact",
-        ("recheck_res_%d.jsonl", "rc2_res_%d.jsonl", "rc3_res_%d.jsonl", "recheck_res_zero.jsonl"),
-        6,
+        (
+            ("recheck_res_%d.jsonl", 4),
+            ("rc2_res_%d.jsonl", 5),
+            ("rc3_res_%d.jsonl", 4),
+            ("recheck_res_zero.jsonl", 1),
+        ),
         "reselect",
     ),
-    ("timeouts", ("hpc_results/timeouts_%d.jsonl",), 24, "refine"),
-    ("uncapped", ("hpc_results/uncapped_%d.jsonl",), 12, "refine"),
+    ("timeouts", (("hpc_results/timeouts_%d.jsonl", 24),), "refine"),
+    ("uncapped", (("hpc_results/uncapped_%d.jsonl", 12),), "refine"),
     (
         "fullsuite",
-        (
-            "fullsuite/fullsuite_%d.jsonl",
-            "fullsuite/lost7/fullsuite_%d.jsonl",
-        ),
-        96,
+        (("fullsuite/fullsuite_%d.jsonl", 96), ("fullsuite/lost7/fullsuite_%d.jsonl", 7)),
         "refine",
     ),
 )
 
 
-def _load(root: Path, patterns: tuple[str, ...], n: int = 6) -> dict[str, Record]:
+def _files(patterns: tuple[tuple[str, int], ...]) -> list[str]:
+    """Every file a pass's patterns name, shard by shard."""
+    return [pat % i if "%d" in pat else pat for pat, n in patterns for i in range(n)]
+
+
+def evidenced(rec: Record) -> Record:
+    """Score a ``killed`` with no test output ``error``: nothing ran.
+
+    ``run_slice.run_tests`` has refused exit 1 with empty output since ``2fa2eda``
+    (2026-08-12). The rule has to be applied here as well, because records written
+    before it are frozen by :func:`_supersedes`' "a kill is never revisited": the
+    ``timeouts`` and ``uncapped`` cluster phases (979296[], 979297[]) ran under an
+    interpreter with no pytest and wrote 717 such kills — empty ``detail``, 0.07–0.38 s
+    each, on selections of up to 47 test files — and the audited 75.3% counted all of
+    them. The clean ``fullsuite`` run let 78 of the 147 ``uncapped`` ones survive the
+    entire suite (invariants lens I1, 2026-09-23).
+    """
+    if rec["status"] == "killed" and not str(rec.get("detail") or "").strip():
+        return {**rec, "status": "error", "detail": "killed with no test output: nothing ran"}
+    return rec
+
+
+def _load(root: Path, patterns: tuple[tuple[str, int], ...]) -> dict[str, Record]:
+    """One pass's records, keyed by mutant; within a pass the last record written wins."""
     out: dict[str, Record] = {}
-    for pat in patterns:
-        names = [pat % i for i in range(n)] if "%d" in pat else [pat]
-        for name in names:
-            path = root / name
-            if not path.exists():
-                continue
-            with open(path, encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if line:
-                        rec = json.loads(line)
-                        out[rec["mid"]] = rec
+    for name in _files(patterns):
+        path = root / name
+        if not path.exists():
+            continue
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    rec = evidenced(json.loads(line))
+                    out[rec["mid"]] = rec
     return out
 
 
@@ -162,15 +187,16 @@ def _supersedes(was: str | None, now: str, policy: str) -> bool:
 def merge(root: Path) -> tuple[dict[str, Record], dict[str, Counter[tuple[str, str]]]]:
     """Authoritative status per mutant, plus each pass's transitions.
 
-    A pass that loads nothing has no entry in the transitions; :func:`main`
-    refuses on that, since this function is also read on partial layouts
-    (``scripts/hpc/mutation/prepare_phases.py`` merges before the cluster ran).
+    A pass that loads nothing has no entry in the transitions. :func:`main`
+    refuses an incomplete layout; this function does not, since it is also read
+    on partial layouts (``scripts/hpc/mutation/prepare_phases.py`` merges before
+    the cluster ran).
     """
     final: dict[str, Record] = {}
     transitions: dict[str, Counter[tuple[str, str]]] = {}
 
-    for name, patterns, n, policy in PASSES:
-        loaded = _load(root, patterns, n)
+    for name, patterns, policy in PASSES:
+        loaded = _load(root, patterns)
         if not loaded:
             continue
         moves: Counter[tuple[str, str]] = Counter()
@@ -196,19 +222,22 @@ def main(root_arg: str) -> None:
     Raises
     ------
     SystemExit
-        If any pass in ``PASSES`` loads no record under ``root``. A merge over a
-        subset of the passes prints a different, lower rate with no other sign.
+        If any file a pass in ``PASSES`` names is absent under ``root``. A merge
+        over part of the layout prints a different rate with no other sign.
     """
     root = Path(root_arg).expanduser()
-    final, transitions = merge(root)
-    missing = [name for name, *_ in PASSES if name not in transitions]
+    missing = [n for _, patterns, _ in PASSES for n in _files(patterns) if not (root / n).exists()]
     if missing:
+        shown = ", ".join(missing[:6]) + (
+            f" and {len(missing) - 6} more" if len(missing) > 6 else ""
+        )
         raise SystemExit(
-            f"final_report: no records for pass(es) {', '.join(missing)} under {root}. "
-            "PASSES is the 2026-08 campaign's layout (see its patterns); a merge "
-            "without every pass is not the audited verdict. For one results "
+            f"final_report: {len(missing)} file(s) of the layout absent under {root}: {shown}. "
+            "PASSES is the 2026-08 campaign's layout, shard by shard; a merge "
+            "without every file is not the audited verdict. For one results "
             "directory, use scripts/mutation/report.py."
         )
+    final, transitions = merge(root)
     records = list(final.values())
 
     overall = Counter(r["status"] for r in records)
@@ -222,7 +251,8 @@ def main(root_arg: str) -> None:
         f"  mutants on unreached lines: {overall['no_tests']}"
         f"  ({len(unreached_lines)} distinct lines)"
     )
-    print(f"  undecided (timeout)  : {overall['timeout']}")
+    undecided = {s: overall[s] for s in ("timeout", "error", "harness_error") if overall[s]}
+    print(f"  undecided            : {sum(undecided.values())}  {undecided}")
     print()
 
     for name, moves in transitions.items():

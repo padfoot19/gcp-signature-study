@@ -14,9 +14,18 @@ Both provenance auditors caught real instances of this independently
 is enough evidence that the heuristic cannot back a published number.
 
 This module removes the guess. Each test file is run once under
-``coverage.py``; the lines it executes in ``src/gcpsig`` are recorded. The
-resulting map is exact: if no test file covers a line, nothing can kill a mutant
-there, and if several do, all of them run.
+``coverage.py``; the lines it executes in ``src/gcpsig`` are recorded, and the
+merge keys every line of each executed statement, not just the one coverage
+names. The resulting map is exact to the statement: if no test file executes a
+line's statement, nothing can kill a mutant there, and if several do, all of
+them run.
+
+Statement, not line, because coverage reports a multi-line statement under its
+first line only. A mutant sits on its node's line, so the ``8`` in
+``date(1998, 8, 5)`` — line 86 of a ``frozenset`` literal that starts on line 84
+— found no key. Until 2026-09-23 the map kept coverage's lines as they came, and
+the audited campaign's zero-coverage pass recorded 973 mutants on executed
+statements as "no test executes this line" (invariants lens I2).
 
 Cost is one full pass of the suite spread over independent per-file
 subprocesses, so it parallelises cleanly and is resumable — an existing
@@ -32,6 +41,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import subprocess
@@ -131,6 +141,38 @@ def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str
     return out
 
 
+def statement_lines(path: Path) -> dict[int, range]:
+    """Map each line coverage can name a statement by to every line that statement spans.
+
+    A simple statement spans ``lineno .. end_lineno``; a compound one only its header,
+    up to the line before its body, because the body's statements are keyed on their
+    own. A decorated definition is named by its first decorator or by its ``def``
+    line, so both map to the whole header, decorators included. A file that cannot be
+    read or parsed maps nothing, and its lines are kept exactly as coverage gave them.
+    """
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    spans: dict[int, range] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.stmt):
+            continue
+        first = node.lineno
+        decorators = getattr(node, "decorator_list", None) or []
+        if decorators:
+            first = min(first, *(d.lineno for d in decorators))
+        body = getattr(node, "body", None)
+        if isinstance(body, list) and body:
+            last = max(node.lineno, body[0].lineno - 1)
+        else:
+            last = node.end_lineno or node.lineno
+        span = range(first, last + 1)
+        spans[first] = span
+        spans[node.lineno] = span
+    return spans
+
+
 def main() -> int:
     """Measure a shard of test files, or merge finished shards into one map."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -149,14 +191,18 @@ def main() -> int:
     if args.merge:
         line_map: dict[str, set[str]] = defaultdict(set)
         file_map: dict[str, set[str]] = defaultdict(set)
+        spans: dict[str, dict[int, range]] = {}
         shards = sorted(out_dir.glob("*.lines.json"))
         for shard in shards:
             with open(shard, encoding="utf-8") as fh:
                 for test_file, per_src in json.load(fh).items():
                     for src, lines in per_src.items():
                         file_map[src].add(test_file)
+                        if src not in spans:
+                            spans[src] = statement_lines(repo / src)
                         for line in lines:
-                            line_map[f"{src}:{line}"].add(test_file)
+                            for covered in spans[src].get(line, (line,)):
+                                line_map[f"{src}:{covered}"].add(test_file)
         merged = {k: sorted(v) for k, v in line_map.items()}
         merged.update({k: sorted(v) for k, v in file_map.items()})
         dest = out_dir / "covmap.json"

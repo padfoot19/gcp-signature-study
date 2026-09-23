@@ -26,6 +26,36 @@ can.
 
 ## 1. The headline
 
+> **Correction, 2026-09-23 — 75.3% is not reproducible either.** Two defects in the
+> records beneath it, both found by the review of the harness itself
+> (`docs/mutation_harness_review_2026-09-23.md`, round 2, invariants lens):
+>
+> 1. **717 kills ran no test.** Every `killed` the `timeouts` (570) and `uncapped` (147)
+>    cluster phases wrote has empty output and took 0.07–0.38 s, on selections of up to
+>    47 test files. Jobs 979296[] and 979297[] ran under the interpreter with no pytest
+>    that `2fa2eda` found in the first `fullsuite` attempt the same day; that commit's
+>    "no published number was ever affected" was true of `fullsuite` and false of these
+>    two. The clean `fullsuite` run let **78 of the 147** `uncapped` ones survive the
+>    entire suite. Scored `error` — the harness's own rule for exit 1 with no output
+>    since `2fa2eda`, now applied at the merge too — the audited records give **71.5%
+>    (4,750 / 6,643)**, with the 576 timeouts undecided again. No resolution of the
+>    unknowns reproduces 75.3%: the 570 re-opened timeouts and the 34 `uncapped` kills
+>    without a clean verdict can put it anywhere in **[65.9%, 74.2%]**.
+> 2. **973 of the 1,323 "unreached" mutants sit on executed statements.** Coverage
+>    names a multi-line statement by its first line, and the zero-coverage pass looked
+>    mutants up by their own line: the `8` in `date(1998, 8, 5)`, inside a `frozenset`
+>    literal every importer executes, was "unreached". Before that pass rewrote them, 840
+>    of the 973 had been recorded `survived`. A seeded sample of 30, run at the audited
+>    tree: 20 survived, 3 killed, 7 timed out — so correcting this lowers the rate
+>    further, by an amount not yet measured.
+>
+> The Tier-2 figure moves with (1): 90.0% (6,492 / 7,213) is **87.5% (5,810 / 6,643)** on
+> the same basis, and 112 of the survivors it implies were never adjudicated, because
+> they were recorded killed. (2) is in neither figure. Both numbers stand as bounds, not
+> results, until the owed re-run (§9) decides the 576 timeouts, the 34, the 973 and the
+> 393 quarantined `fullsuite` mutants. Both defects ran in the direction that flatters
+> the suite, as the 2026-08-17 one did.
+
 > **Correction, 2026-08-17.** This section reported **79.5%** for five days. The true
 > figure is **75.3%**. The `fullsuite` pass contributed nothing, and the +301 kills
 > credited to it came from a job whose compute nodes had run out of `/var/tmp`: pytest
@@ -38,7 +68,7 @@ can.
 |---|---|---|
 | **Mutation kill rate, as audited** | **75.3%** | 5,432 / 7,213 decided mutants |
 | **After Tier 2 strengthening** | **90.0%** | 6,492 / 7,213 — measured, §10 |
-| Mutants on lines no test executes | 1,285 | coverage-map proven (adjusted, see §6); 686 distinct lines before adjustment |
+| Mutants on lines no test executes | 1,285 | coverage-map proven (adjusted, see §6); 686 distinct lines before adjustment. **973 of the 1,323 are on executed statements — see the 2026-09-23 correction** |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
 | Weak oracle (C) | 469 | 31% |
@@ -55,6 +85,11 @@ as the limits came off:
 | `timeouts` | 73.3% | 5,285 / 7,213 | the 180 s budget; 570 of 576 killed |
 | **`uncapped`** | **75.3%** | **5,432 / 7,213** | the 8-covering-test cap; 147 more killed |
 | `fullsuite` | 75.3% | 5,432 / 7,213 | covering-test selection entirely — **no change** |
+
+*The `timeouts` and `uncapped` rows are the evidence-free kills of the 2026-09-23
+correction: on the records that ran a test, the table reads 71.0% → 71.0% (576
+undecided) → 71.0% → **71.5%**, the last because `fullsuite`'s 35 genuine kills were
+masked by those phases' records, not "no change".*
 
 ### The `fullsuite` pass was contaminated
 
@@ -80,6 +115,9 @@ suite; the clean run produced **no kill faster than 60 seconds**. The contaminat
 produced 109 under 60 seconds and 81 under 30 — the signature of pytest dying during
 setup. Quarantining the preserved file and re-merging, the clean `fullsuite` pass
 changes **zero** verdicts: all 35 of its kills were already dead from earlier passes.
+*(2026-09-23: "already dead" by the `uncapped` pass's evidence-free kills — §1's
+correction of that date. On the records that ran a test, these 35 are `fullsuite`'s own,
+and the pass moves the rate from 71.0% to 71.5%.)*
 
 **What this does to the conclusion.** The headline falls from 79.5% to 75.3%. But the
 substantive finding is *strengthened*, not weakened: the whole suite kills essentially
@@ -99,7 +137,10 @@ quarantined kills; 35 died), and "the same population" in `run_slice.py`. The ta
 `final_report.merge` over `~/gcpsig-review` and intersected with the quarantined file
 (claims lens C1). The 359 have not been re-run; the prediction committed before any
 re-run is that at most 3 would die, since the clean pass killed 35 of 1,492 and every
-one of those was already dead — a move of at most 0.05 points.
+one of those was already dead — a move of at most 0.05 points. *(Written the same day,
+before round 2 found the 35 "already dead" only by evidence-free kills; the prediction's
+count — at most 3 of the 359 die — still stands, and its denominator is now the 71.5%
+basis, where 3 kills move the rate by at most 0.05 points too.)*
 
 **How it was caught.** Not by me. A Tier 2 agent working an unrelated chunk noticed that
 two identical mutations on adjacent lines of always-1-D arrays had been scored
@@ -471,7 +512,9 @@ over 2,060 re-runs is 23.3% ± 1.8%.
 **The subprocess-coverage caveat was smaller than implied.** Pool-worker bodies run
 in forkserver subprocesses where `coverage` sees only the `def` line. That accounts
 for **38 of 1,323** unreached mutants (2.9%), not a material share; the adjusted
-figure is 1,285.
+figure is 1,285. *(2026-09-23: a larger share was hidden in the same count — 973 of
+the 1,323 sit on continuation lines of executed statements, which the zero-coverage
+pass could not match to coverage's first-line keys; §1.)*
 
 **The harness itself failed silently on first run.** `gcpsig` is installed editable
 and `_editable_impl_gcpsig.pth` hard-codes the original source path, so the copied
@@ -512,11 +555,10 @@ pass, and downgraded to C.
   against an external source it was generally correct — most pointedly the GDELT
   parser (§4) and the GCAM codebook selection, re-derived against GDELT's published
   codebook including its sha256.
-- ~~**576 mutants are undecided.**~~ **Retired 2026-08-15.** The `timeouts`
-  cluster phase gave each a 1 h budget: 570 killed, 6 error. Nothing is now
-  excluded from the ratio for want of compute. This was the largest caveat the
-  report carried, and it resolved overwhelmingly toward *killed* — the suite was
-  being under-credited, not over-credited, by the laptop's 180 s cap.
+- **576 mutants are undecided — re-opened 2026-09-23.** It was retired on
+  2026-08-15, when the `timeouts` cluster phase reported 570 killed and 6 error
+  and this caveat read "it resolved overwhelmingly toward *killed*". Those 570 ran
+  no test (§1, correction of 2026-09-23): the caveat is exactly where it was.
 - **Survivors are not automatically test gaps.** An equivalent mutant is
   semantically identical to the original and unkillable by any test. Adjudication
   was per-survivor by the shard reviewers, not automatic. The `fullsuite` phase
@@ -612,8 +654,9 @@ roughly 14 hours on 12 cores with BLAS pinned to one thread per worker; per-muta
 median 2.8 s. `fullsuite` cost **1,123 core-hours** across 1,928 mutants, median
 37.8 min each — every input is a known survivor, so `-x` early exit fires only
 for the 35 that die, and the rest pay the entire suite. (The `timeouts` and
-`uncapped` result records predate the `seconds` field, so their cost is not
-recovered here; both are small beside `fullsuite`.)
+`uncapped` records do carry `seconds` — 0.07 to 0.38 s for every kill, which is how
+they were found to have run nothing; see §1's 2026-09-23 correction. Their real cost
+is unknown because they never ran.)
 
 Per-test grades, one JSONL per shard, are at `~/gcpsig-review/audit/`.
 

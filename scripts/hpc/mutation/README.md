@@ -123,6 +123,12 @@ a chat transcript.
 | `uncapped` | 979297[] | 173/173 — 147 survivors reclassified killed. |
 
 Kill rate moved 71.0% → **75.3%** (5,432 / 7,213) after merging those two.
+
+> **2026-09-23: those 717 kills ran no test.** Every one has empty output and took
+> 0.07–0.38 s. Both arrays ran under the interpreter with no pytest that `2fa2eda`
+> found in `fullsuite` later that day — the clobbered `VENV` below. `final_report.py`
+> now scores them `error`, and the merge reads **71.5%** (4,750 / 6,643) with the 576
+> timeouts undecided (`docs/test_provenance_audit.md` §1).
 Their result files were pulled to `~/gcpsig-review/` on the laptop.
 
 **`fullsuite`** — job `979382[]`, 96 shards, results in
@@ -157,7 +163,8 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
 **Headline finding of the phase — CORRECTED 2026-08-17.** Essentially *none* of
 the covering-test survivors are killed by the whole suite. The clean re-run scored
 35 kills in 1,486 mutants (2.4%), and all 35 were already dead from earlier passes,
-so `fullsuite` changed zero verdicts. The 18.3% originally reported here came from
+so `fullsuite` changed zero verdicts. *(2026-09-23: "already dead" only by the
+`uncapped` pass's evidence-free kills; these 35 are `fullsuite`'s own.)* The 18.3% originally reported here came from
 verdicts preserved out of job 979356, whose nodes had exhausted `/var/tmp`: pytest
 could not create `tmp_path`, exited 1 with a traceback, and the harness scored that
 `killed`. Those verdicts are quarantined (`fullsuite_keep.jsonl.QUARANTINED`) and
