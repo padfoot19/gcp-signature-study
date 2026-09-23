@@ -4663,8 +4663,9 @@ commitments:
       The rule is only as good as the list: an unlisted slice is terminal MISSING. Since
       2026-09-23 (`acquisition/` chunk 2 round 3, I1) `iter_master_entries` raises
       MasterListCoverageError unless every wanted stream has a listed file at or after the span's
-      end, and `build_slice_index` raises MasterListConflictError for one slice under two URLs
-      (I2). Before that, the translation list given to streaming.stage recorded a whole day
+      end, and (seams lens S1, the same day) one at or before its start — the dry run alone opts
+      out of the start check — and `build_slice_index` raises MasterListConflictError for one
+      slice under two URLs (I2). Before that, the translation list given to streaming.stage recorded a whole day
       MISSING and exited 0; the committed L1 was measured clear of both (K1's symmetric
       difference 0; 0 in-span duplicates).
 
