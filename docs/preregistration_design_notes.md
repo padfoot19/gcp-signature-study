@@ -926,3 +926,66 @@ its own §9-style calibration through the production pipeline.
 archive has been unreachable since 2026-05-06, so the tolerance this run measures is what a Phase-1
 day-of-year diagnostic would eventually be compared against, and that diagnostic remains owed. Nor can
 it separate the confound: it measures what each repair costs, not which of the two mechanisms is real.
+
+
+## 2026-09-23 — Phase 4's `full` rule: settle the `era_1` cell before the design, with a reading sized to its own resolution
+
+**Status: owner decision recorded, measurement pre-committed, nothing amended.** §6.6 keeps its adopted
+text. This entry is committed in the same commit as the code that implements it, before any production
+replicate.
+
+**What prompted it.** Job 1010189 (`docs/phase4_diagnostics.md` 2026-09-23) found the New-Year exclusion
+repairs the `full` rule at every bump size, and that `dsh` · `excl` · `full` has the right profile on
+every model measured but one. Under `era_1` the excluded-event test read 7 of 200 at α = 0.01 against 2
+expected, while the full p-value distribution was uniform and a first-order model at the measured era
+size predicted a nominal cell. On 2026-09-23 the options were put to the lead — adopt now with the cell
+disclosed, settle it first, or revisit `central` — and **the lead chose to settle it first.**
+
+### Two rules, fixed before any replicate
+
+1. **The replicates that raised the question do not vote on the answer.** The decision is read from
+   **1,200 fresh `era_1` archives, replicates 1000–2199**. Not 200–1199: jobs 1009364 and 1009481
+   generated `era_1` archives 0–999 from this seed family and read them with the targeted statistics, so
+   starting at 1000 means no archive in the decision set has been read by any statistic in this
+   project. The original 200 contribute nothing to the verdict.
+2. **The reading is sized to its own resolution.** 1010189's bar was not: at 200 replicates a perfectly
+   calibrated repair would have passed it 22% of the time (`docs/phase4_diagnostics.md` 2026-09-23 §5).
+   This reading has three outcomes per α and states its operating characteristics in advance:
+
+| Reading | Rule | α = 0.01 | α = 0.05 |
+|---|---|---|---|
+| INFLATED | one-sided binomial tail ≤ 0.005 | ≥ 23 of 1,200 | ≥ 81 of 1,200 |
+| NOMINAL | one-sided 95% Clopper–Pearson upper bound within 0.02 / 0.07 | ≤ 15 | ≤ 69 |
+| UNRESOLVED | neither | 16–22 | 70–80 |
+
+- A truly calibrated cell reads NOMINAL at both levels with probability **0.781**, and INFLATED at
+  either with at most **0.008**. The remaining ~21% is UNRESOLVED — an honest outcome, stated here so
+  that it is not later read as a failure.
+- A true rate of 0.035, the one observed, reads INFLATED at α = 0.01 with probability **1.000**; a true
+  0.020 (double nominal) with **0.610**.
+- The per-test false-inflation rate 0.005 keeps the two decision tests' family rate ≤ 0.01.
+
+### The decision
+
+- **Decision cell:** `dsh` · `excl` · `full` · day null — the combination put to the lead. **Verdict:**
+  ERA-INFLATED if it reads INFLATED at either α; ERA-NOMINAL if NOMINAL at both; UNRESOLVED otherwise.
+- `raw` · `excl` — the cell that raised the flag — and every other cell are reported and decide nothing.
+- **An audit precedes the reading:** task 0 re-runs `era_1` replicates 0–49, and their p-values must
+  equal job 1010189's task 28 exactly in every cell. Verified locally before submission — identical at a
+  reduced corpus, and shown able to fail on a 10⁻⁴ perturbation of one p-value.
+- A partial run prints counts and **no verdict**; the thresholds hold only at 1,200.
+
+### What each outcome leads to — fixed now
+
+- **ERA-NOMINAL** → `dsh` · `excl` · `full` has passed every Type-I model measured. The adoption
+  amendment is put to the lead, with its own §9-style calibration through the production pipeline and
+  the §6.6 cascade (the odds-ratio bar has no top-k to live on; the exhaustive 5,473-shift null against
+  the B ≥ 10,000 rule).
+- **ERA-INFLATED** → the `full` rule has a second calibration failure that no measured repair fixes.
+  The options go back to the lead: measure an era-invariant construction (a slow detrend of the normal
+  scores, or a null that preserves era), or revert to `central`.
+- **UNRESOLVED** → disclosed with the rate's interval; the lead decides with that interval in hand.
+
+**Implementation:** `scripts/study1_phase4_era_resolution.py`, calling the frozen replicate of
+`scripts/study1_phase4_fullrule_rescue.py` (unchanged since `ec6f8b4`) by import. 25 array tasks
+(1 audit + 24 fresh, 50 replicates each), ~2,400 core-hours.
