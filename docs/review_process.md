@@ -185,6 +185,25 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
+spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
+455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584
+(`README.md`, `mutation_slice.pbs`, `run_mutation.sh`, `prepare_phases.py`, `campaign_parallel.pbs`). Tests:
+`tests/audit/test_mutation_mirror.py` (79) and `test_mutation_spans.py` (115) only. The two `acquisition/`
+campaigns queued now run pinned clones, so fixes here cannot disturb them.
+
+| lens | fires | why (computed at `271d543`) |
+|---|---|---|
+| `review-commitments` | **no** | the binding documents name mutation testing **0** times on word boundaries; a first count of 24/22/39 was "permutation" — the positive-control lesson again. 0 registry fields name `scripts/mutation` (control: 11 name `scripts/`) |
+| `review-claims` | yes | module docstrings, the HPC README, and 43 kill-rate claims in `test_provenance_audit.md` read through this code |
+| `review-invariants` | yes | span arithmetic, coverage-map merge, test selection and caps, resumable result files |
+| `review-seams` | yes | importers: `tests/audit` (2 files) and `hpc/mutation/prepare_phases.py`; producers: `ast` offsets (bytes), `coverage` JSON, the PBS drivers |
+| `review-reuse` | yes | the byte-offset rule lived at two producers (`3acfff1`); coverage-map vs mirror selection |
+| `review-conformance` | **no** | no `References` block in any file; the numerical-construct grep hits only `adversarial_bugs` (25, the injected bugs' target code, not a method it implements) and `run_slice` (1) |
+| mutation harness | **no** | it would be measuring itself: its coverage map is sourced from `src/gcpsig` only, so its own files fall to the mirror fallback. Each finding's power check stands in |
+| `review-test-vacuity` | yes | two audit tests cover a 3,317-line surface |
+| `review-linear` | yes | last |
+
 **TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
 drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
 part, by what a defect there could reach:
