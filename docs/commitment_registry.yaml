@@ -4035,12 +4035,15 @@ commitments:
       proposal_study2.tex sec:data-binning (the common 900 s bin aligned to the UTC
       quarter-hour grid); proposal_study2.tex sec:data-gdelt (the usable span: "bounded below
       by the launch of the GDELT 2.0 / GKG 2.1 format on 19 February 2015 ... and above by the
-      close of the GCP archive on 3 April 2026"); docs/study2_l2_diagnostics.md 2026-06-22
-      Decision 4
+      close of the GCP archive on 3 April 2026"); proposal_study2.tex sec:boundary-commit
+      item 16 ("the span from 19 February 2015 up to, but not including, 3 April 2026");
+      docs/study2_l2_diagnostics.md 2026-06-22 Decision 4
     statement: >
       the canonical bin grid and the SOLE RNG-join key — 900 s bins on the UTC quarter-hour
       grid over the half-open span [2015-02-19 00:00, 2026-04-03 00:00) UTC (SPAN_START is
-      GDELT 2.0's launch, SPAN_END the GCP archive's close, and 3 April itself is excluded),
+      the first whole UTC day of GDELT 2.0, whose first English files are stamped
+      2015-02-18 23:00, so the span excludes four published slice-times; SPAN_END is the GCP
+      archive's close, and 3 April itself is excluded),
       `bin_index` the int32 offset from SPAN_START over [0, 389_856), verified on the
       BARE spine before any family attaches, with the in-range join-key guard and the
       present-subset invariant raising L2ContractError rather than joining silently.
@@ -4275,9 +4278,12 @@ commitments:
       and `series_state_counts` return to **stdout**; the one downstream consumer of the L2's
       `sal_`/`state_` pair is `sweep.universe.defined_universe`, whose `FamilyUniverse` carries
       `series_id`, `bins`, `salience`, `stratum` and no exclusion field at all. Measured on the
-      committed artifact: the recorded outage occupies bins [361800, 363464), every one of them
+      committed artifact: the recorded outage occupies bins [361800, 363465), every one of them
       state 4 (MISSING), zero DEFINED — so `defined_universe` returns n = 379,700 with the
-      1,664-bin hole leaving no trace in the object a curve is computed from.
+      1,665-bin hole leaving no trace in the object a curve is computed from. (This read
+      [361800, 363464) and "1,664-bin" until 2026-09-23, one bin short: bin 363464, 2025-07-02
+      02:00, is MISSING on all 20 series and 363465 is present — `acquisition/` chunk 2 round 1,
+      K2. The earlier paragraph's "1,665 consecutive slices" was right.)
       `git grep -n 'status_' -- sweep clustering` and `git grep -n 'n_records_' -- src scripts |
       grep -v gdelt/l2/` find NO reader of any of the six exclusion columns outside `l2/`. So
       this entry needs a carrier as well as a time axis, and the carrier is in `sweep/`, which
@@ -4579,3 +4585,73 @@ commitments:
       at the owner's instruction. SIZED 2026-09-15 from GDELT's translation master list: 3,860.8 GiB
       compressed over the span (1.43x the English pull; GKG 3,804.7 GiB), 96.78% grid coverage.
       Acquisition plan pending (docs/study2_acquisition_diagnostics.md 2026-09-13 §8 and 2026-09-15).
+  # ------------------------------------------------------ study2/gdelt/acquisition/ chunk 2
+  - id: s2-acq-05-missing-means-no-gdelt-file
+    study: 2
+    source: >
+      proposal_study2.tex sec:families-layers ("The rankable universe": "A bin may be MISSING
+      (no GDELT file) ... A missing file is therefore excluded rather than scored zero");
+      app:fam-attention ("a bin is scored only if its GDELT file exists ... a missing file is
+      excluded rather than scored zero"); docs/study2_gkg_projection_spec.md §4;
+      docs/study2_acquisition_diagnostics.md 2026-06-06 ("masterfilelist as the authority;
+      URL construction as a logged fallback", "Missing vs empty vs fetched vs error")
+    statement: >
+      the PRODUCER half of MISSING — the decision that GDELT has no file for a (stream,
+      slice). A slice is MISSING only when it is absent from the authoritative English
+      masterfilelist.txt (recorded with no fetch attempt, http_status null) or when the URL the
+      list gives answers HTTP 404 (http_status 404); a 404 is terminal and is not re-fetched.
+      Every other fetch outcome — 429/5xx after the retries, any other 4xx, a connection error,
+      a body that does not unzip — is ERROR, which is non-terminal and re-fetched, never MISSING.
+      A list line that is not `<bytes> <md5> <url>` with an English v2 filename is skipped.
+    status: implemented
+    symbols:
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.download_masterfilelist
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.iter_master_entries
+      - gcpsig.study2.gdelt.acquisition.masterfilelist.build_slice_index
+      - gcpsig.study2.gdelt.acquisition.fetch.fetch_slice
+      - gcpsig.study2.gdelt.acquisition.fetch.FetchStatus
+    exercised_by:
+      - tests/study2/gdelt/acquisition/test_masterfilelist.py
+      - tests/study2/gdelt/acquisition/test_fetch.py
+      - tests/study2/gdelt/streaming/test_stage.py
+    wired_into:
+      - src/gcpsig/study2/gdelt/streaming/run.py
+    note: >
+      FILED 2026-09-23, `acquisition/` chunk 2 round 1 (finding K1). s2-p3 registers the manifest
+      that CARRIES the four states and s2-l2-01 the six states downstream; neither names the
+      code that DECIDES a slice is missing, and no entry named any symbol in masterfilelist.py or
+      fetch.py. The production path is stage.py -> run._build_index (download_masterfilelist,
+      iter_master_entries, build_slice_index) and run._fetch_raw -> run._fetch_url ->
+      fetch_slice; stage.py imports the two run.py helpers, which is why run.py and not
+      stage.py is the wired_into file (the gate's identifier check). acquire.py applies the same
+      rule but built no committed artifact.
+
+
+      VERIFIED IN THE COMMITTED ARTIFACT, read-only: 22,182 manifest rows are MISSING (events
+      7,385 / mentions 7,384 / gkg 7,413). 21,865 are oracle-absent (http_status null), and the
+      one retained copy of the English list — /mnt/d/gcp-study2/l1/_manifest/masterfilelist.txt,
+      2026-06-15, 124,826,996 bytes, md5 298a7cf9b57d6c609e858f0deb35a24e; the production copies
+      sat under the /hpctmp staging roots and were not transferred — read with the production
+      reader over the frozen span, predicts exactly that set (symmetric difference 0). 317 are
+      listed-but-404 (95 / 94 / 128). 44 of those were answered 404 again by an independent pull
+      (measured by the lens from the fold and dev-pull manifests; not re-derived at adjudication):
+      all 43 front-half rows (40 by the 2026-06-15 dev pull; the 36 gkg by both theme-fold
+      re-fetches, Parts A and C) and the 2020-12-14 gkg row by the bundle backfill. The other
+      273 come from one fetch each — 249 in one all-stream block, 2022-11-10 22:00 to 2022-11-11
+      18:30 — so that they are permanent is an inference. The list's 61 non-three-field lines are
+      all the bare base URL and name no slice. Of 1,147,386 fetched/empty rows, 1,147,385 have
+      n_bytes equal to the list's declared size (the declared md5 is carried and never checked);
+      the exception, gkg 2016-05-08 14:00, was served at 10,276,183 bytes against 18,095 declared
+      and holds 2,612 records all stamped 14:00 — a re-issued file, the right slice.
+
+
+      The combination that produced all 317 rows — a slice the oracle LISTS that then answers
+      404 — had no test: the 404 tests ran in fallback mode and the oracle test covered only
+      unlisted slices. Measured at adjudication: turning a listed slice's 404 into ERROR in
+      run._fetch_raw passed all 73 tests of test_stage.py, test_run.py and
+      test_split_matches_coupled.py. CLOSED the same day by
+      test_stage.py::test_stage_masterfilelist_listed_slice_that_answers_404_is_missing_and_terminal,
+      which pins both MISSING producers on the staging path and tells them apart by http_status
+      (null unlisted, 404 listed); that mutant and recording an unlisted slice as 404 now each
+      fail it. Re-derived at adjudication, read-only: the 22,182 / 21,865 / 317 counts, the
+      symmetric difference 0, the 61 odd lines, and the size agreement 1,147,385 of 1,147,386.
