@@ -215,6 +215,8 @@ the surface. Record: `docs/mutation_harness_review_2026-09-23.md`.
 
 Round 2 (invariants) closed 2026-09-24: 8 findings, and **the audited 75.3 % is not reproducible**. The `timeouts` and `uncapped` cluster phases' 717 kills ran no test (empty output, 0.07–0.38 s — the no-pytest interpreter `2fa2eda` said had affected no published number); on the records that ran a test the audited figure is **71.5 %**, bounded in [65.9 %, 74.2 %] until 1,942 mutants are re-run, and 973 of the 1,323 "unreached" sit on executed statements. The re-run is owed.
 
+**Owner decision 2026-09-24: the surface closes after seams and linear; reuse and test-vacuity are skipped.** The harness stays in use — the two queued `acquisition/` campaigns and about seven more on the remaining `src/` surfaces — but a kill rate measures the suite, not a reported result, so the stake is bounded: seams because both headline errors were producer/consumer defects and round 2's repairs are new seams; linear because it reads what no thesis covers. Reuse findings on tooling rarely move a verdict, and the harness's tests were mostly written in rounds 1–2, each power-checked by perturbation.
+
 **TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
 drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
 part, by what a defect there could reach:

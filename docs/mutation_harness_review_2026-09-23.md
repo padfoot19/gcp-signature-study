@@ -110,6 +110,9 @@ Superseded by round 2's — see the end of this record.
 
 ---
 
+Scope, decided by the owner on 2026-09-24: rounds 3 (seams) and 4 (linear) close the
+surface; reuse and test-vacuity are skipped (`docs/review_process.md`, this surface's entry).
+
 ## Round 2 — invariants lens (at `73d671b`)
 
 Eight findings, all `E4` by the assignment rule (the harness is the checking apparatus), all
