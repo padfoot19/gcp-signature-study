@@ -4838,9 +4838,14 @@ commitments:
       OUTPUT_ROOT aborts ("no gkg L1 frontier", measured with every cluster and network command
       stubbed); with SPLIT_DATE set to the span start it skips Part A as an empty span and runs
       Part B over the whole span with EMIT_L1=1 EMIT_THEMES=1 EMIT_BUNDLES=1, which is this
-      entry's route. The README documents SPLIT_DATE as "set this only to reproduce a past run or
-      to recover a lost split.txt". The gate cannot name a shell driver in `wired_into` (it raises
-      SyntaxError), so this entry cannot reach `implemented` through the drivers; retire it by
-      recording the route in the re-fetch plan and here. The other rebuilds the decision lists
+      entry's route. Until 9864d4b the README documented SPLIT_DATE only as "set this only to
+      reproduce a past run or to recover a lost split.txt"; it now names this route. The route
+      needs a FRESH OUTPUT_ROOT: on one with a frozen `_themefold/split.txt`, SPLIT_DATE used to
+      be ignored — Part A (EMIT_L1=0) then ran over [span start, frozen SPLIT), writing no L1
+      there — and since 2026-09-24 a disagreeing SPLIT_DATE aborts the driver (`scripts/hpc/`
+      drivers claims lens C1, C8). A shell driver cannot be named in `wired_into` (since
+      2026-09-24 the gate reports it as a violation; it used to raise SyntaxError), so this entry
+      cannot reach `implemented` through the drivers; retire it by recording the route in the
+      re-fetch plan and here. The other rebuilds the decision lists
       (bin_status.parquet, l2.parquet, the novelty checkpoint) are downstream of this surface and
       are not audited here.

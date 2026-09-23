@@ -28,9 +28,9 @@ Raw full-span ≈ **2.6 TiB compressed** (the bulk-pull dry run; `gcp3_explorato
 §17 and `study2_acquisition_diagnostics.md`) > 500 GiB, so it can never all land at once. The driver
 goes chunk-by-chunk and the reduce **deletes each raw file once its slice is
 recorded terminal**, so peak `/hpctmp` ≈ *(one raw chunk)* + *(accumulating L1, →
-~221 GiB measured)*. At the default `CHUNK_DAYS=90` a chunk's raw is ~80–270 GiB (observed
-~0.8 GiB/day in 2015, up to ~3 GiB/day in heavy years), so peak stays under ~420 GiB
-even late in the run. `run_acquisition.sh` also aborts if `/hpctmp` use exceeds
+~221 GiB measured)*. At the default `CHUNK_DAYS=90` a chunk's raw measured **36–102 GiB**
+(median 54; ≈0.45–1.06 GiB/day by year, the heaviest in 2016, and no single day above
+1.51 GiB), so peak stays under ~330 GiB even late in the run. `run_acquisition.sh` also aborts if `/hpctmp` use exceeds
 `DISK_LIMIT_GIB` (default 450) before staging a chunk. **Don't raise `CHUNK_DAYS`
 much** without checking per-day volume — a year-long chunk can overflow the quota.
 
@@ -43,6 +43,14 @@ frozen 4,061-day span, imply 3.2–11.9 TiB, 2.5–9.4x. The conclusion is unaff
 500 GiB either way, so the driver chunks. But the headroom arithmetic here is what an operator
 sizes a future `CHUNK_DAYS` from, and one of its inputs was low by at least 2x. The per-chunk
 80–270 GiB observation is consistent with the dry run and is the figure to trust.)*
+
+*(Corrected again 2026-09-24, claims lens C5: the "80–270 GiB" per chunk, "~3 GiB/day" and
+"consistent with the dry run" above were not measurements, and they were wrong. The committed
+manifest's fetched bytes — `n_bytes`, the downloaded zip's length — total 2,702 GiB over 46
+chunks from the span start: full 90-day chunks 35.7–101.6 GiB, median 54.4; by year 0.45–1.06
+GiB/day; the heaviest day 1.51 GiB (2016-05-04), none of 4,061 at 2 GiB. A floor of 80 GiB per
+chunk would have needed ≥ 3.6 TiB, where the dry run's 2.64 TiB matches the manifest to 0.02%.
+The error was conservative for disk, but it is what the re-fetch's `CHUNK_DAYS` is sized from.)*
 
 ## One-time setup (on the login node — it has internet)
 
@@ -256,7 +264,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |
 | `REPO` | `$HOME/gcp-signature-reanalysis` | the clone the driver runs from and forwards to the PBS job |
-| `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. The Atlas deploy uses a conda prefix, so `PYTHON` is the override that matters there |
+| `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. **Set `VENV`** (on Atlas, the conda prefix — see above): the reduce job is handed `VENV` and derives its own `PYTHON` from it, so `PYTHON` alone changes only the login-node stage and the driver's own calls, and the reduce runs another interpreter. (This row said `PYTHON` was "the override that matters"; corrected 2026-09-24, claims lens C7) |
 | `PBS_SCRIPT` | `$REPO/scripts/hpc/reduce_chunk.pbs` | the PBS file submitted for each chunk's reduce. Both drivers default to the **same** file, which is why `PBS_PROJECT` above exists |
 
 ### Additional tunables for `run_themefold.sh`
@@ -264,7 +272,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | Var | Default | Meaning |
 |-----|---------|---------|
 | `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows |
-| `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` override of the frozen Part-A/Part-B `SPLIT`. Normally the driver computes it once from the gkg L1 frontier and freezes it to `_themefold/split.txt`; set it to reproduce a past run, to recover a lost `split.txt`, or — at the span start — for the re-fetch's single pass (`s2-acq-08`) |
+| `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` Part-A/Part-B `SPLIT`, used only when `_themefold/split.txt` does not exist yet; it is then frozen there. Normally the driver computes it from the gkg L1 frontier. A frozen `SPLIT` is never moved: a `SPLIT_DATE` that disagrees with it aborts the driver (until 2026-09-24 it was ignored with one informational line). Set it to reproduce a past run, to recover a lost `split.txt`, or — at the span start, on a fresh `OUTPUT_ROOT` — for the re-fetch's single pass (`s2-acq-08`) |
 
 *(The four rows above and these two were added on 2026-09-11.
 `tests/audit/test_operator_script_duplication.py` gates that every `${VAR:-default}` **either**
@@ -287,7 +295,9 @@ back-half GKG raw and forfeits the saving). It restarts at the current gkg L1 fr
 and runs three parts: **A** re-fetches GKG only for `[SPAN_START, SPLIT)` and emits themes
 (L1 already exists, untouched); **B** does the normal all-stream reduce for
 `[SPLIT, SPAN_END)` and emits L1 **+** themes from the same bytes — so the back-half GKG
-is downloaded once.
+is downloaded once; **C** backfills the per-article bundles over the full span from a fresh GKG
+fetch, skipping chunks whose bundle rows are already terminal, and verifies the themes against
+them (the 2026-07-07 bundle amendment).
 
 ```bash
 screen -S themefold
@@ -325,5 +335,6 @@ CRON
 ```
 
 The watchdog skips if a driver is already running (pgrep) or the campaign is complete
-(all three phases `DONE`), and flock-guards against double launch. Logs: `~/themefold_watchdog.log`
+(all three phases `DONE`), and flock-guards against a second *watchdog* launch — a manual
+`run_themefold.sh` while it runs is not stopped, so check `status_themefold.sh` first. Logs: `~/themefold_watchdog.log`
 (decisions), `~/themefold_driver.log` (driver output). Retire with `crontab -r` when done.
