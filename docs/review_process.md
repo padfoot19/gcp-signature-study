@@ -234,6 +234,40 @@ part, by what a defect there could reach:
 | `scripts/hpc/l2/run_l2.pbs` | 133 | covered | mirror-tested in the `l2/` chunk-2 round |
 | 25 top-level drivers added since 2026-08-25, `diagnostics/`, `prepare_review_branch.py` | 8,946 + 140 + 588 | later rounds | after the above |
 
+**OPEN: `scripts/hpc/` drivers + `transfer/` — at `b45e6f6`, preconditions computed before
+spending (2026-09-24).** Opened while the two `acquisition/` campaigns wait in the Atlas queue;
+their adjudication takes priority when they land.
+
+**Surface: 2,042 lines, 13 files** — `README.md` (318), `run_acquisition.sh` (328),
+`run_themefold.sh` (404), `reduce_chunk.pbs` (72), `status.sh` (100), `status_themefold.sh`
+(164), `themefold_watchdog.sh` (105), `pack_parallel.sh` (42) + `pack_parallel.pbs` (34), and
+`transfer/` — `README.md` (40), `pull_study2_ckpt.sh` (120), `pull_study2_par.sh` (153),
+`verify_study2.sh` (162). The triage's 1,681 counted the shell code without the two READMEs.
+**No test runs any of them.** `tests/audit/test_operator_script_duplication.py` (306) reads the
+drivers as text, to gate their divergence (`243c593`); the Python contracts they depend on — exit
+codes, resume points, `heal` — are pinned on the Python side, and those tests' docstrings name the
+drivers, but no driver line executes under test. `pack_parallel.*` was touched in the
+`scripts/mutation/` round and is included for completeness.
+
+**Stake.** These scripts produced the committed Study-2 L1 and theme artifacts (the acquisition
+pull and the theme fold, 2026-06/07), and the owner decided on 2026-09-23 that GDELT is re-fetched
+once the whole review is done — through them. So a claim about how the existing L1 was made can be
+`actual`, and a behavioural defect is `latent` for the re-fetch: this round is part of its
+pre-flight. It carries three items reopened by the `streaming/` rounds: the reduce-exit-2 bound,
+`click` usage errors exiting 2, and the watchdog's relaunch loop.
+
+| lens | fires | why (computed at `b45e6f6`) |
+|---|---|---|
+| `review-commitments` | **yes** | the re-fetch's commitments reach the data through these drivers — the span, the streams (including the open E1 `s2-acq-04-translingual-stream`), and `s2-acq-05/06/07` — yet no structured registry field names any script: 0 of 115 entries in `symbols` / `exercised_by` / `wired_into` / `implemented_by` / `composed_by` (the drivers appear only in four entries' prose) |
+| `review-claims` | yes | `README.md` sizes chunks, disk and runtime, and every script opens with a header of what it guarantees |
+| `review-invariants` | yes | cursor and resume arithmetic, disk guards, exit-code handling, and the three reopened items |
+| `review-seams` | yes | driver → `stage` / `reduce_staged` / `themes` CLI exit-code contracts, PBS environment, `rsync` → `verify` |
+| `review-reuse` | yes | the two campaign drivers diverged five times before the sixth became a gate; `status.sh` / `status_themefold.sh` |
+| `review-conformance` | **no** | no numerical method |
+| `review-test-vacuity` | yes | one text-level gate over the drivers; whether it can fail |
+| `review-linear` | yes | last |
+| mutation harness | **no** | it mutates Python; the surface is shell. Each finding's perturbation check stands in |
+
 **OPEN: `study2/gdelt/acquisition/` chunk 2 — at `f6656e4`, preconditions computed before
 spending** (at `97190a6`; chunk 1's round 8 touched no chunk-2 file and not the registry). Opened
 while chunk 1's mutation campaign waits for Atlas — all eight of chunk 1's lenses are done (round 7
