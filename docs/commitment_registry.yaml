@@ -4034,15 +4034,16 @@ commitments:
     source: >
       proposal_study2.tex sec:data-binning (the common 900 s bin aligned to the UTC
       quarter-hour grid); proposal_study2.tex sec:data-gdelt (the usable span: "bounded below
-      by the launch of the GDELT 2.0 / GKG 2.1 format on 19 February 2015 ... and above by the
-      close of the GCP archive on 3 April 2026"); proposal_study2.tex sec:boundary-commit
+      by 19 February 2015, the first whole UTC day of the GDELT 2.0 / GKG 2.1 format ... It is
+      bounded above by the close of the GCP archive on 3 April 2026", as amended 2026-09-23); proposal_study2.tex sec:boundary-commit
       item 16 ("the span from 19 February 2015 up to, but not including, 3 April 2026");
       docs/study2_l2_diagnostics.md 2026-06-22 Decision 4
     statement: >
       the canonical bin grid and the SOLE RNG-join key — 900 s bins on the UTC quarter-hour
       grid over the half-open span [2015-02-19 00:00, 2026-04-03 00:00) UTC (SPAN_START is
-      the first whole UTC day of GDELT 2.0, whose first English files are stamped
-      2015-02-18 23:00, so the span excludes four published slice-times; SPAN_END is the GCP
+      the first whole UTC day of GDELT 2.0, whose first files are listed late on 2015-02-18 —
+      23:00 on the English list (four slice-times, 12 files) and 22:45 on the translation list
+      (five) — so the span excludes those; SPAN_END is the GCP
       archive's close, and 3 April itself is excluded),
       `bin_index` the int32 offset from SPAN_START over [0, 389_856), verified on the
       BARE spine before any family attaches, with the in-range join-key guard and the
@@ -4575,7 +4576,8 @@ commitments:
     wired_into: []
     note: >
       NOT ACQUIRED. Filed 2026-09-14 by the `acquisition/` chunk-1 conformance lens (finding C1)
-      and re-verified read-only: the master file list the acquisition read holds 1,168,953 lines,
+      and re-verified read-only: the retained English master list (the 2026-06-15 dev-pull copy; the
+      committed pull's own copy was not retained) holds 1,168,953 lines,
       0 containing "translation"; 0 of 1,169,568 manifest URLs; 0 of 539,864 sampled committed
       GKG record ids carry the codebook's "-T" marker. The exclusion dates from the first
       acquisition commit (242f863, 2026-06-06): the master-list regex matches English filenames
@@ -4600,8 +4602,9 @@ commitments:
       slice). A slice is MISSING only when it is absent from the authoritative English
       masterfilelist.txt (recorded with no fetch attempt, http_status null) or when the URL the
       list gives answers HTTP 404 (http_status 404); a 404 is terminal and is not re-fetched.
-      Every other fetch outcome — 429/5xx after the retries, any other 4xx, a connection error,
-      a body that does not unzip — is ERROR, which is non-terminal and re-fetched, never MISSING.
+      Every other fetch outcome — 429/500/502/503/504 or a connection error once the retries
+      are exhausted, any other status at once (another 4xx, another 5xx, a non-200 2xx), a body
+      that does not unzip — is ERROR, which is non-terminal and re-fetched, never MISSING.
       A list line that is not `<bytes> <md5> <url>` with an English v2 filename is skipped.
     status: implemented
     symbols:
@@ -4642,7 +4645,7 @@ commitments:
       all the bare base URL and name no slice. Of 1,147,386 fetched/empty rows, 1,147,385 have
       n_bytes equal to the list's declared size (the declared md5 is carried and never checked);
       the exception, gkg 2016-05-08 14:00, was served at 10,276,183 bytes against 18,095 declared
-      and holds 2,612 records all stamped 14:00 — a re-issued file, the right slice.
+      and its 2,612 web-filtered records are all stamped 14:00 — a re-issued file, the right slice.
 
 
       The combination that produced all 317 rows — a slice the oracle LISTS that then answers

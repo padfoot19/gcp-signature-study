@@ -4861,28 +4861,37 @@ demotion and the PDF rebuild land in this commit, approved by the protocol owner
 inference layer — the GCP RNG archive has been inaccessible since ~2026-05, so no sweep, no
 permutation and no verdict has been computed. **Editorial: no rule, construction, threshold or
 commitment changes.** The span stays `[19 February 2015, 3 April 2026)`, as `sec:boundary-commit`
-item 16 fixes it. Found by the `acquisition/` chunk-2 commitments lens (finding K4). The four
-files' contents were measured on a fetch the owner authorised.
+item 16 fixes it. Found by the `acquisition/` chunk-2 commitments lens (finding K4). The English
+files' contents were measured on a fetch the owner authorised. **Revised the same day:** the
+first version of this entry and of the sentence gave the English list's 23:00 as the format's
+start; the claims lens (C1) found that the translation list, in the protocol's corpus, begins at
+22:45. The owner then chose to keep the times out of the binding sentence.
 
 **Sections affected:** `proposal_study2.tex` `sec:data-gdelt` (one sentence). This **is** the
-binding Study-2 proposal, so the cascade begins and ends in this document; item 16 already states
-the span by date and is unchanged. **No cascade to `proposal_v2.tex` or `pre_registration.md`:**
+binding Study-2 proposal, so the binding cascade begins and ends in this document; item 16 already
+states the span by date and is unchanged. Non-binding descriptions of the boundary are corrected
+alongside: registry `s2-l2-02`, the `span.py` and `streaming/run.py` comments, and design notes
+§1, §2 and §18. **No cascade to `proposal_v2.tex` or `pre_registration.md`:**
 both are Study-1 documents and neither states the Study-2 span.
 
 **The gap.** The sentence read: "The usable span is bounded below by the launch of the GDELT 2.0 /
 GKG 2.1 format on 19 February 2015 --- before which coverage is only daily and lacks GCAM". The
-English master list's first v2 files are stamped **2015-02-18 23:00 UTC**: four quarter-hours, 12
-files, before the span. Fetched from the listed URLs, every size and md5 matched the list. Parsed
-with the production parser, they are complete v2 quarter-hour files: 0 malformed rows, GCAM on
-every kept GKG record, and volumes of the span's own order. So "only daily and lacks GCAM" was
-false for those four quarter-hours, and the launch was not on the 19th.
+English master list's first v2 files are stamped **2015-02-18 23:00 UTC** (four quarter-hours, 12
+files), and the translation list's **22:45** (five quarter-hours, 15 files;
+`docs/study2_acquisition_diagnostics.md` 2026-09-15). The 12 English files were fetched from the
+listed URLs; every size and md5 matched the list. Parsed with the production parser, they are
+complete v2 quarter-hour files: 0 malformed rows, GCAM on every kept GKG record, and volumes of the
+span's own order. The translation files were not fetched. So "only daily and lacks GCAM" was false
+for at least the four English quarter-hours, and the launch was not on the 19th.
 
 **Amended text:** "The usable span is bounded below by 19 February 2015, the first whole UTC day
-of the GDELT 2.0 / GKG 2.1 format. Its fifteen-minute files begin at 23:00 UTC on 18 February;
-before that, coverage is only daily and lacks GCAM. The span starts at the day boundary, so those
-first four quarter-hours fall outside it."
+of the GDELT 2.0 / GKG 2.1 format. The format's first fifteen-minute files, from late on 18
+February, fall outside it; before them, coverage is only daily and lacks GCAM." The per-list times
+and counts are measurements and live in the diagnostics record, where the re-fetch can re-confirm
+them without touching binding text.
 
-**Why the span was not moved.** Including the four quarter-hours would add 4 of 389,856 bins. But
+**Why the span was not moved.** Including them would add 4 of 389,856 bins (5 with the translation
+list). But
 `bin_index` counts from the span's start, so it would renumber every bin by +4, change item 16's
 frozen span, and open the series on a 4-bin partial day. The owner chose the description-only
 correction on 2026-09-23. The same day the owner decided GDELT is re-fetched after the code review
@@ -4890,8 +4899,9 @@ correction on 2026-09-23. The same day the owner decided GDELT is re-fetched aft
 the choice was made on the grid, not on cost.
 
 **Measurements affected:** `docs/study2_acquisition_diagnostics.md` 2026-09-23 — **basis**, the
-master-list read, the authorised fetch of the 12 files and their parse. No recorded number is
-disturbed: no bin, span, construction or decision rule moves.
+master-list read, the authorised fetch of the 12 files and their parse;
+`docs/study2_acquisition_diagnostics.md` 2026-09-15 — **basis**, the translation list's first entry
+(22:45). No recorded number is disturbed: no bin, span, construction or decision rule moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, approved by the protocol owner on 2026-09-23.
