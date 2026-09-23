@@ -4718,4 +4718,10 @@ commitments:
       Today the list's md5 is carried in MasterEntry and never checked, and no manifest records
       the fetched bytes' digest. One committed file was re-issued: gkg 2016-05-08 14:00 was
       served at 10,276,183 bytes against 18,095 declared (s2-acq-05's note). Not built.
+      Two design points the build must settle (linear lens, `acquisition/` chunk 2 round 7): a
+      present-but-unlisted file that s2-acq-06 acquires has no declared md5 or size to record
+      beside (`resolve_slice` returns no entry for it), so its declaration is recorded as absent,
+      not skipped; and the record belongs in the final manifest, not the staging manifest, which
+      lives under the purgeable /hpctmp staging roots where the production master-list copies were
+      lost.
 
