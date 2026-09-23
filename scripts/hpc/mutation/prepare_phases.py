@@ -16,8 +16,10 @@ not by anything the cluster cannot fix, and each bound is a stated caveat in
                what allows a survivor to be called an equivalent mutant on
                evidence rather than on judgement.
 
-Phases are emitted largest-consequence-first within each file, so a truncated
-array job still returns the most useful subset.
+Phases are emitted largest-consequence-first. ``mutation_slice.pbs`` deals the
+file round-robin into shards (``i % NSHARDS``), so the order survives within each
+shard — a shard cut short has run its highest-consequence mutants — but a
+truncated *array* drops an interleaved cross-section of every tier.
 
 Usage
 -----

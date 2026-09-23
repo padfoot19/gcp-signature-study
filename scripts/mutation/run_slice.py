@@ -7,9 +7,13 @@ Status recorded per mutant:
 ``survived``
     Every selected test PASSED with the code deliberately broken.
 ``no_tests``
-    No test covers this line at all. Not a survivor — an absence.
+    No test covers this line at all, or pytest collected nothing to run (exit 5 — every
+    selected test deselected by ``-m "not network"``). Not a survivor — an absence.
 ``error``
-    Collection or import error; the mutation broke something structurally.
+    No test ran to a verdict, so the suite neither noticed nor missed anything: a test module
+    failed to import (the mutation broke something at import time — whatever pytest's exit
+    code, see :func:`run_tests`), the recorded span is not in this source (drift, raised by
+    :func:`apply_mutant`), an environment fault, or an exit with no output.
 ``timeout``
     Exceeded the per-mutant budget, usually an induced infinite loop.
 
@@ -42,6 +46,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -111,11 +116,14 @@ def apply_mutant(repo: Path, mutant: Mutant) -> str:
     try:
         compile(mutated, str(target), "exec")
     except SyntaxError as exc:
-        # A module that does not parse fails at test COLLECTION and pytest exits 1 with a full
-        # report, so neither the exit code nor the empty-stdout guard in `run_tests` separates it
-        # from a kill. On the l2/ chunk-2 campaign exactly one of 303 mutants did this, and was
-        # scored `killed` (generate.py's byte-vs-character column defect). Refused here too, so a
-        # shard generated before that fix cannot score one either.
+        # A module that does not parse is a defect of the GENERATOR, not a mutant, so it is
+        # refused before any test runs. What pytest does with one depends on the selection: a
+        # test importing it at module level fails COLLECTION, which exits 2 with one file
+        # selected and 1 with two or more under `-x` (maxfail is reached during collection); a
+        # lazy import inside a test fails that test, exit 1. On the l2/ chunk-2 campaign exactly
+        # one of 303 mutants did this, two files were selected, and it was scored `killed`
+        # (generate.py's byte-vs-character column defect). `run_tests` now scores a collection
+        # error `error` at either exit code; the lazy-import case is why this guard stays.
         raise ValueError(
             f"mutant {mutant['mid']} does not compile: {exc.msg} (line {exc.lineno})"
         ) from exc
@@ -176,10 +184,12 @@ def mirror_candidates(source_file: str) -> list[str]:
 #: first, because a killing test is far likelier to be near the code than far from
 #: it, and `-x` stops at the first failure — so a *killed* verdict under the cap is
 #: exactly as sound as it would be uncapped. Only a *survived* verdict is weakened,
-#: and only for the mutants that exceed the cap; those are reported distinctly.
-#: ``GCPSIG_MAX_COVERING_TESTS=0`` lifts the cap entirely. Cluster runs do this:
-#: with enough cores the cap is unnecessary, and lifting it is what upgrades a
-#: capped ``survived`` into an unqualified one.
+#: and only for the mutants that exceed the cap. Every result records ``covering``
+#: (the map's covering-set size) and ``cap`` beside the ``tests`` that ran, so a
+#: capped survivor is identifiable from its record — before 2026-09-23 it was not,
+#: and this comment said it was (claims lens C5). ``GCPSIG_MAX_COVERING_TESTS=0``
+#: lifts the cap entirely; the ``uncapped`` cluster phase and the chunk campaigns'
+#: task scripts set it, and the ``timeouts`` phase ran at the default 8.
 MAX_COVERING_TESTS = int(os.environ.get("GCPSIG_MAX_COVERING_TESTS", "8"))
 
 #: ``GCPSIG_FULL_SUITE=1`` ignores selection entirely and runs the whole ``tests/``
@@ -188,6 +198,11 @@ MAX_COVERING_TESTS = int(os.environ.get("GCPSIG_MAX_COVERING_TESTS", "8"))
 #: "survived every test in the project", which is also what settles equivalent-mutant
 #: adjudication instead of leaving it to judgement.
 FULL_SUITE = os.environ.get("GCPSIG_FULL_SUITE", "") not in ("", "0", "false")
+
+
+def _mapped(mutant: Mutant, covmap: dict[str, list[str]]) -> list[str] | None:
+    """Return the coverage map's covering set for this mutant's line (else its file), uncapped."""
+    return covmap.get(f"{mutant['file']}:{mutant['line']}") or covmap.get(mutant["file"])
 
 
 def _cap(tests: list[str], mutant: Mutant) -> list[str]:
@@ -212,12 +227,16 @@ def select_tests(
 ) -> list[str]:
     """Test files that execute the mutated line.
 
-    A coverage map, when supplied, is exact and every entry runs. The mirror
-    fallback is a heuristic: it resolves to the *narrowest* candidate that
-    actually exists, so the broad directory sweep fires only when no specific
-    mirror file is present. Because a mirror can miss a killing test in another
-    file, ``survived`` under mirror selection is an *upper bound* on weakness and
-    is re-checked against the coverage map before anything is reported.
+    A coverage map, when supplied, is exact, and its entries run up to
+    :data:`MAX_COVERING_TESTS` of them, nearest first (:func:`_cap`). Without a
+    map entry the selection is the mirror alone — a heuristic that resolves to the
+    *narrowest* candidate that actually exists, so the broad directory sweep fires
+    only when no specific mirror file is present. A mirror can miss a killing test
+    in another file, so ``survived`` under mirror selection is an *upper bound* on
+    weakness, and nothing here re-checks it: a campaign run without ``--covmap``
+    reports mirror-basis verdicts. That, not :func:`_cap`, is what put
+    ``acquisition/`` chunk 3 and ``streaming/`` chunk 1 on a mirror basis — both
+    ran with no coverage map (claims lens C8, 2026-09-23).
 
     The mirror file is **always** added to a coverage-map selection, never replaced
     by it. A coverage map is exact only about the tests that existed when it was
@@ -249,8 +268,7 @@ def select_tests(
                 mirror = [cand]
                 break
 
-    key = f"{mutant['file']}:{mutant['line']}"
-    mapped = covmap.get(key) or covmap.get(mutant["file"])
+    mapped = _mapped(mutant, covmap)
     if mapped is not None:
         selected = _cap(mapped, mutant)
         return selected + [m for m in mirror if m not in selected]
@@ -334,6 +352,9 @@ def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
         infra = _infrastructure_failure(out, err)
         if infra is not None:
             return "error", f"environment failure, not a kill: {infra}\n{tail[-600:]}"
+        broken = _COLLECTION_ERROR.search(out)
+        if broken is not None:
+            return "error", f"{broken.group(1)} failed to import; no test ran\n{tail[-600:]}"
         return "killed", tail[-800:]
     if proc.returncode == 5:
         return "no_tests", "pytest collected nothing"
@@ -354,6 +375,23 @@ _INFRASTRUCTURE_SIGNATURES: Final = (
 )
 
 
+#: A test MODULE that failed to import: pytest heads its traceback ``ERROR collecting <path>``.
+#: A test that errored in setup is headed ``ERROR at setup of <test>`` and is a kill — its fixture
+#: called the mutated code and raised (47 of the audited campaign's kills are that). The header,
+#: not the short-summary line ``ERROR <path>.py``: that line's shape also appears in a failing
+#: test's captured stdout, above the summary, and matching it would score a real kill ``error``
+#: (measured on pytest 9.0.3 output, 2026-09-23).
+#:
+#: A collection error means no test ran, and the verdict must not depend on how many files were
+#: selected. It did: pytest exits 2 for one with one file selected, and 1 — the kill code — with
+#: two or more under ``-x``, because maxfail is reached during collection. So the same mutant was
+#: ``error`` in the audited campaign (20 of them, every one a single-file selection) and
+#: ``killed`` in the ``l2/`` chunk-1 campaign (5, each with seven files), and exit 2 already
+#: scored ``error``. Measured 2026-09-23 on the records (claims lens C7, corrected: the lens
+#: reproduced the one-file case and predicted the other).
+_COLLECTION_ERROR: Final = re.compile(r"^_+ ERROR collecting (.+?) _+$", re.MULTILINE)
+
+
 def _infrastructure_failure(out: str, err: str) -> str | None:
     """Name the environment fault in a failing run, or ``None`` if it looks genuine.
 
@@ -362,9 +400,10 @@ def _infrastructure_failure(out: str, err: str) -> str | None:
     pytest then failed to create its ``tmp_path`` roots and exited 1 with a full
     traceback. Every one of those runs was recorded ``killed``. 393 of those verdicts
     were preserved into the merge as "legitimate", and they carried **310 kills at a
-    78.9% rate** — against **35 kills at 2.4%** in the clean re-run of the same
-    population. The contaminated set alone moved the campaign headline from 75.3% to
-    79.5%.
+    78.9% rate** — against **35 kills at 2.4%** in the clean re-run (job 979382) of the
+    *other* 1,535 mutants; the two sets are disjoint, and the 393 were never re-run
+    cleanly (claims lens C1, 2026-09-23). The contaminated set alone moved the campaign
+    headline from 75.3% to 79.5%.
 
     The tell was runtime: the clean run produced **no kill faster than 60 seconds**,
     because reaching a genuine failure means running a large part of a ~40 minute
@@ -451,6 +490,12 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
 
     Without this, a harness that silently fails to apply mutations reports a
     flawless suite — the exact false reassurance this review exists to avoid.
+
+    The break is in *behaviour*: the function stays importable and returns the wrong
+    value, so a covering test must fail and the verdict must be ``killed``. Until
+    2026-09-23 it renamed the function instead, which fails the test module's import —
+    ``error`` with one file selected — and the check accepted ``error``, so the path
+    that scores a kill was never exercised (claims lens C6).
     """
     print("=== harness self-check ===")
     target = "src/gcpsig/mmd/statistic.py"
@@ -463,17 +508,23 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
     print(f"  unmutated tree -> {status}  (want: survived)")
     ok &= status == "survived"
 
-    broken = src.replace("def linear_mmd_squared", "def linear_mmd_squared_DISABLED", 1)
-    if broken != src:
+    if "\ndef linear_mmd_squared(" in src:
+        broken = src + (
+            "\n\n_selfcheck_original = linear_mmd_squared\n\n\n"
+            "def linear_mmd_squared(X, Y):  # type: ignore[no-redef]\n"
+            "    return _selfcheck_original(X, Y) + 1.0\n"
+        )
         (repo / target).write_text(broken, encoding="utf-8")
         try:
             status, _ = run_tests(repo, tests, timeout)
         finally:
             (repo / target).write_text(src, encoding="utf-8")
-        print(f"  removed symbol -> {status}  (want: killed or error)")
-        ok &= status in {"killed", "error"}
+        print(f"  wrong value    -> {status}  (want: killed)")
+        ok &= status == "killed"
     else:
-        print("  removed symbol -> SKIPPED (symbol not found)")
+        # A self-check that cannot apply its break has shown nothing, so it does not pass.
+        print("  wrong value    -> NOT RUN: `def linear_mmd_squared(` not found")
+        ok = False
 
     print(f"=== self-check {'PASSED' if ok else 'FAILED'} ===")
     return 0 if ok else 1
@@ -563,7 +614,17 @@ def main() -> int:
                 tests = select_tests(mutant, covmap, repo)
                 original = apply_mutant(repo, mutant)
                 status, detail = run_tests(repo, tests, args.timeout)
-                record = {**_slim(mutant), "status": status, "detail": detail, "tests": tests}
+                mapped = None if FULL_SUITE else _mapped(mutant, covmap)
+                record = {
+                    **_slim(mutant),
+                    "status": status,
+                    "detail": detail,
+                    "tests": tests,
+                    # What the selection was cut from: a `survived` with covering > cap > 0
+                    # passed only the nearest `cap` of its covering files.
+                    "covering": None if mapped is None else len(mapped),
+                    "cap": MAX_COVERING_TESTS,
+                }
             except ValueError as exc:
                 record = {**_slim(mutant), "status": "error", "detail": str(exc)}
             except Exception as exc:  # broad on purpose: not dying here IS the fix

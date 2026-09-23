@@ -20,7 +20,11 @@ Statuses, and what each is evidence of:
 ``survived``  every covering test passed with the code deliberately broken
 ``no_tests``  no test executes the line — an absence, not a failure to notice
 ``timeout``   the mutation made covering tests hang; reachable, but undecided
-``error``     the recorded span is not in the deployed source (generation drift)
+``error``     no test ran to a verdict: a test module failed to import (the
+              mutant broke something at import time), the recorded span is not
+              in the deployed source (generation drift), an environment fault,
+              or an exit with no output. Of the audited campaign's 34, 20 are
+              import failures and 6 drift (claims lens C6, 2026-09-23)
 ``harness_error``  the harness itself failed on this mutant; says nothing about
               the suite, and is kept a separate word from ``error`` so a defect
               in this tooling can never be mistaken for a defect in the code
@@ -28,6 +32,14 @@ Statuses, and what each is evidence of:
 Timeouts are excluded from the headline ratio rather than scored either way: an
 induced infinite loop proves the line is reachable, not that an assertion would
 have caught a wrong value. Counting them as kills would flatter the suite.
+
+``PASSES`` below is the 2026-08 campaign's own file layout, and nothing else:
+``results_%d.jsonl``, the coverage-exact re-checks, ``hpc_results/`` and
+``fullsuite/`` under one root. A campaign written anywhere else is not read, and
+:func:`main` refuses rather than print a rate from whatever subset it found —
+the layout ``scripts/hpc/mutation/README.md`` once described printed 71.0% with
+576 undecided, silently, against an audited 75.3% (claims lens C2, 2026-09-23).
+For a chunk campaign's single results directory, use ``report.py``.
 
 Usage
 -----
@@ -40,6 +52,12 @@ import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
+
+#: One result record as ``run_slice.py`` writes it. Values are heterogeneous, so this is the
+#: honest annotation; added 2026-09-23, when a test importing this module brought it into
+#: ``mypy src tests``' scope for the first time.
+Record = dict[str, Any]
 
 DECIDED = ("killed", "survived")
 
@@ -50,13 +68,17 @@ DECIDED = ("killed", "survived")
 #   1 mirror          tests guessed from the source path
 #   2 coverage-exact  tests that actually execute the mutated line
 #   3 timeouts        the 576 the laptop could not finish, on a 1 h budget
-#   4 uncapped        the 394 whose covering set exceeded MAX_COVERING_TESTS=8
+#   4 uncapped        the 173 survivors whose covering set exceeded MAX_COVERING_TESTS=8
 #   5 fullsuite       every remaining survivor against the ENTIRE suite
 #
 # Passes 3-5 ran on Atlas; see scripts/hpc/mutation/README.md. `fullsuite`
-# arrives in three places because it was run in three submissions: the 96-shard
-# array, the 393 verdicts preserved from the /var/tmp-exhausted attempt, and the
-# 7 recovered after shard 5 crashed (job 979843[]).
+# arrives in two places: the 96-shard array (job 979382[]) and the 7 recovered
+# after shard 5 crashed (job 979843[]). The 393 verdicts once preserved from the
+# /var/tmp-exhausted attempt (979356[]) are quarantined as
+# `fullsuite/fullsuite_keep.jsonl.QUARANTINED` and are NOT read: their pattern was
+# removed on 2026-09-23, so restoring the file cannot re-merge 310 environment
+# faults as kills. Those 393 mutants therefore have no clean whole-suite verdict
+# (claims lens C1).
 # The final field is the override policy, and the two are not interchangeable.
 #
 # "reselect" — this pass chose its tests from scratch and better, so its verdict
@@ -81,7 +103,6 @@ PASSES: tuple[tuple[str, tuple[str, ...], int, str], ...] = (
         "fullsuite",
         (
             "fullsuite/fullsuite_%d.jsonl",
-            "fullsuite/fullsuite_keep.jsonl",
             "fullsuite/lost7/fullsuite_%d.jsonl",
         ),
         96,
@@ -90,8 +111,8 @@ PASSES: tuple[tuple[str, tuple[str, ...], int, str], ...] = (
 )
 
 
-def _load(root: Path, patterns: tuple[str, ...], n: int = 6) -> dict[str, dict]:
-    out: dict[str, dict] = {}
+def _load(root: Path, patterns: tuple[str, ...], n: int = 6) -> dict[str, Record]:
+    out: dict[str, Record] = {}
     for pat in patterns:
         names = [pat % i for i in range(n)] if "%d" in pat else [pat]
         for name in names:
@@ -123,8 +144,9 @@ def _supersedes(was: str | None, now: str, policy: str) -> bool:
     mutants no test could ever have caught.
 
     ``refine`` additionally refuses to un-decide. The cluster phases report
-    ``error`` when the recorded span is absent from the *deployed* checkout — 43
-    of them, from the disclosed working-tree drift in `gcam.py` and `fields.py`.
+    ``error`` when the recorded span is absent from the *deployed* checkout — 49
+    across the three phases, 43 of them in ``fullsuite``, from the disclosed
+    working-tree drift in `fields.py`, `gcam.py` and `human_impact.py`.
     That is a fact about which source the cluster had, not about the tests, so
     the laptop verdict stands rather than being deleted from the denominator.
     """
@@ -137,16 +159,21 @@ def _supersedes(was: str | None, now: str, policy: str) -> bool:
     return now in DECIDED or was not in DECIDED
 
 
-def merge(root: Path) -> tuple[dict[str, dict], dict[str, Counter]]:
-    """Authoritative status per mutant, plus each pass's transitions."""
-    final: dict[str, dict] = {}
-    transitions: dict[str, Counter] = {}
+def merge(root: Path) -> tuple[dict[str, Record], dict[str, Counter[tuple[str, str]]]]:
+    """Authoritative status per mutant, plus each pass's transitions.
+
+    A pass that loads nothing has no entry in the transitions; :func:`main`
+    refuses on that, since this function is also read on partial layouts
+    (``scripts/hpc/mutation/prepare_phases.py`` merges before the cluster ran).
+    """
+    final: dict[str, Record] = {}
+    transitions: dict[str, Counter[tuple[str, str]]] = {}
 
     for name, patterns, n, policy in PASSES:
         loaded = _load(root, patterns, n)
         if not loaded:
             continue
-        moves: Counter = Counter()
+        moves: Counter[tuple[str, str]] = Counter()
         for mid, rec in loaded.items():
             was = final.get(mid, {}).get("status")
             if not _supersedes(was, rec["status"], policy):
@@ -158,15 +185,30 @@ def merge(root: Path) -> tuple[dict[str, dict], dict[str, Counter]]:
     return final, transitions
 
 
-def _rate(counter: Counter) -> tuple[int, float | None]:
+def _rate(counter: Counter[str]) -> tuple[int, float | None]:
     decided = sum(counter[s] for s in DECIDED)
     return (decided, 100.0 * counter["killed"] / decided) if decided else (0, None)
 
 
 def main(root_arg: str) -> None:
-    """Print the authoritative campaign verdict."""
+    """Print the authoritative campaign verdict.
+
+    Raises
+    ------
+    SystemExit
+        If any pass in ``PASSES`` loads no record under ``root``. A merge over a
+        subset of the passes prints a different, lower rate with no other sign.
+    """
     root = Path(root_arg).expanduser()
     final, transitions = merge(root)
+    missing = [name for name, *_ in PASSES if name not in transitions]
+    if missing:
+        raise SystemExit(
+            f"final_report: no records for pass(es) {', '.join(missing)} under {root}. "
+            "PASSES is the 2026-08 campaign's layout (see its patterns); a merge "
+            "without every pass is not the audited verdict. For one results "
+            "directory, use scripts/mutation/report.py."
+        )
     records = list(final.values())
 
     overall = Counter(r["status"] for r in records)
@@ -175,7 +217,11 @@ def main(root_arg: str) -> None:
     print(f"mutants                : {len(records)}")
     print(f"  {dict(overall)}")
     print(f"  KILL RATE (decided)  : {rate:.1f}%   ({overall['killed']}/{decided})")
-    print(f"  lines no test reaches: {overall['no_tests']}")
+    unreached_lines = {(r["file"], r["line"]) for r in records if r["status"] == "no_tests"}
+    print(
+        f"  mutants on unreached lines: {overall['no_tests']}"
+        f"  ({len(unreached_lines)} distinct lines)"
+    )
     print(f"  undecided (timeout)  : {overall['timeout']}")
     print()
 
@@ -188,7 +234,7 @@ def main(root_arg: str) -> None:
             print(f"   {was!s:9s} -> {now:9s} {n:5d}")
         print()
 
-    by_family: dict[str, Counter] = defaultdict(Counter)
+    by_family: dict[str, Counter[str]] = defaultdict(Counter)
     for r in records:
         by_family[r["family"]][r["status"]] += 1
     print("=== by operator family ===")
@@ -197,7 +243,7 @@ def main(root_arg: str) -> None:
         print(f"  {fam:8s} {pct:5.1f}%   killed {c['killed']:5d}  survived {c['survived']:5d}")
     print()
 
-    by_file: dict[str, Counter] = defaultdict(Counter)
+    by_file: dict[str, Counter[str]] = defaultdict(Counter)
     for r in records:
         by_file[r["file"]][r["status"]] += 1
 

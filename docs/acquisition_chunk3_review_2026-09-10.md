@@ -120,9 +120,9 @@ working, not the lens failing.
 199 mutants over `registry.py` at `--timeout 300` (chunk 1's value; chunk 2's 120 once faked a
 regression). Two errors, 197 evaluable. Full record in `docs/phase1_diagnostics.md`.
 
-The first thing the campaign found was a defect in *its own reading*. `run_slice._cap` ranks
-covering tests by proximity and caps the list, and for all 199 mutants it selected exactly one
-file — the module's mirror test. So `survived` meant *survived its mirror*, not *survived its
+The first thing the campaign found was a defect in *its own reading*. For all 199 mutants the
+harness selected exactly one file — the module's mirror test, which is what `select_tests`
+falls back to when no coverage map is passed. *(Corrected 2026-09-23, claims lens C8: this read "`run_slice.py`'s `_cap` selects only the mirror". `_cap` keeps the nearest eight covering files; mirror-only selection is what `select_tests` falls back to when a run passes no `--covmap` — or a map naming only the mirror; the campaign's command was not recorded.)* So `survived` meant *survived its mirror*, not *survived its
 package*. Re-running every survivor against the whole `tests/acquisition` tree flipped one
 immediately: inverting `check_include_status_consistency` was reported survived and in fact
 fails **14** tests, because it is exercised by its consumers' tests in `test_validate.py`.

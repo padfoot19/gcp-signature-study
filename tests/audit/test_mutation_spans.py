@@ -88,10 +88,13 @@ def test_every_mutant_of_a_real_module_with_non_ascii_lines_parses_and_names_its
 def test_a_mutant_whose_splice_does_not_parse_is_refused_not_run(tmp_path: Path) -> None:
     """The applier's own guard, for a shard generated before the generator was fixed.
 
-    A module that does not parse fails at collection, and pytest exits 1 with a full report — the
-    same exit code and the same non-empty output as a real kill, so ``run_tests`` cannot tell them
-    apart afterwards. ``apply_mutant`` refuses it with ``ValueError``, which the campaign loop
-    records as a per-mutant ``error``, and leaves the file untouched.
+    A module that does not parse is the generator's defect, not a mutant. Imported by a test module,
+    it fails collection, which ``run_tests`` scores ``error`` since 2026-09-23 (before, it scored
+    ``killed`` whenever two or more files were selected: pytest exits 1 then under ``-x``). Imported
+    lazily inside a test, it fails that test — a real ``failed`` line, exit 1 — and nothing after
+    the run can tell it from a kill. ``apply_mutant`` refuses it before any test runs, with
+    ``ValueError``, which the campaign loop records as a per-mutant ``error``, and leaves the file
+    untouched.
     """
     # The real shape: a statement dropped with its newline and indentation, so `pass` runs into
     # the keyword on the next line. (A plain assignment would merge into a valid one: `passother`.)
@@ -110,6 +113,8 @@ def test_a_mutant_whose_splice_does_not_parse_is_refused_not_run(tmp_path: Path)
         "mutated": "pass",
     }
     assert "passreturn 1" in src[:13] + "pass" + src[23:]  # the splice the guard must refuse
-    with pytest.raises(ValueError, match="does not compile"):
+    # The type, not the message (CLAUDE.md): the span matches, so the one ValueError this splice
+    # can meet is the compile guard's — without the guard, apply_mutant writes the file.
+    with pytest.raises(ValueError):
         apply_mutant(tmp_path, broken)
     assert module.read_text(encoding="utf-8") == src

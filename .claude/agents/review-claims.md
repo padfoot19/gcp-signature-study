@@ -73,7 +73,7 @@ by construction rather than by a builder's guarantee.)*
    deliberately defends. A finding without this field will be returned to you unadjudicated.
 4. **Pre-commit a prediction** per finding: *"if this is real, `<command>` passes now and
    fails after the fix."* You will be judged on these, and being wrong is informative — an
-   earlier campaign here had predictions wrong 7 of 12 and that was its most useful output.
+   earlier campaign here had predictions wrong 8 of 12 and that was its most useful output.
 5. **A claim you could not verify is not a finding.** Put it in the cut list with the reason.
 
 ## Output

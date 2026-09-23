@@ -38,7 +38,7 @@ can.
 |---|---|---|
 | **Mutation kill rate, as audited** | **75.3%** | 5,432 / 7,213 decided mutants |
 | **After Tier 2 strengthening** | **90.0%** | 6,492 / 7,213 — measured, §10 |
-| Source lines no test executes | 1,285 | coverage-map proven (adjusted, see §6) |
+| Mutants on lines no test executes | 1,285 | coverage-map proven (adjusted, see §6); 686 distinct lines before adjustment |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
 | Weak oracle (C) | 469 | 31% |
@@ -59,8 +59,9 @@ as the limits came off:
 ### The `fullsuite` pass was contaminated
 
 `fullsuite` exists to answer the obvious objection: that a "survivor" might merely be a
-mutant whose killer lives in a test file the selection missed. Every survivor was re-run
-against the entire suite.
+mutant whose killer lives in a test file the selection missed. It was meant to re-run every
+survivor against the entire suite. **It re-ran 1,535 of the 1,928 cleanly** — see the
+correction at the end of this subsection.
 
 It first ran as Atlas job **979356**, which exhausted the compute nodes' `/var/tmp`.
 pytest could not create its `tmp_path` roots, failed, exited 1 with a full traceback —
@@ -72,7 +73,7 @@ The two populations cannot both be right:
 | Source | killed | survived | kill rate |
 |---|---|---|---|
 | preserved from 979356 (`/var/tmp` exhausted) | 310 | 83 | **78.9%** |
-| clean re-run, 979382 + 979843 | 35 | 1,451 | **2.4%** |
+| clean re-run, 979382 + 979843 | 35 | 1,457 | **2.3%** |
 
 The tell is runtime. Reaching a genuine failure means running much of a ~40 minute
 suite; the clean run produced **no kill faster than 60 seconds**. The contaminated run
@@ -83,8 +84,22 @@ changes **zero** verdicts: all 35 of its kills were already dead from earlier pa
 **What this does to the conclusion.** The headline falls from 79.5% to 75.3%. But the
 substantive finding is *strengthened*, not weakened: the whole suite kills essentially
 none of the covering-test survivors beyond what the covering tests already killed. So
-selection was not manufacturing survivors at all — the ~1,480 are more solidly genuine
-than the contaminated number suggested.
+selection was not manufacturing survivors — on the evidence of the 1,535 the clean run
+covered.
+
+**Correction (2026-09-23): the quarantine did not cascade.** The two populations in the
+table above are *disjoint* — the clean re-run was built to skip the 393 while they were
+still thought legitimate, and nothing re-ran them once they were quarantined. So of the
+**1,781** audited survivors, **1,422** faced the whole suite cleanly and **359** have
+covering-test verdicts only. Three figures in this report were written before the
+correction and carried the contaminated merge: "~1,480" survivors (the 79.5% merge's count;
+the audited count is 1,781), "the 345 that die" in §9 (310 + 35 — the 310 are the
+quarantined kills; 35 died), and "the same population" in `run_slice.py`. The table's
+1,451 was job 979382 alone; with 979843's six it is 1,457. Recounted with
+`final_report.merge` over `~/gcpsig-review` and intersected with the quarantined file
+(claims lens C1). The 359 have not been re-run; the prediction committed before any
+re-run is that at most 3 would die, since the clean pass killed 35 of 1,492 and every
+one of those was already dead — a move of at most 0.05 points.
 
 **How it was caught.** Not by me. A Tier 2 agent working an unrelated chunk noticed that
 two identical mutations on adjacent lines of always-1-D arrays had been scored
@@ -505,10 +520,10 @@ pass, and downgraded to C.
 - **Survivors are not automatically test gaps.** An equivalent mutant is
   semantically identical to the original and unkillable by any test. Adjudication
   was per-survivor by the shard reviewers, not automatic. The `fullsuite` phase
-  settles the *other* half of this caveat — a survivor is no longer suspected of
-  having a killer in some unselected test file, since every survivor was re-run
-  against the whole suite and essentially none died (§1, after removing the
-  contaminated verdicts). The equivalent-mutant question is untouched by that and
+  settles the *other* half of this caveat for 1,422 of the 1,781 survivors — those
+  were re-run against the whole suite and essentially none died (§1, after removing
+  the contaminated verdicts). The other 359 sit in the quarantined set and were never
+  re-run cleanly, so for them the caveat stands (§1, correction of 2026-09-23). The equivalent-mutant question is untouched by that and
   is what Tier 2 (§10) addresses.
 - **49 mutants (0.6%) are undecided on the cluster, by decision** — 32 at first
   writing, the union across all three phases once each had run. They error there
@@ -557,8 +572,16 @@ python scripts/mutation/covmap.py       --repo . --out out/cov --shard 0 --of 4
 python scripts/mutation/covmap.py       --repo . --out out/cov --merge
 python scripts/mutation/run_slice.py    --repo . --mutants out/mutants.jsonl \
                                         --covmap out/cov/covmap.json --out out/results.jsonl
-python scripts/mutation/final_report.py out
+python scripts/mutation/report.py       out 'results.jsonl'
 ```
+
+That reproduces the *method*. It does not reproduce the §1 headline: `final_report.py`
+merges five passes from the 2026-08 campaign's own layout (`PASSES` in that file —
+`results_%d.jsonl`, the coverage-exact re-checks, `hpc_results/`, `fullsuite/`), and
+refuses a root that lacks any of them. Until 2026-09-23 this block ended
+`final_report.py out`, which crashed on the file above; placing the cluster files at the
+root instead, as `scripts/hpc/mutation/README.md` then said, printed 71.0% with 576
+undecided and no warning (claims lens C2).
 
 The three cluster phases that produced the §1 table run on Atlas as PBS job
 arrays, one shard per subjob:
@@ -579,14 +602,16 @@ preserved-verdict file, the shard-5 incident — is in
 character spans, so an insertion shifts every span below it and the harness
 reports `error` for all of them — 40 of 82 in `xor_ablation.py` after Tier 2
 extracted one function from it. Generation is an AST pass over the whole tree
-and takes about a second, so there is no reason to work from a stale catalogue.
+and takes about half a minute (27–29 s for 12,833 mutants, measured 2026-09-23 —
+"about a second" before `3acfff1` added a compile check per candidate), so there
+is still no reason to work from a stale catalogue.
 
 `run_slice.py --selfcheck` verifies the harness distinguishes a real break from a
 no-op before any campaign is trusted. Wall clock for the laptop campaign was
 roughly 14 hours on 12 cores with BLAS pinned to one thread per worker; per-mutant
 median 2.8 s. `fullsuite` cost **1,123 core-hours** across 1,928 mutants, median
 37.8 min each — every input is a known survivor, so `-x` early exit fires only
-for the 345 that die, and the rest pay the entire suite. (The `timeouts` and
+for the 35 that die, and the rest pay the entire suite. (The `timeouts` and
 `uncapped` result records predate the `seconds` field, so their cost is not
 recovered here; both are small beside `fullsuite`.)
 
@@ -596,8 +621,9 @@ Per-test grades, one JSONL per shard, are at `~/gcpsig-review/audit/`.
 
 ## 10. Tier 2 — adjudicating the survivors (in progress, 2026-08-15)
 
-The `fullsuite` phase established that the 1,480 survivors are not a selection
-artifact (§1). What it cannot say is which of them are **test gaps** and which
+The `fullsuite` phase established that the survivors are not a selection
+artifact (§1) — for the 1,422 of the 1,781 it re-ran cleanly; the 359 in the
+quarantined set were not re-run (§1, correction of 2026-09-23). What it cannot say is which of them are **test gaps** and which
 are **equivalent mutants** — semantically identical to the original and unkillable
 by any test. That distinction is per-survivor judgement, and this section records
 both the policy and the running result.
@@ -1142,17 +1168,25 @@ Round 2 targeted where this report itself says coverage is thin: the heartbeat
 arithmetic chunk L explicitly declined to cover, summary fields §2 recorded as
 mutually indistinguishable, tie-breaks and boundaries documented only in prose,
 and numeric shifts small enough to sit inside a fixture's tolerance. Predictions
-were **8 missed / 4 caught**. The outcome was **2 missed / 10 caught** — seven of
-twelve predictions wrong, six of them in the suite's favour.
+were **8 missed / 4 caught**. The outcome was **2 missed / 10 caught** — eight of
+twelve predictions wrong, seven of them in the suite's favour (B11 was the one wrong the
+other way: predicted caught, missed). *Recounted 2026-09-23 against the predictions
+committed before the run (`d2e09d6`) and `adversarial_results_r2.json`; this read "seven
+of twelve, six" until then — claims lens C4.*
 
 That asymmetry is the round's main finding and it is a finding about the
 reviewer, not only the suite: **the areas identified as thin by reading this
 report were, with one exception, not thin.** Reading a report about a suite and
 reading the suite are different activities, and the report is the weaker source.
-Coverage added during Tier 2 accounted for four of the six surprises —
-`test_each_summary_statistic_is_the_one_it_claims_to_be`,
-`TestDifferenceCiLevel`, `test_last_row_wins_matches_dict_update` and
-`test_percentile_rank_ties_and_nan` all caught bugs predicted to slip.
+Coverage added during Tier 2 accounted for three of the seven surprises —
+`test_each_summary_statistic_is_the_one_it_claims_to_be` (B03),
+`test_last_row_wins_matches_dict_update` (B06) and `test_percentile_rank_ties_and_nan`
+(B10) all caught bugs predicted to slip. (`TestDifferenceCiLevel`, listed here until
+2026-09-23, caught B02, which was predicted *caught*.) B06's catch has a caveat of its
+own: its anchor sat in `GeidMapBuilder.from_pairs`, which no production path calls, so
+the tie-break the L2 artifact depends on was probed only in dead code — found by the
+`l2/` chunk-2 review and re-anchored onto the one production reduction
+(`docs/study2_l2_diagnostics.md`, 2026-09-13).
 
 Two catches deserve a caveat rather than credit. The trailing-window off-by-one
 and the dropped MAD scale factor were both caught **only** by
@@ -1213,7 +1247,7 @@ never checked.
 ### 13.5 What this campaign does not establish
 
 Twenty-six bugs is a sample, and one chosen by the same person who wrote much of
-the recent test coverage — the round-2 prediction record (7 of 12 wrong) is
+the recent test coverage — the round-2 prediction record (8 of 12 wrong) is
 direct evidence that this reviewer's model of the suite is unreliable, which
 cuts both ways: the blind spots that remain are, by construction, the ones not
 imagined here. A campaign of this shape cannot find a defect in a quantity

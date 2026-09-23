@@ -10,7 +10,7 @@
 #                    cap. They are currently EXCLUDED from the kill rate, which is
 #                    the largest open caveat in the report. A long budget decides
 #                    them.
-#   PHASE=uncapped   394 mutants whose covering set exceeded MAX_COVERING_TESTS=8
+#   PHASE=uncapped   173 survivors whose covering set exceeded MAX_COVERING_TESTS=8
 #                    on the laptop. Their `survived` verdict is weakened by the
 #                    cap; here the cap is lifted (MAX_COVERING_TESTS=0) and the
 #                    full covering set runs.

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Stage 3 of 3 — one shard of the chunk-1 mutants, each against its FULL covering set (cap lifted).
+#PBS -N mut_acq1
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -J 0-11
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-acq1; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_acq1
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/acq1_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/results"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "f6656e4db7edacb9febc5df424d8525d51b38d04" ] || { echo "FATAL: HEAD"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/shards/shard_${SHARD}.jsonl" --covmap "$OUT/cov/covmap.json" \
+  --out "$OUT/results/shard_${SHARD}.jsonl" --timeout 2400 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc

@@ -1,0 +1,48 @@
+#!/bin/bash
+# Stage 2 of 3 — merge the coverage map, run the SELECTION BASELINE (every test file any chunk-1
+# mutant can select, unmutated, on a compute node), and split the mutants into shards. A baseline
+# failure exits non-zero, so stage 3 (afterok) never starts and no kill is manufactured.
+#PBS -N merge_acq1
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-acq1; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_acq1
+XFER=$HOME/mutxfer_acq1; SCRATCH=/hpctmp/$USER/mutscratch/acq1_merge
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/shards" "$OUT/results" "$OUT/logs"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cd "$REPO" || exit 1
+echo "node: $(hostname)  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "f6656e4db7edacb9febc5df424d8525d51b38d04" ] || { echo "FATAL: HEAD"; exit 1; }
+n_shards=$(ls "$OUT"/cov/shard*.lines.json 2>/dev/null | wc -l)
+[ "$n_shards" -eq 16 ] || { echo "FATAL: $n_shards of 16 covmap shards"; exit 1; }
+$ENV/bin/python scripts/mutation/covmap.py --repo "$REPO" --out "$OUT/cov" --merge || exit 1
+$ENV/bin/python - "$OUT" "$XFER" "$REPO" <<'PY' || exit 1
+import json, sys, pathlib, collections
+sys.path.insert(0, sys.argv[3] + "/scripts/mutation")
+import run_slice
+out, xfer, repo = map(pathlib.Path, sys.argv[1:4])
+cov = json.loads((out / "cov/covmap.json").read_text())
+rows = [json.loads(l) for l in (xfer / "mutants.jsonl").read_text().splitlines()]
+sel = collections.Counter()
+union = set()
+for r in rows:
+    tests = run_slice.select_tests(r, cov, repo)
+    union.update(tests); sel[len(tests)] += 1
+(out / "baseline_tests.txt").write_text("\n".join(sorted(union)) + "\n")
+print("mutants", len(rows), "| selection sizes", dict(sorted(sel.items())), "| union", len(union), "test paths")
+N = 12
+buckets = [[] for _ in range(N)]
+for i, line in enumerate((xfer / "mutants.jsonl").read_text().splitlines()):
+    buckets[i % N].append(line)
+for k, b in enumerate(buckets):
+    (out / f"shards/shard_{k}.jsonl").write_text("\n".join(b) + "\n")
+print("shards", N, "sizes", sorted({len(b) for b in buckets}))
+PY
+echo "=== selection baseline ($(wc -l < "$OUT/baseline_tests.txt") paths), unmutated"
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python -m pytest -q -p no:cacheprovider -rf \
+  -m "not network" $(cat "$OUT/baseline_tests.txt") 2>&1 | tail -30
+rc=${PIPESTATUS[0]}; echo "baseline pytest exit=$rc"; rm -rf "$SCRATCH"; exit $rc

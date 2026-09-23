@@ -1284,8 +1284,9 @@ regression that did not exist. Two mutants returned `error` (a `Div→Mult` spli
 f-string span), leaving **197 evaluable**.
 
 **The selection caveat is the headline, and it is a defect in how the campaign was read, not
-in the harness.** `run_slice._cap` ranks covering tests by proximity and caps the list, and
-for all 199 mutants it selected exactly one file: `tests/acquisition/test_registry.py`. So the
+in the harness.** For all 199 mutants the harness selected exactly one file,
+`tests/acquisition/test_registry.py` — the mirror, which `select_tests` falls back to when no
+coverage map is passed. *(Corrected 2026-09-23, claims lens C8: this read "`run_slice.py`'s `_cap` selects only the mirror". `_cap` keeps the nearest eight covering files; mirror-only selection is what `select_tests` falls back to when a run passes no `--covmap` — or a map naming only the mirror; the campaign's command was not recorded.)* So the
 first pass measured detection against the module's *mirror* test, not against the package.
 Re-running every survivor against the whole `tests/acquisition` tree changed one verdict
 immediately: inverting `check_include_status_consistency`'s predicate (`!=` → `==`) was

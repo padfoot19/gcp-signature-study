@@ -5,7 +5,8 @@
 #   ./scripts/hpc/mutation/run_mutation.sh <phase> [nshards]
 #
 #   phase   timeouts | uncapped | fullsuite   (see README.md)
-#   nshards number of array subjobs (default 12)
+#   nshards number of array subjobs (default per phase: timeouts 24, uncapped 12,
+#           fullsuite 96)
 #
 # Reads $OUTDIR (default /hpctmp/$USER/mutation), which must already hold the
 # phase files written by prepare_phases.py and a copy of cov/covmap.json.
@@ -91,5 +92,6 @@ echo "  qstat -t ${JOBID%%.*}          # per-subjob status"
 echo "  tail -f $OUTDIR/logs/*         # progress"
 echo "  cat $OUTDIR/results/${PHASE}_*.jsonl | wc -l   # mutants decided so far"
 echo
-echo "When every phase has finished, copy \$OUTDIR/results/*.jsonl into"
-echo "~/gcpsig-review/ and re-run: python scripts/mutation/final_report.py ~/gcpsig-review"
+echo "When every phase has finished, copy timeouts_* and uncapped_* into"
+echo "~/gcpsig-review/hpc_results/ and fullsuite_* into ~/gcpsig-review/fullsuite/"
+echo "(README.md, 'Merging back'), then: python scripts/mutation/final_report.py ~/gcpsig-review"

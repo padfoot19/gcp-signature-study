@@ -50,17 +50,17 @@ mkdir -p $OUTDIR
 cp -r ~/gcpsig-review/cov $OUTDIR/            # the exact coverage map
 uv run python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR
 
-./scripts/hpc/mutation/run_mutation.sh timeouts   12
-./scripts/hpc/mutation/run_mutation.sh uncapped    8
-./scripts/hpc/mutation/run_mutation.sh fullsuite  24   # the expensive one
+./scripts/hpc/mutation/run_mutation.sh timeouts   24
+./scripts/hpc/mutation/run_mutation.sh uncapped   12
+./scripts/hpc/mutation/run_mutation.sh fullsuite  96   # the expensive one
 ```
 
 Each call submits one PBS job array; subjob *i* takes shard *i* of that phase.
 Phases are independent and can run concurrently if the queue allows.
 
-Results land in `$OUTDIR/results/<phase>_<shard>.jsonl`, the same schema
-`run_slice.py` writes everywhere else, so `final_report.py` merges them without
-special handling.
+Results land in `$OUTDIR/results/<phase>_<shard>.jsonl`, the same record schema
+`run_slice.py` writes everywhere else. `final_report.py` reads them only from its
+own `PASSES` layout — see "Merging back".
 
 ## Sizing
 
@@ -72,17 +72,33 @@ pinning; do not remove it.
 
 `fullsuite` is the one to plan around. Worst case is one full suite run (~2.5 h)
 per mutant, though `-x` means a killed mutant usually exits in seconds — and on
-this phase every input is a known survivor, so expect the pessimistic end. At 24
-shards × 24 h that is 576 node-hours for 1,928 mutants; if the queue is tight,
-truncate the array rather than the timeout. Each phase file is sorted
-highest-consequence-first (Study 1 core, then the salience families and sweep),
-so a partial array still returns the mutants that matter.
+this phase every input is a known survivor, so expect the pessimistic end.
+Measured: **1,123 core-hours** for the 1,928, median 37.8 min per mutant, on 96
+shards with a 120 h walltime.
+
+Each phase file is sorted highest-consequence-first (Study 1 core, then the
+salience families and sweep), but shards are dealt round-robin (`i % NSHARDS`),
+so the order survives only *within* a shard: a shard cut short by walltime has
+spent its time on its highest-consequence mutants, while dropping whole subjobs
+drops an interleaved cross-section of every tier. So if the queue is tight, a
+shorter walltime keeps each shard's highest-consequence mutants and a truncated
+array does not.
 
 ## Merging back
 
-Copy `$OUTDIR/results/*.jsonl` into `~/gcpsig-review/` alongside the existing
-passes. `final_report.py` resolves disagreements by pass order and never
-downgrades a kill:
+`final_report.py`'s `PASSES` table is this campaign's file layout, so the files
+go where it reads them — not at the root:
+
+| cluster output | goes to |
+|---|---|
+| `results/timeouts_*.jsonl`, `results/uncapped_*.jsonl` | `~/gcpsig-review/hpc_results/` |
+| `results/fullsuite_*.jsonl` | `~/gcpsig-review/fullsuite/` |
+| the seven recovered by `979843[]` | `~/gcpsig-review/fullsuite/lost7/` |
+
+It resolves disagreements by pass order and never downgrades a kill, and it
+refuses — naming the pass — when any pass loads no file. Before 2026-09-23 it did
+not: copying the results to the root, as this section once said, printed 71.0%
+with 576 undecided and no warning.
 
 ```bash
 python scripts/mutation/final_report.py ~/gcpsig-review
@@ -114,7 +130,8 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
 
 - `fullsuite_keep.jsonl` holds 393 legitimate verdicts preserved from an earlier
   attempt (979356[]) that hit the /var/tmp exhaustion; the re-run covers only the
-  remaining 1,535. Both must be merged.
+  remaining 1,535. Both must be merged. *(Superseded 2026-08-17: those 393 were
+  not legitimate and are quarantined — see the correction below.)*
 - `phase_fullsuite.jsonl` was **swapped** to the 1,535-mutant re-run set. The
   original 1,928 list is `phase_fullsuite_ORIGINAL.jsonl`.
 - 42 mutants error with `span mismatch` — the disclosed uncommitted-working-tree
@@ -129,7 +146,7 @@ Their result files were pulled to `~/gcpsig-review/` on the laptop.
   `harness_error` without stopping the shard. The seven were re-run as job
   `979843[]` from `/hpctmp/e1353371/mutation_lost7`, same `$REPO` and therefore
   the same source as the rest of the phase; merge its
-  `results/fullsuite_*.jsonl` in as `fullsuite_lost_*.jsonl`.
+  `results/fullsuite_*.jsonl` in as `fullsuite/lost7/fullsuite_*.jsonl`.
 
   The general lesson, worth keeping: a shard is a queue of independent
   experiments, so a per-item failure must never be able to cancel the items
@@ -149,10 +166,14 @@ not manufacturing survivors at all.
 
 ## Campaign complete (2026-08-15)
 
-All 1,928 `fullsuite` mutants decided; nothing left on the queue. Results were
-pulled to `~/gcpsig-review/fullsuite/` (and `fullsuite/lost7/`), and
-`final_report.py` now reads all five passes via its `PASSES` table — `PASS2` no
-longer needs extending, the paths are wired in.
+Nothing left on the queue — but **1,535 of the 1,928** `fullsuite` mutants have a
+clean whole-suite verdict (979382[] + 979843[]), not all 1,928. The other 393 are
+the quarantined set: the re-run was built to skip them while they were still
+thought legitimate, and nothing re-ran them after the quarantine. **359 of them
+are among the 1,781 final survivors**, which therefore have covering-test verdicts
+only (measured 2026-09-23, claims lens C1). Results were pulled to
+`~/gcpsig-review/fullsuite/` (and `fullsuite/lost7/`), and `final_report.py` reads
+all five passes via its `PASSES` table.
 
 | After pass | Kill rate | Decided |
 |---|---|---|

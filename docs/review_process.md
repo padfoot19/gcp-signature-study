@@ -170,12 +170,15 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > only remaining description of how it was made.
 
 > **The number a mutation campaign reports depends on a harness choice nobody declared.**
-> `run_slice.py`'s `_cap` selects only the mutated file's *mirror* test module, so "survived"
-> means "survived its mirror". On a package whose load-bearing oracle for four modules is one
-> cross-module test, that is 24 points of kill rate — 31.9 % vs 56.0 %. Re-adjudicate survivors
-> against the whole package before quoting a rate, and say which basis the number is on. The
-> same correction was needed on `acquisition/` chunk 3, so it is a harness property, not a
-> one-off.
+> Run without `--covmap`, `run_slice.py` selects only the mutated file's *mirror* test module
+> (`select_tests`' fallback), so "survived" means "survived its mirror". On a package whose
+> load-bearing oracle for four modules is one cross-module test, that is 24 points of kill
+> rate — 31.9 % vs 56.0 %. Re-adjudicate survivors against the whole package before quoting a
+> rate, and say which basis the number is on — and with a map, whether the cap of 8 covering
+> files was lifted (each record carries `covering` and `cap` since 2026-09-23). The same
+> correction was needed on `acquisition/` chunk 3, so it is a property of how the harness is
+> invoked, not a one-off. *(Corrected 2026-09-23, claims lens C8: this blamed `_cap`, which
+> keeps the nearest eight covering files and does not narrow to the mirror.)*
 
 > **Two identical keywords, opposite verdicts — provenance decides, not syntax.** Round 8 met
 > two surviving `strict=True` mutants in the same file. One guards a `zip` whose operands come
@@ -203,6 +206,12 @@ campaigns queued now run pinned clones, so fixes here cannot disturb them.
 | mutation harness | **no** | it would be measuring itself: its coverage map is sourced from `src/gcpsig` only, so its own files fall to the mirror fallback. Each finding's power check stands in |
 | `review-test-vacuity` | yes | two audit tests cover a 3,317-line surface |
 | `review-linear` | yes | last |
+
+Round 1 (claims) closed 2026-09-23: 8 findings, one of them (C7) wrong in its verdict and larger
+once corrected — `l2/` chunk 1's recorded 61.2 % is 60.4 % on the harness's declared basis, and a
+collection error had scored `killed` or `error` by selection size. The round also committed the
+chunk campaigns' deployed task scripts (`scripts/hpc/mutation/campaigns/`, 220 lines), which join
+the surface. Record: `docs/mutation_harness_review_2026-09-23.md`.
 
 **TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
 drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
@@ -796,7 +805,8 @@ problem, and it has a mechanical fix.
   adjudicated. In both wrong cases the defending test would have appeared in the grep.
 - **Pre-committed prediction** per finding, before any fix: *"if this is real, `<command>`
   passes now and fails after."* `scripts/mutation/adversarial_bugs.py` proves the discipline
-  works here — its round 2 had predictions wrong 7 of 12, which was the informative result.
+  works here — its round 2 had predictions wrong 8 of 12, which was the informative result
+  (recounted 2026-09-23; it read 7 of 12).
 - **Before accepting any "remove this" proposal, check what defends the current behaviour.**
 
 ### A correct finding can imply a wrong fix — measure the remedy, not just the defect
