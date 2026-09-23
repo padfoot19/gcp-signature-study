@@ -2436,3 +2436,159 @@ showing the real archive's day-of-year structure sits below the tolerance, discl
 - **Nothing here measures the enrichment criterion §6.6 currently names.** This is a different
   statistic; adopting it would be an amendment, with its own §9 calibration.
 
+
+## 2026-09-23 — repairing the `full` rule: the exclusion fixes the New Year completely, no repair passes the bar as written, and the one cell that fails it is unresolved
+
+The 2026-09-20 entry found the `full` window rule — the one with power against effects spread over the
+registered period — inflates to Type-I 0.050 at a nominal 0.01 under a 0.3× New-Year bump. On
+2026-09-21 the project lead chose to pursue `full` regardless (`docs/preregistration_design_notes.md`
+2026-09-21, which also records why a date-fixed artifact and a recurring New-Year event are the same
+object to any label-free statistic). This is the pre-committed measurement of the candidate repairs.
+**Nothing is gated and no protocol text moves; the decision is the lead's.**
+
+### Provenance
+
+- **First submission, array 1010121[], produced nothing.** All 40 subjobs died in 29 s on guard 2
+  (`FATAL: a reused script changed since jobs 1009364 / 1009481 / 1009608`, exit 3). The guard was
+  right and the deployment was wrong: recording the 2026-09-20 result had appended a paragraph to
+  `study1_phase4_knn_aggregate.py`'s module docstring, so the reused scoring path was no longer
+  byte-identical to its pre-commit. The guard was not relaxed. It was changed to assert the property
+  actually wanted — the reused path's *executable code* is identical, compared as an AST with the
+  module docstring stripped (`49dd610`) — and shown able to fail on a changed constant, a changed
+  inner docstring and a changed clip. **Lesson kept:** a pre-committed measurement script's docstring
+  is not where its result goes; this entry is cited from the new diagnostic script instead.
+- **Second submission, array 1010189[]**, 40 subjobs, plan `ec6f8b4`, PBS `68b794c` → `49dd610`,
+  clone `~/gcpsig-p4rescue`, 2026-09-21 13:30 to 2026-09-23. **All 40 exit 0**; every subjob printed
+  `plan True; events {'all': 443, 'excl': 409, 'exclw': 401} ok True; scoring code == 1009608's True`;
+  no FATAL, traceback, kill or OOM in any log. Power tasks 3:37–5:31 wall, peak RSS 2.61 GB.
+- **The built-in provenance audit is EXACT**: the `raw`/`all`/`day` cells reproduce job 1009608 in
+  **112 shared cells over 14 labels, worst absolute difference 0**. `seasonal_0.3` is skipped by
+  design (200 replicates here, 400 there). Every task's internal guards held: reproduction gap 0.0,
+  feature check ≤ 8.4 × 10⁻¹⁵, `dsy0` removes a planted date-fixed bump 1.0000 with flat residual 0.0,
+  `dsy3` 0.7567.
+- Artifacts `results/phase4_fullrule_rescue_2026-09-21/` (40 × npz/json, `evaluation.json`, the
+  calendar). Diagnostics `scripts/study1_phase4_fullrule_diagnose.py`, seed 20260923.
+
+### 1. The pre-committed readings, as written
+
+A repair was to be **adequate** if Type-I ≤ 0.015 at α = 0.01 and ≤ 0.06 at α = 0.05 on the 0.3× bump
+and on `era_1`, `seasonal_0.3` and `mix_1`; its **tolerance** the largest bump size at which it stays
+adequate; its **cost** the mean power drop across the 12 cells.
+
+**No repair is adequate, under either null.** Every one fails on `era_1`. The tolerance reading is
+therefore empty for all twelve. The table (`full` unless marked, day null, α = 0.01 / 0.05; bold fails
+the bar):
+
+| repair (score · events · rule) | ny 0.1× | ny 0.3× | ny 1.0× | era 1× | seasonal 0.3× | mix 1× |
+|---|---|---|---|---|---|---|
+| `raw` · `all` · `full` | **0.022 / 0.087** | **0.050 / 0.135** | **0.320 / 0.595** | **0.020 / 0.070** | **0.010 / 0.130** | **0.050 / 0.165** |
+| `raw` · `excl` · `full` | 0.007 / 0.058 | 0.005 / 0.043 | 0.000 / 0.020 | **0.035 / 0.090** | 0.000 / 0.015 | 0.000 / 0.020 |
+| `raw` · `exclw` · `full` | **0.007 / 0.065** | 0.003 / 0.043 | 0.000 / 0.020 | **0.025 / 0.090** | 0.000 / 0.015 | 0.000 / 0.015 |
+| `dsh` · `all` · `full` | **0.025 / 0.087** | **0.048 / 0.130** | **0.320 / 0.575** | **0.020 / 0.065** | 0.010 / 0.040 | 0.000 / 0.055 |
+| `dsh` · `excl` · `full` | 0.007 / 0.055 | 0.005 / 0.048 | 0.000 / 0.025 | **0.035 / 0.085** | 0.000 / 0.030 | **0.005 / 0.065** |
+| `dsy0` · `all` · `full` | **0.010 / 0.062** | 0.015 / 0.055 | 0.005 / 0.040 | **0.030 / 0.075** | 0.000 / 0.040 | 0.000 / 0.055 |
+| `dsy3` · `all` · `full` | **0.010 / 0.065** | **0.010 / 0.065** | 0.010 / 0.050 | **0.015 / 0.075** | 0.005 / 0.030 | **0.005 / 0.065** |
+| `dsy3` · `excl` · `full` | 0.007 / 0.058 | 0.007 / 0.060 | 0.005 / 0.045 | **0.030 / 0.090** | 0.000 / 0.035 | **0.005 / 0.070** |
+| `raw` · `all` · `central` | 0.007 / 0.055 | 0.005 / 0.055 | **0.010 / 0.075** | 0.010 / 0.045 | **0.020 / 0.070** | **0.020 / 0.095** |
+| `dsh` · `all` · `central` | 0.007 / 0.055 | 0.005 / 0.052 | **0.010 / 0.075** | 0.010 / 0.050 | **0.020 / 0.060** | 0.005 / 0.055 |
+
+### 2. The exclusion does what it was designed to do
+
+On every New-Year size, **including 1.0× where the all-events test reaches 0.320 / 0.595**, the
+excluded-event set reads 0.000–0.007 at α = 0.01. Its tolerance on the bump alone spans the whole range
+tested. The date-profile repairs do not compete: `dsy0` and `dsy3` cut 0.050 to 0.010–0.015 at α = 0.01
+but leave 0.055–0.065 at α = 0.05, cost more power, and — against the construction argument —
+`dsy0`, which removes a date-fixed bump exactly, is no better than `dsy3`, most likely because one
+sample per calendar date per year is a noisy baseline. The 200–400-replicate difference between them is
+not significant. The year-shift null is no better than the day null anywhere, and worse on `era_1`
+(0.035–0.050).
+
+### 3. It also fixes the seasonal and mix models — by coincidence of location
+
+The generator's seasonal term is `cos(2π(doy − 355)/365.25)` (`build_structure`), **peaking on
+21 December**. Excluding the New-Year events removes the events sitting at the seasonal peak, so
+`seasonal_0.3` and `mix_1` go from inflated (all-events 0.010 / 0.130 and 0.050 / 0.165; KS p < 0.001)
+to **conservative** (0 / 3 and 0 / 4 rejections of 200; KS p 0.043 and 0.369). This says nothing about a
+seasonal peak anywhere else — 1009364's June- and March-peaked models were not run here. Harmonic
+de-seasonalisation handles any phase at no power cost (2026-09-19, second entry), so **`dsh` · `excl`
+is the combination with the right profile**: the exclusion for the fixed-date bump, `dsh` for smooth
+seasonality wherever it peaks.
+
+### 4. The `era_1` cell: fails the bar, not established as a failure
+
+`raw` · `excl` · `full` under `era_1` reads 7 / 200 at α = 0.01 and 18 / 200 at 0.05 — against the
+nominal 2 and 10, binomial tails 0.004 and 0.012. All four `excl` variants fail together because they
+share the replicates. Four checks, `scripts/study1_phase4_fullrule_diagnose.py`:
+
+- **The whole distribution is consistent with uniform** (KS p 0.170 for `excl`, 0.358 for `all`).
+- **It is the same replicates, nudged.** Paired over the 200 archives, the all-events and excluded
+  p-values correlate at Spearman 0.978, and the excluded set's rejections are a strict superset (4 both,
+  0 only all, 3 only excluded at 0.01).
+- **The era effect is real and large, and the null absorbs it.** Comparing Var(T) under `era_1` with
+  the stationary null archives of the power runs: `era_1` **quadruples** the variance of the observed
+  `full` statistic (4.29 against 0.90 all-events; 4.14 against 0.88 excluded; implied per-year offset
+  δ ≈ 0.05 in normal-score units) and leaves `central` untouched (1.04 against 1.04). But the observed
+  calendar's per-year exposure is within 0.3% of its shifts' (norm ratio 1.002 all, 1.003 excluded),
+  so the shift null carries the same era variance. Simulating a pure per-year era field against every
+  shift (20,000 draws, iid unit noise across shifts), **at the measured δ ≈ 0.05 the first-order model
+  predicts 0.010–0.011 at α = 0.01 for both event sets**; inflation appears only at 20–100× that
+  strength (0.016–0.018 at δ = 1–5).
+- **The candidate mechanism is refuted.** The hypothesis was that the recurring New-Year events act as
+  era ballast — near-uniform weight in every calendar year, so removing them sharpens the remaining
+  set's year-to-year imbalance. They are not uniform (per-year coefficient of variation 0.333, as
+  uneven as the rest), and removing them moves the calendar's imbalance only from 0.316 to 0.333.
+
+**Verdict: unresolved, leaning Monte Carlo noise.** A first-order mechanism predicts a nominal cell;
+the observation is roughly a 1-in-250 tail against it; the full distribution is uniform. A
+second-order effect the linear model cannot see — the era model perturbs variance, mean and lag, and
+the kNN score is nonlinear — is not ruled out. About 1,000 `era_1` replicates would settle it:
+at that count the standard error at 0.01 is 0.003, so a true 0.035 would sit eight errors above
+nominal.
+
+### 5. The bar itself could not resolve what it was asked to
+
+**Disclosed, not re-cut.** At 200 replicates a *perfectly nominal* test exceeds ≤ 0.06 at α = 0.05
+with probability 0.204 and ≤ 0.015 at α = 0.01 with probability 0.142, so it passes one model with
+probability 0.683 and all four adequacy models with probability **0.218**. The bar I pre-committed on
+2026-09-21 would have failed a perfect repair four times in five. It was written without its own
+Monte Carlo resolution in mind, and 400 replicates would only have eased it (0.151, 0.110 per model).
+Under the project's rule a margin that looks wrong is diagnosed, not moved; §§2–4 are that diagnosis,
+and the bar's verdict above stands as the recorded reading. The same shape as §9.1's Type-I at 0.0500
+(2026-08-24): a bar sitting on the noise it is meant to read.
+
+### 6. The `central` rule under the same models
+
+Calibrated on the New-Year bump at every size and on `era_1`, as 1009608 found. It is exposed at
+α = 0.05 to the seasonal model (0.070) and to `mix_1` (0.020 / 0.095, KS p < 0.001); `dsh` repairs
+`mix_1` (0.005 / 0.055) and leaves seasonal on the α = 0.05 bar (0.060). Its power is where it always
+was: 0.740 against a concentrated correlational effect, 0.075 against a spread one.
+
+### 7. Power cost of the repairs (200 replicates, α = 0.01, day null)
+
+| repair (`full`) | netvar spread 1× | volatility spread 1× | netvar spread ½× | mean drop, 12 cells | mean drop, spread cells |
+|---|---|---|---|---|---|
+| `raw` · `all` | 0.925 | 0.840 | 0.370 | +0.0000 | +0.0000 |
+| `raw` · `excl` | 0.885 | 0.785 | 0.340 | +0.0071 | +0.0287 |
+| `dsh` · `excl` | 0.895 | 0.775 | 0.325 | +0.0104 | +0.0337 |
+| `raw` · `exclw` | 0.905 | 0.775 | 0.310 | +0.0121 | +0.0362 |
+| `dsy0` · `all` | 0.915 | 0.790 | 0.295 | +0.0129 | +0.0312 |
+| `dsy3` · `all` | 0.940 | 0.820 | 0.310 | +0.0071 | +0.0238 |
+
+The exclusion costs what event count alone predicts (√(409/443) = 0.96 on T): about three points on
+the spread cells that motivate the `full` rule.
+
+### What this does not establish
+
+- **Which mechanism is real in the archive.** A date-fixed artifact and a recurring New-Year event are
+  the same object to any label-free statistic; the exclusion removes both together. This measures what
+  the repair costs, not which of the two it removed.
+- **Whether the real archive has a New-Year bump at all.** The archive has been unreachable since
+  2026-05-06. The tolerance this run sets for the unrepaired headline — below 0.1×, since the all-events
+  test already inflates there (0.022 / 0.087) — is what a Phase-1 day-of-year diagnostic would be
+  compared against.
+- **The `era_1` cell** (§4), and any seasonal phase other than December (§3).
+- **The exclusion window's provenance.** `excl` uses the generator's own seven-day width, which flatters
+  it; `exclw`'s fifteen days does as well on the bump and is the honest variant.
+- Everything inherited from 1009608: synthetic Gaussian archives; the power cells' corpus drawn from the
+  null archive, which slightly overstates power; the shift nulls enumerating their group exhaustively
+  (5,473 day shifts, 798 year shifts) rather than drawing B = 10,000.
