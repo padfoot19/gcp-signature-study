@@ -14,18 +14,21 @@ Both provenance auditors caught real instances of this independently
 is enough evidence that the heuristic cannot back a published number.
 
 This module removes the guess. Each test file is run once under
-``coverage.py``; the lines it executes in ``src/gcpsig`` are recorded, and the
+``coverage.py``, in its own process and every process it starts, and the lines it
+executes in ``src/gcpsig`` are recorded with a digest of each file measured. The
 merge keys every line of each executed statement, not just the one coverage
-names. The resulting map is exact to the statement: if no test file executes a
-line's statement, nothing can kill a mutant there, and if several do, all of
-them run.
+names, and refuses a tree whose sources differ from the ones measured. The
+resulting map is exact to the statement: if no test file executes a line's
+statement, nothing can kill a mutant there, and if several do, all of them run.
 
 Statement, not line, because coverage reports a multi-line statement under its
 first line only. A mutant sits on its node's line, so the ``8`` in
 ``date(1998, 8, 5)`` — line 86 of a ``frozenset`` literal that starts on line 84
 — found no key. Until 2026-09-23 the map kept coverage's lines as they came, and
-the audited campaign's zero-coverage pass recorded 973 mutants on executed
-statements as "no test executes this line" (invariants lens I2).
+the audited campaign's zero-coverage pass recorded 1,017 mutants on executed
+statements as "no test executes this line" (invariants lens I2; 973 as first
+counted, before decorator lines — seams lens S2), and 38 more in pool workers
+coverage did not follow (seams lens S3).
 
 Cost is one full pass of the suite spread over independent per-file
 subprocesses, so it parallelises cleanly and is resumable — an existing
@@ -42,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import subprocess
@@ -67,64 +71,63 @@ def _env(repo: Path) -> dict[str, str]:
     )
 
 
+#: The run configuration, written per test file. It replaces the project's own coverage
+#: settings on purpose, for two measured reasons (seams lens S3, 2026-09-23):
+#:
+#: - ``concurrency = multiprocessing`` with ``parallel``: code that runs in pool workers —
+#:   ``reduce_staged``'s forkserver workers — was invisible, keyed only on its ``def``
+#:   line. The audited zero-coverage pass then called 38 mutants there "unreached",
+#:   though the mirror pass had run them under the test file that executes the workers.
+#: - an empty ``exclude_lines``: coverage drops excluded lines from its statements, so an
+#:   executed ``# pragma: no cover`` line was never keyed either.
+_RCFILE = """\
+[run]
+source = src/gcpsig
+branch = True
+concurrency = multiprocessing
+parallel = True
+data_file = {data_file}
+
+[report]
+exclude_lines =
+"""
+
+
 def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str, list[int]]:
-    """Run one test file under coverage and return the src lines it executes."""
+    """Run one test file under coverage and return the src lines it executes, in any process."""
     stem = test_file.replace("/", "__").removesuffix(".py")
     data_file = out_dir / f".coverage.{stem}"
     json_out = out_dir / f"{stem}.cov.json"
+    rcfile = out_dir / f".coveragerc.{stem}"
 
-    for stale in (data_file, json_out):
-        if stale.exists():
-            stale.unlink()
+    for stale in (data_file, json_out, *out_dir.glob(f"{data_file.name}.*")):
+        stale.unlink(missing_ok=True)
+    rcfile.write_text(_RCFILE.format(data_file=data_file), encoding="utf-8")
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "coverage",
-            "run",
-            f"--data-file={data_file}",
-            "--source=src/gcpsig",
-            "--branch",
-            "-m",
-            "pytest",
-            test_file,
-            "-q",
-            "--no-header",
-            "-p",
-            "no:cacheprovider",
-            "-m",
-            "not network",
-        ],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        env=_env(repo),
-        check=False,
-    )
+    def coverage(command: str, *args: str) -> None:
+        # The rcfile goes before `args`: after `run -m pytest …` it is pytest's argument, and
+        # pytest exits 4 on it, having measured nothing.
+        subprocess.run(
+            [sys.executable, "-m", "coverage", command, f"--rcfile={rcfile}", *args],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=_env(repo),
+            check=False,
+        )
+
+    coverage(
+        "run", "-m", "pytest", test_file, "-q", "--no-header", "-p", "no:cacheprovider",
+        "-m", "not network",
+    )  # fmt: skip
+    coverage("combine", "--quiet")
     if not data_file.exists():
+        rcfile.unlink(missing_ok=True)
         return {}
-
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "coverage",
-            "json",
-            f"--data-file={data_file}",
-            "-o",
-            str(json_out),
-            "--quiet",
-        ],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        timeout=600,
-        env=_env(repo),
-        check=False,
-    )
+    coverage("json", "-o", str(json_out), "--quiet")
     if not json_out.exists():
+        rcfile.unlink(missing_ok=True)
         return {}
 
     with open(json_out, encoding="utf-8") as fh:
@@ -136,9 +139,17 @@ def measure(repo: Path, test_file: str, out_dir: Path, timeout: int) -> dict[str
         if executed:
             out[fname.replace("\\", "/")] = executed
 
-    data_file.unlink(missing_ok=True)
-    json_out.unlink(missing_ok=True)
+    for done in (data_file, json_out, rcfile):
+        done.unlink(missing_ok=True)
     return out
+
+
+def source_digest(path: Path) -> str | None:
+    """sha256 of a source file as it is now, or ``None`` if it cannot be read."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
 
 
 def statement_lines(path: Path) -> dict[int, range]:
@@ -193,6 +204,21 @@ def main() -> int:
         file_map: dict[str, set[str]] = defaultdict(set)
         spans: dict[str, dict[int, range]] = {}
         shards = sorted(out_dir.glob("*.lines.json"))
+        # Lines are expanded against `--repo`'s source, which is only right if it is the
+        # source coverage measured. Shards recorded no tree: the audited shards re-keyed
+        # 1,017 of the 1,323 "unreached" mutants against the audited tag and 405 against
+        # HEAD, silently (seams lens S2, 2026-09-23). Each shard now records a sha256 per
+        # measured file, and the merge refuses a file that differs or was never recorded.
+        # A shard written before this rule has no sidecar, so its files have no recorded
+        # digest, and they are refused with the rest.
+        recorded: dict[str, set[str | None]] = defaultdict(set)
+        for shard in shards:
+            side = shard.with_name(shard.name.replace(".lines.json", ".sources.json"))
+            if not side.exists():
+                continue
+            with open(side, encoding="utf-8") as fh:
+                for src, digest in json.load(fh).items():
+                    recorded[src].add(digest)
         for shard in shards:
             with open(shard, encoding="utf-8") as fh:
                 for test_file, per_src in json.load(fh).items():
@@ -203,6 +229,17 @@ def main() -> int:
                         for line in lines:
                             for covered in spans[src].get(line, (line,)):
                                 line_map[f"{src}:{covered}"].add(test_file)
+        drifted = sorted(
+            src for src in file_map if recorded.get(src) != {source_digest(repo / src)}
+        )
+        if drifted:
+            shown = ", ".join(drifted[:6]) + (" ..." if len(drifted) > 6 else "")
+            print(
+                f"REFUSING to merge against {repo}: {len(drifted)} source file(s) differ from "
+                f"what was measured, or no shard recorded them ({shown})",
+                file=sys.stderr,
+            )
+            return 2
         merged = {k: sorted(v) for k, v in line_map.items()}
         merged.update({k: sorted(v) for k, v in file_map.items()})
         dest = out_dir / "covmap.json"
@@ -220,6 +257,12 @@ def main() -> int:
     if dest.exists():
         with open(dest, encoding="utf-8") as fh:
             done = json.load(fh)
+    # What each measured source file WAS, so the merge can refuse a tree it is not.
+    sources_dest = out_dir / f"shard{args.shard}.sources.json"
+    sources: dict[str, str | None] = {}
+    if sources_dest.exists():
+        with open(sources_dest, encoding="utf-8") as fh:
+            sources = json.load(fh)
 
     for i, test_file in enumerate(mine, 1):
         if test_file in done:
@@ -229,6 +272,10 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             done[test_file] = {}
             print(f"  TIMEOUT {test_file}", flush=True)
+        for src in done[test_file]:
+            sources.setdefault(src, source_digest(repo / src))
+        with open(sources_dest, "w", encoding="utf-8") as fh:
+            json.dump(sources, fh)
         with open(dest, "w", encoding="utf-8") as fh:
             json.dump(done, fh)
         n_src = len(done[test_file])

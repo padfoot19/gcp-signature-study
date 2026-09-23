@@ -164,6 +164,8 @@ failing one, 2 when it is last or alone (measured four ways on pytest 9.0.3). Ro
 
 ### Owed — one re-run decides the audited figure
 
+*Superseded in scope by round 3 (below): the population is 570 + 393 + 1,055, and the coverage shards cannot be re-merged — the map must be re-measured at the tag. The predictions stand as committed.*
+
 The audited number cannot be restated as a result until **1,942 mutants** run cleanly at
 `audit-baseline-2026-08-12` with the current harness: the **576** re-opened timeouts (their
 covering sets, uncapped, a long budget), the **393** quarantined `fullsuite` mutants (whole
@@ -177,3 +179,61 @@ survived); at most 3 of the 359 quarantined survivors die.
 The `acquisition/` chunk 1 and 2 campaigns (`1011275`, `1011319`) run the harness at their
 pinned commits, before rounds 1–2. At adjudication: rescore every `killed` whose summary names a
 test module, and every `killed` with no output, as `error`, before a rate is quoted.
+
+---
+
+## Round 3 — seams lens (at `4614ac4`)
+
+Eight findings. Every one re-measured before any edit, four of them on the audited records or
+the Atlas records directly. Round 2's repairs were new seams, and three of the eight are in them.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | **The owed re-run could not be built from the records.** Round 2 scored the no-output kills `error`, the word already used for span drift and import failures, so `prepare_phases` saw 0 timeouts; and it re-queued 1,893 survivors, 1,500 of which had already faced the whole suite | `E4 · number · latent` | **new status `unrun`** — the machine's failure, which a re-run can decide (environment fault, no output); `error` stays the mutant's or its record's. `prepare_phases` selects what is undecided: `timeouts` ← `timeout`/`unrun` (570), survivors without a whole-suite record (436 = 393 + 43 drift-blocked), and a new `reached` phase from a supplied map. On the audited root with a tag-merged map: 570 / 436 / 1,017 |
+| S2 | **The covmap merge expands lines against whatever tree `--repo` names**, and shards recorded no tree: the audited shards key 1,017 of the 1,323 at the tag and **405** at HEAD, silently. "973" was an earlier classifier without the decorator clause; the committed rule and coverage's own parser both give **1,017** | `E4 · number · latent` + `record · actual` | each shard records a sha256 per measured source (`shard<N>.sources.json`); the merge refuses a changed or unrecorded source, naming it. The audited shards are therefore refused — the owed re-run must re-measure coverage at the tag. "973" corrected to 1,017 in five places |
+| S3 | **Coverage did not follow pool workers, and dropped executed `# pragma: no cover` lines.** `reduce_staged`'s forkserver workers were keyed on their `def` lines only; 38 mutants there, all `survived` in the mirror pass, were rewritten "unreached" — §6 had adjusted the count, not the rate. Restoring them alone gives **71.1 %** | `E4 · number · actual` | `covmap.measure` runs coverage with `concurrency = multiprocessing`, parallel data, and an empty `exclude_lines`. On the real `test_reduce_themed.py`: the three workers go from 1 / 1 / 3 keyed lines to 4 / 14 / 57 |
+| S4 | `report.py` applied round 2's retroactive rule but not round 1's: a collection-error `killed` from a pinned older harness still counted — which is what the two queued `acquisition/` campaigns will produce | `E4 · number · latent` | `final_report.evidenced` also rescores a kill whose recorded tail names a test module and counts no failure (`error`); `report.py` flags timeouts whose selection had a directory appended. **Run over the Atlas records it reproduces `l2/` chunk 1's corrected 60.4 % and chunk 2's 56.3 % exactly** |
+| S5 | Round 2's completeness check tested that each file existed; `run_slice` creates its output before the first verdict, and an emptied shard printed **67.5 %**, exit 0 | `E4 · number · latent` | `final_report` refuses unless every mutant in `mutants.jsonl` has a record (824 named on the emptied root); `report.py` takes the mutant list as an optional third argument and does the same |
+| S6 | The selection basis was never recorded: a missing `--covmap` file silently ran every mutant on its mirror (exit 0), and a line no test executes ran its whole file's tests with nothing in the record to say so | `E4 · record · latent` | records carry `basis` ∈ {`line`, `file`, `mirror`, `fullsuite`}; a named `--covmap` that is not a file is refused. The test-vacuity agent's covmap recipe (which produced no `covmap.json`) corrected |
+| S7 | A TMPDIR over ~75 characters overflows the forkserver socket path: a **no-op** mutant scored `killed` | `E4 · number · latent` | the signature added; and, since a list can only name faults already met, **every shard now runs its first selection on the unmutated copy, in its own environment, and refuses (exit 3) unless it passes** |
+| S8 | `adversarial_bugs` scored any non-zero exit "caught" (a usage error recorded "CAUGHT — no failure") and imported the editable install's tree, not its own | `E4 · verdict · latent` | `score_run`: caught only on exit 1 with a failing test; anything else runs to no verdict and is recorded `ran=False`; imports pinned to the script's tree with a provenance abort. The recorded rounds are clean (every catch has a failure line) |
+
+Also closed, from round 1's cut list: `run_mutation.sh` no longer falls back to `$VENV` (the
+`~/.bashrc` clobber), and `pack_parallel.sh` truncates `exits.txt` per run. The deployed packer
+on Atlas was checked byte-identical to `9797fee` and recorded in `campaigns/README.md`.
+
+**One self-inflicted defect caught before commit:** the first rewrite of `covmap.measure` passed
+`--rcfile` after `run -m pytest …`, where it is pytest's argument — pytest exited 4, coverage
+measured nothing, and the map came out empty. Round 2's covmap test failed on it, which is what
+that test is for.
+
+### Verification
+
+- 16 new or extended cases (`test_mutation_scoring.py` 38, `test_mutation_covmap.py` 5), each
+  through the real entry point, and every record the rescoring reads produced by a real pytest
+  run with the project's reporting flags.
+- **Power: sixteen perturbations on a scratch copy**, unmutated control first. Fourteen were
+  caught by the case written for them on the first run. Two were not, and both changed the code
+  or the tests:
+  - dropping the "no failed test" conjunct of the collection rule survived — no case reached a
+    summary counting both a failure and an error. Added: a failing test whose fixture also
+    errors in teardown (`1 failed, 1 error in`), now caught;
+  - accepting shards with no source record survived — because a file with no recorded digest
+    already fails the digest comparison. The separate branch only changed the message, so it
+    was removed rather than kept as prose.
+- `report.py` over the Atlas records of `l2/` chunks 1 and 2: 60.4 % and 56.3 %, the corrected
+  figures, from the raw files.
+- `final_report.py ~/gcpsig-review`: 71.5 % (4,750 / 6,643), with 570 `unrun` and 34 `error`.
+
+### Owed — the re-run, as it now has to be built
+
+At `audit-baseline-2026-08-12` with the current harness: re-measure coverage (the recorded
+shards cannot be verified against any tree), then `prepare_phases.py <root> <out> <new map>`,
+which emits the **570** re-opened timeouts, the **436** survivors without a whole-suite record
+(393 quarantined + 43 whose earlier run hit span drift, which will record drift again), and the
+**reached** phase — 1,017 at the tag by the old shards' keys, plus the 38 worker-body mutants a
+map that follows processes will key. Six timeouts in `human_impact.py` sit on source the tag does
+not hold and stay undecided. The committed predictions stand; the owner decides when it runs.
+
+For the `acquisition/` campaigns: score with the current `report.py` and pass the mutant list —
+it rescores both kinds of evidence-free kill from the record and names directory timeouts.

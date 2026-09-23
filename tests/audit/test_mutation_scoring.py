@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from scripts.mutation import final_report, report
+from scripts.mutation.adversarial_bugs import score_run
 from scripts.mutation.run_slice import run_tests, selfcheck
 
 REPO = Path(__file__).resolve().parents[2]
@@ -218,9 +219,18 @@ class TestFinalReport:
 
     def _layout(self, root: Path) -> None:
         """Every file of every pass, each recording the one mutant as surviving."""
+        (root / "mutants.jsonl").write_text(json.dumps({"mid": "m1"}) + "\n", encoding="utf-8")
         for _, patterns, _ in final_report.PASSES:
             for name in final_report._files(patterns):
                 self._write(root, name, "survived")
+
+    def test_a_mutant_with_no_record_is_refused(self, tmp_path: Path) -> None:
+        # Every file present is not every record present: an emptied shard printed 67.5% (S5).
+        self._layout(tmp_path)
+        with open(tmp_path / "mutants.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"mid": "m2"}) + "\n")
+        with pytest.raises(SystemExit):
+            final_report.main(str(tmp_path))
 
     def test_a_root_holding_only_the_laptop_pass_is_refused(self, tmp_path: Path) -> None:
         self._write(tmp_path, "results_0.jsonl", "survived")
@@ -440,7 +450,7 @@ def test_an_environment_fault_under_another_name_is_not_a_kill(tmp_path: Path, c
         f"    raise OSError(errno.{code}, os.strerror(errno.{code}), 'scratch')\n"
     )
     repo = _toy(tmp_path, {"test_toy.py": body, "test_other.py": _INDEPENDENT})
-    assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "error"
+    assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "unrun"
 
 
 def test_an_ordinary_os_error_is_still_a_kill(tmp_path: Path) -> None:
@@ -451,3 +461,259 @@ def test_an_ordinary_os_error_is_still_a_kill(tmp_path: Path) -> None:
     )
     repo = _toy(tmp_path, {"test_toy.py": body, "test_other.py": _INDEPENDENT})
     assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "killed"
+
+
+def _old_harness_kill(repo: Path, tests: list[str]) -> dict[str, object]:
+    """A ``killed`` record as a harness pinned before 2026-09-23 wrote it: exit 1, stdout tail.
+
+    Real pytest output, with the project's reporting flags — the rescoring reads what pytest
+    actually prints, not a string written in the shape the rule expects (§2.8).
+    """
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            *tests,
+            "-x",
+            "-q",
+            "--no-header",
+            "-p",
+            "no:cacheprovider",
+            "-ra",
+            "--showlocals",
+        ],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        check=False,
+    )
+    assert proc.returncode == 1  # which that harness scored `killed`
+    rec = {"mid": "m1", "file": "src/gcpsig/toy.py", "line": 1, "family": "f", "operator": "o"}
+    return {**rec, "status": "killed", "detail": proc.stdout[-800:]}
+
+
+def _report_status(
+    tmp_path: Path, record: dict[str, object], capsys: pytest.CaptureFixture[str]
+) -> str:
+    out = tmp_path / "results"
+    out.mkdir()
+    (out / "results.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+    report.main(str(out), "results.jsonl")
+    return capsys.readouterr().out
+
+
+class TestAPinnedHarnessKillIsRescoredFromItsRecord:
+    """``report.py`` reads the pinned ``acquisition/`` campaigns, whose harness predates both rules."""
+
+    def test_a_collection_error_is_not_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo = _toy(
+            tmp_path / "repo",
+            {"test_toy.py": _USES_TOY, "test_other.py": _INDEPENDENT},
+            module=_IMPORT_FAILS,
+        )
+        record = _old_harness_kill(repo, ["tests/test_toy.py", "tests/test_other.py"])
+        assert "{'error': 1}" in _report_status(tmp_path, record, capsys)
+
+    def test_a_failure_that_prints_a_module_summary_line_is_still_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        body = (
+            "from gcpsig.toy import LIMIT\n\n\ndef test_limit():\n"
+            "    print('ERROR tests/test_toy.py')\n"
+            "    assert LIMIT == 4\n"
+        )
+        repo = _toy(tmp_path / "repo", {"test_toy.py": body, "test_other.py": _INDEPENDENT})
+        record = _old_harness_kill(repo, ["tests/test_toy.py", "tests/test_other.py"])
+        assert "{'killed': 1}" in _report_status(tmp_path, record, capsys)
+
+    def test_a_failure_with_a_teardown_error_is_still_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # The summary reads "1 failed, 1 error in …": it counts an error, and a test failed.
+        body = (
+            "import pytest\nfrom gcpsig.toy import LIMIT\n\n\n@pytest.fixture\ndef res():\n"
+            "    yield\n    raise RuntimeError('teardown')\n\n\ndef test_limit(res):\n"
+            "    print('ERROR tests/test_toy.py')\n    assert LIMIT == 4\n"
+        )
+        repo = _toy(tmp_path / "repo", {"test_toy.py": body, "test_other.py": _INDEPENDENT})
+        record = _old_harness_kill(repo, ["tests/test_toy.py", "tests/test_other.py"])
+        assert "1 failed, 1 error in" in str(record["detail"])  # the premise
+        assert "{'killed': 1}" in _report_status(tmp_path, record, capsys)
+
+    def test_a_fixture_error_is_still_a_kill(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        body = (
+            "import pytest\nfrom gcpsig import toy\n\n\n@pytest.fixture\ndef limit():\n"
+            "    return 10 // (toy.LIMIT - 3)\n\n\ndef test_uses(limit):\n    assert limit\n"
+        )
+        repo = _toy(tmp_path / "repo", {"test_toy.py": body, "test_other.py": _INDEPENDENT})
+        record = _old_harness_kill(repo, ["tests/test_toy.py", "tests/test_other.py"])
+        assert "{'killed': 1}" in _report_status(tmp_path, record, capsys)
+
+
+def test_report_refuses_a_mutant_list_it_has_no_record_for(tmp_path: Path) -> None:
+    rec = {"mid": "m1", "file": "a.py", "line": 1, "family": "f", "operator": "o"}
+    (tmp_path / "results.jsonl").write_text(
+        json.dumps({**rec, "status": "survived", "detail": "1 passed"}) + "\n", encoding="utf-8"
+    )
+    (tmp_path / "mutants.jsonl").write_text(
+        "".join(json.dumps({"mid": m}) + "\n" for m in ("m1", "m2")), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit):
+        report.main(str(tmp_path), "results.jsonl", str(tmp_path / "mutants.jsonl"))
+
+
+def test_each_record_names_the_basis_its_tests_were_selected_on(tmp_path: Path) -> None:
+    """Line, file, or mirror: a reader could not tell them apart (seams lens S6)."""
+    repo = _toy(
+        tmp_path / "repo",
+        {"test_toy.py": _USES_TOY, "test_other.py": _INDEPENDENT},
+        module="LIMIT = 3\n\n\ndef never():\n    return 7\n",
+    )
+    (repo / "src" / "gcpsig" / "other.py").write_text("Z = 1\n", encoding="utf-8")
+    covmap = {
+        "src/gcpsig/toy.py:1": ["tests/test_toy.py"],
+        "src/gcpsig/toy.py": ["tests/test_toy.py"],
+    }
+    mutants = [
+        _mutant("src/gcpsig/toy.py", "3", "4", line=1, col=8),  # an executed line
+        _mutant("src/gcpsig/toy.py", "7", "8", line=5, col=11),  # a line no test executes
+        _mutant("src/gcpsig/other.py", "1", "2", line=1, col=4),  # a file the map never saw
+    ]
+    records = _run_slice(tmp_path, repo, mutants, covmap, timeout=120)
+    assert [r["basis"] for r in records] == ["line", "file", "mirror"]
+
+
+def _run_slice_raw(
+    tmp_path: Path, repo: Path, covmap_path: Path
+) -> subprocess.CompletedProcess[str]:
+    mutant = _mutant("src/gcpsig/toy.py", "3", "4", line=1, col=8)
+    (tmp_path / "mutants.jsonl").write_text(json.dumps(mutant) + "\n", encoding="utf-8")
+    return subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts" / "mutation" / "run_slice.py"),
+            "--repo", str(repo), "--mutants", str(tmp_path / "mutants.jsonl"),
+            "--covmap", str(covmap_path), "--out", str(tmp_path / "results.jsonl"),
+            "--workdir", str(tmp_path / "work"), "--timeout", "120",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )  # fmt: skip
+
+
+def test_a_named_coverage_map_that_is_not_there_is_refused(tmp_path: Path) -> None:
+    repo = _toy(tmp_path / "repo", {"test_toy.py": _USES_TOY})
+    proc = _run_slice_raw(tmp_path, repo, tmp_path / "no" / "covmap.json")
+    assert proc.returncode == 2
+    assert not (tmp_path / "results.jsonl").exists()
+
+
+def test_a_shard_whose_unmutated_selection_fails_is_refused(tmp_path: Path) -> None:
+    """No verdict in it could be read as a kill (seams lens S7)."""
+    failing = "from gcpsig.toy import LIMIT\n\n\ndef test_limit():\n    assert LIMIT == 4\n"
+    repo = _toy(tmp_path / "repo", {"test_toy.py": failing})
+    covmap = tmp_path / "covmap.json"
+    covmap.write_text(json.dumps({"src/gcpsig/toy.py": ["tests/test_toy.py"]}), encoding="utf-8")
+    proc = _run_slice_raw(tmp_path, repo, covmap)
+    assert proc.returncode == 3, proc.stderr
+    assert not (tmp_path / "results.jsonl").exists()
+
+
+_POOL_TEST = (
+    "import multiprocessing as mp\nfrom concurrent.futures import ProcessPoolExecutor\n"
+    "from gcpsig.toy import LIMIT\n\n\ndef _sq(x):\n    return x * x\n\n\n"
+    "def test_pool():\n"
+    "    with ProcessPoolExecutor(2, mp_context=mp.get_context('forkserver')) as ex:\n"
+    "        assert list(ex.map(_sq, [LIMIT])) == [9]\n"
+)
+
+
+def test_a_temporary_directory_too_long_for_a_socket_is_not_a_kill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The forkserver's socket path overflows past ~75 characters of TMPDIR (seams lens S7)."""
+    repo = _toy(tmp_path / "repo", {"test_toy.py": _POOL_TEST, "test_other.py": _INDEPENDENT})
+    tests = ["tests/test_toy.py", "tests/test_other.py"]
+    assert run_tests(repo, tests, 120)[0] == "survived"  # the control: an ordinary TMPDIR
+    long_tmp = tmp_path / ("d" * 110)
+    long_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(long_tmp))
+    assert run_tests(repo, tests, 120)[0] == "unrun"
+
+
+@pytest.mark.parametrize(
+    ("code", "n_failed", "expected"),
+    [
+        (1, 1, (True, True)),  # a test failed: caught
+        (0, 0, (True, False)),  # every test passed: missed
+        (4, 0, (False, False)),  # usage error, e.g. `-n` without xdist: no verdict
+        (-1, 0, (False, False)),  # the timeout: no verdict
+        (1, 0, (False, False)),  # exit 1 with no failure line: pytest never ran
+    ],
+)
+def test_an_adversarial_bug_is_caught_only_when_a_test_fails(
+    code: int, n_failed: int, expected: tuple[bool, bool]
+) -> None:
+    """Any non-zero exit used to count as caught (seams lens S8)."""
+    assert score_run(code, n_failed) == expected
+
+
+def test_the_phase_builder_selects_what_is_still_undecided(tmp_path: Path) -> None:
+    """``prepare_phases`` built the owed re-run as 0 timeouts and 1,893 re-runs (seams lens S1)."""
+    root = tmp_path / "review"
+    root.mkdir()
+    muts = {
+        m: {"mid": m, "file": "src/gcpsig/a.py", "line": i + 1}
+        for i, m in enumerate(("unrun", "whole", "covering", "reached"))
+    }
+    (root / "mutants.jsonl").write_text(
+        "".join(json.dumps(v) + "\n" for v in muts.values()), encoding="utf-8"
+    )
+
+    def write(name: str, mid: str, status: str, detail: str, tests: list[str]) -> None:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps({**muts[mid], "status": status, "detail": detail, "tests": tests}) + "\n"
+            )
+
+    write("results_0.jsonl", "unrun", "timeout", "exceeded 180s", ["tests/test_a.py"])
+    write("hpc_results/timeouts_0.jsonl", "unrun", "killed", "", ["tests/test_a.py"])
+    write("results_0.jsonl", "whole", "survived", "1 passed", ["tests/test_a.py"])
+    write("fullsuite/fullsuite_0.jsonl", "whole", "survived", "900 passed", ["tests"])
+    write("results_0.jsonl", "covering", "survived", "1 passed", ["tests/test_a.py"])
+    write("results_0.jsonl", "reached", "no_tests", "no covering test file exists", [])
+    reach = tmp_path / "reach.json"
+    reach.write_text(json.dumps({"src/gcpsig/a.py:4": ["tests/test_a.py"]}), encoding="utf-8")
+    out = tmp_path / "phases"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / "scripts" / "hpc" / "mutation" / "prepare_phases.py"),
+            str(root),
+            str(out),
+            str(reach),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    def mids(phase: str) -> list[str]:
+        lines = (out / f"phase_{phase}.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(line)["mid"] for line in lines]
+
+    assert (mids("timeouts"), mids("fullsuite"), mids("reached")) == (
+        ["unrun"],
+        ["covering"],
+        ["reached"],
+    )

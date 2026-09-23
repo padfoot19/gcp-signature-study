@@ -26,6 +26,9 @@ shift 2
 [ $# -gt 0 ] || { echo "pack: no task indices given" >&2; exit 2; }
 [ -r "$task" ] || { echo "pack: task script not readable: $task" >&2; exit 2; }
 mkdir -p "$logdir"
+# This run's exits only: appending to a previous run's file counted its failures as this
+# run's (seams lens S3's round-1 carry-over, 2026-09-23).
+: > "$logdir/exits.txt"
 n=${NCPUS:-1}
 echo "pack: $# task(s) of $task, $n at a time, on $(hostname), started $(date -Is)"
 printf '%s\n' "$@" | xargs -P "$n" -I{} bash -c '

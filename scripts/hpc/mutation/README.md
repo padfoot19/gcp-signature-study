@@ -48,7 +48,7 @@ Then set `#PBS -P <YOUR_PROJECT_CODE>` in `mutation_slice.pbs`.
 export OUTDIR=/hpctmp/$USER/mutation
 mkdir -p $OUTDIR
 cp -r ~/gcpsig-review/cov $OUTDIR/            # the exact coverage map
-uv run python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR
+uv run python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review $OUTDIR [new-covmap.json]
 
 ./scripts/hpc/mutation/run_mutation.sh timeouts   24
 ./scripts/hpc/mutation/run_mutation.sh uncapped   12
@@ -96,7 +96,8 @@ go where it reads them — not at the root:
 | the seven recovered by `979843[]` | `~/gcpsig-review/fullsuite/lost7/` |
 
 It resolves disagreements by pass order and never downgrades a kill, and it
-refuses — naming the pass — when any pass loads no file. Before 2026-09-23 it did
+refuses — naming what is missing — when any file of the layout is absent or any
+mutant in `mutants.jsonl` has no record. Before 2026-09-23 it did
 not: copying the results to the root, as this section once said, printed 71.0%
 with 576 undecided and no warning.
 

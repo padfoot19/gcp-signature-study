@@ -19,7 +19,11 @@ provenance audit exists to cover it.
 
 Usage
 -----
-    python scripts/mutation/report.py ~/gcpsig-review 'results_*.jsonl'
+    python scripts/mutation/report.py ~/gcpsig-review 'results_*.jsonl' [mutants.jsonl]
+
+With the campaign's mutant list as the third argument, a mutant with no record is
+refused rather than left out of the ratio: ``run_slice`` opens its output before the
+first verdict, so a shard cut short leaves a file that is present and incomplete.
 """
 
 from __future__ import annotations
@@ -68,10 +72,26 @@ def _rate(counter: Counter[str]) -> tuple[int, float | None]:
     return decided, 100.0 * counter["killed"] / decided
 
 
-def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
-    """Print the campaign verdict."""
+def main(root_arg: str, pattern: str = "results_*.jsonl", mutants: str | None = None) -> None:
+    """Print the campaign verdict.
+
+    Raises
+    ------
+    SystemExit
+        If ``mutants`` is given and a mutant it lists has no record (seams lens S5,
+        2026-09-23).
+    """
     root = Path(root_arg).expanduser()
     records = load(root, pattern)
+    if mutants is not None:
+        with open(Path(mutants).expanduser(), encoding="utf-8") as fh:
+            expected = {json.loads(line)["mid"] for line in fh if line.strip()}
+        absent = expected - {r["mid"] for r in records}
+        if absent:
+            raise SystemExit(
+                f"report: {len(absent)} of the {len(expected)} mutants in {mutants} have no "
+                f"record (e.g. {sorted(absent)[0]}); a shard is short."
+            )
     if not records:
         print("no results yet")
         return
@@ -83,6 +103,22 @@ def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
     print(f"  status         : {dict(overall)}")
     if rate is not None:
         print(f"  KILL RATE      : {rate:.1f}%  ({overall['killed']}/{decided} decided)")
+    # A harness before 2026-09-23 appended a mirror DIRECTORY to covering selections, and a
+    # would-be survivor paid for it into `timeout` (invariants lens I3). Pinned campaigns still
+    # run that harness, so their timeouts are named, not silently left out (seams lens S4).
+    # Appended means after other files: a lone directory is the mirror fallback itself, and
+    # `["tests"]` is a whole-suite run.
+    dir_timeouts = [
+        r
+        for r in records
+        if r["status"] == "timeout"
+        and len(r.get("tests") or []) > 1
+        and any(not t.endswith(".py") for t in r["tests"])
+    ]
+    if dir_timeouts:
+        print(
+            f"  timeouts with a directory appended (may be the selection's cost): {len(dir_timeouts)}"
+        )
     print()
 
     by_family: dict[str, Counter[str]] = defaultdict(Counter)
@@ -134,4 +170,8 @@ def main(root_arg: str, pattern: str = "results_*.jsonl") -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "results_*.jsonl")
+    main(
+        sys.argv[1],
+        sys.argv[2] if len(sys.argv) > 2 else "results_*.jsonl",
+        sys.argv[3] if len(sys.argv) > 3 else None,
+    )

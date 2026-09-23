@@ -41,19 +41,25 @@ can.
 >    (4,750 / 6,643)**, with the 576 timeouts undecided again. No resolution of the
 >    unknowns reproduces 75.3%: the 570 re-opened timeouts and the 34 `uncapped` kills
 >    without a clean verdict can put it anywhere in **[65.9%, 74.2%]**.
-> 2. **973 of the 1,323 "unreached" mutants sit on executed statements.** Coverage
->    names a multi-line statement by its first line, and the zero-coverage pass looked
->    mutants up by their own line: the `8` in `date(1998, 8, 5)`, inside a `frozenset`
->    literal every importer executes, was "unreached". Before that pass rewrote them, 840
->    of the 973 had been recorded `survived`. A seeded sample of 30, run at the audited
->    tree: 20 survived, 3 killed, 7 timed out — so correcting this lowers the rate
->    further, by an amount not yet measured.
+> 2. **1,055 of the 1,323 "unreached" mutants were reached.** Coverage names a
+>    multi-line statement by its first line, and the zero-coverage pass looked mutants up
+>    by their own line: the `8` in `date(1998, 8, 5)`, inside a `frozenset` literal
+>    every importer executes, was "unreached" — **1,017** such mutants at the audited
+>    tag (first counted as 973, before decorator lines; seams lens S2). **38** more sit in
+>    `reduce_staged`'s forkserver workers, which coverage did not follow into the child
+>    process (§6 recorded them and adjusted the count, not the rate; seams lens S3). Before
+>    that pass rewrote them, 875 of the 1,017 and all 38 had been recorded `survived`.
+>    Restoring only the 38 gives **71.1% (4,750 / 6,681)**. A seeded sample of 30 of the
+>    others, run at the audited tree: 20 survived, 3 killed, 7 timed out — so correcting
+>    this lowers the rate further, by an amount not yet measured.
 >
 > The Tier-2 figure moves with (1): 90.0% (6,492 / 7,213) is **87.5% (5,810 / 6,643)** on
 > the same basis, and 112 of the survivors it implies were never adjudicated, because
 > they were recorded killed. (2) is in neither figure. Both numbers stand as bounds, not
-> results, until the owed re-run (§9) decides the 576 timeouts, the 34, the 973 and the
-> 393 quarantined `fullsuite` mutants. Both defects ran in the direction that flatters
+> results, until the owed re-run (§9) decides the 570 re-opened timeouts, the 393
+> quarantined `fullsuite` mutants (the 34 among them) and the 1,055 reached ones — with
+> a coverage map re-measured at the tag, since the recorded shards cannot be verified
+> against any tree (seams lens S2). Both defects ran in the direction that flatters
 > the suite, as the 2026-08-17 one did.
 
 > **Correction, 2026-08-17.** This section reported **79.5%** for five days. The true
@@ -68,7 +74,7 @@ can.
 |---|---|---|
 | **Mutation kill rate, as audited** | **75.3%** | 5,432 / 7,213 decided mutants |
 | **After Tier 2 strengthening** | **90.0%** | 6,492 / 7,213 — measured, §10 |
-| Mutants on lines no test executes | 1,285 | coverage-map proven (adjusted, see §6); 686 distinct lines before adjustment. **973 of the 1,323 are on executed statements — see the 2026-09-23 correction** |
+| Mutants on lines no test executes | 1,285 | coverage-map proven (adjusted, see §6); 686 distinct lines before adjustment. **1,055 of the 1,323 were reached — see the 2026-09-23 correction** |
 | Undecided (timeout) | 0 | all 576 settled on the cluster |
 | **Tests with a real oracle (A/B)** | **1,023** | **67%** |
 | Weak oracle (C) | 469 | 31% |
@@ -512,9 +518,11 @@ over 2,060 re-runs is 23.3% ± 1.8%.
 **The subprocess-coverage caveat was smaller than implied.** Pool-worker bodies run
 in forkserver subprocesses where `coverage` sees only the `def` line. That accounts
 for **38 of 1,323** unreached mutants (2.9%), not a material share; the adjusted
-figure is 1,285. *(2026-09-23: a larger share was hidden in the same count — 973 of
-the 1,323 sit on continuation lines of executed statements, which the zero-coverage
-pass could not match to coverage's first-line keys; §1.)*
+figure is 1,285. *(2026-09-23: the adjustment took the 38 out of the unreached count
+but left them out of the rate too, though the mirror pass had recorded all 38
+`survived`; and a larger share was hidden in the same count — 1,017 of the 1,323 sit on
+continuation or decorator lines of executed statements, which the zero-coverage pass
+could not match to coverage's first-line keys; §1.)*
 
 **The harness itself failed silently on first run.** `gcpsig` is installed editable
 and `_editable_impl_gcpsig.pth` hard-codes the original source path, so the copied

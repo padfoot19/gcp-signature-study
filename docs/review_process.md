@@ -217,6 +217,8 @@ Round 2 (invariants) closed 2026-09-24: 8 findings, and **the audited 75.3 % is 
 
 **Owner decision 2026-09-24: the surface closes after seams and linear; reuse and test-vacuity are skipped.** The harness stays in use — the two queued `acquisition/` campaigns and about seven more on the remaining `src/` surfaces — but a kill rate measures the suite, not a reported result, so the stake is bounded: seams because both headline errors were producer/consumer defects and round 2's repairs are new seams; linear because it reads what no thesis covers. Reuse findings on tooling rarely move a verdict, and the harness's tests were mostly written in rounds 1–2, each power-checked by perturbation.
 
+Round 3 (seams) closed 2026-09-24: 8 findings, three in round 2's own repairs. A status `unrun` now separates the machine's failures from the mutant's; coverage follows pool workers and keeps executed pragma lines (38 worker-body survivors had been dropped — 71.1 %); a covmap merge refuses a tree it did not measure (the audited shards keyed 1,017 mutants at the tag and 405 at HEAD — "973" was an earlier count); every shard first runs one selection unmutated in its own environment. The owed re-run must re-measure coverage at the tag.
+
 **TRIAGE: `scripts/` beyond the 2026-08-25 round (owner-approved 2026-09-23).** The coverage map had
 drawn all of `scripts/` as reviewed; ≈18,700 of its 23,326 lines never were (`ef500ab`). Decided per
 part, by what a defect there could reach:

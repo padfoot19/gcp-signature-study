@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -665,6 +666,9 @@ class Result:
     n_failed: int
     seconds: float
     stdout_tail: str = field(default="", repr=False)
+    #: False when the suite did not run to a verdict — a pytest usage or collection exit, or
+    #: the timeout. Such a run is neither caught nor missed (added 2026-09-23, seams lens S8).
+    ran: bool = True
 
 
 def _apply(bug: Bug) -> dict[str, str]:
@@ -691,6 +695,35 @@ def _restore(originals: dict[str, str]) -> None:
         (REPO / relpath).write_text(text, encoding="utf-8")
 
 
+def _suite_env() -> dict[str, str]:
+    """Return an environment whose imports resolve in THIS tree, not the editable install's.
+
+    ``gcpsig`` is installed editable, and its ``.pth`` names the main checkout's ``src``. Run
+    from any other copy — which is how these bugs are measured — the suite imported the
+    unmutated package and an applied bug was invisible (seams lens S8, 2026-09-23: A01 applied
+    in an archive copy passed 8 of 8 until ``PYTHONPATH`` named the copy). ``run_slice``
+    learned this on its first run; this script had not.
+    """
+    return dict(
+        os.environ, PYTHONPATH=str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
+    )
+
+
+def _assert_import_provenance() -> None:
+    """Abort unless the suite would import ``gcpsig`` from this tree."""
+    proc = subprocess.run(
+        [sys.executable, "-c", "import gcpsig; print(gcpsig.__file__)"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        env=_suite_env(),
+        check=False,
+    )
+    resolved = proc.stdout.strip()
+    if not resolved.startswith(str(REPO / "src")):
+        raise SystemExit(f"ABORT: gcpsig resolves to {resolved!r}, not {REPO / 'src'}")
+
+
 def _run_suite(workers: int, timeout: int) -> tuple[int, str]:
     proc = subprocess.run(
         [
@@ -710,8 +743,21 @@ def _run_suite(workers: int, timeout: int) -> tuple[int, str]:
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=_suite_env(),
     )
     return proc.returncode, proc.stdout + proc.stderr
+
+
+def score_run(code: int, n_failed: int) -> tuple[bool, bool]:
+    """Return ``(ran, caught)`` for one suite run.
+
+    Caught means a test failed: exit 1 with a failure line. Missed means every test passed:
+    exit 0. Anything else — a usage or collection exit, the timeout, or exit 1 with no failure
+    line (an interpreter that never started pytest) — ran to no verdict. Any non-zero exit
+    used to count as caught (seams lens S8, 2026-09-23).
+    """
+    caught = code == 1 and n_failed >= 1
+    return caught or code == 0, caught
 
 
 def _first_failure(output: str) -> tuple[str, int]:
@@ -730,6 +776,7 @@ def run(
     catalogue: tuple[Bug, ...],
 ) -> None:
     """Apply each bug in turn, run the suite, record the verdict, restore the tree."""
+    _assert_import_provenance()
     results: list[Result] = []
     for bug in catalogue:
         if only and bug.bug_id not in only:
@@ -744,20 +791,21 @@ def run(
         finally:
             _restore(originals)
         elapsed = time.monotonic() - started
-        caught = code != 0
         name, n_failed = _first_failure(output)
+        ran, caught = score_run(code, n_failed)
         res = Result(
             bug_id=bug.bug_id,
             caught=caught,
             prediction=bug.prediction,
-            agreed=(bug.prediction == ("caught" if caught else "missed")),
+            agreed=ran and (bug.prediction == ("caught" if caught else "missed")),
             first_failure=name,
             n_failed=n_failed,
             seconds=round(elapsed, 1),
             stdout_tail="\n".join(output.splitlines()[-25:]),
+            ran=ran,
         )
         results.append(res)
-        verdict = "CAUGHT" if caught else "*** MISSED ***"
+        verdict = "CAUGHT" if caught else ("*** MISSED ***" if ran else f"NOT RUN (exit {code})")
         flag = "" if res.agreed else "   (prediction wrong)"
         print(f"    {verdict} in {elapsed:.0f}s — {name or 'no failure'}{flag}", flush=True)
         out_path.write_text(
@@ -770,8 +818,12 @@ def run(
             ),
             encoding="utf-8",
         )
-    missed = [r for r in results if not r.caught]
-    print(f"\n{len(results) - len(missed)}/{len(results)} caught; {len(missed)} missed.")
+    missed = [r for r in results if r.ran and not r.caught]
+    not_run = [r for r in results if not r.ran]
+    print(
+        f"\n{sum(r.caught for r in results)}/{len(results)} caught; {len(missed)} missed; "
+        f"{len(not_run)} did not run to a verdict."
+    )
     for r in missed:
         print(f"  MISSED {r.bug_id}")
 

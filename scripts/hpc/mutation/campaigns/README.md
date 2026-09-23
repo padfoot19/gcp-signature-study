@@ -10,6 +10,17 @@ prose was wrong at least once: `l2/` chunk 2's record did not say its mutants ra
 default cap of 8 (`docs/study2_l2_diagnostics.md`, 2026-09-13 third entry, corrected
 2026-09-23). `campaign_parallel.pbs` runs the three stages of one campaign as one job.
 
+The `acq1` and `acq2` jobs run the packer from a deployed copy, `~/hpc-packers/`, not from
+their clone. Its three files — `pack_parallel.sh`, `pack_parallel.pbs`,
+`campaign_parallel.pbs` — were checked byte-identical to commit `9797fee` on 2026-09-23 (md5
+`418e0224…`, `15943be1…`, `9ec9b664…`), so what ran is pinned by that commit, not by
+whatever the repository holds now.
+
+**Reading these campaigns' results:** their clones predate the harness fixes of
+2026-09-23. Score them with the current `report.py`, which rescores a kill with no output
+(`unrun`) and a collection-error kill (`error`) from the record, and flags timeouts whose
+selection had a directory appended.
+
 | campaign | commit | stages here | cap |
 |---|---|---|---|
 | `acq1` — Study-2 `acquisition/` chunk 1 | `f6656e4` | covmap, merge + baseline, mutants | lifted (`=0`) |

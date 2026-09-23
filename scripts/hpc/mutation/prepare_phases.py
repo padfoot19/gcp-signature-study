@@ -1,4 +1,4 @@
-"""Build the three cluster phases from the completed laptop campaign.
+"""Build the cluster phases from whatever the merged campaign has not yet decided.
 
 The laptop settled 6,643 of 8,570 mutants. The rest were bounded by wall clock,
 not by anything the cluster cannot fix, and each bound is a stated caveat in
@@ -15,6 +15,18 @@ not by anything the cluster cannot fix, and each bound is a stated caveat in
                covering tests" to "survived every test in the project", and is
                what allows a survivor to be called an equivalent mutant on
                evidence rather than on judgement.
+``reached``    mutants recorded ``no_tests`` whose line the coverage map passed as
+               the third argument says a test executes — for a map measured after
+               the one that produced the verdict.
+
+Rebuilt 2026-09-23 so that it selects what is still undecided rather than
+replaying the 2026-08 campaign (seams lens S1). On the audited root it had
+emitted 0 timeouts — the 570 re-opened ones are ``unrun``, which it did not read
+— and 1,893 ``fullsuite`` mutants, 1,500 of which had already faced the whole
+suite. Now: ``timeouts`` takes ``timeout`` and ``unrun`` (the machine's
+failures, which a re-run can decide; ``error`` is the mutant's or its record's,
+and it cannot), and a survivor whose record already ran every test
+(``tests == ["tests"]``) goes to neither ``fullsuite`` nor ``uncapped``.
 
 Phases are emitted largest-consequence-first. ``mutation_slice.pbs`` deals the
 file round-robin into shards (``i % NSHARDS``), so the order survives within each
@@ -23,7 +35,7 @@ truncated *array* drops an interleaved cross-section of every tier.
 
 Usage
 -----
-    python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review out/hpc
+    python scripts/hpc/mutation/prepare_phases.py ~/gcpsig-review out/hpc [covmap.json]
 """
 
 from __future__ import annotations
@@ -36,6 +48,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mutation"))
 
 from final_report import merge
+from run_slice import _mapped
+
+#: A survivor this record already decided against every test file (``run_slice``'s
+#: selection under ``GCPSIG_FULL_SUITE``).
+_WHOLE_SUITE = ["tests"]
 
 #: Modules whose defects change a reported number, ordered first within a phase.
 PRIORITY = (
@@ -61,8 +78,8 @@ def _priority(mutant: dict) -> int:
     return len(PRIORITY)
 
 
-def main(review_root: str, out_root: str) -> None:
-    """Emit phase_{timeouts,uncapped,fullsuite}.jsonl for the PBS array."""
+def main(review_root: str, out_root: str, reach_map: str | None = None) -> None:
+    """Emit phase_{timeouts,uncapped,fullsuite,reached}.jsonl for the PBS array."""
     review = Path(review_root).expanduser()
     out = Path(out_root).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -77,21 +94,27 @@ def main(review_root: str, out_root: str) -> None:
         with open(cov_path, encoding="utf-8") as fh:
             covmap = json.load(fh)
 
+    reach: dict[str, list[str]] = {}
+    if reach_map is not None:
+        with open(Path(reach_map).expanduser(), encoding="utf-8") as fh:
+            reach = json.load(fh)
+
     cap = 8  # the cap the laptop campaign ran under
-    phases: dict[str, list[dict]] = {"timeouts": [], "uncapped": [], "fullsuite": []}
+    phases: dict[str, list[dict]] = {"timeouts": [], "uncapped": [], "fullsuite": [], "reached": []}
 
     for mid, rec in final.items():
         mutant = by_mid.get(mid)
         if mutant is None:
             continue
         status = rec["status"]
-        if status == "timeout":
+        if status in ("timeout", "unrun"):
             phases["timeouts"].append(mutant)
-        elif status == "survived":
+        elif status == "survived" and rec.get("tests") != _WHOLE_SUITE:
             phases["fullsuite"].append(mutant)
-            n_cov = len(covmap.get(f"{rec['file']}:{rec['line']}", []))
-            if n_cov > cap:
+            if len(_mapped(mutant, covmap) or []) > cap:
                 phases["uncapped"].append(mutant)
+        elif status == "no_tests" and reach.get(f"{mutant['file']}:{mutant['line']}"):
+            phases["reached"].append(mutant)
 
     for name, mutants in phases.items():
         mutants.sort(key=lambda m: (_priority(m), m["file"], m["line"]))
@@ -112,4 +135,5 @@ if __name__ == "__main__":
     main(
         sys.argv[1] if len(sys.argv) > 1 else "~/gcpsig-review",
         sys.argv[2] if len(sys.argv) > 2 else "out/hpc",
+        sys.argv[3] if len(sys.argv) > 3 else None,
     )

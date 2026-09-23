@@ -19,8 +19,9 @@ So: **do not predict mutation outcomes.** Run the harness, or leave it to whoeve
 
 ```
 python scripts/mutation/generate.py <surface> . out/mutants.jsonl
-python scripts/mutation/covmap.py --repo . --out out/covmap.json
-python scripts/mutation/run_slice.py ...        # --selfcheck is mandatory
+python scripts/mutation/covmap.py --repo . --out out/cov --shard 0 --of 1
+python scripts/mutation/covmap.py --repo . --out out/cov --merge   # writes out/cov/covmap.json
+python scripts/mutation/run_slice.py --covmap out/cov/covmap.json ...   # --selfcheck is mandatory
 ```
 
 Survivors and `no_tests` **are** the source-side vacuity report.

@@ -20,11 +20,14 @@ Statuses, and what each is evidence of:
 ``survived``  every covering test passed with the code deliberately broken
 ``no_tests``  no test executes the line — an absence, not a failure to notice
 ``timeout``   the mutation made covering tests hang; reachable, but undecided
-``error``     no test ran to a verdict: a test module failed to import (the
-              mutant broke something at import time), the recorded span is not
-              in the deployed source (generation drift), an environment fault,
-              or an exit with no output. Of the audited campaign's 34, 20 are
-              import failures and 6 drift (claims lens C6, 2026-09-23)
+``error``     no test ran to a verdict because of the mutant or its record: a
+              test module failed to import (the mutant broke something at
+              import time), or the recorded span is not in the deployed source
+              (generation drift). Of the audited campaign's 34, 20 are import
+              failures and 6 drift (claims lens C6, 2026-09-23)
+``unrun``     no test ran to a verdict because of the machine: an environment
+              fault, or a kill with no test output — re-running can decide it
+              (split from ``error`` 2026-09-23, seams lens S1)
 ``harness_error``  the harness itself failed on this mutant; says nothing about
               the suite, and is kept a separate word from ``error`` so a defect
               in this tooling can never be mistaken for a defect in the code
@@ -49,6 +52,7 @@ Usage
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -120,8 +124,28 @@ def _files(patterns: tuple[tuple[str, int], ...]) -> list[str]:
     return [pat % i if "%d" in pat else pat for pat, n in patterns for i in range(n)]
 
 
+#: A test module named in pytest's short summary — ``ERROR <path>.py`` with no ``::<test>``.
+_MODULE_ERROR = re.compile(r"^ERROR \S+\.py(?: - .*)?$", re.MULTILINE)
+
+
+def _is_collection_error(detail: str) -> bool:
+    """Whether a stored ``detail`` tail records a test module failing to import, and no failure.
+
+    The run-time rule in ``run_slice.run_tests`` reads pytest's ``ERROR collecting`` header in
+    the full output; a record keeps an 800-character tail, where the header may be gone but
+    the summary survives. A tail whose last line counts no failed test and whose summary
+    names a module, not a test, ran no test.
+    """
+    lines = detail.strip().splitlines()
+    last = lines[-1] if lines else ""
+    named = "ERROR collecting" in detail or _MODULE_ERROR.search(detail) is not None
+    return named and "failed" not in last and re.search(r"\d+ errors? in ", last) is not None
+
+
 def evidenced(rec: Record) -> Record:
-    """Score a ``killed`` with no test output ``error``: nothing ran.
+    """Rescore a ``killed`` whose record shows no test ran.
+
+    ``unrun`` if nothing ran at all; ``error`` if a test module failed to import.
 
     ``run_slice.run_tests`` has refused exit 1 with empty output since ``2fa2eda``
     (2026-08-12). The rule has to be applied here as well, because records written
@@ -131,9 +155,19 @@ def evidenced(rec: Record) -> Record:
     each, on selections of up to 47 test files — and the audited 75.3% counted all of
     them. The clean ``fullsuite`` run let 78 of the 147 ``uncapped`` ones survive the
     entire suite (invariants lens I1, 2026-09-23).
+
+    The collection rule is here for the same reason: ``run_slice`` scores a collection error
+    ``error`` since round 1 (claims lens C7), but a harness pinned before it — the two
+    queued ``acquisition/`` campaigns — scored one ``killed`` whenever another selected file
+    was collected after the failing one, and ``report.py`` read those as kills (seams lens S4).
     """
-    if rec["status"] == "killed" and not str(rec.get("detail") or "").strip():
-        return {**rec, "status": "error", "detail": "killed with no test output: nothing ran"}
+    if rec["status"] != "killed":
+        return rec
+    detail = str(rec.get("detail") or "")
+    if not detail.strip():
+        return {**rec, "status": "unrun", "detail": "killed with no test output: nothing ran"}
+    if _is_collection_error(detail):
+        return {**rec, "status": "error", "detail": f"a test module failed to import\n{detail}"}
     return rec
 
 
@@ -222,8 +256,9 @@ def main(root_arg: str) -> None:
     Raises
     ------
     SystemExit
-        If any file a pass in ``PASSES`` names is absent under ``root``. A merge
-        over part of the layout prints a different rate with no other sign.
+        If any file a pass in ``PASSES`` names is absent under ``root``, or if any
+        mutant in ``root/mutants.jsonl`` has no record. A merge over part of the
+        layout prints a different rate with no other sign.
     """
     root = Path(root_arg).expanduser()
     missing = [n for _, patterns, _ in PASSES for n in _files(patterns) if not (root / n).exists()]
@@ -238,6 +273,18 @@ def main(root_arg: str) -> None:
             "directory, use scripts/mutation/report.py."
         )
     final, transitions = merge(root)
+    # Every file present is not every record present: run_slice opens its output before the
+    # first verdict, so a shard killed early leaves a short file, and an emptied one printed
+    # 67.5% with exit 0 (seams lens S5, 2026-09-23). The campaign's own mutant list says
+    # what a complete merge holds.
+    with open(root / "mutants.jsonl", encoding="utf-8") as fh:
+        expected = {json.loads(line)["mid"] for line in fh if line.strip()}
+    absent = expected - final.keys()
+    if absent:
+        raise SystemExit(
+            f"final_report: {len(absent)} of the {len(expected)} mutants in mutants.jsonl have "
+            f"no record under {root} (e.g. {sorted(absent)[0]}); a shard is short."
+        )
     records = list(final.values())
 
     overall = Counter(r["status"] for r in records)
@@ -251,7 +298,9 @@ def main(root_arg: str) -> None:
         f"  mutants on unreached lines: {overall['no_tests']}"
         f"  ({len(unreached_lines)} distinct lines)"
     )
-    undecided = {s: overall[s] for s in ("timeout", "error", "harness_error") if overall[s]}
+    undecided = {
+        s: overall[s] for s in ("timeout", "error", "unrun", "harness_error") if overall[s]
+    }
     print(f"  undecided            : {sum(undecided.values())}  {undecided}")
     print()
 

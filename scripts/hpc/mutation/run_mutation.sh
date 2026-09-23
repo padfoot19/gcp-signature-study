@@ -26,7 +26,9 @@ esac
 
 REPO="${REPO:-$HOME/gcp-signature-reanalysis}"
 OUTDIR="${OUTDIR:-/hpctmp/$USER/mutation}"
-MUT_VENV="${MUT_VENV:-${VENV:-$REPO/.venv}}"
+# Not `${VENV:-…}`: ~/.bashrc exports VENV for the GDELT work, and falling back to it
+# reintroduced the no-pytest interpreter MUT_VENV exists to avoid (mutation_slice.pbs).
+MUT_VENV="${MUT_VENV:-$REPO/.venv}"
 # Passed on the command line so a deployed tag needs no edit to its PBS header.
 PROJECT="${PROJECT:-gcp_gdelt_probe}"
 

@@ -10,10 +10,15 @@ Status recorded per mutant:
     No test covers this line at all, or pytest collected nothing to run (exit 5 — every
     selected test deselected by ``-m "not network"``). Not a survivor — an absence.
 ``error``
-    No test ran to a verdict, so the suite neither noticed nor missed anything: a test module
-    failed to import (the mutation broke something at import time — whatever pytest's exit
-    code, see :func:`run_tests`), the recorded span is not in this source (drift, raised by
-    :func:`apply_mutant`), an environment fault, or an exit with no output.
+    No test ran to a verdict because of the *mutant or its record*: a test module failed to
+    import (the mutation broke something at import time — whatever pytest's exit code, see
+    :func:`run_tests`), or the recorded span is not in this source (drift, raised by
+    :func:`apply_mutant`). Re-running it here gives the same answer.
+``unrun``
+    No test ran to a verdict because of the *machine*: an environment fault, or an exit with
+    no output. Re-running it can decide it. Split from ``error`` on 2026-09-23, because one
+    word for five causes left the only distinction in ``detail`` prose, and the owed re-run
+    of the audited campaign could not be selected from the records (seams lens S1).
 ``timeout``
     Exceeded the per-mutant budget, usually an induced infinite loop.
 
@@ -227,6 +232,24 @@ def _mapped(mutant: Mutant, covmap: dict[str, list[str]]) -> list[str] | None:
     return covmap.get(f"{mutant['file']}:{mutant['line']}") or covmap.get(mutant["file"])
 
 
+def selection_basis(mutant: Mutant, covmap: dict[str, list[str]]) -> str:
+    """Name what :func:`select_tests` selected from, for the record.
+
+    ``line`` — the tests that execute the mutant's statement. ``file`` — no test executes
+    it (or coverage could not see the process that does), so the tests of its whole file
+    ran: a ``survived`` there is not evidence that a test reached the line. ``mirror`` — no
+    coverage map entry at all. ``fullsuite`` — every test. A reader could not tell these
+    apart before 2026-09-23 (seams lens S6).
+    """
+    if FULL_SUITE:
+        return "fullsuite"
+    if covmap.get(f"{mutant['file']}:{mutant['line']}"):
+        return "line"
+    if covmap.get(mutant["file"]):
+        return "file"
+    return "mirror"
+
+
 def _cap(tests: list[str], mutant: Mutant) -> list[str]:
     """Order covering tests by proximity to the mutated module, then cap."""
     mirrors = set(mirror_candidates(mutant["file"]))
@@ -375,10 +398,10 @@ def run_tests(repo: Path, tests: list[str], timeout: int) -> tuple[str, str]:
         # does. Exit 1 with no stdout means it never got as far as running
         # anything, which is an error in the harness or environment, not a kill.
         if not out.strip():
-            return "error", f"exit 1 with empty stdout (nothing ran){tail}"
+            return "unrun", f"exit 1 with empty stdout (nothing ran){tail}"
         infra = _infrastructure_failure(out, err)
         if infra is not None:
-            return "error", f"environment failure, not a kill: {infra}\n{tail[-600:]}"
+            return "unrun", f"environment failure, not a kill: {infra}\n{tail[-600:]}"
         broken = _COLLECTION_ERROR.search(out)
         if broken is not None:
             return "error", f"{broken.group(1)} failed to import; no test ran\n{tail[-600:]}"
@@ -407,6 +430,11 @@ _INFRASTRUCTURE_SIGNATURES: Final = (
     "Input/output error",
     "Stale file handle",
     "Too many open files",
+    # A TMPDIR longer than ~75 characters overflows the forkserver's socket path: every test
+    # that starts a process pool fails, and a no-op mutant scored `killed` (seams lens S7,
+    # 2026-09-23, measured at 116 characters). The per-shard control in `main` catches the
+    # faults this list does not name.
+    "AF_UNIX path too long",
 )
 
 
@@ -566,6 +594,32 @@ def selfcheck(repo: Path, covmap: dict[str, list[str]], timeout: int) -> int:
     return 0 if ok else 1
 
 
+def _control(
+    repo: Path, mutants: list[Mutant], covmap: dict[str, list[str]], timeout: int
+) -> str | None:
+    """Run the shard's first runnable selection on the UNMUTATED copy; say why it failed, if it did.
+
+    A kill means a selected test failed because of the mutant, which holds only if the same
+    selection passes without it — here, in this copy, under this environment. The campaigns'
+    baseline ran once in the source clone, under another stage's environment, so a fault
+    local to a shard's copy (a TMPDIR too long for the forkserver socket; seams lens S7,
+    2026-09-23) scored every mutant ``killed``. One unmutated run per shard, before any
+    mutant, refuses the shard instead. A selection that collects nothing (exit 5) says
+    nothing either way, so the next mutant's is tried.
+    """
+    for mutant in mutants:
+        tests = select_tests(mutant, covmap, repo)
+        status, detail = run_tests(repo, tests, timeout)
+        if status == "survived":
+            return None
+        if status != "no_tests":
+            return (
+                f"the unmutated selection for {mutant['mid']} scored {status!r}, so no "
+                f"verdict in this shard could be read as a kill.\n{detail[-600:]}"
+            )
+    return None
+
+
 def main() -> int:
     """Run one slice of the mutation campaign."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -585,7 +639,12 @@ def main() -> int:
     sl = mutants[args.start : args.start + args.count]
 
     covmap: dict[str, list[str]] = {}
-    if args.covmap and Path(args.covmap).exists():
+    if args.covmap:
+        # A named map that is not there is refused, not skipped: skipping ran every mutant on
+        # its mirror alone and exited 0 (seams lens S6, 2026-09-23).
+        if not Path(args.covmap).is_file():
+            print(f"REFUSING: --covmap {args.covmap} is not a file", file=sys.stderr)
+            return 2
         with open(args.covmap, encoding="utf-8") as fh:
             covmap = json.load(fh)
 
@@ -635,6 +694,11 @@ def main() -> int:
     if args.selfcheck:
         return selfcheck(repo, covmap, args.timeout)
 
+    control = _control(repo, sl, covmap, args.timeout)
+    if control is not None:
+        print(f"REFUSING: {control}", file=sys.stderr)
+        return 3
+
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "a", encoding="utf-8") as out:
         for i, mutant in enumerate(sl):
@@ -656,6 +720,7 @@ def main() -> int:
                     "status": status,
                     "detail": detail,
                     "tests": tests,
+                    "basis": selection_basis(mutant, covmap),
                     # What the selection was cut from: a `survived` with covering > cap > 0
                     # passed only the nearest `cap` of its covering files.
                     "covering": None if mapped is None else len(mapped),
