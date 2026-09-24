@@ -756,13 +756,15 @@ class TestCellRejectionCounting:
     def test_rejection_is_strict_at_alpha(self) -> None:
         """``p < alpha``, at a p-value that sits exactly on alpha.
 
-        No fixed alpha lands on the Phipson–Smyth lattice ``(1 + k) / (B + 1)`` by
-        accident, but its *floor* is knowable without running anything: ``k >= 0``, so
-        the smallest p-value any permutation test here can return is ``1 / (B + 1)``,
-        reached when no draw matches the observed. A well-separated injection reaches
-        it, and the run at ``2 / (B + 1)`` below proves this one does — otherwise the
-        strict case would be vacuous. At ``alpha = 1 / (B + 1)`` the two spellings
-        disagree, and ``<=`` is the anti-conservative direction.
+        The Phipson–Smyth lattice ``(1 + k) / (B + 1)`` has a floor knowable without running
+        anything: ``k >= 0``, so the smallest p-value any permutation test here can return is
+        ``1 / (B + 1)``, reached when no draw matches the observed. A well-separated injection
+        reaches it, and the run at ``2 / (B + 1)`` below proves this one does — otherwise the
+        strict case would be vacuous. At ``alpha = 1 / (B + 1)`` the two spellings disagree.
+        ``<`` is §7.1's convention ("p < 0.05") and the conservative side: its level at such an
+        alpha is below alpha, where ``<=`` would have level exactly alpha. Such alphas are not
+        rare — 0.05 is one at B = 19, 199 and 9,999. (This said no fixed alpha lands on the
+        lattice by accident and that ``<=`` is anti-conservative; conformance lens, 2026-09-25.)
         """
         floor = 1.0 / (20 + 1.0)
         strong: dict[str, Any] = dict(self.CELL, c=1.0, magnitude_event=0.9, magnitude_baseline=0.0)

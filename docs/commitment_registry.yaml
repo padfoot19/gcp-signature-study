@@ -4989,7 +4989,8 @@ commitments:
     source: >
       docs/pre_registration.md §6.8 item 3, generator (v) paragraph (the Outcome-8 conjunction
       (a)-(c)), added by docs/amendments.md 2026-06-24/25; set-scale measurement and the binding
-      consequences in §7.4 Outcome 8 (docs/amendments.md 2026-07-19)
+      consequences in §7.4 Outcome 8 (docs/amendments.md 2026-07-19); (c)'s evidence named as the
+      set-level control by docs/amendments.md 2026-09-25 (second entry)
     statement: >
       Generator (v) validates the Outcome-8 conjunction on tuning-set null data: Phase-5 power
       monotone in the (v) magnitude reaching 0.80 at a reported scale; network-path Test A null on
@@ -5008,10 +5009,14 @@ commitments:
       - scripts/study1_event_set_calibration.py
     note: >
       FILED by the controls/runners/ chunk-1 commitments lens. Two implementations: the
-      aggregator reads the per-window control (N = 5, rho 0.05-0.5, a pass per
+      aggregator reads the per-window control (N = 16 since review finding I1; a pass per
       phase5_diagnostics.md 2026-06-25), while the binding set-scale result (window ABSENT,
-      phase6_diagnostics.md 2026-07-18 / 2026-08-24) comes from the driver and has no verdict
-      route. Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
+      phase6_diagnostics.md 2026-08-24, job 990257) comes from the driver and has no verdict
+      route. Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
+      per-window triad routes its visibility axis on an unregistered variance-ratio proxy (its
+      whole-window Test A cannot separate the generators), and is kept as a construction check.
+      Owed: the aggregator reading the set-level verdict (review chunk 2, S1) and (iii) -> 6 at set
+      scale (the K4 build). Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
       said "Type-I <= 0.05" until the 2026-09-24 amendment, which states 0.10 at the owner's
       decision and adds its Appendix A row.
 

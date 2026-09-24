@@ -1176,6 +1176,10 @@ def run_outcome8_verdict_discrimination(
     """
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+    if n_eggs < 2 or n_eggs % 2:
+        # As in power_sweep.run_outcome8_control: §6.8(v)'s loadings are half +√ρ, half −√ρ, so
+        # N is even; at odd N one egg is unloaded and (v)'s identities fail (conformance lens F2).
+        raise ValueError(f"n_eggs must be even and >= 2 for generator (v); got {n_eggs}")
     rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
     grid_t = (
         tuple(rho_w * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0))

@@ -5105,3 +5105,60 @@ No recorded number moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, decided by the protocol owner on 2026-09-25.
+
+## 2026-09-25 (second entry) — §6.8(v)(c)'s {1, 6, 8} evidence is the set-level control; the per-window triad routed on a proxy
+
+**Status of analysis at time of amendment:** none on the real archive. The subject is the §6.8(v)
+Outcome-8 positive-detection control, a synthetic calibration. Found by the `controls/runners/`
+chunk-1 conformance lens (`docs/controls_runners_review_2026-09-24.md`, finding F1). It was
+re-measured before it went to the owner, who decided it on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3, generator (v), requirement (c): it now names the set-level
+  control as the evidence, and why the per-window control is not.
+- **Cascade into `proposal_v2.tex`: none.** Its synthetic-injection item describes generator (v)
+  but not requirement (c), and its Outcome-8 entry already cites the set-scale result.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**F1 — what the per-window triad measured.** The 2026-06-25 entry specified the discrimination
+as a check on the measured structure: spectral identity, off-diagonal sign, and "Test A (rejects
+(ii)/(iii), null on (v))". The per-window control, `power_sweep.run_outcome8_control`, routed its
+visibility axis on a Monte Carlo aggregate variance-ratio proxy instead, with cuts at 1.5 and
+1.05, plus a spectral floor of 0.3 and an identity tolerance of 0.35. None of the four is
+registered. The substitution was disclosed only in `phase5_diagnostics.md`'s 2026-06-25 prose.
+Re-measured at that control's geometry, its Test A rejects (ii) 0.09, (iii) 0.04 and (v) 0.08
+at n = 100, so it cannot route (`phase6_diagnostics.md` 2026-09-25). That Test A is the retired
+whole-window echo. The recorded triad PASS is therefore the proxy's: a check of how the
+generators build the aggregate, not of the Test-A pole.
+- **Decision:** requirement (c)'s evidence is the **set-level** control,
+  `event_set_calibration.run_outcome8_verdict_discrimination`. It reads the live Test-A and
+  Phase-5 verdicts at the selected c under the §5.1 construction, as the 2026-06-25 entry
+  intended. The per-window triad is kept as a construction check, not as evidence for (c). The
+  options not taken were registering the proxy and its four cut-points after the result, and
+  routing the per-window control on its Test A, which would fail it for a reason unrelated to
+  the pipeline.
+- **What stands as the evidence.** The set-level record routes (v) at ρ_w 0/2/2/96 (both, A-only,
+  P5-only, neither) against (ii)'s 95/0/5/0: the clean Outcome-8 window is absent at set scale,
+  the reported-finding branch §6.8(v) and §7.4 already carry. (iii) → 6 at set scale is owed with
+  the (iii)/(iv) set-level build decided on 2026-09-24.
+- **Also in this commit, and not a protocol change:** both Outcome-8 controls refuse an odd egg
+  count. §6.8(v) loads "half the eggs +√ρ, half −√ρ", so N is even; at odd N the generator leaves
+  one egg unloaded, and the control failed by construction (finding F2).
+
+**Implementation (in this commit):** `run_outcome8_control`'s docstring, criterion, routing
+comment and cut-point comments say what the triad routes on and that it is not (c)'s evidence.
+Consuming the set-level verdict at lock-in is the aggregator's work in review chunk 2, alongside
+S1. The aggregator's label for these cut-points as "locked decision thresholds" changes there.
+
+**Measurements affected:**
+- `docs/phase5_diagnostics.md` 2026-06-25 — **superseded** as the evidence for §6.8(v)(c). Its
+  numbers stand; its triad PASS is the proxy's, and the set-level record replaces it as (c)'s
+  evidence.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **basis**. The set-level Outcome-8 record at c = 0.5
+  (job 990257), now the evidence for (c).
+- `docs/phase6_diagnostics.md` 2026-09-25 — **basis**. The per-window Test-A re-measurement.
+
+No recorded number moves; one recorded PASS changes what it is evidence for.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.

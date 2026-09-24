@@ -1713,6 +1713,11 @@ class TestTheSetLevelOutcome8TwinCarriesThePerWindowGuards:
         "n_workers": 1,
     }
 
+    def test_an_odd_egg_count_is_refused_at_entry(self) -> None:
+        """F2 (conformance lens, 2026-09-25): the per-window twin's guard, at the set-level entry."""
+        with pytest.raises(ValueError):
+            run_outcome8_verdict_discrimination(B=100, **{**self._KW, "n_eggs": 5})
+
     def test_a_harness_that_cannot_reject_says_so(self) -> None:
         """At B = 19 no permutation p-value falls below 1/20 = alpha, so nothing can reject.
 

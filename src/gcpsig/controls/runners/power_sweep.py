@@ -250,11 +250,16 @@ DEFAULT_OUTCOME8_VARIANCE_SCALE: Final[float] = 2.0
 DEFAULT_OUTCOME8_DISCRIMINATION_RHO: Final[float] = 0.1
 
 #: Network-aggregate variance-ratio thresholds (vs the null aggregate) for the
-#: {1, 6, 8} discrimination's *visibility* axis — the deterministic ground truth
-#: of whether a generator inflates the scalar network variance (Test A's job),
-#: independent of Test A's (separately-§9.2-calibrated, c-dependent) power. A
-#: ratio ``>= visible`` is aggregate-visible (Outcomes 1/6); ``<= invisible`` is
-#: aggregate-invisible (Outcome 8 — (v)'s balanced factor cancels, leaving 1−ρ).
+#: {1, 6, 8} discrimination's *visibility* axis — a Monte Carlo model of whether a
+#: generator inflates the scalar network variance, used **in place of** Test A's
+#: rejection. A ratio ``>= visible`` is aggregate-visible (Outcomes 1/6);
+#: ``<= invisible`` is aggregate-invisible (Outcome 8 — (v)'s balanced factor
+#: cancels, leaving 1−ρ). **Not registered, and not §6.8(v)(c)'s lock-in evidence**:
+#: the 2026-06-25 amendment names Test A for this axis, and at the recorded geometry
+#: this control's whole-window Test A cannot separate the generators (0.09 / 0.04 /
+#: 0.08 on (ii) / (iii) / (v)). The owner took §6.8(v)(c) from the set-level twin,
+#: ``event_set_calibration.run_outcome8_verdict_discrimination``, which reads the live
+#: Test-A pole (conformance lens F1, amendment 2026-09-25, second entry).
 DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO: Final[float] = 1.5
 DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO: Final[float] = 1.05
 
@@ -1042,8 +1047,13 @@ def run_outcome8_control(
        ``deflation_visibility`` is the window's upper bound — *measured*, not
        assumed.
     3. **Discrimination.** At ``discrimination_rho`` (and ``variance_scale``
-       for (iii)), the (Test-A, Phase-5) rejection signature routes (ii)→1,
-       (iii)→6, (v)→8 — the structural-discrimination triad.
+       for (iii)), the M_b spectral structure and the aggregate variance-ratio
+       **proxy** route (ii)→1, (iii)→6, (v)→8. This said the "(Test-A, Phase-5)
+       rejection signature" routes; Test A's rejection is not used. The check
+       therefore validates how the generators build the aggregate, not the
+       Test-A pole, and it is **not** §6.8(v)(c)'s lock-in evidence, which the
+       set-level twin supplies (owner, conformance lens F1, amendment 2026-09-25,
+       second entry).
 
     A detectability shortfall (empty window, or threshold never reached) is a
     **reported finding** per §7.4, *not* a calibration failure: it sets
@@ -1099,9 +1109,13 @@ def run_outcome8_control(
         raise ValueError(f"n_simulations_per_cell must be >= 1; got {n_simulations_per_cell}")
     if n_event_paths < 2 or n_baseline_paths < 2:
         raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
-    if n_eggs_per_window < 2:
+    if n_eggs_per_window < 2 or n_eggs_per_window % 2:
+        # §6.8(v): "half the eggs load +√ρ, half −√ρ", so N is even. At odd N the generator leaves
+        # one egg unloaded, and λ_max = 1 + (N−2)ρ, the off-diagonal mean −ρ/N and the variance
+        # ratio 1 − (N−1)ρ/N replace the identities this control checks; at N = 3 it failed by
+        # construction and read as an Outcome-8 finding (conformance lens F2, 2026-09-25).
         raise ValueError(
-            f"n_eggs_per_window must be >= 2 for inter-egg structure; got {n_eggs_per_window}"
+            f"n_eggs_per_window must be even and >= 2 for generator (v); got {n_eggs_per_window}"
         )
     if not 0.0 < alpha_rejection < 1.0 or not 0.0 < target_power <= 1.0:
         raise ValueError("alpha_rejection in (0,1) and target_power in (0,1] required")
@@ -1232,12 +1246,13 @@ def run_outcome8_control(
     offdiag_sign_passed = bool(eff_ii["offdiagonal_mean"] > 0.0 and eff_v["offdiagonal_mean"] < 0.0)
 
     # ----- The {1, 6, 8} discrimination: (structure, aggregate-visibility) ----
-    # Routes on the M_b spectral structure (relational?) and the *deterministic*
-    # aggregate variance ratio (visible to the network variance?) — not a
-    # power-limited Test-A rejection. Test A's power on the visible effects is the
-    # separate §9.2 calibration (modest at the unscaled kernel: it rejects ≤ 0.1
-    # even for a 4× aggregate-variance change), so the structural triad is
-    # validated on the *ground-truth* visibility, the aggregate variance ratio.
+    # Routes on the M_b spectral structure (relational?) and the Monte Carlo
+    # aggregate variance-ratio *proxy* (visible to the network variance?) — not on
+    # Test A's rejection, which the 2026-06-25 amendment names. This control's Test A
+    # is the whole-window echo (C1) and rejects ≤ 0.1 even for a 4× aggregate-variance
+    # change, so it cannot route. The triad here checks the generators' aggregate
+    # construction; §6.8(v)(c)'s lock-in evidence is the set-level twin's live Test-A
+    # pole (owner, conformance lens F1, amendment 2026-09-25, second entry).
     # (v) reuses discrimination_rho; (iii) uses variance_scale.
     disc_specs: dict[Injection, tuple[float, Mapping[str, float]]] = {
         "inter_egg_correlation": (discrimination_rho, eff_ii),
@@ -1355,7 +1370,11 @@ def run_outcome8_control(
             ),
             "invisibility_pole": "Test-A rejection <= deflation_visibility at the confirming rho (measured)",
             "window": "lower = detection threshold rho; upper = deflation-visibility rho; non-empty required",
-            "discrimination": "route on (aggregate variance ratio, M_b spectral structure): (ii)->1, (iii)->6, (v)->8",
+            "discrimination": (
+                "route on (aggregate variance-ratio PROXY, M_b spectral structure): (ii)->1, (iii)->6, "
+                "(v)->8; checks the generators' aggregate construction, not the Test-A pole; not "
+                "§6.8(v)(c)'s lock-in evidence (amendment 2026-09-25, second entry)"
+            ),
             "shortfall_policy": "empty window / no threshold is a reported finding, not a §10 contingency",
         },
         "measured": {
@@ -1468,13 +1487,15 @@ def _aggregate_variance_ratio(
 ) -> float:
     """Variance of the network-aggregate z-increment under ``injection`` vs null.
 
-    Deterministic ground truth of "aggregate visibility": ``> 1`` means the
-    generator inflates the scalar network variance (aggregate-visible —
-    Outcomes 1/6), ``≤ 1`` means it does not ((v)'s balanced factor cancels in
-    the sum, leaving ≈ (1−ρ) — Outcome 8). Computed from the per-second network
-    average (z-score → network mean over a long draw), independent of Test A's
-    (separately-§9.2-calibrated) power. The seed slot is out of band with the
-    cell seeds.
+    A seeded Monte Carlo estimate of "aggregate visibility", not a deterministic one: ``> 1`` means
+    the generator inflates the scalar network variance (aggregate-visible — Outcomes 1/6), ``≤ 1``
+    means it does not ((v)'s balanced factor cancels in the sum, leaving ≈ (1−ρ) — Outcome 8).
+    Computed from the per-second network average (z-score → network mean over a long draw), and
+    divided by a *separate* Monte Carlo null although ``z_score``'s theoretical standardisation
+    makes the null variance exactly 1/N, so the null draw only adds noise (about 1.5% relative at
+    ``T_seconds × 20`` = 18,000 s). It is a model of the aggregate, **not Test A**: §6.8(v)(c)'s
+    lock-in evidence reads the set-level twin's live Test-A pole instead (owner, conformance lens
+    F1, 2026-09-25). The seed slot is out of band with the cell seeds.
     """
     long_t = T_seconds * 20
     seq = np.random.SeedSequence([int(master_seed), 808, round(magnitude * 1_000_000)])
@@ -2086,8 +2107,12 @@ def _indep_var_num(k: float, n: int) -> float:
     """``n³ ×`` one proportion's floored variance: ``max(k(n − k), n)`` for ``k = p̂·n`` rejections.
 
     ``k(n − k)/n³ = p̂(1 − p̂)/n`` is the binomial variance, and the floor ``n/n³ = 1/n²`` is one
-    rejection's worth at sample size ``n``: at ``p̂ ∈ {0, 1}`` the binomial variance is zero, and
-    without the floor two saturated estimates would look infinitely distinguishable.
+    rejection's worth at sample size ``n``. It is this code's convention, not a cited method. It
+    binds only at ``k ∈ {0, 1, n − 1, n}``, and it changes a tie in exactly two cells, at n = 200
+    and at n = 2,000: a saturated estimate against one four rejections away, (0, 4) and
+    (n − 4, n), which it ties. Two saturated estimates at the same value tie without it, and at
+    opposite values separate with it (enumerated; conformance lens, 2026-09-25). This docstring
+    had said the floor stops two saturated estimates looking "infinitely distinguishable".
     """
     return max(k * (n - k), n)
 
@@ -2118,6 +2143,17 @@ def _paired_tied(a: Sequence[bool], b: Sequence[bool]) -> bool:
     ``e²·n <= 4·_paired_var_num``. In floating point, a gap of exactly 2 SE was judged by rounding:
     18 of 75 such configurations at n = 100 came out "not tied", depending on a count the rule
     never references (invariants lens I5, 2026-09-24).
+
+    **Relation to McNemar's test.** Written out, the condition is ``e² <= 4d·n/(n + 4)``. McNemar's
+    asymptotic test at the same 2-SE level uses the null variance ``d/n²`` and ties iff
+    ``e² <= 4d``. The two differ only where ``e²`` lies in ``(4dn/(n + 4), 4d]``: 22 of the cells
+    with ``d <= 400`` at the production n = 2,000, twenty with ``e² = 4d`` exactly (a 4–0 split is
+    one) and two with ``e² = 4d − 3``, where this band separates and McNemar's ties. The mid-p McNemar test agrees with the
+    asymptotic one on every such cell; the exact conditional test ties many more (382), which is
+    its known conservatism, not a defect of this band (Fagerland, Lydersen & Laake 2013, *BMC Med.
+    Res. Methodol.* 13:91). The recorded selection is at least 201 discordant pairs from any tie.
+    Checked and disclosed, not changed: §9.1 names "the paired standard error of the difference",
+    and this is it (conformance lens F3, 2026-09-25).
     """
     n, e, d = _discordant(a, b)
     return e * e * n <= 4 * _paired_var_num(n, e, d)
@@ -2160,9 +2196,8 @@ def _se_of_difference(p1: float, p2: float, n: int) -> float:
     """Compute SE of the difference of two independent binomial proportions.
 
     Uses the plug-in form ``sqrt(p̂(1−p̂)/n + p̂*(1−p̂*)/n)``, each per-estimate variance floored at
-    one rejection's worth, ``1/n²`` (:func:`_indep_var_num`): at ``p̂ ∈ {0, 1}`` the binomial SE
-    is zero, and without the floor any two saturated estimates look infinitely different. It
-    decides only off the ``k/n`` lattice; on it, :func:`_independent_tied` applies the same
+    one rejection's worth, ``1/n²`` (:func:`_indep_var_num`, which says what the floor changes).
+    It decides only off the ``k/n`` lattice; on it, :func:`_independent_tied` applies the same
     variance to the counts.
     """
     return math.sqrt((_indep_var_num(p1 * n, n) + _indep_var_num(p2 * n, n)) / n**3)

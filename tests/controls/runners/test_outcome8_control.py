@@ -149,6 +149,17 @@ class TestOutcome8ControlGuardBoundaries:
         with pytest.raises(ValueError, match="n_eggs_per_window"):
             self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=1, alpha_rejection=1.5)
 
+    @pytest.mark.parametrize("odd", [3, 5])
+    def test_an_odd_egg_count_is_refused_at_entry(self, odd: int) -> None:
+        """F2 (conformance lens, 2026-09-25): §6.8(v) loads half the eggs +√ρ and half −√ρ.
+
+        At odd N the generator leaves one egg unloaded, so (v)'s spectral radius is 1 + (N−2)ρ, not
+        (ii)'s 1 + (N−1)ρ: at N = 3 the spectral-identity check failed by construction and the
+        control reported an Outcome-8 finding. Two eggs, the smallest even count, stays legal.
+        """
+        with pytest.raises(ValueError):
+            self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=odd)
+
     def test_alpha_just_above_one_is_rejected(self) -> None:
         """``alpha_rejection < 1.0``: an out-of-range 1.5 does not locate the bound.
 
@@ -396,7 +407,7 @@ class TestPhase5EffectsAreMeans:
 
 
 class TestAggregateVarianceRatio:
-    """The deterministic ground truth behind the visibility axis, against its model.
+    """The Monte Carlo proxy behind the visibility axis, against its closed-form model.
 
     ``_aggregate_variance_ratio`` is what decides ``aggregate_visible`` / ``aggregate_
     invisible``, and therefore the whole {1, 6, 8} routing — the comment above the

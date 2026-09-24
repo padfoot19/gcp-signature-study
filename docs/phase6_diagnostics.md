@@ -2317,3 +2317,67 @@ misread count is zero, as predicted.
 - **The weakest cells' misread rates rest on one and two events.** The true rates could be several times
   higher or lower.
 - **Adoption is a separate, dated act**, in `docs/amendments.md`.
+
+## 2026-09-25 — the per-window Outcome-8 discrimination routes on a proxy its Test A cannot replace; §9.1's paired band against McNemar
+
+Two measurements from the `controls/runners/` chunk-1 conformance lens
+(`docs/controls_runners_review_2026-09-24.md`, round 6). The first steered an owner decision
+(`docs/amendments.md` 2026-09-25, second entry); the second steered a decision *not* to change
+§9.1.
+
+### 1. Per-window §6.8(v) discrimination: Test A against the variance-ratio proxy
+
+`power_sweep.run_outcome8_control` routes (ii) → 1, (iii) → 6, (v) → 8 on the M_b spectral
+structure and a Monte Carlo aggregate variance-ratio proxy, `_aggregate_variance_ratio`, with
+cuts at 1.5 (visible) and 1.05 (invisible). The 2026-06-25 amendment names Test A for the
+visibility axis. The proxy's use in its place was disclosed only in `phase5_diagnostics.md`'s
+2026-06-25 prose, and none of the four cut-points (1.5, 1.05, 0.3, 0.35) is registered.
+
+**Measured**, at the recorded per-window geometry (N = 16, 20/20 windows, T = 900 s, depth 5,
+c = 1, ρ = 0.1 for (ii) and (v), variance scale 2.0 for (iii)), through the real `_run_cell` at
+n = 100 simulations, B = 199, seed 23:
+
+| generator | Test-A rejection (± binomial SE) | proxy ratio |
+|---|---|---|
+| (ii) inter-egg correlation | 0.090 (± 0.029) | 2.541 |
+| (iii) variance inflation | 0.040 (± 0.020) | 1.992 |
+| (v) sign-balanced | 0.080 (± 0.027) | 0.912 |
+
+Test A cannot tell the three apart. Every rate is within Monte Carlo noise of α = 0.05, and (ii)
+has 2.5× the aggregate variance of the null. A smaller run (n = 20, B = 99, seed 11) read 0.00 /
+0.05 / 0.10. The proxy separates them cleanly. The per-window control's Test A is the retired
+whole-window m = 1 echo (review finding C1), so this is a fact about that construction, not
+about the §5.1 headline pipeline.
+
+**What it does not establish.** The budget is n = 100 and B = 199, not the recorded n = 200 and
+B = 10,000. B affects only the resolution of each p-value, not the level, so the rates cannot
+rise to separate a 2.5× variance change. It says nothing about the set-level control, which
+runs the §5.1 sub-path construction at the selected c. Its record (this file, 2026-08-24; job
+990257) routes (v) at ρ_w 0/2/2/96 (both, A-only, P5-only, neither) against (ii)'s 95/0/5/0.
+
+### 2. §9.1's paired tie band against McNemar's test
+
+The band ties a c when `e²·n <= 4(d·n − e²)`, i.e. `e² <= 4dn/(n + 4)`, over the discordant
+pairs (e = n10 − n01, d = n10 + n01). This is Agresti's matched-pairs variance for a
+difference. Enumerated over every (n10, n01) with d ≤ 400 at the production n = 2,000, against
+three criteria at the same 2-SE level (two-sided 0.0455):
+
+| criterion | cells where it ties and the band separates | cells where it separates and the band ties |
+|---|---|---|
+| McNemar asymptotic (null variance d/n², ties iff e² ≤ 4d) | 22 | 0 |
+| McNemar mid-p | 22 (the same cells) | 0 |
+| McNemar exact conditional | 382 | 0 |
+
+The 22 cells are the window `e² ∈ (4dn/(n + 4), 4d]`: twenty with `e² = 4d` exactly (a 4–0 split
+is one) and two with `e² = 4d − 3` ((171, 210) and its mirror). The exact test's 382 reflect its
+known conservatism. Fagerland, Lydersen & Laake (2013, *BMC Med. Res. Methodol.* 13:91)
+recommend the mid-p or asymptotic test over it.
+
+**Decision:** disclosed in `_paired_tied`'s docstring and not changed. §9.1 names the paired
+SE of the difference, the code computes it, and the recorded selection (n = 2,000; best rival
+c = 1.0 at 0.8175 against 0.918) is at least 201 discordant pairs from any tie under all four
+rules. The agent enumerated all 165 tables consistent with each rival's recorded marginals.
+
+**What it does not establish.** The recorded `selection.json` keeps no per-replicate
+decisions, so "untied under every table" rests on enumerating the tables consistent with the
+recorded marginals, not on the realised one.

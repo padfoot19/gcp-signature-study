@@ -311,3 +311,56 @@ interpolates to the same point with fraction 0. So chunk 4's carried I6 fix to
 - **Remaining lenses:** conformance (Wald `power_se_by_c` against Wilson), vacuity (Outcome-8
   stub tests at B = 10; end-to-end tests at `alpha_type_i` 0.20 and 0.9), linear (round 4's
   "confirming rho" reason).
+
+### Round 6 — conformance lens (at `966e931`)
+
+Three findings. **1 E1 went to the owner** (F1); the other two are E3. No recorded number moves.
+One recorded PASS changes what it is evidence for. The agent built two worklists before any run:
+9 uncited method uses across 11 code sites, plus 1 cited source not yet audited (Agresti 2013,
+not on disk; checked against a first-principles derivation). It separated each claim from a
+named alternative before counting it. The scratch copy matched `git archive 966e931`, and the
+real `.pth` was unchanged.
+
+I re-ran:
+- **F1:** Test A at the recorded geometry at n = 100, B = 199, and at n = 20, B = 99, plus the
+  proxy.
+- **F2:** the (v) variance ratio at N = 4, 5, 15 and 16.
+- **F3:** the band against three McNemar criteria over every cell with d ≤ 400 at n = 2,000, plus
+  the floor's effect over every (a, b) at n = 200 and 2,000.
+
+The agent's F3 framing was broader than the measurement supports; see below.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | **The per-window §6.8(v) triad routed its visibility axis on an unregistered variance-ratio proxy, not on Test A as the 2026-06-25 amendment specifies**; its cuts are 1.5, 1.05, 0.3 and 0.35. At the recorded geometry its whole-window Test A reads (ii) 0.09, (iii) 0.04, (v) 0.08 (n = 100), so it cannot route; the proxy reads 2.54 / 1.99 / 0.91. The swap was disclosed only in diagnostics prose, and the aggregator audits the proxy's cuts as "locked decision thresholds" | `E1 · verdict · actual` | **owner: the set-level twin supplies §6.8(v)(c)'s evidence** (amendment 2026-09-25, second entry). The per-window triad is relabelled a construction check, in the pre-registration, the docstring, the criterion and the comments. The measurement is recorded in `phase6_diagnostics.md` 2026-09-25. The recorded set-level routing (v) 0/2/2/96 against (ii) 95/0/5/0 is the evidence: the clean window is absent. **Carried:** the aggregator reads the set-level verdict and drops the "locked" label (chunk 2, with S1); (iii) → 6 at set scale (the K4 build) |
+| F2 | **Generator (v)'s identities fail at odd N.** One egg is left unloaded, so λ_max = 1 + (N−2)ρ, the off-diagonal mean is −ρ/N, and the ratio is 1 − (N−1)ρ/N (re-measured: 0.725 at N = 5 against the claimed 0.65). At N = 3 the spectral-identity check failed by construction and read as an Outcome-8 finding | `E3 · verdict · latent` | both Outcome-8 controls refuse an odd egg count at entry. §6.8(v) defines "half +√ρ, half −√ρ", which only even N satisfies. Every existing caller uses even N |
+| F3 | **"§9.1's paired Wald band breaks ties the McNemar test calls noise."** Measured, it is narrower than framed. The band ties iff `e² <= 4dn/(n + 4)`, and McNemar's asymptotic test iff `e² <= 4d`. At n = 2,000 with d ≤ 400 they disagree on **22 cells**, all on that boundary: twenty with `e² = 4d` exactly, and two at `e² = 4d − 3`. Mid-p McNemar agrees with the asymptotic test on every cell. The exact test's 382 cells are its known conservatism | `E3 · none · latent` | **disclosed, not changed**: the code computes exactly what §9.1 names, and the recorded selection is at least 201 discordant pairs from any tie under every rule. `_paired_tied`'s docstring gives the relation, citing Fagerland, Lydersen & Laake 2013. My first draft said "all 22 with e² = 4d"; the enumeration found the two exceptions |
+
+**Also fixed**, from the agent's cut list:
+- `test_rejection_is_strict_at_alpha` said "no fixed alpha lands on the Phipson–Smyth lattice by
+  accident" and "`<=` is the anti-conservative direction". Both are false: 0.05 lands on the
+  lattice at B = 19, 199 and 9,999, and at such an alpha `<=` has level exactly α while `<` is
+  conservative. The assertion pins `<`, §7.1's convention, and stays.
+- `_indep_var_num` justified its 1/n² floor as stopping saturated estimates looking "infinitely
+  distinguishable". Enumerated, the floor changes a tie in exactly two cells at n = 200 and at
+  n = 2,000, (0, 4) and (n − 4, n). The docstring now says so, and says the floor is this code's
+  convention, uncited.
+- `_aggregate_variance_ratio` called itself "deterministic ground truth". It is a seeded Monte
+  Carlo, divided by a separate null draw whose variance is exactly 1/N by construction.
+
+**Verification:**
+- **Cases:** 3 new, odd N at both entries.
+- **Power:** both guards, reverted, are caught; control 128 passed. The rest is text and
+  protocol.
+- **Protocol gates:** amendment cascade, measurement cascade and Appendix A (104); registry 0
+  violations. No `.tex` changed: the proposal never stated requirement (c).
+
+**Carried:**
+- **chunk 2:** F1's aggregator half. It must read the set-level §6.8(v) verdict (with S1's
+  route) and stop calling the proxy's cuts "locked decision thresholds".
+- **K4 build (chunk 4):** (iii) → 6 at set scale.
+- **Remaining lenses:**
+  - **vacuity:** the Outcome-8 stub tests at B = 10 have level 0 under `<` (confirmed); the
+    end-to-end tests run at `alpha_type_i` 0.20 and 0.9;
+  - **linear:** round 4's "confirming rho" reason, and `_run_phase5_effects` ignoring the
+    echoed `depth`.
