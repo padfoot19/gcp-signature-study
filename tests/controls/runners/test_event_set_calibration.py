@@ -11,6 +11,7 @@ must match draw-by-draw, not merely statistically.
 
 from __future__ import annotations
 
+import math
 from typing import Any, ClassVar
 
 import numpy as np
@@ -968,6 +969,44 @@ class TestSelectionAndThreshold:
         assert set(sel.type_i_by_c) == {1.0, 2.0}
         assert not sel.selection_failed
         assert sel.selected_c in (1.0, 2.0)
+        # §9.1 reports the power AND its standard error at every c (finding K6), and keeps each
+        # replicate's decision per c, from which the paired tie band is computed (finding K5).
+        for c in (1.0, 2.0):
+            flags = sel.power_rejections_by_c[c]
+            assert len(flags) == 4
+            assert sel.power_by_c[c] == sum(flags) / 4
+            p = sel.power_by_c[c]
+            assert sel.power_se_by_c[c] == pytest.approx(math.sqrt(p * (1 - p) / 4))
+
+    def test_the_tie_band_is_computed_from_the_paired_decisions(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every c is scored on the same draws, and the tie rule must be told so (K5).
+
+        Without ``rejections_by_c`` it falls back to the independent band, which ties more readily
+        and can select a different c; nothing else in the result would show it.
+        """
+        from gcpsig.controls.runners.power_sweep import _select_c_with_tie_break as real
+
+        seen: dict[str, Any] = {}
+
+        def spy(**kwargs: Any) -> Any:
+            seen.update(kwargs)
+            return real(**kwargs)
+
+        monkeypatch.setattr(
+            "gcpsig.controls.runners.event_set_calibration._select_c_with_tie_break", spy
+        )
+        sel = run_c_selection(
+            rho_selection=0.5,
+            c_grid=[1.0, 2.0],
+            n_replicates=4,
+            alpha_type_i=0.6,
+            seed=7,
+            n_workers=1,
+            **_TINY,
+        )
+        assert seen["rejections_by_c"] == sel.power_rejections_by_c
 
     def test_threshold_batch_reports_shares_both_ways(self) -> None:
         batch = run_threshold_batch(

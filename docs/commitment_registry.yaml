@@ -4862,13 +4862,15 @@ commitments:
       Pass 1 measures the §6.8.7 set-level power curve at c = 1 and takes its 80%-power crossing
       rho*_(c=1) as the selection point. Pass 2 evaluates set-level power at every c in the locked
       grid at rho*_(c=1) and selects the c maximising it subject to Type-I error under the seeded
-      synthetic null at the same M-event/window geometry (rho = 0) remaining below 0.05;
-      candidates within 2 standard errors of the maximum are tied and the smallest is chosen. The
+      synthetic null at the same M-event/window geometry (rho = 0) remaining at or below 0.05;
+      candidates within 2 standard errors (the paired SE of the difference) of the maximum are
+      tied and the smallest is chosen. The
       power curve is re-measured at the selected c and its 80%-power crossing is the final rho*
       consumed by §9.2. The selected c applies only to the Phase-3 network-path tests.
     status: implemented
     symbols:
       - gcpsig.controls.runners.power_sweep._select_c_with_tie_break
+      - gcpsig.controls.runners.power_sweep._paired_se_of_difference
       - gcpsig.controls.runners.power_sweep._se_of_difference
       - gcpsig.controls.runners.event_set_calibration.run_c_selection
       - gcpsig.controls.runners.event_set_calibration.run_bracket_curve
@@ -4884,10 +4886,12 @@ commitments:
       run that produced every provisional §9 value (scripts/study1_event_set_calibration.py,
       jobs 989811/990058/990257). NOT composed into lock-in: the aggregator's §9.1 blocking gate
       reads the legacy per-small-set power_sweep verdict (selection at the retired rho = 0.1,
-      N = 5, whole-window), and the event-set engine has no verdict writer. The Type-I admission
-      test is `<=` where the text says "below"; at the recorded n = 2,000 the selected c = 0.5
-      sits at exactly 0.0500. The per-c standard error is computed inside the tie rule and not
-      reported (s1-phi-selection-power-se-reporting).
+      N = 5, whole-window), and the event-set engine has no verdict writer (carried to chunk 2).
+      The Type-I admission test is `<=`; the text said "below" until the 2026-09-24 amendment,
+      which adopted `<=` at the owner's decision (the selected c = 0.5 sits at exactly 0.0500 of
+      n = 2,000). The same amendment names the paired SE of the difference for the tie band:
+      run_c_selection passes each replicate's per-c decisions, and the legacy sweep, whose c
+      cells use independent seeds, keeps the independent band.
 
   - id: s1-phi-selection-power-se-reporting
     study: 1
@@ -4899,13 +4903,20 @@ commitments:
     statement: >
       The §9.1 pass-2 record reports, for every c in the grid, the power at the selection point
       AND its standard error.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.SelectionResult
+      - gcpsig.controls.runners.event_set_calibration.run_c_selection
+    exercised_by:
+      - tests/controls/runners/test_event_set_calibration.py
+    wired_into:
+      - scripts/study1_event_set_calibration.py
     note: >
-      FILED by the controls/runners/ chunk-1 commitments lens. power_by_c is reported;
-      no SE is. event_set_calibration.SelectionResult has no SE field, so selection.json carries
+      Implemented 2026-09-24: SelectionResult.power_se_by_c (sqrt(p(1-p)/n)) and the
+      per-replicate decisions power_rejections_by_c, written by the driver into selection.json.
+      The recorded 2026-08-24 result's SEs are derived from its p and n in the §9.1 result block.
+      FILED by the controls/runners/ chunk-1 commitments lens, as found: power_by_c was
+      reported; no SE was. event_set_calibration.SelectionResult has no SE field, so selection.json carries
       none; power_sweep._select_c_with_tie_break computes a standard error of the DIFFERENCE from
       the maximum for the tie band and discards it. The recorded provisional result
       (pre_registration.md §9.1 result block, proposal_v2.tex, phase6_diagnostics.md 2026-08-24)
@@ -4961,6 +4972,9 @@ commitments:
       (iv) have no power-versus-magnitude measurement in any runner: run_power_sweep raises
       ValueError for them, and SharedVolatilityGenerator is used only by two exploratory scripts.
       s1-phase5-exploratory-arm already records that D2's reach against (iv) is measured nowhere.
+      Reading decided by the lead 2026-09-24 (docs/preregistration_design_notes.md): for (iii)
+      and (iv), verdict-level power through the full Phase 3-5 battery at the §6.8.7 set
+      geometry, as the (v) set-scale control does; the runner, the grids and the runs are owed.
 
   - id: s1-outcome8-positive-detection-control
     study: 1
@@ -4971,7 +4985,7 @@ commitments:
     statement: >
       Generator (v) validates the Outcome-8 conjunction on tuning-set null data: Phase-5 power
       monotone in the (v) magnitude reaching 0.80 at a reported scale; network-path Test A null on
-      (v) (Type-I <= 0.05) across that range; the {1, 6, 8} routing triad. The detection window's
+      (v) (its rate at or below the 0.10 visibility bar) across that range; the {1, 6, 8} routing triad. The detection window's
       bounds are reported; an absent window is a reported finding, not a calibration failure.
     status: implemented
     symbols:
@@ -4989,8 +5003,9 @@ commitments:
       aggregator reads the per-window control (N = 5, rho 0.05-0.5, a pass per
       phase5_diagnostics.md 2026-06-25), while the binding set-scale result (window ABSENT,
       phase6_diagnostics.md 2026-07-18 / 2026-08-24) comes from the driver and has no verdict
-      route. Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
-      where (b) says Type-I <= 0.05; §7.4 calls 0.10 "locked".
+      route. Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
+      said "Type-I <= 0.05" until the 2026-09-24 amendment, which states 0.10 at the owner's
+      decision and adds its Appendix A row.
 
   - id: s1-calibration-lock-record
     study: 1

@@ -4906,3 +4906,91 @@ master-list read, the authorised fetch of the 12 files and their parse;
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, approved by the protocol owner on 2026-09-23.
 
+
+---
+
+## 2026-09-24 — §9.1's Type-I gate is "at or below 0.05" and its tie band the paired SE; §6.8(v)(b)'s Test-A bar is the 0.10 the control uses
+
+**Status of analysis at time of amendment:** none on the real archive; the GCP archive has been
+inaccessible since ~2026-05. The subject is the §9 **provisional pre-lock** calibration of
+2026-08-24, on synthetic data. Found by the `controls/runners/` chunk-1 commitments lens
+(`docs/controls_runners_review_2026-09-24.md`, findings K1, K5 and K8). Each finding was reproduced
+on the recorded `results/study1_sec9_2026-08-24/selection.json` before it went to the owner. The
+owner decided all three on 2026-09-24.
+
+**Sections affected:**
+- `pre_registration.md` §9.1: the selection rule's Type-I constraint and its tie band. Two record
+  corrections in its result block, below, carry no rule change.
+- `pre_registration.md` §6.8: item 3, generator (v), condition (b).
+- `pre_registration.md` Appendix A: one new row, the Outcome-8 aggregate visibility bar.
+- **Cascade into `proposal_v2.tex`:** the φ-scaling item of its "Calibration Steps"
+  subsection restates the selection rule. It now reads "at or below 0.05" and names the paired
+  standard error, and its provisional result's tie set is corrected from {0.5, 1.0} to {0.5},
+  the recorded value.
+- **No cascade for the generator-(v) bar:** `proposal_v2.tex` describes generator (v) but states
+  no Test-A bar for it. Checked by grep; there is no `0.10`, `Type-I` or "stays null" in its
+  description.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K1 — the Type-I gate.**
+- **The conflict:** §9.1 read "remains below 0.05". The implementation, `_select_c_with_tie_break`,
+  has admitted `≤ 0.05` since `cc2354b` (2026-05-13), before any §9 result existed.
+- **Why it matters:** c = 0.5, the selected value, has a Type-I of **exactly 0.0500**, 100 of
+  2,000 (`0.05 == 100/2000` in floating point). Replayed on the record, `≤` selects c = 0.5 and a
+  strict `<` selects **c = 1.0**. Under the strict reading these would all have moved: ρ\*, the
+  §9.2 threshold, the §7.6 cuts derived at c = 0.5, and the §6.8(v) record. At c = 1, job 989811
+  read the clean O8 window as present, by 0.3 %.
+- **Decision:** the owner kept `≤`, and the text now says "at or below".
+- **Disclosure, which is the point of writing this down:** this amendment **follows** the result.
+  The *reading* was not chosen after seeing the answer, since the code's `≤` is four months
+  older than the result. But the *text's* resolution was chosen after seeing the answer. The
+  fragility the §9.1 result block already discloses stands unchanged: a super-uniform test's
+  Type-I converges onto α, so the estimate sits on the boundary by construction, and the gate
+  wants an upper confidence bound or a threshold above α, not more replicates. Adopting such a
+  rule would be a separate amendment.
+
+**K5 — the tie band.**
+- **The gap:** "Within 2 standard errors" named no standard error. The implementation used the
+  independent-binomial SE of the difference. But `run_c_selection` scores every c on the **same**
+  replicate draws, which is a paired comparison, and its own docstring said so.
+- **Why it matters:** at n = 200 with the maximum at 0.80 and a rival at 0.74 (14 against 2
+  discordant), the independent band ties them and selects the smaller c, while the paired band
+  does not.
+- **Decision:** the owner chose the **paired SE of the difference**.
+- **Implementation, in this commit:**
+  - `run_c_selection` keeps each replicate's decision per c, in `SelectionResult.power_rejections_by_c`.
+  - `_select_c_with_tie_break` computes the matched-pairs band from those decisions.
+  - `_select_c_with_tie_break` refuses decisions that disagree with the powers.
+- **The legacy per-small-set sweep keeps the independent band.** Its cells use independent
+  per-c seeds, so there that SE is the correct one.
+
+**K8 — the Outcome-8 aggregate bar.**
+- **The conflict:** §6.8(v)(b) read "the network-path Test A stays null on (v) (Type-I ≤ 0.05)".
+  The control has used a 0.10 visibility bar (`DEFAULT_OUTCOME8_DEFLATION_VISIBILITY`) since
+  `d331d03`, and §7.4 called it "locked", but it had no Appendix A row.
+- **Decision:** the owner kept 0.10. §6.8(v)(b) now states it, and Appendix A gains the row.
+- **The verdict is robust to either bar.** Test A's rate on (v) is already 0.09 at the set-scale
+  grid's first point, so "clean window ABSENT" stands under 0.05 as well. Only the recorded
+  window bound would have moved.
+
+**Record corrections (K7 and K6; no rule change):**
+- §9.1's result block said "Type-I arm at n = 2,000, not the 200 used for power". Both arms ran
+  at n = 2,000 (`selection.json`; the `phase6_diagnostics.md` table header).
+- The same block now reports the power standard error at every c. §9.1 requires it and no
+  record carried it; the values are derived from the recorded p and n.
+- `SelectionResult.power_se_by_c` now reports it for every future run.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. That §9 re-sequence selected
+  c = 0.5 under `≤` and the independent band, which is exactly what K1 now states. Under the
+  paired band the selection is provably unchanged: whatever the correlation between two c's
+  decisions, 2 SE of the difference is at most (√(p₁q₁) + √(p₂q₂))·2/√n = 0.030, against
+  c = 0.5's 0.1005 lead over c = 1.0. The recorded file keeps no per-replicate decisions, so this
+  is the bound, not a recomputation.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its set-scale Outcome-8
+  subsection measured the (v) window with the 0.10 bar, which K8 now states.
+
+No recorded number moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
+rebuild land in this commit, decided by the protocol owner on 2026-09-24.

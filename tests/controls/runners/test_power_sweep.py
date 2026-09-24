@@ -18,6 +18,7 @@ from gcpsig.controls.runners.power_sweep import (
     _check_synthetic_injection,
     _compute_effect_size_threshold,
     _interp_threshold_crossing,
+    _paired_se_of_difference,
     _run_cell,
     _run_phase5_cell,
     _se_of_difference,
@@ -80,6 +81,82 @@ class TestStandardErrorOfTheDifference:
         assert reason is None
         assert tie_set == (1.0, 2.0), "0.75 is within 2 SE of 0.80; 0.65 is not"
         assert selected == 1.0
+
+
+def _paired_outcomes(
+    both: int, only_a: int, only_b: int, neither: int
+) -> tuple[list[bool], list[bool]]:
+    """Two outcome vectors on the same draws, from their four cell counts."""
+    a = [True] * both + [True] * only_a + [False] * only_b + [False] * neither
+    b = [True] * both + [False] * only_a + [True] * only_b + [False] * neither
+    return a, b
+
+
+class TestThePairedTieBand:
+    """§9.1's tie band is the paired SE of the difference (amendment 2026-09-24, finding K5).
+
+    ``run_c_selection`` scores every c on the same draws, and the independent-binomial band the
+    code used can tie two c's that the paired band separates. The oracle for every number below is
+    the matched-pairs variance ``[(n10 + n01)/n − ((n10 − n01)/n)²] / n`` applied by hand to the
+    cell counts, not the function under test.
+    """
+
+    def test_against_the_hand_computed_variance(self) -> None:
+        a, b = _paired_outcomes(both=2, only_a=1, only_b=1, neither=1)  # n = 5, n10 = n01 = 1
+        assert _paired_se_of_difference(a, b) == pytest.approx(math.sqrt((2 / 5) / 5))
+        a, b = _paired_outcomes(both=146, only_a=2, only_b=14, neither=38)  # n = 200
+        assert _paired_se_of_difference(a, b) == pytest.approx(math.sqrt(16 - 144 / 200) / 200)
+
+    def test_identical_outcomes_have_no_spread_and_it_is_symmetric(self) -> None:
+        a, b = _paired_outcomes(both=5, only_a=3, only_b=0, neither=2)
+        assert _paired_se_of_difference(a, a) == 0.0
+        assert _paired_se_of_difference(a, b) == _paired_se_of_difference(b, a)
+
+    def test_the_paired_band_separates_what_the_independent_band_ties(self) -> None:
+        """n = 200: c = 1.0 at 0.80 (the argmax), c = 0.5 at 0.74, 14 against 2 discordant.
+
+        Independent 2 SE ≈ 0.084 ties them and selects the smaller c = 0.5; paired 2 SE ≈ 0.039
+        does not, and selects c = 1.0.
+        """
+        weak, strong = _paired_outcomes(both=146, only_a=2, only_b=14, neither=38)
+        kw: dict[str, Any] = {
+            "c_grid": (0.5, 1.0),
+            "type_i_by_c": {0.5: 0.04, 1.0: 0.04},
+            "power_at_selection_delta": {0.5: sum(weak) / 200, 1.0: sum(strong) / 200},
+            "n_simulations_per_cell": 200,
+            "alpha_type_i": 0.05,
+        }
+        assert _select_c_with_tie_break(**kw) == (0.5, None, (0.5, 1.0))
+        paired = _select_c_with_tie_break(**kw, rejections_by_c={0.5: weak, 1.0: strong})
+        assert paired == (1.0, None, (1.0,))
+
+    def test_outcomes_that_are_not_the_powers_are_refused(self) -> None:
+        weak, strong = _paired_outcomes(both=146, only_a=2, only_b=14, neither=38)
+        with pytest.raises(ValueError):
+            _select_c_with_tie_break(
+                c_grid=(0.5, 1.0),
+                type_i_by_c={0.5: 0.04, 1.0: 0.04},
+                power_at_selection_delta={0.5: 0.80, 1.0: 0.74},  # swapped
+                n_simulations_per_cell=200,
+                alpha_type_i=0.05,
+                rejections_by_c={0.5: weak, 1.0: strong},
+            )
+
+    def test_a_type_i_exactly_at_alpha_is_admitted(self) -> None:
+        """§9.1 admits Type-I at or below α (amendment 2026-09-24, finding K1).
+
+        The recorded selection rests on this cell: c = 0.5's Type-I is 100 of 2,000, exactly
+        0.05 in floating point, and it is the unique maximum.
+        """
+        assert 100 / 2000 == 0.05
+        selected, reason, _ = _select_c_with_tie_break(
+            c_grid=(0.5, 1.0),
+            type_i_by_c={0.5: 100 / 2000, 1.0: 0.043},
+            power_at_selection_delta={0.5: 0.918, 1.0: 0.8175},
+            n_simulations_per_cell=2000,
+            alpha_type_i=0.05,
+        )
+        assert (selected, reason) == (0.5, None)
 
 
 class TestSelectionLogic:

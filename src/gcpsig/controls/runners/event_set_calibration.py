@@ -789,6 +789,14 @@ class SelectionResult:
     selection_failure_reason: str | None
     n_replicates: int
     B: int
+    #: The standard error of each c's power at the selection point, ``√(p(1−p)/n)``. §9.1
+    #: requires "the power and its standard error at every c" to be reported; until 2026-09-24
+    #: no SE was (review finding K6).
+    power_se_by_c: Mapping[float, float]
+    #: Each replicate's reject decision at every c, in replicate order: one draw scored at every
+    #: c, so the per-c powers are paired. The §9.1 tie band is the paired SE of the difference,
+    #: computed from these (amendment 2026-09-24), and they are kept so it can be recomputed.
+    power_rejections_by_c: Mapping[float, tuple[bool, ...]]
 
 
 @dataclass(frozen=True)
@@ -1292,16 +1300,17 @@ def run_c_selection(
 
     # The per-c p-values are recoverable from the level decomposition,
     # so each replicate is simulated once and scored at every c.
-    def _per_c_rates(specs: Sequence[_ReplicateSpec]) -> dict[float, float]:
-        rejections = dict.fromkeys(c_tuple, 0)
+    def _per_c_rejections(specs: Sequence[_ReplicateSpec]) -> dict[float, tuple[bool, ...]]:
+        flags: dict[float, list[bool]] = {c: [] for c in c_tuple}
         for out in _run_replicates_level(specs, n_workers):
             for c in c_tuple:
-                if out.p_value_at_c(c) < alpha:
-                    rejections[c] += 1
-        return {c: rejections[c] / len(specs) for c in c_tuple}
+                flags[c].append(bool(out.p_value_at_c(c) < alpha))
+        return {c: tuple(v) for c, v in flags.items()}
 
-    power_by_c = _per_c_rates(power_specs)
-    type_i_by_c = _per_c_rates(null_specs)
+    power_rejections = _per_c_rejections(power_specs)
+    power_by_c = {c: sum(power_rejections[c]) / len(power_specs) for c in c_tuple}
+    type_i_rejections = _per_c_rejections(null_specs)
+    type_i_by_c = {c: sum(type_i_rejections[c]) / len(null_specs) for c in c_tuple}
 
     selected_c, failure_reason, tie_set = _select_c_with_tie_break(
         c_grid=c_tuple,
@@ -1309,6 +1318,7 @@ def run_c_selection(
         power_at_selection_delta=power_by_c,
         n_simulations_per_cell=n_replicates,
         alpha_type_i=alpha_type_i,
+        rejections_by_c=power_rejections,
     )
     return SelectionResult(
         rho_selection=float(rho_selection),
@@ -1321,6 +1331,8 @@ def run_c_selection(
         selection_failure_reason=failure_reason,
         n_replicates=n_replicates,
         B=B,
+        power_se_by_c={c: math.sqrt(p * (1.0 - p) / n_replicates) for c, p in power_by_c.items()},
+        power_rejections_by_c=power_rejections,
     )
 
 

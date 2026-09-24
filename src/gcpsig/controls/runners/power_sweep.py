@@ -1803,8 +1803,21 @@ def _select_c_with_tie_break(
     power_at_selection_delta: Mapping[float, float],
     n_simulations_per_cell: int,
     alpha_type_i: float,
+    rejections_by_c: Mapping[float, Sequence[bool]] | None = None,
 ) -> tuple[float | None, str | None, tuple[float, ...]]:
     """§9.1 constrained argmax with 2-SE tie-break.
+
+    The Type-I constraint admits ``type_i <= alpha_type_i``: at or below α, as §9.1 states it
+    since the 2026-09-24 amendment (the text had said "below" while this code had used ``<=``
+    since 2026-05-13; the owner kept ``<=`` and recorded the choice).
+
+    ``rejections_by_c`` gives each replicate's reject / no-reject decision at every c, in
+    replicate order, when every c was scored on the **same** draws — as
+    ``event_set_calibration.run_c_selection`` does. The tie band is then the **paired** standard
+    error of the difference, which §9.1 names since the 2026-09-24 amendment (owner's decision on
+    review finding K5). Without it the per-c estimates are taken as independent — correct only for
+    a caller whose c cells use independent draws, as the legacy per-small-set sweep's per-cell
+    seeds do.
 
     Returns
     -------
@@ -1813,7 +1826,32 @@ def _select_c_with_tie_break(
         no c in ``c_grid`` satisfies ``type_i <= alpha_type_i``.
         ``tie_set`` is the sorted tuple of c values within 2 SE of
         the argmax, or empty when selection fails.
+
+    Raises
+    ------
+    ValueError
+        If ``rejections_by_c`` disagrees with ``power_at_selection_delta`` or with
+        ``n_simulations_per_cell`` for any c: the two are one quantity from one producer, and a
+        tie band computed from outcomes that are not the powers' would be silently wrong.
+
+    References
+    ----------
+    Agresti, A. (2013). *Categorical Data Analysis*, 3rd ed., Wiley — the variance of a
+    difference of dependent (matched-pairs) proportions, the McNemar setting.
     """
+    if rejections_by_c is not None:
+        for c in c_grid:
+            flags = rejections_by_c[c]
+            if len(flags) != n_simulations_per_cell or not math.isclose(
+                sum(flags) / n_simulations_per_cell,
+                power_at_selection_delta[c],
+                rel_tol=0.0,
+                abs_tol=1e-12,
+            ):
+                raise ValueError(
+                    f"rejections_by_c[{c}] ({sum(flags)} of {len(flags)}) does not match "
+                    f"power {power_at_selection_delta[c]} over {n_simulations_per_cell} replicates"
+                )
     candidates = [c for c in c_grid if type_i_by_c[c] <= alpha_type_i]
     if not candidates:
         worst = max(type_i_by_c.values())
@@ -1829,13 +1867,44 @@ def _select_c_with_tie_break(
         )
     powers = {c: power_at_selection_delta[c] for c in candidates}
     p_max = max(powers.values())
+    # The argmax whose outcomes each candidate is paired against: the smallest c at p_max, so
+    # the choice is deterministic. Another c at exactly p_max differs by 0 and is tied either way.
+    c_star = min(c for c, p in powers.items() if p == p_max)
     tied: list[float] = []
     for c, p in powers.items():
-        se_diff = _se_of_difference(p, p_max, n_simulations_per_cell)
+        if rejections_by_c is None:
+            se_diff = _se_of_difference(p, p_max, n_simulations_per_cell)
+        else:
+            se_diff = _paired_se_of_difference(rejections_by_c[c], rejections_by_c[c_star])
         if abs(p - p_max) <= 2.0 * se_diff:
             tied.append(c)
     tied_sorted = tuple(sorted(tied))
     return tied_sorted[0], None, tied_sorted
+
+
+def _paired_se_of_difference(a: Sequence[bool], b: Sequence[bool]) -> float:
+    """SE of ``p̂_a − p̂_b`` when both proportions are estimated on the **same** ``n`` draws.
+
+    With ``n10`` draws where only ``a`` rejects and ``n01`` where only ``b`` does, the plug-in
+    variance of the difference is ``[(n10 + n01)/n − ((n10 − n01)/n)²] / n``. Only the discordant
+    draws carry information about the difference, so the band is tighter than the independent
+    form whenever the two decisions are positively correlated. Identical outcomes give 0, and a
+    difference of exactly 0 is then tied, as it should be.
+
+    References
+    ----------
+    Agresti, A. (2013). *Categorical Data Analysis*, 3rd ed., Wiley — the variance of a
+    difference of dependent (matched-pairs) proportions, the McNemar setting.
+    """
+    if len(a) != len(b) or not a:
+        raise ValueError(
+            f"paired outcomes must be the same non-zero length; got {len(a)}, {len(b)}"
+        )
+    n = len(a)
+    n10 = sum(1 for x, y in zip(a, b, strict=True) if x and not y)
+    n01 = sum(1 for x, y in zip(a, b, strict=True) if y and not x)
+    var = ((n10 + n01) / n - ((n10 - n01) / n) ** 2) / n
+    return math.sqrt(max(var, 0.0))
 
 
 def _se_of_difference(p1: float, p2: float, n: int) -> float:

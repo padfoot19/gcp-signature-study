@@ -70,3 +70,36 @@ would otherwise read docstrings and tests around a selection rule that may chang
 - **vacuity:**
   - `test_tie_break_picks_smallest_c` pins `≤` by accident, since its fixture puts c = 1.5 at exactly 0.05;
   - the end-to-end tests run at `alpha_type_i = 0.20`.
+
+### The owner's decisions, and what landed (2026-09-24)
+
+The four questions went to the owner with evidence and options, and were decided the same day.
+Amendment: `docs/amendments.md` 2026-09-24. Design log: `docs/preregistration_design_notes.md`
+2026-09-24.
+
+| # | decision | what landed |
+|---|---|---|
+| K1 | **`≤`, by dated amendment.** c = 0.5 stands | §9.1 reads "at or below 0.05", and the proposal's Calibration Steps follow. The amendment says plainly that it follows the result, and that the code's `≤` predates it by four months. Code unchanged. A test now pins the boundary explicitly (Type-I exactly at α is admitted), where before it was pinned only by a fixture's accident |
+| K5 | **the paired SE of the difference** | `run_c_selection` keeps each replicate's decision per c. `_select_c_with_tie_break` uses the matched-pairs band `_paired_se_of_difference` and refuses decisions that disagree with the powers. The legacy sweep keeps the independent band, which is correct for its independent per-c seeds. The recorded selection is provably unchanged: 2 SE ≤ 0.030 under any correlation, against a 0.1005 lead |
+| K6 | follows K5 | `SelectionResult.power_se_by_c`. The recorded result's SEs are derived from its p and n into §9.1's result block. Registry entry → `implemented` |
+| K7 | record corrections | §9.1's result block now says "both arms at n = 2,000"; the proposal's tie set is {0.5}. `proposal_v2.pdf` rebuilt |
+| K8 | **0.10, by amendment** | §6.8(v)(b) states the 0.10 bar, and Appendix A gains its row. The verdict does not move |
+| K4 | **the full battery, at set level** | reading recorded in the design log. **The build is owed:** a set-level (iii)/(iv) runner (chunk 4), grids committed before runs, Atlas runs, and a verdict route (chunk 2) |
+
+**Verification.**
+- **Tests:** five new cases in `test_power_sweep.py`, with the matched-pairs variance computed by
+  hand from cell counts as the oracle. In `test_event_set_calibration.py`, the tiny
+  `run_c_selection` run now checks the decisions and SEs, and a spy confirms the tie rule receives
+  the paired decisions.
+- **Power:** six reverts, each caught (control 136 passed):
+  - the caller dropping the pairing;
+  - the rule ignoring it;
+  - a wrong variance;
+  - no consistency guard;
+  - a strict `<`;
+  - a wrong SE.
+- **Protocol gates:** `test_amendment_cascade`, `test_measurement_cascade` and `test_appendix_a`
+  pass. My first draft cited §9.1 and §6.8 beside the proposal's name, so the gate read them as
+  proposal sections; it also cited a `###` sub-entry by its date. Both are corrected.
+
+**Chunk 1 resumes** with the claims lens.

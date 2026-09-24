@@ -989,3 +989,43 @@ disclosed, settle it first, or revisit `central` — and **the lead chose to set
 **Implementation:** `scripts/study1_phase4_era_resolution.py`, calling the frozen replicate of
 `scripts/study1_phase4_fullrule_rescue.py` (unchanged since `ec6f8b4`) by import. 25 array tasks
 (1 audit + 24 fresh, 50 replicates each), ~2,400 core-hours.
+
+---
+
+## 2026-09-24 — §6.8 item 3's "power monotone in each generator's magnitude": measured for (iii) and (iv) through the full battery, at set level
+
+**Status: owner decision recorded; the build and its runs are owed. Nothing amended.** §6.8 keeps
+its text. This entry fixes how an under-specified commitment is read, before the code that will
+measure it exists.
+
+**What prompted it.** The `controls/runners/` chunk-1 commitments lens (finding K4,
+`docs/controls_runners_review_2026-09-24.md`) found the requirement measured for only two of the
+five generators:
+- **(ii):** the event-set curve's monotonicity, and the legacy sweep.
+- **(v):** Phase 5, via `run_outcome8_control`.
+- **(i):** runnable only as a verdict the lock-in aggregator refuses.
+- **(iii) variance inflation and (iv) shared volatility:** not swept anywhere.
+  `run_power_sweep` raises `ValueError` for them. Reproduced 2026-09-24.
+
+The text does not say *which* test's power, or at *what* geometry. §6.8 does say the generators
+are "pushed through the full Phase 3–5 pipeline". Registered as
+`s1-synthetic-injection-monotone-each-generator`, status `absent`.
+
+**The decision (the lead, 2026-09-24): full battery, set level.** For (iii) and (iv), power is
+measured as **verdict-level power through the full Phase 3–5 battery, at the §6.8.7 set geometry**.
+This is the same instrument and geometry as the §6.8(v) set-scale control
+(`event_set_calibration.run_outcome8_verdict_discrimination`). The monotonicity requirement then
+applies to that curve over each generator's magnitude grid. The two alternatives considered were:
+- measuring each generator only through the test it is designed to reach, that is (iii) through
+  Test A and Phase 5's Outcome 1-against-6 separation, and (iv) through Phase 5's exploratory
+  decomposition;
+- descoping "each generator" to the two that gate calibration.
+
+**What is owed, in order:**
+1. A set-level runner for (iii) and (iv), beside the (v) one in `event_set_calibration` (chunk 4 of
+   the review).
+2. A magnitude grid for each, fixed and committed before any run.
+3. Production runs on Atlas.
+4. A verdict route into the lock-in aggregator (chunk 2; the same wiring gap as finding K2).
+
+A failure is a §6.8 control failure and is handled under §10, as the text already says.
