@@ -210,8 +210,10 @@ queue and **poll** it to completion, then the next chunk. The reduce is submitte
 reduce, where the ~hourly session purge reaps it (it killed the driver mid-block on a
 70-min reduce; see `docs/study2_acquisition_diagnostics.md`). Polling keeps the driver
 active on a short cycle so the purge can't reach it. It is fully **resumable** — both
-phases skip already-terminal slices, so if it dies just re-run the same command;
-completed chunks fly past in seconds.
+phases skip already-terminal slices, so if it dies just re-run the same command.
+Completed chunks stage in seconds, but `run_acquisition.sh` has no resume-jump: each one's
+reduce is submitted again and waits its turn in the queue before it finds nothing to do
+(corrected 2026-09-24 — this said completed chunks "fly past in seconds").
 
 Watch progress. For a one-shot snapshot of everything at once — the `screen`
 session, the queued/running reduce job, both `--report` tallies, scratch use, and
@@ -271,7 +273,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 
 | Var | Default | Meaning |
 |-----|---------|---------|
-| `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows |
+| `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows. Both staging roots are bound to their `OUTPUT_ROOT` on first use (`bound_output_root.txt`); the driver refuses a root bound to another output root, or one holding a stage manifest when `OUTPUT_ROOT` has none — an earlier campaign's MISSING verdicts and cached master list would otherwise be written as the new campaign's (invariants lens I1, 2026-09-24) |
 | `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` Part-A/Part-B `SPLIT`, used only when `_themefold/split.txt` does not exist yet; it is then frozen there. Normally the driver computes it from the gkg L1 frontier. A frozen `SPLIT` is never moved: a `SPLIT_DATE` that disagrees with it aborts the driver (until 2026-09-24 it was ignored with one informational line). Set it to reproduce a past run, to recover a lost `split.txt`, or — at the span start, on a fresh `OUTPUT_ROOT` — for the re-fetch's single pass (`s2-acq-08`) |
 
 *(The four rows above and these two were added on 2026-09-11.
@@ -308,7 +310,8 @@ bash scripts/hpc/run_themefold.sh        # add VENV=~/gcpsig-env for the conda e
 `<OUTPUT_ROOT>/_themefold/split.txt`; pass `SPLIT_DATE=YYYY-MM-DD` to set it explicitly.
 `OUTPUT_ROOT` defaults to the existing `study2_l1` (read + extended); staging uses a
 **fresh** `study2_themefold_staging` (the old staging manifest marks the front half
-already-staged but its raw is deleted). The theme artifact lands under
+already-staged but its raw is deleted). "Fresh" is enforced, not assumed: each staging root is
+bound to its `OUTPUT_ROOT` on first use and refused for any other. The theme artifact lands under
 `<OUTPUT_ROOT>/themes/` with its own `_theme_manifest/`. Full design:
 `docs/study2_translation_b_acquisition_diagnostics.md`.
 
