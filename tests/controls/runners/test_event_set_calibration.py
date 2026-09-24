@@ -15,6 +15,7 @@ import inspect
 import math
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import numpy as np
@@ -1729,6 +1730,75 @@ class TestTheSetLevelOutcome8TwinCarriesThePerWindowGuards:
         assert dead.clean_window_exists is False
         assert dead.harness_informative is False
 
+    @staticmethod
+    def _stub_curve(
+        monkeypatch: pytest.MonkeyPatch, p5: list[float], test_a_monotone: bool
+    ) -> None:
+        import gcpsig.controls.runners.event_set_calibration as esc
+
+        def run(*, c_phi: float, grid: Any, **_: Any) -> Any:
+            pts = [
+                SimpleNamespace(rho=r, test_a_power=0.0, phase5_joint_power=q, n_both_reject=None)
+                for r, q in zip(grid, p5, strict=True)
+            ]
+            return SimpleNamespace(points=pts, monotonic=test_a_monotone, c_phi=c_phi)
+
+        monkeypatch.setattr(esc, "run_bracket_curve", run)
+
+    _STUBBED: ClassVar[dict[str, Any]] = {
+        "c_phi": 0.5,
+        "grid": [1e-4, 0.8],
+        "dual_c1_grid": [],
+        "m_events": 4,
+        "n_baseline_per_event": 2,
+        "T_seconds": 60,
+        "n_eggs": 4,
+        "depth": 4,
+        "chunk_size": 3,
+        "seed": 17,
+        "n_workers": 1,
+        "B": 100,
+    }
+
+    @pytest.mark.parametrize(
+        ("p5", "n", "tol", "test_a_monotone", "expected"),
+        [
+            ([1.0, 0.5], 2, 0.03, True, False),  # falls, though Test A's curve is monotone
+            ([0.5, 1.0], 2, 0.03, False, True),  # the mirror
+            ([0.5, 0.4], 20, 0.10, False, True),  # 10 -> 8, exactly 0.10 x 20: the caller's tol
+            ([0.14, 0.09], 200, 0.05, False, True),  # 28 -> 18: exact on the counts
+        ],
+    )
+    def test_phase5_monotonic_is_decided_on_the_phase5_curve(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        p5: list[float],
+        n: int,
+        tol: float,
+        test_a_monotone: bool,
+        expected: bool,
+    ) -> None:
+        """V3 (vacuity lens, 2026-09-25): the spy test below had a rising curve at every tolerance.
+
+        So ``phase5_monotonic`` equal to Test A's ``curve.monotonic``, or to ``True``, or decided
+        at the registered tolerance instead of the caller's, all passed. The curve is stubbed so
+        Phase 5's verdict and Test A's disagree.
+        """
+        self._stub_curve(monkeypatch, p5, test_a_monotone)
+        r = run_outcome8_verdict_discrimination(
+            **self._STUBBED, n_replicates=n, monotonic_tolerance=tol
+        )
+        assert r.phase5_monotonic is expected
+
+    @pytest.mark.parametrize(("p5", "expected"), [([0.1, 0.1], False), ([0.1, 0.15], True)])
+    def test_harness_informative_is_located_at_the_callers_alpha(
+        self, monkeypatch: pytest.MonkeyPatch, p5: list[float], expected: bool
+    ) -> None:
+        """V4: at a non-default alpha of 0.1, Phase-5 power exactly at it is the null rate."""
+        self._stub_curve(monkeypatch, p5, True)
+        r = run_outcome8_verdict_discrimination(**self._STUBBED, n_replicates=20, alpha=0.1)
+        assert r.harness_informative is expected
+
     def test_phase5_monotonicity_is_the_registered_rule_on_the_replicate_counts(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1755,23 +1825,52 @@ class TestTheMonotoneRuleIsTheRegisteredOne:
     nor recorded; setting it to 0.02 turned the recorded "monotone" false with 318 tests green.
     """
 
-    def test_every_default_is_the_registered_constant_itself(self) -> None:
-        """``is``, not ``==``: a re-typed 0.05 is equal today and is how the copies drifted apart."""
+    def test_every_default_names_the_registered_constant(self) -> None:
+        """Each default's *source text* names the constant; a re-typed 0.05 is how the copies drifted.
+
+        This checked object identity (``is``). CPython merges equal float constants within one
+        module, so a literal 0.05 re-typed in ``calibration_utils.py`` beside the constant passed;
+        the other pins held only because their defaults live in other modules (vacuity lens V7,
+        2026-09-25). The source is read with ``ast``, not matched as text.
+        """
+        import ast
+        import textwrap
+
+        import gcpsig.controls.calibration_utils as cu
         import gcpsig.controls.runners.power_sweep as ps
-        from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, PowerCurveResult
 
-        def default(fn: Any, name: str) -> Any:
-            return inspect.signature(fn).parameters[name].default
+        def default_expr(fn: Any, name: str) -> str:
+            node = ast.parse(textwrap.dedent(inspect.getsource(fn))).body[0]
+            assert isinstance(node, ast.FunctionDef)
+            a = node.args
+            pos = a.posonlyargs + a.args
+            pairs = list(zip(pos[len(pos) - len(a.defaults) :], a.defaults, strict=True))
+            pairs += [(k, d) for k, d in zip(a.kwonlyargs, a.kw_defaults, strict=True) if d]
+            return next(ast.unparse(d) for arg, d in pairs if arg.arg == name)
 
-        assert ps.DEFAULT_MONOTONIC_TOLERANCE is MONOTONE_TOLERANCE
-        assert default(run_bracket_curve, "monotonic_tolerance") is MONOTONE_TOLERANCE
+        def assigned(mod: Any, name: str) -> str:
+            for node in ast.parse(inspect.getsource(mod)).body:
+                if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == name:
+                    assert node.value is not None
+                    return ast.unparse(node.value)
+            raise KeyError(name)
+
+        assert assigned(ps, "DEFAULT_MONOTONIC_TOLERANCE") == "MONOTONE_TOLERANCE"
+        assert default_expr(run_bracket_curve, "monotonic_tolerance") == "MONOTONE_TOLERANCE"
         assert (
-            default(run_outcome8_verdict_discrimination, "monotonic_tolerance")
-            is MONOTONE_TOLERANCE
+            default_expr(run_outcome8_verdict_discrimination, "monotonic_tolerance")
+            == "MONOTONE_TOLERANCE"
         )
-        assert default(ps.run_power_sweep, "monotonic_tolerance") is MONOTONE_TOLERANCE
-        assert default(ps.run_outcome8_control, "monotonic_tolerance") is MONOTONE_TOLERANCE
-        assert default(PowerCurveResult.is_monotonic_increasing, "tolerance") is MONOTONE_TOLERANCE
+        assert default_expr(ps.run_power_sweep, "monotonic_tolerance") == (
+            "DEFAULT_MONOTONIC_TOLERANCE"
+        )
+        assert default_expr(ps.run_outcome8_control, "monotonic_tolerance") == (
+            "DEFAULT_MONOTONIC_TOLERANCE"
+        )
+        assert default_expr(cu.PowerCurveResult.is_monotonic_increasing, "tolerance") == (
+            "MONOTONE_TOLERANCE"
+        )
+        assert default_expr(cu.monotone_within, "tolerance") == "MONOTONE_TOLERANCE"
 
     def test_the_curve_decides_on_its_counts_and_records_its_tolerance(
         self, monkeypatch: pytest.MonkeyPatch

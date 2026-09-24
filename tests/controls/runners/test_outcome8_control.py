@@ -675,3 +675,179 @@ def test_a_harness_is_informative_only_strictly_above_alpha() -> None:
     assert not _harness_informative([0.0, 0.05], 0.05)
     assert _harness_informative([0.0, 0.055], 0.05)
     assert not _harness_informative([], 0.05)
+
+
+_O8_RHOS = (0.05, 0.1, 0.2)
+_O8_EFFECTS: dict[str, dict[str, float]] = {
+    "inter_egg_correlation": {"spectral_radius": 1.0, "offdiagonal_mean": 0.1},
+    "sign_balanced": {"spectral_radius": 1.0, "offdiagonal_mean": -0.01},
+    "variance_inflation": {"spectral_radius": 0.0, "offdiagonal_mean": 0.0},
+}
+_O8_RATIOS = {"inter_egg_correlation": 2.0, "variance_inflation": 2.0, "sign_balanced": 1.0}
+_O8_FLAGS = (
+    "phase5_monotonic",
+    "window_nonempty",
+    "spectral_identity_passed",
+    "offdiag_sign_passed",
+    "aggregate_invisible_passed",
+    "discrimination_passed",
+)
+
+
+def _with(d: dict[str, dict[str, float]], key: str, **over: float) -> dict[str, dict[str, float]]:
+    return {**d, key: {**d[key], **over}}
+
+
+#: (Test-A rates, Phase-5 rates, effects, variance ratios, the one flag that is False).
+_O8_CASES: dict[str, tuple[Any, ...]] = {
+    "all_true": ((0.05, 0.05, 0.05), (0.4, 0.7, 0.9), _O8_EFFECTS, _O8_RATIOS, None),
+    "phase5_monotonic": (
+        (0.05, 0.05, 0.05), (0.4, 0.9, 0.8), _O8_EFFECTS, _O8_RATIOS, "phase5_monotonic",
+    ),
+    "window_nonempty": ((0.0, 0.2, 0.05), (0.0, 0.5, 0.9), _O8_EFFECTS, _O8_RATIOS, "window_nonempty"),
+    "spectral_identity": (
+        (0.05, 0.05, 0.05), (0.4, 0.7, 0.9), _with(_O8_EFFECTS, "sign_balanced", spectral_radius=0.6),
+        _O8_RATIOS, "spectral_identity_passed",
+    ),
+    "offdiag_sign": (
+        (0.05, 0.05, 0.05), (0.4, 0.7, 0.9), _with(_O8_EFFECTS, "sign_balanced", offdiagonal_mean=0.01),
+        _O8_RATIOS, "offdiag_sign_passed",
+    ),
+    "aggregate_invisible": (
+        (0.0, 0.15, 0.15), (0.7, 0.9, 0.95), _O8_EFFECTS, _O8_RATIOS, "aggregate_invisible_passed",
+    ),
+    "discrimination": (
+        (0.05, 0.05, 0.05), (0.4, 0.7, 0.9), _O8_EFFECTS, {**_O8_RATIOS, "variance_inflation": 1.2},
+        "discrimination_passed",
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(_O8_CASES))
+def test_each_conjunct_false_alone_fails_the_verdict(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """V1 (vacuity lens, 2026-09-25): every conjunct of ``passed``, false with the others true.
+
+    The one fixture that read ``passed`` had two conjuncts false, and the others asserted only a
+    flag, so dropping any operand of the conjunction, or ``discrimination_passed`` from ``passed``,
+    left the file green. The first assertion checks the fixture: exactly the intended flag is
+    False. ``detection_threshold_rho is not None`` is implied by ``window_nonempty``, so it has no
+    case of its own.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    test_a, p5, effects, ratios, false_flag = _O8_CASES[case]
+    ta = dict(zip(_O8_RHOS, test_a, strict=True))
+    pp = dict(zip(_O8_RHOS, p5, strict=True))
+
+    def cell(*, magnitude_event: float, **_: Any) -> Any:
+        return ps._CellOutcome(
+            rejection_rate=ta[magnitude_event], mean_mmd_squared=0.0, n_simulations=200
+        )
+
+    def phase5(*, magnitude: float, **_: Any) -> dict[str, float]:
+        keys = ("joint", "offdiagonal_mean", "spectral_radius", "participation_ratio")
+        return dict.fromkeys(keys, pp[magnitude])
+
+    monkeypatch.setattr(ps, "_run_cell", cell)
+    monkeypatch.setattr(ps, "_run_phase5_cell", phase5)
+    monkeypatch.setattr(
+        ps,
+        "_run_phase5_effects",
+        lambda *, injection, **_: {**effects[injection], "participation_ratio": 0.0},
+    )
+    monkeypatch.setattr(
+        ps, "_aggregate_variance_ratio", lambda *, injection, **_: ratios[injection]
+    )
+    r = ps.run_outcome8_control(rho_grid=_O8_RHOS, n_simulations_per_cell=200, B=10)
+    flags = {f: getattr(r, f) for f in _O8_FLAGS}
+    assert flags == {f: f != false_flag for f in _O8_FLAGS}, "fixture must isolate one conjunct"
+    assert r.passed is (false_flag is None)
+
+
+@pytest.mark.parametrize(("rate", "expected"), [(20 / 200, False), (21 / 200, True)])
+def test_harness_informative_is_located_at_the_callers_alpha(
+    monkeypatch: pytest.MonkeyPatch, rate: float, expected: bool
+) -> None:
+    """V4 (vacuity lens, 2026-09-25): the entry point passes its own ``alpha_rejection``.
+
+    The fixtures sat at 0.0 and 0.06 against the default 0.05, so any threshold in [0, 0.06) at the
+    call site gave both answers. At a non-default 0.1, a rate exactly at it is the null rate.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    rhos = (0.05, 0.1, 0.2)
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, rate))
+    r = ps.run_outcome8_control(
+        rho_grid=rhos, n_simulations_per_cell=200, B=10, alpha_rejection=0.1
+    )
+    assert r.harness_informative is expected
+
+
+def test_the_phase5_and_effects_cells_share_the_ii_streams(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V5 (vacuity lens, 2026-09-25): the other arms ``_OUTCOME8_C``'s disclosure names.
+
+    The R5 pin watched only the Test-A cells; the Phase-5 and effects cells draw through
+    ``_generate_windows`` on their own seed slots, and a (v)-only offset there passed the file.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    real = ps._generate_windows
+    seen: list[tuple[str, str, tuple[int, ...], tuple[int, ...]]] = []
+    arm = {"name": ""}
+
+    def spy(*, injection: str, seed_seq: np.random.SeedSequence, **kw: Any) -> Any:
+        entropy = seed_seq.entropy
+        assert isinstance(entropy, list)
+        seen.append((arm["name"], injection, tuple(entropy), tuple(seed_seq.spawn_key)))
+        return real(injection=injection, seed_seq=seed_seq, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ps, "_generate_windows", spy)
+    common: dict[str, Any] = {
+        "magnitude": 0.1,
+        "T_seconds": 20,
+        "B": 9,
+        "n_event_paths": 4,
+        "n_baseline_paths": 4,
+        "n_eggs_per_window": 4,
+        "n_simulations": 1,
+        "master_seed": 5,
+    }
+    for injection in ("inter_egg_correlation", "sign_balanced"):
+        arm["name"] = "phase5"
+        ps._run_phase5_cell(injection=injection, depth=4, alpha_rejection=0.5, **common)
+        arm["name"] = "effects"
+        ps._run_phase5_effects(injection=injection, **common)
+    for name in ("phase5", "effects"):
+        ii = [(e, k) for a, i, e, k in seen if a == name and i == "inter_egg_correlation"]
+        v = [(e, k) for a, i, e, k in seen if a == name and i == "sign_balanced"]
+        assert ii and ii == v, name
+
+
+def test_equal_seeds_give_the_ii_and_v_generators_shared_draws() -> None:
+    """V5: equal seeds share *draws* only because both generators draw in the same order.
+
+    At ρ = 0 the two generators are identical, so the variance-ratio cells agree exactly; at ρ > 0
+    the eggs loaded +√ρ are byte-identical and the −√ρ eggs differ. A generator that drew its
+    idiosyncratic noise first would keep the seeds equal and share nothing.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+    from gcpsig.controls.synthetic import (
+        InterEggCorrelationGenerator,
+        SignBalancedInterEggGenerator,
+    )
+
+    kw: dict[str, Any] = {
+        "magnitude": 0.0,
+        "T_seconds": 20,
+        "n_eggs_per_window": 4,
+        "master_seed": 5,
+    }
+    assert ps._aggregate_variance_ratio(
+        injection="inter_egg_correlation", **kw
+    ) == ps._aggregate_variance_ratio(injection="sign_balanced", **kw)
+    ii = InterEggCorrelationGenerator(rho=0.1).generate(50, 4, seed=7)
+    v = SignBalancedInterEggGenerator(rho=0.1).generate(50, 4, seed=7)
+    assert np.array_equal(ii[:, :2], v[:, :2])
+    assert not np.array_equal(ii[:, 2:], v[:, 2:]), "the fixture must load the halves oppositely"

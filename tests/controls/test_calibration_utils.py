@@ -12,6 +12,7 @@ from gcpsig.controls.calibration_utils import (
     PowerCurveResult,
     autocorrelation_block_length,
     ks_uniformity_test,
+    lattice_counts,
     monotone_within,
     power_curve,
 )
@@ -309,6 +310,10 @@ class TestMonotoneWithin:
     def test_off_the_lattice_it_is_the_floating_point_rule(self) -> None:
         assert monotone_within([0.5, 0.45], tolerance=0.05, n=400)  # 200 → 180, a step of 20
         assert not monotone_within([0.5, 0.45 - 1e-9], tolerance=0.05, n=400)
+        # The first case is on the lattice (0.45 × 400 = 180), so the fallback was only ever seen
+        # returning False; a fallback that always refused passed (vacuity lens, 2026-09-25).
+        assert lattice_counts([0.5, 0.45 + 1e-9], 400) is None, "fixture must be off the lattice"
+        assert monotone_within([0.5, 0.45 + 1e-9], tolerance=0.05, n=400)
 
     def test_a_flat_or_rising_curve_is_monotone_at_zero_tolerance(self) -> None:
         assert monotone_within([0.1, 0.1, 0.5], tolerance=0.0, n=10)

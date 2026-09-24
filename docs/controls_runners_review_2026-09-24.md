@@ -382,3 +382,68 @@ The agent's F3 framing was broader than the measurement supports; see below.
 
 It is scored with the current `report.py` when it lands, and its survivors are adjudicated
 before the vacuity and linear lenses close the chunk.
+
+### Round 7 — test-vacuity lens (at `51a9c75`)
+
+Eight findings and one past the cap, all `E4` on the test side; **0 E1**. The agent flagged 17
+suspect tests, ran 36 perturbations, retracted five and moved two to the cut list. It wrote each
+repair as a prototype. I read every prototype, ported it into the real files (merging, renaming,
+and adding the draw-level check V5 described but its prototype omitted), and ran **each
+perturbation twice**:
+- against the tests at `51a9c75`, where it must **survive**, confirming the vacuity;
+- against the repaired tests, where it must **fail**.
+
+**The theme is the project's recurring one: fixtures that never make one conjunct false
+alone.** The per-window Outcome-8 verdict's only failing fixture had two conjuncts false (V1).
+The legacy sweep's three gates were never seen False from a real run (V2). The R2 spy's curve
+rose at every tolerance, so its result assertion was always True (V3).
+
+**Incident (the agent's, handled).** P13 moved a guard after the cell loop. The
+`TestRunPowerSweepValidation` tests then ran a full production-default sweep (T = 900,
+B = 10,000, 200 simulations) instead of raising, and the process had to be killed by PID. Those
+tests now run at small, fast arguments, so a moved guard fails in seconds.
+
+| # | finding | perturbation: at `51a9c75` → repaired | repair |
+|---|---|---|---|
+| V1 | **No test made exactly one conjunct of the per-window Outcome-8 verdict false and read `passed`** | dropping each of the five operands of `conjunction_passed`, and `discrimination_passed` from `passed`: 37 passed → 1 failed each | 7-case table test: all true, then each conjunct false alone. It asserts the six flags first, so the fixture checks itself |
+| V2 | **The legacy sweep's gates were never seen False from a real run.** The Phase-5 gate was read only by `isinstance(…, bool)`, and realistic-ρ power only by range checks | Phase-5 gate forced True; threshold forced True; §6.8.3 gate forced True; realistic cells run at the wrong ρ: 143 passed → 1–2 failed each | a stubbed 5-case gate table through a real `run_power_sweep`, plus a seeding-identity oracle: a realistic ρ equal to a grid point must reproduce that cell exactly. The three vacuous e2e lines are removed |
+| V3 | **The R2 spy test's curve rose, so `phase5_monotonic` read True under any rule** | deciding at the registered tolerance beside the correctly spied call: 91 passed → 2 failed | stubbed curves where Phase 5 and Test A disagree: a fall, its mirror, the caller's non-default tolerance, and an exact step on the counts |
+| V4 | **Neither entry point's α for `harness_informative` was located** (fixtures at 0.0 and 0.06, or ≥ 0.3) | α set to 0.0 at either call site, or the default hard-coded: 37 / 91 passed → 1 failed each | a rate exactly at a non-default α = 0.1 at both entries: at α is the null rate, just above is informative |
+| V5 | **The R5 shared-stream pin watched one of the four arms**, and equal seeds do not prove shared draws | a (v)-only offset on the Phase-5 slot or the variance-ratio slot; (v) drawing its idiosyncratic noise first: 180 / 37 passed → 1 failed each | spy on `_generate_windows` for the Phase-5 and effects cells; equal variance ratios at ρ = 0; and the +√ρ eggs byte-identical at equal seed, with the −√ρ eggs differing |
+| V6 | **"Refused at entry" was never asserted.** With the bad c first, a later guard raised the same `ValueError` | c guard deleted: `[−1.0]` and `[nan]` survived; grid guard moved after the cells: survived → 4 failed and 1 failed | bad c second; a spy on `_run_cell` asserts no cell ran |
+| V7 | **The `is` identity pin was vacuous for the same-module default.** CPython merges equal float constants within a module | `tolerance: float = 0.05` re-typed beside the constant: 91 passed → 1 failed | the default's source text is read with `ast` and must name the constant; `monotone_within`'s own default is added |
+| V8 | **Two empty-grid guard tests were protected only by `match=`**; type-only, the next stage raises the same `ValueError` | both guards deleted → 2 failed (not run against `51a9c75`: those tests ran at production defaults and would hang) | no `match=`; a spy shows the stage after the guard was never reached |
+| — | past the cap: the off-lattice fallback was only ever seen returning False | fallback always refuses: 39 passed → 1 failed | an off-lattice step within the tolerance must be monotone |
+
+**Two of my perturbations were not faithful, and are not counted.**
+- **P23b**, the Phase-5 gate read from the Phase-3 curve: my version referenced a variable that
+  exists only when selection succeeds, so on the old suite it failed through a `NameError`, not
+  a catch.
+- **P5/P5b**, the set-level decision replaced: my version removed the spied call too, so the
+  round-5 spy caught it.
+
+V3's faithful form is P16, a wrong decision beside a correct spied call. It survived and is now
+caught.
+
+**Verification:**
+- **Cases:** 24 net new (V1 7, V2 7, V3 4, V4 4, V5 2). V5 also extends one test; V6 and V7
+  rewrite theirs; V8's two cases replace two tests; the past-cap case extends one.
+- **Power:** 26 perturbations; each fails the repaired suite (control 334 passed). 25 were also
+  run against `51a9c75` (all but P18): 21 survived there in full, P12 in part, and three were
+  unfaithful (above). Only test files changed; `src/` is untouched this round.
+
+**Cut list for the linear lens:**
+- The per-window Phase-5 monotone check reading `MONOTONE_TOLERANCE` instead of the caller's
+  `monotonic_tolerance` survives; no per-window test passes a non-default tolerance.
+- `test_power_sweep.py`'s `type_i_by_c[c] <= 0.25` restates `simulation_grid[(c, 0.0)] <= 0.20`:
+  the same cell.
+- The deflation bound's `_at_grid_floor(strict=True)` has no fixture exactly at 0.10 on the first
+  rung.
+- The S4 driver test's `returncode != 0` cannot tell `sys.exit(msg)` from a crash.
+- `test_verdict.py:295`'s comment says the writer must reject the class form. That guard is an
+  equivalent mutant: `asdict` raises the same `TypeError`. **For campaign 1011899's
+  adjudication:** that survivor is equivalent.
+- **For campaign 1011899:** the clone at `a7076a3` still has the production-default validation
+  tests. Mutants that delete a validation guard will run a full sweep and be scored as timeouts
+  (2,400 s), not survivors; read those timeouts with that in mind.
+- Carried: round 4's "confirming rho" reason; `_run_phase5_effects` ignoring `depth`.

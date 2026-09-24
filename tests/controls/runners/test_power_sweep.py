@@ -10,6 +10,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+import gcpsig.controls.runners.power_sweep as ps
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_C_GRID,
     DEFAULT_INJECTION,
@@ -510,31 +511,68 @@ class TestSyntheticInjection:
 
 
 class TestRunPowerSweepValidation:
+    #: Small, fast arguments. These tests ran at the production defaults (T = 900, B = 10,000, 200
+    #: simulations), so a guard that was moved or deleted turned the test into a full sweep, an
+    #: hours-long hang rather than a failure (vacuity lens incident P13, 2026-09-25).
+    FAST: ClassVar[dict[str, Any]] = {
+        "depth": 4,
+        "T_seconds": 20,
+        "B": 10,
+        "n_simulations_per_cell": 1,
+        "n_event_paths": 2,
+        "n_baseline_paths": 2,
+        "n_eggs_per_window": 2,
+        "seed": 5,
+    }
+
     def test_selection_magnitude_must_be_in_grid(self) -> None:
         with pytest.raises(ValueError, match="selection_magnitude"):
             run_power_sweep(
+                **self.FAST,
                 c_grid=(1.0,),
                 magnitude_grid=(0.05, 0.5),
                 selection_magnitude=0.1,
                 target_magnitude=0.5,
             )
 
-    def test_empty_c_grid_rejected(self) -> None:
-        with pytest.raises(ValueError, match="c_grid is empty"):
-            run_power_sweep(c_grid=())
+    @pytest.mark.parametrize(
+        ("kw", "next_stage"),
+        [
+            ({"c_grid": ()}, "_select_c_with_tie_break"),
+            ({"magnitude_grid": ()}, "_require_in_grid"),
+        ],
+    )
+    def test_an_empty_grid_is_refused_by_its_own_guard(
+        self, monkeypatch: pytest.MonkeyPatch, kw: dict[str, Any], next_stage: str
+    ) -> None:
+        """The empty-grid guards, located by ordering rather than by their message.
 
-    def test_empty_magnitude_grid_rejected(self) -> None:
-        with pytest.raises(ValueError, match="magnitude_grid is empty"):
-            run_power_sweep(magnitude_grid=())
+        Without them the next stage raises the same ``ValueError``: ``max()`` of an empty sequence
+        in the selection, or the grid lookup. These were pinned with ``match=``, which CLAUDE.md
+        forbids for prose and which the type-only spelling would make vacuous (vacuity lens V8,
+        2026-09-25). The spy shows the stage after the guard was never reached.
+        """
+        real = getattr(ps, next_stage)
+        reached: list[str] = []
+
+        def spy(*a: Any, **k: Any) -> Any:
+            reached.append(next_stage)
+            return real(*a, **k)
+
+        monkeypatch.setattr(ps, next_stage, spy)
+        with pytest.raises(ValueError):
+            run_power_sweep(**{**self.FAST, **kw})
+        assert reached == []
 
     def test_small_sample_sizes_rejected(self) -> None:
         with pytest.raises(ValueError, match=">= 2"):
-            run_power_sweep(n_event_paths=1)
+            run_power_sweep(**{**self.FAST, "n_event_paths": 1})
 
     def test_rho_out_of_range_rejected(self) -> None:
         # Under the default generator (ii), magnitudes are inter-egg ρ ∈ [0, 1).
         with pytest.raises(ValueError, match=r"\[0, 1\)"):
             run_power_sweep(
+                **self.FAST,
                 c_grid=(1.0,),
                 magnitude_grid=(0.1, 1.5),
                 selection_magnitude=0.1,
@@ -543,7 +581,7 @@ class TestRunPowerSweepValidation:
 
     def test_invalid_injection_rejected(self) -> None:
         with pytest.raises(ValueError, match="injection must be"):
-            run_power_sweep(injection="bogus")  # type: ignore[arg-type]
+            run_power_sweep(**self.FAST, injection="bogus")  # type: ignore[arg-type]
 
 
 class TestRunPowerSweepGuardBoundaries:
@@ -711,14 +749,13 @@ class TestEndToEndSmallSweep:
         assert set(result.mean_mmd_grid.keys()) == set(result.simulation_grid.keys())
         # --- Phase-5 arm (M_b primary, no c dimension) ---
         assert set(result.phase5_simulation_grid.keys()) == {0.0, 0.7}
-        assert isinstance(result.phase5_injection_passed, bool)
         # ρ = 0.7 lifts the M_b off-diagonal, so the Phase-5 rejection rate
         # at ρ=0.7 should exceed the null cell at ρ=0.
         assert result.phase5_simulation_grid[0.7] >= result.phase5_simulation_grid[0.0]
-        # Realistic-ρ power is recorded (not gated) for both arms.
+        # Realistic-ρ power is recorded (not gated) for both arms. What it measures, and each
+        # gate's verdict, are pinned by TestTheSweepGatesReadTheirOwnCurves: the checks here were
+        # a type check and two range checks on a rate, which any value passes (vacuity lens V2).
         assert result.power_at_realistic_rho is not None
-        assert 0.0 <= result.power_at_realistic_rho <= 1.0
-        assert 0.0 <= result.phase5_power_at_realistic_rho <= 1.0
         # Echo round-trip.
         assert result.B == 400
         assert result.n_simulations_per_cell == 12
@@ -1210,10 +1247,32 @@ class TestTheSelectionRuleAtItsEdges:
 
 
 class TestTheSweepRefusesAtEntry:
-    def test_a_grid_value_it_cannot_look_up_is_refused_before_any_cell(self) -> None:
+    """Refused *at entry*: each case also asserts no cell ran.
+
+    Without that, a later guard raises the same ``ValueError`` at the first cell (``SeedSequence``
+    on −1.0, ``round(nan)``), so the tests passed with the guards deleted or moved after the cell
+    loop (vacuity lens V6, 2026-09-25). The bad c is second, so the first cell would be legal.
+    """
+
+    @staticmethod
+    def _spy_cells(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        real = ps._run_cell
+        calls: list[float] = []
+
+        def spy(**kw: Any) -> Any:
+            calls.append(kw["c"])
+            return real(**kw)
+
+        monkeypatch.setattr(ps, "_run_cell", spy)
+        return calls
+
+    def test_a_grid_value_it_cannot_look_up_is_refused_before_any_cell(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """I3: `0.3 * 3` passed a 1e-12 guard for 0.9, then raised KeyError after the whole grid."""
         g = 0.3 * 3
         assert g != 0.9
+        calls = self._spy_cells(monkeypatch)
         with pytest.raises(ValueError):
             run_power_sweep(
                 depth=4,
@@ -1229,15 +1288,109 @@ class TestTheSweepRefusesAtEntry:
                 n_eggs_per_window=2,
                 seed=5,
             )
+        assert calls == []
 
     @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
-    def test_a_non_positive_c_is_refused(self, bad: float) -> None:
+    def test_a_non_positive_c_is_refused(self, monkeypatch: pytest.MonkeyPatch, bad: float) -> None:
         """I4: c = 0 zeroes every level weight, so p = 1 always, and it was admitted and won ties."""
+        calls = self._spy_cells(monkeypatch)
         with pytest.raises(ValueError):
             run_power_sweep(
-                depth=4, T_seconds=20, c_grid=(bad, 1.0), n_simulations_per_cell=1, B=10,
+                depth=4, T_seconds=20, c_grid=(1.0, bad), n_simulations_per_cell=1, B=10,
                 n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
             )  # fmt: skip
+        assert calls == []
+
+
+class TestTheSweepGatesReadTheirOwnCurves:
+    """Each §10 gate of the legacy sweep, seen False from a real run (vacuity lens V2, 2026-09-25).
+
+    Every real-run fixture had all three gates True, and the Phase-5 gate was read only by
+    ``isinstance(..., bool)``: forcing any gate True, or computing the Phase-5 gate from the
+    Phase-3 curve, passed the file. The cells are stubbed so each curve is exact; selection
+    succeeds in every case, since the gates are computed only then.
+    """
+
+    BASE: ClassVar[dict[str, Any]] = {
+        "depth": 4,
+        "T_seconds": 20,
+        "c_grid": (1.0,),
+        "magnitude_grid": (0.0, 0.5, 0.9),
+        "selection_magnitude": 0.9,
+        "target_magnitude": 0.9,
+        "n_simulations_per_cell": 10,
+        "B": 10,
+        "n_event_paths": 2,
+        "n_baseline_paths": 2,
+        "n_eggs_per_window": 2,
+        "realistic_rho": 0.0,
+        "seed": 5,
+        "alpha_rejection": 0.05,
+        "alpha_type_i": 0.05,
+        "target_power": 0.8,
+    }
+    GOOD: ClassVar[dict[float, float]] = {0.0: 0.0, 0.5: 0.5, 0.9: 0.9}
+
+    @pytest.mark.parametrize(
+        ("p3", "p5", "expected"),  # expected: (threshold, Phase-3 injection, Phase-5 injection)
+        [
+            (GOOD, GOOD, (True, True, True)),
+            ({0.0: 0.0, 0.5: 0.3, 0.9: 0.6}, GOOD, (False, False, True)),  # never reaches 0.8
+            ({0.0: 0.0, 0.5: 0.9, 0.9: 0.8}, GOOD, (True, False, True)),  # 9 -> 8 of 10
+            (GOOD, {0.0: 0.0, 0.5: 0.5, 0.9: 0.6}, (True, True, False)),  # Phase 5 short
+            (GOOD, {0.0: 0.0, 0.5: 1.0, 0.9: 0.8}, (True, True, False)),  # Phase 5 falls
+        ],
+    )
+    def test_each_gate_reads_its_own_curve(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        p3: dict[float, float],
+        p5: dict[float, float],
+        expected: tuple[bool, bool, bool],
+    ) -> None:
+        monkeypatch.setattr(
+            ps,
+            "_run_cell",
+            lambda *, magnitude_event, **_: ps._CellOutcome(
+                rejection_rate=p3[magnitude_event],
+                mean_mmd_squared=p3[magnitude_event],
+                n_simulations=10,
+            ),
+        )
+        monkeypatch.setattr(
+            ps,
+            "_run_phase5_cell",
+            lambda *, magnitude, **_: dict.fromkeys(
+                ("joint", "offdiagonal_mean", "spectral_radius", "participation_ratio"),
+                p5[magnitude],
+            ),
+        )
+        r = run_power_sweep(**self.BASE)
+        assert r.selection_failed is False, "the gates are computed only when a c is selected"
+        got = (
+            r.effect_size_threshold_passed,
+            r.synthetic_injection_passed,
+            r.phase5_injection_passed,
+        )
+        assert got == expected
+
+    @pytest.mark.parametrize("rho", [0.0, 0.9])
+    def test_the_realistic_cells_are_run_at_realistic_rho(self, rho: float) -> None:
+        """Oracle: a cell is keyed on (seed, c, magnitude, sim) only, so a realistic ρ that is also a
+        grid point must reproduce that grid cell exactly. The two grid cells differ, so a cell run at
+        the wrong ρ cannot agree by accident.
+        """
+        r = run_power_sweep(
+            depth=4, T_seconds=20, c_grid=(1.0,), magnitude_grid=(0.0, 0.9),
+            selection_magnitude=0.9, target_magnitude=0.9, n_simulations_per_cell=1, B=10,
+            n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
+            alpha_rejection=0.5, alpha_type_i=0.9, target_power=0.5, realistic_rho=rho,
+        )  # fmt: skip
+        assert r.simulation_grid[(1.0, 0.0)] != r.simulation_grid[(1.0, 0.9)], "cells must differ"
+        assert r.phase5_simulation_grid[0.0] != r.phase5_simulation_grid[0.9], "cells must differ"
+        assert r.selected_c is not None
+        assert r.power_at_realistic_rho == r.simulation_grid[(r.selected_c, rho)]
+        assert r.phase5_power_at_realistic_rho == r.phase5_simulation_grid[rho]
 
 
 def test_the_c_grid_is_echoed_in_sorted_order() -> None:
