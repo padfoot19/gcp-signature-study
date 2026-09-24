@@ -4856,8 +4856,9 @@ commitments:
     source: >
       docs/pre_registration.md §9.1 (the two-pass phi-scaling selection), AS AMENDED by
       docs/amendments.md 2026-07-10 (set-level power; selection at rho*_(c=1); the Type-I null
-      source made explicit; final rho* re-measured at the selected c) and 2026-07-11 (grid
-      extended below 1); restated in proposal_v2.tex "Calibration Steps"
+      source made explicit; final rho* re-measured at the selected c), 2026-07-11 (grid
+      extended below 1), 2026-09-24 (two entries) and 2026-09-25 (the uninformative bound is the
+      Type-I bound); restated in proposal_v2.tex "Calibration Steps"
     statement: >
       Pass 1 measures the §6.8.7 set-level power curve at c = 1 and takes its 80%-power crossing
       rho*_(c=1) as the selection point. Pass 2 evaluates set-level power at every c in the locked
@@ -4865,13 +4866,15 @@ commitments:
       synthetic null at the same M-event/window geometry (rho = 0) remaining at or below 0.05;
       candidates within 2 standard errors (the paired SE of the difference) of the maximum are
       tied and the smallest is chosen; at tied maxima, within 2 SE of any maximiser; the selection
-      fails if no admissible c's power exceeds 0.05. The
+      fails if no admissible c's power exceeds the Type-I bound (0.05), and moves with it. The
       power curve is re-measured at the selected c and its 80%-power crossing is the final rho*
       consumed by §9.2. The selected c applies only to the Phase-3 network-path tests.
     status: implemented
     symbols:
       - gcpsig.controls.runners.power_sweep._select_c_with_tie_break
       - gcpsig.controls.runners.power_sweep._paired_se_of_difference
+      - gcpsig.controls.runners.power_sweep._paired_tied
+      - gcpsig.controls.runners.power_sweep._independent_tied
       - gcpsig.controls.runners.power_sweep._se_of_difference
       - gcpsig.controls.runners.event_set_calibration.run_c_selection
       - gcpsig.controls.runners.event_set_calibration.run_bracket_curve
@@ -4956,7 +4959,8 @@ commitments:
       docs/pre_registration.md §6.8 item 3 ("five effect types are injected into multi-egg null
       data and pushed through the full Phase 3-5 pipeline ... Required: power monotone in each
       generator's magnitude"), AS AMENDED by docs/amendments.md 2026-07-10 (monotonicity
-      unchanged; the 80% requirement moved to set level at rho_w)
+      unchanged; the 80% requirement moved to set level at rho_w) and 2026-09-25 (monotone = no
+      step down between adjacent magnitudes larger than 0.05)
     statement: >
       For each §6.8 generator (i)-(v), power is measured over its magnitude and is required to be
       monotone; a failure is a §6.8 control failure and demotes per §10.
@@ -4976,6 +4980,9 @@ commitments:
       Reading decided by the lead 2026-09-24 (docs/preregistration_design_notes.md): for (iii)
       and (iv), verdict-level power through the full Phase 3-5 battery at the §6.8.7 set
       geometry, as the (v) set-scale control does; the runner, the grids and the runs are owed.
+      The rule itself is registered and single-sourced (reuse lens R1, 2026-09-25):
+      gcpsig.controls.calibration_utils.MONOTONE_TOLERANCE and monotone_within, read by every
+      monotone check that exists.
 
   - id: s1-outcome8-positive-detection-control
     study: 1

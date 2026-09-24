@@ -249,3 +249,65 @@ fallback root, which I7 retired.
     `_se_of_difference`'s 1/n floor;
   - **vacuity:** the Outcome-8 stub tests run at B = 10, where the real harness could not reject.
     The end-to-end tests run at `alpha_type_i` 0.20 and 0.9.
+
+### Round 5 — reuse lens (at `e5bb473`)
+
+Five findings survived out of 31 candidates: **2 E1s went to the owner** (R1, R4), and the rest
+are E3/E4. No recorded number moves. The agent's scratch copy matched `git archive e5bb473`, and
+the real `.pth` was unchanged. I re-ran:
+- R1 on the recorded curves;
+- R3's two surviving mutants, M2 and M4 (153 passed under each);
+- R2 and R5 by reading: the set-level result lacked both fields, and the cell seeds are keyed
+  without the injection.
+
+R5's correlation figures (+0.48, +0.82) are the agent's [M]; I did not re-run them.
+
+**The theme: the copy that decides is not the copy that is pinned.** R1's gate read a literal
+nobody audited. R3's tie predicates decided while their SE twins carried the tests. R2's guard
+landed on one of two twin controls. Round 4 named the pattern "a rule wired at one producer and
+missing at its sibling"; this round found it three more times.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | **§6.8.3's "power monotone" had three copies of a 0.05 tolerance the protocol never stated.** The one that decided the recorded PASS was a literal in `run_bracket_curve`, neither audited nor recorded. Changing it to 0.02 turned the recorded "monotone" false with every test green. Both recorded curves need it: the c = 0.5 curve steps down 0.06 → 0.05 and 0.14 → 0.11 at n = 100 (0.31 and 0.64 SE of the difference), and the pass-1 curve steps down 0.09 → 0.06 → 0.04 | `E1 + E4 · verdict · actual` | **owner: register 0.05** (amendment 2026-09-25, disclosed as following the result; the value dates from 2026-05-07, before any curve). One constant and one rule, `calibration_utils.MONOTONE_TOLERANCE` / `monotone_within`, decided exactly on the counts, now read by all four monotone checks. Each curve's JSON records its tolerance. Appendix A gains a row |
+| R2 | **Round 4's `harness_informative` reached only the per-window §6.8(v) control.** The set-level twin, whose absent window §7.4 records as binding, still read a harness that cannot reject (B = 19) as "absent", and it had no Phase-5 monotone check for §6.8(v)(a) | `E3 · record · latent` | one predicate, `_harness_informative`, read by both. `Outcome8VerdictResult` gains `harness_informative` and `phase5_monotonic`. The recorded run (job 990257) is informative and monotone. Fixed here although the file is chunk 4's, because round 4 created the divergence |
+| R3 | **Each §9.1 tie band existed twice, and the pinned copy did not decide.** The integer predicates decide; the SE functions carried the docstrings and the tests. Dropping the floor from the independent predicate (M2) or the −e² term from the paired one (M4) passed all 153 tests | `E4 · verdict · latent` | one variance expression per band, `_indep_var_num` / `_paired_var_num`, read by both predicate and SE. A probe through `_select_c_with_tie_break` gives opposite answers on the two bands at their own boundaries. Two stale test docstrings corrected |
+| R4 | **The uninformative-selection rule and its Outcome-8 mirror are bounded by different αs**, both 0.05 today. §9.1 anticipates raising its Type-I bound, and the text did not say which the rule follows | `E1 · verdict · latent` | **owner: follow the Type-I bound**, as the rule's reason says. §9.1 and `proposal_v2.tex` reworded (PDF rebuilt). The code comment names the coupling, and the mirror's docstring says why it uses the per-test α |
+| R5 | **The per-window §6.8(v) control's (v) cells share random streams with the legacy sweep's (ii) cells**, because seeds omit the injection, c = 1.0 is on the c grid, and the ρ grids are equal. Within one run, (ii) and (v) share their effects and variance-ratio streams | `E3 · record · latent` | disclosed at `_OUTCOME8_C` and `_seed_for_cell_sim`, and pinned by a test, so a change to the seeding has to update the disclosure (the agent's option (a); no draws move). Re-seeding would move the 2026-06-25 per-window record for a control the aggregator is leaving (K2) |
+
+**Also fixed**, from the agent's cut list:
+- Both c > 0 guards admitted +inf, although their messages say "finite".
+- `_verdict.py`'s `git_commit` docstring still gave "the file's directory", which I7 retired.
+- The lattice check behind the exact rules accepted a count 1e-6 away; it is now 1e-9, shared
+  between `monotone_within` and the independent band. My first version read `0.45 − 1e-9` at
+  n = 400 as the count 180, and an existing test caught it.
+- `_harness_informative` is pinned at exactly α.
+
+**Correction to round 3.** Round 3 said the recorded set-level Outcome-8 curve "has no Test-A
+rate of exactly 0.10". Job 990257's rate at 3ρ_w is exactly 0.10 (checked). Round 3's conclusion
+still holds: the deflation bound, 1.6288×10⁻³, is 3ρ_w itself, and a strict crossing
+interpolates to the same point with fraction 0. So chunk 4's carried I6 fix to
+`interpolate_crossing` will not move it either.
+
+**Verification:**
+- **Cases:** 18 new, including the two-band probe, the set-level twin at B = 19, the spies on
+  both set-level monotone call sites, the per-window exact boundary, and the shared-stream pin.
+- **Power:** 19 reverts, each caught; control 307 passed. Among them are T1 and T2 (the
+  constant, and the gate's default, set to 0.02), M2 and M4, applied both to the predicate
+  alone and to the shared expression, and R5's seeding given an injection term.
+- **Protocol gates:** amendment cascade, measurement cascade, Appendix A (104), registry (0
+  violations). `proposal_v2.pdf` rebuilt; reading copy md5 matched.
+
+**Carried:**
+- **chunk 2:** S1's route must carry R2's two new fields.
+- **chunk 3:** xor's `_generate_substrate_paths` "mirrors" `_generate_paths` and has diverged
+  (xor keeps the flat draw). Both substrates have independent eggs, so no number moves.
+- **chunk 4:**
+  - B and α are unguarded in `run_outcome8_verdict_discrimination`, as in `run_c_selection`;
+  - `run_c_selection(n_replicates=0)` raises `ZeroDivisionError`, not a guard;
+  - `require_prereg_c` has no caller, although its docstring places it on the §9.1 selection;
+  - when S1's verdict writer is built, `_json_sanitise` and the driver's `_jsonable` render
+    numpy keys differently (already diverged; no producer emits them today).
+- **Remaining lenses:** conformance (Wald `power_se_by_c` against Wilson), vacuity (Outcome-8
+  stub tests at B = 10; end-to-end tests at `alpha_type_i` 0.20 and 0.9), linear (round 4's
+  "confirming rho" reason).

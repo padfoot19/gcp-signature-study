@@ -12,6 +12,8 @@ land — Path A defers them to after Phase 3 Test A / Test B exist):
 * ``autocorrelation_block_length`` — selects the block-bootstrap block
   length for Phase 4 enrichment (§9.3) from an anomaly-score time
   series.
+* ``monotone_within`` and ``MONOTONE_TOLERANCE`` — the §6.8.3 "power monotone in each generator's
+  magnitude" rule, the one copy every power curve in ``controls/`` is judged by.
 
 References
 ----------
@@ -21,8 +23,12 @@ References
 
 from __future__ import annotations
 
+import itertools
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
+from typing import Final
 
 import numpy as np
 import numpy.typing as npt
@@ -116,6 +122,78 @@ def ks_uniformity_test(
 
 
 # ---------------------------------------------------------------------------
+# §6.8.3 monotonicity
+# ---------------------------------------------------------------------------
+
+#: The §6.8.3 monotone tolerance: a power curve is monotone when no step down between adjacent
+#: magnitudes exceeds this. Set 2026-05-07 (``docs/phase6_diagnostics.md``, first-chunk item 10),
+#: before any power curve existed; written into the pre-registration by amendment 2026-09-25 (the
+#: owner's decision on review finding R1). It had three copies, and the one that decided the
+#: recorded §6.8.3 PASS was neither audited nor recorded (reuse lens R1, 2026-09-25).
+MONOTONE_TOLERANCE: Final[float] = 0.05
+
+
+def lattice_counts(powers: Sequence[float], n: int) -> list[int] | None:
+    """Return the rejection counts behind ``powers`` if every one is ``k/n``, else ``None``.
+
+    A rate computed as ``k / n`` sits within about ``n × 1e-16`` of ``k`` once multiplied back, so
+    ``1e-9`` separates it from a hand-built value; the earlier ``1e-6`` read ``0.45 − 1e-9`` at
+    ``n = 400`` as the count 180. The rules that decide in exact arithmetic on counts read their
+    counts here: :func:`monotone_within` and the §9.1 independent tie band.
+    """
+    if n < 1:
+        return None
+    counts = [round(p * n) for p in powers]
+    if all(abs(k - p * n) <= 1e-9 for k, p in zip(counts, powers, strict=True)):
+        return counts
+    return None
+
+
+def monotone_within(
+    powers: Sequence[float],
+    *,
+    tolerance: float = MONOTONE_TOLERANCE,
+    n: int | None = None,
+) -> bool:
+    """Return ``True`` iff no step down between adjacent powers exceeds ``tolerance``.
+
+    This is the §6.8.3 rule: power non-decreasing in the magnitude, within the tolerance, so a step
+    down of exactly ``tolerance`` is still monotone. Given ``n`` and powers that are counts over
+    ``n``, it is decided in exact arithmetic on the counts: in floating point a step of exactly the
+    tolerance was judged by rounding (``0.14 − 0.03`` exceeds ``0.11``), the shape of invariants
+    lens I5. Other powers fall back to the floating-point form. A non-finite power is not monotone.
+
+    Parameters
+    ----------
+    powers
+        Rejection rates in increasing order of magnitude.
+    tolerance
+        The largest step down still called monotone. Must be non-negative.
+    n
+        The number of replicates each power is a proportion of, if known.
+
+    Raises
+    ------
+    ValueError
+        If ``tolerance`` is negative or NaN.
+
+    References
+    ----------
+    ``docs/pre_registration.md`` §6.8 item 3; ``docs/amendments.md`` 2026-09-25.
+    """
+    if not tolerance >= 0.0:
+        raise ValueError(f"tolerance must be non-negative; got {tolerance}")
+    ps = [float(p) for p in powers]
+    if not all(math.isfinite(p) for p in ps):
+        return False
+    counts = lattice_counts(ps, n) if n is not None else None
+    if n is not None and counts is not None:
+        bound = Fraction(str(tolerance)) * n
+        return all(prev - nxt <= bound for prev, nxt in itertools.pairwise(counts))
+    return all(nxt >= prev - tolerance for prev, nxt in itertools.pairwise(ps))
+
+
+# ---------------------------------------------------------------------------
 # Power curve
 # ---------------------------------------------------------------------------
 
@@ -153,18 +231,15 @@ class PowerCurveResult:
             f"delta={delta} not in evaluated grid {self.deltas} (use ``atol`` to widen the match)"
         )
 
-    def is_monotonic_increasing(self, *, tolerance: float = 0.05) -> bool:
-        """Return ``True`` iff powers are non-decreasing within ``tolerance``.
+    def is_monotonic_increasing(self, *, tolerance: float = MONOTONE_TOLERANCE) -> bool:
+        """Return ``True`` iff powers are non-decreasing within ``tolerance``: :func:`monotone_within`.
 
-        Strict monotonicity is unrealistic for finite simulations; the
-        relaxed criterion ``power[i+1] >= power[i] - tolerance`` matches
-        §6.8.3's acceptance rule. Default tolerance 0.05 is two standard
-        errors at ``n_simulations = 400`` for power around 0.5.
+        Strict monotonicity is unrealistic for finite simulations; the relaxed criterion
+        ``power[i+1] >= power[i] - tolerance`` is §6.8.3's rule as registered by amendment
+        2026-09-25. The 0.05 was chosen as two standard errors at ``n_simulations = 400`` for power
+        around 0.5; the protocol registers the number, not that derivation.
         """
-        for prev, nxt in zip(self.powers[:-1], self.powers[1:], strict=True):
-            if nxt < prev - tolerance:
-                return False
-        return True
+        return monotone_within(self.powers, tolerance=tolerance, n=self.n_simulations)
 
 
 def power_curve(

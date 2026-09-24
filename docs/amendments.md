@@ -5041,3 +5041,67 @@ No recorded number moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, decided by the protocol owner on 2026-09-24.
+
+## 2026-09-25 — §6.8's "power monotone" registers its 0.05 allowance; §9.1's uninformative-selection rule follows the Type-I bound
+
+**Status of analysis at time of amendment:** none on the real archive. The subject is the §9
+provisional pre-lock calibration. Found by the `controls/runners/` chunk-1 reuse lens
+(`docs/controls_runners_review_2026-09-24.md`, findings R1 and R4). Both were reproduced before
+they went to the owner, who decided them on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3: the monotone requirement states its tolerance, and its gate
+  result says the recorded curve is monotone under that allowance, not strictly. Item (v)(a)
+  names the same rule. Appendix A gains a row.
+- `pre_registration.md` §9.1: the uninformative-selection sentence is bounded by the Type-I bound
+  by name.
+- **Cascade into `proposal_v2.tex`:** the φ-scaling item of its "Calibration Steps" subsection
+  restates the uninformative-selection sentence, and now names the Type-I bound. Its
+  synthetic-injection item never stated the monotone requirement, so R1 has no cascade there.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**R1 — the monotone tolerance.** §6.8 item 3 required "power monotone in each generator's
+magnitude" and named no tolerance. The implementation allowed a step down of 0.05. That value was
+set on 2026-05-07, before any power curve existed, and recorded then as "not pre-registered".
+Three copies of it existed. The one that decided the recorded §6.8.3 PASS was a literal in the
+set-level curve runner that nothing audited, pinned or recorded: it could be changed to 0.02,
+turning the recorded "monotone" false, with every test green. Both recorded curves need it. The
+c = 0.5 curve steps down 0.06 → 0.05 and 0.14 → 0.11 at n = 100, which is 0.31 and 0.64 standard
+errors of the difference. The c = 1 pass-1 curve steps down 0.09 → 0.06 → 0.04.
+- **Decision:** register 0.05, disclosed as following the result, as the first 2026-09-24 entry
+  was. A curve is monotone when no step down between adjacent magnitudes exceeds 0.05. The
+  options not taken were a 2-SE rule, which the recorded curves also pass but which would be
+  chosen after the result, and strict monotonicity, which fails both recorded curves on Monte
+  Carlo noise at the null floor.
+
+**R4 — the uninformative-selection bound.** The second 2026-09-24 entry made a selection fail "if
+no admissible c's power exceeds 0.05, the Type-I bound". §9.1 itself anticipates an amendment
+raising the Type-I bound above α, and the sentence did not say whether the rule would move with
+it. The implementation bounded it by the Type-I bound. The Outcome-8 control's mirror of the rule
+(review finding S2) uses the per-test α, since that control admits no Type-I rate. Both are 0.05
+today.
+- **Decision:** the rule follows the Type-I bound, as its reason ("above the admitted
+  false-positive level") says. An amendment to the Type-I gate moves it too, and must list it.
+
+**Implementation (in this commit):** one constant, `calibration_utils.MONOTONE_TOLERANCE`, and
+one rule, `monotone_within`, decided in exact arithmetic on the counts. Every §6.8 monotone check
+now reads them: the set-level curve, the per-window Outcome-8 control, the legacy sweep and
+`PowerCurveResult`. Each set-level curve now records its tolerance. The I4 bound's code comment
+names the coupling, and the Outcome-8 mirror's docstring says why it differs.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-05-07 — **basis**. First-chunk item 10 is where 0.05 was set
+  and its derivation (two standard errors at n = 400) recorded. The protocol registers the value,
+  not the derivation.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**, re-read under the exact rule. The
+  pass-1 and final curves remain monotone, both for Test A and for Phase 5. The set-level
+  Outcome-8 control at c = 0.5 (job 990257) has Phase-5 power 0.04, 0.03, 0.02, 0.15, then 1.00,
+  which is monotone at 0.05 and informative. The recorded selection's best power, 0.918, is far
+  from any bound R4 could move.
+- `docs/phase5_diagnostics.md` 2026-06-25 — **unaffected**. The per-window Outcome-8 control's
+  Phase-5 power is 1.0 at every ρ, monotone under any tolerance.
+
+No recorded number moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
+rebuild land in this commit, decided by the protocol owner on 2026-09-25.

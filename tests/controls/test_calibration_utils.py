@@ -8,9 +8,11 @@ import numpy as np
 import pytest
 
 from gcpsig.controls.calibration_utils import (
+    MONOTONE_TOLERANCE,
     PowerCurveResult,
     autocorrelation_block_length,
     ks_uniformity_test,
+    monotone_within,
     power_curve,
 )
 
@@ -277,6 +279,49 @@ def _acf_at_lag(x: np.ndarray, lag: int) -> float:
     """Normalised empirical ACF of ``x`` at ``lag`` (matches the primitive)."""
     centred = x - x.mean()
     return float(np.dot(centred[:-lag], centred[lag:]) / np.dot(centred, centred))
+
+
+class TestMonotoneWithin:
+    """The §6.8.3 monotone rule, registered by amendment 2026-09-25 (reuse lens R1).
+
+    Every oracle below is arithmetic on the counts, done by hand: a step down of ``k_prev − k_next``
+    rejections is monotone iff it is at most ``tolerance × n``.
+    """
+
+    def test_the_registered_tolerance_is_0_05(self) -> None:
+        """§6.8 item 3 as amended 2026-09-25: no step down larger than 0.05.
+
+        Three copies of this number existed. The one that decided the recorded §6.8.3 PASS could be
+        changed to 0.02, turning that PASS's "monotone" false, while 318 tests stayed green.
+        """
+        assert MONOTONE_TOLERANCE == 0.05
+
+    def test_a_step_of_exactly_the_tolerance_is_monotone_on_the_counts(self) -> None:
+        """0.14 → 0.11 at n = 100 is 14 → 11, a step of 3 = 0.03 × 100: monotone at 0.03.
+
+        In floating point ``0.14 − 0.03`` is 0.11000000000000001, so the same step was judged
+        not monotone; given no ``n``, the helper still falls back to that form.
+        """
+        assert monotone_within([0.14, 0.11], tolerance=0.03, n=100)
+        assert not monotone_within([0.14, 0.10], tolerance=0.03, n=100)
+        assert not monotone_within([0.14, 0.11], tolerance=0.03)
+
+    def test_off_the_lattice_it_is_the_floating_point_rule(self) -> None:
+        assert monotone_within([0.5, 0.45], tolerance=0.05, n=400)  # 200 → 180, a step of 20
+        assert not monotone_within([0.5, 0.45 - 1e-9], tolerance=0.05, n=400)
+
+    def test_a_flat_or_rising_curve_is_monotone_at_zero_tolerance(self) -> None:
+        assert monotone_within([0.1, 0.1, 0.5], tolerance=0.0, n=10)
+        assert not monotone_within([0.2, 0.1], tolerance=0.0, n=10)
+
+    def test_a_non_finite_power_is_not_monotone(self) -> None:
+        assert not monotone_within([0.1, float("nan"), 0.5], n=10)
+        assert not monotone_within([0.1, float("inf")])
+
+    @pytest.mark.parametrize("tolerance", [-0.01, float("nan")])
+    def test_a_negative_or_nan_tolerance_is_refused(self, tolerance: float) -> None:
+        with pytest.raises(ValueError):
+            monotone_within([0.1, 0.2], tolerance=tolerance)
 
 
 class TestAutocorrelationBlockLength:

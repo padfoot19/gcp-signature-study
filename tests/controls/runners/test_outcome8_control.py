@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+import numpy as np
 import pytest
 
 from gcpsig.controls.runners.power_sweep import (
@@ -595,3 +596,71 @@ def test_a_harness_that_never_rejects_is_not_the_reported_finding(
     _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 0.06))
     live = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
     assert live.harness_informative  # one rate just above alpha_rejection = 0.05
+
+
+def test_phase5_monotonicity_is_decided_on_the_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R1 (reuse lens, 2026-09-25): §6.8(v)(a)'s monotone check is the registered §6.8.3 rule.
+
+    At n = 200, Phase-5 power 0.14 → 0.09 is 28 → 18 rejections, a step of 10 = 0.05 × 200: monotone
+    at the registered tolerance. The floating-point form this replaced judged the same step not
+    monotone, because ``0.14 − 0.05`` is 0.09000000000000001.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    rhos = (0.05, 0.1, 0.2)
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), {0.05: 0.14, 0.1: 0.09, 0.2: 0.9})
+    on_the_line = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert on_the_line.phase5_monotonic
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), {0.05: 0.14, 0.1: 0.085, 0.2: 0.9})
+    past_it = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert not past_it.phase5_monotonic  # 28 → 17, a step of 11
+
+
+def test_the_v_cells_share_the_ii_streams_as_disclosed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5 (reuse lens, 2026-09-25): cell seeds omit the injection, and ``_OUTCOME8_C`` says so.
+
+    (ii) and (v) at the same (c, ρ) hand ``_generate_paths`` the same streams, so this control's
+    (v) cells share draws with the legacy sweep's (ii) cells. The disclosure at ``_OUTCOME8_C`` is
+    true only while this holds; a change to the seeding fails here and has to update it, and
+    re-seeds the per-window record (``phase5_diagnostics.md`` 2026-06-25), a measurement cascade.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    real = ps._generate_paths
+    seen: list[tuple[str, tuple[int, ...], tuple[int, ...]]] = []
+
+    def spy(*, injection: str, seed_seq: np.random.SeedSequence, **kw: Any) -> Any:
+        entropy = seed_seq.entropy
+        assert isinstance(entropy, list)
+        seen.append((injection, tuple(entropy), tuple(seed_seq.spawn_key)))
+        return real(injection=injection, seed_seq=seed_seq, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ps, "_generate_paths", spy)
+    for injection in ("inter_egg_correlation", "sign_balanced"):
+        ps._run_cell(
+            injection=injection,
+            c=ps._OUTCOME8_C,
+            magnitude_event=0.1,
+            magnitude_baseline=0.0,
+            depth=4,
+            T_seconds=20,
+            B=9,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            n_eggs_per_window=4,
+            n_simulations=1,
+            alpha_rejection=0.5,
+            master_seed=5,
+        )
+    ii = [(e, k) for inj, e, k in seen if inj == "inter_egg_correlation"]
+    v = [(e, k) for inj, e, k in seen if inj == "sign_balanced"]
+    assert ii and ii == v
+
+
+def test_a_harness_is_informative_only_strictly_above_alpha() -> None:
+    """The one predicate both §6.8(v) controls read (R2): power at alpha is the null rate itself."""
+    from gcpsig.controls.runners.power_sweep import _harness_informative
+
+    assert not _harness_informative([0.0, 0.05], 0.05)
+    assert _harness_informative([0.0, 0.055], 0.05)
+    assert not _harness_informative([], 0.05)

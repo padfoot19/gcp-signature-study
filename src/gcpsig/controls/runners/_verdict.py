@@ -122,8 +122,8 @@ def write_verdict(
     git_commit
         Optional override for the project's git commit hash. If
         ``None``, the function runs ``git rev-parse HEAD`` at
-        ``repo_root`` (or the file's directory) and records the
-        output. Tests inject a deterministic value through this
+        ``repo_root`` (or, without one, this module's own directory) and
+        records the output. Tests inject a deterministic value through this
         parameter.
     timestamp
         Optional override for the recorded timestamp. If ``None``,

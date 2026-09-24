@@ -98,7 +98,6 @@ References
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -114,6 +113,7 @@ from gcpsig.controls.anchor import (
     bracket_grid,
     rho_window_equivalent,
 )
+from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, monotone_within
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
@@ -122,6 +122,7 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_TARGET_POWER,
     Injection,
     _generate_window_trial_sums,
+    _harness_informative,
     _select_c_with_tie_break,
     _synthetic_network_path,
 )
@@ -872,6 +873,13 @@ class Outcome8VerdictResult:
 
     curve: BracketCurveResult
     dual_c1: BracketCurveResult | None
+    #: ``True`` iff Phase-5 joint power exceeds ``alpha`` somewhere on the grid. When it does not,
+    #: the harness never rejected, and an absent window says nothing about Outcome 8. The
+    #: per-window twin gained this in round 4 (S2) and this one did not (reuse lens R2, 2026-09-25).
+    harness_informative: bool
+    #: §6.8(v)(a): Phase-5 power rises monotonically in the (v) magnitude, by the registered
+    #: §6.8.3 rule. ``curve.monotonic`` is Test A's, and incidental here.
+    phase5_monotonic: bool
     detection_rho: float | None
     detection_at_grid_floor: bool
     deflation_rho: float | None
@@ -1004,7 +1012,7 @@ def run_bracket_curve(
     alpha: float = DEFAULT_ALPHA_REJECTION,
     target_power: float = DEFAULT_TARGET_POWER,
     with_phase5: bool = True,
-    monotonic_tolerance: float = 0.05,
+    monotonic_tolerance: float = MONOTONE_TOLERANCE,
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
@@ -1056,7 +1064,9 @@ def run_bracket_curve(
 
     powers = [pt.test_a_power for pt in points]
     rho_star, at_floor = interpolate_crossing(grid_t, powers, target=target_power)
-    monotonic = all(nxt >= prev - monotonic_tolerance for prev, nxt in itertools.pairwise(powers))
+    # Reuse lens R1, 2026-09-25: this was a third literal 0.05, and the one that decided the recorded
+    # §6.8.3 PASS; the audited constant was another copy. The registered rule, exact on the counts.
+    monotonic = monotone_within(powers, tolerance=monotonic_tolerance, n=n_replicates)
     phase5_rho_star: float | None = None
     if with_phase5:
         p5_powers = [pt.phase5_joint_power for pt in points]
@@ -1088,6 +1098,8 @@ def run_bracket_curve(
             "arm": arm,
             "sub_window_tau": sub_window_tau,
             "injection": injection,
+            # The tolerance that decided ``monotonic``; the 2026-08-24 curves record none.
+            "monotonic_tolerance": monotonic_tolerance,
         },
     )
 
@@ -1111,6 +1123,7 @@ def run_outcome8_verdict_discrimination(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = None,
+    monotonic_tolerance: float = MONOTONE_TOLERANCE,
 ) -> Outcome8VerdictResult:
     """Run the §6.8(v) Outcome-8 control on the live set-level verdicts.
 
@@ -1189,6 +1202,7 @@ def run_outcome8_verdict_discrimination(
         "arm": _ARM_O8_VERDICT,
         "sub_window_tau": sub_window_tau,
         "injection": "sign_balanced",
+        "monotonic_tolerance": monotonic_tolerance,
     }
     curve = run_bracket_curve(c_phi=c_phi, grid=grid_t, **common)
     dual = run_bracket_curve(c_phi=1.0, grid=dual_t, **common) if dual_t else None
@@ -1201,6 +1215,8 @@ def run_outcome8_verdict_discrimination(
         float(pt.phase5_joint_power) for pt in curve.points if pt.phase5_joint_power is not None
     ]
     detection_rho, detection_at_floor = interpolate_crossing(grid_t, p5_powers, target=target_power)
+    harness_informative = _harness_informative(p5_powers, alpha)
+    phase5_monotonic = monotone_within(p5_powers, tolerance=monotonic_tolerance, n=n_replicates)
 
     clean_window_exists = detection_rho is not None and (
         deflation_rho is None or deflation_rho > detection_rho
@@ -1218,6 +1234,8 @@ def run_outcome8_verdict_discrimination(
     return Outcome8VerdictResult(
         curve=curve,
         dual_c1=dual,
+        harness_informative=harness_informative,
+        phase5_monotonic=phase5_monotonic,
         detection_rho=detection_rho,
         detection_at_grid_floor=detection_at_floor,
         deflation_rho=deflation_rho,
@@ -1264,8 +1282,9 @@ def run_c_selection(
     """
     master_seed = int(RNG_SEED if seed is None else seed)
     c_tuple = tuple(float(c) for c in c_grid)
-    if not c_tuple or any(not c > 0.0 for c in c_tuple):
-        # As in run_power_sweep: c = 0 scores p = 1 on every draw (invariants lens I4, 2026-09-24).
+    if not c_tuple or any(not (c > 0.0 and math.isfinite(c)) for c in c_tuple):
+        # As in run_power_sweep: c = 0 scores p = 1 on every draw (invariants lens I4, 2026-09-24);
+        # +inf is not finite either (reuse lens cut list, 2026-09-25).
         raise ValueError(f"c_grid must be non-empty positive finite values; got {list(c_tuple)}")
 
     power_specs = _curve_specs(

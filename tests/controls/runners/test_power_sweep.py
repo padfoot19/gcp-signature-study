@@ -56,21 +56,21 @@ class TestStandardErrorOfTheDifference:
     def test_the_floor_is_one_rejection_at_n(self) -> None:
         """At p̂ ∈ {0, 1} the binomial SE is zero and the floor must take over.
 
-        The floor is written ``sqrt(1 / n²)`` rather than ``1 / n`` — the same value, but
-        the square root is what the mutation deletes, turning a floor of 1/100 into one
-        of 1/10000 and making two saturated estimates look a hundred times more
-        distinguishable than the harness can actually resolve.
+        The floor is one rejection's worth, a per-estimate variance of ``1/n²``. Since reuse lens
+        R3 (2026-09-25) it lives in ``_indep_var_num``, which the deciding predicate reads too, so
+        this pin and ``test_a_saturated_argmax_ties_through_the_floor_and_not_paired`` guard the
+        same expression.
         """
         assert _se_of_difference(1.0, 1.0, 100) == pytest.approx((1.0 / 100.0) * math.sqrt(2.0))
         assert _se_of_difference(0.0, 1.0, 50) == pytest.approx((1.0 / 50.0) * math.sqrt(2.0))
 
     def test_the_band_width_decides_the_tie_set(self) -> None:
-        """The consequence: a wrong SE selects a different pre-registered ``c``.
+        """The consequence: a wrong band selects a different pre-registered ``c``.
 
         At n = 200 with the argmax at 0.80, the analytic 2-SE band reaches to roughly
-        0.717 — so 0.75 is inside it and 0.65 is not. Without the square roots the band
-        collapses to the floor and both drop out, changing the selected ``c`` from 1.0
-        to 2.0.
+        0.717 — so 0.75 is inside it and 0.65 is not. The band is decided on the counts by
+        ``_independent_tied`` (since I5), not by ``_se_of_difference``; a band collapsed to the
+        floor drops 0.75 out too, changing the selected ``c`` from 1.0 to 2.0.
         """
         selected, reason, tie_set = _select_c_with_tie_break(
             c_grid=(1.0, 1.5, 2.0),
@@ -112,6 +112,31 @@ class TestThePairedTieBand:
         a, b = _paired_outcomes(both=5, only_a=3, only_b=0, neither=2)
         assert _paired_se_of_difference(a, a) == 0.0
         assert _paired_se_of_difference(a, b) == _paired_se_of_difference(b, a)
+
+    def test_a_saturated_argmax_ties_through_the_floor_and_not_paired(self) -> None:
+        """n = 200: c = 2.0 at 1.00 (the argmax), c = 1.0 at 0.98, every c = 1.0 rejection shared.
+
+        One probe, opposite answers from the two bands, each decided at its own boundary. Oracle, by
+        hand on the counts (a = 196, b = 200):
+
+        * independent: ``(a − b)²·n = 3200`` against ``4(max(196·4, 200) + max(0, 200)) = 3936``,
+          so tied. The floor carries the saturated c = 2.0; without it the bound is 3136, not tied.
+        * paired: ``n10 = 0``, ``n01 = 4``, so ``e = −4``, ``d = 4``: ``e²·n = 3200`` against
+          ``4(d·n − e²) = 3136``, so not tied. Without the −e² term the bound is 3200, and tied.
+
+        Before reuse lens R3 (2026-09-25) both of those mutations passed every test.
+        """
+        weak, strong = _paired_outcomes(both=196, only_a=0, only_b=4, neither=0)
+        kw: dict[str, Any] = {
+            "c_grid": (1.0, 2.0),
+            "type_i_by_c": {1.0: 0.04, 2.0: 0.04},
+            "power_at_selection_delta": {1.0: 0.98, 2.0: 1.0},
+            "n_simulations_per_cell": 200,
+            "alpha_type_i": 0.05,
+        }
+        assert _select_c_with_tie_break(**kw) == (1.0, None, (1.0, 2.0))
+        paired = _select_c_with_tie_break(**kw, rejections_by_c={1.0: weak, 2.0: strong})
+        assert paired == (2.0, None, (2.0,))
 
     def test_the_paired_band_separates_what_the_independent_band_ties(self) -> None:
         """n = 200: c = 1.0 at 0.80 (the argmax), c = 0.5 at 0.74, 14 against 2 discordant.
@@ -378,6 +403,7 @@ class TestSyntheticInjection:
             sorted_deltas=[0.01, 0.05, 0.1, 0.3, 0.5],
             powers_at_c=[0.05, 0.20, 0.50, 0.95, 0.99],
             monotonic_tolerance=0.05,
+            n_simulations=100,
             target_delta_sigma=0.5,
             target_power=0.80,
         )
@@ -391,6 +417,7 @@ class TestSyntheticInjection:
             sorted_deltas=[0.01, 0.05, 0.1, 0.3, 0.5],
             powers_at_c=[0.05, 0.60, 0.40, 0.30, 0.99],
             monotonic_tolerance=0.05,
+            n_simulations=100,
             target_delta_sigma=0.5,
             target_power=0.80,
         )
@@ -404,6 +431,7 @@ class TestSyntheticInjection:
             sorted_deltas=[0.01, 0.5],
             powers_at_c=[0.05, 0.60],
             monotonic_tolerance=0.05,
+            n_simulations=100,
             target_delta_sigma=0.5,
             target_power=0.80,
         )
@@ -432,11 +460,28 @@ class TestSyntheticInjection:
             sorted_deltas=[0.1, 0.5],
             powers_at_c=powers,
             monotonic_tolerance=tol,
+            n_simulations=100,
             target_delta_sigma=0.5,
             target_power=0.5,
         )
         assert monotonic is True
         assert passed is True
+
+    def test_a_non_dyadic_step_of_exactly_the_tolerance_is_monotone(self) -> None:
+        """0.14 → 0.09 at n = 200 is 28 → 18, a step of exactly 0.05 × 200 (reuse lens R1).
+
+        The dyadic case above cannot tell exact arithmetic from floating point; this one can, since
+        ``0.14 − 0.05`` rounds to 0.09000000000000001.
+        """
+        _, _, monotonic, _ = _check_synthetic_injection(
+            sorted_deltas=[0.1, 0.5],
+            powers_at_c=[0.14, 0.09],
+            monotonic_tolerance=0.05,
+            n_simulations=200,
+            target_delta_sigma=0.5,
+            target_power=0.05,
+        )
+        assert monotonic is True
 
     def test_power_exactly_at_the_target_passes(self) -> None:
         """``p_at_target >= target_power`` at equality — the §6.8.3 power criterion.
@@ -450,6 +495,7 @@ class TestSyntheticInjection:
             sorted_deltas=[0.1, 0.5],
             powers_at_c=[0.20, 0.80],
             monotonic_tolerance=0.05,
+            n_simulations=100,
             target_delta_sigma=0.5,
             target_power=0.80,
         )
@@ -1182,7 +1228,7 @@ class TestTheSweepRefusesAtEntry:
                 seed=5,
             )
 
-    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan")])
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
     def test_a_non_positive_c_is_refused(self, bad: float) -> None:
         """I4: c = 0 zeroes every level weight, so p = 1 always, and it was admitted and won ties."""
         with pytest.raises(ValueError):

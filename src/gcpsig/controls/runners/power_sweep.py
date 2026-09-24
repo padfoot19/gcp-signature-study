@@ -100,7 +100,6 @@ References
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -113,6 +112,11 @@ import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.calibration_utils import (
+    MONOTONE_TOLERANCE,
+    lattice_counts,
+    monotone_within,
+)
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -208,9 +212,10 @@ DEFAULT_TARGET_MAGNITUDE: Final[float] = 0.5
 #: *both* bracket edges with CIs is that engine's §9.2 deliverable (d).
 DEFAULT_REALISTIC_RHO: Final[float] = rho_window_equivalent(30, 900.0)
 
-#: Tolerance for §6.8.3 monotonicity (matches
-#: :meth:`gcpsig.controls.calibration_utils.PowerCurveResult.is_monotonic_increasing`).
-DEFAULT_MONOTONIC_TOLERANCE: Final[float] = 0.05
+#: Tolerance for §6.8.3 monotonicity: the registered
+#: :data:`gcpsig.controls.calibration_utils.MONOTONE_TOLERANCE`, imported, not re-typed. It was a
+#: second literal 0.05, while the set-level gate read a third (reuse lens R1, 2026-09-25).
+DEFAULT_MONOTONIC_TOLERANCE: Final[float] = MONOTONE_TOLERANCE
 
 #: Default eggs per synthetic window. Real GCP windows vary;
 #: this default matches :class:`PseudoArchiveEmitter`.
@@ -511,9 +516,10 @@ def run_power_sweep(
     d_tuple = tuple(float(d) for d in magnitude_grid)
     if not c_tuple:
         raise ValueError("c_grid is empty")
-    if any(not c > 0.0 for c in c_tuple):
+    if any(not (c > 0.0 and math.isfinite(c)) for c in c_tuple):
         # c = 0 zeroes every level weight, so p = 1 on every draw, and 0.0 was admitted and won
-        # ties; a NaN c failed only at the first cell (invariants lens I4, 2026-09-24).
+        # ties; a NaN c failed only at the first cell (invariants lens I4, 2026-09-24). +inf passed
+        # the message's "finite" (reuse lens cut list, 2026-09-25).
         raise ValueError(f"every c must be a positive finite number; got c_grid={list(c_tuple)}")
     if not d_tuple:
         raise ValueError("magnitude_grid is empty")
@@ -612,6 +618,7 @@ def run_power_sweep(
             sorted_deltas=sorted_deltas,
             powers_at_c=powers_at_c,
             monotonic_tolerance=monotonic_tolerance,
+            n_simulations=n_simulations_per_cell,
             target_delta_sigma=target_magnitude,
             target_power=target_power,
         )
@@ -673,6 +680,7 @@ def run_power_sweep(
         sorted_deltas=sorted_deltas,
         powers_at_c=phase5_powers,
         monotonic_tolerance=monotonic_tolerance,
+        n_simulations=n_simulations_per_cell,
         target_delta_sigma=target_magnitude,
         target_power=target_power,
     )
@@ -981,6 +989,16 @@ class Outcome8ControlResult:
 #: φ-scaling held at the unscaled kernel for every Outcome-8 control cell: the
 #: aggregate-invisibility of generator (v) is kernel-independent (the aggregate
 #: path carries no factor signal), and Phase 5 takes no φ-scaling (§6.7).
+#:
+#: **Shared draws, disclosed (reuse lens R5, 2026-09-25).** c = 1.0 is on
+#: ``DEFAULT_C_GRID`` and the default ρ grid equals ``DEFAULT_MAGNITUDE_GRID``, and cell seeds
+#: omit the injection (:func:`_seed_for_cell_sim`). So this control's (v) Test-A and Phase-5
+#: cells run on the same random streams as the legacy sweep's (ii) cells at the same ρ, and its
+#: (ii) and (v) effects and variance-ratio cells share streams within one run. No marginal rate
+#: is affected. The two verdicts' Monte Carlo errors are correlated (the review measured +0.48 per
+#: replicate on the spectral effect at the defaults, ``docs/controls_runners_review_2026-09-24.md``
+#: round 5), and within a run the (v)≡(ii) spectral comparison uses common random numbers,
+#: identical baselines included.
 _OUTCOME8_C: Final[float] = 1.0
 
 
@@ -1144,8 +1162,8 @@ def run_outcome8_control(
         phase5_power_grid[rho] = per_summary["joint"]
 
     joint_powers = [phase5_power_grid[r] for r in sorted_rhos]
-    phase5_monotonic = all(
-        nxt >= prev - monotonic_tolerance for prev, nxt in itertools.pairwise(joint_powers)
+    phase5_monotonic = monotone_within(
+        joint_powers, tolerance=monotonic_tolerance, n=n_simulations_per_cell
     )
     detection_threshold_rho = _interp_threshold_crossing(sorted_rhos, joint_powers, target_power)
     detection_threshold_reason = (
@@ -1185,7 +1203,7 @@ def run_outcome8_control(
         detection_threshold_rho,
         deflation_upper_rho,
     )
-    harness_informative = max(joint_powers) > alpha_rejection
+    harness_informative = _harness_informative(joint_powers, alpha_rejection)
     detection_at_grid_floor = _at_grid_floor(joint_powers, target_power)
     deflation_at_grid_floor = _at_grid_floor(
         [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility, strict=True
@@ -1508,6 +1526,23 @@ def _interp_threshold_crossing(
     return None
 
 
+def _harness_informative(powers: Sequence[float], alpha: float) -> bool:
+    """Return ``True`` iff some Phase-5 power exceeds ``alpha``: the harness rejected above its null rate.
+
+    The one predicate both §6.8(v) controls use: this module's per-window
+    :func:`run_outcome8_control` and the set-level ``event_set_calibration``
+    ``run_outcome8_verdict_discrimination``. Round 4 (S2) added it to the first only; the set-level
+    twin, the one §7.4 records as binding, still read a harness that never rejected as an absent
+    window (reuse lens R2, 2026-09-25).
+
+    The bound is the per-test ``alpha``, not a Type-I bound. §9.1's uninformative-selection rule in
+    :func:`_select_c_with_tie_break` is bounded by ``alpha_type_i``, "the admitted false-positive
+    level", and follows that bound if it is amended (the owner's decision on reuse lens R4,
+    2026-09-25). §6.8(v) admits no Type-I rate, so its only null rate is the test's own level.
+    """
+    return bool(powers) and max(powers) > alpha
+
+
 def _at_grid_floor(ys: list[float], target: float, *, strict: bool = False) -> bool:
     """Report whether the curve is already past ``target`` at the first grid point.
 
@@ -1760,7 +1795,12 @@ def _seed_for_cell_sim(
     magnitude: float,
     sim_index: int,
 ) -> np.random.SeedSequence:
-    """Per-cell-per-simulation SeedSequence per the module docstring."""
+    """Per-cell-per-simulation SeedSequence per the module docstring.
+
+    The key is (seed, c, magnitude, sim) and **not the injection**: two generators at the same
+    (c, magnitude) draw from the same streams. That is disclosed at :data:`_OUTCOME8_C`, where it
+    matters, and pinned by a test (reuse lens R5, 2026-09-25).
+    """
     c_int = round(c * 1_000_000)
     delta_int = round(magnitude * 1_000_000)
     return np.random.SeedSequence([int(master_seed), c_int, delta_int, int(sim_index)])
@@ -2007,6 +2047,8 @@ def _select_c_with_tie_break(
     # I4 (owner's decision, amendment 2026-09-24): a selection in which no admissible c detects the
     # injection above the admitted false-positive level carries no information, and fails. Before,
     # a harness that could not reject at all (every power and Type-I 0.0) "selected" the smallest c.
+    # The bound is the Type-I bound, not the per-test alpha, and moves with it if §9.1's Type-I gate
+    # is amended; an amendment to that gate must list this rule (owner, reuse lens R4, 2026-09-25).
     if p_max <= alpha_type_i:
         return (
             None,
@@ -2033,37 +2075,66 @@ def _select_c_with_tie_break(
     return tied_sorted[0], None, tied_sorted
 
 
-def _paired_tied(a: Sequence[bool], b: Sequence[bool]) -> bool:
-    """``|p̂_a − p̂_b| <= 2 × paired SE``, decided in exact integer arithmetic.
+# Each 2-SE band has ONE variance expression, read by both the tie predicate that decides and the SE
+# that is reported. Before 2026-09-25 each band existed twice: the predicate (which decides) and the
+# SE function (which carried the docstring and the closed-form tests). A floor removed from the
+# predicate, or the paired form's −e² term dropped, passed every test (reuse lens R3, M2/M4), while
+# the same edit to the SE function reached no decision.
 
-    With ``e = n10 − n01`` and ``d = n10 + n01`` over ``n`` draws, the gap is ``|e|/n`` and the
-    paired variance is ``(d·n − e²)/n³``, so the condition is ``e²·n <= 4(d·n − e²)``. In floating
-    point, a gap of exactly 2 SE was judged by rounding: 18 of 75 such configurations at n = 100
-    came out "not tied", depending on a count the rule never references (invariants lens I5,
-    2026-09-24).
+
+def _indep_var_num(k: float, n: int) -> float:
+    """``n³ ×`` one proportion's floored variance: ``max(k(n − k), n)`` for ``k = p̂·n`` rejections.
+
+    ``k(n − k)/n³ = p̂(1 − p̂)/n`` is the binomial variance, and the floor ``n/n³ = 1/n²`` is one
+    rejection's worth at sample size ``n``: at ``p̂ ∈ {0, 1}`` the binomial variance is zero, and
+    without the floor two saturated estimates would look infinitely distinguishable.
     """
+    return max(k * (n - k), n)
+
+
+def _discordant(a: Sequence[bool], b: Sequence[bool]) -> tuple[int, int, int]:
+    """``(n, e, d)`` for two decision vectors on the same draws: ``e = n10 − n01``, ``d = n10 + n01``."""
     if len(a) != len(b) or not a:
         raise ValueError(
             f"paired outcomes must be the same non-zero length; got {len(a)}, {len(b)}"
         )
-    n = len(a)
     n10 = sum(1 for x, y in zip(a, b, strict=True) if x and not y)
     n01 = sum(1 for x, y in zip(a, b, strict=True) if y and not x)
-    e, d = n10 - n01, n10 + n01
-    return e * e * n <= 4 * (d * n - e * e)
+    return len(a), n10 - n01, n10 + n01
+
+
+def _paired_var_num(n: int, e: int, d: int) -> int:
+    """``n³ ×`` the paired variance of ``p̂_a − p̂_b``: ``d·n − e²``.
+
+    That is ``[d/n − (e/n)²]/n`` times ``n³``; see :func:`_paired_se_of_difference`.
+    """
+    return d * n - e * e
+
+
+def _paired_tied(a: Sequence[bool], b: Sequence[bool]) -> bool:
+    """``|p̂_a − p̂_b| <= 2 × paired SE``, decided in exact integer arithmetic.
+
+    The gap is ``|e|/n`` and the variance ``_paired_var_num/n³``, so the condition is
+    ``e²·n <= 4·_paired_var_num``. In floating point, a gap of exactly 2 SE was judged by rounding:
+    18 of 75 such configurations at n = 100 came out "not tied", depending on a count the rule
+    never references (invariants lens I5, 2026-09-24).
+    """
+    n, e, d = _discordant(a, b)
+    return e * e * n <= 4 * _paired_var_num(n, e, d)
 
 
 def _independent_tied(p1: float, p2: float, n: int) -> bool:
     """``|p1 − p2| <= 2 × _se_of_difference(p1, p2, n)``, in integers when the p are counts over n.
 
-    ``_se_of_difference``'s per-estimate variance is ``max(a(n−a), n)/n³`` for ``a = p·n``, so the
-    condition is ``(a − b)²·n <= 4(max(a(n−a), n) + max(b(n−b), n))``. Powers that are not ``k/n``
-    (hand-built inputs) fall back to the floating-point form (invariants lens I5, 2026-09-24).
+    The condition is ``(a − b)²·n <= 4(_indep_var_num(a, n) + _indep_var_num(b, n))`` for counts
+    ``a = p1·n`` and ``b = p2·n``. Powers that are not ``k/n`` (hand-built inputs) fall back to the
+    floating-point form (invariants lens I5, 2026-09-24).
     """
-    a, b = round(p1 * n), round(p2 * n)
-    if abs(a - p1 * n) > 1e-6 or abs(b - p2 * n) > 1e-6:
+    counts = lattice_counts([p1, p2], n)
+    if counts is None:
         return abs(p1 - p2) <= 2.0 * _se_of_difference(p1, p2, n)
-    return (a - b) ** 2 * n <= 4 * (max(a * (n - a), n) + max(b * (n - b), n))
+    a, b = counts
+    return (a - b) ** 2 * n <= 4 * (_indep_var_num(a, n) + _indep_var_num(b, n))
 
 
 def _paired_se_of_difference(a: Sequence[bool], b: Sequence[bool]) -> float:
@@ -2073,38 +2144,28 @@ def _paired_se_of_difference(a: Sequence[bool], b: Sequence[bool]) -> float:
     variance of the difference is ``[(n10 + n01)/n − ((n10 − n01)/n)²] / n``. Only the discordant
     draws carry information about the difference, so the band is tighter than the independent
     form whenever the two decisions are positively correlated. Identical outcomes give 0, and a
-    difference of exactly 0 is then tied, as it should be.
+    difference of exactly 0 is then tied, as it should be. Reported, not decided on:
+    :func:`_paired_tied` applies the same :func:`_paired_var_num`.
 
     References
     ----------
     Agresti, A. (2013). *Categorical Data Analysis*, 3rd ed., Wiley — the variance of a
     difference of dependent (matched-pairs) proportions, the McNemar setting.
     """
-    if len(a) != len(b) or not a:
-        raise ValueError(
-            f"paired outcomes must be the same non-zero length; got {len(a)}, {len(b)}"
-        )
-    n = len(a)
-    n10 = sum(1 for x, y in zip(a, b, strict=True) if x and not y)
-    n01 = sum(1 for x, y in zip(a, b, strict=True) if y and not x)
-    var = ((n10 + n01) / n - ((n10 - n01) / n) ** 2) / n
-    return math.sqrt(max(var, 0.0))
+    n, e, d = _discordant(a, b)
+    return math.sqrt(max(_paired_var_num(n, e, d), 0) / n**3)
 
 
 def _se_of_difference(p1: float, p2: float, n: int) -> float:
     """Compute SE of the difference of two independent binomial proportions.
 
-    Uses the plug-in form ``sqrt(p̂(1−p̂)/n + p̂*(1−p̂*)/n)``. At the
-    boundary where ``p̂ ∈ {0, 1}`` the binomial SE is zero; to avoid
-    a degenerate "no tie possible" verdict (any two p̂ = 1 estimates
-    look infinitely different), we floor the per-estimate SE at the
-    smallest SE the harness could resolve, namely ``sqrt(1/n²)``
-    (one rejection difference at sample size ``n``).
+    Uses the plug-in form ``sqrt(p̂(1−p̂)/n + p̂*(1−p̂*)/n)``, each per-estimate variance floored at
+    one rejection's worth, ``1/n²`` (:func:`_indep_var_num`): at ``p̂ ∈ {0, 1}`` the binomial SE
+    is zero, and without the floor any two saturated estimates look infinitely different. It
+    decides only off the ``k/n`` lattice; on it, :func:`_independent_tied` applies the same
+    variance to the counts.
     """
-    floor = math.sqrt(1.0 / (n * n))
-    se1 = max(math.sqrt(p1 * (1.0 - p1) / n), floor)
-    se2 = max(math.sqrt(p2 * (1.0 - p2) / n), floor)
-    return math.sqrt(se1 * se1 + se2 * se2)
+    return math.sqrt((_indep_var_num(p1 * n, n) + _indep_var_num(p2 * n, n)) / n**3)
 
 
 # ---------------------------------------------------------------------------
@@ -2157,18 +2218,18 @@ def _check_synthetic_injection(
     sorted_deltas: list[float],
     powers_at_c: list[float],
     monotonic_tolerance: float,
+    n_simulations: int,
     target_delta_sigma: float,
     target_power: float,
 ) -> tuple[bool, str | None, bool, float | None]:
     """§6.8.3: monotonic non-decreasing power + power(target_δ) ≥ target_power.
 
+    Monotonicity is :func:`~gcpsig.controls.calibration_utils.monotone_within`, exact on the
+    counts over ``n_simulations`` (reuse lens R1, 2026-09-25).
+
     Returns ``(passed, failure_reason, monotonic, power_at_target_delta)``.
     """
-    monotonic = True
-    for prev, nxt in itertools.pairwise(powers_at_c):
-        if nxt < prev - monotonic_tolerance:
-            monotonic = False
-            break
+    monotonic = monotone_within(powers_at_c, tolerance=monotonic_tolerance, n=n_simulations)
 
     if target_delta_sigma not in sorted_deltas:
         return (

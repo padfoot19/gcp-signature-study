@@ -11,7 +11,9 @@ must match draw-by-draw, not merely statistically.
 
 from __future__ import annotations
 
+import inspect
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -1021,9 +1023,10 @@ class TestSelectionAndThreshold:
         )  # fmt: skip
         assert sel.selection_failed and sel.selected_c is None
 
-    def test_a_non_positive_c_is_refused(self) -> None:
+    @pytest.mark.parametrize("bad", [0.0, float("inf")])
+    def test_a_non_positive_c_is_refused(self, bad: float) -> None:
         with pytest.raises(ValueError):
-            run_c_selection(rho_selection=0.5, c_grid=[0.0, 1.0], n_replicates=2, **_TINY)
+            run_c_selection(rho_selection=0.5, c_grid=[bad, 1.0], n_replicates=2, **_TINY)
 
     def test_the_driver_reports_a_failed_selection_and_still_measures_the_phase5_floor(
         self, tmp_path: Path
@@ -1657,6 +1660,8 @@ class TestOutcome8VerdictArm:
         assert result.detection_rho is not None
         assert result.deflation_rho is None or result.deflation_rho > result.detection_rho
         assert result.clean_window_exists is True
+        # A harness whose Phase-5 power reached the 0.3 target rejected above alpha (R2).
+        assert result.harness_informative is True
 
     def test_one_replicate_is_legal_and_zero_is_not(self) -> None:
         """The wrapper's own ``n_replicates >= 1`` guard, at its boundary.
@@ -1685,6 +1690,109 @@ class TestOutcome8VerdictArm:
         assert single.curve.points[0].n_replicates == 1
         with pytest.raises(ValueError, match="n_replicates must be"):
             run_outcome8_verdict_discrimination(n_replicates=0, **kwargs)
+
+
+class TestTheSetLevelOutcome8TwinCarriesThePerWindowGuards:
+    """Reuse lens R2 (2026-09-25): round 4 gave the per-window §6.8(v) control a
+    ``harness_informative`` flag and it already had ``phase5_monotonic``; the set-level twin, whose
+    absent window §7.4 records as binding, had neither.
+    """
+
+    _KW: ClassVar[dict[str, Any]] = {
+        "c_phi": 0.5,
+        "grid": [1e-4, 0.8],
+        "dual_c1_grid": [0.8],
+        "n_replicates": 2,
+        "m_events": 4,
+        "n_baseline_per_event": 2,
+        "T_seconds": 60,
+        "n_eggs": 4,
+        "depth": 4,
+        "chunk_size": 3,
+        "seed": 17,
+        "n_workers": 1,
+    }
+
+    def test_a_harness_that_cannot_reject_says_so(self) -> None:
+        """At B = 19 no permutation p-value falls below 1/20 = alpha, so nothing can reject.
+
+        The window then reads "absent", as the recorded production run's does; the flag is what
+        tells the two apart.
+        """
+        dead = run_outcome8_verdict_discrimination(B=19, **self._KW)
+        assert all(pt.phase5_joint_power == 0.0 for pt in dead.curve.points)
+        assert dead.clean_window_exists is False
+        assert dead.harness_informative is False
+
+    def test_phase5_monotonicity_is_the_registered_rule_on_the_replicate_counts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.controls.calibration_utils import monotone_within as real
+
+        calls: list[tuple[list[float], float, int | None]] = []
+
+        def spy(powers: Sequence[float], *, tolerance: float, n: int | None = None) -> bool:
+            calls.append(([float(x) for x in powers], tolerance, n))
+            return real(powers, tolerance=tolerance, n=n)
+
+        monkeypatch.setattr("gcpsig.controls.runners.event_set_calibration.monotone_within", spy)
+        result = run_outcome8_verdict_discrimination(B=100, monotonic_tolerance=0.03, **self._KW)
+        p5 = [float(pt.phase5_joint_power) for pt in result.curve.points]  # type: ignore[arg-type]
+        assert (p5, 0.03, 2) in calls
+        assert result.phase5_monotonic == real(p5, tolerance=0.03, n=2)
+        assert result.config_echo["monotonic_tolerance"] == 0.03
+
+
+class TestTheMonotoneRuleIsTheRegisteredOne:
+    """Reuse lens R1 (2026-09-25): §6.8.3's monotone tolerance had three copies.
+
+    The one that decided the recorded PASS (``run_bracket_curve``'s literal) was neither audited
+    nor recorded; setting it to 0.02 turned the recorded "monotone" false with 318 tests green.
+    """
+
+    def test_every_default_is_the_registered_constant_itself(self) -> None:
+        """``is``, not ``==``: a re-typed 0.05 is equal today and is how the copies drifted apart."""
+        import gcpsig.controls.runners.power_sweep as ps
+        from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, PowerCurveResult
+
+        def default(fn: Any, name: str) -> Any:
+            return inspect.signature(fn).parameters[name].default
+
+        assert ps.DEFAULT_MONOTONIC_TOLERANCE is MONOTONE_TOLERANCE
+        assert default(run_bracket_curve, "monotonic_tolerance") is MONOTONE_TOLERANCE
+        assert (
+            default(run_outcome8_verdict_discrimination, "monotonic_tolerance")
+            is MONOTONE_TOLERANCE
+        )
+        assert default(ps.run_power_sweep, "monotonic_tolerance") is MONOTONE_TOLERANCE
+        assert default(ps.run_outcome8_control, "monotonic_tolerance") is MONOTONE_TOLERANCE
+        assert default(PowerCurveResult.is_monotonic_increasing, "tolerance") is MONOTONE_TOLERANCE
+
+    def test_the_curve_decides_on_its_counts_and_records_its_tolerance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The curve JSON behind the recorded PASS carries no tolerance; a new one does."""
+        from gcpsig.controls.calibration_utils import monotone_within as real
+
+        calls: list[tuple[list[float], float, int | None]] = []
+
+        def spy(powers: Sequence[float], *, tolerance: float, n: int | None = None) -> bool:
+            calls.append(([float(x) for x in powers], tolerance, n))
+            return real(powers, tolerance=tolerance, n=n)
+
+        monkeypatch.setattr("gcpsig.controls.runners.event_set_calibration.monotone_within", spy)
+        r = run_bracket_curve(
+            c_phi=1.0,
+            grid=[1e-4, 1.5e-4],
+            n_replicates=4,
+            with_phase5=False,
+            seed=7,
+            n_workers=1,
+            monotonic_tolerance=0.03,
+            **_TINY,
+        )
+        assert calls == [([pt.test_a_power for pt in r.points], 0.03, 4)]
+        assert r.config_echo["monotonic_tolerance"] == 0.03
 
 
 class TestChunkSizeIsAMemoryKnob:
