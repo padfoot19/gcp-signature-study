@@ -88,6 +88,33 @@ class TestACollectionErrorIsNotAKill:
         assert run_tests(repo, ["tests/test_toy.py"], timeout=120)[0] == "error"
 
 
+class TestTheVerdictDoesNotDependOnTheCallersTerminal:
+    """A terminal that forces colour made a collection error score ``killed`` (2026-09-24).
+
+    The verdict is parsed from pytest's text, and a coloured ``ERROR collecting`` header misses its
+    ``^_+`` anchor. Measured before the fix: this toy scored ``killed`` under ``FORCE_COLOR=3`` and
+    ``error`` without it. Atlas sets no colour variable, so no campaign was affected.
+    """
+
+    def test_a_collection_error_under_forced_colour(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FORCE_COLOR", "3")
+        repo = _toy(
+            tmp_path,
+            {"test_toy.py": _USES_TOY, "test_other.py": _INDEPENDENT},
+            module=_IMPORT_FAILS,
+        )
+        assert run_tests(repo, ["tests/test_toy.py", "tests/test_other.py"], 120)[0] == "error"
+
+    def test_a_failing_test_under_forced_colour(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FORCE_COLOR", "3")
+        repo = _toy(tmp_path, {"test_toy.py": _USES_TOY}, module="LIMIT = 4\n")
+        assert run_tests(repo, ["tests/test_toy.py"], 120)[0] == "killed"
+
+
 class TestAFailingTestIsAKill:
     """The two ``killed`` shapes the collection rule must not swallow."""
 
@@ -500,7 +527,9 @@ def _old_harness_kill(repo: Path, tests: list[str]) -> dict[str, object]:
         cwd=repo,
         capture_output=True,
         text=True,
-        env={**os.environ, "PYTHONPATH": str(repo / "src")},
+        # Uncoloured, as the Atlas records are: a caller's FORCE_COLOR would colour the detail
+        # this record carries, and the rescoring reads it as text (2026-09-24).
+        env={**os.environ, "PYTHONPATH": str(repo / "src"), "PY_COLORS": "0"},
         check=False,
     )
     assert proc.returncode == 1  # which that harness scored `killed`
@@ -815,6 +844,27 @@ def test_a_stale_anchor_is_recorded_not_run_and_the_run_goes_on(tmp_path: Path) 
         ("Z01", False, None),
         ("Z02", False, None),
     ]
+
+
+def test_an_adversarial_catch_is_counted_under_forced_colour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Failures are counted from lines starting ``FAILED``; coloured, none did (2026-09-24)."""
+    from scripts.mutation.adversarial_bugs import _first_failure, _suite_env
+
+    monkeypatch.setenv("FORCE_COLOR", "3")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text("def test_x():\n    assert False\n", "utf-8")
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/test_x.py", "-q", "-p", "no:cacheprovider"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        env=_suite_env(),
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert _first_failure(proc.stdout + proc.stderr)[1] == 1
 
 
 def test_a_collection_error_is_not_an_adversarial_catch(tmp_path: Path) -> None:

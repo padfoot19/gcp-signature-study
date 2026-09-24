@@ -341,9 +341,16 @@ def _subprocess_env(repo: Path) -> dict[str, str]:
     runnable threads: five workers drove load average past 50 on a 12-core box
     and every run slowed down together. One thread each keeps the campaign
     throughput-bound on worker count, which is the thing we actually control.
+
+    ``PY_COLORS=0``: the verdict is parsed from pytest's text, and pytest colours it whenever the
+    caller's environment says so (``FORCE_COLOR``, set by some terminals). A coloured
+    ``ERROR collecting`` header misses the ``^_+`` anchor, and a collection error scored
+    ``killed`` — round 1's defect, reopened by a terminal setting (measured 2026-09-24).
+    ``PY_COLORS`` takes precedence over ``FORCE_COLOR`` in pytest. Atlas sets neither.
     """
     return dict(
         os.environ,
+        PY_COLORS="0",
         PYTHONDONTWRITEBYTECODE="1",
         PYTHONPATH=str(repo / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
         OMP_NUM_THREADS="1",

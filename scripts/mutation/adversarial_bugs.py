@@ -716,9 +716,15 @@ def _suite_env() -> dict[str, str]:
     unmutated package and an applied bug was invisible (seams lens S8, 2026-09-23: A01 applied
     in an archive copy passed 8 of 8 until ``PYTHONPATH`` named the copy). ``run_slice``
     learned this on its first run; this script had not.
+
+    ``PY_COLORS=0``, as in ``run_slice``: failures are counted from lines starting ``FAILED``, and
+    under a caller's ``FORCE_COLOR`` those lines start with an escape code, so a caught bug
+    scored missed (2026-09-24).
     """
     return dict(
-        os.environ, PYTHONPATH=str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")
+        os.environ,
+        PY_COLORS="0",
+        PYTHONPATH=str(REPO / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
     )
 
 

@@ -291,3 +291,26 @@ test (71.1 % with the worker-body survivors restored)**, bounded in [65.9 %, 74.
 
 The re-run that turns those bounds into a result is written down, built and tested, and not
 run: the owner decides when, and the two `acquisition/` campaigns come first.
+
+## Found after close — the verdict depended on the caller's terminal (2026-09-24)
+
+The harness parses pytest's text, and the child pytest inherited the caller's environment. A
+session with `FORCE_COLOR=3` coloured that text, and two parses broke:
+- **`run_slice`:** a coloured `ERROR collecting` header misses the `^_+` anchor, so a collection
+  error scored `killed`. That is round 1's defect, reopened by a terminal setting. Measured on
+  the toy: `killed` under `FORCE_COLOR=3`, `error` without it.
+- **`adversarial_bugs`:** it counts failures from lines starting `FAILED`, so a caught bug scored
+  as missed.
+
+It surfaced as three failures in `test_mutation_scoring.py` when the calibration gate's suite ran in
+such a session.
+
+`E3 · number · latent`. Atlas sets no colour variable (read 2026-09-24: no `FORCE_COLOR`,
+`PY_COLORS`, `NO_COLOR` or `CLICOLOR` in the login environment or its profiles), so **no campaign
+record was affected**. Only a local run in a colour-forcing terminal could have misscored.
+
+**Repair:** both environment builders set `PY_COLORS=0`, which pytest honours ahead of
+`FORCE_COLOR`. The test fixture that models an Atlas record does the same. Three cases were added:
+a collection error and a failing test under forced colour through `run_tests`, and an adversarial
+catch counted under forced colour. Reverting either builder's line fails its own case.
+`covmap.py` reads only exit codes and was left alone.
