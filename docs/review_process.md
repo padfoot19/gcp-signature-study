@@ -188,6 +188,67 @@ commitment registry's `streaming.` symbols went **0 → 6**. Write-up:
 > unreachable **with the construction written down**. A survivor list cannot be triaged by
 > operator; each one needs its producer traced.
 
+**OPEN: `controls/runners/` — at `4f22779`, six chunks, preconditions computed before spending
+(2026-09-24).** Opened at the owner's instruction, after the `scripts/hpc/` drivers closed. The
+two `acquisition/` mutation campaigns are still queued on Atlas, and scoring them takes priority
+when they land.
+
+**Surface: 18,281 lines** — 9,781 src in 14 modules, and 8,500 in 14 test files. The triage's
+8,588 counted src only, and before `level_locus_*`, `lag_structure_verification` and
+`era_uniformity` were added. The chunks follow the import graph, so each holds files that call
+one another, within the 3,000–3,500 budget:
+
+| chunk | files (src + tests) | lines | why together |
+|---|---|---|---|
+| **1** | `power_sweep` (1,953 + 982) + `_verdict` (248 + 308) | 3,491 | the root: 9 of the other 12 modules import one or both |
+| 2 | `aggregator` (1,128 + 1,263) + `__init__` (200) + `test_outcome8_control` (484) | 3,075 | the §7.2/§7.4 verdict assembly |
+| 3 | `uniformity` (701 + 586) + `xor_ablation` (675 + 591) + `block_length` (212 + 173) | 2,938 | the Phase-6 synthetic controls `aggregator` reads |
+| 4 | `event_set_calibration` (1,642 + 1,697) | 3,339 | §9 — the provisional pre-lock values are its output |
+| 5 | `level_locus_verification` (437 + 331) + `level_locus_persistence_verification` (403 + 299) + `lag_structure_verification` (317 + 244) + `era_uniformity` (419 + 267) | 2,717 | the §7.6 / §7.8-C2 verifications and the era control |
+| 6 | `phase4_anomaly_scan` (555 + 701) + `phase4_enrichment_control` (891 + 574) | 2,721 | the Phase-4 controls |
+
+`controls/`'s top-level modules — `anchor`, `calibration_utils`, `synthetic` and
+`genuineness*`, 2,135 lines — are read as context and cut-listed. They remain a surface of
+their own ("carried" on the coverage map).
+
+**Chunk 1 — the surface.** `src/gcpsig/controls/runners/power_sweep.py` (1,953),
+`_verdict.py` (248), `tests/controls/runners/test_power_sweep.py` (982) and `test_verdict.py`
+(308).
+
+**Stake: `actual` is live.**
+- `power_sweep` implements §9.1's c-selection and ρ\* measurement, and the pre-registration
+  names it (`gcpsig.controls.runners.power_sweep`, §9.1). The §9 provisional pre-lock values it
+  feeds are recorded numbers.
+- `_verdict` is the envelope every primary control and battery test writes (§6.9, named in the
+  pre-registration), and the aggregator reads only booleans across it. So a defect there can
+  move a verdict without moving a number.
+
+**Ledgers that have already adjudicated this surface:**
+- `docs/phase6_diagnostics.md` (power_sweep 3 mentions, _verdict 5);
+- `docs/amendments.md` (6 and 6);
+- `docs/test_provenance_audit.md` (5 and 1; §12 includes the Alden φ-MMD reconciliation and
+  `TestAldenPhiMmdEquivalence`);
+- `docs/audit_review_2026-09-08.md` and `docs/mmd_review_2026-08-27.md`, which both touch it.
+
+`optimization_ledger.md` has no entry for either module.
+
+**Lens preconditions (chunk 1), computed with positive controls:**
+
+| lens | fires | why |
+|---|---|---|
+| `review-commitments` | **yes** | the pre-registration names the chunk: §9.1 cites `gcpsig.controls.runners.power_sweep` as the c-selection rule's implementation, and §6.9's implementation paragraph names `controls/runners/_verdict.py`. Registry references: `power_sweep` 3, `_verdict` 1 (positive control, `event_set_calibration`: 3) |
+| `review-claims` | yes | the module docstring states a seeding scheme, and cites §6.8.3, §9.1, §9.2, §10 and §7.1 |
+| `review-invariants` | yes | an interpolated crossing, a two-pass selection, a tie rule within 2 standard errors, and a Type-I constraint: boundary surface |
+| `review-seams` | yes | importers: `power_sweep` **21** files, `_verdict` **14** (src, tests, scripts; positive control, `aggregator`: 5) |
+| `review-reuse` | **yes** | no module-level name is defined elsewhere (AST walk), but pre-registered constants are re-typed: α = 0.05 as `DEFAULT_ALPHA_TYPE_I` / `DEFAULT_ALPHA_REJECTION` here, `DEFAULT_ALPHA` in `xor_ablation` and `DEFAULT_KS_ALPHA` in `uniformity`; the 0.80 power target as `DEFAULT_TARGET_POWER` here and `DEFAULT_REJECTION_RATE_THRESHOLD` in `xor_ablation`. Whether they are one quantity is the lens's question |
+| `review-conformance` | **yes** | uncited numerical method code: `_interp_threshold_crossing` (a linearly interpolated power crossing), binomial standard errors behind the "within 2 SE" tie rule (18 construct hits across the two files), and `_select_c_with_tie_break`. Alden et al. (2025) is cited but is absent from `test_provenance_audit.md` §12.1; it is reconciled in a later subsection |
+| mutation harness | yes | on Atlas, after the code fixes land |
+| `review-test-vacuity` | yes | 1,290 test lines |
+| `review-linear` | yes | last |
+
+**All 8 lenses + the campaign.** This is the first `controls/runners/` chunk, so the "already
+closed" list starts empty.
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584
