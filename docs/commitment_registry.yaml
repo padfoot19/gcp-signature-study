@@ -5027,3 +5027,6 @@ commitments:
       committed under results/calibration/ so that a re-run shows as a git diff, and names a
       --rerun CLI. results/ is gitignored and CLAUDE.md forbids committing it, and no --rerun
       CLI exists, so that part of the audit trail has nowhere to live yet.
+      OWNER QUESTION, DEFERRED TO LOCK-IN (2026-09-24): should the calibration verdict files be
+      committed at lock-in, as an explicit carve-out to the "never commit results/" rule? The
+      lead asked to be reminded when lock-in approaches; raise it before the lock-in commit.

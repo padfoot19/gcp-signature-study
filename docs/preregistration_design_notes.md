@@ -1029,3 +1029,12 @@ applies to that curve over each generator's magnitude grid. The two alternatives
 4. A verdict route into the lock-in aggregator (chunk 2; the same wiring gap as finding K2).
 
 A failure is a §6.8 control failure and is handled under §10, as the text already says.
+
+**Timing (the lead, 2026-09-24).** Each piece is built with the review chunk whose code it
+touches, so the new code is reviewed with the rest of its chunk and nothing runs on Atlas before
+that chunk's fixes land:
+- the verdict route, during chunk 2 (`aggregator`), with K2's event-set verdict. It has a slot per
+  generator, and a slot left unmeasured blocks lock-in;
+- the runner and its magnitude grids, at the start of chunk 4 (`event_set_calibration`), before
+  that chunk's lenses run;
+- the Atlas runs, after chunk 4's fixes, batched with any §9 re-runs that chunk requires.
