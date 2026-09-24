@@ -38,9 +38,10 @@ class TestStandardErrorOfTheDifference:
     `_se_of_difference` had no test of its own. It is not an internal detail: it sets
     how wide the 2-SE band around the argmax is, and therefore which ``c`` values count
     as tied — and the tie rule returns the *smallest* tied ``c``, so the band's width
-    decides the selected φ-scaling parameter that gets locked into
-    ``configs/registered.yaml``. All three of its square roots could be deleted without
-    a single test failing.
+    decides which ``c`` the rule selects. Since the 2026-09-24 amendment the production §9.1
+    selection (``run_c_selection``) uses the *paired* band (``TestThePairedTieBand``); this
+    independent one serves the legacy sweep, whose c cells use independent seeds. All three
+    of its square roots could be deleted without a single test failing.
 
     The expected values here are computed from the binomial form in the docstring, not
     recorded from a run.
@@ -142,6 +143,19 @@ class TestThePairedTieBand:
                 rejections_by_c={0.5: weak, 1.0: strong},
             )
 
+    def test_a_c_with_no_decisions_is_refused(self) -> None:
+        """A missing c raised a bare KeyError, not the documented ValueError (claims lens)."""
+        weak, _ = _paired_outcomes(both=146, only_a=2, only_b=14, neither=38)
+        with pytest.raises(ValueError):
+            _select_c_with_tie_break(
+                c_grid=(0.5, 1.0),
+                type_i_by_c={0.5: 0.04, 1.0: 0.04},
+                power_at_selection_delta={0.5: 0.74, 1.0: 0.80},
+                n_simulations_per_cell=200,
+                alpha_type_i=0.05,
+                rejections_by_c={0.5: weak},
+            )
+
     def test_a_type_i_exactly_at_alpha_is_admitted(self) -> None:
         """§9.1 admits Type-I at or below α (amendment 2026-09-24, finding K1).
 
@@ -187,8 +201,11 @@ class TestSelectionLogic:
         assert tie_set == ()
 
     def test_tie_break_picks_smallest_c(self) -> None:
-        # c=1.0 and c=2.0 effectively tied at 0.80 (within MC noise at n=200,
-        # SE ≈ 0.028; 2 SE ≈ 0.057). c=1.5 sits between but is more central.
+        # c=1.0 (0.80) and c=1.5 (0.78) sit within 2 SE of the argmax c=2.0 (0.81): the SE of
+        # the difference at n=200 is ≈ 0.040, so 2 SE ≈ 0.079. (This said "SE ≈ 0.028;
+        # 2 SE ≈ 0.057", a single proportion's SE, and that 1.5 "sits between" — it does not.)
+        # c=1.5's Type-I is exactly 0.05, so this case also relies on `<=`; the boundary is
+        # pinned deliberately by TestThePairedTieBand.test_a_type_i_exactly_at_alpha_is_admitted.
         selected, reason, tie_set = _select_c_with_tie_break(
             c_grid=(1.0, 1.5, 2.0, 3.0),
             type_i_by_c={1.0: 0.04, 1.5: 0.05, 2.0: 0.04, 3.0: 0.04},
@@ -229,8 +246,8 @@ class TestTieBandWidthIsTwoStandardErrors:
     that a wrong SE picks a different c, but its fixture (0.75 and 0.65 against an argmax
     of 0.80) clears both bands by a wide margin: 0.75 is inside 2 SE and inside 2.2 SE,
     0.65 is outside both. So the multiplier itself was free, and it is the pre-registered
-    half of the rule — §9.1 says *two* standard errors, and the tie set decides which
-    φ-scaling parameter is locked into ``configs/registered.yaml``.
+    half of the rule — §9.1 says *two* standard errors, and the tie set decides which ``c``
+    the rule selects.
 
     The fixture puts one candidate in the gap between the two bands. Both powers sit
     exactly on the ``k / 200`` lattice, and the assertions below check that the fixture
@@ -897,7 +914,7 @@ def _toy_result() -> PowerSweepResult:
     mmd_grid = {(1.0, 0.1): 0.05, (1.0, 0.5): 0.40, (2.0, 0.1): 0.08, (2.0, 0.5): 0.60}
     type_i = {1.0: 0.04, 2.0: 0.06}
     criterion = {
-        "name": "§9.1+§9.2+§6.8.3 joint power sweep",
+        "name": "legacy per-small-set power sweep (pre-2026-07-10 §9.1/§9.2/§6.8.3 forms)",
         "simulation_grid": {f"c={c},delta={d}": v for (c, d), v in sim_grid.items()},
         "type_i_by_c": {f"c={c}": v for c, v in type_i.items()},
     }
@@ -1021,12 +1038,19 @@ class TestVerdictIntegration:
 
 
 class TestPreRegDefaults:
-    def test_grids_match_pre_registration(self) -> None:
-        # Pre-reg §9.1 / §6.8.3: locked grids. The magnitude grid is
-        # inter-egg ρ under the default generator (ii) (amendment item 4).
+    def test_the_c_grid_matches_the_pre_registration(self) -> None:
+        """§9.1's locked grid, amended 2026-07-11 to extend below 1."""
         assert DEFAULT_C_GRID == (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+        assert DEFAULT_INJECTION == "inter_egg_correlation"  # amendment 2026-06-01 item 4
+
+    def test_the_legacy_magnitude_grid_is_pinned(self) -> None:
+        """Not pre-registered: the legacy sweep's own ρ grid, chosen at ``bbf4b70``.
+
+        Pinned so it moves only deliberately; the aggregator audits it as a default. This test
+        was named "grids match pre-registration" and called this grid "locked per §6.8.3",
+        which has named no ρ grid (claims lens C6, 2026-09-24).
+        """
         assert DEFAULT_MAGNITUDE_GRID == (0.05, 0.1, 0.2, 0.35, 0.5)
-        assert DEFAULT_INJECTION == "inter_egg_correlation"
 
 
 class TestSyntheticNetworkPathBitIdentity:

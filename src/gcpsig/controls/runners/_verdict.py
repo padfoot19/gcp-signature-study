@@ -1,29 +1,33 @@
 """Verdict-file writer for Phase 6 / §9 calibration runners.
 
-A *verdict file* is a JSON document committed to git alongside
-``configs/registered.yaml`` at OSF lock-in. It records, for each
-control / calibration step that gated the lock-in:
+A *verdict file* is a JSON document meant to accompany ``configs/registered.yaml`` at OSF
+lock-in as the evidence for each gate. **Where it lives is not settled.** The intended
+``results/calibration/`` is gitignored, and ``CLAUDE.md`` forbids committing ``results/``, so
+committing verdicts at lock-in needs an explicit carve-out. That is the owner's decision
+(registry ``s1-calibration-lock-record``). This said the file is "committed to git" (claims
+lens C3, 2026-09-24). It records, for each control / calibration step that gated the lock-in:
 
 * which step the verdict belongs to (``control_id``, matching the
   pre-registration section number, e.g. ``"§9.3"``);
 * when the calibration was run (UTC ISO-8601 timestamp);
-* the project's git commit hash at that moment, so the evidence is
-  pinned to a specific source-tree state;
+* the ``HEAD`` commit hash at that moment. **Uncommitted changes are not recorded**: a run
+  from a dirty tree records the clean ``HEAD``, so the hash pins the source tree only when the
+  tree is clean. This said "so the evidence is pinned to a specific source-tree state", which a
+  dirty tree falsifies (claims lens C4, 2026-09-24; measured);
 * the runner's structured result (a frozen dataclass instance, expanded
   via :func:`dataclasses.asdict`);
 * a free-text ``notes`` field for human-readable context (why this run,
   what was unusual, what the operator was checking).
 
-Two structural guarantees keep the audit trail honest:
+What guards the audit trail today:
 
-1. The writer refuses to overwrite an existing file unless the caller
-   passes ``allow_overwrite=True``. The CLI for these runners will only
-   set the flag in response to an explicit ``--rerun`` argument.
-2. The verdict file's path is intended to be committed to git
-   (``results/calibration/...``). Any re-run after main-set data has
-   been seen therefore produces a visible git diff in the verdict file,
-   making silent recalibration structurally difficult rather than only
-   discouraged.
+1. The writer refuses to overwrite an existing file unless the caller passes
+   ``allow_overwrite=True``. That is a keyword any caller can pass; no runner CLI exists.
+2. The lock-in aggregator refuses a verdict whose commit is the ``"unknown"`` sentinel, and
+   checks the verdict files' age against ``configs/registered.yaml``.
+
+The "visible git diff on any re-run" this docstring promised needs the carve-out above; until
+then a re-run overwrites an untracked file (claims lens C3, 2026-09-24).
 
 See ``docs/pre_registration.md`` §10 (contingencies for calibration
 failure) and §11 (reproducibility / commit-hash recording).
@@ -46,8 +50,9 @@ VERDICT_SCHEMA_VERSION: Final[str] = "1"
 
 #: Sentinel value written when the git commit hash cannot be resolved
 #: (e.g. git unavailable, or the runner was exercised outside a repo
-#: in a test fixture). A real OSF lock-in run must never produce this;
-#: the CLI in the next chunk will refuse to lock with this sentinel.
+#: in a test fixture). A real OSF lock-in run must never produce this, and the lock-in
+#: aggregator refuses a verdict carrying it (``aggregator.py``). No CLI exists; this said "the
+#: CLI in the next chunk will refuse".
 GIT_COMMIT_UNAVAILABLE: Final[str] = "unknown"
 
 #: Set of top-level keys every verdict JSON document must contain. The
@@ -113,8 +118,7 @@ def write_verdict(
         Free-text human-readable context. Optional.
     allow_overwrite
         If ``False`` (default) and ``path`` already exists, raises
-        :class:`FileExistsError`. The CLI wraps this flag in a
-        ``--rerun`` argument so the operator opts in explicitly.
+        :class:`FileExistsError`. The caller opts in explicitly; no CLI wraps it.
     git_commit
         Optional override for the project's git commit hash. If
         ``None``, the function runs ``git rev-parse HEAD`` at
@@ -152,8 +156,7 @@ def write_verdict(
     if path.exists() and not allow_overwrite:
         raise FileExistsError(
             f"verdict file already exists at {path}; pass allow_overwrite=True "
-            "(CLI: --rerun) to replace it. The existing file is committed to "
-            "git so a deliberate re-run will produce a visible diff."
+            "to replace it deliberately."
         )
 
     ts = timestamp if timestamp is not None else datetime.now(tz=timezone.utc)

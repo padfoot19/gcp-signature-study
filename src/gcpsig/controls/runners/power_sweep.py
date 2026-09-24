@@ -1,4 +1,16 @@
-"""§9.1 + §9.2 + §6.8.3 joint power-sweep calibration runner.
+"""The legacy per-small-set power sweep: the pre-2026-07-10 forms of §9.1, §9.2 and §6.8.3.
+
+**This is not the implementation of §9.1, §9.2 or §6.8.3 as amended.** Since the 2026-07-10
+amendment those are set-level: c is selected at ρ*₍c₌₁₎ on the §6.8.7 main-set replication,
+the §9.2 threshold is the median set-level MMD² at ρ*, and the §6.8.3 gate is set-level power
+at ρ_w. They are implemented in :mod:`gcpsig.controls.runners.event_set_calibration`, which
+produced every provisional §9 value (``scripts/study1_event_set_calibration.py``). This module
+keeps the earlier per-small-set construction: 20 event against 20 baseline whole-window paths
+at N = 5, selection at the fixed ρ = 0.1. Its selection helper and Phase-5 cells are shared
+with the event-set engine. The lock-in aggregator still reads *this* module's verdict for the
+§9.1/§9.2/§6.8.3 gates, which is review finding K2, carried to chunk 2 of the ``controls/runners/``
+review (``docs/controls_runners_review_2026-09-24.md``). Relabelled 2026-09-24, claims lens C2:
+this docstring called the module "the §9.1 + §9.2 + §6.8.3 joint calibration runner".
 
 Composes three pre-registration steps that all consume the same
 synthetic-injection simulation grid into a single end-to-end runner. The
@@ -8,8 +20,9 @@ mean-shift is kept as a runnable reference arm via ``injection``). Each
 magnitude is pushed through both the Phase-3 network-aggregate Test A and
 the Phase-5 M_b primary; φ-scaling applies only to Phase 3.
 
-* **§9.1 — φ-scaling parameter ``c`` selection.** For each candidate
-  ``c`` in ``c_grid``, run a pseudorandom-null Type-I sweep and a
+* **§9.1 (legacy form) — φ-scaling parameter ``c`` selection.** For each candidate
+  ``c`` in ``c_grid``, run a Type-I sweep on the seeded synthetic null
+  (``BinomialNullGenerator``, at this sweep's 20/20 geometry) and a
   synthetic-injection power sweep across ``magnitude_grid`` (Phase-3
   Test A). Select the ``c`` that maximises power at
   ``selection_magnitude`` **subject to the constraint that Type-I error
@@ -18,7 +31,7 @@ the Phase-5 M_b primary; φ-scaling applies only to Phase 3.
   constrained argmax, not a cascading "max power then check Type-I".
   Ties (within 2 standard errors) resolve to the smallest ``c``.
 
-* **§9.2 — effect-size threshold for the "clean rejection" zone.** At
+* **§9.2 (legacy form) — effect-size threshold for the "clean rejection" zone.** At
   the selected ``c``, find the smallest empirical MMD² value at which
   power crosses ``target_power`` (default ``0.80``) by linear
   interpolation between adjacent magnitude grid points. If the power
@@ -26,7 +39,7 @@ the Phase-5 M_b primary; φ-scaling applies only to Phase 3.
   ``None`` and ``effect_size_threshold_passed`` is ``False`` — *not*
   silently extrapolated beyond the grid.
 
-* **§6.8.3 — synthetic-injection control.** At the selected ``c``,
+* **§6.8.3 (legacy form) — synthetic-injection control.** At the selected ``c``,
   verify the power curve is monotonic non-decreasing in magnitude
   (within ``monotonic_tolerance``) and power at ``target_magnitude``
   exceeds ``target_power`` — checked on **both** the Phase-3 network
@@ -46,18 +59,20 @@ is the per-``c`` Type-I cell at ``δ = 0``). Each cell runs
 ``n_simulations_per_cell`` independent Test A invocations, each with
 ``B`` permutation null draws.
 
-At the locked production budget (``len(c_grid) = 4``,
-``len(magnitude_grid) = 5``, ``n_simulations_per_cell = 200``,
-``B = 10_000``, default sample sizes, ``T = 900``, ``depth = 5``):
+At the default grids (6 values of ``c``, 5 magnitudes), with ``n_simulations_per_cell = 200``,
+``B = 10_000``, default sample sizes, ``T = 900`` and ``depth = 5``, the counts are these,
+measured 2026-09-24 by stubbing both statistics:
 
-* ~24 cells × 200 sims = ~4,800 Test A calls.
-* At ~1–2 s per Test A call (signature + B = 10,000 permutations on
-  ~40 paths of feature dim ~1,364), the full sweep is ~1.5–3 hours
-  on a single CPU core.
+* 37 Test-A cells (the formula above plus the realistic-ρ cell), so 7,400 Test A calls, at
+  a measured ~1.7 s each (signature + B = 10,000 permutations on 40 paths of feature
+  dimension 1,364);
+* 6 Phase-5 cells, so 1,200 Phase-5 calls, at a measured ~9.6 s each;
+* in all, **about 6.7 hours** on a single CPU core. This said "~24 cells … ~1.5–3 hours",
+  computed at the pre-2026-07-11 four-value c grid without the Phase-5 arm (claims lens C7).
 
-Unit tests use ``n_simulations_per_cell = 20`` and ``B = 500`` on a
-small grid; the end-to-end test additionally reduces ``T_seconds``
-and ``depth`` to keep wall-clock under a minute.
+The unit tests run much smaller cells: ``n_simulations_per_cell`` and ``B`` of 12/400, 10/200
+and 1/10 on small grids. The end-to-end test also reduces ``T_seconds`` and ``depth``, to keep
+wall-clock under a minute.
 
 Seeding scheme
 --------------
@@ -141,13 +156,18 @@ DEFAULT_INJECTION: Final[Injection] = "inter_egg_correlation"
 #: the top levels measurably recovers pooled power).
 DEFAULT_C_GRID: Final[tuple[float, ...]] = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
 
-#: Synthetic-injection magnitude grid per ``docs/pre_registration.md``
-#: §6.8.3. Under the default injection these are inter-egg correlation
-#: ρ values (all in (0, 1)); under the ``"mean_shift"`` reference they
-#: are mean-shift δ in σ units.
+#: The legacy sweep's magnitude grid, chosen when the injection was retargeted to generator
+#: (ii) (``bbf4b70``, 2026-06-15). **Not pre-registered:** §6.8.3's power curve is the §6.8.7
+#: set-level bracket, measured by the event-set engine. This said "per
+#: ``docs/pre_registration.md`` §6.8.3", which named a δ grid until that retarget and has named
+#: no ρ grid since (claims lens C6, 2026-09-24). Under the default injection these are inter-egg
+#: correlation ρ values (all in (0, 1)); under the ``"mean_shift"`` reference they are
+#: mean-shift δ in σ units.
 DEFAULT_MAGNITUDE_GRID: Final[tuple[float, ...]] = (0.05, 0.1, 0.2, 0.35, 0.5)
 
-#: Type-I budget for §9.1's pseudorandom-null constraint.
+#: Type-I budget for this sweep's legacy §9.1 constraint, on the seeded synthetic null
+#: (``BinomialNullGenerator``) at its 20/20 geometry. It said "pseudorandom-null", the name
+#: §9.1's null source had before the 2026-07-10 amendment (claims lens C2, 2026-09-24).
 DEFAULT_ALPHA_TYPE_I: Final[float] = 0.05
 
 #: Test A rejection threshold used for empirical power and Type-I.
@@ -165,11 +185,16 @@ DEFAULT_SELECTION_MAGNITUDE: Final[float] = 0.1
 #: Power target for §9.2 threshold crossing and §6.8.3 power-at-target.
 DEFAULT_TARGET_POWER: Final[float] = 0.80
 
-#: Magnitude at which this runner evaluates its power criterion — a
-#: **pipeline-functionality gate, not "GCP scale"** (amendment
-#: 2026-07-10 / §6.8.7): the §6.8.3 production criterion is set-level
-#: power ≥ 0.80 at ρ_w on the §6.8.7 bracket, measured by the event-set
-#: engine; this healthy magnitude checks the pipeline detects at all.
+#: Magnitude at which this runner evaluates its power criterion. It is **not "GCP scale"**
+#: (amendment 2026-07-10 / §6.8.7): the §6.8.3 production criterion is set-level power ≥ 0.80
+#: at ρ_w on the §6.8.7 bracket, measured by the event-set engine. It was described as "a
+#: pipeline-functionality gate … this healthy magnitude checks the pipeline detects at all".
+#: **It does not:** this runner's Test A is §5.1's whole-window m = 1 echo (see
+#: :func:`_generate_paths`), and at T = 900, L = 5, 20/20 and N = 5 its power at ρ = 0.5 is near
+#: α at every c. Measured 2026-09-24: 0.03–0.10 over the c grid (n = 40–60, two seeds), and
+#: 0.025 and 0.175 at c = 0.5 and 1.0 on a third (claims lens C1). So a run at the defaults
+#: reports its §6.8.3 gate failed. Which verdict lock-in should read is review finding K2's
+#: question, carried to the aggregator's chunk.
 DEFAULT_TARGET_MAGNITUDE: Final[float] = 0.5
 
 #: GCP-scale anchor at which power is *recorded* (never gated) by this
@@ -266,10 +291,13 @@ class PowerSweepResult:
         to interpolate the effect-size threshold.
     type_i_by_c
         Mapping ``c → empirical Type-I rate`` (rejection rate at
-        ``δ = 0`` for both event and baseline samples). Drives §9.1's
-        Type-I constraint.
+        ``δ = 0`` for both event and baseline samples). Drives this
+        sweep's legacy §9.1 Type-I constraint.
     selected_c
-        The c locked into ``configs/registered.yaml`` per §9.1.
+        This sweep's selection, at the fixed legacy ρ = 0.1. **Not** the §9.1 locked value,
+        which ``event_set_calibration.run_c_selection`` produces and nothing here writes to
+        ``configs/registered.yaml``. This said "The c locked into ``configs/registered.yaml``
+        per §9.1" (claims lens C2, 2026-09-24).
         ``None`` iff :attr:`selection_failed`.
     selection_failed
         ``True`` iff no c in ``c_grid`` satisfies the §9.1
@@ -311,8 +339,10 @@ class PowerSweepResult:
         magnitude (within ``monotonic_tolerance``) and power at
         ``target_magnitude`` ≥ ``target_power``. Gates the Phase-5
         positive-detection outcomes {1, 6} — **not** outcome 8, whose
-        structured/nonlinear-coupling-invisible-to-the-aggregate content
-        no §6.8 generator injects (recorded as a gap in the aggregator).
+        structured-correlation-invisible-to-the-aggregate content is
+        validated by the §6.8(v) Outcome-8 control
+        (:func:`run_outcome8_control`; the aggregator records that gap as closed). This said
+        "no §6.8 generator injects", which has been false since generator (v) was added.
     phase5_injection_failure_reason
         Human-readable reason; ``None`` on success.
     power_at_realistic_rho, phase5_power_at_realistic_rho
@@ -384,19 +414,23 @@ def run_power_sweep(
     monotonic_tolerance: float = DEFAULT_MONOTONIC_TOLERANCE,
     seed: int | None = None,
 ) -> PowerSweepResult:
-    """Run the joint §9.1 / §9.2 / §6.8.3 power sweep.
+    """Run the legacy per-small-set §9.1 / §9.2 / §6.8.3 power sweep (see the module docstring).
 
     See the module docstring for the full computational-budget and
-    seeding-scheme notes. All keyword arguments are validated at
-    entry; the function makes no implicit choices on the operator's
-    behalf.
+    seeding-scheme notes. The grids, magnitudes and sample sizes are validated at entry.
+    ``depth`` and ``B`` are validated by Test A when the first cell runs, and ``T_seconds`` is
+    not validated at all: this runner calls Test A's deliberately unchecked window-size entry,
+    so the tests can run at short windows. This said "All keyword arguments are validated at
+    entry" and that ``T_seconds`` "Must lie in" the locked sizes (claims lens C5, 2026-09-24).
+    The function makes no implicit choices on the operator's behalf.
 
     Parameters
     ----------
     depth, T_seconds
-        Test A truncation depth and window duration. Must lie in
-        :data:`gcpsig.paths.signature.LOCKED_DEPTHS` and
-        :data:`gcpsig.supervised.test_a.LOCKED_WINDOW_SIZES_SECONDS`.
+        Test A truncation depth and window duration. Production uses a value in
+        :data:`gcpsig.paths.signature.LOCKED_DEPTHS` and in
+        :data:`gcpsig.supervised.test_a.LOCKED_WINDOW_SIZES_SECONDS`. ``depth`` is refused
+        outside its set, at the first cell; ``T_seconds`` is accepted at any value.
     injection
         Generator to inject. ``"inter_egg_correlation"`` (default,
         generator (ii)) is the calibration target per amendment item 4;
@@ -415,10 +449,12 @@ def run_power_sweep(
         per (c, Type-I) cell.
     B
         Permutation count per Test A invocation. Production lock-in
-        runs use ``B = 10_000``; unit tests use ``B = 500``.
+        runs use ``B = 10_000``; unit tests use far fewer.
     n_event_paths, n_baseline_paths
-        Sample sizes per Test A invocation. Default 20/20 matches the
-        median real-event baseline-matching budget per §4.5.
+        Sample sizes per Test A invocation. 20/20 is this legacy sweep's per-small-set
+        geometry. §4.5's is ten matched baselines per event, used by the event-set engine. This
+        said 20/20 "matches the median real-event baseline-matching budget per §4.5", and §4.5
+        states no such budget (claims lens C8, 2026-09-24).
     n_eggs_per_window
         Synthetic window egg count. Real GCP windows vary; the
         synthetic stand-in fixes it for reproducibility.
@@ -452,7 +488,8 @@ def run_power_sweep(
     Raises
     ------
     ValueError
-        On any out-of-grid or out-of-range parameter; on
+        On an out-of-grid or out-of-range grid, magnitude or sample size (``depth`` and ``B``
+        at the first cell; ``T_seconds`` never); on
         ``selection_magnitude`` / ``target_magnitude`` not in
         ``magnitude_grid``; on inter-egg ρ outside [0, 1); on negative
         sample sizes or counts.
@@ -659,21 +696,25 @@ def run_power_sweep(
         "seed": master_seed,
     }
     criterion: dict[str, Any] = {
-        "name": "§9.1+§9.2+§6.8.3 joint power sweep",
+        # The legacy per-small-set forms, not §9.1/§9.2/§6.8.3 as amended 2026-07-10 (see the
+        # module docstring). The keys keep their section labels, and each rule says it is the
+        # legacy form, because the verdict stated retired rules under the labels (claims lens C2,
+        # 2026-09-24).
+        "name": "legacy per-small-set power sweep (pre-2026-07-10 §9.1/§9.2/§6.8.3 forms)",
         "injection": str(injection),
         "rules": {
             "§9.1": (
-                "argmax_{c in c_grid} power(c, mag=selection_magnitude) "
+                "LEGACY FORM, not §9.1 as amended: argmax_{c in c_grid} power(c, mag=selection_magnitude) "
                 "subject to Type-I(c) <= alpha_type_i; ties (within 2 SE) "
                 "broken by smallest c (Phase-3 network path)"
             ),
             "§9.2": (
-                "smallest empirical MMD² at which power crosses "
+                "LEGACY FORM, not §9.2 as amended: smallest empirical MMD² at which power crosses "
                 "target_power, linearly interpolated between magnitude "
                 "grid points; never extrapolated beyond the grid"
             ),
             "§6.8.3": (
-                "power curve monotonic non-decreasing in magnitude "
+                "LEGACY FORM, not §6.8.3 as amended: power curve monotonic non-decreasing in magnitude "
                 "(tolerance = monotonic_tolerance) AND "
                 "power(mag=target_magnitude) >= target_power; checked on "
                 "both the Phase-3 network path and the Phase-5 M_b primary"
@@ -1714,11 +1755,16 @@ def _generate_paths(
     n_eggs_per_window: int,
     seed_seq: np.random.SeedSequence,
 ) -> list[npt.NDArray[np.float64]]:
-    """Network-aggregate lead-lag paths for Test A (Phase 3).
+    """Whole-window network-aggregate lead-lag paths: §5.1's **m = 1 echo**, not its Test A feature.
 
-    Per ``docs/pre_registration.md`` §5.1: z-score → network-average
-    (``valid_mask = True`` everywhere since synthetic data has no NaN) →
-    cumulative sum → time-augment → lead-lag, one path per window.
+    z-score → network-average (``valid_mask = True`` everywhere since synthetic data has no NaN)
+    → origin-restarted cumulative sum → time-augment → lead-lag, one path per whole window. Since
+    the 2026-08-19 amendment, §5.1's Test A feature is the sub-path expected signature at
+    τ_s* = 3 s. The whole-window (m = 1) signature is "a descriptive supplementary echo with no
+    confirmatory role". Measured 2026-09-24: the features this runner feeds Test A equal the m = 1
+    echo byte for byte, and differ from the τ_s* = 3 s feature by up to ~6×10⁶ in a coordinate.
+    This docstring said "Per §5.1" without the distinction (claims lens C1). ``uniformity``
+    reuses these paths for §6.8.1/§6.8.2, carried to its chunk.
     """
     reshaped = _generate_window_trial_sums(
         injection=injection,
@@ -1841,6 +1887,9 @@ def _select_c_with_tie_break(
     """
     if rejections_by_c is not None:
         for c in c_grid:
+            if c not in rejections_by_c:
+                # Was a bare KeyError, not the documented ValueError (claims lens, 2026-09-24).
+                raise ValueError(f"rejections_by_c has no per-replicate decisions for c = {c}")
             flags = rejections_by_c[c]
             if len(flags) != n_simulations_per_cell or not math.isclose(
                 sum(flags) / n_simulations_per_cell,

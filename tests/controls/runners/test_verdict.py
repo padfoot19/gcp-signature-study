@@ -51,7 +51,9 @@ class TestOverwriteRefusal:
             git_commit="deadbeef",
             timestamp=_fixed_timestamp(),
         )
-        with pytest.raises(FileExistsError, match="--rerun"):
+        # The type is the contract; the message named a `--rerun` CLI that does not exist, and
+        # asserting its prose is what CLAUDE.md rules out (claims lens C3, 2026-09-24).
+        with pytest.raises(FileExistsError):
             write_verdict(
                 _toy_result(),
                 path,
@@ -108,6 +110,15 @@ class TestVerdictSchema:
         )
         loaded = json.loads(path.read_text())
         assert set(loaded.keys()) >= REQUIRED_VERDICT_FIELDS
+        # The contract, restated rather than imported: `_verdict.py` says the tests assert it
+        # verbatim, and they did not — a mutant dropping two fields from the constant passed
+        # both suites (claims lens, 2026-09-24). The aggregator refuses a verdict missing any.
+        assert (
+            frozenset(
+                {"schema_version", "control_id", "timestamp", "git_commit", "notes", "result"}
+            )
+            == REQUIRED_VERDICT_FIELDS
+        )
         assert loaded["schema_version"] == VERDICT_SCHEMA_VERSION
         assert loaded["control_id"] == "§9.3"
         assert loaded["timestamp"] == "2026-05-13T12:00:00+00:00"
@@ -201,7 +212,8 @@ class TestGitCommitResolution:
         exists so a runner writing its verdict outside the tree still records the
         tree's commit, and inverting the branch would stamp every such artefact
         ``unavailable`` while this suite stayed green. Provenance is the verdict
-        file's entire job (``docs/freeze_provenance.md``).
+        file's entire job (the ``_verdict`` module docstring; the citation here was
+        ``docs/freeze_provenance.md``, which does not mention verdicts).
 
         The resolver is stubbed rather than driven by a real repository because the
         argument routing is the claim under test, and because a git-dependent

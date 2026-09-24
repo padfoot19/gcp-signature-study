@@ -103,3 +103,45 @@ Amendment: `docs/amendments.md` 2026-09-24. Design log: `docs/preregistration_de
   proposal sections; it also cited a `###` sub-entry by its date. Both are corrected.
 
 **Chunk 1 resumes** with the claims lens.
+
+### Round 2 — claims lens (at `5a09c92`)
+
+Eight findings, **0 E1**. The agent stopped once on an API rate limit and was resumed; no incident.
+Each finding was checked before repair. C1 was reproduced independently with the sweep's own
+`_run_cell` on a fresh seed; the others by grep, `git check-ignore`, and short runs.
+
+**The theme:** most of the module's text described the **legacy per-small-set sweep as the §9.1,
+§9.2 and §6.8.3 implementation.** The amended forms live in `event_set_calibration`, which produced
+every provisional §9 value. The fixes relabel; nothing here changes what the sweep computes.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | **The legacy sweep's Test A is §5.1's whole-window m = 1 echo, and its "healthy" target magnitude goes undetected.** Its features equal the m = 1 echo byte for byte, not the τ_s\* = 3 s headline feature. At the defaults (T = 900, L = 5, 20/20, N = 5), power at ρ = 0.5 is near α at every c: the agent measured 0.03–0.10, and I measured 0.025 and 0.175 at c = 0.5 and 1.0 (n = 40, seed 29). So "this healthy magnitude checks the pipeline detects at all" was false, and a run at the defaults reports its §6.8.3 gate failed | `E2 · verdict · latent`, through K2 | docs corrected at `_generate_paths` and `DEFAULT_TARGET_MAGNITUDE`. **This bears on K2** (carried to chunk 2): kept as a lock-in gate, the legacy verdict would refuse lock-in although the event-set calibration passed |
+| C2 | **The module, `selected_c` and the verdict's criterion called the legacy sweep the §9.1/§9.2/§6.8.3 implementation, and its `selected_c` "the c locked into `registered.yaml`"**. The locked c came from `run_c_selection`, and nothing writes `registered.yaml`. "Pseudorandom-null" named §9.1's null source as it stood before 2026-07-10 | `E2 · record · latent` | module docstring, `selected_c`, the α comment and the verdict criterion relabelled. Each rule now says "LEGACY FORM, not §x as amended". Nothing reads those strings (checked) |
+| C3 | **`_verdict.py` promised verdicts "committed to git" and a `--rerun` CLI.** `results/` is gitignored, CLAUDE.md forbids committing it, and no CLI exists | `E5 · record · latent` | docs state the guards that exist. Whether verdicts get a committed carve-out at lock-in is the **owner's policy**, recorded under `s1-calibration-lock-record`. `test_verdict`'s `match="--rerun"` was dropped; the exception type stays asserted |
+| C4 | **The recorded commit is "pinned to a specific source-tree state"; a dirty tree records the clean HEAD** (measured) | `E5 · record · latent` | docs corrected. **The code route**, a `git_dirty` field, is carried to chunk 2, where the event-set verdict writer is built and the aggregator can decide whether to refuse dirty-tree verdicts |
+| C5 | **"All keyword arguments are validated at entry"; `T_seconds` is never validated** (T = 7 returned), and `depth` and `B` are checked only at the first cell | `E5 · record · latent` | docs corrected. The tests rely on short windows. The aggregator's audit pins none of T, depth, B or `n_simulations`, which is **carried to chunk 2** |
+| C6 | **`DEFAULT_MAGNITUDE_GRID` "per §6.8.3" and "locked"**: the pre-registration names no ρ grid | `E5 · record · actual` | comment corrected; the test is split into the c grid (pre-registered) and the legacy magnitude grid (pinned, not pre-registered). `aggregator.py:254` auditing it as a "pre-registered default" is **carried to chunk 2** |
+| C7 | **The budget assumed the pre-2026-07-11 four-value c grid and omitted the Phase-5 arm.** It is about 6.7 h, not 1.5–3 h (measured per-call rates) | `E5 · none · actual` | corrected |
+| C8 | **"20/20 matches the median … budget per §4.5"**: §4.5 fixes ten baselines per event and names no such budget | `E5 · none · actual` | corrected |
+
+**Also fixed**, verified false by the agent but past its 8-finding cap:
+- "no §6.8 generator injects" Outcome 8's content — generator (v) does;
+- the unit-test budget claim;
+- `_verdict.py`'s "the tests assert this verbatim". A mutant dropping two fields survived. The test now restates the exact set, and the mutant is killed;
+- two test docstrings calling the independent band the one that decides the locked c;
+- a tie-rule comment giving a single proportion's SE;
+- a test citing `freeze_provenance.md` for verdicts;
+- **a missing c in `rejections_by_c` raised `KeyError`, not the documented `ValueError`**. Fixed in code, with a case added.
+
+**Power:** the two behavioural fixes, reverted, are each caught (control 69 passed). The rest are
+text, and each has a grep prediction in the agent's report.
+
+**Carried:**
+- **chunk 2:**
+  - C1's consequence for K2;
+  - C4's `git_dirty`;
+  - C5's unpinned T/depth/B/`n_simulations`;
+  - C6's `aggregator.py:254`.
+- **chunk 3:** `uniformity` reuses `_generate_paths`, so **§6.8.1/§6.8.2 calibrate the whole-window Test A, not §5.1's headline feature**. This may be a real calibration gap, to be tested there.
+- **`scripts/` surface:** `study1_phase5_instrument_comparison.py:253` carries a fifth copy of the lift, with no origin restart.
