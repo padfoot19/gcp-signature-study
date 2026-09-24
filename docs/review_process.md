@@ -229,7 +229,7 @@ part, by what a defect there could reach:
 |---|---|---|---|
 | `scripts/mutation/` + `scripts/hpc/mutation/` | 2,733 + 405 | **one lens round, next** | it produces every kill rate; the two `acquisition/` campaigns now queued are read through it |
 | `scripts/hpc/` top-level drivers + `transfer/` | 1,681 | **one lens round** | the GDELT re-fetch runs them; carries the reopened driver items (reduce-exit-2 bound, click usage errors exiting 2, the watchdog's relaunch loop) |
-| `scripts/hpc/calibration/` (27 PBS) | 3,338 | **an audit gate, not a round** | one repeated pattern (pinned SHA, `git diff` guard over `src` and the driver, import provenance, thread pinning); its errors are loud but a guard that checks the wrong thing is silent, and that is a test's job |
+| `scripts/hpc/calibration/` (25 PBS + 2 helpers) | 3,338 | **an audit gate, not a round** — **done 2026-09-24** (`tests/audit/test_calibration_guards.py`; found two jobs guarding their driver and not the driver it imports, no run affected) | one repeated pattern (pinned SHA, `git diff` guard over `src` and the driver, import provenance, thread pinning); its errors are loud but a guard that checks the wrong thing is silent, and that is a test's job |
 | `scripts/hpc/bench/` | 758 | **skipped** | throughput sizing only: a wrong number mis-sizes a job request and cannot reach a result |
 | `scripts/hpc/l2/run_l2.pbs` | 133 | covered | mirror-tested in the `l2/` chunk-2 round |
 | 25 top-level drivers added since 2026-08-25, `diagnostics/`, `prepare_review_branch.py` | 8,946 + 140 + 588 | later rounds | after the above |

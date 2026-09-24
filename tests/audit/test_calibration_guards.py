@@ -1,0 +1,234 @@
+"""Gate the guards in ``scripts/hpc/calibration/*.pbs``.
+
+**Why this file exists.** The calibration jobs measure the numbers that steer protocol decisions —
+§9's event-set calibration, the Study-2 location read-outs, the Phase-4 design runs — and each
+repeats one guard pattern before it computes anything:
+
+* the job fails fast (``set -euo pipefail``) and pins the BLAS thread pools to one thread;
+* the clone's HEAD contains a pinned pre-commit;
+* ``src/`` and every script the job runs are identical to that pre-commit, committed and in the
+  working tree;
+* ``gcpsig`` is imported from the clone (``PYTHONPATH="$REPO/src"`` and a check on
+  ``gcpsig.__file__``), not from wherever the environment's editable install points.
+
+A guard that fails does so loudly, at job start. A guard that checks the *wrong thing* passes
+silently, and that is a test's job, not a review round's (``docs/review_process.md``, the
+``scripts/`` decisions table, 2026-09-24). Measured when this gate was written: two transfer jobs
+guarded their driver and not the driver it imports (``study2_location_calibration_v4.py``), so an
+edit to that file would have run unguarded. The in-flight job's clone was checked clean on Atlas,
+and the file has no commit after either pre-commit, so no recorded run was affected
+(``docs/hpc_drivers_review_2026-09-24.md``, calibration gate).
+
+**Static by design.** It reads the job files; it does not submit or run them. Each guard's
+behaviour was exercised on a throwaway clone when its job was written (for example ``bb6aa27``:
+ten cases over six scripts). What drifts afterwards, and what this gate catches, is a guard's
+*coverage*: a job file that gains an import, loses a guard, or pins a commit that is not in the
+history.
+
+**Exemptions are named, and each must still be true.** The jobs written before a guard existed are
+records of what ran, not templates, and are not rewritten. Each exemption says why, and a test
+fails if an exempt file has since gained the guard, so an exemption cannot outlive its reason.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[2]
+_CAL = _ROOT / "scripts" / "hpc" / "calibration"
+_SCRIPTS = _ROOT / "scripts"
+_JOBS = sorted(p.name for p in _CAL.glob("*.pbs"))
+
+#: Written before the import-provenance check (introduced ``bb6aa27``, 2026-09-17, when the runs
+#: moved to a second clone). They ran from ``~/gcp-signature-reanalysis`` with ``~/gcpsig-mm``,
+#: whose editable install points at that clone's ``src``. Its ``.pth`` was last written on
+#: 2026-08-22, before every one of these runs (read on Atlas, 2026-09-24), so the code their diff
+#: guards checked is the code they imported. That is inferred from the file's date; the runs did not
+#: record it.
+_BEFORE_PROVENANCE = frozenset(
+    {
+        "location_calibration.pbs",
+        "location_calibration_v2.pbs",
+        "location_calibration_v3.pbs",
+        "location_calibration_v4.pbs",
+        "location_calibration_v4_transfer.pbs",
+        "study1_calibration.pbs",
+        "study1_level_share_tail.pbs",
+    }
+)
+
+#: The two §9 jobs of 2026-08-31 predate the diff guard. They require HEAD to contain the
+#: origin-restart fix ``ddbc581`` and log ``git rev-parse HEAD``, so the code that ran is recorded
+#: rather than pinned. A re-run should adopt the full pattern.
+_BEFORE_DIFF_GUARD = frozenset({"study1_calibration.pbs", "study1_level_share_tail.pbs"})
+
+_CONTROL = {"\\", ";", "||", "|", "&&", "then", "do", ")", "2>/dev/null", ">/dev/null"}
+
+
+def _code(name: str) -> str:
+    """The job's executable lines, with backslash continuations joined."""
+    lines = [
+        ln
+        for ln in (_CAL / name).read_text(encoding="utf-8").splitlines()
+        if not ln.lstrip().startswith("#")
+    ]
+    return re.sub(r"\\\n\s*", " ", "\n".join(lines))
+
+
+def _script_vars(code: str) -> dict[str, set[str]]:
+    """Every ``VAR=scripts/x.py`` assignment, including ones inside ``case`` branches."""
+    values: dict[str, set[str]] = {}
+    for var, path in re.findall(r'^\s*([A-Z_][A-Z0-9_]*)="?(scripts/[\w/]+\.py)"?\s*$', code, re.M):
+        values.setdefault(var, set()).add(path)
+    for var, body in re.findall(r"^\s*([A-Z_][A-Z0-9_]*)=\(([^)]*)\)", code, re.M):
+        members: set[str] = set()
+        for tok in body.split():
+            members |= _expand(tok, values)
+        values[var] = members
+    return values
+
+
+def _expand(token: str, values: dict[str, set[str]]) -> set[str]:
+    token = token.strip('"')
+    m = re.fullmatch(r"\$\{?([A-Z_][A-Z0-9_]*)(?:\[@\])?\}?", token)
+    if m:
+        return set(values.get(m.group(1), {token}))
+    return {token}
+
+
+def _guarded(code: str) -> tuple[set[str], set[str]]:
+    """The paths guarded against committed changes, and against uncommitted ones.
+
+    Only a diff against HEAD guards what runs: ``git diff <pin> HEAD -- …`` (committed) and
+    ``git diff --quiet HEAD -- …`` (the working tree). A diff between two historical commits — the
+    era job's check that its frozen generators match their own pre-commits — says nothing about
+    HEAD, and counting it let a script dropped from the HEAD guards pass (2026-09-24, measured).
+    """
+    values = _script_vars(code)
+    committed: set[str] = set()
+    tree: set[str] = set()
+    # One segment per `git diff`: a joined `a || ! b` line holds a committed and a tree guard.
+    for line in re.findall(r"git diff[^\n]*?(?=git diff|\n|$)", code):
+        head, sep, tail = line.partition(" -- ")
+        if not sep:
+            continue
+        if re.search(r"git diff --quiet HEAD\s*$", head.strip()):
+            target = tree
+        elif re.search(r'git diff (--quiet|--name-only) "?\$\{?\w+\}?"? HEAD\s*$', head.strip()):
+            target = committed
+        else:
+            continue
+        for tok in tail.split():
+            if tok.rstrip(";") in _CONTROL or tok.startswith(("|", ";", ")")):
+                break
+            target |= _expand(tok.strip(';)"'), values)  # `"$DRIVER")` closes a `$(...)`
+    return committed, tree
+
+
+def _imports(py: Path, seen: set[Path]) -> None:
+    """``py`` and every ``scripts/`` module it imports, transitively."""
+    if py in seen or not py.exists():
+        return
+    seen.add(py)
+    for node in ast.walk(ast.parse(py.read_text(encoding="utf-8"))):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names = [node.module]
+        for name in names:
+            _imports(_SCRIPTS / (name.split(".")[0] + ".py"), seen)
+
+
+def _runs(code: str) -> set[str]:
+    """Every script the job names, runs, or imports inside a heredoc — and all they import."""
+    named = set(re.findall(r"(scripts/[\w]+\.py)", code))
+    for vals in _script_vars(code).values():
+        named |= {v for v in vals if v.startswith("scripts/")}
+    named |= {
+        f"scripts/{m}.py"
+        for m in re.findall(r"^\s*(?:import|from)\s+(\w+)", code, re.M)
+        if (_SCRIPTS / f"{m}.py").exists()
+    }
+    seen: set[Path] = set()
+    for rel in named:
+        _imports(_ROOT / rel, seen)
+    return {str(p.relative_to(_ROOT)) for p in seen}
+
+
+def test_the_gate_sees_every_job() -> None:
+    assert len(_JOBS) >= 25, _JOBS
+    assert _BEFORE_PROVENANCE <= set(_JOBS) and _BEFORE_DIFF_GUARD <= set(_JOBS)
+
+
+@pytest.mark.parametrize("name", _JOBS)
+def test_the_job_fails_fast_and_pins_its_threads(name: str) -> None:
+    """``MKL_NUM_THREADS`` is optional: MKL falls back to ``OMP_NUM_THREADS`` when it is unset."""
+    code = _code(name)
+    assert "set -euo pipefail" in code
+    assert re.search(r"^export OMP_NUM_THREADS=1\s*$", code, re.M), name
+    assert re.search(r"^export OPENBLAS_NUM_THREADS=1\s*$", code, re.M), name
+
+
+@pytest.mark.parametrize("name", _JOBS)
+def test_the_pinned_commit_is_required_and_is_in_the_history(name: str) -> None:
+    code = _code(name)
+    m = re.search(r'git merge-base --is-ancestor "\$\{?(\w+)\}?" HEAD', code)
+    assert m, f"{name} does not require HEAD to contain a pinned commit"
+    # Every assignment, including one per `case` branch (the aggregation job pins two).
+    pins = re.findall(rf'^\s*{m.group(1)}="(?:\$\{{{m.group(1)}:-)?([0-9a-f]{{7,40}})', code, re.M)
+    assert pins, f"{name}: {m.group(1)} is not pinned to a commit"
+    shallow = subprocess.run(
+        ["git", "-C", str(_ROOT), "rev-parse", "--is-shallow-repository"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if shallow != "false":
+        pytest.skip("a shallow checkout has no history to check the pin against")
+    for sha in pins:
+        rc = subprocess.run(
+            ["git", "-C", str(_ROOT), "merge-base", "--is-ancestor", sha, "HEAD"],
+            capture_output=True,
+            check=False,
+        ).returncode
+        assert rc == 0, f"{name} pins {sha}, which is not in this repository's history"
+
+
+@pytest.mark.parametrize("name", sorted(set(_JOBS) - _BEFORE_DIFF_GUARD))
+def test_the_code_that_runs_is_the_code_guarded(name: str) -> None:
+    """The diff guard covers ``src`` and every script the job runs, committed and in the tree."""
+    code = _code(name)
+    committed, tree = _guarded(code)
+    assert committed, f"{name} has no guard against committed changes since its pre-commit"
+    assert tree, f"{name} has no guard against uncommitted changes in the clone"
+    assert "src" in committed & tree, f"{name}'s diff guards do not both cover src/"
+    unguarded = sorted(_runs(code) - (committed & tree))
+    assert unguarded == [], f"{name} runs or imports scripts not guarded both ways: {unguarded}"
+
+
+@pytest.mark.parametrize("name", sorted(set(_JOBS) - _BEFORE_PROVENANCE))
+def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
+    code = _code(name)
+    assert re.search(r'^export PYTHONPATH="\$REPO/src"\s*$', code, re.M), name
+    assert re.search(r"realpath\(gcpsig\.__file__\)\.startswith\(", code), name
+
+
+@pytest.mark.parametrize(
+    ("exempt", "has_guard"),
+    [
+        (_BEFORE_PROVENANCE, lambda c: "gcpsig.__file__" in c),
+        (_BEFORE_DIFF_GUARD, lambda c: "git diff" in c),
+    ],
+    ids=["provenance", "diff guard"],
+)
+def test_each_exemption_is_still_true(exempt: frozenset[str], has_guard: object) -> None:
+    """A file that has gained the guard leaves the exemption list; the list only shrinks."""
+    assert callable(has_guard)
+    grown = sorted(n for n in exempt if has_guard(_code(n)))
+    assert grown == [], f"exempt but now guarded — remove from the exemption: {grown}"
