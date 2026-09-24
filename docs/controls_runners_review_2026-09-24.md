@@ -145,3 +145,50 @@ text, and each has a grep prediction in the agent's report.
   - C6's `aggregator.py:254`.
 - **chunk 3:** `uniformity` reuses `_generate_paths`, so **§6.8.1/§6.8.2 calibrate the whole-window Test A, not §5.1's headline feature**. This may be a real calibration gap, to be tested there.
 - **`scripts/` surface:** `study1_phase5_instrument_comparison.py:253` carries a fifth copy of the lift, with no origin restart.
+
+### Round 3 — invariants lens (at `ab69003`)
+
+Eight findings: **2 E1s went to the owner** (I2 wholly, I4 in part), and the rest are E3. None
+moves a recorded number:
+- the recorded §9.1 selection has a unique maximum (0.918);
+- the recorded set-level O8 curve has no Test-A rate of exactly 0.10;
+- no verdict file from this chunk's writers exists.
+
+Every finding was reproduced before disposition: I1 at the defaults, I2, I3 and I5 by replay, I4
+at B = 19, I6 through the crossing helper, I7 against a scratch repository, I8 on a floor curve.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **The Outcome-8 control failed at its own defaults.** At the inherited N = 5, (ii)'s aggregate variance ratio 1 + (N−1)ρ is 1.40 at ρ = 0.1, below the 1.5 visibility cut. Routes came out `{ii: None, iii: 6, v: None}`, and the aggregator would report that as an Outcome-8 finding | `E3 · verdict · latent` | the control's own default is `DEFAULT_OUTCOME8_N_EGGS = 16`, the recorded pass's geometry (`phase5_diagnostics.md` 2026-06-25). The routes are then correct on three seeds. When the model ratio sits under the cut, a failure now names the geometry. The cuts are unchanged. The aggregator's warning wording is **carried to chunk 2** |
+| I2 | **At tied maxima the paired band had no defined partner**, so the tie set depended on the grid's order | `E1 · verdict · latent` | **owner: tied if within 2 paired SE of any maximiser.** Amended (second entry of 2026-09-24) and implemented |
+| I3 | **`_require_in_grid` accepted `0.3*3` for 0.9, then the exact lookups failed.** The result was a silently failed gate, or a `KeyError` after the whole Phase-3 grid (~3.4 h at defaults) | `E3 · verdict · latent` | the guard is exact, like its sibling in the Outcome-8 control, so the input is refused at entry |
+| I4 | **A selection that cannot reject "succeeded".** At B = 19 every power and Type-I rate was 0.0, and the smallest c was selected. c = 0 was admitted and won ties | `E1 + E3 · verdict · latent` | **owner: an uninformative selection fails**, when no admissible c's power exceeds 0.05. Amended and implemented. c > 0 is enforced at both entry points. Two orchestrator tests whose tiny fixture had "selected" on powers of 0.0 now use an informative grid |
+| I5 | **At exactly 2 SE, floating-point rounding decided whether a c was tied.** 18 of 75 such configurations at n = 100 came out untied, depending on a count the rule never references. The independent band had the same flaw | `E3 · verdict · latent` | both comparisons are decided in exact integer arithmetic on the counts |
+| I6 | **The deflation bound treated a Test-A rate of exactly 0.10 as visible (`>=`)**, while amended §6.8(v)(b) calls "at or below 0.10" null. So a window that the invisibility check called open was closed | `E3 · verdict · latent` | `_interp_threshold_crossing(strict=True)` for that bound. The same `>=` in `event_set_calibration.interpolate_crossing` is **carried to chunk 4** |
+| I7 | **The verdict's `git_commit` was read from the output directory's repository**, so a verdict written elsewhere recorded another repository's HEAD | `E3 · record · latent` | resolved at the code's own location, `_CODE_ROOT`. Its test now pins that |
+| I8 | **A crossing already past its target at the first grid point was reported as measured.** Both bounds at the floor read as "no clean window", not as "unresolved below the grid" | `E3 · record · latent` | `detection_at_grid_floor` and `deflation_at_grid_floor` on the result, with a distinct reason |
+
+**Verification:**
+- **Cases:** 83 new, 75 of them the parametrised I5 boundary family.
+- **Entry points:** each fix is tested through its real entry point: `run_outcome8_control` with
+  stubbed cells for I6 and I8, `run_power_sweep` for I3 and I4, `run_c_selection` for I4.
+- **Power:** eleven reverts, each caught; control 267 passed.
+  - My first revert of the paired integer comparison survived. It compared `|e|/n`, which
+    happens to round consistently, where the original code compared `|p − p_max|` with p taken
+    as count/n. Reverted faithfully, it fails exactly the 18 of 75 boundary cases the agent
+    measured.
+  - A revert that is not the code it replaces reads as a gap. `review_process.md` records the
+    same trap for power checks aimed at the wrong test.
+- **Protocol gates:** the amendment, measurement-cascade, Appendix A and registry gates pass
+  (188). `proposal_v2.pdf` was rebuilt.
+
+**Carried:**
+- **chunk 2:** I1's aggregator warning; I7 alongside C4's `git_dirty`.
+- **chunk 4:**
+  - I6 in `interpolate_crossing`;
+  - `power_se_by_c` has no floor at p ∈ {0, 1};
+  - `run_c_selection` checks neither α against 1/(B+1) nor B ≥ 10,000.
+- **Remaining lenses:** the seams, reuse, conformance, vacuity and linear items in the agent's cut
+  list — `_json_sanitise` numpy keys, three crossing conventions, the Wald SE against Wilson, no
+  test at the Outcome-8 defaults (now added), and the shared null draw described as
+  "independent".

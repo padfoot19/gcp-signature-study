@@ -482,3 +482,101 @@ class TestAggregateVarianceRatio:
         assert len(keys) == 4, "distinct magnitudes must map to distinct entropy keys"
         ratios = [_aggregate_variance_ratio(magnitude=m, **kw) for m in (1.5, 2.0, 3.0)]
         assert len(set(ratios)) == 3
+
+
+# ---------------------------------------------------------------------------
+# Round-3 invariants (2026-09-24): the defaults, the bar, and the grid floor
+# ---------------------------------------------------------------------------
+
+
+def test_the_control_routes_the_triad_at_its_own_defaults() -> None:
+    """I1: at the inherited N = 5, (ii)'s model ratio 1 + 4 × 0.1 = 1.40 sat under the 1.5 cut.
+
+    The control then failed at its own defaults, and the aggregator reported the geometry as an
+    Outcome-8 finding. Its default is now the recorded pass's N = 16.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    result = ps.run_outcome8_control(n_simulations_per_cell=2, B=50, seed=1)
+    assert result.config_echo["n_eggs_per_window"] == 16
+    assert dict(result.discrimination_routes) == {
+        "inter_egg_correlation": 1,
+        "variance_inflation": 6,
+        "sign_balanced": 8,
+    }
+
+
+def _stub_cells(
+    monkeypatch: pytest.MonkeyPatch, test_a: dict[float, float], phase5: dict[float, float]
+) -> None:
+    """Replace the four simulation cells with fixed rates, so the window is exact arithmetic.
+
+    The discrimination arms get effects and ratios that route cleanly to (1, 6, 8), so only the
+    window logic under test can fail the control.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    effects = {
+        "inter_egg_correlation": {"spectral_radius": 1.0, "offdiagonal_mean": 0.1},
+        "sign_balanced": {"spectral_radius": 1.0, "offdiagonal_mean": -0.01},
+        "variance_inflation": {"spectral_radius": 0.0, "offdiagonal_mean": 0.0},
+    }
+    ratios = {"inter_egg_correlation": 2.0, "variance_inflation": 2.0, "sign_balanced": 1.0}
+
+    def cell(*, magnitude_event: float, **_: Any) -> Any:
+        return ps._CellOutcome(
+            rejection_rate=test_a[magnitude_event], mean_mmd_squared=0.0, n_simulations=200
+        )
+
+    def p5(*, magnitude: float, **_: Any) -> dict[str, float]:
+        j = phase5[magnitude]
+        return {"joint": j, "offdiagonal_mean": j, "spectral_radius": j, "participation_ratio": j}
+
+    def eff(*, injection: str, **_: Any) -> dict[str, float]:
+        return {**effects[injection], "participation_ratio": 0.0}
+
+    def ratio(*, injection: str, **_: Any) -> float:
+        return ratios[injection]
+
+    monkeypatch.setattr(ps, "_run_cell", cell)
+    monkeypatch.setattr(ps, "_run_phase5_cell", p5)
+    monkeypatch.setattr(ps, "_run_phase5_effects", eff)
+    monkeypatch.setattr(ps, "_aggregate_variance_ratio", ratio)
+
+
+def test_a_test_a_rate_exactly_at_the_bar_is_null(monkeypatch: pytest.MonkeyPatch) -> None:
+    """I6: §6.8(v)(b) calls a rate *at* the 0.10 bar null; the deflation bound called it visible.
+
+    Test A 10, 20, 20, 60 of 200 and Phase 5 80, 140, 180, 200 of 200 at ρ = 0.05, 0.1, 0.2,
+    0.35. Detection crosses 0.8 at ρ = 0.15. Test A first *exceeds* 0.10 between 0.2 and 0.35, so
+    the window is (0.15, 0.2). Under `>=` the bound fell at 0.1 and closed it.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    rhos = (0.05, 0.1, 0.2, 0.35)
+    _stub_cells(
+        monkeypatch,
+        dict(zip(rhos, (10 / 200, 20 / 200, 20 / 200, 60 / 200), strict=True)),
+        dict(zip(rhos, (80 / 200, 140 / 200, 180 / 200, 200 / 200), strict=True)),
+    )
+    result = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert result.aggregate_invisible_passed
+    assert result.detection_window == pytest.approx((0.15, 0.2))
+    assert result.window_nonempty and result.passed
+
+
+def test_a_window_below_the_grid_is_unresolved_not_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """I8: both curves already past their targets at ρ_grid[0] were reported as an absent window."""
+    import gcpsig.controls.runners.power_sweep as ps
+
+    rhos = (0.05, 0.1, 0.2)
+    _stub_cells(
+        monkeypatch,
+        dict(zip(rhos, (30 / 200, 120 / 200, 180 / 200), strict=True)),
+        dict(zip(rhos, (180 / 200, 1.0, 1.0), strict=True)),
+    )
+    result = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert not result.window_nonempty
+    assert result.detection_at_grid_floor and result.deflation_at_grid_floor

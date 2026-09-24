@@ -4994,3 +4994,50 @@ No recorded number moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
 rebuild land in this commit, decided by the protocol owner on 2026-09-24.
+
+---
+
+## 2026-09-24 (second entry) — §9.1's tie band at tied maxima, and a selection that detects nothing fails
+
+**Status of analysis at time of amendment:** none on the real archive. The subject is the §9
+provisional pre-lock calibration. Found by the `controls/runners/` chunk-1 invariants lens
+(`docs/controls_runners_review_2026-09-24.md`, findings I2 and I4). Both were reproduced before
+they went to the owner, who decided them on 2026-09-24.
+
+**Sections affected:**
+- `pre_registration.md` §9.1: the selection rule gains two sentences.
+- **Cascade into `proposal_v2.tex`:** the φ-scaling item of its "Calibration Steps" subsection
+  restates the selection rule, and now carries both sentences.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I2 — tied maxima.** The first entry of today made the tie band the paired SE of the difference.
+A paired SE needs a partner, and "the maximum" is a value; when two c share the top power, the text
+did not say which to pair with. The implementation paired with the smallest such c, so the tie set
+depended on the grid's order. Reproduced: with c = 0.5 and 1.0 both at 0.80, c = 0.25 at 0.75 is
+outside 2 paired SE of 0.5 (0.031) and inside 2 paired SE of 1.0 (0.050).
+- **Decision:** a c within 2 paired SE of **any** maximiser is tied. This is symmetric in the
+  maximisers and leans toward the smaller c, as the tie-break already does.
+
+**I4 — a selection that detects nothing.** A harness that cannot reject — a misconfigured B, where
+every p-value sits above α — scored every power and every Type-I rate 0.0, and the selection
+"succeeded" with the smallest c (reproduced at B = 19). Pass 1 normally prevents it; nothing
+checked it.
+- **Decision:** the selection **fails** if no admissible c's power exceeds 0.05, the Type-I bound.
+- Also in this commit, and not a protocol change: c must be positive at both entry points, since
+  c = 0 zeroes every level weight, scores p = 1 on every draw, and had been admitted.
+
+**Implementation (in this commit):** `_select_c_with_tie_break` pairs each c with every maximiser
+and fails an uninformative selection. Its 2-SE comparisons, paired and independent, are now decided
+in exact integer arithmetic on the counts (finding I5, not a protocol change: in floating point a
+gap of exactly 2 SE was judged by rounding).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The recorded selection has a unique
+  maximum (0.918 at c = 0.5), so I2 cannot apply, and a best power of 0.918 is far above 0.05, so
+  I4 cannot apply. The integer comparison agrees with the floating-point one wherever the gap is
+  not exactly 2 SE, and the recorded gaps are nowhere near it.
+
+No recorded number moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. The `.tex` edit and the PDF
+rebuild land in this commit, decided by the protocol owner on 2026-09-24.

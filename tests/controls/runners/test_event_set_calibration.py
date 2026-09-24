@@ -1008,6 +1008,22 @@ class TestSelectionAndThreshold:
         )
         assert seen["rejections_by_c"] == sel.power_rejections_by_c
 
+    def test_a_selection_that_cannot_reject_fails(self) -> None:
+        """I4 (amendment 2026-09-24): at B = 19 no p-value can fall below 0.05.
+
+        Every power and Type-I rate was 0.0, and the selection still "succeeded" with the smallest
+        c. It now fails as uninformative.
+        """
+        sel = run_c_selection(
+            rho_selection=0.6, B=19, c_grid=(0.25, 0.5, 1.0, 2.0), n_replicates=6, m_events=4,
+            n_baseline_per_event=2, T_seconds=30, n_eggs=4, depth=4, seed=11,
+        )  # fmt: skip
+        assert sel.selection_failed and sel.selected_c is None
+
+    def test_a_non_positive_c_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            run_c_selection(rho_selection=0.5, c_grid=[0.0, 1.0], n_replicates=2, **_TINY)
+
     def test_threshold_batch_reports_shares_both_ways(self) -> None:
         batch = run_threshold_batch(
             rho=0.6,
@@ -1206,8 +1222,13 @@ class TestReplicateLevelDecomposition:
 
 class TestOrchestrator:
     def test_end_to_end_tiny(self) -> None:
+        # A grid strong enough that the selection is informative: every replicate rejects at every
+        # c, so power is 1.0 and the tie still goes to the smallest c. It was [1e-4, 0.8], where the
+        # pass-1 crossing fell between the points and the tiny harness never rejected, and the
+        # selection "passed" on powers of 0.0 until uninformative selections were made to fail
+        # (amendment 2026-09-24, invariants lens I4).
         result = run_event_set_calibration(
-            grid=[1e-4, 0.8],
+            grid=[0.5, 0.9],
             c_grid=[1.0, 2.0],
             n_replicates_curve=3,
             n_replicates_selection=3,
@@ -1245,7 +1266,7 @@ class TestOrchestrator:
         hand back the c = 1 curve while the §9.2 threshold is computed at c = 0.5.
         """
         result = run_event_set_calibration(
-            grid=[1e-4, 0.8],
+            grid=[0.5, 0.9],  # informative: power 1.0 at every c (see test_end_to_end_tiny)
             c_grid=[0.5, 1.0],
             n_replicates_curve=3,
             n_replicates_selection=3,

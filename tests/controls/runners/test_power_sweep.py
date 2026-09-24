@@ -1081,3 +1081,112 @@ class TestSyntheticNetworkPathBitIdentity:
         np.testing.assert_array_equal(
             _synthetic_network_path(trial_sums, T=120.0), window.network_path()
         )
+
+
+# ---------------------------------------------------------------------------
+# Round-3 invariants (2026-09-24)
+# ---------------------------------------------------------------------------
+
+
+class TestTheSelectionRuleAtItsEdges:
+    """I2, I4 and I5: the §9.1 rule at tied maxima, dead runs and the exact 2-SE boundary."""
+
+    def test_a_c_within_2_se_of_any_maximiser_is_tied(self) -> None:
+        """I2 (amendment 2026-09-24): 0.5 and 1.0 share the top power; 0.25 is 0.05 below.
+
+        Against 0.5 (8 discordant) 2 paired SE is 0.031; against 1.0 (18 discordant) it is 0.050.
+        Pairing with one chosen maximiser made the answer depend on grid order.
+        """
+        n = 200
+        d25 = [i < 150 for i in range(n)]
+        d05 = [i < 160 for i in range(n)]
+        d10 = [8 <= i < 168 for i in range(n)]
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=(0.25, 0.5, 1.0),
+            type_i_by_c={0.25: 0.04, 0.5: 0.04, 1.0: 0.04},
+            power_at_selection_delta={0.25: 0.75, 0.5: 0.80, 1.0: 0.80},
+            n_simulations_per_cell=n,
+            alpha_type_i=0.05,
+            rejections_by_c={0.25: d25, 0.5: d05, 1.0: d10},
+        )
+        assert (selected, reason, tie_set) == (0.25, None, (0.25, 0.5, 1.0))
+
+    def test_a_selection_that_detects_nothing_fails(self) -> None:
+        """I4 (amendment 2026-09-24): every power at 0.0 'selected' the smallest c."""
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=(0.25, 0.5),
+            type_i_by_c={0.25: 0.0, 0.5: 0.0},
+            power_at_selection_delta={0.25: 0.0, 0.5: 0.0},
+            n_simulations_per_cell=6,
+            alpha_type_i=0.05,
+        )
+        assert selected is None and reason is not None and tie_set == ()
+
+    def test_a_best_power_just_above_the_bound_is_informative(self) -> None:
+        selected, reason, _ = _select_c_with_tie_break(
+            c_grid=(0.25, 0.5),
+            type_i_by_c={0.25: 0.0, 0.5: 0.0},
+            power_at_selection_delta={0.25: 0.0, 0.5: 11 / 200},
+            n_simulations_per_cell=200,
+            alpha_type_i=0.05,
+        )
+        assert (selected, reason) == (0.5, None)
+
+    @pytest.mark.parametrize("both", range(0, 75))
+    def test_a_gap_of_exactly_two_paired_se_is_tied(self, both: int) -> None:
+        """I5: 8 against 18 discordant of 100 puts the gap at exactly 2 paired SE, whatever the
+        concordant count; in floating point 18 of these 75 came out "not tied"."""
+        rest = 100 - both - 26
+        a = [True] * both + [True] * 8 + [False] * 18 + [False] * rest
+        b = [True] * both + [False] * 8 + [True] * 18 + [False] * rest
+        selected, _, tie_set = _select_c_with_tie_break(
+            c_grid=(0.25, 0.5),
+            type_i_by_c={0.25: 0.04, 0.5: 0.04},
+            power_at_selection_delta={0.25: sum(a) / 100, 0.5: sum(b) / 100},
+            n_simulations_per_cell=100,
+            alpha_type_i=0.05,
+            rejections_by_c={0.25: a, 0.5: b},
+        )
+        assert tie_set == (0.25, 0.5) and selected == 0.25
+
+    def test_the_independent_band_is_exact_at_its_boundary_too(self) -> None:
+        """I5: at n = 100, 56 against 42 sits exactly on the independent band."""
+        selected, _, tie_set = _select_c_with_tie_break(
+            c_grid=(0.25, 0.5),
+            type_i_by_c={0.25: 0.04, 0.5: 0.04},
+            power_at_selection_delta={0.25: 42 / 100, 0.5: 56 / 100},
+            n_simulations_per_cell=100,
+            alpha_type_i=0.05,
+        )
+        assert tie_set == (0.25, 0.5) and selected == 0.25
+
+
+class TestTheSweepRefusesAtEntry:
+    def test_a_grid_value_it_cannot_look_up_is_refused_before_any_cell(self) -> None:
+        """I3: `0.3 * 3` passed a 1e-12 guard for 0.9, then raised KeyError after the whole grid."""
+        g = 0.3 * 3
+        assert g != 0.9
+        with pytest.raises(ValueError):
+            run_power_sweep(
+                depth=4,
+                T_seconds=20,
+                c_grid=(1.0,),
+                magnitude_grid=(0.0, 0.9),
+                selection_magnitude=g,
+                target_magnitude=0.9,
+                n_simulations_per_cell=1,
+                B=10,
+                n_event_paths=2,
+                n_baseline_paths=2,
+                n_eggs_per_window=2,
+                seed=5,
+            )
+
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan")])
+    def test_a_non_positive_c_is_refused(self, bad: float) -> None:
+        """I4: c = 0 zeroes every level weight, so p = 1 always, and it was admitted and won ties."""
+        with pytest.raises(ValueError):
+            run_power_sweep(
+                depth=4, T_seconds=20, c_grid=(bad, 1.0), n_simulations_per_cell=1, B=10,
+                n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
+            )  # fmt: skip

@@ -245,10 +245,14 @@ class TestGitCommitResolution:
         assert seen == [declared_root], f"resolution was rooted at {seen}, not {declared_root}"
         assert json.loads(path.read_text())["git_commit"] == "resolved-sha"
 
-    def test_the_verdict_directory_is_the_fallback_root(
+    def test_the_code_location_is_the_fallback_root(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """With no ``repo_root``, resolution falls back to the verdict file's directory."""
+        """With no ``repo_root``, the hash is resolved where the code lives (invariants lens I7).
+
+        It fell back to the verdict file's directory, so a verdict written into another
+        repository recorded that repository's HEAD.
+        """
         from gcpsig.controls.runners import _verdict
 
         seen: list[Path] = []
@@ -267,7 +271,7 @@ class TestGitCommitResolution:
             control_id="§9.3",
             timestamp=_fixed_timestamp(),
         )
-        assert seen == [elsewhere]
+        assert seen == [Path(_verdict.__file__).resolve().parent]
 
 
 # ---------------------------------------------------------------------------

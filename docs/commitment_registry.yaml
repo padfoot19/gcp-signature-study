@@ -4864,7 +4864,8 @@ commitments:
       grid at rho*_(c=1) and selects the c maximising it subject to Type-I error under the seeded
       synthetic null at the same M-event/window geometry (rho = 0) remaining at or below 0.05;
       candidates within 2 standard errors (the paired SE of the difference) of the maximum are
-      tied and the smallest is chosen. The
+      tied and the smallest is chosen; at tied maxima, within 2 SE of any maximiser; the selection
+      fails if no admissible c's power exceeds 0.05. The
       power curve is re-measured at the selected c and its 80%-power crossing is the final rho*
       consumed by §9.2. The selected c applies only to the Phase-3 network-path tests.
     status: implemented

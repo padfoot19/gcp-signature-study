@@ -130,8 +130,10 @@ def write_verdict(
         the current UTC time is recorded. Tests inject a fixed value
         through this parameter.
     repo_root
-        Optional directory in which to run ``git rev-parse HEAD``.
-        Defaults to the file's parent directory.
+        Optional directory in which to run ``git rev-parse HEAD``. Defaults to this module's own
+        directory, so the hash names the code that ran. It defaulted to the verdict file's parent
+        directory, which recorded another repository's HEAD for a verdict written into it
+        (invariants lens I7, 2026-09-24).
 
     Returns
     -------
@@ -165,7 +167,10 @@ def write_verdict(
     timestamp_str = ts.astimezone(timezone.utc).isoformat()
 
     if git_commit is None:
-        resolved_root = repo_root if repo_root is not None else path.parent
+        # I7, 2026-09-24: default to the code's own location, not the output directory's. Written
+        # into another repository, a verdict recorded THAT repository's HEAD; the provenance field
+        # must name the code that ran, or "unknown" so the aggregator refuses it.
+        resolved_root = repo_root if repo_root is not None else _CODE_ROOT
         git_commit = _resolve_git_commit(resolved_root)
 
     payload = VerdictPayload(
@@ -223,6 +228,10 @@ def _key_to_str(k: Any) -> str:
     if isinstance(k, tuple):
         return "(" + ", ".join(repr(x) for x in k) + ")"
     return repr(k)
+
+
+#: Where the code that writes a verdict lives; ``git rev-parse HEAD`` here names the code that ran.
+_CODE_ROOT: Final[Path] = Path(__file__).resolve().parent
 
 
 def _resolve_git_commit(repo_root: Path) -> str:

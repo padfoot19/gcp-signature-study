@@ -269,6 +269,13 @@ DEFAULT_OUTCOME8_SPECTRAL_IDENTITY_REL_TOL: Final[float] = 0.35
 #: the Outcome-8 detection window is the ρ where the Test-A curve crosses this.
 DEFAULT_OUTCOME8_DEFLATION_VISIBILITY: Final[float] = 0.10
 
+#: The Outcome-8 control's own egg count, the geometry its recorded pass used
+#: (``docs/phase5_diagnostics.md`` 2026-06-25, N = 16). It had inherited this module's N = 5.
+#: There the (ii) aggregate variance ratio, 1 + (N−1)ρ, is 1.40 at the default ρ = 0.1, below the
+#: 1.5 visibility cut, so the control failed at its own defaults and the aggregator reported the
+#: geometry as an Outcome-8 finding (invariants lens I1, 2026-09-24). The cuts are unchanged.
+DEFAULT_OUTCOME8_N_EGGS: Final[int] = 16
+
 
 # ---------------------------------------------------------------------------
 # Result bundle
@@ -503,6 +510,10 @@ def run_power_sweep(
     d_tuple = tuple(float(d) for d in magnitude_grid)
     if not c_tuple:
         raise ValueError("c_grid is empty")
+    if any(not c > 0.0 for c in c_tuple):
+        # c = 0 zeroes every level weight, so p = 1 on every draw, and 0.0 was admitted and won
+        # ties; a NaN c failed only at the first cell (invariants lens I4, 2026-09-24).
+        raise ValueError(f"every c must be a positive finite number; got c_grid={list(c_tuple)}")
     if not d_tuple:
         raise ValueError("magnitude_grid is empty")
     if n_simulations_per_cell < 1:
@@ -893,6 +904,11 @@ class Outcome8ControlResult:
     window_nonempty
         ``True`` iff a clean Outcome-8 regime exists: the threshold is reached
         and lies below where the deflation trips Test A.
+    detection_at_grid_floor, deflation_at_grid_floor
+        ``True`` iff that curve is already past its target at the first ρ of the grid, so its
+        crossing is only bounded above by ``rho_grid[0]``, not measured. A window whose bounds are
+        both at the floor is **unresolved below the grid**, which is not the same finding as an
+        absent window (invariants lens I8, 2026-09-24).
     discrimination
         ``generator → {aggregate_variance_ratio, spectral_effect, offdiag_effect}``
         at the discrimination ρ / variance scale, for ``inter_egg`` (ii),
@@ -934,6 +950,8 @@ class Outcome8ControlResult:
     aggregate_invisible_passed: bool
     detection_window: tuple[float | None, float | None]
     window_nonempty: bool
+    detection_at_grid_floor: bool
+    deflation_at_grid_floor: bool
     discrimination: Mapping[str, Mapping[str, float]]
     discrimination_routes: Mapping[str, int | None]
     discrimination_passed: bool
@@ -963,7 +981,7 @@ def run_outcome8_control(
     B: int = 10_000,
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,
-    n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
+    n_eggs_per_window: int = DEFAULT_OUTCOME8_N_EGGS,
     alpha_rejection: float = DEFAULT_ALPHA_REJECTION,
     target_power: float = DEFAULT_TARGET_POWER,
     monotonic_tolerance: float = DEFAULT_MONOTONIC_TOLERANCE,
@@ -1136,7 +1154,10 @@ def run_outcome8_control(
         rho: _test_a("sign_balanced", rho) for rho in sorted_rhos
     }
     deflation_upper_rho = _interp_threshold_crossing(
-        sorted_rhos, [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility
+        sorted_rhos,
+        [aggregate_typeI_grid[r] for r in sorted_rhos],
+        deflation_visibility,
+        strict=True,
     )
     aggregate_invisible_passed = (
         confirming_rho is not None and aggregate_typeI_grid[confirming_rho] <= deflation_visibility
@@ -1149,6 +1170,10 @@ def run_outcome8_control(
     detection_window: tuple[float | None, float | None] = (
         detection_threshold_rho,
         deflation_upper_rho,
+    )
+    detection_at_grid_floor = _at_grid_floor(joint_powers, target_power)
+    deflation_at_grid_floor = _at_grid_floor(
+        [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility, strict=True
     )
 
     # ----- The discrimination *structure*: per-summary effect sizes -----------
@@ -1237,8 +1262,26 @@ def run_outcome8_control(
     if not aggregate_invisible_passed:
         reasons.append("Test A not invisible at the confirming rho (deflation or signal leak)")
     if not window_nonempty:
-        reasons.append("no clean Outcome-8 detection window (reported finding, not a failure)")
+        if detection_at_grid_floor or deflation_at_grid_floor:
+            reasons.append(
+                "Outcome-8 detection window unresolved below the rho grid: a bound is at "
+                f"rho_grid[0] = {sorted_rhos[0]} (detection at floor: {detection_at_grid_floor}; "
+                f"deflation at floor: {deflation_at_grid_floor}); extend the grid downward"
+            )
+        else:
+            reasons.append("no clean Outcome-8 detection window (reported finding, not a failure)")
     if not discrimination_passed:
+        # I1: name the geometry when it, not the data, puts (ii) under the visibility cut. The
+        # (ii) ratio's model is 1 + (N−1)ρ (pinned in test_outcome8_control); below the cut, no
+        # draw routes (ii) to Outcome 1 except by noise.
+        model_ratio_ii = 1.0 + (n_eggs_per_window - 1) * discrimination_rho
+        if model_ratio_ii < aggregate_visible_ratio:
+            reasons.append(
+                f"geometry cannot route (ii) to Outcome 1: its model aggregate variance ratio "
+                f"1 + (N-1)rho = {model_ratio_ii:.3f} at N = {n_eggs_per_window}, "
+                f"rho = {discrimination_rho} is below aggregate_visible_ratio = "
+                f"{aggregate_visible_ratio}"
+            )
         reasons.append(f"discrimination misrouted: {discrimination_routes} != {expected_routes}")
     failure_reason = "; ".join(reasons) if reasons else None
 
@@ -1280,6 +1323,8 @@ def run_outcome8_control(
             "detection_threshold_rho": detection_threshold_rho,
             "deflation_upper_rho": deflation_upper_rho,
             "window_nonempty": window_nonempty,
+            "detection_at_grid_floor": detection_at_grid_floor,
+            "deflation_at_grid_floor": deflation_at_grid_floor,
             "spectral_identity_passed": spectral_identity_passed,
             "offdiag_sign_passed": offdiag_sign_passed,
             "per_summary_effects": {g: dict(e) for g, e in per_summary_effects.items()},
@@ -1304,6 +1349,8 @@ def run_outcome8_control(
         aggregate_invisible_passed=aggregate_invisible_passed,
         detection_window=detection_window,
         window_nonempty=window_nonempty,
+        detection_at_grid_floor=detection_at_grid_floor,
+        deflation_at_grid_floor=deflation_at_grid_floor,
         discrimination=discrimination,
         discrimination_routes=discrimination_routes,
         discrimination_passed=discrimination_passed,
@@ -1412,15 +1459,22 @@ def _aggregate_variance_ratio(
     return float(inj_net.var() / null_net.var())
 
 
-def _interp_threshold_crossing(xs: list[float], ys: list[float], target: float) -> float | None:
+def _interp_threshold_crossing(
+    xs: list[float], ys: list[float], target: float, *, strict: bool = False
+) -> float | None:
     """Lowest ``x`` where the curve ``y(x)`` first reaches ``target``, linearly interpolated.
 
     Returns ``None`` if ``y`` never reaches ``target`` over the grid. Assumes
     ``xs`` ascending; the curve is treated as roughly monotone (the caller
-    checks monotonicity separately).
+    checks monotonicity separately). ``strict`` asks for ``y > target`` instead of
+    ``y >= target``: the Outcome-8 deflation bound needs it. §6.8(v)(b) calls a Test-A rate
+    *at* the 0.10 bar null, and on the k/n lattice a rate of exactly 0.10 is ordinary. Under
+    ``>=`` it closed the window that the invisibility check at the same ρ called open
+    (invariants lens I6, 2026-09-24). A curve already past ``target`` at ``xs[0]`` returns
+    ``xs[0]``, where the crossing may lie below the grid; see :func:`_at_grid_floor`.
     """
     for i, y in enumerate(ys):
-        if y >= target:
+        if (y > target) if strict else (y >= target):
             if i == 0:
                 return xs[0]
             y_prev, x_prev = ys[i - 1], xs[i - 1]
@@ -1429,6 +1483,16 @@ def _interp_threshold_crossing(xs: list[float], ys: list[float], target: float) 
             fraction = (target - y_prev) / (y - y_prev)
             return x_prev + fraction * (xs[i] - x_prev)
     return None
+
+
+def _at_grid_floor(ys: list[float], target: float, *, strict: bool = False) -> bool:
+    """Report whether the curve is already past ``target`` at the first grid point.
+
+    Then :func:`_interp_threshold_crossing` returns ``xs[0]``, and the crossing is only bounded
+    above by it. The set-level sibling ``event_set_calibration.interpolate_crossing`` reports the
+    same case as ``at_grid_floor`` (invariants lens I8, 2026-09-24).
+    """
+    return bool(ys) and ((ys[0] > target) if strict else (ys[0] >= target))
 
 
 # ---------------------------------------------------------------------------
@@ -1868,8 +1932,9 @@ def _select_c_with_tie_break(
     Returns
     -------
     (selected_c, failure_reason, tie_set)
-        ``selected_c`` is ``None`` and ``failure_reason`` is set iff
-        no c in ``c_grid`` satisfies ``type_i <= alpha_type_i``.
+        ``selected_c`` is ``None`` and ``failure_reason`` is set iff no c in ``c_grid``
+        satisfies ``type_i <= alpha_type_i``, or no such c's power exceeds ``alpha_type_i`` (an
+        uninformative selection; amendment 2026-09-24).
         ``tie_set`` is the sorted tuple of c values within 2 SE of
         the argmax, or empty when selection fails.
 
@@ -1916,19 +1981,66 @@ def _select_c_with_tie_break(
         )
     powers = {c: power_at_selection_delta[c] for c in candidates}
     p_max = max(powers.values())
-    # The argmax whose outcomes each candidate is paired against: the smallest c at p_max, so
-    # the choice is deterministic. Another c at exactly p_max differs by 0 and is tied either way.
-    c_star = min(c for c, p in powers.items() if p == p_max)
+    # I4 (owner's decision, amendment 2026-09-24): a selection in which no admissible c detects the
+    # injection above the admitted false-positive level carries no information, and fails. Before,
+    # a harness that could not reject at all (every power and Type-I 0.0) "selected" the smallest c.
+    if p_max <= alpha_type_i:
+        return (
+            None,
+            (
+                f"uninformative selection: the highest power among admissible c is {p_max:.3f}, "
+                f"not above alpha_type_i = {alpha_type_i:.3f}; no c detects the injection above "
+                "the admitted false-positive level"
+            ),
+            (),
+        )
+    # I2 (owner's decision, amendment 2026-09-24): every c at the top power is "the maximum", and
+    # a c is tied if it is within 2 SE of ANY of them. Pairing against one chosen maximiser made
+    # the tie set depend on the grid's order.
+    maximisers = [c for c, p in powers.items() if p == p_max]
     tied: list[float] = []
     for c, p in powers.items():
         if rejections_by_c is None:
-            se_diff = _se_of_difference(p, p_max, n_simulations_per_cell)
+            is_tied = _independent_tied(p, p_max, n_simulations_per_cell)
         else:
-            se_diff = _paired_se_of_difference(rejections_by_c[c], rejections_by_c[c_star])
-        if abs(p - p_max) <= 2.0 * se_diff:
+            is_tied = any(_paired_tied(rejections_by_c[c], rejections_by_c[m]) for m in maximisers)
+        if is_tied:
             tied.append(c)
     tied_sorted = tuple(sorted(tied))
     return tied_sorted[0], None, tied_sorted
+
+
+def _paired_tied(a: Sequence[bool], b: Sequence[bool]) -> bool:
+    """``|p̂_a − p̂_b| <= 2 × paired SE``, decided in exact integer arithmetic.
+
+    With ``e = n10 − n01`` and ``d = n10 + n01`` over ``n`` draws, the gap is ``|e|/n`` and the
+    paired variance is ``(d·n − e²)/n³``, so the condition is ``e²·n <= 4(d·n − e²)``. In floating
+    point, a gap of exactly 2 SE was judged by rounding: 18 of 75 such configurations at n = 100
+    came out "not tied", depending on a count the rule never references (invariants lens I5,
+    2026-09-24).
+    """
+    if len(a) != len(b) or not a:
+        raise ValueError(
+            f"paired outcomes must be the same non-zero length; got {len(a)}, {len(b)}"
+        )
+    n = len(a)
+    n10 = sum(1 for x, y in zip(a, b, strict=True) if x and not y)
+    n01 = sum(1 for x, y in zip(a, b, strict=True) if y and not x)
+    e, d = n10 - n01, n10 + n01
+    return e * e * n <= 4 * (d * n - e * e)
+
+
+def _independent_tied(p1: float, p2: float, n: int) -> bool:
+    """``|p1 − p2| <= 2 × _se_of_difference(p1, p2, n)``, in integers when the p are counts over n.
+
+    ``_se_of_difference``'s per-estimate variance is ``max(a(n−a), n)/n³`` for ``a = p·n``, so the
+    condition is ``(a − b)²·n <= 4(max(a(n−a), n) + max(b(n−b), n))``. Powers that are not ``k/n``
+    (hand-built inputs) fall back to the floating-point form (invariants lens I5, 2026-09-24).
+    """
+    a, b = round(p1 * n), round(p2 * n)
+    if abs(a - p1 * n) > 1e-6 or abs(b - p2 * n) > 1e-6:
+        return abs(p1 - p2) <= 2.0 * _se_of_difference(p1, p2, n)
+    return (a - b) ** 2 * n <= 4 * (max(a * (n - a), n) + max(b * (n - b), n))
 
 
 def _paired_se_of_difference(a: Sequence[bool], b: Sequence[bool]) -> float:
@@ -2064,8 +2176,12 @@ def _check_synthetic_injection(
 
 
 def _require_in_grid(value: float, grid: tuple[float, ...], *, name: str) -> None:
-    """Raise if ``value`` is not present in ``grid`` (tolerance ``1e-12``)."""
-    for g in grid:
-        if abs(g - value) <= 1e-12:
-            return
-    raise ValueError(f"{name}={value} must be one of magnitude_grid={list(grid)}")
+    """Raise if ``value`` is not **exactly** an element of ``grid``.
+
+    Exact because every later use is an exact lookup (``simulation_grid[(c, value)]``,
+    ``value in sorted_deltas``). A 1e-12 tolerance let ``0.3 * 3`` pass for ``0.9`` and then either
+    fail the §6.8.3 gate silently, or raise ``KeyError`` after the whole Phase-3 grid had run
+    (invariants lens I3, 2026-09-24).
+    """
+    if value not in grid:
+        raise ValueError(f"{name}={value} must be one of magnitude_grid={list(grid)}")

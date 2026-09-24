@@ -1264,6 +1264,9 @@ def run_c_selection(
     """
     master_seed = int(RNG_SEED if seed is None else seed)
     c_tuple = tuple(float(c) for c in c_grid)
+    if not c_tuple or any(not c > 0.0 for c in c_tuple):
+        # As in run_power_sweep: c = 0 scores p = 1 on every draw (invariants lens I4, 2026-09-24).
+        raise ValueError(f"c_grid must be non-empty positive finite values; got {list(c_tuple)}")
 
     power_specs = _curve_specs(
         master_seed=master_seed,
