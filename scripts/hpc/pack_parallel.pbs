@@ -12,9 +12,10 @@
 #
 # SUBMIT (resources on the command line, sized per workload):
 #   qsub -J 0-<npacks-1> -l select=1:ncpus=<n>:mem=<m> -l walltime=<w> -N <name> \
-#     -v PACKER=$HOME/hpc-packers/pack_parallel.sh,TASK_SCRIPT=<task .pbs>,PACK_FILE=<file>,\
+#     -v PACKER=$HOME/hpc-packers/<sha>/pack_parallel.sh,TASK_SCRIPT=<task .pbs>,PACK_FILE=<file>,\
 #        LOGDIR=<dir>,REPO=...,OUTDIR=...,CAL_VENV=... \
-#     $HOME/hpc-packers/pack_parallel.pbs
+#     $HOME/hpc-packers/<sha>/pack_parallel.pbs
+# where <sha> is the commit-named copy described below — never `~/hpc-packers/` itself.
 # Delete the queued serial subjobs for those indices FIRST: two jobs on one index would write
 # one resumable record file together.
 #

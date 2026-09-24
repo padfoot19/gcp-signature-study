@@ -27,7 +27,8 @@
 {\Large\bfseries Code-review coverage --- \texttt{gcpsig} and \texttt{scripts}}\\[2pt]
 {\small Regenerated 2026-09-13, after \texttt{l2/} closed; \textbf{corrected 2026-09-23} (the
 \texttt{scripts/} node, and \texttt{acquisition/}'s progress); \textbf{regenerated 2026-09-24},
-after \texttt{scripts/mutation/} closed. \textbf{A snapshot, not a
+after \texttt{scripts/mutation/} closed, and again the same day after the \texttt{scripts/hpc/}
+drivers closed. \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -79,7 +80,11 @@ revision called \texttt{sweep/} unreviewed because
         [\D{*.py of 2026-08-25}{18 files, 4,604 --- 23 findings}]
         [\T{*.py added since}{25 files, 8,946}]
         [\D{mutation/}{2,733 --- 2026-09-24, 32 findings; 75.3\,\%$\to$71.5\,\%}]
-        [\T{hpc/}{48 files, 6,315}]
+        [\Pt{hpc/}{51 files, 6,222}
+          [\D{drivers + transfer/}{11 files, 2,157}]
+          [\D{mutation/}{10 files, 533}]
+          [\T{the rest}{30 files, 3,532}]
+        ]
         [\T{diagnostics/}{140}]
         [\T{prepare\_review\_branch.py}{588 --- excluded}]
       ]
@@ -100,7 +105,10 @@ and \texttt{diagnostics/} as separate surfaces, unreviewed. Of \texttt{scripts/}
 (\texttt{.py}, and \texttt{.sh}/\texttt{.pbs} under \texttt{hpc/}), about \textbf{18,700 have never
 had a review round}: the 25 drivers added since, and the four excluded parts. \texttt{hpc/} is not
 wholly unread --- three of its files are named in the \texttt{streaming/} and \texttt{l2/} rounds, and
-an audit gate checks \texttt{run\_acquisition.sh} --- but it has had no round of its own.}
+an audit gate checks \texttt{run\_acquisition.sh} --- but it had no round of its own until
+2026-09-24, when its campaign drivers and transfer scripts were reviewed (seven lenses, 48 findings);
+its \texttt{mutation/} scripts went with \texttt{scripts/mutation/}. The other 30 files have not had
+a round: \texttt{calibration/} gets a guard gate next, and \texttt{bench/} was triaged and skipped.}
 
 \vspace{12pt}
 {\large\bfseries What the last round produced --- \texttt{network/}, eight lenses + mutation, 2026-09-08}\\[4pt]
@@ -319,9 +327,18 @@ kills that ran no test}, and 1,055 mutants were called unreached on lines tests 
 60.4\,\%. As on every serial surface, the later lenses found the earlier ones' repairs: 3 of round
 3's 8 were in round 2's code, 2 of round 4's in round 3's. Write-up:
 \texttt{docs/mutation\_harness\_review\_2026-09-23.md}.\\[6pt]
+\textbf{The \texttt{scripts/hpc/} drivers are done --- 2026-09-24.} The shell that produced the
+committed Study-2 L1 and will run the owner-decided re-fetch: both campaign drivers, the reduce
+job, the watchdog, the status readouts, the packer and the three transfer scripts. Seven lenses,
+\textbf{48 findings, 0 E1}; conformance and mutation do not fire on shell. When the round opened
+\textbf{no test ran any of these scripts}; they now run under test against a stubbed cluster whose
+Python shim refuses whatever it does not stub. Several defects would have made a re-fetch report
+success over no new data: July's staging roots adopted (a re-fetch fetches nothing and reads
+DONE), a pull whose ledger skips every partition, and a deployed copy of each operator script
+that no repair reached. Write-up: \texttt{docs/hpc\_drivers\_review\_2026-09-24.md}.\\[6pt]
 \textbf{Next:} adjudicate the two \texttt{acquisition/} campaigns when they land, scored with the
 current \texttt{report.py}, and close \texttt{acquisition/}. Then the rest of \texttt{scripts/} this
-tree used to show as done (the 25 drivers added since 2026-08-25, \texttt{hpc/},
+tree used to show as done (the 25 drivers added since 2026-08-25, the rest of \texttt{hpc/},
 \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}), \texttt{clustering/} (1,605), Study-2
 \texttt{anomaly/} (1,181) and \texttt{controls/runners/} (8,588, five chunks; it gates
 Phases 3--5).\\[6pt]

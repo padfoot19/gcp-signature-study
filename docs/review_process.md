@@ -234,8 +234,8 @@ part, by what a defect there could reach:
 | `scripts/hpc/l2/run_l2.pbs` | 133 | covered | mirror-tested in the `l2/` chunk-2 round |
 | 25 top-level drivers added since 2026-08-25, `diagnostics/`, `prepare_review_branch.py` | 8,946 + 140 + 588 | later rounds | after the above |
 
-**OPEN: `scripts/hpc/` drivers + `transfer/` — at `b45e6f6`, preconditions computed before
-spending (2026-09-24).** Opened while the two `acquisition/` campaigns wait in the Atlas queue;
+**CLOSED 2026-09-24: `scripts/hpc/` drivers + `transfer/` — opened at `b45e6f6`, preconditions
+computed before spending.** Opened while the two `acquisition/` campaigns wait in the Atlas queue;
 their adjudication takes priority when they land.
 
 **Surface: 2,042 lines, 13 files** — `README.md` (318), `run_acquisition.sh` (328),
@@ -267,6 +267,18 @@ pre-flight. It carries three items reopened by the `streaming/` rounds: the redu
 | `review-test-vacuity` | yes | one text-level gate over the drivers; whether it can fail |
 | `review-linear` | yes | last |
 | mutation harness | **no** | it mutates Python; the surface is shell. Each finding's perturbation check stands in |
+
+**Closed after round 7 (linear), 2026-09-24:** the seven predicted lenses all fired and none else
+did. **48 findings, 0 E1**, by round 4-8-8-6-6-8-8. The three reopened items were all closed: the
+exit-2 bound, click usage errors, and the watchdog's relaunch loop. The rounds found their
+predecessors' repairs, as on every serial surface:
+- seams reopened round 3's staging-root binding (S1) and its exit record (S2);
+- reuse found S5's code check wired at one producer (R5);
+- linear found R5's refusal with no reader (L2).
+
+The drivers now run under test: 69 cases, with a stubbed cluster whose Python shim refuses
+anything it does not stub. Round 4's agent download from GDELT went through exactly that
+pass-through. Write-up: `docs/hpc_drivers_review_2026-09-24.md`.
 
 **OPEN: `study2/gdelt/acquisition/` chunk 2 — at `f6656e4`, preconditions computed before
 spending** (at `97190a6`; chunk 1's round 8 touched no chunk-2 file and not the registry). Opened

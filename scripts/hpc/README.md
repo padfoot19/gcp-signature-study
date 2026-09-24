@@ -260,7 +260,7 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `REDUCE_WORKERS` | = `REDUCE_NCPUS` | reduce processes; defaults to the core count |
 | `POLL_SECS` | 60 | how often the driver polls `qstat` while a reduce runs (non-blocking submit, not `-W block=true`). Keeps the driver active so the login-node purge can't reap it mid-wait; keep well under the purge's idle window |
 | `DISK_LIMIT_GIB` | 450 | abort before staging if `/hpctmp` use exceeds this. A **real**-GiB threshold, read via `hpc s` — not a `du` figure, which over-reports ~2× on this file-size profile (finding I3) |
-| `STAGE_ERROR_RETRIES` | 5 | stage bursts that may end with slices left in `ERROR` (stage exit 2) before the driver aborts rather than spinning. Duration-independent, unlike the fast-fail guard (finding I2) |
+| `STAGE_ERROR_RETRIES` | 5 | the bound on two counters, both duration-independent: stage bursts per chunk that end with slices left in `ERROR` (stage exit 2; finding I2), and consecutive bursts that fail any other way (rc 1 and the rest, except the time-box 124 and the purge's 137/143; I4, 2026-09-24). Until I4 the second counter saw only bursts under 30 s, and this row called the bound "unlike the fast-fail guard" |
 | `PBS_PROJECT` | *(unset)* | PBS project/account code, passed as `qsub -P`. **Set this** rather than editing `#PBS -P` in `reduce_chunk.pbs`: `qsub -P` overrides the file, so a `git reset --hard` from a bundle update cannot strip it. The driver aborts before any submission if this is unset *and* the PBS file still holds the placeholder (finding R2 — this row and the guard were in `run_themefold.sh` only) |
 | `REDUCE_JOB_NAME` | `gdelt_reduce` | PBS job name, passed as `qsub -N`, and the name the driver reads the exit status back from (`<name>.o<jobnum>`). The drivers used to mirror `reduce_chunk.pbs`'s `#PBS -N` without setting it, so renaming it there alone made both poll for a `.o` file that never appears (finding R6) |
 | `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
@@ -324,6 +324,10 @@ the theme-artifact tally the L1 `--report` can't see, and the watchdog state):
 ```bash
 VENV=~/gcpsig-env bash scripts/hpc/status_themefold.sh
 ```
+
+It walks no tree by default: the theme/bundle file counts and the per-root `du` run only with
+`STATUS_DU=1` — a one-off, never under `watch`, since stat-walks over ~1.16M files per refresh
+are what hung the campaign in D-state for ~5 h on 2026-07-18 (linear lens L6, 2026-09-24).
 
 **Unattended (survives the ~2-day login-node session kill):** the campaign is fully
 resumable, so a cron watchdog relaunches it after each kill. Cron runs the watchdog **from
