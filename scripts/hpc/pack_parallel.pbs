@@ -17,6 +17,14 @@
 #     $HOME/hpc-packers/pack_parallel.pbs
 # Delete the queued serial subjobs for those indices FIRST: two jobs on one index would write
 # one resumable record file together.
+#
+# The copy is deliberate — a queued job reads PACKER when it starts, so it must not change under
+# a `git reset --hard` of the clone — but `~/hpc-packers/` itself is frozen at `9797fee` for the
+# jobs already running from it (`mutation/campaigns/README.md`), and round 2's fixes (exit 2 on a
+# usage error, the 255 handling) are not in it. For a NEW submission copy the three files from
+# the clone into a directory named for its commit, `~/hpc-packers/$(git -C <clone> rev-parse
+# --short HEAD)/`, and submit from that: pinned for the job, current at submission (seams lens
+# S3, 2026-09-24).
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel

@@ -266,14 +266,14 @@ rsync -avP e1353371@atlas8:/hpctmp/e1353371/study2_l1/ ./study2_l1/
 | `SPAN_START` / `SPAN_END` | derived from `acquisition/span.py` | restrict for a test run. Derived, not re-typed: `binning/grid.py` builds the frozen 389,856-bin grid from the same constants, and a bin with no manifest row is *excluded* rather than scored zero (finding R7) |
 | `STAGING_ROOT` / `OUTPUT_ROOT` | under `/hpctmp/$USER` | scratch locations |
 | `REPO` | `$HOME/gcp-signature-reanalysis` | the clone the driver runs from and forwards to the PBS job |
-| `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. **Set `VENV`** (on Atlas, the conda prefix — see above): the reduce job is handed `VENV` and derives its own `PYTHON` from it, so `PYTHON` alone changes only the login-node stage and the driver's own calls, and the reduce runs another interpreter. (This row said `PYTHON` was "the override that matters"; corrected 2026-09-24, claims lens C7) |
+| `VENV` / `PYTHON` | `$REPO/.venv` / `$VENV/bin/python` | interpreter. Either works: the driver hands the reduce job its resolved `PYTHON` as `REDUCE_PYTHON` — a name `~/.bashrc` does not set, since `qsub -v` applies before the job's profile and the profile exports `VENV` — and the job imports `gcpsig` from `$REPO/src`, refusing to reduce with any other copy. (Until 2026-09-24 the reduce took `VENV` alone, which the profile could replace, and ran whatever code the environment's editable install pointed at, whatever `REPO` said; seams lens S5. Round 2 had corrected this row to "set `VENV`" on the first half of that) |
 | `PBS_SCRIPT` | `$REPO/scripts/hpc/reduce_chunk.pbs` | the PBS file submitted for each chunk's reduce. Both drivers default to the **same** file, which is why `PBS_PROJECT` above exists |
 
 ### Additional tunables for `run_themefold.sh`
 
 | Var | Default | Meaning |
 |-----|---------|---------|
-| `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows. Both staging roots are bound to their `OUTPUT_ROOT` on first use (`bound_output_root.txt`); the driver refuses a root bound to another output root, or one holding a stage manifest when `OUTPUT_ROOT` has none — an earlier campaign's MISSING verdicts and cached master list would otherwise be written as the new campaign's (invariants lens I1, 2026-09-24) |
+| `STAGING_ROOT_C` | `/hpctmp/$USER/study2_bundlefill_staging` | Part-C staging root, deliberately separate from Parts A/B: the bundle backfill re-fetches GKG the earlier phases already consumed and deleted, so it needs a fresh staging manifest rather than one full of terminal rows. Both staging roots are bound to their `OUTPUT_ROOT` on first use (`bound_output_root.txt`); the driver refuses a root bound to another output root, or an unbound one holding a stage manifest, which predates the binding and so belongs to the finished campaign — an earlier campaign's MISSING verdicts and cached master list would otherwise be written as the new campaign's (invariants lens I1, 2026-09-24). The first version of that rule asked whether `OUTPUT_ROOT` had a manifest yet, and on the two-driver route the other driver had written one, so the old roots were adopted (seams lens S1) |
 | `SPLIT_DATE` | *(unset)* | explicit `YYYY-MM-DD` Part-A/Part-B `SPLIT`, used only when `_themefold/split.txt` does not exist yet; it is then frozen there. Normally the driver computes it from the gkg L1 frontier. A frozen `SPLIT` is never moved: a `SPLIT_DATE` that disagrees with it aborts the driver (until 2026-09-24 it was ignored with one informational line). Set it to reproduce a past run, to recover a lost `split.txt`, or — at the span start, on a fresh `OUTPUT_ROOT` — for the re-fetch's single pass (`s2-acq-08`) |
 
 *(The four rows above and these two were added on 2026-09-11.
@@ -326,16 +326,25 @@ VENV=~/gcpsig-env bash scripts/hpc/status_themefold.sh
 ```
 
 **Unattended (survives the ~2-day login-node session kill):** the campaign is fully
-resumable, so a cron watchdog relaunches it after each kill. Copy
-`scripts/hpc/themefold_watchdog.sh` to `~/themefold_watchdog.sh`, set `PBS_PROJECT` in it,
-and add a cron entry (cron survives the purge + reboots; a plain background process would
-not):
+resumable, so a cron watchdog relaunches it after each kill. Cron runs the watchdog **from
+the clone**, with `PBS_PROJECT` as a crontab environment line (cron survives the purge +
+reboots; a plain background process would not):
 
 ```bash
 crontab - <<'CRON'
-*/15 * * * * bash -lc '$HOME/themefold_watchdog.sh' >> $HOME/themefold_cron.log 2>&1
+PBS_PROJECT=<your code>
+*/15 * * * * bash -lc '$HOME/gcp-signature-reanalysis/scripts/hpc/themefold_watchdog.sh' >> $HOME/themefold_cron.log 2>&1
 CRON
 ```
+
+Do not run a copy. This section used to say "copy it to `~/themefold_watchdog.sh` and set
+`PBS_PROJECT` in it", and a deploy updates the clone, never the copy: the watchdog last
+changed before the fold's deploy at `428f8b1`, and a copy of that version still has literal
+`SPAN_START=2015-02-19`, `CHUNK_DAYS=30` and `REDUCE_WORKERS=8`, forwards all three into
+the driver over its own defaults, and has neither the failure stop nor the anchored `pgrep`
+(seams lens S3, 2026-09-24; measured against the current driver: five deterministic aborts,
+five relaunches). If `crontab -l` names `~/themefold_watchdog.sh`, replace the entry and
+delete the copy.
 
 The watchdog skips if a driver is already running (pgrep) or the campaign is complete
 (all three phases `DONE`), and flock-guards against a second *watchdog* launch — a manual
