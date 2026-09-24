@@ -550,18 +550,18 @@ class TestRunPowerSweepGuardBoundaries:
         with pytest.raises(ValueError, match="n_eggs_per_window"):
             self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=0)
 
-    def test_a_single_egg_window_is_legal_here_and_zero_is_not(self) -> None:
-        """``n_eggs_per_window >= 1``, deliberately looser than the Outcome-8 control's 2.
+    def test_two_eggs_is_the_floor_and_one_is_refused_at_entry(self) -> None:
+        """``n_eggs_per_window >= 2``, the same floor as the Outcome-8 control.
 
-        A one-egg network is degenerate for *inter-egg* structure — which is why
-        ``run_outcome8_control`` demands two — but this sweep also runs the mean-shift
-        arm, where one egg is meaningful, so the floor here is 1 and nothing had pinned
-        the difference.
+        This pinned 1 as legal "because this sweep also runs the mean-shift arm". But the sweep
+        always runs its Phase-5 arm too, which needs two eggs, and at 1 it failed only after every
+        Phase-3 cell had run (seams lens S7, 2026-09-24). Two passes this guard and reaches the
+        next one; one is refused here.
         """
         with pytest.raises(ValueError, match="alpha_rejection and alpha_type_i"):
-            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=1, alpha_rejection=1.5)
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, alpha_rejection=1.5)
         with pytest.raises(ValueError, match="n_eggs_per_window must be"):
-            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=0, alpha_rejection=1.5)
+            self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=1, alpha_rejection=1.5)
 
     @pytest.mark.parametrize("alpha", ["alpha_rejection", "alpha_type_i"])
     def test_each_alpha_is_bounded_just_above_one(self, alpha: str) -> None:
@@ -1190,3 +1190,14 @@ class TestTheSweepRefusesAtEntry:
                 depth=4, T_seconds=20, c_grid=(bad, 1.0), n_simulations_per_cell=1, B=10,
                 n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
             )  # fmt: skip
+
+
+def test_the_c_grid_is_echoed_in_sorted_order() -> None:
+    """S8: the aggregator audits the echo in order, and the selection does not depend on it."""
+    r = run_power_sweep(
+        depth=4, T_seconds=20, c_grid=(2.0, 1.0), magnitude_grid=(0.1, 0.5),
+        selection_magnitude=0.1, target_magnitude=0.5, n_simulations_per_cell=1, B=10,
+        n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
+        alpha_rejection=0.5, alpha_type_i=0.9,
+    )  # fmt: skip
+    assert r.config_echo["c_grid"] == [1.0, 2.0]

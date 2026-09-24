@@ -12,6 +12,7 @@ must match draw-by-draw, not merely statistically.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -1023,6 +1024,56 @@ class TestSelectionAndThreshold:
     def test_a_non_positive_c_is_refused(self) -> None:
         with pytest.raises(ValueError):
             run_c_selection(rho_selection=0.5, c_grid=[0.0, 1.0], n_replicates=2, **_TINY)
+
+    def test_the_driver_reports_a_failed_selection_and_still_measures_the_phase5_floor(
+        self, tmp_path: Path
+    ) -> None:
+        """Seams lens S4: a failed §9.1 selection read as a missing stage in the driver.
+
+        ``--stage all`` said "run the selection stage first", exited before the Phase-5 floor (which
+        needs no c), and a selection-only run printed ``selected_c=None`` and "done." with exit 0. A
+        failed selection is now a reported finding, like a missing ρ*: the c-dependent stages are
+        skipped, the floor still runs, and the run exits non-zero.
+        """
+        import json
+        import subprocess
+        import sys
+
+        repo = Path(__file__).resolve().parents[3]
+        out = tmp_path / "cal"
+        out.mkdir()
+        (out / "curve_pass1_c1.json").write_text(
+            json.dumps(
+                {
+                    "stage": "curve",
+                    "config": {},
+                    "result": {"rho_star": 4.59e-4, "phase5_rho_star": None},
+                }
+            )
+        )
+        (out / "selection.json").write_text(
+            json.dumps(
+                {
+                    "stage": "selection",
+                    "config": {},
+                    "result": {
+                        "selected_c": None,
+                        "tie_set": [],
+                        "selection_failed": True,
+                        "selection_failure_reason": "uninformative selection",
+                    },
+                }
+            )
+        )
+        proc = subprocess.run(
+            [sys.executable, "scripts/study1_event_set_calibration.py", "--stage", "all",
+             "--out-dir", str(out)],
+            cwd=repo, capture_output=True, text=True, timeout=300, check=False,
+        )  # fmt: skip
+        assert proc.returncode != 0, proc.stdout[-2000:]
+        assert (out / "phase5_floor.json").exists(), proc.stdout[-2000:] + proc.stderr[-2000:]
+        assert not (out / "threshold.json").exists()
+        assert not (out / "curve_final.json").exists()
 
     def test_threshold_batch_reports_shares_both_ways(self) -> None:
         batch = run_threshold_batch(

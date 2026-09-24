@@ -192,3 +192,60 @@ at B = 19, I6 through the crossing helper, I7 against a scratch repository, I8 o
   list — `_json_sanitise` numpy keys, three crossing conventions, the Wald SE against Wilson, no
   test at the Outcome-8 defaults (now added), and the shared null draw described as
   "independent".
+
+### Round 4 — seams lens (at `83bab00`)
+
+Eight findings, **0 E1**. None moves a recorded number. The agent stopped once on an API rate
+limit and was resumed. Its scratch copy matched `git archive 83bab00`, and the real `.pth` was
+unchanged, both checked before and after. I re-ran S3, S6, S7 and S8 directly. S4 I checked by
+reading the driver, and its new test reproduces it. S1, S2 and S5 are the agent's demonstrations
+([M] with the real writer and the real `aggregate_verdicts`, and [V] by grep). Their aggregator
+halves are carried, to be re-run when chunk 2 fixes them.
+
+**Two shapes recur from round 3.** S2 is I4's lesson: a harness that cannot reject passing as a
+result. The guard existed only in the §9.1 selection, and the §6.8(v) control lacked it. S7 is I3's
+shape: a bad input found only after hours of cells, this time across a module boundary. Both
+patterns are "a rule wired at one producer and missing at its sibling". It is worth checking
+directly in the chunks ahead.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | **The aggregator's only Outcome-8 input is the per-window control.** The set-scale control, whose absent clean window §7.4 records as binding, has no route into lock-in: `event_set_calibration` has no verdict writer, and the aggregator names none of its fields. A passing per-window verdict gives no Outcome-8 entry and `lock_in_permitted=True` | `E2 · record · latent` | **carried**: the K2 work in chunk 2 (aggregator) and chunk 4 (writer) must cover §6.8(v), not only §9.1/§9.2/§6.8.3. Prediction to check there: a passing per-window verdict plus a set-level `clean_window_exists=False` yields an Outcome-8 warning. If the choice of lock-in control proves to be a protocol question, it goes to the owner with the agent's options (supersede / read both / static caveat) |
+| S2 | **The aggregator labels every §6.8(v) failure "reported finding (not a calibration failure)"**, including a harness that never rejected: B = 19 with every rate 0.0, n = m = 3 below `run_phase5`'s documented floor, and both bounds at the grid floor | `E3 · record · latent` | **producer half fixed**: `Outcome8ControlResult.harness_informative` is `max(Phase-5 power) > alpha_rejection`, the observed-rate mirror of amended I4. When it is `False` the reason says "uninformative harness". It is keyed on the rate, not on B, so the stubbed B = 10 tests are unaffected. **Consumer half carried to chunk 2** with I1: label from the structured fields |
+| S3 | **The aggregator's §6.8(v) config audit omits `spectral_identity_rel_tol`**, which decides `passed`. Also omitted: `alpha_rejection` and `monotonic_tolerance`, which it audits for the sweep | `E4 · record · latent` | **carried to chunk 2** (the fix is in `aggregator.py`). Confirmed: `grep -c spectral_identity_rel_tol aggregator.py` → 0 |
+| S4 | **The calibration driver misread a failed §9.1 selection as a missing stage.** `--stage selection` printed `selected_c=None` and exited 0. `--stage all` said "run the selection stage first", exited 1, and never reached the c-independent phase5-floor stage | `E3 · record · latent` | fixed here, although the file is in the `scripts/` surface: round 3's I4 amendment created this failure path. A failed selection now prints `[finding] §9.1 selection FAILED` with its reason. Stages that need c tell "no checkpoint" apart from "failed". `--stage all` skips final-curve and threshold, still writes `phase5_floor.json`, then exits non-zero naming the reason |
+| S5 | **Two downstream texts still called `power_sweep` the §9.1/§9.2/§6.8.3 implementation**: the `permutation_floor_wiring` EXEMPT reason and the `runners/__init__` docstring (which also said "committed alongside") | `E5 · record · actual` | both relabelled. The EXEMPT reason now names §6.8(v) and still stands on its second ground (§6.8.3's pass/fail is a power curve, not a reported p) |
+| S6 | **`run_power_sweep` said Test A validates `B`**; its entry point checks only B ≥ 1. That entry point's docstring named Test D as its only caller and said all validation is shared, but the B floor is not | `E4 · none · actual` | both docstrings corrected. The unchecked entry's docstring names its three callers. The B-floor exemption itself is not reopened. The false sentence came from C5's own repair, so **a repair's text is reviewed like new text** |
+| S7 | **The sweep accepted one-egg windows**, but the Phase-5 arm it always runs needs two. It failed only after every Phase-3 cell, about 3.5 h at the defaults | `E3 · none · latent` | `n_eggs_per_window >= 2` at entry, as the Outcome-8 control has. The test that pinned 1 as legal is rewritten to pin the floor |
+| S8 | **The sweep echoed `c_grid` in the caller's order, and the aggregator's audit compares in order.** A reversed default grid was refused. It fails closed. Since I2, the selection rule does not depend on grid order | `E3 · verdict · latent` | the echo is sorted, like `magnitude_grid` beside it. The only reader is the aggregator, and its test already builds the sorted default |
+
+**Also fixed**, from the agent's cut list: `test_verdict`'s docstring still gave `path.parent` as the
+fallback root, which I7 retired.
+
+**Verification:**
+- **Cases:** 4 new (the driver's failed selection, run as a subprocess on pre-written checkpoints;
+  the uninformative harness through `run_outcome8_control` with stubbed cells; the sorted echo;
+  and the two-egg floor, rewritten).
+- **Power:** four reverts, each caught; control 257 passed. S2 "always informative", S4 "driver
+  ignores the failure", S7 "one egg allowed", S8 "unsorted echo" each fail exactly the new case.
+  The rest is text, and each text fix has the agent's grep prediction.
+
+**Carried:**
+- **chunk 2 (aggregator):**
+  - S1: read the event-set verdicts, §6.8(v) included, alongside K2 and C1;
+  - S2's consumer half: label from the structured fields (`harness_informative`, the I8
+    grid-floor flags, `window_nonempty`), with I1's wording;
+  - S3: audit `spectral_identity_rel_tol`, `alpha_rejection` and `monotonic_tolerance`;
+  - §6.8(v)(c) says the aggregator routes (v) → 8. It routes nothing: `discrimination_routes`
+    has no reader.
+- **chunk 4:** S1's verdict writer for the set-level controls.
+- **Remaining lenses** (the agent's cut list):
+  - **invariants/linear:** "Test A not invisible at the confirming rho" is reported when there is
+    no confirming ρ. The Phase-5, effects and variance-ratio seeds leave out the injection, so (ii)
+    and (v) at the same ρ share draws, which is undocumented;
+  - **reuse:** three crossing conventions; the per-window and set-level deflation bounds now
+    differ in strictness (I6's chunk-4 carry); α under two names;
+  - **conformance:** Wald `power_se_by_c` with no floor at p ∈ {0, 1}, against Wilson elsewhere;
+    `_se_of_difference`'s 1/n floor;
+  - **vacuity:** the Outcome-8 stub tests run at B = 10, where the real harness could not reject.
+    The end-to-end tests run at `alpha_type_i` 0.20 and 0.9.

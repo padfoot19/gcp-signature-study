@@ -158,6 +158,29 @@ def _stage_curve(args: argparse.Namespace, out: Path, *, c_phi: float, name: str
     return path
 
 
+def _selection_failure(sel: Path) -> str | None:
+    """Return the recorded §9.1 selection's failure reason, or ``None`` if it selected a c.
+
+    A failed selection is a calibration finding, not a missing stage. Until 2026-09-24 the stages
+    after it said "run the selection stage first" for both (seams lens S4). The failure paths
+    include the uninformative selection added by the 2026-09-24 amendment.
+    """
+    result = _read(sel)["result"]
+    if result.get("selection_failed") or result.get("selected_c") is None:
+        return str(result.get("selection_failure_reason") or "no c was selected")
+    return None
+
+
+def _selected_c(sel: Path, *, stage: str) -> float:
+    """Return the recorded selected c, or exit naming why there is none (no checkpoint, or a failure)."""
+    if not sel.exists():
+        sys.exit(f"{stage} stage needs the §9.1 selection; run the selection stage first")
+    reason = _selection_failure(sel)
+    if reason is not None:
+        sys.exit(f"{stage} stage is undefined: the §9.1 selection failed ({reason})")
+    return float(_read(sel)["result"]["selected_c"])
+
+
 def _stage_selection(args: argparse.Namespace, out: Path, curve_path: Path) -> Path:
     path = out / "selection.json"
     if path.exists():
@@ -177,6 +200,8 @@ def _stage_selection(args: argparse.Namespace, out: Path, curve_path: Path) -> P
     print(f"  power_by_c={dict(result.power_by_c)}")
     print(f"  type_i_by_c={dict(result.type_i_by_c)}")
     print(f"  selected_c={result.selected_c}  tie_set={result.tie_set}")
+    if result.selection_failed:
+        print(f"[finding] §9.1 selection FAILED: {result.selection_failure_reason}")
     _write(path, result, stage="selection", t0=t0, args=args)
     return path
 
@@ -187,9 +212,9 @@ def _stage_threshold(args: argparse.Namespace, out: Path, final_curve: Path, sel
         print("[threshold] checkpoint exists, skipping")
         return path
     rho_star = _read(final_curve)["result"]["rho_star"]
-    c_sel = _read(sel)["result"]["selected_c"]
-    if rho_star is None or c_sel is None:
-        sys.exit("threshold stage needs final rho* and a selected c")
+    c_sel = _selected_c(sel, stage="threshold")
+    if rho_star is None:
+        sys.exit("threshold stage needs a final rho*")
     t0 = time.time()
     result = run_threshold_batch(
         rho=float(rho_star),
@@ -263,9 +288,9 @@ def _stage_testc_floor(args: argparse.Namespace, out: Path, final_curve: Path, s
         print("[testc-floor] checkpoint exists, skipping")
         return path
     rho_star = _read(final_curve)["result"]["rho_star"]
-    c_sel = _read(sel)["result"]["selected_c"]
-    if rho_star is None or c_sel is None:
-        sys.exit("testc-floor stage needs final rho* and a selected c")
+    c_sel = _selected_c(sel, stage="testc-floor")
+    if rho_star is None:
+        sys.exit("testc-floor stage needs a final rho*")
     t0 = time.time()
     result = run_test_c_auc_floor(
         rho=float(rho_star),
@@ -289,9 +314,7 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
     if path.exists():
         print("[o8-verdict] checkpoint exists, skipping")
         return path
-    c_sel = _read(sel)["result"]["selected_c"] if sel.exists() else None
-    if c_sel is None:
-        sys.exit("o8-verdict stage needs the selected c; run the selection stage first")
+    c_sel = _selected_c(sel, stage="o8-verdict")
     t0 = time.time()
     result = run_outcome8_verdict_discrimination(
         c_phi=float(c_sel),
@@ -397,20 +420,32 @@ def main() -> None:
     else:
         sel_path = out / "selection.json"
 
+    # A failed §9.1 selection is handled like a missing ρ*: a reported calibration finding. The
+    # stages that need a c are skipped; the Phase-5 floor, which does not, still runs off the
+    # pass-1 curve; and the run exits non-zero at the end (seams lens S4, 2026-09-24).
+    selection_failed = (
+        args.stage == "all" and sel_path.exists() and _selection_failure(sel_path) is not None
+    )
+    if selection_failed:
+        print(
+            f"[finding] §9.1 selection failed ({_selection_failure(sel_path)}): the final-curve "
+            "and threshold stages are skipped (see §10 contingencies)."
+        )
+
     final_curve = curve_path
     if args.stage in ("final-curve", "threshold", "testc-floor") or (
-        args.stage == "all" and not no_rho_star
+        args.stage == "all" and not no_rho_star and not selection_failed
     ):
-        c_sel = _read(sel_path)["result"]["selected_c"] if sel_path.exists() else None
-        if c_sel is None:
-            sys.exit("no selected c available; run the selection stage first")
+        c_sel = _selected_c(sel_path, stage=args.stage)
         if abs(float(c_sel) - 1.0) <= 1e-12:
             final_curve = curve_path
             print("[final-curve] selected c = 1.0 → pass-1 curve is the final curve")
         else:
             final_curve = _stage_curve(args, out, c_phi=float(c_sel), name="curve_final")
 
-    if args.stage in ("threshold", "all") and not no_rho_star:
+    if args.stage == "threshold" or (
+        args.stage == "all" and not no_rho_star and not selection_failed
+    ):
         _stage_threshold(args, out, final_curve, sel_path)
     if args.stage in ("phase5-floor", "all"):
         _stage_phase5_floor(args, out, final_curve)
@@ -419,6 +454,8 @@ def main() -> None:
     if args.stage == "o8-verdict":
         _stage_o8_verdict(args, out, sel_path)
 
+    if selection_failed:
+        sys.exit(f"§9.1 selection failed: {_selection_failure(sel_path)}")
     print("done.")
 
 

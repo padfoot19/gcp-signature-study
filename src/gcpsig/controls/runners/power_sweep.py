@@ -425,8 +425,9 @@ def run_power_sweep(
 
     See the module docstring for the full computational-budget and
     seeding-scheme notes. The grids, magnitudes and sample sizes are validated at entry.
-    ``depth`` and ``B`` are validated by Test A when the first cell runs, and ``T_seconds`` is
-    not validated at all: this runner calls Test A's deliberately unchecked window-size entry,
+    ``depth`` is validated by Test A when the first cell runs, ``B`` only as ``B >= 1`` (the
+    permutation test's check, not the pre-registered B ≥ 10,000 floor; seams lens S6), and
+    ``T_seconds`` not at all: this runner calls Test A's deliberately unchecked window-size entry,
     so the tests can run at short windows. This said "All keyword arguments are validated at
     entry" and that ``T_seconds`` "Must lie in" the locked sizes (claims lens C5, 2026-09-24).
     The function makes no implicit choices on the operator's behalf.
@@ -495,8 +496,8 @@ def run_power_sweep(
     Raises
     ------
     ValueError
-        On an out-of-grid or out-of-range grid, magnitude or sample size (``depth`` and ``B``
-        at the first cell; ``T_seconds`` never); on
+        On an out-of-grid or out-of-range grid, magnitude or sample size (``depth`` at the
+        first cell, ``B`` only below 1, ``T_seconds`` never); on
         ``selection_magnitude`` / ``target_magnitude`` not in
         ``magnitude_grid``; on inter-egg ρ outside [0, 1); on negative
         sample sizes or counts.
@@ -523,8 +524,11 @@ def run_power_sweep(
             "n_event_paths and n_baseline_paths must each be >= 2 "
             f"(unbiased MMD² requirement); got {n_event_paths}, {n_baseline_paths}"
         )
-    if n_eggs_per_window < 1:
-        raise ValueError(f"n_eggs_per_window must be >= 1; got {n_eggs_per_window}")
+    if n_eggs_per_window < 2:
+        # The Phase-5 arm this sweep always runs needs two eggs per window (network/phase5.py).
+        # At 1 it failed only after every Phase-3 cell had run, ~3.5 h at the defaults (seams
+        # lens S7, 2026-09-24); the mean-shift arm alone would run at 1, but the sweep is not that.
+        raise ValueError(f"n_eggs_per_window must be >= 2; got {n_eggs_per_window}")
     if not 0.0 < alpha_rejection < 1.0 or not 0.0 < alpha_type_i < 1.0:
         raise ValueError("alpha_rejection and alpha_type_i must lie in (0, 1)")
     if not 0.0 < target_power <= 1.0:
@@ -690,7 +694,10 @@ def run_power_sweep(
         "injection": str(injection),
         "depth": int(depth),
         "T_seconds": int(T_seconds),
-        "c_grid": list(c_tuple),
+        # Sorted: the selection does not depend on the grid's order (tied maxima pair with every
+        # maximiser since 2026-09-24), and the aggregator's audit compares the list in order, so a
+        # reversed grid was refused as a changed configuration (seams lens S8).
+        "c_grid": sorted(c_tuple),
         "magnitude_grid": sorted_deltas,
         "n_simulations_per_cell": int(n_simulations_per_cell),
         "B": int(B),
@@ -904,6 +911,12 @@ class Outcome8ControlResult:
     window_nonempty
         ``True`` iff a clean Outcome-8 regime exists: the threshold is reached
         and lies below where the deflation trips Test A.
+    harness_informative
+        ``True`` iff Phase-5 power on (v) exceeds ``alpha_rejection`` somewhere on the grid. When it
+        does not, the harness never rejected, and a failed control is a harness defect — a B too
+        small to reach α, samples below ``run_phase5``'s floor — not the reported Outcome-8
+        finding. The aggregator labelled every failure as that finding (seams lens S2,
+        2026-09-24; its reading of this field is chunk 2's).
     detection_at_grid_floor, deflation_at_grid_floor
         ``True`` iff that curve is already past its target at the first ρ of the grid, so its
         crossing is only bounded above by ``rho_grid[0]``, not measured. A window whose bounds are
@@ -950,6 +963,7 @@ class Outcome8ControlResult:
     aggregate_invisible_passed: bool
     detection_window: tuple[float | None, float | None]
     window_nonempty: bool
+    harness_informative: bool
     detection_at_grid_floor: bool
     deflation_at_grid_floor: bool
     discrimination: Mapping[str, Mapping[str, float]]
@@ -1171,6 +1185,7 @@ def run_outcome8_control(
         detection_threshold_rho,
         deflation_upper_rho,
     )
+    harness_informative = max(joint_powers) > alpha_rejection
     detection_at_grid_floor = _at_grid_floor(joint_powers, target_power)
     deflation_at_grid_floor = _at_grid_floor(
         [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility, strict=True
@@ -1249,6 +1264,12 @@ def run_outcome8_control(
     )
     passed = conjunction_passed and discrimination_passed
     reasons: list[str] = []
+    if not harness_informative:
+        reasons.append(
+            f"uninformative harness: Phase-5 power never exceeds alpha_rejection = "
+            f"{alpha_rejection} on (v) (max {max(joint_powers):.3f}); a harness defect, not the "
+            "reported Outcome-8 finding"
+        )
     if not phase5_monotonic:
         reasons.append("Phase-5 (v) power curve not monotonic")
     if detection_threshold_rho is None:
@@ -1323,6 +1344,7 @@ def run_outcome8_control(
             "detection_threshold_rho": detection_threshold_rho,
             "deflation_upper_rho": deflation_upper_rho,
             "window_nonempty": window_nonempty,
+            "harness_informative": harness_informative,
             "detection_at_grid_floor": detection_at_grid_floor,
             "deflation_at_grid_floor": deflation_at_grid_floor,
             "spectral_identity_passed": spectral_identity_passed,
@@ -1349,6 +1371,7 @@ def run_outcome8_control(
         aggregate_invisible_passed=aggregate_invisible_passed,
         detection_window=detection_window,
         window_nonempty=window_nonempty,
+        harness_informative=harness_informative,
         detection_at_grid_floor=detection_at_grid_floor,
         deflation_at_grid_floor=deflation_at_grid_floor,
         discrimination=discrimination,

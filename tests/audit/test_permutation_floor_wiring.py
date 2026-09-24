@@ -68,8 +68,10 @@ EXEMPT: Final[dict[str, str]] = {
         "one-sample K-S test — the `era_uniformity` case verbatim, one section over."
     ),
     "controls/runners/power_sweep.py": (
-        "§9.1 φ-scaling selection, §9.2 effect-size threshold, §6.8.3 synthetic-injection "
-        "control. It SETS the thresholds a verdict is later read against — the "
+        "The legacy per-small-set forms of §9.1 φ-scaling selection, §9.2 effect-size threshold "
+        "and §6.8.3 synthetic-injection control (as amended they live in event_set_calibration), "
+        "plus the per-window §6.8(v) Outcome-8 control. It SETS the thresholds a verdict is "
+        "later read against — the "
         "`event_set_calibration` case — and §6.8.3's own pass/fail is a power CURVE "
         "aggregated over `n_simulations_per_cell`, not a reported p-value. Its defaults are "
         "pinned by `test_exempt_calibration_runners_still_default_to_the_floor` so exemption "

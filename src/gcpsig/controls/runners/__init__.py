@@ -4,14 +4,17 @@ Each runner is a thin layer above the substrate-and-utility primitives
 in :mod:`gcpsig.controls.synthetic` and
 :mod:`gcpsig.controls.calibration_utils`: it composes them into a single
 end-to-end calibration step whose output is a structured result that can
-be written to a verdict file (see :mod:`gcpsig.controls.runners._verdict`)
-and committed alongside ``configs/registered.yaml`` at OSF lock-in.
+be written to a verdict file (see :mod:`gcpsig.controls.runners._verdict`), meant to accompany
+``configs/registered.yaml`` at OSF lock-in. Whether the verdicts are committed is an open decision:
+``results/`` is gitignored (``_verdict``'s docstring).
 
 This subpackage will hold:
 
 * :mod:`block_length` — §9.3 block-bootstrap block-length calibration
   (present in this chunk).
-* the joint §9.1 / §9.2 / §6.8.3 power-sweep runner (next chunk).
+* :mod:`power_sweep` — the legacy per-small-set forms of §9.1 / §9.2 / §6.8.3, and the per-window
+  §6.8(v) Outcome-8 control. §9.1, §9.2 and §6.8.3 as amended are in :mod:`event_set_calibration`
+  (seams lens S5, 2026-09-24: this listed the legacy sweep as the joint runner).
 * the §6.8.1 / §6.8.2 K–S uniformity runners.
 * the §6.8.4 XOR-ablation runner.
 

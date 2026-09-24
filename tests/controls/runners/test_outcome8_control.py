@@ -580,3 +580,18 @@ def test_a_window_below_the_grid_is_unresolved_not_absent(
     result = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
     assert not result.window_nonempty
     assert result.detection_at_grid_floor and result.deflation_at_grid_floor
+
+
+def test_a_harness_that_never_rejects_is_not_the_reported_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S2: at B = 19 every rate was 0.0, and the failure read as the reported Outcome-8 finding."""
+    import gcpsig.controls.runners.power_sweep as ps
+
+    rhos = (0.05, 0.1, 0.2)
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 0.0))
+    dead = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert not dead.harness_informative and not dead.passed
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 0.06))
+    live = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert live.harness_informative  # one rate just above alpha_rejection = 0.05

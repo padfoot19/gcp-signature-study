@@ -204,14 +204,15 @@ class TestGitCommitResolution:
     def test_repo_root_is_what_the_resolution_is_rooted_at(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``repo_root`` must be used when given; ``path.parent`` only as the fallback.
+        """``repo_root`` must be used when given; the code's own location is the fallback.
 
-        The case above passes ``repo_root=tmp_path`` and writes into ``tmp_path`` —
-        the two candidate roots are the *same directory*, so it cannot tell whether
-        ``repo_root`` was honoured or silently ignored. That matters: ``repo_root``
-        exists so a runner writing its verdict outside the tree still records the
-        tree's commit, and inverting the branch would stamp every such artefact
-        ``unavailable`` while this suite stayed green. Provenance is the verdict
+        The fallback was ``path.parent`` until invariants lens I7 (2026-09-24); the case below
+        pins the new one. The case above passes ``repo_root=tmp_path`` and writes into
+        ``tmp_path`` — the two candidate roots are the *same directory*, so it cannot tell
+        whether ``repo_root`` was honoured or silently ignored. That matters: ``repo_root``
+        exists so a caller can name the tree whose commit a verdict records, and inverting the
+        branch would stamp every such artefact with the fallback's commit while this suite
+        stayed green. Provenance is the verdict
         file's entire job (the ``_verdict`` module docstring; the citation here was
         ``docs/freeze_provenance.md``, which does not mention verdicts).
 
