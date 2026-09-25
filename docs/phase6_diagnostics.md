@@ -2381,3 +2381,23 @@ rules. The agent enumerated all 165 tables consistent with each rival's recorded
 **What it does not establish.** The recorded `selection.json` keeps no per-replicate
 decisions, so "untied under every table" rests on enumerating the tables consistent with the
 recorded marginals, not on the realised one.
+
+### 3. How many replicates §6.8.1 and §6.8.2 need to catch a miscalibrated Test A
+
+The chunk-2 commitments lens found that §6.8.1 and §6.8.2 state no replicate count, and that the
+lock-in gate accepted a pseudorandom control run on 3 simulations. **Measured** (scipy, seed
+20260925, 20,000 runs per n): a Test A whose null p-values are Beta(0.5, 1), so its Type-I at
+α = 0.05 is 0.224, 4.5× nominal, fails the K-S uniformity test at α = 0.05 in
+
+| replicates n | 3 | 10 | 20 | 50 | 100 | 200 |
+|---|---|---|---|---|---|---|
+| fraction of runs caught | 0.158 | 0.399 | 0.664 | 0.965 | 1.000 | 1.000 |
+
+The agent's independent run gave 0.169 / 0.409 / 0.963 / 1.000 at n = 3 / 10 / 50 / 200. This
+steered the owner's decision to register **at least 200** replicates, the runner's default
+(amendment 2026-09-25, fourth entry).
+
+**What it does not establish.** One alternative, a smooth anti-uniform p-value density. A
+miscalibration concentrated near p = 0 with the rest uniform, or a milder one, needs more
+replicates to catch; 200 is the minimum the protocol now requires, not a guarantee of power
+against every departure.

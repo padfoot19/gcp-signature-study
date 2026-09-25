@@ -5171,14 +5171,18 @@ protocol change. Found by the `controls/runners/` chunk-1 linear lens
 
 **Sections affected:**
 - `pre_registration.md` §6.7 (the effect-size floor's provisional value).
+- `pre_registration.md` §7.2, which quotes the same value. *Added the same day: this entry first
+  listed §6.7 alone, so its own cascade stopped one section short, the defect it records. The
+  next review round (the chunk-2 commitments lens) found it.*
 - **Cascade into `proposal_v2.tex`: none.** It quotes no floor value.
 - `proposal_study2.tex` is not affected; this is Study 1.
 
 **What was stale.** §6.7 quoted the Phase-5 joint-RBF floor from the 2026-07-13 re-run, 2.82×10⁻³
 at ρ\*_P5 = 2.90×10⁻⁴. The 2026-08-24 amendment re-sequenced §9 under the origin-restart
-construction and updated six sections, but its list of affected sections omits §6.7. Its record of
+construction and updated six sections, but its list of affected sections omits §6.7, and §7.2
+quotes the same value. Its record of
 the floor is 2.239×10⁻³ at ρ\*_P5 = 2.714×10⁻⁴, with measured power there 0.80: the final curve's
-Phase-5 crossing at the selected c = 0.5. §6.7 now quotes that value. Nothing is re-measured. This
+Phase-5 crossing at the selected c = 0.5. §6.7 and §7.2 now quote that value. Nothing is re-measured. This
 is the second time a cascade has been found stopping short of a section (2026-09-08 was the first).
 
 **What made it hard to see (L1, implementation).** The calibration driver's `phase5-floor` stage
@@ -5196,3 +5200,86 @@ value is unchanged, and the stage now re-derives it.
 No recorded number moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
+
+## 2026-09-25 (fourth entry) — the lock-in gate's map, decided: a Phase-3 failure holds the analysis, §9.3 demotes Phase 4's consumers, §6.8.4 demotes every §7.6 outcome, a dead harness is refused, and the null controls need 200 replicates
+
+**Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
+Found by the `controls/runners/` chunk-2 commitments lens, which walked the protocol against the
+lock-in aggregator (`docs/controls_runners_review_2026-09-24.md`, chunk 2, round 1, findings
+K1–K4 and K7). Each finding was reproduced by driving the real `aggregate_verdicts` on verdict
+directories before it went to the owner, who decided all six on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md` §6.8's preamble (which failures block and which demote); items 1 and 2
+  (the replicate minimum; the stand-in); item 3's generator-(v) paragraph (the dead harness);
+  item 4 (what a failure demotes); item 5 (Outcome 13 added to the consumers of the Phase-4
+  enrichment verdict).
+- `pre_registration.md` §10's first two bullets: the demotion map, as a table, and the §9.3
+  contingency. Appendix A gains a row.
+- **Cascade into `proposal_v2.tex`:** its "Contingencies for Pipeline Problems" subsection. The
+  Phase-3 bullet already said "disqualifying rather than demoting" and is unchanged. The Phase-4
+  bullet's "Outcome 5 would … require stronger descriptive evidence" now names the consumers and
+  that they leave the confirmatory set. The Phase-5 bullet's "Outcomes 1, 7" now names the map's
+  1, 4, 6 and 8, which are unreachable as confirmatory outcomes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K1 — a Phase-3 calibration failure.** The texts disagreed:
+- the pre-registration: every §6.8.1–§6.8.5 failure "demotes the outcomes depending on the
+  affected phase";
+- the proposal (since 2026-08-16): a Phase-3 failure is "disqualifying rather than demoting … No
+  main-set analysis runs";
+- the aggregator: it demoted only the rejection-side outcomes {1, 3, 4, 6, 7, 12}. So Outcomes 2,
+  8 and 11, which read the same failed Test A in its null zone, stayed confirmatory.
+
+**Decision:** the Test-A arm of §6.8.1 or §6.8.2, or §6.8.3's set-level power gate, failing
+**blocks lock-in**; the protocol holds until the failure is resolved by amendment. Test A is the
+primary test, and a miscalibrated or underpowered one supports neither a confirmatory rejection nor
+a confirmatory null. A sub-question under the other demotions: §10 said a dependent outcome is
+"correspondingly modified (e.g., Outcome 1 without the Phase 5 component)", while the aggregator
+makes it unreachable and cannot represent a modified outcome. **Decided: unreachable.** An outcome
+whose other conditions are met is reported as exploratory, naming the failed control.
+
+**K2 — the §9.3 block-length calibration.** The aggregator refused the whole lock-in, Phases 3
+and 5 included. The pre-registration says the failure "blocks the tests that consume it", and §10
+made Phase-4 enrichment descriptive, with "Outcome 5 requires stronger descriptive evidence", a
+standard never specified. Outcome 13 (label-free enrichment) consumes the same verdict and was on
+neither list.
+- **Decision:** the outcomes that consume the Phase-4 enrichment verdict, **1, 3, 4, 5 and 13**,
+  leave the confirmatory set. Outcome 5 is reported descriptively, and lock-in proceeds for
+  Phases 3 and 5. The same holds for the enrichment verdict's descriptive-only zone. Outcome 13
+  joins §6.8.5's list.
+
+**K3 — the §6.8.4 XOR ablation.** A failure demoted 4 and 12, with the reason that §7.6 "cannot
+be relied on", while 1 and 6 route on the same §7.6 correlation locus as 4.
+- **Decision:** a failure demotes **1, 4, 6 and 12**, every outcome read through a §7.6 locus.
+- **Also decided:** a generator-(iii) curve that is not monotone demotes 6, since §6.8 item 3 says
+  (iii) confirms "Outcome 1 vs Outcome 6"; generators (i) and (iv) demote nothing.
+
+**K4 — the Outcome-8 control's other failures.** §6.8(v) named only an absent clean window as "a
+reported finding, not a calibration failure", and the aggregator applied that label to every
+failure, including a harness that could not reject.
+- **Decision:** a harness whose Phase-5 power never exceeds the per-test α on the grid has measured
+  nothing, and its verdict is **refused**. A failure of requirement (a), or an absent or narrow
+  window, remains a reported finding.
+
+**K7 — the null controls' replicate count, and §6.8.1's substrate.** §6.8.1 and §6.8.2 named no
+replicate count, and the aggregator accepted a control of 3 replicates. The aggregator also
+accepted a synthetic stand-in for §6.8.1 while refusing one for §6.8.2, and the GCP pseudorandom
+dataset cannot currently be acquired.
+- **Decision:** at least **200** replicates for each, the runner's default.
+- **Also decided:** a synthetic stand-in for §6.8.1 does not certify lock-in while that substrate
+  question is open.
+
+**Implementation:** the aggregator's gates, demotion map and audits, in the commits that follow
+this one. None of this is exercised on data: `aggregate_verdicts` has no production caller yet
+(the lock-in command is owed at lock time).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 — **basis**. Its section 3 is the replicate-count
+  measurement behind K7's minimum: a 4.5× Type-I inflation is caught in 16% of runs at 3
+  replicates and in 100% at 200.
+
+No recorded number moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.

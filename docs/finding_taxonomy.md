@@ -142,7 +142,7 @@ Nearly every finding in this corpus is counterfactual. The GCP data CGI has 404'
 would be indistinguishable from one that has already corrupted something.
 
 - **`actual`** — a value already recorded is wrong. **This class is not empty:** §9's provisional
-  pre-lock values are live (ρ\* = 4.11×10⁻⁴, threshold 2.59×10⁻⁴, the joint-RBF floor 2.82×10⁻³),
+  pre-lock values are live (ρ\* = 4.11×10⁻⁴, threshold 2.59×10⁻⁴, the joint-RBF floor 2.239×10⁻³, which read 2.82×10⁻³ here until 2026-09-25),
   and every dated `docs/*_diagnostics.md` measurement is a reported number.
 - **`latent`** — would be wrong when the gate runs. The default here, and not a synonym for
   harmless.

@@ -374,8 +374,8 @@ coverage:
       - {id: combined-verdict,         source: "7.2", alphabet: 5, pinned: false}
       - {id: test-d-robustness,        source: "7.2", alphabet: 2, pinned: false}
       # --- §7.4 outcome layer.
-      # named-outcome's alphabet is 13 in the protocol and 12 in the code:
-      # aggregator._OUTCOME_NAMES has keys 1-12 and _lock_in iterates range(1, 13).
+      # named-outcome's alphabet is 13 in the protocol, 13 in the base-outcome assembly
+      # (since a350f70), and 12 in the aggregator until the chunk-2 round-1 fixes (2026-09-25).
       # Registered as s1-outcome-13-unimplemented; the alphabet here follows the
       # PROTOCOL, which is the authority.
       - {id: named-outcome,            source: "7.4", alphabet: 13, pinned: false}
@@ -1398,7 +1398,7 @@ commitments:
       BUILT 2026-07-29 from the 2026-07-08 specification. Buildable without the archive
       because the spec is explicit that the gate's STRUCTURE (four axes, pre-named subsets,
       R_s, the <=10% admissibility, trigger/survive) is fixed and NOT anchor-gated; only the
-      ES floor's VALUE is (§9.2, provisional 8.28e-5), so it is a parameter. The load-bearing
+      ES floor's VALUE is (§9.2, provisional 2.59e-4 since the 2026-08-24 re-run; this said 8.28e-5), so it is a parameter. The load-bearing
       test pins that a ~33% tertile can NEVER trigger however far the effect attenuates — a
       distributed effect is EXPECTED to collapse without a third of the evidence, so a gate
       letting tertiles trigger would fire on exactly the effects it certifies. NOT built:
@@ -1849,10 +1849,18 @@ commitments:
       pre-committed time-of-day-preserving diagnostic, and an escalation branch to a
       reported anomaly.
     status: absent
-    symbols: []
-    exercised_by: []
+    symbols:
+      - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
+      - gcpsig.supervised.outcome.assemble_base_outcome
+    exercised_by:
+      - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      CORRECTED 2026-09-25 (chunk-2 commitments lens): the §7.4/§7.7 base-outcome assembly
+      routes Outcome 13 since a350f70 (2026-09-18), so the note below is no longer true of the
+      assembly. It stays true of the lock-in aggregator, which enumerated outcomes 1-12 until the
+      commits after the 2026-09-25 fourth amendment. Still absent: the ToD-preserving diagnostic
+      and the escalation branch, hence the status. The original note follows.
       NOT ENUMERATED BY THE CODE — filed 2026-09-09 while compiling
       docs/finding_consequence_census_2026-09-09.md.
       src/gcpsig/controls/runners/aggregator.py:840 iterates range(1, 13), i.e. outcomes
@@ -3027,7 +3035,7 @@ commitments:
       — each reported with its uncorrected p-value in the §12.1 ledger and gating no §7.4
       outcome DIRECTLY. D2's §6.8.1/§6.8.2 null STREAM is a different object and does gate:
       uniformity.py computes phase5_passed = bool(joint_ks.passed and d2_ks.passed), and the
-      aggregator demotes Outcomes 1, 6 and 8 when that flag is false.
+      aggregator demotes Outcomes 1, 4, 6 and 8 when that flag is false (4 since 2026-09-18).
     status: implemented
     symbols:
       - gcpsig.network.phase5.SecondMomentTest
@@ -3051,7 +3059,7 @@ commitments:
       CORRECTED 2026-09-08, round 4 (seams lens). This entry's statement first read "gating
       no §7.4 outcome", full stop, inherited from §12.1. That is true of the LEDGER ENTRY and
       false of the CALIBRATION STREAM: uniformity.py:597 makes D2's K-S verdict a conjunct of
-      phase5_passed, and aggregator.py:426,430 demote Outcomes 1, 6 and 8 on it — the
+      phase5_passed, and the aggregator's ".phase5" keys demote Outcomes 1, 4, 6 and 8 on it — the
       aggregator's own comment calls that key "where 8's null-side control finally lives".
       Neither this file nor docs/amendments.md contained the string `phase5_passed` before the
       correction, so the 2026-09-08 D2 construction change was accepted under a risk posture
@@ -5043,3 +5051,124 @@ commitments:
       OWNER QUESTION, DEFERRED TO LOCK-IN (2026-09-24): should the calibration verdict files be
       committed at lock-in, as an explicit carve-out to the "never commit results/" rule? The
       lead asked to be reminded when lock-in approaches; raise it before the lock-in commit.
+      The aggregator's only read of registered.yaml is its mtime, refusing any verdict older than
+      it, which inverts §9's order (verdicts first, then registered.yaml written from them) and is
+      decided by filesystem granularity (chunk-2 K8, 2026-09-25). A content cross-check needs this
+      entry's schema.
+
+  - id: s1-lock-in-gate
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 preamble and §10 bullets 1-2, AS AMENDED by
+      docs/amendments.md 2026-09-25 (fourth entry: a Phase-3 calibration failure blocks lock-in;
+      the other §6.8 failures demote by §10's map, demoted outcomes being unreachable as
+      confirmatory; §9.3 demotes the Phase-4 enrichment consumers); the Lock-in clause ("The first
+      analytical run on the main set begins only after ... Phase 6 calibration (§9) has passed on
+      the tuning set"). §6.8.5 and §6.8 item 3 (v)(c) name the same module.
+    statement: >
+      Before any main-set run, the Phase-6 control verdicts and the §9 calibration verdicts are
+      assembled into one lock-in decision by §10's map: a failed Phase-3 calibration (the Test-A
+      arm of §6.8.1 or §6.8.2, §6.8.3's set-level power gate, §9.1 or §9.2) blocks lock-in; the
+      other failures make the dependent §7.4 outcomes unreachable as confirmatory outcomes; a
+      §6.8(v) harness that never rejects is refused; §6.8.1 and §6.8.2 need at least 200
+      replicates.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+      - gcpsig.controls.runners.aggregator.LockInVerdict
+      - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). UNWIRED TWICE OVER:
+      nothing outside tests calls aggregate_verdicts (no CLI; controls/__init__ and
+      runners/__init__ only re-export it), and none of the verdict writers it reads has a
+      production caller either. The one calibration path run in production,
+      scripts/study1_event_set_calibration.py, writes checkpoints under a control id the gate
+      does not know (chunk-2 K6). The CLI is lock-time by design. The demotion map was the
+      aggregator's own reading until the 2026-09-25 fourth amendment wrote it into §10; the
+      aggregator is brought to that map in the commits that follow it (chunk 2, round 1).
+      §7.4 Outcome 13 was not enumerated (range(1, 13)); see s1-outcome-13-label-free-enrichment.
+
+  - id: s1-synthetic-injection-power-gate
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 3 ("Required: ... set-level power >= 0.80 on generator
+      (ii) at the selection/onset anchor rho_w ... equivalently, the measured 80%-power crossing
+      rho* of the §6.8.7 set-level power curve satisfies rho* <= rho_w(N_cal, 900 s)"), AS
+      AMENDED by docs/amendments.md 2026-07-10; its failure blocks lock-in (2026-09-25, fourth
+      entry)
+    statement: >
+      §6.8.3's power gate: set-level Test-A power on generator (ii) at rho_w(N_cal, 900 s) is at
+      least 0.80 on the §6.8.7 event-set replication at the selected c; power at xi0 is recorded,
+      not gated. A failure blocks lock-in.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.run_event_set_calibration
+      - gcpsig.controls.runners.event_set_calibration.EventSetCalibrationResult.gate_power_at_rho_w_passed
+    exercised_by:
+      - tests/controls/runners/test_event_set_calibration.py
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25); chunk 1's K2 seen from
+      the protocol side. The gate boolean is computed only in run_event_set_calibration, which no
+      production path calls: the calibration driver runs the stages separately and never decides
+      the gate, so the recorded PASS was read off the curve. The lock-in aggregator's §6.8.3 gate
+      reads a DIFFERENT criterion, the legacy sweep's synthetic_injection_passed (power >= 0.80 at
+      magnitude 0.5, per small set, N = 5, whole-window Test A), which §6.8.7's code-constant
+      disposition retired as "not GCP scale". Owed: a verdict writer and the aggregator reading it.
+
+  - id: s1-phase4-enrichment-control
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 5 (the Phase-4 enrichment control), added by
+      docs/amendments.md 2026-07-08; its outcome list extended to Outcome 4 (2026-09-18, third
+      entry) and Outcome 13 (2026-09-25, fourth entry); its positive-arm criterion 2026-09-19
+    statement: >
+      (a) the Phase-4 enrichment bootstrap p is uniform with Type-I at or below 0.01 in two null
+      arms, and a Type-I failure makes Outcomes 1, 3, 4, 5 and 13 unreachable as confirmatory
+      outcomes (§10's map); (b) an event-aligned generator-(ii) placement enriches and an
+      event-independent one does not, scan-recall reported, a shortfall being a reported finding;
+      (c) a diurnality diagnostic selects the ToD-preserving null.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.phase4_enrichment_control.run_phase4_enrichment_control
+      - gcpsig.controls.runners.phase4_enrichment_control.Phase4EnrichmentControlResult
+    exercised_by:
+      - tests/controls/runners/test_phase4_enrichment_control.py
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no
+      production caller of run_phase4_enrichment_control or its writer, and synthetic_stand_in is
+      True by default (the aggregator refuses that at lock-in). DIVERGENCE (chunk-2 K5): the
+      verdict carries type_i.passed and positive.discrimination_passed separately, but the
+      aggregator read only `passed`, never demoted, and labelled an (a) Type-I failure a
+      "reported finding"; brought to §10's map in the commits after the 2026-09-25 fourth
+      amendment.
+
+  - id: s1-block-length-calibration
+    study: 1
+    source: >
+      docs/pre_registration.md §9.3 (the sup-window rule, amendment 2026-07-08); §10 bullet 2 AS
+      AMENDED by docs/amendments.md 2026-09-25 (fourth entry: a failure makes the Phase-4
+      enrichment p-values descriptive and Outcomes 1, 3, 4, 5 and 13 unreachable as confirmatory
+      outcomes, and lock-in proceeds for Phases 3 and 5)
+    statement: >
+      The Phase-4 enrichment block length is the smallest lag L with |ACF(k)| < 0.1 for every k in
+      [L, 24 h], capped at 24 h, selected on the tuning set and locked. A calibration failure, or
+      an enrichment verdict in its descriptive-only zone, makes the enrichment p-values
+      descriptive and demotes the outcomes that consume them.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.block_length.calibrate_block_length
+      - gcpsig.controls.runners.block_length.BlockLengthResult
+    exercised_by:
+      - tests/controls/runners/test_block_length.py
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no production
+      caller of calibrate_block_length. The aggregator turned a §9.3 `passed=False` and a Phase-4
+      `descriptive_only` zone into BLOCKING, refusing lock-in for Phases 3 and 5 too (chunk-2 K2);
+      the owner decided the demotion instead (2026-09-25, fourth amendment). The rule lives at two
+      producers, aggregator._audit_phase4_anomaly_scan and phase4_anomaly_scan.VERDICT_ZONE_SEVERITY.
