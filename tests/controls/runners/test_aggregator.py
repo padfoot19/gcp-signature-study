@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import bracket_grid
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -227,6 +228,7 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "alpha": expected["alpha"],
         "rejection_rate_threshold": expected["rejection_rate_threshold"],
         "seed": 20_260_506,
+        "sub_window_tau": 3,
     }
     config_echo.update(config_overrides)
     return {
@@ -306,10 +308,25 @@ _EVENT_SET_ECHO: dict[str, Any] = {
 #: Z₀ / ((N − 1)·√(T/2)) with Z₀ = 0.334.
 _RHO_W = 0.334 / (29 * 450**0.5)
 
+#: The registered grids (amendment 2026-09-25, ninth entry): the §6.8.7 bracket grid, and the
+#: set-level §6.8(v) control's own, as ρ_w multiples.
+_EVENT_SET_GRID = [float(g) for g in bracket_grid(n_eggs=30, T_w_seconds=900.0)]
+_O8_GRID = [_RHO_W * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)]
+_O8_DUAL_GRID = [_RHO_W * f for f in (1.0, 27.0)]
+
+#: The fixture's linked ρ values, the 2026-08-24 record's: pass 1's ρ* is the selection point,
+#: the final ρ* the threshold's and the Test-C floor's, ρ*_P5 the Phase-5 floor's.
+_RHO_SEL, _RHO_STAR, _RHO_P5 = 4.5905e-4, 4.1136e-4, 2.7135e-4
+
 #: The resolution rule's floors (amendment 2026-09-25, eighth entry), as literals: selection
 #: 100 × 0.95/0.05, curve 2 / 0.05², set-level §6.8(v) 100 × 0.9/0.1, §6.8.4 100 × 0.8/0.2,
 #: §6.8.5 100 × 0.99/0.01.
 _SELECTION_N, _CURVE_N, _O8_N, _XOR_N, _P4C_N = 1_900, 800, 900, 400, 9_900
+
+
+def _registered_echo(n: int, **extra: Any) -> dict[str, Any]:
+    """A stage echo at the registered geometry (the producer's ``_stage_echo`` keys)."""
+    return {**{k: v for k, v in _EVENT_SET_ECHO.items() if k != "B"}, "n_replicates": n, **extra}
 
 
 def _registered_curve(curve: dict[str, Any], *, c_phi: float, n: int) -> None:
@@ -346,18 +363,61 @@ def _event_set_result(
     the selected c with a median whose relative SE is 4.6% (the 2026-08-24 record's spread).
     """
     d = copy.deepcopy(_real_event_set())
-    d["config_echo"].update(_EVENT_SET_ECHO, c_grid=[float(c) for c in DEFAULT_C_GRID])
+    d["config_echo"].update(
+        _EVENT_SET_ECHO, c_grid=[float(c) for c in DEFAULT_C_GRID], grid=_EVENT_SET_GRID
+    )
     d["config_echo"].update(echo_overrides)
     c_final = _SELECTED_C if selected_c is None else selected_c
-    _registered_curve(d["pass1_curve"], c_phi=1.0, n=_CURVE_N)
+    pass1 = d["pass1_curve"]
+    _registered_curve(pass1, c_phi=1.0, n=_CURVE_N)
+    pass1.update(alpha=0.05, target_power=0.8, rho_star=_RHO_SEL)
+    pass1["config_echo"]["grid"] = _EVENT_SET_GRID
     curve = d["final_curve"]
     _registered_curve(curve, c_phi=c_final, n=_CURVE_N)
-    curve.update(alpha=0.05, target_power=0.8)
+    curve.update(alpha=0.05, target_power=0.8, rho_star=_RHO_STAR, phase5_rho_star=_RHO_P5)
+    curve["config_echo"]["grid"] = _EVENT_SET_GRID
+    d["rho_star_final"] = _RHO_STAR
     template = curve["points"][0]
     curve["points"] = [
-        {**template, "rho": rho, "n_replicates": _CURVE_N, "phase5_joint_power": p}
+        {
+            **template,
+            "rho": rho,
+            "n_replicates": _CURVE_N,
+            "phase5_joint_power": p,
+            # The §6.8.3 gate is recomputed from these: rising, and 1.0 at ρ_w.
+            "test_a_power": 1.0
+            if abs(rho - _RHO_W) <= 1e-12 * _RHO_W
+            else (0.3 if rho < _RHO_W else 1.0),
+        }
         for rho, p in zip(phase5_rhos, phase5_powers, strict=True)
     ]
+    d["phase5_floor"] = {
+        **copy.deepcopy(curve),
+        "c_phi": 1.0,
+        "points": [
+            {
+                **template,
+                "rho": _RHO_P5,
+                "n_replicates": 400,
+                "phase5_joint_power": 0.8,
+                "median_phase5_joint_mmd": 1.0,
+                "phase5_joint_mmd_iqr": [0.9, 1.1],
+            }
+        ],
+    }
+    d["phase5_floor"]["config_echo"] = {
+        **d["phase5_floor"]["config_echo"],
+        "n_replicates": 400,
+        "grid": [_RHO_P5],
+    }
+    d["testc_floor"] = {
+        "rho": _RHO_STAR,
+        "c_phi": c_final,
+        "n_replicates": 15,
+        "aucs": [0.52 + 0.002 * i for i in range(15)],
+        "median_auc": 0.534,
+        "config_echo": _registered_echo(15, n_outer_folds=5, n_inner_folds=5),
+    }
     d["selection"].update(
         selected_c=selected_c,
         selection_failed=selected_c is None,
@@ -365,6 +425,8 @@ def _event_set_result(
         B=10_000,
         c_grid=[float(c) for c in DEFAULT_C_GRID],
         n_replicates=_SELECTION_N,
+        rho_selection=_RHO_SEL,
+        config_echo=_registered_echo(_SELECTION_N, alpha=0.05, alpha_type_i=0.05),
     )
     d["threshold"].update(
         B=10_000,
@@ -372,6 +434,8 @@ def _event_set_result(
         n_replicates=200,
         median_mmd=2.5866e-4,
         mmd_iqr=[1.755e-4, 3.566e-4],
+        rho=_RHO_STAR,
+        config_echo=_registered_echo(200, alpha=0.05),
     )
     d["gate_power_at_rho_w_passed"] = gate
     d["power_at_rho_w"] = 1.0 if gate else 0.4
@@ -397,9 +461,12 @@ def _outcome8_set_result(
         monotonic_tolerance=0.05,
         n_replicates=_O8_N,
     )
+    d["config_echo"].update(grid=_O8_GRID, dual_c1_grid=_O8_DUAL_GRID)
     d["config_echo"].update(echo_overrides)
     _registered_curve(d["curve"], c_phi=_SELECTED_C, n=_O8_N)
+    d["curve"]["config_echo"]["grid"] = _O8_GRID
     _registered_curve(d["dual_c1"], c_phi=1.0, n=_O8_N)
+    d["dual_c1"]["config_echo"]["grid"] = _O8_DUAL_GRID
     d.update(
         harness_informative=harness_informative,
         phase5_monotonic=phase5_monotonic,
@@ -1066,8 +1133,18 @@ class TestBlockingGates:
                 lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(gate=None)),
                 "power gate did not pass",
             ),
+            (
+                # A final curve with no ρ_w point cannot decide §6.8.3's Test-A gate, which is
+                # recomputed from the curve since review finding S3.
+                "event_set.json",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID,
+                    _event_set_result(phase5_rhos=(_RHO_W / 2, 2 * _RHO_W, 3 * _RHO_W)),
+                ),
+                "no point at rho_w",
+            ),
         ],
-        ids=["6.8.1", "6.8.2", "9.1", "9.2", "6.8.3", "6.8.3-undecided"],
+        ids=["6.8.1", "6.8.2", "9.1", "9.2", "6.8.3", "6.8.3-undecided", "6.8.3-no-rho-w-point"],
     )
     def test_a_phase3_calibration_failure_blocks(
         self, verdict_dir: Path, config_path: Path, name: str, envelope_fn: Any, needle: str
@@ -1157,15 +1234,6 @@ class TestPassThroughGates:
             (
                 "event_set.json",
                 lambda: _envelope(
-                    EVENT_SET_CONTROL_ID,
-                    _event_set_result(phase5_rhos=(_RHO_W / 2, 2 * _RHO_W, 3 * _RHO_W)),
-                ),
-                "no point at rho_w",
-                {1, 4, 6},
-            ),
-            (
-                "event_set.json",
-                lambda: _envelope(
                     EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.3, 0.9, 0.8))
                 ),
                 "Phase-5 power is not monotone",
@@ -1198,7 +1266,6 @@ class TestPassThroughGates:
             "6.8.2-phase5",
             "6.8(v)-dead",
             "6.8.3-phase5-short-at-rho-w",
-            "6.8.3-phase5-no-rho-w-point",
             "6.8.3-phase5-falls",
             "9.3",
             "6.8.5a",
@@ -1559,6 +1626,167 @@ class TestSmallerInvariants:
         _write(verdict_dir / "shuffled_event.json", _envelope(SHUFFLED_EVENT_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("run backwards" in r for r in _refusals(verdict))
+
+
+class TestTheEventSetVerdictHoldsTogether:
+    """Round 4 (seams): the parts of an event-set verdict must come from one calibration.
+
+    A selection and threshold from an earlier run stood beside re-run curves (S1); the selection
+    and threshold recorded no geometry (S2); the §6.8.3 gate was a stored boolean (S3); the grid
+    ρ* is interpolated on was free (S4); the §9 floors had no route in (S5).
+    """
+
+    def _refused(
+        self, verdict_dir: Path, config_path: Path, result: dict[str, Any], needle: str
+    ) -> None:
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(needle in r for r in _refusals(verdict)), _refusals(verdict)
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize(
+        ("changes", "needle"),
+        [
+            ({"selection.rho_selection": 3.9e-4}, "the §9.1 selection point"),
+            ({"threshold.rho": 3.9e-4}, "the §9.2 threshold's rho"),
+            ({"final_curve.rho_star": 3.9e-4}, "is not the final curve's rho*"),
+            ({"rho_star_final": 3.9e-4}, "is not rho_star_final"),
+            ({"pass1_curve.alpha": 0.2}, "pass1_curve.alpha"),
+            ({"pass1_curve.target_power": 0.5}, "pass1_curve.target_power"),
+        ],
+    )
+    def test_a_stale_or_unregistered_link_is_refused(
+        self, verdict_dir: Path, config_path: Path, changes: dict[str, Any], needle: str
+    ) -> None:
+        self._refused(verdict_dir, config_path, _mutated_event_set(**changes), needle)
+
+    @pytest.mark.parametrize(
+        ("path", "value", "key"),
+        [
+            ("selection.config_echo.seed", 3, "selection.seed"),
+            ("selection.config_echo.m_events", 437, "selection.m_events"),
+            ("threshold.config_echo.depth", 4, "threshold.depth"),
+            ("threshold.config_echo.sub_window_tau", None, "threshold.sub_window_tau"),
+        ],
+    )
+    def test_the_selection_and_threshold_geometry_is_audited(
+        self, verdict_dir: Path, config_path: Path, path: str, value: Any, key: str
+    ) -> None:
+        self._refused(
+            verdict_dir,
+            config_path,
+            _mutated_event_set(**{path: value}),
+            f"{EVENT_SET_CONTROL_ID}.{key}:",
+        )
+
+    def test_the_test_a_gate_is_recomputed_from_the_final_curve(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A True boolean over a curve at 0.10 everywhere was accepted (S3)."""
+        result = _event_set_result()
+        for point in result["final_curve"]["points"]:
+            point["test_a_power"] = 0.1
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert result["gate_power_at_rho_w_passed"] is True
+        assert any("recomputed from the final curve" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize(
+        "path", ["config_echo.grid", "pass1_curve.config_echo.grid", "final_curve.config_echo.grid"]
+    )
+    def test_a_curve_off_the_registered_grid_is_refused(
+        self, verdict_dir: Path, config_path: Path, path: str
+    ) -> None:
+        """A legal 4-point grid moved the recorded ρ* by 23-27% (S4)."""
+        four = [_EVENT_SET_GRID[i] for i in (0, 2, 8, 10)]
+        key = "grid" if path == "config_echo.grid" else path.replace(".config_echo", "")
+        self._refused(verdict_dir, config_path, _mutated_event_set(**{path: four}), f"{key}:")
+
+    @pytest.mark.parametrize(
+        ("path", "key"), [("config_echo.grid", "grid"), ("curve.config_echo.grid", "curve.grid")]
+    )
+    def test_an_outcome8_verdict_off_its_registered_grid_is_refused(
+        self, verdict_dir: Path, config_path: Path, path: str, key: str
+    ) -> None:
+        result = _mutated_outcome8_set(**{path: _O8_GRID[:-1]})
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{OUTCOME8_SET_CONTROL_ID}.{key}:" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(
+        ("changes", "needle"),
+        [
+            ({"phase5_floor": None}, "no §6.7 Phase-5 floor"),
+            ({"testc_floor": None}, "no §7.2 Test-C floor"),
+            ({"phase5_floor.points.0.n_replicates": 399}, "Phase-5 floor ran"),
+            ({"phase5_floor.points.0.rho": 3.0e-4}, "Phase-5 floor was measured at"),
+            ({"phase5_floor.points.0.phase5_joint_mmd_iqr": [0.1, 5.0]}, "Phase-5 floor's median"),
+            ({"phase5_floor.config_echo.seed": 3}, "phase5_floor.seed:"),
+            ({"testc_floor.rho": 3.0e-4}, "Test-C floor was measured at"),
+            ({"testc_floor.c_phi": 1.0}, "Test-C floor ran at c_phi"),
+            ({"testc_floor.aucs": [0.1, 0.9, 0.2, 0.8]}, "Test-C floor's median AUC"),
+            ({"testc_floor.config_echo.depth": 4}, "testc_floor.depth:"),
+        ],
+    )
+    def test_the_floors_are_routed_into_the_gate(
+        self, verdict_dir: Path, config_path: Path, changes: dict[str, Any], needle: str
+    ) -> None:
+        """They were driver checkpoints the gate could not read (S5; amendment 2026-09-25, ninth)."""
+        self._refused(verdict_dir, config_path, _mutated_event_set(**changes), needle)
+
+    def test_the_floor_fixtures_carry_the_producers_fields(self) -> None:
+        import dataclasses as dc
+
+        from gcpsig.controls.runners.event_set_calibration import GridPointResult, TestCFloorResult
+
+        result = _event_set_result()
+        assert set(result["testc_floor"]) == {f.name for f in dc.fields(TestCFloorResult)}
+        assert set(result["phase5_floor"]["points"][0]) == {
+            f.name for f in dc.fields(GridPointResult)
+        }
+
+
+class TestSeamsSmaller:
+    def test_demotions_are_typed_by_gate_key(self, verdict_dir: Path, config_path: Path) -> None:
+        """§10 names the failed control; it was prose only (S6)."""
+        _write(
+            verdict_dir / "xor_ablation.json",
+            _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.demoted_by[4] == (XOR_ABLATION_CONTROL_ID,)
+        assert set(verdict.demoted_by[6]) == {XOR_ABLATION_CONTROL_ID, "§6.8.3 generator (iii)"}
+        assert set(verdict.demoted_by) == set(verdict.unreachable_outcomes) - {7, 9, 10}
+
+    @pytest.mark.parametrize("tau", [None, 1])
+    def test_the_xor_construction_is_audited(
+        self, verdict_dir: Path, config_path: Path, tau: int | None
+    ) -> None:
+        """Whole-window §6.8.4 was accepted (S7)."""
+        _write(
+            verdict_dir / "xor_ablation.json",
+            _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(sub_window_tau=tau)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{XOR_ABLATION_CONTROL_ID}.sub_window_tau:" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize("commit", ["", "   ", None])
+    def test_an_empty_git_commit_is_no_commit(
+        self, verdict_dir: Path, config_path: Path, commit: Any
+    ) -> None:
+        envelope = _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result())
+        envelope["git_commit"] = commit
+        _write(verdict_dir / "xor_ablation.json", envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.git_commit_audit_passed
+
+    def test_the_outcome8_curve_runs_at_the_selected_c(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        result = _mutated_outcome8_set(**{"curve.c_phi": 1.0})
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("its curve ran at c_phi=1.0" in r for r in _refusals(verdict))
 
 
 class TestAMissingFieldIsNotAMeasuredFailure:

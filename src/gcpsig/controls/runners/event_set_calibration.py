@@ -102,7 +102,7 @@ import itertools
 import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 import numpy as np
@@ -191,6 +191,41 @@ OUTCOME8_REPLICATE_FLOOR: Final[int] = max(
     replicates_for_cut(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY), CURVE_REPLICATE_FLOOR
 )
 PHASE5_FLOOR_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_TARGET_POWER)
+
+
+#: The set-level §6.8(v) control's grids, as multiples of ρ_w: the detection/deflation grid, and
+#: the dual c = 1 pole. Registered as the recorded 2026-08-24 run used them (amendment 2026-09-25,
+#: ninth entry; review finding S4): the window bounds are interpolated on them, as ρ\* is on the
+#: §6.8.7 bracket grid, and the protocol named neither.
+OUTCOME8_GRID_MULTIPLES: Final[tuple[float, ...]] = (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)
+OUTCOME8_DUAL_C1_MULTIPLES: Final[tuple[float, ...]] = (1.0, 27.0)
+
+
+def _stage_echo(
+    *,
+    m_events: int,
+    n_baseline_per_event: int,
+    T_seconds: int,
+    n_eggs: int,
+    depth: int,
+    seed: int | None,
+    sub_window_tau: int | None,
+    n_replicates: int,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Return the geometry, resolved seed and count a stage ran at, as the curves echo them."""
+    return {
+        "m_events": m_events,
+        "n_baseline_per_event": n_baseline_per_event,
+        "T_seconds": T_seconds,
+        "n_eggs": n_eggs,
+        "depth": depth,
+        "seed": int(RNG_SEED if seed is None else seed),
+        "sub_window_tau": sub_window_tau,
+        "n_replicates": n_replicates,
+        **extra,
+    }
+
 
 #: Windows generated per chunk inside a replicate (memory control:
 #: a chunk holds ``(T, chunk, N)`` float32 trial sums ≈ 54 MB at the
@@ -788,6 +823,10 @@ class GridPointResult:
     n_test_a_only: int | None
     n_phase5_only: int | None
     n_neither: int | None
+    #: The quartiles of the Phase-5 joint MMD² behind ``median_phase5_joint_mmd``. The §6.7 floor
+    #: is that median at ρ\*_P5, and the resolution rule's median test reads its spread
+    #: (amendment 2026-09-25, ninth entry; review finding S5). ``None`` without a Phase-5 arm.
+    phase5_joint_mmd_iqr: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -835,6 +874,10 @@ class SelectionResult:
     #: c, so the per-c powers are paired. The §9.1 tie band is the paired SE of the difference,
     #: computed from these (amendment 2026-09-24), and they are kept so it can be recomputed.
     power_rejections_by_c: Mapping[float, tuple[bool, ...]]
+    #: The geometry, seed and counts the selection ran at (:func:`_stage_echo`). It recorded only B,
+    #: so a selection re-run at another seed or M was invisible to the lock-in gate (review
+    #: finding S2; amendment 2026-09-25, ninth entry).
+    config_echo: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -855,6 +898,8 @@ class ThresholdBatchResult:
     #: cannot change the sign of a total.
     n_degenerate_shares: int
     B: int
+    #: As :attr:`SelectionResult.config_echo` (review finding S2).
+    config_echo: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -866,6 +911,8 @@ class TestCFloorResult:
     n_replicates: int
     aucs: tuple[float, ...]
     median_auc: float
+    #: As :attr:`SelectionResult.config_echo` (review finding S2).
+    config_echo: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -881,6 +928,12 @@ class EventSetCalibrationResult:
     power_at_rho_w: float | None
     gate_power_at_rho_w_passed: bool | None
     config_echo: Mapping[str, Any]
+    #: The §6.7 Phase-5 floor (a one-point curve at ρ\*_P5) and the §7.2 Test-C floor (at ρ\*),
+    #: routed into the lock-in gate by amendment 2026-09-25, ninth entry (review finding S5): they
+    #: were driver checkpoints the gate could not read. This orchestrator does not measure them;
+    #: the owed chunk-4 verdict writer assembles them from the driver's stages.
+    phase5_floor: BracketCurveResult | None = None
+    testc_floor: TestCFloorResult | None = None
 
 
 @dataclass(frozen=True)
@@ -1011,6 +1064,10 @@ def _aggregate_point(
             phase5_joint_power_ci=wilson_ci(k_p5, n),
             median_phase5_joint_mmd=float(np.median(joint_mmds)),
             phase5_summary_powers=(summary_powers[0], summary_powers[1], summary_powers[2]),
+            phase5_joint_mmd_iqr=(
+                float(np.percentile(joint_mmds, 25)),
+                float(np.percentile(joint_mmds, 75)),
+            ),
             n_both_reject=n_both,
             n_test_a_only=n_a_only,
             n_phase5_only=n_p5_only,
@@ -1234,12 +1291,14 @@ def run_outcome8_verdict_discrimination(
     require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")  # L7
     rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
     grid_t = (
-        tuple(rho_w * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0))
+        tuple(rho_w * f for f in OUTCOME8_GRID_MULTIPLES)
         if grid is None
         else tuple(float(g) for g in grid)
     )
     dual_t = (
-        (rho_w, 27.0 * rho_w) if dual_c1_grid is None else tuple(float(g) for g in dual_c1_grid)
+        tuple(rho_w * f for f in OUTCOME8_DUAL_C1_MULTIPLES)
+        if dual_c1_grid is None
+        else tuple(float(g) for g in dual_c1_grid)
     )
     _require_ascending(grid_t, name="grid")
     _require_ascending(dual_t, name="dual_c1_grid")
@@ -1416,6 +1475,18 @@ def run_c_selection(
         B=B,
         power_se_by_c={c: math.sqrt(p * (1.0 - p) / n_replicates) for c, p in power_by_c.items()},
         power_rejections_by_c=power_rejections,
+        config_echo=_stage_echo(
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            seed=seed,
+            sub_window_tau=sub_window_tau,
+            n_replicates=n_replicates,
+            alpha=alpha,
+            alpha_type_i=alpha_type_i,
+        ),
     )
 
 
@@ -1526,6 +1597,17 @@ def run_threshold_batch(
         median_level_shares_unscaled=_unscaled_shares[0],
         n_degenerate_shares=_scaled_shares[1],
         B=B,
+        config_echo=_stage_echo(
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            seed=seed,
+            sub_window_tau=sub_window_tau,
+            n_replicates=n_replicates,
+            alpha=alpha,
+        ),
     )
 
 
@@ -1619,6 +1701,18 @@ def run_test_c_auc_floor(
         n_replicates=n_replicates,
         aucs=tuple(aucs),
         median_auc=float(np.median(aucs)),
+        config_echo=_stage_echo(
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            seed=seed,
+            sub_window_tau=sub_window_tau,
+            n_replicates=n_replicates,
+            n_outer_folds=n_outer_folds,
+            n_inner_folds=n_inner_folds,
+        ),
     )
 
 

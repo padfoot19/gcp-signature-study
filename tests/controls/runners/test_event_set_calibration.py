@@ -2174,3 +2174,50 @@ class TestReplicateDefaultsAreTheResolutionFloors:
         assert args.n_replicates_curve == 800
         assert args.n_replicates_o8 == 900
         assert args.n_replicates_phase5_floor == 400
+
+
+class TestTheStagesEchoWhatTheyRan:
+    """The selection, the threshold and the Test-C floor record their geometry and seed.
+
+    They recorded only B, so a selection re-run at another seed or M could not be told from the
+    registered one at lock-in (review finding S2; amendment 2026-09-25, ninth entry).
+    """
+
+    def test_each_stage_echoes_its_geometry_and_resolved_seed(self) -> None:
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        common = {**_TINY, "seed": None, "n_workers": 1}
+        expected = {
+            "m_events": _TINY["m_events"],
+            "n_baseline_per_event": _TINY["n_baseline_per_event"],
+            "T_seconds": _TINY["T_seconds"],
+            "n_eggs": _TINY["n_eggs"],
+            "depth": _TINY["depth"],
+            "seed": RNG_SEED,
+            "sub_window_tau": None,
+        }
+        sel = esc.run_c_selection(rho_selection=0.5, c_grid=[1.0], n_replicates=2, **common)
+        thr = esc.run_threshold_batch(rho=0.5, c_phi=1.0, n_replicates=2, **common)
+        assert {k: sel.config_echo[k] for k in expected} == expected
+        assert sel.config_echo["n_replicates"] == 2
+        assert {k: thr.config_echo[k] for k in expected} == expected
+        assert thr.config_echo["n_replicates"] == 2
+
+    def test_a_phase5_point_records_the_quartiles_of_its_median(self) -> None:
+        """The §6.7 floor is a median; the resolution rule reads its spread (S5)."""
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        curve = esc.run_bracket_curve(
+            c_phi=1.0, grid=[0.5], n_replicates=4, with_phase5=True, seed=3, n_workers=1, **_TINY
+        )
+        point = curve.points[0]
+        assert point.phase5_joint_mmd_iqr is not None and point.median_phase5_joint_mmd is not None
+        q1, q3 = point.phase5_joint_mmd_iqr
+        assert q1 <= point.median_phase5_joint_mmd <= q3
+
+    def test_the_outcome8_grids_are_the_registered_multiples_of_rho_w(self) -> None:
+        """The grids the 2026-08-24 run used, registered by amendment 2026-09-25, ninth entry (S4)."""
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        assert esc.OUTCOME8_GRID_MULTIPLES == (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)
+        assert esc.OUTCOME8_DUAL_C1_MULTIPLES == (1.0, 27.0)

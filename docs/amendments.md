@@ -5592,3 +5592,69 @@ the exact M before lock, already required, must meet the floors.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+
+## 2026-09-25 (ninth entry) — the grids ρ\* is read on are registered, and the §9 effect-size floors reach the lock-in gate
+
+**Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
+Found by the `controls/runners/` chunk-2 seams lens (`docs/controls_runners_review_2026-09-24.md`,
+chunk 2, round 4), whose probes were re-run against a fresh `22417a3` before the findings went to the
+owner. The owner decided all three on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §6.8.7 (the bracket grid's point count);
+  - §6.8 item 3's generator-(v) paragraph (the set-level control's grids);
+  - §6.8's "Replicate counts" paragraph (the floors' route, and a correction of the eighth entry);
+  - Appendix A (two rows).
+- **Cascade into `proposal_v2.tex`:** the "Synthetic injection / power analysis" item of "Phase 6:
+  Controls and Validation", whose sentence "The grid is log-spaced over [ξ₀/3, 3ρ_w] with both
+  anchors as named points" now states the count. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**S4 — the grid.** ρ\* (the 80%-power crossing that fixes the §9.1 selection point and the §9.2
+threshold) is interpolated between grid points. The protocol fixed the endpoints and the anchors, not
+the count. On the recorded powers:
+
+| grid | pass-1 ρ\* | final ρ\* |
+|---|---|---|
+| the recorded 11 points | 4.59×10⁻⁴ | 4.11×10⁻⁴ |
+| a legal 4 points, all on the recorded grid | 3.33×10⁻⁴ | 3.18×10⁻⁴ |
+
+**Decision: register the 11-point grid** (nine log-spaced points plus ξ₀ and ρ_w), which every
+recorded run used; the gate refuses a curve on any other. The set-level §6.8(v) control runs its own
+grids, {0.2, 0.5, 1, 3, 9, 27, 81}·ρ_w and the dual c = 1 pole {ρ_w, 27ρ_w}, which the first question
+wrongly grouped with the 11-point grid. **Decided separately: register those as recorded too.** Its
+window bounds are interpolated on them in the same way. Both registered grids reproduce the recorded
+grids bit for bit.
+
+**S5 — the floors.** The §6.7 Phase-5 floor and the §7.2 Test-C floor were driver checkpoints: the
+event-set verdict had no field for them, and a separate verdict is refused as an unknown id. So the
+eighth entry's "The lock-in gate refuses a verdict below its floor", and its note that the gate
+"will refuse … the Phase-5 floor (200)" at lock, were false of the floors when written. **That was my
+error, in the eighth entry's own text.** **Decision: route both into the gate.** The event-set verdict
+carries both, assembled by the owed chunk-4 writer. The gate refuses a floor that is missing, off the
+registered geometry, below its replicate floor, or not measured where it is defined:
+- the Phase-5 floor at the final curve's ρ\*_P5;
+- the Test-C floor at its ρ\* and the selected c.
+
+The rate rule governs the Phase-5 floor's count (400). Both floors are medians, so the median rule
+applies to each as well. The producer now records the Phase-5 point's joint-MMD quartiles, which it
+did not before.
+
+**Implementation:** in the commit that records this entry. The same round also fixed three
+implementation findings that needed no protocol change:
+- the gate ties the §9.1 selection to pass 1's ρ\* and the §9.2 threshold to the final ρ\*, and audits
+  pass 1's α and target (S1);
+- the selection, threshold and Test-C floor record their geometry and seed, which the gate audits
+  (S2);
+- §6.8.3's Test-A gate is recomputed from the final curve (S3).
+
+**Measurements affected:** none re-read. The record satisfies every new check that reads it: the grid
+equalities, the two ρ links, and the Phase-5 floor's ρ\*_P5. The recorded selection, threshold and
+Test-C floor predate their echoes, so the gate cannot audit them. Like the curves already below their
+floors (eighth entry), they stay provisional, and the §6.8.7 re-run at the exact M before lock
+produces them anew.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.

@@ -481,7 +481,15 @@ E1_SURFACE_CEILING: Final[int] = 33
 #: audited** against the three-part checklist rather than "known to have no test" — several
 #: plainly have tests. Starting them all false makes this a true value rather than a flattering
 #: one, the same choice ``section_scope`` made by starting sections unreconciled until proven.
-VERDICT_PIN_CEILING: Final[int] = 30
+#:
+#: **Raised 30 → 32 on 2026-09-25**, and it is the kind of move where the protocol grew rather
+#: than the count being wrong: amendment 2026-09-25 (fourth entry) made §6.8.3 generator (iii) a
+#: demotion key for Outcome 6, and the second and sixth entries made the set-level §6.8(v)
+#: verdict a gate that demotes Outcome 8 when missing or dead. Both are places a wrong answer is
+#: now reported that did not exist on 2026-09-09. The `controls/runners/` chunk-2 seams lens (S8)
+#: found them by diffing the slot list against the aggregator's demotion keys and blocking gates;
+#: the registry's ``verdict_surface`` block carries the argument.
+VERDICT_PIN_CEILING: Final[int] = 32
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

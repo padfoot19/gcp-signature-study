@@ -8,11 +8,12 @@ Status — both changes adopted
    entry after the verification pre-committed in e120f59 passed (array 1008810[]).
 
 Each was verified before adoption and each is separately reversible: the regions are separate
-predicates, :func:`in_correlation_region` and :func:`in_directional_region`. Nothing on the
-confirmatory path calls this module yet — the §7.4 outcome assembly in
-``controls.runners.aggregator`` has never read a level-locus verdict, and wiring it is owed at
-§9 lock-in (registry: ``s1-level-locus-rule``, implemented_unwired). The verifications do call it,
-so both rules were measured as implemented rather than as copies of their thresholds.
+predicates, :func:`in_correlation_region` and :func:`in_directional_region`. The §7.4 outcome
+assembly, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` (registry:
+``s1-level-locus-rule``, implemented). This said the assembly lived in the lock-in aggregator and
+had never read a level-locus verdict; all three parts were false (review, seams lens,
+2026-09-25). The verifications call it too, so both rules were measured as implemented rather
+than as copies of their thresholds.
 
 The directional region: the sign-breaking share
 -----------------------------------------------

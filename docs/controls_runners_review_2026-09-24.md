@@ -733,3 +733,72 @@ floors.
 - **reuse:** `_selected_c` exists in both the aggregator and the driver with different validity rules; the five hard-coded ids;
 - **vacuity:** carried items as listed in round 2;
 - **linear:** dead branches (`_audit_phase4_anomaly_scan`'s `isinstance(result, dict)`; two `envelope.get("result", {})` defaults; `if not reasons: continue`); §6.8.4/§9.3 messages that print "passed=False" for an absent field; the `phase4_anomaly_scan` docstring claims about `PREREGISTERED_DEFAULTS`.
+
+### Round 4 — seams lens (at `22417a3`)
+
+Eight findings, and six past the cap. **Two owner decisions**, recorded as amendment 2026-09-25,
+ninth entry:
+- S4, the grid ρ\* is read on. The owner registered the recorded 11-point grid. A follow-up
+  question registered the set-level §6.8(v) control's own grids: my first question had wrongly
+  grouped them with the 11-point grid.
+- S5, the §9 effect-size floors: routed into the gate.
+
+**One error was mine, and it was in the protocol record.** The eighth entry, which I wrote in round
+3, says "The lock-in gate refuses a verdict below its floor" and that it "will refuse … the Phase-5
+floor (200)". Neither the Phase-5 floor nor the Test-C floor had any route into the gate, so both
+sentences were false of the floors when written. The ninth entry says so, in those words, and makes
+them true.
+
+The agent worked in a `git archive 22417a3` with a one-file wrapper. It ran the real
+`aggregate_verdicts` and the real driver, the driver only on pre-written checkpoints, and read the
+2026-08-24 records only through copies (md5 unchanged). It ran nothing at production defaults. I
+re-ran its nine probes on a fresh archive, and each reproduced. No incident.
+
+**The finding that matters most, S1.** The eighth entry requires the curves to be re-run at 800
+replicates. Doing that leaves the recorded §9.1 selection and §9.2 threshold standing beside the new
+curves. The driver resumes every stage on file existence, and the gate never compared either with
+the ρ\* it is defined at, so the stale pair went into lock-in (`p2_driver.py`: four "checkpoint
+exists, skipping", exit 0; `p1_linkage.py`: `lock_in_permitted = True`).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | The §9.1 selection and the §9.2 threshold are not tied to the curves they come from. Pass 1's α and target are unaudited; the all-pass fixture's pass-1 curve was at α 0.2, target 0.5 | `E2 · verdict · latent` | refused unless `selection.rho_selection == pass1_curve.rho_star` and `threshold.rho == final_curve.rho_star == rho_star_final` (`_event_set_linkage_failures`); `pass1_curve.{alpha, target_power}` audited. The record meets all three equalities exactly. The driver's resume-on-existence is chunk 4's |
+| S2 | The selection and threshold record no seed, M, N, window, depth or τ_s, so the gate audited them on B alone. The fixture's came from a seed-3, T = 60 s, L = 4, M = 4 run | `E2 · verdict · latent` | `config_echo` on `SelectionResult`, `ThresholdBatchResult` and `TestCFloorResult`, filled by the producers (`_stage_echo`); the gate applies the geometry audit to each (`_geometry_failures`). The recorded three predate their echoes, so they stay provisional (ninth entry) |
+| S3 | §6.8.3's blocking gate read a stored `gate_power_at_rho_w_passed` that no production path computes. A True over a final curve at 0.10 everywhere was accepted, while the Phase-5 sibling is recomputed point by point (I5) | `E3 · verdict · latent` | recomputed: Test-A power ≥ 0.80 at the exact ρ_w point plus monotone (`_event_set_test_a_failure`, sharing `_power_at_rho_w` with the Phase-5 arm). The record passes (1.0 at ρ_w) |
+| S4 | ρ\* depends on the grid's density, which the protocol did not fix and the gate did not read. A legal 4-point grid moves pass-1 ρ\* 4.59→3.33×10⁻⁴ and the final 4.11→3.18×10⁻⁴ | `E1 + E3 · number · latent` | **owner: register the 11-point grid** (`bracket_grid(30, 900)`, nine log points plus ξ₀ and ρ_w). **Asked separately: the set-level §6.8(v) grids registered as recorded**, {0.2, 0.5, 1, 3, 9, 27, 81}·ρ_w and the dual c = 1 pole {ρ_w, 27ρ_w}, now constants the producer runs (`OUTCOME8_GRID_MULTIPLES`, `OUTCOME8_DUAL_C1_MULTIPLES`). All three reproduce the recorded grids bit for bit. §6.8.7, §6.8 item 3, Appendix A and `proposal_v2.tex` (PDF rebuilt) |
+| S5 | The Phase-5 floor and the Test-C floor had no route into the gate: no field on the event-set result, and a separate verdict is an unknown id | `E2 + E1 · number · latent` | **owner: route both into the gate.** `EventSetCalibrationResult.{phase5_floor, testc_floor}`. The gate refuses a floor that is missing, off the registered geometry, or below 400 (Phase-5). It also refuses a Phase-5 floor not at the final ρ\*_P5, and a Test-C floor not at ρ\* and the selected c. The median rule applies to both. The producer now records the Phase-5 point's joint-MMD quartiles (`phase5_joint_mmd_iqr`); the Test-C spread comes from its per-replicate AUCs |
+| S6 | The gate's demotions had no reader. `level_locus.py` and the registry placed the §7.4 assembly in the aggregator; it is `supervised/outcome.py`, which calls `classify_level_locus` | `E2 · verdict · latent` + `E5 · record · actual` | `LockInVerdict.demoted_by: dict[int, tuple[str, ...]]` names the failed control for each unreachable outcome, as §10's "naming the failed control" needs. The join itself is registered as `s1-lock-in-exploratory-join`, **absent**: the assembly does not yet consume it. Both texts are corrected |
+| S7 | §6.8.4's audit row checked no construction: `sub_window_tau=None` (whole-window, where item 4 records 0.68 detection) and `1` were permitted | `E3 · verdict · latent` | `sub_window_tau: 3` in the row and the fixture's echo |
+| S8 | The commitment registry's verdict surface described the pre-round-1 gate. Three Phase-3 slots were listed as demoting (they block), §9.3 as blocking (retired, demotes), and two keys were missing. Five notes described the legacy reads | `E4 + E5 · record · actual` | slots reclassified. `control-generator-iii` and `control-outcome8-set` added with an **argued ceiling raise** (30 → 32, argued beside `remaining` in the registry and at `VERDICT_PIN_CEILING`: the protocol grew, the count was not wrong). Notes rewritten. `grep "legacy per-small-set power_sweep verdict\|reads a DIFFERENT"` → 0 |
+
+**Past the cap:**
+- **Fixed:**
+  - the `controls/__init__` docstring called the per-window Outcome-8 control the positive-detection control (item 1). It now names the set-level one;
+  - `git_commit=""` was accepted (item 5); it is refused like the unavailable sentinel;
+  - the set-level Outcome-8 `curve.c_phi` was unaudited (item 4); it is cross-checked against the selected c.
+- **Carried:**
+  - the Phase-4 rebuild's `AggregateEnrichment` has no `verdict_zone`, so a rewired scan reads an absent zone as clean; its warning cites the retired 10× bar (item 2). Both go with the fifth entry's §9.3/Phase-4 rebuild;
+  - §6.8.5's producer defaults `n_reps=30` against the gate's 9,900 (item 3). It fails closed; it goes to chunk 3, with the producer;
+  - `runners/__init__` exports writers for the verdicts the gate ignores (item 1) → reuse;
+  - `schema_version` is never read (item 5), and three of six refusal audits are prose only (item 6) → lock-in time, with `git_dirty`.
+- **Left:** `dual_c1=None`, which the producer allows, is refused as nine config deviations (item 4). That is the right outcome, since the registered pole is required; only the message is noisy.
+
+**Verification:**
+- **Tests:**
+  - `test_aggregator.py` 205 (was 171), including `TestTheEventSetVerdictHoldsTogether` and `TestSeamsSmaller`. The all-pass fixture is regularised to the record's values: ρ\*sel 4.5905×10⁻⁴, ρ\* 4.1136×10⁻⁴, ρ\*_P5 2.7135×10⁻⁴, the registered grids, and both floors;
+  - `test_event_set_calibration.py` 109: `TestTheStagesEchoWhatTheyRan`, and the driver test uses the new floor flag.
+- **Power:** 27 perturbations plus the control (205 passed). Two needed attention:
+  - P02, which dropped the final-curve comparison, **survived at first**. The only threshold test changed `threshold.rho`, which trips both pairs, so dropping one was invisible. A case now changes `final_curve.rho_star` alone, and the `rho_star_final` case's needle is made specific.
+  - P03's anchor was stale.
+
+  All 27 now fail.
+- **Gates:** ruff; mypy (379 files); aggregator 205; event-set 109; Phase-4 aggregator consumer 8; XOR 34; `level_locus` 23; `tests/audit` 504. The PDF has no `??` or `[?]`.
+
+**Carried:**
+- **chunk 4 (the writer and driver):**
+  - the writer must assemble the floors, every stage's echo, and the source ρ of each stage;
+  - the driver must stop resuming on existence and compare each checkpoint's config with the current arguments (S1, `p8`);
+- **reuse:** `_selected_c` in the aggregator and the driver; the five hard-coded ids; `PHASE4_ENRICHMENT_TYPE_I` as a literal beside the producer's `_ALPHA_TYPE_I`; the §6.8.4 floor read as the producer's own default;
+- **vacuity:** `n_replicates: True` passes `isinstance(n, int)`;
+- **linear:** `aggregate_verdicts`'s Raises omits the malformed-file `ValueError`; the `MEDIAN_RELATIVE_SE` docstring;
+- **chunk 3:** §6.8.1/§6.8.2's `n_eggs_per_window` is the legacy 5, and the pre-registration names none (with the whole-window carry).

@@ -387,20 +387,28 @@ coverage:
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
       - {id: genuineness-gate,         source: "6.8.6", alphabet: 2, pinned: false}
       - {id: phase1-integrity,         source: "11", alphabet: 2, pinned: false}
-      # --- §6.8 controls. Each is a demotion key in aggregator._OUTCOMES_DEPENDING_ON;
+      # --- §6.8 controls that DEMOTE: each is a key in aggregator._OUTCOMES_DEPENDING_ON, and
       # a wrong one demotes named §7.4 outcomes, which is a reported verdict moving.
-      - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: false}
+      # Reclassified 2026-09-25 (chunk 2 round 4, S8) after the fourth entry made the Phase-3
+      # calibrations block: they moved to the next group, and two slots the fourth and sixth
+      # entries created were added (control-generator-iii, control-outcome8-set).
       - {id: control-pseudorandom-phase5, source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-phase5,     source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
       - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-generator-iii,       source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: false}
-      # --- §9 blocking gates. These BLOCK lock-in rather than demote, so a wrong one
-      # moves every downstream verdict at once.
+      # --- gates that BLOCK lock-in rather than demote, so a wrong one moves every downstream
+      # verdict at once: the Phase-3 calibrations (§6.8.1/§6.8.2's Test-A arm, §6.8.3's
+      # set-level power gate; amendment 2026-09-25, fourth entry), §9.1 and §9.2.
+      - {id: control-pseudorandom,        source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-shuffled-event,      source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
       - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
       - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
+      # §9.3 was retired by the fifth entry; its slot DEMOTES until the aggregator's §9.3 row
+      # retires with it (the fifth entry's owed implementation).
       - {id: gate-block-length,        source: "9.3", alphabet: 2, pinned: false}
       # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
       # §6.9.9 is two-tier but still 3-valued.
@@ -418,8 +426,15 @@ coverage:
     # pinnable surface rather than making the surface unbounded.
     open_sinks: ["7.5"]
     # Count of slots with `pinned: false`. Pinned by VERDICT_PIN_CEILING in
-    # gcpsig.audit.commitments; it may only ever DECREASE.
-    remaining: 30
+    # gcpsig.audit.commitments; it may only ever DECREASE, except by an argued raise.
+    # ------------------------------------------------------------ raised 30 -> 32, 2026-09-25
+    # The protocol grew; the count was not wrong. Amendment 2026-09-25 (fourth entry) made
+    # §6.8.3 generator (iii) a demotion key for Outcome 6, and the second and sixth entries made
+    # the set-level §6.8(v) verdict a gate that demotes Outcome 8 when missing or dead. Each is a
+    # place a wrong answer is now reported that did not exist at the ceiling's introduction
+    # (2026-09-09). Found by the chunk-2 seams lens (S8), which diffed this list against
+    # aggregator._OUTCOMES_DEPENDING_ON and _check_blocking_gates.
+    remaining: 32
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2413,7 +2428,10 @@ commitments:
       (controls/runners/level_locus_verification.py, Atlas array 1008732[], and
       level_locus_persistence_verification.py, array 1008810[]), so both adopted rules were
       measured as implemented rather than as copies of their thresholds. Wiring it into the
-      aggregator is owed at §9 lock-in, when the §7.4 outcome assembly consumes Test B.
+      aggregator was said to be owed; that was wrong: the §7.4 assembly is
+      gcpsig.supervised.outcome, which calls classify_level_locus (seams lens, 2026-09-25, S6).
+      What is owed is the assembly consuming the lock-in gate's demotions:
+      s1-lock-in-exploratory-join.
 
   - id: s1-lag-structure-reading
     study: 1
@@ -4900,9 +4918,11 @@ commitments:
     note: >
       FILED by the controls/runners/ chunk-1 commitments lens. Composed into the calibration
       run that produced every provisional §9 value (scripts/study1_event_set_calibration.py,
-      jobs 989811/990058/990257). NOT composed into lock-in: the aggregator's §9.1 blocking gate
-      reads the legacy per-small-set power_sweep verdict (selection at the retired rho = 0.1,
-      N = 5, whole-window), and the event-set engine has no verdict writer (carried to chunk 2).
+      jobs 989811/990058/990257). The lock-in gate reads §9.1 from the event-set verdict since
+      2026-09-25 (chunk 2 round 1): its selection must be at the registered grid and geometry,
+      at >= 1,900 replicates, at pass 1's rho* (rounds 3-4). The event-set engine still has no
+      verdict writer (carried to chunk 4), so lock-in is refused until it has one. The legacy
+      per-small-set sweep gates nothing.
       The Type-I admission test is `<=`; the text said "below" until the 2026-09-24 amendment,
       which adopted `<=` at the owner's decision (the selected c = 0.5 sits at exactly 0.0500 of
       n = 2,000). The same amendment names the paired SE of the difference for the tie band:
@@ -4960,9 +4980,10 @@ commitments:
       - scripts/study1_event_set_calibration.py
     note: >
       FILED by the controls/runners/ chunk-1 commitments lens. Produced the provisional
-      2.59e-4. The aggregator's §9.2 blocking gate reads a DIFFERENT quantity: the legacy
-      power_sweep's effect_size_threshold_for_clean_rejection, which interpolates the mean
-      per-small-set MMD^2 at the 0.80 power crossing (the pre-2026-07-10 form).
+      2.59e-4. The lock-in gate reads this threshold from the event-set verdict since 2026-09-25
+      (chunk 2 round 1): a finite positive median, at the selected c and the final curve's rho*,
+      with a median relative SE <= 5% (rounds 3-4). It read the legacy power_sweep's
+      effect_size_threshold_for_clean_rejection until then.
 
 
   - id: s1-synthetic-injection-monotone-each-generator
@@ -5021,14 +5042,14 @@ commitments:
       - scripts/study1_event_set_calibration.py
     note: >
       FILED by the controls/runners/ chunk-1 commitments lens. Two implementations: the
-      aggregator reads the per-window control (N = 16 since review finding I1; a pass per
-      phase5_diagnostics.md 2026-06-25), while the binding set-scale result (window ABSENT,
-      phase6_diagnostics.md 2026-08-24, job 990257) comes from the driver and has no verdict
-      route. Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
+      per-window control (N = 16 since review finding I1), and the binding set-scale result
+      (window ABSENT, phase6_diagnostics.md 2026-08-24, job 990257) from the driver. The lock-in
+      gate reads the set-level verdict under its own id since 2026-09-25 (chunk 2 round 1) and
+      ignores the per-window one; a missing or dead set-level verdict demotes Outcome 8 (sixth
+      entry). The set-level verdict still has no writer (chunk 4). Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
       per-window triad routes its visibility axis on an unregistered variance-ratio proxy (its
       whole-window Test A cannot separate the generators), and is kept as a construction check.
-      Owed: the aggregator reading the set-level verdict (review chunk 2, S1) and (iii) -> 6 at set
-      scale (the K4 build). Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
+      Owed: (iii) -> 6 at set scale (the K4 build). Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
       said "Type-I <= 0.05" until the 2026-09-24 amendment, which states 0.10 at the owner's
       decision and adds its Appendix A row.
 
@@ -5070,7 +5091,9 @@ commitments:
       missing verdict never scores better than a failed one — a missing or dead §6.8(v) set-level
       verdict demotes Outcome 8, a missing §6.8.5 verdict demotes 1, 3, 4, 5, 13) and 2026-09-25
       (eighth entry: every Monte Carlo count meets the one-tenth resolution rule's floor; §6.8.3's
-      Phase-5 arm is read at ρ_w; M is audited against the registered 450); the Lock-in clause ("The
+      Phase-5 arm is read at ρ_w; M is audited against the registered 450) and 2026-09-25 (ninth
+      entry: the grids ρ* is read on are registered; the §9 effect-size floors reach the gate);
+      the Lock-in clause ("The
       first analytical run on the main set begins only after ... Phase 6 calibration (§9) has passed
       on the tuning set"). §6.8.5 and §6.8 item 3 (v)(c) name the same module.
     statement: >
@@ -5080,8 +5103,9 @@ commitments:
       other failures, and a missing verdict at each of them, make the dependent §7.4 outcomes
       unreachable as confirmatory outcomes (a missing or dead §6.8(v) set-level verdict demotes
       Outcome 8); §6.8.1 and §6.8.2 need at least 200 replicates, and every other Monte Carlo
-      count its resolution rule's floor; each verdict's sub-results are audited at the registered
-      geometry, M included.
+      count its resolution rule's floor; each verdict's sub-results, the §6.7 and §7.2 floors
+      among them, are audited at the registered geometry and grid, M included, and each is tied to
+      the ρ it is defined at.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
@@ -5095,11 +5119,33 @@ commitments:
       nothing outside tests calls aggregate_verdicts (no CLI; controls/__init__ and
       runners/__init__ only re-export it), and none of the verdict writers it reads has a
       production caller either. The one calibration path run in production,
-      scripts/study1_event_set_calibration.py, writes checkpoints under a control id the gate
-      does not know (chunk-2 K6). The CLI is lock-time by design. The demotion map was the
+      scripts/study1_event_set_calibration.py, writes checkpoints with no verdict envelope at all
+      (no control_id; the gate raises ValueError on one, seams lens 2026-09-25), so the owed
+      chunk-4 writer must assemble them. The CLI is lock-time by design. The demotion map was the
       aggregator's own reading until the 2026-09-25 fourth amendment wrote it into §10; the
       aggregator is brought to that map in the commits that follow it (chunk 2, round 1).
       §7.4 Outcome 13 was not enumerated (range(1, 13)); see s1-outcome-13-label-free-enrichment.
+
+  - id: s1-lock-in-exploratory-join
+    study: 1
+    source: >
+      docs/pre_registration.md §10's first bullet ("an outcome whose other conditions the data meet
+      is reported as exploratory, naming the failed control, not in a modified confirmatory form"),
+      as amended 2026-09-25 (fourth entry)
+    statement: >
+      A §7.4 outcome the lock-in gate made unreachable is reported, when the data meet its other
+      conditions, as exploratory and naming the controls that demoted it: the outcome assembly
+      reads the gate's demotions.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-2 seams lens (S6, 2026-09-25). The gate now exposes the
+      demotions typed (LockInVerdict.demoted_by, gate keys per outcome), but nothing reads them:
+      gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
+      with no field that can say "exploratory" while the gate reports 8 unreachable. The join is
+      owed where the lock-in composer or the assembly is built.
 
   - id: s1-synthetic-injection-power-gate
     study: 1
@@ -5124,10 +5170,10 @@ commitments:
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25); chunk 1's K2 seen from
       the protocol side. The gate boolean is computed only in run_event_set_calibration, which no
       production path calls: the calibration driver runs the stages separately and never decides
-      the gate, so the recorded PASS was read off the curve. The lock-in aggregator's §6.8.3 gate
-      reads a DIFFERENT criterion, the legacy sweep's synthetic_injection_passed (power >= 0.80 at
-      magnitude 0.5, per small set, N = 5, whole-window Test A), which §6.8.7's code-constant
-      disposition retired as "not GCP scale". Owed: a verdict writer and the aggregator reading it.
+      the gate, so the recorded PASS was read off the curve. The lock-in gate reads it from the
+      event-set verdict since 2026-09-25 and recomputes it from the final curve's points (power
+      at rho_w >= 0.80, monotone; chunk 2 round 4, S3), as it does the Phase-5 arm. It read the
+      legacy sweep's synthetic_injection_passed until then. Owed: the verdict writer (chunk 4).
 
   - id: s1-phase4-aggregate-enrichment
     study: 1

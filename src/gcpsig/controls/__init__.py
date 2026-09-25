@@ -3,10 +3,12 @@
 Substrate (generators + primitives) lives here today. End-to-end runners
 that compose them into a single calibration step (e.g. §9.3 block-length
 selection) live under :mod:`gcpsig.controls.runners` — the §6.8 controls
-(pseudorandom, shuffled-event, synthetic-injection/power, XOR-ablation) plus
-the §6.8(v) generator-(v) Outcome-8 positive-detection control
-(:func:`gcpsig.controls.runners.power_sweep.run_outcome8_control`, amendments
-2026-06-24/25).
+(pseudorandom, shuffled-event, the §6.8.7 event-set calibration, XOR-ablation, the §6.8.5
+Phase-4 enrichment control) and the set-level §6.8(v) Outcome-8 control
+(:func:`gcpsig.controls.runners.event_set_calibration.run_outcome8_verdict_discrimination`,
+§6.8(v)(c)'s evidence since amendment 2026-09-25, second entry). The per-window
+:func:`gcpsig.controls.runners.power_sweep.run_outcome8_control` is a construction check; this
+said it was the positive-detection control (review, seams lens, 2026-09-25).
 """
 
 from __future__ import annotations

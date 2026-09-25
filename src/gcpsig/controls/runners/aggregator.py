@@ -98,6 +98,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -105,7 +106,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.anchor import bracket_grid, rho_window_equivalent
 from gcpsig.controls.calibration_utils import (
     MEDIAN_RELATIVE_SE,
     MONOTONE_TOLERANCE,
@@ -128,7 +129,10 @@ from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
+    OUTCOME8_DUAL_C1_MULTIPLES,
+    OUTCOME8_GRID_MULTIPLES,
     OUTCOME8_REPLICATE_FLOOR,
+    PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
 )
 from gcpsig.controls.runners.power_sweep import (
@@ -214,6 +218,16 @@ HEADLINE_WINDOW_SECONDS: Final[int] = 900
 #: too since amendment 2026-09-25, eighth entry (review finding I5): it passed if Phase-5 power
 #: reached the target anywhere on the curve, whose grid runs to 3ρ_w.
 RHO_W: Final[float] = rho_window_equivalent(N_CAL, float(HEADLINE_WINDOW_SECONDS))
+
+#: The registered grids (amendment 2026-09-25, ninth entry; review finding S4): ρ\* is interpolated
+#: between grid points, and a legal 4-point grid moved the recorded ρ\* by 23-27%. The §6.8.7
+#: bracket grid (9 log points plus ξ₀ and ρ_w, 11 in all) and the set-level §6.8(v) control's own
+#: grids, each as every recorded run used it.
+EVENT_SET_GRID: Final[list[float]] = [
+    float(g) for g in bracket_grid(n_eggs=N_CAL, T_w_seconds=float(HEADLINE_WINDOW_SECONDS))
+]
+OUTCOME8_GRID: Final[list[float]] = [RHO_W * f for f in OUTCOME8_GRID_MULTIPLES]
+OUTCOME8_DUAL_C1_GRID: Final[list[float]] = [RHO_W * f for f in OUTCOME8_DUAL_C1_MULTIPLES]
 
 #: §6.8.5(a)'s Type-I is held to 0.01 (§6.8 item 5, Appendix A), so the resolution rule asks
 #: 9,900 replicates of it (amendment 2026-09-25, eighth entry; the owner's decision).
@@ -329,6 +343,10 @@ _CURVE_GEOMETRY: Final[tuple[str, ...]] = (
 )
 
 
+#: A stage's geometry without B: the Test-C floor's AUC runs no permutation test.
+_STAGE_GEOMETRY: Final[tuple[str, ...]] = tuple(k for k in _CURVE_GEOMETRY if k != "B")
+
+
 def _prefixed(prefix: str, keys: Iterable[str]) -> dict[str, Any]:
     """``{prefix.key: registered value}`` for ``keys`` of :data:`_EVENT_SET_RUN`."""
     return {f"{prefix}.{key}": _EVENT_SET_RUN[key] for key in keys}
@@ -346,18 +364,31 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     EVENT_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
         "c_grid": [float(c) for c in DEFAULT_C_GRID],
+        "grid": EVENT_SET_GRID,
         **_prefixed("pass1_curve", _CURVE_GEOMETRY),
+        # Pass 1's ρ* is the §9.1 selection point, so its α and target are the registered ones too;
+        # a pass-1 curve at α 0.2 and target 0.5 was accepted (review finding S1).
         "pass1_curve.c_phi": 1.0,
+        "pass1_curve.alpha": float(DEFAULT_ALPHA_REJECTION),
+        "pass1_curve.target_power": float(DEFAULT_TARGET_POWER),
+        "pass1_curve.grid": EVENT_SET_GRID,
         **_prefixed("final_curve", _CURVE_GEOMETRY),
-        "selection.B": int(B_PREREG),
+        "final_curve.grid": EVENT_SET_GRID,
+        # The selection and the threshold decide §9.1 and §9.2 and recorded only B; their own
+        # echoes are audited since review finding S2 (amendment 2026-09-25, ninth entry).
+        **_prefixed("selection", _CURVE_GEOMETRY),
         "selection.c_grid": [float(c) for c in DEFAULT_C_GRID],
-        "threshold.B": int(B_PREREG),
+        **_prefixed("threshold", _CURVE_GEOMETRY),
     },
     OUTCOME8_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
         "deflation_visibility": float(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
+        "grid": OUTCOME8_GRID,
+        "dual_c1_grid": OUTCOME8_DUAL_C1_GRID,
         **_prefixed("curve", _CURVE_GEOMETRY),
+        "curve.grid": OUTCOME8_GRID,
         **_prefixed("dual_c1", _CURVE_GEOMETRY),
+        "dual_c1.grid": OUTCOME8_DUAL_C1_GRID,
     },
     # §6.8.5: the one demoting control with no row, so a verdict re-run at another seed or α
     # until (a) passed cleared the demotion of five outcomes (review finding I2, 2026-09-25).
@@ -381,6 +412,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "ar_rho": float(DEFAULT_AR_RHO),
         "rejection_rate_threshold": float(DEFAULT_REJECTION_RATE_THRESHOLD),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        # The §5.1 sub-path construction §6.8 item 4 was re-verified on; whole-window was
+        # accepted (review finding S7, 2026-09-25).
+        "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
     },
     # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α
@@ -621,6 +655,11 @@ class LockInVerdict:
     git_commit_audit_passed: bool
     temporal_consistency_passed: bool
     aggregation_timestamp: datetime = field(default_factory=lambda: datetime.now(tz=timezone.utc))
+    #: For each demoted outcome, the gate keys of :data:`_OUTCOMES_DEPENDING_ON` that demote it.
+    #: §10 reports such an outcome "as exploratory, naming the failed control"; the control was
+    #: named only in prose, so a consumer had to parse text (review finding S6, 2026-09-25). The
+    #: join into the §7.4 assembly is owed (``s1-lock-in-exploratory-join``).
+    demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
 def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
@@ -700,7 +739,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
 
     findings.extend(_prefix(_audit_phase4_anomaly_scan(verdicts), SEVERITY_WARNING))
 
-    reachable, unreachable = _evaluate_outcome_reachability(verdicts)
+    reachable, unreachable, demoted_by = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
     findings.extend(_warning_entries_for_owed_phase5_control(reachable))
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
@@ -724,6 +763,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         config_audit_failures=config_failures,
         git_commit_audit_passed=git_commit_audit_passed,
         temporal_consistency_passed=temporal_consistency_passed,
+        demoted_by=demoted_by,
     )
 
 
@@ -761,7 +801,9 @@ def _audit_git_commits(verdicts: Mapping[str, dict[str, Any]]) -> tuple[bool, li
     """Check that no verdict carries the ``unknown`` commit sentinel."""
     failures: list[str] = []
     for control_id, envelope in verdicts.items():
-        if envelope.get("git_commit") == GIT_COMMIT_UNAVAILABLE:
+        commit = envelope.get("git_commit")
+        # An empty or non-string commit identifies no code either (review, seams lens, 2026-09-25).
+        if commit == GIT_COMMIT_UNAVAILABLE or not isinstance(commit, str) or not commit.strip():
             failures.append(
                 f"git commit audit: verdict {control_id!r} has "
                 f"git_commit={GIT_COMMIT_UNAVAILABLE!r} (the runner could not resolve the "
@@ -910,8 +952,169 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                     f"{EVENT_SET_CONTROL_ID}: its {name} ran at c_phi="
                     f"{sub.get('c_phi', _MISSING)!r}, not the §9.1-selected c = {selected_c}"
                 )
+        outcome8 = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+        o8_curve = outcome8["result"].get("curve") if outcome8 is not None else None
+        if isinstance(o8_curve, dict) and not _values_equal(
+            o8_curve.get("c_phi", _MISSING), float(selected_c)
+        ):
+            failures.append(
+                f"{OUTCOME8_SET_CONTROL_ID}: its curve ran at c_phi={o8_curve.get('c_phi', _MISSING)!r}, "
+                f"not the §9.1-selected c = {selected_c}"
+            )
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    if event_set is not None:
+        failures.extend(_event_set_linkage_failures(event_set["result"]))
+        failures.extend(_floor_failures(event_set["result"], selected_c))
     failures.extend(_replicate_floor_failures(verdicts))
     return failures
+
+
+def _event_set_linkage_failures(result: Mapping[str, Any]) -> list[str]:
+    """Refuse a selection or threshold not measured at the ρ its curve records.
+
+    §9.1 selects at pass 1's ρ* and §9.2's threshold is measured at the final curve's ρ*, but
+    nothing tied them together: re-running the curves, as the eighth entry's floors require, left
+    the old selection and threshold standing, and the driver resumed every stage on file
+    existence (review finding S1, 2026-09-25). The record satisfies both equalities exactly.
+    """
+    failures: list[str] = []
+    pairs: list[tuple[str, Any, str, Any]] = []
+    selection = result.get("selection")
+    if isinstance(selection, dict):
+        pairs.append(
+            (
+                "the §9.1 selection point",
+                selection.get("rho_selection", _MISSING),
+                "pass 1's rho*",
+                _field(result.get("pass1_curve"), "rho_star"),
+            )
+        )
+    threshold = result.get("threshold")
+    if isinstance(threshold, dict):
+        rho = threshold.get("rho", _MISSING)
+        pairs.append(
+            (
+                "the §9.2 threshold's rho",
+                rho,
+                "the final curve's rho*",
+                _field(result.get("final_curve"), "rho_star"),
+            )
+        )
+        pairs.append(
+            (
+                "the §9.2 threshold's rho",
+                rho,
+                "rho_star_final",
+                result.get("rho_star_final", _MISSING),
+            )
+        )
+    for what, value, source, expected in pairs:
+        v, e = _number(value), _number(expected)
+        if v is None or e is None or not _values_equal(v, e):
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: {what} ({value!r}) is not {source} ({expected!r}); it was "
+                "measured from another curve"
+            )
+    return failures
+
+
+def _geometry_failures(prefix: str, sub: Any, keys: tuple[str, ...]) -> list[str]:
+    """Deviations of a sub-result's geometry from :data:`_EVENT_SET_RUN`, as audit lines."""
+    actual = _sub_result_geometry(prefix, sub, keys)
+    return [
+        f"{EVENT_SET_CONTROL_ID}.{key}: expected {expected!r}, got {actual[key]!r}"
+        for key, expected in _prefixed(prefix, keys).items()
+        if not _values_equal(actual[key], expected)
+    ]
+
+
+def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list[str]:
+    """Check the §9 effect-size floors, routed into the gate (amendment 2026-09-25, ninth entry).
+
+    The §6.7 Phase-5 floor and the §7.2 Test-C floor were driver checkpoints the gate could not
+    read, so neither's replicate floor nor its source was checked, and the eighth entry's claim
+    that the gate refuses a Phase-5 floor below 400 was false (review finding S5). Each must be
+    present, at the registered geometry, at the resolution rule's floor, and measured where its
+    definition puts it: the Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its
+    ρ* and the selected c. The Phase-5 floor's count follows the rate rule (its point is where
+    Phase-5 power crosses 0.80); both are medians, so the median rule applies to each as well.
+    """
+    failures: list[str] = []
+    final = result.get("final_curve")
+    floor = result.get("phase5_floor")
+    if not isinstance(floor, dict):
+        failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
+    else:
+        failures.extend(_geometry_failures("phase5_floor", floor, _CURVE_GEOMETRY))
+        n = _curve_replicates(floor)
+        if _count(n) is None or n < PHASE5_FLOOR_REPLICATE_FLOOR:
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: the Phase-5 floor ran {n!r} replicates, below the "
+                f"resolution rule's floor of {PHASE5_FLOOR_REPLICATE_FLOOR}"
+            )
+        points = floor.get("points") or []
+        point = points[0] if len(points) == 1 and isinstance(points[0], dict) else None
+        if point is None:
+            failures.append(f"{EVENT_SET_CONTROL_ID}: the Phase-5 floor is not a one-point curve")
+        else:
+            rho, source = _number(point.get("rho")), _number(_field(final, "phase5_rho_star"))
+            if rho is None or source is None or not _values_equal(rho, source):
+                failures.append(
+                    f"{EVENT_SET_CONTROL_ID}: the Phase-5 floor was measured at rho="
+                    f"{point.get('rho')!r}, not the final curve's rho*_P5 "
+                    f"({_field(final, 'phase5_rho_star')!r})"
+                )
+            relative = _median_relative_se_from(
+                point.get("median_phase5_joint_mmd"), point.get("phase5_joint_mmd_iqr"), n
+            )
+            if not relative <= MEDIAN_RELATIVE_SE:
+                failures.append(
+                    f"{EVENT_SET_CONTROL_ID}: the Phase-5 floor's median has a relative standard "
+                    f"error of {relative:.1%}, above the resolution rule's {MEDIAN_RELATIVE_SE:.0%}"
+                )
+    testc = result.get("testc_floor")
+    if not isinstance(testc, dict):
+        failures.append(f"{EVENT_SET_CONTROL_ID}: no §7.2 Test-C floor recorded")
+    else:
+        failures.extend(_geometry_failures("testc_floor", testc, _STAGE_GEOMETRY))
+        rho, source = _number(testc.get("rho")), _number(_field(final, "rho_star"))
+        if rho is None or source is None or not _values_equal(rho, source):
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: the Test-C floor was measured at rho={testc.get('rho')!r}, "
+                f"not the final curve's rho* ({_field(final, 'rho_star')!r})"
+            )
+        if selected_c is not None and not _values_equal(
+            testc.get("c_phi", _MISSING), float(selected_c)
+        ):
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: the Test-C floor ran at c_phi="
+                f"{testc.get('c_phi', _MISSING)!r}, not the §9.1-selected c = {selected_c}"
+            )
+        aucs = testc.get("aucs")
+        raw = [_number(a) for a in aucs] if isinstance(aucs, list) else []
+        floats = [v for v in raw if v is not None]
+        relative = math.inf
+        if len(floats) >= 2 and len(floats) == len(raw):
+            # numpy's default percentile, which the producer's other quartiles use.
+            q1, _, q3 = statistics.quantiles(floats, n=4, method="inclusive")
+            relative = median_relative_se(statistics.median(floats), q1, q3, len(floats))
+        if not relative <= MEDIAN_RELATIVE_SE:
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: the Test-C floor's median AUC has a relative standard "
+                f"error of {relative:.1%}, above the resolution rule's {MEDIAN_RELATIVE_SE:.0%}"
+            )
+    return failures
+
+
+def _median_relative_se_from(median: Any, iqr: Any, n: Any) -> float:
+    """``median_relative_se`` from JSON fields; ``inf`` if any is unreadable."""
+    m, count = _number(median), _count(n)
+    if m is None or count is None or not isinstance(iqr, list) or len(iqr) != 2:
+        return math.inf
+    q1, q3 = _number(iqr[0]), _number(iqr[1])
+    if q1 is None or q3 is None:
+        return math.inf
+    return median_relative_se(m, q1, q3, count)
 
 
 def _count(value: Any) -> int | None:
@@ -943,15 +1146,9 @@ def _number(value: Any) -> float | None:
 
 def _threshold_relative_se(threshold: Mapping[str, Any]) -> float:
     """Return the §9.2 threshold median's relative SE from its quartiles; ``inf`` if unreadable."""
-    iqr = threshold.get("mmd_iqr")
-    n = _count(threshold.get("n_replicates"))
-    median = _number(threshold.get("median_mmd"))
-    if n is None or median is None or not isinstance(iqr, list) or len(iqr) != 2:
-        return math.inf
-    q1, q3 = _number(iqr[0]), _number(iqr[1])
-    if q1 is None or q3 is None:
-        return math.inf
-    return median_relative_se(median, q1, q3, n)
+    return _median_relative_se_from(
+        threshold.get("median_mmd"), threshold.get("mmd_iqr"), threshold.get("n_replicates")
+    )
 
 
 def _replicate_floor_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
@@ -1203,6 +1400,9 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"{EVENT_SET_CONTROL_ID}: no usable §9.2 effect-size threshold (median_mmd="
                 f"{_field(threshold, 'median_mmd')!r})"
             )
+        test_a = _event_set_test_a_failure(result)
+        if test_a is not None:
+            failures.append(test_a)
         if result.get("gate_power_at_rho_w_passed") is not True:
             failures.append(
                 f"{EVENT_SET_CONTROL_ID}: §6.8.3's set-level power gate did not pass "
@@ -1215,7 +1415,7 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
 
 def _evaluate_outcome_reachability(
     verdicts: Mapping[str, dict[str, Any]],
-) -> tuple[dict[int, bool], dict[int, list[str]]]:
+) -> tuple[dict[int, bool], dict[int, list[str]], dict[int, tuple[str, ...]]]:
     """Compute the §7.4 outcome reachability map.
 
     Outcomes preempted by :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are
@@ -1226,22 +1426,24 @@ def _evaluate_outcome_reachability(
 
     reachable: dict[int, bool] = {}
     unreachable: dict[int, list[str]] = {}
+    demoted_by: dict[int, tuple[str, ...]] = {}
 
     for outcome in range(1, 14):
         if outcome in _NOT_YET_IMPLEMENTABLE_OUTCOMES:
             unreachable[outcome] = list(_NOT_YET_IMPLEMENTABLE_OUTCOMES[outcome])
             continue
-        reasons = [
-            failure_reason
-            for gate_key, failure_reason in failing_gates.items()
+        keys = tuple(
+            gate_key
+            for gate_key in failing_gates
             if outcome in _OUTCOMES_DEPENDING_ON.get(gate_key, frozenset())
-        ]
-        if reasons:
-            unreachable[outcome] = reasons
+        )
+        if keys:
+            unreachable[outcome] = [failing_gates[key] for key in keys]
+            demoted_by[outcome] = keys
         else:
             reachable[outcome] = True
 
-    return reachable, unreachable
+    return reachable, unreachable, demoted_by
 
 
 def _collect_pass_through_failures(
@@ -1345,6 +1547,47 @@ def _collect_pass_through_failures(
     return failures
 
 
+def _power_at_rho_w(points: list[Any], powers: list[float]) -> float | None:
+    """Return the power at the curve's ρ_w point, by the producer's exact-grid-point rule."""
+    at = [
+        power
+        for pt, power in zip(points, powers, strict=True)
+        if (rho := _number(_field(pt, "rho"))) is not None and abs(rho - RHO_W) <= 1e-12 * RHO_W
+    ]
+    return at[0] if at else None
+
+
+def _event_set_test_a_failure(result: Mapping[str, Any]) -> str | None:
+    """§6.8.3's Test-A gate, recomputed from the final curve; ``None`` if it passes.
+
+    The gate read ``gate_power_at_rho_w_passed``, a boolean only the orchestrator computes, and
+    never checked it against the curve whose Phase-5 sibling it re-reads point by point: a True
+    over a curve at 0.10 power everywhere, not monotone, was accepted (review finding S3).
+    """
+    curve = result.get("final_curve")
+    if not isinstance(curve, dict):
+        return f"{EVENT_SET_CONTROL_ID}: no final curve recorded for §6.8.3's gate"
+    points = curve.get("points") or []
+    raw = [_number(_field(pt, "test_a_power")) for pt in points]
+    powers = [p for p in raw if p is not None]
+    if not points or len(powers) != len(points):
+        return f"{EVENT_SET_CONTROL_ID}: the final curve records no Test-A power at some point"
+    at_rho_w = _power_at_rho_w(points, powers)
+    target = _number(curve.get("target_power"))
+    if at_rho_w is None:
+        return f"{EVENT_SET_CONTROL_ID}: the final curve has no point at rho_w = {RHO_W:.4e}"
+    if target is None or not at_rho_w >= target:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: §6.8.3's set-level power gate, recomputed from the final "
+            f"curve: Test-A power at rho_w is {at_rho_w}, below the {curve.get('target_power')!r} "
+            "target"
+        )
+    n = _count(_field(curve.get("config_echo"), "n_replicates"))
+    if not monotone_within(powers, tolerance=MONOTONE_TOLERANCE, n=n):
+        return f"{EVENT_SET_CONTROL_ID}: Test-A power on the final curve is not monotone"
+    return None
+
+
 def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     """§6.8.3's Phase-5 arm at set scale, from the final curve; ``None`` if it passed.
 
@@ -1374,17 +1617,13 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     if not powers or len(powers) != len(points):
         return f"{EVENT_SET_CONTROL_ID}: the final curve records no Phase-5 power at some point"
     # The producer's grid-point rule (``BracketCurveResult.power_at``): an exact grid point.
-    at_rho_w = [
-        power
-        for pt, power in zip(points, powers, strict=True)
-        if (rho := _number(pt.get("rho"))) is not None and abs(rho - RHO_W) <= 1e-12 * RHO_W
-    ]
+    at_rho_w = _power_at_rho_w(points, powers)
     target = _number(curve.get("target_power"))
-    if not at_rho_w:
+    if at_rho_w is None:
         return f"{EVENT_SET_CONTROL_ID}: the final curve has no point at rho_w = {RHO_W:.4e}"
-    if target is None or not at_rho_w[0] >= target:
+    if target is None or not at_rho_w >= target:
         return (
-            f"{EVENT_SET_CONTROL_ID}: Phase-5 power at rho_w = {RHO_W:.4e} is {at_rho_w[0]}, "
+            f"{EVENT_SET_CONTROL_ID}: Phase-5 power at rho_w = {RHO_W:.4e} is {at_rho_w}, "
             f"below the {curve.get('target_power')!r} target"
         )
     n = echo.get("n_replicates")
@@ -1472,17 +1711,22 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
         curve_echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
         selection = result.get("selection")
         threshold = result.get("threshold")
+        pass1 = result.get("pass1_curve")
         return {
             **echo,
             "alpha": curve.get("alpha", _MISSING),
             "target_power": curve.get("target_power", _MISSING),
             "monotonic_tolerance": curve_echo.get("monotonic_tolerance", _MISSING),
-            **_sub_result_geometry("pass1_curve", result.get("pass1_curve")),
-            "pass1_curve.c_phi": _field(result.get("pass1_curve"), "c_phi"),
+            **_sub_result_geometry("pass1_curve", pass1),
+            "pass1_curve.c_phi": _field(pass1, "c_phi"),
+            "pass1_curve.alpha": _field(pass1, "alpha"),
+            "pass1_curve.target_power": _field(pass1, "target_power"),
+            "pass1_curve.grid": _field(_field(pass1, "config_echo"), "grid"),
             **_sub_result_geometry("final_curve", curve),
-            "selection.B": _field(selection, "B"),
+            "final_curve.grid": curve_echo.get("grid", _MISSING),
+            **_sub_result_geometry("selection", selection),
             "selection.c_grid": _field(selection, "c_grid"),
-            "threshold.B": _field(threshold, "B"),
+            **_sub_result_geometry("threshold", threshold),
         }
     if control_id == OUTCOME8_SET_CONTROL_ID:
         echo = result.get("config_echo")
@@ -1492,7 +1736,9 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             **echo,
             "deflation_visibility": result.get("deflation_visibility", _MISSING),
             **_sub_result_geometry("curve", result.get("curve")),
+            "curve.grid": _field(_field(result.get("curve"), "config_echo"), "grid"),
             **_sub_result_geometry("dual_c1", result.get("dual_c1")),
+            "dual_c1.grid": _field(_field(result.get("dual_c1"), "config_echo"), "grid"),
         }
     config_echo = result.get("config_echo")
     if not isinstance(config_echo, dict):
@@ -1505,12 +1751,15 @@ def _field(container: Any, key: str) -> Any:
     return container.get(key, _MISSING) if isinstance(container, dict) else _MISSING
 
 
-def _sub_result_geometry(prefix: str, curve: Any) -> dict[str, Any]:
-    """Return a curve sub-result's geometry under ``prefix``: B from it, the rest from its echo."""
-    raw = curve.get("config_echo") if isinstance(curve, dict) else None
+def _sub_result_geometry(
+    prefix: str, sub: Any, keys: tuple[str, ...] = _CURVE_GEOMETRY
+) -> dict[str, Any]:
+    """Return a sub-result's geometry under ``prefix``: B from it, the rest from its echo."""
+    raw = sub.get("config_echo") if isinstance(sub, dict) else None
     echo: dict[str, Any] = raw if isinstance(raw, dict) else {}
-    values = {f"{prefix}.{key}": echo.get(key, _MISSING) for key in _CURVE_GEOMETRY}
-    values[f"{prefix}.B"] = _field(curve, "B")
+    values = {f"{prefix}.{key}": echo.get(key, _MISSING) for key in keys if key != "B"}
+    if "B" in keys:
+        values[f"{prefix}.B"] = _field(sub, "B")
     return values
 
 
