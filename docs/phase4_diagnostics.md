@@ -2592,3 +2592,94 @@ the spread cells that motivate the `full` rule.
 - Everything inherited from 1009608: synthetic Gaussian archives; the power cells' corpus drawn from the
   null archive, which slightly overstates power; the shift nulls enumerating their group exhaustively
   (5,473 day shifts, 798 year shifts) rather than drawing B = 10,000.
+
+
+## 2026-09-25 — the `era_1` cell resolved on fresh archives: ERA-NOMINAL
+
+The 2026-09-23 entry left one cell open: under `era_1` the repaired `full` rule read 7 of 200 at
+α = 0.01, while its full p-value distribution was uniform and a first-order model at the measured era
+size predicted a nominal cell. On 2026-09-23 the project lead chose to settle it before deciding
+Phase 4's design. The measurement, its three-way reading and what each outcome leads to were
+pre-committed in `docs/preregistration_design_notes.md` 2026-09-23 and `d54bc76`, before any production
+replicate. **Nothing is gated and no protocol text moves here.**
+
+### Provenance
+
+- Atlas array **1011217[]**, 25 subjobs, script `d54bc76`, PBS `a8a0e15`, clone `~/gcpsig-p4era`
+  deployed from a tag so concurrent commits to `main` could not enter it. 2026-09-23 19:53 to
+  2026-09-25. **All 25 exit 0**; every subjob printed `plan True … scoring code == 1009608's True` and
+  the pinned thresholds `{0.01: (23, 15), 0.05: (81, 69)}`, reproduced from the rule on the cluster; no
+  FATAL, traceback, kill or OOM.
+- **The audit is EXACT.** Task 0 re-ran `era_1` replicates 0–49 at production scale; their p-values equal
+  job 1010189's task 28 in every cell, worst difference 0.0. The fresh replicates therefore come from the
+  code path that produced the flag.
+- **The verdict reads only fresh archives:** replicates 1000–2199, which no statistic in this project had
+  read — not the 200 that raised the question, and not 200–999, which jobs 1009364 and 1009481 had
+  generated from the same seed family.
+- Artifacts `results/phase4_era_resolution_2026-09-23/`; `scripts/study1_phase4_era_resolution.py
+  evaluate --previous results/phase4_fullrule_rescue_2026-09-21`.
+
+### The verdict: ERA-NOMINAL
+
+| Cell | α = 0.01 | α = 0.05 | Reading | KS |
+|---|---|---|---|---|
+| **decision** `dsh` · `excl` · `full` · day | 9 / 1,200 = 0.0075, CI [0.0034, 0.0142] | 65 / 1,200 = 0.054, CI [0.042, 0.069] | **NOMINAL / NOMINAL** | 0.48 |
+| secondary `raw` · `excl` · `full` · day | 10 / 1,200 = 0.0083, CI [0.0040, 0.0153] | 65 / 1,200 = 0.054 | NOMINAL / NOMINAL | 0.60 |
+
+Intervals are two-sided 95% Clopper–Pearson. Both cells sit inside the NOMINAL band (≤ 15 and ≤ 69) with
+room, and far from INFLATED (≥ 23 and ≥ 81). **The cell that read 7 of 200 in job 1010189 reads 10 of
+1,200 on fresh archives: the original was the tail event the 2026-09-23 diagnosis suggested** — a
+roughly 1-in-250 excursion against a nominal first-order prediction.
+
+### Cells that decide nothing, and agree with earlier measurements
+
+- **All events, `full`:** 8 / 1,200 and 64 / 1,200 — nominal. The all-events 4 / 200 of 1010189 was
+  ordinary too; era drift is not what separates the event sets.
+- **The year-shift null runs hot** (`dsh` · `excl`: 21 / 1,200 and 79 / 1,200), as job 1009481 found
+  under era drift. The day-shift null is the right null for this route.
+- **The naive N(0, 1) reference reaches 0.14** at α = 0.01 (`dsy3` · `all`). It is not a null this design
+  uses: era drift quadruples Var(T) under `full` (2026-09-23 §4), and only a shift null absorbs that.
+  The naive column is the measured size of what the shift null is correcting for.
+- `dsy0` · `excl` sits at 72 / 1,200 at α = 0.05, just above the band; the date-profile repairs were
+  already set aside on cost and incompleteness.
+
+### What the combination has now shown, stated accurately
+
+The pre-commitment said an ERA-NOMINAL verdict would mean `dsh` · `excl` · `full` "has passed every
+Type-I model measured". **That overstates by one cell**, and is corrected here rather than repeated. Under
+job 1010189's bar — which, as disclosed there, a perfectly calibrated repair would have passed only 22%
+of the time — the combination missed on `mix_1` at α = 0.05 by one rejection (13 / 200 against ≤ 12).
+Its significance, alongside every other model's:
+
+| Model (1010189) | α = 0.01 | α = 0.05 | binomial tail P(≥ k) |
+|---|---|---|---|
+| newyear 0.1× (400) | 3 | 22 | 0.763 / 0.354 |
+| newyear 0.3× (400) | 2 | 19 | 0.910 / 0.623 |
+| newyear 1.0× (200) | 0 | 5 | 1.000 / 0.974 |
+| seasonal 0.3× (200) | 0 | 6 | 1.000 / 0.938 |
+| mix 1× (200) | 1 | 13 | 0.866 / 0.204 |
+| era 1× (200) | 7 | 17 | **0.004** / 0.024 |
+
+The only significant cell was `era_1`, and it is now resolved NOMINAL on 1,200 fresh archives. So the
+accurate statement is: **`dsh` · `excl` · `full` shows no significant Type-I inflation on any model
+measured.** Its power is recorded on 2026-09-23 §7: 0.895 against a spread correlational effect and
+0.775 against spread volatility at GCP scale, against 0.925 and 0.840 unrepaired.
+
+### What follows, as pre-committed
+
+The ERA-NOMINAL branch of the 2026-09-23 design note: **the adoption amendment is put to the lead**, with
+its own §9-style calibration through the production pipeline and the §6.6 cascade. Nothing is drafted
+until the lead says so.
+
+### What this does not establish
+
+- **Anything about the real archive.** Every model here is synthetic, and the archive has been
+  unreachable since 2026-05-06. Whether the real data carry a fixed-date bump — the reason for the
+  exclusion — is for the Phase-1 day-of-year diagnostic, still owed.
+- **Era structure other than this model's.** `era_1` draws independent offsets per calendar year; drift
+  that is smooth across years, or confined to part of the archive, was not modelled here.
+- **A seasonal peak other than December** (2026-09-23 §3): `dsh` is the component meant to handle it, on
+  the evidence of job 1009481, not of this run.
+- **The exclusion window's width.** The measured `excl` uses the generator's own seven days;
+  `exclw`'s fifteen reads 12 / 1,200 and 66–68 / 1,200 here — also nominal. Which width to pre-register is
+  a decision, not a result.
