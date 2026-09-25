@@ -259,6 +259,45 @@ campaign, Atlas `1011899` at `a7076a3` (496 mutants, cap lifted), to be scored w
 2 and 4 are listed in the record. **Next: chunk 2** (`aggregator` + `__init__` +
 `test_outcome8_control`), whose carries include reading the set-level §6.8(v) verdict.
 
+**Chunk 2 — OPENED 2026-09-25 at `ba7353d`.** `src/gcpsig/controls/runners/aggregator.py`
+(1,128), `__init__.py` (203), `tests/controls/runners/test_aggregator.py` (1,263) and
+`test_outcome8_control.py` (958): **3,552 lines**, over the 3,500 budget because
+`test_outcome8_control.py` doubled during chunk 1. Those additions were already read by chunk 1's
+vacuity and linear lenses.
+
+**Stake: verdict · latent.** The aggregator produces the lock-in verdict: which outcomes a real
+analysis may report, and which §6.8 failures demote them. No lock-in has run, so there is no
+recorded aggregator output. A defect here moves what may be *claimed*, not a recorded number.
+
+**Carried in from chunk 1** (the record lists each):
+- K2 + C1 + S1 + F1: the aggregator reads the legacy per-small-set verdicts, not the event-set
+  calibration's, and the set-level §6.8(v) control, which is (c)'s evidence since the 2026-09-25
+  amendment, has no route in;
+- S2 + I1 + L5: label Outcome-8 failures from the structured fields, not the prose;
+- S3: the O8 audit omits `spectral_identity_rel_tol`, `alpha_rejection` and `monotonic_tolerance`;
+- C4/I7: `git_dirty`;
+- C5: T, depth, B and `n_simulations` are unpinned;
+- C6: the magnitude grid is audited as "pre-registered";
+- F1: the proxy cut-points are labelled "locked decision thresholds";
+- K4: one verdict slot per generator for (iii)/(iv).
+
+**Lens preconditions (chunk 2), computed with positive controls:**
+
+| lens | fires | why |
+|---|---|---|
+| `review-commitments` | **yes** | the pre-registration names the module: §6.8's preamble cites `gcpsig.controls.runners.aggregator` as the lock-in aggregator (5 mentions; positive control, `power_sweep`: 1). Registry: 2 `aggregator` references, `__init__` 0 |
+| `review-claims` | yes | the module cites 28 distinct sections, §6.6 to §10 |
+| `review-invariants` | yes | a config audit with tolerances, verdict-age checks against `registered.yaml`, demotion sets, and the "unknown" commit sentinel |
+| `review-seams` | yes | it imports 5 runner modules' verdict ids and defaults; 5 importers (`phase4_anomaly_scan`, `__init__`, `supervised/level_locus`, 2 tests); the chunk-1 carries are seams by construction |
+| `review-reuse` | yes | `PREREGISTERED_DEFAULTS` re-types literals (α 0.05, B 10,000 for the timing archive, "for the cycle-breaking reason") |
+| `review-conformance` | **no** | no numerical method code: 5 numeric constructs, all `math.isclose` config equality, against 41 in `power_sweep` |
+| mutation harness | yes | on Atlas, after the code fixes land |
+| `review-test-vacuity` | yes | 2,221 test lines |
+| `review-linear` | yes | last |
+
+**7 lenses + the campaign.** The "already closed" list starts with chunk 1's ids (K, C, I, S, R,
+F, V, L).
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584
