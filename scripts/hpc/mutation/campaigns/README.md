@@ -65,6 +65,9 @@ Two facts learned while finding this, both measured:
 - **`acq2`'s 18 timeouts are budget, not hangs.** Each ran a 9-, 17- or 20-file selection with the
   slow streaming tests and stopped at 2,400 s; the slowest decided mutant took 2,362 s. They are
   re-run at 7,200 s in `acq2/rerun_timeouts_acq2.pbs` (`1012173[]`), same clone and harness.
+  **All eighteen decided, all survived** (4,348–6,846 s; `docs/study2_acquisition_diagnostics.md`
+  2026-09-26). `acq1`'s three environment kills timed out again at 7,200 s (`1012211`); at HEAD all
+  three are killed by named tests.
 
 **`cr1` decided 124 of its 496 mutants (`1011899`, found 2026-09-25).** The job exited 1 after
 8 h 52 min. **12 of its 16 mutant shards refused before running anything** (`run_slice` exit 3):

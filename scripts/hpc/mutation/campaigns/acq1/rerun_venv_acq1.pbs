@@ -12,11 +12,15 @@
 # This clone is f6656e4 plus ba7353d's one-line fix to that test (VENV=sys.prefix), nothing else,
 # and runs f6656e4's own run_slice.py with the campaign's covmap and parameters: the campaign as
 # it should have run, for these three mutants.
+#
+# Run 1 (1012154, --timeout 2400): all three TIMED OUT. With the driver test passing, their 74-97-file
+# selections run past the campaign's budget, as chunk 2's 18 did. Run 2 is the same job with
+# TIMEOUT=7200 OUTNAME=results_t7200.jsonl (qsub -v), so run 1's record is kept.
 #PBS -N rerun_acq1
 #PBS -P gcp_gdelt_probe
 #PBS -q serial
 #PBS -l select=1:ncpus=1:mem=6gb
-#PBS -l walltime=12:00:00
+#PBS -l walltime=36:00:00
 #PBS -j oe
 set -uo pipefail
 REPO=$HOME/gcpsig-mut-acq1-rerun; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_acq1
@@ -37,5 +41,5 @@ $ENV/bin/python -m pytest -q -p no:cacheprovider \
   || { echo "FATAL: the fixed driver test does not pass unmutated"; exit 1; }
 /usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
   --repo "$REPO" --mutants "$OUT/rerun_venv/mutants.jsonl" --covmap "$OUT/cov/covmap.json" \
-  --out "$OUT/rerun_venv/results.jsonl" --timeout 2400 --workdir "$SCRATCH/work"
+  --out "$OUT/rerun_venv/${OUTNAME:-results.jsonl}" --timeout "${TIMEOUT:-2400}" --workdir "$SCRATCH/work"
 rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc
