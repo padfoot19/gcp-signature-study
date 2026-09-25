@@ -5440,3 +5440,72 @@ must be re-run, before that result can speak at lock-in.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+
+## 2026-09-25 (seventh entry) — §6.6's holdout windows are never scored, and the aggregate's rule for unscored windows is stated; the normal-score formula is named
+
+**Status of analysis at time of amendment:** none on the real archive. Found while building the test
+the fifth entry adopted; both decisions below were made by the protocol owner on 2026-09-25, with the
+evidence in `docs/phase4_diagnostics.md` 2026-09-25 (second entry).
+
+**Sections affected:**
+- `pre_registration.md` §6.6 — the normal-score bullet (the formula named); the per-event bullet
+  (the sum runs over scored windows, and the rule for an event with none); the null bullet (p counts
+  only the shifts with a statistic); the "Holdout scope" sentence (corrected). Appendix A's
+  "Phase-4 statistic" row.
+- **Cascade into `proposal_v2.tex`:** the "Phase 4: Unsupervised Anomaly Scan" method paragraph now
+  says each event's scores are summed over every *scored* window and that the holdout is fit-only
+  and absent. The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The contradiction.** The scan has never scored the 10% variance-norm holdout: chunk 3's Decision 2
+makes it fit-only, because a corpus member sits at distance zero from itself and would score low.
+§6.6's "Holdout scope" sentence said those windows "remain in the ranked corpus", matching
+`gcpsig.anomaly`. Written in `650e7fa`, it misread chunk 2's Decision 3, which says only that the
+scorer *primitive* has no holdout exclusion — and says in the same place that the exclusion lives
+in the scan driver. The fifth entry of today restated the sentence. The measurement scripts scored
+the holdout windows, so the measured construction and the production pipeline differ by them.
+
+**Decision 1 — the scan stands; §6.6 is corrected.** The holdout stays fit-only. The aggregate sums
+over the windows the scan scored, and the holdout windows are absent from it, as are windows with no
+active egg and the last grid positions, whose windows would overrun the span. *Rejected:* scoring
+holdout windows against a corpus that omits each one (a change to reviewed scan code and the
+scorer's contract), and scoring them as the measurements did (the self-distance bias chunk 3
+rejected).
+
+**Decision 2 — an event with no scored window at a position is dropped there.** At its own times or
+where a shift puts it; M counts the remaining events, separately at every position, so every T is
+standardised. A shift that leaves no event a scored window has no statistic and leaves the null, and
+p = (1 + #{shifts with T ≥ T_obs}) / (1 + #{shifts with a statistic}). *Rejected:* counting such an
+event as z = 0 with M fixed, which deflates T at shifts that land events in gaps and distorts the null
+near outages.
+
+**Also named, without a change of construction.** §6.6 called the scores "van der Waerden normal
+scores", whose conventional form is Φ⁻¹(r / (n + 1)). The measurements used Φ⁻¹((n − r + ½) / n) for
+rank r of n, rank 1 the most anomalous; §6.6 now states that formula, and ties follow the ranking's
+own rule (the earlier window first). The two differ visibly only in the far tails.
+
+**Evidence** (`docs/phase4_diagnostics.md` 2026-09-25, second entry). On a synthetic field whose
+correlation is exactly what the standardisation assumes, production's gaps leave Type-I nominal
+(0.0090 at α = 0.01 over 1,000 replicates) and Var(T) at 0.969 [0.889, 1.059], and cost 2.75 points of
+power at a 0.67 operating point. With every window scored, production reproduces the measured
+construction on the real calendar to 2.7e-15.
+
+**Implementation:** `gcpsig.anomaly.enrichment.build_aggregate_score_field`,
+`aggregate_event_arms` and `aggregate_enrichment`, tested against a brute-force transcription of
+§6.6 with 22 of 22 mutants killed. Unwired: no production caller reaches it yet.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-20 — **unmeasured**. The route's power and the window rules'
+  calibration were measured with every window scored and the holdout windows scored against a corpus
+  that contained them. Not re-run under production's gaps; the second entry of 2026-09-25 bounds the
+  gaps' effect on a synthetic field.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **unmeasured**. The repair measurement, on the same
+  construction; not re-run under production's gaps.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unmeasured**. The `era_1` resolution, on the same
+  construction; not re-run under production's gaps.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **basis**. The contradiction, the build's
+  verification, and the gapped-grid measurement.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.
