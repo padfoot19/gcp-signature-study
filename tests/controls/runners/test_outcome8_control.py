@@ -1,10 +1,12 @@
-"""Tests for the §6.8(v) generator-(v) Outcome-8 positive-detection control.
+"""Tests for the per-window §6.8(v) generator-(v) Outcome-8 control.
 
-Validates, on the M_b Phase-5 primary (amendments 2026-06-24/25), the Outcome-8
-conjunction and the {1, 6, 8} discrimination: the detection pole (Phase 5 detects
-(v)), the invisibility pole (Test A null on (v) — a clean window), the measured
-discrimination structure (spectral identity (ii)≈(v)≫(iii); off-diagonal sign
-+for(ii)/−for(v)), and the routing (ii)→1, (iii)→6, (v)→8.
+Validates, on the M_b Phase-5 primary (amendments 2026-06-24/25), the per-window
+construction check: the detection pole (Phase 5 detects (v)), the invisibility pole (Test A
+null on (v)), the measured discrimination structure (spectral identity (ii)≈(v)≫(iii);
+off-diagonal sign +for(ii)/−for(v)), and the proxy routing (ii)→1, (iii)→6, (v)→8. Since the
+2026-09-25 second amendment this is a check of how the generators build the aggregate, not
+§6.8(v)(c)'s evidence for the {1, 6, 8} discrimination: that is the set-level control's
+(``event_set_calibration``). This docstring presented it as that evidence (claims lens C8).
 """
 
 from __future__ import annotations
@@ -410,8 +412,9 @@ class TestAggregateVarianceRatio:
     """The Monte Carlo proxy behind the visibility axis, against its closed-form model.
 
     ``_aggregate_variance_ratio`` is what decides ``aggregate_visible`` / ``aggregate_
-    invisible``, and therefore the whole {1, 6, 8} routing — the comment above the
-    routing call says as much ("validated on the *ground-truth* visibility"). Nothing
+    invisible``, and therefore the per-window {1, 6, 8} proxy routing (the comment above the
+    routing call once called it "validated on the *ground-truth* visibility"; F1 replaced that
+    at ``a7076a3`` with the construction-check reading, claims lens C8). Nothing
     tested it directly; the only assertions are inequalities inside the slow control
     run, at thresholds of 1.05 and 1.5.
 
@@ -456,8 +459,9 @@ class TestAggregateVarianceRatio:
 
         The ``1e6`` factor is not a local choice: it is the module's float-to-entropy
         resolution, documented in the module docstring's "Seeding scheme" section
-        (``c_int = round(c * 1e6)``) and used again for the sweep's own cell keys at
-        ``power_sweep.py:1629-1630``. A millionth of separation is therefore exactly
+        (``c_int = round(c * 1e6)``) and used again for the sweep's own cell keys
+        (``_seed_for_cell_sim``; a line number cited here had drifted into a docstring, claims
+        lens C8). A millionth of separation is therefore exactly
         the right probe — it is the finest difference the stated scheme promises to
         resolve, and it makes the generators differ by only 5×10⁻⁷ so that the seed,
         not the injection, is what the assertion sees.
@@ -856,9 +860,10 @@ def test_equal_seeds_give_the_ii_and_v_generators_shared_draws() -> None:
 class TestTheOutcome8ReasonsAndBounds:
     """Round 8 (linear lens, 2026-09-25): defects in rounds 3–5's own repairs.
 
-    The failure reason is prose, but it is the contract here: the aggregator writes it verbatim
-    into the lock-in record, and it still labels every failure a reported Outcome-8 finding (S2's
-    consumer half, carried to chunk 2). So the false claims are asserted absent.
+    The failure reason is prose. It was the contract when the aggregator wrote it verbatim into the
+    lock-in record; since 2026-09-25 the aggregator ignores the per-window verdict (chunk 2, K6) and
+    labels Outcome 8 from the set-level control's structured fields, so the prose is read only by
+    a human (claims lens C5). The false claims stay asserted absent, as a record of what it says.
     """
 
     RHOS: ClassVar[tuple[float, float, float]] = (0.05, 0.1, 0.2)

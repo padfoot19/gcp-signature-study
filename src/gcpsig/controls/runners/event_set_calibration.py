@@ -140,10 +140,10 @@ from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_c import run_test_c_on_features
 
-#: Verdict identifier for the event-set calibration (the corrected
-#: §9.1/§9.2 machinery; distinct from the legacy per-small-set
-#: ``power_sweep`` CONTROL_ID, which remains the pipeline-functionality
-#: gate).
+#: Verdict identifier for the event-set calibration (the corrected §9.1/§9.2 machinery). The
+#: lock-in aggregator reads §9.1, §9.2 and §6.8.3 from this verdict; the legacy per-small-set
+#: ``power_sweep`` CONTROL_ID gates nothing since 2026-09-25 (this said it "remains the
+#: pipeline-functionality gate"; claims lens C5).
 CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
 
 #: Verdict-file control identifier for the set-level §6.8(v) Outcome-8 control

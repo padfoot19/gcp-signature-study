@@ -5382,3 +5382,61 @@ the test through the production pipeline.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-21, 2026-09-23 and 2026-09-25.
+
+
+## 2026-09-25 (sixth entry) — a missing control verdict never scores better than a failed one: a missing or dead §6.8(v) set-level verdict demotes Outcome 8, and a missing §6.8.5 verdict demotes Phase 4's consumers
+
+**Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
+Found by the `controls/runners/` chunk-2 claims lens (`docs/controls_runners_review_2026-09-24.md`,
+chunk 2, round 2, finding C1), which drove the real `aggregate_verdicts` on verdict directories
+before the finding went to the owner, who decided both parts on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3's generator-(v) paragraph (what a dead harness or a missing
+  set-level verdict does at lock-in); §6.8 item 5 (what a missing §6.8.5 verdict does, replacing
+  the "owed marker"); §10's demotion table (the §6.8(v) and §6.8.5(a) rows) and its amendment note.
+- No cascade into `proposal_v2.tex`: it names generator (v) as Outcome 8's positive-detection
+  control ("Calibration Steps") and states no lock-in consequence of that control, and its
+  Phase-4 contingency bullet ("Contingencies for Pipeline Problems") already makes the enrichment
+  consumers leave the confirmatory set when Phase 4 fails calibration; neither text is changed.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** After the fourth entry the lock-in gate treated a failed control and a missing one
+differently at two places, and at both the missing verdict scored better:
+- **§6.8(v).** A set-level harness that never rejected was *refused* — lock-in blocked — while a
+  missing set-level verdict only warned "not run", with Outcome 8 reachable. Deleting the dead
+  verdict turned a refused lock-in into a permitted one.
+- **§6.8.5.** A failed (a) arm demoted Outcomes 1, 3, 4, 5 and 13, while a missing verdict only
+  warned through the "owed marker". Deleting the failed verdict restored all five.
+
+The protocol text was itself ambiguous: item 3 said (v) "imposes no new lock-in gate" and, in the
+same paragraph, that a dead harness's "verdict is refused at lock-in"; item 5 said the controls
+gate their outcomes "through the lock-in aggregator's owed marker, cleared only when both (a) and
+(b) pass", though (b)'s shortfall is a reported finding by item 5's own text; and §10's table named
+failures only.
+
+**Decisions:**
+- **§6.8(v): a missing set-level verdict, or a harness that never rejects, makes Outcome 8
+  unreachable as a confirmatory outcome, and lock-in proceeds.** Neither blocks; this keeps item 3's
+  "imposes no new lock-in gate". A live harness's shortfalls — (a) not monotone, or no clean window —
+  remain reported findings.
+- **§6.8.5: a missing verdict demotes Outcomes 1, 3, 4, 5 and 13**, as a failed (a) does, and as a
+  missing §6.8.4 verdict already demotes its outcomes. A (b) shortfall remains a reported finding.
+
+**Implementation:** `gcpsig.controls.runners.aggregator` in the commit that records this entry. Both
+rows are keys of `_OUTCOMES_DEPENDING_ON`; the dead-harness refusal is removed from
+`_audit_run_integrity`. `tests/controls/runners/test_aggregator.py` pins the invariant directly: for
+every gate-bearing control, deleting its failed verdict neither permits a refused lock-in nor
+restores an outcome.
+
+**Measurements affected:** none. The change is to how the lock-in gate reads a missing or dead
+verdict; no recorded number is re-read or moves. One consequence for a recorded result, disclosed:
+the job-990257 set-level §6.8(v) result predates both the `harness_informative` field and the
+`monotonic_tolerance` echo. Read by the gate as it stands, it is refused by the config audit for the
+missing echo, and it demotes Outcome 8 as "not recorded" for the missing field. Before this entry the
+second read as "the harness never rejected", though its Phase-5 power reaches 1.00 on the grid. The
+owed event-set verdict writer (chunk 4) must re-derive both from the recorded run, or the control
+must be re-run, before that result can speak at lock-in.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.

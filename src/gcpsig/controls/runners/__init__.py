@@ -8,15 +8,21 @@ be written to a verdict file (see :mod:`gcpsig.controls.runners._verdict`), mean
 ``configs/registered.yaml`` at OSF lock-in. Whether the verdicts are committed is an open decision:
 ``results/`` is gitignored (``_verdict``'s docstring).
 
-This subpackage will hold:
+The runners (this listed four as the chunk "will hold"; claims lens C6, 2026-09-25):
 
-* :mod:`block_length` — §9.3 block-bootstrap block-length calibration
-  (present in this chunk).
+* :mod:`uniformity` — the §6.8.1 / §6.8.2 K–S uniformity controls (Test-A and Phase-5 arms).
+* :mod:`event_set_calibration` — §6.8.7's set-level replication, which carries §9.1, §9.2 and
+  §6.8.3 as amended, and the set-level §6.8(v) Outcome-8 control.
 * :mod:`power_sweep` — the legacy per-small-set forms of §9.1 / §9.2 / §6.8.3, and the per-window
-  §6.8(v) Outcome-8 control. §9.1, §9.2 and §6.8.3 as amended are in :mod:`event_set_calibration`
-  (seams lens S5, 2026-09-24: this listed the legacy sweep as the joint runner).
-* the §6.8.1 / §6.8.2 K–S uniformity runners.
-* the §6.8.4 XOR-ablation runner.
+  §6.8(v) construction check; neither gates lock-in (seams lens S5, 2026-09-24).
+* :mod:`xor_ablation` — the §6.8.4 XOR ablation.
+* :mod:`phase4_enrichment_control` — the §6.8.5 Phase-4 enrichment control.
+* :mod:`block_length` — §9.3's block-bootstrap block length (retired by amendment 2026-09-25,
+  fifth entry; the module's retirement is owed with the Phase-4 rebuild).
+* :mod:`phase4_anomaly_scan` — the Phase-4 scan's verdict writer.
+* :mod:`era_uniformity`, :mod:`lag_structure_verification`, :mod:`level_locus_verification`,
+  :mod:`level_locus_persistence_verification` — the §6.8.x verification runners.
+* :mod:`aggregator` — the lock-in gate over all of their verdicts; :mod:`_verdict` — the envelope.
 
 References
 ----------

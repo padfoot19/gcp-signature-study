@@ -122,10 +122,11 @@ _EVENT_ODDS_RATIO_THRESHOLD: Final[float] = 10.0  # EVENT_ODDS_RATIO_THRESHOLD
 _BLOCK_LENGTH_CAP_SECONDS: Final[int] = 23 * 3600  # gcpsig.anomaly.BLOCK_LENGTH_CAP_SECONDS
 
 # The severity-tier strings used by the lock-in aggregator
-# (:mod:`gcpsig.controls.runners.aggregator`). Hard-coded here rather
-# than imported because the aggregator imports this module — see the
-# chunk-6 diagnostics, "Aggregator integration: severity-tier
-# constants" paragraph, for the one-directional-dependency rationale.
+# (:mod:`gcpsig.controls.runners.aggregator`). Hard-coded here rather than
+# imported, on the chunk-6 diagnostics' one-directional-dependency rationale
+# ("Aggregator integration: severity-tier constants"). Neither module imports
+# the other: this said "the aggregator imports this module", which is false
+# (review finding C4, 2026-09-25); whether to import it is the reuse lens's.
 _SEVERITY_WARNING: Final[str] = "WARNING"
 
 #: Verdict-file control identifier for the Phase 4 anomaly scan.

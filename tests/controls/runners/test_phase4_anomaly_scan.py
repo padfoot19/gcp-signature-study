@@ -525,9 +525,9 @@ class TestAggregatorIntegration:
         assert "phase4_anomaly_scan" in KNOWN_CONTROL_IDS
 
     def test_aggregator_and_runner_control_id_in_sync(self) -> None:
-        """The aggregator redeclares the Phase 4 control_id as a string
-        literal (to break a circular import) and a test pins the two
-        constants in sync.
+        """The aggregator redeclares the Phase 4 control_id as a literal; this pins the two.
+
+        It said the literal breaks a circular import; none exists since ``e404ddb`` (review C4).
         """
         from gcpsig.controls.runners.aggregator import (
             PHASE4_ANOMALY_SCAN_CONTROL_ID as AGGREGATOR_CONTROL_ID,

@@ -7,12 +7,13 @@ and — if lock-in is refused — exactly why.
 
 The aggregator is the structural counterpart to the runner-kwarg
 discipline noted in ``docs/phase6_diagnostics.md`` 2026-05-14: each
-runner exposes tunable kwargs whose defaults match the pre-registration,
-and each runner's verdict file echoes the kwargs it actually consumed.
-This module compares those echoes against the registered values and the documented
-per-control success predicates. The gate is a function of the verdict files plus the locked
-config's mtime; the mtime rule depends on filesystem granularity and inverts §9's order
-(verdicts first, then ``registered.yaml``), and a content cross-check waits on the
+runner's verdict file echoes the kwargs it actually consumed, and this module compares those
+echoes against the registered values (:data:`PREREGISTERED_DEFAULTS`, built from runner defaults
+and Appendix A) and reads each control's success predicate. A runner's default is not always the
+registered value: the event-set producers default to ``sub_window_tau=None``, the retired
+whole-window construction, which the audit refuses. The gate is a function of the verdict files
+plus the locked config's mtime; the mtime rule depends on filesystem granularity and inverts §9's
+order (verdicts first, then ``registered.yaml``), and a content cross-check waits on the
 lock-time ``registered.yaml`` schema (review finding K8).
 
 Since 2026-09-25 the gate implements §10's map (amendment 2026-09-25, fourth entry): a Phase-3
@@ -36,10 +37,10 @@ and the pass-through (outcome-demoting) gates, in that order. Each finding is em
 
 * ``"REFUSAL: ..."`` — blocks lock-in (refusal condition).
 * ``"BLOCKING: ..."`` — blocks lock-in (content gate).
-* ``"WARNING: ..."`` — does **not** block lock-in; informs the operator
-  that a §7.4 outcome has been demoted (either by a pass-through gate
-  failure or because the outcome depends on Phase 4 / Phase 5 / post-hoc
-  diagnostics infrastructure not yet implemented).
+* ``"WARNING: ..."`` — does **not** block lock-in. Most name a demoted §7.4 outcome (a
+  pass-through gate failed or is missing, or the outcome's infrastructure is not built); the
+  rest record a reported finding (§6.8(v), §6.8.5(b)), §7.7's attribution caveat for a
+  reachable Outcome 8, or a recognised verdict that gates nothing.
 
 ``lock_in_permitted`` is the conjunction of "no ``REFUSAL:``" and
 "no ``BLOCKING:``" — ``WARNING:`` entries are informational only.
@@ -57,9 +58,9 @@ outcome WARNING entries the operator must reckon with.
      pre-registered ``DEFAULT_*`` (see :data:`PREREGISTERED_DEFAULTS`);
    - a §6.8.1, §6.8.2 or Phase-4 verdict lacks ``synthetic_stand_in: false``;
    - a verdict's ``control_id`` is unknown;
-   - §6.8.1/§6.8.2 ran fewer than 200 replicates, §6.8.2's event dates leave the tuning set, a
-     Test-A control ran at a c other than the §9.1-selected one, or the set-level §6.8(v)
-     harness never rejected;
+   - §6.8.1/§6.8.2 ran fewer than 200 replicates, §6.8.2's event dates leave the tuning set, or
+     a Test-A control or the set-level §6.8(v) control ran at a c other than the §9.1-selected
+     one;
    - any verdict file's mtime is older than ``config_path``'s mtime.
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
@@ -67,21 +68,21 @@ outcome WARNING entries the operator must reckon with.
    threshold, or §6.8.3's set-level power gate not passed).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
-   on the failed control are unreachable as confirmatory outcomes, by §10's map
-   (:data:`_OUTCOMES_DEPENDING_ON`).
+   on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
+   (:data:`_OUTCOMES_DEPENDING_ON`). A missing verdict never scores better than a failed one.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
 Outcomes whose analysis infrastructure is not yet built are flagged as
 **not yet implementable** rather than failing the audit: outcomes
-7 / 9 / 10 are unreachable today (7 needs the post-hoc Phase 6
-instrumental diagnostics; 9 / 10 need the §6.9 alternative-mechanism
-battery). Phase 4 became library-complete in chunks 5b and 6
+7 / 9 / 10 are unreachable today (7 needs §6.9.1, §7.7 rule 3 and the §6.8.6 genuineness gate's
+validation control; 9 / 10 need the rest of the §6.9 alternative-mechanism battery and §7.7's
+attribution rule). Phase 4 became library-complete in chunks 5b and 6
 (2026-05-15 / 2026-05-16) and Phase 5 on 2026-06-14, at which point
 outcomes 1 / 6 / 8 — which depend on a Phase-5 verdict — left the
-unreachable set; their Phase-5 *calibration* debt (§6.8.1 / §6.8.2 do
-not yet run through Phase 5) is tracked in
-:data:`_OUTCOMES_OWED_PHASE5_CONTROL` and surfaced as a ``WARNING:``.
+unreachable set. Their Phase-5 null-side calibration has run through §6.8.1/§6.8.2's Phase-5
+arms since 2026-06-15 (the ``.phase5`` gate keys); :data:`_OUTCOMES_OWED_PHASE5_CONTROL` is
+empty and kept as a pinned record of the closed debt.
 
 References
 ----------
@@ -114,14 +115,6 @@ from gcpsig.controls.runners.block_length import (
     DEFAULT_MAX_LAG_SECONDS,
     DEFAULT_THRESHOLD,
 )
-
-# Phase 4 chunk-6 control identifier. Defined as a module-level
-# constant a few lines below, alongside the other CONTROL_ID
-# constants — hardcoded (rather than imported from
-# :mod:`gcpsig.controls.runners.phase4_anomaly_scan`) to break a
-# circular import; see the chunk-6 diagnostics' "Circular-import
-# resolution" paragraph for the full trace. A test pins the two
-# constants in sync.
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
 )
@@ -153,29 +146,23 @@ from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 
-#: Phase 4 chunk-6 control identifier. Hardcoded literal to break the
-#: ``aggregator`` ↔ ``phase4_anomaly_scan`` ↔ ``gcpsig.anomaly.enrichment``
-#: ↔ ``gcpsig.controls.runners._verdict`` import cycle; the runner
-#: module is the authoritative source and
-#: ``test_aggregator_and_runner_control_id_in_sync`` pins the two
-#: declarations against each other.
+#: The five control ids below are hardcoded literals; each producer module is authoritative and a
+#: test pins the two. They were hardcoded to break an import cycle through
+#: ``controls.runners.__init__``, which has not existed since the package's re-exports became lazy
+#: (``e404ddb``, 2026-08-04): no module on any path the old comments named imports this one
+#: (review finding C4, 2026-09-25). Whether to import them instead is the reuse lens's question.
+#:
+#: Phase 4 chunk-6 control identifier. Pinned by
+#: ``test_phase4_anomaly_scan.py::test_aggregator_and_runner_control_id_in_sync``.
 PHASE4_ANOMALY_SCAN_CONTROL_ID: Final[str] = "phase4_anomaly_scan"
 
 #: §6.8.5 Phase-4 enrichment control identifier (null-path Type-I + positive
-#: two-generator + diurnality; amendment 2026-07-08). Hardcoded literal for the
-#: same cycle-breaking reason as ``PHASE4_ANOMALY_SCAN_CONTROL_ID`` — the runner
-#: module imports ``gcpsig.anomaly.enrichment`` and ``_verdict`` (which reach
-#: this module via ``controls.runners.__init__``). The runner is the
-#: authoritative source; ``test_phase4_enrichment_control_id_in_sync`` pins the
-#: two declarations against each other.
+#: two-generator + diurnality; amendment 2026-07-08). Pinned by
+#: ``TestPhase4EnrichmentControlMarker::test_control_id_in_sync``.
 PHASE4_ENRICHMENT_CONTROL_ID: Final[str] = "phase4_enrichment_control"
 
-#: §6.9.4 timing/archive-integrity battery test identifier. Hardcoded literal
-#: for the same cycle-breaking reason as ``PHASE4_ANOMALY_SCAN_CONTROL_ID``:
-#: ``gcpsig.alternatives.timing_archive`` imports ``controls.runners._verdict``
-#: (which triggers ``controls.runners.__init__`` → this module), so importing
-#: its ``CONTROL_ID`` here would close a cycle. The runner module is the
-#: authoritative source; ``test_timing_archive_control_id_in_sync`` pins the two.
+#: §6.9.4 timing/archive-integrity battery test identifier. Pinned by
+#: ``TestTimingArchiveControlIdInSync::test_aggregator_and_runner_control_id_in_sync``.
 #: This is a §6.9 **battery** test, not a §6.8 control — its verdict is
 #: recognised and provenance-audited if present, but it enters no gating set
 #: (no blocking gate, no demotion in ``_OUTCOMES_DEPENDING_ON``); it feeds the
@@ -185,8 +172,7 @@ TIMING_ARCHIVE_CONTROL_ID: Final[str] = "§6.9.4"
 #: The event-set calibration's verdict: an ``EventSetCalibrationResult``, the §6.8.7 replication
 #: behind §9.1's selection, §9.2's threshold and §6.8.3's power gate. Since the 2026-07-10
 #: amendment these gates are set-level, and until 2026-09-25 this module read the legacy
-#: per-small-set sweep for them instead (review findings K2/K6). Hardcoded, like the ids above:
-#: ``event_set_calibration`` imports ``supervised``, which imports this module.
+#: per-small-set sweep for them instead (review findings K2/K6).
 #: ``test_event_set_control_ids_in_sync`` pins it to ``event_set_calibration.CONTROL_ID``.
 EVENT_SET_CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
 
@@ -207,20 +193,21 @@ TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
 N_CAL: Final[int] = 30
 HEADLINE_WINDOW_SECONDS: Final[int] = 900
 
-#: Severity prefix for lock-in-blocking refusal conditions (git commit
-#: sentinel, config-echo deviation, synthetic-stand-in caveat, temporal
-#: consistency). Entries with this prefix flip ``lock_in_permitted`` to
-#: ``False``.
+#: Severity prefix for lock-in-blocking refusal conditions: a verdict that could not have been
+#: the registered measurement (git commit sentinel, config-echo deviation, synthetic stand-in,
+#: unknown control id, the run-integrity checks, temporal consistency). Entries with this prefix
+#: flip ``lock_in_permitted`` to ``False``.
 SEVERITY_REFUSAL: Final[str] = "REFUSAL"
 
-#: Severity prefix for lock-in-blocking content-gate failures (the §9
-#: calibration steps did not pass). Entries with this prefix flip
-#: ``lock_in_permitted`` to ``False``.
+#: Severity prefix for lock-in-blocking content-gate failures: a Phase-3 calibration (§6.8.1's or
+#: §6.8.2's Test-A arm, §6.8.3's set-level power gate, §9.1, §9.2) is missing or did not pass.
+#: §9.3 no longer blocks; it demotes (amendment 2026-09-25, fourth entry). Entries with this
+#: prefix flip ``lock_in_permitted`` to ``False``.
 SEVERITY_BLOCKING: Final[str] = "BLOCKING"
 
-#: Severity prefix for informational entries: §7.4 outcomes demoted by
-#: pass-through gate failures or by not-yet-implementable phases.
-#: Entries with this prefix do **not** affect ``lock_in_permitted``.
+#: Severity prefix for informational entries: demoted §7.4 outcomes, reported findings, §7.7's
+#: attribution caveat and ignored verdicts (see the module docstring). Entries with this prefix do
+#: **not** affect ``lock_in_permitted``.
 SEVERITY_WARNING: Final[str] = "WARNING"
 
 #: Human-readable names of the §7.4 named outcomes, used to make
@@ -329,9 +316,8 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         **_HEADLINE_RUN,
     },
     # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α
-    # (§6.9 / §7.7). Literal values, not imports, for the cycle-breaking reason
-    # documented on TIMING_ARCHIVE_CONTROL_ID. Audited if a verdict is present;
-    # never required (the test runs post-lock on the main set).
+    # (§6.9 / §7.7), as literals (see the note on the hardcoded ids above). Audited if a verdict
+    # is present; never required (the test runs post-lock on the main set).
     TIMING_ARCHIVE_CONTROL_ID: {
         "alpha": 0.05,
         "B": 10_000,
@@ -393,20 +379,20 @@ _OUTCOMES_OWED_PHASE5_CONTROL: Final[frozenset[int]] = frozenset()
 #: 2026-06-24/25** — the gap was Outcome 8 ("structured correlation invisible to
 #: the aggregate"), whose discriminating content (sign-balanced coupling that
 #: cancels in the scalar aggregate) no §6.8 (i)–(iv) generator injected. The
-#: §6.8(v) **sign-balanced generator** + the :func:`...power_sweep.run_outcome8_control`
-#: control now provide it (on the M_b Phase-5 primary; amendments 2026-06-24/25),
-#: so the set is empty. Kept (empty) + pinned by a test, like
-#: :data:`_OUTCOMES_OWED_PHASE5_CONTROL`; the control's per-run status is surfaced
-#: by :func:`_warning_entries_for_outcome8_power_control`. See
-#: ``docs/phase5_diagnostics.md``.
+#: §6.8(v) **sign-balanced generator** provides it (amendments 2026-06-24/25). Its lock-in evidence
+#: is the set-level control, :data:`OUTCOME8_SET_CONTROL_ID` (amendment 2026-09-25, second entry),
+#: not the per-window ``power_sweep.run_outcome8_control``, which is a construction check. A missing
+#: or dead set-level verdict demotes 8 (:data:`_OUTCOMES_DEPENDING_ON`); a live one's reported
+#: findings are surfaced by :func:`_warning_entries_for_outcome8_power_control`. Kept (empty) and
+#: pinned by a test, like :data:`_OUTCOMES_OWED_PHASE5_CONTROL`.
 _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 
 
-#: Outcomes that consume the **Phase-4 enrichment verdict** and therefore owe
+#: Outcomes that consume the **Phase-4 enrichment verdict** and therefore need
 #: the §6.8.5 Phase-4 enrichment control (null-path Type-I + positive
-#: two-generator; amendment 2026-07-08). Unlike the two Phase-5 markers above,
-#: this is an **open** debt (non-empty): the control exists as a synthetic
-#: stand-in but the pseudorandom / real-scan wiring is archive-gated. The set is
+#: two-generator; amendment 2026-07-08). A missing §6.8.5 verdict or a failed (a) arm demotes them
+#: (:data:`_OUTCOMES_DEPENDING_ON`; amendment 2026-09-25, sixth entry, review finding C1); a (b)
+#: shortfall is a reported finding for them. The set is
 #: {1, 3, 4, 5, 13} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
 #: "fails Phase 4 enrichment" arm, Outcome 4's "fails Phase 4 enrichment" conjunct (since
 #: amendment 2026-09-18, third entry — a Phase-4 verdict that is wrong in either direction
@@ -415,9 +401,8 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
 #: without coordination" outcome and is not gated by any Phase-4 control** (the
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
-#: event-independent anomaly "Outcome 6"). Surfaced as a non-blocking WARNING by
-#: :func:`_warning_entries_for_phase4_control` (the generator-(v) precedent); the
-#: real-scan / pseudorandom requirement is separately enforced by
+#: event-independent anomaly "Outcome 6"). The (b) finding is surfaced by
+#: :func:`_warning_entries_for_phase4_control`; the real-scan requirement is enforced by
 #: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
 _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5, 13})
 
@@ -460,11 +445,11 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # leaving the null-side outcomes 2, 8 and 11 confirmatory on the same failed Test A (K1).
     #
     # §6.8.1 Phase-5 arm (the null substrate through the M_b primary + D⁽²⁾,
-    # asserted null) calibrates the Type-I of the *Phase-5* rejection side:
+    # asserted null) calibrates the Type-I of every outcome read through Phase 5:
     # 1 (inter-egg confirmation), 4 (inter-egg correlation without Phase-4
     # corroboration — it needs the Phase-5 relational resolution since
-    # amendment 2026-09-18, third entry), 6 (Phase-5 null), 8 (Phase-5-only
-    # rejection — this is where 8's null-side control finally lives).
+    # amendment 2026-09-18, third entry), 6 (its Phase-5 null conjunct is only a null if Phase 5's
+    # Type-I holds), 8 (Phase-5-only rejection — this is where 8's null-side control lives).
     PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
     # §6.8.2's Phase-5 arm demotes the same Phase-5 set.
     SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
@@ -477,13 +462,22 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # from (iii) (Outcome 1 vs Outcome 6)" (§6.8 item 3). No verdict exists (the set-level (iii)
     # runner is the owed K4 build), so 6 is demoted until it does. (i) and (iv) demote nothing.
     "§6.8.3 generator (iii)": frozenset({6}),
+    # §6.8(v)'s set-level control missing, or a harness that never rejected: it measured nothing,
+    # so Outcome 8 is unreachable as a confirmatory outcome and lock-in proceeds (amendment
+    # 2026-09-25, sixth entry). A dead harness was refused and a missing verdict only warned, so
+    # deleting the dead verdict turned a refused lock-in into a permitted one (review finding C1).
+    # A live verdict's shortfalls are reported findings
+    # (_warning_entries_for_outcome8_power_control).
+    OUTCOME8_SET_CONTROL_ID: frozenset({8}),
     # §6.8.4 failure: every outcome read through a §7.6 locus (amendment 2026-09-25, fourth
     # entry). It demoted 4 and 12 only, though 1 and 6 route on the same correlation locus as 4
     # (review finding K3).
     XOR_ABLATION_CONTROL_ID: frozenset({1, 4, 6, 12}),
     # §6.8.5(a): a Type-I failure of the Phase-4 enrichment control demotes the outcomes that
     # consume the enrichment verdict (§6.8.5, "as for §6.8.2"). The aggregator read only the
-    # verdict's overall `passed` and called every failure a reported finding (review K5).
+    # verdict's overall `passed` and called every failure a reported finding (review K5). A missing
+    # §6.8.5 verdict leaves (a) unmeasured and demotes the same set (amendment 2026-09-25, sixth
+    # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
     PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": frozenset({1, 3, 4, 5, 13}),
     # §9.3 failed or missing, or the enrichment verdict in its descriptive-only zone: the same
     # consumers leave the confirmatory set and lock-in proceeds for Phases 3 and 5 (amendment
@@ -509,10 +503,9 @@ class LockInVerdict:
         Refusal and blocking entries flip :attr:`lock_in_permitted` to
         ``False``; warnings document demoted §7.4 outcomes (whether from
         pass-through gate failures or from not-yet-implementable phases)
-        without blocking lock-in. The list is empty iff lock-in is
-        permitted **and** every §7.4 outcome is reachable, which today
-        is impossible: 7, 9 and 10 are not yet implementable and 6 waits on
-        generator (iii)'s set-level measurement.
+        without blocking lock-in. The list is never empty today: 7, 9 and 10
+        are not yet implementable, 6 waits on generator (iii)'s set-level
+        measurement, and a reachable Outcome 8 carries §7.7's attribution caveat.
     verdict_files_read
         Absolute paths of every JSON file the aggregator consulted,
         sorted lexicographically for determinism.
@@ -568,10 +561,11 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     ----------
     verdict_dir
         Directory containing the calibration verdict JSON files. Every
-        ``*.json`` file directly inside (non-recursive) is read; files
-        whose ``control_id`` does not appear in
-        :data:`KNOWN_CONTROL_IDS` are kept in :attr:`verdicts` for the
-        audit trail but contribute nothing to the gate logic.
+        ``*.json`` file directly inside (non-recursive) is read. A file
+        whose ``control_id`` does not appear in :data:`KNOWN_CONTROL_IDS`
+        is kept in :attr:`verdicts` and refuses lock-in: the gate cannot
+        read it, and a failed verdict under an unrecognised id was once
+        silently ignored (review finding K6, 2026-09-25).
     config_path
         Path to ``configs/registered.yaml`` (or any locked-config
         equivalent). Its mtime is the reference point for the temporal
@@ -619,7 +613,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_prefix(git_failures, SEVERITY_REFUSAL))
 
     config_audit_passed, config_failures = _audit_config_echoes(verdicts)
-    findings.extend(_prefix(_prefix(config_failures, "config audit: "), SEVERITY_REFUSAL))
+    findings.extend(_prefix(_prefix(config_failures, "config audit"), SEVERITY_REFUSAL))
 
     stand_in_failures = _audit_synthetic_stand_in(verdicts)
     findings.extend(_prefix(stand_in_failures, SEVERITY_REFUSAL))
@@ -635,9 +629,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     blocking_failures = _check_blocking_gates(verdicts)
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
 
-    phase4_blocking, phase4_warning = _audit_phase4_anomaly_scan(verdicts)
-    findings.extend(_prefix(phase4_blocking, SEVERITY_BLOCKING))
-    findings.extend(_prefix(phase4_warning, SEVERITY_WARNING))
+    findings.extend(_prefix(_audit_phase4_anomaly_scan(verdicts), SEVERITY_WARNING))
 
     reachable, unreachable = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
@@ -699,8 +691,9 @@ def _audit_git_commits(verdicts: Mapping[str, dict[str, Any]]) -> tuple[bool, li
         if envelope.get("git_commit") == GIT_COMMIT_UNAVAILABLE:
             failures.append(
                 f"git commit audit: verdict {control_id!r} has "
-                f"git_commit={GIT_COMMIT_UNAVAILABLE!r} (calibration was run "
-                "outside a git repository or with corrupted git state)"
+                f"git_commit={GIT_COMMIT_UNAVAILABLE!r} (the runner could not resolve the "
+                "code's commit: its source tree is not a git repository, git is missing, or the "
+                "call timed out)"
             )
     return (not failures), failures
 
@@ -750,8 +743,9 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
         if not isinstance(config_echo, dict) or config_echo.get("synthetic_stand_in") is not False:
             failures.append(
                 f"{control_id} synthetic-stand-in audit: verdict "
-                "config_echo does not declare synthetic_stand_in=False; the "
-                "real-archive integration has not been performed (see "
+                "config_echo does not declare synthetic_stand_in=False; the control has not "
+                "been run on its real substrate (the GCP pseudorandom dataset for §6.8.1, the "
+                "tuning-set archive for §6.8.2, the real scan for Phase 4; see "
                 "docs/phase6_diagnostics.md 2026-05-14)"
             )
     return failures
@@ -776,10 +770,11 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
     - A real-archive §6.8.2 verdict's event dates lie inside the tuning set.
     - The Test-A controls and the set-level §6.8(v) control ran at the §9.1-selected c.
-    - A set-level §6.8(v) harness whose Phase-5 power never exceeded α has measured nothing.
 
-    Each was accepted until 2026-09-25 (review findings K4 and K7; amendment 2026-09-25, fourth
-    entry). Bare entries; the caller prefixes ``REFUSAL``.
+    Each was accepted until 2026-09-25 (review finding K7; amendment 2026-09-25, fourth entry).
+    A set-level §6.8(v) harness that never rejected was refused here too (K4) until the sixth
+    entry the same day made it demote Outcome 8 instead (review finding C1). Bare entries; the
+    caller prefixes ``REFUSAL``.
     """
     failures: list[str] = []
     for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
@@ -821,12 +816,6 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 failures.append(
                     f"{control_id}: ran at c_phi={c_phi!r}, not the §9.1-selected c = {selected_c}"
                 )
-    outcome8 = verdicts.get(OUTCOME8_SET_CONTROL_ID)
-    if outcome8 is not None and outcome8["result"].get("harness_informative") is not True:
-        failures.append(
-            f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (Phase-5 power never exceeded "
-            "alpha on the grid), so the verdict measured nothing (§6.8(v))"
-        )
     return failures
 
 
@@ -850,12 +839,11 @@ def _date_span(dates: Any) -> tuple[date, date] | None:
         return None
 
 
-def _audit_phase4_anomaly_scan(
-    verdicts: Mapping[str, dict[str, Any]],
-) -> tuple[list[str], list[str]]:
-    """Map the Phase 4 ``verdict_zone`` to severity-tier findings.
+def _audit_phase4_anomaly_scan(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Map the Phase 4 ``verdict_zone`` to bare ``WARNING`` findings.
 
-    Returns ``(blocking_findings, warning_findings)``. The
+    No zone blocks lock-in since 2026-09-25, so this returns warnings only; it returned a
+    ``(blocking, warning)`` pair whose first element was always empty (review C3). The
     ``synthetic_stand_in`` check happens in
     :func:`_audit_synthetic_stand_in`; this function only handles
     the content-side mapping of the five-zone verdict taxonomy:
@@ -882,24 +870,21 @@ def _audit_phase4_anomaly_scan(
     """
     envelope = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
     if envelope is None:
-        return ([], [])
+        return []
     result = envelope.get("result")
     if not isinstance(result, dict):
-        return ([], [])
+        return []
     enrichment = result.get("enrichment_verdict")
     zone: Any = None
     if isinstance(enrichment, dict):
         zone = enrichment.get("verdict_zone")
     if zone == "not_enriched_low_precision":
-        return (
-            [],
-            [
-                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
-                f"'not_enriched_low_precision' (bootstrap rejected null but "
-                f"event-hit odds ratio below the §6.6 10x effect-size bar)"
-            ],
-        )
-    return ([], [])
+        return [
+            f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
+            f"'not_enriched_low_precision' (bootstrap rejected null but "
+            f"event-hit odds ratio below the §6.6 10x effect-size bar)"
+        ]
+    return []
 
 
 def _audit_temporal_consistency(
@@ -942,10 +927,19 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         envelope = verdicts.get(control_id)
         if envelope is None:
             failures.append(f"{control_id} verdict missing (a Phase-3 calibration)")
-        elif envelope["result"].get("passed") is not True:
+            continue
+        passed = envelope["result"].get("passed", _MISSING)
+        if passed is False:
             failures.append(
-                f"{control_id} Test-A arm failed (passed={envelope['result'].get('passed')!r}): "
-                "Test A's null p-values are not uniform, a Phase-3 calibration failure"
+                f"{control_id} Test-A arm failed (passed=False): Test A's null p-values are not "
+                "uniform, a Phase-3 calibration failure"
+            )
+        elif passed is not True:
+            # A missing or non-boolean field fails closed, but it is not a measured failure: the
+            # message said "not uniform" of a verdict that recorded nothing (review C2).
+            failures.append(
+                f"{control_id} Test-A arm not recorded (passed={passed!r}): a Phase-3 calibration "
+                "without a verdict"
             )
 
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
@@ -985,8 +979,7 @@ def _evaluate_outcome_reachability(
 
     Outcomes preempted by :data:`_NOT_YET_IMPLEMENTABLE_OUTCOMES` are
     marked unreachable with the phase-N reason. The remaining outcomes
-    are evaluated against the four pass-through gates per the demotion
-    table.
+    are evaluated against every pass-through gate in :data:`_OUTCOMES_DEPENDING_ON` (§10's map).
     """
     failing_gates = _collect_pass_through_failures(verdicts)
 
@@ -1015,8 +1008,11 @@ def _collect_pass_through_failures(
 ) -> dict[str, str]:
     """Return ``{gate_key → human-readable failure reason}`` for failing gates.
 
-    A gate fails if its verdict is missing or its pass criterion is
-    ``False``. Gate keys match those in :data:`_OUTCOMES_DEPENDING_ON`.
+    A gate fails if its verdict is missing or its pass criterion is not ``True``, so a missing
+    verdict never scores better than a failed one: since amendment 2026-09-25, sixth entry, that
+    holds for §6.8(v)'s set-level control and §6.8.5 too, whose missing verdicts had only warned
+    (review finding C1). A missing field is reported as "not recorded", not as a measured failure.
+    Gate keys match those in :data:`_OUTCOMES_DEPENDING_ON`.
     """
     failures: dict[str, str] = {}
 
@@ -1026,20 +1022,27 @@ def _collect_pass_through_failures(
         if envelope is None:
             failures[phase5_key] = f"{control_id} verdict missing"
             continue
-        ks_result = envelope["result"]
         # The Test-A arm is a Phase-3 calibration and blocks lock-in (_check_blocking_gates).
-        # The Phase-5 arm gate. ``phase5_passed`` is absent on a pre-extension
-        # verdict; treat absence as not-yet-run so the Phase-5 outcomes stay
-        # demoted rather than silently passing on a missing arm.
-        if not bool(ks_result.get("phase5_passed")):
+        # The Phase-5 arm gate. ``phase5_passed`` is absent on a pre-extension verdict; absence is
+        # not-yet-run, so the Phase-5 outcomes stay demoted rather than passing on a missing arm.
+        phase5_passed = envelope["result"].get("phase5_passed", _MISSING)
+        if phase5_passed is False:
             failures[phase5_key] = (
-                f"{control_id} phase5_passed=False (Phase-5 M_b/D⁽²⁾ "
-                "uniformity arm absent or not null)"
+                f"{control_id} Phase-5 arm failed (phase5_passed=False): the M_b/D⁽²⁾ null "
+                "p-values are not uniform"
+            )
+        elif phase5_passed is not True:
+            failures[phase5_key] = (
+                f"{control_id} Phase-5 arm not recorded (phase5_passed={phase5_passed!r})"
             )
 
     event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
     if event_set_phase5 is not None:
         failures[EVENT_SET_CONTROL_ID + ".phase5"] = event_set_phase5
+
+    outcome8 = _outcome8_set_failure(verdicts.get(OUTCOME8_SET_CONTROL_ID))
+    if outcome8 is not None:
+        failures[OUTCOME8_SET_CONTROL_ID] = outcome8
 
     # No generator-(iii) set-level verdict exists: the runner is the owed K4 build, so the (ii)
     # vs (iii) separation that Outcome 6 rests on is unmeasured, and 6 is demoted until it is.
@@ -1058,12 +1061,24 @@ def _collect_pass_through_failures(
         )
 
     phase4_control = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
-    if phase4_control is not None:
+    type_i_key = PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"
+    if phase4_control is None:
+        failures[type_i_key] = (
+            f"{PHASE4_ENRICHMENT_CONTROL_ID} verdict missing: §6.8.5(a)'s Type-I is unmeasured, so "
+            "the enrichment p is not known to be calibrated under the null"
+        )
+    else:
         type_i = phase4_control["result"].get("type_i")
-        if not isinstance(type_i, dict) or type_i.get("passed") is not True:
-            failures[PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"] = (
-                f"{PHASE4_ENRICHMENT_CONTROL_ID}: §6.8.5(a) Type-I failed or not recorded "
-                "(the enrichment p is not calibrated under the null)"
+        type_i_passed = type_i.get("passed", _MISSING) if isinstance(type_i, dict) else _MISSING
+        if type_i_passed is False:
+            failures[type_i_key] = (
+                f"{PHASE4_ENRICHMENT_CONTROL_ID}: §6.8.5(a) Type-I failed (the enrichment p is "
+                "not calibrated under the null)"
+            )
+        elif type_i_passed is not True:
+            failures[type_i_key] = (
+                f"{PHASE4_ENRICHMENT_CONTROL_ID}: §6.8.5(a) Type-I not recorded "
+                f"(type_i.passed={type_i_passed!r})"
             )
 
     block_length = verdicts.get(BLOCK_LENGTH_CONTROL_ID)
@@ -1100,6 +1115,16 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     curve = envelope["result"].get("final_curve")
     if not isinstance(curve, dict):
         return f"{EVENT_SET_CONTROL_ID}: no final curve recorded"
+    raw_echo = curve.get("config_echo")
+    echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
+    with_phase5 = echo.get("with_phase5", _MISSING)
+    if with_phase5 is not True:
+        # A curve run without its Phase-5 arm has no rho_star either; the message said the power
+        # "never reaches the target" of a power nobody measured (review C2).
+        return (
+            f"{EVENT_SET_CONTROL_ID}: the final curve recorded no Phase-5 arm "
+            f"(with_phase5={with_phase5!r})"
+        )
     if curve.get("phase5_rho_star") is None:
         return f"{EVENT_SET_CONTROL_ID}: Phase-5 power never reaches the target inside the bracket"
     points = curve.get("points") or []
@@ -1107,7 +1132,6 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     powers = [float(p) for p in raw if isinstance(p, (int, float)) and not isinstance(p, bool)]
     if not powers or len(powers) != len(points):
         return f"{EVENT_SET_CONTROL_ID}: the final curve records no Phase-5 power at some point"
-    echo = curve.get("config_echo") or {}
     n = echo.get("n_replicates")
     if not monotone_within(
         powers,
@@ -1118,12 +1142,50 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     return None
 
 
+def _outcome8_set_failure(envelope: Mapping[str, Any] | None) -> str | None:
+    """Why the set-level §6.8(v) control demotes Outcome 8, or ``None`` if it does not.
+
+    A missing verdict, or a harness whose Phase-5 power never exceeded α on the grid, measured
+    nothing: Outcome 8 is unreachable as a confirmatory outcome and lock-in proceeds (§6.8(v);
+    amendment 2026-09-25, sixth entry). A live harness's shortfalls are reported findings,
+    surfaced by :func:`_warning_entries_for_outcome8_power_control`.
+    """
+    if envelope is None:
+        return (
+            f"{OUTCOME8_SET_CONTROL_ID} verdict missing: Outcome 8's positive-detection control "
+            "has not been run"
+        )
+    informative = envelope["result"].get("harness_informative", _MISSING)
+    if informative is False:
+        return (
+            f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (Phase-5 power never exceeded "
+            "alpha on the grid), so the control measured nothing"
+        )
+    if informative is not True:
+        return (
+            f"{OUTCOME8_SET_CONTROL_ID}: whether the harness ever rejected is not recorded "
+            f"(harness_informative={informative!r})"
+        )
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
-_MISSING: Final[object] = object()
+class _Missing:
+    """Sentinel for an absent field, with a stable repr for the lock-in record.
+
+    A bare ``object()`` rendered as ``<object object at 0x…>``, so the refusal text written into
+    the record differed between two runs on identical input (review finding C2, 2026-09-25).
+    """
+
+    def __repr__(self) -> str:
+        return "<absent>"
+
+
+_MISSING: Final[_Missing] = _Missing()
 
 
 def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, Any]:
@@ -1131,7 +1193,8 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
 
     Most runners carry a ``config_echo`` mapping on the result; the
     block-length runner does not, so its audit values are pulled from
-    ``criterion`` instead. The two paths are kept here so each runner's
+    ``criterion`` instead, and the two event-set verdicts carry some audited values outside their
+    echo. The four paths are kept here so each runner's
     on-disk shape is the single source of truth and the audit follows
     automatically when a runner is updated.
     """
@@ -1258,33 +1321,26 @@ def _warning_entries_for_outcome8_power_control(
     reachable: Mapping[int, bool],
     verdicts: Mapping[str, dict[str, Any]],
 ) -> list[str]:
-    """Surface Outcome 8's §6.8(v) positive-detection control, non-blockingly.
+    """Surface the reported findings of Outcome 8's §6.8(v) control, non-blockingly.
 
     The evidence is the **set-level** control (``OUTCOME8_SET_CONTROL_ID``; amendment 2026-09-25,
     second entry). It read the per-window construction check, whose triad routes on a proxy, and
     labelled every failure from its prose (review findings F1, S2, L5, K4). Labels now come from the
     structured fields:
 
-    - absent → "not run";
-    - a harness that never rejected → refused by :func:`_audit_run_integrity`, no warning here;
+    - absent, or a harness that never rejected → Outcome 8 is demoted
+      (:func:`_outcome8_set_failure`), so it is not reachable here and nothing is added;
     - Phase 5 not monotone, or no clean window → a **reported finding** (§6.8(v), §7.4), with
       §7.4's binding scope for an Outcome-8 call when the window is absent;
     - otherwise → no warning.
 
     Never blocks lock-in: generator (v) "imposes no new lock-in gate".
     """
-    if not reachable.get(8):
+    envelope = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+    if not reachable.get(8) or envelope is None:
         return []
     name = _OUTCOME_NAMES.get(8, "unknown")
-    envelope = verdicts.get(OUTCOME8_SET_CONTROL_ID)
-    if envelope is None:
-        return [
-            f"{SEVERITY_WARNING}: outcome 8 ({name}) reachable; its set-level §6.8(v) "
-            "positive-detection control has not been run"
-        ]
     result = envelope.get("result", {})
-    if result.get("harness_informative") is not True:
-        return []
     findings: list[str] = []
     if result.get("phase5_monotonic") is not True:
         findings.append("Phase-5 power on (v) is not monotone in the magnitude (§6.8(v)(a))")
@@ -1321,40 +1377,44 @@ def _warning_entries_for_phase4_control(
     reachable: Mapping[int, bool],
     verdicts: Mapping[str, dict[str, Any]],
 ) -> list[str]:
-    """Surface the §6.8.5 Phase-4 enrichment control, non-blockingly.
+    """Surface §6.8.5(b)'s reported finding, non-blockingly.
 
     The control (``PHASE4_ENRICHMENT_CONTROL_ID``; amendment 2026-07-08) is the
     null-path (Type-I) + positive two-generator control that makes the Phase-4
     enrichment verdict interpretable — event-aligned injection detects,
     event-independent stays null (licensing an enrichment null as Outcome 5,
-    did-not-occur, rather than a power failure). It is owed by the outcomes that
-    consume that verdict, :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 4, 5}.
-    **Outcome 6 (a Phase-5 outcome) is deliberately not among them.**
+    did-not-occur, rather than a power failure). The outcomes that consume that verdict are
+    :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 4, 5, 13}. **Outcome 6 (a Phase-5 outcome)
+    is deliberately not among them.**
 
-    Absent verdict → "not run"; present with ``passed: false`` → a reported
-    finding; present and passed → cleared (no warning). Never blocks lock-in
-    (the generator-(v) precedent); the real-scan / pseudorandom requirement is
-    separately enforced by :func:`_audit_synthetic_stand_in` (REFUSAL until
+    A missing verdict or a failed (a) arm demotes them (:func:`_collect_pass_through_failures`),
+    so nothing is added here. A (b) shortfall, or a (b) arm not recorded, is a reported finding
+    for whichever of them remain reachable; both arms passing adds nothing. Never blocks lock-in;
+    the real-scan requirement is enforced by :func:`_audit_synthetic_stand_in` (REFUSAL until
     ``synthetic_stand_in=False``).
     """
     owed = sorted(o for o in _OUTCOMES_MISSING_PHASE4_CONTROL if reachable.get(o))
-    if not owed:
+    envelope = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
+    if not owed or envelope is None:
         return []
     owed_str = ", ".join(str(o) for o in owed)
-    envelope = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
-    if envelope is None:
-        return [
-            f"{SEVERITY_WARNING}: outcomes {{{owed_str}}} consume the Phase-4 enrichment "
-            "verdict; its §6.8.5 null-path + positive-detection control has not been run"
-        ]
     result = envelope.get("result", {})
     positive = result.get("positive")
-    if not isinstance(positive, dict) or positive.get("discrimination_passed") is not True:
-        # (a), the Type-I arm, demotes through _OUTCOMES_DEPENDING_ON; only (b)'s shortfall is the
-        # reported finding (§6.8.5). Every failure was labelled one (review finding K5).
+    discriminated = (
+        positive.get("discrimination_passed", _MISSING) if isinstance(positive, dict) else _MISSING
+    )
+    # (a), the Type-I arm, demotes through _OUTCOMES_DEPENDING_ON; only (b)'s shortfall is the
+    # reported finding (§6.8.5). Every failure was labelled one (review finding K5).
+    if discriminated is False:
         return [
             f"{SEVERITY_WARNING}: §6.8.5(b) positive control did not discriminate — reported "
             f"finding for outcomes {{{owed_str}}}, not a calibration failure"
+        ]
+    if discriminated is not True:
+        return [
+            f"{SEVERITY_WARNING}: §6.8.5(b) positive control not recorded "
+            f"(discrimination_passed={discriminated!r}) — outcomes {{{owed_str}}} carry no "
+            "detectability record"
         ]
     return []
 

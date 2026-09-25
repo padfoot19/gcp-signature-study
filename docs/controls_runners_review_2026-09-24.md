@@ -587,7 +587,9 @@ third amendment entry's affected sections amended the same day.
     `asdict` of a real tiny run, overriding only the fields the gate reads, so the reader is
     pinned to the producer's shape.
   - It now has 101 cases: every row of §10's map (demoting exactly its set), every blocking
-    gate, every new refusal, and every outcome accounted for.
+    gate, every new refusal, and every outcome accounted for. *(Not quite, round 2's C7:
+    §6.8.2's half of the Phase-5 row and of the 200-replicate refusal was exercised by no test;
+    both are pinned now.)*
   - One test in `test_event_set_calibration.py` checks the resolved-seed echo.
 - **Power:** 20 perturbations, each caught; control 110 passed.
 - **Protocol gates** (104), registry (0 violations), `proposal_v2.pdf` rebuilt.
@@ -609,3 +611,65 @@ third amendment entry's affected sections amended the same day.
   - **invariants:** `bool(...)` reads of string values;
   - **reuse:** three hard-coded ids kept in sync by tests, and §6.9.4's α/B literals;
   - **vacuity:** prose-only Outcome-8 assertions.
+
+### Round 2 — claims lens (at `2e58115`)
+
+Eight findings, plus ten more past the agent's cap. **One E1 went to the owner** (C1), decided on
+2026-09-25 as amendment 2026-09-25 (sixth entry), on the recommended options. `main` moved to
+`fdbc260` and then `6e14a2d` during the round; neither touched the surface, and the second (the
+fifth amendment entry, another session's) was committed before my protocol edits, which sit on
+top of it.
+
+I re-ran the agent's probe (`probe.py` P2–P5, P9) against a fresh `git archive 2e58115`, and
+every finding reproduced. Then I ran it against the fixed code, and every prediction held:
+- P3a and P3b agree: lock-in is permitted and Outcome 8 is demoted, with "never rejected" and
+  "verdict missing" as the respective reasons.
+- P4 demotes 1, 3, 4, 5 and 13.
+- P5, the recorded job-990257 result, reads "not recorded" instead of "never rejected".
+- `<absent>` replaces `<object object at …>`, and the `": :"` is gone.
+
+**At least 7 of the 8 came from repairs**, round 1's or chunk 1's F1. The pattern is the one
+chunk 1 ended on: round 1 rewrote the consumer, and the texts around it kept describing the old
+consumer.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | **At two controls a missing verdict scored better than a failed one.** A dead §6.8(v) harness was refused while a missing verdict only warned, so deleting it permitted lock-in. A failed §6.8.5(a) demoted five outcomes while a missing verdict warned, so deleting it restored them. The protocol text was itself ambiguous: "imposes no new lock-in gate" and "refused at lock-in" sit in one paragraph | `E1 · verdict · latent` | **owner: a missing verdict or a dead harness demotes 8, and lock-in proceeds; a missing §6.8.5 verdict demotes 1, 3, 4, 5, 13.** §6.8 items 3 and 5 and §10's table are amended. Code: both are `_OUTCOMES_DEPENDING_ON` rows, and the refusal is removed. `test_a_missing_verdict_never_scores_better_than_a_failed_one` pins the invariant for all seven gate-bearing controls. No proposal cascade (argued in the entry) |
+| C2 | **Fail-closed branches reported measurements nobody made.** Each fired on `is not True` and its text asserted False: "never rejected", "not uniform", "never reaches the target" (for a curve run without its Phase-5 arm). A missing key rendered as a per-process memory address, and `"config audit: "` doubled the separator | `E5 · record · latent` | each branch now separates a missing field ("not recorded", with the value) from False. `_MISSING` renders `<absent>`; the tag is passed bare; a curve with `with_phase5` not True says so. The same split goes into `phase5_passed` (it was `bool(...)` truthiness, round 1's carry), §6.8.5(a) and (b), and the Outcome-8 set-level field. The decisions are unchanged |
+| C3 | Three docstrings described the pre-round-1 gate: unknown ids "contribute nothing"; a failed §6.8.5 is "a reported finding" for {1, 3, 4, 5}; BLOCKING means "the §9 calibration steps did not pass" | `E5 · record · latent` | rewritten, with the REFUSAL and WARNING comments and `_audit_phase4_anomaly_scan`, whose always-empty blocking half is gone (it returns warnings) |
+| C4 | **The five "cycle-breaking" hard-coded ids break no cycle.** No module on any cited path imports the aggregator. The package re-exports became lazy at `e404ddb`, and the Phase-4 runner claimed the reverse direction | `E5 · none · actual` | I re-checked it: importing all five producers leaves the aggregator unloaded. The comments are corrected in six places plus two test docstrings. **Whether to import the ids is carried to reuse** |
+| C5 | Round 1 left five producer texts and a test class describing the old consumer: the aggregator "still reads" the legacy sweep, "consumes" the per-window Outcome-8 verdict, and "writes it verbatim into the lock-in record" | `E5 · record · actual` | corrected in `power_sweep` (four places), `event_set_calibration`, `phase4_enrichment_control` (two "owed marker" texts) and `TestTheOutcome8ReasonsAndBounds` |
+| C6 | The aggregator and the package described themselves as they were before 2026-06-15: Phase-5 debt "surfaced as a WARNING", "four pass-through gates", "will hold" four runners | `E5 · none · actual` | rewritten; the package docstring lists all 13 submodules. **The `sub_window_tau=None` producer default, which the audit refuses, stays carried to chunk 4** |
+| C7 | `test_aggregator.py`'s texts claimed what their assertions did not: a test named "2, 8 and 11" asserted {2, 11}. **§6.8.2's half of the Phase-5 row and of the replicate refusal was exercised by no test** (mutants M1 and M2 passed all 101) | `E4 · verdict · latent` + E5 | renamed to `…2_and_11`. The test now fails every row and asserts the failing gate keys equal `_OUTCOMES_DEPENDING_ON`, so "every" is true. §6.8.2 rows were added to both tests, and the Outcome-5 docstring and the severity comment were corrected. **M1 and M2 are killed** (P13, P14) |
+| C8 | `test_outcome8_control.py` presented the per-window control as the {1, 6, 8} evidence and quoted a routing comment F1 had replaced; a cited line number had drifted into a docstring | `E5 · none · actual` | module docstring, `TestAggregateVarianceRatio` and the seeding citation corrected (now `_seed_for_cell_sim`) |
+
+**Past the cap, all fixed:**
+- The `LockInVerdict` "empty iff" claim; the list is never empty today.
+- Two cited test names that exist nowhere.
+- The git-sentinel message; since I7 it means the source tree is not a repository, git is missing, or the call timed out.
+- The stand-in message, which now names each control's real substrate.
+- The SEVERITY comments.
+- `_audit_config_for`'s "two paths" (there are four).
+- `test_aggregator.py`'s §6.8.2-only header.
+- `_OUTCOMES_DEPENDING_ON`'s "Phase-5 null" for Outcome 6.
+- `power_sweep`'s "the aggregator's audit compares the list in order". It no longer audits that verdict; the event-set echo it does audit carries the same hazard, which is chunk 4's `c_grid` carry.
+
+**Verification:**
+- **Tests:** `test_aggregator.py` has 125 cases. The all-pass directory carries a passing §6.8.5 verdict, and gives 5 warnings.
+- **Power:** 16 perturbations, each caught (exit 1); control 125 passed. P1–P4 revert C1's four pieces, P5–P12 revert C2's splits, P13/P14 are the agent's M1/M2, and P15/P16 are the helpers' `envelope is None` guards.
+- **Scope of the other edits:** outside the aggregator and its test, every file changed is AST-identical to `HEAD` with its docstrings stripped, so those edits are comments and docstrings only.
+- **Gates:** ruff; `mypy src tests` (376 files); `tests/audit` 502 passed (amendment and measurement cascades, and the registry); the Phase-4 aggregator tests 9 passed.
+
+**Carried:**
+- **The fifth amendment entry's own implementation**, another session's amendment of the same day: "the lock-in aggregator's §9.3 row" is listed there as owed, with retiring `block_length` and re-specifying `phase4_enrichment_control`. Until it lands, the aggregator still demotes 1, 3, 4, 5 and 13 on a missing or failed §9.3 verdict and on the descriptive-only zone, neither of which the adopted §6.6 test has. I left it alone rather than build half of another amendment's Phase-4 rebuild. **§6.8's preamble still says a §9.3 failure demotes**, a sentence that entry's cascade did not reach; flagged, not edited.
+- **reuse:** import the five ids now that no cycle requires the literals; `_SEVERITY_WARNING` in `phase4_anomaly_scan`; the §6.9.4 α/B, `N_CAL` and 900 literals.
+- **invariants (next):**
+  - `_values_equal` reads `True` as 1 for integer keys;
+  - a `calibration_pending` Phase-4 zone produces no finding;
+  - the event-set `m_events` / `n_baseline_per_event` are unaudited (also chunk 4).
+- **vacuity:**
+  - "rejection rate 1.0" at ρ = 0.4 in `TestOutcome8WindowAndVerdict` is a single replicate (measured 1.0 at 0.4, 0.0 at 0.5);
+  - the Outcome-5 test asserts only Outcome 5.
+- **chunk 4:** the 990257 record lacks `harness_informative` and the `monotonic_tolerance` echo, so
+  the gate refuses it (config audit) and demotes Outcome 8 as "not recorded"; the writer must
+  re-derive both or the control be re-run (disclosed in the sixth entry).

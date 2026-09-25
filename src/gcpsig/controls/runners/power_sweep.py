@@ -8,10 +8,11 @@ produced every provisional §9 value (``scripts/study1_event_set_calibration.py`
 keeps the earlier per-small-set construction: 20 event against 20 baseline whole-window paths
 at N = 5, selection at the fixed ρ = 0.1. Its selection rule, its path generators and its
 harness predicate are shared with the event-set engine; its Phase-5 cells are not (this said
-they were; linear lens L8, 2026-09-25). The lock-in aggregator still reads *this* module's verdict for the
-§9.1/§9.2/§6.8.3 gates, which is review finding K2, carried to chunk 2 of the ``controls/runners/``
-review (``docs/controls_runners_review_2026-09-24.md``). Relabelled 2026-09-24, claims lens C2:
-this docstring called the module "the §9.1 + §9.2 + §6.8.3 joint calibration runner".
+they were; linear lens L8, 2026-09-25). The lock-in aggregator ignores this module's verdict,
+with a WARNING saying so, and reads the §9.1/§9.2/§6.8.3 gates from the event-set verdict (since
+2026-09-25, chunk 2 of the ``controls/runners/`` review, findings K2/K6; it read this module's
+verdict until then, ``docs/controls_runners_review_2026-09-24.md``). Relabelled 2026-09-24, claims
+lens C2: this docstring called the module "the §9.1 + §9.2 + §6.8.3 joint calibration runner".
 
 Composes three pre-registration steps that all consume the same
 synthetic-injection simulation grid into a single end-to-end runner. The
@@ -228,11 +229,11 @@ DEFAULT_N_EGGS_PER_WINDOW: Final[int] = 5
 # Outcome-8 positive-detection control constants (generator (v), 2026-06-24)
 # ---------------------------------------------------------------------------
 
-#: Verdict identifier for the generator-(v) Outcome-8 positive-detection
-#: control (amendment 2026-06-24). Distinct from :data:`CONTROL_ID` so the
-#: aggregator consumes it as a *separate* verdict that closes outcome 8's
-#: positive-detection gap (the §6.8 (i)–(iv) generators leave it uncovered:
-#: none injects correlation invisible to the scalar aggregate).
+#: Verdict identifier for the per-window generator-(v) Outcome-8 control (amendment 2026-06-24).
+#: Since the 2026-09-25 second amendment it is a construction check: §6.8(v)(c)'s lock-in evidence
+#: is the set-level control (``event_set_calibration.OUTCOME8_VERDICT_CONTROL_ID``), and the
+#: aggregator ignores this verdict with a WARNING saying so (review findings F1, K6; claims lens C5
+#: corrected this, which said the aggregator consumes it to close Outcome 8's detection gap).
 OUTCOME8_CONTROL_ID: Final[str] = "§6.8(v)"
 
 #: ρ grid for generator (v)'s Phase-5 detection-power curve *and* the Test-A
@@ -711,8 +712,9 @@ def run_power_sweep(
         "depth": int(depth),
         "T_seconds": int(T_seconds),
         # Sorted: the selection does not depend on the grid's order (tied maxima pair with every
-        # maximiser since 2026-09-24), and the aggregator's audit compares the list in order, so a
-        # reversed grid was refused as a changed configuration (seams lens S8).
+        # maximiser since 2026-09-24). The aggregator's audit compared the list in order, so a
+        # reversed grid was refused as a changed configuration (seams lens S8); it no longer audits
+        # this verdict (2026-09-25), but the event-set echo it does audit carries the same hazard.
         "c_grid": sorted(c_tuple),
         "magnitude_grid": sorted_deltas,
         "n_simulations_per_cell": int(n_simulations_per_cell),
@@ -872,8 +874,8 @@ class Outcome8ControlResult:
     {1, 6, 8} structural-discrimination triad. Per ``docs/amendments.md``
     2026-06-24, a detectability shortfall (empty window) is a **reported
     finding**, not a calibration failure — :attr:`passed` records the
-    demonstration, but the aggregator surfaces a shortfall as a non-blocking
-    WARNING, never a §10 contingency.
+    demonstration. The aggregator ignores this per-window verdict since 2026-09-25 (a construction
+    check); the set-level control's shortfall is the reported finding it surfaces.
 
     Attributes
     ----------
@@ -1065,8 +1067,8 @@ def run_outcome8_control(
 
     A detectability shortfall (empty window, or threshold never reached) is a
     **reported finding** per §7.4, *not* a calibration failure: it sets
-    :attr:`Outcome8ControlResult.passed` to ``False`` with a reason, but the
-    aggregator surfaces it as a non-blocking WARNING.
+    :attr:`Outcome8ControlResult.passed` to ``False`` with a reason. The aggregator ignores this
+    per-window verdict since 2026-09-25; the set-level control's shortfall is the one it reports.
 
     Parameters
     ----------

@@ -298,6 +298,11 @@ recorded aggregator output. A defect here moves what may be *claimed*, not a rec
 **7 lenses + the campaign.** The "already closed" list starts with chunk 1's ids (K, C, I, S, R,
 F, V, L).
 
+**Progress (2026-09-25):** round 1 (commitments, `2e58115`) and round 2 (claims) done. Six owner
+E1s so far, in amendment 2026-09-25's fourth and sixth entries. **Next: invariants**, then seams,
+reuse, vacuity and linear, then the campaign. Per-round records are in
+`docs/controls_runners_review_2026-09-24.md`.
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

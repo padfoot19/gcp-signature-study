@@ -29,10 +29,11 @@ Three sub-analyses, each independently callable and testable:
   to primary (§6.6 conditional rule, pre-committed in the amendment).
 
 :func:`run_phase4_enrichment_control` composes the three into one verdict the
-lock-in aggregator consumes (``CONTROL_ID``), clearing the
-``_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 4, 5, 13}`` owed marker when Type-I and
-the positive control both pass. A Type-I failure demotes those outcomes; a positive-control
-shortfall is a reported finding (§6.8.5, §10's map; amendment 2026-09-25, fourth entry). Everything is **anchor-independent**: power
+lock-in aggregator consumes (``CONTROL_ID``). A Type-I failure, or a missing verdict, demotes
+the outcomes that consume the Phase-4 enrichment verdict,
+``_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 4, 5, 13}``; a positive-control shortfall is a
+reported finding (§6.8.5, §10's map; amendment 2026-09-25, fourth and sixth entries — it was an
+"owed marker" that only warned, so a missing verdict scored better than a failed one, review C1). Everything is **anchor-independent**: power
 *curves* are recorded and nothing is gated on a "GCP-scale" magnitude.
 
 Scope / synthetic-stand-in discipline
@@ -92,8 +93,8 @@ __all__ = [
     "write_phase4_enrichment_control_verdict",
 ]
 
-#: Control identifier recorded in verdict files and consumed by the lock-in
-#: aggregator to clear the ``_OUTCOMES_MISSING_PHASE4_CONTROL`` owed marker.
+#: Control identifier recorded in verdict files and read by the lock-in aggregator (§6.8.5's
+#: (a) and (b) arms; a missing verdict demotes the enrichment consumers).
 CONTROL_ID: Final[str] = "phase4_enrichment_control"
 
 #: Anchor date for the synthetic score series' window timestamps. Arbitrary;
