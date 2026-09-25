@@ -383,6 +383,10 @@ The agent's F3 framing was broader than the measurement supports; see below.
 It is scored with the current `report.py` when it lands, and its survivors are adjudicated
 before the vacuity and linear lenses close the chunk.
 
+*(2026-09-25, while it ran the coverage stage:)* its clone was given the interpreter shim
+described in `scripts/hpc/mutation/campaigns/README.md`, after `acq1`'s selection baseline failed
+on a test that assumes `$REPO/.venv`. The clone is still at `a7076a3` with a clean tree.
+
 ### Round 7 — test-vacuity lens (at `51a9c75`)
 
 Eight findings and one past the cap, all `E4` on the test side; **0 E1**. The agent flagged 17

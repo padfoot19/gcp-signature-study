@@ -32,3 +32,15 @@ Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was li
 every covering set there was 7, so the cap could not bite), and every campaign run on the
 laptop — `alternatives/`, `audit/`, `network/`, `streaming/` chunks 1–2, Study-1
 `acquisition/` chunk 3 — whose commands were not recorded.
+
+**Interpreter shim, added 2026-09-25.** `acq1`'s first run (`1011275`) failed its selection
+baseline, 1 of 1,719 tests, so no mutant ran; the gate did what it is for. The failing test,
+`tests/study2/gdelt/l2/test_main.py::test_the_pbs_driver_finalizes_a_checkpoint_after_the_l1_tree_is_purged`,
+drives `scripts/hpc/l2/run_l2.pbs` with `VENV=$REPO/.venv`, and the pinned clones have no venv of their
+own; they run from `~/gcpsig-mut-env`. `acq2`'s selection did not include the test. Each of
+`~/gcpsig-mut-acq1` and `~/gcpsig-mut-cr1` now has a one-line `.venv/bin/python` that execs
+`~/gcpsig-mut-env/bin/python`: a wrapper, never a symlink, in a gitignored directory, so both clones
+stay at their pinned commits with a clean tree. The failed test passes in the `acq1` clone with it. `acq1` was resubmitted
+with identical parameters as `1011982`; the failed run's logs are kept at
+`/hpctmp/$USER/mutation_acq1/logs/campaign_1011275_baseline_failed`. The test itself now passes the
+running interpreter (`sys.prefix`), so later clones need no shim.
