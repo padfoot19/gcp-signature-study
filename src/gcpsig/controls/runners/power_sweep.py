@@ -6,8 +6,9 @@ the §9.2 threshold is the median set-level MMD² at ρ*, and the §6.8.3 gate i
 at ρ_w. They are implemented in :mod:`gcpsig.controls.runners.event_set_calibration`, which
 produced every provisional §9 value (``scripts/study1_event_set_calibration.py``). This module
 keeps the earlier per-small-set construction: 20 event against 20 baseline whole-window paths
-at N = 5, selection at the fixed ρ = 0.1. Its selection helper and Phase-5 cells are shared
-with the event-set engine. The lock-in aggregator still reads *this* module's verdict for the
+at N = 5, selection at the fixed ρ = 0.1. Its selection rule, its path generators and its
+harness predicate are shared with the event-set engine; its Phase-5 cells are not (this said
+they were; linear lens L8, 2026-09-25). The lock-in aggregator still reads *this* module's verdict for the
 §9.1/§9.2/§6.8.3 gates, which is review finding K2, carried to chunk 2 of the ``controls/runners/``
 review (``docs/controls_runners_review_2026-09-24.md``). Relabelled 2026-09-24, claims lens C2:
 this docstring called the module "the §9.1 + §9.2 + §6.8.3 joint calibration runner".
@@ -116,6 +117,7 @@ from gcpsig.controls.calibration_utils import (
     MONOTONE_TOLERANCE,
     lattice_counts,
     monotone_within,
+    require_monotone_tolerance,
 )
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.synthetic import (
@@ -317,8 +319,9 @@ class PowerSweepResult:
         per §9.1" (claims lens C2, 2026-09-24).
         ``None`` iff :attr:`selection_failed`.
     selection_failed
-        ``True`` iff no c in ``c_grid`` satisfies the §9.1
-        Type-I ≤ ``alpha_type_i`` constraint.
+        ``True`` iff the §9.1 selection failed: no c in ``c_grid`` satisfies Type-I ≤
+        ``alpha_type_i``, or no admissible c's power exceeds it (the uninformative selection,
+        amendment 2026-09-24; this named only the first).
     selection_failure_reason
         Human-readable reason; ``None`` when the selection succeeded.
     tie_set
@@ -544,8 +547,8 @@ def run_power_sweep(
         raise ValueError("alpha_rejection and alpha_type_i must lie in (0, 1)")
     if not 0.0 < target_power <= 1.0:
         raise ValueError(f"target_power must lie in (0, 1]; got {target_power}")
-    if monotonic_tolerance < 0.0:
-        raise ValueError(f"monotonic_tolerance must be non-negative; got {monotonic_tolerance}")
+    # Finite too: NaN and inf passed `< 0.0` (linear lens L7).
+    require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")
     if injection == "inter_egg_correlation":
         for mag in (*d_tuple, realistic_rho):
             if not 0.0 <= mag < 1.0:
@@ -736,8 +739,9 @@ def run_power_sweep(
         "rules": {
             "§9.1": (
                 "LEGACY FORM, not §9.1 as amended: argmax_{c in c_grid} power(c, mag=selection_magnitude) "
-                "subject to Type-I(c) <= alpha_type_i; ties (within 2 SE) "
-                "broken by smallest c (Phase-3 network path)"
+                "subject to Type-I(c) <= alpha_type_i; ties (within 2 SE of any maximiser) "
+                "broken by smallest c; fails if no admissible c's power exceeds alpha_type_i "
+                "(Phase-3 network path)"
             ),
             "§9.2": (
                 "LEGACY FORM, not §9.2 as amended: smallest empirical MMD² at which power crosses "
@@ -923,7 +927,8 @@ class Outcome8ControlResult:
         ``(lower, upper)`` = ``(detection_threshold_rho, deflation_upper_rho)``.
     window_nonempty
         ``True`` iff a clean Outcome-8 regime exists: the threshold is reached
-        and lies below where the deflation trips Test A.
+        and lies strictly below where the deflation trips Test A. A zero-width window,
+        both bounds at one ρ, is empty (see :func:`_interp_threshold_crossing`).
     harness_informative
         ``True`` iff Phase-5 power on (v) exceeds ``alpha_rejection`` somewhere on the grid. When it
         does not, the harness never rejected, and a failed control is a harness defect — a B too
@@ -932,9 +937,12 @@ class Outcome8ControlResult:
         2026-09-24; its reading of this field is chunk 2's).
     detection_at_grid_floor, deflation_at_grid_floor
         ``True`` iff that curve is already past its target at the first ρ of the grid, so its
-        crossing is only bounded above by ``rho_grid[0]``, not measured. A window whose bounds are
-        both at the floor is **unresolved below the grid**, which is not the same finding as an
-        absent window (invariants lens I8, 2026-09-24).
+        crossing is only bounded above by ``rho_grid[0]``, not measured. A failed window is
+        **unresolved below the grid** when the *detection* bound is at the floor, which is not the
+        same finding as an absent window (invariants lens I8, 2026-09-24). With only the deflation
+        bound at the floor the window is absent: detection is measured above a point where Test A
+        already exceeds the bar. This said "both at the floor", and the code used "either"
+        (linear lens L2, 2026-09-25).
     discrimination
         ``generator → {aggregate_variance_ratio, spectral_effect, offdiag_effect}``
         at the discrimination ρ / variance scale, for ``inter_egg`` (ii),
@@ -1109,6 +1117,7 @@ def run_outcome8_control(
         raise ValueError(f"n_simulations_per_cell must be >= 1; got {n_simulations_per_cell}")
     if n_event_paths < 2 or n_baseline_paths < 2:
         raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
+    require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")  # L7
     if n_eggs_per_window < 2 or n_eggs_per_window % 2:
         # §6.8(v): "half the eggs load +√ρ, half −√ρ", so N is even. At odd N the generator leaves
         # one egg unloaded, and λ_max = 1 + (N−2)ρ, the off-diagonal mean −ρ/N and the variance
@@ -1313,14 +1322,23 @@ def run_outcome8_control(
         )
     if not offdiag_sign_passed:
         reasons.append("off-diagonal effect not +for (ii) / -for (v)")
-    if not aggregate_invisible_passed:
+    if confirming_rho is None:
+        # L5 (linear lens, 2026-09-25): this said "Test A not invisible at the confirming rho"
+        # when there was no confirming rho, including for a harness where Test A never rejected.
+        reasons.append("Test-A invisibility not assessed: no confirming rho")
+    elif not aggregate_invisible_passed:
         reasons.append("Test A not invisible at the confirming rho (deflation or signal leak)")
-    if not window_nonempty:
-        if detection_at_grid_floor or deflation_at_grid_floor:
+    if not window_nonempty and harness_informative:
+        # L2 (linear lens, 2026-09-25): unresolved only when the DETECTION bound is at the floor,
+        # since only then may the crossing lie below the grid. With only the deflation bound there,
+        # Test A is past the bar at the first rho and detection is measured above it, so extending
+        # the grid downward cannot open a window: that is the absent-window finding. L5: a harness
+        # that never rejected is not that finding, so the clause is not added for one.
+        if detection_at_grid_floor:
             reasons.append(
-                "Outcome-8 detection window unresolved below the rho grid: a bound is at "
-                f"rho_grid[0] = {sorted_rhos[0]} (detection at floor: {detection_at_grid_floor}; "
-                f"deflation at floor: {deflation_at_grid_floor}); extend the grid downward"
+                "Outcome-8 detection window unresolved below the rho grid: the detection bound is "
+                f"at rho_grid[0] = {sorted_rhos[0]} (deflation at floor: "
+                f"{deflation_at_grid_floor}); extend the grid downward"
             )
         else:
             reasons.append("no clean Outcome-8 detection window (reported finding, not a failure)")
@@ -1464,9 +1482,9 @@ def _route_outcome(
     ``(visible, no-structure) → 6`` (aggregate deviation without coordination),
     ``(invisible, structure) → 8`` (structured correlation invisible to the
     aggregate). Anything else (dead-band visibility, or invisible-without-
-    structure) returns ``None``. Visibility is the *deterministic* aggregate
-    variance ratio; structure is the M_b spectral effect — neither a
-    power-limited rejection rate.
+    structure) returns ``None``. Visibility is the aggregate variance-ratio
+    *proxy*, a seeded Monte Carlo estimate; structure is the M_b spectral effect —
+    neither a power-limited rejection rate.
     """
     if aggregate_visible and has_structure:
         return 1
@@ -1530,10 +1548,14 @@ def _interp_threshold_crossing(
     ``xs`` ascending; the curve is treated as roughly monotone (the caller
     checks monotonicity separately). ``strict`` asks for ``y > target`` instead of
     ``y >= target``: the Outcome-8 deflation bound needs it. §6.8(v)(b) calls a Test-A rate
-    *at* the 0.10 bar null, and on the k/n lattice a rate of exactly 0.10 is ordinary. Under
-    ``>=`` it closed the window that the invisibility check at the same ρ called open
-    (invariants lens I6, 2026-09-24). A curve already past ``target`` at ``xs[0]`` returns
-    ``xs[0]``, where the crossing may lie below the grid; see :func:`_at_grid_floor`.
+    *at* the 0.10 bar null, and on the k/n lattice a rate of exactly 0.10 is ordinary. On a
+    plateau at the bar, ``>=`` put the bound at the plateau's start (invariants lens I6,
+    2026-09-24). Where the rate is at the bar at one grid point and then rises, both forms
+    interpolate to that point (fraction 0), so the bound is a ρ where Test A is still null; a
+    detection threshold landing on it gives a zero-width window, which ``window_nonempty``
+    counts as empty, since a window lies *between* its bounds. I6 had claimed more (linear lens
+    L3, 2026-09-25). A curve already past ``target`` at ``xs[0]`` returns ``xs[0]``, where the
+    crossing may lie below the grid; see :func:`_at_grid_floor`.
     """
     for i, y in enumerate(ys):
         if (y > target) if strict else (y >= target):
@@ -1796,7 +1818,7 @@ def _run_phase5_effects(
             baseline_windows,
             B=B,
             seed=phase5_seed,
-            exploratory_reason="§9/§6.8 power-sweep calibration replicate — a rejection-rate cell, "
+            exploratory_reason="§6.8(v) power-sweep calibration replicate — an effect-size cell, "
             "not a reported Phase-5 verdict",
         )
         summaries = {

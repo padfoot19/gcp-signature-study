@@ -851,3 +851,108 @@ def test_equal_seeds_give_the_ii_and_v_generators_shared_draws() -> None:
     v = SignBalancedInterEggGenerator(rho=0.1).generate(50, 4, seed=7)
     assert np.array_equal(ii[:, :2], v[:, :2])
     assert not np.array_equal(ii[:, 2:], v[:, 2:]), "the fixture must load the halves oppositely"
+
+
+class TestTheOutcome8ReasonsAndBounds:
+    """Round 8 (linear lens, 2026-09-25): defects in rounds 3–5's own repairs.
+
+    The failure reason is prose, but it is the contract here: the aggregator writes it verbatim
+    into the lock-in record, and it still labels every failure a reported Outcome-8 finding (S2's
+    consumer half, carried to chunk 2). So the false claims are asserted absent.
+    """
+
+    RHOS: ClassVar[tuple[float, float, float]] = (0.05, 0.1, 0.2)
+
+    def _run(self, monkeypatch: pytest.MonkeyPatch, ta: Any, p5: Any, **kw: Any) -> Any:
+        import gcpsig.controls.runners.power_sweep as ps
+
+        _stub_cells(
+            monkeypatch,
+            dict(zip(self.RHOS, ta, strict=True)),
+            dict(zip(self.RHOS, p5, strict=True)),
+        )
+        return ps.run_outcome8_control(rho_grid=self.RHOS, n_simulations_per_cell=200, B=10, **kw)
+
+    def test_a_window_absent_above_the_floor_is_not_called_unresolved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """L2: only the deflation bound at the floor means the window is absent, not unresolved.
+
+        Test A is already past the 0.10 bar at the first rho, and detection is measured above it,
+        so extending the grid downward cannot open a window.
+        """
+        r = self._run(monkeypatch, (0.15, 0.6, 0.9), (0.4, 0.9, 1.0))
+        assert (r.detection_at_grid_floor, r.deflation_at_grid_floor) == (False, True)
+        assert r.window_nonempty is False
+        assert "unresolved below the rho grid" not in r.failure_reason
+        assert "no clean Outcome-8 detection window" in r.failure_reason
+
+    def test_a_detection_bound_at_the_floor_is_unresolved(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        r = self._run(monkeypatch, (0.15, 0.6, 0.9), (0.9, 1.0, 1.0))
+        assert (r.detection_at_grid_floor, r.deflation_at_grid_floor) == (True, True)
+        assert "unresolved below the rho grid" in r.failure_reason
+
+    def test_a_zero_width_window_is_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """L3: both bounds at one rho. Test A is exactly at the bar there (null) and rises after;
+        Phase 5 reaches 0.80 exactly there. A window lies between its bounds, so it is empty, as
+        in the set-level twin; the invisibility check at that rho still passes.
+        """
+        r = self._run(monkeypatch, (0.05, 0.10, 0.30), (0.4, 0.8, 1.0))
+        assert r.detection_window == (0.1, 0.1)
+        assert r.aggregate_invisible_passed is True
+        assert r.window_nonempty is False
+
+    def test_a_harness_that_never_rejects_is_not_labelled_the_finding(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """L5: there is no confirming rho, and Test A never rejected, so neither claim is made."""
+        r = self._run(monkeypatch, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        assert r.harness_informative is False and r.confirming_rho is None
+        assert "Test A not invisible" not in r.failure_reason
+        assert "no clean Outcome-8 detection window" not in r.failure_reason
+
+    def test_the_callers_tolerance_decides_phase5_monotonicity(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A step down of 0.06 (12 of 200) is not monotone at 0.05 and is at 0.10.
+
+        No per-window test passed a non-default tolerance, so the check reading the registered
+        constant instead of the caller's argument passed the file (vacuity cut list, round 8).
+        """
+        p5 = (0.50, 0.44, 0.9)
+        assert self._run(monkeypatch, (0.0, 0.0, 0.0), p5).phase5_monotonic is False
+        loose = self._run(monkeypatch, (0.0, 0.0, 0.0), p5, monotonic_tolerance=0.10)
+        assert loose.phase5_monotonic is True
+
+    @pytest.mark.parametrize(("first", "at_floor"), [(0.10, False), (0.105, True)])
+    def test_the_deflation_floor_is_strict_at_the_bar(
+        self, monkeypatch: pytest.MonkeyPatch, first: float, at_floor: bool
+    ) -> None:
+        """A Test-A rate exactly at 0.10 on the first rung is null, so that bound is not at the
+        floor; just above it is (I6's strictness, applied to I8's flag)."""
+        r = self._run(monkeypatch, (first, 0.3, 0.6), (0.4, 0.9, 1.0))
+        assert r.deflation_at_grid_floor is at_floor
+
+    @pytest.mark.parametrize("bad", [-1.0, float("nan"), float("inf")])
+    def test_a_bad_tolerance_is_refused_before_any_cell(
+        self, monkeypatch: pytest.MonkeyPatch, bad: float
+    ) -> None:
+        """L7: NaN, inf and negatives failed only after every Phase-5 cell had run."""
+        import gcpsig.controls.runners.power_sweep as ps
+
+        ran: list[float] = []
+
+        def cell(*, magnitude: float, **_: Any) -> dict[str, float]:
+            ran.append(magnitude)
+            return dict.fromkeys(
+                ("joint", "offdiagonal_mean", "spectral_radius", "participation_ratio"), 0.5
+            )
+
+        monkeypatch.setattr(ps, "_run_phase5_cell", cell)
+        with pytest.raises(ValueError):
+            ps.run_outcome8_control(
+                rho_grid=self.RHOS, n_simulations_per_cell=10, B=10, monotonic_tolerance=bad
+            )
+        assert ran == []

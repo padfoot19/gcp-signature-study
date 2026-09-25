@@ -1075,9 +1075,54 @@ class TestSelectionAndThreshold:
             cwd=repo, capture_output=True, text=True, timeout=300, check=False,
         )  # fmt: skip
         assert proc.returncode != 0, proc.stdout[-2000:]
+        # A crash also exits non-zero; the failure must be the reported one (linear lens cut list).
+        assert "Traceback" not in proc.stderr, proc.stderr[-2000:]
         assert (out / "phase5_floor.json").exists(), proc.stdout[-2000:] + proc.stderr[-2000:]
         assert not (out / "threshold.json").exists()
         assert not (out / "curve_final.json").exists()
+        # L6 (linear lens, 2026-09-25): a selection-only run exited 0 and printed "done.".
+        sel_only = subprocess.run(
+            [sys.executable, "scripts/study1_event_set_calibration.py", "--stage", "selection",
+             "--out-dir", str(out)],
+            cwd=repo, capture_output=True, text=True, timeout=300, check=False,
+        )  # fmt: skip
+        assert sel_only.returncode != 0, sel_only.stdout[-2000:]
+        assert "Traceback" not in sel_only.stderr, sel_only.stderr[-2000:]
+        assert "done." not in sel_only.stdout
+
+    def test_the_phase5_floor_stage_alone_reads_the_curve_all_reads(self, tmp_path: Path) -> None:
+        """L1 (linear lens, 2026-09-25): ``--stage phase5-floor`` alone read the pass-1 curve's ρ*_P5.
+
+        ``--stage all`` reads the final curve's, which is the recorded floor's source (2.239e-3 at
+        2.714e-4). Run alone, the stage measured at 3.04e-4, so the record could not be re-derived
+        by its own command. The two curves here carry different ρ*_P5, and the file records which.
+        """
+        import json
+        import subprocess
+        import sys
+
+        repo = Path(__file__).resolve().parents[3]
+        out = tmp_path / "cal"
+        out.mkdir()
+
+        def put(name: str, result: dict[str, Any]) -> None:
+            (out / name).write_text(json.dumps({"stage": name, "config": {}, "result": result}))
+
+        put("curve_pass1_c1.json", {"rho_star": 0.5, "phase5_rho_star": 0.5})
+        put("curve_final.json", {"rho_star": 0.6, "phase5_rho_star": 0.6})
+        put("selection.json", {"selected_c": 0.5, "tie_set": [0.5], "selection_failed": False,
+                               "selection_failure_reason": None})  # fmt: skip
+        proc = subprocess.run(
+            [sys.executable, "scripts/study1_event_set_calibration.py", "--stage", "phase5-floor",
+             "--out-dir", str(out), "--m-events", "4", "--n-baseline", "2", "--n-eggs", "4",
+             "--t-seconds", "60", "--b", "20", "--n-replicates-threshold", "1", "--workers", "1"],
+            cwd=repo, capture_output=True, text=True, timeout=300, check=False,
+        )  # fmt: skip
+        assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+        floor = json.loads((out / "phase5_floor.json").read_text())
+        assert floor["config"]["source_curve"] == "curve_final.json"
+        assert floor["config"]["source_phase5_rho_star"] == 0.6
+        assert floor["result"]["config_echo"]["grid"] == [0.6]
 
     def test_threshold_batch_reports_shares_both_ways(self) -> None:
         batch = run_threshold_batch(
@@ -1816,6 +1861,55 @@ class TestTheSetLevelOutcome8TwinCarriesThePerWindowGuards:
         assert (p5, 0.03, 2) in calls
         assert result.phase5_monotonic == real(p5, tolerance=0.03, n=2)
         assert result.config_echo["monotonic_tolerance"] == 0.03
+
+
+class TestTheSetLevelEntriesRefuseBeforeAnyReplicate:
+    """Round 8 (linear lens, 2026-09-25): a grid out of order (L4) and a bad tolerance (L7)."""
+
+    @staticmethod
+    def _spy_replicates(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        import gcpsig.controls.runners.event_set_calibration as esc
+
+        ran: list[int] = []
+
+        def spy(specs: Any, n_workers: int) -> Any:
+            ran.append(len(specs))
+            raise AssertionError("no replicate may run before the refusal")
+
+        monkeypatch.setattr(esc, "_run_replicates", spy)
+        return ran
+
+    @pytest.mark.parametrize("grid", [[0.8, 1e-4], [1e-4, 1e-4]])
+    def test_a_grid_not_strictly_ascending_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, grid: list[float]
+    ) -> None:
+        """L4: reversed, the set-level Outcome-8 control read Phase 5 as not monotone and its
+        detection bound as at the floor, on the same curve. The per-window twin sorts its grid."""
+        ran = self._spy_replicates(monkeypatch)
+        with pytest.raises(ValueError):
+            run_bracket_curve(c_phi=1.0, grid=grid, n_replicates=2, seed=5, n_workers=1, **_TINY)
+        with pytest.raises(ValueError):
+            run_outcome8_verdict_discrimination(
+                c_phi=0.5, grid=grid, dual_c1_grid=[], n_replicates=2, seed=5, n_workers=1,
+                **_TINY,
+            )  # fmt: skip
+        assert ran == []
+
+    @pytest.mark.parametrize("bad", [-0.05, float("nan"), float("inf")])
+    def test_a_bad_tolerance_is_refused(self, monkeypatch: pytest.MonkeyPatch, bad: float) -> None:
+        """L7: a negative tolerance failed only after the whole curve (200 replicates, measured)."""
+        ran = self._spy_replicates(monkeypatch)
+        with pytest.raises(ValueError):
+            run_bracket_curve(
+                c_phi=1.0, grid=[1e-4, 0.8], n_replicates=2, seed=5, n_workers=1,
+                monotonic_tolerance=bad, **_TINY,
+            )  # fmt: skip
+        with pytest.raises(ValueError):
+            run_outcome8_verdict_discrimination(
+                c_phi=0.5, grid=[1e-4, 0.8], dual_c1_grid=[], n_replicates=2, seed=5,
+                n_workers=1, monotonic_tolerance=bad, **_TINY,
+            )  # fmt: skip
+        assert ran == []
 
 
 class TestTheMonotoneRuleIsTheRegisteredOne:

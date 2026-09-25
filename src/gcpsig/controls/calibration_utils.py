@@ -149,6 +149,23 @@ def lattice_counts(powers: Sequence[float], n: int) -> list[int] | None:
     return None
 
 
+def require_monotone_tolerance(tolerance: float, *, name: str = "tolerance") -> None:
+    """Refuse a monotone tolerance that is negative, NaN or infinite.
+
+    The one check every entry point makes before any cell runs. A bad tolerance failed only at the
+    end of a sweep, after every cell (about 3.4 h at the legacy sweep's defaults, or a whole set-level
+    curve), and ``inf`` gave two answers: refused on the exact path, accepted on the floating-point
+    one (linear lens L7, 2026-09-25).
+
+    Raises
+    ------
+    ValueError
+        If ``tolerance`` is not a finite non-negative number.
+    """
+    if not (math.isfinite(tolerance) and tolerance >= 0.0):
+        raise ValueError(f"{name} must be finite and non-negative; got {tolerance}")
+
+
 def monotone_within(
     powers: Sequence[float],
     *,
@@ -175,14 +192,13 @@ def monotone_within(
     Raises
     ------
     ValueError
-        If ``tolerance`` is negative or NaN.
+        If ``tolerance`` is negative, NaN or infinite (:func:`require_monotone_tolerance`).
 
     References
     ----------
     ``docs/pre_registration.md`` §6.8 item 3; ``docs/amendments.md`` 2026-09-25.
     """
-    if not tolerance >= 0.0:
-        raise ValueError(f"tolerance must be non-negative; got {tolerance}")
+    require_monotone_tolerance(tolerance)
     ps = [float(p) for p in powers]
     if not all(math.isfinite(p) for p in ps):
         return False

@@ -98,6 +98,7 @@ References
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -113,7 +114,11 @@ from gcpsig.controls.anchor import (
     bracket_grid,
     rho_window_equivalent,
 )
-from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, monotone_within
+from gcpsig.controls.calibration_utils import (
+    MONOTONE_TOLERANCE,
+    monotone_within,
+    require_monotone_tolerance,
+)
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
@@ -853,7 +858,7 @@ class Outcome8VerdictResult:
     The set-level re-pointing of the generator-(v) control (Pass-3
     finding 9): both poles and the routing are read off the **live**
     Test-A and Phase-5 verdicts at the §9.1-selected c, not the
-    deterministic aggregate-variance-ratio proxy at c = 1 that the
+    seeded Monte Carlo aggregate-variance-ratio proxy at c = 1 that the
     per-window ``power_sweep.run_outcome8_control`` uses.
 
     ``detection_rho`` is the (v)-magnitude where the Phase-5 M_b joint
@@ -1032,11 +1037,13 @@ def run_bracket_curve(
     """
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+    require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")  # L7
     grid_t = (
         bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
         if grid is None
         else tuple(float(g) for g in grid)
     )
+    _require_ascending(grid_t, name="grid")
     master_seed = int(RNG_SEED if seed is None else seed)
     specs = _curve_specs(
         master_seed=master_seed,
@@ -1104,6 +1111,18 @@ def run_bracket_curve(
     )
 
 
+def _require_ascending(grid: tuple[float, ...], *, name: str) -> None:
+    """Refuse a ρ grid that is not strictly ascending.
+
+    The crossings and the monotone checks read a curve in grid order. Reversed, the set-level
+    Outcome-8 control reported Phase 5 not monotone and its detection bound at the grid floor on
+    the same curve; the per-window twin sorts its grid (linear lens L4, 2026-09-25). Refused rather
+    than sorted, because ``points`` keeps the grid's order into the recorded JSON.
+    """
+    if any(b <= a for a, b in itertools.pairwise(grid)):
+        raise ValueError(f"{name} must be strictly ascending; got {list(grid)}")
+
+
 def run_outcome8_verdict_discrimination(
     *,
     c_phi: float,
@@ -1134,7 +1153,7 @@ def run_outcome8_verdict_discrimination(
     verdict-level re-pointing of the per-window
     ``power_sweep.run_outcome8_control`` (Pass-3 finding 9,
     `docs/adversarial_review_response.md` owed item 5): the old control
-    classifies aggregate visibility by a deterministic variance-ratio
+    classifies aggregate visibility by a seeded Monte Carlo variance-ratio
     proxy at c = 1; here both poles and the {1, 8} routing are the live
     permutation verdicts at the selected c.
 
@@ -1180,6 +1199,7 @@ def run_outcome8_verdict_discrimination(
         # As in power_sweep.run_outcome8_control: §6.8(v)'s loadings are half +√ρ, half −√ρ, so
         # N is even; at odd N one egg is unloaded and (v)'s identities fail (conformance lens F2).
         raise ValueError(f"n_eggs must be even and >= 2 for generator (v); got {n_eggs}")
+    require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")  # L7
     rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
     grid_t = (
         tuple(rho_w * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0))
@@ -1189,6 +1209,8 @@ def run_outcome8_verdict_discrimination(
     dual_t = (
         (rho_w, 27.0 * rho_w) if dual_c1_grid is None else tuple(float(g) for g in dual_c1_grid)
     )
+    _require_ascending(grid_t, name="grid")
+    _require_ascending(dual_t, name="dual_c1_grid")
     common: dict[str, Any] = {
         "n_replicates": n_replicates,
         "m_events": m_events,

@@ -291,9 +291,10 @@ class TestInputValidation:
             )
 
     def test_dataclass_class_object_rejected(self, tmp_path: Path) -> None:
-        # Passing the class itself rather than an instance is the
-        # most likely user mistake; `is_dataclass` returns True for
-        # both, so the writer must explicitly reject the class form.
+        # Passing the class itself rather than an instance is the most likely user mistake.
+        # `is_dataclass` returns True for both, and the writer rejects the class form; without
+        # that guard `asdict` raises the same TypeError and writes nothing, so the guard is an
+        # equivalent mutant, kept for its message (linear lens, 2026-09-25).
         path = tmp_path / "v.json"
         with pytest.raises(TypeError, match="dataclass"):
             write_verdict(

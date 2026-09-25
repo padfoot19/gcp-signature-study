@@ -14,7 +14,10 @@ values are transcribed into the docs/S1/S2 fill after review):
 4. ``threshold``   — §9.2 threshold batch at (final ρ*, selected c)
                      + the §7.6 level-share distributions.
 5. ``phase5-floor``— batch at the Phase-5 80%-power crossing ρ*_P5 →
-                     the §6.7 joint-RBF floor (median joint MMD²).
+                     the §6.7 joint-RBF floor (median joint MMD²). ρ*_P5 is
+                     the final curve's, whether run alone or under ``all``;
+                     the pass-1 curve's when the selected c is 1.0 or no c
+                     was selected. The source curve is recorded in the file.
 6. ``testc-floor`` — §7.2 Test-C AUC floor at (final ρ*, selected c).
 7. ``o8-verdict``  — §6.8(v) Outcome-8 control at set scale on the
                      live verdicts at the selected c (generator (v);
@@ -86,7 +89,15 @@ def _jsonable(obj: Any) -> Any:
     return obj
 
 
-def _write(path: Path, payload: Any, *, stage: str, t0: float, args: argparse.Namespace) -> None:
+def _write(
+    path: Path,
+    payload: Any,
+    *,
+    stage: str,
+    t0: float,
+    args: argparse.Namespace,
+    extra: dict[str, Any] | None = None,
+) -> None:
     doc = {
         "stage": stage,
         "wall_seconds": round(time.time() - t0, 1),
@@ -100,6 +111,7 @@ def _write(path: Path, payload: Any, *, stage: str, t0: float, args: argparse.Na
             "T_seconds": args.t_seconds,
             "sub_window_tau": args.sub_window_tau,
             "c_grid": list(args.c_grid_values),
+            **(extra or {}),
         },
         "result": _jsonable(payload),
     }
@@ -278,7 +290,16 @@ def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) 
     pt = result.points[0]
     print(f"  rho*_P5={pt.rho:.3e}  P5 joint power={pt.phase5_joint_power}")
     print(f"  §6.7 floor (median joint-RBF MMD²) = {pt.median_phase5_joint_mmd}")
-    _write(path, result, stage="phase5-floor", t0=t0, args=args)
+    # Which curve's ρ*_P5 this is: the recorded floor could not be re-derived by this stage run
+    # alone, which read the pass-1 curve (linear lens L1, 2026-09-25).
+    _write(
+        path,
+        result,
+        stage="phase5-floor",
+        t0=t0,
+        args=args,
+        extra={"source_curve": final_curve.name, "source_phase5_rho_star": float(p5_rho)},
+    )
     return path
 
 
@@ -422,19 +443,34 @@ def main() -> None:
 
     # A failed §9.1 selection is handled like a missing ρ*: a reported calibration finding. The
     # stages that need a c are skipped; the Phase-5 floor, which does not, still runs off the
-    # pass-1 curve; and the run exits non-zero at the end (seams lens S4, 2026-09-24).
+    # pass-1 curve; and the run exits non-zero at the end (seams lens S4, 2026-09-24). A
+    # selection-only run exits non-zero too: it printed "done." with exit 0 (linear lens L6).
     selection_failed = (
-        args.stage == "all" and sel_path.exists() and _selection_failure(sel_path) is not None
+        args.stage in ("selection", "all")
+        and sel_path.exists()
+        and _selection_failure(sel_path) is not None
     )
-    if selection_failed:
+    if selection_failed and args.stage == "all":
         print(
             f"[finding] §9.1 selection failed ({_selection_failure(sel_path)}): the final-curve "
             "and threshold stages are skipped (see §10 contingencies)."
         )
 
     final_curve = curve_path
-    if args.stage in ("final-curve", "threshold", "testc-floor") or (
-        args.stage == "all" and not no_rho_star and not selection_failed
+    # L1 (linear lens, 2026-09-25): `--stage phase5-floor` alone read the pass-1 curve's ρ*_P5
+    # while `all` read the final curve's, so the recorded floor (2.239e-3 at 2.714e-4, from the
+    # final curve) could not be re-derived by the stage's own command, which measured 3.04e-4.
+    # It now resolves the curve as `all` does, and falls back to pass-1 only where `all` would.
+    floor_from_final = (
+        args.stage == "phase5-floor"
+        and not no_rho_star
+        and sel_path.exists()
+        and _selection_failure(sel_path) is None
+    )
+    if (
+        args.stage in ("final-curve", "threshold", "testc-floor")
+        or (args.stage == "all" and not no_rho_star and not selection_failed)
+        or floor_from_final
     ):
         c_sel = _selected_c(sel_path, stage=args.stage)
         if abs(float(c_sel) - 1.0) <= 1e-12:

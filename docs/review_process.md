@@ -249,6 +249,16 @@ their own ("carried" on the coverage map).
 **All 8 lenses + the campaign.** This is the first `controls/runners/` chunk, so the "already
 closed" list starts empty.
 
+**Chunk 1 — all eight lenses DONE 2026-09-25** (round 8, linear, closes it; record:
+`docs/controls_runners_review_2026-09-24.md`, "Chunk 1 — status"). 57 findings annotated;
+**nine E1s decided by the owner** in five dated amendments (§9.1 ×5, §6.8 ×2, §6.8(v)(b), and
+§6.8(v)(c)'s evidence), plus one transcription (§6.7's stale floor); no recorded number moved.
+12 of the 57 were defects in the chunk's own repairs, all in rounds 7–8. **Open:** the mutation
+campaign, Atlas `1011899` at `a7076a3` (496 mutants, cap lifted), to be scored with the current
+`report.py`, then its survivors adjudicated; the chunk closes when that lands. Carries to chunks
+2 and 4 are listed in the record. **Next: chunk 2** (`aggregator` + `__init__` +
+`test_outcome8_control`), whose carries include reading the set-level §6.8(v) verdict.
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

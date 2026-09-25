@@ -447,3 +447,94 @@ caught.
   tests. Mutants that delete a validation guard will run a full sweep and be scored as timeouts
   (2,400 s), not survivors; read those timeouts with that in mind.
 - Carried: round 4's "confirming rho" reason; `_run_phase5_effects` ignoring `depth`.
+
+### Round 8 — linear lens (at `affd70c`), last
+
+Eight findings, **0 E1**. **Six are defects in this chunk's own repairs** (L2 from I8, L3 from
+I6's claim, L5 from S2, L6 from S4, L7 from R1, L8 from C2/C3/I4 and round 6's partial fix). One
+is partly self-inflicted (L4, through R2's new field), and one predates the review (L1, since
+`8e9ce61b`). The agent stopped once on a rate limit before touching anything, and was resumed. I
+re-ran all seven of its demos against a fresh `git archive affd70c`; each reproduced. The demos
+read the recorded results only through `/tmp` copies, whose md5s were unchanged.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | **The §6.7 Phase-5 floor was measured at a different ρ depending on how its stage was invoked.** `--stage all` read the final curve's ρ\*_P5 (2.714e-4, the recorded floor's source), and `--stage phase5-floor` alone read the pass-1 curve's (3.04e-4), a different draw because the seed includes the curve's c. The record could not be re-derived by its own command | `E3 · record · actual` | the stage resolves its curve as `all` does, falling back to pass-1 only where `all` would. The floor file records `source_curve` and `source_phase5_rho_star`. The recorded value is unchanged. **The lead it carried:** `pre_registration.md` §6.7 still quoted the 2026-07-13 floor (2.82e-3 at 2.90e-4), because the 2026-08-24 amendment's cascade omitted §6.7. Transcribed by amendment 2026-09-25 (third entry) |
+| L2 | **I8's "unresolved below the grid" fired when either bound was at the floor.** With only the deflation bound there, detection is measured above a point where Test A already exceeds the bar, so the window is absent, and the text told the operator to extend the grid | `E3 · record · latent` | unresolved only when the *detection* bound is at the floor; the docstring (which said "both") matches the code |
+| L3 | **I6's claim was broader than its fix.** When the rate is exactly at the bar at one grid point and then rises, strict and non-strict interpolate to the same point, and a detection threshold landing there gives a zero-width window, empty under `<` | `E3 · verdict · latent` | **convention kept and pinned, claim narrowed**: a window lies *between* its bounds, as in the set-level twin (`deflation_rho > detection_rho`). §6.8(v) says "a clean window exists between them"; a zero-width window is not one. Not taken to the owner: the strict reading is the text's plain one, and the recorded window is absent by a wide margin (3.77e-3 against 1.63e-3) |
+| L4 | **The set-level Outcome-8 twin's verdict depended on the caller's grid order**; the per-window twin sorts its grid. Reversed, Phase 5 read "not monotone" with detection at the floor | `E3 · verdict · latent` | a grid that is not strictly ascending is refused at the entry of `run_bracket_curve` and the Outcome-8 wrapper, before any replicate. Refused rather than sorted, because `points` keeps the grid's order into the JSON |
+| L5 | **The per-window reason contradicted itself and its structured fields.** It said "Test A not invisible at the confirming rho" when there was none, and a harness that never rejected got both the "harness defect, not the finding" and the "reported finding" clauses. The aggregator writes this text verbatim into lock-in | `E5 · record · latent` | no confirming ρ reads "invisibility not assessed"; a dead harness gets no window clause. The test asserts the false claims absent, because this prose is the lock-in record until chunk 2 labels from structured fields |
+| L6 | **S4 fixed `--stage all` but not `--stage selection`**: a failed selection still printed "done." and exited 0, and the authoritative §9.1 value came from a selection-only job | `E3 · record · latent` | `selection_failed` is computed for both stages. The S4 test now also runs `--stage selection`, and asserts no traceback, since a crash also exits non-zero |
+| L7 | **A bad monotone tolerance failed only after every cell, at all four entry points**, and `monotone_within` gave `inf` two answers (refused by `Fraction` on the exact path, accepted on the float one) | `E3 · none · latent` | one validator, `require_monotone_tolerance` (finite and ≥ 0), called at all four entries before any cell, and inside `monotone_within` |
+| L8 | **Texts the repairs left false:** `selection_failed`'s docstring named one failure path of two; the verdict's §9.1 rule string omitted I2 and I4; the module said its Phase-5 cells are shared with the engine (they are not); three "deterministic" proxy descriptions survived round 6; `_verdict`'s "lock-in CLI"; a test's "B=500 and 20 simulations" | `E5 · record/none · latent` | corrected; also the effects cell's copy-pasted "rejection-rate cell" |
+
+**Also closed, from the cut list:**
+- the per-window Phase-5 monotone check at a non-default tolerance;
+- the strict deflation floor with a fixture exactly at 0.10;
+- the e2e Type-I line now asserts it *is* the ρ = 0 cell;
+- `test_verdict`'s class-form comment now says the guard is equivalent (**score that survivor
+  equivalent in campaign 1011899**);
+- the S4 driver test's crash ambiguity.
+
+`_run_phase5_effects` ignoring `depth` is cut: `run_phase5` documents `depth` as ignored.
+
+**Verification:**
+- **Cases:** 23 new (10 per-window, 6 set-level and driver, 3 sweep, 4 net in `TestMonotoneWithin`); the S4 driver test is extended.
+- **Power:** 15 perturbations, each caught; control 357 passed. The zero-width revert (`<=`) is
+  caught by four tests, two of them pre-existing.
+- **Protocol gates:** amendment cascade, measurement cascade and Appendix A (104). No `.tex`
+  changed: the proposal quotes no floor.
+
+**Carried:**
+- **chunk 4:**
+  - `write_verdict` writes non-atomically where the driver writes atomically;
+  - `run_bracket_curve(injection="sign_balanced")` called directly bypasses the odd-N guard
+    (no caller does);
+  - the S1 verdict writer.
+- **chunk 2:** the aggregator labels from structured fields, which retires L5's prose contract.
+
+## Chunk 1 — status at the end of its eight lenses (2026-09-25)
+
+**All eight lenses have run**, one at a time, each verified, fixed, power-checked and committed:
+1. commitments `a8c85b7`;
+2. claims `ab69003`;
+3. invariants `83bab00`;
+4. seams `e5bb473`;
+5. reuse `966e931`;
+6. conformance `a7076a3`;
+7. vacuity `affd70c`;
+8. linear, this commit.
+
+**Findings.** 8 + 8 + 8 + 8 + 5 + 3 + 8 (+1 past the cap) + 8 = 57 annotated.
+
+**E1s decided by the owner: nine, in five dated amendments** (2026-09-24 ×2, 2026-09-25 ×3, the
+third a transcription):
+- K1 (§9.1 at or below 0.05), K5 (paired SE of the difference) and K8 (§6.8(v)(b)'s 0.10 bar);
+- K4 (the (iii)/(iv) reading; a design-notes decision, build owed);
+- I2 (tie against any maximiser) and I4 (an uninformative selection fails);
+- R1 (§6.8's monotone tolerance registered at 0.05) and R4 (the uninformative bound follows the
+  Type-I bound);
+- F1 (§6.8(v)(c)'s evidence is the set-level control).
+
+**No recorded number moved.** One recorded PASS changed what it is evidence for (F1). One
+provisional value in the pre-registration was stale and is corrected (§6.7's floor).
+
+**Self-inflicted findings: 12 of 57 (21%), plus one in part.** All come from the last two
+rounds, 12 of their 17:
+- six of round 7's nine: V3–V7, and the past-cap item, in tests written in rounds 3–5;
+- six of round 8's eight.
+
+That is below the "about two-fifths" measured on earlier surfaces, but concentrated where it was
+predicted: the lenses that read the repairs last.
+
+**Open for the chunk:**
+- **Mutation campaign 1011899**, queued on Atlas at `a7076a3`. When it lands, score it with the
+  current `report.py` and adjudicate the survivors against this record's notes: the validation
+  tests at `a7076a3` run at production defaults, so validation-guard mutants will time out; and
+  `_verdict`'s class-form guard is equivalent.
+- **Carries:**
+  - chunk 2: K2 + C1, S1–S3, C4/I7, C5, C6, I1, F1's aggregator half;
+  - chunk 3: whole-window Test A in `uniformity`;
+  - chunk 4: the S1 writer, `interpolate_crossing`, the `power_se_by_c` floor, the B ≥ 10k and
+    `n_replicates=0` guards, `require_prereg_c`, the K4 (iii)/(iv) build, and the round-8
+    carries.

@@ -240,8 +240,8 @@ def _resolve_git_commit(repo_root: Path) -> str:
     Returns :data:`GIT_COMMIT_UNAVAILABLE` if git is not installed, the
     directory is not inside a repo, or the call times out. The runner's
     public API never raises on a git failure — the verdict file is the
-    audit artefact and must always be writable; the lock-in CLI is
-    responsible for refusing to lock when the sentinel is present.
+    audit artefact and must always be writable; the lock-in aggregator
+    refuses a verdict carrying the sentinel (no CLI exists; linear lens L8).
     """
     try:
         completed = subprocess.run(

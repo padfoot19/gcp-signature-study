@@ -323,10 +323,15 @@ class TestMonotoneWithin:
         assert not monotone_within([0.1, float("nan"), 0.5], n=10)
         assert not monotone_within([0.1, float("inf")])
 
-    @pytest.mark.parametrize("tolerance", [-0.01, float("nan")])
-    def test_a_negative_or_nan_tolerance_is_refused(self, tolerance: float) -> None:
+    @pytest.mark.parametrize("tolerance", [-0.01, float("nan"), float("inf")])
+    @pytest.mark.parametrize("n", [None, 10])
+    def test_a_negative_nan_or_infinite_tolerance_is_refused_on_both_paths(
+        self, tolerance: float, n: int | None
+    ) -> None:
+        """L7 (linear lens, 2026-09-25): ``inf`` was refused on the exact path (by ``Fraction``,
+        as a side effect) and accepted on the floating-point one."""
         with pytest.raises(ValueError):
-            monotone_within([0.1, 0.2], tolerance=tolerance)
+            monotone_within([0.1, 0.2], tolerance=tolerance, n=n)
 
 
 class TestAutocorrelationBlockLength:

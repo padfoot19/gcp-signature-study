@@ -694,7 +694,7 @@ class TestRunPowerSweepGuardBoundaries:
 class TestEndToEndSmallSweep:
     """A real run of the joint runner on a small grid.
 
-    Marked slow: even with B=500 and 20 simulations per cell, each
+    Marked slow: even with B=400 and 12 simulations per cell, each
     Test A call runs B+1 unbiased MMD² evaluations. To keep the test
     under a minute we additionally reduce ``T_seconds`` to the
     shortest locked window (60 s) and ``depth`` to 4 (smallest locked
@@ -738,7 +738,9 @@ class TestEndToEndSmallSweep:
                 f"c={c}: rho=0 rejection rate {result.simulation_grid[(c, 0.0)]} "
                 "should be near alpha=0.05"
             )
-            assert result.type_i_by_c[c] <= 0.25
+            # Type-I is read from the ρ = 0 cell: the same number, not a second bound on it
+            # (this restated the line above as `<= 0.25`; linear lens cut list, 2026-09-25).
+            assert result.type_i_by_c[c] == result.simulation_grid[(c, 0.0)]
             # ρ = 0.7 on n=20-vs-20 paths should reject most of the time.
             assert result.simulation_grid[(c, 0.7)] >= 0.50, (
                 f"c={c}: rho=0.7 rejection rate {result.simulation_grid[(c, 0.7)]} should be high"
@@ -1288,6 +1290,20 @@ class TestTheSweepRefusesAtEntry:
                 n_eggs_per_window=2,
                 seed=5,
             )
+        assert calls == []
+
+    @pytest.mark.parametrize("bad", [-1.0, float("nan"), float("inf")])
+    def test_a_bad_monotone_tolerance_is_refused_before_any_cell(
+        self, monkeypatch: pytest.MonkeyPatch, bad: float
+    ) -> None:
+        """L7 (linear lens, 2026-09-25): `< 0.0` admitted NaN and inf; NaN failed after the grid."""
+        calls = self._spy_cells(monkeypatch)
+        with pytest.raises(ValueError):
+            run_power_sweep(
+                depth=4, T_seconds=20, c_grid=(1.0,), n_simulations_per_cell=1, B=10,
+                n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=2, seed=5,
+                monotonic_tolerance=bad,
+            )  # fmt: skip
         assert calls == []
 
     @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])

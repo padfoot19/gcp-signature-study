@@ -5162,3 +5162,37 @@ No recorded number moves; one recorded PASS changes what it is evidence for.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+## 2026-09-25 (third entry) — §6.7's provisional Phase-5 floor is the 2026-08-24 value; the stage that measures it now reads the curve the record came from
+
+**Status of analysis at time of amendment:** none on the real archive. A transcription, and no
+protocol change. Found by the `controls/runners/` chunk-1 linear lens
+(`docs/controls_runners_review_2026-09-24.md`, round 8, finding L1 and its lead).
+
+**Sections affected:**
+- `pre_registration.md` §6.7 (the effect-size floor's provisional value).
+- **Cascade into `proposal_v2.tex`: none.** It quotes no floor value.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What was stale.** §6.7 quoted the Phase-5 joint-RBF floor from the 2026-07-13 re-run, 2.82×10⁻³
+at ρ\*_P5 = 2.90×10⁻⁴. The 2026-08-24 amendment re-sequenced §9 under the origin-restart
+construction and updated six sections, but its list of affected sections omits §6.7. Its record of
+the floor is 2.239×10⁻³ at ρ\*_P5 = 2.714×10⁻⁴, with measured power there 0.80: the final curve's
+Phase-5 crossing at the selected c = 0.5. §6.7 now quotes that value. Nothing is re-measured. This
+is the second time a cascade has been found stopping short of a section (2026-09-08 was the first).
+
+**What made it hard to see (L1, implementation).** The calibration driver's `phase5-floor` stage
+read the final curve's ρ\*_P5 under `--stage all` and the pass-1 curve's when run alone. The pass-1
+curve's is 3.04×10⁻⁴, a different Monte Carlo draw, because the replicate seed includes the curve's
+c. So the recorded floor could not be re-derived by the stage's own command. The stage now resolves
+its curve as `--stage all` does, falling back to the pass-1 curve only where `all` would (selected
+c = 1, or no c selected). Each floor file now records its source curve and ρ\*_P5. The recorded
+value is unchanged, and the stage now re-derives it.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-08-24 — **basis**. Its table's §6.7 row (2.714×10⁻⁴ /
+  2.239×10⁻³) is the value §6.7 now quotes.
+
+No recorded number moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance.
