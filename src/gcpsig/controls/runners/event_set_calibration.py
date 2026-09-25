@@ -146,6 +146,12 @@ from gcpsig.supervised.test_c import run_test_c_on_features
 #: gate).
 CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
 
+#: Verdict-file control identifier for the set-level §6.8(v) Outcome-8 control
+#: (:func:`run_outcome8_verdict_discrimination`), §6.8(v)(c)'s evidence since the
+#: 2026-09-25 second amendment. Distinct from :data:`CONTROL_ID`: the lock-in gate
+#: refuses two verdicts under one id (review finding K6, 2026-09-25).
+OUTCOME8_VERDICT_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
+
 #: §6.8.7 calibration egg count N_cal (era-typical active-egg count).
 DEFAULT_N_CAL: Final[int] = 30
 
@@ -1222,7 +1228,10 @@ def run_outcome8_verdict_discrimination(
         "alpha": alpha,
         "target_power": target_power,
         "with_phase5": True,
-        "seed": seed,
+        # The resolved seed, not the raw argument: the echo said None for the default, and the
+        # lock-in audit checks it against RNG_SEED (review finding K7). The draws are unchanged,
+        # since every consumer resolves None to RNG_SEED.
+        "seed": int(RNG_SEED if seed is None else seed),
         "n_workers": n_workers,
         "chunk_size": chunk_size,
         "arm": _ARM_O8_VERDICT,
@@ -1632,7 +1641,10 @@ def run_event_set_calibration(
         "n_eggs": n_eggs,
         "depth": depth,
         "B": B,
-        "seed": seed,
+        # The resolved seed, not the raw argument: the echo said None for the default, and the
+        # lock-in audit checks it against RNG_SEED (review finding K7). The draws are unchanged,
+        # since every consumer resolves None to RNG_SEED.
+        "seed": int(RNG_SEED if seed is None else seed),
         "n_workers": n_workers,
         "chunk_size": chunk_size,
         "sub_window_tau": sub_window_tau,

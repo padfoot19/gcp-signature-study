@@ -30,8 +30,9 @@ Three sub-analyses, each independently callable and testable:
 
 :func:`run_phase4_enrichment_control` composes the three into one verdict the
 lock-in aggregator consumes (``CONTROL_ID``), clearing the
-``_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 5}`` owed marker when Type-I and
-the positive control both pass. Everything is **anchor-independent**: power
+``_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 4, 5, 13}`` owed marker when Type-I and
+the positive control both pass. A Type-I failure demotes those outcomes; a positive-control
+shortfall is a reported finding (§6.8.5, §10's map; amendment 2026-09-25, fourth entry). Everything is **anchor-independent**: power
 *curves* are recorded and nothing is gated on a "GCP-scale" magnitude.
 
 Scope / synthetic-stand-in discipline

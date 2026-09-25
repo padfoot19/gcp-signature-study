@@ -9,10 +9,16 @@ The aggregator is the structural counterpart to the runner-kwarg
 discipline noted in ``docs/phase6_diagnostics.md`` 2026-05-14: each
 runner exposes tunable kwargs whose defaults match the pre-registration,
 and each runner's verdict file echoes the kwargs it actually consumed.
-This module compares those echoes against the runners' own
-``DEFAULT_*`` constants and the documented per-control success
-predicates, so the lock-in gate is a single deterministic function of
-the committed verdict files plus the locked config's mtime.
+This module compares those echoes against the registered values and the documented
+per-control success predicates. The gate is a function of the verdict files plus the locked
+config's mtime; the mtime rule depends on filesystem granularity and inverts §9's order
+(verdicts first, then ``registered.yaml``), and a content cross-check waits on the
+lock-time ``registered.yaml`` schema (review finding K8).
+
+Since 2026-09-25 the gate implements §10's map (amendment 2026-09-25, fourth entry): a Phase-3
+calibration failure blocks lock-in, the other §6.8 failures make the dependent §7.4 outcomes
+unreachable as confirmatory outcomes, and the §9.1/§9.2/§6.8.3 gates are read from the
+event-set calibration's verdict, not the legacy per-small-set sweep.
 
 Scope of this chunk
 -------------------
@@ -24,9 +30,8 @@ Scope of this chunk
 
 Decision-flow summary
 ---------------------
-``aggregate_verdicts`` evaluates four refusal conditions, three
-content-based blocking gates, and four pass-through (outcome-demoting)
-gates, in that order. Each finding is emitted into
+``aggregate_verdicts`` evaluates the refusal conditions, the content-based blocking gates,
+and the pass-through (outcome-demoting) gates, in that order. Each finding is emitted into
 :attr:`LockInVerdict.lock_in_failure_reasons` with a severity prefix:
 
 * ``"REFUSAL: ..."`` — blocks lock-in (refusal condition).
@@ -50,26 +55,23 @@ outcome WARNING entries the operator must reckon with.
      :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`;
    - any verdict's audited config values deviate from the runner's
      pre-registered ``DEFAULT_*`` (see :data:`PREREGISTERED_DEFAULTS`);
-   - the §6.8.2 verdict (if present) lacks ``synthetic_stand_in: false``
-     in its ``config_echo`` (i.e. it was generated against the
-     :class:`gcpsig.controls.synthetic.BinomialNullGenerator` stand-in
-     rather than the real archive);
+   - a §6.8.1, §6.8.2 or Phase-4 verdict lacks ``synthetic_stand_in: false``;
+   - a verdict's ``control_id`` is unknown;
+   - §6.8.1/§6.8.2 ran fewer than 200 replicates, §6.8.2's event dates leave the tuning set, a
+     Test-A control ran at a c other than the §9.1-selected one, or the set-level §6.8(v)
+     harness never rejected;
    - any verdict file's mtime is older than ``config_path``'s mtime.
 
-2. **Lock-in-blocking gates** — outcome-independent: lock-in requires
-   that the three calibration-of-record steps have actually passed.
+2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
+   (missing or failed), and the event-set verdict (missing, a failed §9.1 selection, no §9.2
+   threshold, or §6.8.3's set-level power gate not passed).
 
-   - §9.3 verdict missing or ``passed = False``;
-   - §9.1+§9.2+§6.8.3 verdict missing, or
-     ``phi_scaling_passed = False``, or ``selected_c is None``;
-   - §9.1+§9.2+§6.8.3 verdict's ``effect_size_threshold_passed = False``.
-
-3. **Pass-through gates** — lock-in may still be permitted, but the
-   §7.4 named outcomes whose preconditions include the failed control
-   are demoted to unreachable with a human-readable reason.
+3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
+   on the failed control are unreachable as confirmatory outcomes, by §10's map
+   (:data:`_OUTCOMES_DEPENDING_ON`).
 
 Outcome reachability follows the named-outcome table in
-``docs/pre_registration.md`` §7.4 (the amended twelve-outcome list).
+``docs/pre_registration.md`` §7.4, all thirteen outcomes.
 Outcomes whose analysis infrastructure is not yet built are flagged as
 **not yet implementable** rather than failing the audit: outcomes
 7 / 9 / 10 are unreachable today (7 needs the post-hoc Phase 6
@@ -95,10 +97,12 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, monotone_within
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -123,18 +127,9 @@ from gcpsig.controls.runners.power_sweep import (
 )
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
-    DEFAULT_ALPHA_TYPE_I,
     DEFAULT_C_GRID,
-    DEFAULT_INJECTION,
-    DEFAULT_MAGNITUDE_GRID,
-    DEFAULT_MONOTONIC_TOLERANCE,
     DEFAULT_N_EGGS_PER_WINDOW,
-    DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO,
-    DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO,
     DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
-    DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN,
-    DEFAULT_SELECTION_MAGNITUDE,
-    DEFAULT_TARGET_MAGNITUDE,
     DEFAULT_TARGET_POWER,
     OUTCOME8_CONTROL_ID,
 )
@@ -154,6 +149,9 @@ from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
     DEFAULT_REJECTION_RATE_THRESHOLD,
 )
+from gcpsig.mmd.permutation import B_PREREG
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.signature import HEADLINE_DEPTH
 
 #: Phase 4 chunk-6 control identifier. Hardcoded literal to break the
 #: ``aggregator`` ↔ ``phase4_anomaly_scan`` ↔ ``gcpsig.anomaly.enrichment``
@@ -183,6 +181,31 @@ PHASE4_ENRICHMENT_CONTROL_ID: Final[str] = "phase4_enrichment_control"
 #: (no blocking gate, no demotion in ``_OUTCOMES_DEPENDING_ON``); it feeds the
 #: (later) §7.7 attribution rule, not lock-in.
 TIMING_ARCHIVE_CONTROL_ID: Final[str] = "§6.9.4"
+
+#: The event-set calibration's verdict: an ``EventSetCalibrationResult``, the §6.8.7 replication
+#: behind §9.1's selection, §9.2's threshold and §6.8.3's power gate. Since the 2026-07-10
+#: amendment these gates are set-level, and until 2026-09-25 this module read the legacy
+#: per-small-set sweep for them instead (review findings K2/K6). Hardcoded, like the ids above:
+#: ``event_set_calibration`` imports ``supervised``, which imports this module.
+#: ``test_event_set_control_ids_in_sync`` pins it to ``event_set_calibration.CONTROL_ID``.
+EVENT_SET_CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
+
+#: The set-level §6.8(v) Outcome-8 control's verdict (an ``Outcome8VerdictResult``): §6.8(v)(c)'s
+#: evidence since the 2026-09-25 second amendment. The per-window ``OUTCOME8_CONTROL_ID`` is a
+#: construction check and gates nothing. Pinned like :data:`EVENT_SET_CONTROL_ID`.
+OUTCOME8_SET_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
+
+#: §6.8.1 and §6.8.2's registered minimum replicate count (amendment 2026-09-25, fourth entry;
+#: Appendix A).
+MIN_NULL_CONTROL_REPLICATES: Final[int] = 200
+
+#: The tuning set (§4.3, Appendix A). A real-archive §6.8.2 verdict's event dates must lie in it.
+TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
+
+#: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A). Pinned to
+#: ``event_set_calibration``'s defaults by ``test_event_set_control_ids_in_sync``.
+N_CAL: Final[int] = 30
+HEADLINE_WINDOW_SECONDS: Final[int] = 900
 
 #: Severity prefix for lock-in-blocking refusal conditions (git commit
 #: sentinel, config-echo deviation, synthetic-stand-in caveat, temporal
@@ -215,6 +238,9 @@ _OUTCOME_NAMES: Final[dict[int, str]] = {
     10: "Apparent signal explained by archive-handling artefact",
     11: "Insufficient resolution",
     12: "Directional shift surviving XOR",
+    # Added 2026-09-25 (chunk-2 K8): §7.4 has had 13 outcomes since 2026-08-16, and the
+    # base-outcome assembly routes 13 since a350f70; this module enumerated 1-12.
+    13: "Label-free enrichment without supervised rejection",
 }
 
 #: Canonical control-id strings used elsewhere in this module. Re-exported
@@ -230,6 +256,8 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
         XOR_ABLATION_CONTROL_ID,
         PHASE4_ANOMALY_SCAN_CONTROL_ID,
         PHASE4_ENRICHMENT_CONTROL_ID,
+        EVENT_SET_CONTROL_ID,
+        OUTCOME8_SET_CONTROL_ID,
         # §6.9 battery: recognised + provenance-audited if present, but gates
         # nothing (see TIMING_ARCHIVE_CONTROL_ID). Exploratory §6.9.5/§6.9.6
         # are deliberately absent — they emit no verdict and gate nothing.
@@ -243,42 +271,54 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
 #: change is automatically reflected in the audit. Lists are stored
 #: rather than tuples so the comparison against the JSON-decoded
 #: ``config_echo`` (which contains lists, not tuples) is symmetric.
+#: The registered values every headline run echoes (Appendix A, §11): B = 10,000, depth L* = 5,
+#: window T* = 900 s, and the one seed. A control's verdict at other values could not have been
+#: the pre-registered measurement: at B = 19, c = 3, L = 4, T = 60 and 3 replicates a §6.8.1
+#: verdict passed this audit, and a failing control could be re-run at another seed until it passed
+#: (review finding K7, 2026-09-25).
+_HEADLINE_RUN: Final[dict[str, Any]] = {
+    "B": int(B_PREREG),
+    "depth": int(HEADLINE_DEPTH),
+    "T_seconds": int(HEADLINE_WINDOW_SECONDS),
+    "seed": int(RNG_SEED),
+}
+
+#: The event-set geometry every §6.8.7-scale verdict echoes: the headline run at N_cal and τ_s*.
+_EVENT_SET_RUN: Final[dict[str, Any]] = {
+    **_HEADLINE_RUN,
+    "n_eggs": int(N_CAL),
+    "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+    "alpha": float(DEFAULT_ALPHA_REJECTION),
+    "target_power": float(DEFAULT_TARGET_POWER),
+    "monotonic_tolerance": float(MONOTONE_TOLERANCE),
+}
+
 PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     BLOCK_LENGTH_CONTROL_ID: {
         "threshold": float(DEFAULT_THRESHOLD),
         "max_lag_seconds": int(DEFAULT_MAX_LAG_SECONDS),
     },
-    POWER_SWEEP_CONTROL_ID: {
-        "injection": str(DEFAULT_INJECTION),
+    # The legacy per-small-set sweep (POWER_SWEEP_CONTROL_ID) and the per-window Outcome-8
+    # construction check (OUTCOME8_CONTROL_ID) are no longer audited here: neither gates anything,
+    # and their "pre-registered" defaults were retired or never registered (review findings C6,
+    # K6 and F1). They are recognised, and a WARNING says they were ignored.
+    EVENT_SET_CONTROL_ID: {
+        **_EVENT_SET_RUN,
         "c_grid": [float(c) for c in DEFAULT_C_GRID],
-        "magnitude_grid": sorted(float(d) for d in DEFAULT_MAGNITUDE_GRID),
-        "alpha_type_i": float(DEFAULT_ALPHA_TYPE_I),
-        "alpha_rejection": float(DEFAULT_ALPHA_REJECTION),
-        "selection_magnitude": float(DEFAULT_SELECTION_MAGNITUDE),
-        "target_power": float(DEFAULT_TARGET_POWER),
-        "target_magnitude": float(DEFAULT_TARGET_MAGNITUDE),
-        "monotonic_tolerance": float(DEFAULT_MONOTONIC_TOLERANCE),
-        "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
     },
-    # §6.8(v) Outcome-8 positive-detection control (amendments 2026-06-24/25).
-    # Audit only the **locked decision thresholds** — the power target and the
-    # discrimination cut-points — not the Monte-Carlo budget (B, n_eggs, paths,
-    # T) or the egg count, which legitimately vary between the test fixtures and
-    # the GCP-scale production run.
-    OUTCOME8_CONTROL_ID: {
-        "target_power": float(DEFAULT_TARGET_POWER),
-        "aggregate_visible_ratio": float(DEFAULT_OUTCOME8_AGGREGATE_VISIBLE_RATIO),
-        "aggregate_invisible_ratio": float(DEFAULT_OUTCOME8_AGGREGATE_INVISIBLE_RATIO),
-        "spectral_structure_min": float(DEFAULT_OUTCOME8_SPECTRAL_STRUCTURE_MIN),
+    OUTCOME8_SET_CONTROL_ID: {
+        **_EVENT_SET_RUN,
         "deflation_visibility": float(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
     },
     PSEUDORANDOM_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        **_HEADLINE_RUN,
     },
     SHUFFLED_EVENT_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        **_HEADLINE_RUN,
     },
     XOR_ABLATION_CONTROL_ID: {
         "alpha": float(XOR_DEFAULT_ALPHA),
@@ -286,6 +326,7 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "ar_rho": float(DEFAULT_AR_RHO),
         "rejection_rate_threshold": float(DEFAULT_REJECTION_RATE_THRESHOLD),
         "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        **_HEADLINE_RUN,
     },
     # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α
     # (§6.9 / §7.7). Literal values, not imports, for the cycle-breaking reason
@@ -318,9 +359,9 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # conjunction needing §6.9.1/2/3 too — so 10 stays here with a refined
     # reason rather than clearing. Each reason records the specific inputs owed:
     7: [
-        "Outcome 10's sibling: needs §6.9.1 (device-family) consistent + a "
-        "post-hoc Phase-6 hardware-characteristic window-subset diagnostic + "
-        "§7.7 rule 3 — all not yet implemented"
+        "needs §6.9.1 (device-family) consistent + §7.7 rule 3, and the §6.8.6 genuineness "
+        "gate's validation control — none implemented (this named a post-hoc Phase-6 "
+        "window-subset diagnostic, which the 2026-07-08 amendment retired)"
     ],
     9: [
         "needs §6.9.2 (population-density) AND §6.9.3 (event-category) both "
@@ -366,10 +407,11 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: two-generator; amendment 2026-07-08). Unlike the two Phase-5 markers above,
 #: this is an **open** debt (non-empty): the control exists as a synthetic
 #: stand-in but the pseudorandom / real-scan wiring is archive-gated. The set is
-#: {1, 3, 4, 5} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
+#: {1, 3, 4, 5, 13} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
 #: "fails Phase 4 enrichment" arm, Outcome 4's "fails Phase 4 enrichment" conjunct (since
 #: amendment 2026-09-18, third entry — a Phase-4 verdict that is wrong in either direction
-#: moves a result between Outcomes 1 and 4), and Outcome 5 (event-independent anomaly).
+#: moves a result between Outcomes 1 and 4), Outcome 5 (event-independent anomaly) and Outcome 13
+#: (label-free enrichment, defined by the §6.6 criterion; added 2026-09-25, fourth amendment).
 #: **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
 #: without coordination" outcome and is not gated by any Phase-4 control** (the
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
@@ -377,7 +419,7 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: :func:`_warning_entries_for_phase4_control` (the generator-(v) precedent); the
 #: real-scan / pseudorandom requirement is separately enforced by
 #: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
-_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5})
+_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5, 13})
 
 #: Outcomes whose §7.7 **mundane-mechanism attribution route** does not exist yet.
 #:
@@ -411,16 +453,12 @@ _OUTCOMES_MISSING_BATTERY_ATTRIBUTION: Final[dict[int, str]] = {
 #: the dependency lists below; once those phases land, they slot in
 #: here without restructuring the table.
 _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
-    # Re-derived from the amended §7.4 (the pre-amendment sets referenced the
-    # since-removed experimenter outcome and the old numbering — see
-    # ``docs/phase5_diagnostics.md`` 2026-06-14). The ".phase5" keys are the
-    # 2026-06-15 control-battery completion (this chunk).
+    # §10's map, amendment 2026-09-25 (fourth entry). A demoted outcome is unreachable as a
+    # confirmatory outcome. The Phase-3 calibrations (§6.8.1/§6.8.2's Test-A arm, §6.8.3's power
+    # gate, §9.1, §9.2) are not here: their failure BLOCKS lock-in (_check_blocking_gates). Until
+    # 2026-09-25 §6.8.1/§6.8.2's Test-A arm demoted only the rejection side {1, 3, 4, 6, 7, 12},
+    # leaving the null-side outcomes 2, 8 and 11 confirmatory on the same failed Test A (K1).
     #
-    # §6.8.1 failure (Type-I calibration uncertain) demotes outcomes that rest
-    # on a Phase-3 supervised *rejection*: 1 (network reject), 3 (supervised
-    # reject), 4 (level-2 reject), 6 (network reject), 7 (network reject),
-    # 12 (network reject).
-    PSEUDORANDOM_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
     # §6.8.1 Phase-5 arm (the null substrate through the M_b primary + D⁽²⁾,
     # asserted null) calibrates the Type-I of the *Phase-5* rejection side:
     # 1 (inter-egg confirmation), 4 (inter-egg correlation without Phase-4
@@ -428,26 +466,30 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # amendment 2026-09-18, third entry), 6 (Phase-5 null), 8 (Phase-5-only
     # rejection — this is where 8's null-side control finally lives).
     PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
-    # §6.8.2 failure (matching may introduce spurious signal) demotes the same
-    # Phase-3 rejection-side set; its Phase-5 arm the same Phase-5 set.
-    SHUFFLED_EVENT_CONTROL_ID: frozenset({1, 3, 4, 6, 7, 12}),
+    # §6.8.2's Phase-5 arm demotes the same Phase-5 set.
     SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
-    # §6.8.3 failure (Phase-3 network-path power inadequate) demotes the
-    # positive-detection outcomes. Retargeted to generator (ii) per amendment
-    # item 4 (2026-06-15), so this now rests on the correct level-2 injection.
-    POWER_SWEEP_CONTROL_ID + ".synthetic_injection": frozenset({1, 4, 6}),
-    # §6.8.3 Phase-5 arm (generator (ii) through the M_b primary) is the
-    # positive-detection gate for the Phase-5 primary: 1, 4 and 6 (4 since
-    # amendment 2026-09-18, third entry: it now requires the Phase-5 relational
-    # resolution, as 1 does). NOT 8 — (ii) is uniform linear coupling the
-    # aggregate also catches, so it does not exercise 8's
-    # structured/nonlinear-invisible-to-aggregate content; that gap is in
-    # _OUTCOMES_MISSING_PHASE5_POWER_CONTROL.
-    POWER_SWEEP_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
-    # §6.8.4 failure (level-decomposition §7.6 interpretation invalid) demotes
-    # the two level-interpretation outcomes: 4 (level-2 dominant) and 12
-    # (level-1 dominant).
-    XOR_ABLATION_CONTROL_ID: frozenset({4, 12}),
+    # §6.8.3's Phase-5 arm at set scale (generator (ii) through the M_b primary: Phase 5 reaches
+    # target power, monotonically, on the final curve) gates 1, 4 and 6. NOT 8: (ii) is coupling the
+    # aggregate also catches; 8's positive control is §6.8(v). Read off the event-set verdict since
+    # 2026-09-25; it was the legacy sweep's phase5_injection_passed.
+    EVENT_SET_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
+    # §6.8.3 generator (iii) not monotone demotes 6: (iii) is what "confirms Phase 5 separates (ii)
+    # from (iii) (Outcome 1 vs Outcome 6)" (§6.8 item 3). No verdict exists (the set-level (iii)
+    # runner is the owed K4 build), so 6 is demoted until it does. (i) and (iv) demote nothing.
+    "§6.8.3 generator (iii)": frozenset({6}),
+    # §6.8.4 failure: every outcome read through a §7.6 locus (amendment 2026-09-25, fourth
+    # entry). It demoted 4 and 12 only, though 1 and 6 route on the same correlation locus as 4
+    # (review finding K3).
+    XOR_ABLATION_CONTROL_ID: frozenset({1, 4, 6, 12}),
+    # §6.8.5(a): a Type-I failure of the Phase-4 enrichment control demotes the outcomes that
+    # consume the enrichment verdict (§6.8.5, "as for §6.8.2"). The aggregator read only the
+    # verdict's overall `passed` and called every failure a reported finding (review K5).
+    PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": frozenset({1, 3, 4, 5, 13}),
+    # §9.3 failed or missing, or the enrichment verdict in its descriptive-only zone: the same
+    # consumers leave the confirmatory set and lock-in proceeds for Phases 3 and 5 (amendment
+    # 2026-09-25, fourth entry). Both were BLOCKING, refusing the whole lock-in (review K2).
+    BLOCK_LENGTH_CONTROL_ID: frozenset({1, 3, 4, 5, 13}),
+    PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only": frozenset({1, 3, 4, 5, 13}),
 }
 
 
@@ -469,8 +511,8 @@ class LockInVerdict:
         pass-through gate failures or from not-yet-implementable phases)
         without blocking lock-in. The list is empty iff lock-in is
         permitted **and** every §7.4 outcome is reachable, which today
-        is impossible because outcomes 1 / 6 / 7 / 8 always emit
-        WARNING entries against Phases 4 / 5 / post-hoc diagnostics.
+        is impossible: 7, 9 and 10 are not yet implementable and 6 waits on
+        generator (iii)'s set-level measurement.
     verdict_files_read
         Absolute paths of every JSON file the aggregator consulted,
         sorted lexicographically for determinism.
@@ -582,6 +624,9 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     stand_in_failures = _audit_synthetic_stand_in(verdicts)
     findings.extend(_prefix(stand_in_failures, SEVERITY_REFUSAL))
 
+    findings.extend(_prefix(_audit_unknown_control_ids(verdicts), SEVERITY_REFUSAL))
+    findings.extend(_prefix(_audit_run_integrity(verdicts), SEVERITY_REFUSAL))
+
     temporal_consistency_passed, temporal_failures = _audit_temporal_consistency(
         verdicts, file_by_control, config_path
     )
@@ -600,6 +645,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
     findings.extend(_warning_entries_for_outcome8_power_control(reachable, verdicts))
     findings.extend(_warning_entries_for_phase4_control(reachable, verdicts))
     findings.extend(_warning_entries_for_battery_attribution(reachable))
+    findings.extend(_warning_entries_for_ignored_verdicts(verdicts))
 
     lock_in_permitted = not any(
         entry.startswith(f"{SEVERITY_REFUSAL}:") or entry.startswith(f"{SEVERITY_BLOCKING}:")
@@ -679,16 +725,18 @@ def _audit_config_echoes(
 
 
 def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Refuse if §6.8.2 or phase4_anomaly_scan verdict lacks a real-archive marker.
+    """Refuse a §6.8.1, §6.8.2 or Phase-4 verdict that lacks a real-substrate marker.
 
-    Both runners' :data:`gcpsig.controls.synthetic` and real-archive
-    paths produce structurally identical verdict envelopes; only the
-    ``synthetic_stand_in`` flag distinguishes them. The lock-in audit
-    refuses to lock until both runners have been re-executed against
-    the real archive with ``synthetic_stand_in=False``.
+    Each runner's :data:`gcpsig.controls.synthetic` and real paths produce structurally identical
+    verdict envelopes; only the ``synthetic_stand_in`` flag distinguishes them. The lock-in audit
+    refuses to lock until each has been re-executed on its real substrate with
+    ``synthetic_stand_in=False``. §6.8.1's substrate is the GCP pseudorandom dataset, which cannot
+    currently be acquired; a synthetic §6.8.1 does not certify lock-in while that question is open
+    (amendment 2026-09-25, fourth entry). It was accepted until then (review finding K7).
     """
     failures: list[str] = []
     for control_id in (
+        PSEUDORANDOM_CONTROL_ID,
         SHUFFLED_EVENT_CONTROL_ID,
         PHASE4_ANOMALY_SCAN_CONTROL_ID,
         PHASE4_ENRICHMENT_CONTROL_ID,
@@ -709,6 +757,99 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
     return failures
 
 
+def _audit_unknown_control_ids(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Refuse a verdict whose ``control_id`` the gate does not know.
+
+    Unknown ids were kept and skipped, so a failed verdict under an unrecognised id, such as the
+    calibration driver's checkpoints, was silently ignored (review finding K6, 2026-09-25).
+    """
+    return [
+        f"unknown control_id {control_id!r}: the lock-in gate cannot read this verdict"
+        for control_id in sorted(verdicts)
+        if control_id not in KNOWN_CONTROL_IDS
+    ]
+
+
+def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Refuse control verdicts that could not have been the registered measurement.
+
+    - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
+    - A real-archive §6.8.2 verdict's event dates lie inside the tuning set.
+    - The Test-A controls and the set-level §6.8(v) control ran at the §9.1-selected c.
+    - A set-level §6.8(v) harness whose Phase-5 power never exceeded α has measured nothing.
+
+    Each was accepted until 2026-09-25 (review findings K4 and K7; amendment 2026-09-25, fourth
+    entry). Bare entries; the caller prefixes ``REFUSAL``.
+    """
+    failures: list[str] = []
+    for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
+        envelope = verdicts.get(control_id)
+        if envelope is None:
+            continue
+        echo = envelope["result"].get("config_echo")
+        n = echo.get("n_simulations") if isinstance(echo, dict) else None
+        if not isinstance(n, int) or n < MIN_NULL_CONTROL_REPLICATES:
+            failures.append(
+                f"{control_id}: {n!r} replicates, below the registered minimum of "
+                f"{MIN_NULL_CONTROL_REPLICATES}"
+            )
+    shuffled = verdicts.get(SHUFFLED_EVENT_CONTROL_ID)
+    if shuffled is not None:
+        echo = shuffled["result"].get("config_echo")
+        dates = echo.get("event_dates") if isinstance(echo, dict) else None
+        span = _date_span(dates)
+        if span is None:
+            failures.append(f"{SHUFFLED_EVENT_CONTROL_ID}: no readable event dates recorded")
+        elif span[0] < TUNING_SET[0] or span[1] > TUNING_SET[1]:
+            failures.append(
+                f"{SHUFFLED_EVENT_CONTROL_ID}: event dates {span[0]}..{span[1]} leave the tuning "
+                f"set {TUNING_SET[0]}..{TUNING_SET[1]}"
+            )
+    selected_c = _selected_c(verdicts)
+    if selected_c is not None:
+        for control_id in (
+            PSEUDORANDOM_CONTROL_ID,
+            SHUFFLED_EVENT_CONTROL_ID,
+            OUTCOME8_SET_CONTROL_ID,
+        ):
+            envelope = verdicts.get(control_id)
+            if envelope is None:
+                continue
+            echo = envelope["result"].get("config_echo")
+            c_phi = echo.get("c_phi", _MISSING) if isinstance(echo, dict) else _MISSING
+            if not _values_equal(c_phi, float(selected_c)):
+                failures.append(
+                    f"{control_id}: ran at c_phi={c_phi!r}, not the §9.1-selected c = {selected_c}"
+                )
+    outcome8 = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+    if outcome8 is not None and outcome8["result"].get("harness_informative") is not True:
+        failures.append(
+            f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (Phase-5 power never exceeded "
+            "alpha on the grid), so the verdict measured nothing (§6.8(v))"
+        )
+    return failures
+
+
+def _selected_c(verdicts: Mapping[str, dict[str, Any]]) -> float | None:
+    """Return the event-set verdict's §9.1-selected c, or ``None`` if there is none."""
+    envelope = verdicts.get(EVENT_SET_CONTROL_ID)
+    if envelope is None:
+        return None
+    selection = envelope["result"].get("selection")
+    c = selection.get("selected_c") if isinstance(selection, dict) else None
+    return float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else None
+
+
+def _date_span(dates: Any) -> tuple[date, date] | None:
+    """Parse ``{"start": iso, "end": iso}``; ``None`` if absent or unreadable."""
+    if not isinstance(dates, dict):
+        return None
+    try:
+        return date.fromisoformat(str(dates["start"])), date.fromisoformat(str(dates["end"]))
+    except (KeyError, ValueError):
+        return None
+
+
 def _audit_phase4_anomaly_scan(
     verdicts: Mapping[str, dict[str, Any]],
 ) -> tuple[list[str], list[str]]:
@@ -719,11 +860,12 @@ def _audit_phase4_anomaly_scan(
     :func:`_audit_synthetic_stand_in`; this function only handles
     the content-side mapping of the five-zone verdict taxonomy:
 
-    - ``descriptive_only`` → ``BLOCKING``: §10 calibration-failure
-      contingency. The block length is at or beyond the **23-hour
-      downgrade threshold** (1 h below the §9.3 **24-hour** cap), so the
-      bootstrap p-value is reported as descriptive only and Phase 4
-      cannot lock.
+    - ``descriptive_only`` → no finding here: §10's contingency makes the consumers of the
+      enrichment verdict unreachable as confirmatory outcomes (a demotion, in
+      :func:`_collect_pass_through_failures`), and lock-in proceeds for Phases 3 and 5
+      (amendment 2026-09-25, fourth entry). The block length is at or beyond the **23-hour
+      downgrade threshold** (1 h below the §9.3 **24-hour** cap). It was ``BLOCKING``, refusing
+      the whole lock-in (review finding K2).
     - ``not_enriched_low_precision`` → ``WARNING``: the bootstrap
       rejected the null but the event-hit odds ratio sits below the
       §6.6 10× effect-size bar (a precision multiplier until amendment
@@ -748,16 +890,6 @@ def _audit_phase4_anomaly_scan(
     zone: Any = None
     if isinstance(enrichment, dict):
         zone = enrichment.get("verdict_zone")
-    if zone == "descriptive_only":
-        return (
-            [
-                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
-                f"'descriptive_only' (§10 contingency — block length at or "
-                f"beyond the 23-h downgrade threshold, 1 h below the §9.3 "
-                f"24-h cap; bootstrap p reported descriptively only)"
-            ],
-            [],
-        )
     if zone == "not_enriched_low_precision":
         return (
             [],
@@ -803,27 +935,44 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """
     failures: list[str] = []
 
-    block_length_envelope = verdicts.get(BLOCK_LENGTH_CONTROL_ID)
-    if block_length_envelope is None:
-        failures.append(f"{BLOCK_LENGTH_CONTROL_ID} verdict missing")
-    elif not bool(block_length_envelope["result"].get("passed")):
-        failures.append(f"{BLOCK_LENGTH_CONTROL_ID} verdict has passed=False")
-
-    power_sweep_envelope = verdicts.get(POWER_SWEEP_CONTROL_ID)
-    if power_sweep_envelope is None:
-        failures.append(f"{POWER_SWEEP_CONTROL_ID} verdict missing")
-    else:
-        result = power_sweep_envelope["result"]
-        if not bool(result.get("phi_scaling_passed")):
+    # The Phase-3 calibrations block lock-in (§6.8 preamble and §10, amendment 2026-09-25, fourth
+    # entry): Test A is the primary test, and a miscalibrated or underpowered Test A supports
+    # neither a confirmatory rejection nor a confirmatory null. §9.3 no longer blocks (K2).
+    for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
+        envelope = verdicts.get(control_id)
+        if envelope is None:
+            failures.append(f"{control_id} verdict missing (a Phase-3 calibration)")
+        elif envelope["result"].get("passed") is not True:
             failures.append(
-                f"{POWER_SWEEP_CONTROL_ID} has phi_scaling_passed=False (§9.1 selection failed)"
+                f"{control_id} Test-A arm failed (passed={envelope['result'].get('passed')!r}): "
+                "Test A's null p-values are not uniform, a Phase-3 calibration failure"
             )
-        if result.get("selected_c") is None:
-            failures.append(f"{POWER_SWEEP_CONTROL_ID} has selected_c=None (§9.1 selection failed)")
-        if not bool(result.get("effect_size_threshold_passed")):
+
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    if event_set is None:
+        failures.append(
+            f"{EVENT_SET_CONTROL_ID} verdict missing: §9.1's selection, §9.2's threshold and "
+            "§6.8.3's set-level power gate are all read from it"
+        )
+    else:
+        result = event_set["result"]
+        selection = result.get("selection")
+        if (
+            not isinstance(selection, dict)
+            or selection.get("selection_failed") is not False
+            or selection.get("selected_c") is None
+        ):
+            reason = (
+                selection.get("selection_failure_reason") if isinstance(selection, dict) else None
+            )
+            failures.append(f"{EVENT_SET_CONTROL_ID}: the §9.1 selection failed ({reason})")
+        if result.get("threshold") is None:
+            failures.append(f"{EVENT_SET_CONTROL_ID}: no §9.2 effect-size threshold")
+        if result.get("gate_power_at_rho_w_passed") is not True:
             failures.append(
-                f"{POWER_SWEEP_CONTROL_ID} has effect_size_threshold_passed=False "
-                "(§9.2 threshold not found inside δ grid)"
+                f"{EVENT_SET_CONTROL_ID}: §6.8.3's set-level power gate did not pass "
+                f"(gate_power_at_rho_w_passed={result.get('gate_power_at_rho_w_passed')!r}; "
+                f"power at rho_w = {result.get('power_at_rho_w')!r}), a Phase-3 calibration failure"
             )
 
     return failures
@@ -844,7 +993,7 @@ def _evaluate_outcome_reachability(
     reachable: dict[int, bool] = {}
     unreachable: dict[int, list[str]] = {}
 
-    for outcome in range(1, 13):
+    for outcome in range(1, 14):
         if outcome in _NOT_YET_IMPLEMENTABLE_OUTCOMES:
             unreachable[outcome] = list(_NOT_YET_IMPLEMENTABLE_OUTCOMES[outcome])
             continue
@@ -875,12 +1024,10 @@ def _collect_pass_through_failures(
         envelope = verdicts.get(control_id)
         phase5_key = control_id + ".phase5"
         if envelope is None:
-            failures[control_id] = f"{control_id} verdict missing"
             failures[phase5_key] = f"{control_id} verdict missing"
             continue
         ks_result = envelope["result"]
-        if not bool(ks_result.get("passed")):
-            failures[control_id] = f"{control_id} failed (passed=False)"
+        # The Test-A arm is a Phase-3 calibration and blocks lock-in (_check_blocking_gates).
         # The Phase-5 arm gate. ``phase5_passed`` is absent on a pre-extension
         # verdict; treat absence as not-yet-run so the Phase-5 outcomes stay
         # demoted rather than silently passing on a missing arm.
@@ -890,35 +1037,85 @@ def _collect_pass_through_failures(
                 "uniformity arm absent or not null)"
             )
 
-    power_sweep_envelope = verdicts.get(POWER_SWEEP_CONTROL_ID)
-    syn_key = POWER_SWEEP_CONTROL_ID + ".synthetic_injection"
-    phase5_inj_key = POWER_SWEEP_CONTROL_ID + ".phase5"
-    if power_sweep_envelope is None:
-        failures[syn_key] = f"{POWER_SWEEP_CONTROL_ID} verdict missing"
-        failures[phase5_inj_key] = f"{POWER_SWEEP_CONTROL_ID} verdict missing"
-    else:
-        ps_result = power_sweep_envelope["result"]
-        if not bool(ps_result.get("synthetic_injection_passed")):
-            failures[syn_key] = (
-                f"{POWER_SWEEP_CONTROL_ID} synthetic_injection_passed=False "
-                "(§6.8.3 Phase-3 power criterion not met)"
-            )
-        if not bool(ps_result.get("phase5_injection_passed")):
-            failures[phase5_inj_key] = (
-                f"{POWER_SWEEP_CONTROL_ID} phase5_injection_passed=False "
-                "(§6.8.3 Phase-5 M_b power criterion not met)"
-            )
+    event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
+    if event_set_phase5 is not None:
+        failures[EVENT_SET_CONTROL_ID + ".phase5"] = event_set_phase5
+
+    # No generator-(iii) set-level verdict exists: the runner is the owed K4 build, so the (ii)
+    # vs (iii) separation that Outcome 6 rests on is unmeasured, and 6 is demoted until it is.
+    failures["§6.8.3 generator (iii)"] = (
+        "§6.8.3 generator (iii)'s set-level monotone measurement is not built (review K4, owed): "
+        "the Phase-5 separation of (ii) from (iii) that Outcome 6 rests on is unmeasured"
+    )
 
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)
     if xor_envelope is None:
         failures[XOR_ABLATION_CONTROL_ID] = f"{XOR_ABLATION_CONTROL_ID} verdict missing"
-    elif not bool(xor_envelope["result"].get("passed")):
+    elif xor_envelope["result"].get("passed") is not True:
         failures[XOR_ABLATION_CONTROL_ID] = (
             f"{XOR_ABLATION_CONTROL_ID} failed (passed=False); "
             "level-decomposition interpretation rule §7.6 cannot be relied on"
         )
 
+    phase4_control = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
+    if phase4_control is not None:
+        type_i = phase4_control["result"].get("type_i")
+        if not isinstance(type_i, dict) or type_i.get("passed") is not True:
+            failures[PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"] = (
+                f"{PHASE4_ENRICHMENT_CONTROL_ID}: §6.8.5(a) Type-I failed or not recorded "
+                "(the enrichment p is not calibrated under the null)"
+            )
+
+    block_length = verdicts.get(BLOCK_LENGTH_CONTROL_ID)
+    if block_length is None:
+        failures[BLOCK_LENGTH_CONTROL_ID] = (
+            f"{BLOCK_LENGTH_CONTROL_ID} verdict missing: the Phase-4 enrichment p is descriptive"
+        )
+    elif block_length["result"].get("passed") is not True:
+        failures[BLOCK_LENGTH_CONTROL_ID] = (
+            f"{BLOCK_LENGTH_CONTROL_ID} failed (passed=False): the Phase-4 enrichment p is "
+            "descriptive (§10)"
+        )
+
+    scan = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
+    if scan is not None:
+        enrichment = scan["result"].get("enrichment_verdict")
+        if isinstance(enrichment, dict) and enrichment.get("verdict_zone") == "descriptive_only":
+            failures[PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only"] = (
+                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone='descriptive_only' (block length at "
+                "or beyond the 23-h downgrade threshold): the enrichment p is descriptive (§10)"
+            )
+
     return failures
+
+
+def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
+    """§6.8.3's Phase-5 arm at set scale, from the final curve; ``None`` if it passed.
+
+    The arm passes when Phase-5 joint power on generator (ii) reaches the target inside the bracket
+    (``phase5_rho_star`` is not ``None``) and rises monotonically by the registered §6.8.3 rule.
+    """
+    if envelope is None:
+        return f"{EVENT_SET_CONTROL_ID} verdict missing"
+    curve = envelope["result"].get("final_curve")
+    if not isinstance(curve, dict):
+        return f"{EVENT_SET_CONTROL_ID}: no final curve recorded"
+    if curve.get("phase5_rho_star") is None:
+        return f"{EVENT_SET_CONTROL_ID}: Phase-5 power never reaches the target inside the bracket"
+    points = curve.get("points") or []
+    raw = [pt.get("phase5_joint_power") for pt in points if isinstance(pt, dict)]
+    powers = [float(p) for p in raw if isinstance(p, (int, float)) and not isinstance(p, bool)]
+    if not powers or len(powers) != len(points):
+        return f"{EVENT_SET_CONTROL_ID}: the final curve records no Phase-5 power at some point"
+    echo = curve.get("config_echo") or {}
+    n = echo.get("n_replicates")
+    if not monotone_within(
+        powers,
+        tolerance=MONOTONE_TOLERANCE,
+        n=n if isinstance(n, int) else None,
+    ):
+        return f"{EVENT_SET_CONTROL_ID}: Phase-5 power is not monotone in the magnitude"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -946,6 +1143,26 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "threshold": criterion.get("threshold"),
             "max_lag_seconds": criterion.get("max_lag_seconds"),
         }
+    if control_id == EVENT_SET_CONTROL_ID:
+        # The orchestrator's own echo holds the geometry; α, the power target and the monotone
+        # tolerance are the final curve's.
+        echo = result.get("config_echo")
+        curve = result.get("final_curve")
+        if not isinstance(echo, dict) or not isinstance(curve, dict):
+            return {}
+        raw_echo = curve.get("config_echo")
+        curve_echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
+        return {
+            **echo,
+            "alpha": curve.get("alpha", _MISSING),
+            "target_power": curve.get("target_power", _MISSING),
+            "monotonic_tolerance": curve_echo.get("monotonic_tolerance", _MISSING),
+        }
+    if control_id == OUTCOME8_SET_CONTROL_ID:
+        echo = result.get("config_echo")
+        if not isinstance(echo, dict):
+            return {}
+        return {**echo, "deflation_visibility": result.get("deflation_visibility", _MISSING)}
     config_echo = result.get("config_echo")
     if not isinstance(config_echo, dict):
         return {}
@@ -1041,36 +1258,48 @@ def _warning_entries_for_outcome8_power_control(
     reachable: Mapping[int, bool],
     verdicts: Mapping[str, dict[str, Any]],
 ) -> list[str]:
-    """Surface Outcome 8's generator-(v) positive-detection control, non-blockingly.
+    """Surface Outcome 8's §6.8(v) positive-detection control, non-blockingly.
 
-    The §6.8(v) control (``OUTCOME8_CONTROL_ID``; amendments 2026-06-24/25) is
-    Outcome 8's positive-detection control — the sign-balanced generator (v) on
-    the M_b primary. With it built, the historical gap (no §6.8 generator
-    injected coupling invisible to the aggregate) is closed:
-    :data:`_OUTCOMES_MISSING_PHASE5_POWER_CONTROL` is now empty. This entry keeps
-    a reachable Outcome 8 from looking *fully* gated when the control has not run
-    or did not pass — an absent ``§6.8(v)`` verdict → "not yet run"; a present
-    verdict with ``passed: false`` → a **reported finding** (e.g. no clean
-    detection window — per §6.8/§7.4 a reported finding, *not* a calibration
-    failure). Present and passed → no warning. Never blocks lock-in.
+    The evidence is the **set-level** control (``OUTCOME8_SET_CONTROL_ID``; amendment 2026-09-25,
+    second entry). It read the per-window construction check, whose triad routes on a proxy, and
+    labelled every failure from its prose (review findings F1, S2, L5, K4). Labels now come from the
+    structured fields:
+
+    - absent → "not run";
+    - a harness that never rejected → refused by :func:`_audit_run_integrity`, no warning here;
+    - Phase 5 not monotone, or no clean window → a **reported finding** (§6.8(v), §7.4), with
+      §7.4's binding scope for an Outcome-8 call when the window is absent;
+    - otherwise → no warning.
+
+    Never blocks lock-in: generator (v) "imposes no new lock-in gate".
     """
     if not reachable.get(8):
         return []
     name = _OUTCOME_NAMES.get(8, "unknown")
-    envelope = verdicts.get(OUTCOME8_CONTROL_ID)
+    envelope = verdicts.get(OUTCOME8_SET_CONTROL_ID)
     if envelope is None:
         return [
-            f"{SEVERITY_WARNING}: outcome 8 ({name}) reachable; its §6.8(v) "
-            "generator-(v) positive-detection control has not been run"
+            f"{SEVERITY_WARNING}: outcome 8 ({name}) reachable; its set-level §6.8(v) "
+            "positive-detection control has not been run"
         ]
     result = envelope.get("result", {})
-    if not result.get("passed", False):
-        reason = result.get("failure_reason") or "conjunction not demonstrated"
-        return [
-            f"{SEVERITY_WARNING}: outcome 8 ({name}) §6.8(v) control ran but did not "
-            f"pass — reported finding (not a calibration failure, §6.8/§7.4): {reason}"
-        ]
-    return []
+    if result.get("harness_informative") is not True:
+        return []
+    findings: list[str] = []
+    if result.get("phase5_monotonic") is not True:
+        findings.append("Phase-5 power on (v) is not monotone in the magnitude (§6.8(v)(a))")
+    if result.get("clean_window_exists") is not True:
+        findings.append(
+            "no clean Outcome-8 detection window at set scale (detection "
+            f"{result.get('detection_rho')!r}, deflation {result.get('deflation_rho')!r}); per "
+            "§7.4 an Outcome-8 call is confined to a narrow, impure band and reported with that scope"
+        )
+    if not findings:
+        return []
+    return [
+        f"{SEVERITY_WARNING}: outcome 8 ({name}) — reported finding of the §6.8(v) control, not "
+        "a calibration failure: " + "; ".join(findings)
+    ]
 
 
 def _warning_entries_for_battery_attribution(reachable: Mapping[int, bool]) -> list[str]:
@@ -1119,10 +1348,30 @@ def _warning_entries_for_phase4_control(
             "verdict; its §6.8.5 null-path + positive-detection control has not been run"
         ]
     result = envelope.get("result", {})
-    if not result.get("passed", False):
-        reason = result.get("failure_reason") or "control not demonstrated"
+    positive = result.get("positive")
+    if not isinstance(positive, dict) or positive.get("discrimination_passed") is not True:
+        # (a), the Type-I arm, demotes through _OUTCOMES_DEPENDING_ON; only (b)'s shortfall is the
+        # reported finding (§6.8.5). Every failure was labelled one (review finding K5).
         return [
-            f"{SEVERITY_WARNING}: §6.8.5 Phase-4 enrichment control ran but did not pass — "
-            f"reported finding for outcomes {{{owed_str}}}: {reason}"
+            f"{SEVERITY_WARNING}: §6.8.5(b) positive control did not discriminate — reported "
+            f"finding for outcomes {{{owed_str}}}, not a calibration failure"
         ]
     return []
+
+
+def _warning_entries_for_ignored_verdicts(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Say which recognised verdicts gate nothing, so their presence is not read as evidence."""
+    entries: list[str] = []
+    if POWER_SWEEP_CONTROL_ID in verdicts:
+        entries.append(
+            f"{SEVERITY_WARNING}: {POWER_SWEEP_CONTROL_ID} verdict ignored — the legacy "
+            "per-small-set sweep gates nothing since the 2026-07-10 amendment; §9.1, §9.2 and "
+            f"§6.8.3 are read from {EVENT_SET_CONTROL_ID}"
+        )
+    if OUTCOME8_CONTROL_ID in verdicts:
+        entries.append(
+            f"{SEVERITY_WARNING}: {OUTCOME8_CONTROL_ID} verdict ignored — the per-window check is "
+            "a construction check, not §6.8(v)(c)'s evidence (amendment 2026-09-25, second "
+            f"entry); the set-level {OUTCOME8_SET_CONTROL_ID} verdict is"
+        )
+    return entries

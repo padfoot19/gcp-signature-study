@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+import dataclasses
+import functools
 import json
 import math
 import os
@@ -12,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -19,7 +23,10 @@ from gcpsig.controls.runners._verdict import (
 from gcpsig.controls.runners.aggregator import (
     _OUTCOMES_DEPENDING_ON,
     _OUTCOMES_MISSING_PHASE4_CONTROL,
+    EVENT_SET_CONTROL_ID,
     KNOWN_CONTROL_IDS,
+    MIN_NULL_CONTROL_REPLICATES,
+    OUTCOME8_SET_CONTROL_ID,
     PHASE4_ENRICHMENT_CONTROL_ID,
     PREREGISTERED_DEFAULTS,
     SEVERITY_BLOCKING,
@@ -35,6 +42,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
 from gcpsig.controls.runners.power_sweep import CONTROL_ID as POWER_SWEEP_CONTROL_ID
+from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID, OUTCOME8_CONTROL_ID
 from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
@@ -112,27 +120,15 @@ def _power_sweep_result(
     selected_c: float | None = 1.5,
     **config_overrides: Any,
 ) -> dict[str, Any]:
-    """A minimal PowerSweepResult-shaped dict with pre-reg defaults."""
-    expected = PREREGISTERED_DEFAULTS[POWER_SWEEP_CONTROL_ID]
+    """A minimal legacy PowerSweepResult-shaped dict. It gates nothing since 2026-09-25 (K6)."""
     config_echo: dict[str, Any] = {
-        "injection": expected["injection"],
+        "injection": "inter_egg_correlation",
         "depth": 5,
         "T_seconds": 900,
-        "c_grid": list(expected["c_grid"]),
-        "magnitude_grid": list(expected["magnitude_grid"]),
+        "c_grid": [float(c) for c in DEFAULT_C_GRID],
         "n_simulations_per_cell": 200,
         "B": 10_000,
-        "n_event_paths": 20,
-        "n_baseline_paths": 20,
-        "n_eggs_per_window": expected["n_eggs_per_window"],
-        "alpha_rejection": expected["alpha_rejection"],
-        "alpha_type_i": expected["alpha_type_i"],
-        "selection_magnitude": expected["selection_magnitude"],
-        "target_power": expected["target_power"],
-        "target_magnitude": expected["target_magnitude"],
-        "monotonic_tolerance": expected["monotonic_tolerance"],
-        "realistic_rho": 0.067,
-        "seed": 20_260_506,
+        "seed": RNG_SEED,
     }
     config_echo.update(config_overrides)
     return {
@@ -154,7 +150,7 @@ def _power_sweep_result(
         "phase5_injection_failure_reason": None,
         "power_at_realistic_rho": 0.4,
         "phase5_power_at_realistic_rho": 0.2,
-        "injection": expected["injection"],
+        "injection": "inter_egg_correlation",
         "criterion": {},
         "n_simulations_per_cell": 200,
         "B": 10_000,
@@ -162,18 +158,22 @@ def _power_sweep_result(
     }
 
 
+#: The fixtures' §9.1-selected c; every Test-A control runs at it.
+_SELECTED_C = 0.5
+
+
 def _uniformity_result(
     control_id: str,
     *,
     passed: bool = True,
     phase5_passed: bool = True,
-    synthetic_stand_in: bool | None = None,
+    synthetic_stand_in: bool | None = False,
     **config_overrides: Any,
 ) -> dict[str, Any]:
-    """A minimal UniformityResult-shaped dict with pre-reg defaults."""
+    """A UniformityResult-shaped dict: the headline run, real substrate, at the selected c."""
     expected = PREREGISTERED_DEFAULTS[control_id]
     config_echo: dict[str, Any] = {
-        "c_phi": 1.5,
+        "c_phi": _SELECTED_C,
         "depth": 5,
         "T_seconds": 900,
         "n_simulations": 200,
@@ -182,8 +182,10 @@ def _uniformity_result(
         "n_baseline_paths": 20,
         "n_eggs_per_window": expected["n_eggs_per_window"],
         "alpha": expected["alpha"],
-        "seed": 20_260_506,
+        "seed": RNG_SEED,
     }
+    if control_id == SHUFFLED_EVENT_CONTROL_ID:
+        config_echo["event_dates"] = {"start": "1998-08-01", "end": "1999-12-31"}
     if synthetic_stand_in is not None:
         config_echo["synthetic_stand_in"] = synthetic_stand_in
     config_echo.update(config_overrides)
@@ -246,6 +248,113 @@ def _write(path: Path, envelope: dict[str, Any]) -> None:
     path.write_text(json.dumps(envelope, indent=2) + "\n")
 
 
+_TINY: dict[str, Any] = {
+    "m_events": 4,
+    "n_baseline_per_event": 2,
+    "T_seconds": 60,
+    "n_eggs": 4,
+    "depth": 4,
+    "B": 100,
+    "chunk_size": 3,
+}
+
+
+@functools.cache
+def _real_event_set() -> dict[str, Any]:
+    """``asdict`` of a real tiny ``EventSetCalibrationResult``: the producer's actual shape.
+
+    The fixtures below override only the fields the gate reads, so the reader is pinned to the
+    real producer rather than to a shape written by hand (review finding K4/K6, 2026-09-25).
+    """
+    from gcpsig.controls.runners.event_set_calibration import run_event_set_calibration
+
+    result = run_event_set_calibration(
+        grid=[0.5, 0.9], c_grid=[1.0, 2.0], n_replicates_curve=3, n_replicates_selection=3,
+        n_replicates_threshold=3, alpha=0.2, alpha_type_i=0.6, target_power=0.5, seed=3,
+        n_workers=1, **_TINY,
+    )  # fmt: skip
+    loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
+    return loaded
+
+
+@functools.cache
+def _real_outcome8_set() -> dict[str, Any]:
+    """``asdict`` of a real tiny set-level ``Outcome8VerdictResult``."""
+    from gcpsig.controls.runners.event_set_calibration import run_outcome8_verdict_discrimination
+
+    result = run_outcome8_verdict_discrimination(
+        c_phi=0.5, grid=[1e-4, 0.8], dual_c1_grid=[0.8], n_replicates=2, seed=17, n_workers=1,
+        **_TINY,
+    )  # fmt: skip
+    loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
+    return loaded
+
+
+_EVENT_SET_ECHO: dict[str, Any] = {
+    "n_eggs": 30,
+    "T_seconds": 900,
+    "depth": 5,
+    "B": 10_000,
+    "seed": RNG_SEED,
+    "sub_window_tau": 3,
+}
+
+
+def _event_set_result(
+    *,
+    selected_c: float | None = _SELECTED_C,
+    gate: bool | None = True,
+    threshold: bool = True,
+    phase5_powers: tuple[float, ...] = (0.3, 0.9, 1.0),
+    phase5_rho_star: float | None = 4.0e-4,
+    **echo_overrides: Any,
+) -> dict[str, Any]:
+    """A passing event-set verdict at the registered geometry, built on the real shape."""
+    d = copy.deepcopy(_real_event_set())
+    d["config_echo"].update(_EVENT_SET_ECHO, c_grid=[float(c) for c in DEFAULT_C_GRID])
+    d["config_echo"].update(echo_overrides)
+    curve = d["final_curve"]
+    curve.update(alpha=0.05, target_power=0.8, phase5_rho_star=phase5_rho_star)
+    curve["config_echo"].update(monotonic_tolerance=0.05, n_replicates=100)
+    template = curve["points"][0]
+    curve["points"] = [
+        {**template, "rho": 1e-4 * (i + 1), "n_replicates": 100, "phase5_joint_power": p}
+        for i, p in enumerate(phase5_powers)
+    ]
+    d["selection"].update(
+        selected_c=selected_c,
+        selection_failed=selected_c is None,
+        selection_failure_reason=None if selected_c is not None else "uninformative selection",
+    )
+    d["gate_power_at_rho_w_passed"] = gate
+    d["power_at_rho_w"] = 1.0 if gate else 0.4
+    if not threshold:
+        d["threshold"] = None
+    return d
+
+
+def _outcome8_set_result(
+    *,
+    harness_informative: bool = True,
+    phase5_monotonic: bool = True,
+    clean_window_exists: bool = True,
+    **echo_overrides: Any,
+) -> dict[str, Any]:
+    """A set-level §6.8(v) verdict at the registered geometry, built on the real shape."""
+    d = copy.deepcopy(_real_outcome8_set())
+    d["config_echo"].update(
+        _EVENT_SET_ECHO, c_phi=_SELECTED_C, alpha=0.05, target_power=0.8, monotonic_tolerance=0.05
+    )
+    d["config_echo"].update(echo_overrides)
+    d.update(
+        harness_informative=harness_informative,
+        phase5_monotonic=phase5_monotonic,
+        clean_window_exists=clean_window_exists,
+        deflation_visibility=0.10,
+    )
+    return d
+
+
 # ---------------------------------------------------------------------------
 # Fixture: full all-pass verdict directory
 # ---------------------------------------------------------------------------
@@ -257,7 +366,8 @@ def verdict_dir(tmp_path: Path) -> Path:
     d = tmp_path / "verdicts"
     d.mkdir()
     _write(d / "block_length.json", _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result()))
-    _write(d / "power_sweep.json", _envelope(POWER_SWEEP_CONTROL_ID, _power_sweep_result()))
+    _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, _event_set_result()))
+    _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
     _write(
         d / "pseudorandom.json",
         _envelope(PSEUDORANDOM_CONTROL_ID, _uniformity_result(PSEUDORANDOM_CONTROL_ID)),
@@ -293,38 +403,29 @@ def config_path(tmp_path: Path) -> Path:
 
 
 class TestAllPass:
+    #: On the all-pass fixture: 7, 9 and 10 are not yet implementable, and 6 is demoted because
+    #: generator (iii)'s set-level measurement is not built (§10's map, amendment 2026-09-25).
+    UNREACHABLE: tuple[int, ...] = (6, 7, 9, 10)
+    REACHABLE: tuple[int, ...] = (1, 2, 3, 4, 5, 8, 11, 12, 13)
+
     def test_lock_in_permitted(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        # No REFUSAL or BLOCKING entries when calibration passes.
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # WARNING entries on a clean run: outcomes 7 / 9 / 10 are
-        # not-yet-implementable (post-hoc Phase 6, §6.9 battery); outcome 8 is
-        # reachable and null-side-calibrated but lacks a Phase-5
-        # positive-detection (power) control; outcome 8 *also* has no §7.7
-        # mundane-mechanism attribution route until §6.9.9 is built (added
-        # 2026-09-02); and the §6.8.5 Phase-4 enrichment control (owed by
-        # outcomes {1, 3, 4, 5}) is absent here → "not run" — six warnings.
-        # Outcomes 1 and 6 are otherwise fully gated.
+        # Six warnings on a clean run: 6, 7, 9 and 10 demoted; Outcome 8's §7.7 attribution route
+        # (§6.9.9) is unbuilt; and the §6.8.5 control owed by {1, 3, 4, 5, 13} has not been run.
+        # The set-level §6.8(v) control is present and passed, so it adds nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 6
-        for outcome in (7, 9, 10):  # not-yet-implementable → demoted
-            assert any(f"outcome {outcome}" in w and "demoted" in w for w in warnings)
-        assert any("outcome 8" in w and "positive-detection" in w for w in warnings)
-        # §7.7 requires the attribution caveat be "explicitly recorded". Until 2026-09-02
-        # the aggregator contained no occurrence of "6.9.9" at all, so a lock-in run could
-        # report Outcome 8 as confirmatory with nothing saying the battery could not have
-        # attributed it.
+        assert len(warnings) == 6, warnings
+        for outcome in self.UNREACHABLE:
+            assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
-        # §6.8.5 Phase-4 enrichment control owed by {1, 3, 4, 5} (Outcome 6, a
-        # Phase-5 outcome, is deliberately not among them).
         phase4_w = [w for w in warnings if "Phase-4 enrichment verdict" in w]
         assert len(phase4_w) == 1
-        assert "{1, 3, 4, 5}" in phase4_w[0]
+        assert "{1, 3, 4, 5, 13}" in phase4_w[0]
         assert "has not been run" in phase4_w[0]
-        # The old null-side owed-control warning is gone (debt closed).
-        assert not any("null-side calibration control" in w for w in warnings)
+        assert not any("outcome 8" in w and "has not been run" in w for w in warnings)
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
         assert verdict.temporal_consistency_passed
@@ -332,153 +433,117 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 5
+        assert len(verdict.verdict_files_read) == 6
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert set(verdict.verdicts) == {
             BLOCK_LENGTH_CONTROL_ID,
-            POWER_SWEEP_CONTROL_ID,
+            EVENT_SET_CONTROL_ID,
+            OUTCOME8_SET_CONTROL_ID,
             PSEUDORANDOM_CONTROL_ID,
             SHUFFLED_EVENT_CONTROL_ID,
             XOR_ABLATION_CONTROL_ID,
         }
 
-    def test_phase_5_and_post_hoc_outcomes_marked_unreachable(
+    def test_unimplementable_outcomes_marked_unreachable(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # Outcomes 7 / 9 / 10 need infrastructure not yet built (7: post-hoc
-        # Phase 6 instrumental diagnostics; 9 / 10: the §6.9 battery). Outcomes
-        # 1 / 6 / 8 left this set on 2026-06-14 when Phase 5 went library-
-        # complete (reachable now, but owing a Phase-5 calibration control).
         for outcome in (7, 9, 10):
             assert outcome in verdict.unreachable_outcomes
             assert outcome not in verdict.reachable_outcomes
             assert any(
-                "not yet implemented" in r.lower() for r in verdict.unreachable_outcomes[outcome]
+                "not yet implemented" in r.lower() or "none implemented" in r.lower()
+                for r in verdict.unreachable_outcomes[outcome]
             )
 
-    def test_implementable_outcomes_all_reachable(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
+    def test_every_outcome_is_accounted_for(self, verdict_dir: Path, config_path: Path) -> None:
+        """All thirteen §7.4 outcomes are reachable or unreachable, none neither (review K8).
+
+        The aggregator enumerated 1-12, so Outcome 13 was reported in neither set.
+        """
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # On the clean fixture every implemented outcome is reachable: all
-        # twelve §7.4 outcomes except the not-yet-implementable 7 / 9 / 10.
-        # Outcomes 1 / 6 / 8 are reachable here too — they owe a Phase-5
-        # calibration control (a separate WARNING) but that does not move them
-        # out of reachable_outcomes.
-        for outcome in (1, 2, 3, 4, 5, 6, 8, 11, 12):
-            assert verdict.reachable_outcomes.get(outcome) is True
+        for outcome in self.REACHABLE:
+            assert verdict.reachable_outcomes.get(outcome) is True, outcome
             assert outcome not in verdict.unreachable_outcomes
+        assert set(verdict.unreachable_outcomes) == set(self.UNREACHABLE)
+        assert set(verdict.reachable_outcomes) | set(verdict.unreachable_outcomes) == set(
+            range(1, 14)
+        )
 
     def test_not_yet_implementable_and_owed_constants(self) -> None:
-        """Pin the post-amendment outcome-infrastructure constants.
-
-        2026-06-15: §6.8.1/§6.8.2 gained Phase-5 arms and §6.8.3 was retargeted
-        to generator (ii), closing the Phase-5 *null-side* debt
-        (``_OUTCOMES_OWED_PHASE5_CONTROL`` empty). 2026-06-24/25: the §6.8(v)
-        generator-(v) Outcome-8 positive-detection control (on the M_b primary)
-        closed the *positive-detection* gap, so
-        ``_OUTCOMES_MISSING_PHASE5_POWER_CONTROL`` is now empty too. What remains
-        unimplementable is 7 (post-hoc Phase 6) and 9 / 10 (the §6.9 battery).
-        """
         from gcpsig.controls.runners.aggregator import (
             _NOT_YET_IMPLEMENTABLE_OUTCOMES,
             _OUTCOMES_MISSING_PHASE5_POWER_CONTROL,
             _OUTCOMES_OWED_PHASE5_CONTROL,
-            PREREGISTERED_DEFAULTS,
         )
-        from gcpsig.controls.runners.power_sweep import OUTCOME8_CONTROL_ID
 
         assert set(_NOT_YET_IMPLEMENTABLE_OUTCOMES) == {7, 9, 10}
         assert _OUTCOMES_OWED_PHASE5_CONTROL == frozenset()
-        # Closed by the §6.8(v) generator-(v) control (amendments 2026-06-24/25).
         assert _OUTCOMES_MISSING_PHASE5_POWER_CONTROL == frozenset()
-        # The §6.8(v) control is recognised and provenance-audited.
-        assert OUTCOME8_CONTROL_ID in PREREGISTERED_DEFAULTS
+        # The set-level §6.8(v) control is audited; the per-window construction check is not.
+        assert OUTCOME8_SET_CONTROL_ID in PREREGISTERED_DEFAULTS
+        assert OUTCOME8_CONTROL_ID not in PREREGISTERED_DEFAULTS
+        assert POWER_SWEEP_CONTROL_ID not in PREREGISTERED_DEFAULTS
 
-    def test_outcome8_power_control_surfacing(self) -> None:
-        """The §6.8(v) control's per-run status is surfaced non-blockingly."""
+    def test_outcome8_is_labelled_from_the_set_level_fields(self) -> None:
+        """§6.8(v)'s evidence is the set-level control, labelled from its structured fields.
+
+        The aggregator read the per-window construction check's ``passed`` and labelled every
+        failure from its prose (review findings F1, S2, L5, K4).
+        """
         from gcpsig.controls.runners.aggregator import (
             _OUTCOME_NAMES,
             _warning_entries_for_outcome8_power_control,
         )
-        from gcpsig.controls.runners.power_sweep import OUTCOME8_CONTROL_ID
 
-        # Reachable + no verdict → "not been run".
+        def entries(**fields: Any) -> list[str]:
+            return _warning_entries_for_outcome8_power_control(
+                {8: True}, {OUTCOME8_SET_CONTROL_ID: {"result": _outcome8_set_result(**fields)}}
+            )
+
         absent = _warning_entries_for_outcome8_power_control({8: True}, {})
-        assert len(absent) == 1
-        assert "has not been run" in absent[0]
-        # Reachable + passed → no warning (fully gated).
-        passed = _warning_entries_for_outcome8_power_control(
-            {8: True}, {OUTCOME8_CONTROL_ID: {"result": {"passed": True}}}
-        )
-        assert passed == []
-        # Reachable + failed → a non-blocking reported-finding WARNING.
-        failed = _warning_entries_for_outcome8_power_control(
-            {8: True},
-            {
-                OUTCOME8_CONTROL_ID: {
-                    "result": {"passed": False, "failure_reason": "no clean window"}
-                }
-            },
-        )
-        assert len(failed) == 1
-        assert failed[0].startswith("WARNING:")
-        assert "reported finding" in failed[0]
-        assert "no clean window" in failed[0]
-        # Outcome 8 not reachable → nothing surfaced.
+        assert len(absent) == 1 and "has not been run" in absent[0]
+        assert entries() == []
+        no_window = entries(clean_window_exists=False)
+        assert len(no_window) == 1 and "reported finding" in no_window[0]
+        assert "narrow, impure band" in no_window[0]  # §7.4's binding scope, carried
+        not_monotone = entries(phase5_monotonic=False)
+        assert len(not_monotone) == 1 and "§6.8(v)(a)" in not_monotone[0]
+        # A dead harness is refused (REFUSAL), not a reported finding.
+        assert entries(harness_informative=False) == []
         assert _warning_entries_for_outcome8_power_control({8: False}, {}) == []
-        # The warning names the outcome it is about. The "8" in the text is a literal
-        # while the name is a lookup, so the two can drift apart: a warning reading
-        # "outcome 8 (Apparent signal traced to instrumental confounds)" is Outcome 7's
-        # name on Outcome 8's row, and a reader acting on the lock-in report would be
-        # reading about the wrong outcome.
-        assert _OUTCOME_NAMES[8] in failed[0]
+        assert _OUTCOME_NAMES[8] in no_window[0]
         assert _OUTCOME_NAMES[8] in absent[0]
 
     @pytest.mark.parametrize(
-        ("entries_for", "reachable", "control_id_of"),
-        [
-            (
-                "_warning_entries_for_outcome8_power_control",
-                {8: True},
-                "gcpsig.controls.runners.power_sweep:OUTCOME8_CONTROL_ID",
-            ),
-            (
-                "_warning_entries_for_phase4_control",
-                {1: True},
-                "gcpsig.controls.runners.aggregator:PHASE4_ENRICHMENT_CONTROL_ID",
-            ),
-        ],
-        ids=["outcome8", "phase4"],
+        ("field", "value"),
+        [("harness_informative", None), ("phase5_monotonic", None), ("clean_window_exists", None)],
     )
-    def test_a_verdict_without_a_passed_flag_does_not_read_as_cleared(
-        self, entries_for: str, reachable: dict[int, bool], control_id_of: str
-    ) -> None:
-        """``result.get("passed", False)`` is fail-safe, and only its non-default arm ran.
+    def test_a_missing_outcome8_field_does_not_read_as_passed(self, field: str, value: Any) -> None:
+        """A field absent from the verdict fails closed: ``is not True``, not truthiness."""
+        from gcpsig.controls.runners.aggregator import (
+            _audit_run_integrity,
+            _warning_entries_for_outcome8_power_control,
+        )
 
-        Both surfacing helpers read a verdict envelope written by a *separate* run and
-        parsed back from JSON, so a truncated, older or hand-edited artifact whose
-        ``result`` block has no ``passed`` key is exactly what the default exists for.
-        Flipped to ``True`` that artifact clears the control silently — the one
-        direction that matters, because these helpers exist to stop a reachable outcome
-        looking fully gated when its control has not demonstrated anything. Every
-        existing fixture supplies the key explicitly, so the default was never read.
-        """
-        import importlib
+        result = _outcome8_set_result()
+        result[field] = value
+        verdicts = {OUTCOME8_SET_CONTROL_ID: {"result": result}}
+        refused = _audit_run_integrity(verdicts)
+        warned = _warning_entries_for_outcome8_power_control({8: True}, verdicts)
+        assert refused or warned, field
 
+    def test_a_phase4_control_without_its_arms_does_not_read_as_cleared(self) -> None:
+        """§6.8.5's (a) demotes and (b) warns; neither may pass by a missing key (review K5)."""
         from gcpsig.controls.runners import aggregator as agg
 
-        module_path, attr = control_id_of.split(":")
-        control_id = getattr(importlib.import_module(module_path), attr)
-        entries = getattr(agg, entries_for)(reachable, {control_id: {"result": {}}})
-        assert len(entries) == 1
-        assert entries[0].startswith("WARNING:")
-        assert "did not pass" in entries[0]
-        # An empty envelope is the same story one level up.
-        assert len(getattr(agg, entries_for)(reachable, {control_id: {}})) == 1
+        empty: dict[str, dict[str, Any]] = {PHASE4_ENRICHMENT_CONTROL_ID: {"result": {}}}
+        assert agg._collect_pass_through_failures(empty).get(
+            PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"
+        )
+        assert len(agg._warning_entries_for_phase4_control({1: True}, empty)) == 1
 
     def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path
@@ -544,7 +609,7 @@ class TestAllPass:
 class TestSeverityPrefixes:
     def test_every_entry_has_known_prefix(self, verdict_dir: Path, config_path: Path) -> None:
         # Force at least one entry of each severity.
-        (verdict_dir / "block_length.json").unlink()  # → BLOCKING
+        (verdict_dir / "event_set.json").unlink()  # → BLOCKING
         path = verdict_dir / "xor_ablation.json"
         _write(
             path,
@@ -616,25 +681,62 @@ class TestRefusalGitCommit:
 
 
 class TestRefusalConfigDeviation:
-    def test_power_sweep_c_grid_deviation_refuses(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        path = verdict_dir / "power_sweep.json"
-        envelope = _envelope(
-            POWER_SWEEP_CONTROL_ID,
-            _power_sweep_result(c_grid=[1.0, 2.0, 3.0]),  # missing 1.5
+    def test_event_set_c_grid_deviation_refuses(self, verdict_dir: Path, config_path: Path) -> None:
+        _write(
+            verdict_dir / "event_set.json",
+            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(c_grid=[1.0, 2.0, 3.0])),
         )
-        _write(path, envelope)
-
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
-        assert not verdict.config_audit_passed
-        assert any(
-            f"{POWER_SWEEP_CONTROL_ID}.c_grid" in failure
-            for failure in verdict.config_audit_failures
-        )
-        # And the same deviation surfaces as a REFUSAL entry.
-        assert any(f"{POWER_SWEEP_CONTROL_ID}.c_grid" in r for r in _refusals(verdict))
+        assert any(f"{EVENT_SET_CONTROL_ID}.c_grid" in f for f in verdict.config_audit_failures)
+        assert any(f"{EVENT_SET_CONTROL_ID}.c_grid" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(
+        ("control_id", "key", "value"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "B", 19),
+            (PSEUDORANDOM_CONTROL_ID, "depth", 4),
+            (PSEUDORANDOM_CONTROL_ID, "T_seconds", 60),
+            (PSEUDORANDOM_CONTROL_ID, "seed", 7),
+            (SHUFFLED_EVENT_CONTROL_ID, "seed", 42),
+            (XOR_ABLATION_CONTROL_ID, "B", 1_000),
+            (EVENT_SET_CONTROL_ID, "n_eggs", 5),
+            (EVENT_SET_CONTROL_ID, "sub_window_tau", 15),
+            (OUTCOME8_SET_CONTROL_ID, "B", 199),
+        ],
+    )
+    def test_a_headline_value_off_its_registered_value_refuses(
+        self, verdict_dir: Path, config_path: Path, control_id: str, key: str, value: Any
+    ) -> None:
+        """B, depth, window, seed and geometry are audited (review finding K7, 2026-09-25).
+
+        A §6.8.1 verdict at B = 19, L = 4, T = 60 passed, and a failing control could be re-run at
+        another seed until it passed.
+        """
+        builders: dict[str, tuple[str, Any]] = {
+            PSEUDORANDOM_CONTROL_ID: (
+                "pseudorandom.json",
+                lambda: _uniformity_result(PSEUDORANDOM_CONTROL_ID, **{key: value}),
+            ),
+            SHUFFLED_EVENT_CONTROL_ID: (
+                "shuffled_event.json",
+                lambda: _uniformity_result(SHUFFLED_EVENT_CONTROL_ID, **{key: value}),
+            ),
+            XOR_ABLATION_CONTROL_ID: (
+                "xor_ablation.json",
+                lambda: _xor_ablation_result(**{key: value}),
+            ),
+            EVENT_SET_CONTROL_ID: ("event_set.json", lambda: _event_set_result(**{key: value})),
+            OUTCOME8_SET_CONTROL_ID: (
+                "outcome8_set.json",
+                lambda: _outcome8_set_result(**{key: value}),
+            ),
+        }
+        name, build = builders[control_id]
+        _write(verdict_dir / name, _envelope(control_id, build()))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{control_id}.{key}" in r for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
 
     def test_block_length_threshold_deviation_refuses(
         self, verdict_dir: Path, config_path: Path
@@ -661,21 +763,24 @@ class TestRefusalConfigDeviation:
 
 
 class TestRefusalSyntheticStandIn:
-    def test_missing_flag_refuses(self, verdict_dir: Path, config_path: Path) -> None:
-        # Rewrite §6.8.2 without the synthetic_stand_in marker.
-        path = verdict_dir / "shuffled_event.json"
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+            # §6.8.1 too, since the 2026-09-25 fourth amendment (review finding K7).
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+        ],
+    )
+    def test_missing_flag_refuses(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str
+    ) -> None:
         _write(
-            path,
-            _envelope(
-                SHUFFLED_EVENT_CONTROL_ID,
-                _uniformity_result(SHUFFLED_EVENT_CONTROL_ID),  # no flag
-            ),
+            verdict_dir / name,
+            _envelope(control_id, _uniformity_result(control_id, synthetic_stand_in=None)),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
-        assert any(
-            "synthetic-stand-in" in r and SHUFFLED_EVENT_CONTROL_ID in r for r in _refusals(verdict)
-        )
+        assert any("synthetic-stand-in" in r and control_id in r for r in _refusals(verdict))
 
     def test_true_flag_refuses(self, verdict_dir: Path, config_path: Path) -> None:
         # synthetic_stand_in=True is explicitly the "not real archive" state.
@@ -690,6 +795,113 @@ class TestRefusalSyntheticStandIn:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
         assert any("synthetic-stand-in" in r for r in _refusals(verdict))
+
+
+# ---------------------------------------------------------------------------
+# Refusals added 2026-09-25 (chunk-2 round 1): what the registered measurement requires
+# ---------------------------------------------------------------------------
+
+
+class TestRunIntegrity:
+    def test_an_unknown_control_id_refuses(self, verdict_dir: Path, config_path: Path) -> None:
+        """Unknown ids were kept and skipped, so a failed verdict under one passed (review K6)."""
+        _write(verdict_dir / "mystery.json", _envelope("§6.8.7 (a driver checkpoint)", {}))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("unknown control_id" in r for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("n", [MIN_NULL_CONTROL_REPLICATES - 1, MIN_NULL_CONTROL_REPLICATES])
+    def test_the_null_controls_need_200_replicates(
+        self, verdict_dir: Path, config_path: Path, n: int
+    ) -> None:
+        """§6.8.1's registered minimum (amendment 2026-09-25, fourth entry); 200 itself passes."""
+        _write(
+            verdict_dir / "pseudorandom.json",
+            _envelope(
+                PSEUDORANDOM_CONTROL_ID,
+                _uniformity_result(PSEUDORANDOM_CONTROL_ID, n_simulations=n),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        refused = any("replicates" in r for r in _refusals(verdict))
+        assert refused is (n < MIN_NULL_CONTROL_REPLICATES)
+
+    @pytest.mark.parametrize(
+        ("start", "end", "refused"),
+        [
+            ("1998-08-01", "1999-12-31", False),
+            ("1998-07-31", "1999-12-31", True),
+            ("1998-08-01", "2000-01-01", True),
+            ("2003-01-01", "2010-12-31", True),
+        ],
+    )
+    def test_the_shuffled_control_runs_on_the_tuning_set(
+        self, verdict_dir: Path, config_path: Path, start: str, end: str, refused: bool
+    ) -> None:
+        """A real-archive §6.8.2 on main-set dates was accepted (review K7)."""
+        _write(
+            verdict_dir / "shuffled_event.json",
+            _envelope(
+                SHUFFLED_EVENT_CONTROL_ID,
+                _uniformity_result(
+                    SHUFFLED_EVENT_CONTROL_ID, event_dates={"start": start, "end": end}
+                ),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("tuning set" in r for r in _refusals(verdict)) is refused
+
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+            (OUTCOME8_SET_CONTROL_ID, "outcome8_set.json"),
+        ],
+    )
+    def test_the_test_a_controls_run_at_the_selected_c(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str
+    ) -> None:
+        """They were not cross-checked against the §9.1-selected c (review K7)."""
+        if control_id == OUTCOME8_SET_CONTROL_ID:
+            result = _outcome8_set_result(c_phi=1.0)
+        else:
+            result = _uniformity_result(control_id, c_phi=1.0)
+        _write(verdict_dir / name, _envelope(control_id, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(control_id in r and "selected c" in r for r in _refusals(verdict))
+
+    def test_a_set_level_outcome8_harness_that_never_rejected_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§6.8(v) (amendment 2026-09-25, fourth entry): it measured nothing (review K4)."""
+        _write(
+            verdict_dir / "outcome8_set.json",
+            _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(harness_informative=False)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("never rejected" in r for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
+
+    def test_the_legacy_and_per_window_verdicts_are_ignored_and_say_so(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Neither gates anything (review K6, F1); a failing one does not move lock-in."""
+        _write(
+            verdict_dir / "power_sweep.json",
+            _envelope(
+                POWER_SWEEP_CONTROL_ID, _power_sweep_result(synthetic_injection_passed=False)
+            ),
+        )
+        _write(
+            verdict_dir / "outcome8.json",
+            _envelope(OUTCOME8_CONTROL_ID, {"passed": False, "harness_informative": False}),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        warnings = _warnings(verdict)
+        assert any(POWER_SWEEP_CONTROL_ID in w and "ignored" in w for w in warnings)
+        assert any(OUTCOME8_CONTROL_ID + " verdict ignored" in w for w in warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -714,224 +926,198 @@ class TestRefusalTemporalConsistency:
 
 
 class TestBlockingGates:
-    def test_missing_block_length_verdict_refuses(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        (verdict_dir / "block_length.json").unlink()
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert not verdict.lock_in_permitted
-        assert any(BLOCK_LENGTH_CONTROL_ID in r and "missing" in r for r in _blockings(verdict))
+    """The Phase-3 calibrations block lock-in (§6.8 preamble and §10, amendment 2026-09-25, K1)."""
 
-    def test_power_sweep_phi_failure_refuses(self, verdict_dir: Path, config_path: Path) -> None:
-        _write(
-            verdict_dir / "power_sweep.json",
-            _envelope(
-                POWER_SWEEP_CONTROL_ID,
-                _power_sweep_result(phi_scaling_passed=False, selected_c=None),
+    @pytest.mark.parametrize(
+        ("name", "envelope_fn", "needle"),
+        [
+            (
+                "pseudorandom.json",
+                lambda: _envelope(
+                    PSEUDORANDOM_CONTROL_ID,
+                    _uniformity_result(PSEUDORANDOM_CONTROL_ID, passed=False),
+                ),
+                "§6.8.1 Test-A arm failed",
             ),
-        )
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert not verdict.lock_in_permitted
-        assert any("phi_scaling_passed=False" in r for r in _blockings(verdict))
-        assert any("selected_c=None" in r for r in _blockings(verdict))
-
-    def test_power_sweep_effect_size_failure_refuses(
-        self, verdict_dir: Path, config_path: Path
+            (
+                "shuffled_event.json",
+                lambda: _envelope(
+                    SHUFFLED_EVENT_CONTROL_ID,
+                    _uniformity_result(SHUFFLED_EVENT_CONTROL_ID, passed=False),
+                ),
+                "§6.8.2 Test-A arm failed",
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(selected_c=None)),
+                "§9.1 selection failed",
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(threshold=False)),
+                "§9.2 effect-size threshold",
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(gate=False)),
+                "power gate did not pass",
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(gate=None)),
+                "power gate did not pass",
+            ),
+        ],
+        ids=["6.8.1", "6.8.2", "9.1", "9.2", "6.8.3", "6.8.3-undecided"],
+    )
+    def test_a_phase3_calibration_failure_blocks(
+        self, verdict_dir: Path, config_path: Path, name: str, envelope_fn: Any, needle: str
     ) -> None:
-        _write(
-            verdict_dir / "power_sweep.json",
-            _envelope(
-                POWER_SWEEP_CONTROL_ID,
-                _power_sweep_result(effect_size_threshold_passed=False),
-            ),
-        )
+        """A Test-A arm failure had demoted only the rejection outcomes, leaving 2, 8 and 11 on
+        the same failed Test A (review K1); §6.8.3 read the legacy sweep (K6)."""
+        _write(verdict_dir / name, envelope_fn())
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
-        assert any("effect_size_threshold_passed=False" in r for r in _blockings(verdict))
+        assert any(needle in r for r in _blockings(verdict)), _blockings(verdict)
+
+    @pytest.mark.parametrize("name", ["pseudorandom.json", "shuffled_event.json", "event_set.json"])
+    def test_a_missing_phase3_calibration_blocks(
+        self, verdict_dir: Path, config_path: Path, name: str
+    ) -> None:
+        (verdict_dir / name).unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any("missing" in r for r in _blockings(verdict))
 
 
 # ---------------------------------------------------------------------------
-# Pass-through gates: lock-in still allowed; specific outcomes demoted
+# Pass-through gates: lock-in still allowed; specific outcomes demoted (§10's map)
 # ---------------------------------------------------------------------------
+
+
+def _demoted_by(verdict: LockInVerdict, needle: str) -> set[int]:
+    """The outcomes some reason naming ``needle`` makes unreachable."""
+    return {
+        o
+        for o, reasons in verdict.unreachable_outcomes.items()
+        if any(needle in r for r in reasons)
+    }
 
 
 class TestPassThroughGates:
-    def test_xor_failure_demotes_level_interpretation_outcomes(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        _write(
-            verdict_dir / "xor_ablation.json",
-            _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
-        )
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        # The XOR ablation is a *pass-through* gate — lock-in is still
-        # permitted, but the §7.6 level-interpretation outcomes 4 (level-2
-        # dominant) and 12 (level-1 dominant) become unreachable.
-        assert verdict.lock_in_permitted
-        assert _refusals(verdict) == []
-        assert _blockings(verdict) == []
-        for outcome in (4, 12):
-            assert outcome in verdict.unreachable_outcomes
-            assert any(
-                XOR_ABLATION_CONTROL_ID in reason
-                for reason in verdict.unreachable_outcomes[outcome]
-            )
-            assert any(
-                f"outcome {outcome}" in w and XOR_ABLATION_CONTROL_ID in w
-                for w in _warnings(verdict)
-            )
-        # Outcomes 2, 3, 5 remain reachable: §6.8.4 demotes only 4 and 12.
-        for outcome in (2, 3, 5):
-            assert verdict.reachable_outcomes.get(outcome) is True
+    """Each row of §10's map (amendment 2026-09-25, fourth entry), demoting exactly its set."""
 
-    def test_synthetic_injection_failure_demotes_detection_outcomes(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        _write(
-            verdict_dir / "power_sweep.json",
-            _envelope(
-                POWER_SWEEP_CONTROL_ID,
-                _power_sweep_result(synthetic_injection_passed=False),
+    @pytest.mark.parametrize(
+        ("name", "envelope_fn", "needle", "expected"),
+        [
+            (
+                "xor_ablation.json",
+                lambda: _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
+                XOR_ABLATION_CONTROL_ID,
+                {1, 4, 6, 12},
             ),
-        )
+            (
+                "pseudorandom.json",
+                lambda: _envelope(
+                    PSEUDORANDOM_CONTROL_ID,
+                    _uniformity_result(PSEUDORANDOM_CONTROL_ID, phase5_passed=False),
+                ),
+                "phase5_passed=False",
+                {1, 4, 6, 8},
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_rho_star=None)),
+                "Phase-5 power never reaches",
+                {1, 4, 6},
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.3, 0.9, 0.8))
+                ),
+                "Phase-5 power is not monotone",
+                {1, 4, 6},
+            ),
+            (
+                "block_length.json",
+                lambda: _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result(passed=False)),
+                BLOCK_LENGTH_CONTROL_ID,
+                {1, 3, 4, 5, 13},
+            ),
+        ],
+        ids=["6.8.4", "6.8.1-phase5", "6.8.3-phase5-short", "6.8.3-phase5-falls", "9.3"],
+    )
+    def test_a_failure_demotes_exactly_its_set(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        name: str,
+        envelope_fn: Any,
+        needle: str,
+        expected: set[int],
+    ) -> None:
+        _write(verdict_dir / name, envelope_fn())
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # synthetic_injection_passed=False does NOT block lock-in.
-        assert verdict.lock_in_permitted
-        # §6.8.3 failure demotes the positive-detection outcomes 1, 4, 6.
-        for outcome in (1, 4, 6):
-            assert outcome in verdict.unreachable_outcomes
-        # Outcomes not gated by the power sweep stay reachable.
-        for outcome in (2, 3, 5):
-            assert verdict.reachable_outcomes.get(outcome) is True
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert _refusals(verdict) == [] and _blockings(verdict) == []
+        assert _demoted_by(verdict, needle) == expected
+        for outcome in sorted(expected):
+            assert any(f"outcome {outcome} " in w and "demoted" in w for w in _warnings(verdict))
 
-    def test_pseudorandom_failure_demotes_rejection_side_outcomes(
+    def test_a_missing_block_length_verdict_demotes_not_blocks(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        _write(
-            verdict_dir / "pseudorandom.json",
-            _envelope(
-                PSEUDORANDOM_CONTROL_ID,
-                _uniformity_result(PSEUDORANDOM_CONTROL_ID, passed=False),
-            ),
-        )
+        """§9.3 refused the whole lock-in, Phases 3 and 5 included (review K2)."""
+        (verdict_dir / "block_length.json").unlink()
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # §6.8.1 failure does not block lock-in.
         assert verdict.lock_in_permitted
-        # §6.8.1 demotes the Phase-3 rejection-side outcomes 1, 3, 4, 6, 7, 12
-        # (7 is also not-yet-implementable). Outcomes 2 (Full null) and 5
-        # (Event-independent anomaly) are not rejection-side and stay reachable.
-        for outcome in (1, 3, 4, 6, 12):
-            assert outcome in verdict.unreachable_outcomes
-        assert verdict.reachable_outcomes.get(2) is True
-        assert verdict.reachable_outcomes.get(5) is True
+        assert _demoted_by(verdict, BLOCK_LENGTH_CONTROL_ID) == {1, 3, 4, 5, 13}
 
-    def test_phase5_null_control_failure_demotes_phase5_side(
+    def test_generator_iii_is_unbuilt_so_6_is_demoted(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        # §6.8.1 Phase-3 K-S passes but its *Phase-5* arm is non-null
-        # (phase5_passed=False): the ".phase5" gate fails and demotes the
-        # Phase-5 rejection side {1, 4, 6, 8} — this is where outcome 8's null-side
-        # control finally bites, and where outcome 4 has rested since amendment
-        # 2026-09-18 (third entry) made it need the Phase-5 relational resolution.
-        # Phase-3-only outcomes (3, 12) stay reachable.
-        _write(
-            verdict_dir / "pseudorandom.json",
-            _envelope(
-                PSEUDORANDOM_CONTROL_ID,
-                _uniformity_result(PSEUDORANDOM_CONTROL_ID, passed=True, phase5_passed=False),
-            ),
-        )
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert verdict.lock_in_permitted
-        for outcome in (1, 4, 6, 8):
-            assert outcome in verdict.unreachable_outcomes
-            assert any("phase5_passed=False" in r for r in verdict.unreachable_outcomes[outcome])
-        for outcome in (2, 3, 5, 12):
-            assert verdict.reachable_outcomes.get(outcome) is True
-
-    def test_power_sweep_phase5_failure_demotes_1_4_and_6_not_8(
-        self, verdict_dir: Path, config_path: Path
-    ) -> None:
-        # §6.8.3's Phase-5 power arm fails (phase5_injection_passed=False) while
-        # everything else passes. It gates the Phase-5 *positive detection* of
-        # outcomes 1 and 6 — but NOT 8, whose distinguishing alternative no §6.8
-        # generator injects. So 1 and 6 demote; 8 stays reachable (it has its
-        # null-side controls and is separately flagged as missing a power control).
-        _write(
-            verdict_dir / "power_sweep.json",
-            _envelope(
-                POWER_SWEEP_CONTROL_ID,
-                _power_sweep_result(phase5_injection_passed=False),
-            ),
-        )
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert verdict.lock_in_permitted
-        for outcome in (1, 4, 6):
-            assert outcome in verdict.unreachable_outcomes
-            assert any(
-                "phase5_injection_passed=False" in r for r in verdict.unreachable_outcomes[outcome]
-            )
-        # Outcome 8 is NOT demoted by the §6.8.3 Phase-5 gate.
-        assert verdict.reachable_outcomes.get(8) is True
-        # And outcomes gated only by other controls stay reachable.
-        for outcome in (2, 3, 5, 12):
-            assert verdict.reachable_outcomes.get(outcome) is True
+        assert _demoted_by(verdict, "generator (iii)") == {6}
 
 
 # ---------------------------------------------------------------------------
-# All-fail demotion
+# Every pass-through gate failing at once
 # ---------------------------------------------------------------------------
 
 
 class TestAllCalibrationFail:
-    def test_all_gates_fail_demotes_rejection_side(
+    def test_every_demoting_gate_failing_leaves_only_2_8_and_11(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        # Fail every pass-through gate; keep the blocking gates passing
-        # so lock-in is still permitted (rejection-side outcomes demoted).
+        """All the demoting rows at once: lock-in still proceeds, and only 2, 8 and 11 survive.
+
+        This pinned the contested reading that a failed §6.8.1/§6.8.2 Test-A arm demotes (K1); the
+        Test-A arms now block, so they are not among the failures here.
+        """
         _write(
             verdict_dir / "pseudorandom.json",
             _envelope(
                 PSEUDORANDOM_CONTROL_ID,
-                _uniformity_result(PSEUDORANDOM_CONTROL_ID, passed=False),
+                _uniformity_result(PSEUDORANDOM_CONTROL_ID, phase5_passed=False),
             ),
         )
         _write(
-            verdict_dir / "shuffled_event.json",
-            _envelope(
-                SHUFFLED_EVENT_CONTROL_ID,
-                _uniformity_result(
-                    SHUFFLED_EVENT_CONTROL_ID,
-                    passed=False,
-                    synthetic_stand_in=False,
-                ),
-            ),
-        )
-        _write(
-            verdict_dir / "power_sweep.json",
-            _envelope(
-                POWER_SWEEP_CONTROL_ID,
-                _power_sweep_result(synthetic_injection_passed=False),
-            ),
+            verdict_dir / "event_set.json",
+            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_rho_star=None)),
         )
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
         )
-
+        _write(
+            verdict_dir / "block_length.json",
+            _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result(passed=False)),
+        )
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # Lock-in is still permitted: pass-through gates don't block.
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
-        # The union of the four gates' demotion sets is the Phase-3
-        # rejection-side {1, 3, 4, 6, 12} (plus 7, already not-yet-
-        # implementable); all unreachable when every gate fails.
-        for outcome in (1, 3, 4, 6, 12):
-            assert outcome in verdict.unreachable_outcomes
-        # Outcomes the gates do not cover survive: 2 (Full null), 5
-        # (Event-independent anomaly), 8 (Phase-5-only), 11 (Insufficient
-        # resolution) — none is a Phase-3 rejection-side claim.
-        for outcome in (2, 5, 8, 11):
-            assert verdict.reachable_outcomes.get(outcome) is True
+        assert set(verdict.reachable_outcomes) == {2, 11}
+        assert 8 in verdict.unreachable_outcomes  # the Phase-5 arm demotes 8
 
 
 # ---------------------------------------------------------------------------
@@ -1070,14 +1256,24 @@ class TestExploratoryAndBatteryNoGate:
 
 def _phase4_enrichment_result(
     *,
-    passed: bool = True,
+    type_i_passed: bool = True,
+    discrimination_passed: bool = True,
     synthetic_stand_in: bool = False,
-    failure_reason: str | None = None,
 ) -> dict[str, Any]:
-    """A minimal Phase4EnrichmentControlResult-shaped dict for the aggregator."""
+    """A Phase4EnrichmentControlResult-shaped dict, with the producer's (a) and (b) arms.
+
+    It had only an overall ``passed``, so it could not tell (a), which demotes, from (b), which is
+    a reported finding (review finding K5, 2026-09-25). The field names are the dataclasses'.
+    """
     return {
-        "passed": passed,
-        "failure_reason": failure_reason,
+        "type_i": {
+            "passed": type_i_passed,
+            "null_substrate_type_i": 0.01 if type_i_passed else 0.42,
+        },
+        "positive": {"discrimination_passed": discrimination_passed},
+        "diurnality": {},
+        "passed": type_i_passed and discrimination_passed,
+        "failure_reason": None,
         "synthetic_stand_in": synthetic_stand_in,
         "criterion": {"name": "§6.8.5 Phase-4 enrichment control"},
         "config_echo": {"synthetic_stand_in": synthetic_stand_in},
@@ -1085,13 +1281,24 @@ def _phase4_enrichment_result(
 
 
 class TestPhase4EnrichmentControlMarker:
-    def test_marker_is_1_3_4_5_not_6(self) -> None:
-        # Canonical §7.4: the outcomes consuming the Phase-4 enrichment verdict
-        # are 1 (enrichment conjunct), 3 (fails-enrichment arm), 4 (its
-        # fails-enrichment conjunct, since amendment 2026-09-18, third entry) and 5
-        # (event-independent anomaly). Outcome 6 is the Phase-5 "aggregate
-        # deviation" outcome and must never be gated by a Phase-4 control.
-        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 4, 5})
+    def test_the_fixture_carries_the_producers_fields(self) -> None:
+        import dataclasses as dc
+
+        from gcpsig.controls.runners.phase4_enrichment_control import (
+            Phase4EnrichmentControlResult,
+            PositiveControlResult,
+            TypeIResult,
+        )
+
+        fixture = _phase4_enrichment_result()
+        assert set(fixture) == {f.name for f in dc.fields(Phase4EnrichmentControlResult)}
+        assert "passed" in {f.name for f in dc.fields(TypeIResult)}
+        assert "discrimination_passed" in {f.name for f in dc.fields(PositiveControlResult)}
+
+    def test_marker_includes_13_and_not_6(self) -> None:
+        # The outcomes consuming the Phase-4 enrichment verdict: 1, 3, 4, 5 and, since the
+        # 2026-09-25 fourth amendment, 13 (label-free enrichment). Outcome 6 is a Phase-5 outcome.
+        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 4, 5, 13})
         assert 6 not in _OUTCOMES_MISSING_PHASE4_CONTROL
 
     def test_control_id_in_sync(self) -> None:
@@ -1103,58 +1310,80 @@ class TestPhase4EnrichmentControlMarker:
         w = [x for x in _warnings(verdict) if "Phase-4 enrichment verdict" in x]
         assert len(w) == 1
         assert "has not been run" in w[0]
-        assert "{1, 3, 4, 5}" in w[0]
+        assert "{1, 3, 4, 5, 13}" in w[0]
 
     def test_passed_control_clears_warning(self, verdict_dir: Path, config_path: Path) -> None:
         _write(
             verdict_dir / "phase4_enrichment_control.json",
-            _envelope(
-                PHASE4_ENRICHMENT_CONTROL_ID,
-                _phase4_enrichment_result(passed=True, synthetic_stand_in=False),
-            ),
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result()),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        assert not any("Phase-4 enrichment" in x for x in _warnings(verdict))
+        assert not any("Phase-4 enrichment" in x or "§6.8.5" in x for x in _warnings(verdict))
 
-    def test_failed_control_is_reported_finding_not_block(
+    def test_a_type_i_failure_demotes_the_consumers(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
+        """§6.8.5(a): "A Type-I failure demotes the dependent outcomes per §10" (review K5)."""
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert _demoted_by(verdict, "§6.8.5(a)") == {1, 3, 4, 5, 13}
+        assert not any("reported finding" in x and "§6.8.5" in x for x in _warnings(verdict))
+
+    def test_a_positive_control_shortfall_is_a_reported_finding(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """§6.8.5(b): "a detectability shortfall is a reported finding, not a calibration failure"."""
         _write(
             verdict_dir / "phase4_enrichment_control.json",
             _envelope(
                 PHASE4_ENRICHMENT_CONTROL_ID,
-                _phase4_enrichment_result(
-                    passed=False,
-                    synthetic_stand_in=False,
-                    failure_reason="discrimination shortfall",
-                ),
+                _phase4_enrichment_result(discrimination_passed=False),
             ),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # A shortfall is a reported finding (generator-(v) precedent), not a
-        # lock-in block.
         assert verdict.lock_in_permitted
-        w = [x for x in _warnings(verdict) if "did not pass" in x]
-        assert len(w) == 1
-        assert "reported finding" in w[0] and "discrimination shortfall" in w[0]
+        assert _demoted_by(verdict, "§6.8.5") == set()
+        w = [x for x in _warnings(verdict) if "§6.8.5(b)" in x]
+        assert len(w) == 1 and "reported finding" in w[0]
 
     def test_synthetic_stand_in_refuses_lock_in(self, verdict_dir: Path, config_path: Path) -> None:
         _write(
             verdict_dir / "phase4_enrichment_control.json",
             _envelope(
                 PHASE4_ENRICHMENT_CONTROL_ID,
-                _phase4_enrichment_result(passed=True, synthetic_stand_in=True),
+                _phase4_enrichment_result(synthetic_stand_in=True),
             ),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        # The pseudorandom / real-scan wiring is owed: a synthetic verdict
-        # refuses lock-in (mirroring §6.8.2 / phase4_anomaly_scan).
         assert not verdict.lock_in_permitted
         assert any(
             "synthetic_stand_in" in x and PHASE4_ENRICHMENT_CONTROL_ID in x
             for x in _refusals(verdict)
         )
+
+
+class TestEventSetIdsInSync:
+    def test_event_set_control_ids_in_sync(self) -> None:
+        """The aggregator hardcodes these to avoid an import cycle; the producer is authoritative."""
+        from gcpsig.controls.runners import aggregator as agg
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        assert agg.EVENT_SET_CONTROL_ID == esc.CONTROL_ID
+        assert agg.OUTCOME8_SET_CONTROL_ID == esc.OUTCOME8_VERDICT_CONTROL_ID
+        assert agg.N_CAL == esc.DEFAULT_N_CAL
+        assert agg.HEADLINE_WINDOW_SECONDS == esc.DEFAULT_T_SECONDS
+
+    def test_the_tuning_set_is_appendix_a(self) -> None:
+        from gcpsig.controls.runners.aggregator import TUNING_SET
+
+        text = (Path(__file__).resolve().parents[3] / "docs" / "pre_registration.md").read_text()
+        row = next(line for line in text.splitlines() if line.startswith("| Tuning set |"))
+        assert f"{TUNING_SET[0]} to {TUNING_SET[1]}" in row
 
 
 class TestValuesEqualToleranceBand:

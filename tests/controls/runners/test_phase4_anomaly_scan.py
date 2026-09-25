@@ -13,8 +13,8 @@ Cover:
   ``write_verdict``.
 - Twelve-constant ``config_echo`` enumerated explicitly.
 - Lock-in aggregator integration: per-zone severity-tier findings
-  (``descriptive_only`` → BLOCKING, ``not_enriched_low_precision``
-  → WARNING, etc.).
+  (``descriptive_only`` → a demotion of the enrichment consumers since
+  2026-09-25, ``not_enriched_low_precision`` → WARNING, etc.).
 - Lock-in aggregator refuses ``synthetic_stand_in=True`` for Phase 4
   (mirroring the §6.8.2 behaviour).
 - Production-defaults discipline: every default flows through; any
@@ -496,7 +496,8 @@ class TestVerdictZoneSeverityMap:
         assert VERDICT_ZONE_SEVERITY["enriched"] is None
         assert VERDICT_ZONE_SEVERITY["not_enriched_low_p"] is None
         assert VERDICT_ZONE_SEVERITY["not_enriched_low_precision"] == SEVERITY_WARNING
-        assert VERDICT_ZONE_SEVERITY["descriptive_only"] == SEVERITY_BLOCKING
+        # A demotion since the 2026-09-25 fourth amendment (review finding K2); it was BLOCKING.
+        assert VERDICT_ZONE_SEVERITY["descriptive_only"] == SEVERITY_WARNING
 
 
 # ---------------------------------------------------------------------------
@@ -534,27 +535,28 @@ class TestAggregatorIntegration:
 
         assert AGGREGATOR_CONTROL_ID == PHASE4_ANOMALY_SCAN_CONTROL_ID
 
-    def test_descriptive_only_is_blocking(self, tmp_path: Path) -> None:
-        envelope = _make_phase4_envelope(
-            synthetic_stand_in=False,
-            verdict_zone="descriptive_only",
-        )
+    @pytest.mark.parametrize(("zone", "demoted"), [("descriptive_only", True), ("enriched", False)])
+    def test_descriptive_only_demotes_the_enrichment_consumers(
+        self, tmp_path: Path, zone: str, demoted: bool
+    ) -> None:
+        """§10 (amendment 2026-09-25, fourth entry): the descriptive-only zone demotes 1, 3, 4, 5, 13.
+
+        It was BLOCKING, refusing the whole lock-in (review finding K2). The assertions read the
+        demotion reason the zone itself causes, so the other verdicts missing from this directory
+        cannot satisfy them; the ``enriched`` case shows the reason is the zone's.
+        """
+        envelope = _make_phase4_envelope(synthetic_stand_in=False, verdict_zone=zone)
         _write_envelope(tmp_path / "phase4.json", envelope)
         config_path = tmp_path / "registered.yaml"
         _write_config_yaml(config_path)
         verdict = aggregate_verdicts(tmp_path, config_path)
-        blocking = [
-            r
+        assert not any(
+            r.startswith(f"{SEVERITY_BLOCKING}:") and "descriptive_only" in r
             for r in verdict.lock_in_failure_reasons
-            if r.startswith(f"{SEVERITY_BLOCKING}:")
-            and "phase4_anomaly_scan" in r
-            and "descriptive_only" in r
-        ]
-        assert blocking, (
-            f"expected BLOCKING entry for phase4 descriptive_only; got "
-            f"{verdict.lock_in_failure_reasons}"
         )
-        assert verdict.lock_in_permitted is False
+        for outcome in (1, 3, 4, 5, 13):
+            reasons = verdict.unreachable_outcomes.get(outcome, [])
+            assert any("descriptive_only" in r for r in reasons) is demoted, (outcome, reasons)
 
     def test_not_enriched_low_precision_is_warning(self, tmp_path: Path) -> None:
         envelope = _make_phase4_envelope(

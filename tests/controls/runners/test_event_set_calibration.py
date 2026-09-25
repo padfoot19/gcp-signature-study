@@ -1912,6 +1912,24 @@ class TestTheSetLevelEntriesRefuseBeforeAnyReplicate:
         assert ran == []
 
 
+class TestTheEchoRecordsTheResolvedSeed:
+    def test_a_default_seed_is_echoed_as_the_seed_it_resolves_to(self) -> None:
+        """The echoes said ``None`` for the default seed; the lock-in audit checks it against
+        ``RNG_SEED`` (chunk-2 review finding K7, 2026-09-25). The draws are unchanged."""
+        from gcpsig.controls.runners.event_set_calibration import run_event_set_calibration
+
+        full = run_event_set_calibration(
+            grid=[0.5, 0.9], c_grid=[1.0, 2.0], n_replicates_curve=3, n_replicates_selection=3,
+            n_replicates_threshold=3, alpha=0.05, alpha_type_i=0.6, target_power=0.5,
+            n_workers=1, **_TINY,
+        )  # fmt: skip
+        assert full.config_echo["seed"] == RNG_SEED
+        o8 = run_outcome8_verdict_discrimination(
+            c_phi=0.5, grid=[1e-4, 0.8], dual_c1_grid=[], n_replicates=2, n_workers=1, **_TINY
+        )
+        assert o8.config_echo["seed"] == RNG_SEED
+
+
 class TestTheMonotoneRuleIsTheRegisteredOne:
     """Reuse lens R1 (2026-09-25): §6.8.3's monotone tolerance had three copies.
 

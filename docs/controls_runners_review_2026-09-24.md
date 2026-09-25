@@ -542,3 +542,70 @@ predicted: the lenses that read the repairs last.
   - chunk 4: the S1 writer, `interpolate_crossing`, the `power_se_by_c` floor, the B ≥ 10k and
     `n_replicates=0` guards, `require_prereg_c`, the K4 (iii)/(iv) build, and the round-8
     carries.
+
+## Chunk 2 — `aggregator` + `__init__` + `test_aggregator` + `test_outcome8_control` (3,552 lines)
+
+Opened at `ac8bb0e`; preconditions in `docs/review_process.md`. **Stake: verdict · latent.** The
+aggregator decides which outcomes a real analysis may report; no lock-in has run.
+
+### Round 1 — commitments lens (at `ac8bb0e`)
+
+Eight findings. **Five E1s went to the owner**: K1, K2 and K3 whole, and the residues of K4 and K7.
+A sixth question followed when I overstepped: while writing K1's text I replaced §10's "modified"
+outcomes with "leave the confirmatory set", which settles a question the owner had not decided.
+I caught it before committing and asked. All six were decided on 2026-09-25, amendment 2026-09-25
+(fourth entry), each on the recommended option.
+
+The agent walked the protocol rather than the code, and drove the real `aggregate_verdicts` on
+verdict directories built with the test file's own builders. I re-ran its probes against a fresh
+copy of `ac8bb0e`, and each reproduced:
+- P1–P5a, the demotion map;
+- P6, P8 and P9–P11;
+- the mtime inversion, and Outcome 13 enumerated neither reachable nor unreachable.
+
+**The framing fact:** `aggregate_verdicts` has no production caller, so every finding is latent
+until the lock-in command exists.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **A Phase-3 calibration failure demoted in the pre-registration, halted in the proposal, and in the aggregator demoted only the rejection outcomes {1, 3, 4, 6, 7, 12}**, leaving 2, 8 and 11 confirmatory on the same failed Test A | `E1 · verdict · latent` | **owner: block lock-in.** §6.8's preamble and §10 now carve Phase 3 out as disqualifying, as the proposal said. Sub-question: demoted outcomes are **unreachable**, not "modified" (§10's example was "Outcome 1 without the Phase 5 component"; no modified form was ever defined). Code: §6.8.1/§6.8.2's Test-A arm and the event-set gates are BLOCKING |
+| K2 | **A §9.3 failure refused the whole lock-in** where the protocol blocks "the tests that consume it" and §10 makes Phase-4 enrichment descriptive. Outcome 13 was on neither list | `E1 · verdict · latent` | **owner: demote the consumers, 1, 3, 4, 5 and 13**; Outcome 5 is reported descriptively; Phases 3 and 5 proceed. The same for the descriptive-only zone. Fixed at both producers, `aggregator` and `phase4_anomaly_scan.VERDICT_ZONE_SEVERITY` |
+| K3 | **§6.8.4 demoted {4, 12}**, though 1 and 6 route on the same §7.6 locus; no generator other than (ii) had a slot | `E1 + E2 · verdict · latent` | **owner: {1, 4, 6, 12}**; a failed generator (iii) demotes 6, and (i) and (iv) demote nothing. (iii) has no verdict yet (the K4 build), so 6 is demoted until it does |
+| K4 | **§6.8(v): the aggregator read the per-window proxy verdict, not the set-level control the owner named on 2026-09-25, labelled every failure a reported finding, and routed nothing** | `E2 + E1 · verdict · latent` | **owner: a harness that never rejects is refused**; an (a) failure or an absent window is a reported finding. Code: the set-level verdict is read under its own id, its failures are labelled from structured fields with §7.4's binding scope, and the per-window verdict is ignored with a WARNING. S2/S3/L5/F1 carries closed here |
+| K5 | **A §6.8.5(a) Type-I failure only warned, as a "reported finding"** | `E2 · verdict · latent` | (a) demotes 1, 3, 4, 5, 13 and fails closed on a missing arm; (b)'s shortfall is the reported finding. The test fixture now carries the producer's `type_i`/`positive` arms |
+| K6 | **§9.1, §9.2 and §6.8.3 gated on the legacy sweep; the amended gate was built and read by nothing; unknown ids were skipped** | `E2 · verdict · latent` | the gates read the event-set verdict (`EventSetCalibrationResult`) under its id; the legacy sweep is ignored with a WARNING; unknown ids are refused. **The writer is chunk 4's**, so lock-in is refused until it exists, which is the honest state |
+| K7 | **The config audit pinned none of the registered values that decide whether a control could fail** (B, depth, window, seed, c), accepted main-set dates for §6.8.2, and accepted a synthetic §6.8.1 | `E2 + E1 · verdict · latent` | **owner: at least 200 replicates** (measured: `phase6_diagnostics.md` 2026-09-25 §3); **a synthetic §6.8.1 is refused**. B, depth, window, seed and geometry are audited, as are §6.8.2's tuning-set dates and the selected c on every Test-A control |
+| K8 | **The lock-in gate was neither registered nor wired; Outcome 13 was not enumerated; Outcome 7's reason was stale; the mtime rule inverts §9's order** | `E5 + E2 · record/verdict` | four registry entries added; stale notes fixed; 13 enumerated; the Outcome-7 reason corrected. **The mtime rule is carried to lock-in time**: a content cross-check needs the `registered.yaml` schema |
+
+**Off-surface, and mine.** Round 8's §6.7 floor transcription left §7.2 quoting the stale
+2.82×10⁻³. That entry was itself about a cascade stopping one section short. Corrected, with the
+third amendment entry's affected sections amended the same day.
+
+**Verification:**
+- **Tests:**
+  - `test_aggregator.py` was rebuilt. Its event-set and set-level Outcome-8 fixtures start from
+    `asdict` of a real tiny run, overriding only the fields the gate reads, so the reader is
+    pinned to the producer's shape.
+  - It now has 101 cases: every row of §10's map (demoting exactly its set), every blocking
+    gate, every new refusal, and every outcome accounted for.
+  - One test in `test_event_set_calibration.py` checks the resolved-seed echo.
+- **Power:** 20 perturbations, each caught; control 110 passed.
+- **Protocol gates** (104), registry (0 violations), `proposal_v2.pdf` rebuilt.
+
+**Carried:**
+- **chunk 3:** `uniformity` never sets `synthetic_stand_in`, so a real-archive §6.8.2 verdict would
+  be refused; the whole-window Test A carry stands.
+- **chunk 4:**
+  - the verdict writer for `EventSetCalibrationResult` and the set-level Outcome-8 result, under
+    their two ids, called by the driver;
+  - echo `alpha_type_i`;
+  - the (iii)/(iv) set-level build, which retires the unbuilt-(iii) demotion;
+  - the carries already listed.
+- **lock-in time:** the mtime rule becomes a content cross-check; `git_dirty` (C4/I7).
+- **For the remaining lenses:**
+  - **claims:** the agent's list is mostly closed by this round's text fixes; still open are the
+    `runners/__init__` scaffold listing and the stale comments in `test_aggregator.py` where they
+    survived;
+  - **invariants:** `bool(...)` reads of string values;
+  - **reuse:** three hard-coded ids kept in sync by tests, and §6.9.4's α/B literals;
+  - **vacuity:** prose-only Outcome-8 assertions.

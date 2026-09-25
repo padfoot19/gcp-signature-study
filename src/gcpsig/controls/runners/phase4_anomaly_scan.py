@@ -42,8 +42,9 @@ Severity tier mapping (per chunk-6 diagnostics)
 - ``not_enriched_low_p`` → no severity (clean negative).
 - ``not_enriched_low_precision`` → ``WARNING`` (statistically
   detectable but below the pre-reg precision bar).
-- ``descriptive_only`` → ``BLOCKING`` (§10 calibration-failure
-  contingency).
+- ``descriptive_only`` → ``WARNING``: §10's contingency demotes the consumers of the
+  enrichment verdict (1, 3, 4, 5, 13); lock-in proceeds (amendment 2026-09-25, fourth
+  entry). It was ``BLOCKING``.
 - ``calibration_pending`` → ``REFUSAL`` (raised as
   :class:`gcpsig.anomaly.CalibrationPendingError`; never reaches
   this runner — step 2 enforces the §9.3 precondition).
@@ -126,7 +127,6 @@ _BLOCK_LENGTH_CAP_SECONDS: Final[int] = 23 * 3600  # gcpsig.anomaly.BLOCK_LENGTH
 # chunk-6 diagnostics, "Aggregator integration: severity-tier
 # constants" paragraph, for the one-directional-dependency rationale.
 _SEVERITY_WARNING: Final[str] = "WARNING"
-_SEVERITY_BLOCKING: Final[str] = "BLOCKING"
 
 #: Verdict-file control identifier for the Phase 4 anomaly scan.
 #:
@@ -144,7 +144,10 @@ VERDICT_ZONE_SEVERITY: Final[dict[str, str | None]] = {
     "enriched": None,
     "not_enriched_low_p": None,
     "not_enriched_low_precision": _SEVERITY_WARNING,
-    "descriptive_only": _SEVERITY_BLOCKING,
+    # A demotion, not a block: §10's contingency makes the consumers of the enrichment verdict
+    # unreachable as confirmatory outcomes, and lock-in proceeds for Phases 3 and 5 (amendment
+    # 2026-09-25, fourth entry). It was BLOCKING, here and in the aggregator (review finding K2).
+    "descriptive_only": _SEVERITY_WARNING,
     "calibration_pending": None,  # never reached; recorded for completeness
 }
 
@@ -193,8 +196,8 @@ class Phase4AnomalyScanResult:
     severity
         Mapped via :data:`VERDICT_ZONE_SEVERITY`. ``None`` for the
         two clean zones (``enriched`` and ``not_enriched_low_p``);
-        ``"WARNING"`` for ``not_enriched_low_precision``;
-        ``"BLOCKING"`` for ``descriptive_only``. Recorded for the
+        ``"WARNING"`` for ``not_enriched_low_precision`` and for
+        ``descriptive_only`` (a demotion since 2026-09-25). Recorded for the
         lock-in audit's severity-tagging step.
     """
 
