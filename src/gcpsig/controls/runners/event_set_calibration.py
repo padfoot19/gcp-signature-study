@@ -1212,6 +1212,66 @@ def _require_ascending(grid: tuple[float, ...], *, name: str) -> None:
         raise ValueError(f"{name} must be strictly ascending; got {list(grid)}")
 
 
+@dataclass(frozen=True)
+class Outcome8Window:
+    """§6.8(v)'s window flags, as :func:`derive_outcome8_window` reads them off one curve."""
+
+    harness_informative: bool
+    phase5_monotonic: bool
+    detection_rho: float | None
+    detection_at_grid_floor: bool
+    deflation_rho: float | None
+    deflation_at_grid_floor: bool
+    clean_window_exists: bool
+
+
+def derive_outcome8_window(
+    grid: Sequence[float],
+    test_a_powers: Sequence[float],
+    phase5_powers: Sequence[float],
+    *,
+    alpha: float,
+    target_power: float,
+    deflation_visibility: float,
+    monotonic_tolerance: float,
+    n_replicates: int | None,
+) -> Outcome8Window:
+    """Read §6.8(v)'s window off a set-level curve: the one rule, for the producer and the gate.
+
+    The detection bound is where Phase-5 power first reaches ``target_power``; the deflation
+    bound is where Test A first crosses ``deflation_visibility``; a clean window lies between
+    them. The harness is informative if Phase-5 power exceeds ``alpha`` anywhere, and (a) needs
+    it monotone by the registered §6.8.3 rule. Extracted from
+    :func:`run_outcome8_verdict_discrimination` so the lock-in gate re-derives the flags from the
+    recorded curve instead of reading them as stored, as it does §6.8.3's gate and §9.1's
+    selection (linear lens L1, 2026-09-26).
+
+    Raises
+    ------
+    ValueError
+        If the grid and either power list differ in length, or any is empty
+        (:func:`interpolate_crossing`).
+    """
+    deflation_rho, deflation_at_floor = interpolate_crossing(
+        grid, test_a_powers, target=deflation_visibility
+    )
+    detection_rho, detection_at_floor = interpolate_crossing(
+        grid, phase5_powers, target=target_power
+    )
+    return Outcome8Window(
+        harness_informative=_harness_informative(phase5_powers, alpha),
+        phase5_monotonic=monotone_within(
+            phase5_powers, tolerance=monotonic_tolerance, n=n_replicates
+        ),
+        detection_rho=detection_rho,
+        detection_at_grid_floor=detection_at_floor,
+        deflation_rho=deflation_rho,
+        deflation_at_grid_floor=deflation_at_floor,
+        clean_window_exists=detection_rho is not None
+        and (deflation_rho is None or deflation_rho > detection_rho),
+    )
+
+
 def run_outcome8_verdict_discrimination(
     *,
     c_phi: float,
@@ -1327,19 +1387,15 @@ def run_outcome8_verdict_discrimination(
     curve = run_bracket_curve(c_phi=c_phi, grid=grid_t, **common)
     dual = run_bracket_curve(c_phi=1.0, grid=dual_t, **common) if dual_t else None
 
-    a_powers = [pt.test_a_power for pt in curve.points]
-    deflation_rho, deflation_at_floor = interpolate_crossing(
-        grid_t, a_powers, target=deflation_visibility
-    )
-    p5_powers = [
-        float(pt.phase5_joint_power) for pt in curve.points if pt.phase5_joint_power is not None
-    ]
-    detection_rho, detection_at_floor = interpolate_crossing(grid_t, p5_powers, target=target_power)
-    harness_informative = _harness_informative(p5_powers, alpha)
-    phase5_monotonic = monotone_within(p5_powers, tolerance=monotonic_tolerance, n=n_replicates)
-
-    clean_window_exists = detection_rho is not None and (
-        deflation_rho is None or deflation_rho > detection_rho
+    window = derive_outcome8_window(
+        grid_t,
+        [pt.test_a_power for pt in curve.points],
+        [float(pt.phase5_joint_power) for pt in curve.points if pt.phase5_joint_power is not None],
+        alpha=alpha,
+        target_power=target_power,
+        deflation_visibility=deflation_visibility,
+        monotonic_tolerance=monotonic_tolerance,
+        n_replicates=n_replicates,
     )
     routing: tuple[int, int, int, int] | None = None
     for pt in curve.points:
@@ -1354,13 +1410,13 @@ def run_outcome8_verdict_discrimination(
     return Outcome8VerdictResult(
         curve=curve,
         dual_c1=dual,
-        harness_informative=harness_informative,
-        phase5_monotonic=phase5_monotonic,
-        detection_rho=detection_rho,
-        detection_at_grid_floor=detection_at_floor,
-        deflation_rho=deflation_rho,
-        deflation_at_grid_floor=deflation_at_floor,
-        clean_window_exists=clean_window_exists,
+        harness_informative=window.harness_informative,
+        phase5_monotonic=window.phase5_monotonic,
+        detection_rho=window.detection_rho,
+        detection_at_grid_floor=window.detection_at_grid_floor,
+        deflation_rho=window.deflation_rho,
+        deflation_at_grid_floor=window.deflation_at_grid_floor,
+        clean_window_exists=window.clean_window_exists,
         routing_at_rho_w=routing,
         deflation_visibility=deflation_visibility,
         config_echo={

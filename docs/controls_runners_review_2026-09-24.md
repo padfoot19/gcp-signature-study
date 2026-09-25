@@ -938,3 +938,58 @@ It never touched the repository. I re-ran its 16 surviving perturbations on a fr
   - stale docstrings: `TestOutcome8WindowAndVerdict`'s "already visible to Test A" (one replicate), and `test_one_egg_…`'s stated mutant;
   - `_check_blocking_gates`'s `selection_failed is not False` is redundant with R3's re-derivation;
 - **lock-in time:** a typed `reported_findings` on `LockInVerdict`.
+
+### Round 7, pass A — linear lens (at `c94f2b8`): `aggregator.py`, `__init__.py`, `test_outcome8_control.py`
+
+The chunk grew from 3,552 to 6,011 lines during review, so the linear round runs in two passes. Pass A read 3,263 lines top to bottom; pass B (`test_aggregator.py`) follows as a separate agent.
+
+**Six findings, five past the cap, no E1.** Every finding is self-inflicted, introduced by this chunk's own rounds; L4 is partly pre-existing. The lens drove the real `aggregate_verdicts` with the test file's own builders. I re-ran its eight probes on a fresh `c94f2b8` (`/tmp/claude-1000/main/c2r7a_verify`), and each reproduced, including the `ZeroDivisionError`.
+
+**The finding that matters most, L1.** The set-level §6.8(v) verdict decided Outcome 8's reachability and findings from **stored booleans** sitting next to the curve they are computed from:
+- a dead curve stored as `harness_informative=True` left Outcome 8 reachable;
+- a non-monotone curve stored as monotone reported nothing.
+
+S3, R1 and R3 had moved §6.8.3's gate and §9.1's selection onto their recorded curves; this verdict was never moved. The all-pass fixture itself stored `clean_window_exists=True` beside a two-point curve, against a seven-point echo, whose own window was absent.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | §6.8(v)'s flags read as stored, beside the curve they derive from | `E3 · verdict · latent`, self-inflicted (`2e58115`, `64a2d72`) | **the producer's rule is extracted** to `event_set_calibration.derive_outcome8_window` and is **byte-identical** (three tiny runs, asdict md5 equal before and after). The gate re-derives every flag from the recorded curve at the registered α, target, deflation bar and tolerance; the stored flags are reports. The curve's and dual pole's points must be their registered grids. The fixture is rebuilt on the 7-point grid from six named profiles, each with hand-derived flags, which a new test checks against the producer's rule |
+| L2 | The §9.1 re-derivation raised `ZeroDivisionError` from `aggregate_verdicts` at 0 replicates, losing the refusal already computed | `E3 · none · latent`, self-inflicted (R3, `e321896`) | n < 1 reads "cannot be re-derived" |
+| L3 | `selection_failed is not False` changed no decision in 168 enumerated records, and printed "selected_c=0.5 is not a c of the registered grid" of c = 0.5 | `E5 · record · latent`, self-inflicted (`22417a3`, `e321896`) | the operand is deleted; the re-derivation's message states `selection_failed` as recorded and as re-derived |
+| L4 | A missing floor flag read as a measured absence with §7.4's binding "narrow, impure band" scope; and Phase 5 never reaching 0.80 read as a narrow band, when there is no band at all | `E5 · record · latent`, part self-inflicted | folded into L1, since the flags are derived and never missing. A detection bound of None reads "(a): never reaches the target … no detection band" |
+| L5 | An empty, blank, non-string or null `git_commit` was reported as the sentinel `'unknown'` and blamed on the runner, which never writes one | `E5 · record · latent`, self-inflicted (`bbc4da5`) | each is reported as itself; the verdict docstring is corrected |
+| L6 | The module's and `_audit_run_integrity`'s refusal lists missed the ρ linkage, grid points and §9 floors; the audit table's "no re-typed literals" was false of N_cal and T* | `E5 · none · latent`, self-inflicted | lists completed; N_cal and T* are read from the producer, and a subprocess test amends each source and sees the gate follow |
+
+**Carried items, each disposed of:**
+1. **`Raises` omitted the malformed-file `ValueError`:** fixed. A directory named `*.json`, which escaped as `IsADirectoryError` (past the cap), now raises `ValueError`.
+2. **The `MEDIAN_RELATIVE_SE` comment:** now names the Phase-5 floor.
+3. **`selection_failed`:** → L3.
+4. **"Rejection rate 1.0":** the docstring now says it is one draw at seed 3.
+5. **`test_one_egg_…`'s mutant:** equivalent since F2; the docstring says so.
+6. **§6.8.4's "failed (passed=False)" for an absent field:** C2's split applied ("not recorded"). §9.3 is retired, so its half is moot.
+7. **Dead branches:** confirmed dead and left, since they are defensive and cosmetic.
+
+**Past the cap:**
+- **Fixed:**
+  - alias keys ("0.50" beside "0.5") collapsed onto one c; a map longer than the grid now cannot be re-derived;
+  - `IsADirectoryError` (above);
+  - the "K6" citation is now K4;
+  - `demoted_by`'s docstring now says 7, 9 and 10 have no gate entry;
+  - the comment naming `_OUTCOMES_MISSING_PHASE5_POWER_CONTROL` as Outcome 8's tracker.
+
+**Protocol lead, off-surface, the other session's:** the fifth entry's cascade stopped short. The §6.8 preamble (`pre_registration.md:290`) still says a §9.3 failure demotes the Phase-4 outcomes. §9.4 (line 905) runs "alongside §9.1–§9.3", and Appendix A's footnote (line 1124) still lists the block length. The fifth entry's "Sections affected" omits the preamble. I sent the evidence and options to the session carrying out the fifth entry's follow-ons, for the owner: (a) transcribe and amend the entry's sections, (b) disclose. This is the third cascade to stop one sentence short.
+
+**Verification:**
+- **Tests:** `test_aggregator.py` 291 (was 261), including `TestTheLinearRound`; the Outcome-8 tests are rebuilt on the profiles. `test_outcome8_control.py` 58; `test_event_set_calibration.py` 109; `test_calibration_utils.py` 42.
+- **Power:** 14 perturbations, each caught; control 291 passed. They are:
+  - the three stored-flag reads restored;
+  - the Outcome-8 grid check dropped;
+  - L2 through L6;
+  - the alias key and directory fixes;
+  - the producer rule's `>` loosened to `>=`, which the profile test catches.
+- **Gates:** ruff; mypy (376 files, on a scratch copy of `c94f2b8` plus this pass's files); `tests/audit` 504 in the repository.
+
+**For pass B (`test_aggregator.py`):**
+- `TestValuesEqualToleranceBand`'s docstring still cites `abs_tol=1e-12`;
+- `_event_set_result(gate=…)` and `power_at_rho_w` are decorative since R1;
+- this pass's new tests have had one reader.

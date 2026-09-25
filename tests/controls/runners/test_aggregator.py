@@ -54,6 +54,8 @@ from gcpsig.controls.runners.uniformity import (
 from gcpsig.controls.runners.xor_ablation import CONTROL_ID as XOR_ABLATION_CONTROL_ID
 
 _REFUSAL_PREFIX = f"{SEVERITY_REFUSAL}:"
+#: Stands for "delete the field" in a parametrize table.
+_MISSING_FIELD = object()
 _BLOCKING_PREFIX = f"{SEVERITY_BLOCKING}:"
 _WARNING_PREFIX = f"{SEVERITY_WARNING}:"
 
@@ -469,14 +471,95 @@ def _event_set_result(
     return d
 
 
-def _outcome8_set_result(
-    *,
-    harness_informative: bool = True,
-    phase5_monotonic: bool = True,
-    clean_window_exists: bool = True,
-    **echo_overrides: Any,
-) -> dict[str, Any]:
-    """A set-level §6.8(v) verdict at the registered geometry, built on the real shape."""
+#: Set-level §6.8(v) curves on the registered 7-point grid, {0.2, 0.5, 1, 3, 9, 27, 81}·ρ_w, as
+#: (Test-A powers, Phase-5 powers), each written for one window, and the flags that window has at
+#: the registered α 0.05, target 0.80, deflation bar 0.10 and tolerance 0.05, derived by hand:
+#: detection is Phase 5's first reach of 0.80, deflation Test A's first reach of 0.10, and a clean
+#: window lies between them (§6.8(v); the second amendment of 2026-09-25).
+_O8_PROFILES: dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, Any]]] = {
+    # Detection between 0.2 and 0.5 ρ_w, deflation between 9 and 27 ρ_w: a clean window.
+    "clean": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3, 0.9, 1.0, 1.0, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # Phase 5 never above α: the harness never rejected, and the control measured nothing.
+    "dead": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.04, 0.04, 0.04, 0.04, 0.04, 0.04, 0.04),
+        {
+            "harness_informative": False,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": False,
+        },
+    ),
+    # As "clean", with a 0.4 fall at 3 ρ_w: (a) fails its monotone rule, the window stands.
+    "not_monotone": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3, 0.9, 1.0, 0.6, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": False,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # Deflation between 0.2 and 0.5 ρ_w, below detection between 3 and 9 ρ_w: a measured absence.
+    "no_window": (
+        (0.05, 0.3, 1.0, 1.0, 1.0, 1.0, 1.0),
+        (0.05, 0.1, 0.3, 0.5, 0.9, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # Both poles already met at the grid's floor: the window is unresolved below the grid.
+    "floor": (
+        (0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
+        (0.9, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": True,
+            "detection_found": True,
+        },
+    ),
+    # Phase 5 rises to 0.70 and stops: (a)'s reach fails, and there is no detection band.
+    "never_reaches": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": False,
+        },
+    ),
+}
+
+
+def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> dict[str, Any]:
+    """A set-level §6.8(v) verdict at the registered geometry, built on the real shape.
+
+    Its curve is one of :data:`_O8_PROFILES` on the registered grid, and its stored flags are the
+    ones that curve derives, as the producer would write them. The gate re-derives the flags from
+    the curve and treats the stored ones as reports (linear lens L1, 2026-09-26); this fixture had
+    stored ``clean_window_exists=True`` beside a two-point curve whose own window was absent.
+    """
     d = copy.deepcopy(_real_outcome8_set())
     d["config_echo"].update(
         _EVENT_SET_ECHO,
@@ -488,14 +571,24 @@ def _outcome8_set_result(
     )
     d["config_echo"].update(grid=_O8_GRID, dual_c1_grid=_O8_DUAL_GRID)
     d["config_echo"].update(echo_overrides)
-    _registered_curve(d["curve"], c_phi=_SELECTED_C, n=_O8_N)
-    d["curve"]["config_echo"]["grid"] = _O8_GRID
-    _registered_curve(d["dual_c1"], c_phi=1.0, n=_O8_N)
-    d["dual_c1"]["config_echo"]["grid"] = _O8_DUAL_GRID
+    test_a, phase5, flags = _O8_PROFILES[profile]
+    for name, grid, a_powers, p5_powers in (
+        ("curve", _O8_GRID, test_a, phase5),
+        ("dual_c1", _O8_DUAL_GRID, (0.05, 1.0), (1.0, 1.0)),
+    ):
+        sub = d[name]
+        template = sub["points"][0]
+        sub["points"] = [
+            {**template, "rho": rho, "test_a_power": a, "phase5_joint_power": p5}
+            for rho, a, p5 in zip(grid, a_powers, p5_powers, strict=True)
+        ]
+        _registered_curve(sub, c_phi=_SELECTED_C if name == "curve" else 1.0, n=_O8_N)
+        sub["config_echo"]["grid"] = grid
     d.update(
-        harness_informative=harness_informative,
-        phase5_monotonic=phase5_monotonic,
-        clean_window_exists=clean_window_exists,
+        harness_informative=flags["harness_informative"],
+        phase5_monotonic=flags["phase5_monotonic"],
+        clean_window_exists=flags["clean_window_exists"],
+        detection_at_grid_floor=flags["detection_at_grid_floor"],
         deflation_visibility=0.10,
     )
     return d
@@ -738,17 +831,23 @@ class TestAllPass:
             _warning_entries_for_outcome8_power_control,
         )
 
-        def entries(**fields: Any) -> list[str]:
+        def entries(profile: str) -> list[str]:
             return _warning_entries_for_outcome8_power_control(
-                {8: True}, {OUTCOME8_SET_CONTROL_ID: {"result": _outcome8_set_result(**fields)}}
+                {8: True},
+                {OUTCOME8_SET_CONTROL_ID: {"result": _outcome8_set_result(profile=profile)}},
             )
 
-        assert entries() == []
-        no_window = entries(clean_window_exists=False)
+        assert entries("clean") == []
+        no_window = entries("no_window")
         assert len(no_window) == 1 and "reported finding" in no_window[0]
         assert "narrow, impure band" in no_window[0]  # §7.4's binding scope, carried
-        not_monotone = entries(phase5_monotonic=False)
-        assert len(not_monotone) == 1 and "§6.8(v)(a)" in not_monotone[0]
+        not_monotone = entries("not_monotone")
+        assert len(not_monotone) == 1 and "is not monotone" in not_monotone[0]
+        assert "narrow, impure band" not in not_monotone[0]
+        # No detection band at all is (a)'s reach failing, not a narrow band (linear lens L4).
+        never = entries("never_reaches")
+        assert len(never) == 1 and "never reaches the target" in never[0]
+        assert "narrow, impure band" not in never[0]
         assert _OUTCOME_NAMES[8] in no_window[0]
         # A missing verdict demotes 8 (_outcome8_set_failure), so there is nothing to label.
         assert _warning_entries_for_outcome8_power_control({8: True}, {}) == []
@@ -756,20 +855,19 @@ class TestAllPass:
 
     @pytest.mark.parametrize("remove", [True, False], ids=["absent", "null"])
     @pytest.mark.parametrize(
-        ("field", "demotes"),
+        "field",
         [
-            ("harness_informative", True),
-            ("phase5_monotonic", False),
-            ("clean_window_exists", False),
+            "harness_informative",
+            "phase5_monotonic",
+            "clean_window_exists",
+            "detection_at_grid_floor",
         ],
     )
-    def test_a_missing_outcome8_field_does_not_read_as_passed(
-        self, field: str, demotes: bool, remove: bool
-    ) -> None:
-        """A field absent from the verdict fails closed, on its own route, and says "not recorded".
+    def test_a_stored_outcome8_flag_is_a_report(self, field: str, remove: bool) -> None:
+        """The flags are re-derived from the curve, so a missing stored one changes nothing.
 
-        ``harness_informative`` missing demotes 8 like a dead harness; the other two are reported
-        findings. This asserted ``refused or warned``, which either route satisfied.
+        Stored flags decided Outcome 8's reachability and its findings (linear lens L1,
+        2026-09-26); round 6's F6 had made a missing one read "not recorded".
         """
         from gcpsig.controls.runners.aggregator import (
             _outcome8_set_failure,
@@ -782,19 +880,56 @@ class TestAllPass:
         else:
             result[field] = None
         envelope = {"result": result}
-        demotion = _outcome8_set_failure(envelope)
-        warned = _warning_entries_for_outcome8_power_control(
-            {8: True}, {OUTCOME8_SET_CONTROL_ID: envelope}
+        assert _outcome8_set_failure(envelope) is None
+        assert (
+            _warning_entries_for_outcome8_power_control(
+                {8: True}, {OUTCOME8_SET_CONTROL_ID: envelope}
+            )
+            == []
         )
-        if demotes:
-            assert demotion is not None and "not recorded" in demotion
-            assert "never rejected" not in demotion
-        else:
-            assert demotion is None
-            assert len(warned) == 1 and "not recorded" in warned[0], warned
-            # C2's class: the text asserted a measurement nobody made, and for the window it
-            # carried §7.4's binding scope (vacuity lens, 2026-09-26).
-            assert "is not monotone" not in warned[0] and "narrow, impure band" not in warned[0]
+
+    @pytest.mark.parametrize("field", ["phase5_joint_power", "test_a_power"])
+    def test_a_curve_missing_a_power_is_not_recorded(self, field: str) -> None:
+        """An unreadable curve demotes 8 and says why, not "never rejected" (C2's class)."""
+        from gcpsig.controls.runners.aggregator import _outcome8_set_failure
+
+        result = _outcome8_set_result()
+        result["curve"]["points"][3][field] = None
+        demotion = _outcome8_set_failure({"result": result})
+        assert demotion is not None and "not recorded" in demotion
+        assert "never rejected" not in demotion
+
+    @pytest.mark.parametrize(
+        ("profile", "stored", "outcome8_reachable", "needle"),
+        [
+            # A dead curve stored as informative left Outcome 8 reachable (L1, P4a).
+            ("dead", {"harness_informative": True}, False, None),
+            # A non-monotone curve stored as monotone reported nothing (L1, P4b).
+            ("not_monotone", {"phase5_monotonic": True}, True, "is not monotone"),
+            # A measured absence stored as a clean window reported nothing.
+            ("no_window", {"clean_window_exists": True}, True, "narrow, impure band"),
+        ],
+        ids=["dead-stored-live", "falls-stored-monotone", "absent-stored-clean"],
+    )
+    def test_the_outcome8_flags_are_read_off_the_curve(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        profile: str,
+        stored: dict[str, Any],
+        outcome8_reachable: bool,
+        needle: str | None,
+    ) -> None:
+        result = _outcome8_set_result(profile=profile)
+        result.update(stored)
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert (8 in verdict.reachable_outcomes) is outcome8_reachable
+        if not outcome8_reachable:
+            assert verdict.demoted_by[8] == (OUTCOME8_SET_CONTROL_ID,)
+        if needle is not None:
+            o8 = [w for w in _warnings(verdict) if "reported finding of the §6.8(v)" in w]
+            assert len(o8) == 1 and needle in o8[0], o8
 
     def test_a_phase4_control_without_its_arms_does_not_read_as_cleared(self) -> None:
         """§6.8.5's (a) demotes and (b) warns; neither may pass by a missing key (review K5)."""
@@ -1338,9 +1473,7 @@ class TestPassThroughGates:
                 # §6.8(v): a harness that never rejected measured nothing, and demotes 8 (amendment
                 # 2026-09-25, sixth entry). It was refused, while a missing verdict warned (C1).
                 "outcome8_set.json",
-                lambda: _envelope(
-                    OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(harness_informative=False)
-                ),
+                lambda: _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(profile="dead")),
                 "never rejected",
                 {8},
             ),
@@ -1451,9 +1584,7 @@ class TestPassThroughGates:
             ),
             (
                 "outcome8_set.json",
-                lambda: _envelope(
-                    OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(harness_informative=False)
-                ),
+                lambda: _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(profile="dead")),
             ),
             (
                 "phase4_enrichment_control.json",
@@ -1720,8 +1851,7 @@ class TestSmallerInvariants:
         self, verdict_dir: Path, config_path: Path
     ) -> None:
         """Written as a measured absence it carried §7.4's binding scope (review finding I8)."""
-        result = _outcome8_set_result(clean_window_exists=False)
-        result.update(detection_at_grid_floor=True, deflation_at_grid_floor=True)
+        result = _outcome8_set_result(profile="floor")
         _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         o8 = [w for w in _warnings(verdict) if "reported finding of the §6.8(v)" in w]
@@ -2191,8 +2321,29 @@ class TestOneRuleOneSource:
                 "a.MIN_NULL_CONTROL_REPLICATES",
                 20,
             ),
+            (
+                "gcpsig.controls.runners.event_set_calibration",
+                "DEFAULT_N_CAL",
+                32,
+                "(a.N_CAL, a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['n_eggs'])",
+                (32, 32),
+            ),
+            (
+                "gcpsig.controls.runners.event_set_calibration",
+                "DEFAULT_T_SECONDS",
+                600,
+                "(a.HEADLINE_WINDOW_SECONDS, "
+                "a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['T_seconds'])",
+                (600, 600),
+            ),
         ],
-        ids=["6.8.5-alpha-is-6.6-threshold", "6.9.4-alpha", "6.8.1-floor"],
+        ids=[
+            "6.8.5-alpha-is-6.6-threshold",
+            "6.9.4-alpha",
+            "6.8.1-floor",
+            "6.8.7-n-cal",
+            "6.8.7-t-star",
+        ],
     )
     def test_a_registered_constant_follows_its_source(
         self, module: str, name: str, value: float, expression: str, expected: Any
@@ -2247,6 +2398,126 @@ class TestOneRuleOneSource:
             [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
         )
         assert out.stdout.strip() == repr(expected)
+
+
+class TestTheLinearRound:
+    """Round 7, pass A (linear): what the earlier rounds' fixes left one step further out."""
+
+    @pytest.mark.parametrize("profile", sorted(_O8_PROFILES))
+    def test_each_outcome8_profile_derives_as_written(self, profile: str) -> None:
+        """The producer's rule, which the gate re-derives with, against the hand-derived flags."""
+        from gcpsig.controls.runners.event_set_calibration import derive_outcome8_window
+
+        test_a, phase5, flags = _O8_PROFILES[profile]
+        window = derive_outcome8_window(
+            _O8_GRID,
+            test_a,
+            phase5,
+            alpha=0.05,
+            target_power=0.8,
+            deflation_visibility=0.10,
+            monotonic_tolerance=0.05,
+            n_replicates=_O8_N,
+        )
+        assert {
+            "harness_informative": window.harness_informative,
+            "phase5_monotonic": window.phase5_monotonic,
+            "clean_window_exists": window.clean_window_exists,
+            "detection_at_grid_floor": window.detection_at_grid_floor,
+            "detection_found": window.detection_rho is not None,
+        } == flags
+
+    @pytest.mark.parametrize("name", ["curve", "dual_c1"])
+    def test_the_outcome8_curve_points_are_the_registered_grid(
+        self, verdict_dir: Path, config_path: Path, name: str
+    ) -> None:
+        """The flags are read off these points; only the echo's grid was audited (L1)."""
+        result = _outcome8_set_result()
+        result[name]["points"] = result[name]["points"][:-1]
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"its {name}'s points are at" in r for r in _refusals(verdict))
+
+    def test_a_selection_of_zero_replicates_is_refused_not_raised(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """It divided by zero inside the rule and escaped as ZeroDivisionError (L2)."""
+        result = _event_set_result()
+        result["selection"].update(
+            n_replicates=0,
+            power_rejections_by_c={k: [] for k in result["selection"]["power_rejections_by_c"]},
+        )
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("cannot be re-derived" in b for b in _blockings(verdict))
+        assert any("the §9.1 selection ran" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize("failed", [None, _MISSING_FIELD, "false"])
+    def test_a_selection_faulted_only_in_its_failed_flag_names_it(
+        self, verdict_dir: Path, config_path: Path, failed: Any
+    ) -> None:
+        """It printed "selected_c=0.5 is not a c of the registered grid" of c = 0.5 (L3)."""
+        result = _event_set_result()
+        if failed is _MISSING_FIELD:
+            del result["selection"]["selection_failed"]
+        else:
+            result["selection"]["selection_failed"] = failed
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        selection = [b for b in _blockings(verdict) if "§9.1 selection" in b]
+        assert len(selection) == 1 and "selection_failed=" in selection[0], selection
+        assert "is not a c of the registered grid" not in selection[0]
+
+    def test_an_alias_key_does_not_rewrite_the_selection_record(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """ "0.50" beside "0.5" collapsed onto 0.5, last one winning (past the cap)."""
+        result = _event_set_result()
+        result["selection"]["power_by_c"]["0.50"] = result["selection"]["power_by_c"]["0.5"]
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("cannot be re-derived" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize("commit", ["", "   ", 12345, None])
+    def test_a_commit_that_names_nothing_is_reported_as_itself(
+        self, verdict_dir: Path, config_path: Path, commit: Any
+    ) -> None:
+        """It printed the sentinel 'unknown' and blamed the runner, which never writes these (L5)."""
+        envelope = _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result())
+        envelope["git_commit"] = commit
+        _write(verdict_dir / "xor_ablation.json", envelope)
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        git = [r for r in _refusals(verdict) if "git commit audit" in r]
+        assert len(git) == 1 and f"git_commit={commit!r}" in git[0], git
+        assert repr(GIT_COMMIT_UNAVAILABLE) not in git[0]
+
+    @pytest.mark.parametrize("passed", [_MISSING_FIELD, None, "true"])
+    def test_a_xor_verdict_without_passed_is_not_recorded(
+        self, verdict_dir: Path, config_path: Path, passed: Any
+    ) -> None:
+        """C2's split never reached §6.8.4: an absent field read "failed (passed=False)"."""
+        result = _xor_ablation_result()
+        if passed is _MISSING_FIELD:
+            del result["passed"]
+        else:
+            result["passed"] = passed
+        _write(verdict_dir / "xor_ablation.json", _envelope(XOR_ABLATION_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert _demoted_by(verdict, f"{XOR_ABLATION_CONTROL_ID} verdict not recorded") == {
+            1,
+            4,
+            6,
+            12,
+        }
+        assert _demoted_by(verdict, "failed (passed=False)") == set()
+
+    def test_a_directory_named_like_a_verdict_raises_value_error(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """It escaped as IsADirectoryError (past the cap)."""
+        (verdict_dir / "old.json").mkdir()
+        with pytest.raises(ValueError):
+            aggregate_verdicts(verdict_dir, config_path)
 
 
 class TestAMissingFieldIsNotAMeasuredFailure:
@@ -2354,7 +2625,7 @@ class TestAllCalibrationFail:
             )
         _write(
             verdict_dir / "outcome8_set.json",
-            _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(harness_informative=False)),
+            _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(profile="dead")),
         )
         _write(
             verdict_dir / "phase4_enrichment_control.json",
@@ -2612,8 +2883,10 @@ class TestEventSetIdsInSync:
 
         assert agg.EVENT_SET_CONTROL_ID == esc.CONTROL_ID
         assert agg.OUTCOME8_SET_CONTROL_ID == esc.OUTCOME8_VERDICT_CONTROL_ID
-        assert agg.N_CAL == esc.DEFAULT_N_CAL
-        assert agg.HEADLINE_WINDOW_SECONDS == esc.DEFAULT_T_SECONDS
+        # N_cal and T* are read from the producer since linear lens L6; the registered values pin
+        # both (Appendix A).
+        assert (agg.N_CAL, agg.HEADLINE_WINDOW_SECONDS) == (30, 900)
+        assert (esc.DEFAULT_N_CAL, esc.DEFAULT_T_SECONDS) == (30, 900)
 
     def test_the_tuning_set_is_appendix_a(self) -> None:
         from gcpsig.controls.runners.aggregator import TUNING_SET

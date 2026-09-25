@@ -217,8 +217,9 @@ def monotone_within(
 #: (amendment 2026-08-24).
 RESOLUTION_FRACTION: Final[Fraction] = Fraction(1, 10)
 
-#: A median the gates read (the §9.2 threshold, the Test-C floor) needs a relative standard error
-#: of at most 5% (the same entry).
+#: A median the gates read (the §9.2 threshold, the §6.7 Phase-5 floor, the §7.2 Test-C floor) needs
+#: a relative standard error of at most 5% (the same entry; the floors reach the gate since the
+#: ninth entry).
 MEDIAN_RELATIVE_SE: Final[float] = 0.05
 
 

@@ -146,8 +146,13 @@ class TestOutcome8ControlGuardBoundaries:
             self._run(n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=1)
 
     def test_one_egg_cannot_carry_inter_egg_structure(self) -> None:
-        """``n_eggs_per_window >= 2`` loosened to ``>= 1`` admits a network of one egg,
-        for which every inter-egg summary this control measures is undefined."""
+        """A network of one egg, for which every inter-egg summary this control measures is
+        undefined, is refused.
+
+        Since the odd-N guard joined this one (conformance F2), one egg is refused by both
+        clauses, so ``>= 2`` loosened to ``>= 1`` is an equivalent mutant: the ``< 2`` clause binds
+        only at n ≤ 0, and the parity clause is pinned by the odd-count test (linear lens,
+        2026-09-26). It said the loosening admitted one egg."""
         with pytest.raises(ValueError, match="n_eggs_per_window"):
             self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=1, alpha_rejection=1.5)
 
@@ -312,12 +317,14 @@ class TestOutcome8WindowAndVerdict:
     * ``window_nonempty`` requires the detection pole to sit *strictly below* the
       invisibility pole. Under ``or`` it is true whenever a detection pole exists at all.
 
-    This fixture has two confirming rungs and puts the poles on top of each other: at
-    ρ = 0.4 generator (v) is already visible to Test A (rejection rate 1.0, far above
-    the 0.10 visibility level), so the aggregate is *not* invisible where Phase 5 first
-    detects — which is the shape of the 2026-07-18 production finding, an absent window,
-    reported rather than gated. The discrimination still passes, so the overall verdict
-    is the one place ``and`` and ``or`` disagree.
+    This fixture has two confirming rungs and puts the poles on top of each other: at seed 3,
+    ρ = 0.4 generator (v) is already visible to Test A (1 of 1 replicate rejects, above the 0.10
+    visibility level), so the aggregate is *not* invisible where Phase 5 first detects — which is
+    the shape of the 2026-07-18 production finding, an absent window, reported rather than gated.
+    That is one draw, chosen because it puts the poles together, not a property of (v): the same
+    Test A rejects 0 of 1 at ρ = 0.5 on this seed, and at seeds 4, 5 and 7 the rates at 0.4 and 0.5
+    swap (linear lens, 2026-09-26). The test is deterministic at seed 3. The discrimination still
+    passes, so the overall verdict is the one place ``and`` and ``or`` disagree.
     """
 
     @staticmethod
@@ -890,7 +897,7 @@ class TestTheOutcome8ReasonsAndBounds:
     """Round 8 (linear lens, 2026-09-25): defects in rounds 3–5's own repairs.
 
     The failure reason is prose. It was the contract when the aggregator wrote it verbatim into the
-    lock-in record; since 2026-09-25 the aggregator ignores the per-window verdict (chunk 2, K6) and
+    lock-in record; since 2026-09-25 the aggregator ignores the per-window verdict (chunk 2, K4) and
     labels Outcome 8 from the set-level control's structured fields, so the prose is read only by
     a human (claims lens C5). The false claims stay asserted absent, as a record of what it says.
     """

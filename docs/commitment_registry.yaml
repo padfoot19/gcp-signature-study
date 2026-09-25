@@ -5035,9 +5035,11 @@ commitments:
       - gcpsig.controls.runners.power_sweep.run_outcome8_control
       - gcpsig.controls.runners.power_sweep.OUTCOME8_CONTROL_ID
       - gcpsig.controls.runners.event_set_calibration.run_outcome8_verdict_discrimination
+      - gcpsig.controls.runners.event_set_calibration.derive_outcome8_window
     exercised_by:
       - tests/controls/runners/test_outcome8_control.py
       - tests/controls/runners/test_event_set_calibration.py
+      - tests/controls/runners/test_aggregator.py
     wired_into:
       - src/gcpsig/controls/runners/aggregator.py
       - scripts/study1_event_set_calibration.py
@@ -5047,7 +5049,11 @@ commitments:
       (window ABSENT, phase6_diagnostics.md 2026-08-24, job 990257) from the driver. The lock-in
       gate reads the set-level verdict under its own id since 2026-09-25 (chunk 2 round 1) and
       ignores the per-window one; a missing or dead set-level verdict demotes Outcome 8 (sixth
-      entry). The set-level verdict still has no writer (chunk 4). Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
+      entry). Since chunk 2 round 7 (linear lens L1, 2026-09-26) the gate re-derives every flag
+      (harness informative, (a) monotone, detection and deflation bounds, the clean window) from
+      the recorded curve with derive_outcome8_window, the producer's own rule, and the stored flags
+      are reports; it had read them as stored, so a dead curve stored as informative left 8
+      reachable. The set-level verdict still has no writer (chunk 4). Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
       per-window triad routes its visibility axis on an unregistered variance-ratio proxy (its
       whole-window Test A cannot separate the generators), and is kept as a construction check.
       Owed: (iii) -> 6 at set scale (the K4 build). Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)

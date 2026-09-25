@@ -52,8 +52,8 @@ outcome WARNING entries the operator must reckon with.
 1. **Refusal conditions** — any of these forces
    ``lock_in_permitted = False`` regardless of the rest:
 
-   - any verdict's ``git_commit`` equals
-     :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`;
+   - any verdict's ``git_commit`` is
+     :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`, or is not a non-empty string;
    - any verdict's audited config values deviate from the runner's
      pre-registered ``DEFAULT_*`` (see :data:`PREREGISTERED_DEFAULTS`);
    - a §6.8.1, §6.8.2 or Phase-4 verdict lacks ``synthetic_stand_in: false``;
@@ -62,16 +62,22 @@ outcome WARNING entries the operator must reckon with.
      run backwards; a Test-A control, the set-level §6.8(v) control, or the event-set verdict's
      final curve or threshold ran at a c other than the §9.1-selected one; or any other Monte
      Carlo count is under the resolution rule's floor (amendment 2026-09-25, eighth entry);
+   - the event-set verdict's §9.1 selection or §9.2 threshold was not measured at the ρ* of the
+     curve it belongs to; a curve's points are not its registered grid (the event-set curves, and
+     the set-level §6.8(v) curve and dual pole); or a §9 effect-size floor is missing, off its ρ or
+     c, or under its count or median rule (amendment 2026-09-25, ninth entry);
    - any verdict file's mtime is older than ``config_path``'s mtime.
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
-   (missing or failed), and the event-set verdict (missing, a failed §9.1 selection or a
-   selected c off the registered grid, no usable §9.2 threshold, or §6.8.3's set-level power
-   gate not passed).
+   (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
+   c off the registered grid, or a selection its own record does not re-derive; no usable §9.2
+   threshold; or §6.8.3's set-level power gate, recomputed from the final curve, not passed).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
    (:data:`_OUTCOMES_DEPENDING_ON`). A missing verdict never scores better than a failed one.
+   Decisions are re-derived from each verdict's recorded curves where it records them (§6.8.3,
+   the Phase-5 arm, §9.1, and the set-level §6.8(v) flags); a stored flag is a report.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
@@ -134,11 +140,15 @@ from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
+    DEFAULT_N_CAL,
+    DEFAULT_T_SECONDS,
     OUTCOME8_DUAL_C1_MULTIPLES,
     OUTCOME8_GRID_MULTIPLES,
     OUTCOME8_REPLICATE_FLOOR,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
+    Outcome8Window,
+    derive_outcome8_window,
 )
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
@@ -220,10 +230,12 @@ MIN_NULL_CONTROL_REPLICATES: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
 #: The tuning set (§4.3, Appendix A). A real-archive §6.8.2 verdict's event dates must lie in it.
 TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
 
-#: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A). Pinned to
-#: ``event_set_calibration``'s defaults by ``test_event_set_control_ids_in_sync``.
-N_CAL: Final[int] = 30
-HEADLINE_WINDOW_SECONDS: Final[int] = 900
+#: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A), read from the
+#: producer's defaults. They were literals pinned to those defaults by a test, beside a comment
+#: claiming the audit table re-types none (linear lens L6, 2026-09-26); the test now pins the
+#: registered 30 and 900.
+N_CAL: Final[int] = DEFAULT_N_CAL
+HEADLINE_WINDOW_SECONDS: Final[int] = DEFAULT_T_SECONDS
 
 #: ρ_w(N_cal, T*), the magnitude §6.8.3's gates are read at (§6.8.7). The Phase-5 arm is read here
 #: too since amendment 2026-09-25, eighth entry (review finding I5): it passed if Phase-5 power
@@ -490,8 +502,8 @@ _NOT_YET_IMPLEMENTABLE_OUTCOMES: Final[dict[int, list[str]]] = {
     # and are now reachable. 2026-06-15: §6.8.1/§6.8.2 were extended through
     # Phase 5 and §6.8.3 retargeted to generator (ii), so their Phase-5
     # *null-side* calibration debt is closed (see _OUTCOMES_DEPENDING_ON's
-    # ".phase5" keys); outcome 8's residual *positive-detection* gap is tracked
-    # in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL, not here. What remains depends
+    # ".phase5" keys); outcome 8's *positive-detection* control is the set-level §6.8(v) row of
+    # _OUTCOMES_DEPENDING_ON (it was tracked in _OUTCOMES_MISSING_PHASE5_POWER_CONTROL, now empty). What remains depends
     # on infrastructure still to land. 2026-06-15 (§6.9 archive-only tier): the
     # §6.9.4 trigger coordinate for Outcome 10 is now built (and emits an
     # audited verdict), but Outcome 10's *selection* is a §7.7 rule-1
@@ -690,7 +702,7 @@ class LockInVerdict:
         One string per deviation in the form
         ``"<control_id>.<key>: expected <expected>, got <actual>"``.
     git_commit_audit_passed
-        ``True`` iff no verdict carries
+        ``True`` iff every verdict's ``git_commit`` is a non-empty string other than
         :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`.
     temporal_consistency_passed
         ``True`` iff no verdict file's mtime is strictly older than the
@@ -711,10 +723,12 @@ class LockInVerdict:
     git_commit_audit_passed: bool
     temporal_consistency_passed: bool
     aggregation_timestamp: datetime = field(default_factory=lambda: datetime.now(tz=timezone.utc))
-    #: For each demoted outcome, the gate keys of :data:`_OUTCOMES_DEPENDING_ON` that demote it.
-    #: §10 reports such an outcome "as exploratory, naming the failed control"; the control was
+    #: For each outcome demoted by a gate, the keys of :data:`_OUTCOMES_DEPENDING_ON` that demote
+    #: it. §10 reports such an outcome "as exploratory, naming the failed control"; the control was
     #: named only in prose, so a consumer had to parse text (review finding S6, 2026-09-25). The
-    #: join into the §7.4 assembly is owed (``s1-lock-in-exploratory-join``).
+    #: join into the §7.4 assembly is owed (``s1-lock-in-exploratory-join``). Outcomes unreachable
+    #: only because they are not yet implementable (7, 9, 10) have no gate and no entry
+    #: (linear lens, 2026-09-26); :attr:`unreachable_outcomes` holds every unreachable outcome.
     demoted_by: dict[int, tuple[str, ...]] = field(default_factory=dict)
 
 
@@ -748,7 +762,10 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         If two verdict files declare the same ``control_id`` (the
         verdict directory is meant to be at most one verdict per
         calibration step; a duplicate is a structural error, not a
-        decision the aggregator should silently make for the operator).
+        decision the aggregator should silently make for the operator);
+        or a ``*.json`` entry is not a file, is not valid JSON, is not an object, lacks a
+        required field, or has a ``control_id`` that is not a string
+        (:func:`_read_verdict_envelope`).
     """
     verdict_dir = Path(verdict_dir)
     config_path = Path(config_path)
@@ -758,6 +775,10 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
         raise FileNotFoundError(f"config file does not exist: {config_path}")
 
     files = sorted(verdict_dir.glob("*.json"))
+    # The glob matches directories too; one escaped as IsADirectoryError (linear lens, 2026-09-26).
+    not_files = [p for p in files if not p.is_file()]
+    if not_files:
+        raise ValueError(f"verdict entries that are not files: {[str(p) for p in not_files]}")
     verdicts: dict[str, dict[str, Any]] = {}
     file_by_control: dict[str, Path] = {}
     for file_path in files:
@@ -852,17 +873,24 @@ def _read_verdict_envelope(path: Path) -> dict[str, Any]:
 
 
 def _audit_git_commits(verdicts: Mapping[str, dict[str, Any]]) -> tuple[bool, list[str]]:
-    """Check that no verdict carries the ``unknown`` commit sentinel."""
+    """Check that every verdict names the commit of the code that ran it."""
     failures: list[str] = []
     for control_id, envelope in verdicts.items():
         commit = envelope.get("git_commit")
-        # An empty or non-string commit identifies no code either (review, seams lens, 2026-09-25).
-        if commit == GIT_COMMIT_UNAVAILABLE or not isinstance(commit, str) or not commit.strip():
+        if commit == GIT_COMMIT_UNAVAILABLE:
             failures.append(
                 f"git commit audit: verdict {control_id!r} has "
                 f"git_commit={GIT_COMMIT_UNAVAILABLE!r} (the runner could not resolve the "
                 "code's commit: its source tree is not a git repository, git is missing, or the "
                 "call timed out)"
+            )
+        # An empty or non-string commit identifies no code either (review, seams lens, 2026-09-25).
+        # It was reported as the sentinel, and blamed on the runner, which never writes one
+        # (linear lens L5, 2026-09-26).
+        elif not isinstance(commit, str) or not commit.strip():
+            failures.append(
+                f"git commit audit: verdict {control_id!r} has git_commit={commit!r}, which "
+                "names no commit"
             )
     return (not failures), failures
 
@@ -940,6 +968,11 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     - A real-archive §6.8.2 verdict's event dates lie inside the tuning set, in order.
     - The Test-A controls, the set-level §6.8(v) control, and the event-set verdict's final curve
       and §9.2 threshold ran at the §9.1-selected c.
+    - The §9.1 selection and the §9.2 threshold were measured at their curves' ρ*, and the
+      event-set curves' points are the registered grid (:func:`_event_set_linkage_failures`);
+      the set-level §6.8(v) curves' points are theirs (:func:`_outcome8_grid_failures`).
+    - The §9 effect-size floors are present, at their ρ and c, and meet their count and median
+      rules (:func:`_floor_failures`).
     - Every other Monte Carlo count meets the resolution rule's floor
       (:func:`_replicate_floor_failures`).
 
@@ -1019,6 +1052,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     if event_set is not None:
         failures.extend(_event_set_linkage_failures(event_set["result"]))
         failures.extend(_floor_failures(event_set["result"], selected_c))
+    failures.extend(_outcome8_grid_failures(verdicts))
     failures.extend(_replicate_floor_failures(verdicts))
     return failures
 
@@ -1324,7 +1358,11 @@ def _by_registered_c(mapping: Any) -> dict[float, Any] | None:
             return None
         keyed[c] = value
     grid = [float(g) for g in DEFAULT_C_GRID]
-    return {c: keyed[c] for c in grid} if set(keyed) == set(grid) else None
+    # Two spellings of one c ("0.5", "0.50") collapsed onto it, last one winning, so an alias could
+    # make the re-derivation agree with a wrong stored selection (linear lens, 2026-09-26).
+    if len(mapping) != len(grid) or set(keyed) != set(grid):
+        return None
+    return {c: keyed[c] for c in grid}
 
 
 def _event_set_selection_failure(selection: Any) -> str | None:
@@ -1341,7 +1379,11 @@ def _event_set_selection_failure(selection: Any) -> str | None:
     """
     if not isinstance(selection, dict):
         return None
+    # Zero replicates divided by zero inside the rule and escaped as ZeroDivisionError, losing the
+    # refusal already computed for them (linear lens L2, 2026-09-26).
     n = _count(selection.get("n_replicates"))
+    if n is not None and n < 1:
+        n = None
     powers = _by_registered_c(selection.get("power_by_c"))
     type_i = _by_registered_c(selection.get("type_i_by_c"))
     flags = _by_registered_c(selection.get("power_rejections_by_c"))
@@ -1390,8 +1432,10 @@ def _event_set_selection_failure(selection: Any) -> str | None:
     rederived = f"c = {selected}, tie set {list(tie_set)}" if selected is not None else reason
     return (
         f"{EVENT_SET_CONTROL_ID}: the §9.1 selection is not what its own record selects: it "
-        f"records selected_c={selection.get('selected_c')!r}, tie set {recorded_ties!r}; "
-        f"re-derived at the registered grid and Type-I bound {DEFAULT_ALPHA_TYPE_I}: {rederived}"
+        f"records selected_c={selection.get('selected_c')!r}, tie set {recorded_ties!r}, "
+        f"selection_failed={selection.get('selection_failed', _MISSING)!r}; re-derived at the "
+        f"registered grid and Type-I bound {DEFAULT_ALPHA_TYPE_I}: {rederived}, selection_failed="
+        f"{selected is None}"
     )
 
 
@@ -1470,11 +1514,10 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     else:
         result = event_set["result"]
         selection = result.get("selection")
-        if (
-            not isinstance(selection, dict)
-            or selection.get("selection_failed") is not False
-            or _selected_c(verdicts) is None
-        ):
+        # ``selection_failed`` is judged by the re-derivation below, which names it; this operand
+        # changed no decision in 168 records and printed "selected_c=0.5 is not a c of the
+        # registered grid" for a selection whose only fault was that field (linear lens L3).
+        if not isinstance(selection, dict) or _selected_c(verdicts) is None:
             reason = _field(selection, "selection_failure_reason")
             if reason is _MISSING or reason is None:
                 reason = (
@@ -1590,9 +1633,16 @@ def _collect_pass_through_failures(
     xor_envelope = verdicts.get(XOR_ABLATION_CONTROL_ID)
     if xor_envelope is None:
         failures[XOR_ABLATION_CONTROL_ID] = f"{XOR_ABLATION_CONTROL_ID} verdict missing"
-    elif xor_envelope["result"].get("passed") is not True:
+    elif (xor_passed := xor_envelope["result"].get("passed", _MISSING)) is False:
         failures[XOR_ABLATION_CONTROL_ID] = (
             f"{XOR_ABLATION_CONTROL_ID} failed (passed=False); "
+            "level-decomposition interpretation rule §7.6 cannot be relied on"
+        )
+    elif xor_passed is not True:
+        # C2's split, which never reached this gate: an absent field read "failed (passed=False)"
+        # (linear lens, carried item, 2026-09-26).
+        failures[XOR_ABLATION_CONTROL_ID] = (
+            f"{XOR_ABLATION_CONTROL_ID} verdict not recorded (passed={xor_passed!r}); "
             "level-decomposition interpretation rule §7.6 cannot be relied on"
         )
 
@@ -1723,18 +1773,81 @@ def _outcome8_set_failure(envelope: Mapping[str, Any] | None) -> str | None:
             f"{OUTCOME8_SET_CONTROL_ID} verdict missing: Outcome 8's positive-detection control "
             "has not been run"
         )
-    informative = envelope["result"].get("harness_informative", _MISSING)
-    if informative is False:
+    window = _outcome8_window(envelope["result"])
+    if window is None:
+        return (
+            f"{OUTCOME8_SET_CONTROL_ID}: its curve does not record Test-A and Phase-5 power at "
+            "every point, so whether the harness ever rejected is not recorded"
+        )
+    if not window.harness_informative:
         return (
             f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (Phase-5 power never exceeded "
             "alpha on the grid), so the control measured nothing"
         )
-    if informative is not True:
-        return (
-            f"{OUTCOME8_SET_CONTROL_ID}: whether the harness ever rejected is not recorded "
-            f"(harness_informative={informative!r})"
-        )
     return None
+
+
+def _outcome8_window(result: Mapping[str, Any]) -> Outcome8Window | None:
+    """§6.8(v)'s window flags, re-derived from the recorded curve; ``None`` if it is unreadable.
+
+    The gate read ``harness_informative``, ``phase5_monotonic``, ``clean_window_exists`` and
+    ``detection_at_grid_floor`` as stored, beside the curve the producer computes them from: a dead
+    curve stored as informative left Outcome 8 reachable, and a non-monotone one stored as monotone
+    reported nothing (linear lens L1, 2026-09-26). The rule is the producer's own
+    (:func:`~gcpsig.controls.runners.event_set_calibration.derive_outcome8_window`) at the
+    registered α, target, deflation bar and tolerance, as §6.8.3's gate and §9.1's selection are
+    re-derived; the stored flags are reports.
+    """
+    curve = result.get("curve")
+    if not isinstance(curve, dict):
+        return None
+    points = curve.get("points") or []
+    rhos = [_number(_field(pt, "rho")) for pt in points]
+    test_a = [_number(_field(pt, "test_a_power")) for pt in points]
+    phase5 = [_number(_field(pt, "phase5_joint_power")) for pt in points]
+    grid = [v for v in rhos if v is not None]
+    a_powers = [v for v in test_a if v is not None]
+    p5_powers = [v for v in phase5 if v is not None]
+    if not points or not len(grid) == len(a_powers) == len(p5_powers) == len(points):
+        return None
+    if any(r <= 0 for r in grid):
+        return None
+    try:
+        return derive_outcome8_window(
+            grid,
+            a_powers,
+            p5_powers,
+            alpha=float(DEFAULT_ALPHA_REJECTION),
+            target_power=float(DEFAULT_TARGET_POWER),
+            deflation_visibility=float(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
+            monotonic_tolerance=float(MONOTONE_TOLERANCE),
+            n_replicates=_count(_curve_replicates(curve)),
+        )
+    except ValueError:
+        return None
+
+
+def _outcome8_grid_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Refuse a set-level §6.8(v) curve whose points are not its registered grid.
+
+    The flags are read off ``curve.points`` since linear lens L1; only the echo's grid was audited,
+    and the fixture carried two points beside a seven-point echo (2026-09-26).
+    """
+    envelope = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+    if envelope is None:
+        return []
+    failures: list[str] = []
+    for name, registered in (("curve", OUTCOME8_GRID), ("dual_c1", OUTCOME8_DUAL_C1_GRID)):
+        curve = envelope["result"].get(name)
+        if not isinstance(curve, dict):
+            continue
+        rhos = [_field(pt, "rho") for pt in (curve.get("points") or [])]
+        if not _values_equal(rhos, registered):
+            failures.append(
+                f"{OUTCOME8_SET_CONTROL_ID}: its {name}'s points are at {rhos!r}, not the "
+                f"registered {len(registered)}-point grid"
+            )
+    return failures
 
 
 # ---------------------------------------------------------------------------
@@ -1941,11 +2054,15 @@ def _warning_entries_for_outcome8_power_control(
     labelled every failure from its prose (review findings F1, S2, L5, K4). Labels now come from the
     structured fields:
 
-    - absent, or a harness that never rejected → Outcome 8 is demoted
+    - absent, an unreadable curve, or a harness that never rejected → Outcome 8 is demoted
       (:func:`_outcome8_set_failure`), so it is not reachable here and nothing is added;
-    - Phase 5 not monotone, or no clean window → a **reported finding** (§6.8(v), §7.4), with
-      §7.4's binding scope for an Outcome-8 call when the window is absent;
+    - Phase 5 not monotone, never reaching the target, or no clean window → a **reported
+      finding** (§6.8(v), §7.4), with §7.4's binding scope for an Outcome-8 call only when a
+      measured window is absent;
     - otherwise → no warning.
+
+    Every flag is re-derived from the recorded curve (:func:`_outcome8_window`), not read as stored
+    (linear lens L1, 2026-09-26).
 
     Never blocks lock-in: generator (v) "imposes no new lock-in gate".
     """
@@ -1953,24 +2070,23 @@ def _warning_entries_for_outcome8_power_control(
     if not reachable.get(8) or envelope is None:
         return []
     name = _OUTCOME_NAMES.get(8, "unknown")
-    result = envelope.get("result", {})
+    window = _outcome8_window(envelope.get("result", {}))
+    if window is None:
+        # Unreadable: _outcome8_set_failure demotes 8, so it is not reachable here.
+        return []
     findings: list[str] = []
-    monotonic = result.get("phase5_monotonic", _MISSING)
-    if monotonic is False:
+    if not window.phase5_monotonic:
         findings.append("Phase-5 power on (v) is not monotone in the magnitude (§6.8(v)(a))")
-    elif monotonic is not True:
-        findings.append(
-            f"whether Phase-5 power on (v) is monotone is not recorded (phase5_monotonic={monotonic!r})"
-        )
-    clean = result.get("clean_window_exists", _MISSING)
-    if clean is True:
+    if window.clean_window_exists:
         pass
-    elif clean is not False:
+    elif window.detection_rho is None:
+        # No detection bound at all: §6.8(v)(a)'s reach fails, and there is no band for §7.4's
+        # scope to confine a call to (linear lens L4, 2026-09-26).
         findings.append(
-            f"whether a clean Outcome-8 detection window exists is not recorded "
-            f"(clean_window_exists={clean!r})"
+            "Phase-5 power on (v) never reaches the target on the grid (§6.8(v)(a)), so there is "
+            "no detection band"
         )
-    elif result.get("detection_at_grid_floor") is True:
+    elif window.detection_at_grid_floor:
         # The per-window twin calls this case unresolved (chunk 1, L2); written as a measured
         # absence it would carry §7.4's binding scope for a window nobody resolved (review I8).
         findings.append(
@@ -1980,8 +2096,8 @@ def _warning_entries_for_outcome8_power_control(
     else:
         findings.append(
             "no clean Outcome-8 detection window at set scale (detection "
-            f"{result.get('detection_rho')!r}, deflation {result.get('deflation_rho')!r}); per "
-            "§7.4 an Outcome-8 call is confined to a narrow, impure band and reported with that scope"
+            f"{window.detection_rho!r}, deflation {window.deflation_rho!r}); per §7.4 an Outcome-8 "
+            "call is confined to a narrow, impure band and reported with that scope"
         )
     if not findings:
         return []
