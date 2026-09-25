@@ -9,6 +9,7 @@ import json
 import math
 import os
 import time
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -216,7 +217,7 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "c_phi": 1.5,
         "depth": 5,
         "T_seconds": 900,
-        "n_simulations": 200,
+        "n_simulations": _XOR_N,
         "B": 10_000,
         "n_event_paths": 20,
         "n_baseline_paths": 20,
@@ -235,7 +236,7 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "marginal_bias_passed": passed,
         "temporal_correlation_passed": passed,
         "passed": passed,
-        "n_simulations": 200,
+        "n_simulations": _XOR_N,
         "alpha": expected["alpha"],
         "marginal_bias_p_offset": expected["marginal_bias_p_offset"],
         "ar_rho": expected["ar_rho"],
@@ -297,7 +298,36 @@ _EVENT_SET_ECHO: dict[str, Any] = {
     "B": 10_000,
     "seed": RNG_SEED,
     "sub_window_tau": 3,
+    "m_events": 450,
+    "n_baseline_per_event": 10,
 }
+
+#: ρ_w(30, 900 s), written from §6.8.7's formula rather than read from the aggregator:
+#: Z₀ / ((N − 1)·√(T/2)) with Z₀ = 0.334.
+_RHO_W = 0.334 / (29 * 450**0.5)
+
+#: The resolution rule's floors (amendment 2026-09-25, eighth entry), as literals: selection
+#: 100 × 0.95/0.05, curve 2 / 0.05², set-level §6.8(v) 100 × 0.9/0.1, §6.8.4 100 × 0.8/0.2,
+#: §6.8.5 100 × 0.99/0.01.
+_SELECTION_N, _CURVE_N, _O8_N, _XOR_N, _P4C_N = 1_900, 800, 900, 400, 9_900
+
+
+def _registered_curve(curve: dict[str, Any], *, c_phi: float, n: int) -> None:
+    """Put one curve sub-result at the registered geometry, with ``n`` replicates everywhere.
+
+    The real tiny run's sub-results carry its own B = 100, L = 4, T = 60 s, whole-window echoes;
+    the gate audits them since review finding I3, so every fixture regularises them.
+    """
+    curve["B"] = 10_000
+    curve["c_phi"] = c_phi
+    curve["config_echo"].update(
+        {k: v for k, v in _EVENT_SET_ECHO.items() if k != "B"},
+        n_replicates=n,
+        monotonic_tolerance=0.05,
+        with_phase5=True,
+    )
+    for point in curve["points"]:
+        point["n_replicates"] = n
 
 
 def _event_set_result(
@@ -306,25 +336,42 @@ def _event_set_result(
     gate: bool | None = True,
     threshold: bool = True,
     phase5_powers: tuple[float, ...] = (0.3, 0.9, 1.0),
-    phase5_rho_star: float | None = 4.0e-4,
+    phase5_rhos: tuple[float, ...] = (_RHO_W / 2, _RHO_W, 3 * _RHO_W),
     **echo_overrides: Any,
 ) -> dict[str, Any]:
-    """A passing event-set verdict at the registered geometry, built on the real shape."""
+    """A passing event-set verdict at the registered geometry, built on the real shape.
+
+    Every sub-result is regularised, not only the top-level echo: the selection at 1,900
+    replicates on the registered grid, both curves at 800 with a point at ρ_w, and the threshold at
+    the selected c with a median whose relative SE is 4.6% (the 2026-08-24 record's spread).
+    """
     d = copy.deepcopy(_real_event_set())
     d["config_echo"].update(_EVENT_SET_ECHO, c_grid=[float(c) for c in DEFAULT_C_GRID])
     d["config_echo"].update(echo_overrides)
+    c_final = _SELECTED_C if selected_c is None else selected_c
+    _registered_curve(d["pass1_curve"], c_phi=1.0, n=_CURVE_N)
     curve = d["final_curve"]
-    curve.update(alpha=0.05, target_power=0.8, phase5_rho_star=phase5_rho_star)
-    curve["config_echo"].update(monotonic_tolerance=0.05, n_replicates=100)
+    _registered_curve(curve, c_phi=c_final, n=_CURVE_N)
+    curve.update(alpha=0.05, target_power=0.8)
     template = curve["points"][0]
     curve["points"] = [
-        {**template, "rho": 1e-4 * (i + 1), "n_replicates": 100, "phase5_joint_power": p}
-        for i, p in enumerate(phase5_powers)
+        {**template, "rho": rho, "n_replicates": _CURVE_N, "phase5_joint_power": p}
+        for rho, p in zip(phase5_rhos, phase5_powers, strict=True)
     ]
     d["selection"].update(
         selected_c=selected_c,
         selection_failed=selected_c is None,
         selection_failure_reason=None if selected_c is not None else "uninformative selection",
+        B=10_000,
+        c_grid=[float(c) for c in DEFAULT_C_GRID],
+        n_replicates=_SELECTION_N,
+    )
+    d["threshold"].update(
+        B=10_000,
+        c_phi=c_final,
+        n_replicates=200,
+        median_mmd=2.5866e-4,
+        mmd_iqr=[1.755e-4, 3.566e-4],
     )
     d["gate_power_at_rho_w_passed"] = gate
     d["power_at_rho_w"] = 1.0 if gate else 0.4
@@ -343,9 +390,16 @@ def _outcome8_set_result(
     """A set-level §6.8(v) verdict at the registered geometry, built on the real shape."""
     d = copy.deepcopy(_real_outcome8_set())
     d["config_echo"].update(
-        _EVENT_SET_ECHO, c_phi=_SELECTED_C, alpha=0.05, target_power=0.8, monotonic_tolerance=0.05
+        _EVENT_SET_ECHO,
+        c_phi=_SELECTED_C,
+        alpha=0.05,
+        target_power=0.8,
+        monotonic_tolerance=0.05,
+        n_replicates=_O8_N,
     )
     d["config_echo"].update(echo_overrides)
+    _registered_curve(d["curve"], c_phi=_SELECTED_C, n=_O8_N)
+    _registered_curve(d["dual_c1"], c_phi=1.0, n=_O8_N)
     d.update(
         harness_informative=harness_informative,
         phase5_monotonic=phase5_monotonic,
@@ -377,7 +431,13 @@ def _phase4_enrichment_result(
         "failure_reason": None,
         "synthetic_stand_in": synthetic_stand_in,
         "criterion": {"name": "§6.8.5 Phase-4 enrichment control"},
-        "config_echo": {"synthetic_stand_in": synthetic_stand_in},
+        # The producer echoes these; the gate audits seed and α (review finding I2) and the count.
+        "config_echo": {
+            "synthetic_stand_in": synthetic_stand_in,
+            "seed": RNG_SEED,
+            "alpha": 0.01,
+            "n_reps": _P4C_N,
+        },
     }
 
 
@@ -1085,9 +1145,22 @@ class TestPassThroughGates:
                 {8},
             ),
             (
+                # 0.30 at ρ_w, 0.85 only at 3ρ_w: it passed while the arm read "anywhere on the
+                # curve" (review finding I5; amendment 2026-09-25, eighth entry).
                 "event_set.json",
-                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_rho_star=None)),
-                "Phase-5 power never reaches",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))
+                ),
+                "Phase-5 power at rho_w",
+                {1, 4, 6},
+            ),
+            (
+                "event_set.json",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID,
+                    _event_set_result(phase5_rhos=(_RHO_W / 2, 2 * _RHO_W, 3 * _RHO_W)),
+                ),
+                "no point at rho_w",
                 {1, 4, 6},
             ),
             (
@@ -1124,7 +1197,8 @@ class TestPassThroughGates:
             "6.8.1-phase5",
             "6.8.2-phase5",
             "6.8(v)-dead",
-            "6.8.3-phase5-short",
+            "6.8.3-phase5-short-at-rho-w",
+            "6.8.3-phase5-no-rho-w-point",
             "6.8.3-phase5-falls",
             "9.3",
             "6.8.5a",
@@ -1193,7 +1267,8 @@ class TestPassThroughGates:
             (
                 "event_set.json",
                 lambda: _envelope(
-                    EVENT_SET_CONTROL_ID, _event_set_result(gate=False, phase5_rho_star=None)
+                    EVENT_SET_CONTROL_ID,
+                    _event_set_result(gate=False, phase5_powers=(0.1, 0.3, 0.85)),
                 ),
             ),
             (
@@ -1240,6 +1315,252 @@ class TestPassThroughGates:
         assert _demoted_by(verdict, "generator (iii)") == {6}
 
 
+def _set_paths(result: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Apply dotted-path changes, e.g. ``{"selection.B": 100, "curve.points.0.rho": 1.0}``."""
+    for path, value in changes.items():
+        *parents, leaf = path.split(".")
+        node: Any = result
+        for key in parents:
+            node = node[int(key)] if isinstance(node, list) else node[key]
+        node[leaf] = value
+    return result
+
+
+def _mutated_event_set(**changes: Any) -> dict[str, Any]:
+    """The passing event-set verdict with dotted-path ``changes``."""
+    return _set_paths(_event_set_result(), changes)
+
+
+def _mutated_outcome8_set(**changes: Any) -> dict[str, Any]:
+    """The passing set-level §6.8(v) verdict with dotted-path ``changes``."""
+    return _set_paths(_outcome8_set_result(), changes)
+
+
+class TestReplicateFloors:
+    """The resolution rule's floors (amendment 2026-09-25, eighth entry; review finding I1).
+
+    No count but §6.8.1's and §6.8.2's was read: a §9.1 selection at one replicate was accepted,
+    and every producer defaulted it to the 200 at which a recorded run had selected the wrong c.
+    Each floor is checked one below and at the floor.
+    """
+
+    @pytest.mark.parametrize(
+        ("name", "control_id", "build", "floor", "needle"),
+        [
+            ("event_set.json", EVENT_SET_CONTROL_ID,
+             lambda n: _mutated_event_set(**{"selection.n_replicates": n}), _SELECTION_N,
+             "the §9.1 selection ran"),
+            ("event_set.json", EVENT_SET_CONTROL_ID,
+             lambda n: _mutated_event_set(**{"final_curve.points.1.n_replicates": n}), _CURVE_N,
+             "its final_curve ran"),
+            ("event_set.json", EVENT_SET_CONTROL_ID,
+             lambda n: _mutated_event_set(**{"pass1_curve.config_echo.n_replicates": n}),
+             _CURVE_N, "its pass1_curve ran"),
+            ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID,
+             lambda n: _mutated_outcome8_set(**{"config_echo.n_replicates": n}), _O8_N,
+             "the control ran"),
+            ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID,
+             lambda n: _mutated_outcome8_set(**{"dual_c1.points.0.n_replicates": n}), _O8_N,
+             "its dual_c1 ran"),
+            ("xor_ablation.json", XOR_ABLATION_CONTROL_ID,
+             lambda n: _xor_ablation_result(n_simulations=n), _XOR_N, "each substrate ran"),
+            ("phase4_enrichment_control.json", PHASE4_ENRICHMENT_CONTROL_ID,
+             lambda n: {**_phase4_enrichment_result(),
+                        "config_echo": {**_phase4_enrichment_result()["config_echo"], "n_reps": n}},
+             _P4C_N, "its arms ran"),
+        ],
+        ids=["selection", "final-curve", "pass1-curve", "o8-set", "o8-dual", "6.8.4", "6.8.5"],
+    )  # fmt: skip
+    def test_a_count_below_its_floor_is_refused(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        name: str,
+        control_id: str,
+        build: Any,
+        floor: int,
+        needle: str,
+    ) -> None:
+        for n, refused in ((floor - 1, True), (floor, False), (float(floor), True), (True, True)):
+            _write(verdict_dir / name, _envelope(control_id, build(n)))
+            verdict = aggregate_verdicts(verdict_dir, config_path)
+            hits = [r for r in _refusals(verdict) if control_id in r and needle in r]
+            assert bool(hits) is refused, (n, _refusals(verdict))
+
+    def test_a_threshold_median_too_imprecise_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A median's rule is a relative SE ≤ 5%: 4.6% at 200 replicates on the record's spread."""
+        for n, refused in ((20, True), (170, False), (200, False)):
+            result = _mutated_event_set(**{"threshold.n_replicates": n})
+            _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+            verdict = aggregate_verdicts(verdict_dir, config_path)
+            assert any("threshold's median" in r for r in _refusals(verdict)) is refused, n
+
+
+class TestSubResultGeometry:
+    """The gate's decisions are read from the sub-results, so their echoes are audited (I3).
+
+    The real tiny run's sub-results carried B = 100, L = 4, T = 60 s and whole-window echoes with
+    only the top-level echo overridden, and every "lock-in permitted" assertion here ran on them.
+    """
+
+    @pytest.mark.parametrize(
+        ("build", "key"),
+        [
+            (lambda: _mutated_event_set(**{"final_curve.config_echo.sub_window_tau": None}),
+             "final_curve.sub_window_tau"),
+            (lambda: _mutated_event_set(**{"final_curve.B": 100}), "final_curve.B"),
+            (lambda: _mutated_event_set(**{"pass1_curve.config_echo.depth": 4}),
+             "pass1_curve.depth"),
+            (lambda: _mutated_event_set(**{"pass1_curve.c_phi": 2.0}), "pass1_curve.c_phi"),
+            (lambda: _mutated_event_set(**{"selection.B": 100}), "selection.B"),
+            (lambda: _mutated_event_set(**{"selection.c_grid": [1.0, 2.0]}), "selection.c_grid"),
+            (lambda: _mutated_event_set(**{"threshold.B": 100}), "threshold.B"),
+            (lambda: _mutated_event_set(**{"config_echo.m_events": 1}), "m_events"),
+            (lambda: _mutated_event_set(**{"config_echo.n_baseline_per_event": 1}),
+             "n_baseline_per_event"),
+            (lambda: _mutated_event_set(**{"final_curve.config_echo.m_events": 1}),
+             "final_curve.m_events"),
+        ],
+    )  # fmt: skip
+    def test_an_event_set_sub_result_off_the_registered_geometry_is_refused(
+        self, verdict_dir: Path, config_path: Path, build: Any, key: str
+    ) -> None:
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, build()))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{EVENT_SET_CONTROL_ID}.{key}:" in r for r in _refusals(verdict)), _refusals(
+            verdict
+        )
+
+    @pytest.mark.parametrize(
+        ("path", "value", "key"),
+        [
+            ("curve.config_echo.depth", 4, "curve.depth"),
+            ("dual_c1.config_echo.seed", 17, "dual_c1.seed"),
+            ("curve.B", 100, "curve.B"),
+            ("config_echo.m_events", 1, "m_events"),
+        ],
+    )
+    def test_an_outcome8_sub_result_off_the_registered_geometry_is_refused(
+        self, verdict_dir: Path, config_path: Path, path: str, value: Any, key: str
+    ) -> None:
+        result = _mutated_outcome8_set(**{path: value})
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{OUTCOME8_SET_CONTROL_ID}.{key}:" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(("key", "value"), [("seed", 7), ("alpha", 0.2)])
+    def test_the_phase4_control_is_audited_like_the_others(
+        self, verdict_dir: Path, config_path: Path, key: str, value: Any
+    ) -> None:
+        """§6.8.5 had no audit row, so re-running it at another seed cleared five demotions (I2)."""
+        result = _phase4_enrichment_result()
+        result["config_echo"][key] = value
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{PHASE4_ENRICHMENT_CONTROL_ID}.{key}:" in r for r in _refusals(verdict))
+
+
+class TestSelectedCAndThreshold:
+    """The selected c and the threshold are read as values, not as presence (I6, I7)."""
+
+    @pytest.mark.parametrize("selected", [True, "0.5", 0.7, -1.0, 0.0, float("nan")])
+    def test_a_selected_c_off_the_registered_grid_is_a_failed_selection(
+        self, verdict_dir: Path, config_path: Path, selected: Any
+    ) -> None:
+        result = _mutated_event_set(**{"selection.selected_c": selected})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("§9.1 selection failed" in b for b in _blockings(verdict))
+        assert not verdict.lock_in_permitted
+
+    def test_a_bool_does_not_stand_in_for_one(self, verdict_dir: Path, config_path: Path) -> None:
+        """``True == 1`` let a boolean pass as c = 1.0 in a grid and as a control's c_phi."""
+        result = _mutated_event_set(
+            **{"selection.selected_c": 1.0, "threshold.c_phi": 1.0, "final_curve.c_phi": 1.0}
+        )
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        _write(
+            verdict_dir / "pseudorandom.json",
+            _envelope(
+                PSEUDORANDOM_CONTROL_ID, _uniformity_result(PSEUDORANDOM_CONTROL_ID, c_phi=True)
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(PSEUDORANDOM_CONTROL_ID in r and "c_phi=True" in r for r in _refusals(verdict))
+        grid = [True if c == 1.0 else c for c in DEFAULT_C_GRID]
+        result["config_echo"]["c_grid"] = grid
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{EVENT_SET_CONTROL_ID}.c_grid" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(
+        "threshold",
+        [{}, False, 0, "none", {"median_mmd": float("nan")}, {"median_mmd": -1.0}],
+        ids=["empty", "false", "zero", "string", "nan-median", "negative-median"],
+    )
+    def test_a_threshold_that_gates_nothing_blocks(
+        self, verdict_dir: Path, config_path: Path, threshold: Any
+    ) -> None:
+        """A negative median is the most permissive threshold there is: every effect clears it."""
+        result = _event_set_result()
+        result["threshold"] = (
+            {**result["threshold"], **threshold}
+            if isinstance(threshold, dict) and threshold
+            else threshold
+        )
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("no usable §9.2 effect-size threshold" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize("sub", ["threshold", "final_curve"])
+    def test_the_threshold_and_final_curve_run_at_the_selected_c(
+        self, verdict_dir: Path, config_path: Path, sub: str
+    ) -> None:
+        result = _mutated_event_set(**{f"{sub}.c_phi": 1.0})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"its {sub} ran at c_phi=1.0" in r for r in _refusals(verdict))
+
+
+class TestSmallerInvariants:
+    def test_an_outcome8_window_unresolved_at_the_grid_floor_is_labelled_so(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """Written as a measured absence it carried §7.4's binding scope (review finding I8)."""
+        result = _outcome8_set_result(clean_window_exists=False)
+        result.update(detection_at_grid_floor=True, deflation_at_grid_floor=True)
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        o8 = [w for w in _warnings(verdict) if "reported finding of the §6.8(v)" in w]
+        assert len(o8) == 1 and "unresolved below the grid" in o8[0]
+        assert "narrow, impure band" not in o8[0]
+
+    @pytest.mark.parametrize("bad", [7, None, ["§6.8.1"], {"id": 1}])
+    def test_a_control_id_that_is_not_a_string_raises_value_error(
+        self, verdict_dir: Path, config_path: Path, bad: Any
+    ) -> None:
+        envelope = _envelope(PSEUDORANDOM_CONTROL_ID, _uniformity_result(PSEUDORANDOM_CONTROL_ID))
+        envelope["control_id"] = bad
+        _write(verdict_dir / "bad.json", envelope)
+        with pytest.raises(ValueError):
+            aggregate_verdicts(verdict_dir, config_path)
+
+    def test_event_dates_that_run_backwards_are_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        result = _uniformity_result(
+            SHUFFLED_EVENT_CONTROL_ID, event_dates={"start": "1999-06-01", "end": "1998-09-01"}
+        )
+        _write(verdict_dir / "shuffled_event.json", _envelope(SHUFFLED_EVENT_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("run backwards" in r for r in _refusals(verdict))
+
+
 class TestAMissingFieldIsNotAMeasuredFailure:
     """A fail-closed branch reports "not recorded", not a measurement nobody made (review C2).
 
@@ -1284,12 +1605,12 @@ class TestAMissingFieldIsNotAMeasuredFailure:
     def test_a_curve_run_without_its_phase5_arm_says_so(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        result = _event_set_result(phase5_rho_star=None)
+        result = _event_set_result(phase5_powers=(0.1, 0.3, 0.85))
         result["final_curve"]["config_echo"]["with_phase5"] = False
         _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert _demoted_by(verdict, "no Phase-5 arm") == {1, 4, 6}
-        assert _demoted_by(verdict, "never reaches the target") == set()
+        assert _demoted_by(verdict, "Phase-5 power at rho_w") == set()
 
     def test_a_phase4_control_without_its_arms_says_not_recorded(
         self, verdict_dir: Path, config_path: Path
@@ -1357,7 +1678,7 @@ class TestAllCalibrationFail:
         )
         _write(
             verdict_dir / "event_set.json",
-            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_rho_star=None)),
+            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))),
         )
         _write(
             verdict_dir / "xor_ablation.json",

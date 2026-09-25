@@ -14,6 +14,9 @@ land — Path A defers them to after Phase 3 Test A / Test B exist):
   series.
 * ``monotone_within`` and ``MONOTONE_TOLERANCE`` — the §6.8.3 "power monotone in each generator's
   magnitude" rule, the one copy every power curve in ``controls/`` is judged by.
+* ``replicates_for_cut``, ``replicates_for_step_allowance`` and ``median_relative_se`` — the
+  replicate-resolution rule every §6.8/§9 Monte Carlo count is held to (amendment 2026-09-25, eighth
+  entry).
 
 References
 ----------
@@ -207,6 +210,67 @@ def monotone_within(
         bound = Fraction(str(tolerance)) * n
         return all(prev - nxt <= bound for prev, nxt in itertools.pairwise(counts))
     return all(nxt >= prev - tolerance for prev, nxt in itertools.pairwise(ps))
+
+
+#: The one-tenth resolution rule (amendment 2026-09-25, eighth entry; the owner's decision on
+#: review finding I1): a Monte Carlo rate a gate compares with a registered cut ``p0`` is estimated
+#: from enough replicates that its binomial standard error at the cut is at most a tenth of the
+#: cut's distance to the nearer of 0 and 1. No replicate count was registered for the §9.1
+#: selection, and a 200-replicate Type-I arm had selected c = 1.0 where 2,000 selected 0.5
+#: (amendment 2026-08-24).
+RESOLUTION_FRACTION: Final[Fraction] = Fraction(1, 10)
+
+#: A median the gates read (the §9.2 threshold, the Test-C floor) needs a relative standard error
+#: of at most 5% (the same entry).
+MEDIAN_RELATIVE_SE: Final[float] = 0.05
+
+
+def replicates_for_cut(cut: float) -> int:
+    """Smallest replicate count whose binomial SE at ``cut`` is at most a tenth of its nearer bound.
+
+    ``√(p0(1 − p0)/n) ≤ min(p0, 1 − p0)/10`` gives ``n ≥ 100 · max(p0, 1 − p0)/min(p0, 1 − p0)``,
+    computed in exact arithmetic from the decimal cut: 1,900 at α = 0.05, 400 at the 0.80 power
+    target, 900 at the §6.8(v)(b) visibility bar of 0.10, 9,900 at §6.8.5's Type-I of 0.01.
+
+    Raises
+    ------
+    ValueError
+        If ``cut`` is not strictly between 0 and 1.
+    """
+    if not (math.isfinite(cut) and 0.0 < cut < 1.0):
+        raise ValueError(f"cut must lie strictly between 0 and 1, got {cut!r}")
+    p = Fraction(str(cut))
+    low, high = min(p, 1 - p), max(p, 1 - p)
+    return math.ceil(high / (low * RESOLUTION_FRACTION**2))
+
+
+def replicates_for_step_allowance(tolerance: float) -> int:
+    """Smallest replicate count at which ``tolerance`` covers two SEs of a step between two rates.
+
+    A step is the difference of two independent estimates; at p = 1/2, where it is widest, its
+    SE is ``√(1/(2n))``, so ``2√(1/(2n)) ≤ tolerance`` gives ``n ≥ 2 / tolerance²`` — 800 for the
+    registered 0.05 (amendment 2026-09-25, eighth entry). The allowance was first sized as two SEs
+    of a single rate at n = 400, which covers one SE of a step.
+    """
+    require_monotone_tolerance(tolerance)
+    if tolerance == 0:
+        raise ValueError("a zero allowance covers no step at any replicate count")
+    t = Fraction(str(tolerance))
+    return math.ceil(2 / t**2)
+
+
+def median_relative_se(median: float, q1: float, q3: float, n: int) -> float:
+    """Approximate relative SE of a sample median from its quartiles: ``√(π/2)·σ̂/√n / median``.
+
+    ``σ̂ = IQR / 1.349``, the normal approximation, which is what a record holding only the median
+    and quartiles supports. Returns ``inf`` for a non-positive or non-finite median or quartile,
+    or ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE` fails closed.
+    """
+    values = (median, q1, q3)
+    if n < 1 or not all(math.isfinite(v) for v in values) or median <= 0 or q3 < q1:
+        return math.inf
+    sigma = (q3 - q1) / 1.349
+    return math.sqrt(math.pi / 2) * sigma / math.sqrt(n) / median
 
 
 # ---------------------------------------------------------------------------

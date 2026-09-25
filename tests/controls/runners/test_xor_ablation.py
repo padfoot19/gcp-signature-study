@@ -6,6 +6,7 @@ import inspect
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -285,7 +286,9 @@ class TestPreRegDefaults:
         assert defaults["B"] == 10_000, "pre-registered permutation count"
         assert defaults["depth"] == 5
         assert defaults["T_seconds"] == 900
-        assert defaults["n_simulations"] == 200
+        # The resolution rule's floor at the 0.80 threshold: 100 × 0.8 / 0.2 (amendment 2026-09-25,
+        # eighth entry). It was 200.
+        assert defaults["n_simulations"] == 400
         assert defaults["n_event_paths"] == 20
         assert defaults["n_baseline_paths"] == 20
         assert defaults["alpha"] == DEFAULT_ALPHA == 0.05
@@ -568,6 +571,48 @@ class TestSubstrateIndependence:
 # ---------------------------------------------------------------------------
 # Numpy interaction (regression guard for the eq=False decision)
 # ---------------------------------------------------------------------------
+
+
+def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> None:
+    """§6.8.4 names no c because its verdict cannot depend on it (amendment 2026-09-25, eighth entry).
+
+    φ-scaling multiplies level n by cⁿ, and a per-level permutation p-value is invariant to that
+    rescaling; the criterion reads only those. On identical draws at two values of c, every
+    unadjusted per-level p-value and the verdict must agree. The FWER-adjusted p-values are
+    asserted to differ on the same draws: they are what a criterion that came to depend on c would
+    read, so this test would fail on it, and the question of which c §6.8.4 runs at would reopen.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    captured: dict[float, list[Any]] = {}
+    from gcpsig.supervised.test_b import run_test_b_on_features as real
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        result = real(*args, **kwargs)
+        captured.setdefault(kwargs["c_phi"], []).append(result)
+        return result
+
+    monkeypatch.setattr(xor, "run_test_b_on_features", spy)
+    verdicts = {  # weak effects, so the p-values are off their floor
+        c: run_xor_ablation(
+            c_phi=c,
+            T_seconds=60,
+            depth=4,
+            n_simulations=4,
+            B=200,
+            seed=11,
+            marginal_bias_p_offset=0.004,
+            ar_rho=0.05,
+        )
+        for c in (0.5, 1.5)
+    }
+    low, high = captured[0.5], captured[1.5]
+    assert len(low) == len(high) == 8  # two substrates × four simulations
+    assert [r.level_p_values_unadjusted for r in low] == [r.level_p_values_unadjusted for r in high]
+    assert [r.level_p_values for r in low] != [r.level_p_values for r in high]
+    for field in ("passed", "marginal_bias_level_1_rejection_rate",
+                  "temporal_correlation_higher_levels_rejection_rate"):  # fmt: skip
+        assert getattr(verdicts[0.5], field) == getattr(verdicts[1.5], field)
 
 
 def test_result_is_frozen_dataclass() -> None:

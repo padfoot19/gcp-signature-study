@@ -5509,3 +5509,86 @@ construction on the real calendar to 2.7e-15.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+
+## 2026-09-25 (eighth entry) — the lock-in gate reads what it gates on: replicate counts from a resolution rule, §6.8.3's Phase-5 arm at ρ_w, M audited against 450, and §6.8.4 named c-invariant
+
+**Status of analysis at time of amendment:** none on the real archive, and no lock-in has run.
+Found by the `controls/runners/` chunk-2 invariants lens (`docs/controls_runners_review_2026-09-24.md`,
+chunk 2, round 3), which drove the real `aggregate_verdicts` on 199 verdict directories. Each finding
+was reproduced before it went to the owner, who decided all four on 2026-09-25.
+
+**Sections affected:**
+- `pre_registration.md`:
+  - §6.8 item 3 (the Phase-5 arm's criterion);
+  - §6.8 item 4 (§6.8.4 names no c, and why);
+  - a new "Replicate counts" paragraph closing §6.8's items;
+  - §6.8.7 (M and N_baseline audited);
+  - §9.1 (the selection's floor);
+  - §10's table (the Phase-5 row);
+  - Appendix A (two rows).
+- No cascade into `proposal_v2.tex`. Its "Calibration Steps" describe the φ-scaling selection
+  rule, the threshold and the synthetic controls without replicate counts, state no pass criterion
+  for the injection gate's Phase-5 arm, and name no c for the XOR test; none of that text changes.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I1 — replicate counts.** The gate read no replicate count but §6.8.1's and §6.8.2's, so a §9.1
+selection at one replicate was accepted. Every producer and the driver defaulted the selection to
+200: the count at which amendment 2026-08-24 records a Type-I arm excluding c = 0.5 and selecting
+c = 1.0. The recorded selection's 2,000 came from a flag. **Decision (the owner chose "floors from
+resolution", then the proposed rule, for all gates):**
+- a rate compared with a registered cut p₀ needs SE at the cut ≤ min(p₀, 1 − p₀)/10;
+- the 0.05 monotone allowance covers 2 SE of a step (n ≥ 800);
+- a median needs a relative SE ≤ 5%.
+
+The derived floors:
+
+| result | floor |
+|---|---|
+| §9.1 selection, both arms | 1,900 |
+| power curves | 800 |
+| set-level §6.8(v) | 900 |
+| Phase-5 floor | 400 |
+| §6.8.4 | 400 |
+| §6.8.5(a) | 9,900 (asked separately, since it was not in the first list) |
+| §9.2 threshold | from its own quartiles |
+
+§6.8.1 and §6.8.2 keep 200: theirs is a K–S test, not a rate against a cut.
+
+**I5 — §6.8.3's Phase-5 arm.** No pass criterion was stated. Round 1 of the review translated the
+legacy sweep's gate, read at the Test-A gate's magnitude, into "Phase 5 reaches the target anywhere on
+the final curve", whose grid runs to 3ρ_w. Measured: a curve at 0.30 Phase-5 power at ρ_w, reaching
+0.85 only at 3ρ_w, passed and demoted nothing. **Decision: Phase-5 joint power ≥ 0.80 at ρ_w, and
+monotone.** The recorded run passes (ρ\*_P5 = 2.71×10⁻⁴ < ρ_w = 5.43×10⁻⁴).
+
+**I4 — M.** Neither M nor N_baseline was audited, and a calibration at M = 1 was accepted.
+N_baseline = 10 is registered and is audited as a transcription. **Decision on M: audit against the
+nominal 450 until Phase 1 fixes it; the registered value then replaces it**, so a run at the wrong M
+is refused loudly rather than remembered.
+
+**§6.8.4's c (past the cap).** §6.8.4 names no c, and the gate cross-checked c only for §6.8.1,
+§6.8.2 and the set-level §6.8(v). The verdict reads only per-level unadjusted p-values, which are
+invariant to the φ-scaling. They were measured equal across five c on identical draws.
+**Decision: no c requirement; the invariance is stated in §6.8 item 4 and pinned by a test**, so a
+criterion that came to read the c-dependent adjusted p-values or level shares would fail it.
+
+**Implementation:** in the commit that records this entry. The rule is one helper in
+`gcpsig.controls.calibration_utils`. The producer and driver defaults are the floors. The gate
+refuses a verdict under its floor, and now audits each sub-result's geometry as well as the
+top-level echo. The Phase-5 arm reads the power at ρ_w. `test_the_verdict_does_not_depend_on_c`
+pins §6.8.4.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 (second entry) — **basis**. It has the §6.8.4
+  invariance measurement, the exact exclusion probabilities behind I1, and the floors against the
+  record.
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. Its §3 replicate measurement is the
+  basis of §6.8.1/§6.8.2's 200, which the rule leaves in place.
+
+One consequence for recorded results, disclosed. The provisional 2026-08-24 values stay valid as
+provisional estimates, but at lock the gate will refuse the three recorded below their floors: the
+curves (100), the set-level §6.8(v) control (100) and the Phase-5 floor (200). The §6.8.7 re-run at
+the exact M before lock, already required, must meet the floors.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-25.

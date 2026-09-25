@@ -117,6 +117,8 @@ from gcpsig.controls.anchor import (
 from gcpsig.controls.calibration_utils import (
     MONOTONE_TOLERANCE,
     monotone_within,
+    replicates_for_cut,
+    replicates_for_step_allowance,
     require_monotone_tolerance,
 )
 from gcpsig.controls.runners.power_sweep import (
@@ -165,6 +167,30 @@ DEFAULT_N_BASELINE_PER_EVENT: Final[int] = 10
 #: Headline window duration (§6.1) and depth (§6.1).
 DEFAULT_T_SECONDS: Final[int] = 900
 DEFAULT_DEPTH: Final[int] = 5
+
+#: Replicate floors, derived by the one-tenth resolution rule from the cuts each result is judged
+#: against (amendment 2026-09-25, eighth entry; ``calibration_utils.replicates_for_cut``). The
+#: defaults below are these floors, and the lock-in gate refuses a verdict under them. Until then
+#: the defaults were 200 for the §9.1 selection and 100 for the curves, and nothing checked either:
+#: the record's selection ran at 2,000 only because a flag said so, and a 200-replicate Type-I arm
+#: had once selected the wrong c (amendment 2026-08-24; review finding I1).
+#:
+#: - the §9.1 selection, both arms: Type-I against α → 1,900;
+#: - a power curve: power against the 0.80 target (400), and steps against the 0.05 monotone
+#:   allowance (800) → 800;
+#: - the set-level §6.8(v) control: also Test A against the 0.10 visibility bar (900) → 900;
+#: - the Phase-5 floor: power against the target at one point → 400.
+#:
+#: The §9.2 threshold is a median; its rule is a relative standard error of at most 5%, read
+#: from its own quartiles, so it has no fixed floor and keeps the recorded default of 200.
+SELECTION_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_ALPHA_TYPE_I)
+CURVE_REPLICATE_FLOOR: Final[int] = max(
+    replicates_for_cut(DEFAULT_TARGET_POWER), replicates_for_step_allowance(MONOTONE_TOLERANCE)
+)
+OUTCOME8_REPLICATE_FLOOR: Final[int] = max(
+    replicates_for_cut(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY), CURVE_REPLICATE_FLOOR
+)
+PHASE5_FLOOR_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_TARGET_POWER)
 
 #: Windows generated per chunk inside a replicate (memory control:
 #: a chunk holds ``(T, chunk, N)`` float32 trial sums ≈ 54 MB at the
@@ -1013,7 +1039,7 @@ def run_bracket_curve(
     *,
     c_phi: float = 1.0,
     grid: Sequence[float] | None = None,
-    n_replicates: int = 100,
+    n_replicates: int = CURVE_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -1134,7 +1160,7 @@ def run_outcome8_verdict_discrimination(
     c_phi: float,
     grid: Sequence[float] | None = None,
     dual_c1_grid: Sequence[float] | None = None,
-    n_replicates: int = 100,
+    n_replicates: int = OUTCOME8_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -1292,7 +1318,7 @@ def run_c_selection(
     *,
     rho_selection: float,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
-    n_replicates: int = 200,
+    n_replicates: int = SELECTION_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -1600,8 +1626,8 @@ def run_event_set_calibration(
     *,
     grid: Sequence[float] | None = None,
     c_grid: Sequence[float] = DEFAULT_C_GRID,
-    n_replicates_curve: int = 100,
-    n_replicates_selection: int = 200,
+    n_replicates_curve: int = CURVE_REPLICATE_FLOOR,
+    n_replicates_selection: int = SELECTION_REPLICATE_FLOOR,
     n_replicates_threshold: int = 200,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,

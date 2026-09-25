@@ -62,10 +62,14 @@ from gcpsig.controls.anchor import (
 )
 from gcpsig.controls.runners.event_set_calibration import (
     _ARM_PHASE5_FLOOR,
+    CURVE_REPLICATE_FLOOR,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_N_CAL,
     DEFAULT_T_SECONDS,
+    OUTCOME8_REPLICATE_FLOOR,
+    PHASE5_FLOOR_REPLICATE_FLOOR,
+    SELECTION_REPLICATE_FLOOR,
     run_bracket_curve,
     run_c_selection,
     run_outcome8_verdict_discrimination,
@@ -282,7 +286,7 @@ def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) 
     result = run_bracket_curve(
         c_phi=1.0,
         grid=[float(p5_rho)],
-        n_replicates=args.n_replicates_threshold,
+        n_replicates=args.n_replicates_phase5_floor,
         with_phase5=True,
         arm=_ARM_PHASE5_FLOOR,
         **_common(args),
@@ -339,7 +343,7 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
     t0 = time.time()
     result = run_outcome8_verdict_discrimination(
         c_phi=float(c_sel),
-        n_replicates=args.n_replicates_curve,
+        n_replicates=args.n_replicates_o8,
         **_common(args),
     )
     for pt in result.curve.points:
@@ -366,8 +370,8 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
     return path
 
 
-def main() -> None:
-    """Parse arguments and run the requested calibration stage(s)."""
+def _parser() -> argparse.ArgumentParser:
+    """Build the command-line parser (separate from :func:`main` so its defaults can be tested)."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--stage",
@@ -391,9 +395,17 @@ def main() -> None:
     parser.add_argument("--n-baseline", type=int, default=DEFAULT_N_BASELINE_PER_EVENT)
     parser.add_argument("--n-eggs", type=int, default=DEFAULT_N_CAL)
     parser.add_argument("--t-seconds", type=int, default=DEFAULT_T_SECONDS)
-    parser.add_argument("--n-replicates-curve", type=int, default=100)
-    parser.add_argument("--n-replicates-selection", type=int, default=200)
+    # The defaults are the resolution rule's floors (amendment 2026-09-25, eighth entry), which the
+    # lock-in gate enforces; they were 100 and 200, and the recorded selection's 2,000 came from a
+    # flag (review finding I1). The Phase-5 floor and the Outcome-8 verdict borrowed the threshold's
+    # and the curve's counts; each now has its own.
+    parser.add_argument("--n-replicates-curve", type=int, default=CURVE_REPLICATE_FLOOR)
+    parser.add_argument("--n-replicates-selection", type=int, default=SELECTION_REPLICATE_FLOOR)
     parser.add_argument("--n-replicates-threshold", type=int, default=200)
+    parser.add_argument(
+        "--n-replicates-phase5-floor", type=int, default=PHASE5_FLOOR_REPLICATE_FLOOR
+    )
+    parser.add_argument("--n-replicates-o8", type=int, default=OUTCOME8_REPLICATE_FLOOR)
     parser.add_argument("--n-replicates-testc", type=int, default=15)
     parser.add_argument(
         "--tau",
@@ -408,7 +420,12 @@ def main() -> None:
         default=",".join(str(c) for c in DEFAULT_C_GRID),
         help="§9.1 φ-scaling selection grid, comma-separated.",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> None:
+    """Parse arguments and run the requested calibration stage(s)."""
+    args = _parser().parse_args()
     args.sub_window_tau = None if args.tau == 0 else args.tau
     args.c_grid_values = tuple(float(c) for c in args.c_grid.split(","))
     out = args.out_dir

@@ -52,6 +52,19 @@ is testing. The §6.8.4 verdict here is necessary for §7.6 to be
 *applied at all*; the share thresholds themselves are recalibrated
 elsewhere if §7.6 is invoked.
 
+The verdict does not depend on c
+--------------------------------
+φ-scaling multiplies level n's features by cⁿ, and a per-level permutation p-value is invariant
+to a rescaling of that level's features: the linear-kernel statistic and its permutation
+distribution both scale by c²ⁿ, and the RBF bandwidth, set by the median heuristic, rescales with
+them. The pass criterion reads only those unadjusted per-level p-values, so ``c_phi`` cannot move
+the verdict. Measured 2026-09-25 on identical draws at c ∈ {0.25, 0.5, 1, 1.5, 3}: the unadjusted
+per-level p-values were equal in all 12 runs, while the FWER-adjusted p-values and the level
+shares — which §6.8.4 does not read — changed with c (``docs/phase6_diagnostics.md`` 2026-09-25,
+second entry). So §6.8.4 names no c (amendment 2026-09-25, eighth entry; the owner's decision), and
+``test_the_verdict_does_not_depend_on_c`` pins the invariance: a criterion that came to read the
+adjusted p-values or the shares would fail it, and the question would reopen.
+
 Rejection-rate threshold
 ------------------------
 The default ``rejection_rate_threshold = 0.80`` matches §6.8.3's
@@ -83,6 +96,7 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.calibration_utils import replicates_for_cut
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
@@ -105,6 +119,10 @@ CONTROL_ID: Final[str] = "§6.8.4"
 #: Default rejection-rate threshold for each substrate's directional
 #: claim. Symmetric with :data:`gcpsig.controls.runners.power_sweep.DEFAULT_TARGET_POWER`.
 DEFAULT_REJECTION_RATE_THRESHOLD: Final[float] = 0.80
+
+#: Simulations per substrate: the resolution rule's floor for a rate judged against the 0.80
+#: threshold (amendment 2026-09-25, eighth entry), which the lock-in gate enforces. It was 200.
+DEFAULT_N_SIMULATIONS: Final[int] = replicates_for_cut(DEFAULT_REJECTION_RATE_THRESHOLD)
 
 #: Default α for the per-simulation unadjusted level p-values.
 DEFAULT_ALPHA: Final[float] = 0.05
@@ -188,7 +206,7 @@ def run_xor_ablation(
     c_phi: float,
     depth: int = 5,
     T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
-    n_simulations: int = 200,
+    n_simulations: int = DEFAULT_N_SIMULATIONS,
     B: int = 10_000,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,

@@ -2401,3 +2401,88 @@ steered the owner's decision to register **at least 200** replicates, the runner
 miscalibration concentrated near p = 0 with the rest uniform, or a milder one, needs more
 replicates to catch; 200 is the minimum the protocol now requires, not a guarantee of power
 against every departure.
+
+## 2026-09-25 (second entry) — §6.8.4's verdict does not depend on c; the replicate counts the gates were reading, against a resolution rule
+
+**Why.** Two owner questions from the `controls/runners/` chunk-2 invariants lens (review findings
+I1 and past-cap item 6), each decided on these measurements (amendment 2026-09-25, eighth entry).
+
+### 1. §6.8.4 is invariant to c
+
+**Question.** §6.8.4 names no c, its runner takes `c_phi` as a required argument, and the lock-in
+gate cross-checks c only for §6.8.1, §6.8.2 and the set-level §6.8(v). Should §6.8.4 run at the
+§9.1-selected c?
+
+**Argument.** Test B's φ-scaling multiplies level n's features by cⁿ. A per-level permutation
+p-value is invariant to rescaling that level's features. The linear-kernel MMD² and every permuted
+MMD² scale by c²ⁿ together. The RBF bandwidth, set by the median heuristic, rescales with the
+features. §6.8.4's pass criterion reads only the per-level *unadjusted* p-values (level 1 on the
+marginal-bias substrate, the minimum over levels ≥ 2 on the temporal-correlation substrate).
+
+**Measurement.** `run_xor_ablation` at c ∈ {0.25, 0.5, 1.0, 1.5, 3.0}, T = 60 s, depth 4, 6
+simulations per substrate, B = 200, seed 11, weak effects (marginal-bias offset 0.004, AR ρ 0.05) so
+the p-values sit off their floor. Every Test B result was captured with a spy. The runner's seeds do
+not include c (`_seed_for_substrate_sim`), so every c saw identical draws and permutations.
+
+| Test B output | equal across all five c, all 12 runs? |
+|---|---|
+| per-level unadjusted p-values | **yes, exactly** |
+| per-level FWER-adjusted p-values | no: in run 0 the smallest adjusted p moves from level 1 (c = 0.25) to levels 3–4 (c = 1) to level 4 (c = 3) |
+| scaled level shares | no: level 1 carries 0.78 at c = 0.25 and 0.00 at c = 3 |
+| unscaled level shares | yes, to float rounding |
+
+At the default effect sizes every rejection rate saturates at 1.0 for every c, so the verdict alone
+cannot show the invariance; the captured p-values do.
+
+**Consequence.** Requiring the selected c would change no §6.8.4 verdict. The owner chose to state
+the invariance and pin it with a test (`test_the_verdict_does_not_depend_on_c`), rather than add a
+guard that could never change a verdict. The test also asserts that the adjusted p-values differ on
+the same draws. Its power check made the criterion read the adjusted p-values, and the test failed.
+
+### 2. The replicate counts, against a resolution rule
+
+**Question.** The gate read no replicate count but §6.8.1's and §6.8.2's. Every producer and the
+driver defaulted the §9.1 selection to 200, the count at which amendment 2026-08-24 records a
+Type-I arm excluding c = 0.5 and selecting c = 1.0.
+
+**Exact exclusion probabilities.** The probability that c = 0.5 is excluded (estimated Type-I > 0.05)
+if its true Type-I is p, from the binomial:
+
+| true p | n = 200 | 500 | 1,000 | 1,900 | 2,000 | 5,000 |
+|---|---|---|---|---|---|---|
+| 0.043 | 0.244 | 0.187 | 0.123 | 0.062 | 0.058 | 0.008 |
+| 0.045 | 0.291 | 0.253 | 0.199 | 0.135 | 0.130 | 0.043 |
+| 0.047 | 0.341 | 0.327 | 0.295 | 0.248 | 0.243 | 0.150 |
+| 0.050 | 0.417 | 0.447 | 0.462 | 0.473 | 0.473 | 0.483 |
+
+At p = 0.050 no count helps: this is the disclosed fragility (c = 0.5 at exactly 100/2,000), and the
+rule below does not fix it.
+
+**The rule the owner adopted.** A Monte Carlo rate compared with a registered cut p₀ needs SE at the
+cut ≤ min(p₀, 1 − p₀)/10, i.e. n ≥ 100·max(p₀, 1 − p₀)/min(p₀, 1 − p₀). The 0.05 monotone allowance
+must cover two SEs of a step between two independent rates at p = ½, i.e. n ≥ 2/0.05² = 800. A
+median needs a relative SE ≤ 5%, estimated as √(π/2)·(IQR/1.349)/√n over the median.
+
+| result | cut(s) | floor | recorded (2026-08-24) | meets? |
+|---|---|---|---|---|
+| §9.1 selection, both arms | Type-I vs 0.05 | 1,900 | 2,000 | yes |
+| power curves | power vs 0.80; steps vs 0.05 | 800 | 100 | no |
+| set-level §6.8(v) | Test A vs the 0.10 bar | 900 | 100 | no |
+| Phase-5 floor | power vs 0.80 | 400 | 200 | no |
+| §9.2 threshold (median) | relative SE ≤ 5% | 170 on its spread | 200 (4.6%) | yes |
+| Test-C floor (median AUC) | relative SE ≤ 5% | 1 on its spread | 15 (1.3%) | yes |
+| §6.8.4 | rejection rate vs 0.80 | 400 | default 200 | — |
+| §6.8.5(a) | Type-I vs 0.01 | 9,900 | not run | — |
+
+The monotone allowance was first sized as two SEs of a *single* rate at n = 400
+(`calibration_utils.PowerCurve.is_monotonic_increasing`), which is one SE of a step. The rule
+sizes it for the step.
+
+**What this does not establish.**
+- The median rule uses the normal approximation from quartiles, which is what a record holding only
+  the median and IQR supports.
+- The recorded results below their floors stay valid as provisional estimates. The gate will refuse
+  them at lock, and the §6.8.7 re-run at the exact M, already required before lock, must meet the
+  floors.
+- The invariance in §1 is shown for the linear and median-heuristic RBF kernels Test B uses. A
+  kernel whose bandwidth did not rescale with the features would break it.

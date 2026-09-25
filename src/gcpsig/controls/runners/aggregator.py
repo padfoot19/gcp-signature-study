@@ -58,14 +58,16 @@ outcome WARNING entries the operator must reckon with.
      pre-registered ``DEFAULT_*`` (see :data:`PREREGISTERED_DEFAULTS`);
    - a §6.8.1, §6.8.2 or Phase-4 verdict lacks ``synthetic_stand_in: false``;
    - a verdict's ``control_id`` is unknown;
-   - §6.8.1/§6.8.2 ran fewer than 200 replicates, §6.8.2's event dates leave the tuning set, or
-     a Test-A control or the set-level §6.8(v) control ran at a c other than the §9.1-selected
-     one;
+   - §6.8.1/§6.8.2 ran fewer than 200 replicates; §6.8.2's event dates leave the tuning set or
+     run backwards; a Test-A control, the set-level §6.8(v) control, or the event-set verdict's
+     final curve or threshold ran at a c other than the §9.1-selected one; or any other Monte
+     Carlo count is under the resolution rule's floor (amendment 2026-09-25, eighth entry);
    - any verdict file's mtime is older than ``config_path``'s mtime.
 
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
-   (missing or failed), and the event-set verdict (missing, a failed §9.1 selection, no §9.2
-   threshold, or §6.8.3's set-level power gate not passed).
+   (missing or failed), and the event-set verdict (missing, a failed §9.1 selection or a
+   selected c off the registered grid, no usable §9.2 threshold, or §6.8.3's set-level power
+   gate not passed).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
@@ -103,7 +105,14 @@ from pathlib import Path
 from typing import Any, Final
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.calibration_utils import MONOTONE_TOLERANCE, monotone_within
+from gcpsig.controls.anchor import rho_window_equivalent
+from gcpsig.controls.calibration_utils import (
+    MEDIAN_RELATIVE_SE,
+    MONOTONE_TOLERANCE,
+    median_relative_se,
+    monotone_within,
+    replicates_for_cut,
+)
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -114,6 +123,13 @@ from gcpsig.controls.runners.block_length import (
 from gcpsig.controls.runners.block_length import (
     DEFAULT_MAX_LAG_SECONDS,
     DEFAULT_THRESHOLD,
+)
+from gcpsig.controls.runners.event_set_calibration import (
+    CURVE_REPLICATE_FLOOR,
+    DEFAULT_M_EVENTS,
+    DEFAULT_N_BASELINE_PER_EVENT,
+    OUTCOME8_REPLICATE_FLOOR,
+    SELECTION_REPLICATE_FLOOR,
 )
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
@@ -140,6 +156,7 @@ from gcpsig.controls.runners.xor_ablation import (
 from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_AR_RHO,
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
+    DEFAULT_N_SIMULATIONS,
     DEFAULT_REJECTION_RATE_THRESHOLD,
 )
 from gcpsig.mmd.permutation import B_PREREG
@@ -192,6 +209,16 @@ TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
 #: ``event_set_calibration``'s defaults by ``test_event_set_control_ids_in_sync``.
 N_CAL: Final[int] = 30
 HEADLINE_WINDOW_SECONDS: Final[int] = 900
+
+#: ρ_w(N_cal, T*), the magnitude §6.8.3's gates are read at (§6.8.7). The Phase-5 arm is read here
+#: too since amendment 2026-09-25, eighth entry (review finding I5): it passed if Phase-5 power
+#: reached the target anywhere on the curve, whose grid runs to 3ρ_w.
+RHO_W: Final[float] = rho_window_equivalent(N_CAL, float(HEADLINE_WINDOW_SECONDS))
+
+#: §6.8.5(a)'s Type-I is held to 0.01 (§6.8 item 5, Appendix A), so the resolution rule asks
+#: 9,900 replicates of it (amendment 2026-09-25, eighth entry; the owner's decision).
+PHASE4_ENRICHMENT_TYPE_I: Final[float] = 0.01
+PHASE4_ENRICHMENT_REPLICATE_FLOOR: Final[int] = replicates_for_cut(PHASE4_ENRICHMENT_TYPE_I)
 
 #: Severity prefix for lock-in-blocking refusal conditions: a verdict that could not have been
 #: the registered measurement (git commit sentinel, config-echo deviation, synthetic stand-in,
@@ -275,10 +302,37 @@ _EVENT_SET_RUN: Final[dict[str, Any]] = {
     **_HEADLINE_RUN,
     "n_eggs": int(N_CAL),
     "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
+    # M, the main-set event count, is audited against the nominal 450 until Phase 1 fixes it; the
+    # registered value then replaces it. N_baseline = 10 is registered (§4.5, Appendix A). Neither
+    # was audited, and a calibration at M = 1 was accepted (review finding I4; amendment 2026-09-25,
+    # eighth entry, the owner's decision on M).
+    "m_events": int(DEFAULT_M_EVENTS),
+    "n_baseline_per_event": int(DEFAULT_N_BASELINE_PER_EVENT),
     "alpha": float(DEFAULT_ALPHA_REJECTION),
     "target_power": float(DEFAULT_TARGET_POWER),
     "monotonic_tolerance": float(MONOTONE_TOLERANCE),
 }
+
+#: The geometry each sub-result's own echo must carry. The gate's decisions are read from the
+#: sub-results — the selection, the curves, the threshold — and a verdict assembled from separately
+#: run stages can carry a different geometry in each; only the top-level echo was audited (review
+#: finding I3, 2026-09-25).
+_CURVE_GEOMETRY: Final[tuple[str, ...]] = (
+    "B",
+    "depth",
+    "T_seconds",
+    "n_eggs",
+    "seed",
+    "sub_window_tau",
+    "m_events",
+    "n_baseline_per_event",
+)
+
+
+def _prefixed(prefix: str, keys: Iterable[str]) -> dict[str, Any]:
+    """``{prefix.key: registered value}`` for ``keys`` of :data:`_EVENT_SET_RUN`."""
+    return {f"{prefix}.{key}": _EVENT_SET_RUN[key] for key in keys}
+
 
 PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     BLOCK_LENGTH_CONTROL_ID: {
@@ -292,10 +346,24 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     EVENT_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
         "c_grid": [float(c) for c in DEFAULT_C_GRID],
+        **_prefixed("pass1_curve", _CURVE_GEOMETRY),
+        "pass1_curve.c_phi": 1.0,
+        **_prefixed("final_curve", _CURVE_GEOMETRY),
+        "selection.B": int(B_PREREG),
+        "selection.c_grid": [float(c) for c in DEFAULT_C_GRID],
+        "threshold.B": int(B_PREREG),
     },
     OUTCOME8_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
         "deflation_visibility": float(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY),
+        **_prefixed("curve", _CURVE_GEOMETRY),
+        **_prefixed("dual_c1", _CURVE_GEOMETRY),
+    },
+    # §6.8.5: the one demoting control with no row, so a verdict re-run at another seed or α
+    # until (a) passed cleared the demotion of five outcomes (review finding I2, 2026-09-25).
+    PHASE4_ENRICHMENT_CONTROL_ID: {
+        "seed": int(RNG_SEED),
+        "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
     },
     PSEUDORANDOM_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
@@ -454,7 +522,8 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # §6.8.2's Phase-5 arm demotes the same Phase-5 set.
     SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
     # §6.8.3's Phase-5 arm at set scale (generator (ii) through the M_b primary: Phase 5 reaches
-    # target power, monotonically, on the final curve) gates 1, 4 and 6. NOT 8: (ii) is coupling the
+    # target power at ρ_w, the Test-A gate's point, and rises monotonically on the final curve —
+    # amendment 2026-09-25, eighth entry; it read "anywhere on the curve") gates 1, 4 and 6. NOT 8: (ii) is coupling the
     # aggregate also catches; 8's positive control is §6.8(v). Read off the event-set verdict since
     # 2026-09-25; it was the legacy sweep's phase5_injection_passed.
     EVENT_SET_CONTROL_ID + ".phase5": frozenset({1, 4, 6}),
@@ -674,6 +743,10 @@ def _read_verdict_envelope(path: Path) -> dict[str, Any]:
     missing = REQUIRED_VERDICT_FIELDS - payload.keys()
     if missing:
         raise ValueError(f"verdict file is missing required fields {sorted(missing)}: {path}")
+    if not isinstance(payload["control_id"], str):
+        # An int or None escaped as ``TypeError`` from sorting, a list or dict as unhashable;
+        # every other structural defect is a ``ValueError`` (review, invariants lens, 2026-09-25).
+        raise ValueError(f"verdict file's control_id is not a string: {path}")
     if not isinstance(payload.get("result"), dict):
         raise ValueError(f"verdict file's 'result' is not an object: {path}")
     return payload
@@ -768,10 +841,14 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Refuse control verdicts that could not have been the registered measurement.
 
     - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
-    - A real-archive §6.8.2 verdict's event dates lie inside the tuning set.
-    - The Test-A controls and the set-level §6.8(v) control ran at the §9.1-selected c.
+    - A real-archive §6.8.2 verdict's event dates lie inside the tuning set, in order.
+    - The Test-A controls, the set-level §6.8(v) control, and the event-set verdict's final curve
+      and §9.2 threshold ran at the §9.1-selected c.
+    - Every other Monte Carlo count meets the resolution rule's floor
+      (:func:`_replicate_floor_failures`).
 
-    Each was accepted until 2026-09-25 (review finding K7; amendment 2026-09-25, fourth entry).
+    Each was accepted until 2026-09-25 (review findings K7, I1, I3, I7; amendment 2026-09-25,
+    fourth and eighth entries).
     A set-level §6.8(v) harness that never rejected was refused here too (K4) until the sixth
     entry the same day made it demote Outcome 8 instead (review finding C1). Bare entries; the
     caller prefixes ``REFUSAL``.
@@ -795,6 +872,10 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         span = _date_span(dates)
         if span is None:
             failures.append(f"{SHUFFLED_EVENT_CONTROL_ID}: no readable event dates recorded")
+        elif span[0] > span[1]:
+            failures.append(
+                f"{SHUFFLED_EVENT_CONTROL_ID}: event dates {span[0]}..{span[1]} run backwards"
+            )
         elif span[0] < TUNING_SET[0] or span[1] > TUNING_SET[1]:
             failures.append(
                 f"{SHUFFLED_EVENT_CONTROL_ID}: event dates {span[0]}..{span[1]} leave the tuning "
@@ -816,17 +897,167 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 failures.append(
                     f"{control_id}: ran at c_phi={c_phi!r}, not the §9.1-selected c = {selected_c}"
                 )
+        # The final curve decides §6.8.3 and the threshold is §9.2's; both are at the selected c
+        # by construction in one run, and neither was checked (review findings I3, I7). A missing
+        # sub-result is BLOCKING in _check_blocking_gates, not reported twice here.
+        event_set = verdicts[EVENT_SET_CONTROL_ID]["result"]
+        for name in ("final_curve", "threshold"):
+            sub = event_set.get(name)
+            if isinstance(sub, dict) and not _values_equal(
+                sub.get("c_phi", _MISSING), float(selected_c)
+            ):
+                failures.append(
+                    f"{EVENT_SET_CONTROL_ID}: its {name} ran at c_phi="
+                    f"{sub.get('c_phi', _MISSING)!r}, not the §9.1-selected c = {selected_c}"
+                )
+    failures.extend(_replicate_floor_failures(verdicts))
+    return failures
+
+
+def _count(value: Any) -> int | None:
+    """``value`` if it is an ``int`` (not a ``bool``), else ``None``."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _curve_replicates(curve: Mapping[str, Any]) -> Any:
+    """Return a curve's replicate count: the smallest of its echo's and its points', or the bad one.
+
+    A count that is absent or not an integer is returned as found, so the caller reports it.
+    """
+    raw = curve.get("config_echo")
+    echo: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
+    counts = [echo.get("n_replicates", _MISSING)] + [
+        pt.get("n_replicates", _MISSING) if isinstance(pt, dict) else _MISSING
+        for pt in (curve.get("points") or [])
+    ]
+    bad = [c for c in counts if _count(c) is None]
+    return bad[0] if bad else min(counts)
+
+
+def _number(value: Any) -> float | None:
+    """``value`` as a finite float if it is a real number (not a ``bool``), else ``None``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) if math.isfinite(value) else None
+
+
+def _threshold_relative_se(threshold: Mapping[str, Any]) -> float:
+    """Return the §9.2 threshold median's relative SE from its quartiles; ``inf`` if unreadable."""
+    iqr = threshold.get("mmd_iqr")
+    n = _count(threshold.get("n_replicates"))
+    median = _number(threshold.get("median_mmd"))
+    if n is None or median is None or not isinstance(iqr, list) or len(iqr) != 2:
+        return math.inf
+    q1, q3 = _number(iqr[0]), _number(iqr[1])
+    if q1 is None or q3 is None:
+        return math.inf
+    return median_relative_se(median, q1, q3, n)
+
+
+def _replicate_floor_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Report counts under the resolution rule's floors (amendment 2026-09-25, eighth entry).
+
+    A Monte Carlo rate a gate compares with a registered cut needs a binomial SE at the cut of at
+    most a tenth of the cut's distance to the nearer of 0 and 1; a step needs two SEs inside the
+    monotone allowance; a median needs a relative SE of at most 5%
+    (:mod:`gcpsig.controls.calibration_utils`). No count but §6.8.1's and §6.8.2's was read, so a
+    §9.1 selection at one replicate was accepted, and every producer defaulted the selection to the
+    200 at which a recorded run had selected the wrong c (review finding I1, 2026-09-25). Bare
+    entries; the caller prefixes ``REFUSAL``.
+    """
+    failures: list[str] = []
+
+    def check(control_id: str, what: str, n: Any, floor: int) -> None:
+        count = _count(n)
+        if count is None or count < floor:
+            failures.append(
+                f"{control_id}: {what} ran {n!r} replicates, below the resolution rule's floor "
+                f"of {floor}"
+            )
+
+    event_set = verdicts.get(EVENT_SET_CONTROL_ID)
+    if event_set is not None:
+        result = event_set["result"]
+        selection = result.get("selection")
+        if isinstance(selection, dict):
+            check(
+                EVENT_SET_CONTROL_ID,
+                "the §9.1 selection",
+                selection.get("n_replicates", _MISSING),
+                SELECTION_REPLICATE_FLOOR,
+            )
+        for name in ("pass1_curve", "final_curve"):
+            curve = result.get(name)
+            if isinstance(curve, dict):
+                check(
+                    EVENT_SET_CONTROL_ID,
+                    f"its {name}",
+                    _curve_replicates(curve),
+                    CURVE_REPLICATE_FLOOR,
+                )
+        threshold = result.get("threshold")
+        if isinstance(threshold, dict):
+            relative = _threshold_relative_se(threshold)
+            if not relative <= MEDIAN_RELATIVE_SE:
+                failures.append(
+                    f"{EVENT_SET_CONTROL_ID}: the §9.2 threshold's median has a relative standard "
+                    f"error of {relative:.1%} over {threshold.get('n_replicates', _MISSING)!r} "
+                    f"replicates, above the resolution rule's {MEDIAN_RELATIVE_SE:.0%}"
+                )
+    outcome8 = verdicts.get(OUTCOME8_SET_CONTROL_ID)
+    if outcome8 is not None:
+        result = outcome8["result"]
+        echo = result.get("config_echo")
+        check(
+            OUTCOME8_SET_CONTROL_ID,
+            "the control",
+            echo.get("n_replicates", _MISSING) if isinstance(echo, dict) else _MISSING,
+            OUTCOME8_REPLICATE_FLOOR,
+        )
+        for name in ("curve", "dual_c1"):
+            curve = result.get(name)
+            if isinstance(curve, dict):
+                check(
+                    OUTCOME8_SET_CONTROL_ID,
+                    f"its {name}",
+                    _curve_replicates(curve),
+                    OUTCOME8_REPLICATE_FLOOR,
+                )
+    xor = verdicts.get(XOR_ABLATION_CONTROL_ID)
+    if xor is not None:
+        echo = xor["result"].get("config_echo")
+        check(
+            XOR_ABLATION_CONTROL_ID,
+            "each substrate",
+            echo.get("n_simulations", _MISSING) if isinstance(echo, dict) else _MISSING,
+            DEFAULT_N_SIMULATIONS,
+        )
+    phase4_control = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
+    if phase4_control is not None:
+        echo = phase4_control["result"].get("config_echo")
+        check(
+            PHASE4_ENRICHMENT_CONTROL_ID,
+            "its arms",
+            echo.get("n_reps", _MISSING) if isinstance(echo, dict) else _MISSING,
+            PHASE4_ENRICHMENT_REPLICATE_FLOOR,
+        )
     return failures
 
 
 def _selected_c(verdicts: Mapping[str, dict[str, Any]]) -> float | None:
-    """Return the event-set verdict's §9.1-selected c, or ``None`` if there is none."""
+    """Return the event-set verdict's §9.1-selected c if it is on the registered grid, else None.
+
+    The blocking gate and the c cross-checks read this one reader. The gate took any value but
+    ``None`` as a selection, and the cross-checks treated ``True``, ``"0.5"`` or a c off the grid
+    as no selection and switched themselves off (review finding I6, 2026-09-25).
+    """
     envelope = verdicts.get(EVENT_SET_CONTROL_ID)
     if envelope is None:
         return None
-    selection = envelope["result"].get("selection")
-    c = selection.get("selected_c") if isinstance(selection, dict) else None
-    return float(c) if isinstance(c, (int, float)) and not isinstance(c, bool) else None
+    c = _number(_field(envelope["result"].get("selection"), "selected_c"))
+    if c is None:
+        return None
+    return next((float(g) for g in DEFAULT_C_GRID if _values_equal(c, float(g))), None)
 
 
 def _date_span(dates: Any) -> tuple[date, date] | None:
@@ -954,14 +1185,24 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         if (
             not isinstance(selection, dict)
             or selection.get("selection_failed") is not False
-            or selection.get("selected_c") is None
+            or _selected_c(verdicts) is None
         ):
-            reason = (
-                selection.get("selection_failure_reason") if isinstance(selection, dict) else None
-            )
+            reason = _field(selection, "selection_failure_reason")
+            if reason is _MISSING or reason is None:
+                reason = (
+                    f"selected_c={_field(selection, 'selected_c')!r} is not a c of the registered "
+                    "grid"
+                )
             failures.append(f"{EVENT_SET_CONTROL_ID}: the §9.1 selection failed ({reason})")
-        if result.get("threshold") is None:
-            failures.append(f"{EVENT_SET_CONTROL_ID}: no §9.2 effect-size threshold")
+        # The threshold's value is what §9.2 gates on; presence alone passed ``{}``, ``False`` and a
+        # negative median, which every effect size clears (review finding I7, 2026-09-25).
+        threshold = result.get("threshold")
+        median = _number(_field(threshold, "median_mmd"))
+        if median is None or median <= 0:
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: no usable §9.2 effect-size threshold (median_mmd="
+                f"{_field(threshold, 'median_mmd')!r})"
+            )
         if result.get("gate_power_at_rho_w_passed") is not True:
             failures.append(
                 f"{EVENT_SET_CONTROL_ID}: §6.8.3's set-level power gate did not pass "
@@ -1107,8 +1348,10 @@ def _collect_pass_through_failures(
 def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     """§6.8.3's Phase-5 arm at set scale, from the final curve; ``None`` if it passed.
 
-    The arm passes when Phase-5 joint power on generator (ii) reaches the target inside the bracket
-    (``phase5_rho_star`` is not ``None``) and rises monotonically by the registered §6.8.3 rule.
+    The arm passes when Phase-5 joint power on generator (ii) at ρ_w reaches the target — the
+    magnitude the Test-A gate is read at — and power rises monotonically by the registered §6.8.3
+    rule (amendment 2026-09-25, eighth entry; the owner's decision on review finding I5). Round 1
+    read "reaches the target anywhere on the curve", whose grid runs to 3ρ_w, without saying so.
     """
     if envelope is None:
         return f"{EVENT_SET_CONTROL_ID} verdict missing"
@@ -1119,19 +1362,31 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
     echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
     with_phase5 = echo.get("with_phase5", _MISSING)
     if with_phase5 is not True:
-        # A curve run without its Phase-5 arm has no rho_star either; the message said the power
-        # "never reaches the target" of a power nobody measured (review C2).
+        # A curve run without its Phase-5 arm has no Phase-5 power either; the message said the
+        # power "never reaches the target" of a power nobody measured (review C2).
         return (
             f"{EVENT_SET_CONTROL_ID}: the final curve recorded no Phase-5 arm "
             f"(with_phase5={with_phase5!r})"
         )
-    if curve.get("phase5_rho_star") is None:
-        return f"{EVENT_SET_CONTROL_ID}: Phase-5 power never reaches the target inside the bracket"
     points = curve.get("points") or []
     raw = [pt.get("phase5_joint_power") for pt in points if isinstance(pt, dict)]
     powers = [float(p) for p in raw if isinstance(p, (int, float)) and not isinstance(p, bool)]
     if not powers or len(powers) != len(points):
         return f"{EVENT_SET_CONTROL_ID}: the final curve records no Phase-5 power at some point"
+    # The producer's grid-point rule (``BracketCurveResult.power_at``): an exact grid point.
+    at_rho_w = [
+        power
+        for pt, power in zip(points, powers, strict=True)
+        if (rho := _number(pt.get("rho"))) is not None and abs(rho - RHO_W) <= 1e-12 * RHO_W
+    ]
+    target = _number(curve.get("target_power"))
+    if not at_rho_w:
+        return f"{EVENT_SET_CONTROL_ID}: the final curve has no point at rho_w = {RHO_W:.4e}"
+    if target is None or not at_rho_w[0] >= target:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: Phase-5 power at rho_w = {RHO_W:.4e} is {at_rho_w[0]}, "
+            f"below the {curve.get('target_power')!r} target"
+        )
     n = echo.get("n_replicates")
     if not monotone_within(
         powers,
@@ -1215,21 +1470,48 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             return {}
         raw_echo = curve.get("config_echo")
         curve_echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
+        selection = result.get("selection")
+        threshold = result.get("threshold")
         return {
             **echo,
             "alpha": curve.get("alpha", _MISSING),
             "target_power": curve.get("target_power", _MISSING),
             "monotonic_tolerance": curve_echo.get("monotonic_tolerance", _MISSING),
+            **_sub_result_geometry("pass1_curve", result.get("pass1_curve")),
+            "pass1_curve.c_phi": _field(result.get("pass1_curve"), "c_phi"),
+            **_sub_result_geometry("final_curve", curve),
+            "selection.B": _field(selection, "B"),
+            "selection.c_grid": _field(selection, "c_grid"),
+            "threshold.B": _field(threshold, "B"),
         }
     if control_id == OUTCOME8_SET_CONTROL_ID:
         echo = result.get("config_echo")
         if not isinstance(echo, dict):
             return {}
-        return {**echo, "deflation_visibility": result.get("deflation_visibility", _MISSING)}
+        return {
+            **echo,
+            "deflation_visibility": result.get("deflation_visibility", _MISSING),
+            **_sub_result_geometry("curve", result.get("curve")),
+            **_sub_result_geometry("dual_c1", result.get("dual_c1")),
+        }
     config_echo = result.get("config_echo")
     if not isinstance(config_echo, dict):
         return {}
     return dict(config_echo)
+
+
+def _field(container: Any, key: str) -> Any:
+    """``container[key]`` if ``container`` is a mapping holding it, else :data:`_MISSING`."""
+    return container.get(key, _MISSING) if isinstance(container, dict) else _MISSING
+
+
+def _sub_result_geometry(prefix: str, curve: Any) -> dict[str, Any]:
+    """Return a curve sub-result's geometry under ``prefix``: B from it, the rest from its echo."""
+    raw = curve.get("config_echo") if isinstance(curve, dict) else None
+    echo: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    values = {f"{prefix}.{key}": echo.get(key, _MISSING) for key in _CURVE_GEOMETRY}
+    values[f"{prefix}.B"] = _field(curve, "B")
+    return values
 
 
 def _values_equal(actual: Any, expected: Any) -> bool:
@@ -1254,6 +1536,10 @@ def _values_equal(actual: Any, expected: Any) -> bool:
     answer to why it is one.
     """
     if actual is _MISSING:
+        return False
+    # ``True == 1``: a boolean stood in for c = 1.0 in a grid and for a c_phi, and was accepted
+    # (review finding I6, 2026-09-25). A bool matches only a bool.
+    if isinstance(actual, bool) is not isinstance(expected, bool):
         return False
     if isinstance(expected, float) and isinstance(actual, (int, float)):
         return math.isclose(float(actual), float(expected), rel_tol=1e-9, abs_tol=1e-12)
@@ -1344,7 +1630,17 @@ def _warning_entries_for_outcome8_power_control(
     findings: list[str] = []
     if result.get("phase5_monotonic") is not True:
         findings.append("Phase-5 power on (v) is not monotone in the magnitude (§6.8(v)(a))")
-    if result.get("clean_window_exists") is not True:
+    if (
+        result.get("clean_window_exists") is not True
+        and result.get("detection_at_grid_floor") is True
+    ):
+        # The per-window twin calls this case unresolved (chunk 1, L2); written as a measured
+        # absence it would carry §7.4's binding scope for a window nobody resolved (review I8).
+        findings.append(
+            "the Outcome-8 detection window is unresolved below the grid (detection at the grid "
+            "floor): the grid does not reach low enough to say whether a clean window exists"
+        )
+    elif result.get("clean_window_exists") is not True:
         findings.append(
             "no clean Outcome-8 detection window at set scale (detection "
             f"{result.get('detection_rho')!r}, deflation {result.get('deflation_rho')!r}); per "

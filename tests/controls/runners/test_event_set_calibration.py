@@ -1115,11 +1115,14 @@ class TestSelectionAndThreshold:
         proc = subprocess.run(
             [sys.executable, "scripts/study1_event_set_calibration.py", "--stage", "phase5-floor",
              "--out-dir", str(out), "--m-events", "4", "--n-baseline", "2", "--n-eggs", "4",
-             "--t-seconds", "60", "--b", "20", "--n-replicates-threshold", "1", "--workers", "1"],
+             "--t-seconds", "60", "--b", "20", "--n-replicates-phase5-floor", "1",
+             "--workers", "1"],
             cwd=repo, capture_output=True, text=True, timeout=300, check=False,
         )  # fmt: skip
         assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
         floor = json.loads((out / "phase5_floor.json").read_text())
+        # Its own flag, not the threshold's it borrowed (amendment 2026-09-25, eighth entry).
+        assert floor["result"]["config_echo"]["n_replicates"] == 1
         assert floor["config"]["source_curve"] == "curve_final.json"
         assert floor["config"]["source_phase5_rho_star"] == 0.6
         assert floor["result"]["config_echo"]["grid"] == [0.6]
@@ -2130,3 +2133,44 @@ class TestDegenerateShareCount:
         pooled, n_deg = _median_shares(majority_degenerate)
         assert n_deg == 2
         assert pooled == pytest.approx((0.0, 0.0)), "zeros must still dominate the median"
+
+
+class TestReplicateDefaultsAreTheResolutionFloors:
+    """The producers and the driver default to the resolution rule's floors, which the gate enforces.
+
+    They defaulted to 200 for the §9.1 selection and 100 for the curves, and nothing checked either:
+    the record's selection ran at 2,000 only because a flag said so, and a 200-replicate Type-I arm
+    had once selected the wrong c (amendment 2026-08-24; review finding I1; amendment 2026-09-25,
+    eighth entry). The expected values are literals: 100 × 0.95/0.05, 2 / 0.05², 100 × 0.9/0.1 and
+    100 × 0.8/0.2.
+    """
+
+    def test_the_producer_defaults(self) -> None:
+        import inspect
+
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        def default(func: Any, name: str) -> Any:
+            return inspect.signature(func).parameters[name].default
+
+        assert default(esc.run_c_selection, "n_replicates") == 1_900
+        assert default(esc.run_bracket_curve, "n_replicates") == 800
+        assert default(esc.run_outcome8_verdict_discrimination, "n_replicates") == 900
+        assert default(esc.run_event_set_calibration, "n_replicates_selection") == 1_900
+        assert default(esc.run_event_set_calibration, "n_replicates_curve") == 800
+
+    def test_the_driver_defaults(self) -> None:
+        import importlib.util
+
+        repo = Path(__file__).resolve().parents[3]
+        spec = importlib.util.spec_from_file_location(
+            "study1_event_set_calibration", repo / "scripts" / "study1_event_set_calibration.py"
+        )
+        assert spec is not None and spec.loader is not None
+        driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(driver)
+        args = driver._parser().parse_args(["--stage", "all"])
+        assert args.n_replicates_selection == 1_900
+        assert args.n_replicates_curve == 800
+        assert args.n_replicates_o8 == 900
+        assert args.n_replicates_phase5_floor == 400

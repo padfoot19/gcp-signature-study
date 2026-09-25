@@ -298,9 +298,10 @@ recorded aggregator output. A defect here moves what may be *claimed*, not a rec
 **7 lenses + the campaign.** The "already closed" list starts with chunk 1's ids (K, C, I, S, R,
 F, V, L).
 
-**Progress (2026-09-25):** round 1 (commitments, `2e58115`) and round 2 (claims) done. Six owner
-E1s so far, in amendment 2026-09-25's fourth and sixth entries. **Next: invariants**, then seams,
-reuse, vacuity and linear, then the campaign. Per-round records are in
+**Progress (2026-09-25):** rounds 1 (commitments, `2e58115`), 2 (claims, `64a2d72`) and 3
+(invariants) done. Eleven owner E1s so far, in amendment 2026-09-25's fourth, sixth and eighth
+entries; round 3 brought the replicate-resolution rule. **Next: seams**, then reuse, vacuity and
+linear, then the campaign. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before

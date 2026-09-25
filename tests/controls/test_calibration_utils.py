@@ -432,3 +432,65 @@ class TestPeriodicityPresent:
         # the runner level in test_block_length.py via the `passed` flag).
         x = _ar1_plus_periodic(n=20_000, rho=0.5, period=24, amp=0.816, seed=20_260_708)
         assert autocorrelation_block_length(x, max_lag_seconds=24) == 24
+
+
+class TestResolutionRule:
+    """The one-tenth replicate-resolution rule (amendment 2026-09-25, eighth entry).
+
+    The oracle is the rule's own inequality, evaluated directly at n and n − 1, not the closed
+    form the implementation uses: the returned n is the smallest meeting it.
+    """
+
+    @pytest.mark.parametrize(
+        ("cut", "expected"), [(0.05, 1_900), (0.80, 400), (0.10, 900), (0.01, 9_900), (0.5, 100)]
+    )
+    def test_the_floor_is_the_smallest_n_meeting_the_rule(self, cut: float, expected: int) -> None:
+        from gcpsig.controls.calibration_utils import replicates_for_cut
+
+        n = replicates_for_cut(cut)
+        assert n == expected
+        allowed = min(cut, 1 - cut) / 10
+
+        def se(k: int) -> float:
+            return math.sqrt(cut * (1 - cut) / k)
+
+        assert se(n) <= allowed * (1 + 1e-12)
+        assert se(n - 1) > allowed
+
+    @pytest.mark.parametrize("cut", [0.0, 1.0, -0.1, 1.5, float("nan")])
+    def test_a_cut_outside_the_open_unit_interval_is_refused(self, cut: float) -> None:
+        from gcpsig.controls.calibration_utils import replicates_for_cut
+
+        with pytest.raises(ValueError):
+            replicates_for_cut(cut)
+
+    def test_the_step_allowance_covers_two_standard_errors_of_a_step(self) -> None:
+        from gcpsig.controls.calibration_utils import replicates_for_step_allowance
+
+        n = replicates_for_step_allowance(0.05)
+        assert n == 800
+
+        def two_se_of_a_step(k: int) -> float:  # two independent rates at p = 1/2
+            return 2 * math.sqrt(2 * 0.25 / k)
+
+        assert two_se_of_a_step(n) <= 0.05 * (1 + 1e-12)
+        assert two_se_of_a_step(n - 1) > 0.05
+        with pytest.raises(ValueError):
+            replicates_for_step_allowance(0.0)
+
+    def test_the_median_rule_reads_the_recorded_threshold_as_4_6_percent(self) -> None:
+        """The 2026-08-24 §9.2 threshold: median 2.5866e-4, IQR [1.755e-4, 3.566e-4], n = 200."""
+        from gcpsig.controls.calibration_utils import median_relative_se
+
+        sigma = (3.566e-4 - 1.755e-4) / 1.349
+        expected = math.sqrt(math.pi / 2) * sigma / math.sqrt(200) / 2.5866e-4
+        assert median_relative_se(2.5866e-4, 1.755e-4, 3.566e-4, 200) == pytest.approx(expected)
+        assert 0.045 < expected < 0.047
+        for bad in (
+            (0.0, 1.0, 2.0, 10),
+            (-1.0, 1.0, 2.0, 10),
+            (1.0, 2.0, 1.0, 10),
+            (1.0, 1.0, 2.0, 0),
+            (float("nan"), 1.0, 2.0, 10),
+        ):
+            assert median_relative_se(*bad) == math.inf, bad

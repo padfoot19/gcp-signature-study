@@ -673,3 +673,63 @@ consumer.
 - **chunk 4:** the 990257 record lacks `harness_informative` and the `monotonic_tolerance` echo, so
   the gate refuses it (config audit) and demotes Outcome 8 as "not recorded"; the writer must
   re-derive both or the control be re-run (disclosed in the sixth entry).
+
+### Round 3 — invariants lens (at `b0e83ed`)
+
+Eight findings, and seven past the cap. **Four owner decisions**, recorded as amendment 2026-09-25,
+eighth entry:
+- I1, replicate counts: a rule, derived and then confirmed;
+- I4's M;
+- I5, the Phase-5 arm;
+- past-cap item 6, §6.8.4's c.
+
+§6.8.5's floor under the new rule, 9,900, was not in the floors I first listed, so it went back to
+the owner separately.
+
+The agent drove the real `aggregate_verdicts` on 199 directories built with the test file's own
+builders, and I2 also through the real §6.8.5 producer and writer. I re-ran its probes against a
+fresh `git archive b0e83ed` (`/tmp/claude-1000/main/c2r3_verify`), and each reproduced. It had no
+incident; it was cut off by the rate limit only while re-running one optional grep, after its report
+was complete.
+
+**The finding that matters most, I1.** The record's §9.1 selection ran 2,000 replicates only
+because a flag said so. Every producer and the driver defaulted to 200, the count at which amendment
+2026-08-24 records a Type-I arm selecting the wrong c, and the gate read no count at all.
+`docs/phase6_diagnostics.md` 2026-09-25, second entry, has the exact exclusion probabilities and the
+floors.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **The gate accepts any replicate count** on every control but §6.8.1/§6.8.2, and every producer default for the §9.1 selection is 200 | `E1 · verdict · latent` | **owner: floors from resolution, the one-tenth rule, all gates.** A rate compared with a cut p₀ needs SE at the cut ≤ min(p₀, 1 − p₀)/10; the 0.05 monotone allowance covers 2 SE of a step; a median needs relative SE ≤ 5%. Floors: selection 1,900; curves 800; set-level §6.8(v) 900; Phase-5 floor 400; §6.8.4 400; **§6.8.5 9,900** (asked separately); the §9.2 median from its own spread. The rule is one helper in `calibration_utils` (`replicates_for_cut`, `replicates_for_step_allowance`, `median_relative_se`). The producer and driver defaults are the floors, and the gate refuses below them. The recorded curve (100), set-level §6.8(v) (100) and Phase-5 floor (200) are below theirs: they stay provisional, and the pre-lock re-run at the exact M must meet the floors |
+| I2 | §6.8.5 had no config-audit row, so re-running it at another seed or α until (a) passed cleared five demotions | `E3 · verdict · latent` | row `{seed: RNG_SEED, alpha: 0.01}`; the fixture echoes the producer's `seed`, `alpha` and `n_reps` |
+| I3 | **The audit read only the top-level echo, while the decisions come from sub-results** that carry their own B, geometry, seed and c. The all-pass fixture itself was a B = 100, L = 4, T = 60 s, whole-window calibration with its threshold at c = 1.0 | `E3 · verdict · latent` | `pass1_curve.*`, `final_curve.*`, `selection.{B, c_grid}`, `threshold.B`, and the Outcome-8 `curve.*`/`dual_c1.*` are audited. The final curve and the threshold must be at the selected c. The builders now regularise every sub-result |
+| I4 | `m_events` and `n_baseline_per_event` unaudited: a calibration at M = 1 was accepted | `E3 + E1 · verdict · latent` | N_baseline = 10 audited (registered). **Owner: M against 450** until Phase 1 fixes it, then the registered value |
+| I5 | **The Phase-5 arm passed if Phase-5 power reached target anywhere on the curve**, which runs to 3ρ_w. The Test-A gate reads ρ_w, and round 1 changed the criterion without saying so | `E1 · verdict · latent` | **owner: Phase-5 power ≥ 0.80 at ρ_w**, read at the producer's exact grid point, plus monotone. The record passes (ρ\*_P5 = 2.71×10⁻⁴ < ρ_w). `phase5_rho_star` is no longer read |
+| I6 | `selected_c` was read by two predicates that disagreed, so `True`, `"0.5"` or 0.7 passed as a selection and switched the c cross-checks off. `True` stood in for c = 1.0 through `_values_equal` | `E3 · verdict · latent` | one reader: a finite member of the registered grid, or none. The blocking gate uses it. A bool matches only a bool |
+| I7 | `threshold` and `phase5_rho_star` were presence checks. `{}`, `False` or a negative median (every effect clears it) passed | `E3 · verdict · latent` | §9.2 blocks unless `median_mmd` is a finite number > 0, and the threshold must be at the selected c. The Phase-5 arm reads the powers (I5) |
+| I8 | The set-level Outcome-8 verdict's grid-floor flags were never read, so a window unresolved below the grid went into lock-in as a measured absence under §7.4's scope | `E3 · record · latent` | labelled "unresolved below the grid", as the per-window twin is (chunk 1, L2). This consequence of S2's consumer half was left when round 1 closed S2 |
+
+**Past the cap:**
+- **Fixed:**
+  - a non-string `control_id` raised `TypeError` (item 1); it now raises `ValueError`, like every other structural defect;
+  - §6.8.2's event dates running backwards were accepted (item 5);
+  - §6.8.4's c (item 6): the owner decided on a measured invariance. The per-level unadjusted p-values are identical across c on the same draws (`phase6_diagnostics.md` 2026-09-25, second entry). §6.8 item 4 says so, and a test pins it.
+- **Left, with reasons:**
+  - the `*.json` glob is case-sensitive (item 2), but a `.JSON` verdict goes unread and so fails closed as missing;
+  - the monotone decision's dependence on `n` being an int (item 4) is conservative.
+- **Carried:** deleting a `descriptive_only` scan verdict restores five outcomes (item 3), and the Phase-4 scan's config is unaudited (item 7). Both belong to the fifth entry's §9.3/Phase-4 rebuild; the rebuild must pin missing-never-beats-failed at any scan-derived row that survives.
+
+**Verification:**
+- **Tests:**
+  - `test_aggregator.py` 171 (was 126), organised as `TestReplicateFloors`, `TestSubResultGeometry`, `TestSelectedCAndThreshold` and `TestSmallerInvariants`;
+  - `test_calibration_utils.py` `TestResolutionRule`, whose oracle is the rule's inequality evaluated at n and n − 1, not the closed form;
+  - `test_event_set_calibration.py` `TestReplicateDefaultsAreTheResolutionFloors` (producers, and the driver through a new `_parser()`);
+  - `test_xor_ablation.py`: the default pinned at 400, and `test_the_verdict_does_not_depend_on_c`.
+- **Power:** 28 perturbations, each caught, control 171 passed. P28 makes the §6.8.4 criterion read the adjusted p-values, and the invariance test catches it. `perturb.py` now sets `PYTHONDONTWRITEBYTECODE`. Earlier checks were safe regardless, because each pytest run took over a second and a stale `.pyc` needs two same-size writes within one second.
+- **Gates:** ruff; mypy (379 files); `tests/audit` 504; `test_event_set_calibration.py` 104 in 21 s, with no test leaning on the old defaults.
+
+**Carried:**
+- **seams:** the chunk-4 writer must carry each stage checkpoint's own echo, since the driver's `_write` config lacks `depth` and every count, and I3's audit is only as good as that; the Phase-5 floor stage now has its own flag;
+- **reuse:** `_selected_c` exists in both the aggregator and the driver with different validity rules; the five hard-coded ids;
+- **vacuity:** carried items as listed in round 2;
+- **linear:** dead branches (`_audit_phase4_anomaly_scan`'s `isinstance(result, dict)`; two `envelope.get("result", {})` defaults; `if not reasons: continue`); §6.8.4/§9.3 messages that print "passed=False" for an absent field; the `phase4_anomaly_scan` docstring claims about `PREREGISTERED_DEFAULTS`.
