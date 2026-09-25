@@ -2683,3 +2683,106 @@ until the lead says so.
 - **The exclusion window's width.** The measured `excl` uses the generator's own seven days;
   `exclw`'s fifteen reads 12 / 1,200 and 66–68 / 1,200 here — also nominal. Which width to pre-register is
   a decision, not a result.
+
+
+## 2026-09-25 (second entry) — the §6.6 aggregate built in production: it reproduces the measured construction exactly, and production's unscored windows leave it calibrated at a 2.75-point power cost
+
+The test adopted by `docs/amendments.md` 2026-09-25 (fifth entry) is built in
+`gcpsig.anomaly.enrichment` — `build_aggregate_score_field`, `aggregate_event_arms`,
+`aggregate_enrichment` — inside the single sanctioned unblinding module, so the blinding boundary does
+not move. **Not yet wired:** no production caller reaches it. Building it surfaced a protocol
+contradiction, which the owner decided on the same day (`docs/amendments.md` 2026-09-25, seventh
+entry), and two defects of the build's own.
+
+### The contradiction, and the two decisions
+
+`gcpsig.anomaly.scan.run_scan` never scores the 10% variance-norm holdout — chunk 3's Decision 2,
+deliberate: a corpus member sits at distance zero from itself and would score low. §6.6's
+"Holdout scope" sentence said those windows "remain in the ranked corpus … matching `gcpsig.anomaly`".
+It dated from `650e7fa` and misread chunk 2's Decision 3, which says only that the scorer
+*primitive* has no exclusion and that "the exclusion lives in the chunk-3 scan driver". The fifth
+entry restated it. The measurement scripts scored the holdout windows too, self-distance bias
+included, and `study1_phase4_knn_aggregate.py`'s docstring says "as in production", which is false
+of production (that pre-committed script is left unedited; this record carries the correction).
+
+The owner decided: **keep the scan and correct §6.6**, and **drop an event with no scored window at a
+given position, with M counting the rest**. A shift that leaves no event a scored window has no
+statistic and leaves the null.
+
+### Verification
+
+- **Against a brute-force transcription of §6.6** (`tests/anomaly/test_enrichment_aggregate.py`): a
+  loop over every shift, event and grid window, the overlap tested literally in seconds and each lag
+  correlation derived from shared seconds — no prefix sums. On a 400-day grid with 85% of windows
+  scored, an outage, an event empty at its own times, one running off the end of the span and
+  wrapping under shifts, and a multi-window event with a one-stride gap in its window set, the two
+  agree to 1e-12 in T, every per-event z and every null value, and exactly in p.
+- **The variance identity:** under windows that each sum three iid 300-s blocks, Var(Σ g) is the
+  squared norm of the summed coefficient vectors, computed exactly; `event_sd`² matches it to 1e-13
+  on random scored subsets, through the public entry point.
+- **Mutation, 22 of 22 killed**, each applied and run with `__pycache__` cleared. Three survived the
+  first pass and each was a real gap: the one-stride-gap case never arose (the fixture's "one stride
+  apart" intervals produced contiguous window sets), and two guards were tested with inputs another
+  guard caught first with the same exception type (`docs/testing_instructions.md` §2.6) — a window
+  before the span, which `np.bincount` also rejects with ValueError, and a 06:00 start whose
+  midnight-based end the whole-days guard caught. Both tests now use inputs only their guard can
+  reject.
+- **Conformance at production scale** (`scripts/study1_phase4_aggregate_conformance.py`): on the real
+  443-event calendar and 1,576,512 windows, all scored — where the two routes must agree exactly —
+  production reproduces the frozen scripts' construction: T to **2.7e-15** relative, all 5,473 null
+  values within **4.8e-15**, p identical (0.65107782…). Shown able to fail: dropping the semiannual
+  harmonic gives a 13% difference and DIFFERS. Production takes 4.0 s at 614 MB peak.
+
+### Two defects the build found in itself
+
+- **pandas 3.0.3 infers `datetime64[us, UTC]` from `datetime` objects**, and `run_scan` builds
+  `window_start` exactly that way; `DatetimeIndex.asi8` returns integers in the index's own unit, so
+  offsets came out in microseconds against a nanosecond start. The off-grid guard rejected every
+  well-formed window, on scan-shaped input. Fixed by fixing the unit explicitly; a mutant removing
+  the fix is killed.
+- **Short spans make the harmonic fit ill-conditioned.** The design's condition number is 7.9e6 over
+  9 days, 1.5 over 400 and 1.41 over the 5,474-day grid. On a 9-day fixture, ulp-level differences in
+  how two paths summed day means were amplified into a 5e-10 relative disagreement in T. First
+  guessed to be `math.cos` against `np.cos` — measured identical, 0.0 — so the guess was wrong and
+  the summation was the perturbation. A property of the fixture, not of any real span; the tests run
+  at 400 days and say why.
+
+### Production's unscored windows (`scripts/study1_phase4_gapped_grid.py`)
+
+Scores from a moving-sum field — each window the sum of three iid 300-s blocks over √3, exactly the
+correlation the standardisation assumes, so Var(T) = 1 under H0 on either grid if the rule is right.
+Two grids per replicate on the same scores: complete, and production's (a uniform 10% holdout drawn
+without replacement, plus the two end positions the scan never emits). The real calendar's 443
+events. Seed 20260925. δ = 0.022 fixed from the calendar's geometry before any power replicate, for
+complete-grid power near 0.7.
+
+| | α = 0.01 | α = 0.05 | mean T | Var(T) |
+|---|---|---|---|---|
+| **Type-I**, 1,000 — complete | 0.0070 [0.0028, 0.0144] | 0.045 | −0.014 | 0.958 [0.879, 1.048] |
+| **Type-I**, 1,000 — production's gaps | **0.0090** [0.0041, 0.0170] | 0.040 | −0.015 | **0.969** [0.889, 1.059] |
+| **Power**, 400, δ = 0.022 — complete | 0.670 [0.622, 0.716] | 0.865 | +2.777 | 1.004 |
+| **Power**, 400, δ = 0.022 — production's gaps | **0.643** [0.593, 0.690] | 0.873 | +2.723 | 1.018 |
+
+Rejection is the §6.6 decision, p < α; intervals are two-sided 95% Clopper–Pearson and χ².
+
+- **Calibration holds on production's grid**, and Var(T)'s interval contains 1, which is the check
+  that the scored-set standardisation is right when windows are missing.
+- **The power cost is 2.75 points at this operating point** (paired: 18 replicates rejected on the
+  complete grid only, 7 on the gapped grid only).
+- **A prediction of mine was wrong.** I told the owner power would fall by about √0.9 = 0.949 per
+  event. The measured mean-T ratio is **0.981**. A missing window also removes its correlated pairs,
+  and a pair survives only if both windows do (0.81), so for long runs the variance falls from 3n to
+  0.9n + 2(0.81)n = 2.52n, and z scales by 0.9·√(3/2.52) = **0.982**. The cost is under half what I
+  predicted.
+
+### What this does not establish
+
+- **Structured outages.** The real archive's missing windows cluster in time; only the uniform holdout
+  and the two end positions were modelled. The Phase-1 archive is what shows the outage pattern.
+- **The kNN archives were not re-run under production's gaps.** The power and calibration numbers of
+  2026-09-20, 2026-09-23 and 2026-09-25 were measured with every window scored and the holdout
+  windows scored against a corpus that contained them. The holdout is uniform and independent of
+  the non-stationarity those runs tested, and this entry bounds the gaps' effect on a synthetic
+  field; it does not reproduce those runs. The §9-style calibration through the production pipeline,
+  still owed, is where that happens.
+- **Anything about a real effect.** Every number here is synthetic.

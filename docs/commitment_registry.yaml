@@ -5128,29 +5128,40 @@ commitments:
   - id: s1-phase4-aggregate-enrichment
     study: 1
     source: >
-      docs/pre_registration.md §6.6 as amended by docs/amendments.md 2026-09-25 (fifth entry); §2.2; Appendix A's six Phase-4 rows
+      docs/pre_registration.md §6.6 as amended by docs/amendments.md 2026-09-25 (fifth entry) and
+      corrected by the seventh entry; §2.2; Appendix A's six Phase-4 rows
     statement: >
-      the Phase-4 enrichment test is the event-aggregated statistic: archive-wide van der Waerden
-      normal scores of the SigMahaKNN score, read from the ranking before any label; a label-free
-      annual + semiannual harmonic removed on day means; each event's scores summed over every
-      window overlapping its registered window and standardised, T = sum z_e / sqrt(M); the
-      p-value from all D - 1 whole-day circular calendar shifts, enumerated exactly (which
-      satisfies B >= 10,000); decision p < 0.01 with no effect-size conjunct. Headline event set:
-      every event whose run touches 29 Dec - 4 Jan excluded. Sensitivity arms, deciding nothing:
-      all events; the headline set also excluding runs touching 20-22 Sep.
-    status: absent
-    symbols: []
-    exercised_by: []
+      the Phase-4 enrichment test is the event-aggregated statistic: normal scores
+      Phi^-1((n - r + 1/2) / n) of the scored windows, read from the ranking before any label; a
+      label-free annual + semiannual harmonic removed on day means; each event's scores summed over
+      every scored window overlapping its registered windows and standardised by that sum's null
+      standard deviation, T = sum z_e / sqrt(M); an event with no scored window at a position
+      dropped there, M counting the rest; the p-value from all D - 1 whole-day circular calendar
+      shifts, enumerated exactly (which satisfies B >= 10,000), over the shifts with a statistic;
+      decision p < 0.01 with no effect-size conjunct. Headline event set: every event whose run
+      touches 29 Dec - 4 Jan excluded. Sensitivity arms, deciding nothing: all events; the headline
+      set also excluding runs touching 20-22 Sep. The 10% variance-norm holdout is fit-only and never
+      scored, so it is absent from the aggregate.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.anomaly.enrichment.build_aggregate_score_field
+      - gcpsig.anomaly.enrichment.aggregate_event_arms
+      - gcpsig.anomaly.enrichment.aggregate_enrichment
+      - gcpsig.anomaly.enrichment.AggregateEnrichment
+    exercised_by:
+      - tests/anomaly/test_enrichment_aggregate.py
     wired_into: []
     note: >
-      NOT BUILT — filed when the commitment was made (docs/amendments.md 2026-09-25 (fifth entry)), as the registry asks. It replaces the
-      top-500 count that gcpsig.anomaly.enrichment implements, and belongs in that module: it is
-      the single sanctioned unblinder (tests/anomaly/test_blinding_boundary.py), so the blinding
-      boundary does not move. Measured on synthetic archives through the scripts, not through
-      src/: docs/phase4_diagnostics.md 2026-09-20, 2026-09-23 and 2026-09-25
-      (scripts/study1_phase4_knn_aggregate.py, study1_phase4_fullrule_rescue.py,
-      study1_phase4_era_resolution.py). Owed with it: a calibration through the production
-      pipeline, and the re-specified §6.8 item 5 control.
+      BUILT 2026-09-25 in gcpsig.anomaly.enrichment, the single sanctioned unblinder
+      (tests/anomaly/test_blinding_boundary.py), so the blinding boundary does not move. Tested
+      against a brute-force transcription of §6.6 (agreement to 1e-12), 22 of 22 mutants killed;
+      reproduces the measured construction at production scale on the real calendar to 2.7e-15
+      (scripts/study1_phase4_aggregate_conformance.py); calibrated on production's gapped grid,
+      Type-I 0.0090 at alpha 0.01 over 1,000 replicates (scripts/study1_phase4_gapped_grid.py) —
+      docs/phase4_diagnostics.md 2026-09-25 (second entry). UNWIRED: no production caller. Owed: a
+      caller in the Phase-4 run, the verdict writer, the re-specified §6.8 item 5 control, and the
+      §9-style calibration through the production pipeline. The top-500 API in the same module
+      implements the replaced test and should gain no new callers.
 
   - id: s1-phase4-enrichment-control
     study: 1

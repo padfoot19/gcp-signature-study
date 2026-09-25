@@ -1,4 +1,20 @@
-r"""Phase 4 enrichment step (chunk 5a): top-``k`` selection, overlap counting, base rate.
+r"""Phase 4 enrichment step: the §6.6 event-aggregated test, and the top-``k`` test it replaced.
+
+**Current state (amendment 2026-09-25, fifth and seventh entries).** §6.6's enrichment test is the
+event-aggregated statistic: :func:`build_aggregate_score_field` turns the scan's scores into
+de-seasonalised normal scores without reading any event, :func:`aggregate_event_arms` forms the
+headline event set and its two sensitivity arms, and :func:`aggregate_enrichment` computes ``T`` and
+its exact whole-day-shift p-value. Verified against a brute-force transcription of §6.6
+(``tests/anomaly/test_enrichment_aggregate.py``) and, at production scale on the real calendar,
+against the construction the synthetic measurements ran (``docs/phase4_diagnostics.md`` 2026-09-25,
+second entry). **Not yet wired:** no production caller reaches it.
+
+**The top-``k`` API below implements the test the amendment replaced** — the count of events among
+the 500 highest-scoring windows against a block bootstrap, with an event-hit-odds bar, which had no
+power at the reported size. It stays until its callers (the §6.8 item 5 control and the lock-in
+aggregator) are re-wired, and should not gain new ones. The history that follows is that module's.
+
+Phase 4 enrichment step (chunk 5a): top-``k`` selection, overlap counting, base rate.
 
 The **unblinding** module. Per ``docs/pre_registration.md`` §3.2, this
 is the only module in :mod:`gcpsig.anomaly` permitted to import
@@ -79,6 +95,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import yaml
+from scipy.special import ndtri
 
 from gcpsig.acquisition.registry import EventRegistry, check_include_status_consistency
 from gcpsig.anomaly.rank import run_rank
@@ -87,17 +104,30 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
 __all__ = [
+    "AGGREGATE_P_THRESHOLD",
     "BLOCK_LENGTH_CAP_SECONDS",
     "BOOTSTRAP_P_THRESHOLD",
     "EVENT_ODDS_RATIO_THRESHOLD",
+    "NEW_YEAR_EXCLUSION_DATES",
     "N_BOOTSTRAP_RESAMPLES",
+    "PEACE_DAY_EXCLUSION_DATES",
+    "SEASONAL_HARMONICS",
     "TOP_K_WINDOWS",
+    "TROPICAL_YEAR_DAYS",
+    "WINDOWS_PER_DAY",
+    "WINDOW_LAG_CORRELATIONS",
+    "AggregateEnrichment",
+    "AggregateEventArms",
+    "AggregateScoreField",
     "CalibrationPendingError",
     "EnrichmentObservation",
     "EnrichmentVerdict",
     "EventWindow",
     "VerdictZone",
+    "aggregate_enrichment",
+    "aggregate_event_arms",
     "bootstrap_enrichment_null",
+    "build_aggregate_score_field",
     "compute_base_rate",
     "compute_enrichment_observation",
     "compute_enrichment_verdict",
@@ -1207,4 +1237,551 @@ def write_enrichment_verdict(
         git_commit=git_commit,
         timestamp=timestamp,
         repo_root=repo_root,
+    )
+
+
+# =============================================================================================
+# The event-aggregated test — §6.6 as amended 2026-09-25 (fifth entry)
+# =============================================================================================
+
+_SECONDS_PER_DAY: Final[int] = 86_400
+_NS_PER_SECOND: Final[int] = 1_000_000_000
+
+
+def _lag_correlations(window_seconds: int, stride_seconds: int) -> tuple[float, ...]:
+    """Return the correlation of two windows' normal scores at each stride lag that overlaps.
+
+    Two scan windows ``L`` strides apart share ``window_seconds - L * stride_seconds`` seconds, and
+    the correlation of their scores under the §6.6 standardisation is that share of the window —
+    "the seconds that overlapping windows share". Derived from the scan's own geometry rather than
+    retyped, so the standardisation cannot drift from the windows it standardises.
+    """
+    out: list[float] = []
+    lag = 1
+    while window_seconds - lag * stride_seconds > 0:
+        out.append((window_seconds - lag * stride_seconds) / window_seconds)
+        lag += 1
+    return tuple(out)
+
+
+#: Scan windows per UTC day at the locked stride — the unit of a whole-day calendar shift.
+WINDOWS_PER_DAY: Final[int] = _SECONDS_PER_DAY // STRIDE_SECONDS
+
+#: Correlations of two windows' normal scores one and two strides apart: (2/3, 1/3) at 900/300 s.
+WINDOW_LAG_CORRELATIONS: Final[tuple[float, ...]] = _lag_correlations(
+    WINDOW_SECONDS, STRIDE_SECONDS
+)
+
+#: Year length, in days, of the label-free harmonic de-seasonalisation (the tropical year).
+TROPICAL_YEAR_DAYS: Final[float] = 365.2425
+
+#: Harmonics of the year removed on day means: annual and semiannual.
+SEASONAL_HARMONICS: Final[tuple[int, ...]] = (1, 2)
+
+#: The §6.6 decision threshold: p < 0.01, with no effect-size conjunct. Appendix A row
+#: "Enrichment p-threshold".
+AGGREGATE_P_THRESHOLD: Final[float] = 0.01
+
+#: The headline exclusion: every event whose run touches one of these UTC calendar dates
+#: (month, day) — within three days of 1 January. §6.6, Appendix A "Phase-4 headline event
+#: exclusion".
+NEW_YEAR_EXCLUSION_DATES: Final[tuple[tuple[int, int], ...]] = (
+    (12, 29),
+    (12, 30),
+    (12, 31),
+    (1, 1),
+    (1, 2),
+    (1, 3),
+    (1, 4),
+)
+
+#: The second sensitivity arm also excludes runs touching these dates: the International Day of
+#: Peace, the one other recurring registration that beats chance. §6.6, Appendix A.
+PEACE_DAY_EXCLUSION_DATES: Final[tuple[tuple[int, int], ...]] = ((9, 20), (9, 21), (9, 22))
+
+if _SECONDS_PER_DAY % STRIDE_SECONDS:
+    raise RuntimeError("the scan stride must divide a day for whole-day calendar shifts")
+
+
+@dataclass(frozen=True, eq=False)
+class AggregateScoreField:
+    """The label-free half of the test: every grid window's de-seasonalised normal score.
+
+    Built by :func:`build_aggregate_score_field` from the scan's scores alone, before any event is
+    read. The grid is every ``STRIDE_SECONDS`` position from ``start`` for ``n_days`` UTC days; a
+    position the scan did not score — a fit-only holdout window, a window with no active egg, or one
+    of the last positions whose window would overrun the span — is absent.
+
+    Attributes
+    ----------
+    start
+        UTC midnight at which the grid starts.
+    n_days
+        Days in the grid; ``n_days - 1`` whole-day shifts form the null.
+    normal_scores
+        ``Phi^-1((n - r + 1/2) / n)`` for the window of rank ``r`` among the ``n`` scored windows
+        (rank 1 most anomalous), ``NaN`` where absent. Before de-seasonalisation.
+    values
+        The normal scores with their day's fitted harmonic removed, ``0.0`` where absent.
+    present
+        Whether each grid position was scored.
+    n_windows_scored
+        ``present.sum()``.
+    """
+
+    start: pd.Timestamp
+    n_days: int
+    normal_scores: npt.NDArray[np.float64]
+    values: npt.NDArray[np.float64]
+    present: npt.NDArray[np.bool_]
+    n_windows_scored: int
+    _prefix_values: npt.NDArray[np.float64] = field(repr=False)
+    _prefix_present: npt.NDArray[np.int64] = field(repr=False)
+    _prefix_pairs: tuple[npt.NDArray[np.int64], ...] = field(repr=False)
+
+    @property
+    def n_grid_windows(self) -> int:
+        """Return the number of grid positions, scored or not."""
+        return self.n_days * WINDOWS_PER_DAY
+
+
+@dataclass(frozen=True, eq=False)
+class AggregateEnrichment:
+    """The §6.6 event-aggregated test's result for one event set.
+
+    Attributes
+    ----------
+    statistic
+        ``T = sum_e z_e / sqrt(M)`` at the events' own times.
+    p_value
+        ``(1 + #{shifts with T >= statistic}) / (1 + #shifts with a statistic)`` — Phipson & Smyth
+        over the exact whole-day-shift null.
+    significant
+        ``p_value < AGGREGATE_P_THRESHOLD`` (strict).
+    n_events
+        ``M``: events with at least one scored window at their own times.
+    n_events_empty
+        Events with no scored window at their own times, dropped from ``T``.
+    event_ids, event_z, event_sd
+        The ``M`` events in ``event_id`` order, their ``z_e``, and the null standard deviation each
+        sum was divided by.
+    null_statistics
+        ``T`` at every shift that left at least one event a scored window, in shift order
+        ``1 .. n_days - 1``.
+    n_shifts
+        ``n_days - 1``.
+    n_shifts_without_events
+        Shifts at which no event had a scored window; they have no statistic and leave the null.
+    n_windows_scored, n_grid_windows
+        From the score field.
+    """
+
+    statistic: float
+    p_value: float
+    significant: bool
+    n_events: int
+    n_events_empty: int
+    event_ids: tuple[int, ...]
+    event_z: npt.NDArray[np.float64]
+    event_sd: npt.NDArray[np.float64]
+    null_statistics: npt.NDArray[np.float64]
+    n_shifts: int
+    n_shifts_without_events: int
+    n_windows_scored: int
+    n_grid_windows: int
+
+
+@dataclass(frozen=True)
+class AggregateEventArms:
+    """The §6.6 event sets: the headline and its two sensitivity arms.
+
+    Attributes
+    ----------
+    headline
+        Every event except those whose run touches 29 December - 4 January.
+    all_events
+        Every event — a sensitivity arm, deciding nothing.
+    headline_minus_peace_day
+        The headline set, also excluding runs touching 20-22 September — a sensitivity arm,
+        deciding nothing.
+    """
+
+    headline: tuple[EventWindow, ...]
+    all_events: tuple[EventWindow, ...]
+    headline_minus_peace_day: tuple[EventWindow, ...]
+
+
+def _utc_midnight(value: datetime, name: str) -> pd.Timestamp:
+    ts = pd.Timestamp(value)
+    if ts.tzinfo is None:
+        raise ValueError(f"{name} must be tz-aware; got naive {ts.isoformat()}")
+    ts = ts.tz_convert("UTC")
+    if ts != ts.normalize():
+        raise ValueError(f"{name} must fall on a UTC midnight; got {ts.isoformat()}")
+    return ts
+
+
+def _harmonic_design(days: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
+    phase = (days + 0.5) / TROPICAL_YEAR_DAYS
+    cols: list[npt.NDArray[np.float64]] = [np.ones(days.size)]
+    for h in SEASONAL_HARMONICS:
+        cols += [np.cos(2.0 * np.pi * h * phase), np.sin(2.0 * np.pi * h * phase)]
+    return np.column_stack(cols)
+
+
+def _deseasonalise(
+    values: npt.NDArray[np.float64], day: npt.NDArray[np.int64], n_days: int
+) -> npt.NDArray[np.float64]:
+    """Remove each value's day's fitted annual + semiannual harmonic, fitted on day means.
+
+    Ordinary least squares over the days that have at least one value; days with none do not enter
+    the fit. Label-free: it reads the calendar, never the event registry.
+    """
+    counts = np.bincount(day, minlength=n_days)
+    sums = np.bincount(day, weights=values, minlength=n_days)
+    days = np.flatnonzero(counts)
+    beta, *_ = np.linalg.lstsq(_harmonic_design(days), sums[days] / counts[days], rcond=None)
+    fitted = _harmonic_design(np.arange(n_days, dtype=np.int64)) @ beta
+    out: npt.NDArray[np.float64] = values - fitted[day]
+    return out
+
+
+def build_aggregate_score_field(
+    scores: pd.DataFrame, *, start_date: datetime, end_date: datetime
+) -> AggregateScoreField:
+    r"""Build the label-free score field the §6.6 aggregate reads.
+
+    Implements the first two steps of §6.6 as amended 2026-09-25 (fifth entry): the scan's scores
+    become normal scores from the ranking alone, and each has its day's fitted annual + semiannual
+    harmonic removed. No event is read.
+
+    Parameters
+    ----------
+    scores
+        The scan's output, :attr:`gcpsig.anomaly.scan.ScanResult.scores` — columns ``window_start``
+        (UTC-aware) and ``score``; a ranked frame from :func:`gcpsig.anomaly.run_rank` also serves.
+        Every ``window_start`` must lie on the grid.
+    start_date, end_date
+        The scan's span: UTC-aware, ``start_date`` a UTC midnight, and at least two whole days.
+
+    Returns
+    -------
+    AggregateScoreField
+
+    Raises
+    ------
+    ValueError
+        If the span is naive, not on a UTC midnight, not whole days or shorter than two days; if a
+        ``window_start`` is off the stride grid, outside the span, or repeated; and — through
+        :func:`gcpsig.anomaly.run_rank` — if a column is missing or a score is ``NaN``.
+
+    Notes
+    -----
+    The ranking is :func:`gcpsig.anomaly.run_rank`'s, so ties — saturated ``+inf`` windows — go to
+    the earlier window, which receives the higher normal score. For distinct scores the formula is
+    the one the synthetic measurements used (``docs/phase4_diagnostics.md`` 2026-09-20).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry).
+    - ``docs/phase4_diagnostics.md`` 2026-09-19 (second entry: the harmonic de-seasonalisation),
+      2026-09-20, 2026-09-23 and 2026-09-25.
+    """
+    start = _utc_midnight(start_date, "start_date")
+    end_ts = pd.Timestamp(end_date)
+    if end_ts.tzinfo is None:
+        raise ValueError(f"end_date must be tz-aware; got naive {end_ts.isoformat()}")
+    span_ns = end_ts.tz_convert("UTC").value - start.value
+    day_ns = _SECONDS_PER_DAY * _NS_PER_SECOND
+    if span_ns % day_ns or span_ns // day_ns < 2:
+        raise ValueError(
+            f"the span must be two or more whole days; got {span_ns / day_ns:g} days "
+            f"from {start.isoformat()}"
+        )
+    n_days = span_ns // day_ns
+    n_grid = n_days * WINDOWS_PER_DAY
+
+    ranked = run_rank(scores)
+    if len(ranked) and ranked["window_start"].dt.tz is None:
+        raise ValueError("window_start must be tz-aware")
+    # asi8 is in the index's own unit, and pandas infers microseconds from datetime objects —
+    # the scan's output is datetime64[us, UTC] — so fix nanoseconds before any arithmetic.
+    offset = (
+        pd.DatetimeIndex(ranked["window_start"])
+        .tz_convert(None)
+        .as_unit("ns")
+        .to_numpy()
+        .astype(np.int64)
+        - start.value
+    )
+    stride_ns = STRIDE_SECONDS * _NS_PER_SECOND
+    if np.any(offset % stride_ns):
+        raise ValueError(f"every window_start must lie on the {STRIDE_SECONDS}-s grid from start")
+    idx = offset // stride_ns
+    if np.any((idx < 0) | (idx >= n_grid)):
+        raise ValueError(f"every window_start must lie within the {n_days}-day span")
+    if np.unique(idx).size != idx.size:
+        raise ValueError("window_start values must be unique")
+
+    n = idx.size
+    rank = ranked["rank"].to_numpy(dtype=np.float64)
+    normal = ndtri((n - rank + 0.5) / n) if n else np.empty(0)
+    day = idx // WINDOWS_PER_DAY
+    deseasonalised = _deseasonalise(normal, day, n_days) if n else np.empty(0)
+
+    normal_grid = np.full(n_grid, np.nan)
+    values = np.zeros(n_grid)
+    present = np.zeros(n_grid, dtype=bool)
+    normal_grid[idx] = normal
+    values[idx] = deseasonalised
+    present[idx] = True
+    pairs = tuple(
+        np.concatenate([[0], np.cumsum(present & np.roll(present, -lag), dtype=np.int64)])
+        for lag in range(1, len(WINDOW_LAG_CORRELATIONS) + 1)
+    )
+    return AggregateScoreField(
+        start=start,
+        n_days=int(n_days),
+        normal_scores=normal_grid,
+        values=values,
+        present=present,
+        n_windows_scored=int(n),
+        _prefix_values=np.concatenate([[0.0], np.cumsum(values)]),
+        _prefix_present=np.concatenate([[0], np.cumsum(present, dtype=np.int64)]),
+        _prefix_pairs=pairs,
+    )
+
+
+def _runs(indices: npt.NDArray[np.int64]) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Split sorted unique indices into contiguous runs: ``(starts, lengths)``."""
+    if indices.size == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    breaks = np.flatnonzero(np.diff(indices) > 1) + 1
+    first = np.concatenate([[0], breaks])
+    last = np.concatenate([breaks, [indices.size]])
+    return indices[first], (last - first).astype(np.int64)
+
+
+def _circular_run_sums(
+    prefix: npt.NDArray[Any],
+    starts: npt.NDArray[np.int64],
+    lengths: npt.NDArray[np.int64],
+    offsets: npt.NDArray[np.int64],
+) -> npt.NDArray[np.float64]:
+    """Sum a circular grid over every run moved by every offset: shape ``(offsets, runs)``."""
+    n = prefix.size - 1
+    a = (starts[None, :] + offsets[:, None]) % n
+    e = a + lengths[None, :]
+    wrap = e > n
+    straight = prefix[np.minimum(e, n)] - prefix[a]
+    wrapped = prefix[n] - prefix[a] + prefix[np.where(wrap, e - n, 0)]
+    out: npt.NDArray[np.float64] = np.where(wrap, wrapped, straight).astype(np.float64)
+    return out
+
+
+def _event_grid_indices(
+    windows: list[EventWindow], field: AggregateScoreField
+) -> npt.NDArray[np.int64]:
+    """Grid positions whose window overlaps any of an event's intervals, clipped to the grid.
+
+    Window ``w`` covers ``[w * stride, w * stride + window)`` from the grid's start and overlaps a
+    half-open ``[s, t)`` iff ``w * stride < t`` and ``w * stride + window > s``.
+    """
+    stride_ns = STRIDE_SECONDS * _NS_PER_SECOND
+    window_ns = WINDOW_SECONDS * _NS_PER_SECOND
+    parts = []
+    for ew in windows:
+        s = ew.start.value - field.start.value
+        t = ew.end.value - field.start.value
+        lo = max(0, (s - window_ns) // stride_ns + 1)
+        hi = min(field.n_grid_windows - 1, (t - 1) // stride_ns)
+        if lo <= hi:
+            parts.append(np.arange(lo, hi + 1, dtype=np.int64))
+    if not parts:
+        return np.empty(0, dtype=np.int64)
+    return np.unique(np.concatenate(parts))
+
+
+def _shift_p_value(observed: float, null: npt.NDArray[np.float64]) -> float:
+    """Return ``(1 + #{null >= observed}) / (1 + null.size)`` — ties count against the observed.
+
+    References
+    ----------
+    - Phipson, B. & Smyth, G. K. (2010). Permutation p-values should never be zero. *Statistical
+      Applications in Genetics and Molecular Biology* 9(1), Article 39.
+    """
+    return float((1 + np.count_nonzero(null >= observed)) / (1 + null.size))
+
+
+def aggregate_enrichment(
+    field: AggregateScoreField, events: Sequence[EventWindow]
+) -> AggregateEnrichment:
+    r"""Run the §6.6 event-aggregated test on one event set.
+
+    Implements §6.6 as amended 2026-09-25 (fifth entry). Each event's de-seasonalised scores are
+    summed over every scored window that overlaps its registered windows and divided by that sum's
+    null standard deviation, ``sqrt(n + 2 sum_L rho_L p_L)`` for its ``n`` scored windows and ``p_L``
+    scored pairs ``L`` strides apart (:data:`WINDOW_LAG_CORRELATIONS`). Across the ``M`` events with
+    a scored window, ``T = sum z_e / sqrt(M)``. The null recomputes ``T`` with the event calendar
+    shifted rigidly by every whole day across the grid, circularly — all ``n_days - 1`` shifts,
+    enumerated exactly — and the decision is ``p < 0.01``.
+
+    An event with no scored window at a given position — at its own times, or where a shift puts
+    it — is dropped at that position, and ``M`` counts the rest; a shift that leaves no event a
+    scored window has no statistic and leaves the null.
+
+    Parameters
+    ----------
+    field
+        From :func:`build_aggregate_score_field`.
+    events
+        The event set: one entry per registered window; entries sharing an ``event_id`` form one
+        event. Use :func:`aggregate_event_arms` for the headline and its sensitivity arms.
+
+    Returns
+    -------
+    AggregateEnrichment
+
+    Raises
+    ------
+    ValueError
+        If no event has a scored window at its own times, so ``T`` is undefined.
+
+    Notes
+    -----
+    The grid is treated as a circle, as the null's shifts are: windows at the two ends of the span
+    count as one and two strides apart when a shifted event wraps across them. That touches only
+    the shifted statistics of events that wrap, and it is how the synthetic measurements
+    standardised them (``docs/phase4_diagnostics.md`` 2026-09-20).
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry), §6.8 item 5, §7.4
+      Outcome 13; ``docs/amendments.md`` 2026-09-25 (fifth entry).
+    - ``docs/phase4_diagnostics.md`` 2026-09-20 (the route and its power), 2026-09-23 (the
+      exclusion), 2026-09-25 (the era calibration).
+    - Lemercier, M., et al. (2025), arXiv:2511.08855 — label-free signature scores combined over
+      groups of windows; Magnani, E., Sesia, M. & Solari, A. (2023), arXiv:2308.05534 — combining
+      per-unit evidence from a label-free score. The route the owner commissioned the search for.
+    - Phipson & Smyth (2010), for the p-value (:func:`_shift_p_value`).
+    """
+    grouped = _group_event_windows(events)
+    ids = sorted(grouped)
+    run_start, run_len, run_event = [], [], []
+    pair_runs: list[tuple[list[npt.NDArray[np.int64]], list[npt.NDArray[np.int64]], list[int]]] = [
+        ([], [], []) for _ in WINDOW_LAG_CORRELATIONS
+    ]
+    for e, eid in enumerate(ids):
+        idx = _event_grid_indices(grouped[eid], field)
+        s, n = _runs(idx)
+        run_start.append(s)
+        run_len.append(n)
+        run_event += [e] * s.size
+        for lag, (ps, pn, pe) in enumerate(pair_runs, start=1):
+            a, b = _runs(idx[np.isin(idx + lag, idx)])
+            ps.append(a)
+            pn.append(b)
+            pe += [e] * a.size
+
+    n_ev = len(ids)
+    offsets = np.arange(field.n_days, dtype=np.int64) * WINDOWS_PER_DAY
+
+    def per_event(
+        prefix: npt.NDArray[Any],
+        starts: list[npt.NDArray[np.int64]],
+        lengths: list[npt.NDArray[np.int64]],
+        owner: list[int],
+    ) -> npt.NDArray[np.float64]:
+        out = np.zeros((offsets.size, n_ev))
+        if owner:
+            sums = _circular_run_sums(
+                prefix, np.concatenate(starts), np.concatenate(lengths), offsets
+            )
+            indicator = np.zeros((len(owner), n_ev))
+            indicator[np.arange(len(owner)), owner] = 1.0
+            out = sums @ indicator
+        return out
+
+    total = per_event(field._prefix_values, run_start, run_len, run_event)
+    count = per_event(field._prefix_present, run_start, run_len, run_event)
+    var = count.copy()
+    for rho, prefix, (ps, pn, pe) in zip(
+        WINDOW_LAG_CORRELATIONS, field._prefix_pairs, pair_runs, strict=True
+    ):
+        var += 2.0 * rho * per_event(prefix, ps, pn, pe)
+    has = count >= 1
+    sd = np.sqrt(np.where(has, var, 1.0))
+    z = np.where(has, total / sd, 0.0)
+    m = has.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        t = np.where(m > 0, z.sum(axis=1) / np.sqrt(m), np.nan)
+
+    if m[0] == 0:
+        raise ValueError("no event has a scored window at its own times, so T is undefined")
+    null_all = t[1:]
+    null = null_all[~np.isnan(null_all)]
+    observed = float(t[0])
+    p = _shift_p_value(observed, null)
+    keep = has[0]
+    return AggregateEnrichment(
+        statistic=observed,
+        p_value=p,
+        significant=p < AGGREGATE_P_THRESHOLD,
+        n_events=int(m[0]),
+        n_events_empty=int(n_ev - m[0]),
+        event_ids=tuple(eid for eid, k in zip(ids, keep, strict=True) if k),
+        event_z=z[0, keep],
+        event_sd=sd[0, keep],
+        null_statistics=null,
+        n_shifts=int(field.n_days - 1),
+        n_shifts_without_events=int(np.isnan(null_all).sum()),
+        n_windows_scored=field.n_windows_scored,
+        n_grid_windows=field.n_grid_windows,
+    )
+
+
+def _touches(windows: list[EventWindow], dates: frozenset[tuple[int, int]]) -> bool:
+    """Whether any interval covers a UTC calendar date in ``dates`` (half-open at its end)."""
+    one_ns = pd.Timedelta(1, "ns")
+    for ew in windows:
+        day = ew.start.tz_convert("UTC").normalize()
+        last = (ew.end.tz_convert("UTC") - one_ns).normalize()
+        while day <= last:
+            if (day.month, day.day) in dates:
+                return True
+            day += pd.Timedelta(days=1)
+    return False
+
+
+def aggregate_event_arms(events: Sequence[EventWindow]) -> AggregateEventArms:
+    """Split an event set into the §6.6 headline set and its two sensitivity arms.
+
+    An event leaves a set whole — every one of its windows — if any of them touches an excluded UTC
+    calendar date. The rule reads event dates only, never an outcome.
+
+    Parameters
+    ----------
+    events
+        One entry per registered window, as for :func:`aggregate_enrichment`.
+
+    Returns
+    -------
+    AggregateEventArms
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry); Appendix A rows
+      "Phase-4 headline event exclusion" and "Phase-4 sensitivity arms".
+    - ``docs/preregistration_design_notes.md`` 2026-09-21 (why the recurring New-Year registrations
+      are excluded) and 2026-09-25 (the date lists).
+    """
+    grouped = _group_event_windows(events)
+    new_year = frozenset(NEW_YEAR_EXCLUSION_DATES)
+    peace = frozenset(PEACE_DAY_EXCLUSION_DATES)
+    drop_ny = {eid for eid, ws in grouped.items() if _touches(ws, new_year)}
+    drop_peace = {eid for eid, ws in grouped.items() if _touches(ws, peace)}
+    return AggregateEventArms(
+        headline=tuple(e for e in events if e.event_id not in drop_ny),
+        all_events=tuple(events),
+        headline_minus_peace_day=tuple(e for e in events if e.event_id not in drop_ny | drop_peace),
     )
