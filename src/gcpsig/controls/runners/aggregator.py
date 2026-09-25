@@ -105,6 +105,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
+from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
+from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid, rho_window_equivalent
 from gcpsig.controls.calibration_utils import (
@@ -140,14 +142,17 @@ from gcpsig.controls.runners.power_sweep import (
 )
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
+    DEFAULT_ALPHA_TYPE_I,
     DEFAULT_C_GRID,
     DEFAULT_N_EGGS_PER_WINDOW,
     DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
     DEFAULT_TARGET_POWER,
     OUTCOME8_CONTROL_ID,
+    _select_c_with_tie_break,
 )
 from gcpsig.controls.runners.uniformity import (
     DEFAULT_KS_ALPHA,
+    NULL_CONTROL_REPLICATE_FLOOR,
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
 )
@@ -167,11 +172,12 @@ from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
 
-#: The five control ids below are hardcoded literals; each producer module is authoritative and a
-#: test pins the two. They were hardcoded to break an import cycle through
-#: ``controls.runners.__init__``, which has not existed since the package's re-exports became lazy
-#: (``e404ddb``, 2026-08-04): no module on any path the old comments named imports this one
-#: (review finding C4, 2026-09-25). Whether to import them instead is the reuse lens's question.
+#: The five control ids below are literals; each producer module is authoritative and a test pins
+#: the two. They were typed to break an import cycle through ``controls.runners.__init__``, which
+#: has not existed since the package's re-exports became lazy (``e404ddb``, 2026-08-04; review
+#: finding C4). They could be imported in any order (reuse lens, 2026-09-25, nine orders tried) and
+#: are kept as literals because each pin fails on the first divergence: moving a producer's id
+#: failed its pin in every case tried.
 #:
 #: Phase 4 chunk-6 control identifier. Pinned by
 #: ``test_phase4_anomaly_scan.py::test_aggregator_and_runner_control_id_in_sync``.
@@ -203,8 +209,10 @@ EVENT_SET_CONTROL_ID: Final[str] = "§6.8.7+§9.1+§9.2 (event-set)"
 OUTCOME8_SET_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
 
 #: §6.8.1 and §6.8.2's registered minimum replicate count (amendment 2026-09-25, fourth entry;
-#: Appendix A).
-MIN_NULL_CONTROL_REPLICATES: Final[int] = 200
+#: Appendix A): the producer's own default, one constant, as the event-set floors are. It was typed
+#: here and twice in the producer, and its test imported it, so it passed at 20 and at 1 (reuse
+#: lens R7, 2026-09-25).
+MIN_NULL_CONTROL_REPLICATES: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
 
 #: The tuning set (§4.3, Appendix A). A real-archive §6.8.2 verdict's event dates must lie in it.
 TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
@@ -229,9 +237,13 @@ EVENT_SET_GRID: Final[list[float]] = [
 OUTCOME8_GRID: Final[list[float]] = [RHO_W * f for f in OUTCOME8_GRID_MULTIPLES]
 OUTCOME8_DUAL_C1_GRID: Final[list[float]] = [RHO_W * f for f in OUTCOME8_DUAL_C1_MULTIPLES]
 
-#: §6.8.5(a)'s Type-I is held to 0.01 (§6.8 item 5, Appendix A), so the resolution rule asks
-#: 9,900 replicates of it (amendment 2026-09-25, eighth entry; the owner's decision).
-PHASE4_ENRICHMENT_TYPE_I: Final[float] = 0.01
+#: §6.8.5(a)'s Type-I is held to §6.6's decision threshold — "the decision threshold and its
+#: calibration nominal coincide" (§6.6) — so it is read from that threshold, and the resolution
+#: rule asks 9,900 replicates of it at 0.01 (amendment 2026-09-25, eighth entry; the owner's
+#: decision). It was a literal pinned to nothing, so a §6.6 amendment of the threshold would have
+#: left this α and its floor at the old value and refused every real §6.8.5 verdict as a config
+#: deviation (reuse lens R2, 2026-09-25).
+PHASE4_ENRICHMENT_TYPE_I: Final[float] = AGGREGATE_P_THRESHOLD
 PHASE4_ENRICHMENT_REPLICATE_FLOOR: Final[int] = replicates_for_cut(PHASE4_ENRICHMENT_TYPE_I)
 
 #: Severity prefix for lock-in-blocking refusal conditions: a verdict that could not have been
@@ -294,11 +306,12 @@ KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
 )
 
 
-#: Per-control audit map of ``{config_key → expected_default}``. Built
-#: from each runner's ``DEFAULT_*`` constants so a runner's default
-#: change is automatically reflected in the audit. Lists are stored
-#: rather than tuples so the comparison against the JSON-decoded
-#: ``config_echo`` (which contains lists, not tuples) is symmetric.
+#: Per-control audit map of ``{config_key → expected_default}``. Built from named constants —
+#: each runner's ``DEFAULT_*`` values, the registered floors and grids, §6.6's decision threshold,
+#: the one seed — and from the protocol's own "c = 1" for pass 1, never from re-typed literals, so
+#: a registered change made at its source reaches the audit. The §6.9.4 row was two literals until
+#: 2026-09-25 (reuse lens R5). Lists are stored rather than tuples so the comparison against the
+#: JSON-decoded ``config_echo`` (which contains lists, not tuples) is symmetric.
 #: The registered values every headline run echoes (Appendix A, §11): B = 10,000, depth L* = 5,
 #: window T* = 900 s, and the one seed. A control's verdict at other values could not have been
 #: the pre-registered measurement: at B = 19, c = 3, L = 4, T = 60 and 3 replicates a §6.8.1
@@ -378,7 +391,18 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         # echoes are audited since review finding S2 (amendment 2026-09-25, ninth entry).
         **_prefixed("selection", _CURVE_GEOMETRY),
         "selection.c_grid": [float(c) for c in DEFAULT_C_GRID],
+        # The selection's per-test α and its Type-I bound, and the threshold's α: recorded in their
+        # echoes and read by nothing, so a selection at the wrong Type-I bound picked another c and
+        # every c cross-check followed it (reuse lens R3, 2026-09-25).
+        "selection.alpha": float(DEFAULT_ALPHA_REJECTION),
+        "selection.alpha_type_i": float(DEFAULT_ALPHA_TYPE_I),
         **_prefixed("threshold", _CURVE_GEOMETRY),
+        "threshold.alpha": float(DEFAULT_ALPHA_REJECTION),
+        # The §9 floors' geometry, audited like every other sub-result's since reuse lens R4: a
+        # second path of its own recorded a deviation as a refusal while the record's typed fields
+        # said the config audit passed.
+        **_prefixed("phase5_floor", _CURVE_GEOMETRY),
+        **_prefixed("testc_floor", _STAGE_GEOMETRY),
     },
     OUTCOME8_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
@@ -387,8 +411,15 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "dual_c1_grid": OUTCOME8_DUAL_C1_GRID,
         **_prefixed("curve", _CURVE_GEOMETRY),
         "curve.grid": OUTCOME8_GRID,
+        # Each sub-curve's own α and target, and the dual pole's c = 1, as for pass 1 (S1): they
+        # were unaudited while the top-level echo was (reuse lens, 2026-09-25, past the cap).
+        "curve.alpha": float(DEFAULT_ALPHA_REJECTION),
+        "curve.target_power": float(DEFAULT_TARGET_POWER),
         **_prefixed("dual_c1", _CURVE_GEOMETRY),
         "dual_c1.grid": OUTCOME8_DUAL_C1_GRID,
+        "dual_c1.c_phi": 1.0,
+        "dual_c1.alpha": float(DEFAULT_ALPHA_REJECTION),
+        "dual_c1.target_power": float(DEFAULT_TARGET_POWER),
     },
     # §6.8.5: the one demoting control with no row, so a verdict re-run at another seed or α
     # until (a) passed cleared the demotion of five outcomes (review finding I2, 2026-09-25).
@@ -417,12 +448,13 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
     },
-    # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α
-    # (§6.9 / §7.7), as literals (see the note on the hardcoded ids above). Audited if a verdict
-    # is present; never required (the test runs post-lock on the main set).
+    # §6.9.4 battery test (audit-only). Locked B (Appendix A) and per-test α (§6.9 / §7.7), from
+    # the producer: as literals, an amended α refused every real §6.9.4 verdict though it gates
+    # nothing (reuse lens R5). Audited if a verdict is present; never required (the test runs
+    # post-lock on the main set).
     TIMING_ARCHIVE_CONTROL_ID: {
-        "alpha": 0.05,
-        "B": 10_000,
+        "alpha": float(TIMING_ARCHIVE_DEFAULT_ALPHA),
+        "B": int(B_PREREG),
     },
 }
 
@@ -505,8 +537,15 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
 #: event-independent anomaly "Outcome 6"). The (b) finding is surfaced by
 #: :func:`_warning_entries_for_phase4_control`; the real-scan requirement is enforced by
-#: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test.
+#: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test. The §6.8.5(a), §9.3 and
+#: descriptive-only rows of :data:`_OUTCOMES_DEPENDING_ON` demote this set by name: it was typed
+#: four times, each claimed to be "the same set", and the consumers moved twice in one week
+#: (reuse lens R6, 2026-09-25).
 _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5, 13})
+
+#: The outcomes read through Phase 5, whose Type-I §6.8.1's and §6.8.2's Phase-5 arms calibrate:
+#: 1, 4, 6 and 8 (see the rows in :data:`_OUTCOMES_DEPENDING_ON`). Typed once for both rows.
+_OUTCOMES_READ_THROUGH_PHASE5: Final[frozenset[int]] = frozenset({1, 4, 6, 8})
 
 #: Outcomes whose §7.7 **mundane-mechanism attribution route** does not exist yet.
 #:
@@ -552,9 +591,9 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # corroboration — it needs the Phase-5 relational resolution since
     # amendment 2026-09-18, third entry), 6 (its Phase-5 null conjunct is only a null if Phase 5's
     # Type-I holds), 8 (Phase-5-only rejection — this is where 8's null-side control lives).
-    PSEUDORANDOM_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
+    PSEUDORANDOM_CONTROL_ID + ".phase5": _OUTCOMES_READ_THROUGH_PHASE5,
     # §6.8.2's Phase-5 arm demotes the same Phase-5 set.
-    SHUFFLED_EVENT_CONTROL_ID + ".phase5": frozenset({1, 4, 6, 8}),
+    SHUFFLED_EVENT_CONTROL_ID + ".phase5": _OUTCOMES_READ_THROUGH_PHASE5,
     # §6.8.3's Phase-5 arm at set scale (generator (ii) through the M_b primary: Phase 5 reaches
     # target power at ρ_w, the Test-A gate's point, and rises monotonically on the final curve —
     # amendment 2026-09-25, eighth entry; it read "anywhere on the curve") gates 1, 4 and 6. NOT 8: (ii) is coupling the
@@ -581,12 +620,12 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # verdict's overall `passed` and called every failure a reported finding (review K5). A missing
     # §6.8.5 verdict leaves (a) unmeasured and demotes the same set (amendment 2026-09-25, sixth
     # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
-    PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": frozenset({1, 3, 4, 5, 13}),
+    PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": _OUTCOMES_MISSING_PHASE4_CONTROL,
     # §9.3 failed or missing, or the enrichment verdict in its descriptive-only zone: the same
     # consumers leave the confirmatory set and lock-in proceeds for Phases 3 and 5 (amendment
     # 2026-09-25, fourth entry). Both were BLOCKING, refusing the whole lock-in (review K2).
-    BLOCK_LENGTH_CONTROL_ID: frozenset({1, 3, 4, 5, 13}),
-    PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only": frozenset({1, 3, 4, 5, 13}),
+    BLOCK_LENGTH_CONTROL_ID: _OUTCOMES_MISSING_PHASE4_CONTROL,
+    PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only": _OUTCOMES_MISSING_PHASE4_CONTROL,
 }
 
 
@@ -1015,17 +1054,20 @@ def _event_set_linkage_failures(result: Mapping[str, Any]) -> list[str]:
                 f"{EVENT_SET_CONTROL_ID}: {what} ({value!r}) is not {source} ({expected!r}); it was "
                 "measured from another curve"
             )
+    # The points the gate decides on must be the registered grid its echo is audited against: the
+    # §6.8.3 gate is recomputed from the final curve's points, and a curve of three points, one off
+    # the grid, beside an 11-point echo was accepted (reuse lens, 2026-09-25, past the cap).
+    for name in ("pass1_curve", "final_curve"):
+        curve = result.get(name)
+        if not isinstance(curve, dict):
+            continue
+        rhos = [_field(pt, "rho") for pt in (curve.get("points") or [])]
+        if not _values_equal(rhos, EVENT_SET_GRID):
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: its {name}'s points are at {rhos!r}, not the registered "
+                f"{len(EVENT_SET_GRID)}-point grid"
+            )
     return failures
-
-
-def _geometry_failures(prefix: str, sub: Any, keys: tuple[str, ...]) -> list[str]:
-    """Deviations of a sub-result's geometry from :data:`_EVENT_SET_RUN`, as audit lines."""
-    actual = _sub_result_geometry(prefix, sub, keys)
-    return [
-        f"{EVENT_SET_CONTROL_ID}.{key}: expected {expected!r}, got {actual[key]!r}"
-        for key, expected in _prefixed(prefix, keys).items()
-        if not _values_equal(actual[key], expected)
-    ]
 
 
 def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list[str]:
@@ -1034,8 +1076,8 @@ def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list
     The §6.7 Phase-5 floor and the §7.2 Test-C floor were driver checkpoints the gate could not
     read, so neither's replicate floor nor its source was checked, and the eighth entry's claim
     that the gate refuses a Phase-5 floor below 400 was false (review finding S5). Each must be
-    present, at the registered geometry, at the resolution rule's floor, and measured where its
-    definition puts it: the Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its
+    present, at the resolution rule's floor, and measured where its definition puts it (its
+    geometry is audited with every other sub-result's, in the config audit; reuse lens R4): the Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its
     ρ* and the selected c. The Phase-5 floor's count follows the rate rule (its point is where
     Phase-5 power crosses 0.80); both are medians, so the median rule applies to each as well.
     """
@@ -1045,7 +1087,6 @@ def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list
     if not isinstance(floor, dict):
         failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
     else:
-        failures.extend(_geometry_failures("phase5_floor", floor, _CURVE_GEOMETRY))
         n = _curve_replicates(floor)
         if _count(n) is None or n < PHASE5_FLOOR_REPLICATE_FLOOR:
             failures.append(
@@ -1076,7 +1117,6 @@ def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list
     if not isinstance(testc, dict):
         failures.append(f"{EVENT_SET_CONTROL_ID}: no §7.2 Test-C floor recorded")
     else:
-        failures.extend(_geometry_failures("testc_floor", testc, _STAGE_GEOMETRY))
         rho, source = _number(testc.get("rho")), _number(_field(final, "rho_star"))
         if rho is None or source is None or not _values_equal(rho, source):
             failures.append(
@@ -1257,6 +1297,89 @@ def _selected_c(verdicts: Mapping[str, dict[str, Any]]) -> float | None:
     return next((float(g) for g in DEFAULT_C_GRID if _values_equal(c, float(g))), None)
 
 
+def _by_registered_c(mapping: Any) -> dict[float, Any] | None:
+    """Re-key a JSON ``{c: value}`` map onto the registered c grid; ``None`` unless it is exactly it."""
+    if not isinstance(mapping, dict):
+        return None
+    keyed: dict[float, Any] = {}
+    for key, value in mapping.items():
+        try:
+            c = float(key)
+        except (TypeError, ValueError):
+            return None
+        keyed[c] = value
+    grid = [float(g) for g in DEFAULT_C_GRID]
+    return {c: keyed[c] for c in grid} if set(keyed) == set(grid) else None
+
+
+def _event_set_selection_failure(selection: Any) -> str | None:
+    """§9.1's selection, re-derived from the record's own powers; ``None`` if the two agree.
+
+    The gate read ``selected_c`` and ``selection_failed`` as stored, next to the per-c powers,
+    Type-I rates and per-replicate decisions they were decided from, and read none of those: a
+    selection of c = 0.5 over powers recorded for {1.0, 2.0} only, or of a c whose Type-I was 0.08
+    in a selection echoing a 0.10 bound where 0.05 is registered, was accepted (reuse lens R3,
+    2026-09-25). The rule is the producer's own
+    (:func:`~gcpsig.controls.runners.power_sweep._select_c_with_tie_break`) at the registered grid
+    and Type-I bound, as §6.8.3's gate is recomputed from its curve (S3). A selection that is not a
+    mapping is reported by the blocking gate's own check.
+    """
+    if not isinstance(selection, dict):
+        return None
+    n = _count(selection.get("n_replicates"))
+    powers = _by_registered_c(selection.get("power_by_c"))
+    type_i = _by_registered_c(selection.get("type_i_by_c"))
+    flags = _by_registered_c(selection.get("power_rejections_by_c"))
+    if n is None or powers is None or type_i is None or flags is None:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: the §9.1 selection does not record its powers, Type-I rates "
+            "and per-replicate decisions at every registered c, so it cannot be re-derived"
+        )
+    power_values = {c: _number(v) for c, v in powers.items()}
+    type_i_values = {c: _number(v) for c, v in type_i.items()}
+    decisions = {
+        c: tuple(v) if isinstance(v, list) and all(isinstance(x, bool) for x in v) else None
+        for c, v in flags.items()
+    }
+    if (
+        any(v is None for v in power_values.values())
+        or any(v is None for v in type_i_values.values())
+        or any(v is None for v in decisions.values())
+    ):
+        return (
+            f"{EVENT_SET_CONTROL_ID}: the §9.1 selection records a power, Type-I rate or decision "
+            "list that is not a number or a list of booleans"
+        )
+    grid = tuple(float(g) for g in DEFAULT_C_GRID)
+    try:
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=grid,
+            type_i_by_c={c: v for c, v in type_i_values.items() if v is not None},
+            power_at_selection_delta={c: v for c, v in power_values.items() if v is not None},
+            n_simulations_per_cell=n,
+            alpha_type_i=float(DEFAULT_ALPHA_TYPE_I),
+            rejections_by_c={c: v for c, v in decisions.items() if v is not None},
+        )
+    except ValueError as err:
+        return f"{EVENT_SET_CONTROL_ID}: the §9.1 selection's record is inconsistent ({err})"
+    recorded = _number(selection.get("selected_c"))
+    recorded_ties = selection.get("tie_set")
+    agrees = (
+        selection.get("selection_failed") is (selected is None)
+        and (recorded is None if selected is None else _values_equal(recorded, selected))
+        and isinstance(recorded_ties, list)
+        and _values_equal(recorded_ties, list(tie_set))
+    )
+    if agrees:
+        return None
+    rederived = f"c = {selected}, tie set {list(tie_set)}" if selected is not None else reason
+    return (
+        f"{EVENT_SET_CONTROL_ID}: the §9.1 selection is not what its own record selects: it "
+        f"records selected_c={selection.get('selected_c')!r}, tie set {recorded_ties!r}; "
+        f"re-derived at the registered grid and Type-I bound {DEFAULT_ALPHA_TYPE_I}: {rederived}"
+    )
+
+
 def _date_span(dates: Any) -> tuple[date, date] | None:
     """Parse ``{"start": iso, "end": iso}``; ``None`` if absent or unreadable."""
     if not isinstance(dates, dict):
@@ -1400,15 +1523,17 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"{EVENT_SET_CONTROL_ID}: no usable §9.2 effect-size threshold (median_mmd="
                 f"{_field(threshold, 'median_mmd')!r})"
             )
+        # §6.8.3's gate is decided from the final curve alone. The orchestrator's stored
+        # ``gate_power_at_rho_w_passed`` is a report: the gate read it too and ANDed the two, so a
+        # verdict assembled from the driver's checkpoints, which carry no such field, was blocked
+        # as a Phase-3 failure nobody measured, and an amendment made in one copy of the rule was
+        # held back by the other (reuse lens R1, 2026-09-25).
         test_a = _event_set_test_a_failure(result)
         if test_a is not None:
             failures.append(test_a)
-        if result.get("gate_power_at_rho_w_passed") is not True:
-            failures.append(
-                f"{EVENT_SET_CONTROL_ID}: §6.8.3's set-level power gate did not pass "
-                f"(gate_power_at_rho_w_passed={result.get('gate_power_at_rho_w_passed')!r}; "
-                f"power at rho_w = {result.get('power_at_rho_w')!r}), a Phase-3 calibration failure"
-            )
+        rederived = _event_set_selection_failure(selection)
+        if rederived is not None:
+            failures.append(rederived)
 
     return failures
 
@@ -1562,7 +1687,9 @@ def _event_set_test_a_failure(result: Mapping[str, Any]) -> str | None:
 
     The gate read ``gate_power_at_rho_w_passed``, a boolean only the orchestrator computes, and
     never checked it against the curve whose Phase-5 sibling it re-reads point by point: a True
-    over a curve at 0.10 power everywhere, not monotone, was accepted (review finding S3).
+    over a curve at 0.10 power everywhere, not monotone, was accepted (review finding S3). This
+    recomputation is the only rule since reuse lens R1 (2026-09-25); the stored boolean is a
+    report.
     """
     curve = result.get("final_curve")
     if not isinstance(curve, dict):
@@ -1612,9 +1739,11 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
             f"(with_phase5={with_phase5!r})"
         )
     points = curve.get("points") or []
-    raw = [pt.get("phase5_joint_power") for pt in points if isinstance(pt, dict)]
-    powers = [float(p) for p in raw if isinstance(p, (int, float)) and not isinstance(p, bool)]
-    if not powers or len(powers) != len(points):
+    # The Test-A arm's readers: this one admitted NaN and inf, and reported a NaN as a measured
+    # power "below the target" (reuse lens R8, 2026-09-25).
+    raw = [_number(_field(pt, "phase5_joint_power")) for pt in points]
+    powers = [p for p in raw if p is not None]
+    if not points or len(powers) != len(points):
         return f"{EVENT_SET_CONTROL_ID}: the final curve records no Phase-5 power at some point"
     # The producer's grid-point rule (``BracketCurveResult.power_at``): an exact grid point.
     at_rho_w = _power_at_rho_w(points, powers)
@@ -1626,11 +1755,8 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
             f"{EVENT_SET_CONTROL_ID}: Phase-5 power at rho_w = {RHO_W:.4e} is {at_rho_w}, "
             f"below the {curve.get('target_power')!r} target"
         )
-    n = echo.get("n_replicates")
     if not monotone_within(
-        powers,
-        tolerance=MONOTONE_TOLERANCE,
-        n=n if isinstance(n, int) else None,
+        powers, tolerance=MONOTONE_TOLERANCE, n=_count(echo.get("n_replicates"))
     ):
         return f"{EVENT_SET_CONTROL_ID}: Phase-5 power is not monotone in the magnitude"
     return None
@@ -1726,7 +1852,12 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "final_curve.grid": curve_echo.get("grid", _MISSING),
             **_sub_result_geometry("selection", selection),
             "selection.c_grid": _field(selection, "c_grid"),
+            "selection.alpha": _field(_field(selection, "config_echo"), "alpha"),
+            "selection.alpha_type_i": _field(_field(selection, "config_echo"), "alpha_type_i"),
             **_sub_result_geometry("threshold", threshold),
+            "threshold.alpha": _field(_field(threshold, "config_echo"), "alpha"),
+            **_sub_result_geometry("phase5_floor", result.get("phase5_floor")),
+            **_sub_result_geometry("testc_floor", result.get("testc_floor"), _STAGE_GEOMETRY),
         }
     if control_id == OUTCOME8_SET_CONTROL_ID:
         echo = result.get("config_echo")
@@ -1737,8 +1868,13 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "deflation_visibility": result.get("deflation_visibility", _MISSING),
             **_sub_result_geometry("curve", result.get("curve")),
             "curve.grid": _field(_field(result.get("curve"), "config_echo"), "grid"),
+            "curve.alpha": _field(result.get("curve"), "alpha"),
+            "curve.target_power": _field(result.get("curve"), "target_power"),
             **_sub_result_geometry("dual_c1", result.get("dual_c1")),
             "dual_c1.grid": _field(_field(result.get("dual_c1"), "config_echo"), "grid"),
+            "dual_c1.c_phi": _field(result.get("dual_c1"), "c_phi"),
+            "dual_c1.alpha": _field(result.get("dual_c1"), "alpha"),
+            "dual_c1.target_power": _field(result.get("dual_c1"), "target_power"),
         }
     config_echo = result.get("config_echo")
     if not isinstance(config_echo, dict):

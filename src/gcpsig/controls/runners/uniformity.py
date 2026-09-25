@@ -99,6 +99,11 @@ SHUFFLED_EVENT_CONTROL_ID: Final[str] = "§6.8.2"
 #: K-S decision threshold per ``docs/pre_registration.md`` §6.8.1/§6.8.2.
 DEFAULT_KS_ALPHA: Final[float] = 0.05
 
+#: §6.8.1/§6.8.2's registered minimum replicate count (amendment 2026-09-25, fourth entry;
+#: Appendix A), and both runners' default. The lock-in gate reads this one constant; it was typed
+#: there and at both defaults (reuse lens R7, 2026-09-25).
+NULL_CONTROL_REPLICATE_FLOOR: Final[int] = 200
+
 
 # ---------------------------------------------------------------------------
 # Result bundle
@@ -183,7 +188,7 @@ def run_pseudorandom_control(
     c_phi: float,
     depth: int = 5,
     T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
-    n_simulations: int = 200,
+    n_simulations: int = NULL_CONTROL_REPLICATE_FLOOR,
     B: int = 10_000,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,
@@ -277,7 +282,7 @@ def run_shuffled_event_control(
     event_dates: tuple[date, date],
     depth: int = 5,
     T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
-    n_simulations: int = 200,
+    n_simulations: int = NULL_CONTROL_REPLICATE_FLOOR,
     B: int = 10_000,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,

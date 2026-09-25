@@ -299,10 +299,12 @@ recorded aggregator output. A defect here moves what may be *claimed*, not a rec
 F, V, L).
 
 **Progress (2026-09-25):** rounds 1 (commitments, `2e58115`), 2 (claims, `64a2d72`), 3
-(invariants, `22417a3`) and 4 (seams) done. Thirteen owner E1s so far, in amendment 2026-09-25's
-fourth, sixth, eighth and ninth entries. Round 3 brought the replicate-resolution rule; round 4
-registered the grids ρ\* is read on and routed the §9 floors into the gate, correcting a false
-sentence the eighth entry had written. **Next: reuse**, then vacuity and linear, then the campaign. Per-round records are in
+(invariants, `22417a3`), 4 (seams, `bbc4da5`) and 5 (reuse, no E1) done. Thirteen owner E1s so
+far, in amendment 2026-09-25's fourth, sixth, eighth and ninth entries. Round 3 brought the
+replicate-resolution rule; round 4 registered the grids ρ\* is read on and routed the §9 floors
+into the gate, correcting a false sentence the eighth entry had written; round 5 made each gate
+rule decide once, from one source. **Next: vacuity**, then linear, then the campaign. The chunk
+has grown to 5,840 lines during review (from 3,552), so the linear lens will need two passes. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before

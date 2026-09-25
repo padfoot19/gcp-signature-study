@@ -802,3 +802,71 @@ exists, skipping", exit 0; `p1_linkage.py`: `lock_in_permitted = True`).
 - **vacuity:** `n_replicates: True` passes `isinstance(n, int)`;
 - **linear:** `aggregate_verdicts`'s Raises omits the malformed-file `ValueError`; the `MEDIAN_RELATIVE_SE` docstring;
 - **chunk 3:** §6.8.1/§6.8.2's `n_eggs_per_window` is the legacy 5, and the pre-registration names none (with the whole-window carry).
+
+### Round 5 — reuse lens (at `a166322`)
+
+Eight findings, ten past the cap, **no E1**. Every fix brings a rule to one source that the protocol already names, so none needed the owner.
+
+The agent examined 31 candidates. It worked in `git archive` copies with a one-file wrapper, restored every mutation (md5-checked), and ran nothing at production defaults. The rate limit stopped it just after its report was complete; the report arrived whole. I re-ran all ten probes on a fresh `a166322` (`/tmp/claude-1000/main/c2r5_verify`), and each reproduced. So did:
+- the five surviving mutations it claimed: both §6.8.3 monotone conjuncts deleted, §6.6's threshold moved alone, the Phase-4 consumer set amended alone, and the null floor at 20;
+- R5's refusal of an amended §6.9.4 α.
+
+**The theme is chunk 1's, one level up.** Rounds 3–4 added a second reader or a second copy beside an existing one, and wired the new rule to one of the two.
+
+**The finding that matters most, R1.** §6.8.3's gate was decided twice and the results were ANDed:
+- the S3 recomputation from the final curve;
+- the orchestrator's stored `gate_power_at_rho_w_passed`.
+
+The stored copy exists only on `run_event_set_calibration`, which no production path calls. The driver's checkpoints carry no such field. So the chunk-4 writer, built to the ninth entry's list, would have produced a verdict the gate **blocked as a Phase-3 calibration failure nobody measured** (`p_gate.py`: "assembled from driver checkpoints … permitted=False"). Neither copy's monotone conjunct was pinned.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | §6.8.3's gate decided twice and ANDed; the stored copy exists only on a path production never takes, and neither monotone conjunct was pinned | `E3 + E4 · verdict · latent` | the recomputation decides alone; the stored field is a report. The two blocking cases that drove the boolean now drive the curve: power 0.6 at ρ_w, **0.9 then 0.7 (not monotone, which was unpinned)**, an unrecorded point, no ρ_w point. A stored False or None over a passing curve is permitted. Orchestrator conjunct (M-D1) → chunk 4 |
+| R2 | §6.8.5's Type-I level had five copies. The gate's was a literal pinned to nothing; the producer's is pinned to the **retired** top-k threshold. Moving §6.6's `AGGREGATE_P_THRESHOLD` alone moved neither the gate's α nor its 9,900 floor, and every real §6.8.5 verdict would have been refused | `E4 · verdict · latent` | `PHASE4_ENRICHMENT_TYPE_I = AGGREGATE_P_THRESHOLD`, since §6.6 says "the decision threshold and its calibration nominal coincide". The floor follows it (19,900 at 0.005). The producer half goes to the Phase-4 rebuild's owner (another session, told) |
+| R3 | The §9.1 selection's α and Type-I bound were recorded but never read (S1 wired the α audit at pass 1 only). The stored `selected_c` was read beside the powers it is decided from; the fixture itself selected 0.5 over powers for {1.0, 2.0} | `E3 · verdict · latent` | `selection.alpha`, `selection.alpha_type_i` and `threshold.alpha` are audited. **The gate re-derives the selection** from the record's own per-c powers, Type-I rates and per-replicate decisions, with the producer's `_select_c_with_tie_break` at the registered grid and bound. A record for other c's, a Type-I of 0.08, a missing c, a flipped decision or a wrong tie set blocks |
+| R4 | The floors' geometry had its own audit path. A floor at seed 3 was refused while `config_audit_passed` read True | `E3 · record · latent` | the floors join the config audit (`phase5_floor.*`, `testc_floor.*`), and `_geometry_failures` is deleted (dependents: its three own lines) |
+| R5 | §6.9.4's row re-typed `B_PREREG` and `DEFAULT_ALPHA` "as literals" for a cycle C4 had retracted. An amended α refused a verdict that gates nothing | `E4 · verdict · latent` | read from the producer, which pins its own 0.05; the table's docstring corrected |
+| R6 | {1, 3, 4, 5, 13} typed four times and {1, 4, 6, 8} twice, each "the same set". Amending the named constant alone passed, and its (a) and (b) arms then disagreed | `E4 · verdict · latent` | `_OUTCOMES_MISSING_PHASE4_CONTROL` and a new `_OUTCOMES_READ_THROUGH_PHASE5` are referenced by name. The row tests pin literals, so the same amendment now fails 8 |
+| R7 | §6.8.1/§6.8.2's 200 in three copies, and its test imported the gate's own constant: it passed at 20 and at 1 | `E4 · verdict · latent` | `uniformity.NULL_CONTROL_REPLICATE_FLOOR`, used by both defaults and read by the gate; the test pins the literal 200 |
+| R8 | The Phase-5 arm's inline reader admitted NaN and inf, and reported a NaN as a measured power "below the target" (C2's class) | `E5 · record · latent` | the Test-A arm's `_number` / `_count` |
+
+**The six carried items:**
+1. **The five ids:** no divergence; every producer-id mutation fails its pin. They stay literals. The comment citing a cycle is rewritten: there is none, and the pins are why they are safe.
+2. **`_selected_c`, driver against gate:** 7 of 10 inputs disagree, but the two readers do different jobs, and no verdict moves. The driver accepting a non-registered `--c-grid` → chunk 4.
+3. **`PHASE4_ENRICHMENT_TYPE_I`:** → R2.
+4. **The §6.8.4 floor:** sound. It is the rule by construction, and raising the default fails 23 tests.
+5. **The five readers of the selection:** they agree on every input. The unread fields → R3.
+6. **Writers exported for ignored verdicts:** no cost. Revisit when chunk 4's writer is exported.
+
+**Sound:** ρ_w and every grid are bitwise identical at every site. So are the power-at-ρ_w rules (1e-12 relative, strictly ascending grids). The two quartile conventions are both type 7 (4.4e-16 over 7,400 samples; equal on real Test-C AUCs). The event-set floors are imported by name in the gate and the driver.
+
+**Past the cap:**
+- **Fixed:**
+  - the set-level §6.8(v) sub-curves' own α, target and dual c were unaudited (item 1); they are audited;
+  - the gate audited `final_curve.config_echo.grid` but decided on `points[].rho`, and the all-pass fixture's 3 points, one off the grid, passed (item 3). Both event-set curves' points must now be the registered 11-point grid. After R1 those points are the §6.8.3 gate's only input.
+- **Left:**
+  - selection and threshold counts are read from the top level only (item 2), which the producer cannot make disagree;
+  - `_selected_c` for `selection_failed` None or `"false"` (item 4) is blocked anyway;
+  - three re-typed producer defaults (items 5–7) are refused loudly or fixed by §9.1 and CLAUDE.md;
+  - the bitwise-equal second ρ_w (item 9).
+- **Carried:**
+  - §9.4's pre-specified Bonferroni fallback against §6.9.4's α row (item 8) → lock-in time, with the `registered.yaml` schema;
+  - `phase4_anomaly_scan`'s severity map and `_BOOTSTRAP_P_THRESHOLD` (item 10) → the Phase-4 rebuild.
+
+**Verification:**
+- **Tests:** `test_aggregator.py` 231 (was 205), with the new `TestOneRuleOneSource`.
+  - **The all-pass fixture is now a record the producer could write:** 11-point curves, and a selection on the registered c grid whose hand-built records select 0.5. It had been one the producer could not write, which the lens put on the vacuity cut list.
+  - Three single-source constants are tested by amending the source in a fresh interpreter before importing the gate. The oracle is the dependency, not the value.
+- **Power:** 18 perturbations, each caught; control 231 passed.
+- **Gates:**
+  - ruff;
+  - mypy, 378 files, run on a scratch copy of `a166322` plus this round's files, because the working tree held another session's uncommitted Phase-4 rewrite, whose own test file mypy flags;
+  - aggregator 231, uniformity 28, xor 34, timing archive 85 (+1 xfail), Phase-4 consumer 8, blinding 3;
+  - `tests/audit` 504 in the repository.
+
+**Coordination:** another session is carrying out the §6.6 follow-ons: the Phase-4 aggregate verdict, the §6.8.5 re-spec, and retiring §9.3. It takes its `aggregator.py` hunks on top of this commit. Those include the fifth entry's §9.3 and descriptive-only rows, which carry the named set R6 introduced.
+
+**Carried:**
+- **chunk 4:** the orchestrator's monotone conjunct (M-D1; the field is a report now); the driver's non-registered `--c-grid`;
+- **vacuity:** the Phase-4 scan id pin sits in a 9-minute file;
+- **linear:** `aggregate_verdicts`'s Raises omits the malformed-file `ValueError`; the `MEDIAN_RELATIVE_SE` docstring; `phase4_enrichment_control.py`'s false-cycle comment (the Phase-4 rebuild's file).

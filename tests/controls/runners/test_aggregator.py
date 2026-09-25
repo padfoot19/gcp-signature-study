@@ -8,8 +8,10 @@ import functools
 import json
 import math
 import os
+import subprocess
+import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ import pytest
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid
+from gcpsig.controls.calibration_utils import replicates_for_cut
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     VERDICT_SCHEMA_VERSION,
@@ -27,7 +30,6 @@ from gcpsig.controls.runners.aggregator import (
     _OUTCOMES_MISSING_PHASE4_CONTROL,
     EVENT_SET_CONTROL_ID,
     KNOWN_CONTROL_IDS,
-    MIN_NULL_CONTROL_REPLICATES,
     OUTCOME8_SET_CONTROL_ID,
     PHASE4_ENRICHMENT_CONTROL_ID,
     PREREGISTERED_DEFAULTS,
@@ -313,6 +315,7 @@ _RHO_W = 0.334 / (29 * 450**0.5)
 _EVENT_SET_GRID = [float(g) for g in bracket_grid(n_eggs=30, T_w_seconds=900.0)]
 _O8_GRID = [_RHO_W * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)]
 _O8_DUAL_GRID = [_RHO_W * f for f in (1.0, 27.0)]
+_RHO_W_INDEX = next(i for i, g in enumerate(_EVENT_SET_GRID) if abs(g - _RHO_W) <= 1e-12 * _RHO_W)
 
 #: The fixture's linked ρ values, the 2026-08-24 record's: pass 1's ρ* is the selection point,
 #: the final ρ* the threshold's and the Test-C floor's, ρ*_P5 the Phase-5 floor's.
@@ -347,20 +350,73 @@ def _registered_curve(curve: dict[str, Any], *, c_phi: float, n: int) -> None:
         point["n_replicates"] = n
 
 
+def _registered_selection(selected_c: float | None) -> dict[str, Any]:
+    """A §9.1 selection record at 1,900 replicates on the registered c grid.
+
+    Written by hand, not by the selection rule: each c's decisions are its first ``k`` replicates
+    rejecting, so ``k/n`` is the power. For a selected c, it alone is at 0.95 and every other c
+    at 0.70, 475 discordant pairs apart — far outside the paired 2-SE band (about 0.023) — with
+    every Type-I at 0.04 under the 0.05 bound, so the selection is that c and its tie set is
+    itself. For ``None``, every power is 0.03, not above the Type-I bound: an uninformative
+    selection, which fails.
+    """
+    n = _SELECTION_N
+    grid = [float(c) for c in DEFAULT_C_GRID]
+    if selected_c is None:
+        hits = dict.fromkeys(grid, 57)
+    else:
+        hits = {c: (1_805 if c == selected_c else 1_330) for c in grid}
+    return {
+        "power_by_c": {str(c): hits[c] / n for c in grid},
+        "type_i_by_c": {str(c): 76 / n for c in grid},
+        "power_rejections_by_c": {str(c): [i < hits[c] for i in range(n)] for c in grid},
+        "power_se_by_c": {str(c): math.sqrt(hits[c] / n * (1 - hits[c] / n) / n) for c in grid},
+        "tie_set": [] if selected_c is None else [selected_c],
+    }
+
+
+def _registered_points(
+    template: dict[str, Any], test_a: tuple[float, float, float], phase5: tuple[float, float, float]
+) -> list[dict[str, Any]]:
+    """A curve's points on the registered 11-point grid, each power set by where it sits.
+
+    ``test_a`` and ``phase5`` give the power below, at and above ρ_w.
+    """
+
+    def region(rho: float, powers: tuple[float, float, float]) -> float:
+        if abs(rho - _RHO_W) <= 1e-12 * _RHO_W:
+            return powers[1]
+        return powers[0] if rho < _RHO_W else powers[2]
+
+    return [
+        {
+            **template,
+            "rho": rho,
+            "n_replicates": _CURVE_N,
+            "test_a_power": region(rho, test_a),
+            "phase5_joint_power": region(rho, phase5),
+        }
+        for rho in _EVENT_SET_GRID
+    ]
+
+
 def _event_set_result(
     *,
     selected_c: float | None = _SELECTED_C,
     gate: bool | None = True,
     threshold: bool = True,
-    phase5_powers: tuple[float, ...] = (0.3, 0.9, 1.0),
-    phase5_rhos: tuple[float, ...] = (_RHO_W / 2, _RHO_W, 3 * _RHO_W),
+    test_a_powers: tuple[float, float, float] = (0.3, 1.0, 1.0),
+    phase5_powers: tuple[float, float, float] = (0.3, 0.9, 1.0),
     **echo_overrides: Any,
 ) -> dict[str, Any]:
     """A passing event-set verdict at the registered geometry, built on the real shape.
 
     Every sub-result is regularised, not only the top-level echo: the selection at 1,900
-    replicates on the registered grid, both curves at 800 with a point at ρ_w, and the threshold at
-    the selected c with a median whose relative SE is 4.6% (the 2026-08-24 record's spread).
+    replicates on the registered c grid with records that select ``selected_c``, both curves at
+    800 replicates on the registered 11-point grid, and the threshold at the selected c with a
+    median whose relative SE is 4.6% (the 2026-08-24 record's spread). The powers are given below,
+    at and above ρ_w. ``gate`` sets the orchestrator's stored ``gate_power_at_rho_w_passed``,
+    which the gate does not read (reuse lens R1).
     """
     d = copy.deepcopy(_real_event_set())
     d["config_echo"].update(
@@ -378,19 +434,9 @@ def _event_set_result(
     curve["config_echo"]["grid"] = _EVENT_SET_GRID
     d["rho_star_final"] = _RHO_STAR
     template = curve["points"][0]
-    curve["points"] = [
-        {
-            **template,
-            "rho": rho,
-            "n_replicates": _CURVE_N,
-            "phase5_joint_power": p,
-            # The §6.8.3 gate is recomputed from these: rising, and 1.0 at ρ_w.
-            "test_a_power": 1.0
-            if abs(rho - _RHO_W) <= 1e-12 * _RHO_W
-            else (0.3 if rho < _RHO_W else 1.0),
-        }
-        for rho, p in zip(phase5_rhos, phase5_powers, strict=True)
-    ]
+    # The §6.8.3 gate is recomputed from these, and the Phase-5 arm read from them.
+    curve["points"] = _registered_points(template, test_a_powers, phase5_powers)
+    pass1["points"] = _registered_points(pass1["points"][0], (0.3, 1.0, 1.0), (0.3, 0.9, 1.0))
     d["phase5_floor"] = {
         **copy.deepcopy(curve),
         "c_phi": 1.0,
@@ -419,6 +465,7 @@ def _event_set_result(
         "config_echo": _registered_echo(15, n_outer_folds=5, n_inner_folds=5),
     }
     d["selection"].update(
+        _registered_selection(selected_c),
         selected_c=selected_c,
         selection_failed=selected_c is None,
         selection_failure_reason=None if selected_c is not None else "uninformative selection",
@@ -991,18 +1038,22 @@ class TestRunIntegrity:
             (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
         ],
     )
-    @pytest.mark.parametrize("n", [MIN_NULL_CONTROL_REPLICATES - 1, MIN_NULL_CONTROL_REPLICATES])
+    @pytest.mark.parametrize("n", [199, 200])
     def test_the_null_controls_need_200_replicates(
         self, verdict_dir: Path, config_path: Path, n: int, control_id: str, name: str
     ) -> None:
-        """§6.8.1's and §6.8.2's registered minimum (amendment 2026-09-25, fourth entry)."""
+        """§6.8.1's and §6.8.2's registered minimum (amendment 2026-09-25, fourth entry).
+
+        The registered number, written out: this imported the gate's own constant, so it passed
+        with the floor at 20 and at 1 (reuse lens R7, 2026-09-25).
+        """
         _write(
             verdict_dir / name,
             _envelope(control_id, _uniformity_result(control_id, n_simulations=n)),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         refused = any(control_id in r and "replicates" in r for r in _refusals(verdict))
-        assert refused is (n < MIN_NULL_CONTROL_REPLICATES)
+        assert refused is (n < 200)
 
     @pytest.mark.parametrize(
         ("start", "end", "refused"),
@@ -1123,28 +1174,53 @@ class TestBlockingGates:
                 lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(threshold=False)),
                 "§9.2 effect-size threshold",
             ),
+            # §6.8.3's gate is decided from the final curve's points alone since reuse lens R1: these
+            # cases drove the orchestrator's stored boolean, which the gate ANDed with them.
             (
                 "event_set.json",
-                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(gate=False)),
-                "power gate did not pass",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID, _event_set_result(test_a_powers=(0.3, 0.6, 1.0))
+                ),
+                "Test-A power at rho_w is 0.6",
             ),
             (
+                # 0.9 at ρ_w, then 0.7: neither monotone conjunct was pinned (reuse lens R1).
                 "event_set.json",
-                lambda: _envelope(EVENT_SET_CONTROL_ID, _event_set_result(gate=None)),
-                "power gate did not pass",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID, _event_set_result(test_a_powers=(0.3, 0.9, 0.7))
+                ),
+                "Test-A power on the final curve is not monotone",
             ),
             (
-                # A final curve with no ρ_w point cannot decide §6.8.3's Test-A gate, which is
-                # recomputed from the curve since review finding S3.
                 "event_set.json",
                 lambda: _envelope(
                     EVENT_SET_CONTROL_ID,
-                    _event_set_result(phase5_rhos=(_RHO_W / 2, 2 * _RHO_W, 3 * _RHO_W)),
+                    _set_paths(_event_set_result(), {"final_curve.points.0.test_a_power": None}),
+                ),
+                "records no Test-A power",
+            ),
+            (
+                # A final curve with no ρ_w point cannot decide §6.8.3's Test-A gate (S3).
+                "event_set.json",
+                lambda: _envelope(
+                    EVENT_SET_CONTROL_ID,
+                    _set_paths(
+                        _event_set_result(), {f"final_curve.points.{_RHO_W_INDEX}.rho": 2 * _RHO_W}
+                    ),
                 ),
                 "no point at rho_w",
             ),
         ],
-        ids=["6.8.1", "6.8.2", "9.1", "9.2", "6.8.3", "6.8.3-undecided", "6.8.3-no-rho-w-point"],
+        ids=[
+            "6.8.1",
+            "6.8.2",
+            "9.1",
+            "9.2",
+            "6.8.3",
+            "6.8.3-not-monotone",
+            "6.8.3-unrecorded",
+            "6.8.3-no-rho-w-point",
+        ],
     )
     def test_a_phase3_calibration_failure_blocks(
         self, verdict_dir: Path, config_path: Path, name: str, envelope_fn: Any, needle: str
@@ -1787,6 +1863,202 @@ class TestSeamsSmaller:
         _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("its curve ran at c_phi=1.0" in r for r in _refusals(verdict))
+
+
+def _reselect(selected_c: float) -> Callable[[dict[str, Any]], None]:
+    """Replace the selection's records with ones that select ``selected_c``, keeping its claim."""
+
+    def change(result: dict[str, Any]) -> None:
+        result["selection"].update(
+            {k: v for k, v in _registered_selection(selected_c).items() if k != "tie_set"}
+        )
+
+    return change
+
+
+def _set_type_i(result: dict[str, Any]) -> None:
+    result["selection"]["type_i_by_c"]["0.5"] = 0.08
+
+
+def _two_cs_only(result: dict[str, Any]) -> None:
+    result["selection"]["power_by_c"] = {"1.0": 0.9, "2.0": 0.8}
+
+
+def _flip_one_decision(result: dict[str, Any]) -> None:
+    result["selection"]["power_rejections_by_c"]["0.5"][0] = False
+
+
+def _widen_the_tie_set(result: dict[str, Any]) -> None:
+    result["selection"]["tie_set"] = [0.5, 1.0]
+
+
+class TestOneRuleOneSource:
+    """Round 5 (reuse): each rule decided once, from one source.
+
+    §6.8.3's gate was decided twice and ANDed (R1); §9.1's selection was read as stored beside the
+    records it is decided from (R3); the floors' geometry had its own audit path (R4); a Phase-5
+    reader admitted NaN (R8); and three registered constants were re-typed or imported by their
+    own test (R2, R5, R7).
+    """
+
+    @pytest.mark.parametrize("gate", [False, None])
+    def test_the_stored_power_gate_is_a_report(
+        self, verdict_dir: Path, config_path: Path, gate: bool | None
+    ) -> None:
+        """A verdict assembled from the driver's checkpoints has no stored gate at all (R1)."""
+        result = _event_set_result(gate=gate)
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+
+    @pytest.mark.parametrize(
+        ("change", "needle"),
+        [
+            (_reselect(1.0), "not what its own record selects"),
+            (_set_type_i, "not what its own record selects"),
+            (_two_cs_only, "cannot be re-derived"),
+            (_flip_one_decision, "record is inconsistent"),
+            (_widen_the_tie_set, "not what its own record selects"),
+        ],
+        ids=["records-select-1.0", "type-i-0.08", "two-cs", "decision-flipped", "tie-set"],
+    )
+    def test_the_selection_is_rederived_from_its_record(
+        self, verdict_dir: Path, config_path: Path, change: Any, needle: str
+    ) -> None:
+        """c = 0.5 over records for {1.0, 2.0}, or at a Type-I of 0.08, was accepted (R3)."""
+        result = _event_set_result()
+        change(result)
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(needle in b for b in _blockings(verdict)), _blockings(verdict)
+
+    def test_a_failed_selection_rederives_as_failed(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """An uninformative record is a failed selection, and the re-derivation agrees."""
+        _write(
+            verdict_dir / "event_set.json",
+            _envelope(EVENT_SET_CONTROL_ID, _event_set_result(selected_c=None)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("§9.1 selection failed" in b for b in _blockings(verdict))
+        assert not any("not what its own record selects" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize(
+        ("path", "value", "key"),
+        [
+            ("selection.config_echo.alpha", 0.2, "selection.alpha"),
+            ("selection.config_echo.alpha_type_i", 0.10, "selection.alpha_type_i"),
+            ("threshold.config_echo.alpha", 0.2, "threshold.alpha"),
+        ],
+    )
+    def test_the_selection_and_threshold_alpha_are_audited(
+        self, verdict_dir: Path, config_path: Path, path: str, value: float, key: str
+    ) -> None:
+        result = _mutated_event_set(**{path: value})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{EVENT_SET_CONTROL_ID}.{key}:" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize("floor", ["phase5_floor", "testc_floor"])
+    def test_a_floor_off_the_registered_geometry_fails_the_config_audit(
+        self, verdict_dir: Path, config_path: Path, floor: str
+    ) -> None:
+        """The record's typed fields said the audit passed beside a refusal (R4)."""
+        result = _mutated_event_set(**{f"{floor}.config_echo.seed": 3})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.config_audit_passed
+        assert any(f"{floor}.seed" in f for f in verdict.config_audit_failures)
+
+    @pytest.mark.parametrize("value", [math.nan, math.inf])
+    def test_a_phase5_power_that_is_not_a_number_is_not_a_measurement(
+        self, verdict_dir: Path, config_path: Path, value: float
+    ) -> None:
+        """NaN was reported as a power "below the target" (R8)."""
+        result = _mutated_event_set(
+            **{f"final_curve.points.{_RHO_W_INDEX}.phase5_joint_power": value}
+        )
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert _demoted_by(verdict, "records no Phase-5 power") == {1, 4, 6}
+
+    @pytest.mark.parametrize("name", ["pass1_curve", "final_curve"])
+    def test_the_curve_points_are_the_registered_grid(
+        self, verdict_dir: Path, config_path: Path, name: str
+    ) -> None:
+        """Three points, one off the grid, beside an 11-point echo were accepted (past the cap)."""
+        result = _event_set_result()
+        result[name]["points"] = result[name]["points"][:-1]
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"its {name}'s points are at" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(
+        ("path", "value"),
+        [
+            ("curve.alpha", 0.2),
+            ("curve.target_power", 0.5),
+            ("dual_c1.alpha", 0.2),
+            ("dual_c1.target_power", 0.5),
+            ("dual_c1.c_phi", 0.5),
+        ],
+    )
+    def test_the_outcome8_sub_curves_are_audited(
+        self, verdict_dir: Path, config_path: Path, path: str, value: float
+    ) -> None:
+        result = _mutated_outcome8_set(**{path: value})
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"{OUTCOME8_SET_CONTROL_ID}.{path}:" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize(
+        ("module", "name", "value", "expression", "expected"),
+        [
+            (
+                "gcpsig.anomaly.enrichment",
+                "AGGREGATE_P_THRESHOLD",
+                0.005,
+                "(a.PHASE4_ENRICHMENT_TYPE_I, a.PHASE4_ENRICHMENT_REPLICATE_FLOOR, "
+                "a.PREREGISTERED_DEFAULTS[a.PHASE4_ENRICHMENT_CONTROL_ID]['alpha'])",
+                (0.005, replicates_for_cut(0.005), 0.005),
+            ),
+            (
+                "gcpsig.alternatives.timing_archive",
+                "DEFAULT_ALPHA",
+                0.01,
+                "a.PREREGISTERED_DEFAULTS[a.TIMING_ARCHIVE_CONTROL_ID]['alpha']",
+                0.01,
+            ),
+            (
+                "gcpsig.controls.runners.uniformity",
+                "NULL_CONTROL_REPLICATE_FLOOR",
+                20,
+                "a.MIN_NULL_CONTROL_REPLICATES",
+                20,
+            ),
+        ],
+        ids=["6.8.5-alpha-is-6.6-threshold", "6.9.4-alpha", "6.8.1-floor"],
+    )
+    def test_a_registered_constant_follows_its_source(
+        self, module: str, name: str, value: float, expression: str, expected: Any
+    ) -> None:
+        """Amend the source, then import the gate in a fresh interpreter: the gate must follow.
+
+        Each was a copy the gate did not read from its source (R2, R5, R7). §6.8.5's α is §6.6's
+        decision threshold ("the decision threshold and its calibration nominal coincide"), so a
+        §6.6 amendment moved neither the gate's α nor its floor and refused every real verdict.
+        """
+        code = (
+            f"import {module} as m; m.{name} = {value!r}; "
+            "from gcpsig.controls.runners import aggregator as a; "
+            f"print(repr({expression}))"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
+        )
+        assert out.stdout.strip() == repr(expected)
 
 
 class TestAMissingFieldIsNotAMeasuredFailure:

@@ -5162,18 +5162,21 @@ commitments:
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_event_set_calibration
-      - gcpsig.controls.runners.event_set_calibration.EventSetCalibrationResult.gate_power_at_rho_w_passed
+      - gcpsig.controls.runners.aggregator._event_set_test_a_failure
     exercised_by:
       - tests/controls/runners/test_event_set_calibration.py
+      - tests/controls/runners/test_aggregator.py
     wired_into: []
     note: >
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25); chunk 1's K2 seen from
       the protocol side. The gate boolean is computed only in run_event_set_calibration, which no
       production path calls: the calibration driver runs the stages separately and never decides
-      the gate, so the recorded PASS was read off the curve. The lock-in gate reads it from the
-      event-set verdict since 2026-09-25 and recomputes it from the final curve's points (power
-      at rho_w >= 0.80, monotone; chunk 2 round 4, S3), as it does the Phase-5 arm. It read the
-      legacy sweep's synthetic_injection_passed until then. Owed: the verdict writer (chunk 4).
+      the gate, so the recorded PASS was read off the curve. The lock-in gate decides it from the
+      event-set verdict's final-curve points alone (power at rho_w >= 0.80, monotone; chunk 2
+      round 4, S3), as it does the Phase-5 arm; the stored gate_power_at_rho_w_passed is a report
+      since round 5 (reuse lens R1), when the gate stopped ANDing it in: a verdict assembled from
+      the driver's checkpoints carries no such field and was blocked. It read the legacy sweep's
+      synthetic_injection_passed until 2026-09-25. Owed: the verdict writer (chunk 4).
 
   - id: s1-phase4-aggregate-enrichment
     study: 1
