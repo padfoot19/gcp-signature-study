@@ -791,7 +791,10 @@ class TestAllPass:
             assert "never rejected" not in demotion
         else:
             assert demotion is None
-            assert len(warned) == 1
+            assert len(warned) == 1 and "not recorded" in warned[0], warned
+            # C2's class: the text asserted a measurement nobody made, and for the window it
+            # carried §7.4's binding scope (vacuity lens, 2026-09-26).
+            assert "is not monotone" not in warned[0] and "narrow, impure band" not in warned[0]
 
     def test_a_phase4_control_without_its_arms_does_not_read_as_cleared(self) -> None:
         """§6.8.5's (a) demotes and (b) warns; neither may pass by a missing key (review K5)."""
@@ -935,6 +938,17 @@ class TestRefusalConfigDeviation:
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "holdout_fraction", 0.2),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "aggregate_p_threshold", 0.05),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "new_year_exclusion_dates", [[1, 1]]),
+            # Nine of the row's fourteen keys had no case: deleting any one passed (vacuity lens,
+            # 2026-09-26). Values off Appendix A / §6.6 as amended 2026-09-25.
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "zero_tolerance", 1e-9),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "subspace_threshold", 1e-2),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "svd_rcond_factor", 1e-9),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "window_seconds", 600),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "stride_seconds", 900),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "seasonal_harmonics", [1]),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "tropical_year_days", 365.0),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "window_lag_correlations", [0.5, 0.25]),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "peace_day_exclusion_dates", [[9, 21]]),
         ],
     )
     def test_a_headline_value_off_its_registered_value_refuses(
@@ -1130,7 +1144,12 @@ class TestRunIntegrity:
     def test_the_legacy_and_per_window_verdicts_are_ignored_and_say_so(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Neither gates anything (review K6, F1); a failing one does not move lock-in."""
+        """Neither gates anything (review K6, F1); a failing one does not move lock-in.
+
+        Nor any outcome: ``lock_in_permitted`` alone let a legacy read under an existing demotion
+        key through (vacuity lens, past the cap), so reachability is compared with the baseline.
+        """
+        baseline = aggregate_verdicts(verdict_dir, config_path)
         _write(
             verdict_dir / "power_sweep.json",
             _envelope(
@@ -1143,6 +1162,7 @@ class TestRunIntegrity:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
+        assert verdict.reachable_outcomes == baseline.reachable_outcomes
         warnings = _warnings(verdict)
         assert any(POWER_SWEEP_CONTROL_ID in w and "ignored" in w for w in warnings)
         assert any(OUTCOME8_CONTROL_ID + " verdict ignored" in w for w in warnings)
@@ -1512,6 +1532,9 @@ class TestReplicateFloors:
             ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID,
              lambda n: _mutated_outcome8_set(**{"dual_c1.points.0.n_replicates": n}), _O8_N,
              "its dual_c1 ran"),
+            ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID,
+             lambda n: _mutated_outcome8_set(**{"curve.points.0.n_replicates": n}), _O8_N,
+             "its curve ran"),
             ("xor_ablation.json", XOR_ABLATION_CONTROL_ID,
              lambda n: _xor_ablation_result(n_simulations=n), _XOR_N, "each substrate ran"),
             ("phase4_enrichment_control.json", PHASE4_ENRICHMENT_CONTROL_ID,
@@ -1519,7 +1542,7 @@ class TestReplicateFloors:
                         "config_echo": {**_phase4_enrichment_result()["config_echo"], "n_reps": n}},
              _P4C_N, "its arms ran"),
         ],
-        ids=["selection", "final-curve", "pass1-curve", "o8-set", "o8-dual", "6.8.4", "6.8.5"],
+        ids=["selection", "final-curve", "pass1-curve", "o8-set", "o8-dual", "o8-curve", "6.8.4", "6.8.5"],
     )  # fmt: skip
     def test_a_count_below_its_floor_is_refused(
         self,
@@ -1590,6 +1613,11 @@ class TestSubResultGeometry:
             ("dual_c1.config_echo.seed", 17, "dual_c1.seed"),
             ("curve.B", 100, "curve.B"),
             ("config_echo.m_events", 1, "m_events"),
+            ("deflation_visibility", 0.5, "deflation_visibility"),
+            ("config_echo.alpha", 0.2, "alpha"),
+            ("config_echo.target_power", 0.5, "target_power"),
+            ("config_echo.dual_c1_grid", [0.01], "dual_c1_grid"),
+            ("dual_c1.config_echo.grid", [0.01], "dual_c1.grid"),
         ],
     )
     def test_an_outcome8_sub_result_off_the_registered_geometry_is_refused(
@@ -1650,8 +1678,18 @@ class TestSelectedCAndThreshold:
 
     @pytest.mark.parametrize(
         "threshold",
-        [{}, False, 0, "none", {"median_mmd": float("nan")}, {"median_mmd": -1.0}],
-        ids=["empty", "false", "zero", "string", "nan-median", "negative-median"],
+        [
+            {},
+            False,
+            0,
+            "none",
+            {"median_mmd": float("nan")},
+            {"median_mmd": -1.0},
+            # ``threshold = 0`` is not a mapping, so it never reached ``<=``; a median of exactly
+            # 0.0 does, and ``<=`` relaxed to ``<`` passed the file (vacuity lens, past the cap).
+            {"median_mmd": 0.0},
+        ],
+        ids=["empty", "false", "zero", "string", "nan-median", "negative-median", "zero-median"],
     )
     def test_a_threshold_that_gates_nothing_blocks(
         self, verdict_dir: Path, config_path: Path, threshold: Any
@@ -1736,6 +1774,15 @@ class TestTheEventSetVerdictHoldsTogether:
             ({"rho_star_final": 3.9e-4}, "is not rho_star_final"),
             ({"pass1_curve.alpha": 0.2}, "pass1_curve.alpha"),
             ({"pass1_curve.target_power": 0.5}, "pass1_curve.target_power"),
+            # The final curve's own α, target and tolerance: §6.8.3's gate is recomputed from this
+            # curve against its recorded target, and no case had ever made one false (vacuity lens,
+            # 2026-09-26): deleting the row entry, or reading pass 1's, passed the file.
+            ({"final_curve.alpha": 0.2}, "(event-set).alpha:"),
+            ({"final_curve.target_power": 0.5}, "(event-set).target_power:"),
+            (
+                {"final_curve.config_echo.monotonic_tolerance": 0.1},
+                "(event-set).monotonic_tolerance:",
+            ),
         ],
     )
     def test_a_stale_or_unregistered_link_is_refused(
@@ -1895,8 +1942,91 @@ def _flip_one_decision(result: dict[str, Any]) -> None:
     result["selection"]["power_rejections_by_c"]["0.5"][0] = False
 
 
+def _tie_0_5_and_1_0(result: dict[str, Any]) -> None:
+    """0.5 and 1.0 tie at the top on identical decisions; every other c trails far outside the band.
+
+    §9.1: tied c's "are treated as tied and the **smallest** such c is chosen", so the record selects
+    0.5 with tie set [0.5, 1.0]. The claim is left to the caller.
+    """
+    n, grid = _SELECTION_N, [float(c) for c in DEFAULT_C_GRID]
+    hits = {c: (1_805 if c in (0.5, 1.0) else 1_330) for c in grid}
+    result["selection"].update(
+        power_by_c={str(c): hits[c] / n for c in grid},
+        power_rejections_by_c={str(c): [i < hits[c] for i in range(n)] for c in grid},
+        tie_set=[0.5, 1.0],
+    )
+
+
 def _widen_the_tie_set(result: dict[str, Any]) -> None:
     result["selection"]["tie_set"] = [0.5, 1.0]
+
+
+#: The audit's vocabulary, typed here from the registered values each verdict must echo (Appendix A,
+#: §6.6, §6.8, §6.9.4): the headline run, the event-set geometry every sub-result carries, and each
+#: control's own registered values.
+_HEADLINE_KEYS = {"B", "depth", "T_seconds", "seed"}
+_GEOMETRY_KEYS = _HEADLINE_KEYS | {"n_eggs", "sub_window_tau", "m_events", "n_baseline_per_event"}
+_SET_RUN_KEYS = _GEOMETRY_KEYS | {"alpha", "target_power", "monotonic_tolerance"}
+
+
+def _under(prefix: str, keys: set[str]) -> set[str]:
+    return {f"{prefix}.{key}" for key in keys}
+
+
+_REGISTERED_KEYS: dict[str, set[str]] = {
+    PHASE4_ANOMALY_SCAN_CONTROL_ID: {
+        "k_neighbors",
+        "seed",
+        "holdout_fraction",
+        "aggregate_p_threshold",
+        "new_year_exclusion_dates",
+        "peace_day_exclusion_dates",
+        "zero_tolerance",
+        "subspace_threshold",
+        "svd_rcond_factor",
+        "window_seconds",
+        "stride_seconds",
+        "seasonal_harmonics",
+        "tropical_year_days",
+        "window_lag_correlations",
+    },
+    EVENT_SET_CONTROL_ID: _SET_RUN_KEYS
+    | {"c_grid", "grid"}
+    | _under("pass1_curve", _GEOMETRY_KEYS | {"c_phi", "alpha", "target_power", "grid"})
+    | _under("final_curve", _GEOMETRY_KEYS | {"grid"})
+    | _under("selection", _GEOMETRY_KEYS | {"c_grid", "alpha", "alpha_type_i"})
+    | _under("threshold", _GEOMETRY_KEYS | {"alpha"})
+    | _under("phase5_floor", _GEOMETRY_KEYS)
+    | _under("testc_floor", _GEOMETRY_KEYS - {"B"}),
+    OUTCOME8_SET_CONTROL_ID: _SET_RUN_KEYS
+    | {"deflation_visibility", "grid", "dual_c1_grid"}
+    | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power"})
+    | _under("dual_c1", _GEOMETRY_KEYS | {"grid", "c_phi", "alpha", "target_power"}),
+    PHASE4_ENRICHMENT_CONTROL_ID: {"seed", "alpha"},
+    PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "n_eggs_per_window"},
+    SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "n_eggs_per_window"},
+    XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
+    | {
+        "alpha",
+        "marginal_bias_p_offset",
+        "ar_rho",
+        "rejection_rate_threshold",
+        "n_eggs_per_window",
+        "sub_window_tau",
+    },
+    TIMING_ARCHIVE_CONTROL_ID: {"alpha", "B"},
+}
+
+
+def test_every_registered_value_is_audited() -> None:
+    """Each audit row holds exactly the keys typed above.
+
+    The audit is a conjunction over keys, and the all-pass fixture echoes every one, so deleting a
+    key only removes a conjunct nobody was false on: deleting any one of 82 of the 146 keys left
+    this file green, including §6.8.3's target power and α (vacuity lens F1, 2026-09-26).
+    Values are pinned by the fixtures' literal echoes; this pins that each is read.
+    """
+    assert {cid: set(row) for cid, row in PREREGISTERED_DEFAULTS.items()} == _REGISTERED_KEYS
 
 
 class TestOneRuleOneSource:
@@ -1939,6 +2069,22 @@ class TestOneRuleOneSource:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
         assert any(needle in b for b in _blockings(verdict)), _blockings(verdict)
+
+    @pytest.mark.parametrize(("claim", "blocked"), [(0.5, False), (1.0, True)])
+    def test_a_claim_inside_a_tie_is_checked_against_the_rule(
+        self, verdict_dir: Path, config_path: Path, claim: float, blocked: bool
+    ) -> None:
+        """Only the claimed c is wrong: the tie set is right, so the tie-set conjunct cannot catch it.
+
+        Every other case changed the claim and the tie set together, so dropping the comparison of
+        the claimed c with the re-derived one passed the file (vacuity lens, 2026-09-26).
+        """
+        result = _event_set_result(selected_c=claim)
+        _tie_0_5_and_1_0(result)
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        hits = [b for b in _blockings(verdict) if "not what its own record selects" in b]
+        assert bool(hits) is blocked, _blockings(verdict)
 
     def test_a_failed_selection_rederives_as_failed(
         self, verdict_dir: Path, config_path: Path
@@ -2051,12 +2197,47 @@ class TestOneRuleOneSource:
     def test_a_registered_constant_follows_its_source(
         self, module: str, name: str, value: float, expression: str, expected: Any
     ) -> None:
-        """Amend the source, then import the gate in a fresh interpreter: the gate must follow.
+        """Amend the source, then import the gate in a fresh interpreter: its constant must follow.
 
         Each was a copy the gate did not read from its source (R2, R5, R7). §6.8.5's α is §6.6's
         decision threshold ("the decision threshold and its calibration nominal coincide"), so a
         §6.6 amendment moved neither the gate's α nor its floor and refused every real verdict.
+        This reads the constants; :meth:`test_a_decision_follows_its_source` reads the decisions,
+        since a literal re-typed at the use site passed this test (vacuity lens F5, 2026-09-26).
         """
+        self._run_amended(module, name, value, expression, expected)
+
+    @pytest.mark.parametrize(
+        ("module", "name", "value", "expression", "expected"),
+        [
+            (
+                "gcpsig.anomaly.enrichment",
+                "AGGREGATE_P_THRESHOLD",
+                0.005,
+                "tuple(len(a._replicate_floor_failures({a.PHASE4_ENRICHMENT_CONTROL_ID: "
+                "{'result': {'config_echo': {'n_reps': n}}}})) for n in (19_899, 19_900))",
+                (1, 0),
+            ),
+            (
+                "gcpsig.controls.runners.uniformity",
+                "NULL_CONTROL_REPLICATE_FLOOR",
+                20,
+                "tuple(len(a._audit_run_integrity({a.PSEUDORANDOM_CONTROL_ID: "
+                "{'result': {'config_echo': {'n_simulations': n}}}})) for n in (19, 20))",
+                (1, 0),
+            ),
+        ],
+        ids=["6.8.5-floor-decision", "6.8.1-floor-decision"],
+    )
+    def test_a_decision_follows_its_source(
+        self, module: str, name: str, value: float, expression: str, expected: Any
+    ) -> None:
+        """The decision, not the constant: a re-typed literal at the use site passed the constant's
+        test (vacuity lens, 2026-09-26). 19,900 is the resolution rule at 0.005."""
+        self._run_amended(module, name, value, expression, expected)
+
+    @staticmethod
+    def _run_amended(module: str, name: str, value: float, expression: str, expected: Any) -> None:
         code = (
             f"import {module} as m; m.{name} = {value!r}; "
             "from gcpsig.controls.runners import aggregator as a; "
@@ -2486,6 +2667,25 @@ class TestValuesEqualToleranceBand:
 
         assert _values_equal(a, b) is False
         assert _values_equal(b, a) is False
+
+    @pytest.mark.parametrize(
+        ("actual", "registered"),
+        [
+            (1e-13, 1e-15),
+            (0.0, 1e-15),
+            (0.0, 2.220446049250313e-16),
+            (1e-13, 2.220446049250313e-16),
+        ],
+    )
+    def test_the_registered_tiny_constants_are_audited(
+        self, actual: float, registered: float
+    ) -> None:
+        """The Phase-4 row registers ZERO_TOLERANCE = 1e-15 and SVD_RCOND_FACTOR = eps. An absolute
+        tolerance of 1e-12 accepted any value in [0, 1e-12] for both (vacuity lens, 2026-09-26)."""
+        from gcpsig.controls.runners.aggregator import _values_equal
+
+        assert _values_equal(actual, registered) is False
+        assert _values_equal(json.loads(json.dumps(registered)), registered) is True
 
     def test_the_tolerance_sits_between_float_noise_and_any_real_difference(self) -> None:
         """The band stated as a band, so a loosened tolerance fails here first.

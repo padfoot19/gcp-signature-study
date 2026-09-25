@@ -1840,23 +1840,27 @@ def _sub_result_geometry(
 def _values_equal(actual: Any, expected: Any) -> bool:
     """Lenient equality for JSON-decoded config values.
 
-    Floats compare with a tight relative tolerance to absorb JSON
-    round-trip noise (``0.05`` ↔ ``0.05000000000000001`` at extreme
-    representations). Sequences compare element-wise under the same
-    rule so a list-of-floats from JSON matches a tuple-of-floats from a
-    runner constant. Anything else falls back to ``==``.
+    Floats compare with a tight relative tolerance, so a value computed from its registered
+    definition (``RHO_W · 0.2``, a grid point) matches the same value computed another way to
+    the last few ulps. Sequences compare element-wise under the same rule so a list-of-floats
+    from JSON matches a tuple-of-floats from a runner constant. Anything else falls back to
+    ``==``.
 
-    The two tolerance *digits* are incidental and deliberately unpinned: any
-    value in a wide band does the same job, so a test asserting ``1e-9`` rather
-    than ``1.1e-9`` would fix an arbitrary number. What is not incidental is the
-    band itself, which
-    ``TestValuesEqualToleranceBand`` pins — the tolerance must sit far **above**
-    the ~1 ulp (~1e-16 relative) noise it exists to absorb, and far **below** any
-    difference that could distinguish two pre-registered values, or the audit
-    would start reporting phantom deviations at one end and waving through a
-    substituted hyperparameter at the other. Both mutation chunks that reached
-    this line flagged it as their least confident equivalence; the band is the
-    answer to why it is one.
+    The relative tolerance's *digits* are incidental and deliberately unpinned: any value in a
+    wide band does the same job, so a test asserting ``1e-9`` rather than ``1.1e-9`` would fix an
+    arbitrary number. What is not incidental is the band itself, which
+    ``TestValuesEqualToleranceBand`` pins — the tolerance must sit far **above** the ~1 ulp
+    (~1e-16 relative) noise it exists to absorb, and far **below** any difference that could
+    distinguish two pre-registered values, or the audit would start reporting phantom deviations
+    at one end and waving through a substituted hyperparameter at the other. Both mutation chunks
+    that reached this line flagged it as their least confident equivalence; the band is the answer
+    to why it is one.
+
+    There is **no absolute tolerance**. It was ``1e-12``, which the band never probed below 0.01:
+    for the Phase-4 row's registered ``zero_tolerance`` (1e-15) and ``svd_rcond_factor`` (machine
+    epsilon) it accepted every value in [0, 1e-12] — 0.0 and 450× the registered value alike
+    (vacuity lens F3, 2026-09-26). JSON round-trips a float exactly, so a registered value needs
+    none, and none is registered as 0.0.
     """
     if actual is _MISSING:
         return False
@@ -1865,7 +1869,7 @@ def _values_equal(actual: Any, expected: Any) -> bool:
     if isinstance(actual, bool) is not isinstance(expected, bool):
         return False
     if isinstance(expected, float) and isinstance(actual, (int, float)):
-        return math.isclose(float(actual), float(expected), rel_tol=1e-9, abs_tol=1e-12)
+        return math.isclose(float(actual), float(expected), rel_tol=1e-9, abs_tol=0.0)
     if isinstance(expected, (list, tuple)) and isinstance(actual, (list, tuple)):
         if len(actual) != len(expected):
             return False
@@ -1951,19 +1955,29 @@ def _warning_entries_for_outcome8_power_control(
     name = _OUTCOME_NAMES.get(8, "unknown")
     result = envelope.get("result", {})
     findings: list[str] = []
-    if result.get("phase5_monotonic") is not True:
+    monotonic = result.get("phase5_monotonic", _MISSING)
+    if monotonic is False:
         findings.append("Phase-5 power on (v) is not monotone in the magnitude (§6.8(v)(a))")
-    if (
-        result.get("clean_window_exists") is not True
-        and result.get("detection_at_grid_floor") is True
-    ):
+    elif monotonic is not True:
+        findings.append(
+            f"whether Phase-5 power on (v) is monotone is not recorded (phase5_monotonic={monotonic!r})"
+        )
+    clean = result.get("clean_window_exists", _MISSING)
+    if clean is True:
+        pass
+    elif clean is not False:
+        findings.append(
+            f"whether a clean Outcome-8 detection window exists is not recorded "
+            f"(clean_window_exists={clean!r})"
+        )
+    elif result.get("detection_at_grid_floor") is True:
         # The per-window twin calls this case unresolved (chunk 1, L2); written as a measured
         # absence it would carry §7.4's binding scope for a window nobody resolved (review I8).
         findings.append(
             "the Outcome-8 detection window is unresolved below the grid (detection at the grid "
             "floor): the grid does not reach low enough to say whether a clean window exists"
         )
-    elif result.get("clean_window_exists") is not True:
+    else:
         findings.append(
             "no clean Outcome-8 detection window at set scale (detection "
             f"{result.get('detection_rho')!r}, deflation {result.get('deflation_rho')!r}); per "

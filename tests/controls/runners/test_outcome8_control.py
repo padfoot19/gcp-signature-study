@@ -152,15 +152,30 @@ class TestOutcome8ControlGuardBoundaries:
             self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=1, alpha_rejection=1.5)
 
     @pytest.mark.parametrize("odd", [3, 5])
-    def test_an_odd_egg_count_is_refused_at_entry(self, odd: int) -> None:
+    def test_an_odd_egg_count_is_refused_at_entry(
+        self, odd: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """F2 (conformance lens, 2026-09-25): §6.8(v) loads half the eggs +√ρ and half −√ρ.
 
         At odd N the generator leaves one egg unloaded, so (v)'s spectral radius is 1 + (N−2)ρ, not
         (ii)'s 1 + (N−1)ρ: at N = 3 the spectral-identity check failed by construction and the
         control reported an Outcome-8 finding. Two eggs, the smallest even count, stays legal.
         """
+        import gcpsig.controls.runners.power_sweep as ps
+
+        ran: list[int] = []
+        real = ps._run_phase5_cell
+
+        def cell(*args: Any, **kwargs: Any) -> Any:
+            ran.append(1)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(ps, "_run_phase5_cell", cell)
         with pytest.raises(ValueError):
             self._run(n_event_paths=4, n_baseline_paths=4, n_eggs_per_window=odd)
+        # "At entry": the first cell the control runs is a Phase-5 cell, so a guard moved after
+        # the cells passed the raise alone (vacuity lens F7, 2026-09-26).
+        assert ran == []
 
     def test_alpha_just_above_one_is_rejected(self) -> None:
         """``alpha_rejection < 1.0``: an out-of-range 1.5 does not locate the bound.
@@ -476,7 +491,9 @@ class TestAggregateVarianceRatio:
         b = _aggregate_variance_ratio(magnitude=2.000001, **kw)
         assert abs(a - b) / a > 1e-3, "neighbouring magnitudes must be independent draws"
 
-    def test_magnitudes_that_share_a_discrimination_run_draw_independently(self) -> None:
+    def test_magnitudes_that_share_a_discrimination_run_draw_independently(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The property the entropy key exists for, at the separations actually used.
 
         The test above probes the scheme at its stated resolution; this one probes it
@@ -492,12 +509,24 @@ class TestAggregateVarianceRatio:
             "n_eggs_per_window": 6,
             "master_seed": 5,
         }
-        keys = {
-            round(mag * 1_000_000) for mag in (0.5, 1.5, 2.0, 3.0)
-        }  # the sweep's own resolution
-        assert len(keys) == 4, "distinct magnitudes must map to distinct entropy keys"
-        ratios = [_aggregate_variance_ratio(magnitude=m, **kw) for m in (1.5, 2.0, 3.0)]
-        assert len(set(ratios)) == 3
+        import gcpsig.controls.runners.power_sweep as ps
+        from gcpsig.controls.synthetic import BinomialNullGenerator
+
+        # The ratios differ whenever the magnitudes do, shared draws or not, and the key set was
+        # computed here from local constants: neither read a draw, and a key collapsing the four
+        # magnitudes passed (vacuity lens F8, 2026-09-26). The null half is the draw the arms
+        # would share; read the seed each magnitude draws it with.
+        seeds: list[Any] = []
+
+        class Spy(BinomialNullGenerator):
+            def generate(self, *args: Any, **kwargs: Any) -> Any:
+                seeds.append(kwargs.get("seed"))
+                return super().generate(*args, **kwargs)
+
+        monkeypatch.setattr(ps, "BinomialNullGenerator", Spy)
+        for m in (0.5, 1.5, 2.0, 3.0):
+            _aggregate_variance_ratio(magnitude=m, **kw)
+        assert len(seeds) == 4 and len(set(seeds)) == 4, seeds
 
 
 # ---------------------------------------------------------------------------

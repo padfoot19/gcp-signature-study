@@ -870,3 +870,71 @@ The stored copy exists only on `run_event_set_calibration`, which no production 
 - **chunk 4:** the orchestrator's monotone conjunct (M-D1; the field is a report now); the driver's non-registered `--c-grid`;
 - **vacuity:** the Phase-4 scan id pin sits in a 9-minute file;
 - **linear:** `aggregate_verdicts`'s Raises omits the malformed-file `ValueError`; the `MEDIAN_RELATIVE_SE` docstring; `phase4_enrichment_control.py`'s false-cycle comment (the Phase-4 rebuild's file).
+
+### Round 6 — test-vacuity lens (at `c71ffff`)
+
+Eight findings, four past the cap, **no E1**. Six suspects were retracted by the lens itself.
+
+**The surface changed under the review between rounds 5 and 6.** Another session retired §9.3 and added a Phase-4 scan audit row (`b39e8ff`, `c71ffff`; amendment 2026-09-25, fifth entry). This round read those tests too; no earlier lens had.
+
+**How the lens worked.** A session limit cut its first run off before it produced any finding. It resumed from its transcript and checked its scratch copy against a fresh `git archive c71ffff`. It ran:
+- 31 perturbations;
+- 18 re-runs against its prototype repairs;
+- a runtime sweep deleting each of the audit's 146 keys in turn.
+
+It never touched the repository. I re-ran its 16 surviving perturbations on a fresh `c71ffff` (`/tmp/claude-1000/main/c2r6_verify`); every one survived. Its three consequence probes (a claim inside a tie, the tiny Phase-4 constants, the missing Outcome-8 fields) reproduced on the clean source.
+
+**The finding that matters most, F1.** The config audit is a conjunction over keys, and the all-pass fixture echoes every registered value. So deleting a key removes a conjunct no test was ever false on: **82 of the 146 single-key deletions left the file green.**
+- Among them are the event-set row's `target_power` and `alpha`, which §6.8.3's blocking gate decides against.
+- With either deleted, a final curve at target 0.5 with power 0.6 at ρ_w **passed a Phase-3 blocking gate at a target the protocol never registered**.
+- The same holds for reading the target from pass 1 instead of the final curve, for Outcome 8's deflation bar, and for 9 of the new Phase-4 row's 14 keys.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | No fixture makes an audit key false on its own; 82 of 146 key deletions pass | `E4 · verdict · latent` | per-key refusal cases: the event-set final curve's α, target and tolerance; Outcome 8's deflation, α, target and both dual grids; the Phase-4 row's nine unpinned keys (values off Appendix A / §6.6). **Plus `test_every_registered_value_is_audited`**: each row's key set, typed in the test. It kills deletions that no per-key case can reach because they come through a shared spread (§6.8.2's `B`: survives `c71ffff`, fails here) |
+| F2 | §9.1's re-derivation: every case changed the claim and the tie set together, so the comparison of the claimed c alone was never false. A record claiming 1.0 inside a {0.5, 1.0} tie would lock in at 1.0 | `E4 · verdict · latent` | `test_a_claim_inside_a_tie_is_checked_against_the_rule`: claim 0.5 passes, claim 1.0 blocks. Oracle §9.1: "the smallest such c is chosen" |
+| F3 | **The audit of the Phase-4 row's two tiny constants could not fail.** `abs_tol=1e-12` accepted every value in [0, 1e-12] for `zero_tolerance` (1e-15) and `svd_rcond_factor` (eps): 0.0 and 450× both passed. The comparator's own docstring claimed the opposite | `E3 + E4 · verdict · latent` | `_values_equal` has **no absolute tolerance**. JSON round-trips floats exactly, and no registered float is 0.0 (enumerated over every row). The docstring is corrected, and `test_the_registered_tiny_constants_are_audited` covers four cases |
+| F4 | The set-level Outcome-8 curve's own replicate floor was never exercised | `E4 · verdict · latent` | `o8-curve` case in `TestReplicateFloors` |
+| F5 | `test_a_registered_constant_follows_its_source` (round 5) read the gate's constants, not its decisions. A literal re-typed at the use site (`n < 200`, `9_900`) passed it, which is R2's defect re-entered | `E4 · verdict · latent` | `test_a_decision_follows_its_source`: it amends the source in a fresh interpreter, then calls the deciding function at the new floor and one below |
+| F6 | A missing `phase5_monotonic` read "is not monotone", and a missing `clean_window_exists` carried §7.4's binding "narrow, impure band" scope, so the record stated measurements nobody made (C2's class). The test named "says not recorded" asserted it for one field of three | `E5 + E4 · record · latent` | source: absent is split from `False` in both branches ("whether … is not recorded"). The test asserts it for all three |
+| F7 | The odd-N guard was "refused at entry" by name only: moved after the cells, it passed | `E4 · none · latent` | a spy on `_run_phase5_cell`; nothing may run first |
+| F8 | `test_magnitudes_that_share_a_discrimination_run_draw_independently` read no draw: its key set came from local constants, and the ratios differ whenever the magnitudes do | `E4 · none · latent` | a spy records `BinomialNullGenerator.generate`'s seed per magnitude: four distinct seeds |
+
+**The five carried items:**
+1. **Prose-only Outcome-8 assertions:** not vacuous. The needles are branch-specific, and prose is the only output there is. → lock-in time: a typed `reported_findings` field, like S6's `demoted_by`.
+2. **"Rejection rate 1.0" at ρ = 0.4 from one replicate:** retracted as vacuity. Across seeds 3–8 the test fails rather than passing at the other seed. → the docstring goes to the linear cut list.
+3. **The Outcome-5 test:** retracted. The demotion rows are pinned by `TestAllCalibrationFail`'s key-set equality. This test is also the fast file's only pin of the scan id literal, so it is kept.
+4. **`n_replicates: True`:** an equivalent mutant. Every floor is ≥ 200, and True == 1 is refused on magnitude. **Score campaign mutants on `_count`'s bool clause as equivalent** while every floor exceeds 1.
+5. **The Phase-4 id pin in a 9-minute file:** sound. It runs in 3 s under `-k`, and the fast file pins the literal too (item 3).
+
+**Past the cap:**
+- **Fixed:**
+  - the legacy-verdict test now compares reachability with the baseline, not only `lock_in_permitted` (item 1);
+  - a `median_mmd` of exactly 0.0 is a threshold case, closing `<=`→`<` (item 3).
+- **For the campaign:**
+  - `test_one_egg_…`'s stated mutant (`>= 2`→`>= 1`) is **equivalent**, since the merged guard `n < 2 or n % 2` equals `n < 1 or n % 2` over the integers (item 2);
+  - the round-trip test's first assertion is reflexive (item 4). Its `nextafter` halves carry the content.
+
+**Verification:**
+- **Tests:**
+  - `test_aggregator.py` 261 (was 233);
+  - `test_outcome8_control.py` 58;
+  - the Phase-4 file's aggregator tests, 16.
+
+  F7's and F8's spies use the `monkeypatch` fixture. F8's subclasses the generator from its defining module, since mypy's strict mode does not follow the re-export.
+- **Power:** 22 perturbations, each caught:
+  - the lens's 16 survivors;
+  - F3's and F6's source restores;
+  - two past-cap perturbations;
+  - a §6.8.2 `B` deletion, which only the key-set test catches.
+- **Gates:**
+  - ruff;
+  - mypy, 376 files, on a scratch copy of `c71ffff` plus this round's files;
+  - `tests/audit` 504, in the repository.
+
+**Carried:**
+- **linear** (cut list):
+  - `_event_set_result(gate=…)` and `power_at_rho_w` are decorative since R1;
+  - stale docstrings: `TestOutcome8WindowAndVerdict`'s "already visible to Test A" (one replicate), and `test_one_egg_…`'s stated mutant;
+  - `_check_blocking_gates`'s `selection_failed is not False` is redundant with R3's re-derivation;
+- **lock-in time:** a typed `reported_findings` on `LockInVerdict`.
