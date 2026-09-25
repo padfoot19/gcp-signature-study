@@ -434,6 +434,13 @@ infix (`s2-acq-04-translingual-stream`, absent; the acquisition decision is the 
 
 **7 lenses + the campaign.**
 
+**Both `acquisition/` campaigns scored and adjudicated, 2026-09-25** (`docs/study2_acquisition_diagnostics.md`,
+2026-09-25). Chunk 1 (`1011982`): 87.3 % recorded → **87.1 %** on evidenced records (three
+kills were the environment's), **92.1 %** at HEAD after 12 gaps closed. Chunk 2 (`1011319`): 74.5 %
+→ **82.5 %** at HEAD after 28 gaps closed, one of them a pacing test that could not fail. Both
+chunks close when two re-runs land: the three environment kills (`1012154`) and chunk 2's 18
+timeouts at a budget their selections fit (`1012173[]`).
+
 **OPEN: `study2/gdelt/acquisition/` chunk 1 — at `c99d3fc`, preconditions computed before
 spending.** Opened while `l2/` chunk 2's mutation campaign finished on Atlas (all eight of its
 lenses were done); that chunk's close is recorded separately when the campaign lands.

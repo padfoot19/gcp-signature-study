@@ -1,0 +1,41 @@
+#!/bin/bash
+# Re-run of the three acq1 mutants whose only recorded failure was the environment's, not theirs.
+#
+# In 1011982 the mutants ran in run_slice's working copy, which copies the clone with `.venv` in
+# COPY_IGNORE, so the one-line interpreter shim that let the selection baseline pass (in the clone)
+# was absent where the mutants ran. tests/study2/gdelt/l2/test_main.py::
+# test_the_pbs_driver_finalizes_a_checkpoint_after_the_l1_tree_is_purged then failed for every
+# mutant that selected it. Under -x that test was the first failure for exactly three mutants
+# (each had passed ~550 tests first), so their "killed" is the environment's and their status is
+# unknown. The other 126 kills that selected it failed on another test first.
+#
+# This clone is f6656e4 plus ba7353d's one-line fix to that test (VENV=sys.prefix), nothing else,
+# and runs f6656e4's own run_slice.py with the campaign's covmap and parameters: the campaign as
+# it should have run, for these three mutants.
+#PBS -N rerun_acq1
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-acq1-rerun; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_acq1
+SCRATCH=/hpctmp/$USER/mutscratch/acq1_rerun
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/rerun_venv"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "f6656e4db7edacb9febc5df424d8525d51b38d04" ] || { echo "FATAL: HEAD"; exit 1; }
+[ "$(git diff --name-only)" = "tests/study2/gdelt/l2/test_main.py" ] || { echo "FATAL: tree"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=normal | grep -v '^ M tests/study2/gdelt/l2/test_main.py$')" ] \
+  || { echo "FATAL: untracked or staged changes"; git status --porcelain; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+# The unmutated control: the fixed test must pass here, or the re-run measures the same fault.
+$ENV/bin/python -m pytest -q -p no:cacheprovider \
+  "tests/study2/gdelt/l2/test_main.py::test_the_pbs_driver_finalizes_a_checkpoint_after_the_l1_tree_is_purged" \
+  || { echo "FATAL: the fixed driver test does not pass unmutated"; exit 1; }
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/rerun_venv/mutants.jsonl" --covmap "$OUT/cov/covmap.json" \
+  --out "$OUT/rerun_venv/results.jsonl" --timeout 2400 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc

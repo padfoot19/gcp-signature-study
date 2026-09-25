@@ -1,0 +1,32 @@
+#!/bin/bash
+# Re-run of the eighteen acq2 mutants that timed out, on a budget their selections fit.
+#
+# In 1011319 every one of them ran a 9-, 17- or 20-file covering set that includes the slow
+# streaming tests (test_run, test_stage, test_reduce_*) and stopped at the 2,400 s budget, the
+# slowest decided mutant having taken 2,362 s. They are module-level constants, frozen flags, a
+# chunk size and a message's `or`; none is a loop. So they are undecided, not hangs.
+#
+# Same pinned clone (e3e6591), same harness, same covmap, same cap, same node class; only
+# --timeout differs (7,200 s). Six shards of three.
+#PBS -N rerun_to_acq2
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=30:00:00
+#PBS -j oe
+#PBS -J 0-5
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-acq2; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_acq2
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/acq2_to_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/rerun_timeouts/results"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "e3e65919460bd3d9c1e38155adda4c91c1d49cb3" ] || { echo "FATAL: HEAD"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "FATAL: tree not clean"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/rerun_timeouts/shard_${SHARD}.jsonl" --covmap "$OUT/cov/covmap.json" \
+  --out "$OUT/rerun_timeouts/results/shard_${SHARD}.jsonl" --timeout 7200 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc

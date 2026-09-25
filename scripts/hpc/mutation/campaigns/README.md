@@ -44,3 +44,24 @@ stay at their pinned commits with a clean tree. The failed test passes in the `a
 with identical parameters as `1011982`; the failed run's logs are kept at
 `/hpctmp/$USER/mutation_acq1/logs/campaign_1011275_baseline_failed`. The test itself now passes the
 running interpreter (`sys.prefix`), so later clones need no shim.
+
+**The shim did not reach the mutants (found 2026-09-25, scoring `1011982`).** It let the selection
+baseline pass because the baseline runs *in the clone*. The mutants run in `run_slice`'s working
+copy, which copies the clone with `.venv` in `COPY_IGNORE`, so there the driver test still failed
+for every mutant that selected it. That selection could therefore never survive: 157 `acq1`
+mutants selected the test; 126 were killed by another test first, 28 errored at import, and for
+**three** the driver test was the only failure, so their `killed` is the environment's. Those
+three are re-run in `acq1/rerun_venv_acq1.pbs` (`1012154`): a clone at `f6656e4` plus
+`ba7353d`'s one-line fix to the test, nothing else, running `f6656e4`'s own harness. `cr1` and
+`acq2` are unaffected — neither selection includes the test (checked in both `baseline_tests.txt`).
+
+Two facts learned while finding this, both measured:
+- **pytest does not run the selection in the order given.** It collects by directory, so the
+  recorded `tests` list is not the execution order, and `run_slice._cap`'s proximity ranking
+  orders nothing. For `span.py:62:25` the list starts with `test_acquire.py`, whose
+  `test_parse_utc_handles_naive_and_aware` kills the mutant (replayed at `f6656e4`); pytest ran it
+  1,420th, and `-x` stopped at the driver test, 717th — the record's "1 failed, 715 passed,
+  1 xfailed" is exactly the 716 before it.
+- **`acq2`'s 18 timeouts are budget, not hangs.** Each ran a 9-, 17- or 20-file selection with the
+  slow streaming tests and stopped at 2,400 s; the slowest decided mutant took 2,362 s. They are
+  re-run at 7,200 s in `acq2/rerun_timeouts_acq2.pbs` (`1012173[]`), same clone and harness.
