@@ -692,10 +692,10 @@ class CalibrationPendingError(RuntimeError):
     The caller passed no explicit ``block_length_seconds`` and the
     config file at the expected path either does not exist or does
     not contain the
-    ``phase4.bootstrap.block_length_seconds`` key. Run the §9.3
-    calibration via :func:`gcpsig.controls.runners.calibrate_block_length`
-    and write the result to the config before invoking the Phase 4
-    enrichment verdict in production.
+    ``phase4.bootstrap.block_length_seconds`` key. §9.3 and its runner were
+    retired by amendment 2026-09-25 (fifth entry), and this top-``k`` API
+    implements the test that amendment replaced: the §6.6 test is
+    :func:`aggregate_enrichment`, which needs no block length.
     """
 
 
@@ -950,10 +950,9 @@ def _load_block_length_from_config(config_path: Path) -> int:
     if not config_path.is_file():
         raise CalibrationPendingError(
             f"§9.3 block-length calibration is unavailable: config file "
-            f"{config_path} does not exist. Run the §9.3 runner "
-            f"(gcpsig.controls.runners.calibrate_block_length) and write "
-            f"the result to {DEFAULT_CONFIG_PATH} before invoking the "
-            f"Phase 4 enrichment verdict."
+            f"{config_path} does not exist. §9.3 was retired by amendment "
+            f"2026-09-25 (fifth entry); this top-k API implements the replaced "
+            f"test, and the §6.6 test is aggregate_enrichment."
         )
     try:
         loaded = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -973,8 +972,8 @@ def _load_block_length_from_config(config_path: Path) -> int:
             raise CalibrationPendingError(
                 f"§9.3 block-length calibration is unavailable: config key "
                 f"{'.'.join(_CONFIG_BLOCK_LENGTH_KEY)} missing from "
-                f"{config_path}. Run the §9.3 runner "
-                f"(gcpsig.controls.runners.calibrate_block_length) to populate it."
+                f"{config_path}. §9.3 was retired by amendment 2026-09-25 (fifth "
+                f"entry); the §6.6 test is aggregate_enrichment."
             )
         cursor = cursor[key]
     if not isinstance(cursor, int) or isinstance(cursor, bool):

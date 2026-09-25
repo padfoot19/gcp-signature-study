@@ -38,8 +38,9 @@ Production-defaults discipline (per ``phase6_diagnostics.md`` 2026-05-14)
 ------------------------------------------------------------------------
 Every runner kwarg has a pre-reg-locked default. Production calls pass only ``archive_dir``, the
 date range, ``events``, ``holdout_cache_dir`` and ``synthetic_stand_in``. Any other override
-surfaces in ``config_echo``. At present the lock-in aggregator reads only the echo's
-``synthetic_stand_in`` flag; it has no ``PREREGISTERED_DEFAULTS`` row for this runner.
+surfaces in ``config_echo``, and the lock-in aggregator refuses it: its ``PREREGISTERED_DEFAULTS``
+row holds every audited constant of the echo (added 2026-09-25 — the docstring said from chunk 6
+that the aggregator consumed this table, and it had no row).
 
 References
 ----------

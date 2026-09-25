@@ -489,7 +489,10 @@ E1_SURFACE_CEILING: Final[int] = 33
 #: now reported that did not exist on 2026-09-09. The `controls/runners/` chunk-2 seams lens (S8)
 #: found them by diffing the slot list against the aggregator's demotion keys and blocking gates;
 #: the registry's ``verdict_surface`` block carries the argument.
-VERDICT_PIN_CEILING: Final[int] = 32
+#:
+#: **Lowered 32 → 31 on 2026-09-25**: amendment 2026-09-25 (fifth entry) retired §9.3, and the
+#: ``gate-block-length`` slot went with its aggregator row and runner.
+VERDICT_PIN_CEILING: Final[int] = 31
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

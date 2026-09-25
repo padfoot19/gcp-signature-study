@@ -10,7 +10,6 @@ import pytest
 from gcpsig.controls.calibration_utils import (
     MONOTONE_TOLERANCE,
     PowerCurveResult,
-    autocorrelation_block_length,
     ks_uniformity_test,
     lattice_counts,
     monotone_within,
@@ -241,47 +240,6 @@ class TestPowerCurve:
         assert half.n_simulations == 4
 
 
-# ---------------------------------------------------------------------------
-# autocorrelation_block_length
-# ---------------------------------------------------------------------------
-
-
-def _ar1(n: int, rho: float, seed: int) -> np.ndarray:
-    """Generate a Gaussian AR(1) series for testing."""
-    rng = np.random.default_rng(seed)
-    var = 1.0
-    eps_var = var * (1.0 - rho * rho)
-    y = np.empty(n, dtype=np.float64)
-    y[0] = rng.normal(0.0, math.sqrt(var))
-    eps = rng.normal(0.0, math.sqrt(eps_var), size=n - 1)
-    for t in range(1, n):
-        y[t] = rho * y[t - 1] + eps[t - 1]
-    return y
-
-
-def _ar1_plus_periodic(n: int, rho: float, period: int, amp: float, seed: int) -> np.ndarray:
-    """AR(1) short-range structure + a weak sinusoid at ``period``.
-
-    The empirical ACF dips below 0.1 at short lag (AR(1) decorrelation) then
-    **re-rises** above 0.1 near lag ``period`` — the diurnal-periodicity
-    signature the §9.3 sup-window rule handles and first-crossing does not.
-    """
-    rng = np.random.default_rng(seed)
-    eps = rng.normal(0.0, math.sqrt(1.0 - rho * rho), size=n)
-    ar = np.empty(n, dtype=np.float64)
-    ar[0] = eps[0]
-    for t in range(1, n):
-        ar[t] = rho * ar[t - 1] + eps[t]
-    ticks = np.arange(n, dtype=np.float64)
-    return ar + amp * np.sin(2.0 * np.pi * ticks / period)
-
-
-def _acf_at_lag(x: np.ndarray, lag: int) -> float:
-    """Normalised empirical ACF of ``x`` at ``lag`` (matches the primitive)."""
-    centred = x - x.mean()
-    return float(np.dot(centred[:-lag], centred[lag:]) / np.dot(centred, centred))
-
-
 class TestMonotoneWithin:
     """The §6.8.3 monotone rule, registered by amendment 2026-09-25 (reuse lens R1).
 
@@ -332,106 +290,6 @@ class TestMonotoneWithin:
         as a side effect) and accepted on the floating-point one."""
         with pytest.raises(ValueError):
             monotone_within([0.1, 0.2], tolerance=tolerance, n=n)
-
-
-class TestAutocorrelationBlockLength:
-    def test_iid_noise_returns_one(self) -> None:
-        # White noise: ACF(1) ≈ 1/sqrt(n) ≈ 0.0032 for n=100k, well below 0.1.
-        rng = np.random.default_rng(42)
-        x = rng.normal(size=100_000)
-        assert autocorrelation_block_length(x) == 1
-
-    def test_ar1_rho_0_5_recovers_lag4(self) -> None:
-        # For ρ=0.5: ACF(k) = 0.5^k. First k with 0.5^k < 0.1 is k=4 (0.0625).
-        x = _ar1(50_000, rho=0.5, seed=42)
-        assert autocorrelation_block_length(x) == 4
-
-    def test_ar1_rho_0_9_recovers_lag22(self) -> None:
-        # For ρ=0.9: 0.9^21 ≈ 0.1094, 0.9^22 ≈ 0.0985 < 0.1. Allow ±1 from
-        # finite-sample noise.
-        x = _ar1(200_000, rho=0.9, seed=42)
-        block = autocorrelation_block_length(x)
-        assert block in (21, 22, 23)
-
-    def test_threshold_parameter_honoured(self) -> None:
-        # For ρ=0.8 and threshold=0.5: 0.8^4 = 0.4096 < 0.5, 0.8^3 = 0.512 > 0.5.
-        x = _ar1(50_000, rho=0.8, seed=42)
-        assert autocorrelation_block_length(x, threshold=0.5) == 4
-
-    def test_capping_at_max_lag_seconds(self) -> None:
-        # Strongly correlated short series whose ACF stays high — should hit the cap.
-        x = _ar1(500, rho=0.99, seed=42)
-        block = autocorrelation_block_length(x, max_lag_seconds=50)
-        # ACF stays high; capped at min(50, 499) = 50.
-        assert block == 50
-
-    def test_zero_variance_rejected(self) -> None:
-        with pytest.raises(ValueError, match="zero variance"):
-            autocorrelation_block_length(np.full(100, 3.14))
-
-    def test_too_short_rejected(self) -> None:
-        with pytest.raises(ValueError, match="too short"):
-            autocorrelation_block_length([1.0])
-
-    def test_non_finite_rejected(self) -> None:
-        with pytest.raises(ValueError, match="non-finite"):
-            autocorrelation_block_length([1.0, float("nan"), 3.0])
-
-    def test_invalid_threshold_rejected(self) -> None:
-        x = _ar1(100, rho=0.3, seed=1)
-        with pytest.raises(ValueError, match="threshold"):
-            autocorrelation_block_length(x, threshold=0.0)
-        with pytest.raises(ValueError, match="threshold"):
-            autocorrelation_block_length(x, threshold=1.5)
-
-    def test_invalid_max_lag_rejected(self) -> None:
-        x = _ar1(100, rho=0.3, seed=1)
-        with pytest.raises(ValueError, match="max_lag_seconds"):
-            autocorrelation_block_length(x, max_lag_seconds=0)
-
-    def test_2d_input_rejected(self) -> None:
-        with pytest.raises(ValueError, match="1-D"):
-            autocorrelation_block_length(np.zeros((10, 2)))
-
-
-class TestPeriodicityPresent:
-    """§9.3 sup-window rule vs a dip-then-re-rise (diurnal) ACF (amendment 2026-07-08).
-
-    The first-crossing rule this replaced was structurally blind to an ACF
-    that dips below the threshold at short lag and re-rises near the period
-    (24, the diurnal-24h analogue): it returned the short block, which the
-    moving-block bootstrap then used to destroy the diurnal dependence
-    (anti-conservative null). These tests pin that the sup-window rule is not
-    fooled. The series is deterministic (fixed seed, n large enough that the
-    empirical ACF is close to theoretical).
-    """
-
-    def test_sup_window_not_fooled_by_short_lag_dip(self) -> None:
-        x = _ar1_plus_periodic(n=20_000, rho=0.5, period=24, amp=0.816, seed=20_260_708)
-
-        # Old first-crossing rule, computed inline (the primitive no longer
-        # offers it): the first lag whose |ACF| < 0.1 — a short block.
-        acf = np.array([_acf_at_lag(x, k) for k in range(1, 31)])
-        first_crossing = int(np.flatnonzero(np.abs(acf) < 0.1)[0]) + 1
-        assert first_crossing <= 8
-
-        # New sup-window rule: a block spanning the periodicity, not the dip.
-        block = autocorrelation_block_length(x, max_lag_seconds=30)
-        assert block >= 20
-        assert block < 30  # a genuine long block exists below the cap here
-        assert block > first_crossing + 10  # the two rules diverge sharply
-
-        # The divergence is caused by the ACF re-rising above threshold at the
-        # period — exactly the lag first-crossing is blind to.
-        assert abs(_acf_at_lag(x, 24)) >= 0.1
-
-    def test_diurnal_rerise_at_cap_drives_to_cap(self) -> None:
-        # When the re-rise sits at the cap (period == cap), the sup-window rule
-        # drives the block length to the cap — the honest "descriptive-only"
-        # outcome for a genuinely diurnal series (§10 contingency, checked at
-        # the runner level in test_block_length.py via the `passed` flag).
-        x = _ar1_plus_periodic(n=20_000, rho=0.5, period=24, amp=0.816, seed=20_260_708)
-        assert autocorrelation_block_length(x, max_lag_seconds=24) == 24
 
 
 class TestResolutionRule:

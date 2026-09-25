@@ -407,9 +407,6 @@ coverage:
       - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
       - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
       - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
-      # §9.3 was retired by the fifth entry; its slot DEMOTES until the aggregator's §9.3 row
-      # retires with it (the fifth entry's owed implementation).
-      - {id: gate-block-length,        source: "9.3", alphabet: 2, pinned: false}
       # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
       # §6.9.9 is two-tier but still 3-valued.
       - {id: battery-device-family,    source: "6.9.1", alphabet: 3, pinned: false}
@@ -434,7 +431,11 @@ coverage:
     # place a wrong answer is now reported that did not exist at the ceiling's introduction
     # (2026-09-09). Found by the chunk-2 seams lens (S8), which diffed this list against
     # aggregator._OUTCOMES_DEPENDING_ON and _check_blocking_gates.
-    remaining: 32
+    # ------------------------------------------------------------ lowered 32 -> 31, 2026-09-25
+    # gate-block-length removed: amendment 2026-09-25 (fifth entry) retired §9.3, and its
+    # aggregator row, its runner and the §9.3-fed descriptive-only zone were removed together
+    # (the Phase-4 runner and aggregator commits of the same day). Nothing reports it any more.
+    remaining: 31
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -5087,7 +5088,8 @@ commitments:
       docs/pre_registration.md §6.8 preamble and §10 bullets 1-2, AS AMENDED by
       docs/amendments.md 2026-09-25 (fourth entry: a Phase-3 calibration failure blocks lock-in;
       the other §6.8 failures demote by §10's map, demoted outcomes being unreachable as
-      confirmatory; §9.3 demotes the Phase-4 enrichment consumers) and 2026-09-25 (sixth entry: a
+      confirmatory; §9.3 demotes the Phase-4 enrichment consumers — §9.3 since retired by the
+      fifth entry) and 2026-09-25 (sixth entry: a
       missing verdict never scores better than a failed one — a missing or dead §6.8(v) set-level
       verdict demotes Outcome 8, a missing §6.8.5 verdict demotes 1, 3, 4, 5, 13) and 2026-09-25
       (eighth entry: every Monte Carlo count meets the one-tenth resolution rule's floor; §6.8.3's
@@ -5217,7 +5219,10 @@ commitments:
       (run_phase4_anomaly_scan) scans, then runs the headline and both sensitivity arms and writes
       their verdict; the headline alone sets the zone, which tests planting an effect in the
       New-Year and Peace-Day events pin, and the aggregate is shown to score exactly the windows the
-      scan emitted. The §9.3 block-length precondition is gone from the run. Still owed, under
+      scan emitted. The §9.3 block-length precondition is gone from the run, and the lock-in
+      aggregator audits the run's config echo against a registered-values row it never had
+      (the runner claimed one from chunk 6); a verdict of the retired top-k test is refused.
+      §9.3's own entry (s1-block-length-calibration) was removed with its code. Still owed, under
       their own entries: the re-specified §6.8 item 5 control and the calibration through the
       production pipeline. The top-500 API in the same module implements the replaced test and
       should gain no new callers.
@@ -5255,34 +5260,3 @@ commitments:
       p < 0.01 alone, with event-aligned anomalies planted both across each run and in its central
       window; (c) is reported and no longer gates. The implementation above predates this and is
       owed a re-specification.
-
-  - id: s1-block-length-calibration
-    study: 1
-    source: >
-      docs/pre_registration.md §9.3 (the sup-window rule, amendment 2026-07-08); §10 bullet 2 AS
-      AMENDED by docs/amendments.md 2026-09-25 (fourth entry: a failure makes the Phase-4
-      enrichment p-values descriptive and Outcomes 1, 3, 4, 5 and 13 unreachable as confirmatory
-      outcomes, and lock-in proceeds for Phases 3 and 5)
-    statement: >
-      The Phase-4 enrichment block length is the smallest lag L with |ACF(k)| < 0.1 for every k in
-      [L, 24 h], capped at 24 h, selected on the tuning set and locked. A calibration failure, or
-      an enrichment verdict in its descriptive-only zone, makes the enrichment p-values
-      descriptive and demotes the outcomes that consume them.
-    status: implemented_unwired
-    symbols:
-      - gcpsig.controls.runners.block_length.calibrate_block_length
-      - gcpsig.controls.runners.block_length.BlockLengthResult
-    exercised_by:
-      - tests/controls/runners/test_block_length.py
-    wired_into: []
-    note: >
-      FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no production
-      caller of calibrate_block_length. The aggregator turned a §9.3 `passed=False` and a Phase-4
-      `descriptive_only` zone into BLOCKING, refusing lock-in for Phases 3 and 5 too (chunk-2 K2);
-      the owner decided the demotion instead (2026-09-25, fourth amendment). The rule lives at two
-      producers, aggregator._audit_phase4_anomaly_scan and phase4_anomaly_scan.VERDICT_ZONE_SEVERITY.
-      RETIRED by docs/amendments.md 2026-09-25 (fifth entry): §9.3 has nothing to calibrate,
-      because Phase 4's null is now the exact group of whole-day calendar shifts. §10's §9.3 row
-      points to §6.8.5 (a), which carries the same demotion of Outcomes 1, 3, 4, 5 and 13.
-      calibrate_block_length implements the retired rule and is owed a removal; until then this
-      entry records code with no live commitment.

@@ -17,9 +17,9 @@ The runners (this listed four as the chunk "will hold"; claims lens C6, 2026-09-
   §6.8(v) construction check; neither gates lock-in (seams lens S5, 2026-09-24).
 * :mod:`xor_ablation` — the §6.8.4 XOR ablation.
 * :mod:`phase4_enrichment_control` — the §6.8.5 Phase-4 enrichment control.
-* :mod:`block_length` — §9.3's block-bootstrap block length (retired by amendment 2026-09-25,
-  fifth entry; the module's retirement is owed with the Phase-4 rebuild).
-* :mod:`phase4_anomaly_scan` — the Phase-4 scan's verdict writer.
+* :mod:`phase4_anomaly_scan` — the Phase-4 run: the scan, then the §6.6 event-aggregated test,
+  and its verdict writer. (``block_length``, §9.3's block-bootstrap block length, was removed
+  with §9.3's retirement by amendment 2026-09-25, fifth entry.)
 * :mod:`era_uniformity`, :mod:`lag_structure_verification`, :mod:`level_locus_verification`,
   :mod:`level_locus_persistence_verification` — the §6.8.x verification runners.
 * :mod:`aggregator` — the lock-in gate over all of their verdicts; :mod:`_verdict` — the envelope.
@@ -51,10 +51,6 @@ if TYPE_CHECKING:
         SEVERITY_WARNING,
         LockInVerdict,
         aggregate_verdicts,
-    )
-    from gcpsig.controls.runners.block_length import (
-        BlockLengthResult,
-        calibrate_block_length,
     )
     from gcpsig.controls.runners.phase4_anomaly_scan import (
         Phase4AnomalyScanResult,
@@ -99,7 +95,6 @@ if TYPE_CHECKING:
 #: Re-export name -> (submodule, attribute in that submodule). The whole point of the lazy
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
 _EXPORTS: dict[str, tuple[str, str]] = {
-    "BlockLengthResult": ("block_length", "BlockLengthResult"),
     "DiurnalityResult": ("phase4_enrichment_control", "DiurnalityResult"),
     "KNOWN_CONTROL_IDS": ("aggregator", "KNOWN_CONTROL_IDS"),
     "LockInVerdict": ("aggregator", "LockInVerdict"),
@@ -120,7 +115,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "VerdictPayload": ("_verdict", "VerdictPayload"),
     "XorAblationResult": ("xor_ablation", "XorAblationResult"),
     "aggregate_verdicts": ("aggregator", "aggregate_verdicts"),
-    "calibrate_block_length": ("block_length", "calibrate_block_length"),
     "run_outcome8_control": ("power_sweep", "run_outcome8_control"),
     "run_phase4_anomaly_scan": ("phase4_anomaly_scan", "run_phase4_anomaly_scan"),
     "run_phase4_diurnality_diagnostic": (
@@ -175,7 +169,6 @@ __all__ = [
     "SEVERITY_REFUSAL",
     "SEVERITY_WARNING",
     "VERDICT_SCHEMA_VERSION",
-    "BlockLengthResult",
     "DiurnalityResult",
     "LockInVerdict",
     "Outcome8ControlResult",
@@ -188,7 +181,6 @@ __all__ = [
     "VerdictPayload",
     "XorAblationResult",
     "aggregate_verdicts",
-    "calibrate_block_length",
     "run_outcome8_control",
     "run_phase4_anomaly_scan",
     "run_phase4_diurnality_diagnostic",

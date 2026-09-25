@@ -8,8 +8,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
+from gcpsig.anomaly.enrichment import (
+    EventWindow,
+    aggregate_enrichment,
+    build_aggregate_score_field,
+)
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -17,7 +23,6 @@ from gcpsig.controls.runners._verdict import (
     VerdictPayload,
     write_verdict,
 )
-from gcpsig.controls.runners.block_length import calibrate_block_length
 
 
 @dataclass(frozen=True)
@@ -147,25 +152,38 @@ class TestVerdictSchema:
         )
         assert rebuilt == payload
 
-    def test_real_block_length_result_serialises(self, tmp_path: Path) -> None:
-        rng = np.random.default_rng(0)
-        series = rng.standard_normal(2_000)
-        result = calibrate_block_length(series)
+    def test_real_aggregate_result_serialises(self, tmp_path: Path) -> None:
+        """A real §6.6 result — ndarray fields included — writes as plain JSON lists.
+
+        This used §9.3's block-length result until §9.3 was retired (2026-09-25, fifth entry). The
+        aggregate is the stronger case: its null statistics and per-event z are arrays, which the
+        envelope must turn into lists without losing a value.
+        """
+        start = datetime(2001, 3, 1, tzinfo=timezone.utc)
+        starts = pd.date_range(start, periods=3 * 288, freq="300s")
+        scores = pd.DataFrame(
+            {"window_start": starts, "score": np.random.default_rng(0).standard_normal(3 * 288)}
+        )
+        field = build_aggregate_score_field(
+            scores, start_date=start, end_date=datetime(2001, 3, 4, tzinfo=timezone.utc)
+        )
+        # One event registered as two windows, a day apart.
+        windows = [EventWindow(7, starts[80], starts[90]), EventWindow(7, starts[400], starts[420])]
+        result = aggregate_enrichment(field, windows)
         path = tmp_path / "v.json"
         write_verdict(
             result,
             path,
-            control_id="§9.3",
+            control_id="phase4_anomaly_scan",
             git_commit="deadbeef",
             timestamp=_fixed_timestamp(),
         )
-        loaded = json.loads(path.read_text())
-        assert loaded["result"]["block_length_seconds"] == result.block_length_seconds
-        assert loaded["result"]["passed"] is result.passed
-        assert loaded["result"]["series_length"] == 2_000
-        # The criterion dict is nested verbatim — auditors can read the
-        # decision rule out of the file without re-running anything.
-        assert loaded["result"]["criterion"]["name"] == "§9.3 block-bootstrap block length"
+        loaded = json.loads(path.read_text())["result"]
+        assert loaded["statistic"] == result.statistic
+        assert loaded["p_value"] == result.p_value
+        assert loaded["event_ids"] == [7]
+        assert loaded["null_statistics"] == result.null_statistics.tolist()
+        assert loaded["event_z"] == result.event_z.tolist()
 
 
 # ---------------------------------------------------------------------------

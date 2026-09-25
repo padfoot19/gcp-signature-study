@@ -106,7 +106,17 @@ from pathlib import Path
 from typing import Any, Final
 
 from gcpsig.alternatives.timing_archive import DEFAULT_ALPHA as TIMING_ARCHIVE_DEFAULT_ALPHA
-from gcpsig.anomaly.enrichment import AGGREGATE_P_THRESHOLD
+from gcpsig.anomaly.enrichment import (
+    AGGREGATE_P_THRESHOLD,
+    NEW_YEAR_EXCLUSION_DATES,
+    PEACE_DAY_EXCLUSION_DATES,
+    SEASONAL_HARMONICS,
+    TROPICAL_YEAR_DAYS,
+    WINDOW_LAG_CORRELATIONS,
+)
+from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.anomaly.score import K_NEIGHBORS
+from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import bracket_grid, rho_window_equivalent
 from gcpsig.controls.calibration_utils import (
@@ -119,13 +129,6 @@ from gcpsig.controls.calibration_utils import (
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
-)
-from gcpsig.controls.runners.block_length import (
-    CONTROL_ID as BLOCK_LENGTH_CONTROL_ID,
-)
-from gcpsig.controls.runners.block_length import (
-    DEFAULT_MAX_LAG_SECONDS,
-    DEFAULT_THRESHOLD,
 )
 from gcpsig.controls.runners.event_set_calibration import (
     CURVE_REPLICATE_FLOOR,
@@ -254,8 +257,8 @@ SEVERITY_REFUSAL: Final[str] = "REFUSAL"
 
 #: Severity prefix for lock-in-blocking content-gate failures: a Phase-3 calibration (§6.8.1's or
 #: §6.8.2's Test-A arm, §6.8.3's set-level power gate, §9.1, §9.2) is missing or did not pass.
-#: §9.3 no longer blocks; it demotes (amendment 2026-09-25, fourth entry). Entries with this
-#: prefix flip ``lock_in_permitted`` to ``False``.
+#: §9.3, which demoted from the fourth 2026-09-25 amendment, was retired by the fifth. Entries
+#: with this prefix flip ``lock_in_permitted`` to ``False``.
 SEVERITY_BLOCKING: Final[str] = "BLOCKING"
 
 #: Severity prefix for informational entries: demoted §7.4 outcomes, reported findings, §7.7's
@@ -288,7 +291,6 @@ _OUTCOME_NAMES: Final[dict[int, str]] = {
 #: depending on the underlying runner modules.
 KNOWN_CONTROL_IDS: Final[frozenset[str]] = frozenset(
     {
-        BLOCK_LENGTH_CONTROL_ID,
         POWER_SWEEP_CONTROL_ID,
         OUTCOME8_CONTROL_ID,
         PSEUDORANDOM_CONTROL_ID,
@@ -366,9 +368,26 @@ def _prefixed(prefix: str, keys: Iterable[str]) -> dict[str, Any]:
 
 
 PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
-    BLOCK_LENGTH_CONTROL_ID: {
-        "threshold": float(DEFAULT_THRESHOLD),
-        "max_lag_seconds": int(DEFAULT_MAX_LAG_SECONDS),
+    # The Phase-4 run: the scan's locked constants and the §6.6 aggregate's (amendment 2026-09-25,
+    # fifth and seventh entries), as its config_echo carries them. The runner's docstring said since
+    # chunk 6 that this table consumed its echo; it had no row, so a Phase-4 verdict run at any k,
+    # holdout or seed passed. A verdict of the retired top-k test carries none of the aggregate's
+    # keys and is refused here too.
+    PHASE4_ANOMALY_SCAN_CONTROL_ID: {
+        "seed": int(RNG_SEED),
+        "zero_tolerance": float(ZERO_TOLERANCE),
+        "subspace_threshold": float(SUBSPACE_THRESHOLD),
+        "svd_rcond_factor": float(SVD_RCOND_FACTOR),
+        "k_neighbors": int(K_NEIGHBORS),
+        "window_seconds": int(WINDOW_SECONDS),
+        "stride_seconds": int(STRIDE_SECONDS),
+        "holdout_fraction": float(HOLDOUT_FRACTION),
+        "aggregate_p_threshold": float(AGGREGATE_P_THRESHOLD),
+        "seasonal_harmonics": [int(h) for h in SEASONAL_HARMONICS],
+        "tropical_year_days": float(TROPICAL_YEAR_DAYS),
+        "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
+        "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
+        "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
     },
     # The legacy per-small-set sweep (POWER_SWEEP_CONTROL_ID) and the per-window Outcome-8
     # construction check (OUTCOME8_CONTROL_ID) are no longer audited here: neither gates anything,
@@ -537,10 +556,10 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
 #: event-independent anomaly "Outcome 6"). The (b) finding is surfaced by
 #: :func:`_warning_entries_for_phase4_control`; the real-scan requirement is enforced by
-#: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test. The §6.8.5(a), §9.3 and
-#: descriptive-only rows of :data:`_OUTCOMES_DEPENDING_ON` demote this set by name: it was typed
-#: four times, each claimed to be "the same set", and the consumers moved twice in one week
-#: (reuse lens R6, 2026-09-25).
+#: :func:`_audit_synthetic_stand_in`. Pinned by a constant-assertion test. The §6.8.5(a) row of
+#: :data:`_OUTCOMES_DEPENDING_ON` demotes this set by name: it was typed four times, each claimed to
+#: be "the same set", and the consumers moved twice in one week (reuse lens R6, 2026-09-25). The
+#: §9.3 and descriptive-only rows that shared it were retired with §9.3 (fifth 2026-09-25 entry).
 _OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5, 13})
 
 #: The outcomes read through Phase 5, whose Type-I §6.8.1's and §6.8.2's Phase-5 arms calibrate:
@@ -621,11 +640,9 @@ _OUTCOMES_DEPENDING_ON: Final[dict[str, frozenset[int]]] = {
     # §6.8.5 verdict leaves (a) unmeasured and demotes the same set (amendment 2026-09-25, sixth
     # entry); it only warned, so deleting a failed verdict restored five outcomes (review C1).
     PHASE4_ENRICHMENT_CONTROL_ID + ".type_i": _OUTCOMES_MISSING_PHASE4_CONTROL,
-    # §9.3 failed or missing, or the enrichment verdict in its descriptive-only zone: the same
-    # consumers leave the confirmatory set and lock-in proceeds for Phases 3 and 5 (amendment
-    # 2026-09-25, fourth entry). Both were BLOCKING, refusing the whole lock-in (review K2).
-    BLOCK_LENGTH_CONTROL_ID: _OUTCOMES_MISSING_PHASE4_CONTROL,
-    PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only": _OUTCOMES_MISSING_PHASE4_CONTROL,
+    # §9.3 (block length) and the enrichment verdict's descriptive-only zone demoted the same set
+    # from the fourth 2026-09-25 entry. The fifth retired both: the aggregate's null is the exact
+    # group of whole-day shifts, with no block length to calibrate or to reach 23 h.
 }
 
 
@@ -775,8 +792,6 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
 
     blocking_failures = _check_blocking_gates(verdicts)
     findings.extend(_prefix(blocking_failures, SEVERITY_BLOCKING))
-
-    findings.extend(_prefix(_audit_phase4_anomaly_scan(verdicts), SEVERITY_WARNING))
 
     reachable, unreachable, demoted_by = _evaluate_outcome_reachability(verdicts)
     findings.extend(_warning_entries_for_demoted_outcomes(unreachable))
@@ -1390,54 +1405,6 @@ def _date_span(dates: Any) -> tuple[date, date] | None:
         return None
 
 
-def _audit_phase4_anomaly_scan(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Map the Phase 4 ``verdict_zone`` to bare ``WARNING`` findings.
-
-    No zone blocks lock-in since 2026-09-25, so this returns warnings only; it returned a
-    ``(blocking, warning)`` pair whose first element was always empty (review C3). The
-    ``synthetic_stand_in`` check happens in
-    :func:`_audit_synthetic_stand_in`; this function only handles
-    the content-side mapping of the five-zone verdict taxonomy:
-
-    - ``descriptive_only`` → no finding here: §10's contingency makes the consumers of the
-      enrichment verdict unreachable as confirmatory outcomes (a demotion, in
-      :func:`_collect_pass_through_failures`), and lock-in proceeds for Phases 3 and 5
-      (amendment 2026-09-25, fourth entry). The block length is at or beyond the **23-hour
-      downgrade threshold** (1 h below the §9.3 **24-hour** cap). It was ``BLOCKING``, refusing
-      the whole lock-in (review finding K2).
-    - ``not_enriched_low_precision`` → ``WARNING``: the bootstrap
-      rejected the null but the event-hit odds ratio sits below the
-      §6.6 10× effect-size bar (a precision multiplier until amendment
-      2026-09-19; the zone keeps its name).
-    - ``enriched`` and ``not_enriched_low_p`` → no finding.
-    - ``calibration_pending`` → no finding (the runner raises
-      :class:`gcpsig.anomaly.CalibrationPendingError` before
-      producing a verdict; if a malformed envelope still carries
-      that zone, the runner-side validation is the right place to
-      surface that, not this audit).
-
-    Verdict envelope absent: no findings. The lock-in audit's other
-    layers (outcome reachability, missing-verdict gates) own that.
-    """
-    envelope = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
-    if envelope is None:
-        return []
-    result = envelope.get("result")
-    if not isinstance(result, dict):
-        return []
-    enrichment = result.get("enrichment_verdict")
-    zone: Any = None
-    if isinstance(enrichment, dict):
-        zone = enrichment.get("verdict_zone")
-    if zone == "not_enriched_low_precision":
-        return [
-            f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone="
-            f"'not_enriched_low_precision' (bootstrap rejected null but "
-            f"event-hit odds ratio below the §6.6 10x effect-size bar)"
-        ]
-    return []
-
-
 def _audit_temporal_consistency(
     verdicts: Mapping[str, dict[str, Any]],
     file_by_control: Mapping[str, Path],
@@ -1473,7 +1440,8 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
 
     # The Phase-3 calibrations block lock-in (§6.8 preamble and §10, amendment 2026-09-25, fourth
     # entry): Test A is the primary test, and a miscalibrated or underpowered Test A supports
-    # neither a confirmatory rejection nor a confirmatory null. §9.3 no longer blocks (K2).
+    # neither a confirmatory rejection nor a confirmatory null. §9.3, which blocked until K2, is
+    # retired (fifth 2026-09-25 entry).
     for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
         envelope = verdicts.get(control_id)
         if envelope is None:
@@ -1649,26 +1617,6 @@ def _collect_pass_through_failures(
                 f"(type_i.passed={type_i_passed!r})"
             )
 
-    block_length = verdicts.get(BLOCK_LENGTH_CONTROL_ID)
-    if block_length is None:
-        failures[BLOCK_LENGTH_CONTROL_ID] = (
-            f"{BLOCK_LENGTH_CONTROL_ID} verdict missing: the Phase-4 enrichment p is descriptive"
-        )
-    elif block_length["result"].get("passed") is not True:
-        failures[BLOCK_LENGTH_CONTROL_ID] = (
-            f"{BLOCK_LENGTH_CONTROL_ID} failed (passed=False): the Phase-4 enrichment p is "
-            "descriptive (§10)"
-        )
-
-    scan = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
-    if scan is not None:
-        enrichment = scan["result"].get("enrichment_verdict")
-        if isinstance(enrichment, dict) and enrichment.get("verdict_zone") == "descriptive_only":
-            failures[PHASE4_ANOMALY_SCAN_CONTROL_ID + ".descriptive_only"] = (
-                f"{PHASE4_ANOMALY_SCAN_CONTROL_ID} verdict_zone='descriptive_only' (block length at "
-                "or beyond the 23-h downgrade threshold): the enrichment p is descriptive (§10)"
-            )
-
     return failures
 
 
@@ -1811,21 +1759,11 @@ _MISSING: Final[_Missing] = _Missing()
 def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, Any]:
     """Extract the audit-relevant config values from a runner's result.
 
-    Most runners carry a ``config_echo`` mapping on the result; the
-    block-length runner does not, so its audit values are pulled from
-    ``criterion`` instead, and the two event-set verdicts carry some audited values outside their
-    echo. The four paths are kept here so each runner's
-    on-disk shape is the single source of truth and the audit follows
-    automatically when a runner is updated.
+    Most runners carry a ``config_echo`` mapping on the result; the two event-set verdicts carry
+    some audited values outside their echo. The three paths are kept here so each runner's on-disk
+    shape is the single source of truth and the audit follows automatically when a runner is
+    updated. (A fourth, for the §9.3 block-length verdict's ``criterion``, retired with §9.3.)
     """
-    if control_id == BLOCK_LENGTH_CONTROL_ID:
-        criterion = result.get("criterion")
-        if not isinstance(criterion, dict):
-            return {}
-        return {
-            "threshold": criterion.get("threshold"),
-            "max_lag_seconds": criterion.get("max_lag_seconds"),
-        }
     if control_id == EVENT_SET_CONTROL_ID:
         # The orchestrator's own echo holds the geometry; α, the power target and the monotone
         # tolerance are the final curve's.

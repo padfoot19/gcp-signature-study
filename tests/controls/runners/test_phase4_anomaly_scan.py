@@ -17,8 +17,8 @@ Cover:
 - The ``config_echo`` audit table, enumerated explicitly, with values from the pre-registration.
 - The runner's hardcoded defaults match their canonical sources.
 - Determinism: two calls with the same inputs produce equal verdicts.
-- Lock-in aggregator integration on hand-built envelopes. These still use the retired top-``k``
-  envelope, which the aggregator reads until its Phase-4 audit is rewritten.
+- Lock-in aggregator integration on the verdicts the runner writes: at the registered values
+  neither zone draws a Phase-4 finding; an override and a synthetic stand-in are refused.
 - Real-archive integration ``@pytest.mark.integration`` + ``@pytest.mark.xfail``.
 """
 
@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
+import time
 from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -42,9 +44,8 @@ from gcpsig.anomaly import EventWindow
 from gcpsig.anomaly.scan import ScanResult
 from gcpsig.controls.runners import (
     KNOWN_CONTROL_IDS,
-    SEVERITY_BLOCKING,
     SEVERITY_REFUSAL,
-    SEVERITY_WARNING,
+    LockInVerdict,
     Phase4AnomalyScanResult,
     aggregate_verdicts,
     run_phase4_anomaly_scan,
@@ -230,7 +231,10 @@ def substitute_scan(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
     yield state
 
 
-def _run_long(tmp_path: Path, events: Sequence[EventWindow]) -> Phase4AnomalyScanResult:
+def _run_long(
+    tmp_path: Path, events: Sequence[EventWindow], *, synthetic_stand_in: bool = True
+) -> Phase4AnomalyScanResult:
+    """The runner at its production defaults, on the substituted 400-day scan."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     return run_phase4_anomaly_scan(
         archive_dir=tmp_path,
@@ -238,69 +242,8 @@ def _run_long(tmp_path: Path, events: Sequence[EventWindow]) -> Phase4AnomalySca
         end_date=_LONG_START + timedelta(days=_LONG_DAYS),
         events=events,
         holdout_cache_dir=tmp_path / "cache",
-        synthetic_stand_in=True,
+        synthetic_stand_in=synthetic_stand_in,
     )
-
-
-def _make_phase4_envelope(
-    *,
-    synthetic_stand_in: bool,
-    verdict_zone: str = "not_enriched_low_p",
-    p_value: float = 0.5,
-    event_odds_ratio: float = 0.0,
-    n_events_overlapping: int = 0,
-    git_commit: str = _FIXED_GIT_COMMIT,
-    timestamp: datetime = _FIXED_TIMESTAMP,
-) -> dict[str, Any]:
-    """Hand-build a Phase 4 envelope for the aggregator-integration tests.
-
-    Constructs the minimal shape the aggregator's ``_audit_phase4_anomaly_scan``
-    and ``_audit_synthetic_stand_in`` paths read. The runner produces a
-    richer envelope; for severity-tagging tests we only need the
-    ``verdict_zone`` and ``config_echo.synthetic_stand_in`` keys.
-    """
-    return {
-        "schema_version": "1",
-        "control_id": PHASE4_ANOMALY_SCAN_CONTROL_ID,
-        "timestamp": timestamp.isoformat(),
-        "git_commit": git_commit,
-        "notes": "synthetic chunk-6 test envelope",
-        "result": {
-            "enrichment_verdict": {
-                "verdict_zone": verdict_zone,
-                "p_value": p_value,
-                "block_length_seconds": 3600,
-                "n_bootstrap_resamples": 200,
-                "null_mean_overlap_count": 0.0,
-                "event_odds_ratio": event_odds_ratio,
-                "observation": {
-                    "n_events_overlapping": n_events_overlapping,
-                    "n_events_total": 1,
-                    "top_k": 50,
-                    "base_rate": 0.001,
-                    "expected_overlap_count": 0.0,
-                    "precision_at_k": 0.0,
-                    "n_inf_in_top_k": 0,
-                },
-                "config_echo": {},
-            },
-            "synthetic_stand_in": synthetic_stand_in,
-            "block_length_calibration": {
-                "control_id": "§9.3",
-                "block_length_seconds": 3600,
-                "passed": True,
-            },
-            "config_echo": {
-                "synthetic_stand_in": synthetic_stand_in,
-            },
-            "passed": verdict_zone == "enriched",
-            "severity": None,
-        },
-    }
-
-
-def _write_envelope(path: Path, envelope: dict[str, Any]) -> None:
-    path.write_text(json.dumps(envelope, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -624,20 +567,31 @@ class TestVerdictZoneSeverityMap:
 # ---------------------------------------------------------------------------
 
 
-def _write_config_yaml(path: Path) -> None:
-    """Minimal config file for ``aggregate_verdicts``'s temporal-mtime check."""
-    path.write_text("phase4:\n  bootstrap:\n    block_length_seconds: 3600\n", encoding="utf-8")
+def _aggregate_one(result: Phase4AnomalyScanResult, tmp_path: Path) -> LockInVerdict:
+    """Write ``result`` as the runner does and run the lock-in aggregator over it alone.
+
+    The config file is dated before the verdict, as §9 orders them, so the temporal audit is quiet.
+    """
+    verdict_dir = tmp_path / "verdicts"
+    verdict_dir.mkdir()
+    _read_verdict(result, verdict_dir / "phase4_anomaly_scan.json")
+    config_path = tmp_path / "registered.yaml"
+    config_path.write_text("# locked configuration\n", encoding="utf-8")
+    past = time.time() - 3600.0
+    os.utime(config_path, (past, past))
+    return aggregate_verdicts(verdict_dir, config_path)
+
+
+def _phase4_findings(verdict: LockInVerdict) -> list[str]:
+    return [r for r in verdict.lock_in_failure_reasons if PHASE4_ANOMALY_SCAN_CONTROL_ID in r]
 
 
 class TestAggregatorIntegration:
-    """Synthetic Phase 4 envelopes flow through the aggregator.
+    """The verdict the runner writes, read by the lock-in aggregator — both sides of the seam.
 
-    These tests don't run the full runner pipeline — they construct
-    minimal envelopes via :func:`_make_phase4_envelope` and verify the
-    aggregator's audit logic (severity tagging, synthetic-stand-in
-    refusal). The end-to-end runner tests above verify the runner
-    produces an envelope of the right shape; the aggregator tests
-    here verify the consumption side.
+    Until 2026-09-25 these tests fed the aggregator hand-built envelopes, so nothing checked that it
+    could read what the runner wrote; and the aggregator had no registered-values row for this
+    runner, though the runner's docstring said since chunk 6 that it consumed the echo.
     """
 
     def test_phase4_in_known_control_ids(self) -> None:
@@ -654,121 +608,50 @@ class TestAggregatorIntegration:
 
         assert AGGREGATOR_CONTROL_ID == PHASE4_ANOMALY_SCAN_CONTROL_ID
 
-    @pytest.mark.parametrize(("zone", "demoted"), [("descriptive_only", True), ("enriched", False)])
-    def test_descriptive_only_demotes_the_enrichment_consumers(
-        self, tmp_path: Path, zone: str, demoted: bool
+    @pytest.mark.parametrize(("planted", "zone"), [(True, "enriched"), (False, "not_enriched")])
+    def test_a_registered_run_draws_no_phase4_finding(
+        self, substitute_scan: dict[str, Any], tmp_path: Path, planted: bool, zone: str
     ) -> None:
-        """§10 (amendment 2026-09-25, fourth entry): the descriptive-only zone demotes 1, 3, 4, 5, 13.
+        """At the production defaults on a real substrate, neither zone draws any Phase-4 finding.
 
-        It was BLOCKING, refusing the whole lock-in (review finding K2). The assertions read the
-        demotion reason the zone itself causes, so the other verdicts missing from this directory
-        cannot satisfy them; the ``enriched`` case shows the reason is the zone's.
+        The echo the runner writes passes the aggregator's registered values key for key — so the
+        audit table and the runner cannot drift apart without this failing.
         """
-        envelope = _make_phase4_envelope(synthetic_stand_in=False, verdict_zone=zone)
-        _write_envelope(tmp_path / "phase4.json", envelope)
-        config_path = tmp_path / "registered.yaml"
-        _write_config_yaml(config_path)
-        verdict = aggregate_verdicts(tmp_path, config_path)
+        substitute_scan["scores"] = _long_scores(_ORDINARY if planted else ())
+        result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=False)
+        assert result.verdict_zone == zone
+        verdict = _aggregate_one(result, tmp_path)
         assert not any(
-            r.startswith(f"{SEVERITY_BLOCKING}:") and "descriptive_only" in r
-            for r in verdict.lock_in_failure_reasons
-        )
-        for outcome in (1, 3, 4, 5, 13):
-            reasons = verdict.unreachable_outcomes.get(outcome, [])
-            assert any("descriptive_only" in r for r in reasons) is demoted, (outcome, reasons)
+            PHASE4_ANOMALY_SCAN_CONTROL_ID in f for f in verdict.config_audit_failures
+        ), verdict.config_audit_failures
+        assert _phase4_findings(verdict) == []
 
-    def test_not_enriched_low_precision_is_warning(self, tmp_path: Path) -> None:
-        envelope = _make_phase4_envelope(
-            synthetic_stand_in=False,
-            verdict_zone="not_enriched_low_precision",
-            p_value=0.001,
-            event_odds_ratio=5.0,
-        )
-        _write_envelope(tmp_path / "phase4.json", envelope)
-        config_path = tmp_path / "registered.yaml"
-        _write_config_yaml(config_path)
-        verdict = aggregate_verdicts(tmp_path, config_path)
-        warnings_phase4 = [
-            r
-            for r in verdict.lock_in_failure_reasons
-            if r.startswith(f"{SEVERITY_WARNING}:")
-            and "phase4_anomaly_scan" in r
-            and "not_enriched_low_precision" in r
-        ]
-        assert warnings_phase4, (
-            f"expected WARNING entry for phase4 low-precision; got "
-            f"{verdict.lock_in_failure_reasons}"
-        )
-        # A WARNING alone does *not* block lock-in (modulo other
-        # gates failing for missing §6.8 / §9 verdicts in this minimal
-        # fixture — we don't check lock_in_permitted here, only that
-        # the Phase 4 WARNING fired).
-
-    def test_enriched_zone_emits_no_phase4_finding(self, tmp_path: Path) -> None:
-        envelope = _make_phase4_envelope(
-            synthetic_stand_in=False,
-            verdict_zone="enriched",
-            p_value=0.001,
-            event_odds_ratio=20.0,
-            n_events_overlapping=10,
-        )
-        _write_envelope(tmp_path / "phase4.json", envelope)
-        config_path = tmp_path / "registered.yaml"
-        _write_config_yaml(config_path)
-        verdict = aggregate_verdicts(tmp_path, config_path)
-        phase4_findings = [r for r in verdict.lock_in_failure_reasons if "phase4_anomaly_scan" in r]
-        # The only Phase 4-named findings should be the placeholders
-        # for missing other-control verdicts, NOT zone-specific severity.
-        zone_findings = [r for r in phase4_findings if "verdict_zone" in r]
-        assert not zone_findings, (
-            f"unexpected phase4 zone-severity findings on 'enriched'; got {phase4_findings}"
-        )
-
-    def test_synthetic_stand_in_true_is_refused(self, tmp_path: Path) -> None:
-        envelope = _make_phase4_envelope(
-            synthetic_stand_in=True,
-            verdict_zone="enriched",
-        )
-        _write_envelope(tmp_path / "phase4.json", envelope)
-        config_path = tmp_path / "registered.yaml"
-        _write_config_yaml(config_path)
-        verdict = aggregate_verdicts(tmp_path, config_path)
-        refusals = [
-            r
-            for r in verdict.lock_in_failure_reasons
-            if r.startswith(f"{SEVERITY_REFUSAL}:")
-            and "phase4_anomaly_scan" in r
-            and "synthetic-stand-in" in r
-        ]
-        assert refusals, (
-            f"expected REFUSAL entry for phase4 synthetic_stand_in=True; got "
-            f"{verdict.lock_in_failure_reasons}"
-        )
-        assert verdict.lock_in_permitted is False
-
-    def test_synthetic_stand_in_false_does_not_refuse_for_stand_in_reason(
-        self, tmp_path: Path
+    def test_an_override_is_refused(
+        self, shared_run: Phase4AnomalyScanResult, tmp_path: Path
     ) -> None:
-        envelope = _make_phase4_envelope(
-            synthetic_stand_in=False,
-            verdict_zone="enriched",
-        )
-        _write_envelope(tmp_path / "phase4.json", envelope)
-        config_path = tmp_path / "registered.yaml"
-        _write_config_yaml(config_path)
-        verdict = aggregate_verdicts(tmp_path, config_path)
-        # No Phase 4 synthetic-stand-in REFUSAL.
-        phase4_standin_refusals = [
-            r
+        """The shared run used k = 15; a verdict off the registered k cannot lock in."""
+        verdict = _aggregate_one(shared_run, tmp_path)
+        assert not verdict.lock_in_permitted
+        assert any(
+            r.startswith(f"{SEVERITY_REFUSAL}:")
+            and f"{PHASE4_ANOMALY_SCAN_CONTROL_ID}.k_neighbors" in r
             for r in verdict.lock_in_failure_reasons
-            if r.startswith(f"{SEVERITY_REFUSAL}:")
-            and "phase4_anomaly_scan" in r
-            and "synthetic-stand-in" in r
-        ]
-        assert not phase4_standin_refusals, (
-            f"unexpected synthetic-stand-in REFUSAL for synthetic_stand_in=False; "
-            f"got {verdict.lock_in_failure_reasons}"
         )
+
+    @pytest.mark.parametrize("synthetic_stand_in", [True, False])
+    def test_synthetic_stand_in_is_refused(
+        self, substitute_scan: dict[str, Any], tmp_path: Path, synthetic_stand_in: bool
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(())
+        result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=synthetic_stand_in)
+        verdict = _aggregate_one(result, tmp_path)
+        refused = any(
+            r.startswith(f"{SEVERITY_REFUSAL}:")
+            and PHASE4_ANOMALY_SCAN_CONTROL_ID in r
+            and "synthetic-stand-in" in r
+            for r in verdict.lock_in_failure_reasons
+        )
+        assert refused is synthetic_stand_in
 
 
 # ---------------------------------------------------------------------------

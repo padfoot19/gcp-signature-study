@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from gcpsig.controls.calibration_utils import (
         KSResult,
         PowerCurveResult,
-        autocorrelation_block_length,
         ks_uniformity_test,
         power_curve,
     )
@@ -34,14 +33,12 @@ if TYPE_CHECKING:
         genuineness_gate,
     )
     from gcpsig.controls.runners import (
-        BlockLengthResult,
         LockInVerdict,
         PowerSweepResult,
         UniformityResult,
         VerdictPayload,
         XorAblationResult,
         aggregate_verdicts,
-        calibrate_block_length,
         run_power_sweep,
         run_pseudorandom_control,
         run_shuffled_event_control,
@@ -67,7 +64,6 @@ if TYPE_CHECKING:
 _EXPORTS: dict[str, tuple[str, str]] = {
     "Axis": ("genuineness", "Axis"),
     "BinomialNullGenerator": ("synthetic", "BinomialNullGenerator"),
-    "BlockLengthResult": ("runners", "BlockLengthResult"),
     "EmittedArchive": ("synthetic", "EmittedArchive"),
     "EmittedYear": ("synthetic", "EmittedYear"),
     "GateVerdict": ("genuineness", "GateVerdict"),
@@ -86,8 +82,6 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "VerdictPayload": ("runners", "VerdictPayload"),
     "XorAblationResult": ("runners", "XorAblationResult"),
     "aggregate_verdicts": ("runners", "aggregate_verdicts"),
-    "autocorrelation_block_length": ("calibration_utils", "autocorrelation_block_length"),
-    "calibrate_block_length": ("runners", "calibrate_block_length"),
     "genuineness_gate": ("genuineness", "genuineness_gate"),
     "ks_uniformity_test": ("calibration_utils", "ks_uniformity_test"),
     "power_curve": ("calibration_utils", "power_curve"),
@@ -121,7 +115,6 @@ def __dir__() -> list[str]:
 __all__ = [
     "Axis",
     "BinomialNullGenerator",
-    "BlockLengthResult",
     "EmittedArchive",
     "EmittedYear",
     "GateVerdict",
@@ -140,8 +133,6 @@ __all__ = [
     "VerdictPayload",
     "XorAblationResult",
     "aggregate_verdicts",
-    "autocorrelation_block_length",
-    "calibrate_block_length",
     "genuineness_gate",
     "ks_uniformity_test",
     "power_curve",

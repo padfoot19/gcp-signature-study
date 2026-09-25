@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from gcpsig.config import RNG_SEED
@@ -31,6 +32,7 @@ from gcpsig.controls.runners.aggregator import (
     EVENT_SET_CONTROL_ID,
     KNOWN_CONTROL_IDS,
     OUTCOME8_SET_CONTROL_ID,
+    PHASE4_ANOMALY_SCAN_CONTROL_ID,
     PHASE4_ENRICHMENT_CONTROL_ID,
     PREREGISTERED_DEFAULTS,
     SEVERITY_BLOCKING,
@@ -40,8 +42,6 @@ from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
     aggregate_verdicts,
 )
-from gcpsig.controls.runners.block_length import CONTROL_ID as BLOCK_LENGTH_CONTROL_ID
-from gcpsig.controls.runners.block_length import DEFAULT_MAX_LAG_SECONDS, DEFAULT_THRESHOLD
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -91,28 +91,6 @@ def _envelope(
         "notes": "test fixture",
         "result": result,
     }
-
-
-def _block_length_result(*, passed: bool = True, **overrides: Any) -> dict[str, Any]:
-    """A minimal BlockLengthResult-shaped dict with pre-reg defaults."""
-    criterion: dict[str, Any] = {
-        "name": "§9.3 block-bootstrap block length",
-        "threshold": float(DEFAULT_THRESHOLD),
-        "max_lag_seconds": int(DEFAULT_MAX_LAG_SECONDS),
-        "selected_block_length_seconds": 60,
-    }
-    criterion.update(overrides.pop("criterion_overrides", {}))
-    base: dict[str, Any] = {
-        "block_length_seconds": 60,
-        "autocorrelation_at_block": 0.05,
-        "max_lag_evaluated": int(DEFAULT_MAX_LAG_SECONDS),
-        "series_length": 100_000,
-        "passed": passed,
-        "criterion": criterion,
-        "value_for_registered_yaml": 60,
-    }
-    base.update(overrides)
-    return base
 
 
 def _power_sweep_result(
@@ -555,34 +533,62 @@ def _phase4_enrichment_result(
     }
 
 
-def _phase4_scan_result(zone: str = "enriched") -> dict[str, Any]:
-    """A minimal real-substrate Phase-4 anomaly-scan result in ``zone``."""
-    return {
-        "enrichment_verdict": {
-            "verdict_zone": zone,
-            "p_value": 0.001,
-            "block_length_seconds": 3600,
-            "n_bootstrap_resamples": 200,
-            "null_mean_overlap_count": 0.5,
-            "event_odds_ratio": 20.0,
-            "observation": {
-                "n_events_overlapping": 10,
-                "n_events_total": 1,
-                "top_k": 500,
-                "base_rate": 0.001,
-                "expected_overlap_count": 0.5,
-                "precision_at_k": 0.02,
-                "n_inf_in_top_k": 0,
-            },
-            "config_echo": {},
-        },
+def _phase4_scan_result(zone: str = "enriched", **echo_overrides: Any) -> dict[str, Any]:
+    """A minimal real-substrate Phase-4 run result in ``zone``: the §6.6 aggregate's verdict.
+
+    The echo's values are typed from the pre-registration (§6.6 as amended 2026-09-25, Appendix A),
+    not read from ``PREREGISTERED_DEFAULTS``, so the config audit is checked against the protocol.
+    """
+    significant = zone == "enriched"
+    arm = {
+        "statistic": 3.2 if significant else 0.4,
+        "p_value": 0.002 if significant else 0.35,
+        "significant": significant,
+        "n_events": 409,
+        "n_events_empty": 0,
+        "n_shifts": 5_477,
+        "n_shifts_without_events": 0,
+    }
+    echo: dict[str, Any] = {
         "synthetic_stand_in": False,
-        "block_length_calibration": {
-            "control_id": "§9.3",
-            "block_length_seconds": 3600,
-            "passed": True,
+        "seed": RNG_SEED,
+        "zero_tolerance": 1e-15,
+        "subspace_threshold": 1e-3,
+        "svd_rcond_factor": float(np.finfo(np.float64).eps),
+        "k_neighbors": 50,
+        "window_seconds": 900,
+        "stride_seconds": 300,
+        "holdout_fraction": 0.10,
+        "aggregate_p_threshold": 0.01,
+        "seasonal_harmonics": [1, 2],
+        "tropical_year_days": 365.2425,
+        "window_lag_correlations": [2 / 3, 1 / 3],
+        "new_year_exclusion_dates": [[12, 29], [12, 30], [12, 31], [1, 1], [1, 2], [1, 3], [1, 4]],
+        "peace_day_exclusion_dates": [[9, 20], [9, 21], [9, 22]],
+    }
+    echo.update(echo_overrides)
+    return {
+        "verdict_zone": zone,
+        "aggregate": {"headline": arm, "all_events": arm, "headline_minus_peace_day": arm},
+        "synthetic_stand_in": False,
+        "config_echo": echo,
+        "passed": significant,
+        "severity": None,
+    }
+
+
+def _retired_phase4_scan_result() -> dict[str, Any]:
+    """A Phase-4 result in the retired top-k schema, as the runner wrote it before 2026-09-25."""
+    return {
+        "enrichment_verdict": {"verdict_zone": "enriched", "p_value": 0.001, "top_k": 500},
+        "synthetic_stand_in": False,
+        "block_length_calibration": {"control_id": "§9.3", "passed": True},
+        "config_echo": {
+            "synthetic_stand_in": False,
+            "top_k": 500,
+            "n_bootstrap_resamples": 10_000,
+            "k_neighbors": 50,
         },
-        "config_echo": {"synthetic_stand_in": False},
         "passed": True,
         "severity": None,
     }
@@ -598,7 +604,6 @@ def verdict_dir(tmp_path: Path) -> Path:
     """Directory with one passing verdict per control."""
     d = tmp_path / "verdicts"
     d.mkdir()
-    _write(d / "block_length.json", _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result()))
     _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, _event_set_result()))
     _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
     _write(
@@ -668,12 +673,11 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 7
+        assert len(verdict.verdict_files_read) == 6
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert set(verdict.verdicts) == {
-            BLOCK_LENGTH_CONTROL_ID,
             EVENT_SET_CONTROL_ID,
             OUTCOME8_SET_CONTROL_ID,
             PSEUDORANDOM_CONTROL_ID,
@@ -807,9 +811,10 @@ class TestAllPass:
         """Adding a Phase-4 enriched verdict does not demote Outcome 5.
 
         Outcome 5 (Event-independent anomaly structure) is the Phase-4 outcome under the amended
-        §7.4. Three gates demote it — §6.8.5(a), §9.3 and the descriptive-only zone (§10's map) —
-        and an enriched verdict trips none of them, so it stays reachable: no hidden coupling.
-        (This said no gate demotes 5, which has been false since 2026-09-25; review C7.)
+        §7.4. One gate demotes it — §6.8.5(a) (§10's map; §9.3 and the descriptive-only zone did
+        too, until the fifth 2026-09-25 entry retired both) — and an enriched verdict does not trip
+        it, so it stays reachable: no hidden coupling. (This said no gate demotes 5, which has been
+        false since 2026-09-25; review C7.)
         """
         _write(
             verdict_dir / "phase4_anomaly_scan.json",
@@ -817,6 +822,7 @@ class TestAllPass:
         )
 
         verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         assert 5 not in verdict.unreachable_outcomes
         assert verdict.reachable_outcomes.get(5) is True
 
@@ -879,11 +885,11 @@ class TestSeverityPrefixes:
 
 class TestRefusalGitCommit:
     def test_unknown_git_commit_refuses_lock_in(self, verdict_dir: Path, config_path: Path) -> None:
-        # Rewrite the §9.3 verdict with git_commit='unknown'.
-        path = verdict_dir / "block_length.json"
+        # Rewrite the §6.8.4 verdict with git_commit='unknown'.
+        path = verdict_dir / "xor_ablation.json"
         envelope = _envelope(
-            BLOCK_LENGTH_CONTROL_ID,
-            _block_length_result(),
+            XOR_ABLATION_CONTROL_ID,
+            _xor_ablation_result(),
             git_commit=GIT_COMMIT_UNAVAILABLE,
         )
         _write(path, envelope)
@@ -892,7 +898,7 @@ class TestRefusalGitCommit:
         assert not verdict.lock_in_permitted
         assert not verdict.git_commit_audit_passed
         # The matching failure entry must be tagged REFUSAL.
-        assert any("git commit" in r and BLOCK_LENGTH_CONTROL_ID in r for r in _refusals(verdict))
+        assert any("git commit" in r and XOR_ABLATION_CONTROL_ID in r for r in _refusals(verdict))
 
 
 # ---------------------------------------------------------------------------
@@ -923,6 +929,12 @@ class TestRefusalConfigDeviation:
             (EVENT_SET_CONTROL_ID, "n_eggs", 5),
             (EVENT_SET_CONTROL_ID, "sub_window_tau", 15),
             (OUTCOME8_SET_CONTROL_ID, "B", 199),
+            # The Phase-4 run had no row until 2026-09-25 (its docstring claimed one since chunk 6).
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "k_neighbors", 15),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "seed", 7),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "holdout_fraction", 0.2),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "aggregate_p_threshold", 0.05),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "new_year_exclusion_dates", [[1, 1]]),
         ],
     )
     def test_a_headline_value_off_its_registered_value_refuses(
@@ -951,6 +963,10 @@ class TestRefusalConfigDeviation:
                 "outcome8_set.json",
                 lambda: _outcome8_set_result(**{key: value}),
             ),
+            PHASE4_ANOMALY_SCAN_CONTROL_ID: (
+                "phase4_anomaly_scan.json",
+                lambda: _phase4_scan_result(**{key: value}),
+            ),
         }
         name, build = builders[control_id]
         _write(verdict_dir / name, _envelope(control_id, build()))
@@ -958,23 +974,34 @@ class TestRefusalConfigDeviation:
         assert any(f"{control_id}.{key}" in r for r in _refusals(verdict))
         assert not verdict.lock_in_permitted
 
-    def test_block_length_threshold_deviation_refuses(
+    def test_registered_phase4_verdict_passes_the_config_audit(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        path = verdict_dir / "block_length.json"
-        result = _block_length_result(
-            criterion_overrides={"threshold": 0.05},  # not the pre-reg 0.1
+        """The control for the Phase-4 cases above: at the registered values nothing is refused."""
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, _phase4_scan_result()),
         )
-        _write(path, _envelope(BLOCK_LENGTH_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.config_audit_passed, verdict.config_audit_failures
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
 
+    def test_retired_phase4_verdict_refuses(self, verdict_dir: Path, config_path: Path) -> None:
+        """A verdict of the retired top-k test carries none of the aggregate's constants.
+
+        Until 2026-09-25 the aggregator read its zone and passed it: the §6.6 test it reports on
+        no longer exists.
+        """
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, _retired_phase4_scan_result()),
+        )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not verdict.lock_in_permitted
-        assert not verdict.config_audit_passed
         assert any(
-            f"{BLOCK_LENGTH_CONTROL_ID}.threshold" in failure
-            for failure in verdict.config_audit_failures
+            f"{PHASE4_ANOMALY_SCAN_CONTROL_ID}.aggregate_p_threshold" in r
+            for r in _refusals(verdict)
         )
-        assert any(f"{BLOCK_LENGTH_CONTROL_ID}.threshold" in r for r in _refusals(verdict))
 
 
 # ---------------------------------------------------------------------------
@@ -1128,7 +1155,7 @@ class TestRunIntegrity:
 
 class TestRefusalTemporalConsistency:
     def test_verdict_predates_config_refuses(self, verdict_dir: Path, config_path: Path) -> None:
-        # Touch config_path to be newer than the §9.3 verdict.
+        # Touch config_path to be newer than every verdict.
         future = time.time() + 3600.0
         os.utime(config_path, (future, future))
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -1316,23 +1343,11 @@ class TestPassThroughGates:
                 {1, 4, 6},
             ),
             (
-                "block_length.json",
-                lambda: _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result(passed=False)),
-                BLOCK_LENGTH_CONTROL_ID,
-                {1, 3, 4, 5, 13},
-            ),
-            (
                 "phase4_enrichment_control.json",
                 lambda: _envelope(
                     PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)
                 ),
                 "§6.8.5(a) Type-I failed",
-                {1, 3, 4, 5, 13},
-            ),
-            (
-                "phase4_anomaly_scan.json",
-                lambda: _envelope("phase4_anomaly_scan", _phase4_scan_result("descriptive_only")),
-                "descriptive_only",
                 {1, 3, 4, 5, 13},
             ),
         ],
@@ -1343,9 +1358,7 @@ class TestPassThroughGates:
             "6.8(v)-dead",
             "6.8.3-phase5-short-at-rho-w",
             "6.8.3-phase5-falls",
-            "9.3",
             "6.8.5a",
-            "descriptive-only",
         ],
     )
     def test_a_failure_demotes_exactly_its_set(
@@ -1368,8 +1381,6 @@ class TestPassThroughGates:
     @pytest.mark.parametrize(
         ("name", "needle", "expected"),
         [
-            # §9.3 refused the whole lock-in, Phases 3 and 5 included (review K2).
-            ("block_length.json", BLOCK_LENGTH_CONTROL_ID, {1, 3, 4, 5, 13}),
             ("xor_ablation.json", XOR_ABLATION_CONTROL_ID, {1, 4, 6, 12}),
             # These two only warned, so deleting a failed verdict improved the result (review C1;
             # amendment 2026-09-25, sixth entry).
@@ -1417,10 +1428,6 @@ class TestPassThroughGates:
             (
                 "xor_ablation.json",
                 lambda: _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
-            ),
-            (
-                "block_length.json",
-                lambda: _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result(passed=False)),
             ),
             (
                 "outcome8_set.json",
@@ -2173,20 +2180,12 @@ class TestAllCalibrationFail:
             _envelope(PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)),
         )
         _write(
-            verdict_dir / "phase4_anomaly_scan.json",
-            _envelope("phase4_anomaly_scan", _phase4_scan_result("descriptive_only")),
-        )
-        _write(
             verdict_dir / "event_set.json",
             _envelope(EVENT_SET_CONTROL_ID, _event_set_result(phase5_powers=(0.1, 0.3, 0.85))),
         )
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
-        )
-        _write(
-            verdict_dir / "block_length.json",
-            _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result(passed=False)),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
@@ -2214,8 +2213,8 @@ class TestStructuralErrors:
         # error (the runner directory should have at most one verdict
         # per calibration step).
         _write(
-            verdict_dir / "block_length_v2.json",
-            _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result()),
+            verdict_dir / "xor_ablation_v2.json",
+            _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result()),
         )
         with pytest.raises(ValueError, match="duplicate verdict"):
             aggregate_verdicts(verdict_dir, config_path)
@@ -2227,13 +2226,12 @@ class TestStructuralErrors:
 
     def test_missing_required_field_raises(self, verdict_dir: Path, config_path: Path) -> None:
         # Remove a required envelope field.
-        incomplete = _envelope(BLOCK_LENGTH_CONTROL_ID, _block_length_result())
+        incomplete = _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result())
         incomplete.pop("git_commit")
-        # Use a fresh filename so it doesn't clash with the existing
-        # block_length.json (which would itself trigger the duplicate-
-        # control_id check first).
-        (verdict_dir / "block_length.json").unlink()
-        _write(verdict_dir / "block_length.json", incomplete)
+        # Replace the existing xor_ablation.json rather than adding a second file, which would
+        # trip the duplicate-control_id check first.
+        (verdict_dir / "xor_ablation.json").unlink()
+        _write(verdict_dir / "xor_ablation.json", incomplete)
         with pytest.raises(ValueError, match="missing required fields"):
             aggregate_verdicts(verdict_dir, config_path)
 
