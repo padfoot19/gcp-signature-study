@@ -5195,7 +5195,7 @@ commitments:
       touches 29 Dec - 4 Jan excluded. Sensitivity arms, deciding nothing: all events; the headline
       set also excluding runs touching 20-22 Sep. The 10% variance-norm holdout is fit-only and never
       scored, so it is absent from the aggregate.
-    status: implemented_unwired
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.build_aggregate_score_field
       - gcpsig.anomaly.enrichment.aggregate_event_arms
@@ -5203,7 +5203,9 @@ commitments:
       - gcpsig.anomaly.enrichment.AggregateEnrichment
     exercised_by:
       - tests/anomaly/test_enrichment_aggregate.py
-    wired_into: []
+      - tests/controls/runners/test_phase4_anomaly_scan.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
       BUILT 2026-09-25 in gcpsig.anomaly.enrichment, the single sanctioned unblinder
       (tests/anomaly/test_blinding_boundary.py), so the blinding boundary does not move. Tested
@@ -5211,10 +5213,14 @@ commitments:
       reproduces the measured construction at production scale on the real calendar to 2.7e-15
       (scripts/study1_phase4_aggregate_conformance.py); calibrated on production's gapped grid,
       Type-I 0.0090 at alpha 0.01 over 1,000 replicates (scripts/study1_phase4_gapped_grid.py) —
-      docs/phase4_diagnostics.md 2026-09-25 (second entry). UNWIRED: no production caller. Owed: a
-      caller in the Phase-4 run, the verdict writer, the re-specified §6.8 item 5 control, and the
-      §9-style calibration through the production pipeline. The top-500 API in the same module
-      implements the replaced test and should gain no new callers.
+      docs/phase4_diagnostics.md 2026-09-25 (second entry). WIRED 2026-09-25: the Phase-4 run
+      (run_phase4_anomaly_scan) scans, then runs the headline and both sensitivity arms and writes
+      their verdict; the headline alone sets the zone, which tests planting an effect in the
+      New-Year and Peace-Day events pin, and the aggregate is shown to score exactly the windows the
+      scan emitted. The §9.3 block-length precondition is gone from the run. Still owed, under
+      their own entries: the re-specified §6.8 item 5 control and the calibration through the
+      production pipeline. The top-500 API in the same module implements the replaced test and
+      should gain no new callers.
 
   - id: s1-phase4-enrichment-control
     study: 1

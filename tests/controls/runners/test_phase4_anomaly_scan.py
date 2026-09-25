@@ -1,42 +1,45 @@
-"""Tests for ``gcpsig.controls.runners.phase4_anomaly_scan`` (Phase 4 chunk 6).
+"""Tests for ``gcpsig.controls.runners.phase4_anomaly_scan``: the scan, then the §6.6 aggregate.
 
 Cover:
 
-- End-to-end synthetic runner against a tiny pseudo-archive plus a
-  synthetic §9.3 verdict file.
-- §9.3 verdict provenance (control_id, timestamp, git_commit,
-  block_length_seconds) is recorded in the chunk-6 result.
-- §9.3 missing / wrong control_id / ``passed=False`` raises
-  ``CalibrationPendingError``.
-- ``synthetic_stand_in`` flag flows through (top-level field + config_echo).
-- Refuse-overwrite discipline propagated from
-  ``write_verdict``.
-- Twelve-constant ``config_echo`` enumerated explicitly.
-- Lock-in aggregator integration: per-zone severity-tier findings
-  (``descriptive_only`` → a demotion of the enrichment consumers since
-  2026-09-25, ``not_enriched_low_precision`` → WARNING, etc.).
-- Lock-in aggregator refuses ``synthetic_stand_in=True`` for Phase 4
-  (mirroring the §6.8.2 behaviour).
-- Production-defaults discipline: every default flows through; any
-  override surfaces in ``config_echo``.
-- Real-archive integration ``@pytest.mark.integration`` +
-  ``@pytest.mark.xfail`` (fifth xfailed on main).
-- Determinism: two calls with the same inputs produce equal results.
+- End-to-end: the real scan and the real §6.6 test on a tiny synthetic pseudo-archive, with real
+  events. The verdict carries all three event arms, and the windows the aggregate scored are exactly
+  the ones the scan emitted (the holdout, zero-egg windows and the two overrunning end positions
+  absent).
+- The headline arm decides the zone, and only it: an effect planted in the New-Year events makes
+  the all-events arm significant and the verdict ``not_enriched``; one planted in the Peace-Day
+  events makes the headline significant and the Peace-Day arm not. These run the real aggregate on
+  a 400-day grid, with the scan substituted, since a p below 0.01 needs 100 or more whole-day shifts.
+- A headline with no event raises; a Peace-Day arm with no event is reported ``None`` and does not
+  stop the verdict.
+- ``synthetic_stand_in`` flows through (top-level field + ``config_echo``).
+- Refuse-overwrite discipline propagated from ``write_verdict``.
+- The ``config_echo`` audit table, enumerated explicitly, with values from the pre-registration.
+- The runner's hardcoded defaults match their canonical sources.
+- Determinism: two calls with the same inputs produce equal verdicts.
+- Lock-in aggregator integration on hand-built envelopes. These still use the retired top-``k``
+  envelope, which the aggregator reads until its Phase-4 audit is rewritten.
+- Real-archive integration ``@pytest.mark.integration`` + ``@pytest.mark.xfail``.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
-from collections.abc import Sequence
-from dataclasses import asdict
+from collections.abc import Iterator, Sequence
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from gcpsig.anomaly import CalibrationPendingError, EventWindow
+import gcpsig.anomaly as anomaly
+import gcpsig.anomaly.scan as scan_module
+from gcpsig.anomaly import EventWindow
+from gcpsig.anomaly.scan import ScanResult
 from gcpsig.controls.runners import (
     KNOWN_CONTROL_IDS,
     SEVERITY_BLOCKING,
@@ -44,131 +47,199 @@ from gcpsig.controls.runners import (
     SEVERITY_WARNING,
     Phase4AnomalyScanResult,
     aggregate_verdicts,
-    calibrate_block_length,
     run_phase4_anomaly_scan,
     write_phase4_anomaly_scan_verdict,
-    write_verdict,
+)
+from gcpsig.controls.runners import phase4_anomaly_scan as runner
+from gcpsig.controls.runners.phase4_anomaly_scan import (
+    ARMS,
+    VERDICT_ZONE_SEVERITY,
 )
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     CONTROL_ID as PHASE4_ANOMALY_SCAN_CONTROL_ID,
 )
-from gcpsig.controls.runners.phase4_anomaly_scan import (
-    VERDICT_ZONE_SEVERITY,
-)
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 
 # ---------------------------------------------------------------------------
-# Helpers (chunk-6)
+# Helpers
 # ---------------------------------------------------------------------------
 
 
 _FIXED_TIMESTAMP = datetime(2026, 5, 16, 0, 0, 0, tzinfo=timezone.utc)
 _FIXED_GIT_COMMIT = "deadbeef" * 5  # 40-char synthetic SHA
 
+#: The pseudo-archive's first day: away from both excluded date ranges, so its events sit in every arm.
+_ARCHIVE_START = date(2000, 3, 1)
+_N_DAYS = 4
 
-def _emit_synthetic_archive(archive_dir: Path, *, n_days: int = 4, seed: int = 1) -> None:
-    """Tiny synthetic-null archive starting 2000-01-01 with 4 eggs."""
+
+def _ts(text: str) -> pd.Timestamp:
+    return pd.Timestamp(text, tz="UTC")
+
+
+#: Two events inside the 4-day pseudo-archive, one of them spanning two registered windows.
+_EVENTS: tuple[EventWindow, ...] = (
+    EventWindow(1, _ts("2000-03-02 06:00"), _ts("2000-03-02 07:00")),
+    EventWindow(2, _ts("2000-03-03 12:00"), _ts("2000-03-03 12:30")),
+    EventWindow(2, _ts("2000-03-03 15:00"), _ts("2000-03-03 16:00")),
+)
+
+
+def _emit_synthetic_archive(archive_dir: Path, *, seed: int = 1) -> None:
+    """A synthetic-null pseudo-archive of ``_N_DAYS`` days from ``_ARCHIVE_START``, 4 eggs."""
     archive_dir.mkdir(parents=True, exist_ok=True)
     emitter = PseudoArchiveEmitter(out_dir=archive_dir, egg_ids=tuple(range(1, 5)))
-    last_day = date(2000, 1, 1) + timedelta(days=n_days - 1)
-    emitter.emit(date(2000, 1, 1), last_day, BinomialNullGenerator(), seed=seed)
+    last_day = _ARCHIVE_START + timedelta(days=_N_DAYS - 1)
+    emitter.emit(_ARCHIVE_START, last_day, BinomialNullGenerator(), seed=seed)
 
 
-def _default_date_range(n_days: int = 4) -> tuple[datetime, datetime]:
-    start = datetime(2000, 1, 1, tzinfo=timezone.utc)
-    end = start + timedelta(days=n_days)
-    return start, end
-
-
-def _write_synthetic_block_length_verdict(
-    path: Path,
-    *,
-    passed: bool = True,
-    block_length_seconds: int = 3600,
-    timestamp: datetime = _FIXED_TIMESTAMP,
-    git_commit: str = _FIXED_GIT_COMMIT,
-    control_id: str = "§9.3",
-) -> None:
-    """Write a §9.3 verdict envelope to ``path``.
-
-    Builds the envelope via the real :func:`write_verdict` so any
-    schema drift in the envelope writer is caught by the chunk-6 tests
-    naturally rather than via a hand-rolled JSON.
-    """
-    # Build a BlockLengthResult-shaped object minimally; the writer
-    # only needs `dataclasses.asdict` to succeed on it.
-    rng = np.random.default_rng(42)
-    # Long enough series for the calibration to actually pass
-    score_series = rng.standard_normal(2000)
-    result = calibrate_block_length(score_series)
-    # Override the passed/block-length fields by rebuilding the dataclass.
-    from gcpsig.controls.runners import BlockLengthResult
-
-    forced = BlockLengthResult(
-        block_length_seconds=int(block_length_seconds),
-        autocorrelation_at_block=float(result.autocorrelation_at_block),
-        max_lag_evaluated=int(result.max_lag_evaluated),
-        series_length=int(result.series_length),
-        passed=bool(passed),
-        criterion=dict(result.criterion),
-        value_for_registered_yaml=int(block_length_seconds),
+def _default_date_range() -> tuple[datetime, datetime]:
+    start = datetime(
+        _ARCHIVE_START.year, _ARCHIVE_START.month, _ARCHIVE_START.day, tzinfo=timezone.utc
     )
-    write_verdict(
-        forced,
-        path,
-        control_id=control_id,
-        notes="synthetic chunk-6 test fixture",
-        allow_overwrite=False,
-        timestamp=timestamp,
-        git_commit=git_commit,
-    )
+    return start, start + timedelta(days=_N_DAYS)
 
 
 def _run_with_synthetic_archive(
     tmp_path: Path,
     *,
     synthetic_stand_in: bool = True,
-    events: Sequence[EventWindow] = (),
-    block_length_seconds: int = 3600,
-    block_length_passed: bool = True,
-    block_length_control_id: str = "§9.3",
-    block_length_path: Path | None = None,
+    events: Sequence[EventWindow] = _EVENTS,
     **runner_overrides: Any,
 ) -> Phase4AnomalyScanResult:
-    """Boot the full pipeline against ``tmp_path``-scoped fixtures.
+    """Run the full pipeline — real scan, real aggregate — against ``tmp_path``-scoped fixtures.
 
-    Reduces ``n_bootstrap_resamples`` and ``top_k`` so individual tests
-    finish in seconds; production defaults are exercised by the
-    twelve-constant audit test directly via the runner's ``config_echo``.
+    ``k_neighbors`` is reduced so a run takes seconds; the production default is pinned by
+    :class:`TestPreregConstantsInSync`.
     """
     archive = tmp_path / "archive"
-    cache = tmp_path / "cache"
     _emit_synthetic_archive(archive)
-
-    if block_length_path is None:
-        block_length_path = tmp_path / "block_length_verdict.json"
-        _write_synthetic_block_length_verdict(
-            block_length_path,
-            passed=block_length_passed,
-            block_length_seconds=block_length_seconds,
-            control_id=block_length_control_id,
-        )
-
     start, end = _default_date_range()
-    defaults: dict[str, Any] = {
+    kwargs: dict[str, Any] = {
         "archive_dir": archive,
         "start_date": start,
         "end_date": end,
         "events": events,
-        "block_length_calibration_path": block_length_path,
-        "holdout_cache_dir": cache,
+        "holdout_cache_dir": tmp_path / "cache",
         "synthetic_stand_in": synthetic_stand_in,
-        "n_bootstrap_resamples": 100,
-        "top_k": 50,
         "k_neighbors": 15,
     }
-    defaults.update(runner_overrides)
-    return run_phase4_anomaly_scan(**defaults)
+    kwargs.update(runner_overrides)
+    return run_phase4_anomaly_scan(**kwargs)
+
+
+@pytest.fixture(scope="module")
+def shared_run(tmp_path_factory: pytest.TempPathFactory) -> Phase4AnomalyScanResult:
+    """One real-pipeline run, shared by the tests that only read its result."""
+    return _run_with_synthetic_archive(tmp_path_factory.mktemp("phase4_shared"))
+
+
+def _read_verdict(result: Phase4AnomalyScanResult, path: Path) -> dict[str, Any]:
+    write_phase4_anomaly_scan_verdict(
+        result, path, timestamp=_FIXED_TIMESTAMP, git_commit=_FIXED_GIT_COMMIT
+    )
+    payload: dict[str, Any] = json.loads(path.read_text())
+    return payload
+
+
+# --- A substituted scan on a 400-day grid, for the tests that need a significant p ----------------
+
+_LONG_START = datetime(2000, 3, 1, tzinfo=timezone.utc)
+_LONG_DAYS = 400
+_WINDOWS_PER_DAY = 288
+
+
+def _slot_event(event_id: int, day: str, hour: int) -> EventWindow:
+    """A 30-minute event at ``hour``:00 on ``day``.
+
+    Each event in a test gets its own hour, and 30 minutes separate neighbouring slots, so no
+    window overlaps two events and no whole-day shift moves one event onto another's windows: a
+    planted effect is seen by the events it was planted in and by nothing in the null.
+    """
+    start = _ts(f"{day} {hour:02d}:00")
+    return EventWindow(event_id, start, start + pd.Timedelta(minutes=30))
+
+
+#: Twelve ordinary events, three on 20-22 September, four within three days of 1 January.
+_ORDINARY = tuple(
+    _slot_event(100 + i, day, i)
+    for i, day in enumerate(
+        (
+            "2000-04-03",
+            "2000-04-29",
+            "2000-05-17",
+            "2000-06-08",
+            "2000-06-30",
+            "2000-07-21",
+            "2000-08-11",
+            "2000-08-30",
+            "2000-10-09",
+            "2000-10-27",
+            "2000-11-15",
+            "2001-02-12",
+        )
+    )
+)
+_PEACE_DAY = tuple(
+    _slot_event(200 + i, day, 12 + i)
+    for i, day in enumerate(("2000-09-20", "2000-09-21", "2000-09-22"))
+)
+_NEW_YEAR = tuple(
+    _slot_event(300 + i, day, 15 + i)
+    for i, day in enumerate(("2000-12-30", "2000-12-31", "2001-01-01", "2001-01-02"))
+)
+
+
+def _long_scores(planted: Sequence[EventWindow], delta: float = 5.0) -> pd.DataFrame:
+    """Every window of the 400-day grid scored, iid normal, ``delta`` added where ``planted`` sits.
+
+    The seed is chosen so the arms carrying no effect sit mid-range — p = 0.64 for the headline and
+    0.41 for the Peace-Day arm when the effect is in the New-Year events — rather than beside the
+    cut: the first seed tried put the effect-free headline at 0.0125, one shift above 0.01, where a
+    harmless change to the de-seasonalisation could flip a test for the wrong reason. Planted arms
+    reach the floor, 1/400, at every seed checked.
+    """
+    starts = pd.date_range(_LONG_START, periods=_LONG_DAYS * _WINDOWS_PER_DAY, freq="300s")
+    scores = np.random.default_rng(5).standard_normal(starts.size)
+    for ew in planted:
+        overlap = (starts < ew.end) & (starts + pd.Timedelta(seconds=900) > ew.start)
+        scores[overlap] += delta
+    return pd.DataFrame({"window_start": starts, "score": scores})
+
+
+@pytest.fixture
+def substitute_scan(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    """Replace the fitted scan with a given score frame; the §6.6 test itself runs for real.
+
+    Yields a dict: set ``"scores"`` before calling the runner; ``"holdout_seen"`` records the
+    holdout the runner handed the scan.
+    """
+    state: dict[str, Any] = {}
+    holdout = (datetime(2000, 3, 5, tzinfo=timezone.utc),)
+
+    def fake_fit(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(scorer=object(), holdout_window_starts=holdout)
+
+    def fake_scan(*args: Any, holdout_window_starts: Any, **kwargs: Any) -> ScanResult:
+        state["holdout_seen"] = holdout_window_starts
+        return ScanResult(scores=state["scores"], n_skipped_windows=0)
+
+    monkeypatch.setattr(scan_module, "fit_holdout_scorer", fake_fit)
+    monkeypatch.setattr(scan_module, "run_scan", fake_scan)
+    state["holdout"] = holdout
+    yield state
+
+
+def _run_long(tmp_path: Path, events: Sequence[EventWindow]) -> Phase4AnomalyScanResult:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    return run_phase4_anomaly_scan(
+        archive_dir=tmp_path,
+        start_date=_LONG_START,
+        end_date=_LONG_START + timedelta(days=_LONG_DAYS),
+        events=events,
+        holdout_cache_dir=tmp_path / "cache",
+        synthetic_stand_in=True,
+    )
 
 
 def _make_phase4_envelope(
@@ -233,92 +304,160 @@ def _write_envelope(path: Path, envelope: dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# End-to-end synthetic runner
+# End-to-end: the real scan and the real aggregate
 # ---------------------------------------------------------------------------
 
 
 class TestEndToEndSynthetic:
-    def test_returns_phase4_anomaly_scan_result(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path)
-        assert isinstance(result, Phase4AnomalyScanResult)
-        assert result.synthetic_stand_in is True
-        # On a synthetic null with no events, the precision multiplier
-        # is 0 so the zone is not_enriched_low_p (regardless of the
-        # bootstrap p-value, which is also non-significant under null).
-        assert result.enrichment_verdict.verdict_zone in (
-            "not_enriched_low_p",
-            "not_enriched_low_precision",
+    def test_returns_a_verdict_over_the_three_arms(
+        self, shared_run: Phase4AnomalyScanResult
+    ) -> None:
+        assert isinstance(shared_run, Phase4AnomalyScanResult)
+        assert shared_run.synthetic_stand_in is True
+        assert tuple(shared_run.aggregate) == ARMS
+        headline = shared_run.aggregate["headline"]
+        assert headline is not None
+        # Neither event touches an excluded date, so every arm holds both.
+        for arm in ARMS:
+            res = shared_run.aggregate[arm]
+            assert res is not None and res.event_ids == (1, 2), arm
+
+    def test_four_days_cannot_reach_significance(self, shared_run: Phase4AnomalyScanResult) -> None:
+        """Three whole-day shifts put p at 1/4 or above, so the zone is ``not_enriched``."""
+        headline = shared_run.aggregate["headline"]
+        assert headline is not None
+        assert headline.n_shifts == _N_DAYS - 1
+        assert headline.p_value >= 1 / _N_DAYS
+        assert shared_run.verdict_zone == "not_enriched"
+        assert shared_run.passed is False
+        assert shared_run.severity is None
+
+    def test_aggregate_scores_exactly_the_windows_the_scan_emitted(
+        self, shared_run: Phase4AnomalyScanResult
+    ) -> None:
+        """§6.6 (amendment 2026-09-25, seventh entry): the holdout is fit-only and never scored.
+
+        Every grid position is scored, held out, skipped for zero eggs, or one of the two final
+        positions whose window would overrun the span — and the aggregate saw exactly the scored
+        ones. A runner that scored the holdout, or dropped the scan's windows, breaks the count.
+        """
+        echo = shared_run.config_echo
+        headline = shared_run.aggregate["headline"]
+        assert headline is not None
+        assert echo["holdout_size"] > 0
+        assert headline.n_grid_windows == _N_DAYS * _WINDOWS_PER_DAY
+        assert headline.n_windows_scored == echo["n_scored"]
+        assert (
+            echo["n_scored"] + echo["holdout_size"] + echo["n_skipped"] + 2
+            == headline.n_grid_windows
         )
 
-    def test_verdict_file_envelope_shape(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path)
-        out_path = tmp_path / "phase4_verdict.json"
-        write_phase4_anomaly_scan_verdict(
-            result,
-            out_path,
-            timestamp=_FIXED_TIMESTAMP,
-            git_commit=_FIXED_GIT_COMMIT,
-        )
-        payload = json.loads(out_path.read_text())
+    def test_verdict_file_envelope_shape(
+        self, shared_run: Phase4AnomalyScanResult, tmp_path: Path
+    ) -> None:
+        payload = _read_verdict(shared_run, tmp_path / "phase4_verdict.json")
         assert payload["schema_version"] == "1"
         assert payload["control_id"] == "phase4_anomaly_scan"
         assert payload["git_commit"] == _FIXED_GIT_COMMIT
-        # `result` is the asdict expansion of Phase4AnomalyScanResult.
         result_field = payload["result"]
-        assert "enrichment_verdict" in result_field
+        assert result_field["verdict_zone"] == "not_enriched"
+        assert set(result_field["aggregate"]) == set(ARMS)
+        headline = result_field["aggregate"]["headline"]
+        assert headline["event_ids"] == [1, 2]
+        assert len(headline["null_statistics"]) == _N_DAYS - 1
+        # The retired verdict and its §9.3 precondition are gone.
+        assert "enrichment_verdict" not in result_field
+        assert "block_length_calibration" not in result_field
         assert result_field["synthetic_stand_in"] is True
-        assert "block_length_calibration" in result_field
-        assert "config_echo" in result_field
-        # config_echo carries the synthetic_stand_in flag for the
-        # aggregator's audit to find.
         assert result_field["config_echo"]["synthetic_stand_in"] is True
 
 
 # ---------------------------------------------------------------------------
-# §9.3 verdict provenance
+# Which arm decides
 # ---------------------------------------------------------------------------
 
 
-class TestCalibrationProvenance:
-    def test_block_length_provenance_recorded(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(
-            tmp_path,
-            block_length_seconds=1800,
-        )
-        prov = result.block_length_calibration
-        assert prov["control_id"] == "§9.3"
-        assert prov["block_length_seconds"] == 1800
-        # Timestamp / git_commit propagated from the §9.3 envelope.
-        assert prov["timestamp"] == _FIXED_TIMESTAMP.isoformat()
-        assert prov["git_commit"] == _FIXED_GIT_COMMIT
-        assert prov["passed"] is True
+class TestHeadlineDecides:
+    """The zone is the headline arm's, and the two sensitivity arms decide nothing.
 
-    def test_missing_block_length_verdict_raises(self, tmp_path: Path) -> None:
-        archive = tmp_path / "archive"
-        cache = tmp_path / "cache"
-        _emit_synthetic_archive(archive)
-        start, end = _default_date_range()
-        with pytest.raises(CalibrationPendingError, match=r"§9\.3"):
-            run_phase4_anomaly_scan(
-                archive_dir=archive,
-                start_date=start,
-                end_date=end,
-                events=[],
-                block_length_calibration_path=tmp_path / "nope.json",
-                holdout_cache_dir=cache,
-                synthetic_stand_in=True,
-                n_bootstrap_resamples=10,
-                top_k=10,
-                k_neighbors=15,
-            )
+    Each test plants an effect in one group of events and reads every arm, so a runner that took
+    its zone from the wrong arm, or formed the arms wrongly, disagrees with at least one of them.
+    """
 
-    def test_passed_false_raises(self, tmp_path: Path) -> None:
-        with pytest.raises(CalibrationPendingError, match="passed="):
-            _run_with_synthetic_archive(tmp_path, block_length_passed=False)
+    def test_effect_in_ordinary_events_is_enriched(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(_ORDINARY)
+        result = _run_long(tmp_path, _ORDINARY + _PEACE_DAY + _NEW_YEAR)
+        headline = result.aggregate["headline"]
+        assert headline is not None
+        assert headline.n_events == len(_ORDINARY) + len(_PEACE_DAY)
+        assert headline.p_value < 0.01
+        assert result.verdict_zone == "enriched"
+        assert result.passed is True
+        assert result.severity is None
 
-    def test_wrong_control_id_raises(self, tmp_path: Path) -> None:
-        with pytest.raises(CalibrationPendingError, match="control_id"):
-            _run_with_synthetic_archive(tmp_path, block_length_control_id="§6.8.1")
+    def test_effect_only_in_new_year_events_is_not_enriched(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(_NEW_YEAR)
+        result = _run_long(tmp_path, _ORDINARY + _PEACE_DAY + _NEW_YEAR)
+        all_events, headline = result.aggregate["all_events"], result.aggregate["headline"]
+        assert all_events is not None and headline is not None
+        assert all_events.n_events == len(_ORDINARY) + len(_PEACE_DAY) + len(_NEW_YEAR)
+        assert all_events.significant
+        assert not headline.significant
+        assert result.verdict_zone == "not_enriched"
+        assert result.passed is False
+
+    def test_effect_only_in_peace_day_events_is_enriched(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(_PEACE_DAY)
+        result = _run_long(tmp_path, _ORDINARY + _PEACE_DAY + _NEW_YEAR)
+        headline = result.aggregate["headline"]
+        minus_peace = result.aggregate["headline_minus_peace_day"]
+        assert headline is not None and minus_peace is not None
+        assert minus_peace.n_events == len(_ORDINARY)
+        assert headline.significant
+        assert not minus_peace.significant
+        assert result.verdict_zone == "enriched"
+
+    def test_scan_receives_the_fitted_holdout(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(())
+        _run_long(tmp_path, _ORDINARY)
+        assert substitute_scan["holdout_seen"] == substitute_scan["holdout"]
+
+
+class TestEmptyArms:
+    def test_headline_with_no_event_raises(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Every event within three days of 1 January: the headline has nothing to test."""
+        substitute_scan["scores"] = _long_scores(())
+        with pytest.raises(ValueError):
+            _run_long(tmp_path, _NEW_YEAR)
+
+    def test_empty_peace_day_arm_is_reported_absent(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """A sensitivity arm decides nothing, so its having no event must not stop the verdict."""
+        substitute_scan["scores"] = _long_scores(_PEACE_DAY)
+        result = _run_long(tmp_path, _PEACE_DAY)
+        assert result.aggregate["headline_minus_peace_day"] is None
+        headline = result.aggregate["headline"]
+        assert headline is not None and headline.n_events == len(_PEACE_DAY)
+        assert result.verdict_zone == "enriched"
+
+    def test_absent_arm_survives_the_verdict_file(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(())
+        result = _run_long(tmp_path, _PEACE_DAY)
+        payload = _read_verdict(result, tmp_path / "verdict.json")
+        assert payload["result"]["aggregate"]["headline_minus_peace_day"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -327,17 +466,16 @@ class TestCalibrationProvenance:
 
 
 class TestSyntheticStandInFlow:
-    def test_top_level_field_and_config_echo_agree(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path, synthetic_stand_in=True)
-        assert result.synthetic_stand_in is True
-        assert result.config_echo["synthetic_stand_in"] is True
+    def test_top_level_field_and_config_echo_agree(
+        self, shared_run: Phase4AnomalyScanResult
+    ) -> None:
+        assert shared_run.synthetic_stand_in is True
+        assert shared_run.config_echo["synthetic_stand_in"] is True
 
     def test_false_value_is_preserved(self, tmp_path: Path) -> None:
-        # Synthetic archive with synthetic_stand_in=False is a weird
-        # state (a real archive would normally back this), but the
-        # runner doesn't *enforce* the relationship — the lock-in
-        # audit downstream is responsible. The flag itself flows
-        # through unchanged.
+        # Synthetic archive with synthetic_stand_in=False is a weird state (a real archive would
+        # normally back this), but the runner doesn't *enforce* the relationship — the lock-in
+        # audit downstream is responsible. The flag itself flows through unchanged.
         result = _run_with_synthetic_archive(tmp_path, synthetic_stand_in=False)
         assert result.synthetic_stand_in is False
         assert result.config_echo["synthetic_stand_in"] is False
@@ -349,95 +487,105 @@ class TestSyntheticStandInFlow:
 
 
 class TestRefuseOverwrite:
-    def test_second_write_refuses(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path)
+    def test_second_write_refuses(
+        self, shared_run: Phase4AnomalyScanResult, tmp_path: Path
+    ) -> None:
         out_path = tmp_path / "phase4_verdict.json"
-        write_phase4_anomaly_scan_verdict(
-            result,
-            out_path,
-            timestamp=_FIXED_TIMESTAMP,
-            git_commit=_FIXED_GIT_COMMIT,
-        )
+        _read_verdict(shared_run, out_path)
         with pytest.raises(FileExistsError):
             write_phase4_anomaly_scan_verdict(
-                result,
-                out_path,
-                timestamp=_FIXED_TIMESTAMP,
-                git_commit=_FIXED_GIT_COMMIT,
+                shared_run, out_path, timestamp=_FIXED_TIMESTAMP, git_commit=_FIXED_GIT_COMMIT
             )
 
 
 # ---------------------------------------------------------------------------
-# Twelve-constant audit table
+# The config_echo audit table
 # ---------------------------------------------------------------------------
 
 
-class TestTwelveConstantAuditTable:
-    """``config_echo`` must contain the twelve pre-reg-locked constants
-    from chunks 1–5b, by their audit-table names.
+class TestConfigEchoAuditTable:
+    """``config_echo`` carries every locked constant the verdict depends on, by name.
 
-    The list is hand-enumerated here so that adding or removing a
-    constant from the audit table forces an explicit test edit.
+    The values are typed from the pre-registration (§6.6 as amended 2026-09-25, Appendix A), not
+    read from the code, so the echo is checked against the protocol rather than against itself.
     """
 
-    EXPECTED_TWELVE = (
-        "zero_tolerance",
-        "subspace_threshold",
-        "svd_rcond_factor",
-        "k_neighbors",
-        "window_seconds",
-        "stride_seconds",
-        "holdout_fraction",
-        "top_k",
-        "n_bootstrap_resamples",
-        "bootstrap_p_threshold",
-        "event_odds_ratio_threshold",
-        "block_length_cap_seconds",
-    )
+    EXPECTED: ClassVar[dict[str, Any]] = {
+        # The scan's constants.
+        "zero_tolerance": 1e-15,
+        "subspace_threshold": 1e-3,
+        "svd_rcond_factor": float(np.finfo(np.float64).eps),
+        "window_seconds": 900,
+        "stride_seconds": 300,
+        "holdout_fraction": 0.10,
+        # The §6.6 aggregate's.
+        "aggregate_p_threshold": 0.01,
+        "seasonal_harmonics": [1, 2],
+        "tropical_year_days": 365.2425,
+        "new_year_exclusion_dates": [[12, 29], [12, 30], [12, 31], [1, 1], [1, 2], [1, 3], [1, 4]],
+        "peace_day_exclusion_dates": [[9, 20], [9, 21], [9, 22]],
+    }
 
-    def test_all_twelve_keys_present(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path)
-        for key in self.EXPECTED_TWELVE:
-            assert key in result.config_echo, (
-                f"config_echo missing constant {key!r}; "
-                f"got keys {sorted(result.config_echo.keys())}"
-            )
+    def test_locked_constants_echoed(self, shared_run: Phase4AnomalyScanResult) -> None:
+        for key, value in self.EXPECTED.items():
+            assert shared_run.config_echo[key] == value, key
 
-    def test_exactly_twelve_constants(self, tmp_path: Path) -> None:
-        """No constant gets silently dropped or added.
+    def test_lag_correlations_echoed(self, shared_run: Phase4AnomalyScanResult) -> None:
+        """Lag-1 and lag-2 correlations 2/3 and 1/3 at the 300-s stride (§6.6)."""
+        assert shared_run.config_echo["window_lag_correlations"] == pytest.approx(
+            [2 / 3, 1 / 3], abs=1e-15
+        )
 
-        Pull all keys whose values are floats / ints likely to be a
-        pre-reg constant. This is a soft cross-check — the
-        `test_all_twelve_keys_present` enumeration is the strict bar.
-        """
-        result = _run_with_synthetic_archive(tmp_path)
-        present = set(result.config_echo) & set(self.EXPECTED_TWELVE)
-        assert len(present) == 12
+    def test_echo_survives_json(self, shared_run: Phase4AnomalyScanResult, tmp_path: Path) -> None:
+        payload = _read_verdict(shared_run, tmp_path / "verdict.json")
+        echo = payload["result"]["config_echo"]
+        for key, value in self.EXPECTED.items():
+            assert echo[key] == value, key
+
+    def test_override_surfaces_in_config_echo(self, shared_run: Phase4AnomalyScanResult) -> None:
+        # The helper runs at k = 15, not the default 50; the echo reports what ran.
+        assert shared_run.config_echo["k_neighbors"] == 15
+
+    def test_retired_constants_absent(self, shared_run: Phase4AnomalyScanResult) -> None:
+        for key in (
+            "top_k",
+            "n_bootstrap_resamples",
+            "bootstrap_p_threshold",
+            "event_odds_ratio_threshold",
+            "block_length_cap_seconds",
+        ):
+            assert key not in shared_run.config_echo, key
 
 
 # ---------------------------------------------------------------------------
-# Production-defaults discipline
+# Hardcoded defaults against their sources
 # ---------------------------------------------------------------------------
 
 
-class TestProductionDefaults:
-    def test_default_constants_byte_match(self, tmp_path: Path) -> None:
-        # Run with all defaults except the test-speed overrides
-        # (n_bootstrap_resamples and top_k and k_neighbors). The
-        # twelve-constant audit cross-checks that the locked
-        # constants are echoed verbatim.
-        result = _run_with_synthetic_archive(tmp_path)
-        assert result.config_echo["zero_tolerance"] == 1e-15
-        assert result.config_echo["subspace_threshold"] == 1e-3
-        # SVD_RCOND_FACTOR == float64 eps
-        assert result.config_echo["svd_rcond_factor"] == float(np.finfo(np.float64).eps)
-        assert result.config_echo["bootstrap_p_threshold"] == 0.01
-        assert result.config_echo["event_odds_ratio_threshold"] == 10.0
-        assert result.config_echo["block_length_cap_seconds"] == 23 * 3600
+class TestPreregConstantsInSync:
+    """The runner retypes some constants to avoid a circular import; each must match its source.
 
-    def test_non_default_override_surfaces_in_config_echo(self, tmp_path: Path) -> None:
-        result = _run_with_synthetic_archive(tmp_path, top_k=100)
-        assert result.config_echo["top_k"] == 100
+    The runner's comment has cited this class since chunk 6; until 2026-09-25 it did not exist.
+    """
+
+    def test_redeclared_constants_match_the_library(self) -> None:
+        assert runner._DEFAULT_HOLDOUT_FRACTION == anomaly.HOLDOUT_FRACTION
+        assert runner._DEFAULT_K_NEIGHBORS == anomaly.K_NEIGHBORS
+        assert runner._ZERO_TOLERANCE == anomaly.ZERO_TOLERANCE
+        assert runner._SUBSPACE_THRESHOLD == anomaly.SUBSPACE_THRESHOLD
+        assert runner._SVD_RCOND_FACTOR == anomaly.SVD_RCOND_FACTOR
+
+    def test_signature_defaults_are_the_production_values(self) -> None:
+        params = inspect.signature(run_phase4_anomaly_scan).parameters
+        assert params["holdout_fraction"].default == anomaly.HOLDOUT_FRACTION
+        assert params["k_neighbors"].default == anomaly.K_NEIGHBORS
+        assert params["synthetic_stand_in"].default is inspect.Parameter.empty
+
+    def test_no_geometry_override(self) -> None:
+        """The aggregate's standardisation is derived from 900 s / 300 s; no kwarg may change it."""
+        params = inspect.signature(run_phase4_anomaly_scan).parameters
+        assert "window_seconds" not in params
+        assert "stride_seconds" not in params
 
 
 # ---------------------------------------------------------------------------
@@ -446,37 +594,19 @@ class TestProductionDefaults:
 
 
 class TestDeterminism:
-    def test_two_runs_produce_equal_results(self, tmp_path: Path) -> None:
-        """Two runs with the same inputs produce equal verdicts modulo paths.
+    def test_two_runs_produce_equal_verdicts(self, tmp_path: Path) -> None:
+        """Two runs in independent directories write equal verdicts, paths aside.
 
-        Uses two independent tmp_paths so the holdout-cache hit on
-        the second call doesn't accidentally make the test pass
-        because of caching rather than because the pipeline is
-        deterministic. ``archive_dir``, ``block_length_calibration_path``,
-        and the ``verdict_path`` in ``block_length_calibration`` all
-        differ between the two tmp paths and are stripped from the
-        comparison; the substantive fields (enrichment verdict,
-        bootstrap p-value, observation, the locked twelve constants)
-        must agree byte-for-byte.
+        Independent directories keep the second run off the first's holdout cache, so agreement
+        is the pipeline's, not the cache's.
         """
-        result_a = _run_with_synthetic_archive(tmp_path / "run_a")
-        result_b = _run_with_synthetic_archive(tmp_path / "run_b")
-        a, b = asdict(result_a), asdict(result_b)
-
-        # Strip path-dependent keys, then compare.
-        def _strip(d: dict[str, Any]) -> dict[str, Any]:
-            stripped = {k: v for k, v in d.items() if k != "config_echo"}
-            stripped["block_length_calibration"] = {
-                k: v for k, v in d["block_length_calibration"].items() if k != "verdict_path"
-            }
-            stripped["config_echo"] = {
-                k: v
-                for k, v in d["config_echo"].items()
-                if k not in ("archive_dir", "block_length_calibration_path")
-            }
-            return stripped
-
-        assert _strip(a) == _strip(b)
+        payloads = []
+        for name in ("run_a", "run_b"):
+            result = _run_with_synthetic_archive(tmp_path / name)
+            payload = _read_verdict(result, tmp_path / f"{name}.json")
+            del payload["result"]["config_echo"]["archive_dir"]
+            payloads.append(payload)
+        assert payloads[0] == payloads[1]
 
 
 # ---------------------------------------------------------------------------
@@ -485,19 +615,8 @@ class TestDeterminism:
 
 
 class TestVerdictZoneSeverityMap:
-    def test_severity_map_covers_five_zones(self) -> None:
-        assert set(VERDICT_ZONE_SEVERITY.keys()) == {
-            "enriched",
-            "not_enriched_low_p",
-            "not_enriched_low_precision",
-            "descriptive_only",
-            "calibration_pending",
-        }
-        assert VERDICT_ZONE_SEVERITY["enriched"] is None
-        assert VERDICT_ZONE_SEVERITY["not_enriched_low_p"] is None
-        assert VERDICT_ZONE_SEVERITY["not_enriched_low_precision"] == SEVERITY_WARNING
-        # A demotion since the 2026-09-25 fourth amendment (review finding K2); it was BLOCKING.
-        assert VERDICT_ZONE_SEVERITY["descriptive_only"] == SEVERITY_WARNING
+    def test_two_zones_both_clean(self) -> None:
+        assert VERDICT_ZONE_SEVERITY == {"enriched": None, "not_enriched": None}
 
 
 # ---------------------------------------------------------------------------
@@ -673,31 +792,21 @@ class TestAggregatorIntegration:
 def test_real_archive_phase4_runner(tmp_path: Path) -> None:
     """End-to-end real-archive runner test.
 
-    Asserts the runner produces a structurally valid verdict against
-    a one-month subset of the real archive. One month is ~9000 windows
-    — small enough that the full bootstrap at production B = 10,000
-    runs in seconds and the test stays in the "exercise the runner
-    against real data" zone rather than "benchmark production scale".
-    Production-scale performance is a separate future chunk informed
-    by real-archive measurements (see chunk-6 diagnostics).
+    Asserts the runner produces a structurally valid verdict against a one-month subset of the
+    real archive, with one stand-in event. Production scale is the §6.8 item 5 control's run.
     """
     archive_dir = Path(__file__).resolve().parents[3] / "data" / "processed"
-    cache_dir = tmp_path / "cache"
-    block_length_path = tmp_path / "block_length_verdict.json"
-    _write_synthetic_block_length_verdict(block_length_path, block_length_seconds=3600)
-
-    start = datetime(2010, 1, 1, tzinfo=timezone.utc)
-    end = datetime(2010, 2, 1, tzinfo=timezone.utc)
+    start = datetime(2010, 3, 1, tzinfo=timezone.utc)
+    end = datetime(2010, 4, 1, tzinfo=timezone.utc)
     result = run_phase4_anomaly_scan(
         archive_dir=archive_dir,
         start_date=start,
         end_date=end,
-        events=[],
-        block_length_calibration_path=block_length_path,
-        holdout_cache_dir=cache_dir,
+        events=[EventWindow(1, _ts("2010-03-15 12:00"), _ts("2010-03-15 14:00"))],
+        holdout_cache_dir=tmp_path / "cache",
         synthetic_stand_in=False,
     )
     assert isinstance(result, Phase4AnomalyScanResult)
     assert result.synthetic_stand_in is False
     assert result.config_echo["synthetic_stand_in"] is False
-    assert "block_length_seconds" in result.config_echo
+    assert result.verdict_zone in VERDICT_ZONE_SEVERITY
