@@ -1,0 +1,41 @@
+#!/bin/bash
+# Re-run of the cr1 mutants that `1011899` never decided, on a budget their selections fit.
+#
+# In 1011899, 12 of the 16 mutant shards refused before running anything (run_slice exit 3): each
+# shard's unmutated control, the selection of its first mutant, took longer than the 2,400 s budget.
+# Those controls selected 22 or 9 test paths, and the whole 22-path selection baseline took 6,607 s
+# unmutated on one core. That left 372 mutants unrun. The four shards that did run scored all 14 of
+# their 16-path mutants `timeout`, at 2,400-2,432 s. So these 386 are undecided because of the
+# budget, not because they hang.
+#
+# Same pinned clone (a7076a3), harness, covmap and cap. Only three things differ:
+#   - the budget, 14,400 s: 2.2x the whole union's unmutated time;
+#   - the sharding: the 386 re-bucketed into 16 shards balanced by selection size, each shard in
+#     the campaign's original order;
+#   - the output directory, rerun/.
+# Two guards are added that change no verdict: a clean-tree check, and PY_COLORS=0. Atlas sets no
+# colour variable; the setting keeps a caller's FORCE_COLOR from reaching pytest's summary parse,
+# as the harness has done since 499dd9f.
+# Run as one-core tasks inside one 16-core parallel job via pack_parallel.pbs (PBS_ARRAY_INDEX =
+# shard); the #PBS lines below record the per-task resources and are not read when packed.
+#PBS -N rerun_cr1
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-cr1; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_cr1
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/cr1_rerun_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/rerun/results"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "a7076a353103057475ffa0882eb4bd9a689e28a8" ] || { echo "FATAL: HEAD"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "FATAL: tree not clean"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/rerun/shard_${SHARD}.jsonl" --covmap "$OUT/cov/covmap.json" \
+  --out "$OUT/rerun/results/shard_${SHARD}.jsonl" --timeout 14400 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc

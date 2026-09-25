@@ -65,3 +65,22 @@ Two facts learned while finding this, both measured:
 - **`acq2`'s 18 timeouts are budget, not hangs.** Each ran a 9-, 17- or 20-file selection with the
   slow streaming tests and stopped at 2,400 s; the slowest decided mutant took 2,362 s. They are
   re-run at 7,200 s in `acq2/rerun_timeouts_acq2.pbs` (`1012173[]`), same clone and harness.
+
+**`cr1` decided 124 of its 496 mutants (`1011899`, found 2026-09-25).** The job exited 1 after
+8 h 52 min. **12 of its 16 mutant shards refused before running anything** (`run_slice` exit 3):
+each shard's unmutated control, which runs its first mutant's selection, exceeded the 2,400 s
+budget. Those selections were 22 or 9 test paths, and the merge stage's selection baseline over the
+whole 22-path union took 6,607 s unmutated on one core. The refusal is the harness working: no kill
+was manufactured.
+
+The four shards that ran (7, 13–15) scored 89 killed, 21 survived and 14 timeouts. **Every one of
+those 14 was a 16-path selection, stopped at 2,400–2,432 s;** the slowest kill took 1,219 s. So the
+386 undecided mutants (372 unrun, 14 timed out) are undecided because of the budget.
+
+They are re-run in `cr1/rerun_cr1.pbs` (`1012217`) at `--timeout 14400`, 2.2× the whole union's
+unmutated time. The clone, harness, covmap and cap are the same. The mutants are re-bucketed into 16
+shards balanced by selection size, each in the campaign's original order, and run as one 16-core
+parallel pack from `~/hpc-packers/a7076a3/` (md5-identical to the clone's packer). The shards, the
+pack file and the task script were md5-verified on arrival, and the output is
+`/hpctmp/$USER/mutation_cr1/rerun/`. Score the 124 and the re-run together, with the current
+`report.py`.
