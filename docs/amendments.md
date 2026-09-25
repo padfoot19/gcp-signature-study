@@ -5283,3 +5283,102 @@ No recorded number moves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+
+## 2026-09-25 (fifth entry) — Phase 4's enrichment test becomes an aggregate over every event window, with the recurring New-Year registrations excluded: the top-500 count had no power at the reported size
+
+**Status of analysis at time of amendment:** none on the real archive; every number below is from
+synthetic archives. Decided by the protocol owner across three dates after the measurements they
+rest on: the all-windows rule on 2026-09-21, settling the `era_1` cell first on 2026-09-23, and on
+2026-09-25 the exclusion window, the effect-size bar and the treatment of the B ≥ 10,000 rule.
+
+**Sections affected:**
+- `pre_registration.md` §2.2 (the unsupervised hypothesis and its test statistic); §4.3's table
+  (the tuning set no longer calibrates a block length); §6.6 (the enrichment test, its rationale,
+  and a record of the test it replaces); §6.8 item 5 (the Phase-4 control's null arms, its
+  positive-control criterion and placements, and the diurnality diagnostic's role); §7.4 Outcome
+  13 (its criterion and its diagnostic); §9.3 (retired); §10 (the §9.3 row of the demotion table,
+  and its bullet); Appendix A (four rows replaced by six).
+- **Cascade into `proposal_v2.tex`:** the "Phase 4: Unsupervised Anomaly Scan" method paragraph;
+  the block-length item of "Calibration Steps"; Outcome 13 in "Named Outcomes"; the
+  unsupervised-corroboration paragraph of "Conditional Interpretations"; the Phase-4 bullet of
+  "Contingencies for Pipeline Problems". The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Why.** The replaced test counted the registered events hit by the 500 highest-scoring of 1.58 M
+windows. At the GCP's reported size its power was zero in every geometry: no score can lift a 0.33σ
+window into the top 0.03%, so the count discarded the information an aggregate keeps. A literature
+search the owner commissioned found one supported unsupervised route — keep the label-free score,
+combine over **all** event windows against a calendar-shift null — and its measurement, with the two
+repairs it needed, is the basis below.
+
+**The adopted test (§6.6).** Archive-wide van der Waerden normal scores of the unchanged SigMahaKNN
+score, computed from the ranking before any label is read; a label-free annual + semiannual harmonic
+removed on day means; each event's scores summed over every window overlapping its registered
+window and standardised, T = Σ z_e / √M; the p-value from the complete group of whole-day circular
+calendar shifts, enumerated exactly; decision p < 0.01. Event labels still enter only after the
+scoring is final, and the combination lives in the single sanctioned unblinding module, so the §3.2
+blinding boundary is unchanged.
+
+**The owner's decisions:**
+- **Headline event set: every event whose run touches 29 December – 4 January is excluded.** A
+  recurring New-Year registration and a date-fixed instrument feature are the same object to any
+  label-free statistic; excluding the events removes both, and nothing label-free can separate
+  them. At the 2026-09-19 registry snapshot the window removes 34 events — the 28 recurring New-Year
+  registrations and six one-off events inside it, listed in §6.6. A ±7-day window was considered and
+  declined: its eight further exclusions are all one-off events outside the modelled feature,
+  among them the 2004 Indian Ocean tsunami and the Bhutto assassination, and none recurs.
+- **Two sensitivity arms, reported and deciding nothing:** all events; and the headline set also
+  excluding runs that touch 20–22 September. After correcting for the 365 calendar dates tested,
+  the International Day of Peace is the only recurring registration other than New Year that beats
+  chance (the New-Year cluster at 8.5× chance, P ≈ 10⁻¹⁸; Peace Day at 3.6×, P ≈ 10⁻⁴).
+- **No effect-size conjunct.** The event-hit-odds bar of 2026-09-19 needs a top-k list. T is itself
+  standardised, and its size at GCP scale is the measured power.
+- **The exact shift enumeration satisfies B ≥ 10,000.** The rule bounds the resampling error of a
+  sampled null. The complete group has none; the smallest attainable p is 1/D ≈ 1.8 × 10⁻⁴ for the
+  main set's D = 5,479 days; sampling 10,000 shifts from 5,478 would add error, not information.
+
+**Consequences that follow without a new decision.** §9.3's block length has nothing to calibrate
+and is retired. Its §10 row carried the owner's 2026-09-25 (fourth entry) demotion of Outcomes 1, 3,
+4, 5 and 13; the new null's calibration failure is §6.8.5 (a), whose row already carries that same
+demotion, so the decision survives unchanged. §6.8.5 (c)'s diurnality diagnostic existed to choose
+between the plain and the time-of-day-preserving bootstrap; the whole-day-shift null keeps time of
+day by construction, so the diagnostic is reported and no longer gates.
+
+**Proposed in the draft and approved as written by the owner on 2026-09-25:**
+- **Outcome 13's diagnostic.** It re-ran the enrichment against the time-of-day-preserving
+  bootstrap; the new null already keeps time of day, so that would re-run the primary test. The
+  draft re-anchors it to the **week-shift null**, which also keeps day of week — the next matched
+  covariate of §4.5. This null has not been measured on this route.
+- **§6.8.5 made specific.** The structured-scores null arm names the non-stationary models it must
+  include; replicate counts are sized to their own binomial resolution; the positive control plants
+  its event-aligned anomalies both across each event's run and in its central window, because the
+  all-windows rule's power depends on which.
+- **Outcome 5's criterion is not touched, and remains open.** "Phase 4 identifies anomalous periods that
+  do not enrich for events" was never operationalised — the base-outcome assembly reads it as a
+  boolean input — and the aggregate test does not supply it any more than the top-k count did.
+  The owner approved leaving it as it stands; it is flagged, not resolved.
+
+**Implementation:** none yet, and none is claimed. Owed after adoption: the aggregate test in
+`gcpsig.anomaly.enrichment`; the retirement of `gcpsig.controls.runners.block_length`; a re-specified
+`gcpsig.controls.runners.phase4_enrichment_control`; the lock-in aggregator's §9.3 row; the
+commitment-registry entries for §6.6, §6.8 item 5, §9.3 and Outcome 13; and a §9-style calibration of
+the test through the production pipeline.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-19 — **superseded**. It measured the replaced top-k test at
+  GCP scale (power 0 in every geometry). The result stands as the reason for this amendment and no
+  longer describes the adopted test.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **basis**. The seasonal gap in the
+  calendar-shift null, and the harmonic de-seasonalisation that repairs it at no power cost.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **basis**. The aggregate route's power, and the
+  separation of the window rules on calibration.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **basis**. The repair measurement: the exclusion fixes
+  the New-Year feature at every size, and the date-profile repairs do not compete.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **basis**. The `era_1` cell resolved NOMINAL on 1,200
+  fresh archives, audited exact against its source.
+- `docs/phase6_diagnostics.md` 2026-09-17 — **unaffected**. Cited for the sign-flip parity behind
+  the disclosure that the test cannot see a directional shift; nothing it measured moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-21, 2026-09-23 and 2026-09-25.
