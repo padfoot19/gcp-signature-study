@@ -1,0 +1,63 @@
+#!/bin/bash
+# ===========================================================================
+# How far a generator-(ii) plant moves the real scan's normal scores (NUS Atlas, PBS Pro, one job)
+#
+# WHY: §6.8.5's scan-recall check (amendment 2026-09-26) plants generator (ii) at both placements
+# of a full-archive replicate but does not set the plant's magnitude. At production scale the
+# equality tolerance is ~0.017 normal-score units, so a plant that moves scores by less makes the
+# check vacuous. The magnitude is the project lead's decision; this measures delta(rho) for it.
+# WHAT: scripts/study1_phase4_recall_magnitude.py — one 90-day, 30-egg, diurnal-composition archive
+# with plants at 0, 1, 3, 10, 30 and 100 x rho_w, through emit, fit, the chunked scan (12 chunks over
+# NCPUS workers) and the field. ~1 h: emit ~3 min, fit ~2,600 holdout windows at ~0.54 s, scan
+# ~26k windows at ~0.9 s over 12 workers.
+# MEMORY: 48 GB, as the real-scan job (workers 0.4-1.1 GB measured on these nodes).
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=$HOME/s1_phase4_recall_magnitude && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4scan,OUTDIR=$OUT,WORK=/hpctmp/$USER/p4recall,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-p4scan/scripts/hpc/calibration/study1_phase4_recall_magnitude.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -N s1p4recall
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${WORK:?WORK not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="d928a19"
+SCRIPT=scripts/study1_phase4_recall_magnitude.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/recall_magnitude.log"
+{
+  echo "=== §6.8.5 recall magnitude ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+if [ -e "$WORK" ]; then
+  echo "FATAL: $WORK exists; this run starts from an empty work directory" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" --work "$WORK" --out "$OUTDIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
