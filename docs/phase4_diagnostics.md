@@ -3036,3 +3036,61 @@ to its one change.
   The records' own peak-RSS fields are the measurement.
 - **The real-scan replicates' memory** (fidelity and recall). Those run through a separate pipeline
   and are not sized here.
+
+## 2026-09-26 (fifth entry) — the §6.8.5 stage-1 array's first records: costs and memory as sized; no record carries its commit, because Atlas's git predates `git -C`
+
+**Why this was opened.** The stage-1 array's first five tasks finished. Their records are the first
+production measurement of the costs and memory the third and fourth entries extrapolated. They also
+show a provenance defect.
+
+### Provenance
+
+- Atlas array **1012468[]** (75 subjobs), submitted 2026-09-26 from clone `~/gcpsig-p4run` at
+  `64b64ad`, with the PBS guard pinned to `8a813c4`. Indices 0–4 had finished when this was read, on
+  nodes `cnode-33-43-36` and `cnode-33-43-25`. Each ran as a 12-worker fork pool.
+- Records under `~/s1_phase4_control/records/`. The figures are the records' own `provenance` fields:
+  wall time, and the peak RSS of the parent and of the largest worker.
+
+### What it measured
+
+| task | replicates | wall (12 workers) | peak RSS, worker |
+|---|---|---|---|
+| designed response archives | 12 | 4,256 s | 1.11 GB |
+| null arm (a-i) | 9,900 | 2,506 s | 0.40 GB |
+| aligned-run placement | 4,000 | 1,034 s | 0.40 GB |
+| aligned-central placement | 4,000 | 1,077 s | 0.41 GB |
+| independent-run placement | 4,000 | 1,033 s | 0.41 GB |
+
+The parent held 0.14 GB throughout.
+
+### What it means
+
+- **Memory is as sized.** The fourth entry predicted ≈1 GB per worker for a full-span archive and far
+  less for score-level replicates. The measured figures are 1.11 GB and 0.40 GB, well inside the
+  48 GB request.
+- **Score-level costs are as sized.** 9,900 null replicates in 42 min at 12 workers is 3.0 s each,
+  against the third entry's 2.68 s.
+- **A designed response archive costs ≈1.2 h**: 12 archives in 4,256 s with each worker holding one.
+  That is about 1.8× the third entry's 0.66 h for a kNN archive. If the kNN archives cost the same,
+  a 100-archive kNN task takes ≈10.6 h against its 24 h walltime, and (a-iii) totals ≈8,300
+  core-hours rather than ≈4,600. The running kNN tasks will say which.
+
+### A defect: no record carries its commit
+
+Every record's `git_head` is `None`. Atlas runs **git 1.8.3.1**, on login and compute nodes alike,
+and `git -C <dir>` arrived in 1.8.5, so the lookup failed on every node. These records' code is still
+pinned twice over: the PBS guard checked `src/` and the CLI against `8a813c4` before running, and each
+task's log records `git rev-parse HEAD` = `64b64ad` (run after `cd`, which old git supports).
+
+The same call sat in the shared verdict writer, `gcpsig.controls.runners._verdict._resolve_git_commit`.
+A verdict written on Atlas would have carried `GIT_COMMIT_UNAVAILABLE`, which the lock-in aggregator
+refuses. The resolver now runs git in the directory (`cwd`) instead of passing `-C`, and it maps a
+path that is not a directory to the sentinel. A test puts a stand-in git on `PATH` that refuses `-C`
+as 1.8.3 does. Stage 1's remaining tasks run the pinned code and will also record `None`; their
+logs are their provenance.
+
+### What this does not establish
+
+- **The kNN archives' cost.** Indices 5 onwards were still running.
+- **Anything about the control's verdict.** The arms are read at composition, by the registered
+  resolution rule, when every part is in.

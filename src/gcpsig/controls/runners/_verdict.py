@@ -238,14 +238,19 @@ def _resolve_git_commit(repo_root: Path) -> str:
     """Return the HEAD commit hash of the repo containing ``repo_root``.
 
     Returns :data:`GIT_COMMIT_UNAVAILABLE` if git is not installed, the
-    directory is not inside a repo, or the call times out. The runner's
+    directory is not inside a repo (or is not a directory), or the call times out. The runner's
     public API never raises on a git failure — the verdict file is the
     audit artefact and must always be writable; the lock-in aggregator
     refuses a verdict carrying the sentinel (no CLI exists; linear lens L8).
+
+    Git runs *in* ``repo_root`` (``cwd``), not with ``git -C``: Atlas's compute and login nodes
+    run git 1.8.3, which predates ``-C``, so every record written there carried no commit
+    (the §6.8.5 stage-1 records, 2026-09-26; ``docs/phase4_diagnostics.md`` fifth entry).
     """
     try:
         completed = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
             capture_output=True,
             text=True,
             check=True,
@@ -253,7 +258,7 @@ def _resolve_git_commit(repo_root: Path) -> str:
         )
     except (
         subprocess.CalledProcessError,
-        FileNotFoundError,
+        OSError,  # git not installed, or repo_root missing or not a directory
         subprocess.TimeoutExpired,
     ):
         return GIT_COMMIT_UNAVAILABLE

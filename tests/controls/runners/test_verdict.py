@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +19,7 @@ from gcpsig.anomaly.enrichment import (
     aggregate_enrichment,
     build_aggregate_score_field,
 )
+from gcpsig.controls.runners import _verdict
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -218,6 +222,38 @@ class TestGitCommitResolution:
         )
         loaded = json.loads(path.read_text())
         assert loaded["git_commit"] == GIT_COMMIT_UNAVAILABLE
+
+    def test_a_git_without_dash_c_still_names_the_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: the real git's HEAD, through a stand-in that refuses ``-C`` as git 1.8.3 does.
+
+        Atlas runs git 1.8.3, and ``git -C`` left every record written there without a commit.
+        """
+        real = shutil.which("git")
+        assert real is not None
+        fake = tmp_path / "bin" / "git"
+        fake.parent.mkdir()
+        fake.write_text(
+            f'#!/bin/sh\nfor a in "$@"; do [ "$a" = "-C" ] && {{ echo "Unknown option: -C" >&2; '
+            f'exit 129; }}; done\nexec {real} "$@"\n'
+        )
+        fake.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+        root = Path(__file__).resolve().parent
+        head = subprocess.run(
+            [real, "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert _verdict._resolve_git_commit(root) == head
+
+    @pytest.mark.parametrize("kind", ["missing", "file"])
+    def test_a_root_that_is_not_a_directory_is_the_sentinel(
+        self, tmp_path: Path, kind: str
+    ) -> None:
+        root = tmp_path / "absent"
+        if kind == "file":
+            root.write_text("")
+        assert _verdict._resolve_git_commit(root) == GIT_COMMIT_UNAVAILABLE
 
     def test_repo_root_is_what_the_resolution_is_rooted_at(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
