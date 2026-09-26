@@ -27,6 +27,7 @@ selection had a directory appended.
 | `acq2` — Study-2 `acquisition/` chunk 2 | `e3e6591` | covmap, merge + baseline, mutants | lifted (`=0`) |
 | `l2c2` — `l2/` chunk 2 | `9e8de70` | mutants only | **default 8** |
 | `cr1` — `controls/runners/` chunk 1 | `a7076a3` | covmap, merge + baseline, mutants (16 shards, 64 GB for 16 cores) | lifted (`=0`) |
+| `cr2` — `controls/runners/` chunk 2 (`aggregator.py`, 464 mutants) | `933c39d` | covmap, merge + baseline, mutants (16 shards, 24 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
@@ -87,3 +88,5 @@ parallel pack from `~/hpc-packers/a7076a3/` (md5-identical to the clone's packer
 pack file and the task script were md5-verified on arrival, and the output is
 `/hpctmp/$USER/mutation_cr1/rerun/`. Score the 124 and the re-run together, with the current
 `report.py`.
+
+**`cr2` (`1012389`, submitted 2026-09-26).** The chunk-2 campaign runs at `--timeout 7200` from the start: cr1's 2,400 s budget let 12 of 16 shards' unmutated controls overrun (above). Its clone is `~/gcpsig-mut-cr2`: a local clone of `~/gcpsig-mut-cr1` advanced to `933c39d` from an incremental bundle (`a7076a3..933c39d`), with a clean tree. The packer is `~/hpc-packers/933c39d/`, md5-identical to the `9797fee` copies. The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_cr2/transfer.md5`).
