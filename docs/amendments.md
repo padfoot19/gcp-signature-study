@@ -5861,3 +5861,61 @@ decided on the count, not on them.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
+
+## 2026-09-26 (third entry) — Outcome 5 gets a criterion: the headline does not enrich and the scan's scores carry structure across days
+
+**Status of analysis at time of amendment:** none on the real archive. Decided by the protocol owner
+on 2026-09-26.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 Outcome 5: the criterion is stated.
+- `pre_registration.md` §6.6: the statistic is reported alongside the enrichment decision, which it
+  does not enter.
+- `pre_registration.md` §6.8 item 5 (a-iv): the check is named as the criterion's calibration.
+- `pre_registration.md` Appendix A: one row added.
+- **Cascade into `proposal_v2.tex`:** the Outcome 5 item of "Named Outcomes", which gains its
+  operational reading. The decision tree's edge ("anomalies, not event-linked") stands. The PDF is
+  rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Why.** Outcome 5 — "Phase 4 identifies anomalous periods that do not enrich for events" — was
+never operationalised. The outcome assembly reads it as a boolean that nothing produced. Under the
+top-500 design "anomalous periods" meant the 500 highest-scoring windows, and 500 highest windows
+exist in pure noise, so the reading was always true. The aggregate test adopted by the fifth
+2026-09-25 entry produces no list of periods at all. That entry flagged the gap and left it.
+
+**The criterion.**
+- **Statistic:** the Box–Pierce Q of the daily means of the de-seasonalised normal scores, over day
+  lags 1–7.
+- **Outcome 5 fires** when Q exceeds 18.42 and the §6.6 headline is not enriched.
+- **Why this reads "anomalous periods":** real instrumental trouble persists. A drifting egg, a
+  change in the reporting roster or a run of outages makes neighbouring days alike and Q large;
+  independent days leave Q near 7.
+- **Where the band comes from:** it is the 99th percentile of the same statistic on a stationary
+  field with the scan's geometry, measured on the production score path
+  (`docs/phase4_diagnostics.md` 2026-09-26). §6.8.5 (a-iv) shows the real scan adds no such
+  structure to a stationary null, so a large Q on the real archive is structure in the archive — the
+  instrumental non-stationarity Outcome 5 names.
+- **Not counted:** structure inside a day, smooth seasonality (its fitted amplitude is reported), and
+  an isolated anomalous day.
+
+**The owner's decision:** this statistic, over three alternatives:
+- the same Q before de-seasonalisation, so that seasonality counts;
+- Q or a Bonferroni bound on any single day, so that bursts count;
+- leaving the outcome open.
+
+**An expectation, stated before any data.** The network grew from about 30 to about 65 eggs over the
+main set. If that change reaches the kNN scores, Q will exceed the band on the real archive. A
+result whose Phase 3 and Phase 5 are null and whose headline does not enrich then reads Outcome 5,
+not Outcome 2. That is Outcome 5's meaning, but it makes Outcome 2 hard to reach, and the report
+will say so if it happens.
+
+**Implementation:** the Phase-4 run computes Q and reports the Outcome-5 input
+(`phase4_event_independent_anomalies`), with the fitted seasonal amplitude. The statistic has one
+home, which the §6.8.5 control's (a-iv) also reads. The lock-in gate audits its lags and band.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-26 — **basis**. The band and the statistic's reach.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-26.
