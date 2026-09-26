@@ -1,0 +1,299 @@
+"""Tests for ``gcpsig.controls.phase4_fields`` — the §6.8.5(a) score-level fields.
+
+Oracles, named per test: the shared-seconds overlap correlation (3 − ℓ)/3, the explicit block sum,
+the scan's own ``build_window_starts`` for which windows fit, direct calendar arithmetic for each
+structure's shape, a per-second average for the diurnal and midnight cases, and the product rule for
+the composite.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import numpy as np
+import pytest
+
+from gcpsig.anomaly.scan import build_window_starts
+from gcpsig.controls.phase4_fields import (
+    A_W,
+    BURST_EXCESS,
+    STRUCTURED_MODELS,
+    WINDOWS_PER_DAY,
+    ControlGrid,
+    StructureCovariates,
+    StructureModel,
+    StructureResponse,
+    null_substrate_scores,
+    production_keep_mask,
+    score_frame,
+    structure_covariates,
+    structured_scores,
+)
+
+UTC = timezone.utc
+
+
+def _grid(first: date, n_days: int) -> ControlGrid:
+    return ControlGrid(datetime(first.year, first.month, first.day, tzinfo=UTC), n_days)
+
+
+def _window_index(grid: ControlGrid, when: datetime) -> int:
+    return int((when - grid.start).total_seconds()) // 300
+
+
+# ------------------------------------------------------------------------------ the null field
+
+
+class TestNullSubstrate:
+    def test_each_window_is_the_normalised_sum_of_its_three_blocks(self) -> None:
+        """Oracle: the blocks drawn directly from an identical generator."""
+        n = 50
+        blocks = np.random.default_rng(3).standard_normal(n + 2)
+        expected = (blocks[:-2] + blocks[1:-1] + blocks[2:]) / math.sqrt(3.0)
+        got = null_substrate_scores(n, np.random.default_rng(3))
+        np.testing.assert_allclose(got, expected, rtol=0, atol=1e-15)
+
+    def test_overlap_correlation_is_the_shared_seconds_fraction(self) -> None:
+        """Lag ℓ shares (3 − ℓ) of three blocks: 2/3, 1/3, then nothing."""
+        x = null_substrate_scores(400_000, np.random.default_rng(1))
+        se = 1.0 / math.sqrt(x.size)
+        assert abs(x.var() - 1.0) < 6 * math.sqrt(2.0) * se
+        for lag, rho in ((1, 2 / 3), (2, 1 / 3), (3, 0.0), (7, 0.0)):
+            r = float(np.corrcoef(x[:-lag], x[lag:])[0, 1])
+            assert abs(r - rho) < 6 * se, (lag, r)
+
+    def test_rejects_an_empty_field(self) -> None:
+        with pytest.raises(ValueError):
+            null_substrate_scores(0, np.random.default_rng(0))
+
+
+class TestProductionKeepMask:
+    def test_the_windows_that_fit_are_the_scans(self) -> None:
+        """Oracle: the scan's own ``build_window_starts`` over the same span."""
+        grid = _grid(date(2001, 3, 1), 3)
+        n_fit = len(build_window_starts(grid.start, grid.end))
+        keep = production_keep_mask(grid.n_windows, np.random.default_rng(0))
+        assert n_fit == grid.n_windows - 2
+        assert not keep[n_fit:].any()
+        assert int((~keep[:n_fit]).sum()) == round(0.10 * n_fit)
+
+    def test_the_holdout_is_the_head_of_a_uniform_permutation(self) -> None:
+        """The scan's rule: the first round(n_fit · fraction) of a permutation of the fitting windows."""
+        n = 1_000
+        keep = production_keep_mask(n, np.random.default_rng(9), holdout_fraction=0.2)
+        head = np.random.default_rng(9).permutation(n - 2)[: round(0.2 * (n - 2))]
+        assert set(np.flatnonzero(~keep[: n - 2])) == set(head.tolist())
+
+    @pytest.mark.parametrize("fraction", [0.0, 1.0, -0.1])
+    def test_rejects_a_degenerate_fraction(self, fraction: float) -> None:
+        with pytest.raises(ValueError):
+            production_keep_mask(100, np.random.default_rng(0), holdout_fraction=fraction)
+
+    def test_rejects_a_grid_no_window_fits(self) -> None:
+        with pytest.raises(ValueError):
+            production_keep_mask(2, np.random.default_rng(0))
+
+
+class TestControlGrid:
+    def test_positions_and_span(self) -> None:
+        grid = _grid(date(2001, 3, 1), 4)
+        starts = grid.window_starts()
+        assert grid.n_windows == 4 * 288 == len(starts)
+        assert starts[0] == grid.start and starts[-1] == grid.end - timedelta(seconds=300)
+
+    @pytest.mark.parametrize(
+        "start",
+        [
+            datetime(2001, 3, 1),
+            datetime(2001, 3, 1, tzinfo=timezone(timedelta(hours=8))),
+            datetime(2001, 3, 1, 6, tzinfo=UTC),
+        ],
+    )
+    def test_rejects_a_start_that_is_not_a_utc_midnight(self, start: datetime) -> None:
+        with pytest.raises(ValueError):
+            ControlGrid(start, 4)
+
+    def test_rejects_a_single_day(self) -> None:
+        with pytest.raises(ValueError):
+            ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 1)
+
+    def test_score_frame_keeps_the_kept(self) -> None:
+        grid = _grid(date(2001, 3, 1), 2)
+        scores = np.arange(grid.n_windows, dtype=np.float64)
+        keep = np.zeros(grid.n_windows, dtype=bool)
+        keep[[5, 17]] = True
+        frame = score_frame(grid, scores, keep)
+        assert frame["score"].tolist() == [5.0, 17.0]
+        assert frame["window_start"].iloc[1] == grid.start + timedelta(seconds=17 * 300)
+        with pytest.raises(ValueError):
+            score_frame(grid, scores[:-1], keep)
+
+
+# ------------------------------------------------------------------------------- structure
+
+
+def _model(label: str, **amplitudes: Any) -> StructureModel:
+    return StructureModel(label, **amplitudes)
+
+
+def _variance(model: StructureModel, grid: ControlGrid, seed: int = 0) -> np.ndarray:
+    return structure_covariates(grid, model, np.random.default_rng(seed)).variance
+
+
+class TestStructureShapes:
+    """Each single structure against its calendar definition, on windows inside one day."""
+
+    GRID = _grid(date(2003, 12, 20), 400)
+
+    def _at(self, cov: np.ndarray, day: date, hour: int = 12) -> float:
+        when = datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
+        return float(cov[_window_index(self.GRID, when)])
+
+    def test_a_model_with_nothing_has_no_structure(self) -> None:
+        cov = structure_covariates(self.GRID, StructureModel("none"), np.random.default_rng(0))
+        for name in ("variance", "mean", "lag"):
+            np.testing.assert_allclose(getattr(cov, name), 0.0, atol=1e-12)
+
+    @pytest.mark.parametrize(("field", "peak"), [("seasonal", 355), ("seasonal_march", 80)])
+    def test_seasonal_cosines(self, field: str, peak: int) -> None:
+        cov = _variance(_model("s", **{field: 1.0}), self.GRID)
+        for day in (date(2004, 2, 10), date(2004, 6, 21), date(2004, 9, 1)):
+            doy = day.timetuple().tm_yday
+            expected = math.cos(2 * math.pi * (doy - peak) / 365.25)
+            assert self._at(cov, day) == pytest.approx(expected, abs=1e-9), day
+
+    def test_new_year_window_is_29_december_to_4_january_in_a_leap_year(self) -> None:
+        """2004 is a leap year: its 29 December is day 364 of 366, still three from 1 January."""
+        cov = _variance(StructureModel("ny", newyear=1.0), self.GRID)
+        inside = (date(2003, 12, 29), date(2004, 1, 4), date(2004, 12, 29), date(2005, 1, 4))
+        outside = (date(2003, 12, 28), date(2004, 1, 5), date(2004, 12, 28))
+        for day in inside:
+            assert self._at(cov, day) == pytest.approx(1.0, abs=1e-12), day
+        for day in outside:
+            assert self._at(cov, day) == pytest.approx(0.0, abs=1e-12), day
+
+    def test_weekly(self) -> None:
+        cov = _variance(StructureModel("w", weekly=1.0), self.GRID)
+        assert self._at(cov, date(2004, 3, 6)) == pytest.approx(1.0)  # a Saturday
+        assert self._at(cov, date(2004, 3, 8)) == pytest.approx(-0.4)  # a Monday
+
+    def test_diurnal_is_the_window_mean_of_the_per_second_cosine(self) -> None:
+        """Oracle: the per-second cosine averaged over the window's 900 seconds."""
+        cov = _variance(StructureModel("d", diurnal=1.0), self.GRID)
+        omega = 2 * math.pi / 86_400
+        for offset in (0, 47, 150, 287):
+            seconds = offset * 300 + np.arange(900)
+            expected = float(np.cos(omega * seconds).mean())
+            assert float(cov[40 * WINDOWS_PER_DAY + offset]) == pytest.approx(expected, abs=1e-12)
+
+    def test_a_window_across_midnight_is_time_weighted(self) -> None:
+        """23:55 on 28 December spends 300 s outside the New-Year window and 600 s inside it."""
+        cov = _variance(StructureModel("ny", newyear=1.0), self.GRID)
+        at = _window_index(self.GRID, datetime(2004, 12, 28, 23, 55, tzinfo=UTC))
+        assert float(cov[at]) == pytest.approx(600 / 900, abs=1e-12)
+        at = _window_index(self.GRID, datetime(2004, 12, 28, 23, 50, tzinfo=UTC))
+        assert float(cov[at]) == pytest.approx(300 / 900, abs=1e-12)
+
+    def test_negative_amplitude_raises(self) -> None:
+        with pytest.raises(ValueError):
+            _variance(StructureModel("bad", seasonal=-1.0), self.GRID)
+
+
+class TestEra:
+    GRID = _grid(date(2003, 12, 20), 400)
+
+    def test_constant_within_a_calendar_year_and_drawn_per_year(self) -> None:
+        cov = structure_covariates(
+            self.GRID, StructureModel("e", era=1.0), np.random.default_rng(4)
+        )
+        noon = np.arange(self.GRID.n_days) * WINDOWS_PER_DAY + 144
+        years = np.array([(self.GRID.start + timedelta(days=int(d))).year for d in range(400)])
+        for name in ("variance", "mean", "lag"):
+            values = getattr(cov, name)[noon]
+            levels = {int(y): np.unique(np.round(values[years == y], 12)) for y in np.unique(years)}
+            assert all(v.size == 1 for v in levels.values()), (name, levels)
+            assert len({float(v[0]) for v in levels.values()}) == len(levels), name
+
+    def test_the_three_drifts_are_independent_draws(self) -> None:
+        """The era moves variance, mean and lag by separate normals, not one shared draw.
+
+        Over 20 calendar years the three yearly level vectors differ; one draw reused would make two
+        of them equal.
+        """
+        grid = _grid(date(2000, 1, 1), 7_305)
+        cov = structure_covariates(grid, StructureModel("e", era=1.0), np.random.default_rng(8))
+        first_noon = np.array(
+            [_window_index(grid, datetime(y, 1, 1, 12, tzinfo=UTC)) for y in range(2000, 2020)]
+        )
+        levels = {name: getattr(cov, name)[first_noon] for name in ("variance", "mean", "lag")}
+        for a, b in (("variance", "mean"), ("variance", "lag"), ("mean", "lag")):
+            assert not np.allclose(levels[a], levels[b]), (a, b)
+            assert abs(float(np.corrcoef(levels[a], levels[b])[0, 1])) < 0.95, (a, b)
+
+    def test_amplitude_scales_the_covariates(self) -> None:
+        """Same generator, twice the amplitude: every covariate doubles."""
+        one = structure_covariates(
+            self.GRID, StructureModel("e", era=1.0), np.random.default_rng(4)
+        )
+        two = structure_covariates(
+            self.GRID, StructureModel("e", era=2.0), np.random.default_rng(4)
+        )
+        for name in ("variance", "mean", "lag"):
+            np.testing.assert_allclose(getattr(two, name), 2 * getattr(one, name), atol=1e-12)
+
+
+class TestBursts:
+    def test_burst_windows_carry_up_to_the_full_excess(self) -> None:
+        grid = _grid(date(2001, 1, 1), 3_000)
+        cov = _variance(StructureModel("b", bursts=True), grid, seed=11)
+        full = BURST_EXCESS / A_W
+        assert cov.min() == pytest.approx(0.0, abs=1e-12)
+        assert cov.max() == pytest.approx(full)
+        # The expected fraction of time in a burst: one per 30 days, 6 h long, is 1/120.
+        assert 0.4 / 120 < float(cov.mean()) / full < 2.5 / 120
+
+
+class TestComposite:
+    def test_multipliers_compose_by_product(self) -> None:
+        """Oracle: the singles' multipliers (1 + A_W · v) multiplied, for the non-random structures."""
+        grid = _grid(date(2003, 12, 20), 400)
+        parts = ("seasonal", "seasonal_march", "newyear", "weekly", "diurnal")
+        product = np.ones(grid.n_windows)
+        for field in parts:
+            product *= 1.0 + A_W * _variance(_model(field, **{field: 1.0}), grid)
+        together = _variance(_model("all", **dict.fromkeys(parts, 1.0)), grid)
+        oracle = (product - 1.0) / A_W
+        # Inside one day the product of window means is exact. The two windows that straddle
+        # midnight average the day-level product, which differs from it at order A_W².
+        inside = np.tile(np.arange(WINDOWS_PER_DAY) < WINDOWS_PER_DAY - 2, grid.n_days)
+        np.testing.assert_allclose(together[inside], oracle[inside], atol=1e-9)
+        assert float(np.abs(together - oracle)[~inside].max()) < 10 * A_W
+
+    def test_the_registered_seven(self) -> None:
+        """Oracle: docs/amendments.md 2026-09-26 — six single structures at 1x and all of them."""
+        by_label = {m.label: m for m in STRUCTURED_MODELS}
+        assert len(STRUCTURED_MODELS) == 7 == len(by_label)
+        amps = ("era", "diurnal", "weekly", "seasonal", "seasonal_march", "newyear")
+        singles = [m for m in STRUCTURED_MODELS if m.label != "all_1"]
+        assert sorted(next(a for a in amps if getattr(m, a)) for m in singles) == sorted(amps)
+        for m in singles:
+            assert sorted(getattr(m, a) for a in amps) == [0, 0, 0, 0, 0, 1.0]
+            assert not m.bursts
+        composite = by_label["all_1"]
+        assert all(getattr(composite, a) == 1.0 for a in amps) and composite.bursts
+
+
+class TestStructuredScores:
+    def test_linear_in_the_response(self) -> None:
+        n = 20
+        null = np.random.default_rng(0).standard_normal(n)
+        cov = StructureCovariates(np.full(n, 2.0), np.full(n, -1.0), np.full(n, 0.5))
+        got = structured_scores(null, cov, StructureResponse(variance=0.1, mean=0.2, lag=-0.4))
+        np.testing.assert_allclose(got, null + 0.2 - 0.2 - 0.2)
+
+    def test_rejects_mismatched_covariates(self) -> None:
+        cov = StructureCovariates(np.zeros(5), np.zeros(5), np.zeros(4))
+        with pytest.raises(ValueError):
+            structured_scores(np.zeros(5), cov, StructureResponse(0.0, 0.0, 0.0))
