@@ -22,7 +22,7 @@ What it deliberately does not do
   it a modifier on rejection leaves, keyed on the §6.9.1–§6.9.4 verdicts, and those runners are
   mostly unbuilt (registry: ``s1-battery-*``, absent). :attr:`BaseOutcomeResult.battery_overlay_applies`
   says whether the overlay is owed on this result; applying it is a separate layer.
-- **It invents nothing where the protocol is in tension with itself.** Five input patterns are
+- **It invents nothing where the protocol is in tension with itself.** Four input patterns are
   returned as :attr:`BaseOutcomeResult.undetermined` with the clauses that disagree quoted. They
   are protocol findings for the owner, not implementation choices; see the ``UNDETERMINED_*``
   constants below. A pattern the protocol itself sends to §7.5 is not one of them: it is
@@ -40,6 +40,14 @@ What it deliberately does not do
   code happened to reach it: a Phase-5-null correlation rejection went to Outcome 6 before
   enrichment was looked at, taking §7.7's side of the question for 64 input cells without saying
   so. Enrichment is now read before the locus and before Phase 5 (d17049f).
+
+  *Outcome 3's Phase-4 arm, decided (2026-09-26).* A fifth refused pattern was every other
+  rejection that failed Phase-4 enrichment — 512 cells, where §7.4's Outcome 3 ("… or fails Phase
+  4 enrichment") and §7.7's assembly disagreed. ``docs/amendments.md`` 2026-09-26 (fourth entry)
+  removed the arm: such a rejection is routed by its locus and Phase 5 like any other, and
+  :attr:`BaseOutcomeResult.phase4_corroborated` carries the absence of corroboration to the
+  report. Phase 4 cannot see a directional shift, so the other reading would have left Outcome 12
+  unreachable.
 - **It does not re-derive its inputs.** Zones come from §7.1 (``combination.zone_of``), the
   verdict from §7.2, the locus from §7.6 (``level_locus.classify_level_locus``), and the Phase-4,
   Phase-5, §6.8.6 and §11 readings from their own runners.
@@ -51,7 +59,8 @@ References
   combination, replication).
 - ``docs/amendments.md`` 2026-07-08 (§7.4 declared normative over the proposal's decision tree;
   §7.7's attribution rules declared normative), 2026-06-24 and 2026-08-16 (Outcomes 8 and 13),
-  2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf).
+  2026-09-18 third entry (Outcome 4 written as the tree's "partial" leaf), 2026-09-26 fourth entry
+  (Outcome 3's Phase-4 arm removed).
 """
 
 from __future__ import annotations
@@ -145,6 +154,10 @@ class BaseOutcomeResult:
     #: Set when no named outcome is satisfied and §7.4's preamble sends the pattern to §7.5 —
     #: settled by the protocol, unlike ``undetermined``. What the report must state with it.
     section_7_5: str | None = None
+    #: For a Phase-3 rejection routed to an outcome or to §7.5: whether Phase 4 enriched, which the
+    #: report states — a rejection the scan does not enrich is "not corroborated by Phase 4"
+    #: (amendment 2026-09-26, fourth entry). ``None`` for every other result.
+    phase4_corroborated: bool | None = None
 
 
 #: §7.2 verdicts that are network-path rejections for §7.7's purposes.
@@ -173,29 +186,15 @@ UNDETERMINED_UNLOCALISED_REJECTION: Final[str] = (
     "reading, Outcome 6 around 'level-2 variance elevated' with a Phase-5 null. No clause "
     "assigns an outcome to a rejection the decomposition does not localise."
 )
-#: §7.4 Outcome 3 vs §7.7's assembly sentence — in every locus and every Phase-5 state.
-UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT: Final[str] = (
-    "§7.4 Outcome 3 reads 'supervised marginal/rejection that fails Test D window robustness "
-    "OR fails Phase 4 enrichment', which covers a §7.2 rejection (Test D survived) whose "
-    "Phase-4 ranking does not enrich. §7.7 instead assembles every §7.2 rejection as a "
-    "rejection outcome, split by the §7.6 locus and by Phase 5 — 'Outcome 1 is the conjunction "
-    "across all three sources … the other rejection outcomes are the patterns where one or "
-    "more of those conjuncts fails' — and the proposal §8 tree routes it the same way. §7.4's "
-    "precedence settles it in one cell only — Outcome 4 as amended 2026-09-18 (third entry) "
-    "contains Outcome 3's conjuncts where Phase 5 is relational and the locus is correlation. "
-    "Elsewhere Outcome 3's satisfied conjuncts {rejection, fails enrichment} are incomparable "
-    "with those of Outcomes 6 and 12, so §7.4 alone gives §7.5 (or Outcome 3 where no "
-    "rejection outcome applies) while §7.7 and the tree name a rejection outcome. What "
-    "failing only the Phase-4 enrichment conjunct means for a robust rejection is undecided."
-)
-#: A correlation-localised rejection with Phase-4 enrichment and no Phase-5 verdict. Outcomes 1,
-#: 4 and 6 each need one (amendment 2026-09-18, third entry) and nothing else is satisfied, so
-#: §7.4's preamble routes it to §7.5. Settled, not a tension — until that amendment it was one.
+#: A correlation-localised rejection with no Phase-5 verdict, enriched or not. Outcomes 1, 4 and 6
+#: each need one (amendment 2026-09-18, third entry) and nothing else is satisfied, so §7.4's
+#: preamble routes it to §7.5. Settled, not a tension — until that amendment it was one.
 SECTION_7_5_NO_PHASE5_VERDICT: Final[str] = (
     "§7.4 Outcomes 1, 4 and 6 each need a Phase-5 verdict (relational for 1 and 4, null for "
     "6; amendment 2026-09-18, third entry), and this correlation-localised rejection has none "
     "while satisfying no other named outcome. Per the §7.4 preamble it is reported under §7.5, "
-    "with its Phase-3 localisation (the §7.6 correlation locus) stated."
+    "with its Phase-3 localisation (the §7.6 correlation locus) and whether Phase 4 corroborated "
+    "it stated."
 )
 #: A null-zone Test A with Phase 5 relational but a combined verdict that is not a null.
 UNDETERMINED_OUTCOME_8_VERDICT_MISMATCH: Final[str] = (
@@ -242,11 +241,8 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             battery_overlay_applies=False,
             basis="§7.6 (conditional on rejection)",
         )
-    # The one enrichment-failing cell §7.4 settles itself: Outcome 4, written as the §8 tree's
-    # "partial" leaf by amendment 2026-09-18 (third entry). Its conjuncts — rejection, Test D,
-    # the gate, the correlation locus, Phase 5 relational, fails Phase 4 enrichment — strictly
-    # contain Outcome 3's {rejection, fails Phase 4 enrichment}, so the preamble's precedence
-    # gives it Outcome 4.
+    # Outcome 4, written as the §8 tree's "partial" leaf by amendment 2026-09-18 (third entry): the
+    # correlation locus, Phase 5 relational, no Phase-4 enrichment.
     if (
         inputs.locus is LevelLocus.CORRELATION
         and inputs.phase5 is Phase5Resolution.RELATIONAL
@@ -257,21 +253,15 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             undetermined=None,
             battery_overlay_applies=True,
             basis="§7.4 Outcome 4 (amendment 2026-09-18, third entry) — a rejection surviving "
-            "Test D and the gate, in the §7.6 correlation locus, Phase 5 relational, failing "
-            "Phase 4 enrichment; its conjuncts contain Outcome 3's",
+            "Test D and the gate, in the §7.6 correlation locus, Phase 5 relational, not "
+            "corroborated by Phase 4",
+            phase4_corroborated=False,
         )
-    # Every other enrichment-failing rejection is the §7.4-Outcome-3 / §7.7 question, in every
-    # locus and every Phase-5 state, so it is read before either: no cell of it may be resolved
-    # by whichever branch happens to test Phase 5 first. (Until 2026-09-18 a Phase-5-null
-    # correlation rejection reached Outcome 6 here without enrichment being read — §7.7's side
-    # of the question, taken silently.)
-    if not inputs.phase4_enrichment:
-        return BaseOutcomeResult(
-            outcome=None,
-            undetermined=UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
-            battery_overlay_applies=False,
-            basis="§7.4 Outcome 3 vs §7.7 assembly",
-        )
+    # Every other rejection is routed by its locus and Phase 5 whether or not Phase 4 enriched:
+    # failing enrichment is an absence of corroboration, reported, not fragility (amendment
+    # 2026-09-26, fourth entry). Until then §7.4's Outcome 3 arm and §7.7 disagreed here and these
+    # 512 cells were refused.
+    corroborated = inputs.phase4_enrichment
     if inputs.locus is LevelLocus.NEITHER:
         return BaseOutcomeResult(
             outcome=None,
@@ -286,8 +276,10 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             battery_overlay_applies=True,
             basis="§7.4 Outcome 12 — rejection surviving Phase 6 and Test D with the §7.6 "
             "directional reading (sign-breaking share ≥ 0.5, amendment 2026-09-18)",
+            phase4_corroborated=corroborated,
         )
-    # Correlation locus, enrichment present: §7.7 hands the 1 / 6 split to Phase 5.
+    # Correlation locus: §7.7 hands the 1 / 4 / 6 split to Phase 5; the unenriched relational cell
+    # (Outcome 4) is taken above.
     if inputs.phase5 is Phase5Resolution.NOT_RUN:
         return BaseOutcomeResult(
             outcome=None,
@@ -295,6 +287,7 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             battery_overlay_applies=False,
             basis="§7.4 preamble — no named outcome satisfied (Outcomes 1, 4 and 6 need Phase 5)",
             section_7_5=SECTION_7_5_NO_PHASE5_VERDICT,
+            phase4_corroborated=corroborated,
         )
     if inputs.phase5 is Phase5Resolution.NULL:
         return BaseOutcomeResult(
@@ -303,6 +296,7 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
             battery_overlay_applies=True,
             basis="§7.4 Outcome 6 — level-2 variance elevated, gate survived, Phase-5 pairwise "
             "tests null",
+            phase4_corroborated=corroborated,
         )
     return BaseOutcomeResult(
         outcome=BaseOutcome.STRONG_CONFIRMATION,
@@ -310,6 +304,7 @@ def _rejection_outcome(inputs: OutcomeInputs) -> BaseOutcomeResult:
         battery_overlay_applies=True,
         basis="§7.4 Outcome 1 — the conjunction of a §7.2 rejection, the §7.6 correlation "
         "locus, Phase-4 enrichment and the Phase-5 relational resolution (§7.7)",
+        phase4_corroborated=True,
     )
 
 

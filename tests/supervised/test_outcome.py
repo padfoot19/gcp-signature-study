@@ -25,7 +25,6 @@ from gcpsig.supervised.level_locus import LevelLocus
 from gcpsig.supervised.outcome import (
     BATTERY_OVERLAY_OUTCOMES,
     SECTION_7_5_NO_PHASE5_VERDICT,
-    UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT,
     BaseOutcome,
     GenuinenessGate,
     OutcomeInputs,
@@ -170,14 +169,17 @@ class TestPrecedence:
         assert partial.outcome is BaseOutcome.LOCALISED_TO_CORRELATION
         assert partial.battery_overlay_applies is True
 
-    def test_outcome_4_takes_precedence_over_outcome_3s_enrichment_arm(self) -> None:
-        """§7.4 preamble: 'the outcome with the more specific — strictly larger — satisfied
-        conjunct set takes precedence'. Outcome 3's 'fails Phase 4 enrichment' holds here too;
-        Outcome 4's conjuncts contain it, so Outcome 4 is the reading, not a refusal."""
+    def test_outcome_4_is_the_unenriched_relational_correlation_cell(self) -> None:
+        """§7.4 Outcome 4: correlation locus, Phase 5 relational, not corroborated by Phase 4.
+
+        Until 2026-09-26 it held this cell by precedence over Outcome 3's "fails Phase 4
+        enrichment" arm; the fourth entry of that date removed the arm, so it holds it directly.
+        """
         result = assemble_base_outcome(_inputs(phase4_enrichment=False))
         assert result.outcome is BaseOutcome.LOCALISED_TO_CORRELATION
         assert result.undetermined is None and result.section_7_5 is None
-        assert "Outcome 3" in result.basis
+        assert result.phase4_corroborated is False
+        assert "Outcome 3" not in result.basis
 
     def test_test_d_fragility_caps_a_rejection_before_any_locus_is_read(self) -> None:
         result = assemble_base_outcome(
@@ -259,36 +261,57 @@ class TestTheLocusIsRead:
 class TestRefusals:
     """Each refusal names the clauses in tension; none of them invents a routing."""
 
-    def test_a_rejection_failing_only_enrichment_is_refused(self) -> None:
-        result = assemble_base_outcome(
-            _inputs(phase5=Phase5Resolution.NULL, phase4_enrichment=False)
-        )
-        assert result.outcome is None
-        assert "Outcome 3" in (result.undetermined or "")
-        assert "§7.7" in (result.undetermined or "")
-
     @pytest.mark.parametrize(
-        ("locus", "phase5"),
+        ("locus", "phase5", "expected"),
         [
-            (locus, phase5)
-            for locus in (LevelLocus.CORRELATION, LevelLocus.DIRECTIONAL, LevelLocus.NEITHER)
-            for phase5 in Phase5Resolution
-            # The one cell §7.4 settles itself — Outcome 4 (amendment 2026-09-18, third entry).
-            if (locus, phase5) != (LevelLocus.CORRELATION, Phase5Resolution.RELATIONAL)
+            (LevelLocus.DIRECTIONAL, p5, BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR)
+            for p5 in Phase5Resolution
+        ]
+        + [
+            (
+                LevelLocus.CORRELATION,
+                Phase5Resolution.NULL,
+                BaseOutcome.AGGREGATE_WITHOUT_COORDINATION,
+            ),
+            (
+                LevelLocus.CORRELATION,
+                Phase5Resolution.RELATIONAL,
+                BaseOutcome.LOCALISED_TO_CORRELATION,
+            ),
         ],
     )
-    def test_the_enrichment_question_is_refused_in_every_other_locus_and_phase5_state(
-        self, locus: LevelLocus, phase5: Phase5Resolution
+    def test_a_rejection_the_scan_does_not_enrich_keeps_its_mechanism_outcome(
+        self, locus: LevelLocus, phase5: Phase5Resolution, expected: BaseOutcome
     ) -> None:
-        """§7.4 Outcome 3's "fails Phase 4 enrichment" is in tension with §7.7 wherever §7.4's own
-        precedence does not settle it.
+        """Amendment 2026-09-26 (fourth entry): failing Phase-4 enrichment is an absence of
+        corroboration, reported, not fragility — Outcome 3 means failing Test D.
 
-        Regression: as first written, a Phase-5-null correlation rejection went to Outcome 6
-        before enrichment was read, resolving the question toward §7.7 without saying so.
+        Oracle: §7.4 as amended — directional → 12, correlation with a null Phase 5 → 6, with a
+        relational one → 4. Until the amendment these cells (bar Outcome 4's) were refused.
         """
         result = assemble_base_outcome(_inputs(locus=locus, phase5=phase5, phase4_enrichment=False))
-        assert result.outcome is None
-        assert result.undetermined == UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT
+        assert result.outcome is expected
+        assert result.phase4_corroborated is False
+
+    def test_the_same_rejection_enriched_is_corroborated(self) -> None:
+        result = assemble_base_outcome(
+            _inputs(locus=LevelLocus.DIRECTIONAL, phase4_enrichment=True)
+        )
+        assert result.outcome is BaseOutcome.DIRECTIONAL_SHIFT_SURVIVING_XOR
+        assert result.phase4_corroborated is True
+
+    def test_an_unlocalised_rejection_is_refused_enriched_or_not(self) -> None:
+        """The separate §7.6 'neither dominant' question is untouched by the amendment."""
+        for enriched in (True, False):
+            result = assemble_base_outcome(
+                _inputs(locus=LevelLocus.NEITHER, phase4_enrichment=enriched)
+            )
+            assert result.outcome is None and result.undetermined is not None
+            assert "neither" in result.undetermined
+
+    def test_corroboration_is_reported_only_for_rejections(self) -> None:
+        null_side = assemble_base_outcome(_inputs(verdict=Verdict.SUGGESTIVE_NULL, locus=None))
+        assert null_side.phase4_corroborated is None
 
     def test_a_correlation_rejection_without_phase_5_goes_to_section_7_5(self) -> None:
         """§7.4 as amended: 'With no Phase-5 verdict none of the three is satisfied, and the
@@ -298,11 +321,12 @@ class TestRefusals:
         assert result.outcome is None and result.undetermined is None
         assert result.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
         assert "localisation" in result.section_7_5
-        # Without enrichment as well, Outcome 3's arm applies — the open question, refused.
+        # Without enrichment as well it goes to §7.5, reported as not corroborated (2026-09-26).
         both = assemble_base_outcome(
             _inputs(phase5=Phase5Resolution.NOT_RUN, phase4_enrichment=False)
         )
-        assert both.undetermined == UNDETERMINED_REJECTION_WITHOUT_ENRICHMENT
+        assert both.section_7_5 == SECTION_7_5_NO_PHASE5_VERDICT
+        assert both.phase4_corroborated is False
 
     def test_inconsistent_inputs_are_refused_rather_than_resolved(self) -> None:
         result = assemble_base_outcome(_inputs(test_a_zone=Zone.CLEAN_NULL))
@@ -351,14 +375,14 @@ class TestExhaustiveEnumeration:
             3: 960,
             4: 64,
             5: 448,
-            6: 64,
+            6: 128,
             7: 2400,
             8: 128,
             11: 224,
-            12: 192,
+            12: 384,
             13: 896,
         }
-        assert sum(counts.values()) == 5552
+        assert sum(counts.values()) == 5808
 
     def test_refusal_cell_counts(self) -> None:
         refusals = Counter(
@@ -366,14 +390,21 @@ class TestExhaustiveEnumeration:
             for result in map(assemble_base_outcome, self._space())
             if result.undetermined is not None
         )
-        assert sorted(refusals.values(), reverse=True) == [512, 384, 384, 192, 112]
-        assert sum(refusals.values()) == 1584
-        assert len(refusals) == 5, "five distinct refusal reasons, each a protocol question"
+        # Amendment 2026-09-26 (fourth entry) settled the fifth reason, Outcome 3's Phase-4 arm:
+        # its 512 cells became 192 more Outcome 12, 64 more Outcome 6, 64 more §7.5, and 192 more
+        # of the unlocalised question.
+        assert sorted(refusals.values(), reverse=True) == [384, 384, 384, 112]
+        assert sum(refusals.values()) == 1264
+        assert len(refusals) == 4, "four distinct refusal reasons, each a protocol question"
 
     def test_section_7_5_cell_count(self) -> None:
-        """64 cells: a correlation-localised rejection with enrichment and no Phase-5 verdict."""
+        """128 cells: a correlation-localised rejection with no Phase-5 verdict, enriched or not.
+
+        64 until amendment 2026-09-26 (fourth entry), which routed the unenriched half here too.
+        """
         routed = [r for r in map(assemble_base_outcome, self._space()) if r.section_7_5]
-        assert len(routed) == 64
+        assert len(routed) == 128
+        assert [r.phase4_corroborated for r in routed].count(False) == 64
         assert {r.section_7_5 for r in routed} == {SECTION_7_5_NO_PHASE5_VERDICT}
 
     def test_every_outcome_this_layer_assembles_has_a_cell(self) -> None:

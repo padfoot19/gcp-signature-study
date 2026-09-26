@@ -564,12 +564,15 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: two-generator; amendment 2026-07-08). A missing §6.8.5 verdict or a failed (a) arm demotes them
 #: (:data:`_OUTCOMES_DEPENDING_ON`; amendment 2026-09-25, sixth entry, review finding C1); a (b)
 #: shortfall is a reported finding for them. The set is
-#: {1, 3, 4, 5, 13} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 3's
-#: "fails Phase 4 enrichment" arm, Outcome 4's "fails Phase 4 enrichment" conjunct (since
+#: {1, 4, 5, 13} — Outcome 1's "Phase 4 enrichment significant" conjunct, Outcome 4's "fails
+#: Phase 4 enrichment" conjunct (since
 #: amendment 2026-09-18, third entry — a Phase-4 verdict that is wrong in either direction
 #: moves a result between Outcomes 1 and 4), Outcome 5 (event-independent anomaly) and Outcome 13
 #: (label-free enrichment, defined by the §6.6 criterion; added 2026-09-25, fourth amendment).
-#: **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
+#: **Outcome 3 left the set on 2026-09-26** (amendment, fourth entry): its "fails Phase 4
+#: enrichment" arm was removed, a robust rejection the scan does not enrich keeps its mechanism
+#: outcome, and Outcome 3 now reads Test D alone. Outcomes 6 and 12 are reached with or without
+#: enrichment, so no Phase-4 verdict can make them wrong either. **Outcome 6 is deliberately absent — it is the Phase-5 "aggregate deviation
 #: without coordination" outcome and is not gated by any Phase-4 control** (the
 #: canonical §7.4 numbering; a stale 8-outcome schema once called
 #: event-independent anomaly "Outcome 6"). The (b) finding is surfaced by
@@ -578,7 +581,7 @@ _OUTCOMES_MISSING_PHASE5_POWER_CONTROL: Final[frozenset[int]] = frozenset()
 #: :data:`_OUTCOMES_DEPENDING_ON` demotes this set by name: it was typed four times, each claimed to
 #: be "the same set", and the consumers moved twice in one week (reuse lens R6, 2026-09-25). The
 #: §9.3 and descriptive-only rows that shared it were retired with §9.3 (fifth 2026-09-25 entry).
-_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 3, 4, 5, 13})
+_OUTCOMES_MISSING_PHASE4_CONTROL: Final[frozenset[int]] = frozenset({1, 4, 5, 13})
 
 #: The outcomes read through Phase 5, whose Type-I §6.8.1's and §6.8.2's Phase-5 arms calibrate:
 #: 1, 4, 6 and 8 (see the rows in :data:`_OUTCOMES_DEPENDING_ON`). Typed once for both rows.
@@ -2193,7 +2196,7 @@ def _warning_entries_for_phase4_control(
     enrichment verdict interpretable — event-aligned injection detects,
     event-independent stays null (licensing an enrichment null as Outcome 5,
     did-not-occur, rather than a power failure). The outcomes that consume that verdict are
-    :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 3, 4, 5, 13}. **Outcome 6 (a Phase-5 outcome)
+    :data:`_OUTCOMES_MISSING_PHASE4_CONTROL` = {1, 4, 5, 13}. **Outcome 6 (a Phase-5 outcome)
     is deliberately not among them.**
 
     A missing verdict or a failed (a) arm demotes them (:func:`_collect_pass_through_failures`),

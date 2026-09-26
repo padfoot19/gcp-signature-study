@@ -863,7 +863,7 @@ def verdict_dir(tmp_path: Path) -> Path:
         d / "xor_ablation.json",
         _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result()),
     )
-    # A missing §6.8.5 verdict demotes {1, 3, 4, 5, 13} since the sixth 2026-09-25 amendment
+    # A missing §6.8.5 verdict demotes {1, 4, 5, 13} since the sixth 2026-09-25 amendment
     # (review C1), so a clean run carries a passing one.
     _write(
         d / "phase4_enrichment_control.json",
@@ -1664,7 +1664,7 @@ class TestPassThroughGates:
                     PHASE4_ENRICHMENT_CONTROL_ID, _phase4_enrichment_result(type_i_passed=False)
                 ),
                 "§6.8.5(a) Type-I failed",
-                {1, 3, 4, 5, 13},
+                {1, 4, 5, 13},
             ),
         ],
         ids=[
@@ -1701,7 +1701,7 @@ class TestPassThroughGates:
             # These two only warned, so deleting a failed verdict improved the result (review C1;
             # amendment 2026-09-25, sixth entry).
             ("outcome8_set.json", OUTCOME8_SET_CONTROL_ID, {8}),
-            ("phase4_enrichment_control.json", PHASE4_ENRICHMENT_CONTROL_ID, {1, 3, 4, 5, 13}),
+            ("phase4_enrichment_control.json", PHASE4_ENRICHMENT_CONTROL_ID, {1, 4, 5, 13}),
         ],
     )
     def test_a_missing_verdict_demotes_its_set(
@@ -2855,7 +2855,7 @@ class TestAMissingFieldIsNotAMeasuredFailure:
             _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert _demoted_by(verdict, "§6.8.5(a) Type-I not recorded") == {1, 3, 4, 5, 13}
+        assert _demoted_by(verdict, "§6.8.5(a) Type-I not recorded") == {1, 4, 5, 13}
         # Every consumer is demoted, so (b)'s record has no reachable outcome to speak for.
         assert not any("§6.8.5(b)" in w for w in _warnings(verdict))
 
@@ -2877,10 +2877,14 @@ class TestAMissingFieldIsNotAMeasuredFailure:
 
 
 class TestAllCalibrationFail:
-    def test_every_demoting_gate_failing_leaves_only_2_and_11(
+    def test_every_demoting_gate_failing_leaves_only_2_3_and_11(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Every demoting row at once: lock-in still proceeds, and only 2 and 11 survive.
+        """Every demoting row at once: lock-in still proceeds, and only 2, 3 and 11 survive.
+
+        Outcome 3 joined the survivors on 2026-09-26 (amendment, fourth entry): with its Phase-4
+        arm removed it reads Test D alone, and no demoting row reads Test D — a Phase-3
+        calibration failure blocks lock-in instead.
 
         This pinned the contested reading that a failed §6.8.1/§6.8.2 Test-A arm demotes (K1); the
         Test-A arms now block, so they are not among the failures here. It was named "2, 8 and 11"
@@ -2916,7 +2920,7 @@ class TestAllCalibrationFail:
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
         # Every row of the map is failing, so the name's "every" is true.
         assert set(_collect_pass_through_failures(verdict.verdicts)) == set(_OUTCOMES_DEPENDING_ON)
-        assert set(verdict.reachable_outcomes) == {2, 11}
+        assert set(verdict.reachable_outcomes) == {2, 3, 11}
 
 
 # ---------------------------------------------------------------------------
@@ -3067,11 +3071,13 @@ class TestPhase4EnrichmentControlMarker:
         assert "passed" in {f.name for f in dc.fields(TypeIResult)}
         assert "discrimination_passed" in {f.name for f in dc.fields(PositiveControlResult)}
 
-    def test_marker_includes_13_and_not_6(self) -> None:
-        # The outcomes consuming the Phase-4 enrichment verdict: 1, 3, 4, 5 and, since the
-        # 2026-09-25 fourth amendment, 13 (label-free enrichment). Outcome 6 is a Phase-5 outcome.
-        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 3, 4, 5, 13})
-        assert 6 not in _OUTCOMES_MISSING_PHASE4_CONTROL
+    def test_marker_includes_13_and_not_3_or_6(self) -> None:
+        # The outcomes consuming the Phase-4 enrichment verdict: 1, 4, 5 and, since the
+        # 2026-09-25 fourth amendment, 13 (label-free enrichment). Outcome 3 left the set with its
+        # Phase-4 arm (2026-09-26, fourth entry) and now reads Test D alone; Outcome 6 is a
+        # Phase-5 outcome, reached with or without enrichment.
+        assert _OUTCOMES_MISSING_PHASE4_CONTROL == frozenset({1, 4, 5, 13})
+        assert not {3, 6} & _OUTCOMES_MISSING_PHASE4_CONTROL
 
     def test_control_id_in_sync(self) -> None:
         assert PHASE4_ENRICHMENT_CONTROL_ID == _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID
@@ -3080,14 +3086,14 @@ class TestPhase4EnrichmentControlMarker:
     def test_an_absent_control_demotes_the_consumers(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """A missing §6.8.5 verdict demotes {1, 3, 4, 5, 13}, as a failed (a) does (review C1).
+        """A missing §6.8.5 verdict demotes {1, 4, 5, 13}, as a failed (a) does (review C1).
 
         It only warned "not run", so deleting a failed verdict restored all five.
         """
         (verdict_dir / "phase4_enrichment_control.json").unlink()
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        assert _demoted_by(verdict, PHASE4_ENRICHMENT_CONTROL_ID) == {1, 3, 4, 5, 13}
+        assert _demoted_by(verdict, PHASE4_ENRICHMENT_CONTROL_ID) == {1, 4, 5, 13}
         assert not any("§6.8.5(b)" in x for x in _warnings(verdict))
 
     def test_passed_control_clears_warning(self, verdict_dir: Path, config_path: Path) -> None:
@@ -3109,7 +3115,7 @@ class TestPhase4EnrichmentControlMarker:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
-        assert _demoted_by(verdict, "§6.8.5(a)") == {1, 3, 4, 5, 13}
+        assert _demoted_by(verdict, "§6.8.5(a)") == {1, 4, 5, 13}
         assert not any("reported finding" in x and "§6.8.5" in x for x in _warnings(verdict))
 
     def test_a_positive_control_shortfall_is_a_reported_finding(
