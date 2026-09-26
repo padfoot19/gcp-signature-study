@@ -313,6 +313,40 @@ adjudicated: **chunk 2 is closed**. Chunk 1 closes when `cr1`'s survivors, repla
 has grown to 5,840 lines during review (from 3,552), so the linear lens will need two passes. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 
+**Chunk 3 — OPENED 2026-09-26 at `e552d73`.** `src/gcpsig/controls/runners/uniformity.py` (706),
+`xor_ablation.py` (693), `tests/controls/runners/test_uniformity.py` (586) and
+`test_xor_ablation.py` (636): **2,621 lines**. `block_length` (385 lines in the plan) was retired
+with §9.3 by another session on 2026-09-26 (`c71ffff`). These are the §6.8.1, §6.8.2 and §6.8.4
+producers the lock-in gate reads.
+
+**Stake: verdict · latent.** §6.8.1/§6.8.2's Test-A arms are Phase-3 calibrations that **block**
+lock-in, and §6.8.4 demotes {1, 4, 6, 12}. No real-archive verdict exists yet.
+
+**Lens preconditions (chunk 3), computed with positive controls:**
+
+| lens | fires | why |
+|---|---|---|
+| `review-commitments` | **yes** | the pre-registration does not name either module (0 and 0; positive control `power_sweep` 1), but the registry references `uniformity` 10 times and `xor_ablation` once, and §6.8.1, §6.8.2 and §6.8.4 were amended on 2026-09-25 (fourth and eighth entries): "after any amendment" |
+| `review-claims` | yes | 25 distinct § citations across the two modules |
+| `review-invariants` | yes | K–S decision at a level, replicate floors, rejection-rate thresholds, event-date spans |
+| `review-seams` | yes | importers: `uniformity` 8 files, `xor_ablation` 5 (positive control, `aggregator`: 5) |
+| `review-reuse` | yes | carried: `_generate_substrate_paths` "mirrors" `power_sweep._generate_paths` and has diverged; T\*, depth and B typed at every producer (LB6) |
+| `review-conformance` | **yes** | uncited numerical method code: the one-sample Kolmogorov–Smirnov test, and the XOR substrates (a marginal-bias draw and an AR(ρ) process). Phipson & Smyth (2010) is cited, and §12.1 has no row for it |
+| mutation harness | yes | on Atlas, after the code fixes land |
+| `review-test-vacuity` | yes | 1,222 test lines |
+| `review-linear` | yes | last |
+
+**All 8 lenses + the campaign.**
+
+**Carried in** (each listed in the record):
+- **the whole-window Test A:** `uniformity` reuses `_generate_paths`, so §6.8.1/§6.8.2 may
+  calibrate the whole-window Test A, not §5.1's headline sub-path feature. This may be a real
+  calibration gap;
+- `uniformity` never sets `synthetic_stand_in`, so a real-archive §6.8.2 verdict would be refused;
+- `n_eggs_per_window` is the legacy 5, and the pre-registration names none;
+- xor's diverged copy of the path generator;
+- **LB6:** one registered T\*, depth and B for every producer and the audit.
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584
