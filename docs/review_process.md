@@ -355,7 +355,7 @@ Test A on the τ_s\* = 3 feature (K1), and per-simulation independence is pinned
 detection-edge run on Atlas.** Round 2 (claims) done: eight findings, two owner decisions
 (amendment 2026-09-26, sixth entry — level 1 is construction-invariant, and the level-1 null on (ii)
 holds under the linear kernel, so its rate is reported). It also caught my own round-1 B11 claim,
-which rested on one unrepresentative seed (C2). Next: invariants.
+which rested on one unrepresentative seed (C2). Round 3 (invariants) done: six findings, two owner decisions (amendment 2026-09-26, seventh entry — a binomial Type-I rate conjunct on §6.8.1/§6.8.2's Test-A arm, and §6.8.4's α registered at 0.05); a non-finite c no longer passes §6.8.4 or Test B. Next: seams.
 
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`

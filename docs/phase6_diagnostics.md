@@ -2657,3 +2657,44 @@ This is `TestPseudorandomEndToEnd`'s own geometry: c = 1, L = 4, T = 60, 20 + 20
 Applied through the harness's own edit, the catalogued B11 fails `TestPseudorandomEndToEnd` (exit 1, ks_p = 0.0005056). The test's verdict assertion and its 0.01 floor both fire. 6 of 8 frozen draws fall below 0.01, so the K–S does separate B11 on §5.1's feature, but not for every frozen draw. The structural test added in round 1 catches all of them, and stays. §4's "no longer separates B11 at all", and the mechanism offered for it, rested on one unrepresentative draw. Both are withdrawn.
 
 **What this does not establish.** §2's rates are at N = 5 and B = 200, not at the registered geometry (N = 30, B = 10,000); the owed Atlas run measures the reported rate there. §3 is one geometry and eight frozen draws.
+
+## 2026-09-26 (fourth entry) — the 200-replicate K–S against a tail-concentrated Type-I excess; §6.8.4's rates against the per-simulation α
+
+**Why.** The `controls/runners/` chunk-3 invariants lens (review record, chunk 3, round 3) measured two things the protocol had not fixed. The owner decided on both (amendment 2026-09-26, seventh entry). I re-ran each on a fresh `git archive 2f381cf` before the findings went to the owner.
+
+### 1. What the §6.8.1/§6.8.2 K–S resolves at 200 replicates (finding I3)
+
+**Setup.** Two null-p laws with P(p < 0.05) = t:
+- **beta:** Beta(a, 1);
+- **tail:** (1 − π)·U(0, 1) + π·U(0, 0.05). The excess sits where Test A rejects.
+
+Against each: the one-sample K–S at α = 0.05, and a one-sided exact binomial on count(p < 0.05) against Binomial(200, 0.05), failing at a count of 16 or more (size 0.044).
+
+**Runs.** The lens: seed 20260926, 10,000 runs per cell. Mine: seed 20260927, 4,000 runs.
+
+| t | K–S, beta (lens / mine) | K–S, tail | binomial, tail |
+|---|---|---|---|
+| 0.050 | 0.053 / 0.052 | 0.049 / 0.049 | 0.045 / 0.045 |
+| 0.075 | 0.359 | 0.084 | 0.432 |
+| 0.100 | 0.836 / 0.832 | **0.219 / 0.219** | **0.860 / 0.857** |
+| 0.150 | 0.998 / 0.998 | 0.794 / 0.807 | 0.999 / 1.000 |
+| 0.200 | 1.000 | 0.993 | 1.000 |
+
+The 2026-09-25 derivation of the 200 floor measured the Beta(0.5, 1) alternative, where the K–S is strong. It disclosed, unmeasured, that "a miscalibration concentrated near p = 0 … or a milder one, needs more replicates". This measures it: a Test A at twice nominal, with the excess where it rejects, passes the K–S 78 % of the time. The binomial conjunct raises that power to 0.86 at the same replicates.
+
+**Cost.** A calibrated Test A now fails the arm with probability up to the sum of the two sizes, about 0.09. The rows above are that law's sizes: 0.049 and 0.045.
+
+### 2. §6.8.4's rates against the per-simulation α (finding I2)
+
+**Setup.** Identical draws; α does not enter the seeding. A spy on Test B's unadjusted per-level p-values. T = 300, N = 5, L = 5, τ_s = 3, 20 + 20 windows, B = 200, n = 40 per substrate.
+
+| p_offset / ρ | seed | α | (i) | (ii) | passes 0.80 | (i), (ii) reach 0.90 |
+|---|---|---|---|---|---|---|
+| 0.001 / 0.2 | 20260928 | 0.01 | 0.700 | 1.000 | no | no, yes |
+| 0.001 / 0.2 | 20260928 | 0.05 | 0.925 | 1.000 | yes | yes, yes |
+| 0.001 / 0.2 | 20260929 | 0.01 | 0.725 | 1.000 | no | no, yes |
+| 0.001 / 0.2 | 20260929 | 0.05 | 0.950 | 1.000 | yes | yes, yes |
+
+The first seed is re-run by me and reproduces exactly; the second is the lens's. The lens's lower-magnitude rows (p_offset 0.0005 and 0.00025) show the same direction. So α moves substrate (i) across both the pass line and the edge rule's line. The value is 0.05, per level, unadjusted: what every recorded §6.8.4 measurement used.
+
+**What this does not establish.** §1 is scipy draws from two named laws, not Test A. A real miscalibration may have another shape, and the two conjuncts' power against it is not measured here. §2 is two seeds at a small geometry. The edge magnitudes are measured at N = 30 and B = 10,000 in the owed Atlas run, now at a registered α.

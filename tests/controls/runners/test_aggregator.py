@@ -182,7 +182,9 @@ def _uniformity_result(
     config_echo.update(config_overrides)
     return {
         "control_id": control_id,
-        "p_values": [],
+        # An evenly spaced stream: ten of 200 below 0.05, the nominal count, so the Type-I rate
+        # conjunct the gate re-derives from it passes (amendment 2026-09-26, seventh entry).
+        "p_values": [(i + 1) / 201 for i in range(200)],
         "ks_statistic": 0.05,
         "ks_p_value": 0.4,
         "passed": passed,
@@ -1360,6 +1362,56 @@ class TestTheNullControlsCarryNoEggCount:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert not any(f.startswith(f"{control_id}.") for f in verdict.config_audit_failures)
         assert verdict.config_audit_passed
+
+
+class TestTheTypeIRateConjunct:
+    """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the recorded p-values (review, chunk 3, I3).
+
+    Oracle: the exact one-sided binomial test at α = 0.05, whose first failing count at 200
+    replicates is 16 (P(X ≥ 16) = 0.044, P(X ≥ 15) = 0.078; amendment 2026-09-26, seventh entry).
+    The verdicts below record ``passed=True``, as a producer from before the conjunct would, so
+    only the re-derivation can refuse them.
+    """
+
+    @staticmethod
+    def _stream(n_low: int) -> list[float]:
+        return [0.01] * n_low + [0.5 + 0.4 * i / 200 for i in range(200 - n_low)]
+
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+        ],
+    )
+    @pytest.mark.parametrize(("n_low", "refused"), [(15, False), (16, True)])
+    def test_the_count_at_the_binomial_edge(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        control_id: str,
+        name: str,
+        n_low: int,
+        refused: bool,
+    ) -> None:
+        result = _uniformity_result(control_id)
+        result["p_values"] = self._stream(n_low)
+        _write(verdict_dir / name, _envelope(control_id, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        hit = any("Type-I rate conjunct" in r and control_id in r for r in _blockings(verdict))
+        assert hit is refused
+        assert verdict.lock_in_permitted is not refused
+
+    @pytest.mark.parametrize("stream", [[], [0.5] * 199, None, ["x"] * 200])
+    def test_an_unreadable_stream_fails_closed(
+        self, verdict_dir: Path, config_path: Path, stream: Any
+    ) -> None:
+        result = _uniformity_result(PSEUDORANDOM_CONTROL_ID)
+        result["p_values"] = stream
+        _write(verdict_dir / "pseudorandom.json", _envelope(PSEUDORANDOM_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(PSEUDORANDOM_CONTROL_ID in r and "conjunct" in r for r in _blockings(verdict))
 
 
 class TestRefusalSyntheticStandIn:

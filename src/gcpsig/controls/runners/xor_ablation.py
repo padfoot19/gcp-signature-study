@@ -67,8 +67,10 @@ one survived it, review, chunk 3, C4.)
 Threshold, geometry and magnitudes
 ----------------------------------
 The pass rule is registered: each substrate's rate at least 0.80 over at least 400 simulations
-(§6.8 item 4 and Appendix A, amendment 2026-09-26, fifth entry). 0.80 matches §6.8.3's power
-floor, and the 400 is the resolution floor the eighth entry of 2026-09-25 derived from it.
+(§6.8 item 4 and Appendix A, amendment 2026-09-26, fifth entry), a simulation counting as a
+detection when the level's unadjusted p-value is below α = 0.05 (seventh entry). 0.80 matches
+§6.8.3's power floor, and the 400 is the resolution floor the eighth entry of 2026-09-25 derived
+from it.
 
 The same entry registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
 τ_s* = 3 s, B = 10,000 — which the defaults below carry and the lock-in gate audits. It also
@@ -125,7 +127,10 @@ DEFAULT_REJECTION_RATE_THRESHOLD: Final[float] = 0.80
 #: threshold (amendment 2026-09-25, eighth entry), which the lock-in gate enforces. It was 200.
 DEFAULT_N_SIMULATIONS: Final[int] = replicates_for_cut(DEFAULT_REJECTION_RATE_THRESHOLD)
 
-#: Default α for the per-simulation unadjusted level p-values.
+#: The per-simulation α a level "detects" at: 0.05 on each level's unadjusted p-value, registered
+#: in §6.8 item 4 and Appendix A (amendment 2026-09-26, seventh entry). The gate audited this default
+#: as registered before anything registered it; on identical draws it moves (i) across both the
+#: 0.80 pass line and the 0.90 edge line (review, chunk 3, I2).
 DEFAULT_ALPHA: Final[float] = 0.05
 
 #: Eggs per window: N_cal (§6.8.7), the registered §6.8.4 geometry (amendment 2026-09-26, fifth
@@ -271,9 +276,14 @@ def run_xor_ablation(
     Raises
     ------
     ValueError
-        On non-positive sample sizes or out-of-range ``alpha`` /
-        threshold.
+        On a non-finite ``c_phi``, non-positive sample sizes or out-of-range
+        ``alpha`` / threshold.
     """
+    if not np.isfinite(c_phi):
+        # §6.8.4 names no c because its verdict is invariant to finite c; a non-finite c made
+        # every level's p-value the floor, and the control passed on substrates carrying
+        # nothing, where the gate, which audits no c, could not see it (review, chunk 3, I1).
+        raise ValueError(f"c_phi must be finite; got {c_phi}")
     if n_simulations < 1:
         raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
     if n_event_paths < 2 or n_baseline_paths < 2:

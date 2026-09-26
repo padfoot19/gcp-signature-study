@@ -340,6 +340,7 @@ def run_test_b(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
+    _require_finite_c(c_phi)
     if not event_paths:
         raise ValueError("event_paths must contain at least one path")
     if not baseline_paths:
@@ -410,6 +411,7 @@ def run_test_b_on_features(
         )
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
+    _require_finite_c(c_phi)
     event_levels = phi_weight_levels(event_features, c=c_phi, n_channels=n_channels, depth=depth)
     baseline_levels = phi_weight_levels(
         baseline_features, c=c_phi, n_channels=n_channels, depth=depth
@@ -461,6 +463,28 @@ def _persistence_words_for(*, n_channels: int) -> tuple[int, int] | None:
     return level2_persistence_words(n_channels=n_channels)
 
 
+def _require_finite_c(c_phi: float) -> None:
+    """Refuse a non-finite φ-scaling c at entry, before it reaches any arithmetic.
+
+    A non-finite c makes every level's statistic non-finite and every p-value the floor
+    1/(B + 1) (review, controls/runners/ chunk 3, I1). The statistic guard below would catch
+    it too, but only after the permutations, and an infinite c first trips a NumPy warning.
+    """
+    if not np.isfinite(c_phi):
+        raise ValueError(f"c_phi must be finite; got {c_phi}")
+
+
+def _refuse_non_finite(values: npt.NDArray[np.float64], which: str) -> None:
+    """Raise if any per-level statistic is non-finite (see the call sites)."""
+    if not np.all(np.isfinite(values)):
+        n_bad = int((~np.isfinite(values)).sum())
+        raise ValueError(
+            f"non-finite test statistic: {n_bad} {which} per-level MMD² value(s) non-finite. "
+            "A non-finite statistic yields p = 1/(B+1), the smallest attainable p-value, so "
+            "this is refused rather than reported. Check c_phi and the features for NaN/inf."
+        )
+
+
 def _test_b_from_levels(
     event_levels: Sequence[npt.NDArray[np.float64]],
     baseline_levels: Sequence[npt.NDArray[np.float64]],
@@ -509,6 +533,12 @@ def _test_b_from_levels(
         dtype=np.float64,
     )
     obs_total = float(obs.sum())
+    # A non-finite level statistic gives the SMALLEST attainable p at that level, not a wrong
+    # one: `nan >= nan` is False for every permutation, so p = 1/(B + 1). A non-finite c_phi
+    # did exactly this at every level, and §6.8.4 then passed on substrates carrying nothing
+    # (review, controls/runners/ chunk 3, I1). Refused as `mmd.permutation.permutation_test`
+    # refuses it, before the permutations and after them (overflow from finite input).
+    _refuse_non_finite(obs, "observed")
 
     rng = _resolve_rng(seed, n_e, n_b)
     indices = np.arange(total)
@@ -519,6 +549,7 @@ def _test_b_from_levels(
         iy = indices[n_e:].copy()
         for n in range(depth):
             perm_per_level[b, n] = _level_mmd_from_pooled_gram(grams[n], ix, iy)
+    _refuse_non_finite(perm_per_level, "permutation")
     perm_max = perm_per_level.max(axis=1)
 
     level_mmd_squared = {n + 1: float(obs[n]) for n in range(depth)}

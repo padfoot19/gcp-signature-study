@@ -753,6 +753,46 @@ def test_the_level_one_rate_on_ii_is_reported_and_gates_nothing(
     assert rejecting.criterion["failure_reasons"] == silent.criterion["failure_reasons"] == []
 
 
+@pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
+def test_a_non_finite_c_is_refused_at_entry(monkeypatch: pytest.MonkeyPatch, c_phi: float) -> None:
+    """§6.8.4 names no c because its verdict is invariant to *finite* c (review, chunk 3, I1).
+
+    A non-finite c made every level's p-value the floor, and the control passed at 1.00 / 1.00 on
+    substrates carrying nothing, while the gate, which audits no c, could not see it. Refused at
+    entry, before any Test B runs.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    calls: list[int] = []
+    monkeypatch.setattr(xor, "run_test_b_on_features", lambda *a, **k: calls.append(1))
+    with pytest.raises(ValueError):
+        run_xor_ablation(**{**_MINIMAL, "c_phi": c_phi}, sub_window_tau=3)  # type: ignore[arg-type]
+    assert calls == []
+
+
+def test_substrate_i_is_read_at_level_one_through_the_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Substrate (i)'s level, pinned at the call site, not only in ``_substrate_rejected``.
+
+    Every Test-B result is blind at level 1 and rejects at levels 2–4. Read at level 1, as
+    §6.8 item 4 requires, (i) never rejects. A call site passing ``is_marginal_bias=False`` for
+    (i) left the suite green (review, chunk 3, I4, mutant M3).
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    def blind_level_one(*args: Any, **kwargs: Any) -> Any:
+        return type(
+            "R", (), {"level_p_values_unadjusted": {1: 0.9, 2: 0.001, 3: 0.001, 4: 0.001}}
+        )()
+
+    monkeypatch.setattr(xor, "run_test_b_on_features", blind_level_one)
+    result = run_xor_ablation(**{**_MINIMAL, "n_simulations": 2}, sub_window_tau=3)  # type: ignore[arg-type]
+    assert result.marginal_bias_level_1_rejection_rate == 0.0
+    assert result.temporal_correlation_higher_levels_rejection_rate == 1.0
+    assert result.marginal_bias_passed is False and result.passed is False
+
+
 def test_result_is_frozen_dataclass() -> None:
     # Quick regression — the dataclass is frozen so reassignment
     # raises. Future readers shouldn't introduce a mutable result.

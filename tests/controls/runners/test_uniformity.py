@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -23,6 +23,7 @@ from gcpsig.controls.runners.uniformity import (
     _ks_verdict,
     run_pseudorandom_control,
     run_shuffled_event_control,
+    type_i_rate_check,
     write_uniformity_verdict,
 )
 from gcpsig.paths.features import subpath_expected_signature
@@ -112,6 +113,148 @@ class TestKSVerdictOnConstructedPValues:
         assert summary["fraction_below_0.05"] == pytest.approx(0.5)
         assert summary["fraction_below_0.01"] == pytest.approx(0.1)
         assert summary["permutation_discreteness_grid"] == pytest.approx(1.0 / 1000.0)
+
+
+class TestTheTypeIRateConjunct:
+    """The Test-A arm is K–S AND a one-sided binomial rate test (amendment 2026-09-26, seventh entry).
+
+    Oracle: the exact binomial tail under Binomial(200, 0.05): P(X ≥ 16) = 0.0444 ≤ 0.05 fails,
+    P(X ≥ 15) = 0.0781 passes. The K–S alone certified a Test A at twice nominal, excess where
+    Test A rejects, 78 % of the time at 200 replicates (review, chunk 3, I3).
+    """
+
+    @staticmethod
+    def _stream(n_low: int) -> npt.NDArray[np.float64]:
+        low = np.linspace(0.001, 0.049, n_low)
+        high = np.linspace(0.05, 0.999, 200 - n_low)
+        return np.concatenate([low, high])
+
+    @pytest.mark.parametrize(("n_low", "passes"), [(10, True), (15, True), (16, False)])
+    def test_the_binomial_edge_at_200(self, n_low: int, passes: bool) -> None:
+        check = type_i_rate_check(self._stream(n_low), alpha=0.05)
+        assert check.count == n_low
+        assert check.passed is passes
+
+    def test_the_arm_fails_on_the_rate_where_the_ks_passes(self) -> None:
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._stream(16),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+        )
+        assert result.ks_passed is True  # the K–S alone would certify this stream
+        assert result.type_i_rate_passed is False
+        assert result.passed is False
+        assert result.criterion["passed"] is False
+        assert result.criterion["type_i_rate"]["count"] == 16
+
+    @pytest.mark.parametrize("bad", [[], [[0.5]], [0.5, float("nan")]])
+    def test_an_unreadable_stream_raises(self, bad: Any) -> None:
+        with pytest.raises(ValueError):
+            type_i_rate_check(bad, alpha=0.05)
+
+
+class TestEntryValidation:
+    """Inputs refused before any simulation runs (review, chunk 3, I5 and I6)."""
+
+    @staticmethod
+    def _count_test_a(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        calls: list[int] = []
+        monkeypatch.setattr(
+            uniformity_module, "run_test_a_on_features", lambda *a, **k: calls.append(1)
+        )
+        return calls
+
+    _KW: ClassVar[dict[str, Any]] = {
+        "c_phi": 1.0,
+        "depth": 4,
+        "T_seconds": 30,
+        "n_simulations": 2,
+        "B": 10,
+        "n_event_paths": 2,
+        "n_baseline_paths": 2,
+        "seed": 1,
+    }
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0, float("nan")])
+    def test_alpha_outside_the_unit_interval_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str, alpha: float
+    ) -> None:
+        """At α ≤ 0 a B = 1 stream passed both arms; ``xor_ablation`` refused the same values."""
+        calls = self._count_test_a(monkeypatch)
+        with pytest.raises(ValueError):
+            _RUNNERS[control_id](alpha=alpha, n_eggs_per_window=3, **self._KW)
+        assert calls == []
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    def test_one_egg_is_refused_before_the_test_a_arm(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str
+    ) -> None:
+        """The Phase-5 arm's correlation matrix refused N = 1 only after every Test A had run."""
+        calls = self._count_test_a(monkeypatch)
+        with pytest.raises(ValueError):
+            _RUNNERS[control_id](n_eggs_per_window=1, **self._KW)
+        assert calls == []
+
+    @pytest.mark.parametrize("dates", [("1998-08-01", "1999-12-31"), (19980801, 19991231)])
+    def test_non_date_event_dates_are_refused_before_the_test_a_arm(
+        self, monkeypatch: pytest.MonkeyPatch, dates: Any
+    ) -> None:
+        calls = self._count_test_a(monkeypatch)
+        with pytest.raises(TypeError):
+            run_shuffled_event_control(event_dates=dates, n_eggs_per_window=3, **self._KW)
+        assert calls == []
+
+
+class TestThePhase5ArmReadsTheJointHeadline:
+    """The arm's stream rule, pinned at the call sites, not only in ``_ks_verdict`` (review, chunk 3, I4).
+
+    ``run_phase5`` is stubbed to return a uniform M_b joint headline, and clustered linear-joint and
+    D⁽²⁾ streams. The recorded joint stream must be the headline's, the arm must pass, and D⁽²⁾
+    must be reported failing. Swapping the two streams at either runner's ``_ks_verdict`` call,
+    or in the producer's return, left the suite green; so did reading the linear robustness
+    joint (mutants M1, M5, M7, M2).
+    """
+
+    _UNIFORM = np.linspace(1 / 41, 40 / 41, 40)
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    def test_the_arm_reads_the_joint_headline(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str
+    ) -> None:
+        calls = [0]
+
+        def phase5(*args: Any, **kwargs: Any) -> Any:
+            i = calls[0] % 40
+            calls[0] += 1
+            return SimpleNamespace(
+                joint_headline=SimpleNamespace(p_value=float(self._UNIFORM[i])),
+                joint_robustness=SimpleNamespace(p_value=0.5),
+                second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+            )
+
+        monkeypatch.setattr(uniformity_module, "run_phase5", phase5)
+        monkeypatch.setattr(
+            uniformity_module,
+            "run_test_a_on_features",
+            lambda *a, **k: SimpleNamespace(p_value=0.5),
+        )
+        result = _RUNNERS[control_id](
+            c_phi=1.0,
+            depth=4,
+            T_seconds=6,
+            n_simulations=40,
+            B=10,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            n_eggs_per_window=2,
+            seed=1,
+        )
+        np.testing.assert_array_equal(result.phase5_joint_p_values, self._UNIFORM)
+        assert result.phase5_passed is True
+        assert result.phase5_d2_passed is False
 
 
 # ---------------------------------------------------------------------------

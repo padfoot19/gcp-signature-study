@@ -83,6 +83,7 @@ from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
+from scipy import stats
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
@@ -113,6 +114,10 @@ DEFAULT_KS_ALPHA: Final[float] = 0.05
 #: there and at both defaults (reuse lens R7, 2026-09-25).
 NULL_CONTROL_REPLICATE_FLOOR: Final[int] = 200
 
+#: The Type-I rate conjunct's reading level: Test A's null p-values are counted below it
+#: (amendment 2026-09-26, seventh entry).
+TYPE_I_RATE_LEVEL: Final[float] = 0.05
+
 
 # ---------------------------------------------------------------------------
 # Result bundle
@@ -141,7 +146,18 @@ class UniformityResult:
     ks_p_value
         K-S p-value under the uniformity null.
     passed
-        ``True`` iff ``ks_p_value > alpha`` (the Phase-3 Test A arm).
+        The Phase-3 Test-A arm's verdict: ``ks_passed and type_i_rate_passed``
+        (amendment 2026-09-26, seventh entry).
+    ks_passed
+        ``True`` iff ``ks_p_value > alpha``.
+    type_i_count
+        Number of ``p_values`` below :data:`TYPE_I_RATE_LEVEL`.
+    type_i_binomial_p_value
+        One-sided exact binomial p-value of ``type_i_count`` under
+        ``Binomial(n_simulations, TYPE_I_RATE_LEVEL)``.
+    type_i_rate_passed
+        ``True`` iff ``type_i_binomial_p_value > alpha``. At 200 replicates a count of 16
+        or more fails.
     phase5_joint_p_values, phase5_d2_p_values
         Length-``n_simulations`` arrays of Phase-5 p-values per
         simulation — the joint M_b headline and the D⁽²⁾ second moment.
@@ -177,6 +193,10 @@ class UniformityResult:
     ks_statistic: float
     ks_p_value: float
     passed: bool
+    ks_passed: bool
+    type_i_count: int
+    type_i_binomial_p_value: float
+    type_i_rate_passed: bool
     phase5_joint_p_values: npt.NDArray[np.float64]
     phase5_joint_ks_statistic: float
     phase5_joint_ks_p_value: float
@@ -240,7 +260,13 @@ def run_pseudorandom_control(
     Returns
     -------
     UniformityResult
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` lies outside (0, 1) or ``n_eggs_per_window < 2``, before any simulation.
     """
+    _validate_entry(alpha=alpha, n_eggs_per_window=n_eggs_per_window)
     master_seed = int(RNG_SEED if seed is None else seed)
     p_values = _run_null_simulations(
         c_phi=c_phi,
@@ -287,7 +313,8 @@ def run_pseudorandom_control(
         rule=(
             "Test A (the §5.1 sub-path feature at sub_window_tau) run n_simulations times with "
             "both event and baseline samples drawn from BinomialNullGenerator; empirical "
-            "p-value vector tested for Uniform(0, 1) by one-sample K-S at alpha. Phase-5 arm: "
+            "p-value vector tested for Uniform(0, 1) by one-sample K-S at alpha, and its rate "
+            "below 0.05 by a one-sided exact binomial test at alpha. Phase-5 arm: "
             "the same null construction through run_phase5; the M_b joint stream decides, "
             "D⁽²⁾ is K-S-tested and reported."
         ),
@@ -350,8 +377,22 @@ def run_shuffled_event_control(
     Returns
     -------
     UniformityResult
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` lies outside (0, 1), ``n_eggs_per_window < 2``, or the dates run backwards,
+        before any simulation.
+    TypeError
+        If either date is not a :class:`datetime.date`, before any simulation.
     """
+    _validate_entry(alpha=alpha, n_eggs_per_window=n_eggs_per_window)
     start_date, end_date = event_dates
+    if not isinstance(start_date, date) or not isinstance(end_date, date):
+        raise TypeError(
+            f"event_dates must be two datetime.date values; got {type(start_date).__name__} "
+            f"and {type(end_date).__name__}"
+        )
     if end_date < start_date:
         raise ValueError(f"event_dates end_date ({end_date}) precedes start_date ({start_date})")
 
@@ -407,7 +448,8 @@ def run_shuffled_event_control(
             "BinomialNullGenerator (synthetic stand-in for "
             "real-archive windows at permuted tuning-set dates); "
             "empirical p-value vector tested for Uniform(0, 1) by "
-            "one-sample K-S at alpha, Test A on the §5.1 sub-path feature. "
+            "one-sample K-S at alpha, and its rate below 0.05 by a one-sided exact "
+            "binomial test at alpha; Test A on the §5.1 sub-path feature. "
             "Phase-5 arm: the same null construction through run_phase5; "
             "the M_b joint stream decides, D⁽²⁾ is reported."
         ),
@@ -453,6 +495,22 @@ def write_uniformity_verdict(
 # ---------------------------------------------------------------------------
 # Shared internals
 # ---------------------------------------------------------------------------
+
+
+def _validate_entry(*, alpha: float, n_eggs_per_window: int) -> None:
+    """Refuse inputs that would otherwise surface only after both arms have run.
+
+    ``alpha`` outside (0, 1) passed a ``B = 1`` stream at α ≤ 0, where ``xor_ablation`` refused
+    it (review, chunk 3, I5). ``n_eggs_per_window < 2`` ran the whole Test-A arm before the
+    Phase-5 arm's correlation matrix refused it (I6).
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
+    if n_eggs_per_window < 2:
+        raise ValueError(
+            f"n_eggs_per_window must be >= 2 (the Phase-5 arm needs a correlation matrix); "
+            f"got {n_eggs_per_window}"
+        )
 
 
 def _run_null_simulations(
@@ -634,6 +692,46 @@ def _run_phase5_null_simulations(
     return joint_p, d2_p
 
 
+@dataclass(frozen=True)
+class TypeIRateCheck:
+    """The §6.8.1/§6.8.2 Type-I rate conjunct on one Test-A null p-value stream."""
+
+    count: int
+    n: int
+    binomial_p_value: float
+    passed: bool
+
+
+def type_i_rate_check(p_values: npt.ArrayLike, *, alpha: float) -> TypeIRateCheck:
+    """Whether Test A's null rejection rate at :data:`TYPE_I_RATE_LEVEL` is nominal.
+
+    Counts the p-values below the level and tests the count one-sided against
+    ``Binomial(n, level)``; the conjunct fails iff the exact binomial p-value is at most
+    ``alpha``. At n = 200 that is a count of 16 or more, size 0.044.
+
+    Why a second conjunct beside the K–S: against a Test A at twice nominal Type-I whose excess
+    sits where Test A rejects, the 200-replicate K–S fails it 22 % of the time, this test 86 %
+    (``docs/phase6_diagnostics.md`` 2026-09-26, fourth entry; amendment 2026-09-26, seventh
+    entry, the owner's decision on review finding I3). The lock-in gate re-derives it from the
+    recorded p-values through this function, so a verdict written before the conjunct existed
+    cannot pass on the K–S alone.
+
+    Raises
+    ------
+    ValueError
+        If the stream is empty or not one-dimensional, or carries a non-finite value.
+    """
+    arr = np.asarray(p_values, dtype=np.float64)
+    if arr.ndim != 1 or arr.size == 0:
+        raise ValueError(f"p_values must be a non-empty 1-D stream; got shape {arr.shape}")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("p_values carry a non-finite value")
+    count = int(np.sum(arr < TYPE_I_RATE_LEVEL))
+    result = stats.binomtest(count, int(arr.size), TYPE_I_RATE_LEVEL, alternative="greater")
+    p = float(result.pvalue)
+    return TypeIRateCheck(count=count, n=int(arr.size), binomial_p_value=p, passed=p > alpha)
+
+
 def _ks_verdict(
     *,
     control_id: str,
@@ -653,6 +751,8 @@ def _ks_verdict(
     When absent, the Phase-5 fields record "not run" (empty arrays, ``nan`` K-S, both ``False``).
     """
     ks: KSResult = ks_uniformity_test(p_values, alpha=alpha)
+    rate = type_i_rate_check(p_values, alpha=alpha)
+    test_a_passed = bool(ks.passed and rate.passed)
     n = int(p_values.size)
     B = int(config_echo["B"])  # noqa: N806
 
@@ -688,7 +788,19 @@ def _ks_verdict(
         "ks_alpha": float(alpha),
         "ks_statistic": float(ks.statistic),
         "ks_p_value": float(ks.p_value),
-        "passed": bool(ks.passed),
+        "ks_passed": bool(ks.passed),
+        "type_i_rate": {
+            "level": TYPE_I_RATE_LEVEL,
+            "count": rate.count,
+            "n": rate.n,
+            "binomial_p_value": rate.binomial_p_value,
+            "passed": rate.passed,
+            "rule": (
+                "count(p < level) tested one-sided against Binomial(n, level); fails iff "
+                "the exact binomial p-value <= alpha (amendment 2026-09-26, seventh entry)"
+            ),
+        },
+        "passed": test_a_passed,
         "summary": summary,
         "config": dict(config_echo),
         "phase5": {
@@ -719,7 +831,11 @@ def _ks_verdict(
         p_values=p_values,
         ks_statistic=float(ks.statistic),
         ks_p_value=float(ks.p_value),
-        passed=bool(ks.passed),
+        passed=test_a_passed,
+        ks_passed=bool(ks.passed),
+        type_i_count=rate.count,
+        type_i_binomial_p_value=rate.binomial_p_value,
+        type_i_rate_passed=rate.passed,
         phase5_joint_p_values=joint_arr,
         phase5_joint_ks_statistic=phase5_joint_stat,
         phase5_joint_ks_p_value=phase5_joint_p,

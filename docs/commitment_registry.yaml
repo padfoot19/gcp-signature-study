@@ -1892,24 +1892,33 @@ commitments:
       Appendix A ("Phase-6 null-control replicates")
     statement: >
       Each of the §6.8.1 and §6.8.2 controls K-S-tests its Test-A null p-value stream against
-      Uniform(0, 1) at alpha = 0.05 over at least 200 replicates; the arm passes iff the K-S
-      p-value exceeds alpha.
+      Uniform(0, 1) at alpha = 0.05 over at least 200 replicates, and tests the count of
+      p-values below 0.05 one-sided against Binomial(n, 0.05) at alpha = 0.05; the arm passes
+      iff both pass (the rate conjunct, amendment 2026-09-26, seventh entry).
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.uniformity.run_pseudorandom_control
       - gcpsig.controls.runners.uniformity.run_shuffled_event_control
       - gcpsig.controls.runners.uniformity.NULL_CONTROL_REPLICATE_FLOOR
       - gcpsig.controls.runners.uniformity.DEFAULT_KS_ALPHA
+      - gcpsig.controls.runners.uniformity.TYPE_I_RATE_LEVEL
+      - gcpsig.controls.runners.uniformity.type_i_rate_check
+      - gcpsig.controls.runners.aggregator._null_control_rate_failure
       - gcpsig.controls.calibration_utils.ks_uniformity_test
     exercised_by:
       - tests/controls/runners/test_uniformity.py
+      - tests/controls/runners/test_aggregator.py
     wired_into: []
     note: >
       FILED 2026-09-26, controls/runners/ chunk 3, commitments lens. The decision rule is
       right; what it was applied to was not (s1-null-control-test-a-construction, fixed the
       same day; s1-shuffled-event-control and s1-pseudorandom-archive-substrate, absent). No
       production caller. The floor is read by the gate from the producer's constant (review
-      finding R7, chunk 2).
+      finding R7, chunk 2). Round 3 (I3, owner): against a Test A at twice nominal Type-I with
+      the excess where it rejects, the K-S alone failed it 22% of the time at 200 replicates,
+      the binomial 86% (docs/phase6_diagnostics.md 2026-09-26, fourth entry); the conjunct is
+      re-derived at the gate from the recorded p-values. Round 3 also refused alpha outside
+      (0, 1) and N < 2 at entry (I5, I6).
 
   - id: s1-null-control-phase5-arm
     study: 1
@@ -2009,7 +2018,10 @@ commitments:
       2026-09-26, sixth entry): level 1 is construction-invariant, and substrate (ii)'s level-1
       rejection rate sits at alpha under the linear kernel, so it is reported
       (temporal_correlation_level_1_rejection_rate), gating nothing; Test B's B floor now
-      applies at the locked B (it was exempted at every B, C7).
+      applies at the locked B (it was exempted at every B, C7). Round 3 (amendment 2026-09-26,
+      seventh entry): the per-simulation alpha is registered, 0.05 per level unadjusted (I2);
+      a non-finite c_phi is refused at entry and in Test B, where it made every level's p the
+      floor and the control pass on null substrates (I1).
 
   - id: s1-xor-ablation-magnitudes
     study: 1

@@ -6081,3 +6081,50 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (third entry) — **basis**. It measured the level-1 identity, the level-1 rates on (ii), and the B11 correction found in the same round.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
+
+## 2026-09-26 (seventh entry) — §6.8.1/§6.8.2 add a Type-I rate conjunct; §6.8.4 registers its per-simulation α
+
+**Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 invariants lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 3). I re-ran its probes against a fresh `2f381cf` before the findings went to the owner, who decided both on 2026-09-26.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1: the Test-A arm's requirement gains a conjunct.
+- §6.8 item 2: by its "as for §6.8.1", now stated.
+- §6.8 item 4: the per-simulation α.
+- Appendix A: two rows.
+- **No cascade into `proposal_v2.tex`.** Its pseudorandom item says only that "all tests should return null", and its shuffled-event and XOR-ablation items name no statistic or α.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I3 — the Test-A arm's power against the Type-I excess that matters.**
+- **The gap.** §6.8.1/§6.8.2 certify Test A by a K–S test over at least 200 null p-values. On the real substrate that K–S is the only thing that reads Test A's rate; §9.1's 1,900-replicate Type-I arm reads the synthetic one.
+- **Measured.** Against a Test A at twice nominal Type-I (P(p < 0.05) = 0.10) whose excess sits where Test A rejects, the K–S fails it 22 % of the time. A one-sided exact binomial on count(p < 0.05) at the same replicates fails it 86 %.
+
+**Decision: add the binomial as a conjunct.**
+- **The rule.** The Test-A arm passes only if the K–S passes **and** the count of p-values below 0.05 is not significant against Binomial(n, 0.05) at α = 0.05. At 200 replicates, 16 or more fails (size 0.044).
+- **The cost, disclosed.** A calibrated Test A now fails the arm with probability up to about 0.09, the sum of the two sizes. A failure blocks lock-in and triggers diagnosis, not a silent wrong result.
+- **Chosen over:**
+  - keeping the K–S alone with its power disclosed;
+  - raising n to 1,900, which interacts with the open real-substrate replicate question (design notes 2026-09-26).
+- **Scope.** The decision covers the Test-A arm. The Phase-5 arm keeps its K–S alone (fifth entry). Whether it needs the same conjunct was not put to the owner, and is recorded as open.
+
+**I2 — §6.8.4's per-simulation α.**
+- **The gap.** §6.8 item 4 registered the 0.80 threshold, the 400 floor, the geometry and the magnitude rule, but no α for "detects". The lock-in gate audited the runner's default as registered.
+- **Measured.** On identical draws, α moves substrate (i) across both lines: 0.70 at α = 0.01 against 0.925 at 0.05 (p_offset 0.001), failing 0.80 at one and reaching 0.90 at the other.
+
+**Decision: α = 0.05, per level, on the unadjusted permutation p-value.** Substrate (ii) reads the smallest over levels 2..L; this is the value every recorded §6.8.4 measurement used.
+- **Chosen over:**
+  - §7.1's clean-rejection 0.005;
+  - reading (ii) on the FWER-adjusted p-values, which move with c and would reopen the eighth 2026-09-25 entry's "names no c".
+- **Disclosed:** (ii)'s minimum over L − 1 = 4 unadjusted looks is a multiplicity the rule does not correct. It inflates (ii)'s detection rate at the edge by at most the union bound.
+
+**Implementation, in the commit that records this entry:**
+- `uniformity.type_i_rate_check`, conjoined into `UniformityResult.passed`, with `ks_passed`, `type_i_count`, `type_i_binomial_p_value` and `type_i_rate_passed` reported.
+- The lock-in gate re-derives the conjunct from the verdict's recorded p-values through the same function, so a verdict written before the conjunct cannot pass on the K–S alone.
+- `xor_ablation.DEFAULT_ALPHA` is marked registered. The gate already audits it.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 — **unaffected**. Its §3 derived the 200 floor against the Beta(0.5, 1) alternative, which the K–S resolves; the floor stands, and this entry adds a conjunct beside it.
+- `docs/phase6_diagnostics.md` 2026-09-26 (second entry) — **unaffected**. Its §6.8.4 rates were read at α = 0.05, the value registered here.
+- `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. It measured the K–S and binomial power and the α-dependence.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.

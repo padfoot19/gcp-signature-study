@@ -23,6 +23,8 @@ Cover:
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import numpy.typing as npt
 import pytest
@@ -73,6 +75,62 @@ def _null_pair(
         seed=20_000 + seed_offset,
     )
     return ev, ba
+
+
+class TestNonFiniteStatisticIsRefused:
+    """A non-finite level statistic is refused, not reported as the smallest p (review, chunk 3, I1).
+
+    Oracle: `nan >= nan` is False for every permutation, so a NaN level MMD² returns
+    p = 1/(B + 1) at that level, the floor. A non-finite c_phi produced one at every level, and
+    §6.8.4 passed on substrates carrying nothing. `mmd.permutation.permutation_test` has refused
+    this since 2026-08-27; Test B had no guard.
+    """
+
+    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
+    def test_a_non_finite_c_raises(self, c_phi: float) -> None:
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=7)
+        with pytest.raises(ValueError):
+            run_test_b_on_features(
+                _raw_features(ev, depth=4),
+                _raw_features(ba, depth=4),
+                depth=4,
+                T_seconds=60,
+                c_phi=c_phi,
+                B=20,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
+
+    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf")])
+    def test_the_whole_window_entry_refuses_it_too(self, c_phi: float) -> None:
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=9)
+        with pytest.raises(ValueError):
+            run_test_b(
+                ev,
+                ba,
+                depth=4,
+                T_seconds=60,
+                c_phi=c_phi,
+                B=20,
+                exploratory_reason=SUB_FLOOR_TEST,
+                seed=0,
+            )
+
+    def test_a_nan_feature_raises_and_a_finite_one_does_not(self) -> None:
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=8)
+        event = _raw_features(ev, depth=4)
+        kwargs: dict[str, Any] = {
+            "depth": 4,
+            "T_seconds": 60,
+            "c_phi": 1.0,
+            "B": 20,
+            "exploratory_reason": SUB_FLOOR_TEST,
+            "seed": 0,
+        }
+        run_test_b_on_features(event, _raw_features(ba, depth=4), **kwargs)
+        event[0, 0] = np.nan
+        with pytest.raises(ValueError):
+            run_test_b_on_features(event, _raw_features(ba, depth=4), **kwargs)
 
 
 class TestApi:

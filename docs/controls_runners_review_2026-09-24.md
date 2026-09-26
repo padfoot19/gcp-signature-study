@@ -1134,3 +1134,35 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 - **reuse:** `_null_subpath_features` against `xor._generate_substrate_features`, byte-identical on the null generator (the lens's P2g).
 - **vacuity:** `test_distinct_controls_get_distinct_salts` uses ids that are not the control ids; `TestStreamsAreIndependent` asserts only inequality.
 - **Outside the surface:** `testing_instructions.md` §2.1 and CLAUDE.md quote "562×" with no whole-window note. With C2 corrected, the K–S still kills the catalogued B11 on the new feature (≈1,100×), so the worked example stands as history. It is left to the owner whether to annotate it.
+
+### Round 3 — invariants lens (at `2f381cf`)
+
+**Six findings; two owner decisions** (amendment 2026-09-26, seventh entry). The lens drove about 190 degenerate or boundary cells, most through the public runners. It also decided a carried item: the aggregator reading `phase5_passed` as recorded is **not a live hazard**. A pre-`73d4acc` verdict lacks `sub_window_tau` and is refused at the config audit, and an old conjunctive verdict is only ever stricter than a new one. I re-ran I1–I6 on a fresh `git archive 2f381cf`, and each reproduced. For I2 I re-ran the α-flip probe at seed 20260928 (exact), and for I3 the scipy table at a second seed.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | **A non-finite `c_phi` passed §6.8.4 at 1.00 / 1.00 on null substrates.** A NaN level statistic gives p = 1/(B + 1) at every level, and the gate audits no c ("§6.8.4 names no c"). Test A refused it; Test B did not | `E3 · verdict · latent` [M] | refused at `run_xor_ablation` entry, and at the canonical site: `test_b._require_finite_c` at both entries, plus `_refuse_non_finite` on the observed and permutation statistics, mirroring `permutation_test`. The second site also covers Phase-3 Test B |
+| I2 | **§6.8.4's per-simulation α was registered nowhere**, yet the gate audited the default. On identical draws α moves (i) across both the 0.80 and 0.90 lines | `E1 · verdict · latent` [M] | **owner: 0.05 per level, unadjusted.** Now in item 4 and Appendix A. (ii)'s minimum over L − 1 looks is disclosed |
+| I3 | **The 200-replicate K–S resolves a tail-concentrated 2× Type-I only 22 % of the time**; a binomial rate test gives 86 % | `E1 · verdict · latent` [M] | **owner: add a binomial rate conjunct.** `type_i_rate_check` (16 or more of 200 fails), conjoined into `passed`. The gate re-derives it from the recorded p-values through the same function |
+| I4 | **The Phase-5 stream rule and substrate (i)'s level were pinned only at their helpers.** Five call-site mutants left the suite green | `E4 · verdict · latent` [M] | entry-point tests: `run_phase5` stubbed with a uniform headline beside clustered robustness/D⁽²⁾ streams, for both runners; Test B stubbed blind at level 1 for (i) |
+| I5 | **`uniformity` did not validate α.** At α ≤ 0 a B = 1 stream passed both arms; XOR refused the same values | `E3 · none · latent` [M] | `_validate_entry` refuses α outside (0, 1) before any simulation |
+| I6 | **N < 2 and non-`date` event dates surfaced only after both arms had run** | `E3 · none · latent` [M] | refused at entry, with zero Test-A calls (spy-counted) |
+
+**Not taken from the lens:**
+- It suggested reading the Phase-5 arm under the same rate conjunct. The owner's I3 decision covers the Test-A arm, so the seventh entry records the Phase-5 question as open. It goes to the owner at the round's report.
+- `_run_phase5_null_simulations`'s two guards are unreachable from either entry, because the Test-A helper's identical guards fire first. They are left for the linear lens.
+
+**Verification:**
+- **Tests:**
+  - `test_uniformity.py`: 36 → 57. The rate conjunct (edge at 15/16, the arm failing on the rate where K–S passes, unreadable streams); entry validation (α ×4 × 2 runners, N = 1 × 2, date types × 2); the Phase-5 read × 2.
+  - `test_xor_ablation.py`: 43 → 47. Non-finite c × 3; (i) at level 1.
+  - `test_aggregator.py`: 358 → 366. The binomial edge × 2 controls; an unreadable stream × 4.
+  - `test_test_b.py`: 49 → 55.
+- **Power:** 12 reverted fixes or guards, each killed with exit 1 by the named test. The unmutated control passed (39).
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). The affected files pass: uniformity 57, xor 47, aggregator 366, test_b 55, features entries 13, lag structure 18, level locus 23, outcome 35, registry 84, amendment cascade 47, measurement cascade 51, permutation-floor wiring 16, mutation scoring 47.
+
+**For the remaining lenses:**
+- **seams:** the Phase-5 arm passes a constant `exploratory_reason` at every B (`uniformity._run_phase5_null_simulations`). There is no behavioural effect, but it is C7's pattern on the second producer. The B-floor exemption now has three sites.
+- **reuse:** `_null_subpath_features` against `xor._generate_substrate_features`. There are now two entry validators (`uniformity._validate_entry` and XOR's inline block).
+- **vacuity:** mutant M4 (the mb/tc rates swapped at the `_xor_verdict` call) survives. It is record-only, since `passed` is a symmetric AND. `test_distinct_controls_get_distinct_salts` uses non-control ids.
+- **linear:** the unreachable guards above; §5.1's "dropped and reported" for τ not dividing T (the runners echo τ and T but not m).

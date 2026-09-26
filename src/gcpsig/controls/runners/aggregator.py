@@ -170,6 +170,8 @@ from gcpsig.controls.runners.uniformity import (
     NULL_CONTROL_REPLICATE_FLOOR,
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
+    TYPE_I_RATE_LEVEL,
+    type_i_rate_check,
 )
 from gcpsig.controls.runners.xor_ablation import (
     CONTROL_ID as XOR_ABLATION_CONTROL_ID,
@@ -1550,6 +1552,36 @@ def _audit_temporal_consistency(
 # ---------------------------------------------------------------------------
 
 
+def _null_control_rate_failure(result: Mapping[str, Any]) -> str | None:
+    """§6.8.1/§6.8.2's Type-I rate conjunct, re-derived from the recorded Test-A p-values.
+
+    The conjunct (amendment 2026-09-26, seventh entry) is ``uniformity.type_i_rate_check``, called
+    here on the verdict's own ``p_values`` rather than read from its ``passed``: a verdict written
+    before the conjunct existed records a K–S-only pass (review, chunk 3, I3). A stream that is
+    missing, the wrong length, or unreadable fails closed.
+    """
+    p_values = result.get("p_values")
+    n = result.get("n_simulations")
+    if not isinstance(p_values, list) or not isinstance(n, int) or len(p_values) != n:
+        return (
+            f"Test-A arm's p-values not recorded as a length-n_simulations stream (n={n!r}): the "
+            "Type-I rate conjunct cannot be read"
+        )
+    try:
+        check = type_i_rate_check(p_values, alpha=DEFAULT_KS_ALPHA)
+    except (TypeError, ValueError) as exc:
+        return (
+            f"Test-A arm's p-values are unreadable ({exc}): the Type-I rate conjunct fails closed"
+        )
+    if check.passed:
+        return None
+    return (
+        f"Test-A arm fails the Type-I rate conjunct: {check.count} of {check.n} null p-values "
+        f"below {TYPE_I_RATE_LEVEL} (one-sided binomial p = {check.binomial_p_value:.3g}), a "
+        "Phase-3 calibration failure"
+    )
+
+
 def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Return content-gate failure reasons; empty iff all gates passed.
 
@@ -1580,6 +1612,10 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"{control_id} Test-A arm not recorded (passed={passed!r}): a Phase-3 calibration "
                 "without a verdict"
             )
+        else:
+            rate_failure = _null_control_rate_failure(envelope["result"])
+            if rate_failure is not None:
+                failures.append(f"{control_id} {rate_failure}")
 
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
     if event_set is None:
