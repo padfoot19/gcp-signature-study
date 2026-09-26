@@ -5275,7 +5275,13 @@ commitments:
       SPLIT by docs/amendments.md 2026-09-26: a full-scan replicate costs 24-58 core-hours
       (docs/phase4_diagnostics.md 2026-09-26), so (a)'s 9,900 replicates are score-level, and the
       real scan enters through the kNN-archive cross-check and a three-replicate fidelity check.
-      Owed: the re-specified runner for (a-i), (a-ii) and the score-level (b); the kNN-archive
-      generator ported to the library with the structure-response regression; an emitter option
-      for diurnal network composition; the Atlas drivers for (a-iii), (a-iv) and the recall
+      BUILT 2026-09-26: the score-level parts — (a-i) and (a-ii) as replicate blocks
+      (phase4_type_i_block), the (a-iii) and (a-iv) readers (knn_crosscheck, scan_fidelity), the
+      score-level (b) (phase4_positive_block, positive_control, scan_recall), (c)
+      (diurnality_from_field), and the composition, whose (a) is False on any failed part, None
+      while a part is missing, and True only complete; any real-scan part missing marks the verdict
+      a stand-in. The fields are gcpsig.controls.phase4_fields. Still owed: the kNN-archive
+      generator ported to the library with the structure-response regression (the
+      StructureResponse every structured arm needs); an emitter option for diurnal network
+      composition; the Atlas drivers for the score-level arms, (a-iii), (a-iv) and the recall
       replicate.

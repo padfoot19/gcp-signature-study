@@ -1,739 +1,807 @@
-r"""§6.8.5 Phase-4 enrichment control: null-path (Type-I), positive two-generator, diurnality.
+r"""§6.8.5 Phase-4 enrichment control, for the §6.6 event-aggregated test.
 
-The enrichment step (§6.6) previously had **neither** a Type-I control (no
-null path through scan → rank → enrichment) **nor** a positive-detection
-control (no planted-injection power), so an enrichment null was
-uninterpretable: "the pipeline could not have detected an event-aligned
-anomaly" and "no event-aligned anomaly occurred" were indistinguishable — the
-defect pattern generator (v) closed for Phase 5. This runner closes it for
-Phase 4 (amendment ``docs/amendments.md`` 2026-07-08, §6.8 item 5).
+Re-specified for the aggregate test (amendment 2026-09-25, fifth entry) and split by the
+2026-09-26 entry, because a full-archive replicate through the real scan costs 24–58 core-hours
+and (a) needs 9,900 (``docs/phase4_diagnostics.md`` 2026-09-26). The control has three parts.
 
-Three sub-analyses, each independently callable and testable:
+**(a) Null path (Type-I)** — all against the registered calendar's headline events:
 
-- :func:`run_phase4_type_i_control` — a synthetic-null score series pushed
-  through the real ``rank → enrichment`` path against a fixed event calendar →
-  the enrichment bootstrap p-value must be ~Uniform[0, 1] with Type-I ≤ nominal
-  at 0.01. Two arms: null-substrate (fresh null scores each rep, fixed events)
-  and shuffled-event (fixed scores, events **ToD-preservingly** date-permuted —
-  the §6.8.2 construction extended through Phase 4).
-- :func:`run_phase4_positive_control` — generator-(ii)-shaped elevations
-  planted into a null base differing **only in placement**: event-aligned
-  (detects) vs event-independent (null). Reports the power-vs-magnitude and
-  power-vs-k curves, the **scan-recall equality** metric (equal recall
-  localises the discrimination in the enrichment step, the ranking being
-  label-blind), and a **ToD-matched** arm (diurnal scores + time-of-day-
-  clustered events spuriously enrich under the plain moving-block null and
-  return to null under the ToD-preserving day-permutation null).
-- :func:`run_phase4_diurnality_diagnostic` — measures the score series' ACF at
-  the 24 h lag; a positive finding promotes the ToD-preserving enrichment null
-  to primary (§6.6 conditional rule, pre-committed in the amendment).
+- **(a-i) null substrate** and **(a-ii) seven structured models**: score-level fields on the scan's
+  exact geometry (:mod:`gcpsig.controls.phase4_fields`) pushed through the production aggregate,
+  9,900 replicates each. Each must hold Type-I at or below 0.01 within three binomial standard
+  errors. :func:`phase4_type_i_block` computes a replicate block's p-values so an Atlas array can
+  share the work; :func:`type_i_arm` reads an arm's p-values.
+- **(a-iii) kNN cross-check**: every structured model read on 1,000 kNN archives, failing at 22
+  or more headline rejections (:func:`knn_crosscheck`). The archives are produced outside this
+  module.
+- **(a-iv) scan fidelity**: three full-archive synthetic-null replicates through the real scan,
+  whose pooled day-lag Box–Pierce Q must lie below 38.94 (:func:`scan_fidelity`).
 
-:func:`run_phase4_enrichment_control` composes the three into one verdict the
-lock-in aggregator consumes (``CONTROL_ID``). A Type-I failure, or a missing verdict, demotes
-the outcomes that consume the Phase-4 enrichment verdict,
-``_OUTCOMES_MISSING_PHASE4_CONTROL = {1, 3, 4, 5, 13}``; a positive-control shortfall is a
-reported finding (§6.8.5, §10's map; amendment 2026-09-25, fourth and sixth entries — it was an
-"owed marker" that only warned, so a missing verdict scored better than a failed one, review C1). Everything is **anchor-independent**: power
-*curves* are recorded and nothing is gated on a "GCP-scale" magnitude.
+**(b) Positive control**, a reported finding: effects planted in score units at event windows
+(across each run, and in its central window) against the same effect at event-independent times and
+at event-independent times keeping each event's time of day; scan-recall equality comes from a real
+scan replicate (:class:`ScanRecall`). :func:`phase4_positive_block` computes a block.
 
-Scope / synthetic-stand-in discipline
---------------------------------------
-Like §6.8.1 / §6.8.2, this control operates on **modelled anomaly-score
-series** — it exercises the real enrichment machinery (:func:`run_rank`,
-:func:`compute_enrichment_verdict`, :func:`bootstrap_enrichment_null`) but does
-**not** run the SigMahaKNN scan on a real archive. The verdict carries
-``synthetic_stand_in`` and the real-scan / pseudorandom wiring stays owed
-(archive-gated); the lock-in audit refuses to lock until this runner is
-re-executed with ``synthetic_stand_in=False``. The score-level model is
-faithful to what is being calibrated (the enrichment step's Type-I and power);
-the genuine-scan recall equality on real archives is part of that owed wiring.
+**(c) Diurnality**, reported: the 24-h autocorrelation of a real scan replicate's normal scores
+(:func:`diurnality_from_field`).
+
+:func:`compose_phase4_enrichment_control` assembles the verdict the lock-in aggregator reads:
+``type_i.passed``, ``positive.discrimination_passed`` and the echo's seed, α, replicate count and
+``synthetic_stand_in``. A part that has not run leaves its verdict ``None`` — "not recorded", which
+the gate demotes exactly as it demotes a failure — and marks the whole verdict a synthetic stand-in,
+which the gate refuses. A failed part makes (a) ``False`` whatever else is missing.
+:func:`run_phase4_enrichment_control` runs the score-level parts in one process, for tests and small
+grids.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.6 (enrichment test + ToD-preserving-null
-  conditional), §6.8 item 5 (this control), §9.3 (block length), §10.
-- ``docs/amendments.md`` 2026-07-08; ``docs/phase4_diagnostics.md`` 2026-07-08.
+- ``docs/pre_registration.md`` §6.8 item 5 as amended 2026-09-26; §6.6; §10.
+- ``docs/amendments.md`` 2026-07-08, 2026-09-25 (fifth entry), 2026-09-26.
+- ``docs/phase4_diagnostics.md`` 2026-09-20 (the placements and the kNN archives), 2026-09-26 (the
+  split, the fidelity band).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
-import pandas as pd
 
+from gcpsig.anomaly.enrichment import (
+    AGGREGATE_P_THRESHOLD,
+    AggregateScoreField,
+    EventWindow,
+    aggregate_enrichment,
+    aggregate_event_arms,
+    build_aggregate_score_field,
+)
+from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.calibration_utils import ks_uniformity_test
+from gcpsig.controls.calibration_utils import (
+    MONOTONE_TOLERANCE,
+    ks_uniformity_test,
+    replicates_for_cut,
+    replicates_for_step_allowance,
+)
+from gcpsig.controls.phase4_fields import (
+    STRUCTURED_MODELS,
+    WINDOWS_PER_DAY,
+    ControlGrid,
+    StructureModel,
+    StructureResponse,
+    null_substrate_scores,
+    production_keep_mask,
+    score_frame,
+    structure_covariates,
+    structured_scores,
+)
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
-if TYPE_CHECKING:
-    # Runtime imports of the Phase-4 enrichment symbols are deferred to the
-    # function bodies below: ``gcpsig.anomaly.enrichment`` imports
-    # ``gcpsig.controls.runners._verdict.write_verdict``, which triggers
-    # ``gcpsig.controls.runners.__init__`` to eagerly import this runner while
-    # ``enrichment`` is still mid-load — the same cycle ``phase4_anomaly_scan``
-    # documents. Type-only imports here; runtime imports in the functions.
-    from gcpsig.anomaly.enrichment import EnrichmentVerdict, EventWindow
+F64 = npt.NDArray[np.float64]
 
 __all__ = [
     "CONTROL_ID",
     "DiurnalityResult",
+    "KnnCrossCheck",
     "Phase4EnrichmentControlResult",
     "PositiveControlResult",
+    "ScanFidelity",
+    "ScanRecall",
+    "TypeIArm",
     "TypeIResult",
-    "run_phase4_diurnality_diagnostic",
+    "compose_phase4_enrichment_control",
+    "diurnality_from_field",
+    "knn_crosscheck",
+    "phase4_positive_block",
+    "phase4_type_i_block",
     "run_phase4_enrichment_control",
-    "run_phase4_positive_control",
-    "run_phase4_type_i_control",
+    "scan_fidelity",
+    "type_i_arm",
     "write_phase4_enrichment_control_verdict",
 ]
 
-#: Control identifier recorded in verdict files and read by the lock-in aggregator (§6.8.5's
-#: (a) and (b) arms; a missing verdict demotes the enrichment consumers).
+#: Control identifier recorded in verdict files and read by the lock-in aggregator.
 CONTROL_ID: Final[str] = "phase4_enrichment_control"
 
-#: Anchor date for the synthetic score series' window timestamps. Arbitrary;
-#: the control is time-shift invariant.
-_EPOCH: Final[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
+#: The Type-I nominal level: the §6.6 decision threshold, read from its one source.
+_ALPHA_TYPE_I: Final[float] = AGGREGATE_P_THRESHOLD
 
-#: Windows per 24 h at the locked 300 s stride (the diurnal period, in windows).
-_WINDOWS_PER_DAY: Final[int] = 288
+#: (a-i) and each (a-ii) model: the resolution rule's floor for a rate against 0.01 (9,900).
+TYPE_I_REPLICATES: Final[int] = replicates_for_cut(AGGREGATE_P_THRESHOLD)
+#: (a-iii): kNN archives per structured model, and the headline rejections at which a model fails —
+#: one-sided binomial size 0.00065 per model, 0.005 over the seven (amendment 2026-09-26).
+KNN_CROSSCHECK_REPLICATES: Final[int] = 1_000
+KNN_CROSSCHECK_FAIL_AT: Final[int] = 22
+#: (a-iv): real-scan replicates, the day lags read, and the pooled and single-replicate 99th
+#: percentiles of Q on (a-i)'s field (``docs/phase4_diagnostics.md`` 2026-09-26).
+FIDELITY_REPLICATES: Final[int] = 3
+FIDELITY_MAX_LAG_DAYS: Final[int] = 7
+FIDELITY_BAND: Final[float] = 38.94
+FIDELITY_SINGLE_BAND: Final[float] = 18.42
+#: (b): replicates per curve point, the power-curve floor (800), and the detection target.
+POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERANCE)
+TARGET_POWER: Final[float] = 0.80
+#: (b)'s magnitude grids, in score-SD units, spanning null to saturation on the registered calendar.
+#: An effect over every window of a run of n windows moves its z by about δ·n/√(3n), so T moves by
+#: about 58δ for 409 events of ~24 windows. An effect in the central window alone is diluted by the
+#: whole run's standard deviation — T moves by about 2.4·g for the same events, g the planted window's
+#: normal-score shift, which saturates near +4 — so its grid runs to saturation. Whether it reaches
+#: the target on long events is the reported finding the placement exists to show
+#: (``docs/phase4_diagnostics.md`` 2026-09-20: the `full` rule's power depends on the placement).
+RUN_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.01, 0.02, 0.04, 0.08)
+CENTRAL_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.5, 1.0, 2.0, 4.0)
 
-#: The sin() diurnal peak sits at ``_WINDOWS_PER_DAY // 4``; the ToD-matched
-#: arm clusters events around it so the diurnal high-score band and the event
-#: clock-hours coincide (the confound the diurnality diagnostic guards against).
-_DIURNAL_PEAK: Final[int] = _WINDOWS_PER_DAY // 4
-
-#: Type-I nominal level for the enrichment bootstrap p (§6.6 decision rule).
-#: Literal copy of ``gcpsig.anomaly.enrichment.BOOTSTRAP_P_THRESHOLD`` (0.01),
-#: hardcoded to avoid importing ``enrichment`` at module load (the circular
-#: import noted above); ``test_alpha_matches_enrichment_threshold`` pins them.
-_ALPHA_TYPE_I: Final[float] = 0.01
-
-
-# ---------------------------------------------------------------------------
-# Synthetic anomaly-score-series model + event calendar
-# ---------------------------------------------------------------------------
-
-
-def _score_frame(
-    n_windows: int,
-    *,
-    stride_seconds: int,
-    rng: np.random.Generator,
-    diurnal_amp: float = 0.0,
-) -> pd.DataFrame:
-    """Build a ``(window_start, score)`` score frame.
-
-    Scores are iid standard normal (the enrichment step ranks by score, so only
-    the order distribution matters), optionally with a deterministic diurnal
-    mean modulation of amplitude ``diurnal_amp`` (score-SD units) over the
-    24 h clock cycle — the diurnal-network-composition analogue that
-    concentrates high scores near :data:`_DIURNAL_PEAK`.
-    """
-    scores = rng.standard_normal(n_windows)
-    if diurnal_amp > 0.0:
-        clock = np.arange(n_windows) % _WINDOWS_PER_DAY
-        scores = scores + diurnal_amp * np.sin(2.0 * np.pi * clock / _WINDOWS_PER_DAY)
-    starts = [_EPOCH + timedelta(seconds=int(i * stride_seconds)) for i in range(n_windows)]
-    return pd.DataFrame({"window_start": pd.to_datetime(starts, utc=True), "score": scores})
-
-
-def _events_at(
-    positions: Sequence[int], frame: pd.DataFrame, *, event_window_seconds: int
-) -> list[EventWindow]:
-    """One :class:`EventWindow` per window index in ``positions`` (distinct ids)."""
-    from gcpsig.anomaly.enrichment import EventWindow  # deferred: see module header
-
-    starts = frame["window_start"]
-    return [
-        EventWindow(
-            event_id=eid,
-            start=pd.Timestamp(starts.iloc[pos]),
-            end=pd.Timestamp(starts.iloc[pos]) + pd.Timedelta(seconds=event_window_seconds),
-        )
-        for eid, pos in enumerate(positions)
-    ]
+#: Random streams: replicate r of stream s draws from ``default_rng([seed, s, r])``.
+_STREAMS: Final[dict[str, int]] = {
+    "null_substrate": 1,
+    **{m.label: 10 + i for i, m in enumerate(STRUCTURED_MODELS)},
+    "aligned_run": 30,
+    "aligned_central": 31,
+    "independent_run": 32,
+    "tod_matched": 33,
+}
+PLACEMENTS: Final[tuple[str, ...]] = (
+    "aligned_run",
+    "aligned_central",
+    "independent_run",
+    "tod_matched",
+)
+_MODELS_BY_LABEL: Final[dict[str, StructureModel]] = {m.label: m for m in STRUCTURED_MODELS}
 
 
-def _inject(frame: pd.DataFrame, positions: Sequence[int], magnitude: float) -> pd.DataFrame:
-    """Return a copy of ``frame`` with ``score`` raised by ``magnitude`` at ``positions``."""
-    out = frame.copy()
-    scores = out["score"].to_numpy(copy=True)
-    if positions:
-        scores[np.asarray(positions, dtype=np.int64)] += magnitude
-    out["score"] = scores
-    return out
+def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
+    return np.random.default_rng([seed, _STREAMS[stream], replicate])
 
 
-def _phipson_smyth_p(observed: int, null_counts: npt.NDArray[np.int64]) -> float:
-    """One-sided ``(1 + #{null >= obs}) / (B + 1)`` p-value (Phipson & Smyth 2010)."""
-    n_ge = int((null_counts >= observed).sum())
-    return float((1 + n_ge) / (null_counts.size + 1))
+def _headline(events: Sequence[EventWindow]) -> tuple[EventWindow, ...]:
+    headline = aggregate_event_arms(events).headline
+    if not headline:
+        raise ValueError("the headline set is empty: every event touches 29 December - 4 January")
+    return headline
 
 
-def _enrichment_p(
-    frame: pd.DataFrame,
-    events: Sequence[EventWindow],
-    *,
-    block_length_seconds: int,
-    top_k: int,
-    window_seconds: int,
-    stride_seconds: int,
-    n_resamples: int,
-    seed: int,
-) -> float:
-    """One enrichment bootstrap p-value via the real verdict path."""
-    return _enrichment_verdict(
-        frame,
-        events,
-        block_length_seconds=block_length_seconds,
-        top_k=top_k,
-        window_seconds=window_seconds,
-        stride_seconds=stride_seconds,
-        n_resamples=n_resamples,
-        seed=seed,
-    ).p_value
-
-
-def _enrichment_verdict(
-    frame: pd.DataFrame,
-    events: Sequence[EventWindow],
-    *,
-    block_length_seconds: int,
-    top_k: int,
-    window_seconds: int,
-    stride_seconds: int,
-    n_resamples: int,
-    seed: int,
-) -> EnrichmentVerdict:
-    """Return the full enrichment verdict — p-value, odds ratio and zone — via the real path."""
-    from gcpsig.anomaly.enrichment import compute_enrichment_verdict  # deferred
-
-    return compute_enrichment_verdict(
-        frame,
-        events,
-        block_length_seconds=block_length_seconds,
-        top_k=top_k,
-        window_seconds=window_seconds,
-        stride_seconds=stride_seconds,
-        n_resamples=n_resamples,
-        seed=seed,
+def _headline_p(grid: ControlGrid, scores: F64, keep: npt.NDArray[np.bool_], events: Any) -> float:
+    field_ = build_aggregate_score_field(
+        score_frame(grid, scores, keep), start_date=grid.start, end_date=grid.end
     )
+    return float(aggregate_enrichment(field_, events).p_value)
 
 
 def _type_i_tolerance(alpha: float, n_reps: int) -> float:
-    """Monte-Carlo upper tolerance on an empirical Type-I rate: ``alpha + 3 SE``."""
-    return alpha + 3.0 * float(np.sqrt(alpha * (1.0 - alpha) / max(1, n_reps)))
+    """Monte Carlo upper tolerance on an empirical Type-I rate: ``alpha + 3 SE``."""
+    return alpha + 3.0 * math.sqrt(alpha * (1.0 - alpha) / max(1, n_reps))
 
 
-def _type_i_verdict(
-    p_null_substrate: Sequence[float],
-    p_shuffled_event: Sequence[float],
-    *,
-    alpha: float,
-    n_reps: int,
-) -> tuple[float, float, float, bool]:
-    """Empirical Type-I rates for both arms, the tolerance, and the pass verdict.
-
-    Extracted from :func:`run_phase4_type_i_control` verbatim so the gate can be
-    exercised on p-value vectors chosen by a test. It previously lived inline,
-    reachable only by running the full control — which always produces a
-    calibrated null, so no test ever saw it return ``False``. The audit found
-    that a 41.7% Type-I rate (42x nominal) still returned ``passed=True`` under a
-    ``mean``->``median`` mutation, and that no test anywhere made this verdict
-    False. See ``docs/test_provenance_audit.md`` §3.8.
-
-    Pure extraction: same expressions, same order, same types. It cannot change
-    what the control reports.
-
-    Returns
-    -------
-    tuple[float, float, float, bool]
-        ``(type_i_null_substrate, type_i_shuffled_event, tolerance, passed)``.
-    """
-    ti_ns = float(np.mean(np.asarray(p_null_substrate) < alpha))
-    ti_se = float(np.mean(np.asarray(p_shuffled_event) < alpha))
-    tol = _type_i_tolerance(alpha, n_reps)
-    # The enrichment overlap statistic is *discrete*, so the (1 + #ge)/(B + 1)
-    # p-value is **super-uniform** (conservative) under the null rather than
-    # continuous-uniform — a K-S test against continuous Uniform(0, 1)
-    # over-rejects on the discrete lattice. The operative calibration property
-    # is therefore Type-I <= nominal (both arms); the K-S p is retained as a
-    # reported supplementary diagnostic, not a hard gate. Paired with the
-    # positive control's demonstrated power, Type-I <= nominal is the full
-    # "calibrated and powered" picture.
-    passed = bool(ti_ns <= tol and ti_se <= tol)
-    return ti_ns, ti_se, tol, passed
-
-
-# ---------------------------------------------------------------------------
-# Type-I (null-path) control
-# ---------------------------------------------------------------------------
+# ------------------------------------------------------------------------------------ (a-i/ii)
 
 
 @dataclass(frozen=True)
-class TypeIResult:
-    """Null-path Type-I result for the two arms.
+class TypeIArm:
+    """One score-level Type-I arm: (a-i), or one (a-ii) model.
 
     Attributes
     ----------
-    null_substrate_ks_p, shuffled_event_ks_p
-        K–S p-value against Uniform(0, 1) of the per-rep enrichment p-values,
-        for the null-substrate arm (fresh null scores + fixed events) and the
-        shuffled-event arm (fixed scores + ToD-preserving date-permuted events).
-        **Reported diagnostic only** — the enrichment overlap statistic is
-        discrete, so its bootstrap p is super-uniform (conservative) and this
-        K-S against continuous uniform over-rejects; it does not gate ``passed``.
-    null_substrate_type_i, shuffled_event_type_i
-        Fraction of reps with enrichment p < ``alpha`` — the empirical Type-I
-        rate, which must sit ≤ ``alpha`` within Monte-Carlo tolerance.
-    measured_fp_rate
-        The null-substrate empirical Type-I rate — the **measured FP rate**
-        reported against the nominal 0.01 for the stated-not-derived 0.01
-        constant (the amendment constant-principles clause).
+    label
+        ``"null_substrate"`` or the structured model's label.
+    n_reps, n_rejected
+        Replicates read, and those whose headline p fell below ``alpha``.
+    rate
+        ``n_rejected / n_reps``.
+    tolerance
+        ``alpha + 3 SE`` at ``n_reps``: the rate passes at or below it.
+    ks_p
+        K–S p of the p-values against Uniform(0, 1), reported. The shift p is discrete and
+        super-uniform, so this over-rejects on the lattice and does not gate.
     passed
-        ``True`` iff both arms' empirical Type-I rates are within
-        ``alpha + 3 SE`` (the operative property for the discrete statistic;
-        the K-S diagnostics are reported but not gated).
+        ``rate <= tolerance``.
     """
 
-    null_substrate_ks_p: float
-    shuffled_event_ks_p: float
-    null_substrate_type_i: float
-    shuffled_event_type_i: float
-    alpha: float
+    label: str
     n_reps: int
-    measured_fp_rate: float
+    n_rejected: int
+    rate: float
+    tolerance: float
+    ks_p: float
+    alpha: float
     passed: bool
 
 
-def run_phase4_type_i_control(
+def phase4_type_i_block(
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
     *,
-    n_windows: int = 2880,
-    stride_seconds: int = 300,
-    window_seconds: int = 900,
-    event_window_seconds: int = 900,
-    n_events: int = 20,
-    top_k: int = 60,
-    block_length_seconds: int = 300,
-    n_reps: int = 40,
-    n_resamples: int = 2000,
-    alpha: float = _ALPHA_TYPE_I,
+    arm: str,
+    first: int,
+    count: int,
+    response: StructureResponse | None = None,
     seed: int = RNG_SEED,
-) -> TypeIResult:
-    """§6.8.5 (a): enrichment Type-I on a null path against a fixed event calendar.
+) -> F64:
+    """Headline p-values of replicates ``first .. first + count - 1`` of one (a) arm.
 
-    Both arms produce a vector of per-rep enrichment p-values that must be
-    Uniform(0, 1): **null-substrate** (fresh null scores each rep, fixed
-    events) and **shuffled-event** (one fixed score series, events
-    ToD-preservingly date-permuted each rep — the date moves, the clock-hour is
-    intrinsic to the event window). A Type-I failure demotes the dependent
-    outcomes per §10.
+    Replicate r draws the null field, then the production gaps, then (for a structured arm) the
+    model's structure, all from ``default_rng([seed, stream(arm), r])`` — so blocks can run in any
+    order or process and concatenate to the same arm.
+
+    Parameters
+    ----------
+    grid
+        The archive span: the production grid is the archive's whole days.
+    events
+        The registered calendar; the headline set is formed here.
+    arm
+        ``"null_substrate"`` or a label in :data:`STRUCTURED_MODELS`.
+    first, count
+        The replicate range.
+    response
+        The kNN score's measured response, required for a structured arm.
+    seed
+        The project seed.
+
+    Raises
+    ------
+    ValueError
+        For an unknown arm, a structured arm without a response, a negative range, or a headline
+        set with no event.
     """
-    ss = np.random.SeedSequence(seed)
-    rng = np.random.default_rng(ss)
-    n_days = max(1, n_windows // _WINDOWS_PER_DAY)
+    if arm != "null_substrate" and arm not in _MODELS_BY_LABEL:
+        raise ValueError(f"unknown arm {arm!r}")
+    model = _MODELS_BY_LABEL.get(arm)
+    if model is not None and response is None:
+        raise ValueError(f"the structured arm {arm!r} needs the kNN score's measured response")
+    if first < 0 or count < 0:
+        raise ValueError(f"replicate range must be non-negative; got first={first}, count={count}")
+    headline = _headline(events)
+    out = np.empty(count)
+    for i in range(count):
+        rng = _rng(seed, arm, first + i)
+        scores = null_substrate_scores(grid.n_windows, rng)
+        keep = production_keep_mask(grid.n_windows, rng)
+        if model is not None and response is not None:
+            scores = structured_scores(scores, structure_covariates(grid, model, rng), response)
+        out[i] = _headline_p(grid, scores, keep, headline)
+    return out
 
-    event_positions = sorted(int(x) for x in rng.choice(n_windows, size=n_events, replace=False))
-    fixed_frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-    fixed_events = _events_at(
-        event_positions, fixed_frame, event_window_seconds=event_window_seconds
-    )
-    clock_of = [pos % _WINDOWS_PER_DAY for pos in event_positions]
 
-    p_null_substrate: list[float] = []
-    p_shuffled_event: list[float] = []
-    for _ in range(n_reps):
-        # Arm 1 — fresh null scores each rep, fixed events.
-        frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-        p_null_substrate.append(
-            _enrichment_p(
-                frame,
-                fixed_events,
-                block_length_seconds=block_length_seconds,
-                top_k=top_k,
-                window_seconds=window_seconds,
-                stride_seconds=stride_seconds,
-                n_resamples=n_resamples,
-                seed=int(rng.integers(1, 2**31)),
-            )
-        )
-        # Arm 2 — fixed scores, ToD-preserving date-permuted events (new day,
-        # same clock-hour). Independent of the score series → null.
-        perm_days = rng.integers(0, n_days, size=n_events)
-        permuted = sorted(
-            min(n_windows - 1, int(d) * _WINDOWS_PER_DAY + h)
-            for d, h in zip(perm_days, clock_of, strict=True)
-        )
-        ev = _events_at(permuted, fixed_frame, event_window_seconds=event_window_seconds)
-        p_shuffled_event.append(
-            _enrichment_p(
-                fixed_frame,
-                ev,
-                block_length_seconds=block_length_seconds,
-                top_k=top_k,
-                window_seconds=window_seconds,
-                stride_seconds=stride_seconds,
-                n_resamples=n_resamples,
-                seed=int(rng.integers(1, 2**31)),
-            )
-        )
+def type_i_arm(
+    label: str, p_values: Sequence[float] | F64, *, alpha: float = _ALPHA_TYPE_I
+) -> TypeIArm:
+    """Read one arm's p-values: the rejection rate against ``alpha + 3 SE``.
 
-    ks_ns = ks_uniformity_test(np.asarray(p_null_substrate))
-    ks_se = ks_uniformity_test(np.asarray(p_shuffled_event))
-    ti_ns, ti_se, _tol, passed = _type_i_verdict(
-        p_null_substrate, p_shuffled_event, alpha=alpha, n_reps=n_reps
-    )
-    return TypeIResult(
-        null_substrate_ks_p=float(ks_ns.p_value),
-        shuffled_event_ks_p=float(ks_se.p_value),
-        null_substrate_type_i=ti_ns,
-        shuffled_event_type_i=ti_se,
+    Raises
+    ------
+    ValueError
+        If ``p_values`` is empty.
+    """
+    p = np.asarray(p_values, dtype=np.float64)
+    if p.size == 0:
+        raise ValueError(f"arm {label!r} has no replicates")
+    n_rejected = int((p < alpha).sum())
+    rate = n_rejected / p.size
+    tolerance = _type_i_tolerance(alpha, p.size)
+    return TypeIArm(
+        label=label,
+        n_reps=int(p.size),
+        n_rejected=n_rejected,
+        rate=rate,
+        tolerance=tolerance,
+        ks_p=float(ks_uniformity_test(p).p_value),
         alpha=float(alpha),
-        n_reps=int(n_reps),
-        measured_fp_rate=ti_ns,
-        passed=passed,
+        passed=bool(rate <= tolerance),
     )
 
 
-# ---------------------------------------------------------------------------
-# Positive control (two generators) + recall equality + ToD-matched arm
-# ---------------------------------------------------------------------------
+# ------------------------------------------------------------------------------------- (a-iii)
+
+
+@dataclass(frozen=True)
+class KnnCrossCheck:
+    """One structured model's kNN-archive cross-check: fails at ``fail_at`` headline rejections."""
+
+    label: str
+    n_reps: int
+    n_rejected: int
+    fail_at: int
+    passed: bool
+
+
+def knn_crosscheck(
+    label: str, p_values: Sequence[float] | F64, *, alpha: float = _ALPHA_TYPE_I
+) -> KnnCrossCheck:
+    """Read one model's kNN-archive p-values (amendment 2026-09-26: fail at 22 or more in 1,000).
+
+    A test for inflation, not a rate against a cut: at 1,000 archives no rate is resolved against
+    0.01, so the count is compared with a threshold of one-sided binomial size 0.00065.
+
+    Raises
+    ------
+    ValueError
+        If the label is not a structured model, or the count is not :data:`KNN_CROSSCHECK_REPLICATES`
+        — the threshold is sized for exactly that many.
+    """
+    if label not in _MODELS_BY_LABEL:
+        raise ValueError(f"{label!r} is not a structured model")
+    p = np.asarray(p_values, dtype=np.float64)
+    if p.size != KNN_CROSSCHECK_REPLICATES:
+        raise ValueError(
+            f"the cross-check reads {KNN_CROSSCHECK_REPLICATES} archives per model; got {p.size}"
+        )
+    n_rejected = int((p < alpha).sum())
+    return KnnCrossCheck(
+        label=label,
+        n_reps=int(p.size),
+        n_rejected=n_rejected,
+        fail_at=KNN_CROSSCHECK_FAIL_AT,
+        passed=n_rejected < KNN_CROSSCHECK_FAIL_AT,
+    )
+
+
+# -------------------------------------------------------------------------------------- (a-iv)
+
+
+def daily_means(field_: AggregateScoreField) -> F64:
+    """Each day's mean de-seasonalised normal score over its scored windows; NaN if none."""
+    values = np.where(field_.present, field_.values, 0.0).reshape(field_.n_days, WINDOWS_PER_DAY)
+    counts = field_.present.reshape(field_.n_days, WINDOWS_PER_DAY).sum(axis=1)
+    out: F64 = np.full(field_.n_days, np.nan)
+    has = counts > 0
+    out[has] = values[has].sum(axis=1) / counts[has]
+    return out
+
+
+def box_pierce(daily: F64, max_lag: int = FIDELITY_MAX_LAG_DAYS) -> float:
+    """Box–Pierce Q = D · Σ_{l=1..max_lag} r_l² of a daily series, NaN days left out of each sum.
+
+    Raises
+    ------
+    ValueError
+        If fewer than ``max_lag + 2`` days have a value, or they do not vary.
+    """
+    finite = np.isfinite(daily)
+    d = int(finite.sum())
+    if d < max_lag + 2:
+        raise ValueError(f"{d} days with a value cannot carry {max_lag} lags")
+    x = np.where(finite, daily - daily[finite].mean(), np.nan)
+    denom = float(np.nansum(x * x))
+    if denom == 0.0:
+        raise ValueError("the daily series does not vary")
+    q = 0.0
+    for lag in range(1, max_lag + 1):
+        q += (float(np.nansum(x[lag:] * x[:-lag])) / denom) ** 2
+    return d * q
+
+
+def _lag_correlation(field_: AggregateScoreField, lag: int) -> float:
+    """Correlation of de-seasonalised normal scores ``lag`` windows apart, both scored."""
+    both = field_.present[:-lag] & field_.present[lag:]
+    return float(np.corrcoef(field_.values[:-lag][both], field_.values[lag:][both])[0, 1])
+
+
+@dataclass(frozen=True)
+class ScanFidelity:
+    """(a-iv): cross-day structure in real-scan null replicates, against (a-i)'s band.
+
+    Attributes
+    ----------
+    q
+        Each replicate's Box–Pierce Q over day lags 1–7.
+    pooled_q, band
+        Their sum, and the 99th percentile it must lie below.
+    passed
+        ``pooled_q < band`` with exactly :data:`FIDELITY_REPLICATES` replicates.
+    lag1, lag2
+        Each replicate's lag-1 and lag-2 correlation of scored neighbours, reported against the
+        modelled 2/3 and 1/3.
+    headline_p
+        Each replicate's §6.6 headline p, reported.
+    """
+
+    q: tuple[float, ...]
+    pooled_q: float
+    band: float
+    passed: bool
+    lag1: tuple[float, ...]
+    lag2: tuple[float, ...]
+    headline_p: tuple[float, ...]
+
+
+def scan_fidelity(
+    fields: Sequence[AggregateScoreField], events: Sequence[EventWindow]
+) -> ScanFidelity:
+    """Read (a-iv) from the real scan's null fields (each built by :func:`build_aggregate_score_field`).
+
+    Raises
+    ------
+    ValueError
+        If the count is not :data:`FIDELITY_REPLICATES` — the band is the pooled percentile for
+        exactly three.
+    """
+    if len(fields) != FIDELITY_REPLICATES:
+        raise ValueError(
+            f"the band pools {FIDELITY_REPLICATES} replicates; got {len(fields)} scan fields"
+        )
+    headline = _headline(events)
+    q = tuple(box_pierce(daily_means(f)) for f in fields)
+    pooled = float(sum(q))
+    return ScanFidelity(
+        q=q,
+        pooled_q=pooled,
+        band=FIDELITY_BAND,
+        passed=pooled < FIDELITY_BAND,
+        lag1=tuple(_lag_correlation(f, 1) for f in fields),
+        lag2=tuple(_lag_correlation(f, 2) for f in fields),
+        headline_p=tuple(float(aggregate_enrichment(f, headline).p_value) for f in fields),
+    )
+
+
+# ------------------------------------------------------------------------------------------ (b)
+
+
+def _grid_seconds(grid: ControlGrid, when: datetime) -> int:
+    return int((when - grid.start).total_seconds())
+
+
+def event_positions(grid: ControlGrid, windows: Sequence[EventWindow]) -> npt.NDArray[np.int64]:
+    """Grid positions whose 900-s window overlaps any of ``windows`` (half-open), clipped to the grid.
+
+    The aggregate's own rule (:mod:`gcpsig.anomaly.enrichment`); a test pins the two together.
+    """
+    idx: set[int] = set()
+    for ew in windows:
+        s, t = _grid_seconds(grid, ew.start), _grid_seconds(grid, ew.end)
+        lo = max(0, (s - WINDOW_SECONDS) // STRIDE_SECONDS + 1)
+        hi = min(grid.n_windows - 1, -(-t // STRIDE_SECONDS) - 1)
+        idx.update(range(lo, hi + 1))
+    return np.array(sorted(idx), dtype=np.int64)
+
+
+def central_position(grid: ControlGrid, windows: Sequence[EventWindow]) -> int:
+    """Return the window centred nearest the midpoint of the event's first registered window."""
+    s, t = _grid_seconds(grid, windows[0].start), _grid_seconds(grid, windows[0].end)
+    mid = (s + t) // 2
+    return int(min(grid.n_windows - 1, max(0, round((mid - WINDOW_SECONDS / 2) / STRIDE_SECONDS))))
+
+
+def _grouped(events: Sequence[EventWindow]) -> list[list[EventWindow]]:
+    grouped: dict[int, list[EventWindow]] = {}
+    for ew in events:
+        grouped.setdefault(ew.event_id, []).append(ew)
+    return list(grouped.values())
+
+
+def _placement_positions(
+    grid: ControlGrid,
+    headline: Sequence[EventWindow],
+    placement: str,
+    occupied: npt.NDArray[np.bool_],
+    rng: np.random.Generator,
+) -> npt.NDArray[np.int64]:
+    """Where one replicate's effect goes.
+
+    ``aligned_run`` covers every window of every event; ``aligned_central`` one window per event;
+    ``independent_run`` moves each event's run, whole, to a uniformly random start clear of every
+    event window; ``tod_matched`` moves it to a random day at the same time of day, clear of every
+    event window and of every run already moved, so the two placements plant the same windows in
+    number. Runs that cannot be placed clear in 1,000 draws are dropped.
+    """
+    runs = [event_positions(grid, ws) for ws in _grouped(headline)]
+    if placement == "aligned_run":
+        return np.unique(np.concatenate(runs))
+    if placement == "aligned_central":
+        return np.unique(np.array([central_position(grid, ws) for ws in _grouped(headline)]))
+    placed: list[npt.NDArray[np.int64]] = []
+    taken = occupied.copy()
+    for run in runs:
+        if run.size == 0:
+            continue
+        span = int(run[-1] - run[0])
+        offsets = run - run[0]
+        for _ in range(1_000):
+            if placement == "independent_run":
+                start = int(rng.integers(0, grid.n_windows - span))
+            else:
+                day = int(rng.integers(0, grid.n_days))
+                start = day * WINDOWS_PER_DAY + int(run[0] % WINDOWS_PER_DAY)
+                if start + span >= grid.n_windows:
+                    continue
+            candidate = start + offsets
+            if not taken[candidate].any():
+                placed.append(candidate)
+                taken[candidate] = True
+                break
+    return np.unique(np.concatenate(placed)) if placed else np.empty(0, dtype=np.int64)
+
+
+def phase4_positive_block(
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    placement: str,
+    magnitude: float,
+    first: int,
+    count: int,
+    diurnal_response: StructureResponse | None = None,
+    seed: int = RNG_SEED,
+) -> F64:
+    """Headline p-values for one (b) placement and magnitude, replicates ``first .. first+count-1``.
+
+    The effect is ``magnitude`` score-SD units added to the placement's windows of a null field
+    with the production gaps. ``tod_matched`` also carries the ``diurnal_1`` structure through
+    ``diurnal_response``, so the diurnal confound is present for the §6.6 null to remove.
+
+    Raises
+    ------
+    ValueError
+        For an unknown placement, a ``tod_matched`` block without a diurnal response, a negative
+        magnitude or range, or an empty headline set.
+    """
+    if placement not in PLACEMENTS:
+        raise ValueError(f"unknown placement {placement!r}")
+    if placement == "tod_matched" and diurnal_response is None:
+        raise ValueError(
+            "the ToD-matched placement needs the diurnal structure's measured response"
+        )
+    if magnitude < 0 or first < 0 or count < 0:
+        raise ValueError("magnitude and replicate range must be non-negative")
+    headline = _headline(events)
+    occupied = np.zeros(grid.n_windows, dtype=bool)
+    occupied[event_positions(grid, list(events))] = True
+    diurnal = _MODELS_BY_LABEL["diurnal_1"]
+    out = np.empty(count)
+    for i in range(count):
+        # The magnitude index keeps each curve point's replicates independent of the others'.
+        rng = np.random.default_rng(
+            [seed, _STREAMS[placement], round(magnitude * 1_000_000), first + i]
+        )
+        scores = null_substrate_scores(grid.n_windows, rng)
+        keep = production_keep_mask(grid.n_windows, rng)
+        if placement == "tod_matched" and diurnal_response is not None:
+            scores = structured_scores(
+                scores, structure_covariates(grid, diurnal, rng), diurnal_response
+            )
+        where = _placement_positions(grid, headline, placement, occupied, rng)
+        scores[where] += magnitude
+        out[i] = _headline_p(grid, scores, keep, headline)
+    return out
+
+
+@dataclass(frozen=True)
+class ScanRecall:
+    """Scan-recall equality, read on one real-scan replicate carrying both placements.
+
+    Attributes
+    ----------
+    aligned, independent
+        Mean normal score of each placement's planted windows.
+    se
+        Standard error of their difference.
+    equal
+        ``|aligned − independent| <= 3 se``.
+    """
+
+    aligned: float
+    independent: float
+    se: float
+    equal: bool
+
+
+def scan_recall(
+    aligned_scores: Sequence[float] | F64, independent_scores: Sequence[float] | F64
+) -> ScanRecall:
+    """Compare the two placements' planted windows' normal scores from one real-scan replicate.
+
+    Raises
+    ------
+    ValueError
+        If either placement has fewer than two scored windows.
+    """
+    a = np.asarray(aligned_scores, dtype=np.float64)
+    b = np.asarray(independent_scores, dtype=np.float64)
+    if a.size < 2 or b.size < 2:
+        raise ValueError("each placement needs at least two scored planted windows")
+    se = math.sqrt(a.var(ddof=1) / a.size + b.var(ddof=1) / b.size)
+    return ScanRecall(
+        aligned=float(a.mean()),
+        independent=float(b.mean()),
+        se=se,
+        equal=bool(abs(a.mean() - b.mean()) <= 3.0 * se),
+    )
 
 
 @dataclass(frozen=True)
 class PositiveControlResult:
-    """Two-generator discrimination, recall equality, curves, and the ToD arm.
+    """(b): the curves, the null placements, recall and the discrimination verdict.
 
     Attributes
     ----------
-    power_aligned, power_independent
-        ``magnitude → detection rate`` for event-aligned (gen 1) and
-        event-independent (gen 2) injections. gen 1 must rise to power; gen 2
-        must stay at the nominal level (the load-bearing null).
-    power_vs_k
-        ``top_k → detection rate`` for the event-aligned injection at the top
-        magnitude — the operating-point curve behind k = 500.
-    recall_aligned, recall_independent, recall_equal
-        Fraction of injected windows landing in the top-k, per placement, at
-        the top magnitude; ``recall_equal`` iff they agree within tolerance
-        (equal recall localises the discrimination in the enrichment step).
-    tod_matched_p_plain, tod_matched_p_todpreserving
-        Enrichment p for diurnal scores against time-of-day-clustered events,
-        under the plain moving-block null vs the ToD-preserving day-permutation
-        null. The confound shows as ``p_plain < alpha`` (spurious) cured by
-        ``p_todpreserving >= alpha``.
+    power_aligned_run, power_aligned_central, power_independent_run
+        ``magnitude → detection rate`` (p < α) per placement.
+    tod_matched_rate
+        Detection rate of the ToD-matched placement at the top run magnitude, on a diurnal field.
+    recall
+        :class:`ScanRecall` from a real-scan replicate, or ``None`` before it has run.
+    n_reps
+        Replicates per curve point.
     discrimination_passed
-        ``True`` iff gen 1 reaches ``target_power``, gen 2 stays null, and
-        recall is equal — the {O1-conjunct / O3 / O5} discrimination.
+        ``True`` iff both aligned placements reach :data:`TARGET_POWER` at their top magnitude, the
+        independent and ToD-matched placements stay within ``α + 3 SE`` there, and recall is equal;
+        ``None`` if recall has not run and nothing else failed.
     """
 
-    power_aligned: Mapping[float, float]
-    power_independent: Mapping[float, float]
-    power_vs_k: Mapping[int, float]
-    recall_aligned: float
-    recall_independent: float
-    recall_equal: bool
-    tod_matched_p_plain: float
-    tod_matched_p_todpreserving: float
-    discrimination_passed: bool
+    power_aligned_run: Mapping[float, float]
+    power_aligned_central: Mapping[float, float]
+    power_independent_run: Mapping[float, float]
+    tod_matched_rate: float | None
+    recall: ScanRecall | None
+    n_reps: int
     alpha: float
     target_power: float
+    discrimination_passed: bool | None
 
 
-def _recall(frame: pd.DataFrame, positions: Sequence[int], *, top_k: int) -> float:
-    """Fraction of ``positions`` whose window lands in the top-k of ``frame``."""
-    if not positions:
-        return 0.0
-    from gcpsig.anomaly.enrichment import select_top_k  # deferred: see module header
-    from gcpsig.anomaly.rank import run_rank
-
-    top_starts = set(select_top_k(run_rank(frame), top_k=top_k)["window_start"].tolist())
-    starts = frame["window_start"]
-    return float(sum(1 for p in positions if starts.iloc[p] in top_starts) / len(positions))
-
-
-def _event_masks(
-    frame: pd.DataFrame, events: Sequence[EventWindow], *, window_seconds: int
-) -> npt.NDArray[np.bool_]:
-    """``(n_events, n_windows)`` bool overlap masks (grouped by distinct id)."""
-    starts = frame["window_start"]
-    ends = starts + pd.Timedelta(seconds=window_seconds)
-    grouped: dict[int, list[EventWindow]] = {}
-    for ew in events:
-        grouped.setdefault(ew.event_id, []).append(ew)
-    masks = np.zeros((len(grouped), len(frame)), dtype=bool)
-    for i, intervals in enumerate(grouped.values()):
-        for iv in intervals:
-            masks[i] |= ((starts < iv.end) & (ends > iv.start)).to_numpy()
-    return masks
-
-
-def _tod_preserving_null(
-    scores: npt.NDArray[np.float64],
-    event_masks: npt.NDArray[np.bool_],
+def positive_control(
+    p_values: Mapping[str, Mapping[float, Sequence[float]]],
     *,
-    top_k: int,
-    n_resamples: int,
-    rng: np.random.Generator,
-) -> npt.NDArray[np.int64]:
-    """Day-permutation overlap null: preserves clock-hour, randomises date.
-
-    Reshapes the score series into ``(n_days, _WINDOWS_PER_DAY)`` and permutes
-    the *day* axis each resample — each clock-hour column keeps its own scores,
-    so a diurnal concentration of high scores is preserved while the date
-    alignment to events is randomised (the ToD-preserving §6.8.2 analogue).
-    """
-    usable = (scores.size // _WINDOWS_PER_DAY) * _WINDOWS_PER_DAY
-    n_days = usable // _WINDOWS_PER_DAY
-    grid = scores[:usable].reshape(n_days, _WINDOWS_PER_DAY)
-    masks = event_masks[:, :usable]
-    actual_top_k = min(top_k, usable)
-    counts = np.empty(n_resamples, dtype=np.int64)
-    for b in range(n_resamples):
-        resampled = grid[rng.permutation(n_days)].ravel()
-        top_idx = np.argpartition(-resampled, actual_top_k - 1)[:actual_top_k]
-        top_mask = np.zeros(usable, dtype=bool)
-        top_mask[top_idx] = True
-        counts[b] = int((masks & top_mask[np.newaxis, :]).any(axis=1).sum())
-    return counts
-
-
-def run_phase4_positive_control(
-    *,
-    n_windows: int = 2880,
-    stride_seconds: int = 300,
-    window_seconds: int = 900,
-    event_window_seconds: int = 900,
-    n_events: int = 20,
-    top_k: int = 60,
-    k_grid: Sequence[int] = (20, 40, 60, 120),
-    magnitude_grid: Sequence[float] = (0.0, 1.0, 2.0, 4.0),
-    block_length_seconds: int = 300,
-    n_reps: int = 30,
-    n_resamples: int = 2000,
-    target_power: float = 0.80,
-    tod_diurnal_amp: float = 3.5,
+    recall: ScanRecall | None,
     alpha: float = _ALPHA_TYPE_I,
-    seed: int = RNG_SEED,
+    target_power: float = TARGET_POWER,
 ) -> PositiveControlResult:
-    """§6.8.5 (b): the two-generator discrimination, recall equality, curves, ToD arm.
+    """Read (b) from each placement's p-values by magnitude.
 
-    The gen-1/gen-2 discrimination and the curves use a **non-diurnal** null
-    base (isolating the alignment effect); the ToD-matched arm uses a
-    **diurnal** base with time-of-day-clustered events (the confound).
+    ``p_values`` maps ``aligned_run``, ``aligned_central`` and ``independent_run`` to curves and
+    ``tod_matched`` to a single magnitude; every point must carry the same replicate count.
+
+    Raises
+    ------
+    ValueError
+        If a placement or its top magnitude is missing, or the counts differ.
     """
-    ss = np.random.SeedSequence(seed)
-    rng = np.random.default_rng(ss)
+    for name in ("aligned_run", "aligned_central", "independent_run"):
+        if not p_values.get(name):
+            raise ValueError(f"placement {name!r} has no curve")
+    counts = {len(p) for curve in p_values.values() for p in curve.values()}
+    if len(counts) != 1:
+        raise ValueError(f"every curve point must have the same replicate count; got {counts}")
+    n = counts.pop()
 
-    event_positions = sorted(int(x) for x in rng.choice(n_windows, size=n_events, replace=False))
-    avoid = set(event_positions)
-    non_event = [i for i in range(n_windows) if i not in avoid]
-    base = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-    events = _events_at(event_positions, base, event_window_seconds=event_window_seconds)
+    def curve(name: str) -> dict[float, float]:
+        return {
+            float(m): float(np.mean(np.asarray(p) < alpha))
+            for m, p in sorted(p_values[name].items())
+        }
 
-    sorted_mags = sorted(float(m) for m in magnitude_grid)
-    top_mag = sorted_mags[-1]
-
-    def _enriched(frame: pd.DataFrame, evs: Sequence[EventWindow], k: int) -> bool:
-        # Detection is the §6.6 verdict — p < 0.01 AND the event-hit odds ratio ≥ 10 — not the
-        # p-value alone. Under the retired precision multiplier the two coincided, because the
-        # effect-size bar could never bind; since amendment 2026-09-19 it can, and a positive
-        # control that counted p alone would measure a rule that is no longer the decision.
-        verdict = _enrichment_verdict(
-            frame,
-            evs,
-            block_length_seconds=block_length_seconds,
-            top_k=k,
-            window_seconds=window_seconds,
-            stride_seconds=stride_seconds,
-            n_resamples=n_resamples,
-            seed=int(rng.integers(1, 2**31)),
-        )
-        return bool(verdict.verdict_zone == "enriched")
-
-    power_aligned: dict[float, float] = {}
-    power_independent: dict[float, float] = {}
-    for mag in sorted_mags:
-        det_a = det_i = 0
-        for _ in range(n_reps):
-            frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-            indep = sorted(int(x) for x in rng.choice(non_event, size=n_events, replace=False))
-            det_a += _enriched(_inject(frame, event_positions, mag), events, top_k)
-            det_i += _enriched(_inject(frame, indep, mag), events, top_k)
-        power_aligned[mag] = det_a / n_reps
-        power_independent[mag] = det_i / n_reps
-
-    power_vs_k: dict[int, float] = {}
-    for k in sorted(int(k) for k in k_grid):
-        det = 0
-        for _ in range(n_reps):
-            frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-            det += _enriched(_inject(frame, event_positions, top_mag), events, k)
-        power_vs_k[k] = det / n_reps
-
-    rec_a: list[float] = []
-    rec_i: list[float] = []
-    for _ in range(n_reps):
-        frame = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng)
-        indep = sorted(int(x) for x in rng.choice(non_event, size=n_events, replace=False))
-        rec_a.append(
-            _recall(_inject(frame, event_positions, top_mag), event_positions, top_k=top_k)
-        )
-        rec_i.append(_recall(_inject(frame, indep, top_mag), indep, top_k=top_k))
-    recall_aligned = float(np.mean(rec_a))
-    recall_independent = float(np.mean(rec_i))
-    se = float(np.sqrt(np.var(rec_a) / n_reps + np.var(rec_i) / n_reps))
-    recall_equal = abs(recall_aligned - recall_independent) <= max(3.0 * se, 0.05)
-
-    # ToD-matched arm: diurnal scores + events clustered at the diurnal-peak
-    # clock-hours across all days.
-    tod_frame = _score_frame(
-        n_windows, stride_seconds=stride_seconds, rng=rng, diurnal_amp=tod_diurnal_amp
+    run, central, independent = (
+        curve("aligned_run"),
+        curve("aligned_central"),
+        curve("independent_run"),
     )
-    n_days = max(1, n_windows // _WINDOWS_PER_DAY)
-    peak_hours = list(range(_DIURNAL_PEAK - 2, _DIURNAL_PEAK + 3))
-    tod_positions = [
-        d * _WINDOWS_PER_DAY + h
-        for d in range(n_days)
-        for h in peak_hours
-        if d * _WINDOWS_PER_DAY + h < n_windows
+    tod = p_values.get("tod_matched")
+    tod_rate = None if not tod else float(np.mean(np.asarray(next(iter(tod.values()))) < alpha))
+    tolerance = _type_i_tolerance(alpha, n)
+    shortfalls = [
+        run[max(run)] < target_power,
+        central[max(central)] < target_power,
+        independent[max(independent)] > tolerance,
+        tod_rate is not None and tod_rate > tolerance,
+        recall is not None and not recall.equal,
     ]
-    tod_events = _events_at(tod_positions, tod_frame, event_window_seconds=event_window_seconds)
-    from gcpsig.anomaly.enrichment import (  # deferred: see module header
-        bootstrap_enrichment_null,
-        count_event_overlaps,
-        select_top_k,
-    )
-    from gcpsig.anomaly.rank import run_rank
-
-    observed = count_event_overlaps(
-        select_top_k(run_rank(tod_frame), top_k=top_k), tod_events, window_seconds=window_seconds
-    )
-    plain_null = bootstrap_enrichment_null(
-        tod_frame,
-        tod_events,
-        block_length=max(1, block_length_seconds // stride_seconds),
-        top_k=top_k,
-        window_seconds=window_seconds,
-        n_resamples=n_resamples,
-        seed=int(rng.integers(1, 2**31)),
-    )
-    p_plain = _phipson_smyth_p(observed, plain_null)
-    masks = _event_masks(tod_frame, tod_events, window_seconds=window_seconds)
-    tod_null = _tod_preserving_null(
-        tod_frame["score"].to_numpy(dtype=np.float64),
-        masks,
-        top_k=top_k,
-        n_resamples=n_resamples,
-        rng=np.random.default_rng(int(rng.integers(1, 2**31))),
-    )
-    p_tod = _phipson_smyth_p(observed, tod_null)
-
-    tol = _type_i_tolerance(alpha, n_reps)
-    gen1_powered = power_aligned.get(top_mag, 0.0) >= target_power
-    gen2_null = power_independent.get(top_mag, 1.0) <= tol
-    discrimination_passed = bool(gen1_powered and gen2_null and recall_equal)
-
+    passed: bool | None
+    if any(shortfalls):
+        passed = False
+    elif recall is None or tod_rate is None:
+        passed = None
+    else:
+        passed = True
     return PositiveControlResult(
-        power_aligned=power_aligned,
-        power_independent=power_independent,
-        power_vs_k=power_vs_k,
-        recall_aligned=recall_aligned,
-        recall_independent=recall_independent,
-        recall_equal=bool(recall_equal),
-        tod_matched_p_plain=float(p_plain),
-        tod_matched_p_todpreserving=float(p_tod),
-        discrimination_passed=discrimination_passed,
+        power_aligned_run=run,
+        power_aligned_central=central,
+        power_independent_run=independent,
+        tod_matched_rate=tod_rate,
+        recall=recall,
+        n_reps=n,
         alpha=float(alpha),
         target_power=float(target_power),
+        discrimination_passed=passed,
     )
 
 
-# ---------------------------------------------------------------------------
-# Diurnality diagnostic
-# ---------------------------------------------------------------------------
+# ------------------------------------------------------------------------------------------ (c)
 
 
 @dataclass(frozen=True)
 class DiurnalityResult:
-    """Diurnal-structure diagnostic on the anomaly-score series.
+    """(c), reported: a real scan replicate's diurnal structure.
 
     Attributes
     ----------
     acf_at_period
-        Empirical ACF of the score series at the 24 h (``_WINDOWS_PER_DAY``)
-        lag. Above ``diurnal_threshold`` flags diurnal structure.
-    diurnal_present
-        ``True`` iff diurnal structure is detected.
-    primary_null
-        ``"tod_preserving"`` when diurnal structure is present (the §6.6
-        conditional rule promotes it), else ``"plain"``.
+        Autocorrelation of the de-seasonalised normal scores at 24 h, over scored pairs.
+    tod_amplitude
+        Half the range of the mean normal score by window-of-day.
     """
 
     acf_at_period: float
-    diurnal_present: bool
-    primary_null: str
-    diurnal_threshold: float
+    tod_amplitude: float
 
 
-def run_phase4_diurnality_diagnostic(
-    *,
-    n_windows: int = 2880,
-    stride_seconds: int = 300,
-    diurnal_amp: float = 1.0,
-    diurnal_threshold: float = 0.1,
-    seed: int = RNG_SEED,
-) -> DiurnalityResult:
-    """§6.8.5 (c): measure the score series' diurnal structure; pick the primary null.
-
-    A positive finding promotes the ToD-preserving enrichment null to primary
-    (§6.6 conditional rule, pre-committed in the amendment). Run on a synthetic
-    null with diurnal network composition (``diurnal_amp > 0``); the
-    pseudorandom stream is wired later (archive-gated).
-    """
-    rng = np.random.default_rng(seed)
-    x = _score_frame(n_windows, stride_seconds=stride_seconds, rng=rng, diurnal_amp=diurnal_amp)[
-        "score"
-    ].to_numpy(dtype=np.float64)
-    centred = x - x.mean()
-    lag = _WINDOWS_PER_DAY
-    acf = float(np.dot(centred[:-lag], centred[lag:]) / np.dot(centred, centred))
-    present = abs(acf) >= diurnal_threshold
+def diurnality_from_field(field_: AggregateScoreField) -> DiurnalityResult:
+    """Measure (c) on a real scan replicate's field."""
+    profile = np.where(field_.present, field_.values, np.nan).reshape(
+        field_.n_days, WINDOWS_PER_DAY
+    )
+    by_time = np.nanmean(profile, axis=0)
     return DiurnalityResult(
-        acf_at_period=acf,
-        diurnal_present=bool(present),
-        primary_null="tod_preserving" if present else "plain",
-        diurnal_threshold=float(diurnal_threshold),
+        acf_at_period=_lag_correlation(field_, WINDOWS_PER_DAY),
+        tod_amplitude=float((np.nanmax(by_time) - np.nanmin(by_time)) / 2.0),
     )
 
 
-# ---------------------------------------------------------------------------
-# Composed control + verdict
-# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------------- composition
+
+
+@dataclass(frozen=True)
+class TypeIResult:
+    """(a): the score-level arms, the kNN cross-check and the scan fidelity.
+
+    ``passed`` is ``False`` if any part that ran failed, ``None`` if none failed but a part is
+    missing (the gate's "not recorded"), and ``True`` only with every part present and passing: the
+    null arm, all seven structured arms, all seven cross-checks and the fidelity check.
+    """
+
+    arms: tuple[TypeIArm, ...]
+    knn_crosscheck: tuple[KnnCrossCheck, ...]
+    fidelity: ScanFidelity | None
+    alpha: float
+    n_reps: int
+    passed: bool | None
+
+
+def _type_i_result(
+    arms: Sequence[TypeIArm],
+    knn: Sequence[KnnCrossCheck],
+    fidelity: ScanFidelity | None,
+    alpha: float,
+) -> TypeIResult:
+    labels = {a.label for a in arms}
+    required = {"null_substrate", *_MODELS_BY_LABEL}
+    complete = (
+        labels == required
+        and {k.label for k in knn} == set(_MODELS_BY_LABEL)
+        and fidelity is not None
+    )
+    failed = (
+        any(not a.passed for a in arms)
+        or any(not k.passed for k in knn)
+        or (fidelity is not None and not fidelity.passed)
+    )
+    passed: bool | None = False if failed else (True if complete else None)
+    return TypeIResult(
+        arms=tuple(arms),
+        knn_crosscheck=tuple(knn),
+        fidelity=fidelity,
+        alpha=float(alpha),
+        n_reps=min((a.n_reps for a in arms), default=0),
+        passed=passed,
+    )
 
 
 @dataclass(frozen=True)
 class Phase4EnrichmentControlResult:
-    """Composed §6.8.5 verdict — Type-I + positive + diurnality.
+    """The composed §6.8.5 verdict the lock-in aggregator reads.
 
-    ``passed`` iff the Type-I control **and** the positive-control
-    discrimination both pass; the diurnality diagnostic is reported (it selects
-    the primary null) but does not gate ``passed`` (a diurnal/detectability
-    finding is a reported result, not a calibration failure — the §6.8
-    generator-(v) precedent). ``synthetic_stand_in`` is ``True`` here; the
-    aggregator refuses lock-in until re-run with ``False``.
+    ``passed`` iff (a) and (b) both passed. ``synthetic_stand_in`` is ``True`` while any real-scan
+    part — the kNN cross-check, the scan fidelity, scan recall or (c) — has not run: the verdict
+    then rests on score-level fields alone, which the gate refuses.
     """
 
     type_i: TypeIResult
     positive: PositiveControlResult
-    diurnality: DiurnalityResult
+    diurnality: DiurnalityResult | None
     passed: bool
     failure_reason: str | None
     synthetic_stand_in: bool
@@ -741,132 +809,136 @@ class Phase4EnrichmentControlResult:
     config_echo: Mapping[str, Any] = field(default_factory=dict)
 
 
-def run_phase4_enrichment_control(
+def compose_phase4_enrichment_control(
     *,
-    synthetic_stand_in: bool = True,
-    n_windows: int = 2880,
-    stride_seconds: int = 300,
-    window_seconds: int = 900,
-    event_window_seconds: int = 900,
-    n_events: int = 20,
-    top_k: int = 60,
-    k_grid: Sequence[int] = (20, 40, 60, 120),
-    magnitude_grid: Sequence[float] = (0.0, 1.0, 2.0, 4.0),
-    block_length_seconds: int = 300,
-    n_reps: int = 30,
-    n_resamples: int = 2000,
-    target_power: float = 0.80,
-    alpha: float = _ALPHA_TYPE_I,
+    arms: Sequence[TypeIArm],
+    positive: PositiveControlResult,
+    knn: Sequence[KnnCrossCheck] = (),
+    fidelity: ScanFidelity | None = None,
+    diurnality: DiurnalityResult | None = None,
+    grid: ControlGrid,
+    n_headline_events: int,
     seed: int = RNG_SEED,
+    alpha: float = _ALPHA_TYPE_I,
 ) -> Phase4EnrichmentControlResult:
-    """Run the three §6.8.5 sub-analyses and compose the aggregator verdict."""
-    type_i = run_phase4_type_i_control(
-        n_windows=n_windows,
-        stride_seconds=stride_seconds,
-        window_seconds=window_seconds,
-        event_window_seconds=event_window_seconds,
-        n_events=n_events,
-        top_k=top_k,
-        block_length_seconds=block_length_seconds,
-        n_reps=n_reps,
-        n_resamples=n_resamples,
-        alpha=alpha,
-        seed=seed,
-    )
-    positive = run_phase4_positive_control(
-        n_windows=n_windows,
-        stride_seconds=stride_seconds,
-        window_seconds=window_seconds,
-        event_window_seconds=event_window_seconds,
-        n_events=n_events,
-        top_k=top_k,
-        k_grid=k_grid,
-        magnitude_grid=magnitude_grid,
-        block_length_seconds=block_length_seconds,
-        n_reps=n_reps,
-        n_resamples=n_resamples,
-        target_power=target_power,
-        alpha=alpha,
-        seed=seed + 1,
-    )
-    diurnality = run_phase4_diurnality_diagnostic(
-        n_windows=n_windows, stride_seconds=stride_seconds, seed=seed + 2
-    )
-
-    passed = type_i.passed and positive.discrimination_passed
+    """Assemble the verdict from the parts that have run."""
+    type_i = _type_i_result(arms, knn, fidelity, alpha)
+    stand_in = not knn or fidelity is None or positive.recall is None or diurnality is None
     reasons: list[str] = []
-    if not type_i.passed:
-        reasons.append(
-            f"Type-I not uniform / above nominal (null-substrate KS p="
-            f"{type_i.null_substrate_ks_p:.3g}, rate={type_i.null_substrate_type_i:.3g})"
-        )
-    if not positive.discrimination_passed:
-        top_mag = max(positive.power_aligned)
-        reasons.append(
-            f"discrimination shortfall (gen1 power@{top_mag}="
-            f"{positive.power_aligned[top_mag]:.2g}, gen2="
-            f"{positive.power_independent[top_mag]:.2g}, recall_equal={positive.recall_equal})"
-        )
-    failure_reason = "; ".join(reasons) if reasons else None
-
+    for a in arms:
+        if not a.passed:
+            reasons.append(f"(a) {a.label}: Type-I {a.rate:.4f} above {a.tolerance:.4f}")
+    for k in knn:
+        if not k.passed:
+            reasons.append(f"(a-iii) {k.label}: {k.n_rejected} of {k.n_reps} rejected")
+    if fidelity is not None and not fidelity.passed:
+        reasons.append(f"(a-iv) pooled Q {fidelity.pooled_q:.2f} not below {fidelity.band}")
+    if positive.discrimination_passed is False:
+        reasons.append("(b) discrimination shortfall (a reported finding)")
+    if type_i.passed is None:
+        reasons.append("(a) incomplete: a part has not run")
     criterion: dict[str, Any] = {
-        "name": "§6.8.5 Phase-4 enrichment control",
-        "rules": {
-            "type_i": "enrichment p ~ Uniform(0,1) and empirical Type-I <= alpha, both arms",
-            "positive": (
-                "gen1 (event-aligned) power >= target_power AND gen2 (event-independent) null "
-                "AND scan-recall(gen1) ~ scan-recall(gen2) (label-blind ranking)"
-            ),
-            "diurnality": "ACF at 24h >= threshold -> ToD-preserving null primary (reported, not gating)",
-            "constants": (
-                "k registry-size-matched + power-vs-k operating point; 10x practical floor; "
-                "0.01 stated-not-derived, measured FP reported"
-            ),
-        },
-        "type_i": {
-            "null_substrate_ks_p": type_i.null_substrate_ks_p,
-            "shuffled_event_ks_p": type_i.shuffled_event_ks_p,
-            "null_substrate_type_i": type_i.null_substrate_type_i,
-            "shuffled_event_type_i": type_i.shuffled_event_type_i,
-            "measured_fp_rate_vs_nominal_0p01": type_i.measured_fp_rate,
-        },
-        "positive": {
-            "power_aligned": {str(k): v for k, v in positive.power_aligned.items()},
-            "power_independent": {str(k): v for k, v in positive.power_independent.items()},
-            "power_vs_k": {str(k): v for k, v in positive.power_vs_k.items()},
-            "recall_aligned": positive.recall_aligned,
-            "recall_independent": positive.recall_independent,
-            "recall_equal": positive.recall_equal,
-            "tod_matched_p_plain": positive.tod_matched_p_plain,
-            "tod_matched_p_todpreserving": positive.tod_matched_p_todpreserving,
-        },
-        "diurnality": {
-            "acf_at_period": diurnality.acf_at_period,
-            "diurnal_present": diurnality.diurnal_present,
-            "primary_null": diurnality.primary_null,
-        },
+        "name": "§6.8.5 Phase-4 enrichment control (amendment 2026-09-26)",
+        "type_i": (
+            "(a-i) and each (a-ii) model: rate(p < alpha) <= alpha + 3 SE at 9,900 replicates; "
+            f"(a-iii) fewer than {KNN_CROSSCHECK_FAIL_AT} of {KNN_CROSSCHECK_REPLICATES} per model; "
+            f"(a-iv) pooled day-lag Box-Pierce Q over {FIDELITY_REPLICATES} scans < {FIDELITY_BAND}"
+        ),
+        "positive": (
+            f"both aligned placements >= {TARGET_POWER} at their top magnitude; independent and "
+            "ToD-matched within alpha + 3 SE; scan recall equal within 3 SE (reported)"
+        ),
+        "diurnality": "reported, not gating",
     }
     config_echo: dict[str, Any] = {
-        "synthetic_stand_in": bool(synthetic_stand_in),
+        "synthetic_stand_in": bool(stand_in),
         "seed": int(seed),
-        "n_resamples": int(n_resamples),
-        "n_reps": int(n_reps),
-        "top_k": int(top_k),
-        "block_length_seconds": int(block_length_seconds),
         "alpha": float(alpha),
-        "target_power": float(target_power),
-        "magnitude_grid": [float(m) for m in magnitude_grid],
-        "k_grid": [int(k) for k in k_grid],
+        "n_reps": int(type_i.n_reps),
+        "grid_start": grid.start.isoformat(),
+        "grid_days": int(grid.n_days),
+        "n_headline_events": int(n_headline_events),
+        "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
+        "fidelity_band": FIDELITY_BAND,
+        "positive_n_reps": int(positive.n_reps),
+        "run_magnitudes": [float(m) for m in positive.power_aligned_run],
+        "central_magnitudes": [float(m) for m in positive.power_aligned_central],
     }
     return Phase4EnrichmentControlResult(
         type_i=type_i,
         positive=positive,
         diurnality=diurnality,
-        passed=bool(passed),
-        failure_reason=failure_reason,
-        synthetic_stand_in=bool(synthetic_stand_in),
+        passed=bool(type_i.passed is True and positive.discrimination_passed is True),
+        failure_reason="; ".join(reasons) if reasons else None,
+        synthetic_stand_in=bool(stand_in),
         criterion=criterion,
         config_echo=config_echo,
+    )
+
+
+def run_phase4_enrichment_control(
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    response: StructureResponse,
+    n_type_i: int = TYPE_I_REPLICATES,
+    n_positive: int = POSITIVE_REPLICATES,
+    run_magnitudes: Sequence[float] = RUN_MAGNITUDES,
+    central_magnitudes: Sequence[float] = CENTRAL_MAGNITUDES,
+    knn: Sequence[KnnCrossCheck] = (),
+    fidelity: ScanFidelity | None = None,
+    recall: ScanRecall | None = None,
+    diurnality: DiurnalityResult | None = None,
+    seed: int = RNG_SEED,
+) -> Phase4EnrichmentControlResult:
+    """Run the score-level parts in one process and compose with any real-scan parts supplied.
+
+    At production scale the blocks run as an Atlas array instead; this is the same arithmetic.
+    """
+    arms = [
+        type_i_arm(
+            arm,
+            phase4_type_i_block(
+                grid, events, arm=arm, first=0, count=n_type_i, response=response, seed=seed
+            ),
+        )
+        for arm in ("null_substrate", *_MODELS_BY_LABEL)
+    ]
+    curves: dict[str, dict[float, Sequence[float]]] = {}
+    for placement, grid_m in (
+        ("aligned_run", run_magnitudes),
+        ("aligned_central", central_magnitudes),
+        ("independent_run", run_magnitudes),
+    ):
+        curves[placement] = {
+            float(m): phase4_positive_block(
+                grid, events, placement=placement, magnitude=m, first=0, count=n_positive, seed=seed
+            ).tolist()
+            for m in grid_m
+        }
+    top = max(run_magnitudes)
+    curves["tod_matched"] = {
+        float(top): phase4_positive_block(
+            grid,
+            events,
+            placement="tod_matched",
+            magnitude=top,
+            first=0,
+            count=n_positive,
+            diurnal_response=response,
+            seed=seed,
+        ).tolist()
+    }
+    positive = positive_control(curves, recall=recall)
+    return compose_phase4_enrichment_control(
+        arms=arms,
+        positive=positive,
+        knn=knn,
+        fidelity=fidelity,
+        diurnality=diurnality,
+        grid=grid,
+        n_headline_events=len({e.event_id for e in _headline(events)}),
+        seed=seed,
     )
 
 
