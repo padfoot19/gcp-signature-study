@@ -7,7 +7,9 @@
 # parquet file cannot be measured on a small archive (docs/phase4_diagnostics.md 2026-09-26).
 # WHAT: scripts/study1_phase4_control_sizing.py size — score-level replicates on the 5,479-day
 # main-set grid, one full kNN archive (wall and peak RSS), and the real scan on a year of a 30-egg
-# diurnal-composition pseudo-archive. Single-threaded throughout, as the arrays will run.
+# diurnal-composition pseudo-archive. Single-threaded throughout, as the arrays will run; 12 cores are
+# requested only because the parallel queue's minimum is 12 (the serial queue's nodes are ~30x slower
+# and would mismeasure the nodes the arrays run on).
 #
 # SUBMIT (calendar copied into OUT first)
 #   OUT=$HOME/s1_phase4_control_sizing && cd "$OUT" && \
@@ -16,7 +18,7 @@
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
-#PBS -l select=1:ncpus=4:mem=48gb
+#PBS -l select=1:ncpus=12:mem=48gb
 #PBS -l walltime=24:00:00
 #PBS -j oe
 #PBS -N s1p4size
