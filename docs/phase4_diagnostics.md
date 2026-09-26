@@ -2873,3 +2873,51 @@ this, as a stated addition. The band depends on the null alone and is untouched.
 - **Anything about the kNN's nonlinearity.** That is the hybrid's kNN-archive cross-check, not this
   entry.
 - **Anything about a real effect.** Every number here is synthetic.
+
+## 2026-09-26 (second entry) — the registry is reachable again: the snapshot is unchanged, and GCP's Include column rejects three main-set events
+
+**Why this was opened.** The §6.8.5 control must read the real event calendar on the main set
+(2000-01-01 to 2014-12-31, 5,479 days). The only calendar on hand was derived on 2026-09-19 on a
+5,474-day grid, which left out event 493 (2014-12-28), and its raw HTML had deliberately not been
+kept. The project lead asked for a fresh snapshot. Parsing it also answered the question
+`docs/preregistration_design_notes.md` 2026-09-10 had left open for want of a number: how many events
+GCP's Include column rejects.
+
+### Provenance
+
+- `global-mind.org/pred_formal.html`, fetched 2026-09-26 11:05 +08 with `curl`, 189,067 bytes, stored
+  at `data/registry/pred_formal_2026-09-26.html` (gitignored, not committed: raw registry content).
+- **sha256 `ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820` — identical to the
+  2026-09-19 snapshot** (2026-09-19, second entry). The registry has not changed in a week.
+- Parsed with `gcpsig.acquisition.registry.parse_registry_html` and the committed window-override
+  table (`apply_window_overrides`, `DEFAULT_WINDOW_OVERRIDES_PATH`). An event is on the main set when
+  every registered window lies inside it, the registry's inclusive end read as `end + 1 s`.
+
+### What it says
+
+- 508 registry events; **447 on the main set with windows**: the 443 of the 2026-09-19 calendar,
+  event 493 (2014-12-28), which its 5,474-day grid cut, and the three events GCP rejects, which that
+  calendar had dropped (below).
+- The Include column on those 447: **434 accepted, 10 accepted with a note** (DB rank 6, Not Prespec 2,
+  Confirm 7-yr Pred 2 — these are kept, as the parser's "accepted_with_note"), **3 rejected**:
+
+  | id | date | length | note |
+  |---|---|---|---|
+  | 66 | 2000-12-31 | 0.5 h | Not Prespec |
+  | 81 | 2001-09-11 | 20 h | Not Prespec |
+  | 116 | 2002-09-11 | 24 h | Inadeq Spec |
+
+- So GCP's curation (Arm A of the 2026-09-10 note) gives **444** main-set events and the unfiltered
+  registry (Arm B) **447**. After the §6.6 New-Year exclusion, which removes event 66 either way,
+  the headline sets differ by **two events: 9/11 and its first anniversary.**
+- **Disclosure.** The measurement calendar every Phase-4 run since 2026-09-19 read
+  (`scripts/study1_phase4_targeted_power.py`, `cmd_calendar`) dropped `is_excluded` events — Arm A —
+  without the fork being decided. The numbers recorded since were therefore on the set the project
+  lead then adopted (`docs/amendments.md` 2026-09-26, second entry); two headline events of about 410
+  could not move any of them materially, and none is re-read.
+
+### What this does not establish
+
+- The Phase-1 definitive snapshot: the registry is live and could change before Phase 1 reads it.
+  The sha above is what any later snapshot is compared against.
+- Anything about the events' data. Nothing here reads the archive.

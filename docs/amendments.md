@@ -5793,3 +5793,71 @@ fold into `type_i.passed`.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
+
+## 2026-09-26 (second entry) — Phase 4's event set: the events GCP's Include column rejects leave the headline and return as a reported sensitivity arm
+
+**Status of analysis at time of amendment:** none on the real archive. Decided by the protocol owner
+on 2026-09-26, on counts taken the same day from the registry, reachable again.
+
+**Sections affected:**
+- `pre_registration.md` §6.6: "Event set (headline)" is built from the events the registry's Include
+  column does not reject; "Sensitivity arms" gains (iii), the headline rule with the Include column
+  ignored.
+- `pre_registration.md` §4.2: one sentence placing the Include column in Phase 4's event set and in no
+  other analysis this entry touches.
+- `pre_registration.md` Appendix A: the "Phase-4 headline event exclusion" and "Phase-4 sensitivity
+  arms" rows.
+- **Cascade into `proposal_v2.tex`:** the "Phase 4: Unsupervised Anomaly Scan" method paragraph
+  (the headline set's definition and its sensitivity arms). The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- `docs/preregistration_design_notes.md` 2026-09-10 recorded the fork with neither arm adopted; it
+  stays as the record of the question, and this entry is its answer.
+
+**Why.** `from_event_registry` once dropped every event GCP's Include column marks `No`, so the
+Phase-4 contrast silently inherited GCP's curation. §4.2 never mentions the column. The 2026-09-10
+note made the choice explicit at every call site but adopted neither arm: the count that should
+inform it did not exist, because the registry page had returned 404 since 2026-05-06. It is reachable
+again. Today's snapshot is byte-identical to 2026-09-19's (sha256 `ee5479c1…`). On the main set it
+holds 447 events with windows: 434 accepted, 10 accepted with a note, and 3 rejected
+(`docs/phase4_diagnostics.md` 2026-09-26, second entry). The rejected three are #66 (2000-12-31,
+30 min, "Not Prespec"), #81 (2001-09-11, 20 h, "Not Prespec") and #116 (2002-09-11, 24 h, "Inadeq
+Spec"). The New-Year exclusion removes #66 either way, so in practice the fork decides whether 9/11
+and its first anniversary enter the headline.
+
+**The owner's decision: GCP's curation for the headline, the unfiltered registry reported.**
+- An event its own curators say was not pre-specified is the post-hoc selection this project exists
+  to exclude. Admitting it for the sake of label-independence would trade one flexibility for
+  another.
+- The curation in question cannot flatter a positive result. It removes the GCP's most prominent
+  claimed effect.
+- Reporting the unfiltered set keeps the curation visible rather than making it an invisible
+  pre-processing step, which is §8's precedent for out-of-bound retention.
+
+**What changes (§6.6).**
+- **Headline event set:** the main-set events the registry's Include column does not reject
+  (accepted, or accepted with a note), minus every event whose run touches 29 December – 4 January.
+  444 events before the New-Year rule at the 2026-09-26 snapshot.
+- **Sensitivity arm (iii), reported and deciding nothing:** the same rule on the registry with the
+  Include column ignored. At the snapshot this adds #81 and #116.
+
+**Implementation:**
+- The Phase-4 run takes the rejected events as a separate, required argument and reports arm (iii).
+- The headline basis is `from_event_registry(include_excluded=False)`.
+- The §6.8.5 control reads the headline calendar.
+- The registry entry `s1-phase4-event-set-curation` is closed as decided.
+
+**A disclosure.** The measurement calendar every Phase-4 run since 2026-09-19 read already applied
+this entry's headline rule to the Include column. `cmd_calendar` in
+`scripts/study1_phase4_targeted_power.py` dropped `is_excluded` events, a keyboard-level choice made
+before the fork was decided. The recorded numbers are therefore on the set now adopted. The fork was
+decided on the count, not on them.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-26 (second entry) — **basis**. The snapshot and the Include
+  counts.
+- `docs/phase4_diagnostics.md` 2026-09-19 (second entry) — **unaffected**. Its calendar dropped the
+  rejected events, as the headline now does. The only difference, event 493 on the longer main-set
+  grid, touches a calendar, not a construction.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-26.
