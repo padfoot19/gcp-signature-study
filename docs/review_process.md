@@ -300,14 +300,14 @@ F, V, L).
 
 **Progress (2026-09-25):** rounds 1 (commitments, `2e58115`), 2 (claims, `64a2d72`), 3
 (invariants, `22417a3`), 4 (seams, `bbc4da5`), 5 (reuse, `e321896`), 6 (vacuity, `c94f2b8`) and
-7A (linear, pass A, no E1) done. Thirteen owner E1s so
+7 (linear, passes A `d79e034` and B, no E1) done: **all seven lenses**. Thirteen owner E1s so
 far, in amendment 2026-09-25's fourth, sixth, eighth and ninth entries. Round 3 brought the
 replicate-resolution rule; round 4 registered the grids ρ\* is read on and routed the §9 floors
 into the gate, correcting a false sentence the eighth entry had written; round 5 made each gate
 rule decide once, from one source; round 6 found 82 of the audit's 146 keys deletable with the suite
 green, and an absolute tolerance that made two registered constants unauditable; pass A of round 7
-moved §6.8(v)'s flags onto the recorded curve, the last verdict still read as stored. **Next:
-linear pass B** (`test_aggregator.py`), then the campaign. The chunk
+moved §6.8(v)'s flags onto the recorded curve, and pass B the curves' ρ\* the §9 values are
+measured at. **Next: the chunk-2 mutation campaign.** The chunk
 has grown to 5,840 lines during review (from 3,552), so the linear lens will need two passes. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 

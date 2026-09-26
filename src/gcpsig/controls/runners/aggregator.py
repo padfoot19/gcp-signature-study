@@ -149,6 +149,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     SELECTION_REPLICATE_FLOOR,
     Outcome8Window,
     derive_outcome8_window,
+    interpolate_crossing,
 )
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
@@ -1103,6 +1104,7 @@ def _event_set_linkage_failures(result: Mapping[str, Any]) -> list[str]:
                 f"{EVENT_SET_CONTROL_ID}: {what} ({value!r}) is not {source} ({expected!r}); it was "
                 "measured from another curve"
             )
+    failures.extend(_rho_star_failures(result))
     # The points the gate decides on must be the registered grid its echo is audited against: the
     # §6.8.3 gate is recomputed from the final curve's points, and a curve of three points, one off
     # the grid, beside an 11-point echo was accepted (reuse lens, 2026-09-25, past the cap).
@@ -1115,6 +1117,58 @@ def _event_set_linkage_failures(result: Mapping[str, Any]) -> list[str]:
             failures.append(
                 f"{EVENT_SET_CONTROL_ID}: its {name}'s points are at {rhos!r}, not the registered "
                 f"{len(EVENT_SET_GRID)}-point grid"
+            )
+    return failures
+
+
+def _rho_star_failures(result: Mapping[str, Any]) -> list[str]:
+    """Refuse an event-set curve whose stored ρ* is not where its own points cross the target.
+
+    §9.1's selection point, §9.2's threshold and both §9 floors are tied to the curves' ρ* and ρ*_P5
+    (S1, S5), and those were read as stored: a final curve whose points cross 0.80 at 4.6×10⁻⁵
+    carried a stored ρ* of 4.1×10⁻⁴, and the threshold and Test-C floor measured there were
+    accepted (linear lens LB1, 2026-09-26). The rule is the producer's own
+    (:func:`~gcpsig.controls.runners.event_set_calibration.interpolate_crossing`, the first upward
+    crossing, linear in log10 ρ) at the registered target, and every recorded curve re-derives
+    bit for bit. ρ*_P5 is checked when every point records a Phase-5 power, as the producer
+    computes it only then.
+    """
+    failures: list[str] = []
+    target = float(DEFAULT_TARGET_POWER)
+    checks = (
+        ("pass1_curve", "rho_star", "test_a_power"),
+        ("final_curve", "rho_star", "test_a_power"),
+        ("final_curve", "phase5_rho_star", "phase5_joint_power"),
+    )
+    for name, key, power_field in checks:
+        curve = result.get(name)
+        if not isinstance(curve, dict):
+            continue
+        points = curve.get("points") or []
+        rhos = [_number(_field(pt, "rho")) for pt in points]
+        raw = [_field(pt, power_field) for pt in points]
+        if key == "phase5_rho_star" and all(p is None or p is _MISSING for p in raw):
+            continue
+        powers = [_number(p) for p in raw]
+        grid = [r for r in rhos if r is not None and r > 0]
+        values = [p for p in powers if p is not None]
+        if not points or len(grid) != len(points) or len(values) != len(points):
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: its {name}'s {key} cannot be re-derived: the curve does "
+                f"not record a positive rho and a {power_field} at every point"
+            )
+            continue
+        derived, _ = interpolate_crossing(grid, values, target=target)
+        stored = curve.get(key, _MISSING)
+        number = _number(stored)
+        if derived is None:
+            agrees = stored is None
+        else:
+            agrees = number is not None and _values_equal(number, derived)
+        if not agrees:
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: its {name}'s {key} is {stored!r}, but its points cross "
+                f"{target} at {derived!r}"
             )
     return failures
 
@@ -1776,8 +1830,9 @@ def _outcome8_set_failure(envelope: Mapping[str, Any] | None) -> str | None:
     window = _outcome8_window(envelope["result"])
     if window is None:
         return (
-            f"{OUTCOME8_SET_CONTROL_ID}: its curve does not record Test-A and Phase-5 power at "
-            "every point, so whether the harness ever rejected is not recorded"
+            f"{OUTCOME8_SET_CONTROL_ID}: its curve does not record a positive rho, Test-A power "
+            "and Phase-5 power at every point, so whether the harness ever rejected is not "
+            "recorded"
         )
     if not window.harness_informative:
         return (

@@ -993,3 +993,43 @@ S3, R1 and R3 had moved §6.8.3's gate and §9.1's selection onto their recorded
 - `TestValuesEqualToleranceBand`'s docstring still cites `abs_tol=1e-12`;
 - `_event_set_result(gate=…)` and `power_at_rho_w` are decorative since R1;
 - this pass's new tests have had one reader.
+
+### Round 7, pass B — linear lens (at `d79e034`): `test_aggregator.py`
+
+**Seven findings, five past the cap, no E1.** Six are self-inflicted and LB6 is mostly pre-existing. The lens read all 3,021 lines against about 2,120 of the aggregator's and the producers' slices it imitates. I re-ran its three probes on a fresh `d79e034` (`/tmp/claude-1000/main/c2r7b_verify`), and eight of its surviving perturbations: A1, A3, M1–M3, M5–M7. Each reproduced.
+
+**The finding that matters most, LB1.** L1's defect, one field further out. §9.1's selection point, §9.2's threshold and both §9 floors are tied to the curves' ρ\* and ρ\*_P5, and **those were read as stored, never from the points they come from**. A final curve whose points cross 0.80 at 4.6×10⁻⁵ carried a stored ρ\* of 4.1×10⁻⁴, and the threshold and Test-C floor measured there were accepted. The all-pass fixture's own stored ρ\* were 15–97% off its curves, so every "permitted" test ran on a record the producer could not write. All six recorded curves re-derive bit for bit (the lens checked every ρ\* and ρ\*_P5 in the 2026-08-24 and τ₃ checkpoints), so the repair moves no recorded number.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| LB1 | Each curve's ρ\* and ρ\*_P5 read as stored, never from its points | `E3 · verdict · latent`, self-inflicted (`bbc4da5`, `e321896`) | the gate re-derives pass 1's and the final curve's ρ\*, and the final ρ\*_P5, with the producer's `interpolate_crossing` at the registered target, and refuses a mismatch. **The fixture's linked values now come from its own points** through a crossing rule written in the test, so the fixture cannot agree with the gate by sharing its function. The 2026-08-24 constants are gone. Tests: a stored ρ\* off its points, per curve and field, and one point moved |
+| LB2 | Nine audited values, among them §6.8.1/§6.8.2's registered K–S α for a **blocking** gate, were pinned by nothing: the fixtures read them from the table under test. `uniformity.DEFAULT_KS_ALPHA` at 0.001 passed both files | `E4 · verdict · latent` | typed as literals, as the Phase-4 fixtures already were: α 0.05 (§6.8 items 1–2), AR ρ 0.5 (item 4), the 0.80 threshold; the unregistered 0.05 offset and five eggs per window as change detectors |
+| LB3 | The registered bars the gate re-derives with were unpinned at every reader, because every test curve sat far from every bar. α 0.5, target 0.90, deflation bar 0.30, O8 tolerance 0.35, §6.8.3 tolerance 0.15 and the Phase-5 arm's 0.09 each passed | `E4 · verdict · latent`, self-inflicted | **eight boundary profiles, one count apart on the 900-replicate lattice:** 45/46 against α (strict), 720/719 against the target (**my first "reaches" profile climbed on to 1.0 and also reached 0.90, so the target survived its power check; it now plateaus at 720/900**), falls of 45/46 against the tolerance, and 89/91 against the deflation bar. Also 40/41 falls on the 800-replicate event-set curve at both monotone readers. Every new profile's hand-derived flags are checked against the producer's rule |
+| LB4 | `detection_at_grid_floor`, the fourth stored flag, had no "stored wrong" case: reading it as stored brought back I8's defect in both directions | `E4 · record · latent`, self-inflicted | two rows added |
+| LB5 | The fixtures stored derived fields their curves do not derive: the O8 bounds were still the tiny run's, and `power_at_rho_w` was 1.0 or 0.4 by `gate` | `E5 · none · latent`, self-inflicted | stored from the curve: the bounds from the test's crossing rule, the routing from the ρ_w point, `power_at_rho_w` from the ρ_w power. The profile test checks the producer's bounds against the same rule |
+| LB6 | L6's T\* test covers the event-set rows only. `uniformity` and `xor_ablation` type their own 900, depth 5 and B 10,000, so an amendment made at L6's source would refuse every real §6.8.1, §6.8.2 and §6.8.4 verdict (R2's shape; it fails closed) | `E4 · verdict · latent`, mostly pre-existing | **carried to chunk 3**, whose producers these are: one registered headline T\*, depth and B read by every producer default and by the audit. The test says which rows it covers |
+| LB7 | Stale texts: the tolerance band's `abs_tol=1e-12`; "paired 2-SE band (about 0.023)" (0.023 is the independent one; paired is 0.020); "0.85 only at 3ρ_w"; a decorative `gate=False` | `E5 · none · actual`, self-inflicted | corrected; the argument dropped |
+
+**Past the cap:**
+- **Fixed:**
+  - `_tie_0_5_and_1_0` now updates `power_se_by_c` (item 2);
+  - `_outcome8_window`'s ρ ≤ 0 branch reported "does not record … power" of a curve that records it (item 3); it now names the positive ρ. A test pins the guard, whose removal survived and is not equivalent;
+  - the stored-gate test now covers an absent key (item 4).
+- **Left:**
+  - dead fixture parameters (item 1): `_power_sweep_result`'s five, `_phase4_scan_result`'s non-enriched branch, `_timing_archive_result(rejected=False)`. Cosmetic;
+  - `TestStructuralErrors` pins prose with `match=` over four `ValueError` guards (item 5). This is pre-existing and needs typed exceptions to fix → lock-in time, with `reported_findings`.
+
+**For the campaign:**
+- `_outcome8_window`'s `except ValueError` is unreachable, so that mutant is equivalent;
+- **single-test kills:** `_by_registered_c`'s length conjunct, L2's `n < 1`, `abs_tol=0.0`, and the threshold median's n = 170 edge.
+
+**The fifth entry's §9.3 residue (pass A's lead):** the owner chose option (a). The other session transcribes the preamble, §9.4 and Appendix A's footnote in its 2026-09-26 amendment entry, and corrects the fifth entry's "Sections affected".
+
+**A defect of mine, outside this surface.** The acquisition commit `c168c7d`'s new cleanup test patched `mfl.os` and failed `mypy src tests`: I had run ruff and pytest on it, not mypy. Fixed in `2084095`; the cleanup mutant is still killed.
+
+**Verification:**
+- **Tests:** `test_aggregator.py` 319 (was 291); the Phase-4 file's aggregator tests 16.
+- **Power:** 12 perturbations, each caught: LB1's check removed, LB2's three survivors, M1–M7, and the ρ ≤ 0 guard. The target perturbation needed the profile fix above to be caught.
+- **Gates:** ruff; mypy (376 files); `tests/audit` 504.
+
+**Chunk 2's seven lenses are done.** Next is the chunk-2 mutation campaign.

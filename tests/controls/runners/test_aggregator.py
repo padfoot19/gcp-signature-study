@@ -154,8 +154,13 @@ def _uniformity_result(
     synthetic_stand_in: bool | None = False,
     **config_overrides: Any,
 ) -> dict[str, Any]:
-    """A UniformityResult-shaped dict: the headline run, real substrate, at the selected c."""
-    expected = PREREGISTERED_DEFAULTS[control_id]
+    """A UniformityResult-shaped dict: the headline run, real substrate, at the selected c.
+
+    Its values are typed here, not read from ``PREREGISTERED_DEFAULTS``: read from the table the
+    audit compares against, the §6.8.1/§6.8.2 K–S α of a Phase-3 blocking gate followed any edit
+    to it (linear lens LB2, 2026-09-26). α 0.05 is §6.8 items 1–2's; the five eggs per window is
+    the producers' default, which the pre-registration does not name (a change detector).
+    """
     config_echo: dict[str, Any] = {
         "c_phi": _SELECTED_C,
         "depth": 5,
@@ -164,8 +169,8 @@ def _uniformity_result(
         "B": 10_000,
         "n_event_paths": 20,
         "n_baseline_paths": 20,
-        "n_eggs_per_window": expected["n_eggs_per_window"],
-        "alpha": expected["alpha"],
+        "n_eggs_per_window": 5,
+        "alpha": 0.05,
         "seed": RNG_SEED,
     }
     if control_id == SHUFFLED_EVENT_CONTROL_ID:
@@ -187,15 +192,20 @@ def _uniformity_result(
         "phase5_d2_ks_p_value": 0.4,
         "phase5_passed": phase5_passed,
         "n_simulations": 200,
-        "alpha": expected["alpha"],
+        "alpha": 0.05,
         "criterion": {},
         "config_echo": config_echo,
     }
 
 
 def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dict[str, Any]:
-    """A minimal XorAblationResult-shaped dict with pre-reg defaults."""
-    expected = PREREGISTERED_DEFAULTS[XOR_ABLATION_CONTROL_ID]
+    """A minimal XorAblationResult-shaped dict with the registered values, typed here.
+
+    They were read from ``PREREGISTERED_DEFAULTS``, the table under test, so any edit to it passed
+    (linear lens LB2). α 0.05, AR ρ 0.5 (§6.8 item 4) and the 0.80 rejection threshold (§6.8's
+    replicate counts) are registered; the 0.05 bias offset and five eggs per window are the
+    producer's defaults, which the pre-registration does not name (change detectors).
+    """
     config_echo: dict[str, Any] = {
         "c_phi": 1.5,
         "depth": 5,
@@ -204,11 +214,11 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "B": 10_000,
         "n_event_paths": 20,
         "n_baseline_paths": 20,
-        "n_eggs_per_window": expected["n_eggs_per_window"],
-        "marginal_bias_p_offset": expected["marginal_bias_p_offset"],
-        "ar_rho": expected["ar_rho"],
-        "alpha": expected["alpha"],
-        "rejection_rate_threshold": expected["rejection_rate_threshold"],
+        "n_eggs_per_window": 5,
+        "marginal_bias_p_offset": 0.05,
+        "ar_rho": 0.5,
+        "alpha": 0.05,
+        "rejection_rate_threshold": 0.80,
         "seed": 20_260_506,
         "sub_window_tau": 3,
     }
@@ -221,9 +231,9 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "temporal_correlation_passed": passed,
         "passed": passed,
         "n_simulations": _XOR_N,
-        "alpha": expected["alpha"],
-        "marginal_bias_p_offset": expected["marginal_bias_p_offset"],
-        "ar_rho": expected["ar_rho"],
+        "alpha": 0.05,
+        "marginal_bias_p_offset": 0.05,
+        "ar_rho": 0.5,
         "criterion": {},
         "config_echo": config_echo,
     }
@@ -297,9 +307,27 @@ _O8_GRID = [_RHO_W * f for f in (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)]
 _O8_DUAL_GRID = [_RHO_W * f for f in (1.0, 27.0)]
 _RHO_W_INDEX = next(i for i, g in enumerate(_EVENT_SET_GRID) if abs(g - _RHO_W) <= 1e-12 * _RHO_W)
 
-#: The fixture's linked ρ values, the 2026-08-24 record's: pass 1's ρ* is the selection point,
-#: the final ρ* the threshold's and the Test-C floor's, ρ*_P5 the Phase-5 floor's.
-_RHO_SEL, _RHO_STAR, _RHO_P5 = 4.5905e-4, 4.1136e-4, 2.7135e-4
+
+def _first_crossing(rhos: list[float], powers: list[float], target: float) -> float | None:
+    """The first upward crossing of ``target``, linear in log10 ρ; the grid floor if the first point
+    already meets it; ``None`` if no point does.
+
+    Written here from §9.1/§9.2's definition of ρ* as the power curve's crossing, not imported:
+    the gate re-derives every ρ* with the producer's ``interpolate_crossing``, and a fixture that
+    used the same function could not disagree with it. The fixture's linked values — pass 1's ρ*
+    (the selection point), the final ρ* (the threshold's and the Test-C floor's) and ρ*_P5 (the
+    Phase-5 floor's) — come from its own points through this; they were the 2026-08-24 record's
+    numbers, 15-97% off the fixture's curves (linear lens LB1, 2026-09-26).
+    """
+    if powers[0] >= target:
+        return rhos[0]
+    for i in range(1, len(rhos)):
+        if powers[i] >= target:
+            x_lo, x_hi = math.log10(rhos[i - 1]), math.log10(rhos[i])
+            frac = (target - powers[i - 1]) / (powers[i] - powers[i - 1])
+            return float(10.0 ** (x_lo + frac * (x_hi - x_lo)))
+    return None
+
 
 #: The resolution rule's floors (amendment 2026-09-25, eighth entry), as literals: selection
 #: 100 × 0.95/0.05, curve 2 / 0.05², set-level §6.8(v) 100 × 0.9/0.1, §6.8.4 100 × 0.8/0.2,
@@ -335,7 +363,8 @@ def _registered_selection(selected_c: float | None) -> dict[str, Any]:
 
     Written by hand, not by the selection rule: each c's decisions are its first ``k`` replicates
     rejecting, so ``k/n`` is the power. For a selected c, it alone is at 0.95 and every other c
-    at 0.70, 475 discordant pairs apart — far outside the paired 2-SE band (about 0.023) — with
+    at 0.70, 475 discordant pairs apart — far outside the paired 2-SE band (about 0.020; 0.023 is the
+    independent one §9.1 replaced) — with
     every Type-I at 0.04 under the 0.05 bound, so the selection is that c and its tie set is
     itself. For ``None``, every power is 0.03, not above the Type-I bound: an uninformative
     selection, which fails.
@@ -405,25 +434,31 @@ def _event_set_result(
     d["config_echo"].update(echo_overrides)
     c_final = _SELECTED_C if selected_c is None else selected_c
     pass1 = d["pass1_curve"]
-    _registered_curve(pass1, c_phi=1.0, n=_CURVE_N)
-    pass1.update(alpha=0.05, target_power=0.8, rho_star=_RHO_SEL)
-    pass1["config_echo"]["grid"] = _EVENT_SET_GRID
     curve = d["final_curve"]
-    _registered_curve(curve, c_phi=c_final, n=_CURVE_N)
-    curve.update(alpha=0.05, target_power=0.8, rho_star=_RHO_STAR, phase5_rho_star=_RHO_P5)
-    curve["config_echo"]["grid"] = _EVENT_SET_GRID
-    d["rho_star_final"] = _RHO_STAR
     template = curve["points"][0]
-    # The §6.8.3 gate is recomputed from these, and the Phase-5 arm read from them.
+    # The §6.8.3 gate is recomputed from these, the Phase-5 arm read from them, and every ρ* below
+    # is where they cross the target.
     curve["points"] = _registered_points(template, test_a_powers, phase5_powers)
     pass1["points"] = _registered_points(pass1["points"][0], (0.3, 1.0, 1.0), (0.3, 0.9, 1.0))
+    rho_sel = _first_crossing(_EVENT_SET_GRID, [pt["test_a_power"] for pt in pass1["points"]], 0.8)
+    rho_star = _first_crossing(_EVENT_SET_GRID, [pt["test_a_power"] for pt in curve["points"]], 0.8)
+    rho_p5 = _first_crossing(
+        _EVENT_SET_GRID, [pt["phase5_joint_power"] for pt in curve["points"]], 0.8
+    )
+    _registered_curve(pass1, c_phi=1.0, n=_CURVE_N)
+    pass1.update(alpha=0.05, target_power=0.8, rho_star=rho_sel)
+    pass1["config_echo"]["grid"] = _EVENT_SET_GRID
+    _registered_curve(curve, c_phi=c_final, n=_CURVE_N)
+    curve.update(alpha=0.05, target_power=0.8, rho_star=rho_star, phase5_rho_star=rho_p5)
+    curve["config_echo"]["grid"] = _EVENT_SET_GRID
+    d["rho_star_final"] = rho_star
     d["phase5_floor"] = {
         **copy.deepcopy(curve),
         "c_phi": 1.0,
         "points": [
             {
                 **template,
-                "rho": _RHO_P5,
+                "rho": rho_p5,
                 "n_replicates": 400,
                 "phase5_joint_power": 0.8,
                 "median_phase5_joint_mmd": 1.0,
@@ -434,10 +469,10 @@ def _event_set_result(
     d["phase5_floor"]["config_echo"] = {
         **d["phase5_floor"]["config_echo"],
         "n_replicates": 400,
-        "grid": [_RHO_P5],
+        "grid": [rho_p5],
     }
     d["testc_floor"] = {
-        "rho": _RHO_STAR,
+        "rho": rho_star,
         "c_phi": c_final,
         "n_replicates": 15,
         "aucs": [0.52 + 0.002 * i for i in range(15)],
@@ -452,7 +487,7 @@ def _event_set_result(
         B=10_000,
         c_grid=[float(c) for c in DEFAULT_C_GRID],
         n_replicates=_SELECTION_N,
-        rho_selection=_RHO_SEL,
+        rho_selection=rho_sel,
         config_echo=_registered_echo(_SELECTION_N, alpha=0.05, alpha_type_i=0.05),
     )
     d["threshold"].update(
@@ -461,11 +496,13 @@ def _event_set_result(
         n_replicates=200,
         median_mmd=2.5866e-4,
         mmd_iqr=[1.755e-4, 3.566e-4],
-        rho=_RHO_STAR,
+        rho=rho_star,
         config_echo=_registered_echo(200, alpha=0.05),
     )
     d["gate_power_at_rho_w_passed"] = gate
-    d["power_at_rho_w"] = 1.0 if gate else 0.4
+    # The producer writes the final curve's power at its ρ_w point; this was 1.0 or 0.4 by ``gate``
+    # whatever the curve said (linear lens LB5).
+    d["power_at_rho_w"] = test_a_powers[1]
     if not threshold:
         d["threshold"] = None
     return d
@@ -549,16 +586,114 @@ _O8_PROFILES: dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, An
             "detection_found": False,
         },
     ),
+    # Boundary pairs on the 900-replicate lattice, one count apart, so each registered bar the gate
+    # re-derives with decides a case: no profile above sat near any of them, and moving α to 0.5,
+    # the target to 0.90, the deflation bar to 0.30 or the tolerance to 0.35 passed the file
+    # (linear lens LB3, 2026-09-26). "Exceeds α" is strict; "reaches the target" and a fall of
+    # exactly the tolerance are inclusive (§6.8 item 3, §6.8(v)).
+    "peak_at_alpha": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (45 / 900,) * 7,
+        {
+            "harness_informative": False,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": False,
+        },
+    ),
+    "peak_above_alpha": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (46 / 900,) * 7,
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": False,
+        },
+    ),
+    "reaches_target": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3,) + (720 / 900,) * 6,
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    "short_of_target": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3,) + (719 / 900,) * 6,
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": False,
+        },
+    ),
+    "falls_by_tolerance": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3, 0.9, 1.0, 1.0 - 45 / 900, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    "falls_past_tolerance": (
+        (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
+        (0.3, 0.9, 1.0, 1.0 - 46 / 900, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": False,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # Test A under the 0.10 bar until 27 ρ_w: deflation above detection (3–9 ρ_w), a clean window.
+    "deflation_below_bar": (
+        (0.05, 89 / 900, 89 / 900, 89 / 900, 89 / 900, 0.3, 1.0),
+        (0.05, 0.1, 0.3, 0.5, 0.9, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # Test A over the bar from 0.5 ρ_w: deflation below detection, a measured absence.
+    "deflation_above_bar": (
+        (0.05, 91 / 900, 91 / 900, 91 / 900, 91 / 900, 0.3, 1.0),
+        (0.05, 0.1, 0.3, 0.5, 0.9, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": False,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
 }
 
 
 def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> dict[str, Any]:
     """A set-level §6.8(v) verdict at the registered geometry, built on the real shape.
 
-    Its curve is one of :data:`_O8_PROFILES` on the registered grid, and its stored flags are the
-    ones that curve derives, as the producer would write them. The gate re-derives the flags from
-    the curve and treats the stored ones as reports (linear lens L1, 2026-09-26); this fixture had
-    stored ``clean_window_exists=True`` beside a two-point curve whose own window was absent.
+    Its curve is one of :data:`_O8_PROFILES` on the registered grid, and every stored derived field
+    — the four flags, both bounds and their floor flags, and the routing at ρ_w — is the one that
+    curve gives, as the producer would write it: the flags from the profile's hand-derived table,
+    the bounds from :func:`_first_crossing`. The gate re-derives the flags from the curve and treats
+    the stored ones as reports (linear lens L1, 2026-09-26); this fixture had stored
+    ``clean_window_exists=True`` beside a two-point curve whose own window was absent, and until
+    pass B its stored bounds were still the tiny run's (LB5).
     """
     d = copy.deepcopy(_real_outcome8_set())
     d["config_echo"].update(
@@ -584,11 +719,23 @@ def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> di
         ]
         _registered_curve(sub, c_phi=_SELECTED_C if name == "curve" else 1.0, n=_O8_N)
         sub["config_echo"]["grid"] = grid
+    detection = _first_crossing(_O8_GRID, list(phase5), 0.8)
+    deflation = _first_crossing(_O8_GRID, list(test_a), 0.10)
+    at_rho_w = d["curve"]["points"][_O8_GRID.index(_RHO_W)]
     d.update(
         harness_informative=flags["harness_informative"],
         phase5_monotonic=flags["phase5_monotonic"],
         clean_window_exists=flags["clean_window_exists"],
         detection_at_grid_floor=flags["detection_at_grid_floor"],
+        detection_rho=detection,
+        deflation_rho=deflation,
+        deflation_at_grid_floor=test_a[0] >= 0.10,
+        routing_at_rho_w=[
+            at_rho_w["n_both_reject"],
+            at_rho_w["n_test_a_only"],
+            at_rho_w["n_phase5_only"],
+            at_rho_w["n_neither"],
+        ],
         deflation_visibility=0.10,
     )
     return d
@@ -908,8 +1055,18 @@ class TestAllPass:
             ("not_monotone", {"phase5_monotonic": True}, True, "is not monotone"),
             # A measured absence stored as a clean window reported nothing.
             ("no_window", {"clean_window_exists": True}, True, "narrow, impure band"),
+            # The fourth flag, which had no case: read as stored, an unresolved window carried
+            # §7.4's binding band, and a measured absence was called unresolved (LB4).
+            ("floor", {"detection_at_grid_floor": False}, True, "unresolved below the grid"),
+            ("no_window", {"detection_at_grid_floor": True}, True, "narrow, impure band"),
         ],
-        ids=["dead-stored-live", "falls-stored-monotone", "absent-stored-clean"],
+        ids=[
+            "dead-stored-live",
+            "falls-stored-monotone",
+            "absent-stored-clean",
+            "unresolved-stored-resolved",
+            "absent-stored-unresolved",
+        ],
     )
     def test_the_outcome8_flags_are_read_off_the_curve(
         self,
@@ -1478,7 +1635,7 @@ class TestPassThroughGates:
                 {8},
             ),
             (
-                # 0.30 at ρ_w, 0.85 only at 3ρ_w: it passed while the arm read "anywhere on the
+                # 0.30 at ρ_w, 0.85 at every point above it: it passed while the arm read "anywhere on the
                 # curve" (review finding I5; amendment 2026-09-25, eighth entry).
                 "event_set.json",
                 lambda: _envelope(
@@ -1575,7 +1732,7 @@ class TestPassThroughGates:
                 "event_set.json",
                 lambda: _envelope(
                     EVENT_SET_CONTROL_ID,
-                    _event_set_result(gate=False, phase5_powers=(0.1, 0.3, 0.85)),
+                    _event_set_result(phase5_powers=(0.1, 0.3, 0.85)),
                 ),
             ),
             (
@@ -2083,6 +2240,7 @@ def _tie_0_5_and_1_0(result: dict[str, Any]) -> None:
     result["selection"].update(
         power_by_c={str(c): hits[c] / n for c in grid},
         power_rejections_by_c={str(c): [i < hits[c] for i in range(n)] for c in grid},
+        power_se_by_c={str(c): math.sqrt(hits[c] / n * (1 - hits[c] / n) / n) for c in grid},
         tie_set=[0.5, 1.0],
     )
 
@@ -2154,7 +2312,8 @@ def test_every_registered_value_is_audited() -> None:
     The audit is a conjunction over keys, and the all-pass fixture echoes every one, so deleting a
     key only removes a conjunct nobody was false on: deleting any one of 82 of the 146 keys left
     this file green, including §6.8.3's target power and α (vacuity lens F1, 2026-09-26).
-    Values are pinned by the fixtures' literal echoes; this pins that each is read.
+    Values are pinned by the fixtures' literal echoes (since pass B's LB2 for §6.8.1, §6.8.2 and
+    §6.8.4, which read theirs from this table); this pins that each is read.
     """
     assert {cid: set(row) for cid, row in PREREGISTERED_DEFAULTS.items()} == _REGISTERED_KEYS
 
@@ -2168,12 +2327,16 @@ class TestOneRuleOneSource:
     own test (R2, R5, R7).
     """
 
-    @pytest.mark.parametrize("gate", [False, None])
+    @pytest.mark.parametrize("gate", [False, None, _MISSING_FIELD], ids=["false", "null", "absent"])
     def test_the_stored_power_gate_is_a_report(
-        self, verdict_dir: Path, config_path: Path, gate: bool | None
+        self, verdict_dir: Path, config_path: Path, gate: Any
     ) -> None:
         """A verdict assembled from the driver's checkpoints has no stored gate at all (R1)."""
-        result = _event_set_result(gate=gate)
+        result = _event_set_result()
+        if gate is _MISSING_FIELD:
+            del result["gate_power_at_rho_w_passed"]
+        else:
+            result["gate_power_at_rho_w_passed"] = gate
         _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
@@ -2328,6 +2491,8 @@ class TestOneRuleOneSource:
                 "(a.N_CAL, a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['n_eggs'])",
                 (32, 32),
             ),
+            # The event-set rows only: the §6.8.1, §6.8.2 and §6.8.4 producers type their own 900,
+            # so this amendment would refuse their verdicts (linear lens LB6; chunk 3's producers).
             (
                 "gcpsig.controls.runners.event_set_calibration",
                 "DEFAULT_T_SECONDS",
@@ -2401,7 +2566,104 @@ class TestOneRuleOneSource:
 
 
 class TestTheLinearRound:
-    """Round 7, pass A (linear): what the earlier rounds' fixes left one step further out."""
+    """Round 7, passes A and B (linear): what the earlier rounds' fixes left one step further out."""
+
+    @pytest.mark.parametrize(
+        ("profile", "demoted", "needle"),
+        [
+            ("peak_at_alpha", True, None),
+            ("peak_above_alpha", False, "never reaches the target"),
+            ("reaches_target", False, None),
+            ("short_of_target", False, "never reaches the target"),
+            ("falls_by_tolerance", False, None),
+            ("falls_past_tolerance", False, "is not monotone"),
+            ("deflation_below_bar", False, None),
+            ("deflation_above_bar", False, "narrow, impure band"),
+        ],
+    )
+    def test_the_registered_bars_decide_at_their_edges(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        profile: str,
+        demoted: bool,
+        needle: str | None,
+    ) -> None:
+        """α, the target, the deflation bar and the tolerance, each one count from its edge (LB3)."""
+        _write(
+            verdict_dir / "outcome8_set.json",
+            _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result(profile=profile)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert (8 not in verdict.reachable_outcomes) is demoted
+        o8 = [w for w in _warnings(verdict) if "reported finding of the §6.8(v)" in w]
+        if needle is None or demoted:
+            assert o8 == [], o8
+        else:
+            assert len(o8) == 1 and needle in o8[0], o8
+
+    @pytest.mark.parametrize(
+        ("arm", "fall", "flagged"),
+        [("test_a", 40, False), ("test_a", 41, True), ("phase5", 40, False), ("phase5", 41, True)],
+        ids=["test-a-40", "test-a-41", "phase5-40", "phase5-41"],
+    )
+    def test_a_fall_of_exactly_the_tolerance_is_monotone(
+        self, verdict_dir: Path, config_path: Path, arm: str, fall: int, flagged: bool
+    ) -> None:
+        """§6.8 item 3's 0.05, one count either side on the 800-replicate curve (LB3).
+
+        The only falls tested were 0.1 or larger, so the tolerance could be 0.09 at the Phase-5 arm
+        and 0.15 at §6.8.3's blocking gate with the file green.
+        """
+        if arm == "test_a":
+            result = _event_set_result(test_a_powers=(0.3, 1.0, 1.0 - fall / 800))
+        else:
+            result = _event_set_result(phase5_powers=(0.3, 0.9, 0.9 - fall / 800))
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        if arm == "test_a":
+            hit = any(
+                "Test-A power on the final curve is not monotone" in b for b in _blockings(verdict)
+            )
+        else:
+            hit = _demoted_by(verdict, "Phase-5 power is not monotone") == {1, 4, 6}
+        assert hit is flagged
+
+    @pytest.mark.parametrize(
+        ("name", "key"),
+        [
+            ("pass1_curve", "rho_star"),
+            ("final_curve", "rho_star"),
+            ("final_curve", "phase5_rho_star"),
+        ],
+    )
+    def test_a_stored_rho_star_is_where_its_points_cross(
+        self, verdict_dir: Path, config_path: Path, name: str, key: str
+    ) -> None:
+        """The threshold and both floors are measured at these; they were read as stored (LB1)."""
+        result = _mutated_event_set(**{f"{name}.{key}": 3.9e-4})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(
+            f"its {name}'s {key} is 0.00039, but its points cross" in r for r in _refusals(verdict)
+        )
+
+    def test_a_moved_point_moves_the_crossing(self, verdict_dir: Path, config_path: Path) -> None:
+        """One power changed where the final curve crosses 0.80, every stored value left alone."""
+        result = _event_set_result()
+        result["final_curve"]["points"][_RHO_W_INDEX - 1]["test_a_power"] = 0.6
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("its final_curve's rho_star is" in r for r in _refusals(verdict))
+
+    def test_a_curve_with_a_zero_rho_is_not_read(self) -> None:
+        """A non-positive ρ has no log; the guard demotes such a curve (pass B, past the cap)."""
+        from gcpsig.controls.runners.aggregator import _outcome8_set_failure
+
+        result = _outcome8_set_result()
+        result["curve"]["points"][-1]["rho"] = 0.0
+        demotion = _outcome8_set_failure({"result": result})
+        assert demotion is not None and "not recorded" in demotion
 
     @pytest.mark.parametrize("profile", sorted(_O8_PROFILES))
     def test_each_outcome8_profile_derives_as_written(self, profile: str) -> None:
@@ -2426,6 +2688,9 @@ class TestTheLinearRound:
             "detection_at_grid_floor": window.detection_at_grid_floor,
             "detection_found": window.detection_rho is not None,
         } == flags
+        # The bounds, against this file's own crossing rule, which the fixture stores (LB5).
+        assert window.detection_rho == _first_crossing(_O8_GRID, list(phase5), 0.8)
+        assert window.deflation_rho == _first_crossing(_O8_GRID, list(test_a), 0.10)
 
     @pytest.mark.parametrize("name", ["curve", "dual_c1"])
     def test_the_outcome8_curve_points_are_the_registered_grid(
@@ -2899,11 +3164,14 @@ class TestEventSetIdsInSync:
 class TestValuesEqualToleranceBand:
     """The comparator's tolerance must absorb float noise and nothing larger.
 
-    ``rel_tol=1e-9`` / ``abs_tol=1e-12`` are not pre-registered numbers, and a
-    fixture separating ``1e-9`` from ``1.1e-9`` would need a pair differing by
-    1.05e-9 relative — a value the aggregator never sees. Asserting the digits
-    would therefore pin an arbitrary choice, which is why a ±10 % mutation of
-    either is a genuine equivalence rather than an untested line.
+    ``rel_tol=1e-9`` is not a pre-registered number, and a fixture separating
+    ``1e-9`` from ``1.1e-9`` would need a pair differing by 1.05e-9 relative — a
+    value the aggregator never sees. Asserting its digits would therefore pin an
+    arbitrary choice, which is why a ±10 % mutation of it is a genuine
+    equivalence rather than an untested line. There is no absolute tolerance
+    since round 6's F3: ``1e-12`` accepted every value in [0, 1e-12] for two
+    registered constants, so it was not an equivalence, and
+    :meth:`test_the_registered_tiny_constants_are_audited` pins its absence.
 
     What the constants must satisfy is a *band*, and that is testable: wide
     enough that JSON round-tripping a locked value never trips the audit, narrow
