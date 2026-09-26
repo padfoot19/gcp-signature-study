@@ -80,6 +80,27 @@ class TestSubpathExpectedSignature:
         assert sub.shape == whole.shape == (1364,)
 
 
+class TestLevelOneIsTheWindowIncrementOverM:
+    """Level 1 of the §5.1 feature is the whole-window level-1 block divided by m.
+
+    Oracle: level 1 of a path's signature is its total increment (Chen's identity at level 1),
+    and each sub-path's lift runs its time channels 0 → 1 and its value channels 0 → the segment
+    sum. So the mean over m sub-paths is (1, S/m, 1, S/m), S the sum of the m·τ seconds used,
+    against the whole window's (1, S, 1, S). A per-level permutation p-value is invariant to that
+    rescaling, so level-1 verdicts do not depend on the construction. §6.8 item 4 said the
+    sub-path "partially restores the level-1-null property"; it cannot (review, chunk 3, C1;
+    amendment 2026-09-26, sixth entry).
+    """
+
+    @pytest.mark.parametrize(("tau", "n_seconds"), [(3, 900), (15, 60), (7, 60), (60, 60)])
+    def test_level_one_is_the_increment_over_m(self, tau: int, n_seconds: int) -> None:
+        net = _RNG.standard_normal(n_seconds)
+        m = n_seconds // tau
+        s = float(net[: m * tau].sum())
+        level_1 = subpath_expected_signature(net, tau=tau, depth=4)[:4]
+        np.testing.assert_allclose(level_1, [1.0, s / m, 1.0, s / m], rtol=1e-12, atol=1e-12)
+
+
 class TestEverySecondEntersTheFeature:
     """The property the 2026-08-19 origin-restart amendment restored.
 

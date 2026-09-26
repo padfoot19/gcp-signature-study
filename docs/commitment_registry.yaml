@@ -1851,9 +1851,10 @@ commitments:
       exploratory reason), pinned by a spy on both; the gate's §6.8.1/§6.8.2 rows audit
       sub_window_tau. The 2026-07-11 amendment's cascade named §6.8 item 4, not items 1-2.
       No production caller: only controls/__init__ and runners/__init__ re-export the
-      runners. Side effect measured the same day: the end-to-end §6.8.1 test's K-S no longer
-      separates the B11 dependence bug on this feature (clean 0.561, B11 0.659), so
-      per-simulation independence is now pinned structurally.
+      runners. On this feature the end-to-end §6.8.1 test still kills the catalogued B11
+      dependence bug (clean 0.561, B11 0.0005), but only 6 of 8 frozen draws fall below its 0.01
+      floor, so per-simulation independence is also pinned structurally (a first record said the
+      K-S no longer separated B11; corrected in round 2, C2).
 
   - id: s1-shuffled-event-control
     study: 1
@@ -2004,7 +2005,11 @@ commitments:
       threshold, the geometry and a magnitude rule; the runner's default N is now N_cal and
       the gate audits the window counts. The magnitudes themselves are
       s1-xor-ablation-magnitudes, absent. No production caller: the 2026-07-13
-      re-verification script calls the runner's private helpers.
+      re-verification script calls the runner's private helpers. Round 2 (C1, C3; amendment
+      2026-09-26, sixth entry): level 1 is construction-invariant, and substrate (ii)'s level-1
+      rejection rate sits at alpha under the linear kernel, so it is reported
+      (temporal_correlation_level_1_rejection_rate), gating nothing; Test B's B floor now
+      applies at the locked B (it was exempted at every B, C7).
 
   - id: s1-xor-ablation-magnitudes
     study: 1

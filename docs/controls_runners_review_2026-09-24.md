@@ -1070,7 +1070,7 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 | K7 | **§6.8 item 4 recorded its re-verification as "done"** at n = 40, B = 1,000, below the 400 floor, and the eighth entry's cascade omitted it | `E5 · record · actual` [V] | **owner: disclosed as provisional**; `phase6_diagnostics.md` 2026-07-10 is `superseded` in the fifth entry's Measurements-affected field |
 
 **Found while implementing, and mine to record.**
-- **K1 cost the end-to-end §6.8.1 test its discrimination.** `TestPseudorandomEndToEnd` was the closure of the 2026-08 audit's B11 (every simulation reusing one event draw). Its floor sat between clean `ks_p = 0.0875` and broken `0.0001`, but both were whole-window numbers. Re-measured on τ_s = 3 at the same seed: clean 0.561, **B11 0.659 — not separated.** Independence is now pinned structurally: the new test requires distinct event arrays, baseline arrays and Test-A seeds across simulations. The K–S keeps its verdict assertion and a collapse floor. Recorded in `phase6_diagnostics.md` 2026-09-26 (second entry) §4, with a dated note on `test_provenance_audit.md` §13.4's "clean passes, B11 fails".
+- *(Corrected in round 2, finding C2: this item is wrong. The catalogued B11 gives ks_p = 0.0005 on the new feature, and the end-to-end test still kills it; my 0.659 came from an emulation frozen at seed 12345, one of the 2 in 8 frozen draws the K–S misses. The structural test stays.)* **K1 cost the end-to-end §6.8.1 test its discrimination.** `TestPseudorandomEndToEnd` was the closure of the 2026-08 audit's B11 (every simulation reusing one event draw). Its floor sat between clean `ks_p = 0.0875` and broken `0.0001`, but both were whole-window numbers. Re-measured on τ_s = 3 at the same seed: clean 0.561, **B11 0.659 — not separated.** Independence is now pinned structurally: the new test requires distinct event arrays, baseline arrays and Test-A seeds across simulations. The K–S keeps its verdict assertion and a collapse floor. Recorded in `phase6_diagnostics.md` 2026-09-26 (second entry) §4, with a dated note on `test_provenance_audit.md` §13.4's "clean passes, B11 fails".
 - **B11's anchor in `scripts/mutation/adversarial_bugs.py` pointed at the removed `_generate_paths` call.** The harness records a stale anchor as not run, so the bug would have quietly stopped running. Re-anchored. Every other bug's anchor applies at the working tree **except A04** (`paths/window.py`). That one is stale at HEAD too: it predates this round (the `lift_to_path` refactor) and is **carried** to whoever next reviews `scripts/mutation/`.
 - The aggregator's Phase-5 failure message still said "M_b/D⁽²⁾". Corrected. It is prose, and no test pins it.
 
@@ -1094,3 +1094,43 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 - **invariants:** `sub_window_tau` values that do not divide T (§5.1 drops the tail), and τ_s > T. Also the aggregator reads `phase5_passed` as recorded, so a verdict written before today carries the old conjunction.
 - **seams:** `xor_ablation` now imports `event_set_calibration` for N_cal.
 - **reuse:** `_null_subpath_features` against `xor_ablation._generate_substrate_features`, two builders of the same network z-series.
+
+### Round 2 — claims lens (at `73d4acc`)
+
+**Eight findings, none of them a code defect in the verdict path.** The document was the deviant party in seven; the code in one (C7). **Two went to the owner** because they sit in binding text, and both were decided on 2026-09-26 on the recommended option (amendment 2026-09-26, sixth entry). **One is mine:** round 1's B11 claim (C2). I re-ran the probes behind C1–C4, C7 and C8 on a fresh `git archive 73d4acc`. C5 and C6 were checked by grep and reading. Each reproduced.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | **§6.8 item 4: "the sub-path partially restores the level-1-null property"** is false. Level 1 of the §5.1 feature is the whole-window level-1 block over m, so level-1 p-values are identical on identical draws. The recorded 0.10 vs 0.18 compared differently salted draws | `E5 · record · actual` [M] | **owner: amend, replacing the sentence with the fact.** Pinned by `TestLevelOneIsTheWindowIncrementOverM` (oracle: level 1 is the total increment) |
+| C2 | **Round 1's "the end-to-end K–S no longer separates B11 at all" (0.659)** is false. The catalogued B11 gives 0.0005 and the test kills it; 6 of 8 frozen draws fall below 0.01. My emulation froze seed 12345, one of the two it misses | `E5 · record · actual` [M] — **mine** | corrected in the test docstrings, the diagnostics (§4 correction + third entry §3), the audit note, B11's rationale, the round-1 record, the registry note and memory. The structural test stays: it catches every frozen draw |
+| C3 | **The mechanism the 2026-07-07 amendment used to drop "level-1 null on (ii)"** — cumsum-AR(1) variance inflation makes level-1 MMD reject — is false under Test B's linear kernel, which sees only means at level 1. Measured level-1 rate on (ii): 0.03–0.09, flat from 20 + 20 to 320 + 320 | `E5 · record · actual` + E1 candidate [M] | **owner: correct and report the rate.** `temporal_correlation_level_1_rejection_rate` is recorded and gates nothing. The directional rule stays, since level-2+ null on (i) does fail. The fifth entry's "wrong level passes too" holds for (i) only |
+| C4 | **"a criterion that came to read the adjusted p-values or the shares would fail it"**: the shares half is false; a share-reading criterion survived `test_the_verdict_does_not_depend_on_c` | `E4 · verdict · latent` [M] | `test_the_verdict_reads_only_the_unadjusted_p_values`: every Test-B result exposes only the unadjusted p-values, on both constructions |
+| C5 | **"the pre-registration's literal §6.8.4 wording adds the null clauses"**, and 60 % / 40 % "from §7.6", written into every verdict's `scope_note` | `E5 · record · latent` [M] | docstring and `scope_note` now say the clauses were removed by amendment 2026-07-07; the 60/40 paragraph is gone |
+| C6 | **"(ii), an XOR-cancelling structure"**: the roles were inverted. XOR cancels (i); (ii) survives | `E4 · record · latent` [M] | reworded in `_substrate_rejected` and the test class |
+| C7 | **Both Test-B calls passed a constant exploratory reason**, silencing the B floor at every B. §6.8 item 4 is a registered rule at B = 10,000 | `E2 · none · latent` [M] | `_exploratory_reason(B)`: exempt only below B_PREREG, as `uniformity` has been since round 1. No verdict moved (the gate audits B) |
+| C8 | **"The sub-path construction validates T_seconds … which the whole-window path does not"**: inverted | `E4 · none · latent` [M] | swapped, and a `pytest.raises` makes the corrected sentence true by assertion |
+
+**Cut list, fixed:**
+- the median is 0.045, not 0.03;
+- the end-to-end XOR test takes about 4 s, not ~30 s;
+- the minimal geometry costs hundredths of a second;
+- `power_sweep._generate_paths` is not "specialised on δ-keyed mean-shift generators";
+- the two null runners also differ in their `rule` text.
+
+**On C2, the lesson worth keeping.** I measured a bug's effect with an emulation of my own, not with the catalogued edit that was one import away. Then I wrote the result into five records the same day. The claims lens caught it by running the catalogued edit. When a bug is catalogued, measure the catalogued edit. When a result depends on a frozen draw, measure more than one draw.
+
+**Verification:**
+- **Tests:**
+  - `test_xor_ablation.py`: 34 → 43. C4's proxy pin (×2), C7's exemption (×6), the reported rate, and C8's raise.
+  - `test_features.py`: 49 → 53, C1's identity (×4).
+  - `test_uniformity.py`: 36, docstrings and one comment corrected.
+- **Power:** 7 reverted fixes or broken guards, each killed with exit 1 by the named test. The unmutated control passed (15). The catalogued B11 is killed by the end-to-end test itself.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). The affected files pass: xor_ablation 43, uniformity 36, features 53, aggregator 358, registry 84, amendment cascade 47, measurement cascade 51, mutation scoring 47, permutation-floor wiring 16.
+- The reading copies of `pre_registration.md` and `amendments.md` were refreshed and md5-verified. This was also owed for round 1's commit, and was done at the start of this round.
+
+**For the remaining lenses:**
+- **invariants:** `sub_window_tau` not dividing T, and τ_s > T; the aggregator reads `phase5_passed` as recorded, so a pre-round-1 verdict carries the old conjunction.
+- **seams:** `xor_ablation` imports `event_set_calibration` for N_cal. The B-floor exemption now has two producers, with two message strings.
+- **reuse:** `_null_subpath_features` against `xor._generate_substrate_features`, byte-identical on the null generator (the lens's P2g).
+- **vacuity:** `test_distinct_controls_get_distinct_salts` uses ids that are not the control ids; `TestStreamsAreIndependent` asserts only inequality.
+- **Outside the surface:** `testing_instructions.md` §2.1 and CLAUDE.md quote "562×" with no whole-window note. With C2 corrected, the K–S still kills the catalogued B11 on the new feature (≈1,100×), so the worked example stands as history. It is left to the owner whether to annotate it.

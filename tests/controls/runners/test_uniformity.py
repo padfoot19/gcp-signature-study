@@ -92,8 +92,8 @@ class TestKSVerdictOnConstructedPValues:
         by a human deciding whether the control passed, so each should be the
         statistic its key names.
 
-        The vector below is deliberately skewed — nine values crowded low, one high —
-        so mean (0.208) and median (0.03) are far apart, and both thresholds sit on a
+        The vector below is deliberately skewed — seven values crowded low, three high —
+        so mean (0.208) and median (0.045) are far apart, and both thresholds sit on a
         data point so the strictness of ``<`` shows.
         """
         p_values = np.array([0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.4, 0.5, 0.965])
@@ -425,12 +425,12 @@ class TestTheTestAArmRunsSection61sFeature:
     ) -> None:
         """Replicates are independent draws: no two simulations share events, baselines or seed.
 
-        The adversarial bug B11 (``docs/test_provenance_audit.md`` §13.4) gave every simulation
-        one event draw. On the whole-window echo the end-to-end K–S caught it (ks_p 0.0001 against
-        a clean 0.0875); on §5.1's feature it does not (0.66 against a clean 0.56, measured
-        2026-09-26, ``docs/phase6_diagnostics.md`` second entry; mechanism not diagnosed). So
-        independence is pinned here, structurally. Distinct float arrays from distinct draws is
-        exact, not statistical.
+        The adversarial bug B11 (``docs/test_provenance_audit.md`` §13.4) gives every simulation
+        one event draw. The end-to-end K–S catches it through a statistic, and how strongly
+        depends on which draw is frozen: on §5.1's feature, 6 of 8 frozen draws give ks_p < 0.01
+        and two do not (0.59, 0.41; ``docs/phase6_diagnostics.md`` 2026-09-26, third entry).
+        This catches every one of them, since distinct float arrays from distinct draws is exact,
+        not statistical.
         """
         calls: list[tuple[Any, Any, int]] = []
         real_test_a = run_test_a_on_features
@@ -541,15 +541,14 @@ class TestPseudorandomEndToEnd:
         ``n_simulations`` was raised 50 → 100 because the clean margin at 50 was
         thin (``ks_p = 0.0562``). Those numbers were the whole-window echo's. Since the
         arm moved onto §5.1's τ_s = 3 feature (review, chunk 3, K1) the same seed gives
-        clean ``ks_p = 0.869`` at n = 50 and ``0.561`` at n = 100 — and B11 gives
-        ``0.659``: this K–S no longer separates B11 at all (``docs/phase6_diagnostics.md``
-        2026-09-26, second entry; the mechanism is not diagnosed — the likely one is that
-        averaging twenty sub-paths removes the heavy tail a fixed sample stood out by).
-        Independence is now
-        pinned structurally by
-        ``test_each_simulation_draws_fresh_windows_and_a_fresh_seed``. What stays here
-        is the named claim, the verdict, and a 0.01 floor well below the clean value,
-        which catches a collapse of the stream, not B11.
+        clean ``ks_p = 0.869`` at n = 50 and ``0.561`` at n = 100, and the catalogued
+        B11 edit gives ``0.0005``, so this test still kills it, by both assertions below
+        (``docs/phase6_diagnostics.md`` 2026-09-26, third entry). The separation depends
+        on which draw B11 freezes: 6 of 8 frozen draws fall below 0.01, and two do not.
+        So independence is also pinned structurally, by
+        ``test_each_simulation_draws_fresh_windows_and_a_fresh_seed``. (The round-1
+        record said this K–S no longer separated B11 at all. That rested on a single
+        frozen seed, 12345, one of the minority draws; review, chunk 3, C2.)
         """
         result = run_pseudorandom_control(
             c_phi=1.0,
@@ -572,8 +571,8 @@ class TestPseudorandomEndToEnd:
             f"null (ks_p={result.ks_p_value:.4g}) — a calibration failure, not a "
             "flaky test: the seed is fixed"
         )
-        # And with margin. Measured on τ_s = 3: clean 0.561 here, 0.869 at n=50. The floor
-        # catches a collapsed stream; B11 is caught structurally (see the docstring).
+        # And with margin. Measured on τ_s = 3: clean 0.561 here, 0.869 at n=50; the
+        # catalogued B11 gives 0.0005. 0.01 sits between the regimes.
         assert result.ks_p_value > 0.01, (
             f"ks_p={result.ks_p_value:.4g} is in the range a dependence bug "
             "produces, not the range an ordinary null does"

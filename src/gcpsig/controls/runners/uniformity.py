@@ -25,8 +25,8 @@ permutation test is calibrated under the synthetic null.
   is recorded in ``config_echo`` as a forward-compatible parameter.
   Under the synthetic null the two runners are statistically
   equivalent — they differ only in their ``control_id`` salt (so the two
-  p-value streams are independent) and in the verdict identifier
-  recorded in the file; ``event_dates`` reaches the echo only. §6.8.2's
+  p-value streams are independent), the verdict identifier and the
+  ``rule`` text recorded in the file; ``event_dates`` reaches the echo only. §6.8.2's
   real procedure — the tuning-set event windows at permuted dates, with
   their §4.5 baselines — is not built (registry ``s1-shuffled-event-control``,
   absent), so every verdict this runner writes is a synthetic stand-in the

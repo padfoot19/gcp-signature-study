@@ -6046,3 +6046,38 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (second entry) — **basis**. It measured the detection edge the decision rests on, the construction K1 corrects, and the D⁽²⁾ conjunct.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
+
+## 2026-09-26 (sixth entry) — §6.8 item 4: two recorded mechanisms corrected; substrate (ii)'s level-1 rate is reported
+
+**Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 claims lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 2). I re-ran its probes against a fresh `73d4acc` before the findings went to the owner, who decided both on 2026-09-26.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4: two sentences replaced. The pass rule is unchanged.
+- **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item asks that "the level-1 and level-2+ MMDs respond as theoretically predicted" and names no mechanism. This entry brings the recorded prediction into line with it.
+- Appendix A: no row. A reported quantity carries no value to lock.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**C1 — "the sub-path partially restores the level-1-null property".** False. Each sub-path's lift runs its time channels 0 → 1 and its value channels 0 → the segment sum. Level 1 of a signature is the total increment. So level 1 of the §5.1 feature is (1, S/m, 1, S/m) against the whole window's (1, S, 1, S), and a per-level permutation p-value is invariant to that rescaling. Measured: on 12 identical draws, the level-1 p-values were identical across the two constructions. The recorded 0.10 against 0.18 (2026-07-13) compared draws seeded with different labels.
+
+**Decision:** the sentence is replaced with the fact, that level-1 verdicts do not depend on the construction. No rule changes.
+
+**C3 — the mechanism behind removing "level-1 null on (ii)".** This entry's 2026-07-07 predecessor removed both symmetric null clauses. For (ii) it gave this reason: cumulative-summing an AR(1) inflates the level-1 variance by (1 + ρ)/(1 − ρ), and "the unbiased MMD² — sensitive to **any** distributional difference … therefore can reject at level 1". The inflation is real, a variance ratio of 3.14 at ρ = 0.5. But Test B is linear-kernel only, so level-1 MMD² estimates ‖Δμ₁‖², and the generator is mean-matched. Measured: the level-1 rate on (ii) is 0.033–0.090 against α = 0.05, flat from 20 + 20 to 320 + 320 windows. That entry's empirical basis, level-1 p "between ≈ 0.03 and 0.25 across seeds", is what a uniform null p looks like. Its "candidate future restoration" by a variance-matched substrate rested on the same mechanism. The other clause, level-2+ null on (i), does fail under lead-lag, so the criterion stays directional either way.
+
+**Decision: correct the mechanism, keep the directional pass rule, and report substrate (ii)'s level-1 rejection rate, gating nothing.**
+- The rate is measured at the registered geometry in the owed §6.8.4 Atlas run.
+- Chosen over reinstating the clause as a gating conjunct, whose bound would be unmeasured at the registered geometry, and over correcting the mechanism alone.
+
+**One consequence for the fifth 2026-09-26 entry.** Its "a pipeline reading the wrong level could still pass at magnitudes where every level rejects" holds for substrate (i) only. At (ii)'s grid top level 1 does not reject (0.09), so a pipeline reading level 1 for (ii) fails there. The magnitude rule is unaffected: its purpose — magnitudes at which the check can fail — stands on (i).
+
+**Implementation, in the commit that records this entry:**
+- `XorAblationResult.temporal_correlation_level_1_rejection_rate`, and `criterion["temporal_correlation"]["level_1_rejection_rate"]`, reported and read by no gate.
+- The runner's and the tests' statements of both mechanisms corrected.
+- `tests/paths/test_features.py` pins the level-1 identity.
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-05-08 — **superseded**. Its level-1 mechanism paragraph for (ii) is the one corrected here, and it carries a dated correction.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **superseded**. The 2026-07-13 subsection's "bonus finding" is withdrawn; its directional table stands, provisional per the fifth entry.
+- `docs/phase6_diagnostics.md` 2026-09-26 (third entry) — **basis**. It measured the level-1 identity, the level-1 rates on (ii), and the B11 correction found in the same round.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.

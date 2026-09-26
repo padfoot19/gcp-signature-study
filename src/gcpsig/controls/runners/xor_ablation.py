@@ -20,37 +20,33 @@ Substrates (per pre-registration §6.8.4):
   :class:`gcpsig.controls.synthetic.TemporalCorrelationGenerator`
   (event paths) vs ``BinomialNullGenerator`` (baselines). The event
   sample is a stationary AR(1) with matched first two moments and no
-  mean drift; the level-1 expectation is unchanged, but level-2+
-  features (Lévy area, higher iterated integrals) inflate from the
-  autocorrelation. Directional claim: **at least one of levels 2
-  through ``depth`` rejects** at α (``min`` of those unadjusted
-  per-level p-values < α).
+  mean drift, so its level-1 mean is the null's. Directional claim:
+  **at least one of levels 2 through ``depth`` rejects** at α (``min``
+  of those unadjusted per-level p-values < α). Its level-1 rejection
+  rate is also computed and **reported, gating nothing** (amendment
+  2026-09-26, sixth entry).
 
 Why only directional claims
 ---------------------------
-The pre-registration's literal §6.8.4 wording adds the symmetric
-*null* clauses — "level-1 is null on (ii)" and "level-2+ is null on
-(i)" — but under our locked path construction (z-score → cumulative
-sum → time-augment → lead-lag) those idealisations don't hold:
+§6.8 item 4's criterion is directional; the two symmetric *null* clauses ("level-1 null on (ii)",
+"level-2+ null on (i)") were removed from it by amendment 2026-07-07. Only one of the two
+recorded reasons holds:
 
-* Lead-lag mixes adjacent samples, so a non-zero marginal bias
-  shows up at every signature level once levels couple time and
-  value coordinates.
-* Cumulative-summing an AR(1) sequence yields a path whose level-1
-  variance grows like ``T · (1 + ρ) / (1 − ρ)`` rather than the
-  ``T`` of a pure random walk; the level-1 MMD therefore detects
-  AR(1) at sufficient sample size even though the *mean* is
-  preserved.
+* **Level-2+ null on (i) genuinely fails.** Lead-lag couples time and value coordinates, so a
+  marginal bias shows up at every signature level.
+* **Level-1 null on (ii) does not fail.** The recorded reason was that cumsum-AR(1)'s level-1
+  variance grows like ``T · (1 + ρ) / (1 − ρ)`` and "level-1 MMD can reject". The inflation is
+  real (a 3.14× variance ratio at ρ = 0.5, T = 900), but Test B's kernel is linear, so level-1
+  MMD² estimates only the squared mean difference, which the mean-matched generator does not
+  have. The measured level-1 rate on (ii) sits at α (0.03–0.09, flat from 20 + 20 to
+  320 + 320 windows). It is construction-invariant too: level 1 of the §5.1 feature is the
+  whole-window level-1 block divided by m. Hence the owner's choice: correct the record and
+  report the rate, keeping the rule directional (amendment 2026-09-26, sixth entry; review,
+  chunk 3, C1/C3; ``docs/phase6_diagnostics.md`` 2026-09-26, third entry).
 
-These propagations are documented in detail in
-:doc:`phase3_diagnostics.md` (Test B level-decomposition mechanism
-notes). The directional claims tested here are the parts of §6.8.4
-that survive the locked path construction without amendment; the
-strict level-share thresholds (``> 60%`` / ``< 40%`` from §7.6) are
-deferred to §9 tuning-set calibration and are not what this runner
-is testing. The §6.8.4 verdict here is necessary for §7.6 to be
-*applied at all*; the share thresholds themselves are recalibrated
-elsewhere if §7.6 is invoked.
+§7.6's level-share cuts are not this runner's business. The 60 % / 40 % rule this docstring
+named was superseded twice (§7.6 now reads a correlation locus and a directional locus); the
+§6.8.4 verdict is what licenses §7.6 to be applied at all.
 
 The verdict does not depend on c
 --------------------------------
@@ -62,8 +58,11 @@ the verdict. Measured 2026-09-25 on identical draws at c ∈ {0.25, 0.5, 1, 1.5,
 per-level p-values were equal in all 12 runs, while the FWER-adjusted p-values and the level
 shares — which §6.8.4 does not read — changed with c (``docs/phase6_diagnostics.md`` 2026-09-25,
 second entry). So §6.8.4 names no c (amendment 2026-09-25, eighth entry; the owner's decision), and
-``test_the_verdict_does_not_depend_on_c`` pins the invariance: a criterion that came to read the
-adjusted p-values or the shares would fail it, and the question would reopen.
+``test_the_verdict_does_not_depend_on_c`` shows the adjusted p-values move with c, and
+``test_the_verdict_reads_only_the_unadjusted_p_values`` pins the invariance structurally: a
+criterion that came to read any other Test-B field — the adjusted p-values, the shares — errors,
+and the question would reopen. (This said the first test alone caught a share-reading criterion;
+one survived it, review, chunk 3, C4.)
 
 Threshold, geometry and magnitudes
 ----------------------------------
@@ -110,6 +109,7 @@ from gcpsig.controls.synthetic import (
     TemporalCorrelationGenerator,
     TrialSumGenerator,
 )
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
 from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
@@ -172,6 +172,11 @@ class XorAblationResult:
         Fraction of ``n_simulations`` for which the minimum
         unadjusted level p-value across levels ``2..depth`` was
         ``< alpha`` on substrate (ii).
+    temporal_correlation_level_1_rejection_rate
+        Fraction for which substrate (ii)'s unadjusted level-1 p-value was
+        ``< alpha``: **reported, gating nothing**. Expected near α, since the
+        generator matches the null's mean and Test B's linear kernel sees only
+        means at level 1 (amendment 2026-09-26, sixth entry).
     marginal_bias_passed
         ``True`` iff the substrate-(i) rate ≥ ``rejection_rate_threshold``.
     temporal_correlation_passed
@@ -194,6 +199,7 @@ class XorAblationResult:
     control_id: str
     marginal_bias_level_1_rejection_rate: float
     temporal_correlation_higher_levels_rejection_rate: float
+    temporal_correlation_level_1_rejection_rate: float
     marginal_bias_passed: bool
     temporal_correlation_passed: bool
     passed: bool
@@ -282,7 +288,7 @@ def run_xor_ablation(
     master_seed = int(RNG_SEED if seed is None else seed)
     control_salt = _control_id_int(CONTROL_ID)
 
-    mb_rate = _run_substrate(
+    mb_rate, _ = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_MARGINAL_BIAS,
         event_generator=MarginalBiasGenerator(p_offset=marginal_bias_p_offset),
         baseline_generator=BinomialNullGenerator(),
@@ -300,7 +306,7 @@ def run_xor_ablation(
         control_salt=control_salt,
         sub_window_tau=sub_window_tau,
     )
-    tc_rate = _run_substrate(
+    tc_rate, tc_level_1_rate = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_TEMPORAL_CORR,
         event_generator=TemporalCorrelationGenerator(rho=ar_rho),
         baseline_generator=BinomialNullGenerator(),
@@ -372,17 +378,19 @@ def run_xor_ablation(
             "rho": float(ar_rho),
             "rejection_rate": float(tc_rate),
             "passed": bool(tc_passed),
+            # Reported, gating nothing (amendment 2026-09-26, sixth entry).
+            "level_1_rejection_rate": float(tc_level_1_rate),
         },
         "passed": bool(overall),
         "failure_reasons": list(reasons),
         "config": config_echo,
         "scope_note": (
-            "This control verifies the directional XOR-ablation claims of "
-            "§6.8.4 — substrate (i) detected at level 1, substrate (ii) "
-            "detected at level >= 2. The strict null-on-the-other-side "
-            "clauses in the pre-registration's literal §6.8.4 are relaxed "
-            "per the path-construction propagation arguments in "
-            "docs/phase3_diagnostics.md / docs/phase6_diagnostics.md."
+            "This control verifies §6.8 item 4's directional criterion — "
+            "substrate (i) detected at level 1, substrate (ii) detected at "
+            "level >= 2. The symmetric null clauses were removed from the "
+            "criterion by amendment 2026-07-07; substrate (ii)'s level-1 "
+            "rejection rate is reported and gates nothing (amendment "
+            "2026-09-26, sixth entry)."
         ),
     }
 
@@ -390,6 +398,7 @@ def run_xor_ablation(
         control_id=CONTROL_ID,
         marginal_bias_level_1_rejection_rate=float(mb_rate),
         temporal_correlation_higher_levels_rejection_rate=float(tc_rate),
+        temporal_correlation_level_1_rejection_rate=float(tc_level_1_rate),
         marginal_bias_passed=bool(mb_passed),
         temporal_correlation_passed=bool(tc_passed),
         passed=bool(overall),
@@ -449,11 +458,13 @@ def _substrate_rejected(
 ) -> bool:
     """Whether one Test-B result counts as a rejection for its substrate.
 
-    This asymmetry **is** the ablation. Substrate (i), a marginal bias, is visible
-    at level 1 and is read there. Substrate (ii), an XOR-cancelling structure, is
-    invisible to level 1 by construction — that is the Bancel (2017) critique the
-    control answers — so it is read on levels 2..``depth`` only, and including
-    level 1 there would let the very blindness under test pass as a detection.
+    This asymmetry **is** the ablation. Substrate (i), a marginal bias — what an XOR
+    mask cancels (Bancel 2017) — is visible at level 1 and is read there. Substrate
+    (ii), a temporal correlation — what XOR leaves standing — has the null's level-1
+    mean by construction, and Test B's linear kernel sees only means at level 1, so it
+    is read on levels 2..``depth`` only: including level 1 there would let a level
+    that is blind to (ii) count toward its detection. (This read "(ii), an
+    XOR-cancelling structure", with the roles inverted; review, chunk 3, C6.)
 
     Extracted from :func:`_run_substrate` verbatim so the rule can be exercised on
     p-value maps chosen by a test. It previously lived inline, reachable only by
@@ -467,6 +478,19 @@ def _substrate_rejected(
         return level_p_values_unadjusted[1] < alpha
     higher_levels = [level_p_values_unadjusted[n] for n in range(2, depth + 1)]
     return min(higher_levels) < alpha
+
+
+def _exploratory_reason(B: int) -> str | None:  # noqa: N803 — pre-reg symbol
+    """Test B's B-floor exemption for this control: granted only below the locked B.
+
+    §6.8 item 4 is a registered pass rule at B = 10,000 whose failure demotes 1, 4, 6 and 12, so
+    a run at the locked B is not exploratory. Both Test-B calls passed a constant reason
+    ("shape comparison, not a verdict"), silencing the floor guard at every B, while
+    ``uniformity`` had moved to this conditional form (review, chunk 3, C7).
+    """
+    if B >= B_PREREG:
+        return None
+    return f"{CONTROL_ID} XOR ablation at B = {B}: the lock-in gate refuses its verdict"
 
 
 def _run_substrate(
@@ -487,15 +511,20 @@ def _run_substrate(
     master_seed: int,
     control_salt: int,
     sub_window_tau: int | None,
-) -> float:
+) -> tuple[float, float]:
     """Run ``n_simulations`` Test B invocations on one substrate.
 
     For substrate (i) (``is_marginal_bias=True``), the directional
     rejection criterion is ``level_p_values_unadjusted[1] < alpha``.
     For substrate (ii), it's ``min(level_p_values_unadjusted[n] for
     n in 2..depth) < alpha``.
+
+    Returns the directional rejection rate and the level-1 rejection rate
+    (``level_p_values_unadjusted[1] < alpha``), the second reported for (ii) and
+    gating nothing (amendment 2026-09-26, sixth entry).
     """
     n_rejected = 0
+    n_level_1 = 0
     for sim_index in range(n_simulations):
         cell_seq = _seed_for_substrate_sim(
             master_seed=master_seed,
@@ -535,9 +564,9 @@ def _run_substrate(
                 # separates the two. That is the answer to the cancellation critique, and
                 # it is worth stating precisely: an earlier version of this comment claimed
                 # an "XOR-on vs XOR-off" toggle that does not exist (audit §3.7).
-                # It reads the level-contribution SHAPE, not a pre-registered verdict, and
-                # the sweep re-runs it across a grid — so sub-floor B is deliberate.
-                exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
+                # Test B's B floor applies: only a run below B = 10,000 is exempt, and the
+                # lock-in gate refuses that run's verdict (_exploratory_reason).
+                exploratory_reason=_exploratory_reason(B),
                 seed=test_b_seed,
             )
         else:
@@ -566,7 +595,7 @@ def _run_substrate(
                 c_phi=c_phi,
                 B=B,
                 # Same control, sub-window (m > 1) construction — see the sibling call.
-                exploratory_reason="XOR-ablation control — shape comparison, not a verdict",
+                exploratory_reason=_exploratory_reason(B),
                 seed=test_b_seed,
             )
         if _substrate_rejected(
@@ -576,7 +605,9 @@ def _run_substrate(
             alpha=alpha,
         ):
             n_rejected += 1
-    return n_rejected / n_simulations
+        if result.level_p_values_unadjusted[1] < alpha:
+            n_level_1 += 1
+    return n_rejected / n_simulations, n_level_1 / n_simulations
 
 
 def _generate_substrate_paths(
@@ -591,10 +622,10 @@ def _generate_substrate_paths(
 
     Generic counterpart to
     :func:`gcpsig.controls.runners.power_sweep._generate_paths`,
-    which is specialised on ``δ``-keyed Mean-shift / null generators.
-    This one accepts an arbitrary :class:`TrialSumGenerator` and is
-    therefore reusable for the XOR-ablation substrates whose
-    generators do not fit the ``MeanShiftGenerator`` shape.
+    which draws from its own fixed set of injection generators (keyed by
+    injection name and magnitude). This one accepts an arbitrary
+    :class:`TrialSumGenerator`, so the XOR-ablation substrates can use
+    generators that set has no key for.
 
     Implementation mirrors ``power_sweep._generate_paths``: one flat
     draw of shape ``(T, n_paths * n_eggs)`` reshaped per window,

@@ -595,8 +595,9 @@ ROUND2: tuple[Bug, ...] = (
         bug_class="seeding",
         rationale="Reusing a spawned child rather than taking a fresh one is what "
         "happens when a loop is refactored and the derivation moves. Re-anchored "
-        "2026-09-26 when the arm moved onto the §5.1 feature (chunk-3 K1); on that "
-        "feature the end-to-end K-S no longer separates it, and a structural test does.",
+        "2026-09-26 when the arm moved onto the §5.1 feature (chunk-3 K1). There the "
+        "end-to-end K-S still kills this edit (ks_p 0.0005) but not every frozen draw "
+        "(6 of 8), so a structural test pins independence too.",
         harm="The uniformity control's n simulations stop being independent, so the "
         "K-S test it reports is computed on n copies of a handful of draws — the "
         "control that gates Phases 3-5 would pass or fail for the wrong reason.",

@@ -1286,13 +1286,15 @@ distinguishes "drifted" from "collapsed". The Phase-5 arm's verdict was vacuous
 in the same way and is asserted too. Verified in both directions: clean passes,
 `B11` fails.
 
-> *Note (2026-09-26):* this held on the whole-window echo the arm then ran. When §6.8.1/§6.8.2's
-> Test-A arm moved onto §5.1's τ_s = 3 feature (`controls/runners/` review, chunk 3, K1), the same
-> test gives clean `ks_p = 0.561` and **B11 `0.659`: the K–S no longer separates them**. B11 is now
-> caught structurally, by `test_each_simulation_draws_fresh_windows_and_a_fresh_seed`
-> (`docs/phase6_diagnostics.md` 2026-09-26, second entry, §4). The lesson above stands. A closure
-> that rests on a statistic's power is conditional on the construction the statistic was
-> measured under.
+> *Note (2026-09-26, corrected the same day):* these numbers are the whole-window echo's, the arm
+> it then ran. On §5.1's τ_s = 3 feature (`controls/runners/` review, chunk 3, K1) the same test
+> gives clean `ks_p = 0.561` and the catalogued B11 `0.0005`, so it **still kills B11**. The
+> separation depends on which draw B11 freezes, though: 6 of 8 frozen draws fall below 0.01, and
+> two do not. Independence is now also pinned structurally, by
+> `test_each_simulation_draws_fresh_windows_and_a_fresh_seed` (`docs/phase6_diagnostics.md`
+> 2026-09-26, third entry, §3). A first version of this note said the K–S "no longer separates"
+> B11. That rested on one emulation frozen at a seed of my choosing, one of the minority draws,
+> rather than on the catalogued edit — the review's claims lens caught it (chunk 3, round 2, C2).
 
 This is the single most valuable result of the campaign, and it is worth being
 precise about why the earlier phases missed it. Mutation testing could not

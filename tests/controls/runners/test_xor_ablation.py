@@ -101,10 +101,12 @@ class TestXorVerdictLogic:
 class TestSubstrateRejectionRule:
     """The level asymmetry that *is* the ablation.
 
-    Substrate (i), a marginal bias, is visible at level 1 and is read there.
-    Substrate (ii), an XOR-cancelling structure, is invisible to level 1 by
-    construction — that blindness is the Bancel (2017) critique this control
-    answers — so it is read on levels 2..depth only.
+    Substrate (i), a marginal bias — what an XOR mask cancels (Bancel 2017) — is
+    visible at level 1 and is read there. Substrate (ii), a temporal correlation —
+    what XOR leaves standing — has the null's level-1 mean by construction, and Test
+    B's linear kernel sees only means at level 1, so it is read on levels 2..depth
+    only. (This called (ii) "an XOR-cancelling structure", the roles inverted;
+    review, chunk 3, C6.)
 
     Until now the rule lived inline in `_run_substrate`, reachable only by running
     the whole control, and no test constrained it. The mutation campaign widened
@@ -139,7 +141,7 @@ class TestSubstrateRejectionRule:
         """The load-bearing case: level 1 alone must never reject substrate (ii)."""
         assert not _substrate_rejected(
             self._ps(1), is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
-        ), "an XOR structure is level-1 blind; reading level 1 defeats the ablation"
+        ), "substrate (ii) is level-1 blind by construction; reading level 1 defeats the ablation"
 
     @pytest.mark.parametrize("level", [2, 3, 4])
     def test_the_xor_substrate_reads_every_level_from_two_to_depth(self, level: int) -> None:
@@ -222,8 +224,8 @@ class TestValidationAcceptsTheSmallestLegalInputs:
     refuses a legal configuration fails closed rather than open, but it still fails,
     and Phase 6 gates the real-data analysis.
 
-    A run at this geometry costs about a second, so the accepted side is cheap to
-    assert directly rather than by proxy.
+    A run at this geometry costs a few hundredths of a second, so the accepted side
+    is cheap to assert directly rather than by proxy.
     """
 
     def test_the_minimal_geometry_runs(self) -> None:
@@ -321,11 +323,14 @@ class TestPreRegDefaults:
     def test_the_construction_echo_tracks_the_sub_window_setting(self) -> None:
         """``sub_window_tau`` picks m=1 vs m>1, and both the echo and the branch read it.
 
-        The sub-path construction validates ``T_seconds`` against the pre-registered
-        set in `pre_registration.md` §5.3, which the whole-window path does not — so
-        this case needs a legal window length rather than the minimal one used above.
-        That asymmetry is itself worth having a test walk through.
+        The whole-window path (``run_test_b``) validates ``T_seconds`` against the
+        pre-registered set in `pre_registration.md` §5.3, which the sub-path feature entry
+        does not — it treats T as metadata — so this case needs a legal window length
+        rather than the minimal one used above. The raise pins that asymmetry. (This had
+        the two sides the wrong way round; review, chunk 3, C8.)
         """
+        with pytest.raises(ValueError):
+            run_xor_ablation(sub_window_tau=None, **_MINIMAL)  # type: ignore[arg-type]
         geometry = {**_MINIMAL, "T_seconds": 60}
         whole = run_xor_ablation(sub_window_tau=None, **geometry)  # type: ignore[arg-type]
         assert whole.config_echo["sub_window_tau"] is None
@@ -350,7 +355,8 @@ class TestEndToEndSmallSweep:
     """Real run of run_xor_ablation on a small grid.
 
     With T_seconds=60, depth=4 and n_simulations=30 the runner takes
-    ~30s on a single CPU. The directional claims should be detected:
+    about 4 s on one CPU at the default N_cal = 30 eggs (measured
+    2026-09-26; it said ~30 s). The directional claims should be detected:
     marginal_bias level-1 rejection rate should be high (the
     cumulative drift is unmistakable at p_offset=0.05 over T=60),
     and the temporal-correlation level-2+ rejection rate should
@@ -444,6 +450,7 @@ def _toy_passing_result() -> XorAblationResult:
         control_id=CONTROL_ID,
         marginal_bias_level_1_rejection_rate=0.95,
         temporal_correlation_higher_levels_rejection_rate=0.85,
+        temporal_correlation_level_1_rejection_rate=0.05,
         marginal_bias_passed=True,
         temporal_correlation_passed=True,
         passed=True,
@@ -491,6 +498,7 @@ class TestVerdictJSON:
             control_id=CONTROL_ID,
             marginal_bias_level_1_rejection_rate=0.50,
             temporal_correlation_higher_levels_rejection_rate=0.85,
+            temporal_correlation_level_1_rejection_rate=0.05,
             marginal_bias_passed=False,
             temporal_correlation_passed=True,
             passed=False,
@@ -621,6 +629,128 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
     for field in ("passed", "marginal_bias_level_1_rejection_rate",
                   "temporal_correlation_higher_levels_rejection_rate"):  # fmt: skip
         assert getattr(verdicts[0.5], field) == getattr(verdicts[1.5], field)
+
+
+class _OnlyUnadjusted:
+    """A Test-B result that yields its unadjusted per-level p-values and nothing else."""
+
+    def __init__(self, result: Any) -> None:
+        self._unadjusted = result.level_p_values_unadjusted
+
+    @property
+    def level_p_values_unadjusted(self) -> Any:
+        return self._unadjusted
+
+    def __getattr__(self, name: str) -> Any:
+        raise AssertionError(f"§6.8.4's verdict read {name!r}, a Test-B field that moves with c")
+
+
+@pytest.mark.parametrize("tau", [None, 3])
+def test_the_verdict_reads_only_the_unadjusted_p_values(
+    monkeypatch: pytest.MonkeyPatch, tau: int | None
+) -> None:
+    """The structural half of "§6.8.4 names no c" (review, chunk 3, C4).
+
+    ``test_the_verdict_does_not_depend_on_c`` shows the adjusted p-values move with c, so a
+    criterion reading them fails it. The level shares move with c too (about 100× between
+    c = 0.5 and 1.5), but a share criterion whose cut the shares never cross on its draws gave
+    equal verdicts, and survived it. Here every Test-B result the runner sees exposes only the
+    unadjusted p-values, so a criterion — or a reported quantity — reading any other field errors,
+    on both constructions.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+    from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
+
+    calls: list[int] = []
+
+    def wrap(real: Any) -> Any:
+        def spy(*args: Any, **kwargs: Any) -> _OnlyUnadjusted:
+            calls.append(1)
+            return _OnlyUnadjusted(real(*args, **kwargs))
+
+        return spy
+
+    monkeypatch.setattr(xor, "run_test_b", wrap(run_test_b))
+    monkeypatch.setattr(xor, "run_test_b_on_features", wrap(run_test_b_on_features))
+    result = run_xor_ablation(
+        c_phi=1.0,
+        T_seconds=60,
+        depth=4,
+        n_simulations=2,
+        B=50,
+        n_event_paths=3,
+        n_baseline_paths=3,
+        n_eggs_per_window=3,
+        seed=5,
+        sub_window_tau=tau,
+    )
+    assert len(calls) == 4  # two substrates × two simulations, every one through the proxy
+    assert isinstance(result, XorAblationResult)
+
+
+@pytest.mark.parametrize(("B", "exempt"), [(10_000, False), (9_999, True), (100, True)])
+@pytest.mark.parametrize("tau", [None, 3])
+def test_only_a_run_below_the_locked_b_is_exempted(
+    monkeypatch: pytest.MonkeyPatch,
+    B: int,  # noqa: N803
+    exempt: bool,
+    tau: int | None,
+) -> None:
+    """Test B's B floor is honoured at the locked B, on both constructions (review, chunk 3, C7).
+
+    Both calls passed a constant exploratory reason, "shape comparison, not a verdict", which
+    silenced the floor guard at every B, though §6.8 item 4 is a registered pass rule at
+    B = 10,000. ``uniformity`` had moved to the conditional form in round 1.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    reasons: list[str | None] = []
+
+    def stub(*args: Any, **kwargs: Any) -> Any:
+        reasons.append(kwargs["exploratory_reason"])
+        return _OnlyUnadjusted(
+            type("R", (), {"level_p_values_unadjusted": dict.fromkeys(range(1, 5), 0.5)})()
+        )
+
+    monkeypatch.setattr(xor, "run_test_b", stub)
+    monkeypatch.setattr(xor, "run_test_b_on_features", stub)
+    run_xor_ablation(**{**_MINIMAL, "T_seconds": 60, "B": B}, sub_window_tau=tau)  # type: ignore[arg-type]
+    assert len(reasons) == 2
+    assert all((r is not None) is exempt for r in reasons)
+
+
+def test_the_level_one_rate_on_ii_is_reported_and_gates_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Substrate (ii)'s level-1 rate is recorded, and the verdict ignores it.
+
+    Amendment 2026-09-26 (sixth entry): the mechanism that removed "level-1 null on (ii)" was
+    false (a linear kernel sees only means at level 1), so the rate is reported. Oracle: stubbed
+    Test-B results whose level-1 p-value is chosen per call — (ii)'s level 1 rejects in every
+    simulation while its levels ≥ 2 do too, and (i) passes. The rate must read 1.0 and the
+    verdict must still pass; with (ii)'s level 1 never rejecting, the rate must read 0.0 and the
+    verdict be unchanged.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    def run_with(level_1_p_on_ii: float) -> XorAblationResult:
+        calls = [0]
+
+        def stub(*args: Any, **kwargs: Any) -> Any:
+            calls[0] += 1
+            on_ii = calls[0] > 2  # (i)'s two simulations run first, then (ii)'s
+            ps = {1: level_1_p_on_ii if on_ii else 0.001, 2: 0.001, 3: 0.9, 4: 0.9}
+            return type("R", (), {"level_p_values_unadjusted": ps})()
+
+        monkeypatch.setattr(xor, "run_test_b_on_features", stub)
+        return run_xor_ablation(**{**_MINIMAL, "n_simulations": 2}, sub_window_tau=3)  # type: ignore[arg-type]
+
+    rejecting, silent = run_with(0.001), run_with(0.9)
+    assert rejecting.temporal_correlation_level_1_rejection_rate == 1.0
+    assert silent.temporal_correlation_level_1_rejection_rate == 0.0
+    assert rejecting.criterion["temporal_correlation"]["level_1_rejection_rate"] == 1.0
+    assert rejecting.passed is silent.passed is True
+    assert rejecting.criterion["failure_reasons"] == silent.criterion["failure_reasons"] == []
 
 
 def test_result_is_frozen_dataclass() -> None:

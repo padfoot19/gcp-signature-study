@@ -399,6 +399,13 @@ difference, not only mean shifts, so level-1 MMD² *can* reject under
 (ii) when ρ is large enough to make the variance inflation dominate
 the harness's null SE.
 
+> *Correction (2026-09-26):* the paragraph above and the one below do not hold. Test B's kernel
+> is linear, so level-1 MMD² estimates the squared **mean** difference, and the AR(1) substrate is
+> mean-matched; the variance inflation is real but invisible to it. Measured: the level-1 rate
+> on (ii) sits at α (0.03–0.09), flat from 20 + 20 to 320 + 320 windows
+> (`docs/phase6_diagnostics.md` 2026-09-26, third entry; amendment 2026-09-26, sixth entry).
+> The spread of p below is what a uniform null p looks like.
+
 Empirically with ρ = 0.5, n_paths = 25, B = 500, the level-1 unadjusted
 p sits between roughly 0.03 and 0.25 across seeds — sometimes
 rejecting at α = 0.05, sometimes not. The strict "level-1 null on (ii)"

@@ -694,7 +694,10 @@ n_eggs = 30, depth = 5, n_paths = 20 + 20, n_sim = 40, B = 1,000, α = 0.05, c =
 
 **Verdict: the §6.8.4 directional criterion holds under the sub-path construction, and (ii) is
 sharper** — level-≥2 detection 1.00 vs whole-window's 0.68 at ρ = 0.5, the √m sub-window
-averaging (the route-(c) benefit) applied to the control itself. **Bonus finding:** (ii)'s
+averaging (the route-(c) benefit) applied to the control itself. *(Correction, 2026-09-26: the
+bonus finding that follows is withdrawn. Level 1 of the sub-path feature is the whole-window
+level-1 block divided by m, so level-1 p-values are identical on identical draws; the 0.10 against
+0.18 compared differently salted draws. Third 2026-09-26 entry, §1.)* **Bonus finding:** (ii)'s
 level-1 rate under sub-path (0.10, and ≈ nominal at higher ρ — see Part B) is closer to α than
 whole-window's 0.18 — the sub-path *partially restores* the level-1-null property that the
 whole-window full-length cumsum destroyed (the (1+ρ)/(1−ρ) variance inflation that forced the
@@ -2604,6 +2607,53 @@ A uniform M_b joint null stream beside a D⁽²⁾ stream drawn from Beta(0.5, 1
 | clean | 100 | 0.561 | passes |
 | B11 | 100 | **0.659** | **passes** |
 
+> *Correction (2026-09-26, the same day; review, chunk 3, round 2, finding C2):* the B11 row below is **wrong as a reading of B11**. My emulation froze every event draw to `SeedSequence(12345)`, not to simulation 0's draw as the catalogued edit does, and 12345 is one of the minority draws. The catalogued edit gives **ks_p = 0.0005**, which the end-to-end test kills, and 6 of 8 frozen draws fall below 0.01 (third entry below). The structural test stays; the next paragraph's "no longer separates" and its mechanism are withdrawn.
+
 **On §5.1's feature, this K–S no longer separates B11.** I have not diagnosed why. The likely mechanism is that averaging twenty sub-paths removes the heavy tail a fixed sample stood out by on the whole-window echo. Per-simulation independence is now pinned structurally: `test_each_simulation_draws_fresh_windows_and_a_fresh_seed` requires distinct event arrays, distinct baseline arrays and distinct Test-A seeds across simulations. It fails under the B11 emulation. The end-to-end test keeps its verdict assertion and its 0.01 floor, as a collapse guard. `test_provenance_audit.md` §13.4's "clean passes, B11 fails" was true of the construction it measured, and carries a dated note saying so.
 
 **What this does not establish.** It covers one seed and one geometry. It says nothing about whether §6.8.1 at production scale (n = 200, B = 10,000, the real substrate) can detect a dependence defect of B11's kind. The structural test is what now guards against one.
+
+## 2026-09-26 (third entry) — level 1 is construction-invariant; the level-1 null on (ii) holds under Test B's linear kernel; B11 re-measured
+
+**Why.** The `controls/runners/` chunk-3 claims lens (review record, chunk 3, round 2) found three false claims. Two sit in binding text (§6.8 item 4; the 2026-07-07 amendment's basis). The third is my own §4 above. I re-ran each probe on a fresh `git archive 73d4acc` before the findings went to the owner. The owner's decisions are in amendment 2026-09-26 (sixth entry). Probes: `/tmp/claude-1000/k3r2/probes/` (the lens's) and `$CLAUDE_JOB_DIR/tmp/v2/probes/` (mine).
+
+### 1. Level 1 of the §5.1 feature is the whole-window level-1 block over m (finding C1)
+
+Each sub-path's lift runs its time channels 0 → 1 and its value channels 0 → the segment sum. Level 1 of a signature is the total increment. So the mean over m sub-paths is (1, S/m, 1, S/m), against the whole window's (1, S, 1, S). Measured on N(0, 1) series at T = 900: level 1 at τ ∈ {3, 5, 7} equals S_{mτ}/m to the last digit. A per-level permutation p-value is invariant to rescaling one level. On 12 identical draws of substrate (ii) through the runner, the level-1 unadjusted p-values were **identical** across the two constructions, while level 2 differed (whole-window 0.01–0.88, τ_s = 3 at the floor 0.005). T = 900, L = 4, N = 5, 20 + 20, B = 200.
+
+So "the sub-path partially restores the level-1-null property" (§6.8 item 4; `phase6_diagnostics.md` 2026-07-10, the 2026-07-13 subsection) cannot be true. The recorded 0.10 (sub-path) against 0.18 (whole-window) came from different draws: the re-verification script salts each construction's seed with its own label (`SeedSequence([cell.seed, _label_seed(cell.label), sim_index])`). At n = 40 they are 4/40 against 7/40.
+
+### 2. The level-1 rejection rate on substrate (ii) sits at α (finding C3)
+
+The 2026-07-07 amendment dropped "level-1 null on (ii)", on the ground that cumulative-summing an AR(1) inflates the level-1 variance by (1 + ρ)/(1 − ρ) and that "the unbiased MMD² is sensitive to any distributional difference". The inflation is real: the lens measured an AR(0.5)/null level-1 variance ratio of 3.137 against 3.000 per-T, identical under both constructions. But Test B's kernel is **linear** (`test_b.py`: "Linear kernel only"), so its level-1 MMD² estimates ‖Δμ₁‖², and the generator matches the null's mean. Level-1 unadjusted rejection rate on (ii) at ρ = 0.5, read as the runner reads (i), T = 900, L = 4, N = 5, B = 200, whole-window (level 1 is construction-invariant, §1):
+
+| windows | replicates | seed | level-1 rate | source |
+|---|---|---|---|---|
+| 20 + 20 | 200 | 20260926 | 0.090 | lens |
+| 20 + 20 | 150 | 20260927 | 0.033 | mine |
+| 80 + 80 | 200 | 20260926 | 0.040 | lens |
+| 160 + 160 | 150 | 20260927 | 0.040 | mine |
+| 320 + 320 | 200 | 20260926 | 0.070 | lens |
+| null vs null, 20 + 20 | 200 | 20260926 | 0.075 | lens |
+
+There is no growth over a 16× increase in windows. The rates scatter around α as a null rejection rate does (the SE at 0.05 is 0.015–0.018). The recorded empirical basis, level-1 p "between roughly 0.03 and 0.25 across seeds", is what a uniform null p looks like. **The other removed clause, level-2+ null on (i), does fail.** Lead-lag couples time and value channels, and (i) rejects at every level (2026-07-13 table), so the criterion stays directional. The owner chose to report the level-1 rate on (ii), gating nothing, and to measure it in the owed §6.8.4 Atlas run at the registered geometry.
+
+### 3. B11 re-measured (finding C2; corrects §4 of the second entry)
+
+This is `TestPseudorandomEndToEnd`'s own geometry: c = 1, L = 4, T = 60, 20 + 20, N = 5, B = 500, seed 20260514, n = 100. Each row freezes every simulation's event draw to one simulation's draw; baselines and Test-A seeds still vary. The catalogued edit (`scripts/mutation/adversarial_bugs.py`, B11) freezes simulation 0's draw. Clean: 0.869 at n = 50, 0.561 at n = 100.
+
+| frozen draw | ks_p |
+|---|---|
+| sim 0 (**the catalogued B11**) | **0.00051** |
+| sim 1 | 0.0025 |
+| sim 2 | 0.00019 |
+| sim 3 | 0.0030 |
+| sim 4 | 0.59 |
+| sim 5 | 0.0086 |
+| sim 6 | 0.41 |
+| sim 7 | 0.0018 |
+| `SeedSequence(12345)` (§4's emulation) | 0.66 |
+
+Applied through the harness's own edit, the catalogued B11 fails `TestPseudorandomEndToEnd` (exit 1, ks_p = 0.0005056). The test's verdict assertion and its 0.01 floor both fire. 6 of 8 frozen draws fall below 0.01, so the K–S does separate B11 on §5.1's feature, but not for every frozen draw. The structural test added in round 1 catches all of them, and stays. §4's "no longer separates B11 at all", and the mechanism offered for it, rested on one unrepresentative draw. Both are withdrawn.
+
+**What this does not establish.** §2's rates are at N = 5 and B = 200, not at the registered geometry (N = 30, B = 10,000); the owed Atlas run measures the reported rate there. §3 is one geometry and eight frozen draws.
