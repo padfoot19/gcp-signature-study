@@ -31,6 +31,7 @@ from gcpsig.controls.synthetic import (
     MarginalBiasGenerator,
     MeanShiftGenerator,
     PseudoArchiveEmitter,
+    SecondOverlay,
     SharedVolatilityGenerator,
     SignBalancedInterEggGenerator,
     TemporalCorrelationGenerator,
@@ -946,3 +947,130 @@ class TestDiurnalComposition:
         assert mask.sum(axis=1).max() < 30
         with pytest.raises(ValueError):
             diurnal_offline_mask(2)
+
+
+class TestSecondOverlay:
+    """The emitter's second-overlay option, for §6.8.5's scan-recall replicate (2026-09-26).
+
+    Oracles: the overlay-free emission of the same seed (every unmarked second must equal it), and
+    the overlay generator's own signature — an ``InterEggCorrelationGenerator`` draws continuous,
+    cross-correlated values where the binomial null draws independent integers.
+    """
+
+    @staticmethod
+    def _emit(
+        out: Path, overlay: SecondOverlay | None, offline: np.ndarray | None = None
+    ) -> np.ndarray:
+        return TestSecondOverlay._emit_all(out, () if overlay is None else (overlay,), offline)
+
+    @staticmethod
+    def _emit_all(
+        out: Path, overlays: tuple[SecondOverlay, ...], offline: np.ndarray | None = None
+    ) -> np.ndarray:
+        PseudoArchiveEmitter(out_dir=out, egg_ids=(1, 2, 3, 4), offline=offline).emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 2),
+            generator=BinomialNullGenerator(),
+            seed=11,
+            overlays=overlays,
+        )
+        frame = pq.read_table(out / "2001.parquet").to_pandas()
+        return frame.pivot(index="timestamp", columns="egg_id", values="trial_sum").to_numpy()
+
+    @staticmethod
+    def _mask(lo: int, hi: int) -> np.ndarray:
+        mask = np.zeros(SECONDS_PER_DAY, dtype=bool)
+        mask[lo:hi] = True
+        return mask
+
+    def test_unmarked_seconds_equal_the_plain_archive_and_marked_ones_carry_the_plant(
+        self, tmp_path: Path
+    ) -> None:
+        plain = self._emit(tmp_path / "plain", None)
+        overlay = SecondOverlay(
+            InterEggCorrelationGenerator(rho=0.9), {date(2001, 6, 2): self._mask(3_600, 7_200)}
+        )
+        planted = self._emit(tmp_path / "planted", overlay)
+        marked = np.zeros(2 * SECONDS_PER_DAY, dtype=bool)
+        marked[SECONDS_PER_DAY + 3_600 : SECONDS_PER_DAY + 7_200] = True
+        np.testing.assert_array_equal(planted[~marked], plain[~marked])
+        inside = planted[marked]
+        assert not np.array_equal(inside, np.round(inside))  # continuous, not binomial
+        assert _mean_offdiag_corr(inside) == pytest.approx(0.9, abs=0.02)
+        assert abs(_mean_offdiag_corr(plain[marked])) < 0.05
+
+    def test_a_day_s_plant_does_not_depend_on_other_days_marks(self, tmp_path: Path) -> None:
+        june_2 = self._mask(0, 900)
+        alone = self._emit(
+            tmp_path / "a",
+            SecondOverlay(InterEggCorrelationGenerator(rho=0.5), {date(2001, 6, 2): june_2}),
+        )
+        both = self._emit(
+            tmp_path / "b",
+            SecondOverlay(
+                InterEggCorrelationGenerator(rho=0.5),
+                {date(2001, 6, 1): self._mask(0, 900), date(2001, 6, 2): june_2},
+            ),
+        )
+        np.testing.assert_array_equal(alone[SECONDS_PER_DAY:], both[SECONDS_PER_DAY:])
+        assert not np.array_equal(alone[:900], both[:900])
+
+    def test_two_days_marked_alike_get_different_plants(self, tmp_path: Path) -> None:
+        mask = self._mask(0, 900)
+        values = self._emit(
+            tmp_path,
+            SecondOverlay(
+                InterEggCorrelationGenerator(rho=0.5),
+                {date(2001, 6, 1): mask, date(2001, 6, 2): mask},
+            ),
+        )
+        assert not np.array_equal(values[:900], values[SECONDS_PER_DAY : SECONDS_PER_DAY + 900])
+
+    def test_two_overlays_draw_apart_and_may_not_overlap(self, tmp_path: Path) -> None:
+        """Two overlays of one generator on adjacent seconds get different draws; overlap raises."""
+        gen = InterEggCorrelationGenerator(rho=0.5)
+        values = self._emit_all(
+            tmp_path / "a",
+            (
+                SecondOverlay(gen, {date(2001, 6, 1): self._mask(0, 900)}),
+                SecondOverlay(gen, {date(2001, 6, 1): self._mask(900, 1_800)}),
+            ),
+        )
+        single = self._emit(
+            tmp_path / "b", SecondOverlay(gen, {date(2001, 6, 1): self._mask(0, 1_800)})
+        )
+        np.testing.assert_array_equal(values[:900], single[:900])
+        assert not np.array_equal(values[900:1_800], single[900:1_800])
+        with pytest.raises(ValueError):
+            self._emit_all(
+                tmp_path / "c",
+                (
+                    SecondOverlay(gen, {date(2001, 6, 1): self._mask(0, 900)}),
+                    SecondOverlay(gen, {date(2001, 6, 1): self._mask(899, 1_000)}),
+                ),
+            )
+
+    def test_the_offline_mask_still_applies_to_planted_seconds(self, tmp_path: Path) -> None:
+        offline = np.zeros((SECONDS_PER_DAY, 4), dtype=bool)
+        offline[3_600:7_200, 2] = True
+        overlay = SecondOverlay(
+            InterEggCorrelationGenerator(rho=0.9), {date(2001, 6, 1): self._mask(3_000, 4_000)}
+        )
+        values = self._emit(tmp_path, overlay, offline)
+        assert np.isnan(values[3_600:4_000, 2]).all() and not np.isnan(values[3_000:3_600, 2]).any()
+
+    def test_a_plant_outside_the_range_is_refused(self, tmp_path: Path) -> None:
+        overlay = SecondOverlay(
+            InterEggCorrelationGenerator(rho=0.5), {date(2001, 6, 3): self._mask(0, 900)}
+        )
+        with pytest.raises(ValueError):
+            self._emit(tmp_path, overlay)
+        assert not (tmp_path / "2001.parquet").exists()
+
+    @pytest.mark.parametrize(
+        "mask",
+        [np.zeros(SECONDS_PER_DAY - 1, dtype=bool), np.zeros(SECONDS_PER_DAY, dtype=np.int8)],
+    )
+    def test_a_mask_that_is_not_one_bool_per_second_is_refused(self, mask: np.ndarray) -> None:
+        with pytest.raises(ValueError):
+            SecondOverlay(InterEggCorrelationGenerator(rho=0.5), {date(2001, 6, 1): mask})

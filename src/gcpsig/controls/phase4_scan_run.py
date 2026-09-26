@@ -1,0 +1,275 @@
+r"""Orchestration of §6.8.5's real-scan parts: (a-iv) scan fidelity, (c) diurnality, scan recall.
+
+Each part reads full-archive pseudo-archives through the production scan → score path, at about
+560 core-hours a replicate (``docs/phase4_diagnostics.md`` 2026-09-26, third entry). A replicate
+therefore runs in steps a cluster array can share:
+
+1. :func:`emit_replicate` — the span, 30 eggs, the diurnal network composition of §6.8.5 (c), the
+   binomial null. The recall replicate adds generator-(ii) plants: :func:`plant_overlays` turns
+   window positions into :class:`~gcpsig.controls.synthetic.SecondOverlay` s.
+2. :func:`fit_replicate` — the production holdout fit, once per replicate, at the production
+   defaults (holdout seed, fraction, ``k``).
+3. :func:`scan_chunk` — the production scan over one date range with that one fit.
+   :func:`scan_chunks` lays out the ranges. A scan over ``[s, e + 600 s)`` scores exactly the
+   windows starting in ``[s, e)``, so the chunks concatenate to the whole scan, byte for byte
+   (tested); :func:`scan_chunks_parallel` runs several over a fork pool.
+4. :func:`replicate_field` — the chunks' scores, checked complete and concatenated in order, as
+   the §6.6 field. Normal scores come from one ranking of every scored window, so the field is
+   formed only once every chunk is in; :func:`save_chunk` and :func:`load_chunk` keep the chunks,
+   and the field is rebuilt from them wherever it is read.
+
+The control's own functions then read the fields: :func:`scan_fidelity` over the three null
+fields, :func:`diurnality_from_field`, and :func:`scan_recall` on the recall field's planted
+windows (:func:`planted_scores`).
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8 item 5 as amended 2026-09-26; §6.6.
+- ``docs/amendments.md`` 2026-09-26 (the split; (a-iv)'s band; recall on its own replicate).
+- ``docs/phase4_diagnostics.md`` 2026-09-26 (third entry: the per-window costs that size the
+  chunks).
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+import numpy.typing as npt
+import pandas as pd
+
+from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
+from gcpsig.anomaly.enrichment import AggregateScoreField, build_aggregate_score_field
+from gcpsig.anomaly.scan import (
+    STRIDE_SECONDS,
+    WINDOW_SECONDS,
+    HoldoutFit,
+    ScanResult,
+    fit_holdout_scorer,
+    run_scan,
+)
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    EmittedArchive,
+    InterEggCorrelationGenerator,
+    PseudoArchiveEmitter,
+    SecondOverlay,
+)
+
+#: Eggs in a real-scan replicate: the §6.8.7 calibration network, as the sizing job used.
+N_EGGS: Final[int] = 30
+#: Days per scan chunk: ≈24k scored windows at ≈1.3 s each (read and full-corpus query) ≈ 9 h.
+SCAN_CHUNK_DAYS: Final[int] = 92
+#: Seed stream of the replicates' archives, apart from the control's (1-33), the kNN archives'
+#: (40-46) and the response archives' (60-62).
+_ARCHIVE_STREAM: Final[int] = 70
+
+
+def replicate_seed(replicate: int, *, seed: int = RNG_SEED) -> int:
+    """Return the archive seed of real-scan replicate ``replicate``."""
+    state = np.random.SeedSequence([seed, _ARCHIVE_STREAM, replicate]).generate_state(1, np.uint64)
+    return int(state[0])
+
+
+def _last_day(grid: ControlGrid) -> date:
+    return (grid.start + timedelta(days=grid.n_days - 1)).date()
+
+
+def window_seconds_mask(
+    grid: ControlGrid, positions: Sequence[int] | npt.NDArray[np.int64]
+) -> dict[date, npt.NDArray[np.bool_]]:
+    """Return, per day, the seconds covered by the 900-s windows at the grid ``positions``.
+
+    Raises
+    ------
+    ValueError
+        If a position is off the grid.
+    """
+    pos = np.asarray(positions, dtype=np.int64)
+    if pos.size and (pos.min() < 0 or pos.max() >= grid.n_windows):
+        raise ValueError(
+            f"positions must lie in [0, {grid.n_windows}); got {pos.min()}..{pos.max()}"
+        )
+    covered = np.zeros(grid.n_days * SECONDS_PER_DAY, dtype=np.bool_)
+    for p in pos:
+        s = int(p) * STRIDE_SECONDS
+        covered[s : s + WINDOW_SECONDS] = True
+    by_day = covered.reshape(grid.n_days, SECONDS_PER_DAY)
+    return {
+        (grid.start + timedelta(days=int(d))).date(): by_day[d].copy()
+        for d in np.flatnonzero(by_day.any(axis=1))
+    }
+
+
+def plant_overlays(
+    grid: ControlGrid, groups: Sequence[tuple[Sequence[int] | npt.NDArray[np.int64], float]]
+) -> tuple[SecondOverlay, ...]:
+    """Return one generator-(ii) overlay per ``(positions, rho)`` group, planting its windows.
+
+    Each group's windows are planted whole: every second of each is drawn from
+    :class:`~gcpsig.controls.synthetic.InterEggCorrelationGenerator` at ``rho``. Groups whose
+    windows share a second are refused by the emitter.
+    """
+    return tuple(
+        SecondOverlay(InterEggCorrelationGenerator(rho=rho), window_seconds_mask(grid, positions))
+        for positions, rho in groups
+    )
+
+
+def emit_replicate(
+    archive_dir: Path,
+    grid: ControlGrid,
+    replicate: int,
+    *,
+    overlays: Sequence[SecondOverlay] = (),
+    seed: int = RNG_SEED,
+) -> EmittedArchive:
+    """Emit replicate ``replicate``'s archive: 30 eggs, diurnal composition, the binomial null."""
+    emitter = PseudoArchiveEmitter(
+        out_dir=archive_dir,
+        egg_ids=tuple(range(1, N_EGGS + 1)),
+        offline=diurnal_offline_mask(N_EGGS),
+    )
+    return emitter.emit(
+        grid.start.date(),
+        _last_day(grid),
+        BinomialNullGenerator(),
+        seed=replicate_seed(replicate, seed=seed),
+        overlays=overlays,
+    )
+
+
+def fit_replicate(archive_dir: Path, grid: ControlGrid, holdout_cache_dir: Path) -> HoldoutFit:
+    """Fit the production scorer on the replicate's whole span, at the production defaults."""
+    return fit_holdout_scorer(
+        archive_dir, grid.start, grid.end, holdout_cache_dir=holdout_cache_dir
+    )
+
+
+@dataclass(frozen=True)
+class ScanChunk:
+    """The windows starting in ``[start, end)``; ``index`` orders the chunks."""
+
+    index: int
+    start: datetime
+    end: datetime
+
+
+def scan_chunks(grid: ControlGrid, *, chunk_days: int = SCAN_CHUNK_DAYS) -> list[ScanChunk]:
+    """Split the grid into whole-day ranges of ``chunk_days`` days, the last one shorter.
+
+    Raises
+    ------
+    ValueError
+        If ``chunk_days`` is not positive.
+    """
+    if chunk_days < 1:
+        raise ValueError(f"chunk_days must be positive; got {chunk_days}")
+    return [
+        ScanChunk(
+            i,
+            grid.start + timedelta(days=first),
+            grid.start + timedelta(days=min(first + chunk_days, grid.n_days)),
+        )
+        for i, first in enumerate(range(0, grid.n_days, chunk_days))
+    ]
+
+
+def scan_chunk(
+    archive_dir: Path, fit: HoldoutFit, grid: ControlGrid, chunk: ScanChunk
+) -> ScanResult:
+    """Score the windows starting in the chunk, as the whole scan scores them.
+
+    A window starting at ``t`` reads ``[t, t + 900 s)``, so the last one starting before ``end``
+    needs data to ``end + 600 s``; the final chunk ends where the whole scan does.
+    """
+    final = chunk.end >= grid.end
+    until = grid.end if final else chunk.end + timedelta(seconds=WINDOW_SECONDS - STRIDE_SECONDS)
+    return run_scan(
+        archive_dir,
+        chunk.start,
+        until,
+        fit.scorer,
+        holdout_window_starts=fit.holdout_window_starts,
+    )
+
+
+_CONTEXT: dict[str, Any] = {}
+
+
+def _scan_one(chunk: ScanChunk) -> ScanResult:
+    return scan_chunk(_CONTEXT["archive"], _CONTEXT["fit"], _CONTEXT["grid"], chunk)
+
+
+def scan_chunks_parallel(
+    archive_dir: Path,
+    fit: HoldoutFit,
+    grid: ControlGrid,
+    chunks: Sequence[ScanChunk],
+    *,
+    workers: int,
+) -> list[ScanResult]:
+    """Scan several chunks over a fork pool; results in the order given."""
+    _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid)
+    if workers <= 1:
+        return [_scan_one(c) for c in chunks]
+    with mp.get_context("fork").Pool(min(workers, len(chunks))) as pool:
+        return pool.map(_scan_one, chunks, chunksize=1)
+
+
+def replicate_field(
+    frames: Mapping[int, pd.DataFrame],
+    grid: ControlGrid,
+    *,
+    chunk_days: int = SCAN_CHUNK_DAYS,
+) -> AggregateScoreField:
+    """Form the §6.6 field from every chunk's scores, keyed by chunk index.
+
+    Raises
+    ------
+    ValueError
+        If a chunk is missing or unplanned — a field from part of the span would rank its windows
+        among the wrong set — or, through the field's own checks, if a window repeats.
+    """
+    planned = {c.index for c in scan_chunks(grid, chunk_days=chunk_days)}
+    if set(frames) != planned:
+        missing, extra = sorted(planned - set(frames)), sorted(set(frames) - planned)
+        raise ValueError(f"chunks missing {missing[:5]} or unplanned {extra[:5]}")
+    scores = pd.concat([frames[i] for i in sorted(frames)], ignore_index=True)
+    return build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
+
+
+def save_chunk(result: ScanResult, path: Path) -> None:
+    """Write a chunk's scores as parquet, refusing to overwrite a chunk already there.
+
+    The field is not kept: its normal scores come from ranking every chunk together, so it is
+    rebuilt from the chunks by :func:`replicate_field` whenever it is read.
+
+    Raises
+    ------
+    FileExistsError
+        If ``path`` exists.
+    """
+    with path.open("xb") as fh:
+        result.scores.to_parquet(fh, index=False)
+
+
+def load_chunk(path: Path) -> pd.DataFrame:
+    """Read a chunk's scores written by :func:`save_chunk`."""
+    return pd.read_parquet(path)
+
+
+def planted_scores(
+    field_: AggregateScoreField, positions: Sequence[int] | npt.NDArray[np.int64]
+) -> npt.NDArray[np.float64]:
+    """Return the normal scores of the planted windows the scan scored (holdout windows are not)."""
+    pos = np.asarray(positions, dtype=np.int64)
+    scored = pos[field_.present[pos]]
+    return np.asarray(field_.normal_scores[scored], dtype=np.float64)

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -701,6 +702,45 @@ class EmittedArchive:
 
 
 @dataclass(frozen=True, eq=False)
+class SecondOverlay:
+    """A second generator whose trial sums replace the base generator's at chosen seconds.
+
+    ``seconds`` maps a UTC date to a ``(SECONDS_PER_DAY,)`` boolean mask of the seconds the overlay
+    takes over, for every egg at once. On a marked day the overlay draws a whole day from its own
+    seed — child ``i`` of that day's seed sequence, for the ``i``-th overlay passed to
+    :meth:`PseudoArchiveEmitter.emit` — so the base draws are untouched: an archive emitted with
+    overlays equals the one emitted without them at every unmarked second, and a day's overlay draw
+    does not depend on which other days are marked. The emitter's ``offline`` mask still applies to
+    overlaid seconds.
+
+    Built for §6.8.5's scan-recall replicate: generator-(ii) plants at both placements on a null
+    archive (amendment 2026-09-26). A generator that draws each second independently, as
+    :class:`InterEggCorrelationGenerator` does, keeps its per-second structure exactly when
+    spliced; one with temporal structure is cut at each boundary.
+
+    Like :class:`PseudoArchiveEmitter`, it compares and hashes by identity (``eq=False``): its
+    masks are arrays.
+    """
+
+    generator: TrialSumGenerator
+    seconds: Mapping[date, npt.NDArray[np.bool_]]
+
+    def __post_init__(self) -> None:
+        """Reject a mask that is not one boolean per second of a day."""
+        for day, mask in self.seconds.items():
+            if mask.shape != (SECONDS_PER_DAY,) or mask.dtype != np.bool_:
+                raise ValueError(
+                    f"overlay mask for {day} must be bool of shape ({SECONDS_PER_DAY},); "
+                    f"got {mask.dtype} {mask.shape}"
+                )
+
+
+def _overlay_seed(day_seed_seq: np.random.SeedSequence, index: int) -> int:
+    child = np.random.SeedSequence(day_seed_seq.entropy, spawn_key=(*day_seed_seq.spawn_key, index))
+    return int(child.generate_state(1, dtype=np.uint64)[0])
+
+
+@dataclass(frozen=True, eq=False)
 class PseudoArchiveEmitter:
     """Write a generator's output as parquet matching ``clean.py``'s schema.
 
@@ -769,6 +809,7 @@ class PseudoArchiveEmitter:
         generator: TrialSumGenerator,
         *,
         seed: int = RNG_SEED,
+        overlays: Sequence[SecondOverlay] = (),
     ) -> EmittedArchive:
         """Emit one parquet per year covering ``[start_date, end_date]``.
 
@@ -785,14 +826,35 @@ class PseudoArchiveEmitter:
         seed
             Parent seed for the SeedSequence. Defaults to
             ``gcpsig.config.RNG_SEED``.
+        overlays
+            Seconds at which other generators' trial sums replace ``generator``'s
+            (:class:`SecondOverlay`). Every marked day must lie in the range, and no second may be
+            marked by two overlays.
 
         Returns
         -------
         EmittedArchive
             Per-year summaries plus aggregate counters.
+
+        Raises
+        ------
+        ValueError
+            If ``end_date`` precedes ``start_date``; if an overlay marks a day outside the range —
+            a plant that would silently not be emitted; or if two overlays mark the same second.
         """
         if end_date < start_date:
             raise ValueError(f"end_date {end_date} precedes start_date {start_date}")
+        for i, overlay in enumerate(overlays):
+            outside = sorted(d for d in overlay.seconds if not start_date <= d <= end_date)
+            if outside:
+                raise ValueError(
+                    f"overlay {i} marks {len(outside)} day(s) outside [{start_date}, {end_date}], "
+                    f"first {outside[0]}"
+                )
+            for later in overlays[i + 1 :]:
+                for day, mask in overlay.seconds.items():
+                    if day in later.seconds and (mask & later.seconds[day]).any():
+                        raise ValueError(f"two overlays mark the same second on {day}")
         out_path = Path(self.out_dir)
         out_path.mkdir(parents=True, exist_ok=True)
 
@@ -807,6 +869,7 @@ class PseudoArchiveEmitter:
                 day_specs=year_days,
                 out_dir=out_path,
                 generator=generator,
+                overlays=overlays,
             )
             years_summaries.append(summary)
 
@@ -826,6 +889,7 @@ class PseudoArchiveEmitter:
         day_specs: list[tuple[date, np.random.SeedSequence]],
         out_dir: Path,
         generator: TrialSumGenerator,
+        overlays: Sequence[SecondOverlay] = (),
     ) -> EmittedYear:
         """Emit one ``{YYYY}.parquet`` with the day_specs in calendar order."""
         parquet_path = out_dir / f"{year}.parquet"
@@ -855,6 +919,18 @@ class PseudoArchiveEmitter:
                     raise ValueError(
                         f"generator produced shape {trial_sums.shape}; "
                         f"expected ({SECONDS_PER_DAY}, {len(self.egg_ids)})"
+                    )
+                for index, overlay in enumerate(overlays):
+                    marked = overlay.seconds.get(day)
+                    if marked is None or not marked.any():
+                        continue
+                    planted = overlay.generator.generate(
+                        n_seconds=SECONDS_PER_DAY,
+                        n_eggs=len(self.egg_ids),
+                        seed=_overlay_seed(day_seed_seq, index),
+                    )
+                    trial_sums = np.where(marked[:, None], planted, trial_sums).astype(
+                        np.float32, copy=False
                     )
                 table, oob_count = _build_synthetic_day_table(
                     day=day,
