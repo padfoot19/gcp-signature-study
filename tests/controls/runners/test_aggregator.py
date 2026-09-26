@@ -2793,6 +2793,244 @@ class TestTheLinearRound:
             aggregate_verdicts(verdict_dir, config_path)
 
 
+#: The median rule's exact 5% edge, found by stepping one quartile an ulp at a time: at these
+#: inputs ``median_relative_se`` returns exactly 0.05, and one ulp further it returns more.
+_EDGE_200 = (1.0, 0.0, 0.7610917482059234)  # median, q1, q3 at n = 200 (the threshold)
+_EDGE_400 = (1.0, 0.0, 1.0763462725230655)  # at n = 400 (the Phase-5 floor)
+_EDGE_AUCS = [0.5499999999999999, 0.5499999999999999, 0.6, 0.6222035029807026, 0.6222035029807026]
+
+
+class TestTheChunk2Campaign:
+    """Survivors of the chunk-2 mutation campaign (Atlas ``1012389``, 464 mutants at ``933c39d``),
+    each closed here after it survived a replay against HEAD's tests.
+
+    The oracle is named in each test: §7.4's table, the registered inclusive bounds (at least
+    0.80, at most 5%), or the rule's own definition.
+    """
+
+    def test_the_outcome_names_are_7_4s(self) -> None:
+        """Every key of ``_OUTCOME_NAMES`` moved ±1 survived: 24 mutants. §7.4 is the oracle."""
+        import re
+
+        from gcpsig.controls.runners.aggregator import _OUTCOME_NAMES
+
+        text = (Path(__file__).resolve().parents[3] / "docs" / "pre_registration.md").read_text()
+        section = text.split("### 7.4 Named outcomes", 1)[1].split("\n### ", 1)[0]
+        names = {
+            int(m.group(1)): re.sub(r" \(added [0-9-]+\)$", "", m.group(2))
+            for m in re.finditer(r"^(\d+)\. \*\*(.+?)\*\*", section, re.M)
+        }
+        assert names == _OUTCOME_NAMES
+
+    def test_the_lock_in_verdict_is_frozen(self) -> None:
+        """A record altered after the gate built it is a different record (``frozen`` survived)."""
+        verdict = LockInVerdict(False, [], [], {}, {}, {}, True, [], True, True)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            verdict.lock_in_permitted = True  # type: ignore[misc]  # the write under test
+
+    @pytest.mark.parametrize(
+        ("dates", "refused"),
+        [
+            (None, True),
+            ({"start": "not a date", "end": "1999-01-01"}, True),
+            ({"start": "1999-03-01", "end": "1999-03-01"}, False),
+        ],
+        ids=["missing", "unreadable", "one-day"],
+    )
+    def test_a_shuffled_event_span_is_read(
+        self, verdict_dir: Path, config_path: Path, dates: Any, refused: bool
+    ) -> None:
+        """Unreadable dates reached no test; a one-day span is not "backwards" (``>`` → ``>=``)."""
+        _write(
+            verdict_dir / "shuffled_event.json",
+            _envelope(
+                SHUFFLED_EVENT_CONTROL_ID,
+                _uniformity_result(SHUFFLED_EVENT_CONTROL_ID, event_dates=dates),
+            ),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        span = [
+            r for r in _refusals(verdict) if f"{SHUFFLED_EVENT_CONTROL_ID}: " in r and "dates" in r
+        ]
+        assert bool(span) is refused, span
+
+    def test_a_final_curve_without_phase5_powers_has_no_phase5_rho_star_to_check(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The producer computes ρ*_P5 only when every point has a Phase-5 power (LB1's skip)."""
+        result = _event_set_result()
+        for point in result["final_curve"]["points"]:
+            point["phase5_joint_power"] = None
+        result["final_curve"]["phase5_rho_star"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any("its final_curve's phase5_rho_star" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize("rho", [0.0, None], ids=["zero", "null"])
+    def test_a_curve_point_without_a_positive_rho_cannot_be_rederived(
+        self, verdict_dir: Path, config_path: Path, rho: Any
+    ) -> None:
+        """``r > 0`` loosened to ``>= 0`` took a log of zero; ``and`` → ``or`` compared None."""
+        result = _event_set_result()
+        result["final_curve"]["points"][-1]["rho"] = rho
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(
+            "its final_curve's rho_star cannot be re-derived" in r for r in _refusals(verdict)
+        )
+
+    def test_a_curve_that_never_crosses_agrees_with_a_stored_none(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """No crossing, stored ``None``: the rule agrees (``is None`` → ``is not None`` survived)."""
+        result = _event_set_result()
+        for point in result["pass1_curve"]["points"]:
+            point["test_a_power"] = 0.3
+        result["pass1_curve"]["rho_star"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any("its pass1_curve's rho_star" in r for r in _refusals(verdict))
+
+    def test_a_phase5_floor_of_two_points_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The floor is one point by definition; this line reached no test."""
+        result = _event_set_result()
+        floor = result["phase5_floor"]
+        floor["points"] = [floor["points"][0], copy.deepcopy(floor["points"][0])]
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("the Phase-5 floor is not a one-point curve" in r for r in _refusals(verdict))
+
+    @pytest.mark.parametrize("past_edge", [False, True], ids=["at-5pct", "one-ulp-over"])
+    @pytest.mark.parametrize("where", ["threshold", "phase5_floor", "testc_floor"])
+    def test_the_median_rule_is_inclusive_at_five_percent(
+        self, verdict_dir: Path, config_path: Path, where: str, past_edge: bool
+    ) -> None:
+        """ "At most 5%" (amendment 2026-09-25, eighth entry): ``<=`` → ``<`` survived at all three."""
+        result = _event_set_result()
+
+        def over(x: float) -> float:
+            return math.nextafter(x, math.inf) if past_edge else x
+
+        if where == "threshold":
+            median, q1, q3 = _EDGE_200
+            result["threshold"].update(median_mmd=median, mmd_iqr=[q1, over(q3)])
+            needle = "the §9.2 threshold's median has a relative standard"
+        elif where == "phase5_floor":
+            median, q1, q3 = _EDGE_400
+            result["phase5_floor"]["points"][0].update(
+                median_phase5_joint_mmd=median, phase5_joint_mmd_iqr=[q1, over(q3)]
+            )
+            needle = "the Phase-5 floor's median has a relative standard"
+        else:
+            aucs = [*_EDGE_AUCS[:3], over(_EDGE_AUCS[3]), over(_EDGE_AUCS[4])]
+            result["testc_floor"].update(aucs=aucs, n_replicates=len(aucs))
+            needle = "the Test-C floor's median AUC has a relative standard"
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(needle in r for r in verdict.lock_in_failure_reasons) is past_edge
+
+    @pytest.mark.parametrize(
+        ("aucs", "refused"),
+        [
+            ([0.6], True),  # one AUC has no quartiles; ``>= 2`` → ``>= 1`` raised
+            ([0.6, 0.6], False),  # two agree exactly: spread 0; ``> 2``, ``>= 3`` refused it
+            ([0.6] * 14 + [float("nan")], True),  # ``and`` → ``or`` read the rest
+            # Median 0.6655 passes (4.47%); the mean, dragged to 0.53 by three zeros, fails.
+            ([0.0, 0.0, 0.0] + [round(0.57 + 0.017 * i, 6) for i in range(12)], False),
+        ],
+        ids=["one", "two-equal", "a-nan", "median-not-mean"],
+    )
+    def test_the_test_c_median_is_read_from_every_auc(
+        self, verdict_dir: Path, config_path: Path, aucs: list[float], refused: bool
+    ) -> None:
+        result = _event_set_result()
+        result["testc_floor"].update(aucs=aucs, n_replicates=len(aucs))
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        needle = "the Test-C floor's median AUC has a relative standard"
+        assert any(needle in r for r in _refusals(verdict)) is refused
+
+    def test_a_threshold_quartile_that_is_not_a_number_fails_closed(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """``or`` → ``and`` handed None to the rule, which raised."""
+        result = _mutated_event_set(**{"threshold.mmd_iqr": [None, 3.566e-4]})
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(
+            "the §9.2 threshold's median has a relative standard" in r for r in _refusals(verdict)
+        )
+
+    def test_a_one_replicate_selection_is_rederived(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """L2's guard is ``n < 1``; ``n <= 1`` and ``n < 2`` gave up on a readable record."""
+        result = _event_set_result()
+        grid = [str(float(c)) for c in DEFAULT_C_GRID]
+        result["selection"].update(
+            n_replicates=1,
+            power_by_c={c: (1.0 if c == "0.5" else 0.0) for c in grid},
+            type_i_by_c=dict.fromkeys(grid, 0.0),
+            power_rejections_by_c={c: [c == "0.5"] for c in grid},
+        )
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any("cannot be re-derived" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize("bad", ["decisions-as-a-dict", "a-nan-power"])
+    def test_a_malformed_selection_record_says_so(
+        self, verdict_dir: Path, config_path: Path, bad: str
+    ) -> None:
+        """Both reached the rule under their mutants, with another message or an exception."""
+        result = _event_set_result()
+        if bad == "decisions-as-a-dict":
+            result["selection"]["power_rejections_by_c"]["0.5"] = {}
+        else:
+            result["selection"]["power_by_c"]["0.5"] = float("nan")
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("not a number or a list of booleans" in b for b in _blockings(verdict))
+
+    def test_a_verdict_as_old_as_the_config_is_not_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """ "Strictly older" is refused, an equal mtime is not (``<`` → ``<=`` survived)."""
+        stamp = time.time() - 60.0
+        os.utime(config_path, (stamp, stamp))
+        for verdict_file in verdict_dir.glob("*.json"):
+            os.utime(verdict_file, (stamp, stamp))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.temporal_consistency_passed
+
+    @pytest.mark.parametrize("arm", ["test_a", "phase5"])
+    def test_power_of_exactly_the_target_at_rho_w_passes(
+        self, verdict_dir: Path, config_path: Path, arm: str
+    ) -> None:
+        """ "At least 0.80" (§6.8 item 3): 640 of 800 at ρ_w passes (``>=`` → ``>`` survived)."""
+        if arm == "test_a":
+            result = _event_set_result(test_a_powers=(0.3, 640 / 800, 1.0))
+        else:
+            result = _event_set_result(phase5_powers=(0.3, 640 / 800, 1.0))
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        if arm == "test_a":
+            assert not any("§6.8.3's set-level power gate" in b for b in _blockings(verdict))
+        else:
+            assert _demoted_by(verdict, "Phase-5 power at rho_w") == set()
+
+    def test_an_event_set_echo_that_is_not_a_mapping_is_refused_not_raised(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """``or`` → ``and`` spread a non-mapping into the audit and raised ``TypeError``."""
+        result = _event_set_result()
+        result["config_echo"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.config_audit_passed
+
+
 class TestAMissingFieldIsNotAMeasuredFailure:
     """A fail-closed branch reports "not recorded", not a measurement nobody made (review C2).
 

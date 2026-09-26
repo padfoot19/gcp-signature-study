@@ -307,7 +307,9 @@ into the gate, correcting a false sentence the eighth entry had written; round 5
 rule decide once, from one source; round 6 found 82 of the audit's 146 keys deletable with the suite
 green, and an absolute tolerance that made two registered constants unauditable; pass A of round 7
 moved §6.8(v)'s flags onto the recorded curve, and pass B the curves' ρ\* the §9 values are
-measured at. **Next: the chunk-2 mutation campaign.** The chunk
+measured at. The campaign (`1012389`, 83.2 % → 94.9 % at HEAD, 53 gaps closed) is scored and
+adjudicated: **chunk 2 is closed**. Chunk 1 closes when `cr1`'s survivors, replayed at HEAD
+(`1012464`), are adjudicated. The chunk
 has grown to 5,840 lines during review (from 3,552), so the linear lens will need two passes. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 

@@ -1,0 +1,36 @@
+#!/bin/bash
+# cr1's undecided-at-HEAD set, replayed at HEAD: the 135 survivors and 9 unreached mutants of
+# 1011899 + 1012217 (at a7076a3) whose code still exists at 933c39d, remapped to 933c39d's lines.
+#
+# power_sweep.py changed after a7076a3 (chunk 1's rounds 7-8 and later), and 135 survivors took
+# 49 core-hours to decide at the campaign commit, too slow to replay on the laptop. So each is
+# applied to the chunk-2 campaign's clone (~/gcpsig-mut-cr2, 933c39d, whose power_sweep.py and
+# _verdict.py equal HEAD's) and run against 933c39d's covering set, from cr2's merged coverage
+# map. The remap is exact: a line-level diff maps each mutant's span, and run_slice.apply_mutant
+# checks the original text at the new span (144/144 applied locally before deployment). Four
+# survivors whose lines changed are adjudicated by hand.
+#
+# Run as one-core tasks inside one parallel job via pack_parallel.pbs (PBS_ARRAY_INDEX = shard).
+#PBS -N replay_cr1
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=4gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-cr2; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_cr1/head_replay
+COVMAP=/hpctmp/$USER/mutation_cr2/cov/covmap.json
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/cr1_head_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/results"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "933c39dc585d3cc53fff8f14c3463c1ee96ab664" ] || { echo "FATAL: HEAD"; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "FATAL: tree not clean"; exit 1; }
+[ -s "$COVMAP" ] || { echo "FATAL: cr2's merged coverage map is not there yet: $COVMAP"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/shard_${SHARD}.jsonl" --covmap "$COVMAP" \
+  --out "$OUT/results/shard_${SHARD}.jsonl" --timeout 7200 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc

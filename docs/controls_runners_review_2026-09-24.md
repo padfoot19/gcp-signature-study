@@ -1033,3 +1033,18 @@ S3, R1 and R3 had moved §6.8.3's gate and §9.1's selection onto their recorded
 - **Gates:** ruff; mypy (376 files); `tests/audit` 504.
 
 **Chunk 2's seven lenses are done.** Next is the chunk-2 mutation campaign.
+
+### Mutation campaign (`cr2`) — scored and adjudicated; chunk 2 closes
+
+Atlas `1012389`, 464 mutants of `aggregator.py` at `933c39d`. The full record is in `docs/phase6_diagnostics.md` 2026-09-26.
+- **Rates:** **83.2 %** at the campaign commit (377 of 453 decided), and **94.9 %** at HEAD.
+- **The 76 survivors and 3 unreached:** 53 were test gaps, each closed in `TestTheChunk2Campaign` and replayed; 10 are equivalent, 1 unreachable, and 15 prose.
+
+**What the campaign found that the seven lenses did not:**
+- **The outcome-number-to-name map was never read by a test** (24 mutants). It is now compared with §7.4's table.
+- **`_rho_star_failures`, written in pass B the day before, had seven gaps** of its own: zero and missing ρ, a curve that never crosses, and the Phase-5 skip. That is the round-by-round pattern again: the newest code has had the fewest readers.
+- **The median rule's "at most 5%" was untested at its edge.** Exact-edge inputs were found by an ulp search, and one ulp over is refused.
+
+**`__init__.py`** changed after its review: another session removed three §6.8.5 runner names on 2026-09-26, in its §6.8.5(a) split. That is outside this chunk's measurement.
+
+**Chunk 2 is closed:** seven lenses, 58 findings, 13 owner E1s in four amendment entries, and the campaign.
