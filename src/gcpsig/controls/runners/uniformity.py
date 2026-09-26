@@ -88,16 +88,16 @@ from scipy import stats
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+from gcpsig.controls.runners.event_set_calibration import DEFAULT_T_SECONDS
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
-    _generate_window_trial_sums,
     _generate_windows,
     _seed_for_cell_sim,
 )
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import run_phase5
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Identifier for the pseudorandom-null uniformity control.
@@ -117,6 +117,12 @@ NULL_CONTROL_REPLICATE_FLOOR: Final[int] = 200
 #: The Type-I rate conjunct's reading level: Test A's null p-values are counted below it
 #: (amendment 2026-09-26, seventh entry).
 TYPE_I_RATE_LEVEL: Final[float] = 0.05
+
+#: The rate conjunct's own size: its exact binomial p-value must exceed this. Appendix A registers
+#: it in its own row. Producer and gate had each borrowed it from a different source — the
+#: runner's K–S ``alpha`` and ``DEFAULT_KS_ALPHA`` — which agree only because the gate audits the
+#: echoed α (review, chunk 3, reuse R3).
+TYPE_I_RATE_ALPHA: Final[float] = 0.05
 
 
 # ---------------------------------------------------------------------------
@@ -156,8 +162,8 @@ class UniformityResult:
         One-sided exact binomial p-value of ``type_i_count`` under
         ``Binomial(n_simulations, TYPE_I_RATE_LEVEL)``.
     type_i_rate_passed
-        ``True`` iff ``type_i_binomial_p_value > alpha``. At 200 replicates a count of 16
-        or more fails.
+        ``True`` iff ``type_i_binomial_p_value > TYPE_I_RATE_ALPHA``. At 200 replicates a count
+        of 16 or more fails.
     phase5_joint_p_values, phase5_d2_p_values
         Length-``n_simulations`` arrays of Phase-5 p-values per
         simulation — the joint M_b headline and the D⁽²⁾ second moment.
@@ -220,10 +226,10 @@ class UniformityResult:
 def run_pseudorandom_control(
     *,
     c_phi: float,
-    depth: int = 5,
-    T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
+    depth: int = HEADLINE_DEPTH,
+    T_seconds: int = DEFAULT_T_SECONDS,  # noqa: N803 — pre-reg symbol
     n_simulations: int = NULL_CONTROL_REPLICATE_FLOOR,
-    B: int = 10_000,  # noqa: N803 — pre-reg symbol
+    B: int = B_PREREG,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
@@ -328,10 +334,10 @@ def run_shuffled_event_control(
     *,
     c_phi: float,
     event_dates: tuple[date, date],
-    depth: int = 5,
-    T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
+    depth: int = HEADLINE_DEPTH,
+    T_seconds: int = DEFAULT_T_SECONDS,  # noqa: N803 — pre-reg symbol
     n_simulations: int = NULL_CONTROL_REPLICATE_FLOOR,
-    B: int = 10_000,  # noqa: N803 — pre-reg symbol
+    B: int = B_PREREG,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = 20,
     n_baseline_paths: int = 20,
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
@@ -616,11 +622,13 @@ def _null_subpath_features(
 ) -> npt.NDArray[np.float64]:
     """Raw (c = 1) §5.1 sub-path expected-signature features of ``n_paths`` null windows.
 
-    The draw is :func:`power_sweep._generate_window_trial_sums`'s, which the whole-window paths
-    were built from, and the network z-series is z-score then network average with an all-True
-    mask, as ``xor_ablation._generate_substrate_features`` builds it.
+    Through :func:`gcpsig.paths.features.stack_window_features`, the ``Window`` → feature bridge
+    the primary analysis reads, on :func:`power_sweep._generate_windows`'s null draw. It was a copy
+    of that path's steps, anchored to ``xor_ablation``'s copy rather than to §6.1's: a change to
+    §5.1 steps 1–2 made in ``Window.network_z_series`` reached neither, and no test failed
+    (review, chunk 3, reuse R1). Byte-identical to the copy it replaces.
     """
-    reshaped = _generate_window_trial_sums(
+    windows = _generate_windows(
         injection="inter_egg_correlation",
         magnitude=0.0,
         n_paths=n_paths,
@@ -628,18 +636,7 @@ def _null_subpath_features(
         n_eggs_per_window=n_eggs_per_window,
         seed_seq=seed_seq,
     )
-    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
-    return np.asarray(
-        np.vstack(
-            [
-                subpath_expected_signature(
-                    network_average(z_score(reshaped[:, i, :]), mask), tau=tau, depth=depth
-                )[None, :]
-                for i in range(n_paths)
-            ]
-        ),
-        dtype=np.float64,
-    )
+    return stack_window_features(windows, tau=tau, depth=depth)
 
 
 def _run_phase5_null_simulations(
@@ -719,7 +716,9 @@ class TypeIRateCheck:
     passed: bool
 
 
-def type_i_rate_check(p_values: npt.ArrayLike, *, alpha: float) -> TypeIRateCheck:
+def type_i_rate_check(
+    p_values: npt.ArrayLike, *, alpha: float = TYPE_I_RATE_ALPHA
+) -> TypeIRateCheck:
     """Whether Test A's null rejection rate at :data:`TYPE_I_RATE_LEVEL` is nominal.
 
     Counts the p-values below the level and tests the count one-sided against
@@ -768,7 +767,7 @@ def _ks_verdict(
     When absent, the Phase-5 fields record "not run" (empty arrays, ``nan`` K-S, both ``False``).
     """
     ks: KSResult = ks_uniformity_test(p_values, alpha=alpha)
-    rate = type_i_rate_check(p_values, alpha=alpha)
+    rate = type_i_rate_check(p_values)
     test_a_passed = bool(ks.passed and rate.passed)
     n = int(p_values.size)
     B = int(config_echo["B"])  # noqa: N806
@@ -779,7 +778,7 @@ def _ks_verdict(
         d2_arr = np.asarray(phase5_d2_p_values, dtype=np.float64)
         joint_ks: KSResult = ks_uniformity_test(joint_arr, alpha=alpha)
         d2_ks: KSResult = ks_uniformity_test(d2_arr, alpha=alpha)
-        joint_check = type_i_rate_check(joint_arr, alpha=alpha)
+        joint_check = type_i_rate_check(joint_arr)
         joint_rate: TypeIRateCheck | None = joint_check
         # The same rate conjunct as the Test-A arm (amendment 2026-09-26, eighth entry).
         phase5_passed = bool(joint_ks.passed and joint_check.passed)
@@ -812,6 +811,7 @@ def _ks_verdict(
         "ks_passed": bool(ks.passed),
         "type_i_rate": {
             "level": TYPE_I_RATE_LEVEL,
+            "alpha": TYPE_I_RATE_ALPHA,
             "count": rate.count,
             "n": rate.n,
             "binomial_p_value": rate.binomial_p_value,
@@ -835,6 +835,7 @@ def _ks_verdict(
             if joint_rate is None
             else {
                 "level": TYPE_I_RATE_LEVEL,
+                "alpha": TYPE_I_RATE_ALPHA,
                 "count": joint_rate.count,
                 "n": joint_rate.n,
                 "binomial_p_value": joint_rate.binomial_p_value,

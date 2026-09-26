@@ -1972,8 +1972,20 @@ def _generate_windows(
         n_eggs_per_window=n_eggs_per_window,
         seed_seq=seed_seq,
     )
-    egg_ids = tuple(range(1, n_eggs_per_window + 1))
-    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
+    return _windows_from_trial_sums(reshaped)
+
+
+def _windows_from_trial_sums(reshaped: npt.NDArray[np.floating]) -> list[Window]:
+    """Wrap a ``(T, n_paths, N)`` synthetic trial-sum draw as ``n_paths`` all-valid Windows.
+
+    The one synthetic-``Window`` constructor, so every synthetic control reaches §5.1's feature
+    through :func:`gcpsig.paths.features.stack_window_features` — the path the primary reads —
+    rather than a copy of its steps (``controls/runners`` review, chunk 3, reuse R1: two copies
+    of ``network_z_series`` → sub-path feature fed §6.8.1/§6.8.2 and §6.8.4, pinned by nothing).
+    """
+    T_seconds, n_paths, n_eggs = reshaped.shape
+    egg_ids = tuple(range(1, n_eggs + 1))
+    mask = np.ones((T_seconds, n_eggs), dtype=bool)
     return [
         Window(
             t_start=_PHASE5_WINDOW_START,

@@ -102,8 +102,8 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import replicates_for_cut
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
-from gcpsig.controls.runners.event_set_calibration import DEFAULT_N_CAL
-from gcpsig.controls.runners.power_sweep import _synthetic_network_path
+from gcpsig.controls.runners.event_set_calibration import DEFAULT_N_CAL, DEFAULT_T_SECONDS
+from gcpsig.controls.runners.power_sweep import _synthetic_network_path, _windows_from_trial_sums
 from gcpsig.controls.runners.uniformity import _control_id_int
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -112,8 +112,8 @@ from gcpsig.controls.synthetic import (
     TrialSumGenerator,
 )
 from gcpsig.mmd.permutation import B_PREREG
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.signature import HEADLINE_DEPTH
 from gcpsig.supervised.test_b import run_test_b, run_test_b_on_features
 
 #: Verdict identifier per ``docs/pre_registration.md`` §6.8.4.
@@ -224,10 +224,10 @@ class XorAblationResult:
 def run_xor_ablation(
     *,
     c_phi: float,
-    depth: int = 5,
-    T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
+    depth: int = HEADLINE_DEPTH,
+    T_seconds: int = DEFAULT_T_SECONDS,  # noqa: N803 — pre-reg symbol
     n_simulations: int = DEFAULT_N_SIMULATIONS,
-    B: int = 10_000,  # noqa: N803 — pre-reg symbol
+    B: int = B_PREREG,  # noqa: N803 — pre-reg symbol
     n_event_paths: int = DEFAULT_N_EVENT_PATHS,
     n_baseline_paths: int = DEFAULT_N_BASELINE_PATHS,
     marginal_bias_p_offset: float = DEFAULT_MARGINAL_BIAS_P_OFFSET,
@@ -662,26 +662,17 @@ def _generate_substrate_features(
 ) -> npt.NDArray[np.float64]:
     """Draw ``n_paths`` raw (c = 1) §5.1 sub-path expected-signature features.
 
-    The sub-path counterpart of :func:`_generate_substrate_paths`: the
-    same generator draw and network z-series (``z_score`` →
-    ``network_average``, mask all-True since synthetic data has no
-    nulls), but the per-window feature is the mean τ_s-scale sub-path
-    signature (:func:`gcpsig.paths.features.subpath_expected_signature`)
-    rather than the whole-window signature — the amended §6.8.4
-    construction (2026-07-11).
+    The sub-path counterpart of :func:`_generate_substrate_paths`: the same generator draw,
+    wrapped as Windows and read through :func:`gcpsig.paths.features.stack_window_features`,
+    the bridge the primary analysis reads — the amended §6.8.4 construction (2026-07-11). It was
+    a copy of that bridge's steps, pinned by nothing (review, chunk 3, reuse R1); byte-identical
+    to the copy it replaces.
     """
     flat_eggs = n_paths * n_eggs_per_window
     flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
     trial_sums = generator.generate(n_seconds=T_seconds, n_eggs=flat_eggs, seed=flat_seed)
     reshaped = trial_sums.reshape(T_seconds, n_paths, n_eggs_per_window)
-    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
-    feats = [
-        subpath_expected_signature(
-            network_average(z_score(reshaped[:, i, :]), mask), tau=tau, depth=depth
-        )
-        for i in range(n_paths)
-    ]
-    return np.asarray(np.vstack([f[None, :] for f in feats]), dtype=np.float64)
+    return stack_window_features(_windows_from_trial_sums(reshaped), tau=tau, depth=depth)
 
 
 def _seed_for_substrate_sim(

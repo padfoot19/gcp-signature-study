@@ -1206,3 +1206,38 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
   - B03's rationale says exact equality with 0.05 is reachable; at B = 10,000 it is not.
   - `test_permutation_floor_wiring.py` calls uniformity "the era_uniformity case verbatim".
 - **Owed work:** the §6.8.4 edge run has no Atlas driver, and `run_xor_ablation` runs both substrates per call, so an edge sweep pays for the unread substrate at every point.
+
+### Round 5 — reuse lens (at `fba4d4d`)
+
+**Three findings, none E1, from 22 candidates examined.** Nothing on the surface had already diverged in a way that costs a number, and no seed scheme collides (21,200 `SeedSequence`s, 0 shared pools). All three are could-drift, each shown by a measured change that failed no test. I re-ran R1's byte-identity probe and replayed its MZ mutant on a fresh `git archive fba4d4d` (xor 47 and uniformity 60 passed under it, so it survives). I confirmed R2 and R3 by reading the defaults, the pins and both `type_i_rate_check` call sites.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | **§5.1's confirmatory feature was built by two unpinned copies** (`uniformity._null_subpath_features`, `xor._generate_substrate_features`) of `Window.network_z_series` → sub-path feature. Uniformity's copy was anchored to XOR's copy. A Stouffer rescale or a per-egg centring at the canonical site reached neither, and no suite failed; the only pin guarded the m = 1 echo | `E4 · verdict · latent` [M] | both now go through `stack_window_features`, the bridge the primary reads, via one synthetic-Window constructor, `power_sweep._windows_from_trial_sums` (extracted from `_generate_windows`). **Byte-identical**: one SHA-256 over 25 seed × geometry cells up to T = 900, N = 30, for the null builder and all three XOR substrates, matches `fba4d4d`. An oracle test per builder doubles `Window.network_z_series` and requires level 1's value channels to double |
+| R2 | **T\*, depth and B were nine re-typed literals at the producer defaults**, while the gate reads `DEFAULT_T_SECONDS`, `HEADLINE_DEPTH` and `B_PREREG`. Uniformity's depth/T drift failed nothing; an amendment at the source would refuse every honest verdict | `E4 · verdict · latent` [M] | the defaults now name the constants. A new test runs each producer at its signature defaults (loops stubbed) through its real writer and the gate's real config audit. The floor-wiring ratchet accepts the name `B_PREREG` and still catches a literal drift. XOR's literal pins stay as independent registered-value checks |
+| R3 | **The rate conjunct's α had its own Appendix A row but no constant.** The producer borrowed the runner's K–S α and the gate `DEFAULT_KS_ALPHA`, so the conjunct's α alone moved would pass at the producer and block at the gate (16–18 of 200) | `E4 · verdict · latent` [M] | `TYPE_I_RATE_ALPHA`, `type_i_rate_check`'s default, used by both producer arms and the gate, and recorded as `alpha` in both `type_i_rate` blocks. A test moves the K–S α to 0.01 and requires the conjunct to hold its own |
+
+**Declined** (19 candidates, each with a measurement or a reason in the lens's record):
+- **The two entry validators:** they agree cell by cell. The one differing cell, N = 1, is a Phase-5-only rule.
+- **The two B-floor labels:** only the message text differs.
+- **XOR's stored `passed` against a gate re-derivation:** 60 real verdicts, 6 exactly at 0.80, 0 disagreements. `_xor_verdict` is held once, and no path has produced a divergence.
+- **The constants that differ by meaning:** `TYPE_I_RATE_LEVEL`, XOR's α and the K–S α are separately registered.
+- **The rest:** prose, and deliberate literal cross-checks.
+
+**Verification:**
+- **Tests:**
+  - `test_uniformity.py`: 60 → 62. R1's oracle; R3's own-α case. The three spy tests are retargeted to `gcpsig.paths.features`.
+  - `test_xor_ablation.py`: 47 → 50, R1's oracle × 3 substrates.
+  - `test_aggregator.py`: 376 → 377, R2's defaults-pass-the-audit test.
+  - `test_permutation_floor_wiring.py`: the ratchet now resolves `B_PREREG`.
+- **Power:** 6 reversions, each killed with exit 1: both builders back to copies, uniformity depth → 4, XOR T → 300, a B literal → 9,999, and the producer borrowing the K–S α. The unmutated control passed (9).
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). The affected files pass: uniformity 62, xor 50, aggregator 377, power_sweep 153, floor wiring 16, registry 84, features 53, outcome8 58.
+
+**For the remaining lenses** (from the lens's cut list):
+- **vacuity:** MZ, a rescale of `network_z_series`, survives `tests/paths/test_window.py` and `test_features_entries.py`; that belongs to the `paths/` reviewers. `test_distinct_controls_get_distinct_salts` should use the real salts.
+- **claims:**
+  - `_run_null_simulations`'s docstring gives the seed as `[master, salt, sim]`, where the code builds `[master, round(salt·1e6), 0, sim]`.
+  - "Mirrors `_generate_paths`" holds only on the independent-egg branch.
+  - `UniformityResult.alpha` is described as the K–S threshold only.
+- **chunk 4 (`event_set_calibration`):** the same unpinned composition sits at `:575–577`, behind §9.1 and §9.2, the highest-stake copy of R1's shape. `B: int = 10_000` is typed at five sites. Also `level_locus_verification.py` and `era_uniformity.py`.
+- **The owed §6.8.4 edge-run driver:** derive the grids from `DEFAULT_MARGINAL_BIAS_P_OFFSET` / `DEFAULT_AR_RHO` or a named constant, not re-typed.

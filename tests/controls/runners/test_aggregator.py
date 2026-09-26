@@ -1482,6 +1482,58 @@ class TestTheGateReadsTheRealProducers:
         assert not [r for r in verdict.lock_in_failure_reasons if control_id in r]
 
 
+class TestTheProducerDefaultsAreTheRegisteredValues:
+    """Each chunk-3 producer, at its own signature defaults, passes the gate's config audit.
+
+    Their T*, depth and B defaults were nine re-typed literals, while the gate reads
+    ``DEFAULT_T_SECONDS``, ``HEADLINE_DEPTH`` and ``B_PREREG``. An amendment at the source refused
+    every honest verdict, and a drift at the producer — uniformity's depth to 4, its T to 300 —
+    failed no test (review, chunk 3, reuse R2). The simulation loops are stubbed; only the echo is
+    under test.
+    """
+
+    def test_the_defaults_pass_the_config_audit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from datetime import date
+
+        from gcpsig.controls.runners import aggregator, uniformity, xor_ablation
+
+        def stream(**kw: Any) -> np.ndarray:
+            n = kw["n_simulations"]
+            return np.linspace(0.5 / n, 1 - 0.5 / n, n)
+
+        monkeypatch.setattr(uniformity, "_run_null_simulations", stream)
+        monkeypatch.setattr(
+            uniformity, "_run_phase5_null_simulations", lambda **kw: (stream(**kw), stream(**kw))
+        )
+        monkeypatch.setattr(xor_ablation, "_run_substrate", lambda **kw: (0.95, 0.05))
+        produced: dict[str, tuple[Any, Any]] = {
+            PSEUDORANDOM_CONTROL_ID: (
+                uniformity.run_pseudorandom_control(c_phi=0.5),
+                uniformity.write_uniformity_verdict,
+            ),
+            SHUFFLED_EVENT_CONTROL_ID: (
+                uniformity.run_shuffled_event_control(
+                    c_phi=0.5, event_dates=(date(1998, 8, 1), date(1999, 12, 31))
+                ),
+                uniformity.write_uniformity_verdict,
+            ),
+            XOR_ABLATION_CONTROL_ID: (
+                xor_ablation.run_xor_ablation(c_phi=0.5),
+                xor_ablation.write_xor_ablation_verdict,
+            ),
+        }
+        envelopes: dict[str, dict[str, Any]] = {}
+        for i, (control_id, (result, writer)) in enumerate(produced.items()):
+            path = tmp_path / f"verdict_{i}.json"
+            writer(result, path, git_commit="abc")
+            envelopes[control_id] = json.loads(path.read_text())
+        passed, failures = aggregator._audit_config_echoes(envelopes)
+        assert failures == []
+        assert passed
+
+
 class TestTheTypeIRateConjunct:
     """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the recorded p-values (review, chunk 3, I3).
 

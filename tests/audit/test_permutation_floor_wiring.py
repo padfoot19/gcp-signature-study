@@ -35,6 +35,8 @@ from typing import Final
 
 import pytest
 
+from gcpsig.mmd.permutation import B_PREREG
+
 _SRC: Final = Path(__file__).resolve().parents[2] / "src" / "gcpsig"
 
 #: Modules that call ``permutation_test`` without the floor guard, each with the reason it is
@@ -536,11 +538,20 @@ def test_exempt_calibration_runners_still_default_to_the_floor(rel: str) -> None
         )
         keyword = zip(args.kwonlyargs, args.kw_defaults, strict=True)
         for arg, default in [*positional, *keyword]:
-            if arg.arg != "B" or not isinstance(default, ast.Constant):
+            if arg.arg != "B":
                 continue
-            if isinstance(default.value, int) and not isinstance(default.value, bool):
+            # The registered constant by name (controls/runners chunk 3, reuse R2: the defaults
+            # were re-typed literals the gate's B audit read from `B_PREREG`); its value is what
+            # the ratchet below checks.
+            if isinstance(default, ast.Name) and default.id == "B_PREREG":
+                defaults.append(B_PREREG)
+            elif (
+                isinstance(default, ast.Constant)
+                and isinstance(default.value, int)
+                and not isinstance(default.value, bool)
+            ):
                 defaults.append(default.value)
-    assert defaults, f"{rel}: no `B` parameter with a literal default found — has it moved?"
+    assert defaults, f"{rel}: no `B` parameter with a literal or B_PREREG default — has it moved?"
     assert set(defaults) == {expected}, (
         f"{rel} defaults B to {sorted(set(defaults))}, not {expected}. Exemption from the "
         "B-floor guard is not licence to lower B; if the change is deliberate, argue it here."

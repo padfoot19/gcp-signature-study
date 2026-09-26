@@ -1576,7 +1576,7 @@ def _null_control_rate_failure(
             "Type-I rate conjunct cannot be read"
         )
     try:
-        check = type_i_rate_check(p_values, alpha=DEFAULT_KS_ALPHA)
+        check = type_i_rate_check(p_values)  # at its own TYPE_I_RATE_ALPHA (reuse R3)
     except (TypeError, ValueError) as exc:
         return f"{arm}'s {stream} are unreadable ({exc}): the Type-I rate conjunct fails closed"
     if check.passed:

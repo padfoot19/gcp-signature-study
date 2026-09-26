@@ -794,6 +794,50 @@ def test_substrate_i_is_read_at_level_one_through_the_runner(
     assert result.marginal_bias_passed is False and result.passed is False
 
 
+@pytest.mark.parametrize("generator_name", ["null", "marginal_bias", "temporal_correlation"])
+def test_the_feature_is_read_through_window_network_z_series(
+    monkeypatch: pytest.MonkeyPatch, generator_name: str
+) -> None:
+    """§5.1 steps 1–2 reach §6.8.4 through the path the primary reads (review, chunk 3, reuse R1).
+
+    Oracle: level 1's value channels are the mean sub-path increment, linear in the series, so
+    doubling ``Window.network_z_series`` doubles them. The builder was a copy of that path's
+    steps, which a change at ``network_z_series`` never reached.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+    from gcpsig.controls.synthetic import (
+        BinomialNullGenerator,
+        MarginalBiasGenerator,
+        TemporalCorrelationGenerator,
+        TrialSumGenerator,
+    )
+    from gcpsig.paths.window import Window
+
+    generators: dict[str, TrialSumGenerator] = {
+        "null": BinomialNullGenerator(),
+        "marginal_bias": MarginalBiasGenerator(p_offset=0.05),
+        "temporal_correlation": TemporalCorrelationGenerator(rho=0.5),
+    }
+    generator = generators[generator_name]
+    kw: dict[str, Any] = {
+        "n_paths": 2,
+        "T_seconds": 30,
+        "n_eggs_per_window": 3,
+        "tau": 3,
+        "depth": 4,
+    }
+    base = xor._generate_substrate_features(
+        generator=generator, seed_seq=np.random.SeedSequence(4), **kw
+    )
+    real = Window.network_z_series
+    monkeypatch.setattr(Window, "network_z_series", lambda self: 2.0 * real(self))
+    doubled = xor._generate_substrate_features(
+        generator=generator, seed_seq=np.random.SeedSequence(4), **kw
+    )
+    np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
+    assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
+
+
 def test_result_is_frozen_dataclass() -> None:
     # Quick regression — the dataclass is frozen so reassignment
     # raises. Future readers shouldn't introduce a mutable result.

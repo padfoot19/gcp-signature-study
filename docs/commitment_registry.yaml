@@ -1903,6 +1903,7 @@ commitments:
       - gcpsig.controls.runners.uniformity.NULL_CONTROL_REPLICATE_FLOOR
       - gcpsig.controls.runners.uniformity.DEFAULT_KS_ALPHA
       - gcpsig.controls.runners.uniformity.TYPE_I_RATE_LEVEL
+      - gcpsig.controls.runners.uniformity.TYPE_I_RATE_ALPHA
       - gcpsig.controls.runners.uniformity.type_i_rate_check
       - gcpsig.controls.runners.aggregator._null_control_rate_failure
       - gcpsig.controls.calibration_utils.ks_uniformity_test

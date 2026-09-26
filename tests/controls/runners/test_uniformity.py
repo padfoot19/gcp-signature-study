@@ -15,6 +15,7 @@ import numpy.typing as npt
 import pytest
 
 import gcpsig.controls.runners.uniformity as uniformity_module
+import gcpsig.paths.features as features_module
 from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
@@ -148,6 +149,27 @@ class TestTheTypeIRateConjunct:
         assert result.passed is False
         assert result.criterion["passed"] is False
         assert result.criterion["type_i_rate"]["count"] == 16
+
+    def test_the_conjunct_keeps_its_own_alpha_when_the_ks_alpha_moves(self) -> None:
+        """The conjunct is tested at ``TYPE_I_RATE_ALPHA``, not the runner's K–S α (reuse R3).
+
+        Appendix A registers it in its own row. At a K–S α of 0.01 the 16-of-200 stream still
+        fails the conjunct (binomial p = 0.044 ≤ 0.05). Borrowing the runner's α passed it, while
+        the gate's re-derivation, at the other source, blocked the same verdict.
+        """
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._stream(16),
+            alpha=0.01,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            phase5_joint_p_values=self._stream(16),
+            phase5_d2_p_values=self._stream(10),
+        )
+        assert result.type_i_rate_passed is False
+        assert result.criterion["type_i_rate"]["alpha"] == 0.05
+        assert result.criterion["phase5"]["joint_type_i_rate"]["passed"] is False
+        assert result.criterion["phase5"]["joint_type_i_rate"]["alpha"] == 0.05
 
     @pytest.mark.parametrize("bad", [[], [[0.5]], [0.5, float("nan")]])
     def test_an_unreadable_stream_raises(self, bad: Any) -> None:
@@ -565,7 +587,7 @@ class TestTheTestAArmRunsSection61sFeature:
             received.append((np.array(event), np.array(baseline), kwargs))
             return real_test_a(event, baseline, **kwargs)
 
-        monkeypatch.setattr(uniformity_module, "subpath_expected_signature", builder)
+        monkeypatch.setattr(features_module, "subpath_expected_signature", builder)
         monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
         return taus, built, received
 
@@ -632,6 +654,30 @@ class TestTheTestAArmRunsSection61sFeature:
             for j in range(i + 1, 3):
                 assert not np.array_equal(calls[i][0], calls[j][0])
                 assert not np.array_equal(calls[i][1], calls[j][1])
+
+    def test_the_feature_is_read_through_window_network_z_series(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§5.1 steps 1–2 reach the control through the path the primary reads (reuse R1).
+
+        The builder was a copy of ``Window.network_z_series`` → sub-path feature; a change made
+        there reached neither this control nor §6.8.4, and no test failed. Oracle: level 1's value
+        channels are the mean sub-path increment, linear in the series (C1), so doubling
+        ``network_z_series`` doubles them.
+        """
+        from gcpsig.paths.window import Window
+
+        kw: dict[str, Any] = {"n_paths": 2, "T_seconds": 30, "n_eggs_per_window": 3, "tau": 3}
+        base = uniformity_module._null_subpath_features(
+            seed_seq=np.random.SeedSequence(3), depth=4, **kw
+        )
+        real = Window.network_z_series
+        monkeypatch.setattr(Window, "network_z_series", lambda self: 2.0 * real(self))
+        doubled = uniformity_module._null_subpath_features(
+            seed_seq=np.random.SeedSequence(3), depth=4, **kw
+        )
+        np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
+        assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
 
     def test_an_explicit_tau_reaches_the_builder(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """τ_s = T is §5.1's one-sub-path (whole-window) reading; the echo records it, and the
