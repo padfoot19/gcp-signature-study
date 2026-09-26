@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -884,3 +884,65 @@ class TestPseudoArchiveEmitter:
         day1 = df.iloc[:SECONDS_PER_DAY]["trial_sum"].to_numpy()
         day2 = df.iloc[SECONDS_PER_DAY:]["trial_sum"].to_numpy()
         assert not np.array_equal(day1, day2)
+
+
+class TestDiurnalComposition:
+    """The emitter's offline mask and §6.8.5's diurnal-composition builder (2026-09-26)."""
+
+    def test_offline_cells_are_omitted_and_uncounted(self, tmp_path: Path) -> None:
+        offline = np.zeros((SECONDS_PER_DAY, 3), dtype=bool)
+        offline[3_600:7_200, 1] = True  # egg 2 offline 01:00-02:00
+        report = PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3), offline=offline).emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 2),
+            generator=BinomialNullGenerator(),
+            seed=5,
+        )
+        table = pq.read_table(report.years[0].parquet_path).to_pandas()
+        assert len(table) == 2 * (3 * SECONDS_PER_DAY - 3_600) == report.total_egg_seconds
+        hour = table["timestamp"].dt.hour
+        assert not ((table["egg_id"] == 2) & (hour == 1)).any()
+        assert ((table["egg_id"] == 2) & (hour == 2)).sum() == 2 * 3_600
+
+    def test_the_window_builder_sees_the_egg_inactive(self, tmp_path: Path) -> None:
+        """Through the real reader: a window inside the outage has one egg fewer."""
+        from gcpsig.paths.window import build_window
+
+        offline = np.zeros((SECONDS_PER_DAY, 3), dtype=bool)
+        offline[3_600:7_200, 1] = True
+        PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3), offline=offline).emit(
+            start_date=date(2001, 6, 1),
+            end_date=date(2001, 6, 1),
+            generator=BinomialNullGenerator(),
+            seed=5,
+        )
+        at = datetime(2001, 6, 1, tzinfo=timezone.utc)
+        inside = build_window(tmp_path, at + timedelta(hours=1, minutes=10), 900)
+        outside = build_window(tmp_path, at + timedelta(hours=3), 900)
+        assert inside.egg_ids == (1, 3) and outside.egg_ids == (1, 2, 3)
+
+    @pytest.mark.parametrize(
+        "offline",
+        [
+            np.zeros((SECONDS_PER_DAY, 2), dtype=bool),
+            np.zeros((100, 3), dtype=bool),
+            np.ones((SECONDS_PER_DAY, 3), dtype=bool),
+        ],
+    )
+    def test_guards(self, tmp_path: Path, offline: np.ndarray) -> None:
+        with pytest.raises(ValueError):
+            PseudoArchiveEmitter(out_dir=tmp_path, egg_ids=(1, 2, 3), offline=offline)
+
+    def test_three_non_overlapping_nights_of_a_third(self) -> None:
+        """Oracle: local 02:00-06:00 at UTC-5, +1 and +8 is 07-11, 01-05 and 18-22 UTC."""
+        from gcpsig.controls.phase4_fields import diurnal_offline_mask
+
+        mask = diurnal_offline_mask(30)
+        hour = np.arange(SECONDS_PER_DAY) // 3600
+        by_hour = {h: int(mask[hour == h].sum(axis=1).max()) for h in range(24)}
+        nights = {h for h, n in by_hour.items() if n}
+        assert nights == set(range(7, 11)) | set(range(1, 5)) | set(range(18, 22))
+        assert {by_hour[h] for h in nights} == {10}
+        assert mask.sum(axis=1).max() < 30
+        with pytest.raises(ValueError):
+            diurnal_offline_mask(2)

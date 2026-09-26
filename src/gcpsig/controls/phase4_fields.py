@@ -196,6 +196,38 @@ def score_frame(grid: ControlGrid, scores: F64, keep: npt.NDArray[np.bool_]) -> 
 # ---------------------------------------------------------------------------------- structure
 
 
+#: UTC offsets of the three longitude clusters a diurnal-composition network's eggs fall in —
+#: the Americas, Europe, East Asia — and the local hours each egg is offline, its local night.
+DIURNAL_CLUSTER_OFFSETS_HOURS: Final[tuple[int, ...]] = (-5, 1, 8)
+DIURNAL_OFFLINE_LOCAL_HOURS: Final[tuple[int, int]] = (2, 6)
+
+
+def diurnal_offline_mask(n_eggs: int) -> npt.NDArray[np.bool_]:
+    """Build a ``(86,400, n_eggs)`` offline mask that gives the network a diurnal composition.
+
+    Egg ``i`` sits in cluster ``i mod 3`` and is offline over 02:00–06:00 of its cluster's local
+    time, every day. The three nights fall at 07–11, 01–05 and 18–22 UTC and never overlap, so the
+    number of reporting eggs dips three times a UTC day by about a third.
+    Fed to :class:`gcpsig.controls.synthetic.PseudoArchiveEmitter` for §6.8.5 (a-iv)'s real-scan
+    replicates, on which (c) is read (amendment 2026-09-26).
+
+    Raises
+    ------
+    ValueError
+        If ``n_eggs < 3``: every cluster needs an egg for the composition to be the one described.
+    """
+    if n_eggs < len(DIURNAL_CLUSTER_OFFSETS_HOURS):
+        raise ValueError(f"a diurnal network needs at least 3 eggs; got {n_eggs}")
+    utc_hour = np.arange(SECONDS_PER_DAY) // 3600
+    lo, hi = DIURNAL_OFFLINE_LOCAL_HOURS
+    mask = np.zeros((SECONDS_PER_DAY, n_eggs), dtype=bool)
+    for egg in range(n_eggs):
+        offset = DIURNAL_CLUSTER_OFFSETS_HOURS[egg % len(DIURNAL_CLUSTER_OFFSETS_HOURS)]
+        local = (utc_hour + offset) % 24
+        mask[:, egg] = (local >= lo) & (local < hi)
+    return mask
+
+
 @dataclass(frozen=True)
 class StructureModel:
     """One (a-ii) archive structure; amplitudes are multiples of the GCP-scale excess.

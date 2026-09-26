@@ -729,10 +729,16 @@ class PseudoArchiveEmitter:
     flagged exactly as a real one would. NaN values are not introduced;
     if a generator's output contains a NaN it is treated as a programmer
     error and surfaces via the schema cast.
+
+    ``offline``, when given, is a ``(SECONDS_PER_DAY, n_eggs)`` mask of the seconds of each day at
+    which each egg does not report; its rows are omitted every day, as a real outage omits them,
+    so the window builder sees that egg inactive there. It makes the network's composition vary by
+    time of day, which §6.8.5 (c) measures on a synthetic null (amendment 2026-09-26).
     """
 
     out_dir: Path
     egg_ids: tuple[int, ...] = (1, 2, 3, 4, 5)
+    offline: npt.NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
         """Validate ``egg_ids`` is non-empty, strictly positive, unique, ascending."""
@@ -744,6 +750,14 @@ class PseudoArchiveEmitter:
             raise ValueError(f"egg_ids must be unique; got {self.egg_ids}")
         if list(self.egg_ids) != sorted(self.egg_ids):
             raise ValueError(f"egg_ids must be ascending; got {self.egg_ids}")
+        if self.offline is not None:
+            if self.offline.shape != (SECONDS_PER_DAY, len(self.egg_ids)):
+                raise ValueError(
+                    f"offline must have shape ({SECONDS_PER_DAY}, {len(self.egg_ids)}); "
+                    f"got {self.offline.shape}"
+                )
+            if self.offline.all(axis=1).any():
+                raise ValueError("offline leaves a second with no egg reporting")
 
     def emit(
         self,
@@ -843,13 +857,14 @@ class PseudoArchiveEmitter:
                     day=day,
                     egg_ids=self.egg_ids,
                     trial_sums=trial_sums,
+                    present=None if self.offline is None else ~self.offline,
                 )
                 if writer is None:
                     writer = pq.ParquetWriter(partial_path, PARQUET_SCHEMA)
                 writer.write_table(table)
                 days_processed += 1
                 total_seconds += SECONDS_PER_DAY
-                total_egg_seconds += SECONDS_PER_DAY * len(self.egg_ids)
+                total_egg_seconds += table.num_rows
                 out_of_bound_trials += oob_count
         except BaseException:
             if writer is not None:
@@ -928,12 +943,14 @@ def _build_synthetic_day_table(
     day: date,
     egg_ids: tuple[int, ...],
     trial_sums: npt.NDArray[np.float32],
+    present: npt.NDArray[np.bool_] | None = None,
 ) -> tuple[pa.Table, int]:
     """Build one day's PyArrow table matching ``PARQUET_SCHEMA``.
 
     Mirrors ``clean.py::_build_day_table`` but for synthetic data: no
     rotten masking, no null trials. ``out_of_bound`` is computed from
-    the same non-strict thresholds as ``clean.py``.
+    the same non-strict thresholds as ``clean.py``. Where ``present`` is given, only the
+    ``(second, egg)`` cells it marks become rows, and only they count toward ``out_of_bound``.
     """
     n_seconds, n_eggs = trial_sums.shape
     if n_seconds != SECONDS_PER_DAY or n_eggs != len(egg_ids):
@@ -951,6 +968,9 @@ def _build_synthetic_day_table(
     egg_repeat = np.tile(egg_arr, n_seconds)
     sums_flat = np.ascontiguousarray(trial_sums).reshape(-1).astype(np.float32, copy=False)
 
+    if present is not None:
+        rows = np.ascontiguousarray(present).reshape(-1)
+        ts_repeat, egg_repeat, sums_flat = ts_repeat[rows], egg_repeat[rows], sums_flat[rows]
     finite = ~np.isnan(sums_flat)
     oob = np.zeros_like(sums_flat, dtype=bool)
     oob[finite] = (sums_flat[finite] >= OUT_OF_BOUND_HIGH) | (sums_flat[finite] <= OUT_OF_BOUND_LOW)
