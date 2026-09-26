@@ -11,13 +11,15 @@ Pipeline (executed by :func:`run_phase4_anomaly_scan`)
 2. **Fit the holdout scorer** (:func:`gcpsig.anomaly.fit_holdout_scorer`) — the 10% holdout is
    fit-only and never scored.
 3. **Run the sliding-window scan** (:func:`gcpsig.anomaly.run_scan`).
-4. **Run the §6.6 test** (as amended 2026-09-25, fifth and seventh entries):
-   :func:`~gcpsig.anomaly.enrichment.build_aggregate_score_field` on the scan's scores and span,
-   :func:`~gcpsig.anomaly.enrichment.aggregate_event_arms` on the events, and
-   :func:`~gcpsig.anomaly.enrichment.aggregate_enrichment` on each arm — the headline set and its
-   two sensitivity arms.
+4. **Run the §6.6 test** (as amended 2026-09-25, fifth and seventh entries, and 2026-09-26, second
+   entry): :func:`~gcpsig.anomaly.enrichment.build_aggregate_score_field` on the scan's scores and
+   span, :func:`~gcpsig.anomaly.enrichment.aggregate_event_arms` on the events, and
+   :func:`~gcpsig.anomaly.enrichment.aggregate_enrichment` on each arm — the headline set, built
+   from the events the registry's Include column does not reject, and its three sensitivity arms:
+   all of those events, the headline without Peace Day, and the headline rule with the Include
+   column ignored.
 5. **Pack the result.** The verdict zone is the headline arm's: ``"enriched"`` when its p is below
-   :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The two
+   :data:`~gcpsig.anomaly.enrichment.AGGREGATE_P_THRESHOLD`, ``"not_enriched"`` otherwise. The three
    sensitivity arms are reported and decide nothing.
 
 What changed on 2026-09-25
@@ -94,7 +96,12 @@ _SVD_RCOND_FACTOR: Final[float] = float(np.finfo(np.float64).eps)  # SVD_RCOND_F
 CONTROL_ID: Final[str] = "phase4_anomaly_scan"
 
 #: The event arms, in the order the verdict reports them. The headline decides; the others do not.
-ARMS: Final[tuple[str, ...]] = ("headline", "all_events", "headline_minus_peace_day")
+ARMS: Final[tuple[str, ...]] = (
+    "headline",
+    "all_events",
+    "headline_minus_peace_day",
+    "include_ignored",
+)
 
 #: Maps the verdict zone to the lock-in aggregator's severity tier. ``None`` means "clean — emit no
 #: finding". Both zones are clean outcomes of a calibrated test: the retired zones that carried a
@@ -147,6 +154,7 @@ def run_phase4_anomaly_scan(
     start_date: datetime,
     end_date: datetime,
     events: Sequence[EventWindow],
+    rejected_events: Sequence[EventWindow],
     holdout_cache_dir: Path | str,
     synthetic_stand_in: bool,
     holdout_fraction: float = _DEFAULT_HOLDOUT_FRACTION,
@@ -167,9 +175,15 @@ def run_phase4_anomaly_scan(
         The scan's span, half-open. The §6.6 test needs a UTC-midnight start and two or more whole
         days, since its null shifts the calendar by whole days.
     events
-        One :class:`EventWindow` per registered window; build it with
-        :func:`gcpsig.anomaly.from_event_registry` or a caller-supplied adapter. The runner forms the
-        headline set and its sensitivity arms itself.
+        One :class:`EventWindow` per registered window of every event the registry's Include column
+        does not reject — :func:`gcpsig.anomaly.from_event_registry` with
+        ``include_excluded=False``. The runner forms the headline set and its sensitivity arms
+        itself.
+    rejected_events
+        The windows of the events the Include column rejects, for sensitivity arm (iii) — the
+        headline rule with the Include column ignored (§6.6, amendment 2026-09-26, second entry).
+        Required, with no default, so no caller can drop the arm silently; pass ``()`` only when
+        the registry rejects none.
     holdout_cache_dir
         Directory for the holdout cache. Created if absent.
     synthetic_stand_in
@@ -187,7 +201,8 @@ def run_phase4_anomaly_scan(
     FileNotFoundError
         If ``archive_dir`` does not exist.
     ValueError
-        If the span is not a UTC-midnight start of two or more whole days, if the headline set — or
+        If ``events`` and ``rejected_events`` share an event id, if the span is not a UTC-midnight
+        start of two or more whole days, if the headline set — or
         a sensitivity arm that holds events — has no event with a scored window at its own times,
         or if a kwarg violates the Phase 4 library's validation.
     """
@@ -203,6 +218,13 @@ def run_phase4_anomaly_scan(
         fit_holdout_scorer,
         run_scan,
     )
+
+    shared = {e.event_id for e in events} & {e.event_id for e in rejected_events}
+    if shared:
+        raise ValueError(
+            f"events and rejected_events share event ids {sorted(shared)[:5]}; an event is either "
+            "accepted or rejected by the Include column"
+        )
 
     archive_path = Path(archive_dir)
     if not archive_path.is_dir():
@@ -244,6 +266,11 @@ def run_phase4_anomaly_scan(
             aggregate_enrichment(score_field, arms.headline_minus_peace_day)
             if arms.headline_minus_peace_day
             else None
+        ),
+        # (iii): the headline rule on the unfiltered registry. It contains the headline, so it is
+        # never empty when the headline is not.
+        "include_ignored": aggregate_enrichment(
+            score_field, aggregate_event_arms([*events, *rejected_events]).headline
         ),
     }
     zone = "enriched" if headline.significant else "not_enriched"

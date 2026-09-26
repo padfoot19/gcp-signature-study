@@ -3,10 +3,11 @@
 Cover:
 
 - End-to-end: the real scan and the real §6.6 test on a tiny synthetic pseudo-archive, with real
-  events. The verdict carries all three event arms, and the windows the aggregate scored are exactly
+  events. The verdict carries every event arm, and the windows the aggregate scored are exactly
   the ones the scan emitted (the holdout, zero-egg windows and the two overrunning end positions
   absent).
-- The headline arm decides the zone, and only it: an effect planted in the New-Year events makes
+- The headline arm decides the zone, and only it (arm (iii), the Include column ignored, reads the
+  rejected events and decides nothing): an effect planted in the New-Year events makes
   the all-events arm significant and the verdict ``not_enriched``; one planted in the Peace-Day
   events makes the headline significant and the Peace-Day arm not. These run the real aggregate on
   a 400-day grid, with the scan substituted, since a p below 0.01 needs 100 or more whole-day shifts.
@@ -121,6 +122,7 @@ def _run_with_synthetic_archive(
         "start_date": start,
         "end_date": end,
         "events": events,
+        "rejected_events": (),
         "holdout_cache_dir": tmp_path / "cache",
         "synthetic_stand_in": synthetic_stand_in,
         "k_neighbors": 15,
@@ -232,7 +234,11 @@ def substitute_scan(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
 
 
 def _run_long(
-    tmp_path: Path, events: Sequence[EventWindow], *, synthetic_stand_in: bool = True
+    tmp_path: Path,
+    events: Sequence[EventWindow],
+    *,
+    synthetic_stand_in: bool = True,
+    rejected: Sequence[EventWindow] = (),
 ) -> Phase4AnomalyScanResult:
     """The runner at its production defaults, on the substituted 400-day scan."""
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -241,6 +247,7 @@ def _run_long(
         start_date=_LONG_START,
         end_date=_LONG_START + timedelta(days=_LONG_DAYS),
         events=events,
+        rejected_events=rejected,
         holdout_cache_dir=tmp_path / "cache",
         synthetic_stand_in=synthetic_stand_in,
     )
@@ -252,7 +259,7 @@ def _run_long(
 
 
 class TestEndToEndSynthetic:
-    def test_returns_a_verdict_over_the_three_arms(
+    def test_returns_a_verdict_over_every_arm(
         self, shared_run: Phase4AnomalyScanResult
     ) -> None:
         assert isinstance(shared_run, Phase4AnomalyScanResult)
@@ -365,6 +372,30 @@ class TestHeadlineDecides:
         assert headline.significant
         assert not minus_peace.significant
         assert result.verdict_zone == "enriched"
+
+    def test_an_effect_only_in_rejected_events_reaches_only_arm_iii(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """§6.6 (iii): the Include-ignored arm reads the rejected events, and decides nothing."""
+        rejected = tuple(
+            _slot_event(400 + i, day, 19 + i)
+            for i, day in enumerate(("2000-09-11", "2001-03-11", "2001-02-20"))
+        )
+        substitute_scan["scores"] = _long_scores(rejected)
+        result = _run_long(tmp_path, _ORDINARY, rejected=rejected)
+        headline, ignored = result.aggregate["headline"], result.aggregate["include_ignored"]
+        assert headline is not None and ignored is not None
+        assert headline.n_events == len(_ORDINARY)
+        assert ignored.n_events == len(_ORDINARY) + len(rejected)
+        assert ignored.significant and not headline.significant
+        assert result.verdict_zone == "not_enriched"
+
+    def test_an_event_both_accepted_and_rejected_raises(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(())
+        with pytest.raises(ValueError):
+            _run_long(tmp_path, _ORDINARY, rejected=_ORDINARY[:1])
 
     def test_scan_receives_the_fitted_holdout(
         self, substitute_scan: dict[str, Any], tmp_path: Path
@@ -686,6 +717,7 @@ def test_real_archive_phase4_runner(tmp_path: Path) -> None:
         start_date=start,
         end_date=end,
         events=[EventWindow(1, _ts("2010-03-15 12:00"), _ts("2010-03-15 14:00"))],
+        rejected_events=(),
         holdout_cache_dir=tmp_path / "cache",
         synthetic_stand_in=False,
     )

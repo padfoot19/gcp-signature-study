@@ -3562,20 +3562,32 @@ commitments:
   - id: s1-phase4-event-set-curation
     study: 1
     source: >
-      docs/pre_registration.md §4.2 (Inclusion and exclusion — the word "Include" occurs in it
-      zero times, measured); §6.6 (the Phase-4 enrichment statistic); §11 (the Phase-1 gate
-      reproducing GCP's published Z = 7.31)
+      docs/pre_registration.md §4.2 (Inclusion and exclusion — the word "Include" occurred in it
+      zero times until the 2026-09-26 second entry); §6.6 (the Phase-4 enrichment statistic, its
+      headline event set and sensitivity arm (iii)); §11 (the Phase-1 gate reproducing GCP's
+      published Z = 7.31); docs/amendments.md 2026-09-26 (second entry)
     statement: >
-      whether the Phase-4 enrichment contrast inherits GCP's own Include-column curation of
-      the event set, or is label-independent of it.
-    status: absent
+      Phase 4's headline event set drops the events the registry's Include column rejects, and
+      sensitivity arm (iii) — the headline rule with the Include column ignored — restores them,
+      reported and deciding nothing. Phase 1's reproduction honours the column.
+    status: implemented
     symbols:
       - gcpsig.anomaly.enrichment.from_event_registry
+      - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
       - gcpsig.acquisition.validate.reproduce_stouffer_z
     exercised_by:
       - tests/anomaly/test_enrichment.py
-    wired_into: []
+      - tests/controls/runners/test_phase4_anomaly_scan.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      DECIDED 2026-09-26 (docs/amendments.md, second entry), on counts the reachable registry gave
+      the same day (docs/phase4_diagnostics.md 2026-09-26, second entry): 447 main-set events, 3
+      rejected — #66 (a New-Year half-hour), #81 (2001-09-11, Not Prespec), #116 (2002-09-11,
+      Inadeq Spec). The owner took GCP's curation for the headline and reports the unfiltered set
+      as arm (iii). WIRED: run_phase4_anomaly_scan takes the rejected events as a required keyword
+      with no default and reports the arm; a test plants an effect in the rejected events alone
+      and shows it reaches arm (iii) and not the headline. Earlier history follows.
       FILED 2026-09-10, after `acquisition/` chunk 3 closed. Split out of
       s1-unspecified-event-exclusion, which recorded it as an aside; it is its own decision
       and deserves its own entry.
