@@ -16,10 +16,12 @@ Usage::
     python scripts/study1_phase4_control_run.py fit-response --calendar C --out DIR
     python scripts/study1_phase4_control_run.py task --stage 2 --index I \
         --calendar C --out DIR --workers 12
-    python scripts/study1_phase4_control_run.py compose --calendar C --out DIR --verdict V
+    python scripts/study1_phase4_control_run.py compose --calendar C --out DIR --verdict V \
+        [--scan-dir S]
 
 A task whose record exists is skipped, so an array can be resubmitted after a partial failure.
 ``fit-response`` writes ``DIR/response.json``; stage 2 and ``compose`` read it from there.
+``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks.
 """
 
 from __future__ import annotations
@@ -27,9 +29,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-import resource
-import subprocess
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -43,18 +42,19 @@ from gcpsig.controls.phase4_control_run import (
     load_calendar,
     plan_record,
     production_plan,
+    run_provenance,
     run_task,
     tasks,
     write_record,
 )
 from gcpsig.controls.phase4_fields import StructureResponse
+from gcpsig.controls.phase4_scan_run import fidelity_and_diurnality
 from gcpsig.controls.runners.phase4_enrichment_control import (
     write_phase4_enrichment_control_verdict,
 )
 
 #: The main-set calendar of 2026-09-26 (444 events, 3 Include-rejected), as the sizing job wrote it.
 CALENDAR_SHA256 = "0a387eb875165d83994c1035e9e40e3c72717a3abe085da030212c846d1849e3"
-_ROOT = Path(__file__).resolve().parents[1]
 _RESPONSE = "response.json"
 
 
@@ -65,13 +65,6 @@ def _calendar(path: str) -> list[EventWindow]:
         raise SystemExit(f"FATAL: calendar sha256 {sha} is not the pinned {CALENDAR_SHA256}")
     events, _rejected = load_calendar(Path(path))
     return events
-
-
-def _head() -> str | None:
-    done = subprocess.run(
-        ["git", "-C", str(_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
-    )
-    return done.stdout.strip() if done.returncode == 0 else None
 
 
 def _read_response(out: Path) -> StructureResponse:
@@ -108,16 +101,9 @@ def cmd_task(args: argparse.Namespace) -> int:
     started = datetime.now(timezone.utc)
     t0 = time.perf_counter()
     record: dict[str, Any] = run_task(task, plan, events, response=response, workers=args.workers)
-    kb = 1024**2
-    record["provenance"] = {
-        "git_head": _head(),
-        "host": os.uname().nodename,
-        "started": started.isoformat(),
-        "wall_s": time.perf_counter() - t0,
-        "workers": args.workers,
-        "peak_rss_self_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / kb,
-        "peak_rss_worker_gb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / kb,
-    }
+    record["provenance"] = run_provenance(
+        started=started, wall_s=time.perf_counter() - t0, workers=args.workers
+    )
     path = write_record(record, out)
     print(f"{task.name}: {len(record['values'])} values in {record['provenance']['wall_s']:.0f} s")
     print(f"wrote {path}")
@@ -129,8 +115,14 @@ def cmd_fit_response(args: argparse.Namespace) -> int:
     _calendar(args.calendar)
     plan = production_plan()
     out = Path(args.out)
+    started = datetime.now(timezone.utc)
+    t0 = time.perf_counter()
     response = fit_response(out, plan)
-    doc = {"response": asdict(response), "plan": plan_record(plan), "git_head": _head()}
+    doc = {
+        "response": asdict(response),
+        "plan": plan_record(plan),
+        "provenance": run_provenance(started=started, wall_s=time.perf_counter() - t0, workers=1),
+    }
     with (out / _RESPONSE).open("x", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1)
     print(json.dumps(doc["response"], indent=1))
@@ -142,10 +134,14 @@ def cmd_compose(args: argparse.Namespace) -> int:
     events = _calendar(args.calendar)
     out = Path(args.out)
     response = _read_response(out) if (out / _RESPONSE).exists() else None
-    result = compose(out, production_plan(), events, response=response)
-    write_phase4_enrichment_control_verdict(
-        result, args.verdict, git_commit=_head(), repo_root=_ROOT, notes=args.notes
+    plan = production_plan()
+    fidelity, diurnality = (
+        fidelity_and_diurnality(Path(args.scan_dir), plan.grid, events)
+        if args.scan_dir
+        else (None, None)
     )
+    result = compose(out, plan, events, response=response, fidelity=fidelity, diurnality=diurnality)
+    write_phase4_enrichment_control_verdict(result, args.verdict, notes=args.notes)
     print(f"passed={result.passed} stand_in={result.synthetic_stand_in} -> {args.verdict}")
     if result.failure_reason:
         print(f"failure: {result.failure_reason}")
@@ -175,6 +171,7 @@ def main() -> int:
     c.add_argument("--out", required=True)
     c.add_argument("--verdict", required=True)
     c.add_argument("--notes", default="")
+    c.add_argument("--scan-dir", default=None)
     c.set_defaults(fn=cmd_compose)
     args = ap.parse_args()
     return int(args.fn(args))

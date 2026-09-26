@@ -7,6 +7,7 @@ production chunk count on the main set.
 
 from __future__ import annotations
 
+import pickle
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
@@ -17,23 +18,37 @@ import pyarrow.parquet as pq
 import pytest
 
 from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
-from gcpsig.anomaly.enrichment import build_aggregate_score_field
+from gcpsig.anomaly.enrichment import EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import HoldoutFit, ScanResult, run_scan
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
+    FIDELITY_REPLICATE_IDS,
     N_EGGS,
+    RECALL_REPLICATE,
     ScanChunk,
+    chunk_path,
     emit_replicate,
+    fidelity_and_diurnality,
     fit_replicate,
     load_chunk,
+    load_fit,
+    load_replicate_field,
     plant_overlays,
     planted_scores,
     replicate_field,
     replicate_seed,
     save_chunk,
+    save_fit,
+    scan_and_save_chunks,
+    scan_blocks,
+    scan_chunk,
     scan_chunks,
     scan_chunks_parallel,
     window_seconds_mask,
+)
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    diurnality_from_field,
+    scan_fidelity,
 )
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 
@@ -123,6 +138,65 @@ class TestChunkedScan:
         with pytest.raises(ValueError):
             replicate_field({0: first, 1: first}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
+    def test_a_replicate_s_field_is_read_back_from_its_chunk_files(
+        self,
+        scanned: tuple[Path, HoldoutFit, pd.DataFrame],
+        chunked: dict[int, pd.DataFrame],
+        tmp_path: Path,
+    ) -> None:
+        """Oracle: the whole scan's field. A stray file that is not a chunk is ignored."""
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        for chunk in chunks:
+            path = chunk_path(tmp_path, 3, chunk)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            save_chunk(ScanResult(scores=chunked[chunk.index], n_skipped_windows=0), path)
+        (chunk_path(tmp_path, 3, chunks[0]).parent / "chunk_000.json").write_text("{}")
+        field_ = load_replicate_field(tmp_path, 3, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        whole = scanned[2]
+        expected = build_aggregate_score_field(
+            whole, start_date=SCAN_GRID.start, end_date=SCAN_GRID.end
+        )
+        np.testing.assert_array_equal(field_.normal_scores, expected.normal_scores)
+        chunk_path(tmp_path, 3, chunks[1]).unlink()
+        with pytest.raises(ValueError):
+            load_replicate_field(tmp_path, 3, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
+    def test_saving_as_chunks_finish_resumes_where_a_run_stopped(
+        self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
+    ) -> None:
+        """Oracle: the whole scan's field; a chunk already saved is not scanned again."""
+        archive, fit, whole = scanned
+        chunks = scan_chunks(SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        first = scan_and_save_chunks(archive, fit, SCAN_GRID, chunks[:1], tmp_path, 0, workers=2)
+        before = chunk_path(tmp_path, 0, chunks[0]).stat().st_mtime_ns
+        rest = scan_and_save_chunks(archive, fit, SCAN_GRID, chunks, tmp_path, 0, workers=2)
+        assert set(first) == {0} and set(rest) == {1}
+        assert chunk_path(tmp_path, 0, chunks[0]).stat().st_mtime_ns == before
+        field_ = load_replicate_field(tmp_path, 0, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+        expected = build_aggregate_score_field(
+            whole, start_date=SCAN_GRID.start, end_date=SCAN_GRID.end
+        )
+        np.testing.assert_array_equal(field_.normal_scores, expected.normal_scores)
+
+    def test_a_fit_round_trips_and_is_never_overwritten(
+        self, scanned: tuple[Path, HoldoutFit, pd.DataFrame], tmp_path: Path
+    ) -> None:
+        """Oracle: a chunk scored with the reloaded fit equals one scored with the original."""
+        archive, fit, _ = scanned
+        save_fit(fit, tmp_path / "fit.pkl")
+        with pytest.raises(FileExistsError):
+            save_fit(fit, tmp_path / "fit.pkl")
+        back = load_fit(tmp_path / "fit.pkl")
+        assert back.holdout_window_starts == fit.holdout_window_starts
+        one_hour = ScanChunk(0, SCAN_GRID.start, SCAN_GRID.start + timedelta(hours=1))
+        np.testing.assert_array_equal(
+            scan_chunk(archive, back, SCAN_GRID, one_hour).scores["score"],
+            scan_chunk(archive, fit, SCAN_GRID, one_hour).scores["score"],
+        )
+        (tmp_path / "other.pkl").write_bytes(pickle.dumps({"not": "a fit"}))
+        with pytest.raises(TypeError):
+            load_fit(tmp_path / "other.pkl")
+
     def test_a_chunk_is_never_overwritten(
         self, chunked: dict[int, pd.DataFrame], tmp_path: Path
     ) -> None:
@@ -141,6 +215,18 @@ class TestChunkTable:
         assert (chunks[-1].end - chunks[-1].start) == timedelta(days=51)
         assert chunks[0].start == grid.start and chunks[-1].end == grid.end
         assert all(a.end == b.start for a, b in pairwise(chunks))
+
+    def test_the_scan_array_covers_each_fidelity_replicate_s_chunks_once(self) -> None:
+        """Oracle: 60 chunks in blocks of 12 is five blocks a replicate, fifteen for three."""
+        grid = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
+        blocks = scan_blocks(grid, FIDELITY_REPLICATE_IDS)
+        assert len(blocks) == 15 and FIDELITY_REPLICATE_IDS == (0, 1, 2) and RECALL_REPLICATE == 3
+        for r in FIDELITY_REPLICATE_IDS:
+            covered = [c.index for b in blocks if b.replicate == r for c in b.chunks]
+            assert covered == list(range(60))
+        for per_block in (0, -1):  # at -1 ``range`` would give an empty table, silently
+            with pytest.raises(ValueError):
+                scan_blocks(grid, (0,), per_block=per_block)
 
     @pytest.mark.parametrize("chunk_days", [0, -1])
     def test_a_non_positive_chunk_length_is_refused(self, chunk_days: int) -> None:
@@ -224,3 +310,50 @@ class TestPlantedScores:
         got = planted_scores(field_, [9, 10, 11, 12])
         np.testing.assert_array_equal(got, field_.normal_scores[[9, 12]])
         assert got.size == 2 and np.isfinite(got).all()
+
+
+class TestFidelityRead:
+    def test_fidelity_reads_the_three_null_replicates_and_diurnality_the_first(
+        self, tmp_path: Path
+    ) -> None:
+        """Oracle: the control's own readers on the fields, called directly.
+
+        Synthetic chunk scores on a 12-day grid: Box-Pierce over day lags 1-7 needs eight days,
+        which no scan fixture affordable here has. Replicates 0 and 2 carry the same scores and 1
+        different ones, so a reader that took one replicate thrice would be seen.
+        """
+        grid = ControlGrid(datetime(2001, 6, 1, tzinfo=UTC), 12)
+        starts = grid.window_starts()[: grid.n_windows - 2]
+        keep = np.ones(starts.size, dtype=bool)
+        keep[::10] = False  # holdout-like gaps
+        scores = {
+            0: np.random.default_rng(1).standard_normal(starts.size),
+            1: np.random.default_rng(2).standard_normal(starts.size),
+        }
+        scores[2] = scores[0]
+        for r in FIDELITY_REPLICATE_IDS:
+            frame = pd.DataFrame({"window_start": starts[keep], "score": scores[r][keep]})
+            for chunk in scan_chunks(grid, chunk_days=5):
+                in_chunk = (frame["window_start"] >= chunk.start) & (
+                    frame["window_start"] < chunk.end
+                )
+                path = chunk_path(tmp_path, r, chunk)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                part = frame[in_chunk].reset_index(drop=True)
+                save_chunk(ScanResult(scores=part, n_skipped_windows=0), path)
+        events = [
+            EventWindow(
+                i,
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=5)),
+                pd.Timestamp(grid.start + timedelta(days=3 * i, hours=6)),
+            )
+            for i in range(1, 4)
+        ]
+        fidelity, diurnality = fidelity_and_diurnality(tmp_path, grid, events, chunk_days=5)
+        fields = [
+            load_replicate_field(tmp_path, r, grid, chunk_days=5) for r in FIDELITY_REPLICATE_IDS
+        ]
+        assert fidelity == scan_fidelity(fields, events)
+        assert fidelity.q[0] == fidelity.q[2] != fidelity.q[1]
+        assert diurnality == diurnality_from_field(fields[0])
+        assert diurnality != diurnality_from_field(fields[1])

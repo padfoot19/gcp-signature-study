@@ -33,6 +33,8 @@ References
 from __future__ import annotations
 
 import multiprocessing as mp
+import pickle
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -44,7 +46,7 @@ import numpy.typing as npt
 import pandas as pd
 
 from gcpsig.acquisition._gcp_format import SECONDS_PER_DAY
-from gcpsig.anomaly.enrichment import AggregateScoreField, build_aggregate_score_field
+from gcpsig.anomaly.enrichment import AggregateScoreField, EventWindow, build_aggregate_score_field
 from gcpsig.anomaly.scan import (
     STRIDE_SECONDS,
     WINDOW_SECONDS,
@@ -55,6 +57,13 @@ from gcpsig.anomaly.scan import (
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    FIDELITY_REPLICATES,
+    DiurnalityResult,
+    ScanFidelity,
+    diurnality_from_field,
+    scan_fidelity,
+)
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     EmittedArchive,
@@ -67,6 +76,11 @@ from gcpsig.controls.synthetic import (
 N_EGGS: Final[int] = 30
 #: Days per scan chunk: ≈24k scored windows at ≈1.3 s each (read and full-corpus query) ≈ 9 h.
 SCAN_CHUNK_DAYS: Final[int] = 92
+#: Chunks per scan array task: one per worker of a 12-core job.
+CHUNKS_PER_BLOCK: Final[int] = 12
+#: (a-iv)'s null replicates are 0, 1 and 2; the recall replicate is the next.
+FIDELITY_REPLICATE_IDS: Final[tuple[int, ...]] = tuple(range(FIDELITY_REPLICATES))
+RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
 #: Seed stream of the replicates' archives, apart from the control's (1-33), the kNN archives'
 #: (40-46) and the response archives' (60-62).
 _ARCHIVE_STREAM: Final[int] = 70
@@ -201,6 +215,38 @@ def scan_chunk(
     )
 
 
+@dataclass(frozen=True)
+class ScanBlock:
+    """One array task's work: a run of one replicate's chunks."""
+
+    replicate: int
+    chunks: tuple[ScanChunk, ...]
+
+
+def scan_blocks(
+    grid: ControlGrid,
+    replicates: Sequence[int],
+    *,
+    chunk_days: int = SCAN_CHUNK_DAYS,
+    per_block: int = CHUNKS_PER_BLOCK,
+) -> list[ScanBlock]:
+    """Return the scan array's table: each replicate's chunks in runs of ``per_block``.
+
+    Raises
+    ------
+    ValueError
+        If ``per_block`` is not positive.
+    """
+    if per_block < 1:
+        raise ValueError(f"per_block must be positive; got {per_block}")
+    chunks = scan_chunks(grid, chunk_days=chunk_days)
+    return [
+        ScanBlock(r, tuple(chunks[i : i + per_block]))
+        for r in replicates
+        for i in range(0, len(chunks), per_block)
+    ]
+
+
 _CONTEXT: dict[str, Any] = {}
 
 
@@ -222,6 +268,37 @@ def scan_chunks_parallel(
         return [_scan_one(c) for c in chunks]
     with mp.get_context("fork").Pool(min(workers, len(chunks))) as pool:
         return pool.map(_scan_one, chunks, chunksize=1)
+
+
+def _scan_and_save(job: tuple[ScanChunk, Path]) -> tuple[int, int]:
+    chunk, path = job
+    result = _scan_one(chunk)
+    save_chunk(result, path)
+    return chunk.index, result.n_skipped_windows
+
+
+def scan_and_save_chunks(
+    archive_dir: Path,
+    fit: HoldoutFit,
+    grid: ControlGrid,
+    chunks: Sequence[ScanChunk],
+    scan_dir: Path,
+    replicate: int,
+    *,
+    workers: int,
+) -> dict[int, int]:
+    """Scan the chunks not yet saved, saving each as it finishes; return skipped-window counts.
+
+    A job killed part-way keeps the chunks it finished, and a rerun scans only the rest.
+    """
+    todo = [c for c in chunks if not chunk_path(scan_dir, replicate, c).exists()]
+    replicate_dir(scan_dir, replicate).mkdir(parents=True, exist_ok=True)
+    jobs = [(c, chunk_path(scan_dir, replicate, c)) for c in todo]
+    _CONTEXT.update(archive=archive_dir, fit=fit, grid=grid)
+    if workers <= 1 or len(jobs) <= 1:
+        return dict(_scan_and_save(j) for j in jobs)
+    with mp.get_context("fork").Pool(min(workers, len(jobs))) as pool:
+        return dict(pool.imap_unordered(_scan_and_save, jobs, chunksize=1))
 
 
 def replicate_field(
@@ -266,6 +343,67 @@ def load_chunk(path: Path) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+def replicate_dir(scan_dir: Path, replicate: int) -> Path:
+    """Return the directory holding one replicate's fit and chunks."""
+    return scan_dir / f"rep{replicate:02d}"
+
+
+def chunk_path(scan_dir: Path, replicate: int, chunk: ScanChunk) -> Path:
+    """Return where a replicate's chunk scores are kept."""
+    return replicate_dir(scan_dir, replicate) / f"chunk_{chunk.index:03d}.parquet"
+
+
+_CHUNK_FILE = re.compile(r"chunk_(\d{3})\.parquet")
+
+
+def load_replicate_field(
+    scan_dir: Path, replicate: int, grid: ControlGrid, *, chunk_days: int = SCAN_CHUNK_DAYS
+) -> AggregateScoreField:
+    """Form a replicate's field from every chunk file it has.
+
+    Raises
+    ------
+    ValueError
+        If a planned chunk is missing or an unplanned one is present (:func:`replicate_field`).
+    """
+    frames = {
+        int(m.group(1)): load_chunk(path)
+        for path in sorted(replicate_dir(scan_dir, replicate).glob("chunk_*.parquet"))
+        if (m := _CHUNK_FILE.fullmatch(path.name))
+    }
+    return replicate_field(frames, grid, chunk_days=chunk_days)
+
+
+def save_fit(fit: HoldoutFit, path: Path) -> None:
+    """Pickle a replicate's fit, refusing to overwrite one already there.
+
+    Every chunk of a replicate must be scored with the one fit: a second fit on the same archive
+    is identical, but a fit replaced mid-run by another replicate's would not be.
+
+    Raises
+    ------
+    FileExistsError
+        If ``path`` exists.
+    """
+    with path.open("xb") as fh:
+        pickle.dump(fit, fh, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def load_fit(path: Path) -> HoldoutFit:
+    """Read a fit written by :func:`save_fit` — a trusted file this pipeline wrote.
+
+    Raises
+    ------
+    TypeError
+        If the file does not hold a :class:`~gcpsig.anomaly.scan.HoldoutFit`.
+    """
+    with path.open("rb") as fh:
+        fit = pickle.load(fh)
+    if not isinstance(fit, HoldoutFit):
+        raise TypeError(f"{path} does not hold a HoldoutFit")
+    return fit
+
+
 def planted_scores(
     field_: AggregateScoreField, positions: Sequence[int] | npt.NDArray[np.int64]
 ) -> npt.NDArray[np.float64]:
@@ -273,3 +411,27 @@ def planted_scores(
     pos = np.asarray(positions, dtype=np.int64)
     scored = pos[field_.present[pos]]
     return np.asarray(field_.normal_scores[scored], dtype=np.float64)
+
+
+def fidelity_and_diurnality(
+    scan_dir: Path,
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    chunk_days: int = SCAN_CHUNK_DAYS,
+) -> tuple[ScanFidelity, DiurnalityResult]:
+    """Read (a-iv) over the three null replicates, and (c) on the first of them.
+
+    (c) is read on (a-iv)'s replicates, which carry the diurnal network composition it names
+    (amendment 2026-09-26); the verdict carries one reading, so it is replicate 0's.
+
+    Raises
+    ------
+    ValueError
+        If a replicate's chunks are incomplete.
+    """
+    fields = [
+        load_replicate_field(scan_dir, r, grid, chunk_days=chunk_days)
+        for r in FIDELITY_REPLICATE_IDS
+    ]
+    return scan_fidelity(fields, events), diurnality_from_field(fields[0])

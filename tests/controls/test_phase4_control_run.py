@@ -8,6 +8,7 @@ cover every replicate once); and hand-built records whose composition is known.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +28,7 @@ from gcpsig.controls.phase4_control_run import (
     load_calendar,
     plan_record,
     production_plan,
+    run_provenance,
     run_task,
     tasks,
     write_record,
@@ -432,3 +434,14 @@ class TestLoadCalendar:
         assert [e.event_id for e in events] == [1] and [e.event_id for e in rejected] == [2]
         with pytest.raises(ValueError):
             load_calendar(path, expect_sha="def")
+
+
+class TestRunProvenance:
+    def test_a_record_names_its_commit_host_timing_and_the_workers_memory(self) -> None:
+        """Oracle: the fork pool's workers have finished, so their peak is counted and positive."""
+        run_task(Task(1, "type_i", "null_substrate", 0, 2), SMALL, EVENTS, workers=2)
+        started = datetime(2026, 9, 26, tzinfo=UTC)
+        record = run_provenance(started=started, wall_s=1.5, workers=2)
+        assert re.fullmatch(r"[0-9a-f]{40}", record["git_head"])
+        assert record["started"] == "2026-09-26T00:00:00+00:00" and record["wall_s"] == 1.5
+        assert record["peak_rss_self_gb"] > 0.05 and record["peak_rss_worker_gb"] > 0.05

@@ -28,6 +28,8 @@ from __future__ import annotations
 import hashlib
 import json
 import multiprocessing as mp
+import os
+import resource
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -46,6 +48,7 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
+from gcpsig.controls.runners._verdict import _CODE_ROOT, _resolve_git_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CENTRAL_MAGNITUDES,
     KNN_CROSSCHECK_REPLICATES,
@@ -383,6 +386,24 @@ def compose(
         n_headline_events=len(headline),
         seed=plan.seed,
     )
+
+
+def run_provenance(*, started: datetime, wall_s: float, workers: int) -> dict[str, Any]:
+    """Return the provenance a cluster record carries: code, host, timing, and peak memory.
+
+    The commit is resolved where the verdict writer resolves it, so it names the code that ran.
+    Peak memory is the process's own and its largest finished child's (the fork pool's workers).
+    """
+    gib = 1024**2  # ru_maxrss is in KiB on Linux
+    return {
+        "git_head": _resolve_git_commit(_CODE_ROOT),
+        "host": os.uname().nodename,
+        "started": started.isoformat(),
+        "wall_s": wall_s,
+        "workers": workers,
+        "peak_rss_self_gb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / gib,
+        "peak_rss_worker_gb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / gib,
+    }
 
 
 def load_calendar(
