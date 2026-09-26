@@ -1,0 +1,375 @@
+r"""Orchestration of the §6.8.5 control's production run: the task table, one task, the composition.
+
+The control's parts are cheap per replicate and many (``docs/phase4_diagnostics.md`` 2026-09-26,
+third entry), so they run as cluster array tasks, each a block of replicates spread over a worker
+pool, writing one JSON file. This module holds everything those tasks and their assembly need, so
+the driver script stays a thin command line and the logic is tested here:
+
+- :func:`production_plan` and :func:`tasks` — the task table, in two stages. Stage 1 needs nothing
+  measured: the designed response archives, the null arm, the three non-diurnal (b) placements and
+  the kNN cross-check. Stage 2 needs the fitted response: the seven structured arms and the
+  ToD-matched placement.
+- :func:`run_task` — run one task and return its JSON-able record. Every replicate draws from its
+  own stream (the control's and the archives' ``default_rng([seed, stream, r])`` contract), so a
+  task's result does not depend on how many workers ran it or in what order.
+- :func:`fit_response` — the second-order response from stage 1's designed archives.
+- :func:`compose` — read a directory of task records (and any real-scan records) and assemble the
+  :class:`~gcpsig.controls.runners.phase4_enrichment_control.Phase4EnrichmentControlResult`.
+
+References
+----------
+- ``docs/pre_registration.md`` §6.8 item 5, as amended 2026-09-26.
+- ``docs/amendments.md`` 2026-09-26.
+- ``docs/phase4_diagnostics.md`` 2026-09-26 (third entry: the costs that set the task sizes).
+"""
+
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Final
+
+import pandas as pd
+
+from gcpsig.anomaly.enrichment import EventWindow, aggregate_event_arms
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
+from gcpsig.controls.phase4_knn_archives import (
+    RESPONSE_KINDS,
+    ResponseStatistics,
+    fit_structure_response,
+    knn_archive_p,
+    response_statistics,
+)
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    CENTRAL_MAGNITUDES,
+    KNN_CROSSCHECK_REPLICATES,
+    POSITIVE_REPLICATES,
+    RUN_MAGNITUDES,
+    TYPE_I_REPLICATES,
+    DiurnalityResult,
+    Phase4EnrichmentControlResult,
+    ScanFidelity,
+    ScanRecall,
+    compose_phase4_enrichment_control,
+    knn_crosscheck,
+    phase4_positive_block,
+    phase4_type_i_block,
+    positive_control,
+    type_i_arm,
+)
+
+#: The main set: 2000-01-01 to 2014-12-31 (§4.3), the span every production task runs on.
+MAIN_SET_START: Final[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
+MAIN_SET_DAYS: Final[int] = 5_479
+#: Designed archives per response kind. Each gives about 280k windows per level, so the level means
+#: carry a standard error near 0.003 and four archives pool to about 0.0016.
+RESPONSE_ARCHIVES: Final[int] = 4
+#: kNN archives per stage-1 task: 100 at 0.66 h each over a 12-worker pool is about 5.5 h.
+KNN_PER_TASK: Final[int] = 100
+
+KINDS: Final[tuple[str, ...]] = ("response", "type_i", "positive", "knn")
+_NON_DIURNAL: Final[tuple[str, ...]] = ("aligned_run", "aligned_central", "independent_run")
+
+
+@dataclass(frozen=True)
+class RunPlan:
+    """The sizes one production run uses; a test builds a small one."""
+
+    grid: ControlGrid
+    n_type_i: int = TYPE_I_REPLICATES
+    n_knn: int = KNN_CROSSCHECK_REPLICATES
+    knn_per_task: int = KNN_PER_TASK
+    n_positive: int = POSITIVE_REPLICATES
+    n_response: int = RESPONSE_ARCHIVES
+    run_magnitudes: tuple[float, ...] = RUN_MAGNITUDES
+    central_magnitudes: tuple[float, ...] = CENTRAL_MAGNITUDES
+    seed: int = RNG_SEED
+
+
+def production_plan() -> RunPlan:
+    """Return the registered sizes on the main set."""
+    return RunPlan(grid=ControlGrid(MAIN_SET_START, MAIN_SET_DAYS))
+
+
+@dataclass(frozen=True)
+class Task:
+    """One array task: ``count`` replicates of one part from replicate ``first``."""
+
+    stage: int
+    kind: str
+    label: str
+    first: int
+    count: int
+
+    @property
+    def name(self) -> str:
+        """The task's output file stem, unique within a run."""
+        return f"{self.kind}_{self.label}_{self.first:05d}"
+
+
+def tasks(plan: RunPlan, stage: int) -> list[Task]:
+    """Return the run's task table for one stage, in the fixed order the array index reads.
+
+    Raises
+    ------
+    ValueError
+        For a stage other than 1 or 2.
+    """
+    if stage == 1:
+        out = [
+            Task(1, "response", "designed", 0, plan.n_response),
+            Task(1, "type_i", "null_substrate", 0, plan.n_type_i),
+        ]
+        out += [Task(1, "positive", p, 0, plan.n_positive) for p in _NON_DIURNAL]
+        for model in STRUCTURED_MODELS:
+            for first in range(0, plan.n_knn, plan.knn_per_task):
+                count = min(plan.knn_per_task, plan.n_knn - first)
+                out.append(Task(1, "knn", model.label, first, count))
+        return out
+    if stage == 2:
+        out = [Task(2, "type_i", m.label, 0, plan.n_type_i) for m in STRUCTURED_MODELS]
+        out.append(Task(2, "positive", "tod_matched", 0, plan.n_positive))
+        return out
+    raise ValueError(f"stage must be 1 or 2; got {stage}")
+
+
+# ------------------------------------------------------------------------------------ run a task
+
+_CONTEXT: dict[str, Any] = {}
+
+
+def _one(job: tuple[Any, ...]) -> Any:
+    """One replicate, in a worker; the plan, events and response are in ``_CONTEXT``."""
+    kind, label, extra, r = job
+    plan: RunPlan = _CONTEXT["plan"]
+    events: Sequence[EventWindow] = _CONTEXT["events"]
+    response: StructureResponse | None = _CONTEXT["response"]
+    if kind == "type_i":
+        return float(
+            phase4_type_i_block(
+                plan.grid, events, arm=label, first=r, count=1, response=response, seed=plan.seed
+            )[0]
+        )
+    if kind == "positive":
+        return float(
+            phase4_positive_block(
+                plan.grid,
+                events,
+                placement=label,
+                magnitude=extra,
+                first=r,
+                count=1,
+                diurnal_response=response,
+                seed=plan.seed,
+            )[0]
+        )
+    if kind == "knn":
+        return knn_archive_p(plan.grid, events, model=label, replicate=r, seed=plan.seed)
+    stats = response_statistics(plan.grid, extra, replicate=r, seed=plan.seed)
+    return asdict(stats)
+
+
+def _jobs(task: Task, plan: RunPlan) -> list[tuple[Any, ...]]:
+    replicates = range(task.first, task.first + task.count)
+    if task.kind == "response":
+        return [("response", task.label, kind, r) for kind in RESPONSE_KINDS for r in replicates]
+    if task.kind == "positive":
+        grid_m = plan.central_magnitudes if task.label == "aligned_central" else plan.run_magnitudes
+        magnitudes = (max(plan.run_magnitudes),) if task.label == "tod_matched" else grid_m
+        return [("positive", task.label, float(m), r) for m in magnitudes for r in replicates]
+    return [(task.kind, task.label, None, r) for r in replicates]
+
+
+def run_task(
+    task: Task,
+    plan: RunPlan,
+    events: Sequence[EventWindow],
+    *,
+    response: StructureResponse | None = None,
+    workers: int = 1,
+) -> dict[str, Any]:
+    """Run one task and return its record: the task, and its values in job order.
+
+    Raises
+    ------
+    ValueError
+        If a stage-2 task is run without the fitted response (the structured arms and the
+        ToD-matched placement refuse it themselves).
+    """
+    jobs = _jobs(task, plan)
+    _CONTEXT.update(plan=plan, events=tuple(events), response=response)
+    if workers > 1:
+        with mp.get_context("fork").Pool(workers) as pool:
+            values = pool.map(_one, jobs, chunksize=1)
+    else:
+        values = [_one(j) for j in jobs]
+    return {
+        "task": asdict(task),
+        "jobs": [[j[0], j[1], j[2], j[3]] for j in jobs],
+        "values": values,
+        "plan": _plan_record(plan),
+        "response": None if response is None else asdict(response),
+    }
+
+
+def _plan_record(plan: RunPlan) -> dict[str, Any]:
+    record = asdict(plan)
+    record["grid"] = {"start": plan.grid.start.isoformat(), "n_days": plan.grid.n_days}
+    return record
+
+
+def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
+    """Write a task record as ``<name>.json``, refusing to overwrite one already there.
+
+    Raises
+    ------
+    FileExistsError
+        If the task's record exists.
+    """
+    task = Task(**record["task"])
+    path = out_dir / f"{task.name}.json"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as fh:
+        json.dump(record, fh)
+    return path
+
+
+# ------------------------------------------------------------------------------------ assembly
+
+
+def _records(out_dir: Path) -> list[dict[str, Any]]:
+    """Every task record in ``out_dir``, recognised by its content and checked against its name."""
+    out = []
+    for path in sorted(out_dir.glob("*.json")):
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if not (isinstance(doc, dict) and isinstance(doc.get("task"), dict)):
+            continue
+        if doc["task"].get("kind") not in KINDS:
+            continue
+        if Task(**doc["task"]).name != path.stem:
+            raise ValueError(f"{path.name} holds the record of {Task(**doc['task']).name}")
+        out.append(doc)
+    return out
+
+
+def _contiguous(records: list[dict[str, Any]], expect: int, what: str) -> list[Any]:
+    """Concatenate records' values in replicate order, requiring replicates 0 .. expect-1."""
+    records = sorted(records, key=lambda r: int(r["task"]["first"]))
+    values: list[Any] = []
+    next_first = 0
+    for r in records:
+        if int(r["task"]["first"]) != next_first:
+            raise ValueError(f"{what}: replicate {next_first} missing or duplicated")
+        values.extend(r["values"])
+        next_first += int(r["task"]["count"])
+    if next_first != expect:
+        raise ValueError(f"{what}: {next_first} replicates recorded, {expect} planned")
+    return values
+
+
+def fit_response(out_dir: Path, plan: RunPlan) -> StructureResponse:
+    """Fit the second-order response from stage 1's designed-archive record.
+
+    Raises
+    ------
+    ValueError
+        If the record is missing or incomplete.
+    """
+    found = [r for r in _records(out_dir) if r["task"]["kind"] == "response"]
+    if len(found) != 1:
+        raise ValueError(f"expected one response record; found {len(found)}")
+    by_kind: dict[str, list[ResponseStatistics]] = {k: [] for k in RESPONSE_KINDS}
+    for (_, _, kind, _), stats in zip(found[0]["jobs"], found[0]["values"], strict=True):
+        by_kind[kind].append(
+            ResponseStatistics(
+                kind=stats["kind"], moments=tuple(stats["moments"]), cross=tuple(stats["cross"])
+            )
+        )
+    if any(len(v) != plan.n_response for v in by_kind.values()):
+        raise ValueError("the response record does not hold every planned archive")
+    return fit_structure_response(by_kind)
+
+
+def compose(
+    out_dir: Path,
+    plan: RunPlan,
+    events: Sequence[EventWindow],
+    *,
+    fidelity: ScanFidelity | None = None,
+    recall: ScanRecall | None = None,
+    diurnality: DiurnalityResult | None = None,
+) -> Phase4EnrichmentControlResult:
+    """Assemble the verdict from the task records in ``out_dir`` and any real-scan parts.
+
+    A part is included only if every one of its replicates is recorded; a part partly run is an
+    error, a part not run is simply absent — and the composition then reads it as not recorded.
+
+    Raises
+    ------
+    ValueError
+        If a part is recorded incompletely, or no arm or placement is recorded at all.
+    """
+    records = _records(out_dir)
+
+    def of(kind: str, label: str) -> list[dict[str, Any]]:
+        return [r for r in records if r["task"]["kind"] == kind and r["task"]["label"] == label]
+
+    arms = []
+    for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS)):
+        found = of("type_i", label)
+        if found:
+            arms.append(type_i_arm(label, _contiguous(found, plan.n_type_i, label)))
+    knn = []
+    for m in STRUCTURED_MODELS:
+        found = of("knn", m.label)
+        if found:
+            knn.append(knn_crosscheck(m.label, _contiguous(found, plan.n_knn, f"knn {m.label}")))
+    curves: dict[str, dict[float, list[float]]] = {}
+    for placement in (*_NON_DIURNAL, "tod_matched"):
+        found = of("positive", placement)
+        if not found:
+            continue
+        if len(found) != 1:
+            raise ValueError(f"positive {placement}: {len(found)} records, expected one")
+        curve: dict[float, list[float]] = {}
+        for (_, _, magnitude, _), p in zip(found[0]["jobs"], found[0]["values"], strict=True):
+            curve.setdefault(float(magnitude), []).append(float(p))
+        curves[placement] = curve
+    if not arms or not curves:
+        raise ValueError("no type-I arm or no positive placement is recorded")
+    headline = {e.event_id for e in aggregate_event_arms(events).headline}
+    return compose_phase4_enrichment_control(
+        arms=arms,
+        positive=positive_control(curves, recall=recall),
+        knn=knn,
+        fidelity=fidelity,
+        diurnality=diurnality,
+        grid=plan.grid,
+        n_headline_events=len(headline),
+        seed=plan.seed,
+    )
+
+
+def load_calendar(
+    path: Path, *, expect_sha: str | None = None
+) -> tuple[list[EventWindow], list[EventWindow]]:
+    """Read a calendar JSON written by the control's calendar step as ``(events, rejected)``.
+
+    Raises
+    ------
+    ValueError
+        If ``expect_sha`` is given and the calendar's registry snapshot is not it.
+    """
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if expect_sha is not None and doc.get("registry_html_sha256") != expect_sha:
+        raise ValueError("the calendar is not from the pinned registry snapshot")
+
+    def windows(rows: list[list[Any]]) -> list[EventWindow]:
+        return [EventWindow(int(i), pd.Timestamp(s), pd.Timestamp(t)) for i, s, t in rows]
+
+    return windows(doc["events"]), windows(doc["rejected"])

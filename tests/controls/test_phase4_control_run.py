@@ -1,0 +1,340 @@
+"""Tests for ``gcpsig.controls.phase4_control_run`` — the §6.8.5 production run's orchestration.
+
+Oracles: the control's own block functions called directly (a task must return exactly what the
+block returns, however many workers ran it); the planned replicate ranges (the task table must
+cover every replicate once); and hand-built records whose composition is known.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.controls.phase4_control_run import (
+    RunPlan,
+    Task,
+    compose,
+    fit_response,
+    load_calendar,
+    production_plan,
+    run_task,
+    tasks,
+    write_record,
+)
+from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
+from gcpsig.controls.phase4_knn_archives import RESPONSE_LEVELS, knn_archive_p
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    phase4_positive_block,
+    phase4_type_i_block,
+)
+
+UTC = timezone.utc
+GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 150)
+EVENTS = tuple(
+    EventWindow(
+        i,
+        pd.Timestamp("2001-03-04", tz="UTC") + pd.Timedelta(days=4 * i, hours=(5 * i) % 24),
+        pd.Timestamp("2001-03-04", tz="UTC") + pd.Timedelta(days=4 * i, hours=(5 * i) % 24 + 1),
+    )
+    for i in range(30)
+)
+SMALL = RunPlan(
+    grid=GRID,
+    n_type_i=4,
+    n_knn=3,
+    knn_per_task=2,
+    n_positive=2,
+    n_response=1,
+    run_magnitudes=(0.0, 0.5),
+    central_magnitudes=(0.0, 4.0),
+)
+RESPONSE = StructureResponse(
+    variance=0.05, variance_sq=0.01, mean=0.05, mean_sq=0.01, lag=0.05, lag_sq=0.01
+)
+
+
+# ---------------------------------------------------------------------------------- the table
+
+
+class TestTaskTable:
+    def test_production_sizes(self) -> None:
+        """Oracle: the amendment's counts — 9,900 per arm, 1,000 kNN archives, 800 per point."""
+        plan = production_plan()
+        assert (plan.grid.n_days, plan.n_type_i, plan.n_knn, plan.n_positive) == (
+            5_479,
+            9_900,
+            1_000,
+            800,
+        )
+        assert len(tasks(plan, 1)) == 2 + 3 + 7 * 10 and len(tasks(plan, 2)) == 7 + 1
+
+    def test_every_knn_replicate_is_planned_once(self) -> None:
+        for model in STRUCTURED_MODELS:
+            ranges = [
+                range(t.first, t.first + t.count)
+                for t in tasks(SMALL, 1)
+                if t.kind == "knn" and t.label == model.label
+            ]
+            covered = [r for block in ranges for r in block]
+            assert covered == list(range(SMALL.n_knn))
+
+    def test_stage_two_is_what_needs_the_response(self) -> None:
+        second = tasks(SMALL, 2)
+        assert {t.label for t in second} == {m.label for m in STRUCTURED_MODELS} | {"tod_matched"}
+        assert not {t.label for t in tasks(SMALL, 1)} & {m.label for m in STRUCTURED_MODELS} - {
+            t.label for t in tasks(SMALL, 1) if t.kind == "knn"
+        }
+        with pytest.raises(ValueError):
+            tasks(SMALL, 3)
+
+    def test_names_are_unique(self) -> None:
+        names = [t.name for s in (1, 2) for t in tasks(SMALL, s)]
+        assert len(names) == len(set(names))
+
+
+# ------------------------------------------------------------------------------------- a task
+
+
+class TestRunTask:
+    def test_a_task_returns_what_the_block_returns_for_any_worker_count(self) -> None:
+        """Oracle: the control's block over the same replicates, called directly."""
+        task = Task(1, "type_i", "null_substrate", 0, 4)
+        expected = phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=4)
+        for workers in (1, 3):
+            record = run_task(task, SMALL, EVENTS, workers=workers)
+            np.testing.assert_array_equal(record["values"], expected)
+
+    def test_a_knn_task_is_its_archives(self) -> None:
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 20)
+        plan = RunPlan(grid=grid, n_knn=1, knn_per_task=1)
+        events = [e for e in EVENTS if e.end < pd.Timestamp(grid.end)]
+        record = run_task(Task(1, "knn", "weekly_1", 0, 1), plan, events)
+        assert record["values"] == [knn_archive_p(grid, events, model="weekly_1", replicate=0)]
+
+    def test_positive_tasks_cover_their_grid(self) -> None:
+        """Oracle: the placement's block at each magnitude, called directly."""
+        record = run_task(Task(1, "positive", "aligned_central", 0, 2), SMALL, EVENTS, workers=2)
+        assert [j[2] for j in record["jobs"]] == [0.0, 0.0, 4.0, 4.0]
+        expected = [
+            float(p)
+            for m in (0.0, 4.0)
+            for p in phase4_positive_block(
+                GRID, EVENTS, placement="aligned_central", magnitude=m, first=0, count=2
+            )
+        ]
+        assert record["values"] == expected
+
+    def test_stage_two_carries_the_response_into_the_workers(self) -> None:
+        """Oracle: the structured arm's block with the same response, called directly."""
+        expected = phase4_type_i_block(
+            GRID, EVENTS, arm="weekly_1", first=1, count=2, response=RESPONSE
+        )
+        record = run_task(
+            Task(2, "type_i", "weekly_1", 1, 2), SMALL, EVENTS, response=RESPONSE, workers=2
+        )
+        np.testing.assert_array_equal(record["values"], expected)
+        assert StructureResponse(**record["response"]) == RESPONSE
+
+    def test_the_tod_matched_placement_runs_at_the_largest_run_magnitude(self) -> None:
+        record = run_task(
+            Task(2, "positive", "tod_matched", 0, 1), SMALL, EVENTS, response=RESPONSE
+        )
+        assert [j[2] for j in record["jobs"]] == [max(SMALL.run_magnitudes)]
+
+    def test_stage_two_without_the_response_refuses(self) -> None:
+        with pytest.raises(ValueError):
+            run_task(Task(2, "type_i", "era_1", 0, 1), SMALL, EVENTS)
+
+    def test_a_record_is_never_overwritten(self, tmp_path: Path) -> None:
+        record = run_task(Task(1, "type_i", "null_substrate", 0, 1), SMALL, EVENTS)
+        write_record(record, tmp_path)
+        with pytest.raises(FileExistsError):
+            write_record(record, tmp_path)
+
+
+# ---------------------------------------------------------------------------------- assembly
+
+
+def _record(
+    kind: str, label: str, first: int, values: list[Any], jobs: list[Any] | None = None
+) -> dict[str, Any]:
+    stage = 2 if (kind == "type_i" and label != "null_substrate") or label == "tod_matched" else 1
+    return {
+        "task": {
+            "stage": stage,
+            "kind": kind,
+            "label": label,
+            "first": first,
+            "count": len(values),
+        },
+        "jobs": jobs
+        if jobs is not None
+        else [[kind, label, None, first + i] for i in range(len(values))],
+        "values": values,
+    }
+
+
+def _write(out: Path, record: dict[str, Any]) -> None:
+    task = Task(**record["task"])
+    (out / f"{task.name}.json").write_text(json.dumps(record))
+
+
+def _positive(label: str, mags: tuple[float, ...], p: float) -> dict[str, Any]:
+    jobs = [["positive", label, m, r] for m in mags for r in range(2)]
+    return _record("positive", label, 0, [p] * len(jobs), jobs)
+
+
+def _minimal(out: Path) -> None:
+    out.mkdir(exist_ok=True)
+    _write(out, _record("type_i", "null_substrate", 0, [0.5, 0.4]))
+    _write(out, _record("type_i", "null_substrate", 2, [0.3, 0.9]))
+    _write(out, _positive("aligned_run", (0.0, 0.5), 0.001))
+    _write(out, _positive("aligned_central", (0.0, 4.0), 0.001))
+    _write(out, _positive("independent_run", (0.0, 0.5), 0.6))
+
+
+class TestCompose:
+    def test_a_partial_run_composes_as_a_stand_in(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        result = compose(tmp_path, SMALL, EVENTS)
+        assert [a.label for a in result.type_i.arms] == ["null_substrate"]
+        assert result.type_i.arms[0].n_reps == 4
+        assert result.type_i.passed is None and result.synthetic_stand_in is True
+        assert result.positive.power_aligned_run == {0.0: 1.0, 0.5: 1.0}
+
+    def test_a_missing_replicate_is_an_error_not_a_smaller_arm(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        (tmp_path / "type_i_null_substrate_00002.json").unlink()
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_overlapping_blocks_are_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        _write(tmp_path, _record("type_i", "null_substrate", 1, [0.2]))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_record_under_another_task_s_name_is_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        moved = tmp_path / "type_i_null_substrate_00002.json"
+        moved.rename(tmp_path / "type_i_null_substrate_00009.json")
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_the_headline_is_counted_after_the_new_year_rule(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        new_year = EventWindow(
+            99,
+            pd.Timestamp("2001-12-31 10:00", tz="UTC"),
+            pd.Timestamp("2001-12-31 11:00", tz="UTC"),
+        )
+        result = compose(tmp_path, SMALL, [*EVENTS, new_year])
+        assert result.config_echo["n_headline_events"] == len(EVENTS)
+
+    def test_nothing_recorded_is_an_error(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_positives_without_a_type_i_arm_are_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        for path in tmp_path.glob("type_i_*.json"):
+            path.unlink()
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_placement_split_across_records_is_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        extra = _record("positive", "aligned_run", 2, [0.1], [["positive", "aligned_run", 0.0, 2]])
+        _write(tmp_path, extra)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_gap_is_an_error_even_when_the_count_adds_up(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        (tmp_path / "type_i_null_substrate_00002.json").unlink()
+        _write(tmp_path, _record("type_i", "null_substrate", 3, [0.3, 0.9]))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_files_that_are_not_task_records_are_ignored(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        (tmp_path / "calendar.json").write_text(json.dumps({"events": []}))
+        (tmp_path / "type_i_notes.json").write_text(json.dumps([1, 2]))
+        (tmp_path / "scan_00000.json").write_text(json.dumps({"task": {"kind": "scan"}}))
+        assert compose(tmp_path, SMALL, EVENTS).type_i.arms[0].n_reps == 4
+
+
+def _stats(kind: str, b: float, q: float, seed: int) -> dict[str, Any]:
+    x = np.random.default_rng(seed).choice(np.asarray(RESPONSE_LEVELS), 4_000)
+    g = 0.01 + b * x + q * x * x
+    return {
+        "kind": kind,
+        "moments": [float(np.sum(x**j)) for j in range(5)],
+        "cross": [float(np.sum(x**j * g)) for j in range(3)],
+    }
+
+
+class TestFitResponse:
+    def test_recovers_a_known_quadratic_from_a_record(self, tmp_path: Path) -> None:
+        """Oracle: statistics of an exact g = a + b·x + q·x² for each kind."""
+        truth = {"variance": (0.1, 0.02), "mean": (-0.03, 0.01), "lag": (0.2, -0.04)}
+        jobs = [["response", "designed", k, 0] for k in truth]
+        values = [_stats(k, *truth[k], seed=i) for i, k in enumerate(truth)]
+        _write(tmp_path, _record("response", "designed", 0, values, jobs))
+        r = fit_response(tmp_path, SMALL)
+        assert (r.variance, r.variance_sq, r.mean, r.mean_sq, r.lag, r.lag_sq) == pytest.approx(
+            (0.1, 0.02, -0.03, 0.01, 0.2, -0.04), abs=1e-10
+        )
+
+    def test_a_missing_record_is_an_error(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, SMALL)
+
+    def test_two_response_records_are_an_error(self, tmp_path: Path) -> None:
+        kinds = ("variance", "mean", "lag")
+        for first in (0, 1):
+            jobs = [["response", "designed", k, first] for k in kinds]
+            values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+            _write(tmp_path, _record("response", "designed", first, values, jobs))
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, SMALL)
+
+    def test_a_record_short_of_the_planned_archives_is_an_error(self, tmp_path: Path) -> None:
+        kinds = ("variance", "mean", "lag")
+        jobs = [["response", "designed", k, 0] for k in kinds]
+        values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+        _write(tmp_path, _record("response", "designed", 0, values, jobs))
+        fit_response(tmp_path, SMALL)
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, replace(SMALL, n_response=2))
+
+
+class TestLoadCalendar:
+    def test_round_trip_and_the_sha_guard(self, tmp_path: Path) -> None:
+        path = tmp_path / "calendar.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "registry_html_sha256": "abc",
+                    "events": [[1, "2001-03-04T06:00:00+00:00", "2001-03-04T07:00:00+00:00"]],
+                    "rejected": [[2, "2001-09-11T12:00:00+00:00", "2001-09-11T13:00:00+00:00"]],
+                }
+            )
+        )
+        events, rejected = load_calendar(path, expect_sha="abc")
+        assert [e.event_id for e in events] == [1] and [e.event_id for e in rejected] == [2]
+        with pytest.raises(ValueError):
+            load_calendar(path, expect_sha="def")
