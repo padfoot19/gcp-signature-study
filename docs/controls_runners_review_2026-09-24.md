@@ -1107,7 +1107,7 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 | C4 | **"a criterion that came to read the adjusted p-values or the shares would fail it"**: the shares half is false; a share-reading criterion survived `test_the_verdict_does_not_depend_on_c` | `E4 · verdict · latent` [M] | `test_the_verdict_reads_only_the_unadjusted_p_values`: every Test-B result exposes only the unadjusted p-values, on both constructions |
 | C5 | **"the pre-registration's literal §6.8.4 wording adds the null clauses"**, and 60 % / 40 % "from §7.6", written into every verdict's `scope_note` | `E5 · record · latent` [M] | docstring and `scope_note` now say the clauses were removed by amendment 2026-07-07; the 60/40 paragraph is gone |
 | C6 | **"(ii), an XOR-cancelling structure"**: the roles were inverted. XOR cancels (i); (ii) survives | `E4 · record · latent` [M] | reworded in `_substrate_rejected` and the test class |
-| C7 | **Both Test-B calls passed a constant exploratory reason**, silencing the B floor at every B. §6.8 item 4 is a registered rule at B = 10,000 | `E2 · none · latent` [M] | `_exploratory_reason(B)`: exempt only below B_PREREG, as `uniformity` has been since round 1. No verdict moved (the gate audits B) |
+| C7 | **Both Test-B calls passed a constant exploratory reason**, silencing the B floor at every B. §6.8 item 4 is a registered rule at B = 10,000 | `E2 · none · latent` [M] | `_exploratory_reason(B)`: exempt only below B_PREREG, as `uniformity` has been since round 1. No verdict moved (the gate audits B). *(Seams S4, round 4: the label cannot make the guard raise at any B, so it corrects a mislabel, not an unenforced floor.)* |
 | C8 | **"The sub-path construction validates T_seconds … which the whole-window path does not"**: inverted | `E4 · none · latent` [M] | swapped, and a `pytest.raises` makes the corrected sentence true by assertion |
 
 **Cut list, fixed:**
@@ -1166,3 +1166,43 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 - **reuse:** `_null_subpath_features` against `xor._generate_substrate_features`. There are now two entry validators (`uniformity._validate_entry` and XOR's inline block).
 - **vacuity:** mutant M4 (the mb/tc rates swapped at the `_xor_verdict` call) survives. It is record-only, since `passed` is a symmetric AND. `test_distinct_controls_get_distinct_salts` uses non-control ids.
 - **linear:** the unreachable guards above; §5.1's "dropped and reported" for τ not dividing T (the runners echo τ and T but not m).
+
+### Round 4 — seams lens (at `63b4b09`)
+
+**Five findings, none E1.** The lens pushed the real producers through their real writers, JSON and the real gate readers at tiny geometry, and traced every import in both directions. It hit the account's session rate limit as it finished; its report arrived complete. I re-ran S1–S3 and S5 on a fresh `git archive 63b4b09`, confirmed S4 against `require_prereg_permutations`, and replayed M2 against the existing suites (368 and 58 passed, so it survives). Each reproduced.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | **The §6.8.1/§6.8.2 replicate floor read the echoed request, not the recorded stream.** A 150-value stream echoing 200 passed. The rate conjunct's length check is tautological, since the producer derives the count from the stream | `E3 · verdict · latent` [M] | the floor reads `len(p_values)`. This goes live when a real-substrate producer records fewer replicates than it requested (K5's option a) |
+| S2 | **The gate's fixtures for these three controls were typed by hand.** A renamed echo key (XOR `n_simulations`, uniformity `alpha`) and a float count passed every suite, while the real gate refused the verdict | `E4 · verdict · latent` [M] | `TestTheGateReadsTheRealProducers`: a real tiny run of each producer, through its real writer, must carry every field the fixture supplies with the same JSON type. At registered values, with no key added except `synthetic_stand_in`, it must pass the real gate |
+| S3 | **§6.8.2 admitted `datetime` dates**, whose `isoformat()` echo the gate's `date.fromisoformat` cannot read. It refused them as "no readable event dates" | `E3 · verdict · latent` [M] | exactly `date` at entry (`type(d) is date`); naive and aware `datetime` cases added |
+| S4 | **None of the three B-floor exemption sites can fire at any B.** The floor for these controls is only the gate's B audit, while the records said it "applies at the locked B". The Phase-5 arm's constant called itself "not a reported Phase-5 verdict" | `E4 · record · actual` [M] | option (a): records corrected (registry ×2, both test docstrings, round 2's C7 row). Both uniformity arms now share `_sub_floor_label`, with the truth in its docstring. Option (b), threading `None` through every small-B test call, was not taken, because the gate already enforces the floor |
+| S5 | **`test_a._run_test_a_unchecked_window_size` and `power_sweep._generate_paths` still named `uniformity` as a consumer** | `E4 · record · actual` [M] | both corrected |
+
+**Clean seams the lens traced** (recorded so they need not be re-walked):
+- The Test-A features are byte-identical to the Phase-3 bridge `stack_window_features` on 4 seeds.
+- `run_phase5`'s `joint_headline` is the §6.7 RBF primary.
+- The new Test-B guards raise on no legitimate cell: the largest is |MMD²| = 2.2e53 at T = 3,600, L = 6, c = 3.
+- All 22 registry symbols in the 7 chunk-3 entries resolve.
+- B03, B04 and B11 anchor once each.
+- No `NaN` token appears on any runner path.
+
+**Verification:**
+- **Tests:**
+  - `test_aggregator.py`: 368 → 376. S1 ×2, S2 ×6, and the floor tests moved onto recorded streams.
+  - `test_uniformity.py`: 58 → 60, from S3's two `datetime` cases.
+- **Power:** 5 reverted fixes or mutants, each killed with exit 1: S1, the three S2 mutants M1–M3, and S3. The unmutated control passed (12). S4 and S5 are records only.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). The affected files pass: uniformity 60, xor 47, aggregator 376, test_a 15, power_sweep 153, the cascades 47/51, and floor wiring 16.
+
+**For the remaining lenses** (from the lens's cut list):
+- **reuse:**
+  - The binomial α is wired to the K–S α at both producer and gate, though Appendix A lists the rate conjunct separately.
+  - The gate trusts XOR's stored `passed` but re-derives §6.8.1/§6.8.2's.
+  - There are two entry validators.
+- **vacuity:** the two label tests (S4) pin an argument with no behavioural consequence, and their docstrings now say so.
+- **invariants:** `type_i_rate_check` does not check that values lie in [0, 1]; no producer can reach this.
+- **claims:**
+  - `xor_ablation`'s `c_phi` docstring says it "depends on the §9.1 selection", but §6.8.4 names no c.
+  - B03's rationale says exact equality with 0.05 is reachable; at B = 10,000 it is not.
+  - `test_permutation_floor_wiring.py` calls uniformity "the era_uniformity case verbatim".
+- **Owed work:** the §6.8.4 edge run has no Atlas driver, and `run_xor_ablation` runs both substrates per call, so an edge sweep pays for the unread substrate at every point.

@@ -1847,8 +1847,9 @@ commitments:
       exactly). On an i.i.d. null the construction cannot move the verdict; on an
       era-imbalanced null at T = 900 it does: tau_s = 3 Type-I 0.265, K-S fails; whole-window
       0.085, K-S PASSES (docs/phase6_diagnostics.md 2026-09-26, second entry). Now the draw
-      goes through §5.1's builder and the confirmatory Test-A entry (B < 10,000 only with an
-      exploratory reason), pinned by a spy on both; the gate's §6.8.1/§6.8.2 rows audit
+      goes through §5.1's builder and the confirmatory Test-A entry, labelled exploratory only
+      below B = 10,000 (the label cannot make the floor guard raise at any B; the floor is
+      enforced by the gate's B audit, seams S4), pinned by a spy on both; the gate's §6.8.1/§6.8.2 rows audit
       sub_window_tau. The 2026-07-11 amendment's cascade named §6.8 item 4, not items 1-2.
       No production caller: only controls/__init__ and runners/__init__ re-export the
       runners. On this feature the end-to-end §6.8.1 test still kills the catalogued B11
@@ -2022,8 +2023,9 @@ commitments:
       re-verification script calls the runner's private helpers. Round 2 (C1, C3; amendment
       2026-09-26, sixth entry): level 1 is construction-invariant, and substrate (ii)'s level-1
       rejection rate sits at alpha under the linear kernel, so it is reported
-      (temporal_correlation_level_1_rejection_rate), gating nothing; Test B's B floor now
-      applies at the locked B (it was exempted at every B, C7). Round 3 (amendment 2026-09-26,
+      (temporal_correlation_level_1_rejection_rate), gating nothing; a run at the locked B is
+      no longer labelled exploratory (C7). The label cannot make Test B's floor guard raise at
+      any B; the floor is enforced by the gate's B audit (seams S4). Round 3 (amendment 2026-09-26,
       seventh entry): the per-simulation alpha is registered, 0.05 per level unadjusted (I2);
       a non-finite c_phi is refused at entry and in Test B, where it made every level's p the
       floor and the control pass on null substrates (I1).

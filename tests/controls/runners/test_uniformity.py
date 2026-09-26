@@ -219,7 +219,19 @@ class TestEntryValidation:
             _RUNNERS[control_id](n_eggs_per_window=1, **self._KW)
         assert calls == []
 
-    @pytest.mark.parametrize("dates", [("1998-08-01", "1999-12-31"), (19980801, 19991231)])
+    @pytest.mark.parametrize(
+        "dates",
+        [
+            ("1998-08-01", "1999-12-31"),
+            (19980801, 19991231),
+            # A datetime is a date subclass whose isoformat() the gate cannot parse (seams S3).
+            (datetime(1998, 8, 1), datetime(1999, 12, 31)),
+            (
+                datetime(1998, 8, 1, tzinfo=timezone.utc),
+                datetime(1999, 12, 31, tzinfo=timezone.utc),
+            ),
+        ],
+    )
     def test_non_date_event_dates_are_refused_before_the_test_a_arm(
         self, monkeypatch: pytest.MonkeyPatch, dates: Any
     ) -> None:
@@ -646,10 +658,12 @@ class TestTheTestAArmRunsSection61sFeature:
         B: int,  # noqa: N803
         exempt: bool,
     ) -> None:
-        """Test A's B guard is honoured, not bypassed: at B = 10,000 no exploratory reason.
+        """A run at the locked B is not labelled exploratory; one below it is.
 
-        The whole-window call went through ``_run_test_a_unchecked_window_size``, which skips
-        the guard; the confirmatory entry refuses B < 10,000 unless told the run is exploratory.
+        This pins the label, not a behaviour: with it the floor guard cannot raise at any B
+        (at B ≥ 10,000 it has nothing to refuse). The floor's enforcement is the lock-in gate's
+        B audit, which refuses a verdict echoing any other B (review, chunk 3, seams S4; this
+        said the guard was "honoured").
         """
         reasons: list[str | None] = []
 

@@ -385,14 +385,18 @@ def run_shuffled_event_control(
         If ``alpha`` lies outside (0, 1), ``n_eggs_per_window < 2``, or the dates run backwards,
         before any simulation.
     TypeError
-        If either date is not a :class:`datetime.date`, before any simulation.
+        If either date is not exactly a :class:`datetime.date` (a ``datetime`` included),
+        before any simulation.
     """
     _validate_entry(alpha=alpha, n_eggs_per_window=n_eggs_per_window)
     start_date, end_date = event_dates
-    if not isinstance(start_date, date) or not isinstance(end_date, date):
+    # Exactly `date`: a `datetime` is a `date` subclass whose echo, `isoformat()`, carries a time
+    # part the lock-in gate's `date.fromisoformat` cannot read, so it refused the verdict as
+    # recording "no readable event dates" (review, chunk 3, seams S3).
+    if type(start_date) is not date or type(end_date) is not date:
         raise TypeError(
-            f"event_dates must be two datetime.date values; got {type(start_date).__name__} "
-            f"and {type(end_date).__name__}"
+            f"event_dates must be two datetime.date values (not datetime); got "
+            f"{type(start_date).__name__} and {type(end_date).__name__}"
         )
     if end_date < start_date:
         raise ValueError(f"event_dates end_date ({end_date}) precedes start_date ({start_date})")
@@ -498,6 +502,21 @@ def write_uniformity_verdict(
 # ---------------------------------------------------------------------------
 
 
+def _sub_floor_label(control_id: str, B: int) -> str | None:  # noqa: N803 — pre-reg symbol
+    """Return the exploratory label both arms pass to their permutation-floor guard.
+
+    ``None`` at B ≥ 10,000, where the guard has nothing to refuse; below it, a label saying what
+    happens to the verdict. So the guard can never raise from this runner, whatever B is: the
+    enforcement is the lock-in gate's B audit, which refuses any §6.8.1/§6.8.2 verdict echoing a
+    B other than 10,000 (review, chunk 3, seams S4; the records had said the floor "applies" at
+    the locked B, which checks nothing). The Phase-5 arm passed a constant calling itself "not a
+    reported Phase-5 verdict", though its failure demotes Outcomes 1, 4, 6 and 8.
+    """
+    if B >= B_PREREG:
+        return None
+    return f"{control_id} null control at B = {B}: the lock-in gate refuses its verdict"
+
+
 def _validate_entry(*, alpha: float, n_eggs_per_window: int) -> None:
     """Refuse inputs that would otherwise surface only after both arms have run.
 
@@ -580,9 +599,7 @@ def _run_null_simulations(
             kernel="linear",
             B=B,
             seed=test_a_seed,
-            exploratory_reason=None
-            if B >= B_PREREG
-            else f"{control_id} null control at B = {B}: the lock-in gate refuses its verdict",
+            exploratory_reason=_sub_floor_label(control_id, B),
         )
         p_values[sim_index] = float(result.p_value)
     return p_values
@@ -685,8 +702,7 @@ def _run_phase5_null_simulations(
             depth=depth,
             B=B,
             seed=phase5_seed,
-            exploratory_reason="§6.8.1/§6.8.2 uniformity control — a null p-value stream feeding a "
-            "K-S test, not a reported Phase-5 verdict",
+            exploratory_reason=_sub_floor_label(control_id, B),
         )
         joint_p[sim_index] = float(result.joint_headline.p_value)
         d2_p[sim_index] = float(result.second_moment.result.p_value)

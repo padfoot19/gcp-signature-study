@@ -696,11 +696,12 @@ def test_only_a_run_below_the_locked_b_is_exempted(
     exempt: bool,
     tau: int | None,
 ) -> None:
-    """Test B's B floor is honoured at the locked B, on both constructions (review, chunk 3, C7).
+    """A run at the locked B is not labelled exploratory, on both constructions (review, chunk 3, C7).
 
     Both calls passed a constant exploratory reason, "shape comparison, not a verdict", which
-    silenced the floor guard at every B, though §6.8 item 4 is a registered pass rule at
-    B = 10,000. ``uniformity`` had moved to the conditional form in round 1.
+    mislabelled a registered run at every B. This pins the label, not a behaviour: the floor
+    guard cannot raise from here at any B, and the floor's enforcement is the lock-in gate's B
+    audit (seams S4).
     """
     import gcpsig.controls.runners.xor_ablation as xor
 

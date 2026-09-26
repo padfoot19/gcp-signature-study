@@ -1012,11 +1012,15 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         envelope = verdicts.get(control_id)
         if envelope is None:
             continue
-        echo = envelope["result"].get("config_echo")
-        n = echo.get("n_simulations") if isinstance(echo, dict) else None
+        # The floor is read on the stream the K–S and the rate conjunct were computed on, not on
+        # the echoed request: a 150-value stream echoing 200 passed (review, chunk 3, seams S1).
+        # A real-substrate producer may record fewer replicates than it asked for (the open K5
+        # question), so the achieved count is the one that has to clear the floor.
+        stream = envelope["result"].get("p_values")
+        n = len(stream) if isinstance(stream, list) else None
         if not isinstance(n, int) or n < MIN_NULL_CONTROL_REPLICATES:
             failures.append(
-                f"{control_id}: {n!r} replicates, below the registered minimum of "
+                f"{control_id}: {n!r} replicates recorded, below the registered minimum of "
                 f"{MIN_NULL_CONTROL_REPLICATES}"
             )
     shuffled = verdicts.get(SHUFFLED_EVENT_CONTROL_ID)

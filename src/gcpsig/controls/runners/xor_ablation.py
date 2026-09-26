@@ -491,12 +491,14 @@ def _substrate_rejected(
 
 
 def _exploratory_reason(B: int) -> str | None:  # noqa: N803 — pre-reg symbol
-    """Test B's B-floor exemption for this control: granted only below the locked B.
+    """Return Test B's permutation-floor label: ``None`` at the locked B.
 
-    §6.8 item 4 is a registered pass rule at B = 10,000 whose failure demotes 1, 4, 6 and 12, so
-    a run at the locked B is not exploratory. Both Test-B calls passed a constant reason
-    ("shape comparison, not a verdict"), silencing the floor guard at every B, while
-    ``uniformity`` had moved to this conditional form (review, chunk 3, C7).
+    §6.8 item 4 is a registered pass rule at B = 10,000 whose failure demotes 1, 4, 6 and 12, so a
+    run at the locked B is not labelled exploratory. Both Test-B calls passed a constant reason
+    ("shape comparison, not a verdict"), which mislabelled a registered run (review, chunk 3, C7).
+    The guard cannot raise from here at any B — at B ≥ 10,000 it has nothing to refuse — so the
+    floor's enforcement is the lock-in gate's B audit, which refuses a §6.8.4 verdict echoing any B
+    other than 10,000 (seams S4).
     """
     if B >= B_PREREG:
         return None

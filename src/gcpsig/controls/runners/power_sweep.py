@@ -1935,8 +1935,9 @@ def _generate_paths(
     τ_s* = 3 s. The whole-window (m = 1) signature is "a descriptive supplementary echo with no
     confirmatory role". Measured 2026-09-24: the features this runner feeds Test A equal the m = 1
     echo byte for byte, and differ from the τ_s* = 3 s feature by up to ~6×10⁶ in a coordinate.
-    This docstring said "Per §5.1" without the distinction (claims lens C1). ``uniformity``
-    reuses these paths for §6.8.1/§6.8.2, carried to its chunk.
+    This docstring said "Per §5.1" without the distinction (claims lens C1). ``uniformity`` reused
+    these paths for §6.8.1/§6.8.2 until 2026-09-26, when it moved to §5.1's feature through
+    :func:`_generate_window_trial_sums` (controls/runners chunk 3, K1 and seams S5).
     """
     reshaped = _generate_window_trial_sums(
         injection=injection,

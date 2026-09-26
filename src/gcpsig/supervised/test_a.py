@@ -242,9 +242,10 @@ def _run_test_a_unchecked_window_size(
     (e.g. ``T = 0.5 × T*``) that lie outside
     ``LOCKED_WINDOW_SIZES_SECONDS``. Outside Test D, confirmatory callers must use
     :func:`run_test_a`, which enforces the locked window-size set per
-    ``docs/pre_registration.md`` §5.3. Its other callers are the calibration controls
-    ``controls.runners.power_sweep`` and ``controls.runners.uniformity``, whose tests run at short
-    windows. (This named Test D as the only caller; seams lens S6, 2026-09-24.)
+    ``docs/pre_registration.md`` §5.3. Its other caller is the calibration control
+    ``controls.runners.power_sweep``, whose tests run at short windows. (This named Test D as the
+    only caller; seams lens S6, 2026-09-24. ``uniformity`` left it for ``run_test_a_on_features``
+    on 2026-09-26; controls/runners chunk 3, K1 and seams S5.)
 
     The locked depth, kernel name and sample non-emptiness are validated as in
     :func:`run_test_a`. **The B ≥ 10,000 floor is not**: only ``B >= 1`` is checked, by the

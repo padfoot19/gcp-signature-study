@@ -203,6 +203,15 @@ def _uniformity_result(
     }
 
 
+def _with_stream(control_id: str, n: int, *, echo_n: int) -> dict[str, Any]:
+    """A §6.8.1/§6.8.2 result recording ``n`` evenly spaced null p-values, echoing a request of
+    ``echo_n``. The gate's floor reads the recorded stream (review, chunk 3, seams S1)."""
+    result = _uniformity_result(control_id, n_simulations=echo_n)
+    stream = [(i + 1) / (n + 1) for i in range(n)]
+    result.update(p_values=stream, phase5_joint_p_values=stream, n_simulations=n)
+    return result
+
+
 def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dict[str, Any]:
     """A minimal XorAblationResult-shaped dict with the registered values, typed here.
 
@@ -276,6 +285,48 @@ def _real_event_set() -> dict[str, Any]:
     )  # fmt: skip
     loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
     return loaded
+
+
+_TINY_NULL: dict[str, Any] = {
+    "c_phi": 0.5,
+    "depth": 4,
+    "T_seconds": 30,
+    "n_simulations": 3,
+    "B": 20,
+    "n_event_paths": 2,
+    "n_baseline_paths": 2,
+    "n_eggs_per_window": 3,
+    "seed": 5,
+}
+
+
+@functools.cache
+def _real_written(control_id: str) -> str:
+    """A real tiny §6.8.1 / §6.8.2 / §6.8.4 result, through its real writer, as JSON text.
+
+    The hand-typed fixtures below were the gate's only view of these three producers, so a
+    renamed echo key or a float count passed every suite while the real gate refused the
+    verdict (review, chunk 3, seams S2). Cached as text, so each caller parses its own copy.
+    """
+    import tempfile
+    from datetime import date
+
+    from gcpsig.controls.runners import uniformity, xor_ablation
+
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "verdict.json"
+        if control_id == XOR_ABLATION_CONTROL_ID:
+            result: Any = xor_ablation.run_xor_ablation(**{**_TINY_NULL, "T_seconds": 60})
+            xor_ablation.write_xor_ablation_verdict(result, path, git_commit="abc")
+        else:
+            if control_id == PSEUDORANDOM_CONTROL_ID:
+                result = uniformity.run_pseudorandom_control(**_TINY_NULL)
+            else:
+                result = uniformity.run_shuffled_event_control(
+                    event_dates=(date(1998, 8, 1), date(1999, 12, 31)), **_TINY_NULL
+                )
+            uniformity.write_uniformity_verdict(result, path, git_commit="abc")
+        return path.read_text()
 
 
 @functools.cache
@@ -1365,6 +1416,72 @@ class TestTheNullControlsCarryNoEggCount:
         assert verdict.config_audit_passed
 
 
+class TestTheGateReadsTheRealProducers:
+    """Every field the gate's fixtures supply, the real producer writes, with the same JSON type.
+
+    The fixtures for §6.8.1, §6.8.2 and §6.8.4 are typed by hand; chunk 2 moved the event-set and
+    §6.8(v) fixtures onto the real producer, and these three were never moved (review, chunk 3,
+    seams S2). One key is exempt: ``synthetic_stand_in``, which the synthetic runners cannot write
+    until the real-substrate path exists (registry ``s1-shuffled-event-control``).
+    """
+
+    _EXEMPT = frozenset({"synthetic_stand_in"})
+    _CASES = (
+        (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+        (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+        (XOR_ABLATION_CONTROL_ID, "xor_ablation.json"),
+    )
+
+    @staticmethod
+    def _fixture(control_id: str) -> dict[str, Any]:
+        if control_id == XOR_ABLATION_CONTROL_ID:
+            return _xor_ablation_result()
+        return _uniformity_result(control_id)
+
+    def _assert_shape(
+        self, real: Mapping[str, Any], fixture: Mapping[str, Any], where: str
+    ) -> None:
+        for key, value in fixture.items():
+            if key in self._EXEMPT:
+                continue
+            assert key in real, f"{where}.{key}: the gate reads it, the producer does not write it"
+            if key == "config_echo":
+                self._assert_shape(real[key], value, f"{where}.config_echo")
+            else:
+                assert type(real[key]) is type(value), (
+                    f"{where}.{key}: written as {type(real[key]).__name__}, "
+                    f"read as {type(value).__name__}"
+                )
+
+    @pytest.mark.parametrize(("control_id", "name"), _CASES)
+    def test_the_fixture_is_a_subset_of_the_real_verdict(self, control_id: str, name: str) -> None:
+        real = json.loads(_real_written(control_id))["result"]
+        self._assert_shape(real, self._fixture(control_id), control_id)
+
+    @pytest.mark.parametrize(("control_id", "name"), _CASES)
+    def test_the_real_verdict_at_registered_values_passes_the_gate(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str
+    ) -> None:
+        """The real verdict, with only its existing values replaced by the registered ones.
+
+        No key is added except the exempt one, so a key the producer stopped writing is refused
+        by the real gate here, as it would be at lock-in.
+        """
+        real = json.loads(_real_written(control_id))["result"]
+        fixture = self._fixture(control_id)
+        for key, value in fixture.items():
+            if key == "config_echo":
+                for echo_key, echo_value in value.items():
+                    if echo_key in real["config_echo"] or echo_key in self._EXEMPT:
+                        real["config_echo"][echo_key] = echo_value
+            elif key in real:
+                real[key] = value
+        _write(verdict_dir / name, _envelope(control_id, real))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert not [r for r in verdict.lock_in_failure_reasons if control_id in r]
+
+
 class TestTheTypeIRateConjunct:
     """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the recorded p-values (review, chunk 3, I3).
 
@@ -1480,13 +1597,26 @@ class TestRunIntegrity:
         The registered number, written out: this imported the gate's own constant, so it passed
         with the floor at 20 and at 1 (reuse lens R7, 2026-09-25).
         """
-        _write(
-            verdict_dir / name,
-            _envelope(control_id, _uniformity_result(control_id, n_simulations=n)),
-        )
+        _write(verdict_dir / name, _envelope(control_id, _with_stream(control_id, n, echo_n=n)))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         refused = any(control_id in r and "replicates" in r for r in _refusals(verdict))
         assert refused is (n < 200)
+
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+        ],
+    )
+    def test_the_floor_reads_the_recorded_stream_not_the_request(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str
+    ) -> None:
+        """150 recorded values echoing a request of 200 passed the floor (review, chunk 3, seams S1)."""
+        _write(verdict_dir / name, _envelope(control_id, _with_stream(control_id, 150, echo_n=200)))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(control_id in r and "150 replicates recorded" in r for r in _refusals(verdict))
+        assert not verdict.lock_in_permitted
 
     @pytest.mark.parametrize(
         ("start", "end", "refused"),
@@ -2673,7 +2803,8 @@ class TestOneRuleOneSource:
                 "NULL_CONTROL_REPLICATE_FLOOR",
                 20,
                 "tuple(len(a._audit_run_integrity({a.PSEUDORANDOM_CONTROL_ID: "
-                "{'result': {'config_echo': {'n_simulations': n}}}})) for n in (19, 20))",
+                "{'result': {'p_values': [0.5] * n, 'config_echo': {'n_simulations': n}}}})) "
+                "for n in (19, 20))",
                 (1, 0),
             ),
         ],
