@@ -155,6 +155,27 @@ class TestTheTypeIRateConjunct:
             type_i_rate_check(bad, alpha=0.05)
 
 
+class TestThePhase5ArmCarriesTheRateConjunct:
+    """The Phase-5 arm is K–S AND the same rate conjunct (amendment 2026-09-26, eighth entry)."""
+
+    def test_the_arm_fails_on_the_joint_rate_where_the_ks_passes(self) -> None:
+        stream = TestTheTypeIRateConjunct._stream(16)
+        uniform = TestTheTypeIRateConjunct._stream(10)
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=uniform,
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            phase5_joint_p_values=stream,
+            phase5_d2_p_values=uniform,
+        )
+        assert result.phase5_joint_ks_p_value > 0.05  # the K–S alone would certify it
+        assert result.phase5_passed is False
+        assert result.criterion["phase5"]["joint_type_i_rate"]["count"] == 16
+        assert result.passed is True  # the Test-A arm is untouched
+
+
 class TestEntryValidation:
     """Inputs refused before any simulation runs (review, chunk 3, I5 and I6)."""
 

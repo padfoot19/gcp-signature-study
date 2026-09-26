@@ -188,7 +188,8 @@ def _uniformity_result(
         "ks_statistic": 0.05,
         "ks_p_value": 0.4,
         "passed": passed,
-        "phase5_joint_p_values": [],
+        # The Phase-5 arm's joint stream carries the same rate conjunct (eighth entry).
+        "phase5_joint_p_values": [(i + 1) / 201 for i in range(200)],
         "phase5_joint_ks_statistic": 0.05,
         "phase5_joint_ks_p_value": 0.4,
         "phase5_d2_p_values": [],
@@ -1726,6 +1727,34 @@ class TestPassThroughGates:
                 {1, 4, 6, 8},
             ),
             (
+                # The Phase-5 arm's rate conjunct, re-derived from a stream recorded passed=True:
+                # 16 of 200 below 0.05 (amendment 2026-09-26, eighth entry).
+                "pseudorandom.json",
+                lambda: _envelope(
+                    PSEUDORANDOM_CONTROL_ID,
+                    _uniformity_result(PSEUDORANDOM_CONTROL_ID)
+                    | {
+                        "phase5_joint_p_values": [0.01] * 16
+                        + [0.5 + 0.4 * i / 184 for i in range(184)]
+                    },
+                ),
+                "Phase-5 arm fails the Type-I rate conjunct",
+                {1, 4, 6, 8},
+            ),
+            (
+                "shuffled_event.json",
+                lambda: _envelope(
+                    SHUFFLED_EVENT_CONTROL_ID,
+                    _uniformity_result(SHUFFLED_EVENT_CONTROL_ID)
+                    | {
+                        "phase5_joint_p_values": [0.01] * 16
+                        + [0.5 + 0.4 * i / 184 for i in range(184)]
+                    },
+                ),
+                "Phase-5 arm fails the Type-I rate conjunct",
+                {1, 4, 6, 8},
+            ),
+            (
                 # §6.8(v): a harness that never rejected measured nothing, and demotes 8 (amendment
                 # 2026-09-25, sixth entry). It was refused, while a missing verdict warned (C1).
                 "outcome8_set.json",
@@ -1764,6 +1793,8 @@ class TestPassThroughGates:
             "6.8.4",
             "6.8.1-phase5",
             "6.8.2-phase5",
+            "6.8.1-phase5-rate",
+            "6.8.2-phase5-rate",
             "6.8(v)-dead",
             "6.8.3-phase5-short-at-rho-w",
             "6.8.3-phase5-falls",

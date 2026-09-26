@@ -6128,3 +6128,25 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. It measured the K–S and binomial power and the α-dependence.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
+
+## 2026-09-26 (eighth entry) — the §6.8.1/§6.8.2 Phase-5 arm carries the same Type-I rate conjunct
+
+**Status of analysis at time of amendment:** none on the real archive. This is the question the seventh entry recorded as open. It was put to the owner the same day, after the `controls/runners/` chunk-3 invariants round (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 3).
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1 (the Phase-5 arm), and item 2 by reference.
+- Appendix A: the "Phase-6 null-control Phase-5 arm" row.
+- **No cascade into `proposal_v2.tex`.** Its pseudorandom and shuffled-event items name no Phase-5 arm or statistic.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The question.** The Phase-5 arm judges the M_b joint headline's null p-values by the same 200-replicate K–S. The seventh entry's measurement is about the law of the p-values, not the test that produced them, so it transfers unchanged: against a 2× Type-I excess where the test rejects, the K–S fails it 22 % of the time and the binomial conjunct 86 %. The difference is the consequence of failing. A Phase-5-arm failure demotes Outcomes 1, 4, 6 and 8; it does not block lock-in.
+
+**Decision: the same conjunct, through the same function.** The arm passes only if the joint stream's K–S passes and its count below 0.05 is not significant against Binomial(n, 0.05) at α = 0.05. The lock-in gate re-derives the conjunct from the recorded joint stream.
+- **The cost, disclosed.** A calibrated Phase-5 pipeline demotes 1, 4, 6 and 8 with probability up to about 0.09, against 0.05 before.
+- **Chosen over** keeping the K–S alone with its power disclosed.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. Its §1 measures the p-value law, which this arm shares.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.

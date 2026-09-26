@@ -1552,33 +1552,34 @@ def _audit_temporal_consistency(
 # ---------------------------------------------------------------------------
 
 
-def _null_control_rate_failure(result: Mapping[str, Any]) -> str | None:
-    """§6.8.1/§6.8.2's Type-I rate conjunct, re-derived from the recorded Test-A p-values.
+def _null_control_rate_failure(
+    result: Mapping[str, Any], *, stream: str = "p_values"
+) -> str | None:
+    """§6.8.1/§6.8.2's Type-I rate conjunct, re-derived from a recorded null p-value stream.
 
-    The conjunct (amendment 2026-09-26, seventh entry) is ``uniformity.type_i_rate_check``, called
-    here on the verdict's own ``p_values`` rather than read from its ``passed``: a verdict written
-    before the conjunct existed records a K–S-only pass (review, chunk 3, I3). A stream that is
-    missing, the wrong length, or unreadable fails closed.
+    The conjunct is ``uniformity.type_i_rate_check``, called here on the verdict's own stream
+    rather than read from its pass flag: a verdict written before the conjunct existed records a
+    K–S-only pass (review, chunk 3, I3). ``stream`` is ``p_values`` for the Test-A arm (amendment
+    2026-09-26, seventh entry) and ``phase5_joint_p_values`` for the Phase-5 arm (eighth entry).
+    A stream that is missing, the wrong length, or unreadable fails closed.
     """
-    p_values = result.get("p_values")
+    p_values = result.get(stream)
     n = result.get("n_simulations")
+    arm = "Test-A arm" if stream == "p_values" else "arm"
     if not isinstance(p_values, list) or not isinstance(n, int) or len(p_values) != n:
         return (
-            f"Test-A arm's p-values not recorded as a length-n_simulations stream (n={n!r}): the "
+            f"{arm}'s {stream} not recorded as a length-n_simulations stream (n={n!r}): the "
             "Type-I rate conjunct cannot be read"
         )
     try:
         check = type_i_rate_check(p_values, alpha=DEFAULT_KS_ALPHA)
     except (TypeError, ValueError) as exc:
-        return (
-            f"Test-A arm's p-values are unreadable ({exc}): the Type-I rate conjunct fails closed"
-        )
+        return f"{arm}'s {stream} are unreadable ({exc}): the Type-I rate conjunct fails closed"
     if check.passed:
         return None
     return (
-        f"Test-A arm fails the Type-I rate conjunct: {check.count} of {check.n} null p-values "
-        f"below {TYPE_I_RATE_LEVEL} (one-sided binomial p = {check.binomial_p_value:.3g}), a "
-        "Phase-3 calibration failure"
+        f"{arm} fails the Type-I rate conjunct: {check.count} of {check.n} null p-values "
+        f"below {TYPE_I_RATE_LEVEL} (one-sided binomial p = {check.binomial_p_value:.3g})"
     )
 
 
@@ -1727,6 +1728,14 @@ def _collect_pass_through_failures(
             failures[phase5_key] = (
                 f"{control_id} Phase-5 arm not recorded (phase5_passed={phase5_passed!r})"
             )
+        else:
+            # The arm's rate conjunct, re-derived from the recorded joint stream as the Test-A
+            # arm's is (amendment 2026-09-26, eighth entry).
+            rate_failure = _null_control_rate_failure(
+                envelope["result"], stream="phase5_joint_p_values"
+            )
+            if rate_failure is not None:
+                failures[phase5_key] = f"{control_id} Phase-5 {rate_failure}"
 
     event_set_phase5 = _event_set_phase5_failure(verdicts.get(EVENT_SET_CONTROL_ID))
     if event_set_phase5 is not None:

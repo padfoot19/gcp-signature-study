@@ -1929,7 +1929,8 @@ commitments:
       Phase-5 arm")
     statement: >
       The §6.8.1 and §6.8.2 null constructions are also pushed through Phase 5. The arm passes
-      when the §6.7 M_b joint headline's null p-values are uniform under K-S at alpha = 0.05;
+      when the §6.7 M_b joint headline's null p-values are uniform under K-S at alpha = 0.05
+      and pass the same Type-I rate conjunct as the Test-A arm;
       the exploratory D2 stream is K-S-tested and reported and gates nothing. A failure makes
       Outcomes 1, 4, 6 and 8 unreachable as confirmatory outcomes.
     status: implemented_unwired
@@ -1948,7 +1949,11 @@ commitments:
       beside a D2 stream at Beta(0.5, 1) (K-S p = 1.3e-9) gave phase5_passed = False and the
       gate demoted 1, 4, 6 and 8, against §12.1. Now phase5_passed is the joint stream's
       verdict and phase5_d2_passed reports D2. The aggregator reads phase5_passed as recorded;
-      a verdict written before 2026-09-26 carries the old conjunction. No production caller.
+      a verdict written before 2026-09-26 carries the old conjunction (round 3: not a live
+      hazard, such a verdict lacks sub_window_tau and is refused at the config audit). No
+      production caller. Amendment 2026-09-26, eighth entry (owner): the arm also carries the
+      Type-I rate conjunct (uniformity.type_i_rate_check on the joint stream), re-derived at the
+      gate from the recorded phase5_joint_p_values.
 
   - id: s1-null-control-real-substrate-replicates
     study: 1

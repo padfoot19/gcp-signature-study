@@ -169,8 +169,9 @@ class UniformityResult:
     phase5_d2_ks_statistic, phase5_d2_ks_p_value
         K-S outputs for the D⁽²⁾ stream. ``nan`` when not run.
     phase5_passed
-        ``True`` iff the joint M_b headline's stream is uniform (``ks_p_value > alpha``): the
-        Phase-5 arm (§6.8 item 1, amendment 2026-09-26, fifth entry). ``False`` when the arm was
+        ``True`` iff the joint M_b headline's stream is uniform (``ks_p_value > alpha``) and
+        passes the Type-I rate conjunct: the Phase-5 arm (§6.8 item 1, amendment 2026-09-26,
+        fifth and eighth entries). ``False`` when the arm was
         not run — the conservative default the aggregator's ``.phase5`` gate reads as
         not-yet-satisfied.
     phase5_d2_passed
@@ -762,13 +763,17 @@ def _ks_verdict(
         d2_arr = np.asarray(phase5_d2_p_values, dtype=np.float64)
         joint_ks: KSResult = ks_uniformity_test(joint_arr, alpha=alpha)
         d2_ks: KSResult = ks_uniformity_test(d2_arr, alpha=alpha)
-        phase5_passed = bool(joint_ks.passed)
+        joint_check = type_i_rate_check(joint_arr, alpha=alpha)
+        joint_rate: TypeIRateCheck | None = joint_check
+        # The same rate conjunct as the Test-A arm (amendment 2026-09-26, eighth entry).
+        phase5_passed = bool(joint_ks.passed and joint_check.passed)
         phase5_d2_passed = bool(d2_ks.passed)
         phase5_joint_stat, phase5_joint_p = float(joint_ks.statistic), float(joint_ks.p_value)
         phase5_d2_stat, phase5_d2_p = float(d2_ks.statistic), float(d2_ks.p_value)
     else:
         joint_arr = np.empty(0, dtype=np.float64)
         d2_arr = np.empty(0, dtype=np.float64)
+        joint_rate = None
         phase5_passed = False
         phase5_d2_passed = False
         phase5_joint_stat = phase5_joint_p = float("nan")
@@ -810,13 +815,23 @@ def _ks_verdict(
             "n_simulations": int(joint_arr.size),
             "joint_ks_statistic": phase5_joint_stat,
             "joint_ks_p_value": phase5_joint_p,
+            "joint_type_i_rate": None
+            if joint_rate is None
+            else {
+                "level": TYPE_I_RATE_LEVEL,
+                "count": joint_rate.count,
+                "n": joint_rate.n,
+                "binomial_p_value": joint_rate.binomial_p_value,
+                "passed": joint_rate.passed,
+            },
             "d2_ks_statistic": phase5_d2_stat,
             "d2_ks_p_value": phase5_d2_p,
             "rule": (
                 "§6.8 null construction (not the (ii)/(iii)/(iv) generators) "
                 "through run_phase5; joint M_b and D⁽²⁾ p-value streams each "
                 "K-S-tested for Uniform(0,1); phase5_passed = the M_b joint "
-                "stream's verdict; D⁽²⁾ reported, gating nothing (§12.1)"
+                "stream's K-S and its Type-I rate conjunct; D⁽²⁾ reported, gating "
+                "nothing (§12.1)"
             ),
         },
         "discreteness_note": (

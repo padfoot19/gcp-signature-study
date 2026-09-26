@@ -1149,7 +1149,7 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 | I6 | **N < 2 and non-`date` event dates surfaced only after both arms had run** | `E3 · none · latent` [M] | refused at entry, with zero Test-A calls (spy-counted) |
 
 **Not taken from the lens:**
-- It suggested reading the Phase-5 arm under the same rate conjunct. The owner's I3 decision covers the Test-A arm, so the seventh entry records the Phase-5 question as open. It goes to the owner at the round's report.
+- The Phase-5 arm under the same rate conjunct: the owner's I3 decision covered the Test-A arm, so I put this question separately the same day. **Owner: yes, the same conjunct** (amendment 2026-09-26, eighth entry). It is implemented in the round's second commit: the producer, the gate's re-derivation from `phase5_joint_p_values`, and two demotion cases plus one producer case in the tests.
 - `_run_phase5_null_simulations`'s two guards are unreachable from either entry, because the Test-A helper's identical guards fire first. They are left for the linear lens.
 
 **Verification:**
