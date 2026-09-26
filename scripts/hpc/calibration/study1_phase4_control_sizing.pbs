@@ -1,0 +1,48 @@
+#!/bin/bash
+# ===========================================================================
+# Sizing the §6.8.5 control's production run (NUS Atlas, PBS Pro, one job)
+#
+# WHY: the 2026-09-26 amendment split §6.8.5(a) on costs extrapolated from a 4-day archive. The
+# arrays that run the control need production-scale costs, and the real scan reading a full-year
+# parquet file cannot be measured on a small archive (docs/phase4_diagnostics.md 2026-09-26).
+# WHAT: scripts/study1_phase4_control_sizing.py size — score-level replicates on the 5,479-day
+# main-set grid, one full kNN archive (wall and peak RSS), and the real scan on a year of a 30-egg
+# diurnal-composition pseudo-archive. Single-threaded throughout, as the arrays will run.
+#
+# SUBMIT (calendar copied into OUT first)
+#   OUT=$HOME/s1_phase4_control_sizing && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4ctl,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#        $HOME/gcpsig-p4ctl/scripts/hpc/calibration/study1_phase4_control_sizing.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=4:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4size
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="${PRECOMMIT_SHA:?PRECOMMIT_SHA not set}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+export PYTHONPATH="$REPO/src"
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/sizing.log"
+{
+  echo "=== §6.8.5 control sizing ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD || ! git diff --quiet HEAD -- src scripts; then
+  echo "FATAL: the clone is not the committed code at or after $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" scripts/study1_phase4_control_sizing.py size --calendar "$OUTDIR/calendar.json" \
+  --scratch "/hpctmp/$USER/p4ctl_sizing" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
