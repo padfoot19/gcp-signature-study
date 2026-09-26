@@ -1,0 +1,75 @@
+#!/bin/bash
+# ===========================================================================
+# The §6.8.5 control's production run (NUS Atlas, PBS Pro array, two stages)
+#
+# WHY: item 4 of 2026-09-26 — the control gating Phase 4 runs at its registered sizes on the main
+# set (2000-01-01, 5,479 days) and the 2026-09-26 main-set calendar (docs/phase4_diagnostics.md
+# 2026-09-26, second to fourth entries; pre_registration.md §6.8 item 5 as amended 2026-09-26).
+# WHAT: one subjob = one task of scripts/study1_phase4_control_run.py's table (`plan --stage S`
+# prints it): a block of replicates over a fork pool of NCPUS workers, one JSON record in
+# $OUTDIR/records. A task already recorded is skipped, so a failed array is resubmitted as is.
+#   stage 1 (75 tasks): designed response archives, the null arm, three placements, the kNN
+#     cross-check (7 models x 10 blocks of 100 archives, ~6 h each at 12 workers).
+#   then `fit-response` once (seconds; login node) writes $OUTDIR/records/response.json.
+#   stage 2 (8 tasks): the seven structured arms and the ToD-matched placement.
+# MEMORY (fourth entry, measured per task kind): every stage-1 task and stage-2 indices 0-5 and 7
+# hold ~1 GB per worker at full span, so 48 GB; stage-2 index 6 (`all_1`) holds ~11 GB per worker,
+# so it is submitted on its own at 192 GB. Each record carries its own peak RSS.
+# WALLTIME: 24 h against ~6 h for the longest task; a walltime kill loses the whole task.
+#
+# SUBMIT (calendar copied into OUT first; the clone is at the pinned commit)
+#   OUT=$HOME/s1_phase4_control && mkdir -p "$OUT/records" "$OUT/logs" && \
+#   cp $HOME/s1_phase4_control_sizing/calendar.json "$OUT/" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4run,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4run/scripts/hpc/calibration/study1_phase4_control_run.pbs
+#   qsub -J 0-74 -v STAGE=1,$V "$J"                                   # stage 1
+#   cd $HOME/gcpsig-p4run && PYTHONPATH=src:$HOME/p4ctl-extra $HOME/gcpsig-mm/bin/python \
+#     scripts/study1_phase4_control_run.py fit-response --calendar $OUT/calendar.json --out $OUT/records
+#   qsub -J 0-5 -v STAGE=2,$V "$J"                                    # stage 2, light arms
+#   qsub -J 6-7 -l select=1:ncpus=12:mem=192gb -v STAGE=2,$V "$J"     # all_1 and ToD-matched
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4run
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${STAGE:?STAGE not set (1 or 2)}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="8a813c4"
+SCRIPT=scripts/study1_phase4_control_run.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/stage${STAGE}_$(printf %02d "$PBS_ARRAY_INDEX").log"
+{
+  echo "=== §6.8.5 control, stage $STAGE, index $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" task --stage "$STAGE" --index "$PBS_ARRAY_INDEX" \
+  --calendar "$OUTDIR/calendar.json" --out "$OUTDIR/records" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

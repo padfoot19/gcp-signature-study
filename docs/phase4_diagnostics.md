@@ -2980,3 +2980,59 @@ stands and is stronger; the number was wrong, and the amendment's figure is anno
   same year file; the scan's access pattern evidently amortises what a single window read does not.
   It bears on the production Phase-4 run's cost (≈1.42 M windows once) but not on any result.
 - **The real scan's peak memory at the full corpus.** The fit here held 201 windows.
+
+## 2026-09-26 (fourth entry) — the §6.8.5 arrays' memory, per task kind: only the `all_1` score-level arm is heavy
+
+**Why this was opened.** Before the production run's array was laid out, the third entry's 10.8 GB
+peak was the only memory figure available. It was one process's lifetime maximum across the null arm,
+`all_1`, a placement and one kNN archive, so it could not say which kind needed it. On the cluster,
+memory is what gates a job's start. At 16 GB per core every one of the run's 83 twelve-core tasks
+would have asked for 192 GB.
+
+### Provenance
+
+- Local workstation (WSL2, 7 GB RAM), HEAD `8a813c4`, single-threaded. One replicate per process;
+  peak RSS from `getrusage(RUSAGE_SELF)`, against an import baseline of 0.12 GB.
+- Main-set grid from 2000-01-01, truncated to the span shown, with the 2026-09-26 calendar's events
+  that end inside it. The response used for the structured arms is the sizing job's placeholder
+  (`variance=0.05, variance_sq=0.01, …`); the memory does not depend on its values.
+- The throwaway probe scripts were not kept. What they called is exactly `phase4_type_i_block`,
+  `phase4_positive_block`, `knn_archive_p` (model `all_1`, seed 987,654) and `response_statistics`
+  (kind `variance`, seed 987,654), one replicate each.
+
+### What it measured
+
+| replicate | span | peak RSS |
+|---|---|---|
+| score-level `all_1` | 500 d / 1,000 d | 1.17 / 2.17 GB |
+| score-level null, `era_1`, `seasonal_december_1`, `newyear_1`, `weekly_1`, `diurnal_1` | 1,000 d | 0.21 GB each |
+| positive placements (aligned run, aligned central, independent run, ToD-matched) | 1,000 d | 0.21 GB each |
+| one kNN archive (`all_1`) | 120 d / 365 d / 730 d | 0.41 / 0.43 / 0.47 GB |
+| one designed response archive (`variance`) | 365 d / 730 d | 0.43 / 0.47 GB |
+
+### What it means
+
+- **`all_1` alone is heavy.** It grows linearly at ≈2 GB per 1,000 days, which gives ≈11 GB at 5,479
+  days — the third entry's 10.8 GB. So that peak was this arm's, not the kNN archive's.
+- **Everything else is light.** A kNN or designed archive grows by ≈0.04 GB per year, which gives
+  ≈1 GB at full span. At 12 workers a task holds ≈13 GB.
+- **The arrays** (`scripts/hpc/calibration/study1_phase4_control_run.pbs`): every stage-1 task and
+  stage-2 indices 0–5 and 7 request 48 GB. Stage-2 index 6 (`all_1`) is submitted on its own at
+  192 GB. Each record carries its own peak RSS (parent and workers), so this extrapolation is
+  checked by the run itself.
+
+### A defect the driver's tests caught before any run
+
+`gcpsig.controls.phase4_control_run` first recognised a task record by the text before the first
+underscore of its file name. Every `type_i_…` record therefore read as kind `"type"` and was dropped:
+a verdict composed from a finished run would have had no type-I arm. Two tests meant to check refusals
+passed for that same wrong reason. Records are now recognised by content and checked against their
+names (`64b1c9f`). The refusal tests now compose successfully first, so each failure is attributable
+to its one change.
+
+### What this does not establish
+
+- **Full-span memory directly.** Every figure above 1,000 days is a two-point linear extrapolation.
+  The records' own peak-RSS fields are the measurement.
+- **The real-scan replicates' memory** (fidelity and recall). Those run through a separate pipeline
+  and are not sized here.
