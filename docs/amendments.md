@@ -5299,6 +5299,11 @@ rest on: the all-windows rule on 2026-09-21, settling the `era_1` cell first on 
   positive-control criterion and placements, and the diurnality diagnostic's role); §7.4 Outcome
   13 (its criterion and its diagnostic); §9.3 (retired); §10 (the §9.3 row of the demotion table,
   and its bullet); Appendix A (four rows replaced by six).
+- *Added 2026-09-26:* §6.8's preamble, which still said a §9.3 failure demotes the Phase-4
+  consumers; §9.4 ("alongside §9.1–§9.3"); and Appendix A's footnote, which listed the block length
+  among the tuning-selected values. This entry retired §9.3 without reaching them, so its own cascade
+  stopped three sentences short. The 2026-09-26 entry transcribes them. Found by the
+  `controls/runners/` chunk-2 linear lens, and separately while drafting that entry.
 - **Cascade into `proposal_v2.tex`:** the "Phase 4: Unsupervised Anomaly Scan" method paragraph;
   the block-length item of "Calibration Steps"; Outcome 13 in "Named Outcomes"; the
   unsupervised-corroboration paragraph of "Conditional Interpretations"; the Phase-4 bullet of
@@ -5658,3 +5663,133 @@ produces them anew.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-25.
+
+## 2026-09-26 — §6.8.5(a)'s null arm is split: Type-I is resolved on the production score path, and the real scan is checked for what the score level cannot represent
+
+**Status of analysis at time of amendment:** none on the real archive; every number below is
+synthetic. Decided by the protocol owner on 2026-09-26, on measurements made the same day.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5: (a) rewritten as four parts; (b)'s scan-recall requirement given
+  its substrate; (c)'s substrate named.
+- `pre_registration.md` §6.8's "Replicate counts" paragraph and Appendix A's "Derived replicate
+  floors" row: which parts of §6.8.5(a) the 9,900 floor governs. Two Appendix A rows added for the
+  new constants.
+- **The fifth 2026-09-25 entry's cascade, completed.** That entry retired §9.3 but reached neither
+  §6.8's preamble, which still said a §9.3 failure demotes the Phase-4 consumers, nor §9.4
+  ("alongside §9.1–§9.3"), nor Appendix A's footnote, which listed the block length among the
+  tuning-selected values. All three are transcribed here, and the fifth entry's "Sections affected"
+  records the omission. Found by the `controls/runners/` chunk-2 linear lens and, separately, while
+  drafting this entry.
+- **Cascade into `proposal_v2.tex`: none.** The proposal has no item for the Phase-4 enrichment
+  control. Its only statement of
+  Phase 4's calibration, in "Contingencies for Pipeline Problems" ("if its whole-day-shift null shows
+  inadequate control of the false positive rate on the synthetic null archives"), is true of the
+  split arm as written.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Why.** As written, (a) pushed synthetic null RNG through the full scan → score → aggregate path,
+and the eighth 2026-09-25 entry set its floor at 9,900 replicates. Nobody had priced a replicate.
+One full-archive pass costs about 58 core-hours on the current code: ~1.2 to emit the RNG, ~22 for
+the per-window features, ~35 for the kNN. A batched kNN (measured: 0.9 core-hours per pass) brings
+it to ~24. At 9,900 replicates that is 240k–575k core-hours for one arm, against a Phase-4 line of
+about 2,000 (`docs/phase4_diagnostics.md` 2026-09-26).
+
+The arm does not need the real scan for every replicate, because of what the §6.6 p-value is. It is
+a permutation p over the complete group of whole-day circular shifts, valid whenever the
+de-seasonalised field's law is invariant under them. Structure inside a day travels whole with a
+whole-day shift, so it can change how an event's sum is weighted but never the p's validity. What
+can break validity is structure across days that a finite, wrapped span does not preserve: drift,
+fixed-date features, the wrap, the harmonic fit, the gaps. A stationary field with the scan's
+geometry exercises all of those at score-level cost. What the real scan must still show is that
+its field carries no cross-day structure the model lacks, and one full-archive replicate supplies
+1.58 M windows toward that.
+
+**The owner's decisions:**
+- **Split the arm.** Type-I is resolved at 9,900 score-level replicates on the scan's exact
+  geometry. The real scan runs on a few full-archive null replicates, checked for cross-day
+  structure.
+- **The structured arm is a hybrid.** Score-level structured fields at 9,900 per model carry the
+  resolution, each structure imposed through the kNN score's response to it as measured on kNN
+  archives. A kNN-archive cross-check of 1,000 per model covers the nonlinearity the score level
+  lacks. The alternatives were kNN archives at 9,900 per model (~150k core-hours) and score-level
+  fields with no cross-check. The hybrid's cost is ~18k core-hours: seven models at ~2.5
+  core-hours per kNN archive, against the ~15k estimated for six when it was chosen, the seventh
+  being the all-structures composite.
+- **The §9.3 residue is transcribed in this entry** rather than in a separate one, since this entry
+  rewrites §6.8's item 5 anyway.
+
+**What changes (§6.8 item 5 (a)).**
+- **(a-i) Null substrate.** A stationary score field with the scan's overlap correlation: each window
+  the normalised sum of its three 300-s blocks. It sits on the production grid (the archive span at
+  the 300-s stride, a uniform 10% holdout drawn as the scan draws it, the two unscored end positions)
+  and goes through the production score → aggregate path against the real event calendar. 9,900
+  replicates.
+- **(a-ii) Structured.** The same field, one model per set of 9,900 replicates:
+  - era drift;
+  - smooth seasonality peaking in December;
+  - smooth seasonality peaking in March (the quadrature phase);
+  - a fixed-date New-Year feature;
+  - weekly structure;
+  - diurnal structure;
+  - all of them together, with bursts.
+
+  The sizes are the adoption measurement's (`docs/phase4_diagnostics.md` 2026-09-20 to 2026-09-25).
+  Each structure enters the score field through the kNN score's response to it, regressed on kNN
+  archives that the cross-check below does not read.
+- **(a-iii) kNN cross-check.** Every (a-ii) model is also read on 1,000 fresh kNN archives:
+  per-second synthetic archives carrying the model, scored with the exact production kNN in its
+  44-dimensional span. At 1,000 no Type-I rate can be resolved against 0.01, so this is a test for
+  inflation, not a rate against a cut. A model fails if the headline rejects in **22 or more** of its
+  1,000: per-model size 0.00065, 0.005 family-wise over the seven. Its power is 0.99 against a true
+  0.035 (the size the `era_1` flag raised, `docs/phase4_diagnostics.md` 2026-09-23), 0.95 against
+  0.03 and 0.76 against 0.025.
+- **(a-iv) Scan fidelity.** Synthetic null RNG with diurnal network composition goes through the real
+  scan → score path on **three** full-archive replicates. The statistic is the Box–Pierce Q of the
+  daily means of the de-seasonalised normal scores over day lags 1–7, summed over the three. It must
+  lie below **38.94**, the 99th percentile of the same statistic on (a-i)'s field, measured on 2,000
+  replicates (χ²₂₁: 38.93). The check detects a persistent day-level drift of 0.02 of a score SD with
+  power 1.00, and 0.01 with 0.12. Reported alongside: the lag-1 and lag-2 correlations against the
+  modelled 2/3 and 1/3, and each replicate's §6.6 p. The pseudorandom stream, when wired, is read by
+  the same check on its own single-replicate band, 18.42.
+
+In (a-i) and in every (a-ii) model, the §6.6 p is required uniform with Type-I ≤ 0.01 within the
+resolution rule. A failure of any part is a failure of (a) and demotes Outcomes 1, 3, 4, 5 and 13
+by §10's map.
+
+**(b) and (c).** The power-vs-magnitude curve is read at score level: effects planted in score units
+at event windows (across each run and in its central window) and at random non-event windows. Scan
+recall, which only the real scan can show, is read on one further full-archive replicate carrying
+generator-(ii) plants at both placements. Recall for each placement is the mean normal score of its
+planted windows. It needs a replicate of its own because a plant in (a-iv)'s replicates would be
+read there as structure. (c)'s diurnality reading is taken on (a-iv)'s replicates, which carry the
+diurnal network composition it names.
+
+**Implementation:** none yet, and none is claimed. Owed:
+- the §6.8.5 control's re-specification in `gcpsig.controls.runners.phase4_enrichment_control` for
+  (a-i), (a-ii) and the score-level (b);
+- a library port of the kNN-archive generator, and the structure-response regression;
+- an emitter option for diurnal network composition;
+- the Atlas drivers for (a-iii), (a-iv) and the recall replicate.
+
+The lock-in gate's reads of the §6.8.5 verdict are unchanged: its seed, α, replicate count,
+synthetic-stand-in flag, `type_i.passed` and `positive.discrimination_passed`. (a-iii) and (a-iv)
+fold into `type_i.passed`.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-26 — **basis**. It prices the full-scan replicate, argues why
+  a score-level arm can carry the resolution, and sizes (a-iv)'s band. It also records the band's
+  first, mis-sized power alternatives, disclosed, not re-cut.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **basis**. (a-i)'s field and gap rule are
+  its gapped-grid construction, on which the production aggregate read Type-I 0.0090 over 1,000
+  replicates.
+- `docs/phase4_diagnostics.md` 2026-09-20 — **basis**. The kNN-archive construction (a-ii) and
+  (a-iii) reuse, and its per-replicate cost.
+- `docs/phase4_diagnostics.md` 2026-09-23 — **basis**. The `era_1` flag whose size, a true 0.035, sets
+  (a-iii)'s power target.
+- `docs/phase4_diagnostics.md` 2026-09-25 — **unaffected**. The `era_1` cell's ERA-NOMINAL verdict
+  was read on kNN archives with every window scored; this entry reads the same construction and
+  changes nothing it measured.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-26.

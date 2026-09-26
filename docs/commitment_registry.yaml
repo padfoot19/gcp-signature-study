@@ -5238,13 +5238,19 @@ commitments:
     source: >
       docs/pre_registration.md §6.8 item 5 (the Phase-4 enrichment control), added by
       docs/amendments.md 2026-07-08; its outcome list extended to Outcome 4 (2026-09-18, third
-      entry) and Outcome 13 (2026-09-25, fourth entry); its positive-arm criterion 2026-09-19
+      entry) and Outcome 13 (2026-09-25, fourth entry); its positive-arm criterion 2026-09-19;
+      re-specified for the aggregate test 2026-09-25 (fifth entry); (a) split 2026-09-26
     statement: >
-      (a) the Phase-4 enrichment bootstrap p is uniform with Type-I at or below 0.01 in two null
-      arms, and a Type-I failure makes Outcomes 1, 3, 4, 5 and 13 unreachable as confirmatory
-      outcomes (§10's map); (b) an event-aligned generator-(ii) placement enriches and an
-      event-independent one does not, scan-recall reported, a shortfall being a reported finding;
-      (c) a diurnality diagnostic selects the ToD-preserving null.
+      (a) the §6.6 aggregate p is uniform with Type-I at or below 0.01 at 9,900 score-level
+      replicates on the scan's exact geometry, for a null-substrate field (a-i) and each of seven
+      structured models (a-ii); each structured model also passes a kNN-archive cross-check, fewer
+      than 22 headline rejections in 1,000 (a-iii); and three full-archive synthetic-null
+      replicates through the real scan give a pooled day-lag Box-Pierce Q below 38.94 (a-iv). A
+      failure of any part makes Outcomes 1, 3, 4, 5 and 13 unreachable as confirmatory outcomes
+      (§10's map). (b) an event-aligned placement detects at p < 0.01 and an event-independent one
+      does not, at score level, with scan-recall equality read on one full-archive replicate
+      through the real scan; a shortfall is a reported finding. (c) the score field's diurnal
+      structure is measured on (a-iv)'s replicates and reported.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.phase4_enrichment_control.run_phase4_enrichment_control
@@ -5266,3 +5272,10 @@ commitments:
       p < 0.01 alone, with event-aligned anomalies planted both across each run and in its central
       window; (c) is reported and no longer gates. The implementation above predates this and is
       owed a re-specification.
+      SPLIT by docs/amendments.md 2026-09-26: a full-scan replicate costs 24-58 core-hours
+      (docs/phase4_diagnostics.md 2026-09-26), so (a)'s 9,900 replicates are score-level, and the
+      real scan enters through the kNN-archive cross-check and a three-replicate fidelity check.
+      Owed: the re-specified runner for (a-i), (a-ii) and the score-level (b); the kNN-archive
+      generator ported to the library with the structure-response regression; an emitter option
+      for diurnal network composition; the Atlas drivers for (a-iii), (a-iv) and the recall
+      replicate.

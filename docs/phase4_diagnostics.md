@@ -2786,3 +2786,90 @@ Rejection is the §6.6 decision, p < α; intervals are two-sided 95% Clopper–P
   field; it does not reproduce those runs. The §9-style calibration through the production pipeline,
   still owed, is where that happens.
 - **Anything about a real effect.** Every number here is synthetic.
+
+## 2026-09-26 — §6.8.5(a) at production scale: a full-scan replicate costs 24–58 core-hours, so the null arm is split; the scan-fidelity check's band
+
+**Why this was opened.** Item 2 of the post-adoption work re-specifies the §6.8 item 5 control for
+the aggregate test. Its arm (a) reads synthetic null RNG "pushed through the full scan → score →
+aggregate path", and the eighth 2026-09-25 entry sets §6.8.5(a)'s floor at 9,900 replicates. Nobody
+had priced a full-archive replicate through the real scan. These measurements did, and the project
+lead split the arm on them the same day (`docs/amendments.md` 2026-09-26).
+
+### Provenance
+
+- Local workstation (12 cores, 7 GB), `main` at `c71ffff`. Nothing here reads real data.
+- Cost: `run_scan` and `fit_holdout_scorer` on a 4-day, 60-egg `PseudoArchiveEmitter` archive, timed;
+  and a batched exact kNN (GEMM candidates, exact distances recomputed on the 70 nearest) at the
+  production size, 1,577,878 queries against a 157,788-point corpus in 44 dimensions.
+- Fidelity band: `scripts/study1_phase4_fidelity_sizing.py`, seed 20260926, 2,000 null and 1,800
+  power replicates on the production score path. Artifacts are in the session scratchpad, not
+  `results/`: this sizes a check, and the band and power figures below are the whole record.
+
+### 1. What one full-archive replicate costs
+
+| step | current code | with a batched kNN |
+|---|---|---|
+| emit 5,478 days of synthetic RNG (0.8 s/day) | ~1.2 core-h | ~1.2 |
+| features for 1.58 M windows, holdout + scored (50 ms/window) | ~22 core-h | ~22 |
+| kNN scoring | ~35 core-h (2026-09-19, 44-dim span) | **~0.9** (2.1 ms/query, 1 thread) |
+| **per replicate** | **~58 core-h** | **~24 core-h** |
+| **× 9,900** | **~575k core-h** | **~240k core-h** |
+
+The feature step dominates once the kNN is batched: reading the archive, building the network
+z-series and the signature, per window. Twelve BLAS threads made the kNN slower (3.2 ms/query), because
+`argpartition` over 158k distances is single-threaded and bandwidth-bound. The per-window figure is
+from a 4-day archive and assumes the cost is per window, not per day.
+
+The kNN archives of 2026-09-20 to 2026-09-25 — per-second synthetic archives scored with the exact
+production kNN in its 44-dimensional span — cost about **2.5 core-hours per replicate**: job
+1009608's worst 100-replicate task ran 20:52 on 12 cores.
+
+### 2. Why a score-level arm can carry the Type-I resolution
+
+The §6.6 p-value is a permutation p over the complete group of whole-day circular shifts of the
+calendar. It is valid whenever the de-seasonalised score field's joint law is invariant under those
+shifts: T at the registered calendar is then exchangeable with T at every shift. Structure inside a
+day — diurnal composition, the lag-1 and lag-2 overlap correlations — is carried along whole by a
+whole-day shift, so it changes how each event's sum is weighted and never the p-value's validity.
+What can break validity is structure *across* days that the finite, wrapped span does not preserve:
+drift, fixed-date features, the wrap itself, the harmonic fit, the gaps. A stationary field with the
+scan's geometry exercises every non-exact part of that list at score-level cost. The question the
+real scan still has to answer is narrower: does its field carry cross-day structure a stationary
+model lacks?
+
+### 3. The scan-fidelity check: band and reach
+
+Statistic: the Box–Pierce Q of the daily means of the de-seasonalised normal scores over day lags
+1–7, summed over three real-scan replicates. It sees cross-day structure and is blind by design to
+structure inside a day, which the shift null carries.
+
+- **Null (2,000 replicates):** mean Q 6.98; single-replicate 99th percentile 18.42 against χ²₇'s 18.48;
+  K–S against χ²₇, p = 0.639. **The pooled band for three replicates is 38.94** (χ²₂₁: 38.93).
+- **Reach, persistent drift** (a day-level AR(1) at φ = 0.99, 200 replicates each):
+
+  | day-level drift SD (score-SD units) | 0.005 | 0.010 | 0.020 |
+  |---|---|---|---|
+  | P(pooled Q > 38.94) | 0.005 | 0.115 | **1.000** |
+
+  So the check detects a persistent drift of about 0.015–0.02 of a window score's SD. The daily-mean
+  noise SD is about 0.10, which sets that reach.
+
+### 4. A mis-sized alternative, disclosed
+
+The power arm fixed before the run used day-level AR(1) coefficients φ ∈ {0.02, 0.04, 0.06} at a level
+SD of 0.05, and returned power 0.019, 0.024 and 0.018, 400 replicates each. That was my sizing error,
+and the numbers were right to refuse it: at φ ≤ 0.06 the day levels are nearly independent, and
+independent day levels are exchangeable under whole-day shifts. They are no threat to the null, and a
+check that fired on them would be firing on nothing (a 0.05 level at φ = 0.06 moves the lag-1
+correlation of daily means by about 0.01). The persistent-drift arm above was added after seeing
+this, as a stated addition. The band depends on the null alone and is untouched.
+
+### What this does not establish
+
+- **The real scan's field.** The band is measured on the score model; the check then reads the real
+  scan. A structure confined to the inside of a day is invisible to it by design.
+- **The feature cost at scale.** 50 ms/window is from 4 days of 60 eggs; a real archive's egg count
+  varies, and I/O per window may not scale linearly.
+- **Anything about the kNN's nonlinearity.** That is the hybrid's kNN-archive cross-check, not this
+  entry.
+- **Anything about a real effect.** Every number here is synthetic.
