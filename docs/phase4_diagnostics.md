@@ -2921,3 +2921,62 @@ GCP's Include column rejects.
 - The Phase-1 definitive snapshot: the registry is live and could change before Phase 1 reads it.
   The sha above is what any later snapshot is compared against.
 - Anything about the events' data. Nothing here reads the archive.
+
+## 2026-09-26 (third entry) — the §6.8.5 control sized at production scale: score-level and kNN-archive replicates are cheap; a real-scan replicate costs ~560 core-hours, ten times the earlier estimate
+
+**Why this was opened.** Item 4 of the post-adoption work runs the §6.8.5 control at production scale.
+Its arrays needed costs measured on the cluster, and one of them — the real scan reading a full-year
+file — could not be had from the 4-day archive the first entry of today extrapolated from.
+
+### Provenance
+
+- Atlas job **1012404**, node `cnode-33-43-32`, 2026-09-26 12:19–13:25 +08, exit 0.
+- Clone `~/gcpsig-p4ctl` at `39de798`; guards passed. The micromamba env `~/gcpsig-mm` plus the
+  uv.lock-pinned pure-Python extras in `~/p4ctl-extra` (pyyaml 6.0.3, beautifulsoup4 4.14.3,
+  soupsieve 2.8.3) — Atlas's glibc 2.17 cannot `uv sync` this lock.
+- `scripts/study1_phase4_control_sizing.py size`, single-threaded throughout, on the main-set grid
+  (2000-01-01, 5,479 days) and the calendar of 2026-09-26 (second entry: 444 events, sha256
+  `0a387eb8…`). Output `~/s1_phase4_control_sizing/sizing.json`.
+
+### What it measured
+
+| step | cost |
+|---|---|
+| score-level replicate, null arm | 2.68 s |
+| score-level replicate, `all_1` (the costliest structure) | 8.54 s |
+| score-level replicate, aligned-run placement | 1.85 s |
+| one kNN archive (`all_1`), full grid | 2,367 s = 0.66 h, peak RSS 10.8 GB |
+| emit one year, 30 eggs, diurnal composition | 502 s, 0.99 GB |
+| `build_window`, one window, from a year file | 11.3 s |
+| `run_scan`, per window, one day (286 windows) | 0.90 s |
+| `fit_holdout_scorer`, per holdout window (201) | 0.54 s |
+
+### What it means
+
+- **Score-level arms:** ≈190 core-hours for (a-i), the seven (a-ii) models, all of (b) and the
+  response fit.
+- **(a-iii):** 7 models × 1,000 archives × 0.66 h ≈ **4,600 core-hours**, against the ≈18k (2.5 core-h
+  per archive) the hybrid was chosen on. Peak memory 10.8 GB per archive sets the packing: about
+  16 GB per core with headroom.
+- **A real-scan replicate — (a-iv) and the recall replicate:** emit ≈2 h, fit ≈158k × 0.54 s ≈ 24 h,
+  scan ≈1.42 M × 0.90 s ≈ 355 h, and the production kNN against the full 158k-window corpus, which this
+  job's 201-window corpus did not exercise, ≈180 h (2026-09-19 entry: 0.415 s per query). About
+  **560 core-hours**, four replicates ≈ 2,250. Serially one replicate is weeks of wall time: the scan
+  must run as date-range blocks on one fitted scorer.
+- **Total ≈ 7,000 core-hours**, inside the envelope the owner approved: the kNN saving outweighs the
+  real-scan overrun.
+
+### A correction to today's first entry
+
+That entry priced a full-archive replicate at 24–58 core-hours from a 4-day archive, where the scan
+read 50 ms per window. Reading a full-year file it reads 0.90 s — eighteen times slower — and the
+full-corpus kNN adds more. The replicate costs about ten times the estimate, so the 9,900-replicate
+route the owner declined would have cost ≈5.5 M core-hours, not 240k–575k. The decision it justified
+stands and is stronger; the number was wrong, and the amendment's figure is annotated.
+
+### What this does not establish
+
+- **Why `build_window` reads a window in 11.3 s while `run_scan` reads one in 0.9 s.** Both read the
+  same year file; the scan's access pattern evidently amortises what a single window read does not.
+  It bears on the production Phase-4 run's cost (≈1.42 M windows once) but not on any result.
+- **The real scan's peak memory at the full corpus.** The fit here held 201 windows.

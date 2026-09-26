@@ -5693,7 +5693,11 @@ and the eighth 2026-09-25 entry set its floor at 9,900 replicates. Nobody had pr
 One full-archive pass costs about 58 core-hours on the current code: ~1.2 to emit the RNG, ~22 for
 the per-window features, ~35 for the kNN. A batched kNN (measured: 0.9 core-hours per pass) brings
 it to ~24. At 9,900 replicates that is 240k–575k core-hours for one arm, against a Phase-4 line of
-about 2,000 (`docs/phase4_diagnostics.md` 2026-09-26).
+about 2,000 (`docs/phase4_diagnostics.md` 2026-09-26). *(Corrected 2026-09-26: those figures were extrapolated from a 4-day
+archive. Measured at production scale the scan reads a window from a year file in 0.90 s, not
+50 ms, and a replicate costs about 560 core-hours; the 9,900-replicate route would have cost about
+5.5 M core-hours. The decision stands on a larger margin — `docs/phase4_diagnostics.md`
+2026-09-26, third entry.)*
 
 The arm does not need the real scan for every replicate, because of what the §6.6 p-value is. It is
 a permutation p over the complete group of whole-day circular shifts, valid whenever the
@@ -5780,6 +5784,9 @@ fold into `type_i.passed`.
 - `docs/phase4_diagnostics.md` 2026-09-26 — **basis**. It prices the full-scan replicate, argues why
   a score-level arm can carry the resolution, and sizes (a-iv)'s band. It also records the band's
   first, mis-sized power alternatives, disclosed, not re-cut.
+- `docs/phase4_diagnostics.md` 2026-09-26 (third entry) — **re-measured**. The full-scan replicate
+  priced on the cluster at about 560 core-hours, ten times the first entry's extrapolation; the
+  decision holds on a larger margin. *(Added 2026-09-26.)*
 - `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **basis**. (a-i)'s field and gap rule are
   its gapped-grid construction, on which the production aggregate read Type-I 0.0090 over 1,000
   replicates.
