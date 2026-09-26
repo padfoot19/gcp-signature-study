@@ -23,9 +23,9 @@
 # a `git reset --hard` of the clone — but `~/hpc-packers/` itself is frozen at `9797fee` for the
 # jobs already running from it (`mutation/campaigns/README.md`), and round 2's fixes (exit 2 on a
 # usage error, the 255 handling) are not in it. For a NEW submission copy the three files from
-# the clone into a directory named for its commit, `~/hpc-packers/$(git -C <clone> rev-parse
+# the clone into a directory named for its commit, `~/hpc-packers/$(cd <clone> && git rev-parse
 # --short HEAD)/`, and submit from that: pinned for the job, current at submission (seams lens
-# S3, 2026-09-24).
+# S3, 2026-09-24). Not `git -C`: Atlas runs git 1.8.3.1, and `-C` arrived in 1.8.5.
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
