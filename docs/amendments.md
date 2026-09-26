@@ -5919,3 +5919,78 @@ home, which the §6.8.5 control's (a-iv) also reads. The lock-in gate audits its
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
+
+## 2026-09-26 (fourth entry) — Outcome 3 loses its Phase-4 arm: a robust rejection the scan does not enrich keeps its mechanism outcome, not corroborated
+
+**Status of analysis at time of amendment:** none on the real archive. Decided by the protocol owner
+on 2026-09-26.
+
+**Sections affected:**
+- `pre_registration.md` §7.4 Outcome 3: the "or fails Phase 4 enrichment" arm is removed, with the
+  routing that replaces it stated.
+- `pre_registration.md` §6.8 item 5: Outcome 3 leaves the list of outcomes that consume the
+  enrichment verdict.
+- `pre_registration.md` §10: the §6.8.5(a) row and the "Phase 4's null fails calibration" bullet
+  demote {1, 4, 5, 13}, not {1, 3, 4, 5, 13}.
+- **Cascade into `proposal_v2.tex`:**
+  - the Outcome 3 item of "Named Outcomes";
+  - the Phase-4 bullet of "Contingencies for Pipeline Problems", now listing the outcomes 1, 4, 5 and
+    13;
+  - the decision tree's Outcome 3 edge ("dies under Test D / scan" becomes "dies under Test D");
+  - the governance note under the tree, whose worked example cited the removed arm.
+  
+  The PDF is rebuilt.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**Why.** §7.4 made a Phase-3 rejection that fails Phase-4 enrichment "fragile" (Outcome 3). §7.7's
+assembly ("Outcome 1 is the conjunction across all three sources … the other rejection outcomes are
+the patterns where one or more of those conjuncts fails") and the proposal's tree read Phase 4 as
+corroboration: the tree sends only *weak* results to Outcome 3. §7.4's precedence settled one cell,
+which became Outcome 4 on 2026-09-18 ("not corroborated by Phase 4"). The outcome assembly refused
+the other 512 cells of its input space rather than choose. They are rejections that survived Test D
+and the genuineness gate, failed enrichment, and fall into three groups:
+- directional (192);
+- correlation-localised, with Phase 5 null or not run (128);
+- unlocalised (192).
+
+What is now known about Phase 4 decides it. At the GCP's reported size the aggregate test detects a
+spread correlational effect with power 0.895 and a spread volatility effect with 0.775. It is nearly
+blind to an effect confined to one short window, and it **cannot see a directional shift at all**,
+because a label-free score is sign-blind (`docs/phase4_diagnostics.md` 2026-09-20). A test blind to
+an effect is no evidence against it. The fragility reading would have made Outcome 12 practically
+unreachable: every directional rejection, however robust, would have been called fragile for what
+the scan cannot see.
+
+**The owner's decision: the corroboration reading.** It was chosen over the fragility reading, and
+over a split by what Phase 4 can see. That split would have made the same miss mean "fragile" with a
+null Phase 5 and only "not corroborated" with a relational one (Outcome 4), and it would rest
+fragility on a miss rate of 10–22%.
+- **Outcome 3 means failing Test D.**
+- **A robust rejection that fails enrichment is routed by its §7.6 locus and Phase 5**, like any
+  rejection:
+  - directional → Outcome 12;
+  - correlation with a null Phase 5 → Outcome 6;
+  - correlation with a relational Phase 5 → Outcome 4, as written;
+  - no Phase-5 verdict → §7.5.
+- **Each such result is reported as not corroborated by Phase 4.**
+- **Unlocalised rejections** stay with the separate question of a rejection §7.6 does not localise,
+  which the assembly refuses whether or not Phase 4 enriches.
+
+**The consequence for §10.** Outcome 3 no longer reads the enrichment verdict. A §6.8.5(a)
+calibration failure, or a missing §6.8.5 verdict, can no longer make it wrong, so it leaves the
+demoted set. Outcomes 6 and 12 do not read the verdict either: they are reached with or without
+enrichment.
+
+**Implementation:**
+- The outcome assembly routes the 320 cells.
+- Its result carries whether Phase 4 corroborated a rejection outcome.
+- The lock-in gate's Phase-4 consumer set becomes {1, 4, 5, 13}.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-20 — **basis**. Phase 4's power at the GCP's size by effect
+  and geometry, and its blindness to a directional shift, on which the decision rests. It routes no
+  result to Outcome 3, 6 or 12 and is not moved: nothing recorded read the enrichment verdict through
+  Outcome 3.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-26.
