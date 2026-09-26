@@ -1038,3 +1038,28 @@ that chunk's fixes land:
 - the runner and its magnitude grids, at the start of chunk 4 (`event_set_calibration`), before
   that chunk's lenses run;
 - the Atlas runs, after chunk 4's fixes, batched with any §9 re-runs that chunk requires.
+
+## 2026-09-26 — §6.8.1/§6.8.2 on the real substrate: what a replicate is, left open and to be studied first
+
+**The question** (`controls/runners/` review, chunk 3, finding K5; the owner decided on 2026-09-26). §6.8 items 1–2 require "at least 200 replicates" and a K–S test for uniformity. The 200 was derived from **independent** replicates (`docs/phase6_diagnostics.md` 2026-09-25 §3). The synthetic stand-ins draw them that way. On the real substrates, the replicates are not independent:
+- §6.8.1's substrate is the pseudorandom dataset over the 518-day tuning span. Every replicate re-reads that span, so 200 replicates re-use seconds, their p-values are dependent, and K–S at α = 0.05 assumes they are i.i.d.
+- §6.8.2 does not say:
+  - whether dates are permuted among the tuning events' own dates or drawn uniformly within tuning;
+  - what happens when a shuffled window lands on a real event window;
+  - how the §4.5 baselines are re-matched for each permuted window.
+- `proposal_v2.tex`'s shuffled-event item says the permutation keeps time of day fixed. §6.8 item 2 does not carry that.
+- §6.8.1 does not say what the "event" windows are in the pseudorandom dataset.
+
+**Decision: registered as open, studied before it is specified.** The owner declined to fix a scheme now. Any scheme chosen before the substrate's size and dependence are measured would be a guess with a binding cut attached. The question is registered as an absent commitment (`s1-null-control-real-substrate-replicates`) so that it cannot be forgotten, and its options are on record:
+- **(a)** Disjoint replicates. The feasible count is capped by the substrate, possibly below 200, and the floor must say what happens then.
+- **(b)** Overlapping replicates, with the K–S band recalibrated for their dependence, for example by block resampling of the same substrate.
+- **(c)** A fixed permutation scheme, collision rule and per-window §4.5 re-matching. This is needed under either (a) or (b) for §6.8.2.
+
+**What the study needs before the owner decides:**
+1. The tuning event count. No document records it.
+2. How many disjoint 11-window replicates the tuning span holds.
+3. On synthetic data with the tuning span's geometry: K–S's size under overlapping replicates, against the nominal 0.05.
+
+Both substrates are archive-gated, and the GCP data CGI has returned 404 since 2026-05-06. So this blocks nothing now. It blocks lock-in exactly as the absent substrates already do: the gate refuses a synthetic stand-in for either control.
+
+**Why this goes in the design notes and not in an amendment.** Nothing in §6.8 changes. The protocol stays as written, and the gap is recorded as a gap. When the study lands and the owner picks a scheme, that choice is an amendment.

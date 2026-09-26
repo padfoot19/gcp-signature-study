@@ -1286,6 +1286,14 @@ distinguishes "drifted" from "collapsed". The Phase-5 arm's verdict was vacuous
 in the same way and is asserted too. Verified in both directions: clean passes,
 `B11` fails.
 
+> *Note (2026-09-26):* this held on the whole-window echo the arm then ran. When §6.8.1/§6.8.2's
+> Test-A arm moved onto §5.1's τ_s = 3 feature (`controls/runners/` review, chunk 3, K1), the same
+> test gives clean `ks_p = 0.561` and **B11 `0.659`: the K–S no longer separates them**. B11 is now
+> caught structurally, by `test_each_simulation_draws_fresh_windows_and_a_fresh_seed`
+> (`docs/phase6_diagnostics.md` 2026-09-26, second entry, §4). The lesson above stands. A closure
+> that rests on a statistic's power is conditional on the construction the statistic was
+> measured under.
+
 This is the single most valuable result of the campaign, and it is worth being
 precise about why the earlier phases missed it. Mutation testing could not
 produce this bug — it is a five-line insertion across a seeding derivation, not

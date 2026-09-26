@@ -1052,3 +1052,45 @@ Atlas `1012389`, 464 mutants of `aggregator.py` at `933c39d`. The full record is
 ## Chunk 3 — `uniformity` + `xor_ablation` + their tests (2,621 lines)
 
 Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_process.md`. `block_length` left the plan with §9.3's retirement (`c71ffff`, another session).
+
+### Round 1 — commitments lens (at `dea0f57`)
+
+**Seven findings; three E1s went to the owner** (K3, K4, K5), plus K7's disposition and a follow-up on K3's geometry. All were decided on 2026-09-26, each on the recommended option: amendment 2026-09-26 (fifth entry) for K3, K4 and K7, and the design notes for K5. `main` moved to `6744972` during the round through another session's commits. None of them touched the surface or anything it reads, so every finding holds at HEAD. I re-ran the agent's five probes (`p1_construction` … `p5_d2`) on a fresh `git archive dea0f57`, and each reproduced.
+
+**The framing fact:** `run_pseudorandom_control`, `run_shuffled_event_control` and `run_xor_ablation` have **no production caller**. Only the lazy re-exports and the tests reach them, and the §6.8.4 re-verification script calls the runner's private helpers. So every stake is `latent`. Of §6.8 items 1, 2 and 4, none had a registry entry of any status.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **§6.8.1/§6.8.2's Test-A arms ran §5.1's whole-window m = 1 echo, not §6.1's Test A.** Measured: the fed features equalled `subpath_expected_signature(net, tau=T)` exactly. On an era-imbalanced null at T\* the headline construction's Type-I was 0.265 (K–S fails) while the echo's K–S passed | `E2 · verdict · latent` | the draw now goes through `_null_subpath_features` (§5.1's builder at `sub_window_tau`, default τ_s\* = 3) and the confirmatory `run_test_a_on_features`, which honours Test A's B guard (below B = 10,000 only with an exploratory reason). `sub_window_tau` is echoed, and the gate audits it for both controls. No protocol change: item 1's "Run Phase 3 Test A" already meant §6.1's |
+| K2 | **§6.8.2's procedure is unimplemented and was unregistered; `event_dates` is inert** (two ranges at one seed give identical streams), though the docstring called it seeding entropy and said the real path needed no amendment | `E2 · verdict · latent` + `E5 · record · actual` | registered `s1-shuffled-event-control` (absent) and `s1-null-control-ks-criterion`; both false docstring claims corrected. The gate's refusal of every verdict this module can write is the honest state until the real path exists |
+| K3 | **§6.8.4's magnitudes, geometry and 0.80 threshold were unregistered, yet audited as pre-registered.** At N = 5 the defaults sat ~100× (i) and ~10× (ii) above the detection edge; at ρ = 0.05 the check fails (0.60) | `E1 · verdict · latent` | **owner: magnitudes at a measured edge**, the smallest factor-2 grid point reaching 0.90 at n = 400. **Geometry** (follow-up): N = N_cal = 30, 20 + 20, T\* = 900 s, L\* = 5, τ_s\* = 3 s, B = 10,000. **Pass rule:** ≥ 0.80 over ≥ 400. Code: the default N is N_cal; the window counts are named constants, and the gate audits them. The magnitudes stay as provisional grid tops until the edge run (`s1-xor-ablation-magnitudes`, absent; **Atlas run owed**) |
+| K4 | **The §6.8.1/§6.8.2 Phase-5 arm was undefined, and the code failed it on either stream**, so an exploratory D⁽²⁾ failure demoted Outcomes 1, 4, 6 and 8, against §12.1 | `E1 · verdict · latent` | **owner: §6.7's primary only.** `phase5_passed` is now the M_b joint stream's verdict, `phase5_d2_passed` reports D⁽²⁾, and §6.8 item 1 and Appendix A define the arm |
+| K5 | **The real-substrate procedure behind "≥ 200 replicates" is unspecified**: what a replicate is on one finite span, the permutation scheme, collisions, re-matching. The proposal's "keeping time-of-day fixed" is not carried into §6.8 item 2 | `E1 · verdict · latent` [A] | **owner: register it as open and study it first.** `s1-null-control-real-substrate-replicates` (absent); design notes 2026-09-26 list the options and the three measurements owed before a decision. Archive-gated |
+| K6 | **The gate audited `n_eggs_per_window: 5` for §6.8.1/§6.8.2**, a synthetic-geometry key nothing registers, which an honest real-substrate verdict cannot carry | `E3 · verdict · latent` | deleted from both rows. An echo with any egg count, or none, now passes. §6.8.4's row follows K3 |
+| K7 | **§6.8 item 4 recorded its re-verification as "done"** at n = 40, B = 1,000, below the 400 floor, and the eighth entry's cascade omitted it | `E5 · record · actual` [V] | **owner: disclosed as provisional**; `phase6_diagnostics.md` 2026-07-10 is `superseded` in the fifth entry's Measurements-affected field |
+
+**Found while implementing, and mine to record.**
+- **K1 cost the end-to-end §6.8.1 test its discrimination.** `TestPseudorandomEndToEnd` was the closure of the 2026-08 audit's B11 (every simulation reusing one event draw). Its floor sat between clean `ks_p = 0.0875` and broken `0.0001`, but both were whole-window numbers. Re-measured on τ_s = 3 at the same seed: clean 0.561, **B11 0.659 — not separated.** Independence is now pinned structurally: the new test requires distinct event arrays, baseline arrays and Test-A seeds across simulations. The K–S keeps its verdict assertion and a collapse floor. Recorded in `phase6_diagnostics.md` 2026-09-26 (second entry) §4, with a dated note on `test_provenance_audit.md` §13.4's "clean passes, B11 fails".
+- **B11's anchor in `scripts/mutation/adversarial_bugs.py` pointed at the removed `_generate_paths` call.** The harness records a stale anchor as not run, so the bug would have quietly stopped running. Re-anchored. Every other bug's anchor applies at the working tree **except A04** (`paths/window.py`). That one is stale at HEAD too: it predates this round (the `lift_to_path` refactor) and is **carried** to whoever next reviews `scripts/mutation/`.
+- The aggregator's Phase-5 failure message still said "M_b/D⁽²⁾". Corrected. It is prose, and no test pins it.
+
+**Verification:**
+- **Tests:**
+  - `test_uniformity.py`: 28 → 36. There is a spy on §5.1's builder and on Test A, pinning τ_s, the features Test A receives and their order for both runners. Further tests cover the explicit-τ path; the B-guard exemption only below 10,000; the independence test; and K4's mirror case.
+  - `test_aggregator.py`: 349 → 358. Five refusal cases (whole-window §6.8.1/§6.8.2, XOR at N = 5 and at other window counts) and four no-egg-count passes.
+  - `test_xor_ablation.py`: N_cal and τ_s pinned in the signature defaults.
+- **Power:** 8 reverted fixes, each killed with exit 1 by the named test. The unmutated control passed (375). B11 was applied through the harness's own edit.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384 files). The affected files pass: uniformity 36, xor_ablation 34, aggregator 358, commitment registry 84, amendment cascade 47, measurement cascade 51, permutation-floor wiring 16, mutation scoring 47, verdict 16.
+- **Registry:** seven entries.
+  - `implemented_unwired`: `s1-null-control-test-a-construction`, `s1-null-control-ks-criterion`, `s1-null-control-phase5-arm`, `s1-xor-ablation-control`.
+  - `absent`: `s1-shuffled-event-control`, `s1-null-control-real-substrate-replicates`, `s1-xor-ablation-magnitudes`.
+
+**Owed:**
+- **The §6.8.4 detection-edge run on Atlas, before lock:** N = 30, 20 + 20, T = 900, L = 5, τ_s = 3, B = 10,000, n = 400 per point, on grids {0.05·2⁻ᵏ} and {0.5·2⁻ᵏ}. It registers the magnitudes and replaces the provisional defaults and the gate's values.
+- **K5's three measurements**, once the substrate question can be studied.
+
+**For the remaining lenses:**
+- **claims:** `uniformity`'s module docstring still describes the K–S anti-conservatism note, which was not re-read here.
+- **invariants:** `sub_window_tau` values that do not divide T (§5.1 drops the tail), and τ_s > T. Also the aggregator reads `phase5_passed` as recorded, so a verdict written before today carries the old conjunction.
+- **seams:** `xor_ablation` now imports `event_set_calibration` for N_cal.
+- **reuse:** `_null_subpath_features` against `xor_ablation._generate_substrate_features`, two builders of the same network z-series.

@@ -1816,6 +1816,219 @@ commitments:
       is owed is the record. Consequence axis: E1 · verdict · latent (the protocol as written
       is unsatisfiable) + E5 · record · actual.
 
+  - id: s1-null-control-test-a-construction
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 items 1-2 ("Run Phase 3 Test A ..."; "empirical p-value
+      uniform under K-S"), read with §6.1 step 1 and §5.1 as amended by docs/amendments.md
+      2026-07-11 and 2026-08-19 (Test A's per-window feature is the tau_s* = 3 s sub-path
+      expected signature; the whole-window m = 1 signature is a descriptive echo "with no
+      confirmatory role")
+    statement: >
+      The Test-A arm of the §6.8.1 and §6.8.2 null controls runs the confirmatory Test A: the
+      §5.1 tau_s* = 3 s sub-path expected-signature feature at L = 5, T = 900 s, linear kernel,
+      the §9.1-selected c and B = 10,000, so that the K-S verdict, which blocks lock-in on
+      failure (§10), calibrates the construction the primary analysis uses.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.uniformity._null_subpath_features
+      - gcpsig.controls.runners.uniformity._run_null_simulations
+      - gcpsig.supervised.test_a.run_test_a_on_features
+      - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
+    exercised_by:
+      - tests/controls/runners/test_uniformity.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into: []
+    note: >
+      FILED AND FIXED 2026-09-26, controls/runners/ chunk 3, commitments lens (K1). The arm
+      drew paths with power_sweep._generate_paths and called
+      test_a._run_test_a_unchecked_window_size, so Test A saw the whole-window m = 1 echo
+      (measured at dea0f57: the features equalled subpath_expected_signature(net, tau=T)
+      exactly). On an i.i.d. null the construction cannot move the verdict; on an
+      era-imbalanced null at T = 900 it does: tau_s = 3 Type-I 0.265, K-S fails; whole-window
+      0.085, K-S PASSES (docs/phase6_diagnostics.md 2026-09-26, second entry). Now the draw
+      goes through §5.1's builder and the confirmatory Test-A entry (B < 10,000 only with an
+      exploratory reason), pinned by a spy on both; the gate's §6.8.1/§6.8.2 rows audit
+      sub_window_tau. The 2026-07-11 amendment's cascade named §6.8 item 4, not items 1-2.
+      No production caller: only controls/__init__ and runners/__init__ re-export the
+      runners. Side effect measured the same day: the end-to-end §6.8.1 test's K-S no longer
+      separates the B11 dependence bug on this feature (clean 0.561, B11 0.659), so
+      per-simulation independence is now pinned structurally.
+
+  - id: s1-shuffled-event-control
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 2 ("Apply the tuning-set event windows to randomly
+      permuted dates within tuning"), §10 (its Test-A arm blocks lock-in), §7.8 D2 (it is the
+      within-era exchangeability check) and D3 (one of the two real-archive pre-lock inputs)
+    statement: >
+      The shuffled-event control applies the tuning-set event windows to randomly permuted
+      dates within the tuning set, builds their §4.5 matched baselines from the real archive,
+      runs Test A (and the Phase-5 arm) on each permutation, and K-S-tests the resulting null
+      p-values for uniformity over at least 200 replicates.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K2). Archive-gated and
+      correctly unbuildable now; what was owed is the record. run_shuffled_event_control draws
+      i.i.d. BinomialNullGenerator windows exactly as run_pseudorandom_control does: no event
+      windows, no dates, no permutation, no baselines. Its event_dates argument is inert:
+      measured at dea0f57, two date ranges at one seed give identical Test-A and Phase-5
+      p-value streams. The docstring said they were "used as seeding entropy" and that the
+      real path needed no amendment; both corrected 2026-09-26. The producer has no
+      real-substrate path and never writes synthetic_stand_in, so the gate's refusal
+      (_audit_synthetic_stand_in) is the correct reading of every verdict this module can
+      emit, and lock-in stays blocked until this entry is built. What a replicate is on the
+      one real tuning span is open: s1-null-control-real-substrate-replicates.
+
+  - id: s1-null-control-ks-criterion
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 items 1-2 ("uniform on [0, 1] under K-S test at
+      alpha = 0.05, over at least 200 replicates", amended 2026-09-25, fourth entry) and
+      Appendix A ("Phase-6 null-control replicates")
+    statement: >
+      Each of the §6.8.1 and §6.8.2 controls K-S-tests its Test-A null p-value stream against
+      Uniform(0, 1) at alpha = 0.05 over at least 200 replicates; the arm passes iff the K-S
+      p-value exceeds alpha.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.uniformity.run_pseudorandom_control
+      - gcpsig.controls.runners.uniformity.run_shuffled_event_control
+      - gcpsig.controls.runners.uniformity.NULL_CONTROL_REPLICATE_FLOOR
+      - gcpsig.controls.runners.uniformity.DEFAULT_KS_ALPHA
+      - gcpsig.controls.calibration_utils.ks_uniformity_test
+    exercised_by:
+      - tests/controls/runners/test_uniformity.py
+    wired_into: []
+    note: >
+      FILED 2026-09-26, controls/runners/ chunk 3, commitments lens. The decision rule is
+      right; what it was applied to was not (s1-null-control-test-a-construction, fixed the
+      same day; s1-shuffled-event-control and s1-pseudorandom-archive-substrate, absent). No
+      production caller. The floor is read by the gate from the producer's constant (review
+      finding R7, chunk 2).
+
+  - id: s1-null-control-phase5-arm
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 1 (the Phase-5 arm, amendment 2026-09-26, fifth
+      entry) and item 2 by reference; §10 (the "§6.8.1 or §6.8.2, Phase-5 arm | demotes 1, 4,
+      6, 8" row); §12.1 ("No entry gates any §7.4 outcome"); Appendix A ("Phase-6 null-control
+      Phase-5 arm")
+    statement: >
+      The §6.8.1 and §6.8.2 null constructions are also pushed through Phase 5. The arm passes
+      when the §6.7 M_b joint headline's null p-values are uniform under K-S at alpha = 0.05;
+      the exploratory D2 stream is K-S-tested and reported and gates nothing. A failure makes
+      Outcomes 1, 4, 6 and 8 unreachable as confirmatory outcomes.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.uniformity.UniformityResult
+      - gcpsig.controls.runners.uniformity._ks_verdict
+      - gcpsig.controls.runners.aggregator._OUTCOMES_READ_THROUGH_PHASE5
+    exercised_by:
+      - tests/controls/runners/test_uniformity.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into: []
+    note: >
+      FILED AND FIXED 2026-09-26, controls/runners/ chunk 3, commitments lens (K4, the
+      owner's decision). §6.8 never defined the arm, and the code failed it if either the
+      M_b joint stream or the D2 stream failed: measured at dea0f57, a uniform M_b stream
+      beside a D2 stream at Beta(0.5, 1) (K-S p = 1.3e-9) gave phase5_passed = False and the
+      gate demoted 1, 4, 6 and 8, against §12.1. Now phase5_passed is the joint stream's
+      verdict and phase5_d2_passed reports D2. The aggregator reads phase5_passed as recorded;
+      a verdict written before 2026-09-26 carries the old conjunction. No production caller.
+
+  - id: s1-null-control-real-substrate-replicates
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 items 1-2 and Appendix A ("≥ 200 (§6.8.1, §6.8.2)");
+      docs/preregistration_design_notes.md 2026-09-26 (the open question, owner's decision on
+      review finding K5)
+    statement: >
+      On the real substrates — the pseudorandom dataset over the tuning range, and the tuning
+      events at permuted dates — the protocol states what a §6.8.1/§6.8.2 replicate is, how
+      dates are permuted and collisions with real event windows handled, how §4.5 baselines
+      are re-matched, and how the K-S verdict accounts for replicates that re-read one finite
+      span.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K5, an E1). OPEN BY THE
+      OWNER'S DECISION: registered as open and to be studied before it is specified. The 200
+      comes from independent replicates (docs/phase6_diagnostics.md 2026-09-25 §3); on the
+      real substrate 200 replicates re-read one 518-day tuning span, so their p-values are
+      dependent while K-S assumes i.i.d. proposal_v2.tex's shuffled-event item says the
+      permutation keeps time of day fixed, which §6.8 item 2 does not carry. Options on
+      record: disjoint replicates with a stated rule when fewer than 200 fit; overlap with a
+      dependence-calibrated K-S band; a fixed permutation scheme, collision rule and
+      re-matching. Archive-gated.
+
+  - id: s1-xor-ablation-control
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 4 (the directional criterion, amendment 2026-07-07;
+      the pass rule, geometry and magnitude rule, amendment 2026-09-26, fifth entry;
+      c-invariance, amendment 2026-09-25, eighth entry; its 400-replicate floor, "Replicate
+      counts"), Appendix A (the three §6.8.4 rows), §10 (demotes 1, 4, 6, 12)
+    statement: >
+      On synthetic (i) pure marginal bias and (ii) pure temporal correlation against the null,
+      Test B's unadjusted level-1 p-value rejects (i), and the minimum unadjusted p over levels
+      2..L rejects (ii), each at a rate of at least 0.80 over at least 400 simulations, at
+      N = 30 eggs per window, 20 + 20 windows, T = 900 s, L = 5, tau_s = 3 s and B = 10,000; a
+      failure demotes Outcomes 1, 4, 6 and 12.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.xor_ablation.run_xor_ablation
+      - gcpsig.controls.runners.xor_ablation._substrate_rejected
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_N_SIMULATIONS
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_REJECTION_RATE_THRESHOLD
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_N_EGGS_PER_WINDOW
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_N_EVENT_PATHS
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_N_BASELINE_PATHS
+      - gcpsig.controls.runners.aggregator.PREREGISTERED_DEFAULTS
+    exercised_by:
+      - tests/controls/runners/test_xor_ablation.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into: []
+    note: >
+      FILED 2026-09-26, controls/runners/ chunk 3, commitments lens (K3, K6). §6.8 item 4 had
+      no entry of any status; s1-level-decomposition-fwer names xor_ablation only as Test B's
+      caller. The magnitudes, geometry and 0.80 threshold were unstated, yet the gate audited
+      the runner's defaults, N = 5 among them, as pre-registered; at N = 5 the defaults sat
+      about 100x (i) and 10x (ii) above the detection edge, where the check could not fail
+      (docs/phase6_diagnostics.md 2026-09-26, second entry). The owner registered the
+      threshold, the geometry and a magnitude rule; the runner's default N is now N_cal and
+      the gate audits the window counts. The magnitudes themselves are
+      s1-xor-ablation-magnitudes, absent. No production caller: the 2026-07-13
+      re-verification script calls the runner's private helpers.
+
+  - id: s1-xor-ablation-magnitudes
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 4 ("the smallest point of a factor-2 grid ... whose
+      rate measured on synthetic data at n = 400 reaches 0.90, measured and registered before
+      lock") and Appendix A ("§6.8.4 substrate magnitudes"), amendment 2026-09-26, fifth entry
+    statement: >
+      The §6.8.4 substrate magnitudes are measured at the registered geometry: the bias offset
+      on {0.05·2^-k} reading the level-1 rate, and the AR coefficient on {0.5·2^-k} reading
+      the level->=2 rate, each at the smallest grid point whose rate at n = 400 reaches 0.90;
+      the two values are registered before lock and become the runner's defaults and the
+      gate's audited values.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-26 with the owner's decision on K3. The Atlas run is owed: N = 30, 20 + 20,
+      T = 900, L = 5, tau_s = 3, B = 10,000, n = 400 per grid point. Until it lands,
+      xor_ablation.DEFAULT_MARGINAL_BIAS_P_OFFSET (0.05) and DEFAULT_AR_RHO (0.5) are the
+      grids' tops, marked provisional, and the gate audits them as such. A §6.8.4 verdict at
+      them passes a saturated check.
+
   - id: s1-clean-archive-output-scope
     study: 1
     source: >

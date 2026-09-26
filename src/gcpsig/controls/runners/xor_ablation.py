@@ -65,17 +65,20 @@ second entry). So §6.8.4 names no c (amendment 2026-09-25, eighth entry; the ow
 ``test_the_verdict_does_not_depend_on_c`` pins the invariance: a criterion that came to read the
 adjusted p-values or the shares would fail it, and the question would reopen.
 
-Rejection-rate threshold
-------------------------
-The default ``rejection_rate_threshold = 0.80`` matches §6.8.3's
-power floor for symmetry with the synthetic-injection control.
-Both numbers say "the directional claim is detected in at least
-80% of simulations at the configured effect strength" — and both
-are calibrated against the same Test A / Test B harness. If a
-different threshold is methodologically defensible (e.g. lower for
-substrate (ii) because AR(1) variance grows more slowly than a
-mean drift), it can be discussed at lock-in and locked via an
-amendment.
+Threshold, geometry and magnitudes
+----------------------------------
+The pass rule is registered: each substrate's rate at least 0.80 over at least 400 simulations
+(§6.8 item 4 and Appendix A, amendment 2026-09-26, fifth entry). 0.80 matches §6.8.3's power
+floor, and the 400 is the resolution floor the eighth entry of 2026-09-25 derived from it.
+
+The same entry registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
+τ_s* = 3 s, B = 10,000 — which the defaults below carry and the lock-in gate audits. It also
+registers the magnitude *rule*: each substrate at the smallest point of a factor-2 grid whose
+rate reaches 0.90 at n = 400. The magnitudes that rule selects are not measured yet, so
+:data:`DEFAULT_MARGINAL_BIAS_P_OFFSET` and :data:`DEFAULT_AR_RHO` are the grids' tops and are
+provisional. At the grid tops the check is saturated: on the old N = 5 geometry they sat about
+100× and 10× above the edge (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), where every
+level rejects and a pipeline reading the wrong level passes too.
 
 References
 ----------
@@ -98,10 +101,8 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import replicates_for_cut
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
-from gcpsig.controls.runners.power_sweep import (
-    DEFAULT_N_EGGS_PER_WINDOW,
-    _synthetic_network_path,
-)
+from gcpsig.controls.runners.event_set_calibration import DEFAULT_N_CAL
+from gcpsig.controls.runners.power_sweep import _synthetic_network_path
 from gcpsig.controls.runners.uniformity import _control_id_int
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
@@ -127,16 +128,24 @@ DEFAULT_N_SIMULATIONS: Final[int] = replicates_for_cut(DEFAULT_REJECTION_RATE_TH
 #: Default α for the per-simulation unadjusted level p-values.
 DEFAULT_ALPHA: Final[float] = 0.05
 
-#: Default marginal-bias rate offset for substrate (i). Roughly the
-#: smallest offset that produces a visible cumulative drift under our
-#: locked path construction at typical sample sizes; smaller offsets
-#: keep the test underpowered at modest ``n_simulations``.
+#: Eggs per window: N_cal (§6.8.7), the registered §6.8.4 geometry (amendment 2026-09-26, fifth
+#: entry). It was ``power_sweep.DEFAULT_N_EGGS_PER_WINDOW`` (5), a geometry nothing registered.
+DEFAULT_N_EGGS_PER_WINDOW: Final[int] = DEFAULT_N_CAL
+
+#: Event and baseline windows per simulation: the registered 20 + 20 (same entry).
+DEFAULT_N_EVENT_PATHS: Final[int] = 20
+DEFAULT_N_BASELINE_PATHS: Final[int] = 20
+
+#: PROVISIONAL substrate-(i) Bernoulli-rate offset, about 1.41σ per egg-second. The fifth entry
+#: of 2026-09-26 registers the smallest point of {0.05·2⁻ᵏ} whose level-1 rate reaches 0.90 at
+#: n = 400 on the registered geometry; that run is owed, and until it lands this is the grid's
+#: top, not the registered value. At N = 5 it sat about 100× above the detection edge
+#: (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), so it could not fail.
 DEFAULT_MARGINAL_BIAS_P_OFFSET: Final[float] = 0.05
 
-#: Default AR(1) lag-1 autocorrelation for substrate (ii). Same
-#: rationale as the marginal-bias default — produces a level-2+ signal
-#: clearly inside the runner's detection regime at typical sample
-#: sizes without forcing a contrived ρ.
+#: PROVISIONAL substrate-(ii) AR(1) lag-1 coefficient: the top of {0.5·2⁻ᵏ}, read on the
+#: level-≥2 rate, under the same rule and the same owed run. At N = 5 it sat about 10× above the
+#: edge.
 DEFAULT_AR_RHO: Final[float] = 0.5
 
 _SUBSTRATE_INDEX_MARGINAL_BIAS: Final[int] = 0
@@ -208,8 +217,8 @@ def run_xor_ablation(
     T_seconds: int = 900,  # noqa: N803 — pre-reg symbol
     n_simulations: int = DEFAULT_N_SIMULATIONS,
     B: int = 10_000,  # noqa: N803 — pre-reg symbol
-    n_event_paths: int = 20,
-    n_baseline_paths: int = 20,
+    n_event_paths: int = DEFAULT_N_EVENT_PATHS,
+    n_baseline_paths: int = DEFAULT_N_BASELINE_PATHS,
     marginal_bias_p_offset: float = DEFAULT_MARGINAL_BIAS_P_OFFSET,
     ar_rho: float = DEFAULT_AR_RHO,
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
@@ -228,15 +237,18 @@ def run_xor_ablation(
         §6.8.2 uniformity runners.
     depth, T_seconds, B, n_event_paths, n_baseline_paths, n_eggs_per_window
         Test B configuration; see
-        :func:`gcpsig.supervised.test_b.run_test_b`.
+        :func:`gcpsig.supervised.test_b.run_test_b`. The defaults are the
+        registered geometry (amendment 2026-09-26, fifth entry): L = 5,
+        T = 900 s, B = 10,000, 20 + 20 windows of N_cal = 30 eggs.
     n_simulations
         Per-substrate Test B invocation count.
     marginal_bias_p_offset
         Bernoulli-rate offset for substrate (i). Default
-        :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET`.
+        :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET`, provisional until the
+        detection-edge run registers it.
     ar_rho
         Lag-1 autocorrelation for substrate (ii). Default
-        :data:`DEFAULT_AR_RHO`.
+        :data:`DEFAULT_AR_RHO`, provisional on the same terms.
     alpha
         Per-simulation rejection threshold against Test B's
         unadjusted per-level p-values.

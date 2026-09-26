@@ -160,7 +160,6 @@ from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
     DEFAULT_C_GRID,
-    DEFAULT_N_EGGS_PER_WINDOW,
     DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
     DEFAULT_TARGET_POWER,
     OUTCOME8_CONTROL_ID,
@@ -181,8 +180,13 @@ from gcpsig.controls.runners.xor_ablation import (
 from gcpsig.controls.runners.xor_ablation import (
     DEFAULT_AR_RHO,
     DEFAULT_MARGINAL_BIAS_P_OFFSET,
+    DEFAULT_N_BASELINE_PATHS,
+    DEFAULT_N_EVENT_PATHS,
     DEFAULT_N_SIMULATIONS,
     DEFAULT_REJECTION_RATE_THRESHOLD,
+)
+from gcpsig.controls.runners.xor_ablation import (
+    DEFAULT_N_EGGS_PER_WINDOW as XOR_N_EGGS_PER_WINDOW,
 )
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
@@ -464,22 +468,32 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "seed": int(RNG_SEED),
         "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
     },
+    # §6.8.1/§6.8.2 run §6.1's Test A, so they are audited at τ_s*: a whole-window verdict passed
+    # this row while calibrating a feature the primary analysis does not use (chunk-3 finding K1,
+    # 2026-09-26). No egg count: none is registered for them, a real substrate has no single N,
+    # and the key could only refuse an honest real-substrate verdict (K6).
     PSEUDORANDOM_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
-        "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
     },
     SHUFFLED_EVENT_CONTROL_ID: {
         "alpha": float(DEFAULT_KS_ALPHA),
-        "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
         **_HEADLINE_RUN,
     },
     XOR_ABLATION_CONTROL_ID: {
         "alpha": float(XOR_DEFAULT_ALPHA),
+        # PROVISIONAL: the grids' tops, until the detection-edge run registers the magnitudes
+        # (amendment 2026-09-26, fifth entry). Replace these with the registered values then.
         "marginal_bias_p_offset": float(DEFAULT_MARGINAL_BIAS_P_OFFSET),
         "ar_rho": float(DEFAULT_AR_RHO),
         "rejection_rate_threshold": float(DEFAULT_REJECTION_RATE_THRESHOLD),
-        "n_eggs_per_window": int(DEFAULT_N_EGGS_PER_WINDOW),
+        # The registered geometry (same entry): N_cal eggs and 20 + 20 windows. It audited N = 5,
+        # a geometry nothing registered, and not the window counts at all (K3, K6).
+        "n_eggs_per_window": int(XOR_N_EGGS_PER_WINDOW),
+        "n_event_paths": int(DEFAULT_N_EVENT_PATHS),
+        "n_baseline_paths": int(DEFAULT_N_BASELINE_PATHS),
         # The §5.1 sub-path construction §6.8 item 4 was re-verified on; whole-window was
         # accepted (review finding S7, 2026-09-25).
         "sub_window_tau": int(SUBPATH_TAU_HEADLINE),
@@ -1669,8 +1683,9 @@ def _collect_pass_through_failures(
         phase5_passed = envelope["result"].get("phase5_passed", _MISSING)
         if phase5_passed is False:
             failures[phase5_key] = (
-                f"{control_id} Phase-5 arm failed (phase5_passed=False): the M_b/D⁽²⁾ null "
-                "p-values are not uniform"
+                f"{control_id} Phase-5 arm failed (phase5_passed=False): the M_b joint null "
+                "p-values are not uniform (§6.7's primary; D⁽²⁾ is reported and gates nothing, "
+                "amendment 2026-09-26, fifth entry)"
             )
         elif phase5_passed is not True:
             failures[phase5_key] = (

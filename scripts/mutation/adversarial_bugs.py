@@ -594,7 +594,9 @@ ROUND2: tuple[Bug, ...] = (
         summary="give every simulation in a cell the same event draw",
         bug_class="seeding",
         rationale="Reusing a spawned child rather than taking a fresh one is what "
-        "happens when a loop is refactored and the derivation moves.",
+        "happens when a loop is refactored and the derivation moves. Re-anchored "
+        "2026-09-26 when the arm moved onto the §5.1 feature (chunk-3 K1); on that "
+        "feature the end-to-end K-S no longer separates it, and a structural test does.",
         harm="The uniformity control's n simulations stop being independent, so the "
         "K-S test it reports is computed on n copies of a handful of draws — the "
         "control that gates Phases 3-5 would pass or fail for the wrong reason.",
@@ -609,7 +611,7 @@ ROUND2: tuple[Bug, ...] = (
                 "            sim_index=sim_index,\n"
                 "        )\n"
                 "        event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)\n"
-                "        event_paths = _generate_paths(",
+                "        features = [",
                 "        cell_sim_seq = _seed_for_cell_sim(\n"
                 "            master_seed=master_seed,\n"
                 "            c=float(control_salt),\n"
@@ -623,7 +625,7 @@ ROUND2: tuple[Bug, ...] = (
                 "            magnitude=0.0,\n"
                 "            sim_index=0,\n"
                 "        ).spawn(3)[0]\n"
-                "        event_paths = _generate_paths(",
+                "        features = [",
             ),
         ),
     ),

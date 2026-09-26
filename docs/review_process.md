@@ -347,6 +347,13 @@ lock-in, and §6.8.4 demotes {1, 4, 6, 12}. No real-archive verdict exists yet.
 - xor's diverged copy of the path generator;
 - **LB6:** one registered T\*, depth and B for every producer and the audit.
 
+**Progress (2026-09-26):** round 1 (commitments) done — seven findings, three owner E1s (K3 §6.8.4's
+magnitudes/geometry/threshold, K4 the Phase-5 arm, K5 the real-substrate replicate, left open to be
+studied), amendment 2026-09-26 (fifth entry). The first carry is closed: §6.8.1/§6.8.2 now run §6.1's
+Test A on the τ_s\* = 3 feature (K1), which cost the end-to-end K–S its B11 discrimination; B11 is
+pinned structurally now. `n_eggs_per_window` left the null-control rows (K6). **Owed before lock:
+the §6.8.4 detection-edge run on Atlas.** Next: claims.
+
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

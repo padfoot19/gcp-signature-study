@@ -263,7 +263,10 @@ class TestPreRegDefaults:
     def test_defaults_match_doc(self) -> None:
         # The runner's defaults are documented in the docstring and
         # in phase6_diagnostics.md; pin them here so the lock-in
-        # audit step can rely on them being stable.
+        # audit step can rely on them being stable. The 0.80 threshold is
+        # registered (§6.8 item 4); the two magnitudes are the provisional grid
+        # tops until the detection-edge run registers them (amendment 2026-09-26,
+        # fifth entry) — change detectors until then.
         assert CONTROL_ID == "§6.8.4"
         assert DEFAULT_REJECTION_RATE_THRESHOLD == 0.80
         assert DEFAULT_MARGINAL_BIAS_P_OFFSET == 0.05
@@ -291,6 +294,11 @@ class TestPreRegDefaults:
         assert defaults["n_simulations"] == 400
         assert defaults["n_event_paths"] == 20
         assert defaults["n_baseline_paths"] == 20
+        # The registered geometry's N_cal (§6.8.7; amendment 2026-09-26, fifth entry). It was
+        # power_sweep's five, which nothing registered and at which the grid tops sat ~100× and
+        # ~10× above the detection edge (review, chunk 3, K3).
+        assert defaults["n_eggs_per_window"] == 30
+        assert defaults["sub_window_tau"] == 3
         assert defaults["alpha"] == DEFAULT_ALPHA == 0.05
 
     def test_the_two_substrates_draw_from_independent_seed_streams(self) -> None:

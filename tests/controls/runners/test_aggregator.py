@@ -158,8 +158,9 @@ def _uniformity_result(
 
     Its values are typed here, not read from ``PREREGISTERED_DEFAULTS``: read from the table the
     audit compares against, the §6.8.1/§6.8.2 K–S α of a Phase-3 blocking gate followed any edit
-    to it (linear lens LB2, 2026-09-26). α 0.05 is §6.8 items 1–2's; the five eggs per window is
-    the producers' default, which the pre-registration does not name (a change detector).
+    to it (linear lens LB2, 2026-09-26). α 0.05 is §6.8 items 1–2's, and τ_s = 3 is §6.1's Test A
+    (chunk-3 K1). The five eggs per window is the synthetic producers' default and is echoed, not
+    audited: no egg count is registered for these controls (chunk-3 K6).
     """
     config_echo: dict[str, Any] = {
         "c_phi": _SELECTED_C,
@@ -172,6 +173,7 @@ def _uniformity_result(
         "n_eggs_per_window": 5,
         "alpha": 0.05,
         "seed": RNG_SEED,
+        "sub_window_tau": 3,
     }
     if control_id == SHUFFLED_EVENT_CONTROL_ID:
         config_echo["event_dates"] = {"start": "1998-08-01", "end": "1999-12-31"}
@@ -202,9 +204,10 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
     """A minimal XorAblationResult-shaped dict with the registered values, typed here.
 
     They were read from ``PREREGISTERED_DEFAULTS``, the table under test, so any edit to it passed
-    (linear lens LB2). α 0.05, AR ρ 0.5 (§6.8 item 4) and the 0.80 rejection threshold (§6.8's
-    replicate counts) are registered; the 0.05 bias offset and five eggs per window are the
-    producer's defaults, which the pre-registration does not name (change detectors).
+    (linear lens LB2). α 0.05, the 0.80 rejection threshold, and the geometry — N_cal = 30 eggs,
+    20 + 20 windows, τ_s = 3 — are registered (§6.8 item 4, amendment 2026-09-26, fifth entry).
+    The 0.05 bias offset and AR ρ 0.5 are the provisional grid tops that entry's edge run will
+    replace (change detectors until then).
     """
     config_echo: dict[str, Any] = {
         "c_phi": 1.5,
@@ -214,7 +217,7 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "B": 10_000,
         "n_event_paths": 20,
         "n_baseline_paths": 20,
-        "n_eggs_per_window": 5,
+        "n_eggs_per_window": 30,
         "marginal_bias_p_offset": 0.05,
         "ar_rho": 0.5,
         "alpha": 0.05,
@@ -1223,6 +1226,15 @@ class TestRefusalConfigDeviation:
             (PSEUDORANDOM_CONTROL_ID, "seed", 7),
             (SHUFFLED_EVENT_CONTROL_ID, "seed", 42),
             (XOR_ABLATION_CONTROL_ID, "B", 1_000),
+            # §6.8.1/§6.8.2 run §6.1's Test A at τ_s*; a whole-window verdict (no τ) or one at
+            # the window scale passed (chunk-3 finding K1, 2026-09-26).
+            (PSEUDORANDOM_CONTROL_ID, "sub_window_tau", None),
+            (SHUFFLED_EVENT_CONTROL_ID, "sub_window_tau", 900),
+            # §6.8.4's registered geometry (amendment 2026-09-26, fifth entry): N = 5 was audited as
+            # pre-registered, and the window counts not at all (K3, K6).
+            (XOR_ABLATION_CONTROL_ID, "n_eggs_per_window", 5),
+            (XOR_ABLATION_CONTROL_ID, "n_event_paths", 10),
+            (XOR_ABLATION_CONTROL_ID, "n_baseline_paths", 40),
             (EVENT_SET_CONTROL_ID, "n_eggs", 5),
             (EVENT_SET_CONTROL_ID, "sub_window_tau", 15),
             (OUTCOME8_SET_CONTROL_ID, "B", 199),
@@ -1319,6 +1331,35 @@ class TestRefusalConfigDeviation:
 # ---------------------------------------------------------------------------
 # Refusal condition 3: §6.8.1, §6.8.2 or Phase 4 against a synthetic stand-in
 # ---------------------------------------------------------------------------
+
+
+class TestTheNullControlsCarryNoEggCount:
+    """§6.8.1/§6.8.2 have no registered egg count (chunk-3 finding K6, 2026-09-26).
+
+    The row pinned the synthetic producers' N = 5, so an honest real-substrate verdict — which
+    has no single N and echoes none — was refused for lacking it.
+    """
+
+    @pytest.mark.parametrize(
+        ("control_id", "name"),
+        [
+            (PSEUDORANDOM_CONTROL_ID, "pseudorandom.json"),
+            (SHUFFLED_EVENT_CONTROL_ID, "shuffled_event.json"),
+        ],
+    )
+    @pytest.mark.parametrize("n_eggs", [None, 30])
+    def test_any_egg_count_or_none_passes_the_audit(
+        self, verdict_dir: Path, config_path: Path, control_id: str, name: str, n_eggs: int | None
+    ) -> None:
+        result = _uniformity_result(control_id)
+        if n_eggs is None:
+            del result["config_echo"]["n_eggs_per_window"]
+        else:
+            result["config_echo"]["n_eggs_per_window"] = n_eggs
+        _write(verdict_dir / name, _envelope(control_id, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not any(f.startswith(f"{control_id}.") for f in verdict.config_audit_failures)
+        assert verdict.config_audit_passed
 
 
 class TestRefusalSyntheticStandIn:
@@ -2299,8 +2340,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power"})
     | _under("dual_c1", _GEOMETRY_KEYS | {"grid", "c_phi", "alpha", "target_power"}),
     PHASE4_ENRICHMENT_CONTROL_ID: {"seed", "alpha"},
-    PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "n_eggs_per_window"},
-    SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "n_eggs_per_window"},
+    PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
+    SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
     | {
         "alpha",
@@ -2308,6 +2349,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "ar_rho",
         "rejection_rate_threshold",
         "n_eggs_per_window",
+        "n_event_paths",
+        "n_baseline_paths",
         "sub_window_tau",
     },
     TIMING_ARCHIVE_CONTROL_ID: {"alpha", "B"},

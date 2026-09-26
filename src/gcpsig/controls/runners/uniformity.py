@@ -1,9 +1,13 @@
 """§6.8.1 (pseudorandom) and §6.8.2 (shuffled-event) uniformity runners.
 
 Each runner draws ``n_simulations`` independent samples from the null
-substrate, runs Test A, and tests whether the resulting empirical
+substrate, runs Test A on §5.1's τ_s* = 3 s sub-path expected-signature feature (the
+confirmatory construction), and tests whether the resulting empirical
 p-value vector is consistent with ``Uniform(0, 1)`` via a one-sample
-Kolmogorov–Smirnov test at level ``alpha``. A pass here is necessary
+Kolmogorov–Smirnov test at level ``alpha``. Until 2026-09-26 the arm ran the whole-window
+m = 1 echo, which §5.1 gives "no confirmatory role": on an era-imbalanced null at T* the headline
+construction's Type-I was 0.265 while the echo's K–S passed (review, chunk 3, finding K1;
+``docs/phase6_diagnostics.md`` 2026-09-26, second entry). A pass here is necessary
 (though not sufficient) evidence that the truncated-signature MMD
 permutation test is calibrated under the synthetic null.
 
@@ -20,11 +24,13 @@ permutation test is calibrated under the synthetic null.
   are again drawn from ``BinomialNullGenerator`` and the date range
   is recorded in ``config_echo`` as a forward-compatible parameter.
   Under the synthetic null the two runners are statistically
-  equivalent — they differ only in their seeding entropy (so the two
+  equivalent — they differ only in their ``control_id`` salt (so the two
   p-value streams are independent) and in the verdict identifier
-  recorded in the file. When the archive returns, this runner will
-  re-slice real archive windows at randomly permuted tuning-set
-  dates; the §6.8.2 spec requires that change.
+  recorded in the file; ``event_dates`` reaches the echo only. §6.8.2's
+  real procedure — the tuning-set event windows at permuted dates, with
+  their §4.5 baselines — is not built (registry ``s1-shuffled-event-control``,
+  absent), so every verdict this runner writes is a synthetic stand-in the
+  lock-in gate refuses.
 
 **Phase-5 arm.** Since Phase 5 now emits rejections (outcomes 1, 6, 8),
 both controls additionally run the §6.8 control *constructions* through
@@ -34,11 +40,11 @@ as the Test A arm — **not** the §6.8 discrimination generators (ii)/(iii)/
 (iv), which validate the *statistic*; these validate the *pipeline*) and
 runs :func:`gcpsig.network.phase5.run_phase5`, collecting the joint M_b
 headline and the D⁽²⁾ second-moment p-values. Each stream is K-S-tested
-for uniformity; ``phase5_passed`` requires *both* to be null. This is the
-pre-registered Type-I (pseudorandom) and matching-validity (shuffled)
-calibration of the Phase-5 rejection side that the aggregator's
-``.phase5`` gate keys consume. It does **not** power the detection — that
-is §6.8.3 (the power sweep).
+for uniformity; ``phase5_passed`` is the M_b joint headline's verdict alone, and D⁽²⁾'s is
+reported and gates nothing (§6.8 item 1 and §12.1; amendment 2026-09-26, fifth entry, the owner's
+decision on review finding K4 — it required both, so an exploratory stream's failure demoted four
+confirmatory outcomes). The aggregator's ``.phase5`` gate keys consume it. It does **not**
+power the detection — that is §6.8.3 (the power sweep).
 
 The K-S test on permutation p-values is mildly anti-conservative
 because empirical p-values from a finite permutation test are
@@ -53,9 +59,9 @@ budget against ``n_simulations``.
 
 Dependency on §9.1: ``c_phi`` is a required (non-defaulted)
 parameter because §6.8.1 / §6.8.2 are calibration steps that
-consume the c value selected by §9.1. The runners cannot run before
-:func:`gcpsig.controls.runners.power_sweep.run_power_sweep` has
-produced a selected c; passing the right c is the caller's
+consume the c value selected by §9.1, which
+:func:`gcpsig.controls.runners.event_set_calibration.run_c_selection` produces (it named the
+retired per-small-set sweep); passing the right c is the caller's
 responsibility, enforced structurally by the missing default.
 
 References
@@ -83,12 +89,15 @@ from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_N_EGGS_PER_WINDOW,
-    _generate_paths,
+    _generate_window_trial_sums,
     _generate_windows,
     _seed_for_cell_sim,
 )
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.network.phase5 import run_phase5
-from gcpsig.supervised.test_a import _run_test_a_unchecked_window_size
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Identifier for the pseudorandom-null uniformity control.
 PSEUDORANDOM_CONTROL_ID: Final[str] = "§6.8.1"
@@ -144,10 +153,13 @@ class UniformityResult:
     phase5_d2_ks_statistic, phase5_d2_ks_p_value
         K-S outputs for the D⁽²⁾ stream. ``nan`` when not run.
     phase5_passed
-        ``True`` iff *both* Phase-5 streams are uniform (each
-        ``ks_p_value > alpha``). ``False`` when the arm was not run — the
-        conservative default the aggregator's ``.phase5`` gate reads as
+        ``True`` iff the joint M_b headline's stream is uniform (``ks_p_value > alpha``): the
+        Phase-5 arm (§6.8 item 1, amendment 2026-09-26, fifth entry). ``False`` when the arm was
+        not run — the conservative default the aggregator's ``.phase5`` gate reads as
         not-yet-satisfied.
+    phase5_d2_passed
+        Whether the exploratory D⁽²⁾ stream is uniform: reported, gating nothing (§12.1).
+        ``False`` when the arm was not run.
     n_simulations
         Number of independent Test A invocations behind ``p_values``.
     alpha
@@ -172,6 +184,7 @@ class UniformityResult:
     phase5_d2_ks_statistic: float
     phase5_d2_ks_p_value: float
     phase5_passed: bool
+    phase5_d2_passed: bool
     n_simulations: int
     alpha: float
     criterion: Mapping[str, Any]
@@ -195,6 +208,7 @@ def run_pseudorandom_control(
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
     alpha: float = DEFAULT_KS_ALPHA,
     seed: int | None = None,
+    sub_window_tau: int = SUBPATH_TAU_HEADLINE,
 ) -> UniformityResult:
     """§6.8.1: K-S uniformity test on Test A null p-values.
 
@@ -211,13 +225,17 @@ def run_pseudorandom_control(
         module docstring for the §9.1 dependency.
     depth, T_seconds, B, n_event_paths, n_baseline_paths, n_eggs_per_window
         Test A configuration; see
-        :func:`gcpsig.supervised.test_a.run_test_a`.
+        :func:`gcpsig.supervised.test_a.run_test_a_on_features`. Below B = 10,000 the run is
+        exploratory, and the lock-in gate refuses its verdict.
     n_simulations
         Number of independent Test A invocations.
     alpha
         K-S decision threshold.
     seed
         Master integer seed; defaults to :data:`gcpsig.config.RNG_SEED`.
+    sub_window_tau
+        §5.1's sub-path length for the Test-A feature; τ_s* = 3 s is the confirmatory
+        construction, and the lock-in gate audits it.
 
     Returns
     -------
@@ -235,6 +253,7 @@ def run_pseudorandom_control(
         n_simulations=n_simulations,
         master_seed=master_seed,
         control_id=PSEUDORANDOM_CONTROL_ID,
+        sub_window_tau=sub_window_tau,
     )
     phase5_joint, phase5_d2 = _run_phase5_null_simulations(
         depth=depth,
@@ -258,6 +277,7 @@ def run_pseudorandom_control(
         n_eggs_per_window=n_eggs_per_window,
         alpha=alpha,
         seed=master_seed,
+        sub_window_tau=sub_window_tau,
     )
     return _ks_verdict(
         control_id=PSEUDORANDOM_CONTROL_ID,
@@ -265,11 +285,11 @@ def run_pseudorandom_control(
         alpha=alpha,
         config_echo=config_echo,
         rule=(
-            "Test A run n_simulations times with both event and baseline "
-            "samples drawn from BinomialNullGenerator; empirical p-value "
-            "vector tested for Uniform(0, 1) by one-sample K-S at alpha. "
-            "Phase-5 arm: the same null construction through run_phase5 "
-            "(M_b joint + D⁽²⁾), each stream K-S-tested for uniformity."
+            "Test A (the §5.1 sub-path feature at sub_window_tau) run n_simulations times with "
+            "both event and baseline samples drawn from BinomialNullGenerator; empirical "
+            "p-value vector tested for Uniform(0, 1) by one-sample K-S at alpha. Phase-5 arm: "
+            "the same null construction through run_phase5; the M_b joint stream decides, "
+            "D⁽²⁾ is K-S-tested and reported."
         ),
         phase5_joint_p_values=phase5_joint,
         phase5_d2_p_values=phase5_d2,
@@ -289,6 +309,7 @@ def run_shuffled_event_control(
     n_eggs_per_window: int = DEFAULT_N_EGGS_PER_WINDOW,
     alpha: float = DEFAULT_KS_ALPHA,
     seed: int | None = None,
+    sub_window_tau: int = SUBPATH_TAU_HEADLINE,
 ) -> UniformityResult:
     """§6.8.2: K-S uniformity test on null p-values with shuffled events.
 
@@ -298,14 +319,14 @@ def run_shuffled_event_control(
     :class:`gcpsig.controls.synthetic.BinomialNullGenerator` for both
     event and baseline samples, identical to
     :func:`run_pseudorandom_control` at the simulation level. The
-    distinguishing inputs — the ``event_dates`` range and the
-    ``control_id`` salt — are recorded in ``config_echo`` and used as
-    seeding entropy so the two runners produce statistically
-    independent p-value streams. When the archive returns, this
-    runner will re-slice real archive windows at permuted dates
-    drawn from ``event_dates``; that change does not require a
-    pre-registration amendment, since it is the literal §6.8.2
-    procedure.
+    ``control_id`` salt separates its p-value stream from §6.8.1's;
+    ``event_dates`` is recorded in ``config_echo`` only and reaches no
+    draw (two date ranges at one seed give identical p-values; review,
+    chunk 3, K2 — this said the dates were "used as seeding entropy").
+    The real procedure, re-slicing archive windows at permuted
+    tuning-set dates with their §4.5 baselines, is not built (registry
+    ``s1-shuffled-event-control``); this said building it needed no
+    amendment, which holds only on the §5.1 construction (K1).
 
     Parameters
     ----------
@@ -323,6 +344,8 @@ def run_shuffled_event_control(
         K-S decision threshold.
     seed
         Master integer seed; defaults to :data:`gcpsig.config.RNG_SEED`.
+    sub_window_tau
+        §5.1's sub-path length for the Test-A feature, as for :func:`run_pseudorandom_control`.
 
     Returns
     -------
@@ -344,6 +367,7 @@ def run_shuffled_event_control(
         n_simulations=n_simulations,
         master_seed=master_seed,
         control_id=SHUFFLED_EVENT_CONTROL_ID,
+        sub_window_tau=sub_window_tau,
     )
     phase5_joint, phase5_d2 = _run_phase5_null_simulations(
         depth=depth,
@@ -367,6 +391,7 @@ def run_shuffled_event_control(
         n_eggs_per_window=n_eggs_per_window,
         alpha=alpha,
         seed=master_seed,
+        sub_window_tau=sub_window_tau,
     )
     config_echo["event_dates"] = {
         "start": start_date.isoformat(),
@@ -382,9 +407,9 @@ def run_shuffled_event_control(
             "BinomialNullGenerator (synthetic stand-in for "
             "real-archive windows at permuted tuning-set dates); "
             "empirical p-value vector tested for Uniform(0, 1) by "
-            "one-sample K-S at alpha. Phase-5 arm: the same null "
-            "construction through run_phase5 (M_b joint + D⁽²⁾), each "
-            "stream K-S-tested for uniformity."
+            "one-sample K-S at alpha, Test A on the §5.1 sub-path feature. "
+            "Phase-5 arm: the same null construction through run_phase5; "
+            "the M_b joint stream decides, D⁽²⁾ is reported."
         ),
         phase5_joint_p_values=phase5_joint,
         phase5_d2_p_values=phase5_d2,
@@ -442,6 +467,7 @@ def _run_null_simulations(
     n_simulations: int,
     master_seed: int,
     control_id: str,
+    sub_window_tau: int,
 ) -> npt.NDArray[np.float64]:
     """Run ``n_simulations`` Test A invocations on independent nulls.
 
@@ -449,7 +475,9 @@ def _run_null_simulations(
     :class:`BinomialNullGenerator`. Per-simulation seeding uses
     ``SeedSequence([master_seed, _control_id_int(control_id),
     sim_index])`` so the two §6.8.x runners produce independent
-    p-value streams from the same master seed.
+    p-value streams from the same master seed. Test A runs on §5.1's sub-path expected
+    signature at ``sub_window_tau``, through its confirmatory feature entry, on the same draw the
+    whole-window paths were built from (review, chunk 3, K1).
     """
     if n_simulations < 1:
         raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
@@ -472,35 +500,70 @@ def _run_null_simulations(
             sim_index=sim_index,
         )
         event_seq, baseline_seq, test_a_seq = cell_sim_seq.spawn(3)
-        event_paths = _generate_paths(
-            injection="inter_egg_correlation",
-            magnitude=0.0,
-            n_paths=n_event_paths,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs_per_window,
-            seed_seq=event_seq,
-        )
-        baseline_paths = _generate_paths(
-            injection="inter_egg_correlation",
-            magnitude=0.0,
-            n_paths=n_baseline_paths,
-            T_seconds=T_seconds,
-            n_eggs_per_window=n_eggs_per_window,
-            seed_seq=baseline_seq,
-        )
+        features = [
+            _null_subpath_features(
+                n_paths=n_paths,
+                T_seconds=T_seconds,
+                n_eggs_per_window=n_eggs_per_window,
+                seed_seq=seq,
+                tau=sub_window_tau,
+                depth=depth,
+            )
+            for n_paths, seq in ((n_event_paths, event_seq), (n_baseline_paths, baseline_seq))
+        ]
         test_a_seed = int(test_a_seq.generate_state(1, dtype=np.uint32)[0])
-        result = _run_test_a_unchecked_window_size(
-            event_paths,
-            baseline_paths,
+        result = run_test_a_on_features(
+            features[0],
+            features[1],
             depth=depth,
             T_seconds=T_seconds,
             c_phi=c_phi,
             kernel="linear",
             B=B,
             seed=test_a_seed,
+            exploratory_reason=None
+            if B >= B_PREREG
+            else f"{control_id} null control at B = {B}: the lock-in gate refuses its verdict",
         )
         p_values[sim_index] = float(result.p_value)
     return p_values
+
+
+def _null_subpath_features(
+    *,
+    n_paths: int,
+    T_seconds: int,  # noqa: N803
+    n_eggs_per_window: int,
+    seed_seq: np.random.SeedSequence,
+    tau: int,
+    depth: int,
+) -> npt.NDArray[np.float64]:
+    """Raw (c = 1) §5.1 sub-path expected-signature features of ``n_paths`` null windows.
+
+    The draw is :func:`power_sweep._generate_window_trial_sums`'s, which the whole-window paths
+    were built from, and the network z-series is z-score then network average with an all-True
+    mask, as ``xor_ablation._generate_substrate_features`` builds it.
+    """
+    reshaped = _generate_window_trial_sums(
+        injection="inter_egg_correlation",
+        magnitude=0.0,
+        n_paths=n_paths,
+        T_seconds=T_seconds,
+        n_eggs_per_window=n_eggs_per_window,
+        seed_seq=seed_seq,
+    )
+    mask = np.ones((T_seconds, n_eggs_per_window), dtype=bool)
+    return np.asarray(
+        np.vstack(
+            [
+                subpath_expected_signature(
+                    network_average(z_score(reshaped[:, i, :]), mask), tau=tau, depth=depth
+                )[None, :]
+                for i in range(n_paths)
+            ]
+        ),
+        dtype=np.float64,
+    )
 
 
 def _run_phase5_null_simulations(
@@ -585,9 +648,9 @@ def _ks_verdict(
 
     The Phase-3 Test A stream is always tested. When the Phase-5 streams
     are supplied (the runners always supply them; direct test construction
-    may not), each is K-S-tested for uniformity and ``phase5_passed``
-    requires *both* null. When absent, the Phase-5 fields record "not run"
-    (empty arrays, ``nan`` K-S, ``phase5_passed = False``).
+    may not), each is K-S-tested for uniformity; ``phase5_passed`` is the M_b joint stream's
+    verdict, and D⁽²⁾'s is reported as ``phase5_d2_passed`` (amendment 2026-09-26, fifth entry).
+    When absent, the Phase-5 fields record "not run" (empty arrays, ``nan`` K-S, both ``False``).
     """
     ks: KSResult = ks_uniformity_test(p_values, alpha=alpha)
     n = int(p_values.size)
@@ -599,13 +662,15 @@ def _ks_verdict(
         d2_arr = np.asarray(phase5_d2_p_values, dtype=np.float64)
         joint_ks: KSResult = ks_uniformity_test(joint_arr, alpha=alpha)
         d2_ks: KSResult = ks_uniformity_test(d2_arr, alpha=alpha)
-        phase5_passed = bool(joint_ks.passed and d2_ks.passed)
+        phase5_passed = bool(joint_ks.passed)
+        phase5_d2_passed = bool(d2_ks.passed)
         phase5_joint_stat, phase5_joint_p = float(joint_ks.statistic), float(joint_ks.p_value)
         phase5_d2_stat, phase5_d2_p = float(d2_ks.statistic), float(d2_ks.p_value)
     else:
         joint_arr = np.empty(0, dtype=np.float64)
         d2_arr = np.empty(0, dtype=np.float64)
         phase5_passed = False
+        phase5_d2_passed = False
         phase5_joint_stat = phase5_joint_p = float("nan")
         phase5_d2_stat = phase5_d2_p = float("nan")
 
@@ -629,6 +694,7 @@ def _ks_verdict(
         "phase5": {
             "ran": phase5_ran,
             "passed": phase5_passed,
+            "d2_passed": phase5_d2_passed,
             "n_simulations": int(joint_arr.size),
             "joint_ks_statistic": phase5_joint_stat,
             "joint_ks_p_value": phase5_joint_p,
@@ -637,7 +703,8 @@ def _ks_verdict(
             "rule": (
                 "§6.8 null construction (not the (ii)/(iii)/(iv) generators) "
                 "through run_phase5; joint M_b and D⁽²⁾ p-value streams each "
-                "K-S-tested for Uniform(0,1); phase5_passed = both null"
+                "K-S-tested for Uniform(0,1); phase5_passed = the M_b joint "
+                "stream's verdict; D⁽²⁾ reported, gating nothing (§12.1)"
             ),
         },
         "discreteness_note": (
@@ -660,6 +727,7 @@ def _ks_verdict(
         phase5_d2_ks_statistic=phase5_d2_stat,
         phase5_d2_ks_p_value=phase5_d2_p,
         phase5_passed=phase5_passed,
+        phase5_d2_passed=phase5_d2_passed,
         n_simulations=n,
         alpha=float(alpha),
         criterion=criterion,
@@ -679,6 +747,7 @@ def _config_echo(
     n_eggs_per_window: int,
     alpha: float,
     seed: int,
+    sub_window_tau: int,
 ) -> dict[str, Any]:
     """Assemble the verdict-file config echo (each kwarg the runner saw)."""
     return {
@@ -692,6 +761,7 @@ def _config_echo(
         "n_eggs_per_window": int(n_eggs_per_window),
         "alpha": float(alpha),
         "seed": int(seed),
+        "sub_window_tau": int(sub_window_tau),
     }
 
 

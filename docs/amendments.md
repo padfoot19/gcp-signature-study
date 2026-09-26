@@ -6001,3 +6001,48 @@ enrichment.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-26.
+
+
+## 2026-09-26 (fifth entry) — §6.8.4 is run at a measured detection edge, at a registered geometry; §6.8.1/§6.8.2's Phase-5 arm is §6.7's primary; §6.8 item 4's record is provisional
+
+**Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 1). Its probes were re-run against a fresh `dea0f57` before the findings went to the owner. The owner decided all three on 2026-09-26.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1, and item 2 by reference: the Phase-5 arm defined.
+- `pre_registration.md` §6.8 item 4: the rejection-rate threshold, the geometry and the magnitude rule stated, and the re-verification record marked provisional.
+- `pre_registration.md` Appendix A: four rows.
+- **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item names no magnitude, geometry or threshold, and its pseudorandom and shuffled-event items name no Phase-5 arm.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K3 — §6.8.4's magnitudes, geometry and threshold.** §6.8 item 4 states the directional rule, level 1 detecting (i) and some level ≥ 2 detecting (ii). It did not state the substrate magnitudes, the geometry, or (in item 4 or Appendix A) the 0.80 threshold. The lock-in gate still audited the runner's defaults as pre-registered: a bias offset of 0.05 (about 1.41σ per egg-second), AR ρ 0.5, N = 5 and 20 + 20 windows. At that geometry the defaults sit about 100× and 10× above the detection edge: at ρ = 0.05 the (ii) rate is 0.60, and the check fails (`docs/phase6_diagnostics.md` 2026-09-26, second entry). So §6.8.4 could not fail for a working pipeline, and a pipeline reading the wrong level could still pass at magnitudes where every level rejects.
+
+**Decision: the magnitudes are set at a measured detection edge, at a registered geometry.**
+- **Geometry:** N = N_cal = 30 eggs per window (§6.8.7), 20 + 20 windows, T\* = 900 s, L\* = 5, τ_s\* = 3 s, B = 10,000.
+- **Magnitudes:** for each substrate, the smallest point of a factor-2 grid whose rate, measured on synthetic data at n = 400, reaches **0.90**:
+  - (i) the bias offset, on {0.05·2⁻ᵏ}, reading the level-1 rate;
+  - (ii) the AR coefficient, on {0.5·2⁻ᵏ}, reading the level-≥2 rate.
+- **When:** the magnitudes are measured and registered before lock. The run on Atlas is owed.
+- **The pass rule:** each rate at least **0.80** over at least 400 simulations. That is the threshold the eighth entry's floor was derived from, and it is now stated in item 4 and Appendix A. At a 0.90 edge the margin to 0.80 is about six standard errors at n = 400.
+- **Chosen over:**
+  - registering the recorded N = 30 geometry at the current magnitudes, which would stay a saturated check;
+  - registering the runner's current values and disclosing a wiring check.
+- **Asked separately:** the geometry and the grid rule, N = 30 and the first grid point at or above 0.90.
+
+**K4 — the §6.8.1/§6.8.2 Phase-5 arm.** §10 makes its failure demote Outcomes 1, 4, 6 and 8, but §6.8 never defined what it tests. The code failed the arm if either the §6.7 M_b joint headline or the exploratory D⁽²⁾ null stream failed K–S. A uniform M_b stream beside a non-uniform D⁽²⁾ stream therefore demoted four outcomes, against §12.1's "no entry gates any §7.4 outcome".
+
+**Decision: the arm is §6.7's primary.** It passes when the M_b joint headline's null p-values are uniform under K–S at α = 0.05. The D⁽²⁾ stream is K–S-tested and reported, and gates nothing. Chosen over keeping D⁽²⁾ as a conjunct with a §12.1 carve-out, and over letting it demote only its own reading.
+
+**K7 — §6.8 item 4's record.** Item 4 said its re-verification was "done". That run (2026-07-13: N = 30, n = 40, B = 1,000, through the runner's private helpers) sits below the floor the eighth entry set for §6.8.4 (400), and at the magnitudes K3 replaces. The eighth entry's "Measurements affected" field omitted it. **Decision: disclosed as provisional.** It stays a construction check of the sub-path adaptation until the registered run.
+
+**Implementation, in the commit that records this entry:**
+- The §6.8.1/§6.8.2 Phase-5 verdict reads the M_b joint stream only, and reports D⁽²⁾.
+- The XOR runner's default egg count is N_cal, and the gate audits the registered geometry, including the window counts.
+- The magnitudes stay the runner's provisional defaults until the edge run registers them.
+
+The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (finding K1), since §6.8 item 1's "Run Phase 3 Test A" is §6.1's Test A. That needed no protocol change.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-07-10 — **superseded**. Its §6.8.4 re-verification subsection (2026-07-13) ran at magnitudes this entry replaces and below the 400-replicate floor. It stays as the record that the sub-path adaptation holds, not as §6.8.4's verdict.
+- `docs/phase6_diagnostics.md` 2026-09-26 (second entry) — **basis**. It measured the detection edge the decision rests on, the construction K1 corrects, and the D⁽²⁾ conjunct.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.

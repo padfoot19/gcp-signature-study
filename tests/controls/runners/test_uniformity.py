@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 
+import gcpsig.controls.runners.uniformity as uniformity_module
 from gcpsig.controls.runners.uniformity import (
     PSEUDORANDOM_CONTROL_ID,
     SHUFFLED_EVENT_CONTROL_ID,
@@ -21,6 +25,8 @@ from gcpsig.controls.runners.uniformity import (
     run_shuffled_event_control,
     write_uniformity_verdict,
 )
+from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.supervised.test_a import run_test_a_on_features
 
 # ---------------------------------------------------------------------------
 # K-S verdict on constructed p-value vectors
@@ -129,6 +135,7 @@ class TestPhase5Arm:
             rule="constructed",
         )
         assert result.phase5_passed is False
+        assert result.phase5_d2_passed is False
         assert result.phase5_joint_p_values.shape == (0,)
         assert result.phase5_d2_p_values.shape == (0,)
         assert np.isnan(result.phase5_joint_ks_p_value)
@@ -173,13 +180,14 @@ class TestPhase5Arm:
             phase5_d2_p_values=self._uniform(),
         )
         assert result.phase5_passed is True
+        assert result.phase5_d2_passed is True
         assert result.phase5_joint_ks_p_value > 0.05
         assert result.phase5_d2_ks_p_value > 0.05
         assert result.criterion["phase5"]["ran"] is True
 
-    def test_one_stream_clustered_phase5_fails(self) -> None:
-        # A non-null joint stream (clustered near 0.5) trips phase5_passed even
-        # when D⁽²⁾ is uniform — the Phase-5 control requires *both* null.
+    def test_a_clustered_joint_stream_fails_the_arm(self) -> None:
+        # A non-null joint stream (clustered near 0.5) fails the arm even when D⁽²⁾ is
+        # uniform: the joint M_b headline is §6.7's primary, the arm's decision.
         rng = np.random.default_rng(0)
         clustered = np.clip(rng.normal(loc=0.5, scale=0.03, size=200), 0.0, 1.0)
         result = _ks_verdict(
@@ -192,8 +200,33 @@ class TestPhase5Arm:
             phase5_d2_p_values=self._uniform(),
         )
         assert result.phase5_passed is False
+        assert result.phase5_d2_passed is True
         assert result.phase5_joint_ks_p_value < 0.05
         assert result.phase5_d2_ks_p_value > 0.05
+
+    def test_a_clustered_d2_stream_is_reported_and_gates_nothing(self) -> None:
+        """The mirror case: D⁽²⁾ non-uniform, the joint stream uniform — the arm passes.
+
+        The arm required both streams, so an exploratory stream's failure demoted Outcomes 1, 4,
+        6 and 8, against §12.1 (review, chunk 3, K4; amendment 2026-09-26, fifth entry: the arm
+        is §6.7's primary). D⁽²⁾ is still K–S-tested and its verdict recorded.
+        """
+        rng = np.random.default_rng(0)
+        clustered = np.clip(rng.normal(loc=0.5, scale=0.03, size=200), 0.0, 1.0)
+        result = _ks_verdict(
+            control_id=PSEUDORANDOM_CONTROL_ID,
+            p_values=self._uniform(),
+            alpha=0.05,
+            config_echo={"B": 10_000},
+            rule="constructed",
+            phase5_joint_p_values=self._uniform(),
+            phase5_d2_p_values=clustered,
+        )
+        assert result.phase5_d2_ks_p_value < 0.05
+        assert result.phase5_d2_passed is False
+        assert result.criterion["phase5"]["d2_passed"] is False
+        assert result.phase5_passed is True
+        assert result.criterion["phase5"]["passed"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +348,171 @@ class TestControlIdHash:
 
 
 # ---------------------------------------------------------------------------
+# The Test-A arm's construction (review, chunk 3, K1)
+# ---------------------------------------------------------------------------
+
+_RUNNERS: dict[str, Callable[..., UniformityResult]] = {
+    PSEUDORANDOM_CONTROL_ID: run_pseudorandom_control,
+    SHUFFLED_EVENT_CONTROL_ID: lambda **kw: run_shuffled_event_control(
+        event_dates=(date(1998, 8, 1), date(1999, 12, 31)), **kw
+    ),
+}
+
+
+class TestTheTestAArmRunsSection61sFeature:
+    """§6.8 item 1's "Run Phase 3 Test A" is §6.1's Test A, on §5.1's τ_s* = 3 s feature.
+
+    Both arms ran the whole-window m = 1 echo, which §5.1 gives no confirmatory role; on an
+    era-imbalanced null at T* the headline construction's Type-I was 0.265 while the echo's K–S
+    passed (``docs/phase6_diagnostics.md`` 2026-09-26, second entry). Oracle: §6.1 step 1 — the
+    arrays Test A receives are the sub-path expected signatures, at τ_s, of the drawn windows,
+    events then baselines. Spies on the two callables the runner resolves from its own module.
+    """
+
+    @staticmethod
+    def _spy(
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> tuple[list[int], list[npt.NDArray[np.float64]], list[tuple[Any, ...]]]:
+        taus: list[int] = []
+        built: list[npt.NDArray[np.float64]] = []
+        received: list[tuple[Any, ...]] = []
+        real_builder = subpath_expected_signature
+        real_test_a = run_test_a_on_features
+
+        def builder(net_z: Any, *, tau: int, depth: int) -> npt.NDArray[np.float64]:
+            out = real_builder(net_z, tau=tau, depth=depth)
+            taus.append(tau)
+            built.append(out)
+            return out
+
+        def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            received.append((np.array(event), np.array(baseline), kwargs))
+            return real_test_a(event, baseline, **kwargs)
+
+        monkeypatch.setattr(uniformity_module, "subpath_expected_signature", builder)
+        monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
+        return taus, built, received
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    def test_test_a_receives_the_subpath_feature_at_tau_star(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str
+    ) -> None:
+        taus, built, received = self._spy(monkeypatch)
+        n_event, n_baseline, n_sim = 3, 2, 2
+        result = _RUNNERS[control_id](
+            c_phi=1.0,
+            depth=4,
+            T_seconds=30,
+            n_simulations=n_sim,
+            B=100,
+            n_event_paths=n_event,
+            n_baseline_paths=n_baseline,
+            seed=7,
+        )
+        per_sim = n_event + n_baseline
+        assert taus == [3] * (n_sim * per_sim)
+        assert len(received) == n_sim
+        for k, (event, baseline, kwargs) in enumerate(received):
+            rows = built[k * per_sim : (k + 1) * per_sim]
+            np.testing.assert_array_equal(event, np.vstack(rows[:n_event]))
+            np.testing.assert_array_equal(baseline, np.vstack(rows[n_event:]))
+            assert event.shape == (n_event, 4 + 16 + 64 + 256)
+            assert (kwargs["depth"], kwargs["c_phi"], kwargs["kernel"]) == (4, 1.0, "linear")
+        assert result.config_echo["sub_window_tau"] == 3
+
+    def test_each_simulation_draws_fresh_windows_and_a_fresh_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Replicates are independent draws: no two simulations share events, baselines or seed.
+
+        The adversarial bug B11 (``docs/test_provenance_audit.md`` §13.4) gave every simulation
+        one event draw. On the whole-window echo the end-to-end K–S caught it (ks_p 0.0001 against
+        a clean 0.0875); on §5.1's feature it does not (0.66 against a clean 0.56, measured
+        2026-09-26, ``docs/phase6_diagnostics.md`` second entry; mechanism not diagnosed). So
+        independence is pinned here, structurally. Distinct float arrays from distinct draws is
+        exact, not statistical.
+        """
+        calls: list[tuple[Any, Any, int]] = []
+        real_test_a = run_test_a_on_features
+
+        def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            calls.append((np.array(event), np.array(baseline), kwargs["seed"]))
+            return real_test_a(event, baseline, **kwargs)
+
+        monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
+        run_pseudorandom_control(
+            c_phi=1.0,
+            depth=4,
+            T_seconds=30,
+            n_simulations=3,
+            B=100,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            seed=7,
+        )
+        assert len(calls) == 3
+        assert len({seed for _, _, seed in calls}) == 3
+        for i in range(3):
+            for j in range(i + 1, 3):
+                assert not np.array_equal(calls[i][0], calls[j][0])
+                assert not np.array_equal(calls[i][1], calls[j][1])
+
+    def test_an_explicit_tau_reaches_the_builder(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """τ_s = T is §5.1's one-sub-path (whole-window) reading; the echo records it, and the
+        lock-in gate refuses it (``test_aggregator``)."""
+        taus, _, _ = self._spy(monkeypatch)
+        result = run_pseudorandom_control(
+            c_phi=1.0,
+            depth=4,
+            T_seconds=30,
+            n_simulations=1,
+            B=100,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            seed=7,
+            sub_window_tau=30,
+        )
+        assert taus == [30] * 4
+        assert result.config_echo["sub_window_tau"] == 30
+
+    @pytest.mark.parametrize(("B", "exempt"), [(10_000, False), (9_999, True), (100, True)])
+    def test_only_a_run_below_the_locked_b_is_exempted(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        B: int,  # noqa: N803
+        exempt: bool,
+    ) -> None:
+        """Test A's B guard is honoured, not bypassed: at B = 10,000 no exploratory reason.
+
+        The whole-window call went through ``_run_test_a_unchecked_window_size``, which skips
+        the guard; the confirmatory entry refuses B < 10,000 unless told the run is exploratory.
+        """
+        reasons: list[str | None] = []
+
+        def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            reasons.append(kwargs["exploratory_reason"])
+            return SimpleNamespace(p_value=0.5)
+
+        uniform = np.linspace(0.05, 0.95, 1)
+        monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
+        monkeypatch.setattr(
+            uniformity_module, "_run_phase5_null_simulations", lambda **_: (uniform, uniform)
+        )
+        run_pseudorandom_control(
+            c_phi=1.0,
+            depth=4,
+            T_seconds=30,
+            n_simulations=1,
+            B=B,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            seed=7,
+        )
+        assert len(reasons) == 1
+        assert (reasons[0] is not None) is exempt
+
+
+# ---------------------------------------------------------------------------
 # End-to-end small sweeps (slow)
 # ---------------------------------------------------------------------------
 
@@ -335,17 +533,23 @@ class TestPseudorandomEndToEnd:
         adversarial injection campaign (``docs/test_provenance_audit.md`` §13)
         broke per-simulation independence — every simulation in a cell drawing
         the same event paths — and the whole 2,499-test suite passed. Yet at
-        *these very parameters* the control separates the two cases by 562×:
+        *these very parameters* the control then separated the two cases by 562×:
         clean ``ks_p = 0.0562`` (passes), broken ``ks_p = 0.0001`` (fails). The
         instrument worked perfectly; nothing read it. That is the failure this
         audit exists to find, in the control that gates Phases 3-5.
 
-        ``n_simulations`` is raised 50 → 100 because the clean margin at 50 was
-        thin (``ks_p = 0.0562``, a hair above the 0.05 threshold), which is what
-        made asserting the verdict look brittle. At 100 the same seed gives
-        ``ks_p = 0.0875``. Both the boolean verdict and a numeric floor an order
-        of magnitude clear of the broken case are asserted, so a failure message
-        distinguishes "drifted slightly" from "collapsed".
+        ``n_simulations`` was raised 50 → 100 because the clean margin at 50 was
+        thin (``ks_p = 0.0562``). Those numbers were the whole-window echo's. Since the
+        arm moved onto §5.1's τ_s = 3 feature (review, chunk 3, K1) the same seed gives
+        clean ``ks_p = 0.869`` at n = 50 and ``0.561`` at n = 100 — and B11 gives
+        ``0.659``: this K–S no longer separates B11 at all (``docs/phase6_diagnostics.md``
+        2026-09-26, second entry; the mechanism is not diagnosed — the likely one is that
+        averaging twenty sub-paths removes the heavy tail a fixed sample stood out by).
+        Independence is now
+        pinned structurally by
+        ``test_each_simulation_draws_fresh_windows_and_a_fresh_seed``. What stays here
+        is the named claim, the verdict, and a 0.01 floor well below the clean value,
+        which catches a collapse of the stream, not B11.
         """
         result = run_pseudorandom_control(
             c_phi=1.0,
@@ -368,8 +572,8 @@ class TestPseudorandomEndToEnd:
             f"null (ks_p={result.ks_p_value:.4g}) — a calibration failure, not a "
             "flaky test: the seed is fixed"
         )
-        # And with margin. Measured: clean 0.0875 here, 0.0562 at n=50; a broken
-        # per-simulation seeding gives 0.0001. 0.01 sits between the regimes.
+        # And with margin. Measured on τ_s = 3: clean 0.561 here, 0.869 at n=50. The floor
+        # catches a collapsed stream; B11 is caught structurally (see the docstring).
         assert result.ks_p_value > 0.01, (
             f"ks_p={result.ks_p_value:.4g} is in the range a dependence bug "
             "produces, not the range an ordinary null does"

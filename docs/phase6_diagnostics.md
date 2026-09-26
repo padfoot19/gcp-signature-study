@@ -2554,3 +2554,56 @@ sizes it for the step.
 **At HEAD, over mutants whose code still exists:** (377 + 53) / 453 = **94.9 %**. This is arithmetic over individually replayed kills, not a second campaign.
 
 **What this does not establish.** The equivalence verdicts are arguments. The 53 kills were replayed against the new class alone; the 79 had already survived the whole file without it. `__init__.py` changed after the campaign's commit (another session deleted three names on 2026-09-26), and that change is outside this measurement.
+
+## 2026-09-26 (second entry) — §6.8.1/§6.8.2's Test-A arm calibrated the whole-window echo; §6.8.4's magnitudes sat far above its detection edge; the Phase-5 arm's D⁽²⁾ conjunct
+
+**Why.** The `controls/runners/` chunk-3 commitments lens (review record, chunk 3, round 1) measured three things the owner then decided on (amendment 2026-09-26, fifth entry). Every run was at `dea0f57`, on synthetic data, and re-run on a fresh archive before the findings went to the owner. The probes are kept at `/tmp/claude-1000/k3/probes/`.
+
+### 1. The construction §6.8.1/§6.8.2 calibrated (finding K1)
+
+`uniformity._run_null_simulations` drew paths with `power_sweep._generate_paths` and called `test_a._run_test_a_unchecked_window_size`. At T = 60, L = 4, the features Test A received equal `subpath_expected_signature(net, tau=T)`, §5.1's whole-window m = 1 echo, **exactly** (max |diff| 0.0). They differ from the τ_s\* = 3 s headline feature by up to 3.2×10³ in one coordinate.
+
+On an i.i.d. null the construction cannot change the verdict, since the permutation p-value is exact for any feature map. On a null that breaks exchangeability it does. Using `era_uniformity.run_era_uniformity_check` (D2's era imbalance: late-era per-egg variance ×1.05, events drawn 80/20 across eras against baselines 20/80; M = 20, k = 5, N = 10, L = 5, c = 0.5, B = 500, 200 replicates, pooled null; seed 20260926):
+
+| T | construction | Type-I (pooled) | 95% CI | K–S p | K–S verdict |
+|---|---|---|---|---|---|
+| 900 | τ_s = 3 (the headline) | **0.265** | 0.209–0.330 | 4.5×10⁻²² | fails |
+| 900 | whole-window (m = 1) | 0.085 | 0.054–0.132 | **0.184** | **passes** |
+
+The lens found the same at a second seed (0.270 against 0.070, K–S p 0.771), and ran two T = 300 controls:
+- homogeneous: both constructions nominal (0.055 and 0.060);
+- ×1.15 variance: both fail.
+
+A §6.8.2 built the way `uniformity` built it would certify Test A while the headline construction's Type-I was 0.27.
+
+### 2. §6.8.4's magnitudes against its detection edge (finding K3)
+
+`run_xor_ablation` at T = 900, L = 5, N = 5, 20 + 20 windows, τ_s = 3, c = 0.5, n = 40 per point, B = 200, seed 20260926:
+
+| p_offset : ρ | (i) level-1 rate | (ii) level ≥ 2 rate | verdict (≥ 0.80 each) |
+|---|---|---|---|
+| 0.05 : 0.5 (the defaults) | 1.00 | 1.00 | pass |
+| 0.005 : 0.05 | 1.00 | **0.60** | **fail** |
+| 0.002 : 0.02 | 1.00 | 0.17 | fail |
+
+The lens also found (i) at 1.00 down to 0.001 and 0.85 at 0.0005, and (ii) at 0.15 at 0.01. The defaults sit about 100× (i) and 10× (ii) above the detection edge, where the directional check cannot fail for a working pipeline.
+
+### 3. The Phase-5 arm's D⁽²⁾ conjunct (finding K4)
+
+A uniform M_b joint null stream beside a D⁽²⁾ stream drawn from Beta(0.5, 1) (K–S p = 1.3×10⁻⁹) gave `phase5_passed = False`. The gate demoted Outcomes 1, 4, 6 and 8, although §12.1 says no exploratory ledger entry gates a §7.4 outcome.
+
+**What this does not establish.** §1 is one nuisance, era imbalance, at small geometry. It shows the constructions can disagree, not how much they disagree on the real substrate. §2's counts are small (n = 40, B = 200). They locate the edge only coarsely, and the registered edge is measured at N = 30, n = 400 and B = 10,000 before lock.
+
+### 4. What the construction change did to the end-to-end §6.8.1 test's discrimination (implementation, same day)
+
+`TestPseudorandomEndToEnd` asserts the control passes on a synthetic null with a K–S floor of 0.01, and cites `docs/test_provenance_audit.md` §13.4. There, the adversarial bug B11 gave every simulation one event draw. The floor was set between clean `ks_p = 0.0875` and broken `0.0001`. Both numbers were measured on the whole-window echo. I re-measured them on the τ_s = 3 construction at the test's own parameters: c = 1, L = 4, T = 60, 20 + 20 windows, N = 5, B = 500, seed 20260514. B11 was emulated by fixing every event draw to one seed, with baselines and Test-A seeds still varying.
+
+| case | n | Test-A K–S p | verdict |
+|---|---|---|---|
+| clean | 50 | 0.869 | passes |
+| clean | 100 | 0.561 | passes |
+| B11 | 100 | **0.659** | **passes** |
+
+**On §5.1's feature, this K–S no longer separates B11.** I have not diagnosed why. The likely mechanism is that averaging twenty sub-paths removes the heavy tail a fixed sample stood out by on the whole-window echo. Per-simulation independence is now pinned structurally: `test_each_simulation_draws_fresh_windows_and_a_fresh_seed` requires distinct event arrays, distinct baseline arrays and distinct Test-A seeds across simulations. It fails under the B11 emulation. The end-to-end test keeps its verdict assertion and its 0.01 floor, as a collapse guard. `test_provenance_audit.md` §13.4's "clean passes, B11 fails" was true of the construction it measured, and carries a dated note saying so.
+
+**What this does not establish.** It covers one seed and one geometry. It says nothing about whether §6.8.1 at production scale (n = 200, B = 10,000, the real substrate) can detect a dependence defect of B11's kind. The structural test is what now guards against one.
