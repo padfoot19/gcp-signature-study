@@ -11,7 +11,7 @@
 #
 # SUBMIT (calendar copied into OUT first)
 #   OUT=$HOME/s1_phase4_control_sizing && cd "$OUT" && \
-#   qsub -v REPO=$HOME/gcpsig-p4ctl,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm \
+#   qsub -v REPO=$HOME/gcpsig-p4ctl,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra,PRECOMMIT_SHA=1853f61 \
 #        $HOME/gcpsig-p4ctl/scripts/hpc/calibration/study1_phase4_control_sizing.pbs
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
@@ -26,7 +26,10 @@ set -euo pipefail
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="${PRECOMMIT_SHA:?PRECOMMIT_SHA not set}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-export PYTHONPATH="$REPO/src"
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock
+# (pandas 3.0.3 / pyarrow 24 have no wheels for it), and the shared env is left untouched.
+export PYTHONPATH="$REPO/src${EXTRA_PYTHONPATH:+:$EXTRA_PYTHONPATH}"
 cd "$REPO"
 PY="$CAL_VENV/bin/python"
 LOG="$OUTDIR/sizing.log"
@@ -36,6 +39,7 @@ LOG="$OUTDIR/sizing.log"
   echo "  started : $(date -Is)"
   echo "  HEAD    : $(git rev-parse HEAD)"
   echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+  echo "  extra   : ${EXTRA_PYTHONPATH:-none} $(ls "${EXTRA_PYTHONPATH:-/nonexistent}" 2>/dev/null | grep dist-info | tr '\n' ' ')"
 } | tee -a "$LOG"
 if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD || ! git diff --quiet HEAD -- src scripts; then
   echo "FATAL: the clone is not the committed code at or after $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
