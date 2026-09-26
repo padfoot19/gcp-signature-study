@@ -1047,4 +1047,4 @@ Atlas `1012389`, 464 mutants of `aggregator.py` at `933c39d`. The full record is
 
 **`__init__.py`** changed after its review: another session removed three §6.8.5 runner names on 2026-09-26, in its §6.8.5(a) split. That is outside this chunk's measurement.
 
-**Chunk 2 is closed:** seven lenses, 58 findings, 13 owner E1s in four amendment entries, and the campaign.
+**Chunk 2 is closed:** seven lenses over eight rounds (the linear lens ran two passes), 61 findings (8 in each of rounds 1–6, then 6 and 7), 13 owner E1s in four amendment entries, and the campaign.
