@@ -112,6 +112,8 @@ __all__ = [
     "N_BOOTSTRAP_RESAMPLES",
     "PEACE_DAY_EXCLUSION_DATES",
     "SEASONAL_HARMONICS",
+    "STRUCTURE_MAX_LAG_DAYS",
+    "STRUCTURE_Q_BAND",
     "TOP_K_WINDOWS",
     "TROPICAL_YEAR_DAYS",
     "WINDOWS_PER_DAY",
@@ -127,13 +129,17 @@ __all__ = [
     "aggregate_enrichment",
     "aggregate_event_arms",
     "bootstrap_enrichment_null",
+    "box_pierce",
     "build_aggregate_score_field",
     "compute_base_rate",
     "compute_enrichment_observation",
     "compute_enrichment_verdict",
     "count_event_overlaps",
+    "cross_day_structure",
+    "daily_means",
     "event_odds_ratio",
     "from_event_registry",
+    "seasonal_amplitude",
     "select_top_k",
     "write_enrichment_verdict",
 ]
@@ -1784,3 +1790,85 @@ def aggregate_event_arms(events: Sequence[EventWindow]) -> AggregateEventArms:
         all_events=tuple(events),
         headline_minus_peace_day=tuple(e for e in events if e.event_id not in drop_ny | drop_peace),
     )
+
+
+# ------------------------------------------------------------------ structure across days (Outcome 5)
+
+#: Day lags the cross-day structure statistic reads: one week.
+STRUCTURE_MAX_LAG_DAYS: Final[int] = 7
+
+#: The 99th percentile of the single-field statistic on a stationary field with the scan's geometry,
+#: measured on the production score path over 2,000 fields (χ²₇'s is 18.48;
+#: ``docs/phase4_diagnostics.md`` 2026-09-26). Outcome 5's criterion (§7.4, amendment 2026-09-26,
+#: third entry), and the single-replicate band of §6.8.5 (a-iv).
+STRUCTURE_Q_BAND: Final[float] = 18.42
+
+
+def daily_means(field: AggregateScoreField) -> npt.NDArray[np.float64]:
+    """Each day's mean de-seasonalised normal score over its scored windows; NaN if it has none."""
+    values = np.where(field.present, field.values, 0.0).reshape(field.n_days, WINDOWS_PER_DAY)
+    counts = field.present.reshape(field.n_days, WINDOWS_PER_DAY).sum(axis=1)
+    out: npt.NDArray[np.float64] = np.full(field.n_days, np.nan)
+    has = counts > 0
+    out[has] = values[has].sum(axis=1) / counts[has]
+    return out
+
+
+def box_pierce(daily: npt.NDArray[np.float64], max_lag: int = STRUCTURE_MAX_LAG_DAYS) -> float:
+    """Box–Pierce Q = D · Σ_{l=1..max_lag} r_l² of a daily series, NaN days left out of each sum.
+
+    ``r_l`` is the lag-l autocorrelation about the series' mean. For independent days each ``r_l``
+    is noise of order 1/√D and Q is close to χ² on ``max_lag`` degrees of freedom; days that
+    resemble their neighbours — persistent structure — make Q large.
+
+    Raises
+    ------
+    ValueError
+        If fewer than ``max_lag + 2`` days have a value, or they do not vary.
+
+    References
+    ----------
+    Box, G. E. P. & Pierce, D. A. (1970). Distribution of residual autocorrelations in
+    autoregressive-integrated moving average time series models. *JASA* 65, 1509–1526.
+    """
+    finite = np.isfinite(daily)
+    d = int(finite.sum())
+    if d < max_lag + 2:
+        raise ValueError(f"{d} days with a value cannot carry {max_lag} lags")
+    x = np.where(finite, daily - daily[finite].mean(), np.nan)
+    denom = float(np.nansum(x * x))
+    if denom == 0.0:
+        raise ValueError("the daily series does not vary")
+    q = 0.0
+    for lag in range(1, max_lag + 1):
+        q += (float(np.nansum(x[lag:] * x[:-lag])) / denom) ** 2
+    return d * q
+
+
+def cross_day_structure(field: AggregateScoreField) -> float | None:
+    """Outcome 5's statistic on a score field: Q over :data:`STRUCTURE_MAX_LAG_DAYS` day lags.
+
+    ``None`` when too few days carry scores to read the lags — a span far shorter than any
+    production run.
+    """
+    try:
+        return box_pierce(daily_means(field))
+    except ValueError:
+        return None
+
+
+def seasonal_amplitude(field: AggregateScoreField) -> float:
+    """Half the range of the fitted annual + semiannual harmonic, in normal-score units.
+
+    The harmonic the de-seasonalisation removed, recovered as each scored day's mean of
+    ``normal_scores - values``; reported with Outcome 5, which does not count it.
+    """
+    fitted = np.where(field.present, field.normal_scores - field.values, 0.0).reshape(
+        field.n_days, WINDOWS_PER_DAY
+    )
+    counts = field.present.reshape(field.n_days, WINDOWS_PER_DAY).sum(axis=1)
+    has = counts > 0
+    if not has.any():
+        return 0.0
+    per_day = fitted[has].sum(axis=1) / counts[has]
+    return float((per_day.max() - per_day.min()) / 2.0)

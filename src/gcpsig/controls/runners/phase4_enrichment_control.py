@@ -55,11 +55,15 @@ import numpy.typing as npt
 
 from gcpsig.anomaly.enrichment import (
     AGGREGATE_P_THRESHOLD,
+    STRUCTURE_MAX_LAG_DAYS,
+    STRUCTURE_Q_BAND,
     AggregateScoreField,
     EventWindow,
     aggregate_enrichment,
     aggregate_event_arms,
+    box_pierce,
     build_aggregate_score_field,
+    daily_means,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.config import RNG_SEED
@@ -121,9 +125,9 @@ KNN_CROSSCHECK_FAIL_AT: Final[int] = 22
 #: (a-iv): real-scan replicates, the day lags read, and the pooled and single-replicate 99th
 #: percentiles of Q on (a-i)'s field (``docs/phase4_diagnostics.md`` 2026-09-26).
 FIDELITY_REPLICATES: Final[int] = 3
-FIDELITY_MAX_LAG_DAYS: Final[int] = 7
+FIDELITY_MAX_LAG_DAYS: Final[int] = STRUCTURE_MAX_LAG_DAYS
 FIDELITY_BAND: Final[float] = 38.94
-FIDELITY_SINGLE_BAND: Final[float] = 18.42
+FIDELITY_SINGLE_BAND: Final[float] = STRUCTURE_Q_BAND
 #: (b): replicates per curve point, the power-curve floor (800), and the detection target.
 POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERANCE)
 TARGET_POWER: Final[float] = 0.80
@@ -342,38 +346,6 @@ def knn_crosscheck(
 
 
 # -------------------------------------------------------------------------------------- (a-iv)
-
-
-def daily_means(field_: AggregateScoreField) -> F64:
-    """Each day's mean de-seasonalised normal score over its scored windows; NaN if none."""
-    values = np.where(field_.present, field_.values, 0.0).reshape(field_.n_days, WINDOWS_PER_DAY)
-    counts = field_.present.reshape(field_.n_days, WINDOWS_PER_DAY).sum(axis=1)
-    out: F64 = np.full(field_.n_days, np.nan)
-    has = counts > 0
-    out[has] = values[has].sum(axis=1) / counts[has]
-    return out
-
-
-def box_pierce(daily: F64, max_lag: int = FIDELITY_MAX_LAG_DAYS) -> float:
-    """Box–Pierce Q = D · Σ_{l=1..max_lag} r_l² of a daily series, NaN days left out of each sum.
-
-    Raises
-    ------
-    ValueError
-        If fewer than ``max_lag + 2`` days have a value, or they do not vary.
-    """
-    finite = np.isfinite(daily)
-    d = int(finite.sum())
-    if d < max_lag + 2:
-        raise ValueError(f"{d} days with a value cannot carry {max_lag} lags")
-    x = np.where(finite, daily - daily[finite].mean(), np.nan)
-    denom = float(np.nansum(x * x))
-    if denom == 0.0:
-        raise ValueError("the daily series does not vary")
-    q = 0.0
-    for lag in range(1, max_lag + 1):
-        q += (float(np.nansum(x[lag:] * x[:-lag])) / denom) ** 2
-    return d * q
 
 
 def _lag_correlation(field_: AggregateScoreField, lag: int) -> float:

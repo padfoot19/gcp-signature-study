@@ -805,6 +805,8 @@ def _phase4_scan_result(zone: str = "enriched", **echo_overrides: Any) -> dict[s
         "window_lag_correlations": [2 / 3, 1 / 3],
         "new_year_exclusion_dates": [[12, 29], [12, 30], [12, 31], [1, 1], [1, 2], [1, 3], [1, 4]],
         "peace_day_exclusion_dates": [[9, 20], [9, 21], [9, 22]],
+        "structure_max_lag_days": 7,
+        "structure_q_band": 18.42,
     }
     echo.update(echo_overrides)
     return {
@@ -1230,6 +1232,10 @@ class TestRefusalConfigDeviation:
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "holdout_fraction", 0.2),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "aggregate_p_threshold", 0.05),
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "new_year_exclusion_dates", [[1, 1]]),
+            # Outcome 5's criterion (amendment 2026-09-26, third entry): the pooled band in place of
+            # the single-field one, and a fortnight of lags in place of a week.
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "structure_q_band", 38.94),
+            (PHASE4_ANOMALY_SCAN_CONTROL_ID, "structure_max_lag_days", 14),
             # Nine of the row's fourteen keys had no case: deleting any one passed (vacuity lens,
             # 2026-09-26). Values off Appendix A / §6.6 as amended 2026-09-25.
             (PHASE4_ANOMALY_SCAN_CONTROL_ID, "zero_tolerance", 1e-9),
@@ -2277,6 +2283,8 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
         "seasonal_harmonics",
         "tropical_year_days",
         "window_lag_correlations",
+        "structure_max_lag_days",
+        "structure_q_band",
     },
     EVENT_SET_CONTROL_ID: _SET_RUN_KEYS
     | {"c_grid", "grid"}

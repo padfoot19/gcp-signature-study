@@ -138,6 +138,16 @@ class Phase4AnomalyScanResult:
         ``verdict_zone == "enriched"`` — the §6.6 success case.
     severity
         Mapped via :data:`VERDICT_ZONE_SEVERITY`; ``None`` for both zones.
+    structure_q
+        Outcome 5's statistic: the Box–Pierce Q of the field's de-seasonalised daily means over
+        one week of day lags (§7.4, amendment 2026-09-26, third entry). ``None`` when the span is
+        too short to read the lags.
+    event_independent_anomalies
+        Outcome 5's criterion — ``structure_q`` above the band and the headline not enriched — the
+        outcome assembly's ``phase4_event_independent_anomalies``. ``None`` when ``structure_q`` is.
+    seasonal_amplitude
+        Half the range of the harmonic the de-seasonalisation removed; reported, and not counted
+        by Outcome 5.
     """
 
     verdict_zone: str
@@ -146,6 +156,9 @@ class Phase4AnomalyScanResult:
     config_echo: dict[str, Any] = field(default_factory=dict)
     passed: bool = False
     severity: str | None = None
+    structure_q: float | None = None
+    event_independent_anomalies: bool | None = None
+    seasonal_amplitude: float | None = None
 
 
 def run_phase4_anomaly_scan(
@@ -208,9 +221,12 @@ def run_phase4_anomaly_scan(
     """
     # Runtime imports of the Phase 4 library. See the TYPE_CHECKING block for the rationale.
     from gcpsig.anomaly.enrichment import (
+        STRUCTURE_Q_BAND,
         aggregate_enrichment,
         aggregate_event_arms,
         build_aggregate_score_field,
+        cross_day_structure,
+        seasonal_amplitude,
     )
     from gcpsig.anomaly.scan import (
         STRIDE_SECONDS,
@@ -274,6 +290,10 @@ def run_phase4_anomaly_scan(
         ),
     }
     zone = "enriched" if headline.significant else "not_enriched"
+    structure_q = cross_day_structure(score_field)
+    event_independent = (
+        None if structure_q is None else structure_q > STRUCTURE_Q_BAND and zone == "not_enriched"
+    )
 
     config_echo = _build_config_echo(
         archive_dir=str(archive_path),
@@ -294,6 +314,9 @@ def run_phase4_anomaly_scan(
         config_echo=config_echo,
         passed=zone == "enriched",
         severity=VERDICT_ZONE_SEVERITY[zone],
+        structure_q=structure_q,
+        event_independent_anomalies=event_independent,
+        seasonal_amplitude=seasonal_amplitude(score_field),
     )
 
 
@@ -369,7 +392,8 @@ def _build_config_echo(
     The consumed runner arguments, the pipeline's counts (holdout size, scored and skipped windows),
     and the audit table of locked constants: the scan's (zero tolerance, subspace threshold, SVD
     rcond, kNN count, window, stride, holdout fraction) and the §6.6 aggregate's (p-threshold,
-    harmonics, year length, lag correlations, both exclusion date lists). The aggregate's constants
+    harmonics, year length, lag correlations, both exclusion date lists), and Outcome 5's lags and
+    band. The aggregate's constants
     are read from their one source at runtime rather than retyped.
     """
     from gcpsig.anomaly.enrichment import (
@@ -377,6 +401,8 @@ def _build_config_echo(
         NEW_YEAR_EXCLUSION_DATES,
         PEACE_DAY_EXCLUSION_DATES,
         SEASONAL_HARMONICS,
+        STRUCTURE_MAX_LAG_DAYS,
+        STRUCTURE_Q_BAND,
         TROPICAL_YEAR_DAYS,
         WINDOW_LAG_CORRELATIONS,
     )
@@ -408,4 +434,7 @@ def _build_config_echo(
         "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
         "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
         "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
+        # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
+        "structure_max_lag_days": int(STRUCTURE_MAX_LAG_DAYS),
+        "structure_q_band": float(STRUCTURE_Q_BAND),
     }

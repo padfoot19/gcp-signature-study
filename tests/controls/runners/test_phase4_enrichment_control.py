@@ -27,7 +27,9 @@ from gcpsig.anomaly.enrichment import (
     AGGREGATE_P_THRESHOLD,
     EventWindow,
     _event_grid_indices,
+    box_pierce,
     build_aggregate_score_field,
+    daily_means,
 )
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_fields import (
@@ -49,10 +51,8 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     ScanFidelity,
     ScanRecall,
     TypeIArm,
-    box_pierce,
     central_position,
     compose_phase4_enrichment_control,
-    daily_means,
     diurnality_from_field,
     event_positions,
     knn_crosscheck,

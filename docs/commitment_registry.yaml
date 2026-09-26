@@ -3559,6 +3559,39 @@ commitments:
       plain code and was fixed the same day (`Nope` classified as rejected with note `pe`);
       the `Yes?` semantics are left open. Consequence axis: E1 · verdict · latent.
 
+  - id: s1-outcome-5-criterion
+    study: 1
+    source: >
+      docs/pre_registration.md §7.4 Outcome 5 and §6.6 ("reported alongside"), as amended by
+      docs/amendments.md 2026-09-26 (third entry); §6.8 item 5 (a-iv), its calibration
+    statement: >
+      Outcome 5 holds when the §6.6 headline is not enriched and the Box-Pierce Q of the scan's
+      de-seasonalised daily mean normal scores over day lags 1-7 exceeds 18.42; the fitted seasonal
+      amplitude is reported and not counted.
+    status: implemented
+    symbols:
+      - gcpsig.anomaly.enrichment.cross_day_structure
+      - gcpsig.anomaly.enrichment.box_pierce
+      - gcpsig.anomaly.enrichment.seasonal_amplitude
+      - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
+    exercised_by:
+      - tests/controls/runners/test_phase4_anomaly_scan.py
+      - tests/controls/runners/test_phase4_enrichment_control.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+    note: >
+      FILED AND BUILT 2026-09-26. Until then Outcome 5 was an unproduced boolean
+      (OutcomeInputs.phase4_event_independent_anomalies): the top-500 reading was always true, and
+      the aggregate test produces no list of periods. The Phase-4 run now reports structure_q and
+      event_independent_anomalies (None when the span cannot carry a week of lags, so an unread
+      criterion is never a "no"). The statistic has one home in gcpsig.anomaly.enrichment, which
+      §6.8.5 (a-iv) also reads, and the lock-in gate audits its lags and band. The base-outcome
+      assembly that consumes the reading is itself still unwired (s1-base-outcome-assembly).
+      Tests: a stationary field reads 4.74 against the band; a persistent drift reads 776 and sets
+      the input without enrichment, not with it; a planted seasonal cycle of 0.2 is recovered as
+      0.206 and leaves Q at 4.72. Mutation: 6 of 6 killed.
+
   - id: s1-phase4-event-set-curation
     study: 1
     source: >

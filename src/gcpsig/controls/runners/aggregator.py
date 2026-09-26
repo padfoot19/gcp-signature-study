@@ -117,6 +117,8 @@ from gcpsig.anomaly.enrichment import (
     NEW_YEAR_EXCLUSION_DATES,
     PEACE_DAY_EXCLUSION_DATES,
     SEASONAL_HARMONICS,
+    STRUCTURE_MAX_LAG_DAYS,
+    STRUCTURE_Q_BAND,
     TROPICAL_YEAR_DAYS,
     WINDOW_LAG_CORRELATIONS,
 )
@@ -401,6 +403,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "window_lag_correlations": [float(r) for r in WINDOW_LAG_CORRELATIONS],
         "new_year_exclusion_dates": [list(d) for d in NEW_YEAR_EXCLUSION_DATES],
         "peace_day_exclusion_dates": [list(d) for d in PEACE_DAY_EXCLUSION_DATES],
+        # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
+        "structure_max_lag_days": int(STRUCTURE_MAX_LAG_DAYS),
+        "structure_q_band": float(STRUCTURE_Q_BAND),
     },
     # The legacy per-small-set sweep (POWER_SWEEP_CONTROL_ID) and the per-window Outcome-8
     # construction check (OUTCOME8_CONTROL_ID) are no longer audited here: neither gates anything,

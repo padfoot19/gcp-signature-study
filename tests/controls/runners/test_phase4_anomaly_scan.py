@@ -259,9 +259,7 @@ def _run_long(
 
 
 class TestEndToEndSynthetic:
-    def test_returns_a_verdict_over_every_arm(
-        self, shared_run: Phase4AnomalyScanResult
-    ) -> None:
+    def test_returns_a_verdict_over_every_arm(self, shared_run: Phase4AnomalyScanResult) -> None:
         assert isinstance(shared_run, Phase4AnomalyScanResult)
         assert shared_run.synthetic_stand_in is True
         assert tuple(shared_run.aggregate) == ARMS
@@ -405,6 +403,70 @@ class TestHeadlineDecides:
         assert substitute_scan["holdout_seen"] == substitute_scan["holdout"]
 
 
+def _with_drift(frame: pd.DataFrame, sd: float, seed: int = 11) -> pd.DataFrame:
+    """Add a persistent day-level AR(1) (coefficient 0.9) of stationary SD ``sd`` to the scores."""
+    rng = np.random.default_rng(seed)
+    level = np.zeros(_LONG_DAYS)
+    shocks = rng.standard_normal(_LONG_DAYS) * sd * np.sqrt(1 - 0.81)
+    for d in range(1, _LONG_DAYS):
+        level[d] = 0.9 * level[d - 1] + shocks[d]
+    out = frame.copy()
+    out["score"] = out["score"].to_numpy() + np.repeat(level, _WINDOWS_PER_DAY)
+    return out
+
+
+class TestOutcomeFiveCriterion:
+    """§7.4 Outcome 5: the headline does not enrich and Q over a week of day lags exceeds 18.42."""
+
+    def test_a_stationary_field_reads_below_the_band(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _long_scores(())
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.structure_q is not None and result.structure_q < 18.42
+        assert result.event_independent_anomalies is False
+
+    def test_persistent_drift_without_enrichment_is_outcome_five(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Purpose: anomalous periods that persist, and events that do not enrich."""
+        substitute_scan["scores"] = _with_drift(_long_scores(()), sd=0.3)
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.verdict_zone == "not_enriched"
+        assert result.structure_q is not None and result.structure_q > 18.42
+        assert result.event_independent_anomalies is True
+
+    def test_drift_with_enrichment_is_not_outcome_five(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        substitute_scan["scores"] = _with_drift(_long_scores(_ORDINARY), sd=0.3)
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.verdict_zone == "enriched"
+        assert result.structure_q is not None and result.structure_q > 18.42
+        assert result.event_independent_anomalies is False
+
+    def test_seasonality_is_reported_not_counted(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """An annual cosine of 0.2 comes back as the reported amplitude and leaves Q in the band."""
+        frame = _long_scores(())
+        day = (frame["window_start"] - frame["window_start"].iloc[0]).dt.days.to_numpy()
+        frame["score"] = frame["score"].to_numpy() + 0.2 * np.cos(
+            2 * np.pi * (day + 0.5) / 365.2425
+        )
+        substitute_scan["scores"] = frame
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.seasonal_amplitude == pytest.approx(0.2, abs=0.03)
+        assert result.structure_q is not None and result.structure_q < 18.42
+
+    def test_a_span_too_short_for_the_lags_is_unknown_not_no(
+        self, shared_run: Phase4AnomalyScanResult
+    ) -> None:
+        """Four days cannot carry a week of lags; the criterion is unread, not false."""
+        assert shared_run.structure_q is None
+        assert shared_run.event_independent_anomalies is None
+
+
 class TestEmptyArms:
     def test_headline_with_no_event_raises(
         self, substitute_scan: dict[str, Any], tmp_path: Path
@@ -498,6 +560,9 @@ class TestConfigEchoAuditTable:
         "tropical_year_days": 365.2425,
         "new_year_exclusion_dates": [[12, 29], [12, 30], [12, 31], [1, 1], [1, 2], [1, 3], [1, 4]],
         "peace_day_exclusion_dates": [[9, 20], [9, 21], [9, 22]],
+        # Outcome 5's criterion (§7.4, amendment 2026-09-26, third entry).
+        "structure_max_lag_days": 7,
+        "structure_q_band": 18.42,
     }
 
     def test_locked_constants_echoed(self, shared_run: Phase4AnomalyScanResult) -> None:
