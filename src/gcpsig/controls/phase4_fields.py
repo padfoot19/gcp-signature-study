@@ -18,9 +18,12 @@ a full-archive replicate through the real scan costs 24–58 core-hours and the 
   ``scripts/study1_phase4_seasonal_fixes.py``, ``extra_multiplier``). Each gives every window three
   covariates in units of the GCP-scale excess: its variance multiplier's departure from 1 over A_W,
   its mean shift over μ_Z, and its lag-1 correlation over ρ_T.
+- :class:`RealisedStructure`, :func:`realise_structure` and :func:`covariates_from` — one draw of a
+  model, read both by the covariates here and by the per-second kNN archives of
+  :mod:`gcpsig.controls.phase4_knn_archives`, so the two routes see the same structure.
 - :func:`structured_scores` — the null field plus the kNN score's response to each covariate, a
-  :class:`StructureResponse` regressed on kNN archives. It is linear by construction; the kNN
-  cross-check (a-iii) reads the nonlinearity this cannot.
+  second-order :class:`StructureResponse` regressed on kNN archives. It is separable by
+  construction; the kNN cross-check (a-iii) reads what that misses.
 
 Nothing here reads an event label, and nothing is random except through the generator passed in.
 
@@ -270,18 +273,24 @@ class StructureCovariates:
     lag: F64
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class StructureResponse:
-    """The kNN score's normal-score shift per unit of each covariate.
+    """The kNN score's normal-score shift as a second-order function of each covariate.
 
-    Regressed on kNN archives (per-second synthetic archives scored with the exact production kNN),
-    never assumed: :func:`structured_scores` is linear in these, and the kNN cross-check reads what
-    a linear response misses.
+    Second order because a label-free kNN score is close to sign-blind: a window whose variance is
+    lowered sits as far from the corpus bulk as one whose variance is raised, so both score higher
+    and a linear term alone would read near zero. The shift of a window with covariates (v, μ, ρ) is
+    ``variance·v + variance_sq·v² + mean·μ + mean_sq·μ² + lag·ρ + lag_sq·ρ²``. Regressed on designed
+    kNN archives (:mod:`gcpsig.controls.phase4_knn_archives`), never assumed; the kNN cross-check
+    reads what a separable second-order response misses. Every coefficient is required.
     """
 
     variance: float
+    variance_sq: float
     mean: float
+    mean_sq: float
     lag: float
+    lag_sq: float
 
 
 def _day_info(grid: ControlGrid) -> tuple[npt.NDArray[np.int64], ...]:
@@ -323,16 +332,28 @@ def _diurnal_window_mean(n_windows: int) -> F64:
     return out
 
 
-def _burst_window_fraction(grid: ControlGrid, rng: np.random.Generator) -> F64:
-    """Each window's fraction of seconds inside a burst."""
+_NO_BURSTS: Final[npt.NDArray[np.int64]] = np.empty(0, dtype=np.int64)
+
+
+def _draw_bursts(
+    grid: ControlGrid, rng: np.random.Generator
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Poisson burst starts over the span and their exponential ends, clipped to it."""
     horizon = grid.n_days * SECONDS_PER_DAY
     n = int(rng.poisson(grid.n_days * BURST_RATE_PER_DAY))
-    starts = np.sort(rng.integers(0, horizon, size=n))
+    starts = np.sort(rng.integers(0, horizon, size=n)).astype(np.int64)
     durations = rng.exponential(BURST_MEAN_SECONDS, size=n).astype(np.int64) + 1
+    return starts, np.minimum(starts + durations, horizon).astype(np.int64)
+
+
+def _burst_window_fraction(
+    grid: ControlGrid, starts: npt.NDArray[np.int64], ends: npt.NDArray[np.int64]
+) -> F64:
+    """Each window's fraction of seconds inside a burst."""
+    horizon = grid.n_days * SECONDS_PER_DAY
     covered = np.zeros(horizon + 1, dtype=np.int64)
-    for a, d in zip(starts, durations, strict=True):
-        covered[int(a)] += 1
-        covered[int(min(a + d, horizon))] -= 1
+    np.add.at(covered, starts, 1)
+    np.add.at(covered, ends, -1)
     in_burst = (np.cumsum(covered)[:horizon] > 0).astype(np.float64)
     prefix = np.concatenate([[0.0], np.cumsum(in_burst)])
     w0 = np.arange(grid.n_windows) * STRIDE_SECONDS
@@ -341,19 +362,44 @@ def _burst_window_fraction(grid: ControlGrid, rng: np.random.Generator) -> F64:
     return out
 
 
-def structure_covariates(
-    grid: ControlGrid, model: StructureModel, rng: np.random.Generator
-) -> StructureCovariates:
-    """One replicate of ``model``'s per-window covariates on ``grid``.
+@dataclass(frozen=True, eq=False)
+class RealisedStructure:
+    """One draw of a structure on a grid — what the per-second kNN archive and the covariates share.
 
-    Ported from the adoption measurement's archive builder. There, the per-second network variance
-    is the product of the era, weekly, seasonal, New-Year, diurnal and burst multipliers, each
+    Attributes
+    ----------
+    grid
+        The span.
+    var_day
+        Each day's variance multiplier: era × weekly × seasonal × March seasonal × New Year.
+    mean_day, lag_day
+        Each day's mean shift and lag-1 correlation, in units of μ_Z and ρ_T.
+    diurnal
+        The 24-h cosine's amplitude on the variance, in units of A_W (0 for none).
+    burst_starts, burst_ends
+        Burst intervals in seconds from the span's start, half-open; the variance is raised by
+        :data:`BURST_EXCESS` inside them.
+    """
+
+    grid: ControlGrid
+    var_day: F64
+    mean_day: F64
+    lag_day: F64
+    diurnal: float
+    burst_starts: npt.NDArray[np.int64]
+    burst_ends: npt.NDArray[np.int64]
+
+
+def realise_structure(
+    grid: ControlGrid, model: StructureModel, rng: np.random.Generator
+) -> RealisedStructure:
+    """Draw one replicate of ``model`` on ``grid``.
+
+    Ported from the adoption measurement's archive builder. The per-second network variance is the
+    product of the era, weekly, seasonal, New-Year, diurnal and burst multipliers, each
     ``1 + amplitude · A_W · shape``; the per-second mean is the era's mean shift; and the per-second
-    lag-1 correlation is the era's. Here each is averaged over a window's 900 s instead of being
-    realised second by second; where two multipliers vary inside one window (a day boundary under a
-    diurnal or burst term) the window mean of their product is taken as the product of their window
-    means, which differs at order A_W². The era draws one independent standard normal per calendar
-    year of the span for each of the three.
+    lag-1 correlation is the era's. The era draws one independent standard normal per calendar year
+    of the span for each of the three; bursts are then drawn if the model has them.
 
     Raises
     ------
@@ -396,27 +442,61 @@ def structure_covariates(
     var_day = var_day * np.where(
         distance <= NEW_YEAR_HALF_WIDTH_DAYS, 1.0 + model.newyear * A_W, 1.0
     )
-    var_w = _window_day_mean(var_day)
-    if model.diurnal:
-        var_w = var_w * (1.0 + model.diurnal * A_W * _diurnal_window_mean(grid.n_windows))
-    if model.bursts:
-        var_w = var_w * (1.0 + BURST_EXCESS * _burst_window_fraction(grid, rng))
-    mean_w = _window_day_mean(model.era * e_mu[index])
-    lag_w = _window_day_mean(model.era * e_rho[index])
-    return StructureCovariates(variance=(var_w - 1.0) / A_W, mean=mean_w, lag=lag_w)
+    starts, ends = _draw_bursts(grid, rng) if model.bursts else (_NO_BURSTS, _NO_BURSTS)
+    return RealisedStructure(
+        grid=grid,
+        var_day=var_day,
+        mean_day=model.era * e_mu[index],
+        lag_day=model.era * e_rho[index],
+        diurnal=float(model.diurnal),
+        burst_starts=starts,
+        burst_ends=ends,
+    )
+
+
+def covariates_from(realised: RealisedStructure) -> StructureCovariates:
+    """Each window's covariates: the realised structure averaged over its 900 s.
+
+    Where two multipliers vary inside one window (a day boundary under a diurnal or burst term)
+    the window mean of their product is taken as the product of their window means, which differs
+    at order A_W².
+    """
+    grid = realised.grid
+    var_w = _window_day_mean(realised.var_day)
+    if realised.diurnal:
+        var_w = var_w * (1.0 + realised.diurnal * A_W * _diurnal_window_mean(grid.n_windows))
+    if realised.burst_starts.size:
+        fraction = _burst_window_fraction(grid, realised.burst_starts, realised.burst_ends)
+        var_w = var_w * (1.0 + BURST_EXCESS * fraction)
+    return StructureCovariates(
+        variance=(var_w - 1.0) / A_W,
+        mean=_window_day_mean(realised.mean_day),
+        lag=_window_day_mean(realised.lag_day),
+    )
+
+
+def structure_covariates(
+    grid: ControlGrid, model: StructureModel, rng: np.random.Generator
+) -> StructureCovariates:
+    """One replicate of ``model``'s per-window covariates on ``grid``."""
+    return covariates_from(realise_structure(grid, model, rng))
 
 
 def structured_scores(
     null_scores: F64, covariates: StructureCovariates, response: StructureResponse
 ) -> F64:
-    """Add the kNN score's linear response to each covariate to the null field."""
+    """Add the kNN score's second-order response to each covariate to the null field."""
     for name in ("variance", "mean", "lag"):
         if getattr(covariates, name).shape != null_scores.shape:
             raise ValueError(f"covariates.{name} does not match the scores' shape")
+    v, m, g = covariates.variance, covariates.mean, covariates.lag
     out: F64 = (
         null_scores
-        + response.variance * covariates.variance
-        + response.mean * covariates.mean
-        + response.lag * covariates.lag
+        + response.variance * v
+        + response.variance_sq * v * v
+        + response.mean * m
+        + response.mean_sq * m * m
+        + response.lag * g
+        + response.lag_sq * g * g
     )
     return out

@@ -5280,8 +5280,10 @@ commitments:
       score-level (b) (phase4_positive_block, positive_control, scan_recall), (c)
       (diurnality_from_field), and the composition, whose (a) is False on any failed part, None
       while a part is missing, and True only complete; any real-scan part missing marks the verdict
-      a stand-in. The fields are gcpsig.controls.phase4_fields. Still owed: the kNN-archive
-      generator ported to the library with the structure-response regression (the
-      StructureResponse every structured arm needs); an emitter option for diurnal network
-      composition; the Atlas drivers for the score-level arms, (a-iii), (a-iv) and the recall
-      replicate.
+      a stand-in. The fields are gcpsig.controls.phase4_fields. The kNN archives are
+      gcpsig.controls.phase4_knn_archives (BUILT 2026-09-26): the adoption's exact-kNN construction
+      under production geometry, checked against KNNAnomalyScorer and the §5.1 feature to 1e-9, with
+      knn_archive_p for (a-iii) and a second-order structure-response fit from designed archives
+      (second order because the label-free score is near sign-blind). Still owed: the response
+      regression run at production scale; an emitter option for diurnal network composition; the
+      Atlas drivers for the score-level arms, (a-iii), (a-iv) and the recall replicate.

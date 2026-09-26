@@ -68,8 +68,14 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
 
 UTC = timezone.utc
 GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 150)
-RESPONSE = StructureResponse(variance=0.05, mean=0.05, lag=0.05)
+RESPONSE = StructureResponse(
+    variance=0.05, variance_sq=0.01, mean=0.05, mean_sq=0.01, lag=0.05, lag_sq=0.01
+)
 _FIXED = datetime(2026, 9, 26, tzinfo=UTC)
+
+
+def _uniform_response(b: float) -> StructureResponse:
+    return StructureResponse(variance=b, variance_sq=b, mean=b, mean_sq=b, lag=b, lag_sq=b)
 
 
 def _ts(day: int, hour: int, minute: int = 0) -> pd.Timestamp:
@@ -169,7 +175,7 @@ class TestTypeIBlocks:
             arm="weekly_1",
             first=0,
             count=4,
-            response=StructureResponse(0.0, 0.0, 0.0),
+            response=_uniform_response(0.0),
         )
         strong = phase4_type_i_block(
             GRID,
@@ -177,7 +183,7 @@ class TestTypeIBlocks:
             arm="weekly_1",
             first=0,
             count=4,
-            response=StructureResponse(30.0, 30.0, 30.0),
+            response=_uniform_response(30.0),
         )
         assert not np.array_equal(zero, strong)
 

@@ -1,0 +1,324 @@
+"""Tests for ``gcpsig.controls.phase4_knn_archives`` — the exact-kNN synthetic archives.
+
+The two load-bearing oracles are the adoption measurement's own start-up checks, ported: the span
+route reproduces the §5.1 feature (``subpath_expected_signature``) on real windows, and the batched
+kNN on span coordinates reproduces the production scorer (``KNNAnomalyScorer``) on real features.
+The per-second simulation is read exactly through a generator that returns ones, which leaves only
+the structure's multipliers in the series.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.anomaly.score import KNNAnomalyScorer
+from gcpsig.anomaly.variance_norm import fit_variance_norm
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.phase4_fields import (
+    A_W,
+    BURST_EXCESS,
+    MU_Z,
+    RHO_T,
+    SECONDS_PER_DAY,
+    ControlGrid,
+    RealisedStructure,
+    production_keep_mask,
+)
+from gcpsig.controls.phase4_knn_archives import (
+    CHUNK_DAYS,
+    RESPONSE_LEVELS,
+    ResponseStatistics,
+    archive_scores,
+    designed_structure,
+    feature_span,
+    fit_structure_response,
+    knn_archive_p,
+    knn_scores,
+    monomial_block_sums,
+    monomial_exponents,
+    response_statistics,
+    simulate_block_z,
+    simulate_seconds,
+    whitener,
+    window_z,
+)
+from gcpsig.paths.features import subpath_expected_signature
+
+UTC = timezone.utc
+EMPTY = np.empty(0, dtype=np.int64)
+
+
+def _realised(grid: ControlGrid, **over: Any) -> RealisedStructure:
+    fields: dict[str, Any] = {
+        "grid": grid,
+        "var_day": np.ones(grid.n_days),
+        "mean_day": np.zeros(grid.n_days),
+        "lag_day": np.zeros(grid.n_days),
+        "diurnal": 0.0,
+        "burst_starts": EMPTY,
+        "burst_ends": EMPTY,
+        **over,
+    }
+    return RealisedStructure(**fields)
+
+
+class _Ones:
+    """A generator whose normals are all one: the series is then the structure alone."""
+
+    def standard_normal(self, size: int) -> np.ndarray:
+        return np.ones(size)
+
+
+# ------------------------------------------------------------------------------------ the feature
+
+
+class TestFeatureSpan:
+    def test_fifty_six_monomials_of_degree_at_most_five(self) -> None:
+        exps = monomial_exponents()
+        assert len(exps) == 56 == len(set(exps))
+        assert exps[0] == (0, 0, 0) and max(sum(e) for e in exps) == 5
+
+    def test_the_map_reproduces_the_feature_on_fresh_subpaths(self) -> None:
+        """Oracle: the library's own §5.1 feature of each sub-path."""
+        span = feature_span()
+        x = np.random.default_rng(7).uniform(-2.0, 2.0, size=(40, 3))
+        design = np.stack(
+            [np.prod(x ** np.asarray(e), axis=1) for e in monomial_exponents()], axis=1
+        )
+        expected = np.vstack([subpath_expected_signature(r, tau=3, depth=5) for r in x])
+        np.testing.assert_allclose(design @ span.coef, expected, rtol=1e-9, atol=1e-9)
+
+    def test_a_windows_span_coordinates_give_its_feature(self) -> None:
+        """Oracle: ``subpath_expected_signature`` of a real 900-s window, the scan's feature."""
+        span = feature_span()
+        x = np.random.default_rng(3).standard_normal(900)
+        z = window_z(monomial_block_sums(x) @ span.projection, np.array([0]))[0]
+        expected = subpath_expected_signature(x, tau=3, depth=5)
+        got = span.coef[0] + z @ span.basis
+        assert float(np.abs(got - expected).max() / np.abs(expected).max()) < 1e-9
+
+
+class TestMonomialBlockSums:
+    def test_against_the_sums_written_out(self) -> None:
+        x = np.random.default_rng(0).standard_normal(300)
+        a, b, c = x[0::3], x[1::3], x[2::3]
+        sums = monomial_block_sums(x)[0]
+        index = {e: i for i, e in enumerate(monomial_exponents()[1:])}
+        assert sums[index[(1, 0, 0)]] == pytest.approx(a.sum())
+        assert sums[index[(0, 2, 1)]] == pytest.approx((b * b * c).sum())
+        assert sums[index[(2, 1, 2)]] == pytest.approx((a * a * b * c * c).sum())
+
+    def test_rejects_a_partial_block(self) -> None:
+        with pytest.raises(ValueError):
+            monomial_block_sums(np.zeros(299))
+
+
+class TestTheScoreIsProductions:
+    def test_span_route_equals_the_production_scorer(self) -> None:
+        """Oracle: KNNAnomalyScorer on real §5.1 features — the adoption's start-up check."""
+        rng = np.random.default_rng(99)
+        xs = rng.standard_normal((620, 900))
+        feats = np.vstack([subpath_expected_signature(x, tau=3, depth=5) for x in xs])
+        prod = KNNAnomalyScorer(fit_variance_norm(feats[:600]), k=50).score_batch(feats[600:])
+        span = feature_span()
+        z = np.vstack(
+            [window_z(monomial_block_sums(x) @ span.projection, np.array([0]))[0] for x in xs]
+        )
+        mu, w, corpus = whitener(z[:600])
+        mine = knn_scores((z[600:] - mu) @ w, corpus)
+        assert float(np.max(np.abs(mine - prod) / prod)) < 1e-9
+
+
+# -------------------------------------------------------------------------------- the simulation
+
+
+class TestSimulateSeconds:
+    GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 30)
+
+    def test_no_structure_is_the_generators_normals(self) -> None:
+        x, _ = simulate_seconds(_realised(self.GRID), np.random.default_rng(5), 0, 2, None)
+        np.testing.assert_array_equal(
+            x, np.random.default_rng(5).standard_normal(2 * SECONDS_PER_DAY)
+        )
+
+    def test_variance_and_mean_by_day(self) -> None:
+        """With unit normals the series is √(variance multiplier) + mean, day by day."""
+        realised = _realised(self.GRID, var_day=np.linspace(1.0, 2.0, 30), mean_day=np.arange(30.0))
+        x, _ = simulate_seconds(realised, _Ones(), 4, 3, None)  # type: ignore[arg-type]
+        for j, day in enumerate((4, 5, 6)):
+            seg = x[j * SECONDS_PER_DAY : (j + 1) * SECONDS_PER_DAY]
+            expected = math.sqrt(realised.var_day[day]) + realised.mean_day[day] * MU_Z
+            np.testing.assert_allclose(seg, expected, rtol=1e-12)
+
+    def test_diurnal_is_a_24_hour_cosine_on_the_variance(self) -> None:
+        x, _ = simulate_seconds(_realised(self.GRID, diurnal=2.0), _Ones(), 0, 1, None)  # type: ignore[arg-type]
+        sod = np.arange(SECONDS_PER_DAY)
+        np.testing.assert_allclose(x, np.sqrt(1 + 2.0 * A_W * np.cos(2 * np.pi * sod / 86_400)))
+
+    def test_a_burst_across_a_chunk_boundary_reaches_both_chunks(self) -> None:
+        boundary = CHUNK_DAYS * SECONDS_PER_DAY
+        realised = _realised(
+            self.GRID, burst_starts=np.array([boundary - 100]), burst_ends=np.array([boundary + 50])
+        )
+        first, _ = simulate_seconds(realised, _Ones(), 0, CHUNK_DAYS, None)  # type: ignore[arg-type]
+        second, _ = simulate_seconds(realised, _Ones(), CHUNK_DAYS, 1, None)  # type: ignore[arg-type]
+        raised = math.sqrt(1 + BURST_EXCESS)
+        np.testing.assert_allclose(first[-100:], raised)
+        assert first[-101] == 1.0
+        np.testing.assert_allclose(second[:50], raised)
+        assert second[50] == 1.0
+
+    def test_the_lag_is_a_unit_variance_ar1(self) -> None:
+        rho = 0.5
+        realised = _realised(self.GRID, lag_day=np.full(30, rho / RHO_T))
+        x, _ = simulate_seconds(realised, np.random.default_rng(1), 0, 3, None)
+        r = float(np.corrcoef(x[:-1], x[1:])[0, 1])
+        assert abs(r - rho) < 0.01 and abs(float(x.var()) - 1.0) < 0.02
+
+    def test_the_lag_continues_across_days(self) -> None:
+        """Day 2's first second follows day 1's last, not a fresh stationary draw."""
+        realised = _realised(self.GRID, lag_day=np.full(30, 0.9 / RHO_T))
+        x, last = simulate_seconds(realised, np.random.default_rng(2), 0, 2, None)
+        assert last == x[-1]
+        firsts = []
+        for seed in range(300):
+            y, _ = simulate_seconds(realised, np.random.default_rng(seed), 0, 2, None)
+            firsts.append((y[SECONDS_PER_DAY - 1], y[SECONDS_PER_DAY]))
+        a, b = np.array(firsts).T
+        assert float(np.corrcoef(a, b)[0, 1]) > 0.8
+
+
+class TestArchiveScores:
+    GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 6)
+
+    def test_scores_the_kept_against_the_holdout_corpus(self) -> None:
+        rng = np.random.default_rng(4)
+        z = simulate_block_z(_realised(self.GRID), rng)
+        keep = production_keep_mask(self.GRID.n_windows, rng)
+        scores = archive_scores(z, keep)
+        assert np.isfinite(scores[keep]).all() and np.isnan(scores[~keep]).all()
+        n_fit = self.GRID.n_windows - 2
+        holdout = np.flatnonzero(~keep[:n_fit])
+        mu, w, corpus = whitener(window_z(z, holdout))
+        kept = np.flatnonzero(keep)
+        np.testing.assert_allclose(scores[kept], knn_scores((window_z(z, kept) - mu) @ w, corpus))
+
+    def test_a_holdout_smaller_than_k_raises(self) -> None:
+        z = np.random.default_rng(0).standard_normal((300, 44))
+        keep = np.ones(300, dtype=bool)
+        keep[:40] = False
+        keep[-2:] = False
+        with pytest.raises(ValueError):
+            archive_scores(z, keep)
+
+
+class TestKnnArchiveP:
+    GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 12)
+    EVENTS = tuple(
+        EventWindow(
+            i,
+            pd.Timestamp("2001-03-02", tz="UTC") + pd.Timedelta(days=i, hours=6),
+            pd.Timestamp("2001-03-02", tz="UTC") + pd.Timedelta(days=i, hours=7),
+        )
+        for i in range(8)
+    )
+
+    def test_one_archive_is_a_p_value_and_reproducible(self) -> None:
+        p = knn_archive_p(self.GRID, self.EVENTS, model="weekly_1", replicate=0)
+        assert 0 < p <= 1
+        assert knn_archive_p(self.GRID, self.EVENTS, model="weekly_1", replicate=0) == p
+
+    def test_guards(self) -> None:
+        with pytest.raises(ValueError):
+            knn_archive_p(self.GRID, self.EVENTS, model="nope", replicate=0)
+
+
+# ---------------------------------------------------------------------------------- the response
+
+
+class TestDesignedStructure:
+    GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 12)
+
+    @pytest.mark.parametrize("kind", ["variance", "mean", "lag"])
+    def test_one_covariate_cycles_the_levels(self, kind: str) -> None:
+        s = designed_structure(self.GRID, kind)
+        cycle = np.resize(np.asarray(RESPONSE_LEVELS), 12)
+        expected = {
+            "variance": (1 + cycle * A_W, cycle * 0, cycle * 0),
+            "mean": (cycle * 0 + 1, cycle, cycle * 0),
+            "lag": (cycle * 0 + 1, cycle * 0, cycle),
+        }[kind]
+        for got, want in zip((s.var_day, s.mean_day, s.lag_day), expected, strict=True):
+            np.testing.assert_allclose(got, want)
+
+    def test_unknown_kind_raises(self) -> None:
+        with pytest.raises(ValueError):
+            designed_structure(self.GRID, "colour")
+
+    def test_the_regressand_is_the_normal_score_before_de_seasonalisation(self) -> None:
+        """The score-level fields are built before ranking, so the response is read on that scale.
+
+        Oracle: the same archive rebuilt from its stream, and its cross-moments taken on the field's
+        normal scores rather than its de-seasonalised values.
+        """
+        from gcpsig.anomaly.enrichment import build_aggregate_score_field
+        from gcpsig.controls.phase4_fields import covariates_from, score_frame
+
+        stats = response_statistics(self.GRID, "lag", replicate=2)
+        realised = designed_structure(self.GRID, "lag")
+        rng = np.random.default_rng([RNG_SEED, 62, 2])
+        keep = production_keep_mask(self.GRID.n_windows, rng)
+        scores = archive_scores(simulate_block_z(realised, rng), keep)
+        field = build_aggregate_score_field(
+            score_frame(self.GRID, scores, keep), start_date=self.GRID.start, end_date=self.GRID.end
+        )
+        x = covariates_from(realised).lag[field.present]
+        g = field.normal_scores[field.present]
+        assert stats.cross == pytest.approx(tuple(float(np.sum(x**j * g)) for j in range(3)))
+        values = field.values[field.present]
+        assert stats.cross[1] != pytest.approx(float(np.sum(x * values)), rel=1e-6)
+
+    def test_statistics_count_the_scored_windows(self) -> None:
+        stats = response_statistics(self.GRID, "variance", replicate=0)
+        n_fit = self.GRID.n_windows - 2
+        assert stats.moments[0] == n_fit - round(0.1 * n_fit)
+        assert stats.kind == "variance" and all(math.isfinite(v) for v in stats.cross)
+
+
+def _stats(kind: str, a: float, b: float, c: float, seed: int) -> ResponseStatistics:
+    x = np.random.default_rng(seed).choice(np.asarray(RESPONSE_LEVELS), 5_000)
+    g = a + b * x + c * x * x
+    return ResponseStatistics(
+        kind=kind,
+        moments=tuple(float(np.sum(x**j)) for j in range(5)),
+        cross=tuple(float(np.sum(x**j * g)) for j in range(3)),
+    )
+
+
+class TestFitStructureResponse:
+    def test_recovers_a_known_quadratic_per_kind(self) -> None:
+        """Oracle: statistics of an exact g = a + b·x + c·x², pooled over two archives each."""
+        truth = {
+            "variance": (0.02, 0.1, 0.03),
+            "mean": (0.0, -0.05, 0.01),
+            "lag": (0.1, 0.2, -0.02),
+        }
+        stats = {k: [_stats(k, *v, seed=i) for i in range(2)] for k, v in truth.items()}
+        r = fit_structure_response(stats)
+        assert (r.variance, r.variance_sq) == pytest.approx((0.1, 0.03), abs=1e-10)
+        assert (r.mean, r.mean_sq) == pytest.approx((-0.05, 0.01), abs=1e-10)
+        assert (r.lag, r.lag_sq) == pytest.approx((0.2, -0.02), abs=1e-10)
+
+    def test_guards(self) -> None:
+        ok = {k: [_stats(k, 0, 0.1, 0.0, 0)] for k in ("variance", "mean", "lag")}
+        with pytest.raises(ValueError):
+            fit_structure_response({k: v for k, v in ok.items() if k != "lag"})
+        with pytest.raises(ValueError):
+            fit_structure_response({**ok, "mean": [_stats("lag", 0, 0.1, 0.0, 0)]})

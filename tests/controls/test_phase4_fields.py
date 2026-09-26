@@ -286,14 +286,30 @@ class TestComposite:
 
 
 class TestStructuredScores:
-    def test_linear_in_the_response(self) -> None:
+    def test_second_order_in_each_covariate(self) -> None:
+        """Oracle: β·x + β₂·x² per covariate, summed — written out for v = 2, μ = −1, ρ = 0.5."""
         n = 20
         null = np.random.default_rng(0).standard_normal(n)
         cov = StructureCovariates(np.full(n, 2.0), np.full(n, -1.0), np.full(n, 0.5))
-        got = structured_scores(null, cov, StructureResponse(variance=0.1, mean=0.2, lag=-0.4))
-        np.testing.assert_allclose(got, null + 0.2 - 0.2 - 0.2)
+        response = StructureResponse(
+            variance=0.1, variance_sq=0.01, mean=0.2, mean_sq=0.03, lag=-0.4, lag_sq=0.08
+        )
+        expected = 0.1 * 2 + 0.01 * 4 + 0.2 * -1 + 0.03 * 1 - 0.4 * 0.5 + 0.08 * 0.25
+        np.testing.assert_allclose(structured_scores(null, cov, response), null + expected)
+
+    def test_a_sign_blind_response_raises_both_signs(self) -> None:
+        """A pure quadratic response scores a lowered and a raised variance alike."""
+        cov = StructureCovariates(np.array([-1.5, 1.5]), np.zeros(2), np.zeros(2))
+        response = StructureResponse(
+            variance=0.0, variance_sq=0.2, mean=0.0, mean_sq=0.0, lag=0.0, lag_sq=0.0
+        )
+        got = structured_scores(np.zeros(2), cov, response)
+        assert got[0] == got[1] > 0
 
     def test_rejects_mismatched_covariates(self) -> None:
         cov = StructureCovariates(np.zeros(5), np.zeros(5), np.zeros(4))
+        zero = StructureResponse(
+            variance=0.0, variance_sq=0.0, mean=0.0, mean_sq=0.0, lag=0.0, lag_sq=0.0
+        )
         with pytest.raises(ValueError):
-            structured_scores(np.zeros(5), cov, StructureResponse(0.0, 0.0, 0.0))
+            structured_scores(np.zeros(5), cov, zero)
