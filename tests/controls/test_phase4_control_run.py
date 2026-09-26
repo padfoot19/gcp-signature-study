@@ -8,7 +8,7 @@ cover every replicate once); and hand-built records whose composition is known.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -22,8 +22,10 @@ from gcpsig.controls.phase4_control_run import (
     RunPlan,
     Task,
     compose,
+    events_digest,
     fit_response,
     load_calendar,
+    plan_record,
     production_plan,
     run_task,
     tasks,
@@ -34,6 +36,7 @@ from gcpsig.controls.phase4_knn_archives import RESPONSE_LEVELS, knn_archive_p
 from gcpsig.controls.runners.phase4_enrichment_control import (
     phase4_positive_block,
     phase4_type_i_block,
+    type_i_arm,
 )
 
 UTC = timezone.utc
@@ -164,7 +167,12 @@ class TestRunTask:
 
 
 def _record(
-    kind: str, label: str, first: int, values: list[Any], jobs: list[Any] | None = None
+    kind: str,
+    label: str,
+    first: int,
+    values: list[Any],
+    jobs: list[Any] | None = None,
+    events: tuple[EventWindow, ...] = EVENTS,
 ) -> dict[str, Any]:
     stage = 2 if (kind == "type_i" and label != "null_substrate") or label == "tod_matched" else 1
     return {
@@ -179,6 +187,8 @@ def _record(
         if jobs is not None
         else [[kind, label, None, first + i] for i in range(len(values))],
         "values": values,
+        "plan": plan_record(SMALL),
+        "events_sha256": events_digest(events),
     }
 
 
@@ -187,18 +197,20 @@ def _write(out: Path, record: dict[str, Any]) -> None:
     (out / f"{task.name}.json").write_text(json.dumps(record))
 
 
-def _positive(label: str, mags: tuple[float, ...], p: float) -> dict[str, Any]:
+def _positive(
+    label: str, mags: tuple[float, ...], p: float, events: tuple[EventWindow, ...]
+) -> dict[str, Any]:
     jobs = [["positive", label, m, r] for m in mags for r in range(2)]
-    return _record("positive", label, 0, [p] * len(jobs), jobs)
+    return _record("positive", label, 0, [p] * len(jobs), jobs, events)
 
 
-def _minimal(out: Path) -> None:
+def _minimal(out: Path, events: tuple[EventWindow, ...] = EVENTS) -> None:
     out.mkdir(exist_ok=True)
-    _write(out, _record("type_i", "null_substrate", 0, [0.5, 0.4]))
-    _write(out, _record("type_i", "null_substrate", 2, [0.3, 0.9]))
-    _write(out, _positive("aligned_run", (0.0, 0.5), 0.001))
-    _write(out, _positive("aligned_central", (0.0, 4.0), 0.001))
-    _write(out, _positive("independent_run", (0.0, 0.5), 0.6))
+    _write(out, _record("type_i", "null_substrate", 0, [0.5, 0.4], events=events))
+    _write(out, _record("type_i", "null_substrate", 2, [0.3, 0.9], events=events))
+    _write(out, _positive("aligned_run", (0.0, 0.5), 0.001, events))
+    _write(out, _positive("aligned_central", (0.0, 4.0), 0.001, events))
+    _write(out, _positive("independent_run", (0.0, 0.5), 0.6, events))
 
 
 class TestCompose:
@@ -233,12 +245,12 @@ class TestCompose:
             compose(tmp_path, SMALL, EVENTS)
 
     def test_the_headline_is_counted_after_the_new_year_rule(self, tmp_path: Path) -> None:
-        _minimal(tmp_path)
         new_year = EventWindow(
             99,
             pd.Timestamp("2001-12-31 10:00", tz="UTC"),
             pd.Timestamp("2001-12-31 11:00", tz="UTC"),
         )
+        _minimal(tmp_path, (*EVENTS, new_year))
         result = compose(tmp_path, SMALL, [*EVENTS, new_year])
         assert result.config_echo["n_headline_events"] == len(EVENTS)
 
@@ -268,6 +280,79 @@ class TestCompose:
         _write(tmp_path, _record("type_i", "null_substrate", 3, [0.3, 0.9]))
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_record_from_another_plan_is_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        compose(tmp_path, SMALL, EVENTS)
+        other = _record("type_i", "null_substrate", 0, [0.5, 0.4])
+        other["plan"] = plan_record(replace(SMALL, seed=SMALL.seed + 1))
+        (tmp_path / "type_i_null_substrate_00000.json").write_text(json.dumps(other))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_record_from_another_calendar_is_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS[:-1])
+
+    def test_a_calendar_with_the_same_ids_but_moved_windows_is_another(
+        self, tmp_path: Path
+    ) -> None:
+        _minimal(tmp_path)
+        last = EVENTS[-1]
+        moved = EventWindow(last.event_id, last.start + pd.Timedelta(minutes=30), last.end)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, [*EVENTS[:-1], moved])
+
+    def test_a_task_s_record_round_trips_into_the_composition(self, tmp_path: Path) -> None:
+        """Oracle: the arm composed from the record equals the arm built from the block directly."""
+        _minimal(tmp_path)
+        (tmp_path / "type_i_null_substrate_00000.json").unlink()
+        (tmp_path / "type_i_null_substrate_00002.json").unlink()
+        write_record(run_task(Task(1, "type_i", "null_substrate", 0, 4), SMALL, EVENTS), tmp_path)
+        expected = type_i_arm(
+            "null_substrate",
+            phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=4),
+        )
+        assert compose(tmp_path, SMALL, EVENTS).type_i.arms[0] == expected
+
+    def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        structured = _record("type_i", "weekly_1", 0, [0.5, 0.4, 0.3, 0.2])
+        structured["response"] = asdict(RESPONSE)
+        _write(tmp_path, structured)
+        assert [
+            a.label for a in compose(tmp_path, SMALL, EVENTS, response=RESPONSE).type_i.arms
+        ] == [
+            "null_substrate",
+            "weekly_1",
+        ]
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, response=replace(RESPONSE, lag=0.06))
+
+    def test_knn_blocks_compose_into_the_model_s_cross_check(self, tmp_path: Path) -> None:
+        """Oracle: 25 of 1,000 archives below 0.01, split over two blocks — at or over 22 fails."""
+        plan = replace(SMALL, n_knn=1_000, knn_per_task=500)
+        _minimal(tmp_path)
+        for path in tmp_path.glob("*.json"):
+            record = json.loads(path.read_text())
+            record["plan"] = plan_record(plan)
+            path.write_text(json.dumps(record))
+        p = [0.005] * 25 + [0.5] * 975
+        for first in (0, 500):
+            block = _record("knn", "weekly_1", first, p[first : first + 500])
+            block["plan"] = plan_record(plan)
+            _write(tmp_path, block)
+        (check,) = compose(tmp_path, plan, EVENTS).type_i.knn_crosscheck
+        assert (check.label, check.n_reps, check.n_rejected, check.passed) == (
+            "weekly_1",
+            1_000,
+            25,
+            False,
+        )
+        (tmp_path / "knn_weekly_1_00500.json").unlink()
+        with pytest.raises(ValueError):
+            compose(tmp_path, plan, EVENTS)
 
     def test_files_that_are_not_task_records_are_ignored(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
@@ -311,6 +396,15 @@ class TestFitResponse:
             _write(tmp_path, _record("response", "designed", first, values, jobs))
         with pytest.raises(ValueError):
             fit_response(tmp_path, SMALL)
+
+    def test_a_response_record_from_another_plan_is_an_error(self, tmp_path: Path) -> None:
+        kinds = ("variance", "mean", "lag")
+        jobs = [["response", "designed", k, 0] for k in kinds]
+        values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+        _write(tmp_path, _record("response", "designed", 0, values, jobs))
+        fit_response(tmp_path, SMALL)
+        with pytest.raises(ValueError):
+            fit_response(tmp_path, replace(SMALL, grid=ControlGrid(GRID.start, 151)))
 
     def test_a_record_short_of_the_planned_archives_is_an_error(self, tmp_path: Path) -> None:
         kinds = ("variance", "mean", "lag")

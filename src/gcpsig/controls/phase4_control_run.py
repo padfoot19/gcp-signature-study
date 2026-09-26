@@ -25,6 +25,7 @@ References
 
 from __future__ import annotations
 
+import hashlib
 import json
 import multiprocessing as mp
 from collections.abc import Mapping, Sequence
@@ -212,15 +213,23 @@ def run_task(
         "task": asdict(task),
         "jobs": [[j[0], j[1], j[2], j[3]] for j in jobs],
         "values": values,
-        "plan": _plan_record(plan),
+        "plan": plan_record(plan),
+        "events_sha256": events_digest(events),
         "response": None if response is None else asdict(response),
     }
 
 
-def _plan_record(plan: RunPlan) -> dict[str, Any]:
+def plan_record(plan: RunPlan) -> dict[str, Any]:
+    """Return the plan as the JSON-able form a record carries (tuples as lists, as JSON reads)."""
     record = asdict(plan)
     record["grid"] = {"start": plan.grid.start.isoformat(), "n_days": plan.grid.n_days}
-    return record
+    return json.loads(json.dumps(record))  # type: ignore[no-any-return]
+
+
+def events_digest(events: Sequence[EventWindow]) -> str:
+    """Return the sha256 of the event windows in the order given, as a record carries it."""
+    rows = [[e.event_id, e.start.isoformat(), e.end.isoformat()] for e in events]
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
 
 
 def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
@@ -242,8 +251,16 @@ def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
 # ------------------------------------------------------------------------------------ assembly
 
 
-def _records(out_dir: Path) -> list[dict[str, Any]]:
-    """Every task record in ``out_dir``, recognised by its content and checked against its name."""
+def _records(
+    out_dir: Path, plan: RunPlan, events: Sequence[EventWindow] | None = None
+) -> list[dict[str, Any]]:
+    """Return every task record in ``out_dir``, checked against its name, plan and events.
+
+    A record is recognised by content, not file name; its events are checked when ``events`` is
+    given.
+    """
+    expect_plan = plan_record(plan)
+    expect_events = None if events is None else events_digest(events)
     out = []
     for path in sorted(out_dir.glob("*.json")):
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -253,6 +270,10 @@ def _records(out_dir: Path) -> list[dict[str, Any]]:
             continue
         if Task(**doc["task"]).name != path.stem:
             raise ValueError(f"{path.name} holds the record of {Task(**doc['task']).name}")
+        if doc.get("plan") != expect_plan:
+            raise ValueError(f"{path.name} was run under another plan")
+        if expect_events is not None and doc.get("events_sha256") != expect_events:
+            raise ValueError(f"{path.name} was run on another event calendar")
         out.append(doc)
     return out
 
@@ -278,9 +299,9 @@ def fit_response(out_dir: Path, plan: RunPlan) -> StructureResponse:
     Raises
     ------
     ValueError
-        If the record is missing or incomplete.
+        If the record is missing, incomplete, or was run under another plan.
     """
-    found = [r for r in _records(out_dir) if r["task"]["kind"] == "response"]
+    found = [r for r in _records(out_dir, plan) if r["task"]["kind"] == "response"]
     if len(found) != 1:
         raise ValueError(f"expected one response record; found {len(found)}")
     by_kind: dict[str, list[ResponseStatistics]] = {k: [] for k in RESPONSE_KINDS}
@@ -300,11 +321,15 @@ def compose(
     plan: RunPlan,
     events: Sequence[EventWindow],
     *,
+    response: StructureResponse | None = None,
     fidelity: ScanFidelity | None = None,
     recall: ScanRecall | None = None,
     diurnality: DiurnalityResult | None = None,
 ) -> Phase4EnrichmentControlResult:
     """Assemble the verdict from the task records in ``out_dir`` and any real-scan parts.
+
+    With ``response`` given, every stage-2 record must have been run with it, so the structured
+    arms and the ToD-matched placement all read the one fitted response.
 
     A part is included only if every one of its replicates is recorded; a part partly run is an
     error, a part not run is simply absent — and the composition then reads it as not recorded.
@@ -312,9 +337,14 @@ def compose(
     Raises
     ------
     ValueError
-        If a part is recorded incompletely, or no arm or placement is recorded at all.
+        If a part is recorded incompletely, a record was run under another plan, event calendar
+        or response, or no arm or placement is recorded at all.
     """
-    records = _records(out_dir)
+    records = _records(out_dir, plan, events)
+    if response is not None:
+        for r in records:
+            if r["task"]["stage"] == 2 and r.get("response") != asdict(response):
+                raise ValueError(f"{Task(**r['task']).name} was run with another response")
 
     def of(kind: str, label: str) -> list[dict[str, Any]]:
         return [r for r in records if r["task"]["kind"] == kind and r["task"]["label"] == label]
