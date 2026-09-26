@@ -139,7 +139,7 @@ The scope is exactly this file. Any *other* real GCP data stays out of the repos
 - **Do not** silently change a function's signature or output shape without updating the corresponding test.
 - **Do not** silently swap **Study 1's** locked signature backend — its pre-registered test spec is truncated-signature MMD via iisignature; a GPU/PDE-kernel variant lives in a clearly marked separate supplementary module and is reported separately. **Study 2 is GPU-provisioned by design** (`proposal_study2.tex` §Compute) — GPU/CUDA signature computation (e.g. pySigLib) is first-class there, not supplementary.
 - **Do not** add new dependencies without updating `pyproject.toml` and noting the rationale in the PR description.
-- **Do not** edit a `docs/*.tex` without rebuilding its `.pdf` in the same commit and refreshing the reading copy in `Downloads/files` (see "Building the LaTeX documents"). Both committed proposal PDFs went stale exactly this way.
+- **Do not** edit a `docs/*.tex` without rebuilding its `.pdf` in the same commit and refreshing the reading copy in `Downloads/files` (see "Building the LaTeX documents"). Both committed proposal PDFs went stale exactly this way. Likewise, do not commit an edit to `docs/pre_registration.md` or `docs/amendments.md` without refreshing its reading copy there.
 
 ## Working with this codebase
 
@@ -192,6 +192,8 @@ Two rules, both because a document that disagrees with its own source is the def
 
 1. **Rebuild the PDF in the same commit as the `.tex` edit.** The `.pdf` is tracked; a source change that leaves it stale is not a finished change. Check the final pass is clean — no `??` (unresolved `\ref`) and no `[?]` (unresolved `\cite`) in the built PDF; undefined-reference warnings in *earlier* passes are normal and are resolved by latexmk's rerun.
 2. **Refresh the reading copy.** On the local WSL workstation all four tracked PDFs — both proposals, `route_c_report.pdf` (tracked 2026-08-24, when its superseding addendum made the built copy worth committing) and `review_coverage.pdf` (tracked 2026-08-27; it had been living *only* in the reading directory, untracked and already stale against its own `.tex` — regenerate it when a review round completes, per `docs/review_process.md` §5b) — are mirrored at `C:\Users\ASUS\Downloads\files` (`/mnt/c/Users/ASUS/Downloads/files` from WSL) for reading outside the repo. Any agent that rebuilds a PDF must copy it there in the same session and verify the md5 against the committed blob. A stale reading copy is the same defect as a stale committed PDF, moved one directory over — and it is the copy that actually gets read. Skip only where that path does not exist (e.g. the HPC clone); do not create it there.
+
+   **The two binding Markdown documents are mirrored too:** `docs/pre_registration.md` and `docs/amendments.md` sit in the same directory, and any agent that commits an edit to either must copy it there in the same session and verify the md5 against the committed blob, exactly as for the PDFs. *(Added 2026-09-26 at the project lead's instruction. Both copies had been left at 2026-09-18 while 23 commits amended the protocol under them — every 2026-09-25 entry and both of 2026-09-26's — so the copies being read described a Phase-4 test that no longer existed.)* The other Markdown files in that directory are not under this rule.
 
 ## Reference documents
 
