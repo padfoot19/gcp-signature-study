@@ -11,9 +11,15 @@
 # requested only because the parallel queue's minimum is 12 (the serial queue's nodes are ~30x slower
 # and would mismeasure the nodes the arrays run on).
 #
+# GUARDS (brought to tests/audit/test_calibration_guards.py's shape 2026-09-26, after job 1012404 was
+# submitted): the pin is in the file, and src/ and the script must equal it both as committed and in
+# the working tree. Job 1012404 ran the earlier guard, which checked the pin's ancestry and uncommitted
+# changes but not committed changes since the pin; its clone was at 39de798, and 1853f61..39de798
+# touches only this job file, so the code it ran is the code pinned.
+#
 # SUBMIT (calendar copied into OUT first)
 #   OUT=$HOME/s1_phase4_control_sizing && cd "$OUT" && \
-#   qsub -v REPO=$HOME/gcpsig-p4ctl,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra,PRECOMMIT_SHA=1853f61 \
+#   qsub -v REPO=$HOME/gcpsig-p4ctl,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
 #        $HOME/gcpsig-p4ctl/scripts/hpc/calibration/study1_phase4_control_sizing.pbs
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
@@ -26,12 +32,16 @@ set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="${PRECOMMIT_SHA:?PRECOMMIT_SHA not set}"
-export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PRECOMMIT_SHA="1853f61"
+SCRIPT=scripts/study1_phase4_control_sizing.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
 # EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
 # `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock
 # (pandas 3.0.3 / pyarrow 24 have no wheels for it), and the shared env is left untouched.
-export PYTHONPATH="$REPO/src${EXTRA_PYTHONPATH:+:$EXTRA_PYTHONPATH}"
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
 cd "$REPO"
 PY="$CAL_VENV/bin/python"
 LOG="$OUTDIR/sizing.log"
@@ -43,12 +53,15 @@ LOG="$OUTDIR/sizing.log"
   echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
   echo "  extra   : ${EXTRA_PYTHONPATH:-none} $(ls "${EXTRA_PYTHONPATH:-/nonexistent}" 2>/dev/null | grep dist-info | tr '\n' ' ')"
 } | tee -a "$LOG"
-if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD || ! git diff --quiet HEAD -- src scripts; then
-  echo "FATAL: the clone is not the committed code at or after $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
 fi
 if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
-"$PY" scripts/study1_phase4_control_sizing.py size --calendar "$OUTDIR/calendar.json" \
+"$PY" "$SCRIPT" size --calendar "$OUTDIR/calendar.json" \
   --scratch "/hpctmp/$USER/p4ctl_sizing" --out "$OUTDIR" 2>&1 | tee -a "$LOG"
 echo "finished: $(date -Is)" | tee -a "$LOG"

@@ -700,7 +700,7 @@ class EmittedArchive:
     out_of_bound_trials: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class PseudoArchiveEmitter:
     """Write a generator's output as parquet matching ``clean.py``'s schema.
 
@@ -733,7 +733,10 @@ class PseudoArchiveEmitter:
     ``offline``, when given, is a ``(SECONDS_PER_DAY, n_eggs)`` mask of the seconds of each day at
     which each egg does not report; its rows are omitted every day, as a real outage omits them,
     so the window builder sees that egg inactive there. It makes the network's composition vary by
-    time of day, which §6.8.5 (c) measures on a synthetic null (amendment 2026-09-26).
+    time of day, which §6.8.5 (c) measures on a synthetic null (amendment 2026-09-26). Because that
+    field is an array, the class compares and hashes by identity (``eq=False``), as
+    ``anomaly/variance_norm.py`` documents: a generated ``__eq__`` would raise on the array's
+    ambiguous truth, and a frozen class's generated ``__hash__`` would raise too.
     """
 
     out_dir: Path
