@@ -2763,3 +2763,58 @@ The lattice does not measurably move the K–S size at B ≥ 99; it breaks at B 
 - §1–§2 are bit-level simulations of the mask algebra. They do not model Mindsong's actual byte layout, nor whether any bit-synchronous route exists across unsynchronised egg clocks.
 - §3's unequal-size rates are at a small geometry, not at Phase-3 scale.
 - §4 and §5 are exact-null laws, not Test A itself.
+
+## 2026-09-27 (second entry) — §6.8.4's c- and construction-invariance are exact in ℝ; in float64 an exact tie at level 1 falls either side
+
+**Why.** The `controls/runners/` chunk-3 linear lens (review record, chunk 3, round 8, finding L1) found that §6.8 item 4's "invariant" to c fails in float64 at c ∈ {1.5, 3}. Re-running its probes on a fresh `git archive 965a374` (the two runners are unchanged since `8682944`), I found that the item's other exactness claim has the same flaw. That is the claim that the level-1 p-value is "identical on identical draws" across the whole-window and sub-path constructions (the 2026-09-26 third entry, §1). The owner decided on 2026-09-27 to qualify both sentences (amendment 2026-09-27, second entry). Probes: `/tmp/claude-1000/k3r8a/probes/` (the lens's), and `q1_construction_level1.py` and `q2_level1_tie_count.py` in `$CLAUDE_JOB_DIR/tmp/k3r8v/probes/` (mine).
+
+### 1. The mechanism
+
+Both invariances are exact in ℝ. Scaling level n by cⁿ scales the level's observed and permuted MMD² by the same c²ⁿ. Level 1 of the §5.1 feature is the whole-window level-1 block divided by m, which scales them by 1/m². Test B then counts `perm >= obs` exactly (`test_b.py`).
+
+A permutation whose statistic equals the observed one in ℝ is counted ≥ or < according to the rounding. The scaling changes the rounding unless the factor is a power of two.
+
+Such ties exist wherever the level has a lattice:
+- **At level 1**, at equal group sizes, the unbiased linear MMD² is a function of the event group's level-1 sum alone. That function is symmetric under the sum's reflection about the midpoint. The sum is an integer (Σ over seconds and eggs of the trial sum − 100) times a constant. So a random split ties the observed statistic whenever its integer sum equals the observed sum or its reflection.
+- **At higher levels** only duplicate splits tie: the observed split and its complement.
+
+### 2. Measured
+
+**c, on identical draws** (lens, `p10`). `run_xor_ablation` at 20 + 20, N = 3, T = 60, depth 4, B = 199, weak effects (offset 0.004, ρ 0.05), seeds 20–29, 8 Test-B calls per seed, 320 unadjusted p-values per c, compared with c = 1:
+
+| c | p-values moved | verdicts moved |
+|---|---|---|
+| 0.25 | 0 | 0 of 10 |
+| 0.5 | 0 | 0 of 10 |
+| 1.5 | 1 (seed 29, substrate (i), level 1: 0.010 → 0.005) | 0 of 10 |
+| 2.0 | 0 | 0 of 10 |
+| 3.0 | 1 (the same p-value) | 0 of 10 |
+
+At 6 + 6 windows (three seeds, lens `p9`), 5 of 96 moved, each by one count. Three of the four moving calls contained a duplicate-split tie, and one contained only a level-1 lattice tie. `test_the_verdict_does_not_depend_on_c` compared c = 0.5 with c = 1.5 at one seed. It now compares 0.5 with 2.0, where the invariance is bit-exact.
+
+**The construction, on identical draws** (mine, `q1`). The same runner and weak effects at N = 3, T = 60, depth 4, B = 199, seeds 40–49, 8 calls per seed. Level-1 unadjusted p-values, whole-window (`sub_window_tau=None`) against τ_s = 3 (m = 20), at c = 1 and c = 0.5 (identical results):
+
+| windows | level-1 p-values that differ |
+|---|---|
+| 20 + 20 | 0 of 80 |
+| 6 + 6 | 15 of 80 (e.g. 0.015 → 0.005, two counts) |
+
+The 2026-09-26 third entry's "identical" rested on 12 draws at 20 + 20, where this also found none.
+
+**Exact level-1 ties at the registered geometry** (mine, `q2`). The claim above is about the geometry the rule is run at, so I counted ties there directly rather than through Test B.
+- **Setup.** Integer window sums under the null Binomial(200, ½) at N = 30, T = 900, 20 + 20. B = 10,000 random splits per draw, 20 draws.
+- **Count.** A split is tied when its event-group sum equals the observed one or its reflection.
+- **Result.** Tied splits per Test B: 2, 1, 3, 3, 1, 0, 1, 1, 0, 1, 2, 1, 0, 1, 1, 1, 1, 4, 1, 1 (mean 1.3). The normal approximation, at the centre of the null, gives 2.2.
+
+At levels ≥ 2 the duplicate-split rate at 20 + 20 is 2B / C(40, 20) = 1.45 × 10⁻⁷ per Test B.
+
+### 3. Reading
+
+- **The two sentences are exact in ℝ.** In float64 they are bit-exact when the scaling factor is a power of two. On the §9.1 grid those values are c = 0.25, 0.5, 1 and 2, the selected 0.5 included. Otherwise an exact-in-ℝ tie, about one per level-1 Test B at the registered geometry, can fall either side, moving that p-value by the tied count.
+- **A verdict moves only if the observed p sits within those counts of α.** At the registered B that is about one count in 10,001. No verdict moved in any run here. Against the 0.80 rule's margin (a 0.90 edge is about six standard errors above it at n = 400) this is not a reachable failure.
+- **The tie itself is not c's doing.** At c = 1 the same tied permutation is counted by whichever rounding the sum happens to take. Phipson & Smyth's (b + 1)/(m + 1) counts a tie as ≥, so a tie counted < makes that p one count low.
+
+**What this does not establish.**
+- **No Test B was run at the registered geometry.** The p-value movements are at N = 3, T = 60 and B = 199; the registered-geometry figure is an exact tie count under the null, not a measured movement.
+- **Substrate (i)'s bias moves the observed sum off the null's centre,** where ties are rarer, so 1.3 is an upper-side figure for (i).
+- **The same lattice exists wherever Test B's level 1 reads integer trial sums, Phase 3 on the archive included.** There a reported level-1 p can be one count low. I did not measure it at Phase-3 geometry. It is flagged for the review of Phase-3 Test B, beside §4.5's 1:10 geometry (2026-09-27, §3).

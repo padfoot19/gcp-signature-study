@@ -1319,3 +1319,52 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 - **§6.9 reviewers:** F2's open premise.
 - **Phase-3 Test B / §7.6:** F3's 1:10 behaviour, and the max-statistic FWER over raw level statistics, which is Westfall–Young and uncited.
 - **campaign:** add the normal and Poisson mutants of `type_i_rate_check`.
+
+### Round 8, pass A — linear lens (at `8682944`): `uniformity.py`, `xor_ablation.py`
+
+The chunk is 3,692 lines, over the round budget, so the linear round runs in two passes. Pass A read the two source files (1,664 lines) top to bottom; pass B (the two test files) follows as a separate agent.
+
+**Eight findings, no E1; one went to the owner because it sits in binding text.** I re-ran the lens's probes on a fresh `git archive 965a374` (the two runners are unchanged since `8682944`), and each reproduced. Checking L1, I found the same flaw in a second binding sentence, and measured that too.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | **§6.8 item 4's "invariant" to c holds in ℝ, not in float64.** Test B counts `perm >= obs` exactly. At level 1 the statistic sits on the integer trial-sum lattice, so some permutations tie the observed value in ℝ. A rescaling that is not a power of two changes the rounding that breaks each tie. c = 1.5 and 3 each moved 1 of 320 p-values by one count; 0.25, 0.5 and 2 moved none. **The same holds for "level 1 is identical across constructions"** (factor 1/m), which I found on verification: 15 of 80 level-1 p-values differed at 6 + 6, and none at 20 + 20. The registered geometry holds 1.3 exact ties per level-1 Test B, counted directly | `E5 · record · latent` [M], binding text | **owner: qualify both sentences** (amendment 2026-09-27, second entry; `phase6_diagnostics.md` 2026-09-27, second entry). The float64 invariance is bit-exact for c a power of two, the selected 0.5 included; otherwise a tie can move a p-value by the tied count. No verdict moved. `test_the_verdict_does_not_depend_on_c` compared 0.5 with 1.5 at one seed that happened to hold no tie; it now compares 0.5 with 2.0 |
+| L2 | Every §6.8.1/§6.8.2 verdict's rule text said the binomial runs "at alpha". Since R3 it has run at its own α. At `alpha=0.01` the file's rule, applied to its own numbers, gave the opposite rate verdict. The module docstring never mentioned the conjunct | `E5 · record · latent`, self-inflicted (R3, `22f3223`) | the rule names the conjunct's own α (`type_i_rate.alpha`) and says the Phase-5 stream is decided by the same two tests; the module docstring states the conjunct |
+| L3 | XOR's `c_phi` docstring said the runner "depends on the §9.1 selection", which the owner's 2026-09-25 decision rejected | `E4 · record · latent`, carried from round 4 to a lens that had already run | reworded: required as an argument, but §6.8.4 names no c |
+| L4 | `_run_null_simulations` documented a three-slot `SeedSequence` the code never built. Its comment said `magnitude=0.0` "routes to the null substrate" (it is entropy only) and called the salts "≥ 32-bit-ish" (they are 27–31 bits) | `E4 · record · latent`, carried from round 5 | the documented vector now reproduces the pool (checked); the comment is corrected |
+| L5 | XOR built substrate (ii)'s generator only after substrate (i)'s whole Test-B loop. An out-of-range `ar_rho` cost `n_simulations` Test-B runs (400 at B = 10,000 at the registered count) before the refusal. This is round 3's I6 shape, which was fixed then for `uniformity` only | `E3 · none · latent` [M] | both generators are built before either loop, and Raises names both magnitudes. `test_an_out_of_range_magnitude_is_refused_before_any_test_b` spies on Test B: 0 calls |
+| L6 | `_generate_substrate_paths` "accepts an arbitrary" generator through a flat draw that is valid only for egg-independent ones. `InterEggCorrelationGenerator(0.5)` gave cross-window correlations of 0.73–0.76, against \|r\| ≤ 0.06 per window | `E4 · none · latent` [M], carried from round 5 | the precondition is stated in both helpers' docstrings, citing `power_sweep._generate_window_trial_sums`. Both §6.8.4 substrates are egg-independent |
+| L7 | The Phase-5 helper's two count guards were unreachable from either entry, because the Test-A arm always refused first | `E4 · none · latent` [M], named in round 3 | **Dependents checked:** four tests replace the helper wholesale; two records and one registry entry name the symbol, not the guards. The count checks move into `_validate_entry`, so one site serves both arms whatever order they run in. `test_the_counts_are_refused_before_either_arm` spies on both helpers |
+| L8 | `sub_window_tau` was undocumented in `run_xor_ablation`; "the same entry registers the geometry" pointed at an entry carrying none of it; Raises said "non-positive sample sizes" where the guard is < 2 | `E4 · record · latent` | documented, including that the gate refuses any τ other than 3; the fifth entry of 2026-09-26 is named; Raises is corrected |
+
+**Carried items, each disposed of by the lens:**
+- **Echo what each arm received** (V1's root): no finding. Every echoed key reaches each arm unchanged.
+- **Round 3's unreachable guards:** this is L7.
+- **§5.1's "dropped and reported" remainder:** off-lock, since 900 mod 3 = 0.
+- **`p < 0.05` at B = 999:** matches the binding "count of p-values below 0.05".
+- **"16 or more":** qualified to n = 200 at every site.
+- **"About 3×":** clean.
+- **`UniformityResult.alpha` "K–S only":** true since R3.
+
+**Process fact:** three findings (L3, L4, L6) had been carried in rounds 4 and 5 "for the remaining lenses: **claims**", after the claims lens had already run in round 2. They had no reader until the linear lens. A carry list names only lenses still to run.
+
+**Cut by the lens (not reported):**
+- **"Lead-lag couples time and value coordinates"** as the reason level-2+ reads a mean shift. By the shuffle identity, S^{x…x} = (Δx)ⁿ/n!, so a mean shift reaches every level with or without lead-lag. The lens did not run it on the real lift.
+- Two stale phrases.
+
+**Verification:**
+- **Tests:** `test_uniformity.py` 68 → 74 (L7 ×6); `test_xor_ablation.py` 52 → 56 (L5 ×4). The c test moved to powers of two.
+- **Power:** each perturbation was caught.
+  - L5 reverted: 3 of the 4 new rows fail; the `p_offset` sibling row already passed.
+  - Each count guard dropped from `_validate_entry` in turn: the new test fails, beside the existing boundary tests.
+  - The c test fails when the criterion reads the adjusted p-values, and when Test B's seed depends on c (the latter kills only this test).
+  - L2, L3, L4, L6 and L8 are prose. Their probes now read as documented: the rule no longer says "at alpha", no parameter is undocumented, and the documented `SeedSequence` reproduces the pool.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). uniformity 74, xor 56, aggregator 377, and all 15 `tests/audit` files pass.
+- **Documents:** reading copies of `pre_registration.md` and `amendments.md` are refreshed. No `.tex` is touched: the proposal names neither invariance.
+
+**For pass B (`test_uniformity.py`, `test_xor_ablation.py`):**
+- this pass's six new tests have had one reader;
+- `TestShuffledEventEndToEnd` costs 31 s, and no source line depends on it beyond §6.8.1's;
+- the lens's cut lead-lag claim belongs to the owner of the claims record, not to a test.
+
+**Carried to Phase-3 Test B's review:** the same level-1 lattice ties exist wherever Test B reads integer trial sums, Phase 3 on the archive included. There a tie counted "<" makes the reported p one count low.

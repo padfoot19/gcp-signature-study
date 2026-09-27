@@ -42,7 +42,8 @@ recorded reasons holds:
   at equal group sizes, the registered 20 + 20 (amendment 2026-09-27; at 4:40 it rejected level 1
   at 0.13–0.16). The measured level-1 rate on (ii) sits at α (0.03–0.09, flat from 20 + 20 to
   320 + 320 windows). It is construction-invariant too: level 1 of the §5.1 feature is the
-  whole-window level-1 block divided by m. Hence the owner's choice: correct the record and
+  whole-window level-1 block divided by m (exact in ℝ; in float64 an exact tie of the level-1
+  statistic can fall either side, see below). Hence the owner's choice: correct the record and
   report the rate, keeping the rule directional (amendment 2026-09-26, sixth entry; review,
   chunk 3, C1/C3; ``docs/phase6_diagnostics.md`` 2026-09-26, third entry).
 
@@ -55,8 +56,19 @@ The verdict does not depend on c
 φ-scaling multiplies level n's features by cⁿ, and a per-level permutation p-value is invariant
 to a rescaling of that level's features: the linear-kernel statistic and its permutation
 distribution both scale by c²ⁿ, and the RBF bandwidth, set by the median heuristic, rescales with
-them. The pass criterion reads only those unadjusted per-level p-values, so ``c_phi`` cannot move
-the verdict. Measured 2026-09-25 on identical draws at c ∈ {0.25, 0.5, 1, 1.5, 3}: the unadjusted
+them. The pass criterion reads only those unadjusted per-level p-values, so in ℝ ``c_phi`` cannot
+move the verdict.
+
+In float64 that holds bit-exactly for c a power of two, the selected 0.5 included. At other c,
+Test B's exact ``perm >= obs`` count meets exact-in-ℝ ties. At level 1 the statistic sits on the
+integer trial-sum lattice, with about 1.3 tied permutations per Test B at the registered geometry,
+and a rescaling that is not a power of two changes the rounding that breaks each tie. So c = 1.5
+and 3 each moved 1 of 320 p-values by one count, and no verdict. The whole-window against sub-path
+comparison is the same effect, since its factor is 1/m (amendment 2026-09-27, second entry;
+``docs/phase6_diagnostics.md`` 2026-09-27, second entry; review, chunk 3, linear L1: this read
+"cannot move the verdict" unqualified).
+
+Measured 2026-09-25 on identical draws at c ∈ {0.25, 0.5, 1, 1.5, 3}: the unadjusted
 per-level p-values were equal in all 12 runs, while the FWER-adjusted p-values and the level
 shares — which §6.8.4 does not read — changed with c (``docs/phase6_diagnostics.md`` 2026-09-25,
 second entry). So §6.8.4 names no c (amendment 2026-09-25, eighth entry; the owner's decision), and
@@ -74,7 +86,7 @@ detection when the level's unadjusted p-value is below α = 0.05 (seventh entry)
 §6.8.3's power floor, and the 400 is the resolution floor the eighth entry of 2026-09-25 derived
 from it.
 
-The same entry registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
+The fifth entry of 2026-09-26 also registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
 τ_s* = 3 s, B = 10,000 — which the defaults below carry and the lock-in gate audits. It also
 registers the magnitude *rule*: each substrate at the smallest point of a factor-2 grid whose
 rate reaches 0.90 at n = 400. The magnitudes that rule selects are not measured yet, so
@@ -246,9 +258,10 @@ def run_xor_ablation(
     Parameters
     ----------
     c_phi
-        φ-scaling parameter to apply in Test B. Required — the
-        runner depends on the §9.1 selection, same as the §6.8.1 /
-        §6.8.2 uniformity runners.
+        φ-scaling parameter to apply in Test B. Required as an argument, but §6.8.4 names no c:
+        the verdict reads only Test B's unadjusted per-level p-values (module docstring, "The
+        verdict does not depend on c"). This said the runner "depends on the §9.1 selection",
+        which the owner's 2026-09-25 decision rejected (review, chunk 3, linear L3).
     depth, T_seconds, B, n_event_paths, n_baseline_paths, n_eggs_per_window
         Test B configuration; see
         :func:`gcpsig.supervised.test_b.run_test_b`. The defaults are the
@@ -271,6 +284,11 @@ def run_xor_ablation(
         :data:`DEFAULT_REJECTION_RATE_THRESHOLD`.
     seed
         Master integer seed; defaults to :data:`gcpsig.config.RNG_SEED`.
+    sub_window_tau
+        §5.1's sub-window length τ_s in seconds; the default is the registered τ_s* = 3 s, the
+        confirmatory construction. ``None`` runs the whole-window m = 1 echo, which §5.1 gives no
+        confirmatory role. The lock-in gate audits τ_s = 3 and refuses any other value, ``None``
+        included.
 
     Returns
     -------
@@ -279,8 +297,10 @@ def run_xor_ablation(
     Raises
     ------
     ValueError
-        On a non-finite ``c_phi``, non-positive sample sizes or out-of-range
-        ``alpha`` / threshold.
+        On a non-finite ``c_phi``, ``n_simulations < 1``, fewer than 2 event or baseline windows,
+        an out-of-range ``alpha`` / threshold, or a magnitude its generator refuses
+        (``marginal_bias_p_offset`` outside [−0.5, 0.5], ``ar_rho`` outside (−1, 1)) — all before
+        any Test B runs.
     """
     if not np.isfinite(c_phi):
         # §6.8.4 names no c because its verdict is invariant to finite c; a non-finite c made
@@ -298,12 +318,17 @@ def run_xor_ablation(
             f"rejection_rate_threshold must lie in (0, 1]; got {rejection_rate_threshold}"
         )
 
+    # Both substrates' generators are built before either Test-B loop, so an out-of-range
+    # ``ar_rho`` is refused before substrate (i)'s ``n_simulations`` runs rather than after them
+    # (review, chunk 3, linear L5; round 3's I6 shape, fixed then for ``uniformity`` only).
+    mb_generator = MarginalBiasGenerator(p_offset=marginal_bias_p_offset)
+    tc_generator = TemporalCorrelationGenerator(rho=ar_rho)
     master_seed = int(RNG_SEED if seed is None else seed)
     control_salt = _control_id_int(CONTROL_ID)
 
     mb_rate, _ = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_MARGINAL_BIAS,
-        event_generator=MarginalBiasGenerator(p_offset=marginal_bias_p_offset),
+        event_generator=mb_generator,
         baseline_generator=BinomialNullGenerator(),
         is_marginal_bias=True,
         c_phi=c_phi,
@@ -321,7 +346,7 @@ def run_xor_ablation(
     )
     tc_rate, tc_level_1_rate = _run_substrate(
         substrate_index=_SUBSTRATE_INDEX_TEMPORAL_CORR,
-        event_generator=TemporalCorrelationGenerator(rho=ar_rho),
+        event_generator=tc_generator,
         baseline_generator=BinomialNullGenerator(),
         is_marginal_bias=False,
         c_phi=c_phi,
@@ -645,9 +670,15 @@ def _generate_substrate_paths(
     :class:`TrialSumGenerator`, so the XOR-ablation substrates can use
     generators that set has no key for.
 
-    Implementation mirrors ``power_sweep._generate_paths``: one flat
-    draw of shape ``(T, n_paths * n_eggs)`` reshaped per window,
-    then run through ``_synthetic_network_path``.
+    Implementation mirrors ``power_sweep._generate_paths``'s null / mean-shift branch: one flat
+    draw of shape ``(T, n_paths * n_eggs)`` reshaped per window, then run through
+    ``_synthetic_network_path``. **The generator must be egg-independent.** A flat draw of a
+    relational generator (e.g. ``InterEggCorrelationGenerator``) correlates the whole block, so the
+    windows stop being exchangeable units; ``power_sweep._generate_window_trial_sums`` draws those
+    per window for that reason. Both §6.8.4 substrates are egg-independent. With
+    ``InterEggCorrelationGenerator(rho=0.5)`` this draw gave cross-window network-z correlations
+    of 0.73–0.76, against |r| ≤ 0.06 from the per-window draw (review, chunk 3, linear L6); it said it
+    "accepts an arbitrary" generator.
     """
     flat_eggs = n_paths * n_eggs_per_window
     flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])
@@ -672,7 +703,7 @@ def _generate_substrate_features(
     wrapped as Windows and read through :func:`gcpsig.paths.features.stack_window_features`,
     the bridge the primary analysis reads — the amended §6.8.4 construction (2026-07-11). It was
     a copy of that bridge's steps, pinned by nothing (review, chunk 3, reuse R1); byte-identical
-    to the copy it replaces.
+    to the copy it replaces. The same flat draw, so ``generator`` must be egg-independent too.
     """
     flat_eggs = n_paths * n_eggs_per_window
     flat_seed = int(seed_seq.generate_state(1, dtype=np.uint32)[0])

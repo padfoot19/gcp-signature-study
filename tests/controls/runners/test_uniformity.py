@@ -261,6 +261,27 @@ class TestEntryValidation:
             _RUNNERS[control_id](n_eggs_per_window=1, **self._KW)
         assert calls == []
 
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    @pytest.mark.parametrize(
+        "bad", [{"n_simulations": 0}, {"n_event_paths": 1}, {"n_baseline_paths": 1}]
+    )
+    def test_the_counts_are_refused_before_either_arm(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str, bad: dict[str, int]
+    ) -> None:
+        """Each arm's helper held these checks; the Phase-5 helper's copies were unreachable.
+
+        The Test-A arm always refused first, so the Phase-5 guards were decoration (review,
+        chunk 3, linear L7). They are checked once at entry, whatever order the arms run in.
+        """
+        entered: list[str] = []
+        for name in ("_run_null_simulations", "_run_phase5_null_simulations"):
+            monkeypatch.setattr(
+                uniformity_module, name, lambda *a, _n=name, **k: entered.append(_n)
+            )
+        with pytest.raises(ValueError):
+            _RUNNERS[control_id](n_eggs_per_window=3, **{**self._KW, **bad})
+        assert entered == []
+
     @pytest.mark.parametrize(
         "dates",
         [

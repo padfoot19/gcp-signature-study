@@ -617,10 +617,15 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
     """§6.8.4 names no c because its verdict cannot depend on it (amendment 2026-09-25, eighth entry).
 
     φ-scaling multiplies level n by cⁿ, and a per-level permutation p-value is invariant to that
-    rescaling; the criterion reads only those. On identical draws at two values of c, every
+    rescaling in ℝ; the criterion reads only those. On identical draws at two values of c, every
     unadjusted per-level p-value and the verdict must agree. The FWER-adjusted p-values are
     asserted to differ on the same draws: they are what a criterion that came to depend on c would
     read, so this test would fail on it, and the question of which c §6.8.4 runs at would reopen.
+
+    Both c are powers of two, where the invariance is bit-exact in float64. At other c an exact
+    ℝ tie at level 1 can fall either side of the observed statistic, moving a p-value by one
+    count: this compared 0.5 with 1.5 at one seed, which passed only because that seed had no
+    such tie (amendment 2026-09-27, second entry; review, chunk 3, linear L1).
     """
     import gcpsig.controls.runners.xor_ablation as xor
 
@@ -644,15 +649,15 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
             marginal_bias_p_offset=0.004,
             ar_rho=0.05,
         )
-        for c in (0.5, 1.5)
+        for c in (0.5, 2.0)
     }
-    low, high = captured[0.5], captured[1.5]
+    low, high = captured[0.5], captured[2.0]
     assert len(low) == len(high) == 8  # two substrates × four simulations
     assert [r.level_p_values_unadjusted for r in low] == [r.level_p_values_unadjusted for r in high]
     assert [r.level_p_values for r in low] != [r.level_p_values for r in high]
     for field in ("passed", "marginal_bias_level_1_rejection_rate",
                   "temporal_correlation_higher_levels_rejection_rate"):  # fmt: skip
-        assert getattr(verdicts[0.5], field) == getattr(verdicts[1.5], field)
+        assert getattr(verdicts[0.5], field) == getattr(verdicts[2.0], field)
 
 
 class _OnlyUnadjusted:
@@ -794,6 +799,32 @@ def test_a_non_finite_c_is_refused_at_entry(monkeypatch: pytest.MonkeyPatch, c_p
     monkeypatch.setattr(xor, "run_test_b_on_features", lambda *a, **k: calls.append(1))
     with pytest.raises(ValueError):
         run_xor_ablation(**{**_MINIMAL, "c_phi": c_phi}, sub_window_tau=3)  # type: ignore[arg-type]
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"ar_rho": 1.0},
+        {"ar_rho": float("nan")},
+        {"ar_rho": -1.5},
+        {"marginal_bias_p_offset": 0.7},
+    ],
+)
+def test_an_out_of_range_magnitude_is_refused_before_any_test_b(
+    monkeypatch: pytest.MonkeyPatch, bad: dict[str, float]
+) -> None:
+    """Substrate (ii)'s generator was built only after substrate (i)'s whole loop (linear L5).
+
+    At the registered count an out-of-range ``ar_rho`` cost 400 Test-B runs at B = 10,000 before
+    the refusal; the ``p_offset`` row is the sibling that was already refused at entry.
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    calls: list[int] = []
+    monkeypatch.setattr(xor, "run_test_b_on_features", lambda *a, **k: calls.append(1))
+    with pytest.raises(ValueError):
+        run_xor_ablation(**{**_MINIMAL, "n_simulations": 3, **bad}, sub_window_tau=3)  # type: ignore[arg-type]
     assert calls == []
 
 

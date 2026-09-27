@@ -2029,7 +2029,11 @@ commitments:
       any B; the floor is enforced by the gate's B audit (seams S4). Round 3 (amendment 2026-09-26,
       seventh entry): the per-simulation alpha is registered, 0.05 per level unadjusted (I2);
       a non-finite c_phi is refused at entry and in Test B, where it made every level's p the
-      floor and the control pass on null substrates (I1).
+      floor and the control pass on null substrates (I1). Round 8 (linear L1; amendment
+      2026-09-27, second entry): the c- and construction-invariance are exact in R; in float64
+      they are bit-exact for a power-of-two factor, and otherwise an exact level-1 lattice tie
+      (about 1.3 per Test B at the registered geometry) can move a p-value by one count. An
+      out-of-range ar_rho is refused before substrate (i)'s Test-B loop (L5).
 
   - id: s1-xor-ablation-magnitudes
     study: 1

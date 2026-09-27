@@ -6189,3 +6189,34 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-27 — **basis**. It measured F1–F4 and the K–S lattice sizes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.
+
+## 2026-09-27 (second entry) — §6.8 item 4's two invariance sentences are exact in ℝ, not in float64
+
+**Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 linear lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 8, finding L1). It found the c sentence. Re-running its probes on a fresh `965a374` (the two runners unchanged since `8682944`), I found the construction sentence has the same flaw. The owner decided on 2026-09-27.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4: two sentences qualified.
+- **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item names no c and no construction identity.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- **No rule changes.**
+
+**L1 — "invariant" and "identical" are exact in ℝ.**
+- **The error.** §6.8 item 4 said a per-level permutation p-value is "invariant" to φ-scaling's cⁿ. It said the level-1 p-value is "identical on identical draws" across the whole-window and sub-path constructions, whose level-1 blocks differ by the factor 1/m. Both hold in ℝ.
+- **Why float64 differs.** Test B counts `perm >= obs` exactly. At level 1 the statistic lives on the integer trial-sum lattice, so some permutations tie the observed value in ℝ: about 1.3 per Test B at the registered geometry, counted exactly. Rescaling by a factor that is not a power of two changes the rounding, which breaks each such tie either way.
+- **Measured.**
+  - c = 1.5 and c = 3 each moved 1 of 320 unadjusted p-values by one count; c = 0.25, 0.5 and 2 moved none.
+  - Whole-window against sub-path moved 15 of 80 level-1 p-values at 6 + 6 windows and none at 20 + 20.
+  - No verdict moved (`docs/phase6_diagnostics.md` 2026-09-27, second entry).
+- **Decision:** qualify both sentences. In float64 the invariance is bit-exact for c a power of two, the selected 0.5 included; otherwise an exact-in-ℝ tie can fall either side, moving the p-value by the tied count. Chosen over two alternatives:
+  - a relative tie tolerance in the permutation comparison, which would touch the p-value core of every test;
+  - recording the measurement without amending the text.
+- **Stake.** A verdict moves only if a p-value sits within about one count in 10,001 of α, far inside the 0.80 rule's margin. The same lattice ties exist in Phase 3's level 1 on the archive, where a reported p can be one count low. That is flagged for the review of Phase-3 Test B.
+
+**Implementation, in the commit that records this entry:** `xor_ablation.py`'s module docstring follows the qualified wording. `test_the_verdict_does_not_depend_on_c` compared c = 0.5 with 1.5 at one seed, which passed only because that seed held no tie; it now compares 0.5 with 2.0, where the invariance is bit-exact.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-25 (second entry) — **re-measured**. Its "equal across all five c, all 12 runs" stands for those draws; over 10 more seeds c = 1.5 and 3 moved one p-value by one count.
+- `docs/phase6_diagnostics.md` 2026-09-26 (third entry) — **re-measured**. Its §1 "identical" on 12 draws at 20 + 20 stands for those draws; at 6 + 6, 15 of 80 level-1 p-values differed.
+- `docs/phase6_diagnostics.md` 2026-09-27 (second entry) — **basis**.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.

@@ -4,7 +4,11 @@ Each runner draws ``n_simulations`` independent samples from the null
 substrate, runs Test A on §5.1's τ_s* = 3 s sub-path expected-signature feature (the
 confirmatory construction), and tests whether the resulting empirical
 p-value vector is consistent with ``Uniform(0, 1)`` via a one-sample
-Kolmogorov–Smirnov test at level ``alpha``. Until 2026-09-26 the arm ran the whole-window
+Kolmogorov–Smirnov test at level ``alpha``, and that its count below 0.05 is nominal by a one-sided
+exact binomial test at :data:`TYPE_I_RATE_ALPHA` (amendment 2026-09-26, seventh entry: against a
+Test A at twice nominal Type-I the K–S alone failed 22 % of the time, the binomial 86 %). The rule
+text each verdict records said the binomial ran "at alpha", true until the conjunct took its own α
+(review, chunk 3, linear L2). Until 2026-09-26 the arm ran the whole-window
 m = 1 echo, which §5.1 gives "no confirmatory role": on an era-imbalanced null at T* the headline
 construction's Type-I was 0.265 while the echo's K–S passed (review, chunk 3, finding K1;
 ``docs/phase6_diagnostics.md`` 2026-09-26, second entry). A pass here is necessary
@@ -40,7 +44,8 @@ as the Test A arm — **not** the §6.8 discrimination generators (ii)/(iii)/
 (iv), which validate the *statistic*; these validate the *pipeline*) and
 runs :func:`gcpsig.network.phase5.run_phase5`, collecting the joint M_b
 headline and the D⁽²⁾ second-moment p-values. Each stream is K-S-tested
-for uniformity; ``phase5_passed`` is the M_b joint headline's verdict alone, and D⁽²⁾'s is
+for uniformity; ``phase5_passed`` is the M_b joint headline's verdict alone — its K–S and the same
+rate conjunct (amendment 2026-09-26, eighth entry) — and D⁽²⁾'s is
 reported and gates nothing (§6.8 item 1 and §12.1; amendment 2026-09-26, fifth entry, the owner's
 decision on review finding K4 — it required both, so an exploratory stream's failure demoted four
 confirmatory outcomes). The aggregator's ``.phase5`` gate keys consume it. It does **not**
@@ -267,9 +272,16 @@ def run_pseudorandom_control(
     Raises
     ------
     ValueError
-        If ``alpha`` lies outside (0, 1) or ``n_eggs_per_window < 2``, before any simulation.
+        If ``alpha`` lies outside (0, 1), ``n_eggs_per_window < 2``, ``n_simulations < 1``, or
+        fewer than 2 event or baseline windows, before any simulation.
     """
-    _validate_entry(alpha=alpha, n_eggs_per_window=n_eggs_per_window)
+    _validate_entry(
+        alpha=alpha,
+        n_eggs_per_window=n_eggs_per_window,
+        n_simulations=n_simulations,
+        n_event_paths=n_event_paths,
+        n_baseline_paths=n_baseline_paths,
+    )
     master_seed = int(RNG_SEED if seed is None else seed)
     p_values = _run_null_simulations(
         c_phi=c_phi,
@@ -317,9 +329,10 @@ def run_pseudorandom_control(
             "Test A (the §5.1 sub-path feature at sub_window_tau) run n_simulations times with "
             "both event and baseline samples drawn from BinomialNullGenerator; empirical "
             "p-value vector tested for Uniform(0, 1) by one-sample K-S at alpha, and its rate "
-            "below 0.05 by a one-sided exact binomial test at alpha. Phase-5 arm: "
-            "the same null construction through run_phase5; the M_b joint stream decides, "
-            "D⁽²⁾ is K-S-tested and reported."
+            "below 0.05 by a one-sided exact binomial test at the conjunct's own alpha "
+            "(type_i_rate.alpha). Phase-5 arm: the same null construction through run_phase5; "
+            "the M_b joint stream decides by the same two tests, D⁽²⁾ is K-S-tested and "
+            "reported."
         ),
         phase5_joint_p_values=phase5_joint,
         phase5_d2_p_values=phase5_d2,
@@ -384,13 +397,19 @@ def run_shuffled_event_control(
     Raises
     ------
     ValueError
-        If ``alpha`` lies outside (0, 1), ``n_eggs_per_window < 2``, or the dates run backwards,
-        before any simulation.
+        If ``alpha`` lies outside (0, 1), ``n_eggs_per_window < 2``, ``n_simulations < 1``, fewer
+        than 2 event or baseline windows, or the dates run backwards, before any simulation.
     TypeError
         If either date is not exactly a :class:`datetime.date` (a ``datetime`` included),
         before any simulation.
     """
-    _validate_entry(alpha=alpha, n_eggs_per_window=n_eggs_per_window)
+    _validate_entry(
+        alpha=alpha,
+        n_eggs_per_window=n_eggs_per_window,
+        n_simulations=n_simulations,
+        n_event_paths=n_event_paths,
+        n_baseline_paths=n_baseline_paths,
+    )
     start_date, end_date = event_dates
     # Exactly `date`: a `datetime` is a `date` subclass whose echo, `isoformat()`, carries a time
     # part the lock-in gate's `date.fromisoformat` cannot read, so it refused the verdict as
@@ -456,9 +475,9 @@ def run_shuffled_event_control(
             "real-archive windows at permuted tuning-set dates); "
             "empirical p-value vector tested for Uniform(0, 1) by "
             "one-sample K-S at alpha, and its rate below 0.05 by a one-sided exact "
-            "binomial test at alpha; Test A on the §5.1 sub-path feature. "
-            "Phase-5 arm: the same null construction through run_phase5; "
-            "the M_b joint stream decides, D⁽²⁾ is reported."
+            "binomial test at the conjunct's own alpha (type_i_rate.alpha); Test A on the "
+            "§5.1 sub-path feature. Phase-5 arm: the same null construction through "
+            "run_phase5; the M_b joint stream decides by the same two tests, D⁽²⁾ is reported."
         ),
         phase5_joint_p_values=phase5_joint,
         phase5_d2_p_values=phase5_d2,
@@ -519,13 +538,26 @@ def _sub_floor_label(control_id: str, B: int) -> str | None:  # noqa: N803 — p
     return f"{control_id} null control at B = {B}: the lock-in gate refuses its verdict"
 
 
-def _validate_entry(*, alpha: float, n_eggs_per_window: int) -> None:
+def _validate_entry(
+    *,
+    alpha: float,
+    n_eggs_per_window: int,
+    n_simulations: int,
+    n_event_paths: int,
+    n_baseline_paths: int,
+) -> None:
     """Refuse inputs that would otherwise surface only after both arms have run.
 
     ``alpha`` outside (0, 1) passed a ``B = 1`` stream at α ≤ 0, where ``xor_ablation`` refused
     it (review, chunk 3, I5). ``n_eggs_per_window < 2`` ran the whole Test-A arm before the
-    Phase-5 arm's correlation matrix refused it (I6).
+    Phase-5 arm's correlation matrix refused it (I6). The count checks sat in each arm's helper,
+    where the Phase-5 helper's copies were unreachable — the Test-A arm always refused first
+    (review, chunk 3, linear L7); here one site serves both arms whatever order they run in.
     """
+    if n_simulations < 1:
+        raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
+    if n_event_paths < 2 or n_baseline_paths < 2:
+        raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
     if n_eggs_per_window < 2:
@@ -552,27 +584,24 @@ def _run_null_simulations(
     """Run ``n_simulations`` Test A invocations on independent nulls.
 
     Both event and baseline samples are drawn from
-    :class:`BinomialNullGenerator`. Per-simulation seeding uses
-    ``SeedSequence([master_seed, _control_id_int(control_id),
-    sim_index])`` so the two §6.8.x runners produce independent
-    p-value streams from the same master seed. Test A runs on §5.1's sub-path expected
+    :class:`BinomialNullGenerator`. Per-simulation seeding is
+    :func:`power_sweep._seed_for_cell_sim` with the control's salt in its c slot, i.e.
+    ``SeedSequence([master_seed, round(_control_id_int(control_id) * 1e6), 0, sim_index])``, so the
+    two §6.8.x runners produce independent p-value streams from the same master seed. (This named
+    a three-slot ``SeedSequence`` the code never built; review, chunk 3, linear L4.) Test A runs on §5.1's sub-path expected
     signature at ``sub_window_tau``, through its confirmatory feature entry, on the same draw the
     whole-window paths were built from (review, chunk 3, K1).
     """
-    if n_simulations < 1:
-        raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
-    if n_event_paths < 2 or n_baseline_paths < 2:
-        raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
     control_salt = _control_id_int(control_id)
     p_values = np.empty(n_simulations, dtype=np.float64)
     for sim_index in range(n_simulations):
         # We re-use the power-sweep cell-sim seeding helper but
         # supply ``control_salt`` in the c slot and ``0.0`` in the
         # magnitude slot. The encoding does not collide with any
-        # power-sweep cell because ``control_salt`` lies far outside
-        # the realistic ``round(c * 1e6)`` range (always positive
-        # and >= 32-bit-ish hash). ``magnitude=0.0`` routes to the
-        # null substrate (byte-identical to the pre-retarget runner).
+        # power-sweep cell because ``control_salt`` (a 31-bit hash, 27–31
+        # bits in use) lies far outside the realistic ``round(c * 1e6)``
+        # range. The magnitude slot is entropy only: the null draw comes
+        # from ``_null_subpath_features``'s own ``magnitude=0.0``.
         cell_sim_seq = _seed_for_cell_sim(
             master_seed=master_seed,
             c=float(control_salt),
@@ -657,10 +686,6 @@ def _run_phase5_null_simulations(
     the Phase-5 stream is independent of the Test A stream and of the other
     §6.8.x control. Under a well-formed pipeline both streams are uniform.
     """
-    if n_simulations < 1:
-        raise ValueError(f"n_simulations must be >= 1; got {n_simulations}")
-    if n_event_paths < 2 or n_baseline_paths < 2:
-        raise ValueError("n_event_paths and n_baseline_paths must each be >= 2")
     phase5_salt = _control_id_int(control_id + ".phase5")
     joint_p = np.empty(n_simulations, dtype=np.float64)
     d2_p = np.empty(n_simulations, dtype=np.float64)
