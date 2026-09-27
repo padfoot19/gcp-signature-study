@@ -2820,3 +2820,29 @@ At levels ≥ 2 the duplicate-split rate at 20 + 20 is 2B / C(40, 20) = 1.45 × 
 - **The same lattice exists wherever Test B's level 1 reads integer trial sums, Phase 3 on the archive included.** There a reported level-1 p can be one count low. I did not measure it at Phase-3 geometry. It is flagged for the review of Phase-3 Test B, beside §4.5's 1:10 geometry (2026-09-27, §3).
 
 **Addendum (linear pass B, same day).** At `test_the_verdict_does_not_depend_on_c`'s own geometry (N = 30, 20 + 20, T = 60, L = 4, B = 200), c = 1.5 moved **0 of 960** unadjusted p-values against c = 0.5 over 30 seeds (`/tmp/claude-1000/k3r8b/probes/c_old_comparison_seeds.py`). The larger per-window integer spread there makes an exact tie rarer than at N = 3. On a tie-prone geometry (6 + 6, N = 3, T = 30, B = 199, 40 seeds), c = 0.5 against c = 2.0 moved 0 of 160, and the detector control, c = 1.5, moved 35 (`c2_pow2_exact.py`). So the test's old comparison was not fragile in practice. The move to 2.0 follows the qualified contract.
+
+## 2026-09-27 (third entry) — the K4 build's smoke run: Phase 5's M_b joint detects generator (iv) at a tiny geometry
+
+**Why.** This is the first end-to-end run of `event_set_calibration.run_generator_battery` (amendment 2026-09-27, third entry), made to check the wiring before the Atlas runs. It steered no decision. It is recorded because one observation bears on a claim §6.7 makes, and because that observation would otherwise have lived only in a chat.
+
+**Setup.**
+- M = 20 events, 3 baselines per event, N = 6, T = 60 s, depth 4, B = 199.
+- 20 replicates per point, c = 0.5, seed 1, τ_s = 3.
+- Three magnitudes per generator: (iii) s ∈ {1.05, 1.3, 2.0}; (iv) ω ∈ {0.1, 0.4, 0.8}.
+
+| generator | magnitudes | Test-A power | Phase-5 joint power |
+|---|---|---|---|
+| (iii) | 1.05, 1.3, 2.0 | 0.05, 0.95, 1.00 | 0.00, 0.00, 0.00 |
+| (iv) | 0.1, 0.4, 0.8 | 0.05, 0.15, 0.25 | 0.00, 0.30, 1.00 |
+
+**Reading.**
+- **(iii) behaves as Outcome 6 requires.** §5.1's nominal z-score keeps the variance inflation, so Test A sees it. The correlation matrix normalises it away, so Phase 5 does not.
+- **(iv) is detected by Phase 5's M_b joint.** §6.7 says purely nonlinear coupling "is null in the linear primary M_b by construction". That holds of M_b's expectation: Cov(zᵢ, zⱼ) = 0. The joint RBF test, though, compares the distribution of each window's three summaries. A shared volatility makes each window's sample correlation matrix noisier, which spreads its spectral summaries. The per-window battery saw the same effect faintly: the joint flagged (iv) at p ≈ 0.03 (`docs/phase5_diagnostics.md`, "The (iv)-joint result").
+- **This gates nothing.** (iv) demotes nothing. But if Phase 5's primary rejects on purely nonlinear coupling, then a (iv)-type effect would read as relational (Outcomes 1, 4, 6) rather than through D⁽²⁾ (Outcome 8's nonlinear reading).
+
+**What this does not establish.**
+- **Scale.** It is one seed at a tiny geometry with 20 replicates. ω = 0.8 is a large effect: Var(σ²) = 0.90.
+- **Which summary.** It does not say which of the three summaries carries the detection.
+- **The GCP-relevant range.** It does not say whether Phase 5 detects (iv) at any magnitude that matters.
+- **Where this is decided.** The registered set-level run, on the (iv) grid at N = 30, T = 900, B = 10,000 and 800 replicates, measures it after chunk 4's fixes.
+- **For review.** §6.7's sentence is flagged for the review that reads §6.7.

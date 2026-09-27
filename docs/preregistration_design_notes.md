@@ -998,6 +998,11 @@ disclosed, settle it first, or revisit `central` — and **the lead chose to set
 its text. This entry fixes how an under-specified commitment is read, before the code that will
 measure it exists.
 
+*Status, 2026-09-27:* the runner, the grids and the verdict route are built. The owner decided the
+three points this reading left open: both curves are monotone, (iii)'s Phase 5 is gated at 0.10,
+and the grids are matched and anchored (amendment 2026-09-27, third entry). The Atlas runs are
+still owed, after chunk 4's fixes.
+
 **What prompted it.** The `controls/runners/` chunk-1 commitments lens (finding K4,
 `docs/controls_runners_review_2026-09-24.md`) found the requirement measured for only two of the
 five generators:

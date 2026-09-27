@@ -5307,6 +5307,46 @@ commitments:
       The rule itself is registered and single-sourced (reuse lens R1, 2026-09-25):
       gcpsig.controls.calibration_utils.MONOTONE_TOLERANCE and monotone_within, read by every
       monotone check that exists.
+      Since 2026-09-27 (amendment, third entry) (iii) and (iv) are built at set level as
+      s1-generator-iii-iv-set-level-battery, with their runs owed. (i) is still runnable only as a
+      verdict the aggregator refuses, so this entry stays absent.
+
+  - id: s1-generator-iii-iv-set-level-battery
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 3 (generators (iii) and (iv) at set level; the separation of
+      (ii) from (iii)), §10's map and Appendix A, as amended by docs/amendments.md 2026-09-27 (third
+      entry); the K4 reading, docs/preregistration_design_notes.md 2026-09-24
+    statement: >
+      Generators (iii) variance inflation and (iv) shared volatility run through the §6.8.7
+      set-level battery, with Test A and the Phase-5 M_b joint on the same draws. The grids are
+      registered: (iii) s = 1 + (N - 1) rho over the bracket grid, (iv) omega on {0.8 * 2^-k}. Both
+      power curves must be monotone. (iii)'s Phase-5 joint power must be at most 0.10 at every
+      point, or {1, 4, 6} are demoted, as they are for a missing verdict or a Test A that never
+      rejects. A non-monotone (iii) curve demotes 6; (iv) demotes nothing, and its findings are
+      reported.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.run_generator_battery
+      - gcpsig.controls.runners.event_set_calibration.derive_generator_battery
+      - gcpsig.controls.runners.event_set_calibration.generator_iii_grid
+      - gcpsig.controls.runners.event_set_calibration.GENERATOR_IV_GRID
+      - gcpsig.controls.runners.event_set_calibration.GENERATOR_III_PHASE5_NULL_BAR
+      - gcpsig.controls.runners.event_set_calibration.write_generator_battery_verdict
+    exercised_by:
+      - tests/controls/runners/test_generator_battery.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_generator_battery.py
+    note: >
+      BUILT 2026-09-27, the K4 build (design notes 2026-09-24), after the owner decided the three
+      points the reading left open: both curves, the separation gate, and the grids. The gate
+      re-derives every flag from the recorded curve with derive_generator_battery, the producer's
+      own rule, and audits geometry, grid, injection, bar, c and floors. The (iv) injection is
+      drawn per window. The Atlas runs follow controls/runners/ chunk 4's fixes, and the new code
+      is reviewed with that chunk. A tiny smoke run found Phase 5's joint detecting (iv) (1.0 at
+      omega 0.8, N 6, T 60); docs/phase6_diagnostics.md 2026-09-27 (third entry).
 
   - id: s1-outcome8-positive-detection-control
     study: 1

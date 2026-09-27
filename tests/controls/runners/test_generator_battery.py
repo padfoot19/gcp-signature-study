@@ -1,0 +1,381 @@
+"""§6.8 item 3's generators (iii) and (iv) through the set-level battery (the K4 build).
+
+The owner's decisions of 2026-09-27 (amendment 2026-09-27, third entry):
+- **both curves:** Test A's and Phase 5's power must each be monotone, by the registered rule;
+- **the separation gate:** Phase 5's joint power on (iii) stays at or below 0.10 at every point;
+- **the grids:** (iii) matches the §6.8.7 bracket's network variance, s = 1 + (N − 1)ρ, and (iv)
+  is ω on {0.8·2⁻ᵏ}.
+
+Oracles are named per class. The runner itself is exercised through a spy on
+:func:`run_bracket_curve` where its wiring is the question, and end to end once at a tiny
+geometry, where the question is what the generators do.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import gcpsig.controls.runners.event_set_calibration as esc
+from gcpsig.controls.anchor import bracket_grid
+from gcpsig.controls.calibration_utils import (
+    MONOTONE_TOLERANCE,
+    replicates_for_cut,
+    replicates_for_step_allowance,
+)
+from gcpsig.controls.runners.event_set_calibration import (
+    GENERATOR_III_CONTROL_ID,
+    GENERATOR_III_PHASE5_NULL_BAR,
+    GENERATOR_III_REPLICATE_FLOOR,
+    GENERATOR_IV_CONTROL_ID,
+    GENERATOR_IV_GRID,
+    GENERATOR_IV_REPLICATE_FLOOR,
+    BracketCurveResult,
+    GeneratorBatteryResult,
+    GridPointResult,
+    derive_generator_battery,
+    generator_iii_grid,
+    run_generator_battery,
+    write_generator_battery_verdict,
+)
+from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
+from gcpsig.controls.synthetic import InterEggCorrelationGenerator, VarianceInflationGenerator
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+from gcpsig.paths.transforms import network_average, z_score
+
+_ALPHA = 0.05
+
+
+class TestTheGrids:
+    """Oracle: the registered rules (amendment 2026-09-27, third entry) and the network variance."""
+
+    def test_iii_matches_each_bracket_points_network_variance(self) -> None:
+        rho = bracket_grid(n_eggs=30, T_w_seconds=900.0)
+        assert generator_iii_grid() == tuple(1.0 + 29 * r for r in rho)
+        assert len(generator_iii_grid()) == 11
+
+    def test_the_match_is_a_network_variance_match(self) -> None:
+        """(ii) at ρ and (iii) at 1 + (N − 1)ρ put the same variance on the network average.
+
+        Measured on the generators themselves at a magnitude large enough to resolve, so the
+        grid's premise is checked, not only its arithmetic.
+        """
+        n_eggs, n_seconds = 12, 40_000
+        rho = 0.05
+        s = 1.0 + (n_eggs - 1) * rho
+        mask = np.ones((n_seconds, n_eggs), dtype=bool)
+        var_ii = np.var(
+            network_average(
+                z_score(InterEggCorrelationGenerator(rho=rho).generate(n_seconds, n_eggs, seed=1)),
+                mask,
+            )
+        )
+        var_iii = np.var(
+            network_average(
+                z_score(
+                    VarianceInflationGenerator(variance_scale=s).generate(n_seconds, n_eggs, seed=2)
+                ),
+                mask,
+            )
+        )
+        assert var_ii == pytest.approx(s, rel=0.03)
+        assert var_iii == pytest.approx(s, rel=0.03)
+
+    def test_iv_is_the_anchored_factor_two_grid(self) -> None:
+        assert GENERATOR_IV_GRID == (0.00625, 0.0125, 0.025, 0.05, 0.1, 0.2, 0.4, 0.8)
+
+    def test_the_floors_follow_the_one_tenth_rule(self) -> None:
+        curve_floor = replicates_for_step_allowance(MONOTONE_TOLERANCE)
+        assert GENERATOR_IV_REPLICATE_FLOOR == curve_floor == 800
+        assert GENERATOR_III_REPLICATE_FLOOR == replicates_for_cut(0.10) == 900
+        assert GENERATOR_III_PHASE5_NULL_BAR == 0.10
+
+
+class TestTheSharedVolatilityDraw:
+    """Oracle: (iv)'s construction — σ(t) is shared by a window's eggs, and by nothing else."""
+
+    def test_sigma_is_shared_within_a_window_and_not_across_windows(self) -> None:
+        sums = _generate_window_trial_sums(
+            injection="shared_volatility",
+            magnitude=0.8,
+            n_paths=2,
+            T_seconds=20_000,
+            n_eggs_per_window=6,
+            seed_seq=np.random.SeedSequence(7),
+        )
+        z2 = ((sums.astype(np.float64) - 100.0) / np.sqrt(50.0)) ** 2
+        within = np.corrcoef(z2[:, 0, 0], z2[:, 0, 1])[0, 1]
+        across = np.corrcoef(z2[:, 0, :].mean(axis=1), z2[:, 1, :].mean(axis=1))[0, 1]
+        # Cov(z_i², z_j²) = exp(ω²) − 1 > 0 within a window; a flat draw would share σ(t) across
+        # windows too, and the across-window correlation would be as large.
+        assert within > 0.1
+        assert abs(across) < 0.03
+
+
+def _point(power_a: float, power_p5: float, rho: float = 1.0, n: int = 900) -> GridPointResult:
+    return GridPointResult(
+        rho=rho,
+        n_replicates=n,
+        test_a_power=power_a,
+        test_a_power_ci=(0.0, 1.0),
+        median_test_a_mmd=0.0,
+        median_level_shares=(0.2,) * 5,
+        n_degenerate_shares=0,
+        phase5_joint_power=power_p5,
+        phase5_joint_power_ci=(0.0, 1.0),
+        median_phase5_joint_mmd=0.0,
+        phase5_summary_powers=(0.0, 0.0, 0.0),
+        n_both_reject=0,
+        n_test_a_only=0,
+        n_phase5_only=0,
+        n_neither=n,
+    )
+
+
+class TestDeriveGeneratorBattery:
+    """Oracle: the decided rule, cell by cell — each flag moved alone by its own input."""
+
+    def _derive(self, generator: str, a: list[float], p5: list[float], n: int = 900) -> Any:
+        return derive_generator_battery(
+            generator,
+            a,
+            p5,
+            alpha=_ALPHA,
+            monotonic_tolerance=MONOTONE_TOLERANCE,
+            n_replicates=n,
+        )
+
+    def test_the_separation_bar_is_inclusive(self) -> None:
+        """At or below the bar passes: 90/900 exactly, and one replicate over fails."""
+        a = [0.1, 0.5, 1.0]
+        assert self._derive("iii", a, [0.0, 0.05, 90 / 900]).separation_passed is True
+        assert self._derive("iii", a, [0.0, 0.05, 91 / 900]).separation_passed is False
+        assert self._derive("iii", a, [91 / 900, 0.05, 0.0]).separation_passed is False
+
+    def test_iv_has_no_separation(self) -> None:
+        assert self._derive("iv", [0.1, 0.5], [0.9, 1.0]).separation_passed is None
+
+    def test_iii_is_informative_only_through_test_a(self) -> None:
+        """A (iii) run whose Test A never sees it cannot show Phase 5 null *while* Test A sees it."""
+        assert self._derive("iii", [0.05, 0.04], [0.9, 1.0]).harness_informative is False
+        assert self._derive("iii", [0.05, 0.06], [0.0, 0.0]).harness_informative is True
+
+    def test_iv_is_informative_through_either_verdict(self) -> None:
+        assert self._derive("iv", [0.05, 0.04], [0.05, 0.06]).harness_informative is True
+        assert self._derive("iv", [0.06, 0.04], [0.0, 0.0]).harness_informative is True
+        assert self._derive("iv", [0.05, 0.04], [0.05, 0.0]).harness_informative is False
+
+    @pytest.mark.parametrize("generator", ["iii", "iv"])
+    def test_each_curve_is_monotone_on_its_own(self, generator: str) -> None:
+        """The registered step allowance is 0.05, exact on the counts: 45/900 passes, 46 fails."""
+        rising = [0.1, 0.4, 0.8]
+        flags = self._derive(generator, [0.4, 315 / 900, 0.9], rising)
+        assert (flags.test_a_monotonic, flags.phase5_monotonic) == (True, True)
+        flags = self._derive(generator, [0.4, 314 / 900, 0.9], rising)
+        assert (flags.test_a_monotonic, flags.phase5_monotonic) == (False, True)
+        flags = self._derive(generator, rising, [0.4, 314 / 900, 0.9])
+        assert (flags.test_a_monotonic, flags.phase5_monotonic) == (True, False)
+
+    def test_bad_inputs_are_refused(self) -> None:
+        with pytest.raises(ValueError):
+            self._derive("v", [0.1], [0.1])
+        with pytest.raises(ValueError):
+            self._derive("iii", [], [])
+        with pytest.raises(ValueError):
+            self._derive("iii", [0.1, 0.2], [0.1])
+
+
+def _fake_curve(**kwargs: Any) -> BracketCurveResult:
+    grid = kwargs["grid"]
+    powers = np.linspace(0.05, 1.0, len(grid))
+    return BracketCurveResult(
+        c_phi=kwargs["c_phi"],
+        points=tuple(
+            _point(float(pa), 0.02, rho=float(r), n=kwargs["n_replicates"])
+            for r, pa in zip(grid, powers, strict=True)
+        ),
+        rho_star=None,
+        rho_star_at_grid_floor=False,
+        monotonic=True,
+        phase5_rho_star=None,
+        alpha=kwargs["alpha"],
+        target_power=kwargs["target_power"],
+        B=kwargs["B"],
+        config_echo=dict(kwargs),
+    )
+
+
+class TestTheRunnerWiring:
+    """Oracle: the decisions, read off the call the runner makes into the shared instrument."""
+
+    @pytest.fixture
+    def calls(self, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+        seen: list[dict[str, Any]] = []
+
+        def spy(**kwargs: Any) -> BracketCurveResult:
+            seen.append(kwargs)
+            return _fake_curve(**kwargs)
+
+        monkeypatch.setattr(esc, "run_bracket_curve", spy)
+        return seen
+
+    @pytest.mark.parametrize(
+        ("generator", "injection", "arm", "floor"),
+        [
+            ("iii", "variance_inflation", 9, 900),
+            ("iv", "shared_volatility", 10, 800),
+        ],
+    )
+    def test_each_generator_runs_its_registered_configuration(
+        self,
+        calls: list[dict[str, Any]],
+        generator: str,
+        injection: str,
+        arm: int,
+        floor: int,
+    ) -> None:
+        result = run_generator_battery(generator=generator, c_phi=0.5)  # type: ignore[arg-type]
+        (call,) = calls
+        assert call["injection"] == injection
+        assert call["arm"] == arm
+        assert call["n_replicates"] == floor
+        assert call["with_phase5"] is True
+        assert call["c_phi"] == 0.5
+        assert call["sub_window_tau"] == SUBPATH_TAU_HEADLINE
+        assert call["B"] == 10_000
+        assert (call["m_events"], call["n_baseline_per_event"], call["n_eggs"]) == (450, 10, 30)
+        assert (call["T_seconds"], call["depth"]) == (900, 5)
+        expected_grid = generator_iii_grid() if generator == "iii" else GENERATOR_IV_GRID
+        assert tuple(call["grid"]) == expected_grid
+        assert result.config_echo["grid"] == list(expected_grid)
+        assert result.config_echo["injection"] == injection
+
+    def test_the_flags_are_the_derive_rules_on_the_curve(self, calls: list[dict[str, Any]]) -> None:
+        result = run_generator_battery(generator="iii", c_phi=0.5)
+        expected = derive_generator_battery(
+            "iii",
+            [pt.test_a_power for pt in result.curve.points],
+            [float(pt.phase5_joint_power or 0.0) for pt in result.curve.points],
+            alpha=_ALPHA,
+            monotonic_tolerance=MONOTONE_TOLERANCE,
+            n_replicates=900,
+        )
+        assert (
+            result.harness_informative,
+            result.test_a_monotonic,
+            result.phase5_monotonic,
+            result.phase5_max_power,
+            result.separation_passed,
+        ) == (
+            expected.harness_informative,
+            expected.test_a_monotonic,
+            expected.phase5_monotonic,
+            expected.phase5_max_power,
+            expected.separation_passed,
+        )
+        assert result.phase5_null_bar == 0.10
+
+    def test_iv_records_no_bar(self, calls: list[dict[str, Any]]) -> None:
+        result = run_generator_battery(generator="iv", c_phi=0.5)
+        assert result.phase5_null_bar is None
+        assert result.config_echo["phase5_null_bar"] is None
+        assert result.separation_passed is None
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"generator": "v"},
+            {"grid": (0.0, 0.1)},
+            {"grid": (0.2, 0.1)},
+            {"grid": (0.1, float("inf"))},
+            {"n_eggs": 1},
+            {"phase5_null_bar": 0.0},
+            {"phase5_null_bar": 1.0},
+            {"n_replicates": 0},
+        ],
+    )
+    def test_bad_inputs_are_refused_before_any_replicate(
+        self, calls: list[dict[str, Any]], bad: dict[str, Any]
+    ) -> None:
+        kwargs: dict[str, Any] = {"generator": "iv", "c_phi": 0.5, **bad}
+        with pytest.raises(ValueError):
+            run_generator_battery(**kwargs)
+        assert calls == []
+
+
+class TestWhatTheGeneratorsDo:
+    """Oracle: the generators' constructions, at a tiny geometry through the real instrument.
+
+    (iii) raises every egg's variance with no inter-egg structure: §5.1's nominal z-score keeps the
+    inflation, so Test A sees it; the correlation matrix normalises it away, so Phase 5 does not.
+    """
+
+    def test_test_a_sees_iii_and_phase5_stays_null(self) -> None:
+        result = run_generator_battery(
+            generator="iii",
+            c_phi=0.5,
+            grid=(1.05, 1.3, 2.0),
+            n_replicates=20,
+            m_events=20,
+            n_baseline_per_event=3,
+            T_seconds=60,
+            n_eggs=6,
+            depth=4,
+            B=199,
+            seed=1,
+        )
+        a = [pt.test_a_power for pt in result.curve.points]
+        p5 = [pt.phase5_joint_power for pt in result.curve.points]
+        assert a[-1] == 1.0 and a[0] < 0.5
+        assert max(float(p or 0.0) for p in p5) <= GENERATOR_III_PHASE5_NULL_BAR
+        assert result.separation_passed is True and result.harness_informative is True
+        assert result.curve.config_echo["injection"] == "variance_inflation"
+
+
+class TestTheVerdictWriter:
+    """Oracle: the gate files each generator's verdict under its own id."""
+
+    @pytest.mark.parametrize(
+        ("generator", "control_id"),
+        [("iii", GENERATOR_III_CONTROL_ID), ("iv", GENERATOR_IV_CONTROL_ID)],
+    )
+    def test_each_generator_is_filed_under_its_own_id(
+        self, tmp_path: Path, generator: str, control_id: str
+    ) -> None:
+        result = _toy_result(generator)
+        path = tmp_path / "v.json"
+        write_generator_battery_verdict(result, path, git_commit="0" * 40)
+        assert json.loads(path.read_text())["control_id"] == control_id
+
+    def test_an_unknown_generator_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError):
+            write_generator_battery_verdict(
+                replace(_toy_result("iii"), generator="v"), tmp_path / "v.json", git_commit="0" * 40
+            )
+
+
+def _toy_result(generator: str) -> GeneratorBatteryResult:
+    curve = _fake_curve(
+        grid=(1.0, 2.0),
+        c_phi=0.5,
+        n_replicates=900,
+        alpha=_ALPHA,
+        target_power=0.8,
+        B=10_000,
+    )
+    return GeneratorBatteryResult(
+        generator=generator,
+        curve=curve,
+        harness_informative=True,
+        test_a_monotonic=True,
+        phase5_monotonic=True,
+        phase5_max_power=0.02,
+        separation_passed=True if generator == "iii" else None,
+        phase5_null_bar=0.10 if generator == "iii" else None,
+        config_echo={"generator": generator},
+    )

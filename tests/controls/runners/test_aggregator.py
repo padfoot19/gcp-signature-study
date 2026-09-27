@@ -42,6 +42,10 @@ from gcpsig.controls.runners.aggregator import (
     LockInVerdict,
     aggregate_verdicts,
 )
+from gcpsig.controls.runners.event_set_calibration import (
+    GENERATOR_III_CONTROL_ID,
+    GENERATOR_IV_CONTROL_ID,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID as _RUNNER_PHASE4_ENRICHMENT_CONTROL_ID,
 )
@@ -338,6 +342,25 @@ def _real_outcome8_set() -> dict[str, Any]:
         c_phi=0.5, grid=[1e-4, 0.8], dual_c1_grid=[0.8], n_replicates=2, seed=17, n_workers=1,
         **_TINY,
     )  # fmt: skip
+    loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
+    return loaded
+
+
+@functools.cache
+def _real_generator(generator: str) -> dict[str, Any]:
+    """``asdict`` of a real tiny set-level ``GeneratorBatteryResult`` for (iii) or (iv)."""
+    from gcpsig.controls.runners.event_set_calibration import run_generator_battery
+
+    grid = (1.05, 2.0) if generator == "iii" else (0.1, 0.8)
+    result = run_generator_battery(
+        generator=generator,  # type: ignore[arg-type]
+        c_phi=0.5,
+        grid=grid,
+        n_replicates=2,
+        seed=17,
+        n_workers=1,
+        **_TINY,
+    )
     loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
     return loaded
 
@@ -798,6 +821,130 @@ def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> di
     return d
 
 
+#: §6.8 item 3's (iii) and (iv) grids, written from their registered rules (amendment 2026-09-27,
+#: third entry) rather than read from the producer: s = 1 + (N − 1)ρ over the §6.8.7 bracket, and
+#: ω = 0.8·2⁻ᵏ for k = 7 … 0.
+_GEN_GRID: dict[str, list[float]] = {
+    "iii": [1.0 + 29 * rho for rho in bracket_grid(n_eggs=30, T_w_seconds=900.0)],
+    "iv": [0.8 / 2**k for k in range(7, -1, -1)],
+}
+_GEN_N: dict[str, int] = {"iii": 900, "iv": 800}
+_GEN_ID: dict[str, str] = {"iii": GENERATOR_III_CONTROL_ID, "iv": GENERATOR_IV_CONTROL_ID}
+_GEN_INJECTION: dict[str, str] = {"iii": "variance_inflation", "iv": "shared_volatility"}
+
+
+def _counts(n: int, *ks: int) -> tuple[float, ...]:
+    return tuple(k / n for k in ks)
+
+
+#: Curves on each generator's registered grid, as (Test-A powers, Phase-5 powers), each written for
+#: one cell of the decided rule, with the flags that cell has — derived by hand at α 0.05, the 0.05
+#: step allowance (exact on the counts) and (iii)'s 0.10 bar (inclusive).
+_GEN_PROFILES: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, Any]]]] = {
+    "iii": {
+        # Test A climbs to 1; Phase 5 flat at 0.04, under the bar: the separation holds.
+        "pass": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 810, 855, 900, 900),
+            _counts(900, *([36] * 11)),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": True},
+        ),
+        # As "pass", with Phase 5 at 91/900 at the top: one replicate over the bar.
+        "over_bar": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 810, 855, 900, 900),
+            _counts(900, *([36] * 10), 91),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": False},
+        ),
+        # As "pass", with Phase 5 at exactly 90/900 at the top: on the bar, which passes.
+        "on_bar": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 810, 855, 900, 900),
+            _counts(900, *([36] * 10), 90),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": True},
+        ),
+        # Test A steps down 46/900 at the sixth point: past the allowance.
+        "a_not_monotone": (
+            _counts(900, 45, 45, 54, 54, 90, 44, 450, 810, 855, 900, 900),
+            _counts(900, *([36] * 11)),
+            {"informative": True, "a_mono": False, "p5_mono": True, "separation": True},
+        ),
+        # Phase 5 steps down 46/900 and stays under the bar.
+        "p5_not_monotone": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 810, 855, 900, 900),
+            _counts(900, 36, 36, 36, 36, 81, 35, 36, 36, 36, 36, 36),
+            {"informative": True, "a_mono": True, "p5_mono": False, "separation": True},
+        ),
+        # Both of (iii)'s rows at once: Test A steps down past the allowance and Phase 5 crosses
+        # the bar.
+        "all_fail": (
+            _counts(900, 45, 45, 54, 54, 90, 44, 450, 810, 855, 900, 900),
+            _counts(900, *([36] * 10), 91),
+            {"informative": True, "a_mono": False, "p5_mono": True, "separation": False},
+        ),
+        # Test A never above α: it never saw (iii), so Phase 5's null there shows nothing.
+        "dead": (
+            _counts(900, *([45] * 11)),
+            _counts(900, *([36] * 11)),
+            {"informative": False, "a_mono": True, "p5_mono": True, "separation": True},
+        ),
+    },
+    "iv": {
+        "pass": (
+            _counts(800, 40, 40, 40, 48, 80, 200, 600, 800),
+            _counts(800, 40, 40, 48, 80, 200, 600, 800, 800),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+        "a_not_monotone": (
+            _counts(800, 40, 40, 40, 48, 80, 39, 600, 800),
+            _counts(800, 40, 40, 48, 80, 200, 600, 800, 800),
+            {"informative": True, "a_mono": False, "p5_mono": True, "separation": None},
+        ),
+        "dead": (
+            _counts(800, *([40] * 8)),
+            _counts(800, *([40] * 8)),
+            {"informative": False, "a_mono": True, "p5_mono": True, "separation": None},
+        ),
+    },
+}
+
+
+def _generator_result(
+    generator: str, *, profile: str = "pass", **echo_overrides: Any
+) -> dict[str, Any]:
+    """A set-level (iii) or (iv) verdict at the registered geometry, built on the real shape.
+
+    Its curve is one of :data:`_GEN_PROFILES` on the registered grid, and the stored flags are the
+    ones that curve gives, from the profile's hand-derived table; the gate re-derives them.
+    """
+    d = copy.deepcopy(_real_generator(generator))
+    grid, n = _GEN_GRID[generator], _GEN_N[generator]
+    test_a, phase5, flags = _GEN_PROFILES[generator][profile]
+    d["config_echo"].update(
+        _EVENT_SET_ECHO,
+        c_phi=_SELECTED_C,
+        alpha=0.05,
+        target_power=0.8,
+        monotonic_tolerance=0.05,
+        n_replicates=n,
+        grid=grid,
+    )
+    d["config_echo"].update(echo_overrides)
+    curve = d["curve"]
+    template = curve["points"][0]
+    curve["points"] = [
+        {**template, "rho": rho, "test_a_power": a, "phase5_joint_power": p5}
+        for rho, a, p5 in zip(grid, test_a, phase5, strict=True)
+    ]
+    _registered_curve(curve, c_phi=_SELECTED_C, n=n)
+    curve["config_echo"]["grid"] = grid
+    d.update(
+        harness_informative=flags["informative"],
+        test_a_monotonic=flags["a_mono"],
+        phase5_monotonic=flags["p5_mono"],
+        phase5_max_power=max(phase5),
+        separation_passed=flags["separation"],
+    )
+    return d
+
+
 def _phase4_enrichment_result(
     *,
     type_i_passed: bool = True,
@@ -905,6 +1052,11 @@ def verdict_dir(tmp_path: Path) -> Path:
     d.mkdir()
     _write(d / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, _event_set_result()))
     _write(d / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, _outcome8_set_result()))
+    for generator in ("iii", "iv"):
+        _write(
+            d / f"generator_{generator}.json",
+            _envelope(_GEN_ID[generator], _generator_result(generator)),
+        )
     _write(
         d / "pseudorandom.json",
         _envelope(PSEUDORANDOM_CONTROL_ID, _uniformity_result(PSEUDORANDOM_CONTROL_ID)),
@@ -946,25 +1098,26 @@ def config_path(tmp_path: Path) -> Path:
 
 
 class TestAllPass:
-    #: On the all-pass fixture: 7, 9 and 10 are not yet implementable, and 6 is demoted because
-    #: generator (iii)'s set-level measurement is not built (§10's map, amendment 2026-09-25).
-    UNREACHABLE: tuple[int, ...] = (6, 7, 9, 10)
-    REACHABLE: tuple[int, ...] = (1, 2, 3, 4, 5, 8, 11, 12, 13)
+    #: On the all-pass fixture: 7, 9 and 10 are not yet implementable. 6 was demoted here until the
+    #: K4 build, because generator (iii)'s set-level measurement did not exist; the fixture now
+    #: carries passing (iii) and (iv) verdicts (amendment 2026-09-27, third entry).
+    UNREACHABLE: tuple[int, ...] = (7, 9, 10)
+    REACHABLE: tuple[int, ...] = (1, 2, 3, 4, 5, 6, 8, 11, 12, 13)
 
     def test_lock_in_permitted(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Five warnings on a clean run: 6, 7, 9 and 10 demoted, and Outcome 8's §7.7 attribution
-        # route (§6.9.9) is unbuilt. The set-level §6.8(v) and §6.8.5 controls are present and
-        # passed, so they add nothing.
+        # Four warnings on a clean run: 7, 9 and 10 demoted, and Outcome 8's §7.7 attribution
+        # route (§6.9.9) is unbuilt. The set-level §6.8(v), §6.8.5 and (iii)/(iv) controls are
+        # present and passed, so they add nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 5, warnings
+        assert len(warnings) == 4, warnings
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
-        assert not any("§6.8.5" in w or "§6.8(v)" in w for w in warnings)
+        assert not any("§6.8.5" in w or "§6.8(v)" in w or "§6.8.3 gen" in w for w in warnings)
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
         assert verdict.temporal_consistency_passed
@@ -972,7 +1125,7 @@ class TestAllPass:
     def test_returns_lockinverdict_instance(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert isinstance(verdict, LockInVerdict)
-        assert len(verdict.verdict_files_read) == 6
+        assert len(verdict.verdict_files_read) == 8
 
     def test_verdicts_keyed_by_control_id(self, verdict_dir: Path, config_path: Path) -> None:
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -983,6 +1136,8 @@ class TestAllPass:
             SHUFFLED_EVENT_CONTROL_ID,
             XOR_ABLATION_CONTROL_ID,
             PHASE4_ENRICHMENT_CONTROL_ID,
+            GENERATOR_III_CONTROL_ID,
+            GENERATOR_IV_CONTROL_ID,
         }
 
     def test_unimplementable_outcomes_marked_unreachable(
@@ -2082,11 +2237,151 @@ class TestPassThroughGates:
         assert without.lock_in_permitted <= with_failure.lock_in_permitted
         assert set(without.reachable_outcomes) <= set(with_failure.reachable_outcomes)
 
-    def test_generator_iii_is_unbuilt_so_6_is_demoted(
+    def test_a_passing_generator_iii_leaves_6_reachable(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
+        """6 was demoted unconditionally while the (iii) runner was the owed K4 build."""
         verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert _demoted_by(verdict, "generator (iii)") == {6}
+        assert _demoted_by(verdict, "generator (iii)") == set()
+        assert verdict.reachable_outcomes.get(6) is True
+
+
+class TestTheGeneratorBatteries:
+    """§6.8 item 3's (iii) and (iv) at set level through the real gate (the K4 build).
+
+    Oracle: the owner's decisions of 2026-09-27 (amendment 2026-09-27, third entry), cell by cell.
+    For (iii), Phase 5 above its 0.10 bar, a Test A that never saw (iii), an unreadable curve or a
+    missing verdict demotes {1, 4, 6}, and either curve not monotone demotes 6. For (iv), every
+    finding is reported and demotes nothing. Lock-in proceeds in every cell.
+    """
+
+    _SEPARATION = GENERATOR_III_CONTROL_ID
+    _MONOTONE = GENERATOR_III_CONTROL_ID + ".monotone"
+
+    @pytest.mark.parametrize(
+        ("profile", "separation", "monotone"),
+        [
+            ("pass", set(), set()),
+            ("on_bar", set(), set()),
+            ("over_bar", {1, 4, 6}, set()),
+            ("a_not_monotone", set(), {6}),
+            ("p5_not_monotone", set(), {6}),
+            ("dead", {1, 4, 6}, set()),
+            ("all_fail", {1, 4, 6}, {6}),
+        ],
+    )
+    def test_each_cell_of_iii(
+        self,
+        verdict_dir: Path,
+        config_path: Path,
+        profile: str,
+        separation: set[int],
+        monotone: set[int],
+    ) -> None:
+        _write(
+            verdict_dir / "generator_iii.json",
+            _envelope(GENERATOR_III_CONTROL_ID, _generator_result("iii", profile=profile)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        by_key = {
+            key: {o for o, keys in verdict.demoted_by.items() if key in keys}
+            for key in (self._SEPARATION, self._MONOTONE)
+        }
+        assert by_key == {self._SEPARATION: separation, self._MONOTONE: monotone}
+
+    def test_a_missing_iii_verdict_scores_as_a_failed_separation(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        (verdict_dir / "generator_iii.json").unlink()
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert {o for o, keys in verdict.demoted_by.items() if self._SEPARATION in keys} == {
+            1,
+            4,
+            6,
+        }
+
+    def test_an_unreadable_iii_curve_demotes_the_separation_set(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        result = _generator_result("iii")
+        del result["curve"]["points"][3]["phase5_joint_power"]
+        _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert {o for o, keys in verdict.demoted_by.items() if self._SEPARATION in keys} == {
+            1,
+            4,
+            6,
+        }
+
+    @pytest.mark.parametrize(
+        ("profile", "stored"),
+        [
+            ("over_bar", {"separation_passed": True, "phase5_max_power": 0.04}),
+            ("dead", {"harness_informative": True}),
+            ("a_not_monotone", {"test_a_monotonic": True}),
+        ],
+    )
+    def test_the_stored_flags_are_reports(
+        self, verdict_dir: Path, config_path: Path, profile: str, stored: dict[str, Any]
+    ) -> None:
+        """The gate re-derives the flags from the curve; a stored flag that disagrees changes nothing."""
+        result = {**_generator_result("iii", profile=profile), **stored}
+        _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(
+            key.startswith(GENERATOR_III_CONTROL_ID)
+            for keys in verdict.demoted_by.values()
+            for key in keys
+        )
+
+    @pytest.mark.parametrize("profile", ["a_not_monotone", "dead", None])
+    def test_iv_findings_are_reported_and_demote_nothing(
+        self, verdict_dir: Path, config_path: Path, profile: str | None
+    ) -> None:
+        baseline = aggregate_verdicts(verdict_dir, config_path)
+        if profile is None:
+            (verdict_dir / "generator_iv.json").unlink()
+        else:
+            _write(
+                verdict_dir / "generator_iv.json",
+                _envelope(GENERATOR_IV_CONTROL_ID, _generator_result("iv", profile=profile)),
+            )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        assert verdict.reachable_outcomes == baseline.reachable_outcomes
+        assert any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(verdict))
+        assert not any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(baseline))
+
+    @pytest.mark.parametrize(
+        ("generator", "changes"),
+        [
+            ("iii", {"config_echo.grid": [g * 1.01 for g in _GEN_GRID["iii"]]}),
+            ("iii", {"curve.points.3.rho": 1.5}),
+            ("iv", {"curve.config_echo.grid": _GEN_GRID["iv"][:-1]}),
+            ("iii", {"config_echo.phase5_null_bar": 0.2}),
+            ("iv", {"config_echo.phase5_null_bar": 0.1}),
+            ("iv", {"config_echo.injection": "variance_inflation"}),
+            ("iii", {"curve.config_echo.injection": "shared_volatility"}),
+            ("iv", {"config_echo.generator": "iii"}),
+            ("iv", {"config_echo.c_phi": 1.0}),
+            ("iii", {"curve.c_phi": 1.0}),
+            ("iii", {"config_echo.n_replicates": 899}),
+            ("iv", {"curve.points.0.n_replicates": 799}),
+            ("iii", {"curve.B": 199}),
+            ("iv", {"config_echo.sub_window_tau": None}),
+            ("iii", {"curve.config_echo.monotonic_tolerance": 0.1}),
+        ],
+    )
+    def test_a_run_off_the_registered_configuration_is_refused(
+        self, verdict_dir: Path, config_path: Path, generator: str, changes: dict[str, Any]
+    ) -> None:
+        result = _set_paths(_generator_result(generator), changes)
+        _write(verdict_dir / f"generator_{generator}.json", _envelope(_GEN_ID[generator], result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(_GEN_ID[generator] in r for r in _refusals(verdict)), _refusals(verdict)
 
 
 def _set_paths(result: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
@@ -2488,7 +2783,7 @@ class TestSeamsSmaller:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.demoted_by[4] == (XOR_ABLATION_CONTROL_ID,)
-        assert set(verdict.demoted_by[6]) == {XOR_ABLATION_CONTROL_ID, "§6.8.3 generator (iii)"}
+        assert set(verdict.demoted_by[6]) == {XOR_ABLATION_CONTROL_ID}
         assert set(verdict.demoted_by) == set(verdict.unreachable_outcomes) - {7, 9, 10}
 
     @pytest.mark.parametrize("tau", [None, 1])
@@ -2604,6 +2899,15 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | _under("threshold", _GEOMETRY_KEYS | {"alpha"})
     | _under("phase5_floor", _GEOMETRY_KEYS)
     | _under("testc_floor", _GEOMETRY_KEYS - {"B"}),
+    **{
+        control_id: _SET_RUN_KEYS
+        | {"generator", "injection", "grid", "phase5_null_bar"}
+        | _under(
+            "curve",
+            _GEOMETRY_KEYS | {"grid", "injection", "alpha", "target_power", "monotonic_tolerance"},
+        )
+        for control_id in (GENERATOR_III_CONTROL_ID, GENERATOR_IV_CONTROL_ID)
+    },
     OUTCOME8_SET_CONTROL_ID: _SET_RUN_KEYS
     | {"deflation_visibility", "grid", "dual_c1_grid"}
     | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power"})
@@ -3469,6 +3773,10 @@ class TestAllCalibrationFail:
         _write(
             verdict_dir / "xor_ablation.json",
             _envelope(XOR_ABLATION_CONTROL_ID, _xor_ablation_result(passed=False)),
+        )
+        _write(
+            verdict_dir / "generator_iii.json",
+            _envelope(GENERATOR_III_CONTROL_ID, _generator_result("iii", profile="all_fail")),
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons

@@ -6220,3 +6220,45 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-27 (second entry) — **basis**.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.
+
+## 2026-09-27 (third entry) — §6.8 item 3's generators (iii) and (iv) are measured at set level: both curves monotone, (iii)'s Phase 5 held under 0.10, registered grids
+
+**Status of analysis at time of amendment:** none on the real archive, and no run of the new control. This is the K4 build (`docs/preregistration_design_notes.md` 2026-09-24): the owner decided the three open points on 2026-09-27, before the code was written.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3:
+  - generators (iii) and (iv) at set level;
+  - the replicate-count paragraph's floors;
+  - the generator-(v) paragraph's "(iii) → 6 at set scale is owed".
+- `pre_registration.md` §10's map: the generator-(iii) rows, and the (iv) row.
+- `pre_registration.md` Appendix A: two rows added, and the floors row extended.
+- **No cascade into `proposal_v2.tex`.** Its synthetic-injection item already says the sweep confirms that Phase 5 separates (ii) from (iii), and names no grid or bar. Its contingencies already demote Phase 5 on a calibration failure.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K4 — what §6.8 item 3 requires of (iii) and (iv).** The design notes read "power monotone in each generator's magnitude" as verdict-level power through the full battery at the §6.8.7 set geometry, with the instrument of the §6.8(v) set-scale control. That reading left three things open. **Decisions (the owner, 2026-09-27):**
+- **Both curves.** Test A's power and the Phase-5 M_b joint's power must each be monotone in the magnitude, by the registered rule (a step down of at most 0.05). Chosen over reading only the verdict each generator targets, and over one any-rejection curve.
+- **The (ii)-against-(iii) separation is gated, mirroring §6.8(v)(b).**
+  - **The bar:** Phase-5 joint power on (iii) at or below **0.10** at every grid point.
+  - **A failure demotes 1, 4 and 6.** A Phase 5 that fires on non-relational variance would route a variance effect to Outcome 1 or 4.
+  - **Chosen over** reporting the routing with no new cut, and over measuring first and choosing a cut after.
+- **The grids, with no pilot runs.**
+  - **(iii):** the per-egg variance scale s = 1 + (N − 1)ρ over the §6.8.7 bracket grid. Each (iii) point then carries the network variance of a (ii) point, so the two curves are the Outcome-1-against-6 contrast at matched aggregate effect.
+  - **(iv):** ω on {0.8·2⁻ᵏ, k = 0 … 7}. It is anchored at the per-window battery's recorded 0.8 (`docs/phase5_diagnostics.md`, A0), since (iv) leaves the network variance at the null's.
+  - **Chosen over** grids sized from a pilot.
+
+**Consequences of standing rules, stated here:**
+- **A missing (iii) verdict demotes 1, 4 and 6,** the separation's set, where it demoted 6 alone. A missing verdict never scores better than a failed one (2026-09-25, sixth entry).
+- **A (iii) run whose Test A never rejects above α on the grid is read as missing.** Its "Phase 5 null while Test A sees it" is vacuous, as a §6.8(v) harness that never rejects measures nothing (2026-09-25, fourth entry).
+- **The replicate floors follow the one-tenth rule:** 900 for (iii), from Phase 5 against the 0.10 bar, and 800 for (iv), from the monotone allowance.
+- **(iv) demotes nothing,** as decided on 2026-09-25 (fourth entry). A missing verdict, a harness that never rejects, or either curve not monotone is a reported finding.
+
+**Implementation, in the commit that records this entry.**
+- `event_set_calibration.run_generator_battery` pushes the generator through `run_bracket_curve` with Phase 5 on the same draws, at the registered geometry, the selected c, each generator's grid and floor, and seed arms 9 and 10.
+- `derive_generator_battery` is the one rule. The producer and the lock-in gate both read it, and the gate re-derives the flags from the recorded curve.
+- `power_sweep` gains the (iv) injection, drawn per window, since σ(t) is shared by a window's eggs.
+- The gate reads each verdict under its own id, audits its geometry, grid, injection, bar, c and floors, and applies the map above.
+- The driver is `scripts/study1_generator_battery.py`. Its Atlas runs follow the review of `controls/runners/` chunk 4, as the design notes' timing sets.
+
+**Measurements affected:** none. No set-level (iii) or (iv) measurement existed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.

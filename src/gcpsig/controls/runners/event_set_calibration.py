@@ -31,6 +31,12 @@ Arms
   detection pole = the Phase-5 80%-power crossing, invisibility pole =
   the live Test-A crossing on the aggregate deflation, routing = the
   joint-verdict counts (contrast: the §9 generator-(ii) table).
+* :func:`run_generator_battery` — §6.8 item 3's generators (iii) variance
+  inflation and (iv) shared volatility through the same instrument as the
+  §6.8(v) control: Test A and the Phase-5 M_b joint on the same draws over each
+  generator's registered grid, each curve required monotone, and (iii)'s Phase-5
+  power held under the separation bar (the K4 build; amendment 2026-09-27,
+  third entry).
 * :func:`run_event_set_calibration` — the staged §9.1 two-pass
   orchestration (pass-1 curve at c = 1 → selection at ρ\*₍c₌₁₎ →
   final curve at the selected c → threshold batch at the final ρ\*).
@@ -103,7 +109,8 @@ import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Final
+from pathlib import Path
+from typing import Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -121,6 +128,7 @@ from gcpsig.controls.calibration_utils import (
     replicates_for_step_allowance,
     require_monotone_tolerance,
 )
+from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
@@ -137,7 +145,7 @@ from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
 from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
 from gcpsig.network.phase5 import _child_seeds, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
-from gcpsig.paths.features import subpath_expected_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
 from gcpsig.paths.signature import _level_offsets, truncated_signature
 from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_c import run_test_c_on_features
@@ -200,6 +208,54 @@ PHASE5_FLOOR_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_TARGET_POW
 OUTCOME8_GRID_MULTIPLES: Final[tuple[float, ...]] = (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)
 OUTCOME8_DUAL_C1_MULTIPLES: Final[tuple[float, ...]] = (1.0, 27.0)
 
+#: Verdict-file control identifiers for §6.8 item 3's generators (iii) variance inflation and
+#: (iv) shared volatility at set level (:func:`run_generator_battery`; the K4 build, design notes
+#: 2026-09-24; amendment 2026-09-27, third entry).
+GENERATOR_III_CONTROL_ID: Final[str] = "§6.8.3 generator (iii) (event-set)"
+GENERATOR_IV_CONTROL_ID: Final[str] = "§6.8.3 generator (iv) (event-set)"
+
+#: (iii)'s separation bar: Phase-5 joint power on generator (iii) must be at most this at every
+#: grid point, so that Phase 5 reads non-relational variance as null while Test A sees it (§6.8
+#: item 3, "confirms Phase 5 separates (ii) from (iii)"). It mirrors the visibility bar §6.8(v)(b)
+#: holds Test A to on (v), and is registered in its own Appendix A row, so a re-cut of one does not
+#: move the other (amendment 2026-09-27, third entry; the owner's decision).
+GENERATOR_III_PHASE5_NULL_BAR: Final[float] = 0.10
+
+#: (iv)'s grid: the log-volatility's standard deviation ω on {0.8·2⁻ᵏ, k = 0 … 7}, ascending,
+#: anchored at the value the per-window battery recorded (``docs/phase5_diagnostics.md``, A0;
+#: amendment 2026-09-27, third entry). (iv) has no network-variance match: its network variance is
+#: the null's at every ω.
+GENERATOR_IV_GRID: Final[tuple[float, ...]] = tuple(0.8 / 2.0**k for k in range(7, -1, -1))
+
+#: Replicate floors by the one-tenth rule: each curve's steps against the 0.05 monotone allowance
+#: (800), and (iii)'s Phase-5 power against its 0.10 separation bar (900).
+GENERATOR_III_REPLICATE_FLOOR: Final[int] = max(
+    replicates_for_cut(GENERATOR_III_PHASE5_NULL_BAR), CURVE_REPLICATE_FLOOR
+)
+GENERATOR_IV_REPLICATE_FLOOR: Final[int] = CURVE_REPLICATE_FLOOR
+
+#: The injection each generator is drawn with (:func:`power_sweep._generate_window_trial_sums`).
+_GENERATOR_INJECTION: Final[dict[str, Injection]] = {
+    "iii": "variance_inflation",
+    "iv": "shared_volatility",
+}
+
+
+def generator_iii_grid(
+    *, n_eggs: int = DEFAULT_N_CAL, T_seconds: int = DEFAULT_T_SECONDS
+) -> tuple[float, ...]:
+    """Return (iii)'s grid: per-egg variance scales matching the §6.8.7 bracket's network variance.
+
+    Generator (ii) at ρ raises the network variance to 1 + (N − 1)ρ; generator (iii) at scale s
+    raises it to s. So s = 1 + (N − 1)ρ over :func:`gcpsig.controls.anchor.bracket_grid` puts
+    each (iii) point at the network variance of a (ii) point, and the two curves are the
+    Outcome-1-against-6 contrast at matched aggregate effect (amendment 2026-09-27, third entry).
+    """
+    return tuple(
+        1.0 + (n_eggs - 1) * rho
+        for rho in bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
+    )
+
 
 def _stage_echo(
     *,
@@ -240,6 +296,9 @@ _ARM_THRESHOLD: Final[int] = 4
 _ARM_PHASE5_FLOOR: Final[int] = 5
 _ARM_TESTC_FLOOR: Final[int] = 6
 _ARM_O8_VERDICT: Final[int] = 7
+#: 8, 11 and 20 are taken by scripts (subpath exploration, the origin defect, splice visibility).
+_ARM_GEN_III: Final[int] = 9
+_ARM_GEN_IV: Final[int] = 10
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
 _N_CHANNELS: Final[int] = 4
@@ -1426,6 +1485,265 @@ def run_outcome8_verdict_discrimination(
             "rho_w": rho_w,
             **{k: v for k, v in common.items() if k not in ("with_phase5", "arm")},
         },
+    )
+
+
+@dataclass(frozen=True)
+class GeneratorBatteryFlags:
+    """§6.8 item 3's reading of one (iii) or (iv) curve, as :func:`derive_generator_battery` makes it."""
+
+    #: Some verdict rejected above α somewhere on the grid. For (iii) it is Test A, the verdict the
+    #: separation is read against: a Test A that never sees (iii) leaves "Phase 5 null while Test A
+    #: sees it" vacuous. For (iv) it is either verdict.
+    harness_informative: bool
+    test_a_monotonic: bool
+    phase5_monotonic: bool
+    phase5_max_power: float
+    #: (iii) only: Phase-5 joint power at most the separation bar at every grid point. ``None`` for (iv).
+    separation_passed: bool | None
+
+
+def derive_generator_battery(
+    generator: str,
+    test_a_powers: Sequence[float],
+    phase5_powers: Sequence[float],
+    *,
+    alpha: float,
+    monotonic_tolerance: float,
+    n_replicates: int | None,
+    phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
+) -> GeneratorBatteryFlags:
+    """Read §6.8 item 3's requirements off a (iii) or (iv) curve: the one rule, producer and gate.
+
+    Both curves must be monotone by the registered §6.8.3 rule, Test A's and Phase 5's (the
+    owner's decision, 2026-09-27). For (iii), Phase 5's joint power must also stay at or below
+    ``phase5_null_bar`` at every grid point. The lock-in gate re-derives these from the recorded
+    curve, as it does §6.8(v)'s window, rather than reading the stored flags.
+
+    Raises
+    ------
+    ValueError
+        On an unknown generator, or power lists that are empty or of different lengths.
+    """
+    if generator not in _GENERATOR_INJECTION:
+        raise ValueError(f"generator must be 'iii' or 'iv'; got {generator!r}")
+    if not test_a_powers or len(test_a_powers) != len(phase5_powers):
+        raise ValueError(
+            f"need equal, non-empty power lists; got {len(test_a_powers)} and {len(phase5_powers)}"
+        )
+    phase5_max = float(max(phase5_powers))
+    informative = _harness_informative(test_a_powers, alpha)
+    if generator == "iv":
+        informative = informative or _harness_informative(phase5_powers, alpha)
+    return GeneratorBatteryFlags(
+        harness_informative=informative,
+        test_a_monotonic=monotone_within(
+            test_a_powers, tolerance=monotonic_tolerance, n=n_replicates
+        ),
+        phase5_monotonic=monotone_within(
+            phase5_powers, tolerance=monotonic_tolerance, n=n_replicates
+        ),
+        phase5_max_power=phase5_max,
+        separation_passed=phase5_max <= phase5_null_bar if generator == "iii" else None,
+    )
+
+
+@dataclass(frozen=True)
+class GeneratorBatteryResult:
+    """§6.8 item 3's generator (iii) or (iv) through the set-level battery.
+
+    ``curve`` holds, per grid point, Test A's and Phase 5's power and the (both, A-only, P5-only,
+    neither) routing counts on the same draws. For (iii) the routing is §6.8(v)(c)'s (iii) → 6
+    evidence: Test A sees non-relational variance and Phase 5 does not. The flags are
+    :func:`derive_generator_battery`'s; the lock-in gate re-derives them from ``curve``.
+    """
+
+    generator: str
+    curve: BracketCurveResult
+    harness_informative: bool
+    test_a_monotonic: bool
+    phase5_monotonic: bool
+    phase5_max_power: float
+    separation_passed: bool | None
+    phase5_null_bar: float | None
+    config_echo: Mapping[str, Any]
+
+
+def run_generator_battery(
+    *,
+    generator: Literal["iii", "iv"],
+    c_phi: float,
+    grid: Sequence[float] | None = None,
+    n_replicates: int | None = None,
+    m_events: int = DEFAULT_M_EVENTS,
+    n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    n_eggs: int = DEFAULT_N_CAL,
+    depth: int = DEFAULT_DEPTH,
+    B: int = 10_000,
+    alpha: float = DEFAULT_ALPHA_REJECTION,
+    target_power: float = DEFAULT_TARGET_POWER,
+    phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
+    seed: int | None = None,
+    n_workers: int = 1,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
+    monotonic_tolerance: float = MONOTONE_TOLERANCE,
+) -> GeneratorBatteryResult:
+    """Push §6.8 item 3's generator (iii) or (iv) through the full set-level battery.
+
+    The owed K4 build (design notes 2026-09-24): "verdict-level power through the full Phase 3–5
+    battery at the §6.8.7 set geometry", the instrument and geometry of the §6.8(v) set-scale
+    control, :func:`run_outcome8_verdict_discrimination`. Each grid point runs M event windows
+    from the generator against M·10 binomial-null baselines, and Test A and the Phase-5 M_b joint
+    on the same draws, at the §9.1-selected ``c_phi``.
+
+    The grids are registered (amendment 2026-09-27, third entry). (iii) uses the per-egg variance
+    scale matching the §6.8.7 bracket's network variance, :func:`generator_iii_grid`. (iv) uses
+    the log-volatility SD on :data:`GENERATOR_IV_GRID`. The defaults are the registered geometry,
+    including the §5.1 sub-path construction at τ_s* = 3 s, and each generator's replicate floor.
+
+    Parameters
+    ----------
+    generator
+        ``"iii"`` (variance inflation) or ``"iv"`` (shared volatility).
+    c_phi
+        The §9.1-selected c; required, as for the §6.8(v) control.
+    grid
+        The magnitudes, strictly ascending and positive. A magnitude of 0 would draw the binomial
+        null (:func:`power_sweep._generate_window_trial_sums`), so it is refused.
+    n_replicates
+        Replicates per grid point. Default: the generator's floor, 900 for (iii) and 800 for (iv).
+    phase5_null_bar
+        (iii)'s separation bar; ignored for (iv).
+
+    Raises
+    ------
+    ValueError
+        On an unknown generator, a grid that is not strictly ascending or holds a magnitude ≤ 0,
+        ``n_replicates < 1``, ``n_eggs < 2``, a bar outside (0, 1), or an invalid monotone tolerance.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §6.8 item 3; ``docs/preregistration_design_notes.md``
+      2026-09-24 (the K4 reading); ``docs/amendments.md`` 2026-09-27 (third entry).
+    """
+    if generator not in _GENERATOR_INJECTION:
+        raise ValueError(f"generator must be 'iii' or 'iv'; got {generator!r}")
+    if n_eggs < 2:
+        raise ValueError(f"n_eggs must be >= 2; got {n_eggs}")
+    if not 0.0 < phase5_null_bar < 1.0:
+        raise ValueError(f"phase5_null_bar must lie in (0, 1); got {phase5_null_bar}")
+    require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")
+    floor = GENERATOR_III_REPLICATE_FLOOR if generator == "iii" else GENERATOR_IV_REPLICATE_FLOOR
+    n_rep = floor if n_replicates is None else n_replicates
+    if n_rep < 1:
+        raise ValueError(f"n_replicates must be >= 1; got {n_rep}")
+    if grid is None:
+        grid_t = (
+            generator_iii_grid(n_eggs=n_eggs, T_seconds=T_seconds)
+            if generator == "iii"
+            else GENERATOR_IV_GRID
+        )
+    else:
+        grid_t = tuple(float(g) for g in grid)
+    _require_ascending(grid_t, name="grid")
+    if not grid_t or not all(g > 0.0 and math.isfinite(g) for g in grid_t):
+        raise ValueError(f"grid magnitudes must be finite and > 0; got {list(grid_t)}")
+    master_seed = int(RNG_SEED if seed is None else seed)
+    curve = run_bracket_curve(
+        c_phi=c_phi,
+        grid=grid_t,
+        n_replicates=n_rep,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        B=B,
+        alpha=alpha,
+        target_power=target_power,
+        with_phase5=True,
+        monotonic_tolerance=monotonic_tolerance,
+        seed=master_seed,
+        n_workers=n_workers,
+        chunk_size=chunk_size,
+        arm=_ARM_GEN_III if generator == "iii" else _ARM_GEN_IV,
+        sub_window_tau=sub_window_tau,
+        injection=_GENERATOR_INJECTION[generator],
+    )
+    flags = derive_generator_battery(
+        generator,
+        [pt.test_a_power for pt in curve.points],
+        [float(pt.phase5_joint_power) for pt in curve.points if pt.phase5_joint_power is not None],
+        alpha=alpha,
+        monotonic_tolerance=monotonic_tolerance,
+        n_replicates=n_rep,
+        phase5_null_bar=phase5_null_bar,
+    )
+    bar = phase5_null_bar if generator == "iii" else None
+    return GeneratorBatteryResult(
+        generator=generator,
+        curve=curve,
+        harness_informative=flags.harness_informative,
+        test_a_monotonic=flags.test_a_monotonic,
+        phase5_monotonic=flags.phase5_monotonic,
+        phase5_max_power=flags.phase5_max_power,
+        separation_passed=flags.separation_passed,
+        phase5_null_bar=bar,
+        config_echo={
+            "generator": generator,
+            "injection": _GENERATOR_INJECTION[generator],
+            "c_phi": c_phi,
+            "grid": list(grid_t),
+            "phase5_null_bar": bar,
+            "n_replicates": n_rep,
+            "m_events": m_events,
+            "n_baseline_per_event": n_baseline_per_event,
+            "T_seconds": T_seconds,
+            "n_eggs": n_eggs,
+            "depth": depth,
+            "B": B,
+            "alpha": alpha,
+            "target_power": target_power,
+            "seed": master_seed,
+            "n_workers": n_workers,
+            "chunk_size": chunk_size,
+            "sub_window_tau": sub_window_tau,
+            "monotonic_tolerance": monotonic_tolerance,
+        },
+    )
+
+
+def write_generator_battery_verdict(
+    result: GeneratorBatteryResult,
+    path: Path,
+    *,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    git_commit: str | None = None,
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist a :class:`GeneratorBatteryResult` under its generator's control identifier.
+
+    Raises
+    ------
+    ValueError
+        If ``result.generator`` is neither ``"iii"`` nor ``"iv"``.
+    """
+    ids = {"iii": GENERATOR_III_CONTROL_ID, "iv": GENERATOR_IV_CONTROL_ID}
+    if result.generator not in ids:
+        raise ValueError(f"generator must be 'iii' or 'iv'; got {result.generator!r}")
+    return write_verdict(
+        result,
+        path,
+        control_id=ids[result.generator],
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
     )
 
 

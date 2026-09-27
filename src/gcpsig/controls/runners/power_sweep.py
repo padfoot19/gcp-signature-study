@@ -125,6 +125,7 @@ from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     InterEggCorrelationGenerator,
     MeanShiftGenerator,
+    SharedVolatilityGenerator,
     SignBalancedInterEggGenerator,
     TrialSumGenerator,
     VarianceInflationGenerator,
@@ -149,6 +150,7 @@ Injection = Literal[
     "mean_shift",  # (i) — the XOR-cancelled level-1 reference arm
     "sign_balanced",  # (v) — the Outcome-8 positive-detection control
     "variance_inflation",  # (iii) — the non-relational arm (Outcome-6 territory)
+    "shared_volatility",  # (iv) — zero linear correlation, co-moving variances
 ]
 
 #: Verdict identifier for the joint §9.1 / §9.2 / §6.8.3 runner.
@@ -1883,10 +1885,13 @@ def _generate_window_trial_sums(
     the pre-retarget runner (so the §6.8.1/§6.8.2 uniformity controls that reuse
     it are unperturbed). Generator (iii) variance inflation has independent eggs
     too, but takes the per-path path for a uniform injection interface (the draw
-    is distributionally identical to a flat one).
+    is distributionally identical to a flat one). Generator (iv) shared volatility
+    must take it: its σ(t) is shared by a window's eggs, and a flat draw would share
+    it across windows as well (the K4 set-level build, 2026-09-27).
 
     Under ``"variance_inflation"`` the ``magnitude`` is the per-egg variance
-    *scale* (``> 0``, e.g. ``1.5``), not a correlation ``ρ``.
+    *scale* (``> 0``, e.g. ``1.5``), not a correlation ``ρ``. Under
+    ``"shared_volatility"`` it is the log-volatility's standard deviation ω.
     """
     if magnitude == 0.0 or injection == "mean_shift":
         gen: BinomialNullGenerator | MeanShiftGenerator = (
@@ -1905,6 +1910,8 @@ def _generate_window_trial_sums(
         per_path_gen = SignBalancedInterEggGenerator(rho=magnitude)
     elif injection == "variance_inflation":
         per_path_gen = VarianceInflationGenerator(variance_scale=magnitude)
+    elif injection == "shared_volatility":
+        per_path_gen = SharedVolatilityGenerator(sigma_log_sd=magnitude)
     else:  # pragma: no cover - mean_shift / null are handled above
         raise ValueError(f"unsupported injection for a per-path draw: {injection!r}")
     path_seeds = seed_seq.spawn(n_paths)
