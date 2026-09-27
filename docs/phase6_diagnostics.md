@@ -2846,3 +2846,56 @@ At levels ≥ 2 the duplicate-split rate at 20 + 20 is 2B / C(40, 20) = 1.45 × 
 - **The GCP-relevant range.** It does not say whether Phase 5 detects (iv) at any magnitude that matters.
 - **Where this is decided.** The registered set-level run, on the (iv) grid at N = 30, T = 900, B = 10,000 and 800 replicates, measures it after chunk 4's fixes.
 - **For review.** §6.7's sentence is flagged for the review that reads §6.7.
+
+## 2026-09-28 — §9's tests do not see generator (ii)'s Gaussian marginal: Test A rejects at 0.055 and 0.060, Phase 5 at 0.041 and 0.046, against 0.05
+
+**Why this was opened.** Generator (ii), `InterEggCorrelationGenerator`, matches the null's mean and
+variance but draws continuous Gaussian values where the binomial null draws integer counts. The
+Phase-4 scan tells the two apart with no correlation at all (`docs/phase4_diagnostics.md` 2026-09-27:
+an uncorrelated Gaussian plant scores 0.144 ± 0.029 below binomial windows). The §6.8.7 / §9
+event-set calibration draws its event windows from generator (ii) whenever ρ > 0 and its baselines
+from the binomial null. Its Type-I point at ρ = 0 is binomial against binomial, so it never tested
+the marginal. Had Test A or Phase 5 detected it, part of §9's calibrated power at small ρ would have
+been shape, not correlation. The project lead chose to measure this.
+
+### Provenance
+
+- Atlas job **1012824**, node `cnode-33-43-43`, 2026-09-28 02:31–06:58 +08, exit 0; 52.8 CPU-hours.
+  Clone `~/gcpsig-p4meas` at `965a374`, guard pinned to `2180c38`.
+- `scripts/study1_splice_visibility.py`: the production `run_bracket_curve`, unchanged, at the §9
+  geometry (M = 450, 10:1 baselines, N = 30, T = 900 s, τ_s = 3, depth 5, B = 10,000, Phase 5 on the
+  same draws). One-point grid ρ = 1e-9, which routes the event windows through generator (ii) (a
+  magnitude of exactly 0 would route to the binomial null) with a correlation far below anything
+  detectable. 1,000 replicates at c = 1 and 1,000 at c = 0.5, seed arm 20 (the calibration uses 1–7).
+- Output `~/s1_splice_visibility/splice_visibility.json`.
+
+### What it measured
+
+| c | Test A rejections (95% CI) | P(X ≥ k \| 0.05) | Phase-5 joint | median Test-A MMD² |
+|---|---|---|---|---|
+| 1 | 55 / 1,000 = 0.055 (0.042, 0.071) | 0.25 | 0.041 | −0.0035 |
+| 0.5 | 60 / 1,000 = 0.060 (0.047, 0.076) | 0.087 | 0.046 | −1.3e-5 |
+
+Routing at c = 0.5 (both / Test A only / Phase 5 only / neither): 4 / 56 / 42 / 898.
+
+### What it means
+
+- **Neither test sees the marginal.** Each rejection rate is consistent with the 0.05 a test blind to
+  it would give, and the median MMD² is zero at both c values. At most about one point of §9's power
+  at small ρ could be the marginal: 0.060 against 0.05, not significant. The recorded §9 curves read
+  power 0.96 at ρ_w, so the marginal does not bear on them.
+- **The splice matters only to the Phase-4 scan.** There it cancels in the recall comparison
+  (`docs/phase4_diagnostics.md` 2026-09-28).
+
+### What this does not establish
+
+- **Why the scan sees what Test A does not.** Both read §5.1 sub-path signatures. The scan whitens
+  them against a holdout corpus and scores by nearest neighbours, which can weight high-level
+  coordinates heavily. Test A's φ-weighted linear kernel on raw levels does not. That is a plausible
+  reading, not a measured one.
+- **Other generators.** Generator (v) (`SignBalancedInterEggGenerator`) is Gaussian too and was not
+  run. Its control reads a sign-balanced effect the aggregate cannot see, so a marginal that Test A
+  does not see for (ii) is unlikely to matter there. That is not measured either.
+- **The cost.** 95 core-seconds per replicate, about a third of the 313 recorded in the 2026-08-24
+  entry. The code has changed since (the 2026-09 review rounds), as has the node; the cause is not
+  isolated.
