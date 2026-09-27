@@ -356,6 +356,41 @@ detection-edge run on Atlas.** Round 2 (claims) done: eight findings, two owner 
 holds under the linear kernel, so its rate is reported). It also caught my own round-1 B11 claim,
 which rested on one unrepresentative seed (C2). Round 3 (invariants) done: six findings, two owner decisions (amendment 2026-09-26, seventh entry — a binomial Type-I rate conjunct on §6.8.1/§6.8.2's Test-A arm, and §6.8.4's α registered at 0.05); a non-finite c no longer passes §6.8.4 or Test B. Owner follow-up: the Phase-5 arm carries the same conjunct (eighth entry). Round 4 (seams) done: five findings, no E1 — the replicate floor reads the recorded stream, and the gate's fixtures for §6.8.1/§6.8.2/§6.8.4 are now checked against the real producers. Round 5 (reuse) done: three findings, no E1 — both §5.1 feature builders now go through `stack_window_features` (byte-identical), the producer defaults name the registered constants, and the rate conjunct has its own α constant. Round 6 (vacuity) done: nine test-side findings — nothing had checked that the c, B and depth each arm receives are the ones the verdict echoes. Round 7 (conformance) done: six findings, four owner decisions (amendment 2026-09-27) — the XOR attribution dropped from §6.8.4, §6.9's pairwise route corrected to a bit-rate modulation with its premise opened, level 1 qualified to equal group sizes, the family false-block rate (~0.17) disclosed. Round 8 (linear), pass A (the two source files) done: eight findings, one owner decision (amendment 2026-09-27, second entry — §6.8 item 4's c- and construction-invariance are exact in ℝ, and in float64 bit-exact only for a power-of-two factor; an exact level-1 lattice tie can move a p-value by one count). XOR now refuses a bad `ar_rho` before any Test B; the count guards serve both arms from entry. Three findings had been carried to the claims lens after it had run: a carry list names only lenses still to run. Pass B (the two test files) done: five test-side findings, no E1. One was a regression from pass A's own fix: moving the count guard to entry disarmed the only one-day-window test. `TestShuffledEventEndToEnd` was shrunk from 26 s to hundredths of a second, with its mutant kills intact. **All eight lenses of chunk 3 are done.** Next: the chunk-3 mutation campaign on Atlas.
 
+
+**Chunk 4 — OPENED 2026-09-27 at `0c917df`.** The surface is about 5,400 lines:
+- `src/gcpsig/controls/runners/event_set_calibration.py` (2,208);
+- `tests/controls/runners/test_event_set_calibration.py` (2,223) and `test_generator_battery.py` (381);
+- `scripts/study1_event_set_calibration.py` (516) and `scripts/study1_generator_battery.py` (69);
+- the K4 route added to `aggregator.py` in `0c917df`: `_generator_grid_failures`, `_generator_battery_flags`, `_generator_iii_failures`, `_warning_entries_for_generator_iv`, and the (iii)/(iv) rows, ids, c-checks and floors, about 250 lines.
+
+The plan's 3,339 grew with the K4 build (amendment 2026-09-27, third entry), which the design notes' timing put at this chunk's start, so it is reviewed with the rest. It is over the round budget, so the linear lens reads it in two passes, as chunk 2's did.
+
+**Stake: verdict · latent.** This module produces §9.1's selected c, §9.2's threshold, §6.8.3's blocking power gate and the §6.8(v) and (iii)/(iv) set-level controls. The recorded values are provisional (2026-08-24), and no real-archive verdict exists.
+
+**Lens preconditions (chunk 4), computed with positive controls:**
+
+| lens | fires | why |
+|---|---|---|
+| `review-commitments` | **yes** | 40 registry references (control `power_sweep`, 10); §6.8 item 3 was amended today (third entry) |
+| `review-claims` | yes | 23 distinct § citations in the module |
+| `review-invariants` | yes | replicate floors, grids, crossings, a separation bar, a tolerance |
+| `review-seams` | yes | importers: src 11, scripts 8, tests 8; the lock-in gate reads four of its verdicts |
+| `review-reuse` | yes | carried: `event_set_calibration.py:575–577`'s §5.1 composition, unpinned to `stack_window_features` (the chunk-3 R1 shape), and literal B defaults |
+| `review-conformance` | **yes** | the Wilson score interval is uncited and has no §12.1 row; Gretton, the median heuristic and Phipson–Smyth have rows (positive control) |
+| mutation harness | yes | on Atlas, after the fixes |
+| `review-test-vacuity` | yes | 2,604 test lines |
+| `review-linear` | yes | last, in two passes |
+
+**Carried in** (each listed in the record):
+- the unpinned §5.1 composition at `:575–577`, and literal B defaults;
+- `interpolate_crossing`'s `>=`;
+- the `power_se` floor;
+- B ≥ 10,000 unenforced in `run_c_selection`;
+- producers defaulting `sub_window_tau=None`, the retired echo, while the gate audits τ_s = 3;
+- **the event-set verdict writer is absent**, so lock-in is refused until it exists;
+- the K4 route in the aggregator, new and unreviewed.
+
+**Owed after this chunk's fixes:** the Atlas runs of `scripts/study1_generator_battery.py`, batched with any §9 re-runs the chunk requires.
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584
