@@ -137,4 +137,28 @@ pack file and the task script were md5-verified on arrival, and the output is
     - `:2164`–`:2165`: `strict=True` behind an explicit length check;
     - `:2209` `<`: an exact float boundary that lattice inputs never reach;
     - `:2274`: a branch the loop makes unreachable.
-- **Pass 3**, the 30 import-time survivors: module constants, decorators and signature defaults. Coverage attributes an import-time line to whichever test first imported the module, so those covering sets are unreliable; the `B=10_000` default at `:1028` survived pass 2 though the source-reading floor ratchet pins it. Each is re-run against all 38 test files that import the modules; the results follow.
+- **Pass 3**, the 30 import-time survivors: module constants, decorators and signature defaults. Coverage attributes an import-time line to whichever test first imported the module, so those covering sets are unreliable; the `B=10_000` default at `:1028` survived pass 2 though the source-reading floor ratchet pins it. Each is re-run against all 38 test files that import the modules.
+- **Result:** 4 killed, all by the floor-wiring ratchet: the `B=10_000` defaults at `:425` and `:1028`, ±1 each.
+- **Of the 26 survivors:**
+  - **3 closed by frozen-contract tests:** `_verdict:73`, `:298` and `:1607`.
+  - **4 equivalent:** `:1863`, `_PHASE5_WINDOW_START`. Phase 5 never reads `t_start`; it is metadata.
+  - **19 declined:** the legacy runners' unregistered defaults:
+    - `:190` and `:205` (selection and target magnitudes);
+    - `:216` ×3 (`DEFAULT_REALISTIC_RHO`);
+    - `:241`, `:247`, `:267` and `:278` (the per-window Outcome-8 grid, variance scale and cuts);
+    - `:420`, `:426` ×2 and `:427` ×2 (`run_power_sweep`);
+    - `:1027` ×2, `:1029` ×2 and `:1030` (`run_outcome8_control`).
+
+    Nothing outside `power_sweep` reads them, and the lock-in gate ignores both runners' verdicts. Pinning them would only detect change.
+- **A hazard found on the way:** `tests/controls/test_phase4_control_run.py::TestRunProvenance::test_a_record_names_its_commit_host_timing_and_the_workers_memory` asserts a 40-hex `git_head`. In a copy that is not a git checkout it reads `'unknown'`, and it failed pass 3's control. It was deselected there. It belongs to another session's surface, so it is flagged, not edited. It is the same class as the `test_verdict` git test fixed in `107befc`.
+
+**`cr1` at HEAD, all 144 undecided-at-`a7076a3` mutants:**
+
+| outcome | count |
+|---|---|
+| killed at HEAD by existing tests | 48 |
+| closed by new tests | 29 |
+| equivalent or declined, with a reason each | 67 |
+| **total** | **144** |
+
+The four survivors on lines `48c0010` rewrote were excluded earlier as code changed since. **Chunk 1's campaign is adjudicated, and chunk 1 closes.**

@@ -1328,6 +1328,19 @@ class TestTheCr1SurvivorsAtHead:
             )  # fmt: skip
         assert started == []
 
+    def test_a_cell_outcome_is_frozen(self) -> None:
+        """Results are immutable (``:1607``, ``_CellOutcome``'s frozen=True → False)."""
+        import dataclasses
+
+        cell = ps._CellOutcome(rejection_rate=0.5, mean_mmd_squared=0.1, n_simulations=2)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            cell.rejection_rate = 1.0  # type: ignore[misc]
+
+    def test_the_sweep_result_is_frozen(self) -> None:
+        """``PowerSweepResult`` is declared frozen (``:298``); building one needs a full sweep,
+        so the declaration is read, which the frozen=False mutant changes."""
+        assert PowerSweepResult.__dataclass_params__.frozen is True  # type: ignore[attr-defined]
+
     def test_empty_paired_outcomes_are_refused(self) -> None:
         """``len(a) != len(b) or not a``: ``or`` → ``and`` let two empty vectors through, and the
         SE then divided by ``n³ = 0`` (``:2160``). A ``ValueError``, not a ``ZeroDivisionError``."""

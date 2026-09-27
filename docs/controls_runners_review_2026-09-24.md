@@ -543,6 +543,22 @@ predicted: the lenses that read the repairs last.
     `n_replicates=0` guards, `require_prereg_c`, the K4 (iii)/(iv) build, and the round-8
     carries.
 
+### Chunk 1 closed (2026-09-27): `cr1` adjudicated at HEAD
+
+`cr1` scored 71.3 % at `a7076a3`, and its 144 undecided mutants were replayed. The Atlas replay (`1012464`, at `933c39d`) decided 60, and 7 of its 12 shards refused. That exposed two harness hazards: a subprocess timeout too tight under load, and a git test rooted at the checkout. Both are fixed (`107befc`). The other 84 were remapped to HEAD and decided locally in three passes:
+1. the module's own test files;
+2. the covering sets from `cr2`'s coverage map;
+3. for import-time lines, every importing test file, because coverage attributes an import to the first test only.
+
+| outcome | count |
+|---|---|
+| killed at HEAD by existing tests | 48 |
+| closed by new tests (`107befc`, `90c7eb9`, and the frozen-contract tests with this note) | 29 |
+| equivalent or declined, each with its reason in `scripts/hpc/mutation/campaigns/README.md` | 67 |
+
+- **Among the closures:** the §9.1 uninformative-selection bound at its exact edge (a gate path); a variance-ratio `var` → `std` mutant measured at 1–4 %, which is not equivalent; the verdict writer's type guard ordering; and the mean MMD² that §9.2's threshold reads.
+- **Also corrected:** a `power_sweep` docstring that called the null network variance 1/N. It is 1.
+
 ## Chunk 2 — `aggregator` + `__init__` + `test_aggregator` + `test_outcome8_control` (3,552 lines)
 
 Opened at `ac8bb0e`; preconditions in `docs/review_process.md`. **Stake: verdict · latent.** The

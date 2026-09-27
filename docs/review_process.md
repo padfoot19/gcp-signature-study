@@ -308,8 +308,7 @@ rule decide once, from one source; round 6 found 82 of the audit's 146 keys dele
 green, and an absolute tolerance that made two registered constants unauditable; pass A of round 7
 moved §6.8(v)'s flags onto the recorded curve, and pass B the curves' ρ\* the §9 values are
 measured at. The campaign (`1012389`, 83.2 % → 94.9 % at HEAD, 53 gaps closed) is scored and
-adjudicated: **chunk 2 is closed**. Chunk 1 closes when `cr1`'s survivors, replayed at HEAD
-(`1012464`), are adjudicated. The chunk
+adjudicated: **chunk 2 is closed**. Chunk 1 closed 2026-09-27: `cr1`'s 144 undecided mutants adjudicated at HEAD — 48 killed by existing tests, 29 closed by new ones, 67 equivalent or declined (`controls_runners_review_2026-09-24.md`, "Chunk 1 closed"). The chunk
 has grown to 5,840 lines during review (from 3,552), so the linear lens will need two passes. Per-round records are in
 `docs/controls_runners_review_2026-09-24.md`.
 
