@@ -1268,6 +1268,97 @@ class TestTheSelectionRuleAtItsEdges:
         assert tie_set == (0.25, 0.5) and selected == 0.25
 
 
+class TestTheCr1SurvivorsAtHead:
+    """Chunk 1's campaign survivors, replayed at HEAD and closed here (cr1, 1012464 + local replay)."""
+
+    def test_a_top_power_exactly_at_the_type_i_bound_is_uninformative(self) -> None:
+        """§9.1's I4 rule: a top admissible power not *above* the Type-I bound selects nothing.
+
+        At n = 20, 0.05 is one rejection, and both powers sit exactly on the bound. ``<=`` → ``<``
+        at the rule survived: every fixture was off the boundary (``power_sweep.py:2111``).
+        """
+        selected, reason, tie_set = _select_c_with_tie_break(
+            c_grid=(1.0, 2.0),
+            type_i_by_c={1.0: 0.05, 2.0: 0.05},
+            power_at_selection_delta={1.0: 0.05, 2.0: 0.05},
+            n_simulations_per_cell=20,
+            alpha_type_i=0.05,
+        )
+        assert selected is None
+        assert reason is not None
+        assert tie_set == ()
+
+    @pytest.mark.parametrize(("p1", "p2"), [(0.1234, 0.9876), (0.9876, 0.1234)])
+    def test_off_lattice_powers_far_apart_are_not_tied(self, p1: float, p2: float) -> None:
+        """The floating-point fallback compares ``|p1 − p2|``: without the ``abs`` a lower first
+        power was "tied" to any higher one (``power_sweep.py:2209``, drop-abs)."""
+        assert ps._independent_tied(p1, p2, 100) is False
+
+    def test_a_target_off_the_grid_does_not_pass(self) -> None:
+        """``_check_synthetic_injection``'s own refusal (``power_sweep.py:2309``, False → True).
+
+        ``run_power_sweep``'s entry guard makes the branch unreachable from there; the function
+        is still the §6.8.3 rule's one statement and must not pass a target it cannot read.
+        """
+        passed, reason, _, p_at = _check_synthetic_injection(
+            sorted_deltas=[0.1, 0.5],
+            powers_at_c=[0.5, 0.99],
+            monotonic_tolerance=0.05,
+            n_simulations=100,
+            target_delta_sigma=0.3,
+            target_power=0.80,
+        )
+        assert passed is False
+        assert reason is not None
+        assert p_at is None
+
+    @pytest.mark.parametrize(("event", "baseline"), [(1, 2), (2, 1)])
+    def test_one_path_a_side_is_refused_before_any_cell(
+        self, monkeypatch: pytest.MonkeyPatch, event: int, baseline: int
+    ) -> None:
+        """The unbiased MMD² needs two paths a side; ``< 2`` → ``< 1`` at the entry guard
+        (``power_sweep.py:537``) let one through to the cells."""
+        started: list[int] = []
+        monkeypatch.setattr(ps, "_run_cell", lambda **_: started.append(1))
+        with pytest.raises(ValueError):
+            run_power_sweep(
+                c_grid=(1.0,), magnitude_grid=(0.05, 0.5), selection_magnitude=0.5,
+                target_magnitude=0.5, n_simulations_per_cell=1, B=10, depth=4, T_seconds=60,
+                n_event_paths=event, n_baseline_paths=baseline, seed=5,
+            )  # fmt: skip
+        assert started == []
+
+    def test_empty_paired_outcomes_are_refused(self) -> None:
+        """``len(a) != len(b) or not a``: ``or`` → ``and`` let two empty vectors through, and the
+        SE then divided by ``n³ = 0`` (``:2160``). A ``ValueError``, not a ``ZeroDivisionError``."""
+        with pytest.raises(ValueError):
+            _paired_se_of_difference([], [])
+
+    def test_a_curve_exactly_at_the_target_at_the_first_point_is_at_the_floor(self) -> None:
+        """Non-strict reaches the target *at* ys[0]; strict needs to pass it (``:1599``, >= → >)."""
+        assert ps._at_grid_floor([0.8, 0.9], 0.8) is True
+        assert ps._at_grid_floor([0.8, 0.9], 0.8, strict=True) is False
+
+    def test_the_mean_mmd_is_the_sum_over_n(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """§9.2's threshold interpolates ``mean_mmd_squared``; the sign test ran at n = 1, where
+        dividing and multiplying agree (``:1685``, / → *). Oracle: the arithmetic mean of
+        stubbed statistics 1 and 3 is 2."""
+        values = iter([1.0, 3.0])
+
+        def test_a(*args: Any, **kwargs: Any) -> Any:
+            from types import SimpleNamespace
+
+            return SimpleNamespace(p_value=0.5, mmd_squared=next(values))
+
+        monkeypatch.setattr(ps, "_run_test_a_unchecked_window_size", test_a)
+        cell = _run_cell(
+            injection="inter_egg_correlation", c=1.0, magnitude_event=0.0, magnitude_baseline=0.0,
+            depth=4, T_seconds=40, B=20, n_event_paths=2, n_baseline_paths=2, n_eggs_per_window=4,
+            n_simulations=2, alpha_rejection=0.05, master_seed=5,
+        )  # fmt: skip
+        assert cell.mean_mmd_squared == 2.0
+
+
 class TestTheSweepRefusesAtEntry:
     """Refused *at entry*: each case also asserts no cell ran.
 

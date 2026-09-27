@@ -816,6 +816,7 @@ def _run_o8(
     monkeypatch: pytest.MonkeyPatch,
     effects: dict[str, dict[str, float]],
     ratios: dict[str, float],
+    **over: Any,
 ) -> Any:
     """``run_outcome8_control`` on ``_O8_CASES["all_true"]``'s rates, with the given effects and
     variance ratios."""
@@ -843,7 +844,7 @@ def _run_o8(
     monkeypatch.setattr(
         ps, "_aggregate_variance_ratio", lambda *, injection, **_: ratios[injection]
     )
-    return ps.run_outcome8_control(rho_grid=_O8_RHOS, n_simulations_per_cell=200, B=10)
+    return ps.run_outcome8_control(rho_grid=_O8_RHOS, n_simulations_per_cell=200, B=10, **over)
 
 
 def test_identical_draws_give_a_variance_ratio_of_exactly_one(
@@ -903,6 +904,41 @@ class TestTheOutcome8BoundaryCells:
         r = _run_o8(monkeypatch, _with(_O8_EFFECTS, arm, offdiagonal_mean=0.0), _O8_RATIOS)
         assert r.offdiag_sign_passed is False
         assert r.passed is False
+
+    def test_a_structure_effect_exactly_at_the_minimum_is_structure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # (ii) and (v) at exactly spectral_structure_min = 0.3 carry structure, identically
+        # (survivors at :1252, >= → >, and at :1291, the routing's >= → >).
+        effects = _with(
+            _with(_O8_EFFECTS, "inter_egg_correlation", spectral_radius=0.3),
+            "sign_balanced",
+            spectral_radius=0.3,
+        )
+        r = _run_o8(monkeypatch, effects, _O8_RATIOS)
+        assert r.spectral_identity_passed is True
+        assert r.discrimination_routes["inter_egg_correlation"] == 1
+
+    def test_iii_exactly_at_the_minimum_has_structure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # (iii) must sit strictly below the minimum to count as structure-free (:1253, < → <=).
+        r = _run_o8(
+            monkeypatch, _with(_O8_EFFECTS, "variance_inflation", spectral_radius=0.3), _O8_RATIOS
+        )
+        assert r.spectral_identity_passed is False
+
+    def test_a_gap_exactly_at_the_identity_tolerance_is_identical(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # |1 − 2| = 1 = 0.5 × max(1, 2), exact in binary: inside the tolerance (:1254, <= → <).
+        r = _run_o8(
+            monkeypatch,
+            _with(_O8_EFFECTS, "inter_egg_correlation", spectral_radius=2.0),
+            _O8_RATIOS,
+            spectral_identity_rel_tol=0.5,
+        )
+        assert r.spectral_identity_passed is True
 
     def test_a_ratio_at_the_visible_cut_is_visible(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # ratio >= 1.5 routes (ii) to Outcome 1 (survivor at :1289, >= → >).

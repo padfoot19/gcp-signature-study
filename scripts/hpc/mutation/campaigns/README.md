@@ -114,3 +114,27 @@ pack file and the task script were md5-verified on arrival, and the output is
   - `:2229`: the clamp, since `_paired_var_num` = d·n − e² ≥ 0 in integers.
 
 **The 84 undecided** (shards 0–4, 10, 11) are decided locally, each replayed against its module's own test files at HEAD first. Only those that survive there need the full covering set.
+
+**The 84, decided locally (2026-09-27).** Each was remapped `933c39d` → HEAD by a line-level diff (84 of 84 mapped, and `apply_mutant`'s span check passed on each). The unmutated controls passed.
+- **Pass 1**, the module's own test files: 13 killed, 71 survived.
+- **Pass 2**, the covering set from `cr2`'s coverage map plus the module files: 1 more killed.
+- **The 40 function-body survivors:**
+  - **14 closed** by new tests, each replayed and killed:
+    - `_verdict.py:153`: the type guard before the path checks;
+    - `power_sweep.py:537`: one path a side is refused before any cell;
+    - `:1251–1254` and `:1291`: spectral boundaries at exactly the minimum and the tolerance;
+    - `:1599`: the grid-floor boundary;
+    - `:1685`: the mean MMD², checked at n = 2;
+    - `:2111`: the top power exactly at the Type-I bound is uninformative;
+    - `:2160`: empty paired outcomes are refused;
+    - `:2209` ×2: an off-lattice far pair is not tied;
+    - `:2309`: an off-grid target does not pass.
+  - **26 equivalent or declined:**
+    - `_verdict:185` ×3: JSON layout, semantically identical and deterministic either way;
+    - `:1312`, `:1314`, `:1320` ×2, `:1351–1353` ×6: reason prose, since a failed verdict already carries a reason;
+    - `:1522` ×2: the proxy's seed tag;
+    - `:1534`, `:1537`, `:1668` ×2 each, and `:1898`: the `generate_state` family;
+    - `:2164`–`:2165`: `strict=True` behind an explicit length check;
+    - `:2209` `<`: an exact float boundary that lattice inputs never reach;
+    - `:2274`: a branch the loop makes unreachable.
+- **Pass 3**, the 30 import-time survivors: module constants, decorators and signature defaults. Coverage attributes an import-time line to whichever test first imported the module, so those covering sets are unreliable; the `B=10_000` default at `:1028` survived pass 2 though the source-reading floor ratchet pins it. Each is re-run against all 38 test files that import the modules; the results follow.

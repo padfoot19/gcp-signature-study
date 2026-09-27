@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -193,6 +194,38 @@ class TestVerdictSchema:
 # ---------------------------------------------------------------------------
 # Git commit resolution
 # ---------------------------------------------------------------------------
+
+
+class TestTheResultGuardComesFirst:
+    """``write_verdict`` refuses a non-dataclass result before it looks at the path.
+
+    ``or`` → ``and`` in the guard (cr1 replay at HEAD, ``_verdict.py:153``) let a plain dict past
+    it: onto an existing file it raised ``FileExistsError``, and into a missing directory
+    ``FileNotFoundError``, not the ``TypeError`` a caller branches on.
+    """
+
+    @pytest.mark.parametrize("where", ["existing", "missing_dir"])
+    @pytest.mark.parametrize("result", [{"a": 1}, _ToyResult])
+    def test_a_non_instance_raises_type_error(
+        self, tmp_path: Path, where: str, result: Any
+    ) -> None:
+        path = tmp_path / "v.json"
+        if where == "existing":
+            path.write_text("{}")
+        else:
+            path = tmp_path / "absent" / "v.json"
+        with pytest.raises(TypeError):
+            write_verdict(result, path, control_id="§9.3", timestamp=_fixed_timestamp())
+
+    def test_the_payload_is_frozen(self, tmp_path: Path) -> None:
+        """The in-memory verdict is immutable (``_verdict.py:73``, frozen=True → False)."""
+        import dataclasses
+
+        payload = write_verdict(
+            _toy_result(), tmp_path / "v.json", control_id="§9.3", timestamp=_fixed_timestamp()
+        )
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            payload.notes = "edited"  # type: ignore[misc]
 
 
 class TestGitCommitResolution:
