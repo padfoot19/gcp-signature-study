@@ -804,6 +804,119 @@ def test_each_conjunct_false_alone_fails_the_verdict(
     flags = {f: getattr(r, f) for f in _O8_FLAGS}
     assert flags == {f: f != false_flag for f in _O8_FLAGS}, "fixture must isolate one conjunct"
     assert r.passed is (false_flag is None)
+    # A failed verdict names a reason, whichever conjunct failed it: dropping the off-diagonal
+    # or the Test-A-invisibility reason left a failed verdict with none (cr1 replay at HEAD,
+    # survivors at power_sweep.py:1326 and :1332).
+    assert (r.failure_reason is None) is (false_flag is None)
+    # The reason field exists exactly when there is no threshold (survivor at :1196).
+    assert (r.detection_threshold_reason is None) is (r.detection_threshold_rho is not None)
+
+
+def _run_o8(
+    monkeypatch: pytest.MonkeyPatch,
+    effects: dict[str, dict[str, float]],
+    ratios: dict[str, float],
+) -> Any:
+    """``run_outcome8_control`` on ``_O8_CASES["all_true"]``'s rates, with the given effects and
+    variance ratios."""
+    import gcpsig.controls.runners.power_sweep as ps
+
+    test_a, p5, *_ = _O8_CASES["all_true"]
+    ta = dict(zip(_O8_RHOS, test_a, strict=True))
+    pp = dict(zip(_O8_RHOS, p5, strict=True))
+    monkeypatch.setattr(
+        ps,
+        "_run_cell",
+        lambda *, magnitude_event, **_: ps._CellOutcome(
+            rejection_rate=ta[magnitude_event], mean_mmd_squared=0.0, n_simulations=200
+        ),
+    )
+    keys = ("joint", "offdiagonal_mean", "spectral_radius", "participation_ratio")
+    monkeypatch.setattr(
+        ps, "_run_phase5_cell", lambda *, magnitude, **_: dict.fromkeys(keys, pp[magnitude])
+    )
+    monkeypatch.setattr(
+        ps,
+        "_run_phase5_effects",
+        lambda *, injection, **_: {**effects[injection], "participation_ratio": 0.0},
+    )
+    monkeypatch.setattr(
+        ps, "_aggregate_variance_ratio", lambda *, injection, **_: ratios[injection]
+    )
+    return ps.run_outcome8_control(rho_grid=_O8_RHOS, n_simulations_per_cell=200, B=10)
+
+
+def test_identical_draws_give_a_variance_ratio_of_exactly_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The proxy is a ratio of two variances, so equal draws give exactly 1.
+
+    ``null_net.var()`` → ``.std()`` survived (cr1 replay at HEAD, ``power_sweep.py:1541``): the
+    null network variance is about 1, so the mixed ratio moves only by 1–4 %, and every fixture
+    routed far from the cuts. With both generators returning one fixed draw the ratio is 1.0
+    exactly, and the mixed form is √var ≠ 1.
+    """
+    import gcpsig.controls.runners.power_sweep as ps
+
+    fixed = np.random.default_rng(0).binomial(200, 0.5, size=(60 * 20, 4)).astype(np.float64)
+
+    class Same:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def generate(self, *args: Any, **kwargs: Any) -> np.ndarray:
+            return fixed
+
+    monkeypatch.setattr(ps, "BinomialNullGenerator", Same)
+    monkeypatch.setattr(ps, "InterEggCorrelationGenerator", Same)
+    ratio = ps._aggregate_variance_ratio(
+        injection="inter_egg_correlation", magnitude=0.1, T_seconds=60, n_eggs_per_window=4,
+        master_seed=1,
+    )  # fmt: skip
+    assert ratio == 1.0
+
+
+class TestTheOutcome8BoundaryCells:
+    """The per-window control's comparisons at their exact cuts (cr1's survivors, replayed at HEAD).
+
+    Each survived because every fixture sat off the boundary. The cuts are the module defaults:
+    spectral identity tolerance 0.35 relative to the larger effect, the off-diagonal signs strict,
+    and the variance-ratio cuts 1.5 (visible, inclusive) and 1.05 (invisible, inclusive).
+    """
+
+    def test_the_spectral_identity_tolerance_is_relative_to_the_larger_effect(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # |1.5 − 1.0| = 0.5 ≤ 0.35 × 1.5 = 0.525, but > 0.35 × 1.0 (survivor at :1255, max → min).
+        r = _run_o8(
+            monkeypatch,
+            _with(_O8_EFFECTS, "inter_egg_correlation", spectral_radius=1.5),
+            _O8_RATIOS,
+        )
+        assert r.spectral_identity_passed is True
+
+    @pytest.mark.parametrize("arm", ["inter_egg_correlation", "sign_balanced"])
+    def test_an_off_diagonal_effect_of_exactly_zero_has_no_sign(
+        self, monkeypatch: pytest.MonkeyPatch, arm: str
+    ) -> None:
+        # (ii) must be > 0 and (v) < 0, strictly (survivors at :1257, > → >= and < → <=).
+        r = _run_o8(monkeypatch, _with(_O8_EFFECTS, arm, offdiagonal_mean=0.0), _O8_RATIOS)
+        assert r.offdiag_sign_passed is False
+        assert r.passed is False
+
+    def test_a_ratio_at_the_visible_cut_is_visible(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # ratio >= 1.5 routes (ii) to Outcome 1 (survivor at :1289, >= → >).
+        r = _run_o8(monkeypatch, _O8_EFFECTS, {**_O8_RATIOS, "inter_egg_correlation": 1.5})
+        assert r.discrimination_routes["inter_egg_correlation"] == 1
+        assert r.discrimination_passed is True
+
+    def test_a_ratio_at_the_invisible_cut_is_invisible(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # ratio <= 1.05 routes (v) to Outcome 8 (survivor at :1290, <= → <).
+        r = _run_o8(monkeypatch, _O8_EFFECTS, {**_O8_RATIOS, "sign_balanced": 1.05})
+        assert r.discrimination_routes["sign_balanced"] == 8
+        assert r.discrimination_passed is True
 
 
 @pytest.mark.parametrize(("rate", "expected"), [(20 / 200, False), (21 / 200, True)])

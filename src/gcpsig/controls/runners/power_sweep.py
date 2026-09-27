@@ -1512,8 +1512,9 @@ def _aggregate_variance_ratio(
     means it does not ((v)'s balanced factor cancels in the sum, leaving ≈ (1−ρ) — Outcome 8).
     Computed from the per-second network average (z-score → network mean over a long draw), and
     divided by a *separate* Monte Carlo null although ``z_score``'s theoretical standardisation
-    makes the null variance exactly 1/N, so the null draw only adds noise (about 1.5% relative at
-    ``T_seconds × 20`` = 18,000 s). It is a model of the aggregate, **not Test A**: §6.8(v)(c)'s
+    and the network average's 1/√N make the null variance exactly 1, so the null draw only adds
+    noise (about 1.5% relative at ``T_seconds × 20`` = 18,000 s). (This said "exactly 1/N";
+    measured 0.990 at N = 4 and 0.977 at N = 30, 2026-09-27.) It is a model of the aggregate, **not Test A**: §6.8(v)(c)'s
     lock-in evidence reads the set-level twin's live Test-A pole instead (owner, conformance lens
     F1, 2026-09-25). The seed slot is out of band with the cell seeds.
     """

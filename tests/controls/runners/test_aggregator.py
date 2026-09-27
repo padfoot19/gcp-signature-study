@@ -2876,8 +2876,11 @@ class TestOneRuleOneSource:
             "from gcpsig.controls.runners import aggregator as a; "
             f"print(repr({expression}))"
         )
+        # A fresh interpreter importing the gate: 120 s was too tight on a loaded node, where the
+        # import alone overran it and the mutation campaign's unmutated control failed on it
+        # (cr1 replay at HEAD, 1012464: three shards refused). The bound only stops a hang.
         out = subprocess.run(
-            [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=120
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=1800
         )
         assert out.stdout.strip() == repr(expected)
 

@@ -229,6 +229,9 @@ class TestGitCommitResolution:
         """Oracle: the real git's HEAD, through a stand-in that refuses ``-C`` as git 1.8.3 does.
 
         Atlas runs git 1.8.3, and ``git -C`` left every record written there without a commit.
+        The repository is built here: rooted at the test file, a copy that is not a git checkout
+        (a mutation run's) failed the unmutated control, and ``capture_output``/``text`` flipped
+        to ``False`` survived there (cr1 replay at HEAD, ``_verdict.py:249-250``).
         """
         real = shutil.which("git")
         assert real is not None
@@ -240,11 +243,30 @@ class TestGitCommitResolution:
         )
         fake.chmod(0o755)
         monkeypatch.setenv("PATH", f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
-        root = Path(__file__).resolve().parent
+        root = tmp_path / "repo"
+        root.mkdir()
+        for args in (
+            ["init", "-q"],
+            [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "t",
+            ],
+        ):
+            subprocess.run([real, *args], cwd=root, capture_output=True, check=True)
         head = subprocess.run(
             [real, "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
         ).stdout.strip()
-        assert _verdict._resolve_git_commit(root) == head
+        assert len(head) == 40
+        resolved = _verdict._resolve_git_commit(root)
+        assert isinstance(resolved, str)
+        assert resolved == head
 
     @pytest.mark.parametrize("kind", ["missing", "file"])
     def test_a_root_that_is_not_a_directory_is_the_sentinel(

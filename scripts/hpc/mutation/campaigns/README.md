@@ -92,3 +92,25 @@ pack file and the task script were md5-verified on arrival, and the output is
 **`cr2` (`1012389`, submitted 2026-09-26).** The chunk-2 campaign runs at `--timeout 7200` from the start: cr1's 2,400 s budget let 12 of 16 shards' unmutated controls overrun (above). Its clone is `~/gcpsig-mut-cr2`: a local clone of `~/gcpsig-mut-cr1` advanced to `933c39d` from an incremental bundle (`a7076a3..933c39d`), with a clean tree. The packer is `~/hpc-packers/933c39d/`, md5-identical to the `9797fee` copies. The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_cr2/transfer.md5`).
 
 **`cr1`'s survivors replayed at HEAD (`1012464`, 2026-09-26).** `cr1` is scored at 71.3 % at `a7076a3` (346 of 485 decided; 139 survived, 9 unreached, 2 errors). `power_sweep.py` changed after `a7076a3`, and the survivors took 49 core-hours to decide there, so the 144 whose code still exists (135 survivors and 9 unreached) were remapped to `933c39d` by a line-level diff (144 of 144 pass `apply_mutant`'s span check) and are replayed in `cr1/replay_head_cr1.pbs` on the `cr2` clone. Each runs against `933c39d`'s covering set from `cr2`'s merged coverage map, at `--timeout 7200`. The four survivors on lines chunk 1's round-8 L2 rewrote (`48c0010`) are excluded as code changed since.
+
+**`1012464` result (2026-09-27): 60 of 144 decided, 30 killed and 30 survived.** 7 of its 12 shards refused.
+- **Shards 0, 10 and 11:** their unmutated control failed one `test_aggregator` test. `_run_amended` spawns a fresh interpreter with `timeout=120`, and on a node running 12 pytest processes the import alone overran it. The timeout is now 1,800 s.
+- **Shards 1–4:** `_verdict.py`'s unmutated covering selection overran the 7,200 s budget.
+
+**The 30 survivors, adjudicated at HEAD:**
+- **12 closed by new tests**, each replayed and killed:
+  - `_verdict.py:249–250`: `capture_output`/`text` flipped. The git test now builds its own repository, because rooted at the test file it failed in a copy that is not a checkout.
+  - `power_sweep.py:561`: the target grid guard.
+  - `:1196`, `:1326` and `:1332`: a failed verdict carries a reason, and the threshold reason exists exactly when there is no threshold.
+  - `:1255`, `:1257` ×2, `:1289` and `:1290`: exact boundary cells.
+  - `:1541`: `var` → `std`, killed by the ratio identity on equal draws. Its measured effect was 1–4 %, not equivalent.
+- **18 declined or equivalent:**
+  - `check` and `timeout` in `_resolve_git_commit`: a failure yields empty stdout, which becomes the sentinel.
+  - `:1123`: already recorded as equivalent.
+  - `:1199`, `:2092` and `:2264`: reason-text numbers.
+  - `:1351` ×2: a prose-only reason branch.
+  - `:1520`–`:1521` ×4: the proxy's sample length and seed tag, arbitrary constants that only a change-detector could pin.
+  - `:1753` and `:1817` ×4: the `generate_state(1)[0]` family.
+  - `:2229`: the clamp, since `_paired_var_num` = d·n − e² ≥ 0 in integers.
+
+**The 84 undecided** (shards 0–4, 10, 11) are decided locally, each replayed against its module's own test files at HEAD first. Only those that survive there need the full covering set.

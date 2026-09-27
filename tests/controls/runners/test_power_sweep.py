@@ -535,6 +535,26 @@ class TestRunPowerSweepValidation:
                 target_magnitude=0.5,
             )
 
+    def test_target_magnitude_must_be_in_grid_before_any_cell_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The target's guard, which no test reached (cr1 replay at HEAD, survivor at :561).
+
+        Without it an off-grid target raised ``KeyError`` at the lookup, after the whole grid had
+        run. Oracle: a ``ValueError`` with no cell started.
+        """
+        started: list[int] = []
+        monkeypatch.setattr(ps, "_run_cell", lambda **_: started.append(1))
+        with pytest.raises(ValueError):
+            run_power_sweep(
+                **self.FAST,
+                c_grid=(1.0,),
+                magnitude_grid=(0.05, 0.5),
+                selection_magnitude=0.5,
+                target_magnitude=0.1,
+            )
+        assert started == []
+
     @pytest.mark.parametrize(
         ("kw", "next_stage"),
         [
