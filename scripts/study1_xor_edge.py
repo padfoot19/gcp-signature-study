@@ -1,0 +1,179 @@
+r"""Measure §6.8.4's detection edge: the substrate magnitudes the registered rule selects.
+
+Why this exists
+---------------
+§6.8 item 4 (amendment 2026-09-26, fifth entry) registers §6.8.4's geometry and a magnitude
+*rule*, not the magnitudes. For each substrate, it takes the smallest point of a factor-2 grid
+whose rate, measured on synthetic data at n = 400, reaches **0.90**:
+
+* (i) the bias offset, on {0.05·2⁻ᵏ}, reading the level-1 rate;
+* (ii) the AR coefficient, on {0.5·2⁻ᵏ}, reading the level-≥ 2 rate.
+
+The runner's defaults are those grids' tops, where the check is saturated
+(``docs/phase6_diagnostics.md`` 2026-09-26, second entry). This measures the edge so the selected
+magnitudes can be registered by amendment before lock.
+
+What it runs
+------------
+The production runner, unchanged: :func:`run_xor_ablation` at its registered defaults. That is
+N = 30 eggs, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, α = 0.05 per level
+unadjusted, and n = 400 simulations per substrate (``DEFAULT_N_SIMULATIONS``), at each grid point
+k = 0 … 12 of both grids.
+Each call runs one magnitude of each substrate. The two substrates draw independent streams (the
+runner salts each), so pairing (i)'s k-th point with (ii)'s costs nothing.
+
+Pinned choices, none of which the registered rule states:
+
+* **The grid's extent,** k = 0 … 12 on both grids. The extent is chosen to reach below each edge;
+  at N = 5 the edge sat about 100× (i) and 10× (ii) below the tops. It is fixed before the run, and
+  every point is measured, so the rule's "smallest point" is read off the whole curve, not off a
+  descent that stops early.
+* **The seed.** Every grid point uses the same master seed, so the curve is measured on common
+  random numbers. That seed is **not** ``RNG_SEED``: it is derived from ``RNG_SEED`` under the salt
+  :data:`EDGE_SALT`. §6.8.4's verdict runs at ``RNG_SEED``. A measurement on the verdict's own draws
+  would make the verdict at the selected magnitude a replay of this run, and so pass by
+  construction.
+* **c = 0.5,** the §9.1-selected c. §6.8.4 names no c. Its verdict reads per-level unadjusted
+  p-values, which are bit-exact across power-of-two c in float64 (amendment 2026-09-27, second
+  entry).
+
+It writes one JSON per grid point, then ``xor_edge.json`` with both curves and the rule's
+selections. It also records substrate (ii)'s level-1 rate at every point, which is reported and
+gates nothing (amendment 2026-09-26, sixth entry). Nothing here reads real GCP data or writes a
+verdict.
+
+Usage::
+
+    python scripts/study1_xor_edge.py --out DIR --workers 13
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from gcpsig.config import RNG_SEED
+from gcpsig.controls.phase4_control_run import run_provenance
+from gcpsig.controls.runners.uniformity import _control_id_int
+from gcpsig.controls.runners.xor_ablation import (
+    DEFAULT_AR_RHO,
+    DEFAULT_MARGINAL_BIAS_P_OFFSET,
+    run_xor_ablation,
+)
+
+#: The rule's target rate (§6.8 item 4; amendment 2026-09-26, fifth entry).
+EDGE_RATE = 0.90
+#: The grid factor the rule registers.
+GRID_FACTOR = 2.0
+#: Grid points k = 0 … K_MAX, fixed before the run.
+K_MAX = 12
+#: The φ-scaling c passed to the runner; §6.8.4 names none (see the module docstring).
+C_PHI = 0.5
+#: Salt for this measurement's master seed, apart from the verdict's ``RNG_SEED``.
+EDGE_SALT = "§6.8.4 detection edge"
+
+
+def edge_seed() -> int:
+    """Return the master seed for every grid point: ``RNG_SEED`` under :data:`EDGE_SALT`."""
+    seq = np.random.SeedSequence([RNG_SEED, _control_id_int(EDGE_SALT)])
+    return int(seq.generate_state(1, dtype=np.uint32)[0])
+
+
+def grid() -> list[tuple[int, float, float]]:
+    """Return ``(k, bias offset, AR coefficient)`` for k = 0 … :data:`K_MAX`."""
+    return [
+        (
+            k,
+            DEFAULT_MARGINAL_BIAS_P_OFFSET / GRID_FACTOR**k,
+            DEFAULT_AR_RHO / GRID_FACTOR**k,
+        )
+        for k in range(K_MAX + 1)
+    ]
+
+
+def smallest_reaching(points: list[tuple[float, float]], target: float) -> float | None:
+    """Return the smallest magnitude whose rate reaches ``target``, or None if none does."""
+    reaching = [m for m, rate in points if rate >= target]
+    return min(reaching) if reaching else None
+
+
+def _run_point(args: tuple[int, float, float, int, str]) -> dict[str, Any]:
+    k, p_offset, rho, seed, out = args
+    t0 = time.perf_counter()
+    result = run_xor_ablation(c_phi=C_PHI, marginal_bias_p_offset=p_offset, ar_rho=rho, seed=seed)
+    record = {
+        "k": k,
+        "marginal_bias_p_offset": p_offset,
+        "ar_rho": rho,
+        "seconds": round(time.perf_counter() - t0, 1),
+        "result": asdict(result),
+    }
+    Path(out, f"point_k{k:02d}.json").write_text(json.dumps(record, indent=2, default=str) + "\n")
+    return record
+
+
+def main() -> int:
+    """Run every grid point and write ``xor_edge.json``."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--workers", type=int, default=13)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    seed = edge_seed()
+    started = datetime.now(timezone.utc)
+    t0 = time.perf_counter()
+    jobs = [(k, p, r, seed, str(args.out)) for k, p, r in grid()]
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        records = sorted(pool.map(_run_point, jobs), key=lambda rec: rec["k"])
+
+    curve_i = [
+        (rec["marginal_bias_p_offset"], rec["result"]["marginal_bias_level_1_rejection_rate"])
+        for rec in records
+    ]
+    curve_ii = [
+        (rec["ar_rho"], rec["result"]["temporal_correlation_higher_levels_rejection_rate"])
+        for rec in records
+    ]
+    summary = {
+        "what": "§6.8.4 detection edge (amendment 2026-09-26, fifth entry)",
+        "provenance": run_provenance(
+            started=started, wall_s=round(time.perf_counter() - t0, 1), workers=args.workers
+        ),
+        "seed": seed,
+        "seed_salt": EDGE_SALT,
+        "c_phi": C_PHI,
+        "n_simulations": records[0]["result"]["n_simulations"],
+        "edge_rate": EDGE_RATE,
+        "grid": [{"k": k, "p_offset": p, "ar_rho": r} for k, p, r in grid()],
+        "curve_i_level_1": curve_i,
+        "curve_ii_levels_2_up": curve_ii,
+        "curve_ii_level_1_reported": [
+            (rec["ar_rho"], rec["result"]["temporal_correlation_level_1_rejection_rate"])
+            for rec in records
+        ],
+        "selected_p_offset": smallest_reaching(curve_i, EDGE_RATE),
+        "selected_ar_rho": smallest_reaching(curve_ii, EDGE_RATE),
+        "smallest_grid_point_reaches": {
+            "i": curve_i[-1][1] >= EDGE_RATE,
+            "ii": curve_ii[-1][1] >= EDGE_RATE,
+        },
+        "config_echo": records[0]["result"]["config_echo"],
+    }
+    (args.out / "xor_edge.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
+    print(json.dumps({k: summary[k] for k in ("selected_p_offset", "selected_ar_rho")}))
+    for rec_i, rec_ii in zip(curve_i, curve_ii, strict=True):
+        print(f"(i) {rec_i[0]:.3e} -> {rec_i[1]:.4f}    (ii) {rec_ii[0]:.3e} -> {rec_ii[1]:.4f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
