@@ -274,10 +274,20 @@ class TestEntryValidation:
         chunk 3, linear L7). They are checked once at entry, whatever order the arms run in.
         """
         entered: list[str] = []
-        for name in ("_run_null_simulations", "_run_phase5_null_simulations"):
-            monkeypatch.setattr(
-                uniformity_module, name, lambda *a, _n=name, **k: entered.append(_n)
-            )
+        stream = np.linspace(0.05, 0.95, 4)
+
+        def test_a_arm(*_: Any, **__: Any) -> npt.NDArray[np.float64]:
+            entered.append("_run_null_simulations")
+            return stream
+
+        def phase5_arm(*_: Any, **__: Any) -> tuple[npt.NDArray[np.float64], ...]:
+            entered.append("_run_phase5_null_simulations")
+            return stream, stream
+
+        # Well-formed returns, so a missing guard reads "DID NOT RAISE" and a late one fails on
+        # the spy, not on a stub that cannot be unpacked (linear pass B, carried item 1).
+        monkeypatch.setattr(uniformity_module, "_run_null_simulations", test_a_arm)
+        monkeypatch.setattr(uniformity_module, "_run_phase5_null_simulations", phase5_arm)
         with pytest.raises(ValueError):
             _RUNNERS[control_id](n_eggs_per_window=3, **{**self._KW, **bad})
         assert entered == []
@@ -508,20 +518,24 @@ class TestRequiredKwargs:
 
         A one-day event window is a perfectly ordinary input, and tightening the guard
         to ``end <= start`` would refuse it with a message about the end preceding the
-        start. The call is expected to get past validation and fail on the *next*
-        guard, not this one.
+        start. The run is at legal counts and must be accepted. This drove the call with
+        ``n_event_paths=1`` and expected the next guard to refuse it; once the count
+        check moved to entry, ahead of the dates, it never reached the date check, and
+        ``<=`` passed every suite (review, chunk 3, linear M1).
         """
-        with pytest.raises(ValueError, match="n_event_paths"):
-            run_shuffled_event_control(
-                c_phi=1.0,
-                event_dates=(date(1998, 8, 21), date(1998, 8, 21)),
-                n_simulations=2,
-                B=10,
-                depth=4,
-                T_seconds=60,
-                n_event_paths=1,
-                n_baseline_paths=2,
-            )
+        result = run_shuffled_event_control(
+            c_phi=1.0,
+            event_dates=(date(1998, 8, 21), date(1998, 8, 21)),
+            n_simulations=1,
+            B=10,
+            depth=4,
+            T_seconds=6,
+            n_event_paths=2,
+            n_baseline_paths=2,
+            n_eggs_per_window=2,
+            seed=1,
+        )
+        assert result.config_echo["event_dates"] == {"start": "1998-08-21", "end": "1998-08-21"}
 
     def test_each_path_count_is_checked_independently(self) -> None:
         """Under ``and`` instead of ``or``, a singleton passes if the other side is fine."""
@@ -632,6 +646,19 @@ _RUNNERS: dict[str, Callable[..., UniformityResult]] = {
     ),
 }
 
+#: The smallest legal run of either runner: a few hundredths of a second.
+_TINY_RUN: dict[str, Any] = {
+    "c_phi": 1.0,
+    "depth": 4,
+    "T_seconds": 6,
+    "n_simulations": 2,
+    "B": 10,
+    "n_event_paths": 2,
+    "n_baseline_paths": 2,
+    "n_eggs_per_window": 2,
+    "seed": 1,
+}
+
 
 class TestTheTestAArmRunsSection61sFeature:
     """§6.8 item 1's "Run Phase 3 Test A" is §6.1's Test A, on §5.1's τ_s* = 3 s feature.
@@ -640,7 +667,9 @@ class TestTheTestAArmRunsSection61sFeature:
     era-imbalanced null at T* the headline construction's Type-I was 0.265 while the echo's K–S
     passed (``docs/phase6_diagnostics.md`` 2026-09-26, second entry). Oracle: §6.1 step 1 — the
     arrays Test A receives are the sub-path expected signatures, at τ_s, of the drawn windows,
-    events then baselines. Spies on the two callables the runner resolves from its own module.
+    events then baselines. Spies on ``run_test_a_on_features`` in the runner's module and on
+    :func:`gcpsig.paths.features.subpath_expected_signature`, which ``stack_window_features``
+    resolves (both spies sat in the runner's module until reuse R1 moved the builder).
     """
 
     @staticmethod
@@ -951,22 +980,26 @@ class TestPseudorandomEndToEnd:
         assert result.phase5_d2_passed is True
 
 
-@pytest.mark.slow
 class TestShuffledEventEndToEnd:
+    """The §6.8.2 runner's own id and date echo, which no other test reads.
+
+    This ran 50 simulations at B = 500 on 20 + 20 windows (26 s), and none of its assertions
+    needed that geometry: at the smallest legal one it kills the same mutants — the §6.8.1 id on
+    the §6.8.2 verdict, and either date echoed from the other end (review, chunk 3, linear M2).
+    """
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    def test_each_runner_files_its_own_id(self, control_id: str) -> None:
+        """§6.8.1's id was pinned only inside its 54 s end-to-end run."""
+        result = _RUNNERS[control_id](**_TINY_RUN)
+        assert result.control_id == control_id
+
     def test_runs_and_records_event_dates_in_echo(self) -> None:
         result = run_shuffled_event_control(
-            c_phi=1.0,
-            event_dates=(date(1998, 8, 1), date(1999, 12, 31)),
-            depth=4,
-            T_seconds=60,
-            n_simulations=50,
-            B=500,
-            n_event_paths=20,
-            n_baseline_paths=20,
-            seed=20_260_514,
+            event_dates=(date(1998, 8, 1), date(1999, 12, 31)), **_TINY_RUN
         )
         assert result.control_id == SHUFFLED_EVENT_CONTROL_ID
-        assert result.p_values.shape == (50,)
+        assert result.p_values.shape == (2,)
         # event_dates echoed for audit.
         assert result.config_echo["event_dates"] == {
             "start": "1998-08-01",

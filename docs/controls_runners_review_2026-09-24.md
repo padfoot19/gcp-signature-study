@@ -1368,3 +1368,46 @@ The chunk is 3,692 lines, over the round budget, so the linear round runs in two
 - the lens's cut lead-lag claim belongs to the owner of the claims record, not to a test.
 
 **Carried to Phase-3 Test B's review:** the same level-1 lattice ties exist wherever Test B reads integer trial sums, Phase 3 on the archive included. There a tie counted "<" makes the reported p one count low.
+
+### Round 8, pass B — linear lens (at `96094d6`): `test_uniformity.py`, `test_xor_ablation.py`
+
+Pass B read the two test files top to bottom (2,080 lines).
+
+**Five findings, none in binding text, no E1.** One of them, M1, was a regression that pass A's own fix introduced. I re-ran the M1 and M3 mutants on a fresh `git archive 96094d6`. Both reproduced: under M1's `<=`, all 74 uniformity tests passed; M3's `< 1.0` mutant was killed only by the sibling test.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| M1 | **Pass A's L7 disarmed the only test of a one-day event window.** The test passed `n_event_paths=1` and expected the *next* guard to refuse it. Once the count check moved to entry, ahead of the dates, it never reached the date check, so `end <= start` passed every suite (uniformity 74, aggregator 377). At `8682944` the same test killed that mutant | `E4 · none · latent` [M], self-inflicted (pass A, `96094d6`) | the test now runs at legal counts and asserts the one-day window is accepted and echoed. `<=` fails it (exit 1) |
+| M2 | **`TestShuffledEventEndToEnd` is the only pin on the §6.8.2 verdict's id and date echo, and none of its assertions needed its geometry:** 50 simulations, B = 500, 20 + 20 windows, 26 s. §6.8.1's id was pinned only inside its own 54 s end-to-end run | `E4 · none · latent` [M] | **Dependents checked:** only two lines of this record name the class, and no deletion is proposed. The class now runs at the smallest legal geometry (`_TINY_RUN`, hundredths of a second), keeps its assertions, drops `slow`, and adds an id pin for both runners. Uniformity's wall time fell from 89 s to 64 s |
+| M3 | XOR's "a threshold of exactly 1.0 is accepted" case passed `n_event_paths=1`, whose check runs first. It could never reach the threshold check, and had not since it was written (`b5deb4e`) | `E4 · none · latent` [M] | **Dependents checked:** grep finds the call, comment and test name in `test_xor_ablation.py` only. The block is deleted; the comment points to the sibling test that holds the accepted side and still kills `< 1.0` |
+| M4 | `TestTheTestAArmRunsSection61sFeature`'s docstring said both spies sit in the runner's module. Since reuse R1 the builder spy is on `gcpsig.paths.features` | `E4 · record · latent` [M], self-inflicted (R1, `22f3223`) | names both modules |
+| M5 | Two tests were still named "the xor substrate", after C6 and F1 fixed the prose but not the names. Two section banners headed the wrong tests. One of them cited an `eq=False` decision this dataclass never made; `XorAblationResult` is `eq=True` | `E4 · record · latent` [M] | renamed to `substrate_ii`; the banners are moved or reworded, and a grep for `xor_substrate` is empty |
+
+**Carried items, each disposed of:**
+1. **Pass A's two new tests:**
+   - **What pass B found.** Each killed its mutant only by crashing in its own stub, a `TypeError` or `AttributeError`, never on the spy.
+   - **The fix.** The stubs now return well-formed values. A missing count guard now reads "DID NOT RAISE". A faithfully reverted L5 now fails on the spy: `[1, 1, 1] == []`.
+   - **My own unfaithful revert.** My first revert kept the early `tc_generator` line, so it survived. It was unfaithful, not a test gap; the faithful revert is recorded here.
+2. **`test_the_verdict_does_not_depend_on_c`** still means what its name says:
+   - 0.5 against 2.0 moved 0 of 160 p-values on a geometry prone to ties, against 35 of 160 for 1.5.
+   - Three replayed kills: the criterion reading the adjusted p-values, Test B's seed depending on c, and c hard-coded to 1.0.
+   - **A correction to my pass-A docstring.** At the test's own geometry, the old 0.5-against-1.5 comparison moved 0 of 960 p-values over 30 seeds. So the change follows the qualified contract; it was not rescuing a fragile test. I re-ran both probes, and the docstring and `phase6_diagnostics.md` 2026-09-27 (second entry, addendum) now say so.
+3. **`TestShuffledEventEndToEnd`:** kept and shrunk (M2).
+4. **The lead-lag claim:** not the linear lens's; left.
+
+**Cut by the lens:**
+- a stale `slow` mark on XOR's `TestSubstrateIndependence`;
+- the Phase-5 floor label reverted to a constant, which is killed once B drifts too;
+- several `match=` pins that predate this round and separate guards of the same type.
+
+**Verification:**
+- **Tests:** `test_uniformity.py` 74 → 76 (M2's id pin, ×2); `test_xor_ablation.py` 56.
+- **Power:** every mutant was caught, each on a copy with the source restored and checked with `cmp`:
+  - M1's `<=`;
+  - s1, the §6.8.1 id on the §6.8.2 verdict, and its mirror;
+  - s2 and s3, the date echo swapped;
+  - the n_simulations guard dropped, which now reads "DID NOT RAISE";
+  - L5 reverted faithfully, which now fails on the spy.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). uniformity 76, xor 56, aggregator 377, and all 15 `tests/audit` files.
+
+**Chunk 3's eight lenses are done.** The chunk-3 mutation campaign follows. It should add the normal and Poisson mutants of `type_i_rate_check`, and not count a seeding mutant killed only by `TestPseudorandomEndToEnd` without a second seed.

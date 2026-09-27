@@ -6,6 +6,7 @@ import inspect
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -94,7 +95,7 @@ class TestXorVerdictLogic:
 
 
 # ---------------------------------------------------------------------------
-# Required-kwarg + input-validation behaviour
+# The per-substrate rejection rule (pure, no simulations)
 # ---------------------------------------------------------------------------
 
 
@@ -138,14 +139,14 @@ class TestSubstrateRejectionRule:
             self._ps(2), is_marginal_bias=True, depth=self.DEPTH, alpha=self.ALPHA
         )
 
-    def test_the_xor_substrate_ignores_level_one(self) -> None:
+    def test_substrate_ii_ignores_level_one(self) -> None:
         """The load-bearing case: level 1 alone must never reject substrate (ii)."""
         assert not _substrate_rejected(
             self._ps(1), is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
         ), "substrate (ii) is level-1 blind by construction; reading level 1 defeats the ablation"
 
     @pytest.mark.parametrize("level", [2, 3, 4])
-    def test_the_xor_substrate_reads_every_level_from_two_to_depth(self, level: int) -> None:
+    def test_substrate_ii_reads_every_level_from_two_to_depth(self, level: int) -> None:
         """Both ends of the range: level 2 must be included and level ``depth`` reached."""
         assert _substrate_rejected(
             self._ps(level), is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
@@ -159,6 +160,11 @@ class TestSubstrateRejectionRule:
         assert not _substrate_rejected(
             at_alpha, is_marginal_bias=False, depth=self.DEPTH, alpha=self.ALPHA
         )
+
+
+# ---------------------------------------------------------------------------
+# Required-kwarg + input-validation behaviour
+# ---------------------------------------------------------------------------
 
 
 class TestRequiredKwargs:
@@ -191,10 +197,10 @@ class TestRequiredKwargs:
             run_xor_ablation(c_phi=1.0, alpha=0.0)
         with pytest.raises(ValueError, match="rejection_rate_threshold"):
             run_xor_ablation(c_phi=1.0, rejection_rate_threshold=1.5)
-        # 1.0 is inside the half-open interval, so it must get past validation and
-        # fail later (or not at all) — never on the threshold check.
-        with pytest.raises(ValueError, match="n_event_paths"):
-            run_xor_ablation(c_phi=1.0, rejection_rate_threshold=1.0, n_event_paths=1)
+        # The accepted side, a threshold of exactly 1.0, is
+        # TestValidationAcceptsTheSmallestLegalInputs.test_a_threshold_of_exactly_one_is_accepted.
+        # A case here passed n_event_paths=1, whose check runs first, so it never reached the
+        # threshold check (review, chunk 3, linear M3).
 
     def test_each_path_count_is_checked_independently(self) -> None:
         """Under ``and`` instead of ``or``, one path is accepted if the other is fine."""
@@ -609,7 +615,7 @@ def test_test_b_runs_at_the_echoed_b(monkeypatch: pytest.MonkeyPatch, tau: int |
 
 
 # ---------------------------------------------------------------------------
-# Numpy interaction (regression guard for the eq=False decision)
+# What the verdict reads: c, the unadjusted p-values, the level of each substrate
 # ---------------------------------------------------------------------------
 
 
@@ -624,8 +630,10 @@ def test_the_verdict_does_not_depend_on_c(monkeypatch: pytest.MonkeyPatch) -> No
 
     Both c are powers of two, where the invariance is bit-exact in float64. At other c an exact
     ℝ tie at level 1 can fall either side of the observed statistic, moving a p-value by one
-    count: this compared 0.5 with 1.5 at one seed, which passed only because that seed had no
-    such tie (amendment 2026-09-27, second entry; review, chunk 3, linear L1).
+    count, so exact equality is not the contract there (amendment 2026-09-27, second entry;
+    review, chunk 3, linear L1). This compared 0.5 with 1.5. At this geometry that moved 0 of 960
+    p-values over 30 seeds (linear pass B), so the change follows the contract; it was not rescuing
+    a fragile test.
     """
     import gcpsig.controls.runners.xor_ablation as xor
 
@@ -822,7 +830,14 @@ def test_an_out_of_range_magnitude_is_refused_before_any_test_b(
     import gcpsig.controls.runners.xor_ablation as xor
 
     calls: list[int] = []
-    monkeypatch.setattr(xor, "run_test_b_on_features", lambda *a, **k: calls.append(1))
+
+    def test_b(*_: Any, **__: Any) -> Any:
+        # A well-formed result, so a late refusal fails on the spy below, not on a stub that
+        # has no p-values (linear pass B, carried item 1).
+        calls.append(1)
+        return SimpleNamespace(level_p_values_unadjusted=dict.fromkeys(range(1, 5), 0.5))
+
+    monkeypatch.setattr(xor, "run_test_b_on_features", test_b)
     with pytest.raises(ValueError):
         run_xor_ablation(**{**_MINIMAL, "n_simulations": 3, **bad}, sub_window_tau=3)  # type: ignore[arg-type]
     assert calls == []
@@ -893,6 +908,11 @@ def test_the_feature_is_read_through_window_network_z_series(
     )
     np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
     assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
+
+
+# ---------------------------------------------------------------------------
+# The result dataclass, and numpy rates at the verdict
+# ---------------------------------------------------------------------------
 
 
 def test_result_is_frozen_dataclass() -> None:
