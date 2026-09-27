@@ -1,0 +1,58 @@
+#!/bin/bash
+# ===========================================================================
+# Does Test A see generator (ii)'s Gaussian marginal against the binomial null? (NUS Atlas, one job)
+#
+# WHY: the recall-magnitude ladder (job 1012518, docs/phase4_diagnostics.md 2026-09-27) found the
+# Phase-4 scan tells generator (ii)'s Gaussian values from the binomial null's integer counts with
+# no correlation at all. The §9 event-set calibration draws its events from generator (ii) and its
+# baselines from the binomial null; the project lead chose to measure whether its tests see it.
+# WHAT: scripts/study1_splice_visibility.py — the production run_bracket_curve at the §9 geometry,
+# rho = 1e-9, 1,000 replicates at c = 1 and 1,000 at c = 0.5, Phase 5 on the same draws. ~313
+# core-seconds a replicate (phase6_diagnostics 2026-08-24): ~175 core-hours, ~15 h on 12 workers.
+# MEMORY: 48 GB, as the §9 calibration job.
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=$HOME/s1_splice_visibility && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4meas,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-p4meas/scripts/hpc/calibration/study1_splice_visibility.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N s1splice
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="2180c38"
+SCRIPT=scripts/study1_splice_visibility.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/splice_visibility.log"
+{
+  echo "=== splice visibility ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" --out "$OUTDIR" --replicates 1000 --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"

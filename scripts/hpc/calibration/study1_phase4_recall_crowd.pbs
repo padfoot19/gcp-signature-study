@@ -1,0 +1,70 @@
+#!/bin/bash
+# ===========================================================================
+# The recall plant at the replicate's own share (NUS Atlas, PBS Pro, one job): crowding at 3 and 10 rho_w
+#
+# WHY: the recall-magnitude ladder (job 1012518, docs/phase4_diagnostics.md 2026-09-27) planted mostly
+# faint plants. The recall replicate plants ~9% of windows at one strength, and planted windows in
+# the holdout corpus can mask each other. The project lead chose to measure that before choosing.
+# WHAT: scripts/study1_phase4_recall_magnitude.py --design crowd, at --multiple 3 and 10, side by side
+# (6 workers each): one 90-day, 30-egg, diurnal archive each with 9.1% of windows planted in two
+# equal groups. ~3 h if the fit runs as in 1012518, ~1 h if as in the production fits.
+# MEMORY: 48 GB (1012518 peaked at 3.7 GB for one archive).
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=$HOME/s1_phase4_recall_magnitude && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4meas,OUTDIR=$OUT,WORK=/hpctmp/$USER/p4crowd,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-p4meas/scripts/hpc/calibration/study1_phase4_recall_crowd.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4crowd
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${WORK:?WORK not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="2180c38"
+SCRIPT=scripts/study1_phase4_recall_magnitude.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/recall_crowd.log"
+{
+  echo "=== §6.8.5 recall crowding ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+if [ -e "$WORK" ]; then
+  echo "FATAL: $WORK exists; this run starts from an empty work directory" | tee -a "$LOG"; exit 3
+fi
+pids=()
+for M in 3 10; do
+  "$PY" "$SCRIPT" --design crowd --multiple "$M" --work "$WORK/x$M" --out "$OUTDIR" --workers 6 \
+    > "$OUTDIR/recall_crowd_x$M.log" 2>&1 &
+  pids+=("$!")
+done
+rc=0
+for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+cat "$OUTDIR"/recall_crowd_x3.log "$OUTDIR"/recall_crowd_x10.log | tee -a "$LOG"
+echo "finished: $(date -Is) rc=$rc" | tee -a "$LOG"
+exit "$rc"
