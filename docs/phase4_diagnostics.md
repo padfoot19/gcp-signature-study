@@ -3178,3 +3178,54 @@ they crowd the top ranks.
 - Three pickles in the home directory brought it to 96.2% of its 20 GB quota. The scan outputs were
   moved to `/hpctmp/e1353371/s1_phase4_scan` (md5 of each fit and the whole tree verified), and
   `~/s1_phase4_control/scan` is now a symlink there. The scan array is **1012811[]** (15 blocks).
+
+## 2026-09-28 — the recall plant at the replicate's own share: crowding does not shrink it, and two identical placements agree
+
+**Why this was opened.** The 2026-09-27 ladder planted mostly faint plants, 45% of windows in all.
+The recall replicate plants ~9% of windows at one strength. Planted windows that land in the
+holdout corpus become each other's neighbours and could mask one another. The project lead chose
+to measure that before choosing the plant's strength.
+
+### Provenance
+
+- Atlas job **1012823**, node `cnode-33-43-51`, 2026-09-28 01:09–02:45 +08, exit 0. Clone
+  `~/gcpsig-p4meas` at `965a374`, guard pinned to `2180c38`.
+- `scripts/study1_phase4_recall_magnitude.py --design crowd` at `--multiple 3` and `10`, side by side
+  (6 workers each). Each is one 90-day archive (the ladder's null draws, seed 20,260,926), with 9.14%
+  of windows planted at one ρ in 74-window runs (the headline set's median). The runs form two
+  groups of 16, A and B, standing in for the two placements. Production fit (2,592 holdout windows).
+- Output `~/s1_phase4_recall_magnitude/crowd_{3,10}x.json`.
+
+### What it measured
+
+| ρ | group | windows scored | mean normal score | SE | δ vs unplanted |
+|---|---|---|---|---|---|
+| 3 ρ_w | A | 1,052 | +0.368 | 0.031 | +0.405 |
+| 3 ρ_w | B | 1,067 | +0.367 | 0.030 | +0.403 |
+| 10 ρ_w | A | 1,080 | +1.080 | 0.024 | +1.191 |
+| 10 ρ_w | B | 1,060 | +1.117 | 0.026 | +1.228 |
+
+Unplanted means: −0.037 (3 ρ_w archive) and −0.111 (10 ρ_w archive). A − B: +0.002 ± 0.043 at
+3 ρ_w and −0.037 ± 0.035 at 10 ρ_w, both within three standard errors.
+
+### What it means
+
+- **Crowding does not shrink the plant.** At the replicate's own share, δ is +0.40 at 3 ρ_w and
+  +1.19–1.23 at 10 ρ_w, slightly above the ladder's +0.32 and +1.00. Planted windows in the holdout
+  corpus do not mask one another at these strengths. The ladder's lower figures are consistent with
+  its much larger planted share pulling its reference down, but that is not established.
+- **The equality check behaves.** Two placements that differ only in which random runs they hold
+  agree within 1 SE at 10 ρ_w and 0.04 SE at 3 ρ_w. At this share the check does not fail spuriously.
+- **What the check could detect at production scale.** The tolerance is ≈0.017 on ~65k windows per
+  placement. That makes a relative recall deficit of about 4% detectable at 3 ρ_w (0.017 / 0.40) and
+  about 1.4% at 10 ρ_w (0.017 / 1.2). Both figures include the splice, which pulls every plant down
+  by ~0.14 in both placements alike.
+
+### What this does not establish
+
+- **Production's run lengths.** Every run here is 74 windows. The headline set's runs range from 3 to
+  12,230 windows, and the longest events put more of a placement's windows deep inside runs.
+- **The splice's consequences elsewhere.** Whether §9's tests see generator (ii)'s Gaussian marginal
+  is job 1012824, still running when this was recorded.
+- **This job's fit speed.** 1,725–1,839 s for 2,592 holdout windows (0.69 s per window), between
+  the ladder's 2.35 s and production's 0.107 s. Still unexplained, and it does not touch the scores.
