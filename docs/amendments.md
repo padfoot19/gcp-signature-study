@@ -6150,3 +6150,42 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **basis**. Its §1 measures the p-value law, which this arm shares.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-26.
+
+
+## 2026-09-27 — the XOR mask erases substrate (ii) and a "slow" shared modulation; level 1 at unequal sizes; the family false-block rate
+
+**Status of analysis at time of amendment:** none on the real archive. Found by the `controls/runners/` chunk-3 conformance lens (`docs/controls_runners_review_2026-09-24.md`, chunk 3, round 7). I re-ran its probes against a fresh `035ab20` before the findings went to the owner. The owner decided all four on 2026-09-27.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 1 (a disclosure), §6.8 item 4 (a qualification), the §6.9 preamble's "What XOR does *not* cancel", and §6.9.9's candidate mechanism.
+- **`proposal_v2.tex` §3.6** (the pairwise route) and **§5.1** (*Phase 6: Controls and Validation*, the XOR-ablation item). The PDF is rebuilt and the reading copy refreshed in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- **No rule changes.**
+
+**F1 — §6.8.4's substrates are not an XOR contrast.**
+- **The error.** Proposal §5.1 described (i) as "a pure marginal bias that XOR would destroy" and (ii) as "a pure temporal-correlation effect that XOR preserves". A tilt constant within each 200-bit trial is erased by the mask, its across-seconds autocorrelation included. Measured: post-mask lag-1 ACF −0.011 to +0.006, against 0.111–0.125 before it, under Orion, PEAR and a balanced 560-bit mask.
+- **So** the mask erases both substrates if the mechanism acts before it, and keeps both if after. The 2026-09-17 diagnostics already recorded the core of it.
+- **Decision:** drop the XOR attribution. The item now reads "a pure marginal bias and a pure temporal correlation, the two loci the level decomposition must separate". What §6.8.4 validates is unchanged: level 1 reads a mean shift, and levels ≥ 2 read an autocorrelation.
+
+**F2 — the pairwise route needs a bit-rate modulation, not a slow one.**
+- **The error.** §6.9's preamble, §6.9.9's candidate mechanism and proposal §3.6 said period-2 masks re-express "a slow shared common-mode modulation" as sign-balanced pairwise correlation.
+- **Measured:** a slow tilt (constant within a trial) goes from pre-mask r = 0.74 to post-mask ±0.003. Only a bit-rate-varying, bit-synchronous tilt survives, at ±0.015 with sign sᵢsⱼ.
+- **Decision:** "slow" becomes "bit-rate-varying (bit-synchronous across eggs)" at all three sites.
+- **§6.9.9's premise is registered as an open question** for §6.9's review: does any bit-synchronous route exist when egg clocks are not synchronised (`docs/preregistration_design_notes.md` 2026-09-27)? §6.9.9's rule is not changed now.
+
+**F3 — level 1 reads only the mean in expectation, and at equal group sizes.**
+- **The error.** The sixth 2026-09-26 entry put in §6.8 item 4 that Test B's linear level-1 MMD² "reads only the mean difference". Its expectation does, but the statistic reads spreads.
+- **Measured:** the permutation test on substrate (ii) rejected level 1 at 0.13–0.16 at 4:40 windows and at 0.00–0.01 at 40:4, against about 0.05 at the registered 20 + 20.
+- **Decision:** the sentence is qualified to "in expectation, and for the permutation test at the registered equal group sizes". §4.5's Phase-3 geometry, 1:10, is flagged for the review of Phase-3 Test B and §7.6.
+
+**F4 — the family false-block rate.**
+- **Measured:** the seventh 2026-09-26 entry disclosed the Test-A arm's per-arm cost as "up to about 0.09", and that is right (0.085–0.094). But §6.8.1's and §6.8.2's blocking Test-A arms run independent streams.
+- **So** a calibrated Test A blocks lock-in with probability about 0.17, against about 0.10 before the conjunct. The same holds for the two Phase-5 arms demoting Outcomes 1, 4, 6 and 8.
+- **Decision:** disclose the family rate in §6.8 item 1. Chosen over splitting α across the arms, which is a rule change that would lower each arm's power against a real miscalibration.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-17 — **basis**. Its single-egg mask result is what F1 and F2 extend.
+- `docs/phase6_diagnostics.md` 2026-09-26 (fourth entry) — **unaffected**. Its per-arm sizes and power stand; this entry adds the family rate beside them.
+- `docs/phase6_diagnostics.md` 2026-09-27 — **basis**. It measured F1–F4 and the K–S lattice sizes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.

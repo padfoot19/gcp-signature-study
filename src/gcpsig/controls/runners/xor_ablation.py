@@ -36,9 +36,11 @@ recorded reasons holds:
   marginal bias shows up at every signature level.
 * **Level-1 null on (ii) does not fail.** The recorded reason was that cumsum-AR(1)'s level-1
   variance grows like ``T · (1 + ρ) / (1 − ρ)`` and "level-1 MMD can reject". The inflation is
-  real (a 3.14× variance ratio at ρ = 0.5, T = 900), but Test B's kernel is linear, so level-1
-  MMD² estimates only the squared mean difference, which the mean-matched generator does not
-  have. The measured level-1 rate on (ii) sits at α (0.03–0.09, flat from 20 + 20 to
+  real (about 3× at ρ = 0.5, T = 900), but Test B's kernel is linear, so level-1 MMD² estimates
+  only the squared mean difference, which the mean-matched generator does not have. That is in
+  expectation; the statistic itself reads spreads, and its permutation test reads only the mean
+  at equal group sizes, the registered 20 + 20 (amendment 2026-09-27; at 4:40 it rejected level 1
+  at 0.13–0.16). The measured level-1 rate on (ii) sits at α (0.03–0.09, flat from 20 + 20 to
   320 + 320 windows). It is construction-invariant too: level 1 of the §5.1 feature is the
   whole-window level-1 block divided by m. Hence the owner's choice: correct the record and
   report the rate, keeping the rule directional (amendment 2026-09-26, sixth entry; review,
@@ -179,9 +181,10 @@ class XorAblationResult:
         ``< alpha`` on substrate (ii).
     temporal_correlation_level_1_rejection_rate
         Fraction for which substrate (ii)'s unadjusted level-1 p-value was
-        ``< alpha``: **reported, gating nothing**. Expected near α, since the
-        generator matches the null's mean and Test B's linear kernel sees only
-        means at level 1 (amendment 2026-09-26, sixth entry).
+        ``< alpha``: **reported, gating nothing**. Expected near α at the
+        registered equal group sizes, since the generator matches the null's mean
+        and Test B's linear level-1 test then reads only means (amendments
+        2026-09-26, sixth entry, and 2026-09-27).
     marginal_bias_passed
         ``True`` iff the substrate-(i) rate ≥ ``rejection_rate_threshold``.
     temporal_correlation_passed
@@ -468,13 +471,16 @@ def _substrate_rejected(
 ) -> bool:
     """Whether one Test-B result counts as a rejection for its substrate.
 
-    This asymmetry **is** the ablation. Substrate (i), a marginal bias — what an XOR
-    mask cancels (Bancel 2017) — is visible at level 1 and is read there. Substrate
-    (ii), a temporal correlation — what XOR leaves standing — has the null's level-1
-    mean by construction, and Test B's linear kernel sees only means at level 1, so it
-    is read on levels 2..``depth`` only: including level 1 there would let a level
-    that is blind to (ii) count toward its detection. (This read "(ii), an
-    XOR-cancelling structure", with the roles inverted; review, chunk 3, C6.)
+    This asymmetry **is** the ablation. Substrate (i), a marginal bias, is visible at
+    level 1 and is read there. Substrate (ii), a temporal correlation, has the null's
+    level-1 mean by construction, and at the registered equal group sizes Test B's
+    linear level-1 test reads only means, so (ii) is read on levels 2..``depth`` only:
+    including level 1 there would let a level that is blind to (ii) count toward its
+    detection. The two are the loci the level decomposition must separate; they are not
+    an XOR contrast. A deterministic mask erases both if the mechanism acts before it
+    and keeps both if after (amendment 2026-09-27; ``docs/phase6_diagnostics.md``
+    2026-09-17 and 2026-09-27). This called (ii) what XOR "leaves standing", and before
+    that "an XOR-cancelling structure" (review, chunk 3, C6 and conformance F1).
 
     Extracted from :func:`_run_substrate` verbatim so the rule can be exercised on
     p-value maps chosen by a test. It previously lived inline, reachable only by
@@ -567,15 +573,15 @@ def _run_substrate(
                 T_seconds=T_seconds,
                 c_phi=c_phi,
                 B=B,
-                # XOR-ablation CONTROL: re-runs Test B on two synthetic substrates chosen
-                # so that XOR *would* cancel one and not the other — a marginal bias (a
-                # common-mode level-1 effect, which the XOR step cancels) against a
-                # temporal correlation (which lives at level >= 2 and survives it). No XOR
-                # is computed anywhere in this module; the ablation is in the *choice of
+                # XOR-ablation CONTROL: re-runs Test B on two synthetic substrates, a
+                # marginal bias (level 1) and a temporal correlation (levels >= 2). No XOR is
+                # computed anywhere in this module; the ablation is in the *choice of
                 # substrate*, and what it demonstrates is that the level decomposition
-                # separates the two. That is the answer to the cancellation critique, and
-                # it is worth stating precisely: an earlier version of this comment claimed
-                # an "XOR-on vs XOR-off" toggle that does not exist (audit §3.7).
+                # separates the two. A mask would not tell them apart: it erases both if the
+                # mechanism acts before it and keeps both if after (amendment 2026-09-27;
+                # this said XOR cancels one and preserves the other). An earlier version of
+                # this comment also claimed an "XOR-on vs XOR-off" toggle that does not exist
+                # (audit §3.7).
                 # Test B's B floor applies: only a run below B = 10,000 is exempt, and the
                 # lock-in gate refuses that run's verdict (_exploratory_reason).
                 exploratory_reason=_exploratory_reason(B),

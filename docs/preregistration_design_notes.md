@@ -1063,3 +1063,19 @@ that chunk's fixes land:
 Both substrates are archive-gated, and the GCP data CGI has returned 404 since 2026-05-06. So this blocks nothing now. It blocks lock-in exactly as the absent substrates already do: the gate refuses a synthetic stand-in for either control.
 
 **Why this goes in the design notes and not in an amendment.** Nothing in §6.8 changes. The protocol stays as written, and the gap is recorded as a gap. When the study lands and the owner picks a scheme, that choice is an amendment.
+
+## 2026-09-27 — §6.9.9's mechanism needs a bit-synchronous modulation: open, for §6.9's review
+
+**The question** (`controls/runners/` review, chunk 3, conformance finding F2; the owner decided on 2026-09-27). §6.9.9's candidate mechanism is a shared common-mode modulation, re-expressed as sign-balanced pairwise correlation by the fixed relative phases of period-2 masks (PEAR `1010`, Orion `01`). The text said "slow". But a modulation constant within a 200-bit trial is erased before the mask, pairwise correlation included. Only its bit-rate component survives into the 1 Hz sums: ±0.015 with sign sᵢsⱼ in the simulation, against ±0.003 for a slow one (`docs/phase6_diagnostics.md` 2026-09-17 and 2026-09-27).
+
+The wording is corrected by amendment 2026-09-27. What it leaves open is the premise:
+- The simulation aligns bits across eggs.
+- The real network does not: each egg's bit clock runs independently.
+- A modulation reaches two eggs' bits in the same phase only if it varies at the bit rate and the eggs' bit clocks happen to line up for the duration of a trial.
+
+Whether any physical route delivers that is a question for §6.9's review. The possible answers:
+1. §6.9.9's coordinate stays: it tests an alternative mechanism that is possible, if unlikely.
+2. The coordinate is kept but reported as low-prior.
+3. The mechanism is judged unrealisable and the coordinate is demoted.
+
+**Nothing changes now.** §6.9.9's rule stands as registered. This note exists so the next review of §6.9 starts from the measurement rather than from the "slow" wording.

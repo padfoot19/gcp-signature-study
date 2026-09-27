@@ -46,16 +46,12 @@ decision on review finding K4 — it required both, so an exploratory stream's f
 confirmatory outcomes). The aggregator's ``.phase5`` gate keys consume it. It does **not**
 power the detection — that is §6.8.3 (the power sweep).
 
-The K-S test on permutation p-values is mildly anti-conservative
-because empirical p-values from a finite permutation test are
-super-uniform with discreteness at level ``1 / (B + 1)`` (Phipson &
-Smyth 2010 — same reference cited in
-``docs/phase3_diagnostics.md`` for the ``(1 + #ge) / (B + 1)``
-formula). At the locked ``B = 10_000`` the discreteness is ~``1e-4``,
-well below the K-S test's resolution at ``n_simulations = 200``, so
-the one-sample K-S test at ``alpha = 0.05`` is adequate. The runner
-documents this in its result so reviewers can see the discreteness
-budget against ``n_simulations``.
+Permutation p-values lie on the ``(1 + #ge) / (B + 1)`` lattice (Phipson & Smyth 2010, cited
+for that formula and its validity only). On it the one-sample K–S test at ``alpha = 0.05`` keeps
+its size for every B ≥ 99 at ``n_simulations = 200`` (0.046–0.053 across 20,000 null streams),
+and breaks at B = 19 (0.28), which the lock-in gate refuses anyway (``docs/phase6_diagnostics.md``
+2026-09-27, §5). This said the K–S is "mildly anti-conservative" from the discreteness and
+attributed that to Phipson & Smyth, who do not discuss it (review, chunk 3, conformance F6).
 
 Dependency on §9.1: ``c_phi`` is a required (non-defaulted)
 parameter because §6.8.1 / §6.8.2 are calibration steps that
@@ -852,10 +848,9 @@ def _ks_verdict(
             ),
         },
         "discreteness_note": (
-            "Empirical permutation p-values are super-uniform with "
-            "discreteness 1 / (B + 1). At the locked B = 10,000 the "
-            "discreteness is ~1e-4, well below the K-S test's "
-            "resolution at typical n_simulations (Phipson & Smyth 2010)."
+            "Permutation p-values lie on the (1 + #ge) / (B + 1) lattice (Phipson & "
+            "Smyth 2010). On it the K-S test keeps its size for B >= 99 at n = 200 "
+            "(measured 0.046-0.053) and breaks at B = 19 (0.28); the locked B is 10,000."
         ),
     }
     return UniformityResult(

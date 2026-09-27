@@ -136,6 +136,26 @@ class TestTheTypeIRateConjunct:
         assert check.count == n_low
         assert check.passed is passes
 
+    @pytest.mark.parametrize(
+        ("n", "n_low", "passes"), [(201, 16, False), (204, 16, True), (204, 17, False)]
+    )
+    def test_the_conjunct_is_the_exact_binomial_off_200(
+        self, n: int, n_low: int, passes: bool
+    ) -> None:
+        """The exact test, where the usual approximations part from it (conformance lens F5).
+
+        Every approximation shares the 16-of-200 edge the class pins, so a normal-approximation
+        conjunct passed both suites. Oracle: the exact one-sided binomial tail at α = 0.05 fails
+        16 of 201 (a Poisson approximation passes it), passes 16 of 204 (a normal approximation
+        fails it), and fails 17 of 204.
+        """
+        stream = np.concatenate(
+            [np.linspace(0.001, 0.049, n_low), np.linspace(0.06, 0.999, n - n_low)]
+        )
+        check = type_i_rate_check(stream)
+        assert check.count == n_low
+        assert check.passed is passes
+
     def test_the_arm_fails_on_the_rate_where_the_ks_passes(self) -> None:
         result = _ks_verdict(
             control_id=PSEUDORANDOM_CONTROL_ID,

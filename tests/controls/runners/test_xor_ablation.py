@@ -101,12 +101,13 @@ class TestXorVerdictLogic:
 class TestSubstrateRejectionRule:
     """The level asymmetry that *is* the ablation.
 
-    Substrate (i), a marginal bias — what an XOR mask cancels (Bancel 2017) — is
-    visible at level 1 and is read there. Substrate (ii), a temporal correlation —
-    what XOR leaves standing — has the null's level-1 mean by construction, and Test
-    B's linear kernel sees only means at level 1, so it is read on levels 2..depth
-    only. (This called (ii) "an XOR-cancelling structure", the roles inverted;
-    review, chunk 3, C6.)
+    Substrate (i), a marginal bias, is visible at level 1 and is read there. Substrate
+    (ii), a temporal correlation, has the null's level-1 mean by construction, and at
+    the registered equal group sizes Test B's linear level-1 test reads only means, so
+    it is read on levels 2..depth only. They are the loci the level decomposition must
+    separate, not an XOR contrast: a mask erases both if the mechanism acts before it
+    (amendment 2026-09-27). (This called (ii) what XOR "leaves standing", and before
+    that "an XOR-cancelling structure"; review, chunk 3, C6 and conformance F1.)
 
     Until now the rule lived inline in `_run_substrate`, reachable only by running
     the whole control, and no test constrained it. The mutation campaign widened

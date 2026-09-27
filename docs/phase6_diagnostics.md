@@ -2698,3 +2698,68 @@ The 2026-09-25 derivation of the 200 floor measured the Beta(0.5, 1) alternative
 The first seed is re-run by me and reproduces exactly; the second is the lens's. The lens's lower-magnitude rows (p_offset 0.0005 and 0.00025) show the same direction. So α moves substrate (i) across both the pass line and the edge rule's line. The value is 0.05, per level, unadjusted: what every recorded §6.8.4 measurement used.
 
 **What this does not establish.** §1 is scipy draws from two named laws, not Test A. A real miscalibration may have another shape, and the two conjuncts' power against it is not measured here. §2 is two seeds at a small geometry. The edge magnitudes are measured at N = 30 and B = 10,000 in the owed Atlas run, now at a registered α.
+
+## 2026-09-27 — the XOR mask erases substrate (ii); a "slow" shared modulation does not survive the mask; level 1 at unequal sizes; the family false-block rate
+
+**Why.** The `controls/runners/` chunk-3 conformance lens (review record, chunk 3, round 7) measured four things the owner then decided on (amendment 2026-09-27). I re-ran each probe on a fresh `git archive 035ab20` before the findings went to the owner. Probes: `/tmp/claude-1000/k3r7/probes/` (the lens's). The seeds are recorded in each probe.
+
+### 1. What a deterministic mask does to §6.8.4's two substrates (finding F1)
+
+**Setup.** Raw-bit tilt p_s = 0.5 + 0.02·y_s, with y an AR(0.5) across seconds and constant within each 200-bit trial. Masks: Orion `01`, PEAR `1010`, and a 560-bit mask of 70 balanced bytes. 20,000 trials.
+
+**Result.** Trial-sum lag-1 ACF before the mask 0.111–0.125; after it, −0.011 to +0.006 under every mask, at two seeds. A constant tilt (substrate i) loses its mean the same way (mean z 0.99 → ≈ 0). What the mask keeps is bit-scale structure, and it reaches the 1 Hz sums as a variance change: a bit-sticky stream moves var/50 from 1.21 to 0.81, with ACF ≈ 0.
+
+**Reading.** The mask erases both substrates if the mechanism acts before it, and keeps both if it acts after. So the (i)/(ii) contrast is not an XOR contrast. This entry of 2026-09-17 already recorded the core of it: "a tilt constant across a trial's 200 bits is erased before the mask — the correlation as well as the mean".
+
+### 2. Pairwise correlation under period-2 masks: which modulation survives (finding F2)
+
+**Setup.** Two eggs share a tilt, at the same or opposite mask phase, under three tilt structures, at two seeds.
+
+| shared tilt | pre-mask trial r | post-mask, same phase | post-mask, opposite phase |
+|---|---|---|---|
+| slow: constant within a trial, AR(0.5) across seconds | +0.74 | −0.0005 / +0.0027 | +0.0005 / −0.0027 |
+| fast: white per bit, bit-synchronous | +0.007 / +0.013 | +0.015 / +0.017 | −0.015 / −0.017 |
+| bit-level AR(0.95), ~20-bit correlation time | +0.34 | +0.008 / +0.003 | −0.008 / −0.003 |
+
+**Reading.** Only the bit-rate component of a shared modulation becomes a pairwise output correlation with sign sᵢsⱼ. A "slow" one is erased, as the 2026-09-17 entry found for a single egg. That entry also noted that its simulation aligns bits across eggs, which the real network does not.
+
+### 3. Test B's linear level-1 statistic at unequal group sizes (finding F3)
+
+- **The estimator** is Gretton's unbiased MMD² with a linear kernel: ‖x̄ − ȳ‖² − tr Ŝ_x/n − tr Ŝ_y/m. At equal means and a tripled event spread it moves from −0.508 to −3.901, matching the closed form exactly. So the statistic reads spreads, while its expectation is mean-only.
+- **The permutation test** on substrate (ii) through the real runner, level-1 rejection rate at α = 0.05 (T = 60, L = 4, N = 5, B = 199, 200 simulations, three seeds, lens):
+  - 4:40 windows: 0.160 / 0.130 / 0.145;
+  - 40:4: 0.010 / 0.010 / 0.000;
+  - 22:22: 0.040 / 0.075 / 0.050.
+- **Reading.** At equal sizes, the registered 20 + 20, the level-1 test is valid for a mean-only reading. At unequal sizes it is anti-conservative when the smaller group has the larger spread. §4.5's Phase-3 geometry is 1:10.
+
+### 4. The rate conjunct's size, per arm and per family (finding F4)
+
+**Setup.** 10,000 exact-null streams of n = 200 through the real `_ks_verdict`, at three seeds.
+
+| stream | K–S fails | rate fails | both | arm fails |
+|---|---|---|---|---|
+| continuous | 0.051–0.053 | 0.044–0.046 | 0.003–0.004 | 0.092–0.094 |
+| B = 10,000 lattice | 0.047–0.049 | 0.041–0.044 | 0.003–0.005 | 0.085–0.088 |
+
+- **The two conjuncts are nearly disjoint,** so the arm's size attains the disclosed sum ("up to about 0.09").
+- **§6.8.1 and §6.8.2's blocking Test-A arms run independent streams** (vacuity lens V4, round 6). So a calibrated Test A blocks lock-in with probability 1 − (1 − 0.085…0.094)² ≈ **0.16–0.18**, against about 0.10 before the conjunct. The same holds for the two Phase-5 arms demoting Outcomes 1, 4, 6 and 8.
+- **Power replay,** tail law at t = 0.10: the K–S alone fails it 0.217–0.220; the rate conjunct fails it 0.855–0.859; the arm as a whole fails it 0.863–0.867.
+
+### 5. The K–S on the permutation-p lattice (finding F6)
+
+**Setup.** 20,000 exact-null lattice streams of n = 200, through the real `ks_uniformity_test`.
+
+| lattice | K–S rejection rate at α = 0.05 |
+|---|---|
+| continuous | 0.049 / 0.053 |
+| B = 10,000 | 0.051 / 0.048 |
+| B = 999 | 0.050 / 0.046 |
+| B = 99 | 0.050 / 0.048 |
+| B = 19 | **0.281 / 0.280** |
+
+The lattice does not measurably move the K–S size at B ≥ 99; it breaks at B = 19. The docstring's "mildly anti-conservative … (Phipson & Smyth 2010)" attributed to that paper a K–S property it does not state. The paper supports the (b+1)/(m+1) lattice and its validity.
+
+**What this does not establish.**
+- §1–§2 are bit-level simulations of the mask algebra. They do not model Mindsong's actual byte layout, nor whether any bit-synchronous route exists across unsynchronised egg clocks.
+- §3's unequal-size rates are at a small geometry, not at Phase-3 scale.
+- §4 and §5 are exact-null laws, not Test A itself.

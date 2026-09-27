@@ -1292,3 +1292,30 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 **For the remaining lenses:**
 - **linear:** consider echoing what each arm actually received, not the runner's arguments (V1's root). `TestShuffledEventEndToEnd` spends 31 s asserting an echo and a shape. `test_b.py`'s permutation-stage `_refuse_non_finite` is reached by no test.
 - **campaign:** do not count a seeding mutant killed only by `TestPseudorandomEndToEnd` without a second seed.
+
+### Round 7 — conformance lens (at `a4ba4e9`; citations re-checked at `90c7eb9`)
+
+**Six findings, none a code defect on the verdict path.** Where a document and the code disagreed, the document was wrong every time. **Four went to the owner**, because they touch binding text or a registered rule. All were decided on 2026-09-27 on the recommended option (amendment 2026-09-27). The lens hit the account's session rate limit once, was resumed, and finished. I re-ran F1, F2, F3's estimator identity, F4 and F6 on a fresh `git archive 035ab20`, and replayed F5's mutant against both suites. Each reproduced.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | **The XOR mask erases substrate (ii) just as it erases (i).** A tilt constant within a trial loses its across-seconds ACF: 0.11–0.13 before the mask, ≈ 0 after it, under Orion, PEAR and a balanced 560-bit mask. Proposal §5.1 called (ii) what XOR "preserves", and the runner said the same | `E5 · record · actual` [M] | **owner: drop the XOR attribution.** The item now reads "the two loci the level decomposition must separate". The runner and test docstrings are corrected. What §6.8.4 validates is unchanged |
+| F2 | **§6.9's pairwise route needs a bit-rate modulation, not a "slow" one.** A slow shared tilt goes from pre-mask r = 0.74 to ±0.003; only a bit-synchronous bit-rate tilt survives, at ±0.015. The project's own 2026-09-17 measurement said so | `E5 · record · actual` [M], an E1 candidate in a reconciled section | **owner: correct the wording at all three sites and open the premise.** Does any bit-synchronous route exist when egg clocks are not synchronised? That question goes to §6.9's review (design notes 2026-09-27); §6.9.9's rule is unchanged |
+| F3 | **"Level-1 MMD² reads only the mean difference"** (the sixth entry of 2026-09-26) holds in expectation and at equal group sizes only. At 4:40 windows level 1 rejected at 0.13–0.16 on a spread difference; §4.5's Phase 3 runs at 1:10 | `E5 · record · latent` [M] | **owner: qualify.** The pre-registration sentence and three docstrings now carry "in expectation, and at the registered equal group sizes". The 1:10 behaviour is carried to Phase-3 Test B's review |
+| F4 | **The per-arm cost "up to about 0.09" is right (0.085–0.094), but the family rate was undisclosed:** two independent blocking Test-A arms block a calibrated Test A about 17 % of the time, against about 10 % before | `E5 · record · latent` [M] | **owner: disclose.** §6.8 item 1 now states the family rate |
+| F5 | **Nothing pinned the rate conjunct's exactness.** Every approximation shares the 16-of-200 edge, and a normal-approximation conjunct passed both suites | `E4 · none · latent` [M] | `test_the_conjunct_is_the_exact_binomial_off_200` checks the edges at 201 and 204. The normal mutant is killed at 204 of 16 |
+| F6 | **Phipson & Smyth was cited for a K–S property it does not state,** and the claimed "mild anti-conservatism" does not appear at any B ≥ 99. The K–S size is 0.046–0.053 there, and 0.28 at B = 19 | `E5 · record · latent` [M] | the module docstring and every verdict's `discreteness_note` now give the measured sizes and cite the paper for the lattice formula only |
+
+**§12.1:** seven rows were added to `test_provenance_audit.md` for the K–S test, the rate conjunct, both substrates, the sub-path feature as the runners use it, the XOR mask algebra and the permutation-p formula.
+
+**Verification:**
+- **Tests:** `test_uniformity.py` 65 → 68 (F5 ×3).
+- **Power:** F5's normal-approximation mutant, killed; the unmutated copy passes 3 of 3. F1, F2, F3, F4 and F6 are records only.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). uniformity 68, xor 52; amendment cascade 47, measurement cascade 51, registry 84, Appendix A 6.
+- **Documents:** `proposal_v2.pdf` rebuilt, with no `??` or `[?]`. Reading copies are refreshed for the PDF, `pre_registration.md` and `amendments.md`.
+
+**For the remaining lenses:**
+- **linear:** `type_i_rate_check` counts `p < 0.05`, so at B = 999, where 0.05 is attainable, its size is 0.038. That is off-lock only. "16 or more fails" is specific to n = 200.
+- **§6.9 reviewers:** F2's open premise.
+- **Phase-3 Test B / §7.6:** F3's 1:10 behaviour, and the max-statistic FWER over raw level statistics, which is Westfall–Young and uncited.
+- **campaign:** add the normal and Poisson mutants of `type_i_rate_check`.
