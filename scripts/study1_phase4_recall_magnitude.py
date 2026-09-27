@@ -20,13 +20,22 @@ binomial, with no correlation, so a δ there would be the splice itself, not the
 the most windows because its δ is the smallest. For each group it reports the planted windows'
 mean normal score, its standard error and the count scored.
 
+``--design crowd --multiple M`` measures the other half (2026-09-27, at the project lead's
+choice): planting at the recall replicate's own share, ~9% of windows, at one ρ = M ρ_w. Planted
+windows that land in the holdout corpus become each other's neighbours and can mask one another,
+an effect the ladder's mostly faint plants cannot show. The plants form two equal groups, standing
+in for the two placements, and their difference is reported against three standard errors.
+
 Nothing here reads real GCP data, and nothing measured here enters the control's verdict. The seed
-is this run's own (``MEASURE_SEED``), apart from every production stream.
+is this run's own (``MEASURE_SEED``), apart from every production stream; the crowd design's null
+draws are the ladder's, and its plant positions have their own stream per ρ.
 
 Usage::
 
     python scripts/study1_phase4_recall_magnitude.py --work /hpctmp/USER/p4recall --out DIR \
         --workers 12
+    python scripts/study1_phase4_recall_magnitude.py --design crowd --multiple 10 \
+        --work /hpctmp/USER/p4crowd10 --out DIR --workers 12
 """
 
 from __future__ import annotations
@@ -61,6 +70,10 @@ CHUNK_DAYS = 8
 RUN = 12
 SLOT = RUN + 3  # three positions between runs: a 900-s window spans three strides
 RHO_W = rho_window_equivalent(N_EGGS, 900.0)
+#: crowd design: the headline set's median run (74 windows), two groups of 16 runs ≈ 9.1% of the
+#: grid — the recall replicate's planted share (2 × ~72k of 1.58 M windows).
+CROWD_RUN = 74
+CROWD_RUNS_PER_GROUP = 16
 #: (multiple of ρ_w, runs). ρ_w's 600 runs give ≈6,500 scored windows, a standard error ≈0.012.
 GROUPS: tuple[tuple[float, int], ...] = (
     (0.0, 100),
@@ -87,17 +100,48 @@ def plant_positions() -> list[tuple[npt.NDArray[np.int64], float]]:
     return out
 
 
+def crowd_positions(multiple: float) -> list[tuple[npt.NDArray[np.int64], float]]:
+    """Two equal groups of runs at one ρ, together the recall replicate's planted share.
+
+    Runs are the headline set's median length; the groups stand in for the two placements, so
+    their difference is a small equality check between placements that should agree.
+    """
+    slot = CROWD_RUN + 3
+    n_slots = (GRID.n_windows - 2) // slot
+    rng = np.random.default_rng([MEASURE_SEED, round(multiple * 1_000)])
+    slots = rng.choice(n_slots, size=2 * CROWD_RUNS_PER_GROUP, replace=False)
+    out: list[tuple[npt.NDArray[np.int64], float]] = []
+    for g in range(2):
+        mine = np.sort(slots[g * CROWD_RUNS_PER_GROUP : (g + 1) * CROWD_RUNS_PER_GROUP])
+        positions = (mine[:, None] * slot + np.arange(CROWD_RUN)[None, :]).ravel()
+        out.append((positions.astype(np.int64), multiple * RHO_W))
+    return out
+
+
 def main() -> int:
-    """Run the measurement and write ``recall_magnitude.json``."""
+    """Run the measurement and write its JSON."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--design", choices=("ladder", "crowd"), default="ladder")
+    ap.add_argument(
+        "--multiple", type=float, default=None, help="crowd: rho as a multiple of rho_w"
+    )
     args = ap.parse_args()
+    if (args.design == "crowd") != (args.multiple is not None):
+        raise SystemExit("FATAL: --multiple is required with --design crowd, and only there")
     work, out = Path(args.work), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
-    groups = plant_positions()
+    if args.design == "ladder":
+        groups = plant_positions()
+        labels = [f"{m:g}x" for m, _ in GROUPS]
+        name = "recall_magnitude.json"
+    else:
+        groups = crowd_positions(args.multiple)
+        labels = ["A", "B"]
+        name = f"crowd_{args.multiple:g}x.json"
     timings: dict[str, float] = {}
 
     emit_replicate(
@@ -115,14 +159,14 @@ def main() -> int:
 
     planted = np.zeros(field_.present.size, dtype=bool)
     rows: list[dict[str, Any]] = []
-    for (multiple, n_runs), (positions, rho) in zip(GROUPS, groups, strict=True):
+    for label, (positions, rho) in zip(labels, groups, strict=True):
         planted[positions] = True
         z = planted_scores(field_, positions)
         rows.append(
             {
-                "rho_over_rho_w": multiple,
+                "group": label,
+                "rho_over_rho_w": rho / RHO_W,
                 "rho": rho,
-                "runs": n_runs,
                 "windows_planted": int(positions.size),
                 "windows_scored": int(z.size),
                 "mean_normal_score": float(z.mean()),
@@ -132,26 +176,38 @@ def main() -> int:
         )
         row = rows[-1]
         print(
-            f"rho = {multiple:6.1f} rho_w: delta = {row['mean_normal_score']:+.4f} "
+            f"{label:>5} rho = {rho / RHO_W:6.1f} rho_w: delta = {row['mean_normal_score']:+.4f} "
             f"± {row['se']:.4f} ({z.size} windows)",
             flush=True,
         )
     rest = field_.normal_scores[field_.present & ~planted]
-    doc = {
+    doc: dict[str, Any] = {
+        "design": args.design,
         "grid": {"start": GRID.start.isoformat(), "n_days": GRID.n_days},
         "n_eggs": N_EGGS,
         "rho_w": RHO_W,
         "seed": MEASURE_SEED,
-        "run_windows": RUN,
         "groups": rows,
+        "planted_share": float(planted.sum() / planted.size),
         "unplanted": {"windows_scored": int(rest.size), "mean_normal_score": float(rest.mean())},
         "n_holdout": len(fit.holdout_window_starts),
         "timings": timings,
-        "provenance": run_provenance(
-            started=started, wall_s=time.perf_counter() - t0, workers=args.workers
-        ),
     }
-    with (out / "recall_magnitude.json").open("x", encoding="utf-8") as fh:
+    if args.design == "ladder":
+        doc["run_windows"] = RUN
+    else:
+        a, b = rows
+        se = float(np.hypot(a["se"], b["se"]))
+        doc["run_windows"] = CROWD_RUN
+        doc["a_minus_b"] = {
+            "difference": a["mean_normal_score"] - b["mean_normal_score"],
+            "se": se,
+            "within_3se": abs(a["mean_normal_score"] - b["mean_normal_score"]) <= 3.0 * se,
+        }
+    doc["provenance"] = run_provenance(
+        started=started, wall_s=time.perf_counter() - t0, workers=args.workers
+    )
+    with (out / name).open("x", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1)
     return 0
 
