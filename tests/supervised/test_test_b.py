@@ -86,35 +86,52 @@ class TestNonFiniteStatisticIsRefused:
     this since 2026-08-27; Test B had no guard.
     """
 
-    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
-    def test_a_non_finite_c_raises(self, c_phi: float) -> None:
-        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=7)
-        with pytest.raises(ValueError):
-            run_test_b_on_features(
-                _raw_features(ev, depth=4),
-                _raw_features(ba, depth=4),
-                depth=4,
-                T_seconds=60,
-                c_phi=c_phi,
-                B=20,
-                exploratory_reason=SUB_FLOOR_TEST,
-                seed=0,
-            )
+    @staticmethod
+    def _count_level_builds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        import gcpsig.supervised.test_b as tb
+        from gcpsig.paths.features import phi_weight_levels
 
-    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf")])
-    def test_the_whole_window_entry_refuses_it_too(self, c_phi: float) -> None:
-        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=9)
+        calls: list[str] = []
+        real_phi, real_stack = phi_weight_levels, tb._stack_level_features
+
+        def phi(*args: Any, **kwargs: Any) -> Any:
+            calls.append("phi_weight_levels")
+            return real_phi(*args, **kwargs)
+
+        def stack(*args: Any, **kwargs: Any) -> Any:
+            calls.append("_stack_level_features")
+            return real_stack(*args, **kwargs)
+
+        monkeypatch.setattr(tb, "phi_weight_levels", phi)
+        monkeypatch.setattr(tb, "_stack_level_features", stack)
+        return calls
+
+    @pytest.mark.parametrize("entry", ["features", "paths"])
+    @pytest.mark.parametrize("c_phi", [float("nan"), float("inf"), float("-inf")])
+    def test_a_non_finite_c_is_refused_before_any_level_is_built(
+        self, monkeypatch: pytest.MonkeyPatch, entry: str, c_phi: float
+    ) -> None:
+        """At both entries, and before the levels are built — ordering, not wording (§2.6).
+
+        Asserting only ``ValueError`` could not tell the entry guard from the statistic guard
+        downstream, which raises the same class: deleting ``_require_finite_c`` at either entry
+        left NaN green, and ±inf failed only on a NumPy warning escalated by
+        ``filterwarnings = error`` (vacuity lens V2, mutants P1, P2).
+        """
+        calls = self._count_level_builds(monkeypatch)
+        ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=7)
+        kwargs: dict[str, Any] = {
+            "depth": 4, "T_seconds": 60, "c_phi": c_phi, "B": 20,
+            "exploratory_reason": SUB_FLOOR_TEST, "seed": 0,
+        }  # fmt: skip
+        features = (_raw_features(ev, depth=4), _raw_features(ba, depth=4))
+        assert calls == []  # _raw_features builds no Test-B level
         with pytest.raises(ValueError):
-            run_test_b(
-                ev,
-                ba,
-                depth=4,
-                T_seconds=60,
-                c_phi=c_phi,
-                B=20,
-                exploratory_reason=SUB_FLOOR_TEST,
-                seed=0,
-            )
+            if entry == "features":
+                run_test_b_on_features(*features, **kwargs)
+            else:
+                run_test_b(ev, ba, **kwargs)
+        assert calls == []
 
     def test_a_nan_feature_raises_and_a_finite_one_does_not(self) -> None:
         ev, ba = _null_pair(n_event=4, n_baseline=4, n_seconds=60, n_eggs=3, seed_offset=8)

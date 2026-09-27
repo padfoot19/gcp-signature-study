@@ -266,11 +266,12 @@ class TestEntryValidation:
 class TestThePhase5ArmReadsTheJointHeadline:
     """The arm's stream rule, pinned at the call sites, not only in ``_ks_verdict`` (review, chunk 3, I4).
 
-    ``run_phase5`` is stubbed to return a uniform M_b joint headline, and clustered linear-joint and
-    D⁽²⁾ streams. The recorded joint stream must be the headline's, the arm must pass, and D⁽²⁾
-    must be reported failing. Swapping the two streams at either runner's ``_ks_verdict`` call,
-    or in the producer's return, left the suite green; so did reading the linear robustness
-    joint (mutants M1, M5, M7, M2).
+    ``run_phase5`` is stubbed to return a uniform M_b joint headline, a constant linear robustness
+    joint, and a D⁽²⁾ stream of its own (the headline's grid reversed). Each recorded stream must be
+    exactly its source's. Swapping the two streams at either runner's ``_ks_verdict`` call, or in
+    the producer's return, left the suite green; so did reading the linear robustness joint
+    (mutants M1, M5, M7, M2), and so did reading D⁽²⁾ from the robustness joint while both were
+    the same constant (vacuity lens V7, mutant P9).
     """
 
     _UNIFORM = np.linspace(1 / 41, 40 / 41, 40)
@@ -287,7 +288,11 @@ class TestThePhase5ArmReadsTheJointHeadline:
             return SimpleNamespace(
                 joint_headline=SimpleNamespace(p_value=float(self._UNIFORM[i])),
                 joint_robustness=SimpleNamespace(p_value=0.5),
-                second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+                # D⁽²⁾ has a stream of its own, reversed, so reading it from the robustness
+                # joint (a constant) fails (vacuity lens V7, mutant P9).
+                second_moment=SimpleNamespace(
+                    result=SimpleNamespace(p_value=float(self._UNIFORM[39 - i]))
+                ),
             )
 
         monkeypatch.setattr(uniformity_module, "run_phase5", phase5)
@@ -308,8 +313,9 @@ class TestThePhase5ArmReadsTheJointHeadline:
             seed=1,
         )
         np.testing.assert_array_equal(result.phase5_joint_p_values, self._UNIFORM)
+        np.testing.assert_array_equal(result.phase5_d2_p_values, self._UNIFORM[::-1])
         assert result.phase5_passed is True
-        assert result.phase5_d2_passed is False
+        assert result.phase5_d2_passed is True
 
 
 # ---------------------------------------------------------------------------
@@ -526,9 +532,38 @@ class TestControlIdHash:
         assert _control_id_int(control_id) == expected
         assert 0 <= _control_id_int(control_id) < 2**31
 
-    def test_distinct_controls_get_distinct_salts(self) -> None:
-        ids = ["phase6-pseudorandom", "phase6-shuffled-event", "phase6-xor-ablation"]
-        assert len({_control_id_int(i) for i in ids}) == len(ids)
+    def test_the_four_null_streams_use_four_salts(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The salts the runners actually seed with: two controls × two arms, all distinct.
+
+        This hashed ``"phase6-…"`` ids no runner uses, so the Phase-5 arm replaying the Test-A
+        arm's draws (its salt set to the control's) passed the file (vacuity lens V4, mutant P7).
+        """
+        salts: list[float] = []
+        from gcpsig.controls.runners.power_sweep import _seed_for_cell_sim as real
+
+        def spy(**kw: Any) -> Any:
+            salts.append(kw["c"])
+            return real(**kw)
+
+        monkeypatch.setattr(uniformity_module, "_seed_for_cell_sim", spy)
+        monkeypatch.setattr(
+            uniformity_module,
+            "run_test_a_on_features",
+            lambda *a, **k: SimpleNamespace(p_value=0.5),
+        )
+        p5 = SimpleNamespace(
+            joint_headline=SimpleNamespace(p_value=0.5),
+            second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+        )
+        monkeypatch.setattr(uniformity_module, "run_phase5", lambda *a, **k: p5)
+        kw: dict[str, Any] = {
+            "c_phi": 1.0, "depth": 4, "T_seconds": 6, "n_simulations": 1, "B": 10,
+            "n_event_paths": 2, "n_baseline_paths": 2, "n_eggs_per_window": 2, "seed": 1,
+        }  # fmt: skip
+        for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
+            _RUNNERS[control_id](**kw)
+        assert len(salts) == 4
+        assert len(set(salts)) == 4
 
     def test_a_control_id_with_the_high_bit_set_is_masked_down(self) -> None:
         """Find an id whose raw first four bytes exceed 2**31, so the mask has to act.
@@ -679,6 +714,67 @@ class TestTheTestAArmRunsSection61sFeature:
         np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
         assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
 
+    def test_test_a_runs_at_the_callers_c(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The c Test A receives is the c the verdict echoes, at a c that is not 1.
+
+        Every fixture ran at c = 1.0, the value a hard-coded unscaled c would also give, so
+        ``c_phi=1.0`` at the Test-A call left the suite green while the echo, which the gate's
+        selected-c check reads, still said the caller's c (vacuity lens V1, mutant P10d).
+        """
+        got: list[float] = []
+
+        def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            got.append(kwargs["c_phi"])
+            return SimpleNamespace(p_value=0.5)
+
+        monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
+        monkeypatch.setattr(
+            uniformity_module,
+            "_run_phase5_null_simulations",
+            lambda **kw: (np.array([0.5]), np.array([0.5])),
+        )
+        result = run_pseudorandom_control(
+            c_phi=0.5, depth=4, T_seconds=30, n_simulations=1, B=100, n_event_paths=2,
+            n_baseline_paths=2, n_eggs_per_window=3, seed=7,
+        )  # fmt: skip
+        assert got == [0.5]
+        assert result.config_echo["c_phi"] == 0.5
+
+    @pytest.mark.parametrize("control_id", [PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID])
+    def test_both_arms_run_at_the_echoed_b_and_depth(
+        self, monkeypatch: pytest.MonkeyPatch, control_id: str
+    ) -> None:
+        """Test A and ``run_phase5`` each receive the B and depth the verdict echoes.
+
+        The gate audits the echo, and nothing read what either arm received: B → 50 at either
+        call, or depth → 5 at the Phase-5 call, passed the file (vacuity lens V1, mutants P16,
+        P18, P19). A Test-A B drift fails closed only because the ``None`` label at the locked B
+        keeps Test A's own floor armed (seams S4); the Phase-5 arm had no such containment.
+        """
+        got: list[tuple[str, int, int]] = []
+
+        def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            got.append(("A", kwargs["B"], kwargs["depth"]))
+            return SimpleNamespace(p_value=0.5)
+
+        p5 = SimpleNamespace(
+            joint_headline=SimpleNamespace(p_value=0.5),
+            second_moment=SimpleNamespace(result=SimpleNamespace(p_value=0.5)),
+        )
+
+        def phase5(*args: Any, **kwargs: Any) -> Any:
+            got.append(("P5", kwargs["B"], kwargs["depth"]))
+            return p5
+
+        monkeypatch.setattr(uniformity_module, "run_test_a_on_features", test_a)
+        monkeypatch.setattr(uniformity_module, "run_phase5", phase5)
+        result = _RUNNERS[control_id](
+            c_phi=0.5, depth=4, T_seconds=6, n_simulations=2, B=97, n_event_paths=2,
+            n_baseline_paths=2, n_eggs_per_window=2, seed=1,
+        )  # fmt: skip
+        assert sorted(got) == [("A", 97, 4)] * 2 + [("P5", 97, 4)] * 2
+        assert (result.config_echo["B"], result.config_echo["depth"]) == (97, 4)
+
     def test_an_explicit_tau_reaches_the_builder(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """τ_s = T is §5.1's one-sub-path (whole-window) reading; the echo records it, and the
         lock-in gate refuses it (``test_aggregator``)."""
@@ -706,10 +802,12 @@ class TestTheTestAArmRunsSection61sFeature:
     ) -> None:
         """A run at the locked B is not labelled exploratory; one below it is.
 
-        This pins the label, not a behaviour: with it the floor guard cannot raise at any B
-        (at B ≥ 10,000 it has nothing to refuse). The floor's enforcement is the lock-in gate's
-        B audit, which refuses a verdict echoing any other B (review, chunk 3, seams S4; this
-        said the guard was "honoured").
+        While the runner passes B through unchanged the label cannot make the floor guard
+        raise (at B ≥ 10,000 it has nothing to refuse), and the lock-in gate's B audit is the
+        floor's enforcement (review, chunk 3, seams S4). It does carry behaviour in combination:
+        the ``None`` label at the locked B keeps Test A's own guard armed, so a B that drifts
+        between the echo and the call fails closed (vacuity lens V1's containment probe);
+        ``test_both_arms_run_at_the_echoed_b_and_depth`` pins the pass-through itself.
         """
         reasons: list[str | None] = []
 
@@ -766,13 +864,21 @@ class TestPseudorandomEndToEnd:
         thin (``ks_p = 0.0562``). Those numbers were the whole-window echo's. Since the
         arm moved onto §5.1's τ_s = 3 feature (review, chunk 3, K1) the same seed gives
         clean ``ks_p = 0.869`` at n = 50 and ``0.561`` at n = 100, and the catalogued
-        B11 edit gives ``0.0005``, so this test still kills it, by both assertions below
+        B11 edit gives ``0.0005``, so this test still kills it, by its verdict assertion
         (``docs/phase6_diagnostics.md`` 2026-09-26, third entry). The separation depends
         on which draw B11 freezes: 6 of 8 frozen draws fall below 0.01, and two do not.
         So independence is also pinned structurally, by
         ``test_each_simulation_draws_fresh_windows_and_a_fresh_seed``. (The round-1
         record said this K–S no longer separated B11 at all. That rested on a single
         frozen seed, 12345, one of the minority draws; review, chunk 3, C2.)
+
+        A 0.01 K–S floor, a ``fraction_below_0.05 <= 0.20`` bound and a 0.01 Phase-5 floor
+        followed ``passed``; ``passed`` implies all three (K–S p > 0.05; the rate conjunct caps
+        the fraction at 9 of 100; ``phase5_passed`` implies joint K–S p > 0.05), so they could
+        not fail and are gone (review, chunk 3, vacuity V5). This test is one fixed draw: on a
+        valid null, 2 of 31 master seeds fail it (seed 11 on the K–S, 0.043; seed 25 on the rate,
+        11 of 100). A red run after a *valid* seeding change needs a multi-seed check before it
+        is read as a kill.
         """
         result = run_pseudorandom_control(
             c_phi=1.0,
@@ -795,21 +901,13 @@ class TestPseudorandomEndToEnd:
             f"null (ks_p={result.ks_p_value:.4g}) — a calibration failure, not a "
             "flaky test: the seed is fixed"
         )
-        # And with margin. Measured on τ_s = 3: clean 0.561 here, 0.869 at n=50; the
-        # catalogued B11 gives 0.0005. 0.01 sits between the regimes.
-        assert result.ks_p_value > 0.01, (
-            f"ks_p={result.ks_p_value:.4g} is in the range a dependence bug "
-            "produces, not the range an ordinary null does"
-        )
-        # The fraction of p-values below 0.05 should sit near 0.05 (SE ≈ 0.02 at n=100).
-        frac = result.criterion["summary"]["fraction_below_0.05"]
-        assert frac <= 0.20
-        # The Phase-5 arm ran, recorded both streams, and also passed.
+        # The Phase-5 arm ran, recorded both streams, and passed; D⁽²⁾'s own verdict is the one
+        # read ``passed`` does not imply (K–S p = 0.446 at this seed).
         assert result.phase5_joint_p_values.shape == (100,)
         assert result.phase5_d2_p_values.shape == (100,)
         assert result.phase5_passed is True
         assert result.criterion["phase5"]["ran"] is True
-        assert result.phase5_joint_ks_p_value > 0.01
+        assert result.phase5_d2_passed is True
 
 
 @pytest.mark.slow
@@ -835,33 +933,42 @@ class TestShuffledEventEndToEnd:
         }
 
 
-@pytest.mark.slow
 class TestStreamsAreIndependent:
-    """The two §6.8 controls must produce statistically independent
-    p-value streams from the same master seed — that's the point of
-    salting with the control_id in the seeding entropy.
+    """The two §6.8 controls draw different windows from the same master seed.
+
+    This asserted only that their p-value streams were not equal, which a shared draw with
+    different Test-A seeds also satisfies: windows seeded without the control's salt gave the two
+    controls the same data (p-value correlation 0.994), and the test passed (vacuity lens V4,
+    mutant P8′). Oracle: no window matrix one control feeds Test A equals any the other feeds it.
     """
 
-    def test_pseudorandom_and_shuffled_event_differ_under_same_seed(self) -> None:
-        common = {
-            "c_phi": 1.0,
-            "depth": 4,
-            "T_seconds": 60,
-            "n_simulations": 20,
-            "B": 200,
-            "n_event_paths": 10,
-            "n_baseline_paths": 10,
-            "seed": 1234,
-        }
-        a = run_pseudorandom_control(**common)  # type: ignore[arg-type]
-        b = run_shuffled_event_control(
-            event_dates=(date(1998, 8, 1), date(1999, 12, 31)),
-            **common,  # type: ignore[arg-type]
+    def test_the_two_controls_draw_different_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fed: dict[str, list[npt.NDArray[np.float64]]] = {}
+
+        def capture(key: str) -> Any:
+            def test_a(event: Any, baseline: Any, **kwargs: Any) -> Any:
+                fed.setdefault(key, []).append(np.vstack([event, baseline]))
+                return SimpleNamespace(p_value=0.5)
+
+            return test_a
+
+        monkeypatch.setattr(
+            uniformity_module,
+            "_run_phase5_null_simulations",
+            lambda **kw: (np.full(3, 0.5), np.full(3, 0.5)),
         )
-        assert not np.array_equal(a.p_values, b.p_values), (
-            "Pseudorandom and shuffled-event controls produced identical "
-            "p-values from the same master seed — the control_id salt is "
-            "not reaching the seeding scheme."
+        kw: dict[str, Any] = {
+            "c_phi": 1.0, "depth": 4, "T_seconds": 30, "n_simulations": 3, "B": 100,
+            "n_event_paths": 2, "n_baseline_paths": 2, "n_eggs_per_window": 3, "seed": 1234,
+        }  # fmt: skip
+        for control_id in (PSEUDORANDOM_CONTROL_ID, SHUFFLED_EVENT_CONTROL_ID):
+            monkeypatch.setattr(uniformity_module, "run_test_a_on_features", capture(control_id))
+            _RUNNERS[control_id](**kw)
+        assert len(fed[PSEUDORANDOM_CONTROL_ID]) == len(fed[SHUFFLED_EVENT_CONTROL_ID]) == 3
+        assert not any(
+            np.array_equal(x, y)
+            for x in fed[PSEUDORANDOM_CONTROL_ID]
+            for y in fed[SHUFFLED_EVENT_CONTROL_ID]
         )
 
 

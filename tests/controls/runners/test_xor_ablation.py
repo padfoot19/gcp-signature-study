@@ -259,6 +259,9 @@ class TestValidationAcceptsTheSmallestLegalInputs:
         ), "omitting the seed must be the same as passing RNG_SEED"
         other = run_xor_ablation(seed=RNG_SEED + 1, **_MINIMAL)  # type: ignore[arg-type]
         assert other.config_echo["seed"] != without.config_echo["seed"]
+        # The rates above are 0.0 at every seed (B = 10: the smallest p is 1/11 > α), so they
+        # cannot tell RNG_SEED from any other default; the echo can (vacuity lens V6, mutant P3).
+        assert without.config_echo["seed"] == RNG_SEED
 
 
 class TestPreRegDefaults:
@@ -549,39 +552,59 @@ class TestVerdictJSON:
 
 @pytest.mark.slow
 class TestSubstrateIndependence:
-    """If we accidentally swapped the substrate generators, the two
-    rejection rates would still be plausible (both are forms of null
-    deviation), so a smoke test on rate magnitudes can't catch it.
-    This test confirms that running the same XOR-ablation under two
-    different ``ar_rho`` values changes the temporal-correlation rate
-    but not the marginal-bias rate, which is the right invariant.
+    """``ar_rho`` reaches substrate (ii) only, and the two substrates draw from separate streams.
+
+    This compared marginal-bias *rates* at two ρ, which sat at 1.0 at every seed and even at a
+    tenth of the offset, so ρ leaking into (i)'s magnitude or seed passed, and so did (i) drawing
+    on (ii)'s seed stream (vacuity lens V3, mutants P4a, P4b, P6). Oracle: with Test B stubbed,
+    the features each call receives, compared exactly.
     """
 
-    def test_ar_rho_only_affects_temporal_substrate(self) -> None:
-        common: dict[str, object] = {
-            "c_phi": 1.0,
-            "depth": 4,
-            "T_seconds": 60,
-            "n_simulations": 10,
-            "B": 200,
-            "n_event_paths": 10,
-            "n_baseline_paths": 10,
-            "marginal_bias_p_offset": 0.05,
-            "seed": 99,
-        }
-        a = run_xor_ablation(ar_rho=0.1, **common)  # type: ignore[arg-type]
-        b = run_xor_ablation(ar_rho=0.8, **common)  # type: ignore[arg-type]
-        # Marginal-bias substrate uses the marginal-bias generator
-        # only; ar_rho does not enter that substrate's path.
-        assert a.marginal_bias_level_1_rejection_rate == b.marginal_bias_level_1_rejection_rate, (
-            "ar_rho leaked into the marginal-bias substrate — bug in substrate routing"
-        )
-        # The temporal-correlation rate can differ. We don't assert a
-        # specific direction here because at n_simulations=10 the noise
-        # floor swamps a small ρ-effect; we only require the rate is
-        # finite.
-        assert 0.0 <= a.temporal_correlation_higher_levels_rejection_rate <= 1.0
-        assert 0.0 <= b.temporal_correlation_higher_levels_rejection_rate <= 1.0
+    @staticmethod
+    def _fed(monkeypatch: pytest.MonkeyPatch, ar_rho: float) -> list[tuple[Any, Any]]:
+        import gcpsig.controls.runners.xor_ablation as xor
+
+        seen: list[tuple[Any, Any]] = []
+
+        def stub(event: Any, baseline: Any, **kwargs: Any) -> Any:
+            seen.append((np.array(event), np.array(baseline)))
+            return type("R", (), {"level_p_values_unadjusted": dict.fromkeys(range(1, 5), 0.5)})()
+
+        monkeypatch.setattr(xor, "run_test_b_on_features", stub)
+        run_xor_ablation(**{**_MINIMAL, "n_simulations": 2}, ar_rho=ar_rho, sub_window_tau=3)  # type: ignore[arg-type]
+        return seen
+
+    def test_ar_rho_reaches_only_substrate_ii(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        lo, hi = self._fed(monkeypatch, 0.1), self._fed(monkeypatch, 0.8)
+        assert len(lo) == len(hi) == 4  # (i)'s two simulations, then (ii)'s two
+        for k in (0, 1):  # substrate (i): the same draws whatever ar_rho is
+            np.testing.assert_array_equal(lo[k][0], hi[k][0])
+            np.testing.assert_array_equal(lo[k][1], hi[k][1])
+        assert not np.array_equal(lo[2][0], hi[2][0])  # the mirror: ar_rho does reach (ii)
+        for k in (0, 1):  # separate streams: (i)'s baselines are not (ii)'s
+            assert not np.array_equal(lo[k][1], lo[2 + k][1])
+
+
+@pytest.mark.parametrize("tau", [None, 3])
+def test_test_b_runs_at_the_echoed_b(monkeypatch: pytest.MonkeyPatch, tau: int | None) -> None:
+    """Every Test-B call receives the B the verdict echoes, on both constructions.
+
+    The gate audits the echoed B; B → 50 at the Test-B call left the suite green (vacuity lens
+    V1, mutant P17).
+    """
+    import gcpsig.controls.runners.xor_ablation as xor
+
+    got: list[int] = []
+
+    def stub(*args: Any, **kwargs: Any) -> Any:
+        got.append(kwargs["B"])
+        return type("R", (), {"level_p_values_unadjusted": dict.fromkeys(range(1, 5), 0.5)})()
+
+    monkeypatch.setattr(xor, "run_test_b", stub)
+    monkeypatch.setattr(xor, "run_test_b_on_features", stub)
+    result = run_xor_ablation(**{**_MINIMAL, "T_seconds": 60, "B": 97}, sub_window_tau=tau)  # type: ignore[arg-type]
+    assert got == [97, 97]
+    assert result.config_echo["B"] == 97
 
 
 # ---------------------------------------------------------------------------
@@ -699,9 +722,11 @@ def test_only_a_run_below_the_locked_b_is_exempted(
     """A run at the locked B is not labelled exploratory, on both constructions (review, chunk 3, C7).
 
     Both calls passed a constant exploratory reason, "shape comparison, not a verdict", which
-    mislabelled a registered run at every B. This pins the label, not a behaviour: the floor
-    guard cannot raise from here at any B, and the floor's enforcement is the lock-in gate's B
-    audit (seams S4).
+    mislabelled a registered run at every B. While B passes through unchanged the label cannot
+    make the floor guard raise, and the lock-in gate's B audit is the floor's enforcement (seams
+    S4); the ``None`` label at the locked B keeps Test B's own guard armed against a B that
+    drifts between the echo and the call (vacuity lens V1). ``test_test_b_runs_at_the_echoed_b``
+    pins the pass-through.
     """
     import gcpsig.controls.runners.xor_ablation as xor
 
@@ -851,9 +876,12 @@ def test_result_is_frozen_dataclass() -> None:
 def test_result_handles_numpy_input_types() -> None:
     # If a future caller hands us np.float64 rates (as comes back from
     # np.mean), the verdict logic should still work without surprise.
-    mb, tc, overall, _ = _xor_verdict(
-        marginal_bias_rate=float(np.float64(0.95)),
-        temporal_correlation_rate=float(np.float64(0.90)),
+    # The rates are handed over as numpy scalars; converting them first meant no numpy type ever
+    # reached the verdict (vacuity lens, past the cap: mutant P21).
+    mb, tc, overall, reasons = _xor_verdict(
+        marginal_bias_rate=np.float64(0.95),
+        temporal_correlation_rate=np.float64(0.60),
         rejection_rate_threshold=0.80,
     )
-    assert (mb, tc, overall) == (True, True, True)
+    assert (bool(mb), bool(tc), bool(overall)) == (True, False, False)
+    assert len(reasons) == 1

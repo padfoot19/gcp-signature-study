@@ -1164,7 +1164,7 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 **For the remaining lenses:**
 - **seams:** the Phase-5 arm passes a constant `exploratory_reason` at every B (`uniformity._run_phase5_null_simulations`). There is no behavioural effect, but it is C7's pattern on the second producer. The B-floor exemption now has three sites.
 - **reuse:** `_null_subpath_features` against `xor._generate_substrate_features`. There are now two entry validators (`uniformity._validate_entry` and XOR's inline block).
-- **vacuity:** mutant M4 (the mb/tc rates swapped at the `_xor_verdict` call) survives. It is record-only, since `passed` is a symmetric AND. `test_distinct_controls_get_distinct_salts` uses non-control ids.
+- **vacuity:** mutant M4 (the mb/tc rates swapped at the `_xor_verdict` call) survives. It is record-only, since `passed` is a symmetric AND. `test_distinct_controls_get_distinct_salts` uses non-control ids. *(Round 6: M4 was already killed at `e074704`, by an assertion that commit added after this lens ran; the salts test is replaced.)*
 - **linear:** the unreachable guards above; §5.1's "dropped and reported" for τ not dividing T (the runners echo τ and T but not m).
 
 ### Round 4 — seams lens (at `63b4b09`)
@@ -1176,7 +1176,7 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
 | S1 | **The §6.8.1/§6.8.2 replicate floor read the echoed request, not the recorded stream.** A 150-value stream echoing 200 passed. The rate conjunct's length check is tautological, since the producer derives the count from the stream | `E3 · verdict · latent` [M] | the floor reads `len(p_values)`. This goes live when a real-substrate producer records fewer replicates than it requested (K5's option a) |
 | S2 | **The gate's fixtures for these three controls were typed by hand.** A renamed echo key (XOR `n_simulations`, uniformity `alpha`) and a float count passed every suite, while the real gate refused the verdict | `E4 · verdict · latent` [M] | `TestTheGateReadsTheRealProducers`: a real tiny run of each producer, through its real writer, must carry every field the fixture supplies with the same JSON type. At registered values, with no key added except `synthetic_stand_in`, it must pass the real gate |
 | S3 | **§6.8.2 admitted `datetime` dates**, whose `isoformat()` echo the gate's `date.fromisoformat` cannot read. It refused them as "no readable event dates" | `E3 · verdict · latent` [M] | exactly `date` at entry (`type(d) is date`); naive and aware `datetime` cases added |
-| S4 | **None of the three B-floor exemption sites can fire at any B.** The floor for these controls is only the gate's B audit, while the records said it "applies at the locked B". The Phase-5 arm's constant called itself "not a reported Phase-5 verdict" | `E4 · record · actual` [M] | option (a): records corrected (registry ×2, both test docstrings, round 2's C7 row). Both uniformity arms now share `_sub_floor_label`, with the truth in its docstring. Option (b), threading `None` through every small-B test call, was not taken, because the gate already enforces the floor |
+| S4 | **None of the three B-floor exemption sites can fire at any B.** The floor for these controls is only the gate's B audit, while the records said it "applies at the locked B". The Phase-5 arm's constant called itself "not a reported Phase-5 verdict" | `E4 · record · actual` [M] | option (a): records corrected (registry ×2, both test docstrings, round 2's C7 row). Both uniformity arms now share `_sub_floor_label`, with the truth in its docstring. Option (b), threading `None` through every small-B test call, was not taken, because the gate already enforces the floor. *(Round 6: this holds while B passes through unchanged. The `None` label at the locked B is what makes a call-site B drift fail closed, and the pass-through is now pinned, vacuity V1.)* |
 | S5 | **`test_a._run_test_a_unchecked_window_size` and `power_sweep._generate_paths` still named `uniformity` as a consumer** | `E4 · record · actual` [M] | both corrected |
 
 **Clean seams the lens traced** (recorded so they need not be re-walked):
@@ -1241,3 +1241,38 @@ Opened 2026-09-26. The surface, preconditions and carries are in `docs/review_pr
   - `UniformityResult.alpha` is described as the K–S threshold only.
 - **chunk 4 (`event_set_calibration`):** the same unpinned composition sits at `:575–577`, behind §9.1 and §9.2, the highest-stake copy of R1's shape. `B: int = 10_000` is typed at five sites. Also `level_locus_verification.py` and `era_uniformity.py`.
 - **The owed §6.8.4 edge-run driver:** derive the grids from `DEFAULT_MARGINAL_BIAS_P_OFFSET` / `DEFAULT_AR_RHO` or a named constant, not re-typed.
+
+### Round 6 — test-vacuity lens (at `22f3223`; citations re-checked at `107befc`)
+
+**Nine test-side findings (E4), none E1.** The lens examined 266 assertions and applied 37 mutants. It retracted 10 suspects whose tests failed correctly, and calibrated itself on 5 mutants it expected to be killed. It hit the account's session rate limit once, was resumed, and finished. I replayed four of its survivors at HEAD against the existing files before fixing (P10d, P16, P7 against uniformity, 62 passed each; P4b against XOR, 50 passed). All four survived, as reported.
+
+| # | finding | disposition |
+|---|---|---|
+| V1 | **Nothing checked that the c, B and depth each arm receives are the ones the verdict echoes** — the echo the gate audits. Test A's c → 1.0 (every fixture ran at c = 1), Test A's or the Phase-5 arm's B → 50, the Phase-5 depth → 5, and XOR's Test-B B → 50 all passed. A Test-A B drift fails closed only because the `None` label at the locked B keeps Test A's own guard armed; c and Phase-5 drift had no containment | spies at c = 0.5 and at B = 97, depth = 4 on both arms of both controls, and on both XOR constructions |
+| V2 | `TestNonFiniteStatisticIsRefused` asserted only `ValueError`, so it could not tell the entry guard from the downstream statistic guard: deleting `_require_finite_c` left NaN green | ordering as the discriminator: at both entries, no level is built before the raise |
+| V3 | **Substrate isolation was read on rates saturated at 1.0**, and the stream test on the helper only. ρ leaking into (i)'s magnitude or seed, or (ii) drawing on (i)'s stream, passed | Test B stubbed, and each call's features compared exactly across ρ |
+| V4 | **Stream independence was asserted by p-value inequality**, or on ids no runner uses. Windows seeded without the salt (p-value correlation 0.994) and a Phase-5 salt equal to Test A's both passed | the real salts, spied: 4 distinct. No window matrix is shared between the two controls |
+| V5 | **Three assertions in `TestPseudorandomEndToEnd` could not fail**, because `passed` implies each; 6,000 distorted streams gave 0 counterexamples. Two records said the 0.01 floor "fires" | removed, and replaced by `phase5_d2_passed`, which `passed` does not imply. Records corrected. The docstring now discloses that 2 of 31 master seeds fail this test on a valid null, so a red run after a valid seeding change needs a multi-seed check |
+| V6 | The default-seed test compared rates saturated at 0.0 (B = 10) | the echo carries `RNG_SEED` |
+| V7 | The Phase-5 stub gave D⁽²⁾ and the robustness joint the same constant | D⁽²⁾ gets its own stream, and each recorded stream is checked exactly |
+| V8 | The defaults test read no replicate default: 200 → 100 passed | it now also clears `_audit_run_integrity` and `_replicate_floor_failures` |
+| past cap | The numpy-types test converted to `float` before the call | it now hands `np.float64` to `_xor_verdict` |
+
+**Carried items, decided by the lens:**
+- **Keep the spy tests:** three call-site mutants die only there (an RBF kernel, a literal τ, events and baselines swapped).
+- **Keep the label tests:** they carry behaviour in combination (V1's containment). Their docstrings and round 4's S4 row now say so.
+- **M4 is closed:** round 3's own commit had already killed it.
+
+**Verification:**
+- **Tests:**
+  - `test_uniformity.py`: 62 → 65. V1 ×3, V4 ×2 (one replacing the slow inequality test), V5 and V7 strengthened in place.
+  - `test_xor_ablation.py`: 50 → 52. V1 ×2; V3, V6 and the numpy case in place.
+  - `test_test_b.py`: 55 → 56, V2's six ordering cases replacing four.
+  - `test_aggregator.py`: 377, V8 in place.
+- **Power:** all 16 lens mutants replayed through exact anchors, each killed with exit 1 by the named test. The unmutated controls passed.
+  - One instrument slip of mine: I first anchored P8′ after the Test-A seed line, where it re-seeds nothing, and it "survived". At the lens's line, after `spawn(3)`, it is killed.
+- **Gates:** ruff and format clean; `mypy src tests` clean (384). uniformity 65, xor 52, aggregator 377, test_b 56.
+
+**For the remaining lenses:**
+- **linear:** consider echoing what each arm actually received, not the runner's arguments (V1's root). `TestShuffledEventEndToEnd` spends 31 s asserting an echo and a shape. `test_b.py`'s permutation-stage `_refuse_non_finite` is reached by no test.
+- **campaign:** do not count a seeding mutant killed only by `TestPseudorandomEndToEnd` without a second seed.

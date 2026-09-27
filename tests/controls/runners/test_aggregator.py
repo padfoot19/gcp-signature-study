@@ -1532,6 +1532,10 @@ class TestTheProducerDefaultsAreTheRegisteredValues:
         passed, failures = aggregator._audit_config_echoes(envelopes)
         assert failures == []
         assert passed
+        # And the replicate floors, which the config audit does not read: uniformity's default
+        # count at 100 passed this test (vacuity lens V8, mutant P13).
+        assert aggregator._audit_run_integrity(envelopes) == []
+        assert aggregator._replicate_floor_failures(envelopes) == []
 
 
 class TestTheTypeIRateConjunct:

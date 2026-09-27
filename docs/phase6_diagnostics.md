@@ -2654,7 +2654,7 @@ This is `TestPseudorandomEndToEnd`'s own geometry: c = 1, L = 4, T = 60, 20 + 20
 | sim 7 | 0.0018 |
 | `SeedSequence(12345)` (§4's emulation) | 0.66 |
 
-Applied through the harness's own edit, the catalogued B11 fails `TestPseudorandomEndToEnd` (exit 1, ks_p = 0.0005056). The test's verdict assertion and its 0.01 floor both fire. 6 of 8 frozen draws fall below 0.01, so the K–S does separate B11 on §5.1's feature, but not for every frozen draw. The structural test added in round 1 catches all of them, and stays. §4's "no longer separates B11 at all", and the mechanism offered for it, rested on one unrepresentative draw. Both are withdrawn.
+Applied through the harness's own edit, the catalogued B11 fails `TestPseudorandomEndToEnd` (exit 1, ks_p = 0.0005056). The test's verdict assertion fires. *(Correction, 2026-09-27: this added "and its 0.01 floor". The floor was implied by `passed`, since K–S p > 0.05 > 0.01, so it could not fire separately; it has been removed; controls/runners review, chunk 3, vacuity lens V5.)* 6 of 8 frozen draws fall below 0.01, so the K–S does separate B11 on §5.1's feature, but not for every frozen draw. The structural test added in round 1 catches all of them, and stays. §4's "no longer separates B11 at all", and the mechanism offered for it, rested on one unrepresentative draw. Both are withdrawn.
 
 **What this does not establish.** §2's rates are at N = 5 and B = 200, not at the registered geometry (N = 30, B = 10,000); the owed Atlas run measures the reported rate there. §3 is one geometry and eight frozen draws.
 
