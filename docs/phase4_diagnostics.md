@@ -3094,3 +3094,87 @@ logs are their provenance.
 - **The kNN archives' cost.** Indices 5 onwards were still running.
 - **Anything about the control's verdict.** The arms are read at composition, by the registered
   resolution rule, when every part is in.
+
+## 2026-09-27 — the recall plant's magnitude measured: a plant at ρ_w barely stands out, because the splice itself is visible to the scan and nearly cancels it
+
+**Why this was opened.** §6.8.5's scan-recall check (amendment 2026-09-26) plants generator (ii) at the
+aligned and independent placements of one full-archive replicate. It requires the two placements'
+mean planted normal scores to agree within three standard errors. The amendment names the generator
+and the placements, not the magnitude. At production scale the aligned placement covers **72,205**
+windows (410 headline events; median run 74 windows) and the independent one 72,684; after the 10%
+holdout the tolerance is 3 SE ≈ **0.017** normal-score units at unit SD. A plant that moves scores by
+less than that lets the check pass whatever the scan's recall. The magnitude is the project lead's
+decision; this run measured the movement δ(ρ) for it.
+
+### Provenance
+
+- Atlas job **1012518**, node `cnode-33-43-23`, 2026-09-27 11:36–14:05 +08, exit 0. Clone
+  `~/gcpsig-p4scan` at `6744972`, guard pinned to `d928a19`.
+- `scripts/study1_phase4_recall_magnitude.py`: one 90-day archive from 2001-03-01 (30 eggs, the
+  diurnal composition, the binomial null), seed 20,260,926, through the production path: emit, the
+  production fit (2,592 holdout windows), the chunked scan, the §6.6 field. Plants: generator (ii),
+  `InterEggCorrelationGenerator`, in disjoint one-hour runs (12 windows, 3 positions apart).
+- Output `~/s1_phase4_recall_magnitude/recall_magnitude.json`.
+
+### What it measured
+
+Normal scores come from one ranking of every scored window, so they sum to about zero, and a strong
+plant pushes every other window down. δ is therefore read against the **unplanted windows' mean,
+−0.138** (12,825 windows), not against zero.
+
+| ρ | windows scored | mean normal score | SE | δ vs unplanted |
+|---|---|---|---|---|
+| 0 (splice control) | 1,054 | −0.282 | 0.028 | **−0.144** |
+| ρ_w = 5.43×10⁻⁴ | 6,476 | −0.116 | 0.011 | **+0.022** |
+| 3 ρ_w | 1,072 | +0.182 | 0.026 | +0.320 |
+| 10 ρ_w | 1,092 | +0.862 | 0.020 | +1.000 |
+| 30 ρ_w | 539 | +1.858 | 0.010 | +1.996 |
+| 100 ρ_w | 268 | +2.562 | 0.021 | +2.700 |
+
+The planted windows' SD falls from 0.90 at ρ ≤ ρ_w to 0.68 at 10 ρ_w and 0.23–0.34 at 30–100 ρ_w, as
+they crowd the top ranks.
+
+### What it means
+
+- **The splice is visible.** An uncorrelated Gaussian plant scores 0.144 ± 0.029 *below* the binomial
+  windows around it, about five standard errors. Generator (ii) matches the null's mean and variance
+  but draws continuous Gaussian values where the null draws integer binomial counts, and the scan
+  tells the two apart. The plant is therefore two effects: the splice (−0.144) and the correlation.
+- **At ρ_w the two nearly cancel.** Against the ρ = 0 plant, the correlation's own effect at ρ_w is
+  +0.166 ± 0.030. Net of the splice, a ρ_w plant stands out by only +0.022, about the tolerance.
+- **What recall equality could detect.** A recall deficit of fraction f in one placement moves its
+  mean by about f × (the correlation's effect). With the 0.017 tolerance that is f ≳ 10% at ρ_w,
+  ≳ 4% at 3 ρ_w (+0.46 against the splice) and ≳ 1.5% at 10 ρ_w (+1.14). Beyond ~30 ρ_w the planted
+  windows saturate the top ranks, which compresses differences again.
+
+### What this does not establish
+
+- **Production's configuration.** One 90-day replicate with 45% of windows planted, mostly at ρ_w.
+  The recall replicate plants ~9% of 1.58 M windows at one ρ. Planted windows that fall in the
+  holdout corpus become each other's neighbours and lower each other's scores. That effect grows
+  with ρ and with the planted share, and it is not measured here. It affects both placements alike.
+- **Why the scan sees the splice.** Plausibly the binomial's integer values add spread to the
+  sub-path signature coordinates that the Gaussian lacks, so Gaussian windows sit nearer the corpus.
+  That is not established.
+- **Whether other controls see it.** The §6.8 power sweep and the genuineness control also compare
+  generator-(ii) windows with binomial null windows, through their own tests, not this scan. Their
+  zero-magnitude points are binomial, so their Type-I checks never see a Gaussian marginal. This run
+  says nothing about whether their tests detect it.
+- **This job's own speed.** Its fit took 2.35 s per holdout window and its emission 4.8 s per day,
+  22× and 10× the production job's figures below, on another node. Unexplained, and it does not
+  touch the scores.
+
+### The production fits (job 1012516), recorded here as the scan job's header promised
+
+- Atlas job **1012516** (`STEP=emitfit`), node `cnode-33-43-53`, 2026-09-27 10:16–15:41, exit 0,
+  guard 18425fd, HEAD 6744972. Emission of the three 5,479-day replicates: 2,449 s side by side,
+  ≈19 GB each. Fits: **157,795 holdout windows each, 4.65–4.68 h (0.107 s per window**, a fifth of the
+  third entry's 0.54 s), process peak 10.4 GB. The fits now carry their commit (the `_verdict` fix).
+- The job's `resources_used.mem` reached **50,331,648 kB — exactly the 48 GB requested**. The three
+  fits account for 31 GB; the rest is presumably page cache, which the cgroup counts. It exited 0,
+  but there is no headroom for a fourth concurrent fit at this request.
+- The fit pickle is **1.78 GB**, almost all of it the centred 157,795 × 1,364 corpus. The scan loads it
+  once per block and forks the workers, which share it.
+- Three pickles in the home directory brought it to 96.2% of its 20 GB quota. The scan outputs were
+  moved to `/hpctmp/e1353371/s1_phase4_scan` (md5 of each fit and the whole tree verified), and
+  `~/s1_phase4_control/scan` is now a symlink there. The scan array is **1012811[]** (15 blocks).
