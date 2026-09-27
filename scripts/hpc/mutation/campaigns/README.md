@@ -28,6 +28,7 @@ selection had a directory appended.
 | `l2c2` — `l2/` chunk 2 | `9e8de70` | mutants only | **default 8** |
 | `cr1` — `controls/runners/` chunk 1 | `a7076a3` | covmap, merge + baseline, mutants (16 shards, 64 GB for 16 cores) | lifted (`=0`) |
 | `cr2` — `controls/runners/` chunk 2 (`aggregator.py`, 464 mutants) | `933c39d` | covmap, merge + baseline, mutants (16 shards, 24 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
+| `cr3` — `controls/runners/` chunk 3 (`uniformity.py`, `xor_ablation.py`, 197 mutants) | `a48a90e` | covmap, merge + baseline, mutants (16 shards, 24 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
@@ -90,6 +91,8 @@ pack file and the task script were md5-verified on arrival, and the output is
 `report.py`.
 
 **`cr2` (`1012389`, submitted 2026-09-26).** The chunk-2 campaign runs at `--timeout 7200` from the start: cr1's 2,400 s budget let 12 of 16 shards' unmutated controls overrun (above). Its clone is `~/gcpsig-mut-cr2`: a local clone of `~/gcpsig-mut-cr1` advanced to `933c39d` from an incremental bundle (`a7076a3..933c39d`), with a clean tree. The packer is `~/hpc-packers/933c39d/`, md5-identical to the `9797fee` copies. The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_cr2/transfer.md5`).
+
+**`cr3` (`1012846`, submitted 2026-09-27).** The chunk-3 campaign covers `uniformity.py` (109 mutants) and `xor_ablation.py` (88), generated at `a48a90e`, the commit that closed chunk 3's eighth lens. Two of the 197 are hand-written: the rate conjunct's exact binomial is replaced by its normal and its Poisson approximation (`uniformity.py:768:h1`, `:h2`), carried from round 7, where the normal one had passed both suites. Both are killed locally. All 197 were apply- and compile-checked against an archive of `a48a90e`. The clone is `~/gcpsig-mut-cr3`: a local clone of `~/gcpsig-mut-cr2` advanced from an incremental bundle (`933c39d..a48a90e`), with a clean tree. The packer is `~/hpc-packers/a48a90e/`, taken from `a48a90e`. Its `pack_parallel.sh` and `campaign_parallel.pbs` are md5-identical to `933c39d`'s. `pack_parallel.pbs` differs by `37a57d7`'s comment, and the campaign does not run it. The bundle, mutant list, stage scripts and packer were md5-verified on arrival (`~/mutxfer_cr3/transfer.md5`, `~/hpc-packers/a48a90e/packer.md5`). `test_phase4_control_run.py`, which fails outside a git checkout, imports neither module; check that the merged `baseline_tests.txt` does not contain it before scoring.
 
 **`cr1`'s survivors replayed at HEAD (`1012464`, 2026-09-26).** `cr1` is scored at 71.3 % at `a7076a3` (346 of 485 decided; 139 survived, 9 unreached, 2 errors). `power_sweep.py` changed after `a7076a3`, and the survivors took 49 core-hours to decide there, so the 144 whose code still exists (135 survivors and 9 unreached) were remapped to `933c39d` by a line-level diff (144 of 144 pass `apply_mutant`'s span check) and are replayed in `cr1/replay_head_cr1.pbs` on the `cr2` clone. Each runs against `933c39d`'s covering set from `cr2`'s merged coverage map, at `--timeout 7200`. The four survivors on lines chunk 1's round-8 L2 rewrote (`48c0010`) are excluded as code changed since.
 
