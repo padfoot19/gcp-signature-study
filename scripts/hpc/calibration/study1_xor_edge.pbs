@@ -3,14 +3,17 @@
 # §6.8.4's detection edge: the substrate magnitudes the registered rule selects (NUS Atlas, one job)
 #
 # WHY: amendment 2026-09-26 (fifth entry) registers §6.8.4's geometry and a magnitude rule. For each
-# substrate it takes the smallest point of a factor-2 grid whose rate reaches 0.90 at n = 400. The
-# magnitudes must be measured and registered before lock; the runner's defaults are the grids' tops.
+# substrate it takes the smallest point of a quarter-octave grid (2026-09-28, third entry; it was
+# factor-2, whose run 1012849 selected where levels 2 and 3 also rejected (i)) whose rate reaches
+# 0.90 at n = 400. The magnitudes must be measured and registered before lock; the runner's defaults
+# are the grids' tops.
 # WHAT: scripts/study1_xor_edge.py — the production run_xor_ablation at its registered defaults
-# (N 30, 20 + 20, T 900, L 5, τ 3, B 10,000, n = 400), at k = 0 … 12 of both grids, one grid point
-# per worker. It runs on a seed derived from RNG_SEED under a salt, apart from the verdict's draws.
-# COST: 3.8 s per simulation pair on the laptop (both substrates), so ~25 min per grid point there;
-# 13 points on 13 workers, well inside the walltime.
-# MEMORY: ~0.2 GB per worker measured; 16 GB for 13.
+# (N 30, 20 + 20, T 900, L 5, τ 3, B 10,000, n = 400), at k = 0 … 48 of both grids, one grid point
+# per worker task. It runs on a seed derived from RNG_SEED under a salt, apart from the verdict's
+# draws. The octave points k = 4j are 1012849's grid on the same seed and must reproduce its rates.
+# COST: 1012849 took 1,611 s for 13 points on 13 workers (~27 min per point). 49 points on 25
+# workers is two waves, ~1 h; the walltime is generous on purpose.
+# MEMORY: 0.15 GB peak per worker measured (1012849); 16 GB for 25.
 #
 # SUBMIT (clone at the pinned commit)
 #   OUT=/hpctmp/$USER/s1_xor_edge && mkdir -p "$OUT" && cd "$OUT" && \
@@ -19,7 +22,7 @@
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
 #PBS -q parallel
-#PBS -l select=1:ncpus=13:mem=16gb
+#PBS -l select=1:ncpus=25:mem=16gb
 #PBS -l walltime=24:00:00
 #PBS -j oe
 #PBS -N s1xoredge
@@ -27,7 +30,7 @@ set -euo pipefail
 : "${REPO:?REPO not set (pass via qsub -v)}"
 : "${OUTDIR:?OUTDIR not set}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
-PRECOMMIT_SHA="3248af8"
+PRECOMMIT_SHA="e97a9b5"
 SCRIPT=scripts/study1_xor_edge.py
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -55,5 +58,5 @@ fi
 if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
   echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
 fi
-"$PY" "$SCRIPT" --out "$OUTDIR" --workers "${NCPUS:-13}" 2>&1 | tee -a "$LOG"
+"$PY" "$SCRIPT" --out "$OUTDIR" --workers "${NCPUS:-25}" 2>&1 | tee -a "$LOG"
 echo "finished: $(date -Is)" | tee -a "$LOG"
