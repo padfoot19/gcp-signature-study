@@ -6441,3 +6441,68 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-28 (fifth entry) — **basis**. It records the median rule's pass rates by count, the gate at an undefined floor, and the deflation-bound cells.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
+
+## 2026-09-28 (fifth entry) — §6.8.5 scan recall: generator (ii) in integer form at 10 ρ_w, and recall equality clustered by run
+
+**Status of analysis at time of amendment:** none on the real archive; the recall replicate has not
+run. Decided by the protocol owner on 2026-09-28.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 (b): the recall replicate's plant (form, strength, placements)
+  and its equality rule are stated.
+- `pre_registration.md` Appendix A: one row added.
+- **No cascade into `proposal_v2.tex`:** it does not describe scan recall. `proposal_study2.tex` is
+  not affected; this is Study 1.
+
+**Why.** The 2026-09-26 entry named the recall plant — generator (ii) at both placements — but not its
+strength, and the control compared the placements' mean planted normal scores within three
+per-window standard errors. Measurement showed each unspecified choice mattered:
+- **Strength.** A plant at ρ_w moves planted windows' normal scores by +0.022 against the unplanted
+  ones, about the equality tolerance at production scale, so the check would pass whatever the
+  scan's recall (`docs/phase4_diagnostics.md` 2026-09-27). At 10 ρ_w, in the form adopted here, it
+  moves them by +1.25 at the replicate's own planted share (`docs/phase4_diagnostics.md` 2026-09-28,
+  second entry); planting at that share does not crowd the signal out (`docs/phase4_diagnostics.md`
+  2026-09-28).
+- **Marginal.** Generator (ii) draws continuous Gaussian values where the null draws integer counts,
+  and the Phase-4 scan tells them apart with no correlation at all: an uncorrelated Gaussian plant
+  scores 0.144 ± 0.029 below binomial windows (2026-09-27). §9's Test A and Phase 5 do not see it
+  (`docs/phase6_diagnostics.md` 2026-09-28), so it concerns only this scan.
+- **Standard error.** Neighbouring windows share two thirds of their seconds and a run shares its
+  stretch of the archive, so a per-window standard error understates the true one: by 1.26–2.18×
+  on the crowding runs and 1.74–1.77× on the adopted plant's, where the overlap alone predicts 1.72×.
+  "Within three standard errors" read about 1.7 true ones, an ~8% chance of a spurious "unequal".
+
+**The modification.**
+- **Plant:** generator (ii) in integer form (`SharedCoinInterEggGenerator`): each second, each of
+  the 200 coin positions is shared by all eggs with probability ρ and otherwise flipped by each egg.
+  Each egg's count is exactly Binomial(200, ½) and every pair correlates at exactly ρ; at ρ = 0 it is
+  the binomial null. The plant differs from the null only in its correlation.
+- **Strength:** ρ = 10 ρ_w(30, 900 s) = 5.43 × 10⁻³. This is not a GCP-scale magnitude: recall tests
+  the scan's mechanics, and (b)'s score-level power curve carries the anchor-independent sensitivity.
+- **Placements:** every window of every headline event (aligned), and each event's run moved whole to
+  a random start clear of every event window by two positions (independent), so the two plants share
+  no second; drawn once.
+- **Equality:** |aligned − independent| ≤ 3 SE, each placement's standard error cluster-robust over
+  its runs of contiguous planted windows. At production scale this detects a recall deficit of about
+  2–2.5% of the plant (estimated; the replicate measures its own clustered SE).
+
+**The owner's decision:** 10 ρ_w, over 3 ρ_w (+0.40; a ~4% deficit detectable before the clustering
+correction) and ρ_w (+0.02; the check near-vacuous); the integer form, over generator (ii) as drawn
+with its marginal disclosed.
+
+**Implementation:** `SharedCoinInterEggGenerator` (`3c558da`); the run-clustered `scan_recall`
+(`46f3b38`); the recall replicate — `recall_placements`, `recall_overlays`, `recall_from_field` and
+replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-27 — **basis**. The strength ladder and the visible marginal.
+- `docs/phase4_diagnostics.md` 2026-09-28 — **basis**. Crowding at the replicate's share, measured
+  with generator (ii) as drawn; its detection figure is corrected to the clustered SE by the
+  second entry.
+- `docs/phase4_diagnostics.md` 2026-09-28 (second entry) — **basis**. The adopted plant at the
+  replicate's share, and the clustered SE against the per-window one.
+- `docs/phase6_diagnostics.md` 2026-09-28 — **basis**. §9's Test A and Phase 5 do not see the
+  marginal, so the form concerns this scan alone.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
+2026-09-28.
