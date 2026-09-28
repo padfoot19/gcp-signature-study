@@ -1464,7 +1464,7 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 | C7 | "p-values match the reference run exactly" and "the D² p-value equals `run_phase5`'s" fail on exact-tie draws, by one count at tiny sizes | `E5 · none · latent` [M] | "up to exact ties" in the module and the registry; the first 2026-09-28 entry is corrected by the second |
 | C8 | The skipped-Phase-5-floor sentinel carried no commit, so the writer refused it for "no commit" rather than assembling a missing floor | `E5 · record · latent` [M], self-inflicted | the sentinel carries the start state; the verdict is written with no floor, and the gate refuses it for that. Tested through the driver |
 
-**For the owner's §6.7 settlement:** D² is present where the M_b joint is null at small ω (0.70–1.00 against 0.00–0.15 at ω = 0.05–0.1). So §6.7's nonlinear reading is reached below ω ≈ 0.4 (`phase6_diagnostics.md` 2026-09-28, second entry).
+**For the owner's §6.7 settlement:** D² is present where the M_b joint is null at small ω (0.70–1.00 against 0.00–0.15 at ω = 0.05–0.1). So §6.7's nonlinear reading is reached below ω ≈ 0.4 (`phase6_diagnostics.md` 2026-09-28, third entry).
 
 **Cut by the lens:**
 - "four tests pass `sub_window_tau=None`" is three;

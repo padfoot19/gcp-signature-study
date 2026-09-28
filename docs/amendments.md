@@ -6320,7 +6320,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - The gate drops the Test-C c check, and reports (iv)'s Phase-5 detection.
 
 **Measurements affected:**
-- `docs/phase6_diagnostics.md` 2026-09-28 — **basis**. It records the K1 and K3 measurements behind these decisions.
+- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **basis**. It records the K1 and K3 measurements behind these decisions.
 - `docs/phase6_diagnostics.md` 2026-09-27 (third entry) — **re-measured**. Its tiny-geometry (iv) observation, Phase 5 at 1.0 at ω = 0.8, is re-measured at the registered N = 30 and T = 900 on a small set, with the same direction.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
@@ -6353,7 +6353,7 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 **Correction to the first 2026-09-28 entry (C7).** Its "the set-level D⁽²⁾ p-value equals `run_phase5`'s on the same windows" holds **up to exact ties**. A permutation that re-draws the observed partition can fall either side of `>=` in the two float paths, moving a p-value by one count at tiny sizes. That is negligible at 450 events against 4,500 baselines.
 
 **Measurements affected:**
-- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **basis**. It records the (iv) false-live rate and the K1 follow-up.
-- `docs/phase6_diagnostics.md` 2026-09-28 — **re-measured**. Its §1 "at most 5%" is re-measured for (iv)'s two curves.
+- `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **basis**. It records the (iv) false-live rate and the K1 follow-up.
+- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **re-measured**. Its §1 "at most 5%" is re-measured for (iv)'s two curves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

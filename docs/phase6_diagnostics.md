@@ -2900,7 +2900,7 @@ Routing at c = 0.5 (both / Test A only / Phase 5 only / neither): 4 / 56 / 42 / 
   entry. The code has changed since (the 2026-09 review rounds), as has the node; the cause is not
   isolated.
 
-## 2026-09-28 — the dead-harness reading cannot decide at the registered floors; Phase 5's M_b joint detects generator (iv) at N = 30, T = 900
+## 2026-09-28 (second entry) — the dead-harness reading cannot decide at the registered floors; Phase 5's M_b joint detects generator (iv) at N = 30, T = 900
 
 **Why.** The `controls/runners/` chunk-4 commitments lens (review record, chunk 4, round 1, findings K1 and K3) measured both. I re-ran its probes on a fresh `git archive 05f2c6f` before the findings went to the owner, and every figure below reproduced. The decisions are amendment 2026-09-28. The probes are at `/tmp/claude-1000/k4r1/probes/`: `p2_k4_numerics.py`, `p3_iii_dead_test_a.py`, `p3b_ii_under_mutant.py` and `p4_iv_phase5.py`.
 
@@ -2952,7 +2952,7 @@ A harness at its null rate reads live at most 5% of the time under the significa
 - **D⁽²⁾.** It says nothing about D⁽²⁾, which was measured nowhere. The (iv) battery now runs it.
 - **The mutant.** §1's mutant is one plausible regression, at a tiny geometry.
 
-## 2026-09-28 (second entry) — (iv)'s dead-harness false-live rate over two curves; D⁽²⁾ where the M_b joint is null
+## 2026-09-28 (third entry) — (iv)'s dead-harness false-live rate over two curves; D⁽²⁾ where the M_b joint is null
 
 **Why.** The `controls/runners/` chunk-4 claims lens (review record, chunk 4, round 2) measured both. I re-ran the probes on a fresh archive of `1cdcafb`, and they reproduced. §1 steered the owner's decision on C2 (amendment 2026-09-28, second entry). §2 is recorded for §6.7's settlement after the registered (iv) run. The probes are at `/tmp/claude-1000/k4r2/probes/`: `p1_k3_numbers.py`, `p3_iv_null_fwer.py`, `p3b_iv_fwer_correlated.py` and `p8b_k1_low_omega.py`.
 
@@ -2983,3 +2983,100 @@ On K1's small set (N = 30, T = 900, M = 20 at 3:1, B = 199, 20 replicates):
 **What this does not establish.**
 - **Scale.** Neither is at the registered M = 450, B = 10,000 or 800 replicates. At 450 events each statistic detects lower ω than here.
 - **§1's dependence.** It was measured at a tiny geometry.
+
+## 2026-09-28 (fourth entry) — §6.8.4's detection edge: the rule selects p_offset 0.000390625 and ρ 0.125, where substrate (i) also rejects at levels 2 and 3
+
+**Why.** Amendment 2026-09-26 (fifth entry) registered §6.8.4's geometry and a magnitude *rule*: for each substrate, the smallest point of a factor-2 grid whose rate reaches 0.90 at n = 400. It gave the rule's purpose: "so that a pipeline reading the wrong level can fail". This entry records the Atlas run that measures the edge, and a local follow-up on what a wrong-level pipeline reads at the selected magnitudes.
+
+### 1. The edge run (Atlas `1012849`)
+
+**Provenance.**
+- `scripts/study1_xor_edge.py` at `f26fcb5` (driver pinned at `3248af8`; `src/` identical), on `cnode-33-43-27`.
+- 13 workers, 1,611 s wall, peak RSS 0.15 GB per worker.
+- The production `run_xor_ablation` at its registered defaults: N = 30, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, α = 0.05 per level unadjusted, n = 400 per substrate, c = 0.5.
+- Master seed 2415238380: `RNG_SEED` under the salt "§6.8.4 detection edge", apart from the verdict's draws. The same seed at every grid point, so the curves are on common random numbers.
+
+**Curves** (k = 0 … 12; (i) reads level 1; (ii) reads the smallest unadjusted p over levels 2..5):
+
+| k | (i) p_offset | (i) rate | (ii) ρ | (ii) rate | (ii) level-1 rate (reported) |
+|---|---|---|---|---|---|
+| 0 | 0.05 | 1.0000 | 0.5 | 1.0000 | 0.0400 |
+| 1 | 0.025 | 1.0000 | 0.25 | 1.0000 | 0.0325 |
+| 2 | 0.0125 | 1.0000 | 0.125 | **1.0000** | 0.0325 |
+| 3 | 0.00625 | 1.0000 | 0.0625 | 0.8925 | 0.0325 |
+| 4 | 0.003125 | 1.0000 | 0.03125 | 0.4250 | 0.0375 |
+| 5 | 0.0015625 | 1.0000 | 0.015625 | 0.2350 | 0.0375 |
+| 6 | 0.00078125 | 1.0000 | 0.0078125 | 0.2000 | 0.0375 |
+| 7 | 0.000390625 | **1.0000** | 0.00390625 | 0.1750 | 0.0375 |
+| 8 | 0.0001953125 | 0.7800 | 0.001953125 | 0.1750 | 0.0375 |
+| 9 | 9.765625e-05 | 0.2800 | 0.0009765625 | 0.1675 | 0.0375 |
+| 10 | 4.8828125e-05 | 0.1150 | 0.00048828125 | 0.1650 | 0.0375 |
+| 11 | 2.44140625e-05 | 0.0675 | 0.000244140625 | 0.1650 | 0.0375 |
+| 12 | 1.220703125e-05 | 0.0525 | 0.0001220703125 | 0.1650 | 0.0375 |
+
+**What the rule selects:** (i) p_offset = **0.000390625** (k = 7) and (ii) ρ = **0.125** (k = 2), both at a measured rate of 1.00. Neither grid's smallest point reaches 0.90, so both descents reached below the edge. Both curves are monotone.
+
+**Three readings the rule does not state:**
+- **(ii)'s floor is 0.165, not α.** (ii) takes the smallest of four unadjusted p-values, so its null rate is the chance that any of four correlated level tests rejects: 0.165 measured, against 1 − 0.95⁴ = 0.185 if the levels were independent. It is far below the 0.80 pass line.
+- **(ii)'s selection is draw-sensitive.** The next point down, ρ = 0.0625, measured 0.8925: half a standard error (0.015 at n = 400) under the 0.90 line. At a true rate of 0.8925, another n = 400 draw reaches 0.90 with probability 0.35 (exact binomial, 360 of 400), and would select ρ = 0.0625. (i)'s selection is not draw-sensitive: its next point is 0.78, about six standard errors under.
+- **Level 1 on (ii) stays at α**, 0.0325–0.0400 at every ρ, as the sixth 2026-09-26 entry predicted for a linear kernel on a mean-matched substrate.
+
+### 2. What each level reads at the selected magnitudes (local follow-up)
+
+**Setup.** The same runner at its registered defaults, n = 100 per substrate, with a spy on `run_test_b_on_features` recording each level's unadjusted p-value. The first 100 calls are substrate (i), the next 100 (ii). Seed 11, apart from the edge run's and the verdict's; seed 12 for the repeat. The core of the probe:
+
+```python
+calls = []
+real = x.run_test_b_on_features
+def spy(ev, bl, **k):
+    r = real(ev, bl, **k); calls.append(dict(r.level_p_values_unadjusted)); return r
+with mock.patch.object(x, "run_test_b_on_features", side_effect=spy):
+    x.run_xor_ablation(c_phi=0.5, n_simulations=100, marginal_bias_p_offset=p, ar_rho=rho, seed=11)
+# calls[:100] is substrate (i), calls[100:] is (ii); a level detects when its p < 0.05
+```
+
+Rate of p < 0.05 at each level:
+
+| magnitude (i) : (ii) | substrate | L1 | L2 | L3 | L4 | L5 | min over 2..5 |
+|---|---|---|---|---|---|---|---|
+| 0.000390625 : 0.125 (selected) | (i) | 0.99 | **0.99** | **0.99** | 0.70 | 0.81 | 0.99 |
+| | (ii) | 0.04 | 1.00 | 0.69 | 1.00 | 0.75 | 1.00 |
+| same, seed 12 | (i) | 1.00 | **0.99** | **1.00** | 0.71 | 0.87 | 1.00 |
+| | (ii) | 0.02 | 1.00 | 0.77 | 1.00 | 0.77 | 1.00 |
+| 0.0001953125 : 0.0625 (next down) | (i) | 0.84 | 0.32 | 0.58 | 0.13 | 0.30 | 0.61 |
+| | (ii) | 0.04 | 0.87 | 0.10 | 0.76 | 0.13 | 0.89 |
+
+The same, at the three quarter-octave points inside (i)'s bracket, and the matching (ii) points (seed 11):
+
+| magnitude (i) : (ii) | substrate | L1 | L2 | L3 | L4 | L5 | min over 2..5 |
+|---|---|---|---|---|---|---|---|
+| 0.000232 : 0.0743 (×2^¼) | (i) | 0.93 | 0.54 | 0.76 | 0.19 | 0.41 | 0.80 |
+| | (ii) | 0.04 | 0.94 | 0.13 | 0.89 | 0.20 | 0.94 |
+| 0.000276 : 0.0884 (×2^½) | (i) | 0.99 | 0.75 | 0.91 | 0.31 | 0.54 | 0.96 |
+| | (ii) | 0.04 | 1.00 | 0.23 | 0.98 | 0.30 | 1.00 |
+| 0.000328 : 0.1051 (×2^¾) | (i) | 0.99 | 0.92 | 0.96 | 0.46 | 0.69 | 0.98 |
+| | (ii) | 0.04 | 1.00 | 0.46 | 1.00 | 0.52 | 1.00 |
+
+The runner's own rates on each run equal the spy's L1 on (i) and min-over-2..5 on (ii), so the spy reads the calls the verdict reads.
+
+**Reading.** On (i), level 3 tracks level 1 closely and level 2 lags it. Level 1 first passes 0.90 at the ×2^¼ point, where level 2 is 0.54 and level 3 0.76. One quarter-octave up, level 3 is 0.91. At the selected point every level from 1 to 3 is saturated. On (ii), level 1 sits at α at every magnitude, and levels 2 and 4 carry the detection, as the §9.1 φ amendment's reading of the sub-path construction says (2026-07-11).
+
+### 3. Mechanism
+
+Two facts combine.
+- **Lead-lag spreads (i)'s mean shift into the higher levels at a fixed fraction of level 1's efficiency.** Reading probit slopes off the next-down row: level 1 at 0.84 is an effective z of about 2.6; level 3 at 0.58 is about 1.8 (0.70 of level 1); level 2 at 0.32 about 1.2 (0.45). §6.8 item 4 already says the level-2+ null on (i) fails under lead-lag; this measures by how much.
+- **A factor-2 step doubles the effective z.** Level 1 goes from 0.78 to 1.00 in one step, so the first grid point at or above 0.90 lands where level 1's z is about 5. There, 0.70 and 0.45 of it saturate too.
+
+So the factor-2 grid cannot place (i) in the band where level 1 passes and levels 2 and 3 do not. That band spans about a factor of 1.2 in magnitude.
+
+### 4. What this does and does not establish
+
+**It establishes:**
+- At the registered rule's selection, a pipeline that reads (i) one or two levels too high passes §6.8.4 at 0.99.
+- Combined with (ii), where levels 2 and 4 are at 1.00, a pipeline whose level index is shifted up by one passes both substrates.
+- The only wrong-level reading §6.8.4 fails at these magnitudes is (ii) read at level 1.
+
+**It does not establish:**
+- **The band's edges.** The follow-up is n = 100: a standard error of about 0.04 near 0.80. At the selected point the saturated rates sit far from 0.80 on two seeds, so the conclusion there is decided. The quarter-octave points are one seed each, and they locate the band only coarsely: level 3's 0.76 at ×2^¼ is not resolved against 0.80.
+- **A reading of "any level from 2 up" on (i)** — the reading (ii) uses — is at 0.80 already at ×2^¼. No point where level 1 reaches 0.90 fails it by a margin. What a finer grid would buy is a failing level-2 reading (0.54) and a marginal level-3 one, not a failing "min over 2..5".
+- **What §6.8.4 should do.** That is the owner's decision; this entry records the measurement only. A change to the registered grid would be a separate, dated amendment.

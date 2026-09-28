@@ -5392,7 +5392,7 @@ commitments:
       observed partition can fall either side of >= in the two float paths (chunk 4, C7). The gate reports Phase 5 detecting (iv) with D2's
       power beside it. §6.7's sentence is amended after the registered (iv) run (the owner's
       decision): on a small set at N 30, T 900 the M_b joint rejected (iv) at 1.00 at omega 0.4
-      while Test A read 0.15 (docs/phase6_diagnostics.md 2026-09-28). Runs owed after chunk 4.
+      while Test A read 0.15 (docs/phase6_diagnostics.md 2026-09-28, second entry). Runs owed after chunk 4.
 
   - id: s1-outcome8-positive-detection-control
     study: 1
