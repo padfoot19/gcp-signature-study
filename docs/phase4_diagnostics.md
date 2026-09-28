@@ -3229,3 +3229,56 @@ Unplanted means: −0.037 (3 ρ_w archive) and −0.111 (10 ρ_w archive). A −
   is job 1012824, still running when this was recorded.
 - **This job's fit speed.** 1,725–1,839 s for 2,592 holdout windows (0.69 s per window), between
   the ladder's 2.35 s and production's 0.107 s. Still unexplained, and it does not touch the scores.
+
+## 2026-09-28 (second entry) — the recall plant in integer form at 10 ρ_w: +1.25 at the replicate's share, the two placements agree, and the clustered SE is 1.75× the per-window one
+
+**Why this was opened.** The project lead chose (2026-09-28) a recall plant of 10 ρ_w in generator
+(ii)'s integer form, `SharedCoinInterEggGenerator`: each egg's count is exactly Binomial(200, ½) and
+every pair correlates at ρ, so the plant differs from the null only in correlation. The first
+2026-09-28 entry measured the crowding with generator (ii) as drawn, Gaussian. This re-measures the
+chosen plant at the replicate's own share, with the run-clustered standard error the
+`scan_recall` fix introduced (`46f3b38`) reported beside the per-window one.
+
+### Provenance
+
+- Atlas job **1012913**, node `cnode-33-43-36`, 2026-09-28 16:54–17:10 +08, exit 0. Clone
+  `~/gcpsig-p4meas2` at `793356c`, guard pinned to `3c558da`.
+- `scripts/study1_phase4_recall_magnitude.py --design crowd --multiple 10 --plant integer`, 12
+  workers. The null draws and the plant positions are the first 2026-09-28 entry's 10 ρ_w archive,
+  exactly (same seed and position stream), so the two runs differ only in the plant's marginal.
+- Output `~/s1_phase4_recall_magnitude/crowd_10x_integer.json`.
+
+### What it measured
+
+| group | windows scored | mean normal score | SE, per window | SE, by run (16 runs) | δ vs unplanted | Gaussian form, same draws |
+|---|---|---|---|---|---|---|
+| A | 1,080 | +1.133 | 0.025 | 0.044 | **+1.250** | +1.191 |
+| B | 1,060 | +1.182 | 0.026 | 0.045 | **+1.298** | +1.228 |
+
+Unplanted mean −0.117 (21,186 windows). A − B = −0.049: 1.35 per-window SEs, **0.77 run-clustered
+SEs**. Planted share 9.14%.
+
+### What it means
+
+- **The chosen plant stands out clearly at the replicate's share:** +1.25 and +1.30. Removing the
+  Gaussian marginal raises it by 0.06–0.07 on the same draws. That is less than the −0.144 the
+  marginal costs an uncorrelated plant, presumably because planted windows at 10 ρ_w already sit in
+  the top ranks, where normal scores are compressed.
+- **The run-clustered SE is 1.74× and 1.77× the per-window one,** again matching the 1.72× the
+  window overlap alone predicts for a 74-window run. So run-level effects add little on top of the
+  overlap here, and the clustered SE is the right yardstick.
+- **A correction to the first 2026-09-28 entry's detection figure.** That entry put the production
+  tolerance at ≈0.017 and the detectable recall deficit at ≈1.4% at 10 ρ_w, on the per-window SE the
+  fix replaced. With the clustered SE the tolerance is about 1.72 × 0.017 ≈ 0.03, and the detectable
+  deficit about **2–2.5%** of a +1.25 plant. The figure is estimated, not measured on production's
+  runs.
+
+### What this does not establish
+
+- **Production's clustered SE.** The headline set's runs range from 3 to 12,230 windows, and the
+  longest events carry a large share of a placement's windows. If runs differ in how visible the plant
+  is to the scan (by season, or by the network's composition at their hours), the largest runs
+  dominate the clustered SE. The replicate itself will measure it.
+- **This job's speed.** The fit ran at 0.135 s per holdout window here, against 0.69–2.35 s in the
+  earlier measurement jobs on other nodes. The earlier slowness was the nodes or their I/O, not the
+  code.
