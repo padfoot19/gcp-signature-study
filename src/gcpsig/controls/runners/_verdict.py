@@ -36,7 +36,9 @@ failure) and §11 (reproducibility / commit-hash recording).
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -182,7 +184,12 @@ def write_verdict(
         result=asdict(result),
     )
     sanitised = _json_sanitise(asdict(payload))
-    path.write_text(json.dumps(sanitised, indent=2, sort_keys=True) + "\n")
+    # Atomic: a writer killed mid-write left a truncated file, which the lock-in gate refuses as
+    # unreadable and ``allow_overwrite=False`` then kept the re-run from replacing (review, chunk 4,
+    # S7). The temporary name matches no ``*.json`` glob, so a stale one is never read as a verdict.
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(json.dumps(sanitised, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
     return payload
 
 
@@ -302,20 +309,31 @@ def driver_repository_mismatch(driver_repo: Path, code_root: Path = _CODE_ROOT) 
     )
 
 
-def source_state(code_root: Path = _CODE_ROOT) -> tuple[str, bool | None]:
-    """Return the commit of the code that runs, and whether its ``src/`` differs from that commit.
+def source_state(
+    code_root: Path = _CODE_ROOT, *, also: Sequence[Path] = ()
+) -> tuple[str, bool | None]:
+    """Return the commit of the code that runs, and whether it differs from that commit.
 
     Resolved where the imported code lives, as :func:`write_verdict` resolves its default commit
     (I7, 2026-09-24): a driver that asked the repository it sat in named that checkout even when
-    ``gcpsig`` was imported from another. Dirtiness counts untracked files, which ``git diff`` does
-    not see and which can shadow a tracked module (review, chunk 4, I6). The flag is ``None`` when
-    git cannot say, and the commit :data:`GIT_COMMIT_UNAVAILABLE`.
+    ``gcpsig`` was imported from another. Dirtiness is read over ``src/`` and each path in
+    ``also`` — a driver passes itself, since it assembles and stamps what it records and an edit
+    to it read clean (review, chunk 4, S6) — and counts untracked files, which ``git diff`` does
+    not see and which can shadow a tracked module (I6). The flag is ``None`` when git cannot say,
+    or a path in ``also`` lies outside the repository; the commit is then
+    :data:`GIT_COMMIT_UNAVAILABLE` or the repository's.
     """
     commit = _resolve_git_commit(code_root)
     top = code_repository(code_root)
     if top is None:
         return commit, None
-    status = _git(["status", "--porcelain", "--untracked-files=all", "--", "src"], top)
+    paths = ["src"]
+    for path in also:
+        try:
+            paths.append(str(Path(path).resolve().relative_to(top)))
+        except ValueError:
+            return commit, None
+    status = _git(["status", "--porcelain", "--untracked-files=all", "--", *paths], top)
     if status is None:
         return commit, None
     return commit, bool(status.stdout.strip())

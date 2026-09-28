@@ -52,6 +52,8 @@ from gcpsig.controls.runners.event_set_calibration import (
 )
 
 _REPO = Path(__file__).resolve().parents[1]
+#: This driver stamps what it writes, so an edit to it is dirt too (review, chunk 4, S6).
+_DRIVER = (Path(__file__),)
 
 
 def _start_state() -> tuple[str, bool | None]:
@@ -59,7 +61,7 @@ def _start_state() -> tuple[str, bool | None]:
     mismatch = driver_repository_mismatch(_REPO)
     if mismatch is not None:
         sys.exit(f"refused: {mismatch}")
-    commit, dirty = source_state()
+    commit, dirty = source_state(also=_DRIVER)
     if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
         sys.exit(
             f"refused: the code to run is at {commit} with src/ dirty={dirty}; a verdict must name "
@@ -86,7 +88,7 @@ def main() -> int:
             c_phi=args.c_phi,
             n_workers=args.workers,
         )
-        now = source_state()
+        now = source_state(also=_DRIVER)
         if now != start:
             sys.exit(
                 f"refused: HEAD or src/ moved while generator ({generator}) ran ({start} -> {now}); "

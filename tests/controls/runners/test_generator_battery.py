@@ -226,6 +226,30 @@ class TestDeriveGeneratorBattery:
         assert live(None).separation_passed is True  # the dead Phase 5's reading, unchanged
         assert self._derive("iv", [0.1, 1.0], [0.0, 0.0]).phase5_live is None
 
+    def test_d2_detects_is_the_harness_reading_of_d2_on_iv(self) -> None:
+        """S4 (amendment 2026-09-28, fifth entry): D⁽²⁾ on (iv) is read as the harness is.
+
+        Oracle: exact binomial against Binomial(900, 0.05) at 0.05 over the points; on two points
+        the level is 0.025, where 59 of 900 is significant (p 0.0228) and 58 is not (p 0.0316).
+        Not read for (iii), nor when D⁽²⁾ is missing.
+        """
+
+        def d2(powers: list[float] | None, generator: str = "iv") -> Any:
+            return derive_generator_battery(
+                generator,
+                [0.1, 1.0],
+                [0.0, 0.0],
+                alpha=_ALPHA,
+                monotonic_tolerance=MONOTONE_TOLERANCE,
+                n_replicates=900,
+                phase5_d2_powers=powers,
+            ).d2_detects
+
+        assert d2([0.05, 59 / 900]) is True
+        assert d2([0.05, 58 / 900]) is False
+        assert d2(None) is None
+        assert d2([0.05, 1.0], generator="iii") is None
+
     def test_bad_inputs_are_refused(self) -> None:
         with pytest.raises(ValueError):
             self._derive("v", [0.1], [0.1])
@@ -553,7 +577,7 @@ class TestTheDriverRecordsTheCodeThatRan:
     def test_a_clean_unmoved_run_is_stamped_with_its_start_commit(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(driver, "source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
         assert driver.main() == 0
         assert driver.writes == [("iii", "a" * 40)]
 
@@ -561,7 +585,7 @@ class TestTheDriverRecordsTheCodeThatRan:
     def test_a_dirty_or_unknown_tree_is_refused_before_any_run(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch, state: tuple[str, bool | None]
     ) -> None:
-        monkeypatch.setattr(driver, "source_state", lambda: state)
+        monkeypatch.setattr(driver, "source_state", lambda **_: state)
         with pytest.raises(SystemExit):
             driver.main()
         assert driver.runs == [] and driver.writes == []
@@ -570,15 +594,31 @@ class TestTheDriverRecordsTheCodeThatRan:
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         states = iter([("a" * 40, False), ("b" * 40, False)])
-        monkeypatch.setattr(driver, "source_state", lambda: next(states))
+        monkeypatch.setattr(driver, "source_state", lambda **_: next(states))
         with pytest.raises(SystemExit):
             driver.main()
         assert len(driver.runs) == 1 and driver.writes == []
 
+    def test_the_driver_reads_itself_for_dirt(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """S6 (chunk 4): the dirt check covered ``src/`` only, and this driver stamps its verdicts."""
+        seen: list[Any] = []
+
+        def state(**kwargs: Any) -> tuple[str, bool]:
+            seen.append(kwargs)
+            return ("a" * 40, False)
+
+        monkeypatch.setattr(driver, "source_state", state)
+        assert driver.main() == 0
+        assert len(seen) == 2  # at start, and before the write
+        for call in seen:
+            assert [Path(p).name for p in call["also"]] == ["study1_generator_battery.py"]
+
     def test_a_driver_in_another_repository_is_refused(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(driver, "source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
         monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: "elsewhere")
         with pytest.raises(SystemExit):
             driver.main()
@@ -606,5 +646,6 @@ def _toy_result(generator: str) -> GeneratorBatteryResult:
         phase5_detects=False,
         phase5_positive_control=None,
         phase5_live=True if generator == "iii" else None,
+        d2_detects=None if generator == "iii" else False,
         config_echo={"generator": generator},
     )

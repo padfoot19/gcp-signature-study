@@ -390,6 +390,15 @@ The plan's 3,339 grew with the K4 build (amendment 2026-09-27, third entry), whi
 - **the event-set verdict writer is absent**, so lock-in is refused until it exists;
 - the K4 route in the aggregator, new and unreviewed.
 
+**Dropped from this list when the chunk opened, restored by round 4's S7** (each carried here by an earlier chunk; status at `6f0a4e8`):
+- `write_verdict` not atomic — **fixed in round 4** (live once `write-verdicts` existed);
+- `--c-grid` unvalidated — open: the gate refuses a wrong grid, but only after the full run;
+- resume on file existence — open: fails closed at the gate in every case the lens built;
+- `require_prereg_c` has no caller — open;
+- the odd-N bypass — open, with no caller;
+- `_jsonable` against `_json_sanitise` keys — moot: `rebuild_result` re-floats the keys;
+- M-D1 — resolved by K2's `assemble_event_set_result`, recorded here.
+
 **Owed after this chunk's fixes:** the Atlas runs of `scripts/study1_generator_battery.py`, batched with any §9 re-runs the chunk requires.
 
 **Progress (2026-09-28):** round 1 (commitments) is done, committed as `772de13` plus the writer commit. It had 8 findings and 4 owner decisions (amendment 2026-09-28):
@@ -398,7 +407,7 @@ The plan's 3,339 grew with the K4 build (amendment 2026-09-27, third entry), whi
 - §9.2(e)'s generator-(i) half is retired (K7);
 - two wordings are corrected (K8).
 
-The two missing verdict writers are built, with per-stage provenance, and the staged driver's verdict equals the orchestrator's (K2). K4, K5 and K6 are registered. The six producers default to τ_s\* = 3. Round 2 (claims) is done: 8 findings, 2 owner decisions (amendment 2026-09-28, second entry). (iv)'s dead-harness test is now Bonferroni over both curves, and §6.8(v)'s quoted figure is corrected. Stage provenance is now captured at process start, and a stage refuses if its source moved. Four of the eight findings were round 1's own. Round 3 (invariants) is done: 8 findings, 3 owner decisions, all E1 (amendment 2026-09-28, fourth entry). The §9.2 threshold and the Test-C floor gain count floors (200, 15) beside the median rule; an undefined Phase-5 floor is not refused; and (iii) shows Phase 5 live on a generator-(ii) point at ρ_w. The §6.8(v) deflation bound is strict, and checkpoint provenance is read from the imported code. Three of the eight were rounds 1–2's own. Next: seams.
+The two missing verdict writers are built, with per-stage provenance, and the staged driver's verdict equals the orchestrator's (K2). K4, K5 and K6 are registered. The six producers default to τ_s\* = 3. Round 2 (claims) is done: 8 findings, 2 owner decisions (amendment 2026-09-28, second entry). (iv)'s dead-harness test is now Bonferroni over both curves, and §6.8(v)'s quoted figure is corrected. Stage provenance is now captured at process start, and a stage refuses if its source moved. Four of the eight findings were round 1's own. Round 3 (invariants) is done: 8 findings, 3 owner decisions, all E1 (amendment 2026-09-28, fourth entry). The §9.2 threshold and the Test-C floor gain count floors (200, 15) beside the median rule; an undefined Phase-5 floor is not refused; and (iii) shows Phase 5 live on a generator-(ii) point at ρ_w. The §6.8(v) deflation bound is strict, and checkpoint provenance is read from the imported code. Three of the eight were rounds 1–2's own. Round 4 (seams) is done: 7 findings, 1 owner decision (amendment 2026-09-28, sixth entry: D⁽²⁾ on (iv) reported on every (iv) verdict). The gate now audits each set-level verdict's generator, (iii)'s positive-control α, Test C's folds and `with_d2`; a failed §9.1 writes and blocks on its failure record; provenance covers the drivers; `write_verdict` is atomic; and `run_calibration.sh` refuses the 2026-08-22 record, the §9 lock-in job being owed at the Atlas-runs step. Next: reuse.
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

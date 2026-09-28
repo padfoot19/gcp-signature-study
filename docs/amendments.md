@@ -6506,3 +6506,33 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on
 2026-09-28.
+
+## 2026-09-28 (sixth entry) — D⁽²⁾ on generator (iv) is reported on every (iv) verdict
+
+**Status of analysis at time of amendment:** none on the real archive, and no production run of the (iv) battery.
+- **Found by:** the `controls/runners/` chunk-4 seams lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 4, finding S4).
+- **Verification:** I re-ran its probe on a fresh archive of `6f0a4e8` before the finding went to the owner.
+- **Decided:** by the owner on 2026-09-28.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3: the (iv) sentence.
+- **No cascade into `proposal_v2.tex`.** It names no generator-(iv) battery and no lock-in report.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- Appendix A: no row. A reported quantity carries no value to lock.
+
+**What was registered.** The first 2026-09-28 entry (K1): the lock-in gate reports "Phase 5 detects (iv)", with D⁽²⁾'s power beside it. §6.7 says D⁽²⁾ "is calibrated on the §6.8 shared-volatility (iv) generator", and expects the M_b primary to be null on (iv).
+
+**The defect.** D⁽²⁾'s power appeared only inside the M_b-detection finding. In the case §6.7 expects — M_b null on (iv) — the lock-in record said nothing about D⁽²⁾, and the (iv) calibration lived only in the verdict file. Separately, and needing no decision: a (iv) verdict that never ran D⁽²⁾ passed, and the gate printed its missing powers as `[None, …]`, as if measured.
+
+**Decision: always report D⁽²⁾.** Every readable (iv) verdict carries a reported line, demoting nothing, with D⁽²⁾'s power by magnitude and whether it detects (iv) — some point significant against Binomial(n, α), Bonferroni over its points, the reading the dead-harness test uses.
+- **Chosen over:** reporting only D⁽²⁾'s absence; leaving K1's reporting and reading the calibration from the file when §6.7 is amended.
+
+**Implementation, in the commit that records this entry:**
+- `derive_generator_battery` reads D⁽²⁾ on (iv) as the harness is read (`d2_detects`), one rule for the producer and the gate.
+- The gate reports it on every readable (iv) verdict, refuses a (iv) curve without D⁽²⁾ at every point, and audits `with_d2`.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **unaffected**. Its K1 figures (the M_b joint on (iv) at a small set) are reports; this changes what the gate prints, not what was measured.
+- `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. Its D⁽²⁾ powers at small ω are reports of the same kind.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

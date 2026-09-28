@@ -9,9 +9,10 @@
 # checkout predating the origin-restart fix, silently measuring the superseded
 # construction for ~20 h) is expensive enough to check twice.
 #
-#   ./scripts/hpc/calibration/run_calibration.sh              # submit
-#   DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh    # checks only
+#   PBS=<job> ./scripts/hpc/calibration/run_calibration.sh              # submit
+#   PBS=<job> DRY_RUN=1 ./scripts/hpc/calibration/run_calibration.sh    # checks only
 #
+# PBS is required: the §9 lock-in job is owed, and the 2026-08-22 record is refused (below).
 # Env overrides: OUTDIR CAL_VENV WORKERS WALLTIME NCPUS MEM PROJECT
 # ===========================================================================
 set -euo pipefail
@@ -27,9 +28,24 @@ MEM="${MEM:-48gb}"
 WALLTIME="${WALLTIME:-72:00:00}"
 PROJECT="${PROJECT:-gcp_gdelt_probe}"
 EXPECT_SHA="${EXPECT_SHA:-ddbc581}"
-PBS="$REPO/scripts/hpc/calibration/study1_calibration.pbs"
 
 fail () { echo "ERROR: $*" >&2; exit 1; }
+
+# The job is named by the caller, and the 2026-08-22 record is refused (review, chunk 4, S2).
+# study1_calibration.pbs is the record of job 989811, not a template: it pins the curve and
+# selection counts at 100 and 200 against the resolution rule's 800 and 1,900, never runs
+# `write-verdicts` or the (iii)/(iv) battery, and runs the §9.2(e) generator-(i) arm retired on
+# 2026-09-28. Every record it produces is refused at lock-in. The §9 lock-in job that replaces it
+# is owed at the Atlas-runs step after controls/runners/ chunk 4, sized by measurement: at today's
+# floors it is about 17 times the 2026-08-22 run's replicates.
+PBS="${PBS:-}"
+[ -n "$PBS" ] || fail "no job named (PBS=...). The §9 lock-in job is owed; see the comment above."
+case "$(basename "$PBS")" in
+  study1_calibration.pbs)
+    fail "study1_calibration.pbs is the 2026-08-22 record (job 989811), and the lock-in gate refuses
+       every record it produces (review, chunk 4, S2). Name the lock-in job instead." ;;
+esac
+[ -f "$PBS" ] || fail "no job file at $PBS"
 
 echo "=== pre-submit checks ==========================================="
 
@@ -96,7 +112,7 @@ fi
 echo "  queue         : parallel  ncpus=$NCPUS mem=$MEM walltime=$WALLTIME"
 echo "  workers       : $WORKERS"
 echo "  out-dir       : $OUTDIR"
-echo "  estimate      : ~245 core-hours measured => ~20 h at $NCPUS cores"
+echo "  job           : $PBS (its COST block is the estimate)"
 echo "=================================================================="
 
 if [ "${DRY_RUN:-0}" != "0" ]; then

@@ -429,6 +429,62 @@ class TestTheSourceState:
     def test_outside_any_repository_the_state_is_unknown(self, tmp_path: Path) -> None:
         assert _verdict.source_state(tmp_path) == (GIT_COMMIT_UNAVAILABLE, None)
 
+    def test_a_driver_passed_in_also_is_read_for_dirt(self, tmp_path: Path) -> None:
+        """S6 (chunk 4): an edit to the driver that stamps a record read clean."""
+        code = _git_repo(tmp_path / "a")
+        driver = tmp_path / "a" / "scripts" / "driver.py"
+        driver.parent.mkdir()
+        driver.write_text("print(1)\n")
+        subprocess.run(["git", "add", "-A"], cwd=tmp_path / "a", check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "d"],
+            cwd=tmp_path / "a",
+            check=True,
+        )
+        assert _verdict.source_state(code, also=(driver,))[1] is False
+        driver.write_text("print(2)\n")
+        assert _verdict.source_state(code)[1] is False  # src/ alone does not see it
+        assert _verdict.source_state(code, also=(driver,))[1] is True
+
+    def test_a_path_outside_the_repository_reads_unknown(self, tmp_path: Path) -> None:
+        code = _git_repo(tmp_path / "a")
+        outside = tmp_path / "elsewhere.py"
+        outside.write_text("x\n")
+        assert _verdict.source_state(code, also=(outside,))[1] is None
+
+
+class TestTheWriteIsAtomic:
+    """S7 (chunk 4): a writer killed mid-write left a truncated verdict.
+
+    The gate refuses a file it cannot parse, and ``allow_overwrite=False`` then kept the re-run from
+    replacing it. Oracle: a write that dies before the rename leaves the verdict path as it was, and
+    the temporary file is not a ``*.json`` the gate would read.
+    """
+
+    def test_a_write_that_dies_before_the_rename_leaves_no_verdict(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = tmp_path / "v.json"
+
+        def dies(*_: Any) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("os.replace", dies)
+        with pytest.raises(KeyboardInterrupt):
+            write_verdict(
+                _toy_result(), path, control_id="§9.3", timestamp=_fixed_timestamp(), git_commit="x"
+            )
+        assert not path.exists()
+        assert sorted(p.name for p in tmp_path.glob("*.json")) == []
+
+    def test_a_completed_write_leaves_only_the_verdict(self, tmp_path: Path) -> None:
+        path = tmp_path / "v.json"
+        write_verdict(
+            _toy_result(), path, control_id="§9.3", timestamp=_fixed_timestamp(), git_commit="x"
+        )
+        assert [p.name for p in tmp_path.iterdir()] == ["v.json"]
+        assert json.loads(path.read_text())["git_commit"] == "x"
+
     def test_a_driver_in_another_repository_is_refused(self, tmp_path: Path) -> None:
         driver_repo = tmp_path / "a"
         _git_repo(driver_repo)

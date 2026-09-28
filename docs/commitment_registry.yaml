@@ -5405,6 +5405,11 @@ commitments:
       power beside it. §6.7's sentence is amended after the registered (iv) run (the owner's
       decision): on a small set at N 30, T 900 the M_b joint rejected (iv) at 1.00 at omega 0.4
       while Test A read 0.15 (docs/phase6_diagnostics.md 2026-09-28, second entry). Runs owed after chunk 4.
+      Chunk 4 round 4 (amendment 2026-09-28, sixth entry, S4): D2 was reported only beside an M_b
+      detection, so the case §6.7 expects left no record; every readable (iv) verdict now reports
+      D2's power by magnitude and whether it detects (iv) (derive_generator_battery's d2_detects,
+      the harness's significance reading), the gate refuses a (iv) curve without D2 at every
+      point, and audits with_d2.
 
   - id: s1-outcome8-positive-detection-control
     study: 1

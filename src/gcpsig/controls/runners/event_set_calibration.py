@@ -253,6 +253,13 @@ GENERATOR_III_REPLICATE_FLOOR: Final[int] = max(
 )
 GENERATOR_IV_REPLICATE_FLOOR: Final[int] = CURVE_REPLICATE_FLOOR
 
+#: The generator each set-level verdict's injected windows are drawn from, which the lock-in gate
+#: audits: the §6.8.7/§9 event-set curves and floors, and (iii)'s positive control, draw generator
+#: (ii); the §6.8(v) control draws generator (v). The gate audited only (iii)'s and (iv)'s, so a
+#: §6.8(v) verdict run on generator (ii) passed (review, chunk 4, S1).
+EVENT_SET_INJECTION: Final[Injection] = "inter_egg_correlation"
+OUTCOME8_INJECTION: Final[Injection] = "sign_balanced"
+
 #: The injection each generator is drawn with (:func:`power_sweep._generate_window_trial_sums`).
 _GENERATOR_INJECTION: Final[dict[str, Injection]] = {
     "iii": "variance_inflation",
@@ -1045,11 +1052,18 @@ class TestCFloorResult:
 
 @dataclass(frozen=True)
 class EventSetCalibrationResult:
-    """Joint output of :func:`run_event_set_calibration` (§9.1 two-pass)."""
+    """Joint output of :func:`run_event_set_calibration` (§9.1 two-pass).
+
+    A failed calibration is a result too, recorded as far as it ran: ``selection`` is ``None`` when
+    pass 1 never reaches the target (ρ* undefined), and ``final_curve``, the threshold and both
+    floors are ``None`` when the selection is undefined or fails. The lock-in gate reads that as
+    §10's documented failure; it read "verdict missing" instead, because a failure wrote nothing
+    (review, chunk 4, S5).
+    """
 
     pass1_curve: BracketCurveResult
-    selection: SelectionResult
-    final_curve: BracketCurveResult
+    selection: SelectionResult | None
+    final_curve: BracketCurveResult | None
     rho_star_final: float | None
     threshold: ThresholdBatchResult | None
     power_at_xi0: float | None
@@ -1247,7 +1261,7 @@ def run_bracket_curve(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_CURVE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
-    injection: Injection = "inter_egg_correlation",
+    injection: Injection = EVENT_SET_INJECTION,
     with_d2: bool = False,
 ) -> BracketCurveResult:
     """Measure the §6.8.7 set-level power curve over the bracket grid.
@@ -1524,7 +1538,7 @@ def run_outcome8_verdict_discrimination(
         "chunk_size": chunk_size,
         "arm": _ARM_O8_VERDICT,
         "sub_window_tau": sub_window_tau,
-        "injection": "sign_balanced",
+        "injection": OUTCOME8_INJECTION,
         "monotonic_tolerance": monotonic_tolerance,
     }
     curve = run_bracket_curve(c_phi=c_phi, grid=grid_t, **common)
@@ -1596,6 +1610,11 @@ class GeneratorBatteryFlags:
     #: the separation bar, reading healthier than a working one (the owner's decision on review
     #: finding I4, amendment 2026-09-28, fourth entry). ``None`` for (iv).
     phase5_live: bool | None
+    #: (iv) only: some point's D⁽²⁾ rate is significantly above α, by the harness's own reading.
+    #: §6.7 calibrates D⁽²⁾ on (iv), and the gate reports it on every (iv) verdict (the owner's
+    #: decision on review finding S4, amendment 2026-09-28, fifth entry). ``None`` for (iii), or
+    #: when D⁽²⁾ is not recorded at every point.
+    d2_detects: bool | None
 
 
 def derive_generator_battery(
@@ -1609,6 +1628,7 @@ def derive_generator_battery(
     phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
     target_power: float = DEFAULT_TARGET_POWER,
     phase5_positive_power: float | None = None,
+    phase5_d2_powers: Sequence[float] | None = None,
 ) -> GeneratorBatteryFlags:
     """Read §6.8 item 3's requirements off a (iii) or (iv) curve: the one rule, producer and gate.
 
@@ -1618,8 +1638,9 @@ def derive_generator_battery(
     the run is read as missing (amendment 2026-09-28). For (iii), Phase 5 is live only if
     ``phase5_positive_power`` — its power on generator (ii) at ρ_w in the same run — reaches
     ``target_power``; ``None`` (not measured) reads as not live (amendment 2026-09-28, fourth
-    entry). The lock-in gate re-derives these from the recorded curves, as it does §6.8(v)'s
-    window, rather than reading the stored flags.
+    entry). For (iv), ``phase5_d2_powers`` gives D⁽²⁾'s power at each point, read for
+    significance as the harness is. The lock-in gate re-derives these from the recorded curves, as
+    it does §6.8(v)'s window, rather than reading the stored flags.
 
     Raises
     ------
@@ -1658,6 +1679,11 @@ def derive_generator_battery(
             if generator == "iii"
             else None
         ),
+        d2_detects=(
+            _harness_informative(phase5_d2_powers, alpha, n_replicates)
+            if generator == "iv" and phase5_d2_powers is not None
+            else None
+        ),
     )
 
 
@@ -1686,6 +1712,8 @@ class GeneratorBatteryResult:
     #: Phase-5 power shows the test live (review, chunk 4, I4). ``None`` for (iv).
     phase5_positive_control: BracketCurveResult | None
     phase5_live: bool | None
+    #: (iv) only: D⁽²⁾ significantly above α at some point (S4). ``None`` for (iii).
+    d2_detects: bool | None
     config_echo: Mapping[str, Any]
 
 
@@ -1825,9 +1853,13 @@ def run_generator_battery(
             chunk_size=chunk_size,
             arm=_ARM_GEN_III_POSITIVE,
             sub_window_tau=sub_window_tau,
-            injection="inter_egg_correlation",
+            injection=EVENT_SET_INJECTION,
         )
     positive_power = positive.points[0].phase5_joint_power if positive is not None else None
+    d2_raw = [pt.phase5_d2_power for pt in curve.points]
+    d2_powers = (
+        [float(p) for p in d2_raw if p is not None] if all(p is not None for p in d2_raw) else None
+    )
     flags = derive_generator_battery(
         generator,
         [pt.test_a_power for pt in curve.points],
@@ -1838,6 +1870,7 @@ def run_generator_battery(
         phase5_null_bar=phase5_null_bar,
         target_power=target_power,
         phase5_positive_power=positive_power,
+        phase5_d2_powers=d2_powers,
     )
     bar = phase5_null_bar if generator == "iii" else None
     return GeneratorBatteryResult(
@@ -1852,6 +1885,7 @@ def run_generator_battery(
         phase5_detects=flags.phase5_detects,
         phase5_positive_control=positive,
         phase5_live=flags.phase5_live,
+        d2_detects=flags.d2_detects,
         config_echo={
             "generator": generator,
             "injection": _GENERATOR_INJECTION[generator],
@@ -2322,10 +2356,13 @@ def run_event_set_calibration(
     ``n_replicates_testc=0`` skips the Test-C floor, for geometries under the five events per class
     its cross-validation needs; the lock-in gate then refuses the verdict as missing that floor.
 
+    A failed calibration returns its failure record rather than raising: pass 1 alone when it never
+    reaches the target (no ρ*, so no selection), or pass 1 and the failed selection. Nothing
+    downstream of a selected c is measured, and the lock-in gate blocks on the recorded reason
+    (review, chunk 4, S5).
+
     Raises
     ------
-    RuntimeError
-        If pass 1 never reaches the target power, or the §9.1 selection fails.
     ValueError
         If ``n_replicates_testc`` is negative, or any other count is below 1. Checked before any
         stage runs: a threshold count of 0 raised numpy's ``AxisError`` only after pass 1, the
@@ -2370,11 +2407,19 @@ def run_event_set_calibration(
         with_phase5=with_phase5,
         **common,
     )
+    config_echo = {**common, "grid": list(grid_t), "c_grid": list(c_grid)}
+    failed: dict[str, Any] = {
+        "final_curve": None,
+        "threshold": None,
+        "phase5_floor": None,
+        "testc_floor": None,
+        "config_echo": config_echo,
+        "target_power": target_power,
+    }
     if pass1.rho_star is None:
-        raise RuntimeError(
-            "pass-1 power curve never reaches target power within the bracket grid; "
-            "selection point undefined (§9.2 deliverable (b) fails — report, do not extrapolate)"
-        )
+        # The selection point is undefined (§9.2 deliverable (b) fails — report, do not
+        # extrapolate): the record is pass 1 alone (S5).
+        return assemble_event_set_result(pass1=pass1, selection=None, **failed)
     selection = run_c_selection(
         rho_selection=pass1.rho_star,
         c_grid=c_grid,
@@ -2384,7 +2429,7 @@ def run_event_set_calibration(
         **common,
     )
     if selection.selected_c is None:
-        raise RuntimeError(f"§9.1 selection failed: {selection.selection_failure_reason}")
+        return assemble_event_set_result(pass1=pass1, selection=selection, **failed)
     if abs(selection.selected_c - 1.0) <= 1e-12:
         final_curve = pass1
     else:
@@ -2441,7 +2486,7 @@ def run_event_set_calibration(
         threshold=threshold,
         phase5_floor=phase5_floor,
         testc_floor=testc_floor,
-        config_echo={**common, "grid": list(grid_t), "c_grid": list(c_grid)},
+        config_echo=config_echo,
         target_power=target_power,
     )
 
@@ -2449,8 +2494,8 @@ def run_event_set_calibration(
 def assemble_event_set_result(
     *,
     pass1: BracketCurveResult,
-    selection: SelectionResult,
-    final_curve: BracketCurveResult,
+    selection: SelectionResult | None,
+    final_curve: BracketCurveResult | None,
     threshold: ThresholdBatchResult | None,
     phase5_floor: BracketCurveResult | None,
     testc_floor: TestCFloorResult | None,
@@ -2461,21 +2506,38 @@ def assemble_event_set_result(
 
     The derived fields (the final ρ*, power at ρ_w and ξ₀, and §6.8.3's gate) are computed here
     from the final curve, so the staged driver's verdict and the in-process one are built the
-    same way (review, chunk 4, K2).
+    same way (review, chunk 4, K2). A failure record (S5) has no final curve, and its derived
+    fields are ``None``.
+
+    Raises
+    ------
+    ValueError
+        If the stages do not form one run: a final curve without a successful selection, a
+        selection without pass 1's ρ*, or a threshold or floor without a final curve.
     """
+    if selection is None and pass1.rho_star is not None:
+        raise ValueError("pass 1 reached the target, so a record needs its §9.1 selection")
+    if selection is not None and pass1.rho_star is None:
+        raise ValueError("a §9.1 selection needs pass 1's rho*, and pass 1 has none")
+    if final_curve is not None and (selection is None or selection.selected_c is None):
+        raise ValueError("a final curve needs a successful §9.1 selection")
+    if final_curve is None and (selection is not None and selection.selected_c is not None):
+        raise ValueError("a successful §9.1 selection needs its final curve")
+    if final_curve is None and any(x is not None for x in (threshold, phase5_floor, testc_floor)):
+        raise ValueError("a threshold or floor needs the final curve it is measured on")
     n_eggs = int(config_echo["n_eggs"])
     T_seconds = int(config_echo["T_seconds"])
     rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
-    power_at_rho_w = final_curve.power_at(rho_w)
-    power_at_xi0 = final_curve.power_at(GCP_ANCHOR_XI0)
+    power_at_rho_w = final_curve.power_at(rho_w) if final_curve is not None else None
+    power_at_xi0 = final_curve.power_at(GCP_ANCHOR_XI0) if final_curve is not None else None
     gate: bool | None = None
-    if power_at_rho_w is not None:
+    if final_curve is not None and power_at_rho_w is not None:
         gate = bool(power_at_rho_w >= target_power and final_curve.monotonic)
     return EventSetCalibrationResult(
         pass1_curve=pass1,
         selection=selection,
         final_curve=final_curve,
-        rho_star_final=final_curve.rho_star,
+        rho_star_final=final_curve.rho_star if final_curve is not None else None,
         threshold=threshold,
         power_at_xi0=power_at_xi0,
         power_at_rho_w=power_at_rho_w,

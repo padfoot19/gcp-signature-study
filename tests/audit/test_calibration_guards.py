@@ -219,6 +219,28 @@ def test_gcpsig_is_imported_from_the_clone(name: str) -> None:
     assert re.search(r"realpath\(gcpsig\.__file__\)\.startswith\(", code), name
 
 
+@pytest.mark.parametrize("job", [None, "study1_calibration.pbs"])
+def test_the_submit_wrapper_refuses_the_record_job(job: str | None) -> None:
+    """``run_calibration.sh`` submitted the 2026-08-22 record, which the lock-in gate refuses.
+
+    Its counts are under today's floors and it writes no verdicts (review, chunk 4, S2). The
+    wrapper now needs a named job and refuses that one, before any check or ``qsub``.
+    """
+    env = {"PATH": "/usr/bin:/bin", "DRY_RUN": "1"}
+    if job is not None:
+        env["PBS"] = str(_CAL / job)
+    done = subprocess.run(
+        ["bash", str(_CAL / "run_calibration.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 1, done.stderr
+    assert "pre-submit checks" not in done.stdout
+
+
 @pytest.mark.parametrize(
     ("exempt", "has_guard"),
     [

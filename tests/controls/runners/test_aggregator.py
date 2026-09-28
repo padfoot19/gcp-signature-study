@@ -1180,15 +1180,17 @@ class TestAllPass:
         assert verdict.lock_in_permitted
         assert _refusals(verdict) == []
         assert _blockings(verdict) == []
-        # Four warnings on a clean run: 7, 9 and 10 demoted, and Outcome 8's §7.7 attribution
-        # route (§6.9.9) is unbuilt. The set-level §6.8(v), §6.8.5 and (iii)/(iv) controls are
-        # present and passed, so they add nothing.
+        # Five warnings on a clean run: 7, 9 and 10 demoted, Outcome 8's §7.7 attribution route
+        # (§6.9.9) is unbuilt, and (iv)'s D⁽²⁾ reading, reported on every (iv) verdict (S4). The
+        # set-level §6.8(v), §6.8.5 and (iii) controls are present and passed, so they add nothing.
         warnings = _warnings(verdict)
-        assert len(warnings) == 4, warnings
+        assert len(warnings) == 5, warnings
         for outcome in self.UNREACHABLE:
             assert any(f"outcome {outcome} " in w and "demoted" in w for w in warnings)
         assert any("outcome 8" in w and "§6.9.9" in w for w in warnings)
-        assert not any("§6.8.5" in w or "§6.8(v)" in w or "§6.8.3 gen" in w for w in warnings)
+        assert not any("§6.8.5" in w or "§6.8(v)" in w or "generator (iii)" in w for w in warnings)
+        (iv,) = [w for w in warnings if "generator (iv)" in w]
+        assert iv.endswith("Bonferroni over its points)") and "not monotone" not in iv, iv
         assert verdict.config_audit_passed
         assert verdict.git_commit_audit_passed
         assert verdict.temporal_consistency_passed
@@ -2464,9 +2466,17 @@ class TestTheGeneratorBatteries:
             for key in keys
         )
 
-    @pytest.mark.parametrize("profile", ["a_not_monotone", "dead", "p5_detects", None])
+    @pytest.mark.parametrize(
+        ("profile", "fragment"),
+        [
+            ("a_not_monotone", "not monotone"),
+            ("dead", "measured nothing"),
+            ("p5_detects", "M_b joint detects (iv)"),
+            (None, "is missing"),
+        ],
+    )
     def test_iv_findings_are_reported_and_demote_nothing(
-        self, verdict_dir: Path, config_path: Path, profile: str | None
+        self, verdict_dir: Path, config_path: Path, profile: str | None, fragment: str
     ) -> None:
         baseline = aggregate_verdicts(verdict_dir, config_path)
         if profile is None:
@@ -2479,8 +2489,11 @@ class TestTheGeneratorBatteries:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted
         assert verdict.reachable_outcomes == baseline.reachable_outcomes
-        assert any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(verdict))
-        assert not any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(baseline))
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_IV_CONTROL_ID in w]
+        assert fragment in finding
+        # The clean (iv) verdict reports only D⁽²⁾'s reading (S4), none of these findings.
+        (clean,) = [w for w in _warnings(baseline) if GENERATOR_IV_CONTROL_ID in w]
+        assert fragment not in clean and "D⁽²⁾ does not detect (iv)" in clean
 
     def test_phase5_detecting_iv_is_reported_with_d2_beside_it(
         self, verdict_dir: Path, config_path: Path
@@ -2492,7 +2505,99 @@ class TestTheGeneratorBatteries:
         )
         verdict = aggregate_verdicts(verdict_dir, config_path)
         (finding,) = [w for w in _warnings(verdict) if GENERATOR_IV_CONTROL_ID in w]
-        assert "M_b joint detects (iv)" in finding and "D⁽²⁾ power" in finding
+        assert "M_b joint detects (iv)" in finding and "power by magnitude" in finding
+
+    @pytest.mark.parametrize(
+        ("d2_power", "reading"),
+        [(0.0, "D⁽²⁾ does not detect (iv)"), (0.9, "D⁽²⁾ detects (iv)")],
+    )
+    def test_d2_is_reported_on_every_iv_verdict(
+        self, verdict_dir: Path, config_path: Path, d2_power: float, reading: str
+    ) -> None:
+        """S4 (amendment 2026-09-28, fifth entry): D⁽²⁾'s (iv) calibration was reported only
+        beside an M_b detection, so the case §6.7 expects — M_b null — left no record.
+
+        Oracle: the owner's decision — every readable (iv) verdict reports D⁽²⁾'s power by
+        magnitude and whether it detects (iv), by the harness's own significance reading.
+        """
+        d = _generator_result("iv")
+        for point in d["curve"]["points"]:
+            point["phase5_d2_power"] = d2_power
+        _write(verdict_dir / "generator_iv.json", _envelope(GENERATOR_IV_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_IV_CONTROL_ID in w]
+        assert reading in finding and "M_b joint detects" not in finding
+
+    @pytest.mark.parametrize("gap", ["with_d2", "one_point"])
+    def test_a_iv_verdict_without_d2_is_refused(
+        self, verdict_dir: Path, config_path: Path, gap: str
+    ) -> None:
+        """S4: a (iv) verdict that never ran D⁽²⁾ passed, its powers printed as measured."""
+        d = _generator_result("iv")
+        if gap == "with_d2":
+            # The echoes alone say D⁽²⁾ did not run; the powers are left in place, so only the
+            # audited key can refuse this record.
+            d["config_echo"]["with_d2"] = False
+            d["curve"]["config_echo"]["with_d2"] = False
+        else:
+            d["curve"]["points"][3]["phase5_d2_power"] = None
+        _write(verdict_dir / "generator_iv.json", _envelope(GENERATOR_IV_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any("D⁽²⁾" in r or "with_d2" in r for r in _refusals(verdict)), _refusals(verdict)
+
+    def test_each_set_level_verdict_is_audited_for_its_generator(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """S1: only (iii)'s and (iv)'s generators were audited.
+
+        Oracle: the registered generators — (ii) for the event-set curves and Phase-5 floor, (v)
+        for the §6.8(v) control. Each wrong one is refused on its own.
+        """
+        event_set = _event_set_result()
+        for name in ("pass1_curve", "final_curve", "phase5_floor"):
+            event_set[name]["config_echo"]["injection"] = "variance_inflation"
+        outcome8 = _outcome8_set_result()
+        outcome8["config_echo"]["injection"] = "inter_egg_correlation"
+        for name in ("curve", "dual_c1"):
+            outcome8[name]["config_echo"]["injection"] = "inter_egg_correlation"
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, event_set))
+        _write(verdict_dir / "outcome8_set.json", _envelope(OUTCOME8_SET_CONTROL_ID, outcome8))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        refusals = _refusals(verdict)
+        for key in (
+            f"{EVENT_SET_CONTROL_ID}.pass1_curve.injection",
+            f"{EVENT_SET_CONTROL_ID}.final_curve.injection",
+            f"{EVENT_SET_CONTROL_ID}.phase5_floor.injection",
+            f"{OUTCOME8_SET_CONTROL_ID}.injection",
+            f"{OUTCOME8_SET_CONTROL_ID}.curve.injection",
+            f"{OUTCOME8_SET_CONTROL_ID}.dual_c1.injection",
+        ):
+            assert any(f"{key}: expected" in r for r in refusals), (key, refusals)
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("change", ["positive_alpha", "testc_folds"])
+    def test_the_echoed_alpha_and_folds_are_audited(
+        self, verdict_dir: Path, config_path: Path, change: str
+    ) -> None:
+        """S3: (iii)'s positive control at α 0.5, or a Test-C floor at 2 × 2, passed.
+
+        Oracle: the registered α 0.05 and Appendix A's nested 5 × 5 (§6.3).
+        """
+        if change == "positive_alpha":
+            d = _generator_result("iii")
+            d["phase5_positive_control"]["alpha"] = 0.5
+            _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, d))
+            expected = "phase5_positive_control.alpha"
+        else:
+            e = _event_set_result()
+            e["testc_floor"]["config_echo"].update(n_outer_folds=2, n_inner_folds=2)
+            _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, e))
+            expected = "testc_floor.n_outer_folds"
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any(expected in r for r in _refusals(verdict)), _refusals(verdict)
 
     @pytest.mark.parametrize(
         ("generator", "changes"),
@@ -3047,25 +3152,34 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | _under("selection", _GEOMETRY_KEYS | {"c_grid", "alpha", "alpha_type_i"})
     | _under("threshold", _GEOMETRY_KEYS | {"alpha"})
     | _under("phase5_floor", _GEOMETRY_KEYS)
-    | _under("testc_floor", _GEOMETRY_KEYS - {"B"}),
+    | _under("testc_floor", _GEOMETRY_KEYS - {"B"})
+    # The generator each curve drew from, and Test C's folds (review, chunk 4, S1 and S3).
+    | {"pass1_curve.injection", "final_curve.injection", "phase5_floor.injection"}
+    | {"testc_floor.n_outer_folds", "testc_floor.n_inner_folds"},
     **{
         control_id: _SET_RUN_KEYS
-        | {"generator", "injection", "grid", "phase5_null_bar", "phase5_positive_rho"}
+        | {"generator", "injection", "grid", "phase5_null_bar", "phase5_positive_rho", "with_d2"}
         | _under(
             "curve",
-            _GEOMETRY_KEYS | {"grid", "injection", "alpha", "target_power", "monotonic_tolerance"},
+            _GEOMETRY_KEYS
+            | {"grid", "injection", "alpha", "target_power", "monotonic_tolerance", "with_d2"},
         )
-        # (iii)'s Phase-5 positive control is audited like its curve (review, chunk 4, I4).
-        | (_under("phase5_positive_control", _GEOMETRY_KEYS) if generator == "iii" else set())
+        # (iii)'s Phase-5 positive control is audited like its curve (review, chunk 4, I4), its α
+        # too (S3).
+        | (
+            _under("phase5_positive_control", _GEOMETRY_KEYS | {"alpha"})
+            if generator == "iii"
+            else set()
+        )
         for control_id, generator in (
             (GENERATOR_III_CONTROL_ID, "iii"),
             (GENERATOR_IV_CONTROL_ID, "iv"),
         )
     },
     OUTCOME8_SET_CONTROL_ID: _SET_RUN_KEYS
-    | {"deflation_visibility", "grid", "dual_c1_grid"}
-    | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power"})
-    | _under("dual_c1", _GEOMETRY_KEYS | {"grid", "c_phi", "alpha", "target_power"}),
+    | {"deflation_visibility", "grid", "dual_c1_grid", "injection"}
+    | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power", "injection"})
+    | _under("dual_c1", _GEOMETRY_KEYS | {"grid", "c_phi", "alpha", "target_power", "injection"}),
     PHASE4_ENRICHMENT_CONTROL_ID: {"seed", "alpha"},
     PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
     SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
@@ -3141,6 +3255,65 @@ class TestTheMedianCountFloors:
         verdict = self._gate(verdict_dir, config_path, result)
         assert any("records 14 AUCs" in r for r in _refusals(verdict)), _refusals(verdict)
         assert not verdict.lock_in_permitted
+
+
+class TestAFailedCalibrationIsRecordedAsOne:
+    """S5 (chunk 4): a failed §9.1 wrote no verdict, and the lock-in record said "missing".
+
+    Oracle: §10 — a failed Phase-3 calibration blocks lock-in, and is documented. The failure record
+    carries what ran (pass 1, and the selection if one was made) and blocks on its own reason,
+    with no refusal for the sub-results it never measured. A verdict with a selected c and no final
+    curve is not a failure record, and is still refused.
+    """
+
+    @staticmethod
+    def _failure_record(result: dict[str, Any]) -> dict[str, Any]:
+        for name in ("final_curve", "threshold", "phase5_floor", "testc_floor"):
+            result[name] = None
+        result.update(
+            rho_star_final=None,
+            power_at_rho_w=None,
+            power_at_xi0=None,
+            gate_power_at_rho_w_passed=None,
+        )
+        return result
+
+    def _gate(self, verdict_dir: Path, config_path: Path, result: dict[str, Any]) -> Any:
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        return aggregate_verdicts(verdict_dir, config_path)
+
+    def test_a_failed_selection_blocks_on_its_reason(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = self._gate(
+            verdict_dir, config_path, self._failure_record(_event_set_result(selected_c=None))
+        )
+        assert not verdict.lock_in_permitted
+        assert any("the §9.1 selection failed" in b for b in _blockings(verdict)), _blockings(
+            verdict
+        )
+        assert _refusals(verdict) == []
+        assert not any("verdict missing" in b for b in _blockings(verdict))
+
+    def test_an_undefined_selection_blocks_as_one(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        result = self._failure_record(_event_set_result())
+        for point in result["pass1_curve"]["points"]:
+            point["test_a_power"] = 0.3
+        result["pass1_curve"]["rho_star"] = None
+        result["selection"] = None
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert not verdict.lock_in_permitted
+        assert any("selection is undefined" in b for b in _blockings(verdict)), _blockings(verdict)
+        assert _refusals(verdict) == []
+
+    def test_a_selected_c_without_its_final_curve_is_still_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        verdict = self._gate(verdict_dir, config_path, self._failure_record(_event_set_result()))
+        assert not verdict.lock_in_permitted
+        assert any("final_curve." in r for r in _refusals(verdict)), _refusals(verdict)
 
 
 class TestAnUndefinedPhase5Floor:

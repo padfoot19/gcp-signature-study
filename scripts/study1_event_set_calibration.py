@@ -133,7 +133,8 @@ def _source_state() -> tuple[str, bool | None]:
     mismatch = driver_repository_mismatch(_REPO)
     if mismatch is not None:
         sys.exit(f"refused: {mismatch}")
-    return source_state()
+    # This driver assembles and stamps what it records, so an edit to it is dirt too (S6).
+    return source_state(also=(Path(__file__),))
 
 
 def _write(
@@ -437,11 +438,29 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
     other code would be vouched for by a commit that did not compute it (review, chunk 4, I5). The
     §6.8(v) result is only rebuilt, key for key (:func:`rebuild_result`), and keeps its own stage's
     commit.
+
+    A failed calibration is written too, as far as it ran: pass 1 alone when it has no ρ*, or pass
+    1 and the failed selection, as the orchestrator records it. A failure wrote nothing, and the
+    lock-in gate read "verdict missing" in place of the recorded reason (review, chunk 4, S5). A
+    Phase-5 floor measured off pass 1 in that branch is not part of the record: the §6.7 floor is
+    defined on the final curve.
     """
     sel = out / "selection.json"
-    c_sel = _selected_c(sel, stage="write-verdicts")
-    final_name = "curve_pass1_c1" if abs(c_sel - 1.0) <= 1e-12 else "curve_final"
-    names = ["curve_pass1_c1", "selection", final_name, "threshold", "phase5_floor", "testc_floor"]
+    pass1_path = out / "curve_pass1_c1.json"
+    if not pass1_path.exists():
+        sys.exit("write-verdicts needs the pass-1 curve; run the curve stage first")
+    failure: str | None = None
+    if _read(pass1_path)["result"]["rho_star"] is None:
+        failure = "pass 1 never reached the target, so rho* and the §9.1 selection are undefined"
+        names = ["curve_pass1_c1"]
+    elif sel.exists() and _selection_failure(sel) is not None:
+        failure = f"the §9.1 selection failed ({_selection_failure(sel)})"
+        names = ["curve_pass1_c1", "selection"]
+    else:
+        c_sel = _selected_c(sel, stage="write-verdicts")
+        final_name = "curve_pass1_c1" if abs(c_sel - 1.0) <= 1e-12 else "curve_final"
+        names = ["curve_pass1_c1", "selection", final_name, "threshold", "phase5_floor"]
+        names.append("testc_floor")
     missing = [n for n in names if not (out / f"{n}.json").exists()]
     if missing:
         sys.exit(f"write-verdicts needs every event-set stage; missing: {missing}")
@@ -471,13 +490,18 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
         "grid": pass1_doc["result"]["config_echo"]["grid"],
         "c_grid": config["c_grid"],
     }
+
+    def stage(name: str, cls: type[Any]) -> Any:
+        return rebuild_result(cls, docs[name]["result"]) if name in docs else None
+
+    measured = failure is None
     result = assemble_event_set_result(
         pass1=rebuild_result(BracketCurveResult, pass1_doc["result"]),
-        selection=rebuild_result(SelectionResult, docs["selection"]["result"]),
-        final_curve=rebuild_result(BracketCurveResult, docs[final_name]["result"]),
-        threshold=rebuild_result(ThresholdBatchResult, docs["threshold"]["result"]),
-        phase5_floor=rebuild_result(BracketCurveResult, docs["phase5_floor"]["result"]),
-        testc_floor=rebuild_result(TestCFloorResult, docs["testc_floor"]["result"]),
+        selection=stage("selection", SelectionResult),
+        final_curve=stage(names[2], BracketCurveResult) if measured else None,
+        threshold=stage("threshold", ThresholdBatchResult) if measured else None,
+        phase5_floor=stage("phase5_floor", BracketCurveResult) if measured else None,
+        testc_floor=stage("testc_floor", TestCFloorResult) if measured else None,
         config_echo=echo,
         target_power=float(pass1_doc["result"]["target_power"]),
     )
@@ -485,6 +509,8 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
     verdicts.mkdir(parents=True, exist_ok=True)
     write_event_set_verdict(result, verdicts / "event_set.json", git_commit=commit)
     print(f"[write-verdicts] event-set verdict at {commit}")
+    if failure is not None:
+        print(f"[write-verdicts] it records a failed calibration: {failure}")
     o8 = out / "o8_verdict.json"
     if o8.exists():
         o8_doc = _read(o8)

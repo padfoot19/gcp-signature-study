@@ -144,6 +144,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_N_CAL,
     DEFAULT_T_SECONDS,
+    EVENT_SET_INJECTION,
     GENERATOR_III_CONTROL_ID,
     GENERATOR_III_PHASE5_NULL_BAR,
     GENERATOR_III_REPLICATE_FLOOR,
@@ -152,6 +153,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     GENERATOR_IV_REPLICATE_FLOOR,
     OUTCOME8_DUAL_C1_MULTIPLES,
     OUTCOME8_GRID_MULTIPLES,
+    OUTCOME8_INJECTION,
     OUTCOME8_REPLICATE_FLOOR,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
@@ -472,6 +474,15 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         # said the config audit passed.
         **_prefixed("phase5_floor", _CURVE_GEOMETRY),
         **_prefixed("testc_floor", _STAGE_GEOMETRY),
+        # The generator the curves and the Phase-5 floor drew from, and Test C's nested 5 × 5
+        # (Appendix A, §6.3): echoed and never read, so an event-set verdict drawn from generator
+        # (iii), or a Test-C floor at 2 × 2, passed (review, chunk 4, S1 and S3). The selection,
+        # threshold and Test-C stages take no generator argument.
+        "pass1_curve.injection": EVENT_SET_INJECTION,
+        "final_curve.injection": EVENT_SET_INJECTION,
+        "phase5_floor.injection": EVENT_SET_INJECTION,
+        "testc_floor.n_outer_folds": 5,
+        "testc_floor.n_inner_folds": 5,
     },
     OUTCOME8_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
@@ -489,6 +500,11 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "dual_c1.c_phi": 1.0,
         "dual_c1.alpha": float(DEFAULT_ALPHA_REJECTION),
         "dual_c1.target_power": float(DEFAULT_TARGET_POWER),
+        # Generator (v), on the echo and both curves: a §6.8(v) verdict drawn from generator (ii)
+        # passed with Outcome 8 reachable (review, chunk 4, S1).
+        "injection": OUTCOME8_INJECTION,
+        "curve.injection": OUTCOME8_INJECTION,
+        "dual_c1.injection": OUTCOME8_INJECTION,
     },
     # §6.8 item 3's generators (iii) and (iv) at set level (amendment 2026-09-27, third entry): the
     # registered geometry, grid, injection and (iii)'s separation bar, on the echo and on the curve.
@@ -501,13 +517,25 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
             "phase5_null_bar": bar,
             # (iii)'s Phase-5 positive control is at ρ_w; (iv) has none (review, chunk 4, I4).
             "phase5_positive_rho": RHO_W if generator == "iii" else None,
-            **(_prefixed("phase5_positive_control", _CURVE_GEOMETRY) if generator == "iii" else {}),
+            # Its α too: a control counted at α 0.5 passed where the registered one failed (S3).
+            **(
+                {
+                    **_prefixed("phase5_positive_control", _CURVE_GEOMETRY),
+                    "phase5_positive_control.alpha": float(DEFAULT_ALPHA_REJECTION),
+                }
+                if generator == "iii"
+                else {}
+            ),
             **_prefixed("curve", _CURVE_GEOMETRY),
             "curve.grid": grid,
             "curve.injection": injection,
             "curve.alpha": float(DEFAULT_ALPHA_REJECTION),
             "curve.target_power": float(DEFAULT_TARGET_POWER),
             "curve.monotonic_tolerance": float(MONOTONE_TOLERANCE),
+            # D⁽²⁾ runs on (iv) and on (iv) only (K1): a (iv) verdict without it passed, and the gate
+            # printed its missing powers as measured (review, chunk 4, S4).
+            "with_d2": generator == "iv",
+            "curve.with_d2": generator == "iv",
         }
         for control_id, generator, injection, grid, bar in (
             (
@@ -1007,6 +1035,12 @@ def _audit_config_echoes(
             # An undefined Phase-5 floor has no geometry to audit; a missing one is refused by
             # _floor_failures and still audited here (review, chunk 4, I2).
             expected = {k: v for k, v in expected.items() if not k.startswith("phase5_floor.")}
+        if control_id == EVENT_SET_CONTROL_ID and _event_set_calibration_failed(envelope["result"]):
+            # A failure record has only what ran: pass 1, and the selection if one was made (S5).
+            absent = ["final_curve.", "threshold.", "phase5_floor.", "testc_floor."]
+            if not isinstance(envelope["result"].get("selection"), dict):
+                absent.append("selection.")
+            expected = {k: v for k, v in expected.items() if not k.startswith(tuple(absent))}
         actual = _audit_config_for(control_id, envelope["result"])
         for key, expected_value in expected.items():
             actual_value = actual.get(key, _MISSING)
@@ -1159,7 +1193,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                     f"not the §9.1-selected c = {selected_c}"
                 )
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
-    if event_set is not None:
+    if event_set is not None and not _event_set_calibration_failed(event_set["result"]):
         failures.extend(_event_set_linkage_failures(event_set["result"]))
         failures.extend(_floor_failures(event_set["result"]))
     failures.extend(_outcome8_grid_failures(verdicts))
@@ -1281,6 +1315,20 @@ def _rho_star_failures(result: Mapping[str, Any]) -> list[str]:
                 f"{target} at {derived!r}"
             )
     return failures
+
+
+def _event_set_calibration_failed(result: Mapping[str, Any]) -> bool:
+    """Whether an event-set verdict is a failure record: no final curve, and no selected c.
+
+    A calibration whose pass 1 never reaches the target, or whose §9.1 selection fails, records
+    itself as far as it ran (review, chunk 4, S5). Such a verdict BLOCKS on its reason in
+    :func:`_check_blocking_gates`, so the audits of what it never measured are skipped rather than
+    refused; skipping cannot help a verdict pass, since it blocks either way.
+    """
+    selection = result.get("selection")
+    return not isinstance(result.get("final_curve"), dict) and (
+        not isinstance(selection, dict) or selection.get("selected_c") is None
+    )
 
 
 def _phase5_floor_undefined(result: Mapping[str, Any]) -> bool:
@@ -1777,7 +1825,16 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         # ``selection_failed`` is judged by the re-derivation below, which names it; this operand
         # changed no decision in 168 records and printed "selected_c=0.5 is not a c of the
         # registered grid" for a selection whose only fault was that field (linear lens L3).
-        if not isinstance(selection, dict) or _selected_c(verdicts) is None:
+        if (
+            not isinstance(selection, dict)
+            and _field(result.get("pass1_curve"), "rho_star") is None
+        ):
+            # A failure record from a pass 1 that never reached the target (S5).
+            failures.append(
+                f"{EVENT_SET_CONTROL_ID}: the §9.1 selection is undefined (pass 1 never reached "
+                "the target power on the bracket, so it has no rho*)"
+            )
+        elif not isinstance(selection, dict) or _selected_c(verdicts) is None:
             reason = _field(selection, "selection_failure_reason")
             if reason is _MISSING or reason is None:
                 reason = (
@@ -2137,7 +2194,21 @@ def _generator_grid_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[str
                 f"{control_id}: its curve's points are at {points!r}, not the registered "
                 f"{len(registered)}-point grid"
             )
+        if control_id == GENERATOR_IV_CONTROL_ID and _d2_powers(curve) is None:
+            # §6.7 calibrates D⁽²⁾ on (iv), and the gate reports it on every (iv) verdict (S4).
+            failures.append(
+                f"{control_id}: its curve does not record D⁽²⁾ power at every point, so §6.7's "
+                "(iv) calibration of D⁽²⁾ is not measured"
+            )
     return failures
+
+
+def _d2_powers(curve: Mapping[str, Any]) -> list[float] | None:
+    """D⁽²⁾'s power at each point of a recorded curve, or ``None`` unless every point has one."""
+    points = curve.get("points") or []
+    values = [_number(_field(pt, "phase5_d2_power")) for pt in points]
+    powers = [v for v in values if v is not None and 0.0 <= v <= 1.0]
+    return powers if points and len(powers) == len(points) else None
 
 
 def _generator_battery_flags(
@@ -2169,6 +2240,7 @@ def _generator_battery_flags(
             phase5_null_bar=float(GENERATOR_III_PHASE5_NULL_BAR),
             target_power=float(DEFAULT_TARGET_POWER),
             phase5_positive_power=_phase5_positive_power(result.get("phase5_positive_control")),
+            phase5_d2_powers=_d2_powers(curve),
         )
     except ValueError:
         # A power that is not a count over the recorded n: the curve is unreadable.
@@ -2192,7 +2264,7 @@ def _phase5_positive_power(curve: Any) -> float | None:
     n = _count(_curve_replicates(curve))
     if (
         not _values_equal(_field(points[0], "rho"), RHO_W)
-        or injection != "inter_egg_correlation"
+        or injection != EVENT_SET_INJECTION
         or n is None
         or n < GENERATOR_III_REPLICATE_FLOOR
     ):
@@ -2264,9 +2336,12 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
 
     A missing verdict, an unreadable curve, a harness that never rejected, either curve not
     monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicts
-    §6.7's "null in the linear primary M_b by construction", and is reported with D⁽²⁾'s power
-    beside it until the registered run settles §6.7's wording (the owner's decision on review
-    finding K1, amendment 2026-09-28). The flags are re-derived from the recorded curve.
+    §6.7's "null in the linear primary M_b by construction" (the owner's decision on review
+    finding K1, amendment 2026-09-28). D⁽²⁾'s power by magnitude, and whether it detects (iv), is
+    reported on every readable (iv) verdict: §6.7 calibrates D⁽²⁾ on (iv), and it was printed only
+    beside an M_b detection, so the case §6.7 expects left no record (the owner's decision on
+    review finding S4, amendment 2026-09-28, fifth entry). The flags are re-derived from the
+    recorded curve.
     """
     envelope = verdicts.get(GENERATOR_IV_CONTROL_ID)
     if envelope is None:
@@ -2275,12 +2350,13 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
         flags = _generator_battery_flags(GENERATOR_IV_CONTROL_ID, envelope.get("result", {}))
         if flags is None:
             finding = "its curve does not record Test-A and Phase-5 power at every point"
-        elif not flags.harness_informative:
-            finding = (
-                "no point of Test A's or Phase 5's curve is significantly above alpha on (iv), "
-                "so the harness measured nothing"
-            )
         else:
+            parts: list[str] = []
+            if not flags.harness_informative:
+                parts.append(
+                    "no point of Test A's or Phase 5's curve is significantly above alpha on (iv), "
+                    "so the harness measured nothing"
+                )
             curves = [
                 name
                 for name, ok in (
@@ -2289,18 +2365,22 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
                 )
                 if not ok
             ]
-            parts = (
-                [f"{' and '.join(curves)} power not monotone in the magnitude"] if curves else []
-            )
+            if curves:
+                parts.append(f"{' and '.join(curves)} power not monotone in the magnitude")
             if flags.phase5_detects:
-                points = envelope["result"]["curve"].get("points") or []
-                d2 = [_field(pt, "phase5_d2_power") for pt in points]
                 parts.append(
                     "Phase 5's M_b joint detects (iv), which §6.7 reads as null in M_b by "
-                    f"construction (D⁽²⁾ power by magnitude: {d2!r})"
+                    "construction"
                 )
-            if not parts:
-                return []
+            d2 = _d2_powers(envelope["result"]["curve"])
+            if d2 is None or flags.d2_detects is None:
+                parts.append("D⁽²⁾ is not recorded at every point")
+            else:
+                verdict = "detects" if flags.d2_detects else "does not detect"
+                parts.append(
+                    f"D⁽²⁾ {verdict} (iv) (power by magnitude: {d2!r}; significance against "
+                    "Binomial(n, alpha) at some point, Bonferroni over its points)"
+                )
             finding = "; ".join(parts)
     return [
         f"{SEVERITY_WARNING}: {GENERATOR_IV_CONTROL_ID} — reported finding of §6.8 item 3, "
@@ -2339,14 +2419,16 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
         # The orchestrator's own echo holds the geometry; α, the power target and the monotone
         # tolerance are the final curve's.
         echo = result.get("config_echo")
-        curve = result.get("final_curve")
+        pass1 = result.get("pass1_curve")
+        # A failure record has no final curve (S5); its α, target and tolerance are pass 1's.
+        final = result.get("final_curve")
+        curve = final if isinstance(final, dict) else pass1
         if not isinstance(echo, dict) or not isinstance(curve, dict):
             return {}
         raw_echo = curve.get("config_echo")
         curve_echo: dict[str, Any] = raw_echo if isinstance(raw_echo, dict) else {}
         selection = result.get("selection")
         threshold = result.get("threshold")
-        pass1 = result.get("pass1_curve")
         return {
             **echo,
             "alpha": curve.get("alpha", _MISSING),
@@ -2357,8 +2439,10 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "pass1_curve.alpha": _field(pass1, "alpha"),
             "pass1_curve.target_power": _field(pass1, "target_power"),
             "pass1_curve.grid": _field(_field(pass1, "config_echo"), "grid"),
-            **_sub_result_geometry("final_curve", curve),
-            "final_curve.grid": curve_echo.get("grid", _MISSING),
+            # The final curve's own keys read the final curve only: a missing one is audited as
+            # absent, never as pass 1.
+            **_sub_result_geometry("final_curve", final),
+            "final_curve.grid": _field(_field(final, "config_echo"), "grid"),
             **_sub_result_geometry("selection", selection),
             "selection.c_grid": _field(selection, "c_grid"),
             "selection.alpha": _field(_field(selection, "config_echo"), "alpha"),
@@ -2367,6 +2451,17 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "threshold.alpha": _field(_field(threshold, "config_echo"), "alpha"),
             **_sub_result_geometry("phase5_floor", result.get("phase5_floor")),
             **_sub_result_geometry("testc_floor", result.get("testc_floor"), _STAGE_GEOMETRY),
+            "pass1_curve.injection": _field(_field(pass1, "config_echo"), "injection"),
+            "final_curve.injection": _field(_field(final, "config_echo"), "injection"),
+            "phase5_floor.injection": _field(
+                _field(result.get("phase5_floor"), "config_echo"), "injection"
+            ),
+            "testc_floor.n_outer_folds": _field(
+                _field(result.get("testc_floor"), "config_echo"), "n_outer_folds"
+            ),
+            "testc_floor.n_inner_folds": _field(
+                _field(result.get("testc_floor"), "config_echo"), "n_inner_folds"
+            ),
         }
     if control_id == OUTCOME8_SET_CONTROL_ID:
         echo = result.get("config_echo")
@@ -2384,14 +2479,20 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "dual_c1.c_phi": _field(result.get("dual_c1"), "c_phi"),
             "dual_c1.alpha": _field(result.get("dual_c1"), "alpha"),
             "dual_c1.target_power": _field(result.get("dual_c1"), "target_power"),
+            "curve.injection": _field(_field(result.get("curve"), "config_echo"), "injection"),
+            "dual_c1.injection": _field(_field(result.get("dual_c1"), "config_echo"), "injection"),
         }
     if control_id in _GENERATOR_BATTERIES:
         echo = result.get("config_echo")
         if not isinstance(echo, dict):
             return {}
         curve = result.get("curve")
+        control = result.get("phase5_positive_control")
         positive = (
-            _sub_result_geometry("phase5_positive_control", result.get("phase5_positive_control"))
+            {
+                **_sub_result_geometry("phase5_positive_control", control),
+                "phase5_positive_control.alpha": _field(control, "alpha"),
+            }
             if control_id == GENERATOR_III_CONTROL_ID
             else {}
         )
@@ -2406,6 +2507,7 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "curve.monotonic_tolerance": _field(
                 _field(curve, "config_echo"), "monotonic_tolerance"
             ),
+            "curve.with_d2": _field(_field(curve, "config_echo"), "with_d2"),
         }
     config_echo = result.get("config_echo")
     if not isinstance(config_echo, dict):

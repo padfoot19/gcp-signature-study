@@ -2,6 +2,12 @@
 # ===========================================================================
 # The §6.8.7 / §9.1 / §9.2 event-set calibration re-run (NUS Atlas, PBS Pro).
 #
+# RECORD, NOT A SUBMIT PATH (2026-09-28; review, chunk 4, S2). This is the job that ran as 989811
+# on 2026-08-22, kept as the record of what ran. Its counts (100 and 200) are under today's floors
+# (800 and 1,900), it writes no verdicts and runs no (iii)/(iv) battery, and its stage 8 is the
+# retired §9.2(e) generator-(i) arm, so the lock-in gate refuses everything it produces.
+# `run_calibration.sh` refuses to submit it. The §9 lock-in job is owed.
+#
 # WHY THIS RUN EXISTS
 # -------------------
 # Every §9 number is owed a recomputation for three independent reasons, all

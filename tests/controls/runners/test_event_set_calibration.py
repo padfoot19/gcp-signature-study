@@ -597,8 +597,8 @@ class TestInterpolateCrossingEdges:
         its own equality fixture — and it has to be the *top* rung, because anywhere else
         the crossing lands on that grid point whichever way the comparison falls. At the
         top there is nothing after it: under ``>`` the curve is reported as never having
-        reached the target at all, which in ``run_event_set_calibration`` is the
-        ``RuntimeError`` that abandons the whole §9.2 deliverable rather than a ρ\\*.
+        reached the target at all, which in ``run_event_set_calibration`` is the failure record
+        that abandons the whole §9.2 deliverable rather than a ρ\\*.
         """
         rho, at_floor = interpolate_crossing([1e-4, 1e-3, 1e-2], [0.2, 0.5, 0.8], target=0.8)
         assert at_floor is False
@@ -1412,7 +1412,7 @@ class TestOrchestrator:
             **_TINY,
         )
         assert result.pass1_curve.rho_star is not None
-        assert result.selection.selected_c is not None
+        assert result.selection is not None and result.selection.selected_c is not None
         assert result.rho_star_final is not None
         assert result.threshold is not None
         # ρ_w(4, 60) is not a grid point in this tiny grid → gate is None.
@@ -1451,6 +1451,7 @@ class TestOrchestrator:
             n_replicates_testc=0,
             **_TINY,
         )
+        assert result.selection is not None and result.final_curve is not None
         assert result.selection.selected_c == 0.5, "fixture must select a c below 1"
         assert result.pass1_curve.c_phi == 1.0
         assert result.final_curve.c_phi == 0.5
@@ -2379,6 +2380,120 @@ class TestTheVerdictWriters:
         with pytest.raises(ValueError):
             rebuild_result(TestCFloorResult, {"rho": 0.1, "c_phi": 1.0, "n_replicates": 2})
 
+    @staticmethod
+    def _failing_selection(**kwargs: Any) -> Any:
+        """The real §9.1 selection, recorded as failed: the branch a real run reaches by chance."""
+        import dataclasses
+
+        real = run_c_selection(**{**kwargs, "alpha_type_i": 0.6})
+        return dataclasses.replace(
+            real, selected_c=None, selection_failed=True, selection_failure_reason="forced"
+        )
+
+    def test_a_failed_calibration_returns_its_failure_record(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """S5 (chunk 4): a failed §9.1 raised, and the lock-in record read "verdict missing".
+
+        Oracle: §10's documented failure, recorded as far as it ran — pass 1 and the failed
+        selection, and nothing that needs a selected c.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        monkeypatch.setattr(esc, "run_c_selection", self._failing_selection)
+        result = run_event_set_calibration(**self._ORCH, **self._GEO)
+        assert result.selection is not None and result.selection.selected_c is None
+        assert result.pass1_curve.rho_star is not None
+        assert (result.final_curve, result.threshold, result.phase5_floor, result.testc_floor) == (
+            None,
+            None,
+            None,
+            None,
+        )
+        assert (
+            result.rho_star_final,
+            result.power_at_rho_w,
+            result.gate_power_at_rho_w_passed,
+        ) == (
+            None,
+            None,
+            None,
+        )
+
+    def test_a_pass1_without_rho_star_returns_pass1_alone(self) -> None:
+        """S5: ρ* undefined — the selection never runs, and the record says so."""
+        result = run_event_set_calibration(**{**self._ORCH, "grid": [1e-9, 2e-9]}, **self._GEO)
+        assert result.pass1_curve.rho_star is None
+        assert result.selection is None and result.final_curve is None
+
+    def test_the_staged_driver_writes_the_orchestrators_failure_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """S5: the driver wrote nothing on a failed selection; now the same record as in-process."""
+        import dataclasses
+
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(driver, "run_c_selection", self._failing_selection)
+        base = self._BASE(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "all", *base])
+        with pytest.raises(SystemExit):
+            driver.main()  # a failed selection exits non-zero, as before
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "write-verdicts", *base])
+        driver.main()
+        envelope = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())
+        monkeypatch.setattr(esc, "run_c_selection", self._failing_selection)
+        expected = json.loads(json.dumps(dataclasses.asdict(self._orchestrated())))
+        assert envelope["result"] == expected
+        assert envelope["result"]["final_curve"] is None
+
+    @pytest.mark.parametrize(
+        "cell",
+        [
+            "selection_without_rho_star",
+            "no_selection_with_rho_star",
+            "final_without_selected_c",
+            "selected_c_without_final",
+            "floor_without_final",
+        ],
+    )
+    def test_assembly_refuses_stages_that_are_not_one_run(self, cell: str) -> None:
+        """S5: a failure record carries only what ran, and a success record everything."""
+        import dataclasses
+
+        from gcpsig.controls.runners.event_set_calibration import assemble_event_set_result
+
+        good = self._orchestrated()
+        assert good.selection is not None and good.final_curve is not None
+        failed = dataclasses.replace(good.selection, selected_c=None, selection_failed=True)
+        no_rho = dataclasses.replace(good.pass1_curve, rho_star=None)
+        parts: dict[str, Any] = {
+            "pass1": good.pass1_curve,
+            "selection": good.selection,
+            "final_curve": good.final_curve,
+            "threshold": None,
+            "phase5_floor": None,
+            "testc_floor": None,
+            "config_echo": good.config_echo,
+        }
+        changes = {
+            "selection_without_rho_star": {"pass1": no_rho, "final_curve": None},
+            "no_selection_with_rho_star": {"selection": None, "final_curve": None},
+            "final_without_selected_c": {"selection": failed},
+            "selected_c_without_final": {"final_curve": None},
+            "floor_without_final": {
+                "selection": failed,
+                "final_curve": None,
+                "threshold": good.threshold,
+            },
+        }[cell]
+        assert good.threshold is not None
+        with pytest.raises(ValueError):
+            assemble_event_set_result(**{**parts, **changes})
+
     def test_rebuild_refuses_any_key_set_but_the_classs_own(self) -> None:
         """I5 (chunk 4): a checkpoint from older code was rebuilt with its new fields defaulted.
 
@@ -2445,9 +2560,17 @@ class TestTheVerdictWriters:
         otherwise the state is the imported code's (``_verdict.source_state``).
         """
         driver = _load_driver()
-        monkeypatch.setattr(driver, "source_state", lambda: ("c" * 40, False))
+        seen: list[Any] = []
+
+        def state(**kwargs: Any) -> tuple[str, bool]:
+            seen.append(kwargs)
+            return ("c" * 40, False)
+
+        monkeypatch.setattr(driver, "source_state", state)
         monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: None)
         assert driver._source_state() == ("c" * 40, False)
+        # S6: the driver's own file is read for dirt too; it assembles and stamps what it records.
+        assert [Path(p).name for p in seen[0]["also"]] == ["study1_event_set_calibration.py"]
         monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: "elsewhere")
         monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
         monkeypatch.setattr(sys, "argv", ["driver", "--stage", "curve", *self._BASE(tmp_path)])
