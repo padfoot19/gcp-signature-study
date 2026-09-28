@@ -48,6 +48,15 @@ class TestRhoWindowEquivalent:
     def test_z0_matches_bancel(self) -> None:
         assert GCP_ANCHOR_Z0 == 0.334
 
+    def test_xi0_is_the_registered_value(self) -> None:
+        """§6.8.7 and Appendix A register ξ₀ = 4.26×10⁻⁵, the anchor every §9 value derives from.
+
+        It was pinned only through a 1% ratio test, which 4.3e-5 (the "0.000043" §6.8.7 also quotes)
+        and 4.28e-5 passed, while the gate's registered grid is computed from the same constant, so
+        no audit would see it move (review, controls/runners chunk 4, K5).
+        """
+        assert GCP_ANCHOR_XI0 == 4.26e-5
+
 
 class TestBracketGrid:
     def test_contains_both_anchors_and_is_sorted(self) -> None:

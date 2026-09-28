@@ -391,6 +391,14 @@ The plan's 3,339 grew with the K4 build (amendment 2026-09-27, third entry), whi
 - the K4 route in the aggregator, new and unreviewed.
 
 **Owed after this chunk's fixes:** the Atlas runs of `scripts/study1_generator_battery.py`, batched with any §9 re-runs the chunk requires.
+
+**Progress (2026-09-28):** round 1 (commitments) is done, committed as `772de13` plus the writer commit. It had 8 findings and 4 owner decisions (amendment 2026-09-28):
+- a dead harness now reads significance, and (iii)'s Test A must reach 0.80 (K3);
+- D² runs on (iv), and Phase 5 detecting (iv) is reported (K1);
+- §9.2(e)'s generator-(i) half is retired (K7);
+- two wordings are corrected (K8).
+
+The two missing verdict writers are built, with per-stage provenance, and the staged driver's verdict equals the orchestrator's (K2). K4, K5 and K6 are registered. The six producers default to τ_s\* = 3. Next: claims.
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

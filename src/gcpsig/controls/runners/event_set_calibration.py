@@ -104,8 +104,11 @@ References
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
+import types
+import typing
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
@@ -128,7 +131,7 @@ from gcpsig.controls.calibration_utils import (
     replicates_for_step_allowance,
     require_monotone_tolerance,
 )
-from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE, VerdictPayload, write_verdict
 from gcpsig.controls.runners.power_sweep import (
     DEFAULT_ALPHA_REJECTION,
     DEFAULT_ALPHA_TYPE_I,
@@ -683,9 +686,11 @@ class _ReplicateSpec:
     B: int
     chunk_size: int
     with_phase5: bool
-    #: Route-(c) exploration: mean τ-scale sub-path signatures instead of
-    #: the whole-window signature. ``None`` = the locked construction.
-    #: Deliberately not part of the seeding entropy, so ``None`` runs keep
+    #: The §5.1 sub-path scale τ_s: mean τ-scale sub-path signatures, the locked construction
+    #: since 2026-07-11 (Appendix A: τ_s* = 3 s). ``None`` is the retired whole-window echo; it said
+    #: "``None`` = the locked construction", false since then, and six public producers defaulted
+    #: to it while the lock-in gate audits τ_s = 3 (review, chunk 4, K8; their defaults are now
+    #: τ_s*). Deliberately not part of the seeding entropy, so ``None`` runs keep
     #: their pre-existing seeds and a τ run reuses the same draws (paired
     #: comparison across τ at equal (arm, ρ, c, replicate)).
     sub_window_tau: int | None = None
@@ -1022,8 +1027,8 @@ class EventSetCalibrationResult:
     config_echo: Mapping[str, Any]
     #: The §6.7 Phase-5 floor (a one-point curve at ρ\*_P5) and the §7.2 Test-C floor (at ρ\*),
     #: routed into the lock-in gate by amendment 2026-09-25, ninth entry (review finding S5): they
-    #: were driver checkpoints the gate could not read. This orchestrator does not measure them;
-    #: the owed chunk-4 verdict writer assembles them from the driver's stages.
+    #: were driver checkpoints the gate could not read. The orchestrator measures both in-process
+    #: and the driver's writer assembles them from its stages (review, chunk 4, K2).
     phase5_floor: BracketCurveResult | None = None
     testc_floor: TestCFloorResult | None = None
 
@@ -1208,7 +1213,7 @@ def run_bracket_curve(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_CURVE,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
     injection: Injection = "inter_egg_correlation",
     with_d2: bool = False,
 ) -> BracketCurveResult:
@@ -1394,7 +1399,7 @@ def run_outcome8_verdict_discrimination(
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
     monotonic_tolerance: float = MONOTONE_TOLERANCE,
 ) -> Outcome8VerdictResult:
     """Run the §6.8(v) Outcome-8 control on the live set-level verdicts.
@@ -1827,7 +1832,7 @@ def run_c_selection(
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> SelectionResult:
     """§9.1 pass-2: constrained argmax over c at the selection point.
 
@@ -1985,7 +1990,7 @@ def run_threshold_batch(
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     arm: int = _ARM_THRESHOLD,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> ThresholdBatchResult:
     """§9.2 threshold batch: median set-level MMD² at (ρ, c) + level shares.
 
@@ -2066,7 +2071,7 @@ def run_test_c_auc_floor(
     n_inner_folds: int = 5,
     seed: int | None = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> TestCFloorResult:
     """§7.2 Test-C AUC floor: median nested-CV AUC at the §9.2 injection.
 
@@ -2164,6 +2169,8 @@ def run_event_set_calibration(
     n_replicates_curve: int = CURVE_REPLICATE_FLOOR,
     n_replicates_selection: int = SELECTION_REPLICATE_FLOOR,
     n_replicates_threshold: int = 200,
+    n_replicates_phase5_floor: int = PHASE5_FLOOR_REPLICATE_FLOOR,
+    n_replicates_testc: int = 15,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -2177,7 +2184,7 @@ def run_event_set_calibration(
     seed: int | None = None,
     n_workers: int = 1,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
-    sub_window_tau: int | None = None,
+    sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
 ) -> EventSetCalibrationResult:
     r"""Run the §9.1 two-pass event-set calibration (§6.8.7/§9.1/§9.2).
 
@@ -2188,8 +2195,22 @@ def run_event_set_calibration(
     (reused when the selected c is 1.0 — the pass-1 curve *is* that
     curve), the final ρ\* extracted, and the §9.2 threshold batch run
     at (ρ\*, selected c). The §6.8.3 gate — set-level power ≥ 0.80 at
-    ρ_w — is evaluated on the final curve.
+    ρ_w — is evaluated on the final curve. The §6.7 Phase-5 floor (at the final curve's ρ\*_P5)
+    and the §7.2 Test-C floor (at its ρ\*) are measured in the same process, as the staged driver
+    measures them, so one run at one commit is a verdict the lock-in gate can accept; it measured
+    neither, and a verdict written from it was refused at every argument (review, chunk 4, K2).
+    ``n_replicates_testc=0`` skips the Test-C floor, for geometries under the five events per class
+    its cross-validation needs; the lock-in gate then refuses the verdict as missing that floor.
+
+    Raises
+    ------
+    RuntimeError
+        If pass 1 never reaches the target power, or the §9.1 selection fails.
+    ValueError
+        If ``n_replicates_testc`` is negative.
     """
+    if n_replicates_testc < 0:
+        raise ValueError(f"n_replicates_testc must be >= 0; got {n_replicates_testc}")
     grid_t = (
         bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
         if grid is None
@@ -2256,6 +2277,64 @@ def run_event_set_calibration(
             alpha=alpha,
             **common,
         )
+    phase5_floor: BracketCurveResult | None = None
+    if with_phase5 and final_curve.phase5_rho_star is not None:
+        phase5_floor = run_bracket_curve(
+            c_phi=1.0,
+            grid=[final_curve.phase5_rho_star],
+            n_replicates=n_replicates_phase5_floor,
+            alpha=alpha,
+            target_power=target_power,
+            with_phase5=True,
+            arm=_ARM_PHASE5_FLOOR,
+            **common,
+        )
+    testc_floor: TestCFloorResult | None = None
+    if rho_star_final is not None and n_replicates_testc > 0:
+        testc_floor = run_test_c_auc_floor(
+            rho=rho_star_final,
+            c_phi=selection.selected_c,
+            n_replicates=n_replicates_testc,
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            seed=seed,
+            chunk_size=chunk_size,
+            sub_window_tau=sub_window_tau,
+        )
+    return assemble_event_set_result(
+        pass1=pass1,
+        selection=selection,
+        final_curve=final_curve,
+        threshold=threshold,
+        phase5_floor=phase5_floor,
+        testc_floor=testc_floor,
+        config_echo={**common, "grid": list(grid_t), "c_grid": list(c_grid)},
+        target_power=target_power,
+    )
+
+
+def assemble_event_set_result(
+    *,
+    pass1: BracketCurveResult,
+    selection: SelectionResult,
+    final_curve: BracketCurveResult,
+    threshold: ThresholdBatchResult | None,
+    phase5_floor: BracketCurveResult | None,
+    testc_floor: TestCFloorResult | None,
+    config_echo: Mapping[str, Any],
+    target_power: float = DEFAULT_TARGET_POWER,
+) -> EventSetCalibrationResult:
+    """Assemble the event-set verdict from its stages: one rule for the orchestrator and the driver.
+
+    The derived fields (the final ρ*, power at ρ_w and ξ₀, and §6.8.3's gate) are computed here
+    from the final curve, so the staged driver's verdict and the in-process one are built the
+    same way (review, chunk 4, K2).
+    """
+    n_eggs = int(config_echo["n_eggs"])
+    T_seconds = int(config_echo["T_seconds"])
     rho_w = rho_window_equivalent(n_eggs, float(T_seconds))
     power_at_rho_w = final_curve.power_at(rho_w)
     power_at_xi0 = final_curve.power_at(GCP_ANCHOR_XI0)
@@ -2266,10 +2345,142 @@ def run_event_set_calibration(
         pass1_curve=pass1,
         selection=selection,
         final_curve=final_curve,
-        rho_star_final=rho_star_final,
+        rho_star_final=final_curve.rho_star,
         threshold=threshold,
         power_at_xi0=power_at_xi0,
         power_at_rho_w=power_at_rho_w,
         gate_power_at_rho_w_passed=gate,
-        config_echo={**common, "grid": list(grid_t), "c_grid": list(c_grid)},
+        config_echo=dict(config_echo),
+        phase5_floor=phase5_floor,
+        testc_floor=testc_floor,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Verdict writers (review, chunk 4, K2)
+# ---------------------------------------------------------------------------
+
+
+def rebuild_result(cls: type[Any], data: Any) -> Any:
+    """Rebuild a result dataclass from its JSON form (``dataclasses.asdict`` through JSON).
+
+    The staged driver checkpoints each stage as JSON; the verdict writer needs the dataclasses
+    back to assemble and write the verdict. Nested dataclasses, ``X | None``, tuples and mappings
+    are rebuilt from the field annotations; a mapping's keys, which JSON makes strings, are
+    converted back to the annotated key type (``power_by_c``'s floats).
+
+    Raises
+    ------
+    ValueError
+        If a required field is missing.
+    """
+    return _rebuild(cls, data)
+
+
+def _rebuild(tp: Any, value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(tp, type) and dataclasses.is_dataclass(tp):
+        hints = typing.get_type_hints(tp)
+        kwargs = {}
+        for f in dataclasses.fields(tp):
+            if f.name in value:
+                kwargs[f.name] = _rebuild(hints[f.name], value[f.name])
+            elif f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
+                raise ValueError(f"{tp.__name__}: the record lacks {f.name!r}")
+        return tp(**kwargs)
+    origin = typing.get_origin(tp)
+    args = typing.get_args(tp)
+    if origin in (types.UnionType, typing.Union):
+        (inner,) = [a for a in args if a is not type(None)]
+        return _rebuild(inner, value)
+    if origin is tuple:
+        if len(args) == 2 and args[1] is Ellipsis:
+            return tuple(_rebuild(args[0], v) for v in value)
+        return tuple(_rebuild(a, v) for a, v in zip(args, value, strict=True))
+    if origin in (Mapping, dict):
+        key_type, value_type = args
+        return {
+            (key_type(k) if key_type in (float, int) else k): _rebuild(value_type, v)
+            for k, v in value.items()
+        }
+    return value
+
+
+def stages_commit(stages: Mapping[str, Mapping[str, Any]]) -> str:
+    """Return the one commit every stage checkpoint was computed at, clean, or refuse.
+
+    A verdict records the commit of the code that ran it, and the gate audits that commit. An
+    assembled verdict written at the writer's HEAD would vouch for code that computed nothing:
+    the recorded 2026-08-24 run spanned three jobs (review, chunk 4, K2). So each stage records its
+    own commit and whether ``src/`` was dirty, and the stages must agree.
+
+    Raises
+    ------
+    ValueError
+        If a stage records no commit, the sentinel, a dirty tree, or a commit the others do not.
+    """
+    commits: dict[str, str] = {}
+    for name, stage in stages.items():
+        commit = stage.get("git_commit")
+        if not isinstance(commit, str) or not commit or commit == GIT_COMMIT_UNAVAILABLE:
+            raise ValueError(f"stage {name!r} records no commit ({commit!r})")
+        if stage.get("git_dirty") is not False:
+            raise ValueError(
+                f"stage {name!r} ran from a dirty or unrecorded tree "
+                f"(git_dirty={stage.get('git_dirty')!r})"
+            )
+        commits[name] = commit
+    if len(set(commits.values())) != 1:
+        raise ValueError(f"the stages ran at different commits: {commits}")
+    return next(iter(commits.values()))
+
+
+def write_event_set_verdict(
+    result: EventSetCalibrationResult,
+    path: Path,
+    *,
+    git_commit: str | None = None,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist the event-set verdict under :data:`CONTROL_ID` (§9.1, §9.2, §6.8.3's gate)."""
+    return write_verdict(
+        result,
+        path,
+        control_id=CONTROL_ID,
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
+    )
+
+
+def write_outcome8_verdict(
+    result: Outcome8VerdictResult,
+    path: Path,
+    *,
+    git_commit: str | None = None,
+    allow_overwrite: bool = False,
+    notes: str = "",
+    timestamp: Any = None,
+    repo_root: Path | None = None,
+) -> VerdictPayload:
+    """Persist the set-level §6.8(v) verdict under :data:`OUTCOME8_VERDICT_CONTROL_ID`.
+
+    It had no writer, and a missing set-level verdict demotes 8 without blocking lock-in, so a
+    lock-in could proceed with Outcome 8 unreachable for want of a writer (review, chunk 4, K2).
+    """
+    return write_verdict(
+        result,
+        path,
+        control_id=OUTCOME8_VERDICT_CONTROL_ID,
+        notes=notes,
+        allow_overwrite=allow_overwrite,
+        git_commit=git_commit,
+        timestamp=timestamp,
+        repo_root=repo_root,
     )

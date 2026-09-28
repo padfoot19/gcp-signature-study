@@ -395,7 +395,7 @@ coverage:
       - {id: control-pseudorandom-phase5, source: "6.8", alphabet: 2, pinned: false}
       - {id: control-shuffled-phase5,     source: "6.8", alphabet: 2, pinned: false}
       - {id: control-injection-phase5,    source: "6.8", alphabet: 2, pinned: false}
-      - {id: control-generator-iii,       source: "6.8", alphabet: 2, pinned: false}
+      - {id: control-generator-iii,       source: "6.8", alphabet: 3, pinned: false}
       - {id: control-outcome8-set,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-xor-ablation,        source: "6.8", alphabet: 2, pinned: false}
       - {id: control-phase4-enrichment,   source: "6.8", alphabet: 2, pinned: false}
@@ -2189,7 +2189,11 @@ commitments:
       finding behind the finding: this registry exists to make un-built commitments visible
       as `absent`, and this one was invisible because no entry existed at all. `TestCResult`
       (src/gcpsig/supervised/test_c.py) exposes `full_signature_auc`, its t-CI, per-level
-      AUCs and `chance_consistent`; it has NO p-value and NO floor comparison.
+      AUCs and `chance_consistent`; it has NO p-value and NO floor comparison. The floor
+      MEASUREMENT exists (event_set_calibration.run_test_c_auc_floor, the driver's testc-floor
+      stage, and in-process in run_event_set_calibration since chunk 4 K2) and is audited by
+      aggregator._floor_failures (2026-09-25, ninth entry); absent are the label-permutation p and
+      the zoning consumer. The floor is c-independent (§6.3), so its c is not gated (2026-09-28).
 
       This blocks the §7.2 combination, not merely Test C: `combination.py::zone_of` takes a
       p-value its own docstring names as "Test C's label-permutation p on the nested-CV AUC",
@@ -3233,7 +3237,9 @@ commitments:
       is the only §7.1 zoner and is called nowhere outside re-exports and tests, and there is
       no Phase-5 zoning at all, so the joint-RBF result leaves run_phase5 as a bare p-value.
       Every `es_floor` in src/ is the §6.8.6 genuineness gate, a different floor. Neither the
-      (ii) floor 2.82e-3 nor the (v) threshold 3.82e-3 is a pinned constant, while the
+      (ii) floor 2.239e-3 (at rho*_P5 = 2.714e-4 of the final curve; §6.7 as amended 2026-09-25,
+      third entry; this read 2.82e-3, chunk 4 K8) nor the (v) threshold 3.82e-3 is a pinned
+      constant, while the
       comparable §6.8.7 anchors are (controls/anchor.py).
 
       Distinct from s1-combination-rule, whose statement is explicitly the {A, B, C} +
@@ -5421,7 +5427,9 @@ commitments:
       (harness informative, (a) monotone, detection and deflation bounds, the clean window) from
       the recorded curve with derive_outcome8_window, the producer's own rule, and the stored flags
       are reports; it had read them as stored, so a dead curve stored as informative left 8
-      reachable. The set-level verdict still has no writer (chunk 4). Since 2026-09-28 (chunk 4
+      reachable. The set-level verdict's writer is write_outcome8_verdict, called by the driver's
+      write-verdicts stage since chunk 4 K2 (2026-09-28); it had none, and a missing verdict
+      demotes 8 without blocking lock-in. Since 2026-09-28 (chunk 4
       K3, the owner's decision) a harness is live only if some point's Phase-5 count is
       significant against Binomial(n, alpha) at 0.05 over the points; "exceeds alpha" read a
       harness at its exact null rate live with probability 0.9989 at the registered floor. Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
@@ -5472,7 +5480,11 @@ commitments:
       2026-09-26, fourth entry, when Outcome 3 stopped reading the enrichment verdict) and 2026-09-25
       (eighth entry: every Monte Carlo count meets the one-tenth resolution rule's floor; §6.8.3's
       Phase-5 arm is read at ρ_w; M is audited against the registered 450) and 2026-09-25 (ninth
-      entry: the grids ρ* is read on are registered; the §9 effect-size floors reach the gate);
+      entry: the grids ρ* is read on are registered; the §9 effect-size floors reach the gate) and
+      2026-09-27 (third entry: a missing (iii) verdict, a (iii) Test A that never reaches 0.80, or
+      (iii) Phase-5 power above 0.10 demotes 1, 4, 6; a non-monotone (iii) curve demotes 6; (iv)
+      findings are reported) and 2026-09-28 (a dead harness reads significance; the Test-C floor's
+      c is not gated);
       the Lock-in clause ("The
       first analytical run on the main set begins only after ... Phase 6 calibration (§9) has passed
       on the tuning set"). §6.8.5 and §6.8 item 3 (v)(c) name the same module.
@@ -5499,12 +5511,99 @@ commitments:
       nothing outside tests calls aggregate_verdicts (no CLI; controls/__init__ and
       runners/__init__ only re-export it), and none of the verdict writers it reads has a
       production caller either. The one calibration path run in production,
-      scripts/study1_event_set_calibration.py, writes checkpoints with no verdict envelope at all
-      (no control_id; the gate raises ValueError on one, seams lens 2026-09-25), so the owed
-      chunk-4 writer must assemble them. The CLI is lock-time by design. The demotion map was the
+      scripts/study1_event_set_calibration.py, wrote checkpoints with no verdict envelope at all
+      (no control_id; the gate raises ValueError on one, seams lens 2026-09-25). Since chunk 4 K2
+      (2026-09-28) its write-verdicts stage assembles the event-set and set-level §6.8(v) verdicts
+      from the stages with assemble_event_set_result, refuses stages from different or dirty
+      commits (stages_commit), and stamps the stages' commit; the orchestrator measures both floors
+      in-process. The gate itself still has no caller. The CLI is lock-time by design. The demotion map was the
       aggregator's own reading until the 2026-09-25 fourth amendment wrote it into §10; the
       aggregator is brought to that map in the commits that follow it (chunk 2, round 1).
       §7.4 Outcome 13 was not enumerated (range(1, 13)); see s1-outcome-13-label-free-enrichment.
+
+  - id: s1-synthetic-injection-phase5-arm
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 3 ("Phase 5's arm — generator (ii) through the M_b
+      primary, on the same curve — is required to reach joint power >= 0.80 at rho_w, the point
+      the Test-A gate is read at, and to rise monotonically by the same rule; its failure demotes
+      Outcomes 1, 4 and 6"), AS AMENDED by docs/amendments.md 2026-09-25 (eighth entry); §10's row
+      "§6.8.3 Phase-5 arm, generator (ii) through M_b"
+    statement: >
+      On the §6.8.7 event-set replication, the final curve's Phase-5 M_b joint power on generator
+      (ii) is at least 0.80 at rho_w(N_cal, 900 s) and monotone by the registered 0.05 rule; a
+      failure, or a final curve without its Phase-5 arm, makes Outcomes 1, 4 and 6 unreachable as
+      confirmatory outcomes. It does not block lock-in.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.run_bracket_curve
+      - gcpsig.controls.runners.aggregator._event_set_phase5_failure
+    exercised_by:
+      - tests/controls/runners/test_event_set_calibration.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into: []
+    note: >
+      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K6). A §10 row with a
+      demotion set and no registry entry: s1-synthetic-injection-power-gate registers only the
+      Test-A arm. The driver produces the curve with its Phase-5 arm and, since K2, writes the
+      event-set verdict the gate reads it from; unwired because the gate itself has no caller.
+
+  - id: s1-calibration-exact-m-rerun
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.7 ("the calibration is re-run at the exact M before lock. The
+      lock-in gate refuses a calibration verdict at any M but the registered one — the nominal 450
+      until Phase 1 fixes it"), AS AMENDED by docs/amendments.md 2026-09-25 (eighth entry); §6.8's
+      replicate-count paragraph ("the §6.8.7 re-run at the exact M before lock must meet the
+      floors")
+    statement: >
+      Once Phase 1 fixes the main-set event count M, every §6.8.7-scale calibration verdict (the
+      event-set §9.1/§9.2/§6.8.3 verdict, the set-level §6.8(v) control and generators (iii) and
+      (iv)) is re-run at that exact M before lock, and the lock-in gate audits M against the
+      Phase-1 value rather than the nominal 450.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K4). Phase-1-gated.
+      The gate's M is the code constant event_set_calibration.DEFAULT_M_EVENTS (450), read into
+      aggregator._EVENT_SET_RUN and every event-set-scale audit row; nothing sources M from Phase
+      1's event set or configs/registered.yaml. Until the constant moves, the gate accepts the
+      nominal-450 verdicts §6.8.7 says must be re-run, and refuses the exact-M re-run. The
+      2026-08-24 checkpoints also carry no per-stage commit, so the writer refuses them anyway.
+
+  - id: s1-gcp-scale-anchor-bracket
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8.7 (the two anchor quantities and "GCP scale" for injection),
+      AS ADDED by docs/amendments.md 2026-07-10 and AS AMENDED 2026-09-25 (ninth entry: nine
+      log-spaced points plus both anchors, eleven in all); Appendix A rows "GCP-scale anchor
+      bracket" and "§6.8.7 bracket grid"
+    statement: >
+      GCP scale is the bracket [xi0, rho_w(N_cal, 900 s)], with xi0 = 4.26e-5 and
+      rho_w(N, T_w) = Z0 / ((N - 1) sqrt(T_w / 2)), Z0 = 0.334. Every §6.8.3 / §9.1 / §9.2 power
+      curve is measured on nine log-spaced points over [xi0/3, 3 rho_w] plus both anchors as named
+      points, eleven in all, and the lock-in gate refuses a curve on any other grid.
+    status: implemented
+    symbols:
+      - gcpsig.controls.anchor.GCP_ANCHOR_XI0
+      - gcpsig.controls.anchor.GCP_ANCHOR_Z0
+      - gcpsig.controls.anchor.rho_window_equivalent
+      - gcpsig.controls.anchor.bracket_grid
+    exercised_by:
+      - tests/controls/test_anchor.py
+    wired_into:
+      - src/gcpsig/controls/runners/event_set_calibration.py
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_event_set_calibration.py
+    note: >
+      FILED 2026-09-28, controls/runners/ chunk 4 round 1 (commitments lens K5). §6.8.7's root
+      constants had no entry, though every §9 value, the rho_w gate point, the (iii) grid and the
+      §6.8(v) grids derive from them. The gate's registered grid is computed from the same code
+      constants the producer uses, so a change moves both and no audit sees it; xi0 was pinned only
+      through a 1% ratio test, which 4.3e-5 (the "0.000043" §6.8.7 quotes) passed. Since then
+      tests/controls/test_anchor.py pins xi0 and Z0 exactly.
 
   - id: s1-lock-in-exploratory-join
     study: 1

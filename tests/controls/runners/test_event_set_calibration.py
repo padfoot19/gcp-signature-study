@@ -11,8 +11,11 @@ must match draw-by-draw, not merely statistically.
 
 from __future__ import annotations
 
+import functools
 import inspect
+import json
 import math
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -754,6 +757,9 @@ class TestBracketCurveVerdictFields:
             seed=7,
             n_workers=1,
             monotonic_tolerance=0.0,
+            # The whole-window echo, which this fixture's seed was tuned on; the default has
+            # been τ_s* since chunk 4's K8, and the rule under test is construction-blind.
+            sub_window_tau=None,
             **_TINY,
         )
         powers = [pt.test_a_power for pt in r.points]
@@ -770,8 +776,8 @@ class TestBracketCurveVerdictFields:
 
         The seed is a *fixture*, not a result: it selects a curve with the drop this test
         needs to see. It was re-tuned from 5 to 1 when the 2026-08-24 origin-restart
-        amendment reached the whole-window echo this curve runs on (``sub_window_tau``
-        defaults to ``None``) and seed 5 went flat at 0.0. The
+        amendment reached the whole-window echo this curve runs on (``sub_window_tau=None``,
+        passed explicitly since chunk 4's K8 made τ_s* the default) and seed 5 went flat at 0.0. The
         ``powers[1] == powers[0] - 0.25`` assertion below is what keeps the re-tune
         honest: it fails loudly rather than letting the test pass vacuously on a curve
         that no longer drops.
@@ -783,6 +789,7 @@ class TestBracketCurveVerdictFields:
             "with_phase5": False,
             "seed": 1,
             "n_workers": 1,
+            "sub_window_tau": None,
             **_TINY,
         }
         powers = [
@@ -1367,6 +1374,7 @@ class TestOrchestrator:
             alpha_type_i=0.6,
             target_power=0.5,
             seed=3,
+            n_replicates_testc=0,  # four events: under the Test-C floor's 5 folds
             n_workers=1,
             **_TINY,
         )
@@ -1406,6 +1414,8 @@ class TestOrchestrator:
             target_power=0.5,
             seed=3,
             n_workers=1,
+            sub_window_tau=None,  # the fixture's seed was tuned on the whole-window echo
+            n_replicates_testc=0,
             **_TINY,
         )
         assert result.selection.selected_c == 0.5, "fixture must select a c below 1"
@@ -1953,7 +1963,7 @@ class TestTheEchoRecordsTheResolvedSeed:
         full = run_event_set_calibration(
             grid=[0.5, 0.9], c_grid=[1.0, 2.0], n_replicates_curve=3, n_replicates_selection=3,
             n_replicates_threshold=3, alpha=0.05, alpha_type_i=0.6, target_power=0.5,
-            n_workers=1, **_TINY,
+            n_workers=1, n_replicates_testc=0, **_TINY,
         )  # fmt: skip
         assert full.config_echo["seed"] == RNG_SEED
         o8 = run_outcome8_verdict_discrimination(
@@ -2223,7 +2233,8 @@ class TestTheStagesEchoWhatTheyRan:
             "n_eggs": _TINY["n_eggs"],
             "depth": _TINY["depth"],
             "seed": RNG_SEED,
-            "sub_window_tau": None,
+            # The registered τ_s*, the producers' default since chunk 4's K8 (it was None).
+            "sub_window_tau": 3,
         }
         sel = esc.run_c_selection(rho_selection=0.5, c_grid=[1.0], n_replicates=2, **common)
         thr = esc.run_threshold_batch(rho=0.5, c_phi=1.0, n_replicates=2, **common)
@@ -2250,3 +2261,198 @@ class TestTheStagesEchoWhatTheyRan:
 
         assert esc.OUTCOME8_GRID_MULTIPLES == (0.2, 0.5, 1.0, 3.0, 9.0, 27.0, 81.0)
         assert esc.OUTCOME8_DUAL_C1_MULTIPLES == (1.0, 27.0)
+
+
+def _load_driver() -> Any:
+    import importlib.util
+
+    repo = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location(
+        "study1_event_set_calibration_k2", repo / "scripts" / "study1_event_set_calibration.py"
+    )
+    assert spec is not None and spec.loader is not None
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    return driver
+
+
+class TestTheVerdictWriters:
+    """K2 (chunk 4, 2026-09-28): the event-set and set-level §6.8(v) verdicts had no writer.
+
+    The orchestrator never measured the two §9 floors, so its verdict was refused at every
+    argument, and the driver's stages carried no provenance. Oracles: the gate's own floor and
+    linkage checks; JSON round-trip identity; and the staged driver's assembled verdict against the
+    in-process orchestrator on the same arguments, which build it by one rule.
+    """
+
+    _GEO: ClassVar[dict[str, Any]] = {
+        "m_events": 8, "n_baseline_per_event": 1, "T_seconds": 60, "n_eggs": 4, "depth": 5,
+        "B": 100, "seed": 3, "n_workers": 1, "sub_window_tau": 3,
+    }  # fmt: skip
+    _ORCH: ClassVar[dict[str, Any]] = {
+        "grid": [0.5, 0.9], "c_grid": [0.5, 1.0], "n_replicates_curve": 3,
+        "n_replicates_selection": 3, "n_replicates_threshold": 3,
+        "n_replicates_phase5_floor": 3, "n_replicates_testc": 2,
+        # Three replicates put Type-I on {0, 1/3, …}; the orchestrator tests' 0.6 lets a c pass.
+        "alpha_type_i": 0.6,
+    }  # fmt: skip
+
+    def _orchestrated(self) -> Any:
+        return run_event_set_calibration(**self._ORCH, **self._GEO)
+
+    def test_the_orchestrator_measures_both_floors_and_the_gate_accepts_them(self) -> None:
+        import dataclasses
+
+        from gcpsig.controls.runners import aggregator
+
+        result = self._orchestrated()
+        assert result.phase5_floor is not None and result.testc_floor is not None
+        loaded = json.loads(json.dumps(dataclasses.asdict(result)))
+        assert [
+            f for f in aggregator._floor_failures(loaded) if "replicates" not in f
+        ] == []  # the tiny counts are under the floors; nothing else is refused
+        # The two-point test grid is not the registered 11-point one; every other linkage holds.
+        assert [
+            f for f in aggregator._event_set_linkage_failures(loaded) if "registered" not in f
+        ] == []
+
+    def test_a_result_survives_the_json_round_trip(self) -> None:
+        import dataclasses
+
+        from gcpsig.controls.runners.event_set_calibration import (
+            EventSetCalibrationResult,
+            rebuild_result,
+        )
+
+        result = self._orchestrated()
+        loaded = json.loads(json.dumps(dataclasses.asdict(result)))
+        assert rebuild_result(EventSetCalibrationResult, loaded) == result
+
+    def test_a_negative_test_c_count_is_refused_before_any_curve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """0 opts out of the Test-C floor; below 0 is not a count."""
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        calls: list[int] = []
+        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        with pytest.raises(ValueError):
+            run_event_set_calibration(**{**self._ORCH, "n_replicates_testc": -1}, **self._GEO)
+        assert calls == []
+
+    def test_rebuild_refuses_a_record_missing_a_required_field(self) -> None:
+        from gcpsig.controls.runners.event_set_calibration import TestCFloorResult, rebuild_result
+
+        with pytest.raises(ValueError):
+            rebuild_result(TestCFloorResult, {"rho": 0.1, "c_phi": 1.0, "n_replicates": 2})
+
+    @pytest.mark.parametrize(
+        ("stages", "ok"),
+        [
+            ({"a": {"git_commit": "c" * 40, "git_dirty": False}}, True),
+            ({"a": {"git_commit": "c" * 40, "git_dirty": False},
+              "b": {"git_commit": "d" * 40, "git_dirty": False}}, False),
+            ({"a": {"git_commit": "c" * 40, "git_dirty": True}}, False),
+            ({"a": {"git_commit": "c" * 40, "git_dirty": None}}, False),
+            ({"a": {"git_commit": "unknown", "git_dirty": False}}, False),
+            ({"a": {"git_dirty": False}}, False),
+        ],
+    )  # fmt: skip
+    def test_stages_must_share_one_clean_commit(
+        self, stages: dict[str, dict[str, Any]], ok: bool
+    ) -> None:
+        from gcpsig.controls.runners.event_set_calibration import stages_commit
+
+        if ok:
+            assert stages_commit(stages) == "c" * 40
+        else:
+            with pytest.raises(ValueError):
+                stages_commit(stages)
+
+    def test_the_staged_driver_writes_the_orchestrators_verdict(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = _load_driver()
+        commit = "a" * 40
+        monkeypatch.setattr(driver, "_source_state", lambda: (commit, False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(
+            driver, "run_c_selection", functools.partial(run_c_selection, alpha_type_i=0.6)
+        )
+        base = [
+            "--out-dir", str(tmp_path), "--seed", "3", "--workers", "1", "--b", "100",
+            "--m-events", "8", "--n-baseline", "1", "--n-eggs", "4", "--t-seconds", "60",
+            "--n-replicates-curve", "3", "--n-replicates-selection", "3",
+            "--n-replicates-threshold", "3", "--n-replicates-phase5-floor", "3",
+            "--n-replicates-testc", "2", "--c-grid", "0.5,1.0", "--tau", "3",
+        ]  # fmt: skip
+        for stage in ("all", "testc-floor", "write-verdicts"):
+            monkeypatch.setattr(sys, "argv", ["driver", "--stage", stage, *base])
+            driver.main()
+        envelope = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())
+        assert envelope["git_commit"] == commit
+        assert envelope["control_id"] == "§6.8.7+§9.1+§9.2 (event-set)"
+        import dataclasses
+
+        expected = json.loads(json.dumps(dataclasses.asdict(self._orchestrated())))
+        assert envelope["result"] == expected
+
+    def test_the_driver_refuses_stages_from_two_commits(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = _load_driver()
+        commits = iter(["a" * 40] * 50 + ["b" * 40] * 50)
+        monkeypatch.setattr(driver, "_source_state", lambda: (next(commits), False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(
+            driver, "run_c_selection", functools.partial(run_c_selection, alpha_type_i=0.6)
+        )
+        base = [
+            "--out-dir", str(tmp_path), "--seed", "3", "--workers", "1", "--b", "100",
+            "--m-events", "8", "--n-baseline", "1", "--n-eggs", "4", "--t-seconds", "60",
+            "--n-replicates-curve", "3", "--n-replicates-selection", "3",
+            "--n-replicates-threshold", "3", "--n-replicates-phase5-floor", "3",
+            "--n-replicates-testc", "2", "--c-grid", "0.5,1.0", "--tau", "3",
+        ]  # fmt: skip
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "all", *base])
+        driver.main()
+        commits = iter(["b" * 40] * 50)
+        monkeypatch.setattr(driver, "_source_state", lambda: (next(commits), False))
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "testc-floor", *base])
+        driver.main()
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "write-verdicts", *base])
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert not (tmp_path / "verdicts" / "event_set.json").exists()
+
+    @pytest.mark.parametrize(
+        ("writer", "control_id"),
+        [
+            ("write_event_set_verdict", "§6.8.7+§9.1+§9.2 (event-set)"),
+            ("write_outcome8_verdict", "§6.8(v) (event-set)"),
+        ],
+    )
+    def test_each_writer_files_its_id_and_stamps_the_given_commit(
+        self, tmp_path: Path, writer: str, control_id: str
+    ) -> None:
+        import dataclasses
+
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        result: Any = (
+            self._orchestrated()
+            if writer == "write_event_set_verdict"
+            else run_outcome8_verdict_discrimination(
+                c_phi=0.5,
+                grid=[1e-4, 0.8],
+                dual_c1_grid=[0.8],
+                n_replicates=2,
+                seed=17,
+                n_workers=1,
+                **_TINY,
+            )
+        )
+        assert dataclasses.is_dataclass(result)
+        getattr(esc, writer)(result, tmp_path / "v.json", git_commit="e" * 40)
+        envelope = json.loads((tmp_path / "v.json").read_text())
+        assert (envelope["control_id"], envelope["git_commit"]) == (control_id, "e" * 40)

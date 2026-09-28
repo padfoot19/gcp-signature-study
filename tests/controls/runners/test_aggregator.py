@@ -285,7 +285,7 @@ def _real_event_set() -> dict[str, Any]:
     result = run_event_set_calibration(
         grid=[0.5, 0.9], c_grid=[1.0, 2.0], n_replicates_curve=3, n_replicates_selection=3,
         n_replicates_threshold=3, alpha=0.2, alpha_type_i=0.6, target_power=0.5, seed=3,
-        n_workers=1, **_TINY,
+        n_workers=1, n_replicates_testc=0, **_TINY,
     )  # fmt: skip
     loaded: dict[str, Any] = json.loads(json.dumps(dataclasses.asdict(result)))
     return loaded

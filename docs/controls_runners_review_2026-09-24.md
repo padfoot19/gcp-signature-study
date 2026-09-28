@@ -1411,3 +1411,40 @@ Pass B read the two test files top to bottom (2,080 lines).
 - **Gates:** ruff and format clean; `mypy src tests` clean (384). uniformity 76, xor 56, aggregator 377, and all 15 `tests/audit` files.
 
 **Chunk 3's eight lenses are done.** The chunk-3 mutation campaign follows. It should add the normal and Poisson mutants of `type_i_rate_check`, and not count a seeding mutant killed only by `TestPseudorandomEndToEnd` without a second seed.
+
+## Chunk 4 — `event_set_calibration` + drivers + the K4 route (about 5,400 lines)
+
+The surface and lens preconditions are listed in `docs/review_process.md` ("Chunk 4 — OPENED 2026-09-27 at `0c917df`").
+
+### Round 1 — commitments lens (at `05f2c6f`)
+
+**Eight findings, four taken to the owner.** The lens scanned §6.8 item 3 (with its (v) and replicate paragraphs), §6.8.7, §6.7, §9.1, §9.2, §10, Appendix A and the Lock-in clause. I re-ran its probes on a fresh `git archive 05f2c6f` (`p1`–`p5`, and the ξ₀ mutant), and each reproduced. On 2026-09-28 the owner decided all four on the recommended option, K3 after asking for the options to be laid out in full (amendment 2026-09-28).
+
+**The K4 build matched its amendment on everything checked:** the grids, the inclusive 0.10 bar, the 900/800 floors, the demotion sets, the c-checks and the re-derivation from the curve. The defects were in what it inherited (K3), what it measured and then said nothing about (K1), and wording (K8).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | **§6.7's "(iv) is null in M_b by construction" is false at the verdict level.** At N = 30, T = 900 on a small set, the M_b joint rejected (iv) at 1.00 at ω = 0.4 while Test A read 0.15: Outcome 8's linear pattern. λ_max and the participation ratio carry it. D² was measured on (iv) nowhere, and the gate stayed silent | `E1 · verdict · latent` [M] | **owner: measure, report, then amend.** D² now runs on the (iv) battery's draws, and its p-value equals `run_phase5`'s on the rebuilt windows. The gate reports "Phase 5 detects (iv)" with D²'s power beside it. §6.7 is amended after the registered run. Registry `s1-generator-iv-d2-calibration` |
+| K2 | **Two writers were missing, not one.** Neither the event-set nor the set-level §6.8(v) verdict had a writer. The orchestrator never measured the §9 floors, so its verdict was refused at every argument. The driver's stages carried no provenance, so an assembling writer would have stamped its own commit | `E2 · verdict · latent` [M] | **built.** The orchestrator measures both floors in-process. The driver's `write-verdicts` stage assembles both verdicts from the checkpoints (`assemble_event_set_result`, one rule for both paths; `rebuild_result`). Each stage records its commit and `src/` dirtiness, and `stages_commit` refuses mixed or dirty stages. Tested end to end: the staged driver's verdict equals the orchestrator's on the same arguments |
+| K3 | **"Never rejects above α" could not decide.** A harness at its exact null rate reads live with probability 0.9989 at 900 × 11. A per-egg-standardisation regression blinded Test A to (iii) with (ii) intact, and in one seed the gate then passed Outcome 6 | `E1 · verdict · latent` [M] | **owner: (iii)'s Test A must reach 0.80; (v) and (iv) need some point significant** (exact binomial, Bonferroni over the grid; `HARNESS_SIGNIFICANCE`). The edges are pinned: 63/900 live and 62 dead on 7 points; 720/900 live and 719 dead for (iii) |
+| K4 | The exact-M re-run is unregistered, and the gate pins the nominal M as a code constant | `E2 · verdict · latent` [V] | registered `s1-calibration-exact-m-rerun` as `absent` (Phase-1-gated) |
+| K5 | §6.8.7's anchor bracket had no entry, and ξ₀ = 4.3e-5 passed every test | `E2 · record · latent` [M] | registered `s1-gcp-scale-anchor-bracket`. `test_xi0_is_the_registered_value` pins it exactly |
+| K6 | §6.8.3's Phase-5 arm on (ii) had a §10 row and no entry | `E2 · record · latent` [V] | registered `s1-synthetic-injection-phase5-arm` (`implemented_unwired`: the gate has no caller) |
+| K7 | §9.2(e)'s generator-(i) half had no producer, and the registry said (e) was satisfied | `E1 + E5 · record · latent` [V] | **owner: retire the (i) half.** Since 2026-09-18 an identity fixes the directional region. The (ii) half now keeps per-replicate rows (`level_mmds_per_replicate`) as well as medians |
+| K8 | Descriptions disagreeing: (iv)'s ω unit; the Test-C floor gated on a c it never reads; a stale 2.82e-3; two stale registry notes; a verdict-surface alphabet of 2 where the gate now has three results; six producers defaulting to the retired whole-window echo beside a docstring calling it "the locked construction" | `E5` (first two `E1 · record`) | **owner: both wordings** (ω is the SD of log σ²; the Test-C c check is dropped). The registry items are corrected. The six producers default to τ_s\* = 3; four tests whose fixtures were tuned on the echo now pass `sub_window_tau=None` explicitly |
+
+**Carried items, disposed:**
+- `:575–577`'s unpinned §5.1 composition → **reuse**.
+- The literal `B` defaults → **reuse**.
+- `interpolate_crossing`'s `>=` and the `power_se` floor → **invariants**.
+- B ≥ 10,000 in `run_c_selection` is covered by the gate's B audit.
+- `sub_window_tau=None` defaults → K8.
+- The writer → K2.
+
+**Verification:**
+- **Tests:** `test_event_set_calibration.py` 110 → 124 (writers ×9, rows, negative count, D² oracle via the generator file); `test_generator_battery.py` 28 → 31; `test_aggregator.py` 407 → 411; `test_outcome8_control.py` 67; `test_anchor.py` 11 → 12.
+- **Power: 22 of 22 perturbations caught.**
+  - The owner decisions (12): no Bonferroni; "exceeds α" restored; the (iii) target made strict or read as significance; D² off or on the joint's seed; the (iv) report silenced; the rows dropped; the per-window and set-level callers without n; the gate's target moved.
+  - The builds (10): the dirty check, the commit-mismatch check, each floor dropped, stage provenance dropped, the verdict stamped at the writer's HEAD, mapping keys left as strings, ξ₀ = 4.3e-5, a producer default reverted, and the negative-count guard, which survived until its test was added.
+- **Gates:** see the commit.
+- **Documents:** reading copies of `pre_registration.md` and `amendments.md` refreshed (`772de13`).

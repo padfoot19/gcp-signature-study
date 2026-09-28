@@ -22,10 +22,17 @@ values are transcribed into the docs/S1/S2 fill after review):
 7. ``o8-verdict``  — §6.8(v) Outcome-8 control at set scale on the
                      live verdicts at the selected c (generator (v);
                      Pass-3 finding 9 / review owed item 5).
+8. ``write-verdicts`` — assemble the event-set verdict from stages 1–6 and
+                     the set-level §6.8(v) verdict from stage 7, and write
+                     both envelopes under ``--out-dir/verdicts/`` for the
+                     lock-in gate. Every stage records the commit it ran at
+                     and whether ``src/`` was dirty; the writer refuses stages
+                     from different or dirty commits and stamps the verdict
+                     with the stages' commit, not its own (review, chunk 4, K2).
 
 ``--stage all`` runs 1→5 in order, resuming past any stage whose
 checkpoint file already exists (delete a file to recompute it).
-Stages 6–7 are always explicit.
+Stages 6–8 are always explicit.
 
 Usage (production, backgrounded)::
 
@@ -49,6 +56,7 @@ os.environ.setdefault("MKL_NUM_THREADS", "2")
 import argparse
 import dataclasses
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -60,9 +68,11 @@ from gcpsig.controls.anchor import (
     bracket_grid,
     rho_window_equivalent,
 )
+from gcpsig.controls.runners._verdict import _resolve_git_commit
 from gcpsig.controls.runners.event_set_calibration import (
     _ARM_PHASE5_FLOOR,
     CURVE_REPLICATE_FLOOR,
+    DEFAULT_CHUNK_SIZE,
     DEFAULT_M_EVENTS,
     DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_N_CAL,
@@ -70,11 +80,21 @@ from gcpsig.controls.runners.event_set_calibration import (
     OUTCOME8_REPLICATE_FLOOR,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
+    BracketCurveResult,
+    Outcome8VerdictResult,
+    SelectionResult,
+    TestCFloorResult,
+    ThresholdBatchResult,
+    assemble_event_set_result,
+    rebuild_result,
     run_bracket_curve,
     run_c_selection,
     run_outcome8_verdict_discrimination,
     run_test_c_auc_floor,
     run_threshold_batch,
+    stages_commit,
+    write_event_set_verdict,
+    write_outcome8_verdict,
 )
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
@@ -93,6 +113,21 @@ def _jsonable(obj: Any) -> Any:
     return obj
 
 
+_REPO = Path(__file__).resolve().parents[1]
+
+
+def _source_state() -> tuple[str, bool | None]:
+    """Return the commit the code runs at and whether ``src/`` differs from it (None if unknown)."""
+    commit = _resolve_git_commit(_REPO)
+    try:
+        diff = subprocess.run(
+            ["git", "diff", "--quiet", "HEAD", "--", "src"], cwd=_REPO, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return commit, None
+    return commit, {0: False, 1: True}.get(diff.returncode)
+
+
 def _write(
     path: Path,
     payload: Any,
@@ -102,9 +137,14 @@ def _write(
     args: argparse.Namespace,
     extra: dict[str, Any] | None = None,
 ) -> None:
+    commit, dirty = _source_state()
     doc = {
         "stage": stage,
         "wall_seconds": round(time.time() - t0, 1),
+        # The code this stage ran: the verdict writer stamps it on the assembled verdict and
+        # refuses stages from different or dirty commits (review, chunk 4, K2).
+        "git_commit": commit,
+        "git_dirty": dirty,
         "config": {
             "seed": args.seed,
             "workers": args.workers,
@@ -370,6 +410,64 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
     return path
 
 
+def _stage_write_verdicts(out: Path) -> None:
+    """Assemble the event-set and set-level §6.8(v) verdicts from the checkpoints and write them."""
+    sel = out / "selection.json"
+    c_sel = _selected_c(sel, stage="write-verdicts")
+    final_name = "curve_pass1_c1" if abs(c_sel - 1.0) <= 1e-12 else "curve_final"
+    names = ["curve_pass1_c1", "selection", final_name, "threshold", "phase5_floor", "testc_floor"]
+    missing = [n for n in names if not (out / f"{n}.json").exists()]
+    if missing:
+        sys.exit(f"write-verdicts needs every event-set stage; missing: {missing}")
+    docs = {n: _read(out / f"{n}.json") for n in dict.fromkeys(names)}
+    try:
+        commit = stages_commit(docs)
+    except ValueError as exc:
+        sys.exit(f"write-verdicts refused: {exc}")
+    pass1_doc = docs["curve_pass1_c1"]
+    config = pass1_doc["config"]
+    echo = {
+        "m_events": config["m_events"],
+        "n_baseline_per_event": config["n_baseline_per_event"],
+        "T_seconds": config["T_seconds"],
+        "n_eggs": config["n_eggs"],
+        "depth": pass1_doc["result"]["config_echo"]["depth"],
+        "B": config["B"],
+        "seed": config["seed"],
+        "n_workers": config["workers"],
+        "chunk_size": config.get("chunk_size", DEFAULT_CHUNK_SIZE),
+        "sub_window_tau": config["sub_window_tau"],
+        "grid": pass1_doc["result"]["config_echo"]["grid"],
+        "c_grid": config["c_grid"],
+    }
+    result = assemble_event_set_result(
+        pass1=rebuild_result(BracketCurveResult, pass1_doc["result"]),
+        selection=rebuild_result(SelectionResult, docs["selection"]["result"]),
+        final_curve=rebuild_result(BracketCurveResult, docs[final_name]["result"]),
+        threshold=rebuild_result(ThresholdBatchResult, docs["threshold"]["result"]),
+        phase5_floor=rebuild_result(BracketCurveResult, docs["phase5_floor"]["result"]),
+        testc_floor=rebuild_result(TestCFloorResult, docs["testc_floor"]["result"]),
+        config_echo=echo,
+        target_power=float(pass1_doc["result"]["target_power"]),
+    )
+    verdicts = out / "verdicts"
+    verdicts.mkdir(parents=True, exist_ok=True)
+    write_event_set_verdict(result, verdicts / "event_set.json", git_commit=commit)
+    print(f"[write-verdicts] event-set verdict at {commit}")
+    o8 = out / "o8_verdict.json"
+    if o8.exists():
+        o8_doc = _read(o8)
+        try:
+            o8_commit = stages_commit({"o8-verdict": o8_doc})
+        except ValueError as exc:
+            sys.exit(f"write-verdicts refused the §6.8(v) stage: {exc}")
+        o8_result = rebuild_result(Outcome8VerdictResult, o8_doc["result"])
+        write_outcome8_verdict(o8_result, verdicts / "outcome8_set.json", git_commit=o8_commit)
+        print(f"[write-verdicts] §6.8(v) verdict at {o8_commit}")
+    else:
+        print("[write-verdicts] no o8_verdict.json: the §6.8(v) verdict is not written")
+
+
 def _parser() -> argparse.ArgumentParser:
     """Build the command-line parser (separate from :func:`main` so its defaults can be tested)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -384,6 +482,7 @@ def _parser() -> argparse.ArgumentParser:
             "phase5-floor",
             "testc-floor",
             "o8-verdict",
+            "write-verdicts",
             "all",
         ],
     )
@@ -506,6 +605,8 @@ def main() -> None:
         _stage_testc_floor(args, out, final_curve, sel_path)
     if args.stage == "o8-verdict":
         _stage_o8_verdict(args, out, sel_path)
+    if args.stage == "write-verdicts":
+        _stage_write_verdicts(out)
 
     if selection_failed:
         sys.exit(f"§9.1 selection failed: {_selection_failure(sel_path)}")
