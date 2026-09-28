@@ -1,0 +1,63 @@
+#!/bin/bash
+# ===========================================================================
+# The integer-valued recall plant at 10 rho_w, at the replicate's own share (NUS Atlas, PBS Pro, one job)
+#
+# WHY: the project lead chose (2026-09-28) a 10 rho_w recall plant in generator (ii)'s integer form,
+# SharedCoinInterEggGenerator, because the Phase-4 scan sees generator (ii)'s Gaussian marginal
+# (docs/phase4_diagnostics.md 2026-09-27). The 2026-09-28 crowding measurement used the Gaussian form;
+# this re-measures delta at 10 rho_w with the plant the replicate will use, and reports the
+# run-clustered standard error beside the per-window one.
+# WHAT: scripts/study1_phase4_recall_magnitude.py --design crowd --multiple 10 --plant integer, one
+# 90-day, 30-egg, diurnal archive with 9.1% of windows planted in two equal groups. ~1.5 h.
+# MEMORY: 48 GB (1012823 peaked at 3.8 GB for two archives).
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=$HOME/s1_phase4_recall_magnitude && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-p4meas2,OUTDIR=$OUT,WORK=/hpctmp/$USER/p4integer,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-p4meas2/scripts/hpc/calibration/study1_phase4_recall_integer.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -N s1p4int
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${WORK:?WORK not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="3c558da"
+SCRIPT=scripts/study1_phase4_recall_magnitude.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/recall_integer.log"
+{
+  echo "=== §6.8.5 recall plant, integer form, 10 rho_w ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+if [ -e "$WORK" ]; then
+  echo "FATAL: $WORK exists; this run starts from an empty work directory" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" --design crowd --multiple 10 --plant integer --work "$WORK" --out "$OUTDIR" \
+  --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
