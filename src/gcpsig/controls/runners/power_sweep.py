@@ -111,6 +111,7 @@ from typing import Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
+from scipy import stats
 
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.anchor import rho_window_equivalent
@@ -1230,7 +1231,9 @@ def run_outcome8_control(
         detection_threshold_rho,
         deflation_upper_rho,
     )
-    harness_informative = _harness_informative(joint_powers, alpha_rejection)
+    harness_informative = _harness_informative(
+        joint_powers, alpha_rejection, n_simulations_per_cell
+    )
     detection_at_grid_floor = _at_grid_floor(joint_powers, target_power)
     deflation_at_grid_floor = _at_grid_floor(
         [aggregate_typeI_grid[r] for r in sorted_rhos], deflation_visibility, strict=True
@@ -1574,8 +1577,22 @@ def _interp_threshold_crossing(
     return None
 
 
-def _harness_informative(powers: Sequence[float], alpha: float) -> bool:
-    """Return ``True`` iff some Phase-5 power exceeds ``alpha``: the harness rejected above its null rate.
+#: The dead-harness test's size (amendment 2026-09-28): a harness is live only if some grid point's
+#: rejection count is significant against Binomial(n, α), one-sided exact, Bonferroni over the
+#: grid's points. The owner's decision on review finding K3 (controls/runners chunk 4).
+HARNESS_SIGNIFICANCE: Final[float] = 0.05
+
+
+def _harness_informative(powers: Sequence[float], alpha: float, n: int | None) -> bool:
+    """Return ``True`` iff some point's rate is significantly above ``alpha``: the harness rejected.
+
+    Each point's rejection count is tested one-sided against Binomial(``n``, ``alpha``) by the
+    exact binomial test, and the harness is live if any point's p-value is below
+    :data:`HARNESS_SIGNIFICANCE` over the number of points (Bonferroni over the grid). It read
+    "the highest power exceeds alpha", which a harness at exactly its null rate satisfies with
+    probability 0.9989 at 900 replicates on 11 points: a dead harness was almost always read live
+    (review, controls/runners chunk 4, K3; amendment 2026-09-28, the owner's decision). Without a
+    replicate count the counts cannot be tested, and the harness is not shown live.
 
     The one predicate both §6.8(v) controls use: this module's per-window
     :func:`run_outcome8_control` and the set-level ``event_set_calibration``
@@ -1587,8 +1604,22 @@ def _harness_informative(powers: Sequence[float], alpha: float) -> bool:
     :func:`_select_c_with_tie_break` is bounded by ``alpha_type_i``, "the admitted false-positive
     level", and follows that bound if it is amended (the owner's decision on reuse lens R4,
     2026-09-25). §6.8(v) admits no Type-I rate, so its only null rate is the test's own level.
+
+    Raises
+    ------
+    ValueError
+        If a power is not a count over ``n``.
     """
-    return bool(powers) and max(powers) > alpha
+    if not powers or n is None or n < 1:
+        return False
+    level = HARNESS_SIGNIFICANCE / len(powers)
+    for power in powers:
+        count = round(power * n)
+        if not math.isclose(count, power * n, abs_tol=1e-6):
+            raise ValueError(f"power {power!r} is not a count over n = {n}")
+        if stats.binomtest(count, n, alpha, alternative="greater").pvalue < level:
+            return True
+    return False
 
 
 def _at_grid_floor(ys: list[float], target: float, *, strict: bool = False) -> bool:

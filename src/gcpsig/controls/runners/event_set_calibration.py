@@ -140,10 +140,11 @@ from gcpsig.controls.runners.power_sweep import (
     _harness_informative,
     _select_c_with_tie_break,
     _synthetic_network_path,
+    _windows_from_trial_sums,
 )
 from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
 from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
-from gcpsig.network.phase5 import _child_seeds, _standardise_pooled
+from gcpsig.network.phase5 import _child_seeds, _second_moment_offdiag, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
 from gcpsig.paths.signature import _level_offsets, truncated_signature
@@ -221,7 +222,8 @@ GENERATOR_IV_CONTROL_ID: Final[str] = "§6.8.3 generator (iv) (event-set)"
 #: move the other (amendment 2026-09-27, third entry; the owner's decision).
 GENERATOR_III_PHASE5_NULL_BAR: Final[float] = 0.10
 
-#: (iv)'s grid: the log-volatility's standard deviation ω on {0.8·2⁻ᵏ, k = 0 … 7}, ascending,
+#: (iv)'s grid: the log-volatility's standard deviation ω — the SD of log σ², so Var(σ²) = e^{ω²} − 1
+#: (amendment 2026-09-28; review, chunk 4, K8) — on {0.8·2⁻ᵏ, k = 0 … 7}, ascending,
 #: anchored at the value the per-window battery recorded (``docs/phase5_diagnostics.md``, A0;
 #: amendment 2026-09-27, third entry). (iv) has no network-variance match: its network variance is
 #: the null's at every ω.
@@ -570,8 +572,9 @@ def _simulate_group(
     with_triples: bool,
     sub_window_tau: int | None = None,
     injection: Injection = "inter_egg_correlation",
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None]:
-    """Simulate one group's raw signatures (and optionally M_b triples).
+    with_d2: bool = False,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None, npt.NDArray[np.float64] | None]:
+    """Simulate one group's raw signatures (and optionally M_b triples and D⁽²⁾ values).
 
     ``injection`` at ``rho`` (``rho = 0`` is the binomial null for every
     injection kind), the §5.1 network path per window, raw truncated
@@ -584,7 +587,10 @@ def _simulate_group(
     amendment 2026-07-11). Triples are the Phase-5 M_b summaries
     per window (:func:`gcpsig.network.statistics.matrix_summary_triple`
     of the per-second cross-egg correlation matrix), computed from the
-    same trial sums in the same chunk pass.
+    same trial sums in the same chunk pass. With ``with_d2`` set, each window's D⁽²⁾ off-diagonal
+    mean is computed from the same trial sums by §6.7's own per-window statistic
+    (:func:`gcpsig.network.phase5._second_moment_offdiag`), for the (iv) battery (amendment
+    2026-09-28; review, controls/runners chunk 4, K1).
 
     ``chunk_size`` is a **memory knob only** — the output is byte-identical at
     every chunk size, which the module's determinism claim implies and which
@@ -603,6 +609,7 @@ def _simulate_group(
     sig_dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
     features = np.empty((n_windows, sig_dim), dtype=np.float64)
     triples = np.empty((n_windows, 3), dtype=np.float64) if with_triples else None
+    d2 = np.empty(n_windows, dtype=np.float64) if with_d2 else None
 
     # Per-window, never per-chunk: SeedSequence.spawn is prefix-deterministic, so
     # window i draws child i whatever the chunking. `chunk_size` then only bounds
@@ -638,8 +645,11 @@ def _simulate_group(
             if triples is not None:
                 m_b = correlation_matrix(z_score(window_ts).T)
                 triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
+            if d2 is not None:
+                window = _windows_from_trial_sums(window_ts[:, None, :])[0]
+                d2[row + i] = _second_moment_offdiag(window)
         row += count
-    return features, triples
+    return features, triples, d2
 
 
 @dataclass(frozen=True)
@@ -652,6 +662,8 @@ class ReplicateOutcome:
     p5_joint_p: float | None
     p5_joint_mmd: float | None
     p5_summary_ps: tuple[float, float, float] | None
+    #: The exploratory D⁽²⁾ test's p-value, for the (iv) battery (review, chunk 4, K1).
+    p5_d2_p: float | None = None
 
 
 @dataclass(frozen=True)
@@ -682,6 +694,9 @@ class _ReplicateSpec:
     #: part of the seeding entropy — injection arms take distinct ``arm``
     #: slots, and the default keeps every existing arm byte-identical.
     injection: Injection = "inter_egg_correlation"
+    #: Also run the exploratory D⁽²⁾ test on the same draws (the (iv) battery). Not part of the
+    #: seeding entropy: D⁽²⁾ takes the fifth Phase-5 child seed, which no other test reads.
+    with_d2: bool = False
 
 
 def _replicate_seed_seq(spec: _ReplicateSpec) -> np.random.SeedSequence:
@@ -701,7 +716,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
     rep_seq = _replicate_seed_seq(spec)
     ev_seq, bl_seq, ta_seq, p5_seq = rep_seq.spawn(4)
 
-    X, ev_triples = _simulate_group(
+    X, ev_triples, ev_d2 = _simulate_group(
         rho=spec.rho,
         n_windows=spec.m_events,
         T_seconds=spec.T_seconds,
@@ -712,8 +727,9 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         with_triples=spec.with_phase5,
         sub_window_tau=spec.sub_window_tau,
         injection=spec.injection,
+        with_d2=spec.with_d2,
     )
-    Y, bl_triples = _simulate_group(
+    Y, bl_triples, bl_d2 = _simulate_group(
         rho=0.0,
         n_windows=spec.m_events * spec.n_baseline_per_event,
         T_seconds=spec.T_seconds,
@@ -723,6 +739,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         chunk_size=spec.chunk_size,
         with_triples=spec.with_phase5,
         sub_window_tau=spec.sub_window_tau,
+        with_d2=spec.with_d2,
     )
 
     offsets = _level_offsets(_N_CHANNELS, spec.depth)
@@ -735,6 +752,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
     p5_joint_p: float | None = None
     p5_joint_mmd: float | None = None
     p5_summary_ps: tuple[float, float, float] | None = None
+    p5_d2_p: float | None = None
     if spec.with_phase5:
         assert ev_triples is not None and bl_triples is not None
         p5_seed = int(p5_seq.generate_state(1, dtype=np.uint32)[0])
@@ -756,6 +774,13 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         p5_joint_p = joint.p_value
         p5_joint_mmd = joint.observed
         p5_summary_ps = (summary_ps[0], summary_ps[1], summary_ps[2])
+        if ev_d2 is not None and bl_d2 is not None:
+            # §6.7's D⁽²⁾ arm: the linear scalar MMD on the per-window off-diagonal means, on
+            # run_phase5's fifth child seed, as it runs it (review, chunk 4, K1).
+            d2_res = fast_linear_level_permutation_test(
+                ev_d2[:, None], bl_d2[:, None], offsets=scalar_offsets, B=spec.B, seed=seeds[4]
+            )
+            p5_d2_p = d2_res.p_value_at_c(1.0)
 
     return ReplicateOutcome(
         test_a_p=test_a.p_value,
@@ -764,6 +789,7 @@ def _run_replicate(spec: _ReplicateSpec) -> ReplicateOutcome:
         p5_joint_p=p5_joint_p,
         p5_joint_mmd=p5_joint_mmd,
         p5_summary_ps=p5_summary_ps,
+        p5_d2_p=p5_d2_p,
     )
 
 
@@ -886,6 +912,9 @@ class GridPointResult:
     #: is that median at ρ\*_P5, and the resolution rule's median test reads its spread
     #: (amendment 2026-09-25, ninth entry; review finding S5). ``None`` without a Phase-5 arm.
     phase5_joint_mmd_iqr: tuple[float, float] | None = None
+    #: The exploratory D⁽²⁾ test's rejection rate, when the curve ran it (the (iv) battery; review,
+    #: chunk 4, K1). ``None`` otherwise.
+    phase5_d2_power: float | None = None
 
 
 @dataclass(frozen=True)
@@ -959,6 +988,10 @@ class ThresholdBatchResult:
     B: int
     #: As :attr:`SelectionResult.config_echo` (review finding S2).
     config_echo: Mapping[str, Any] = field(default_factory=dict)
+    #: Each replicate's unscaled (c = 1) per-level MMD², from which both share distributions
+    #: derive (level n scales by c²ⁿ). §9.2(e) asks for the distributions; the medians alone were
+    #: kept (review, chunk 4, K7; amendment 2026-09-28).
+    level_mmds_per_replicate: tuple[tuple[float, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1061,6 +1094,7 @@ def _curve_specs(
     with_phase5: bool,
     sub_window_tau: int | None = None,
     injection: Injection = "inter_egg_correlation",
+    with_d2: bool = False,
 ) -> list[_ReplicateSpec]:
     return [
         _ReplicateSpec(
@@ -1079,6 +1113,7 @@ def _curve_specs(
             with_phase5=with_phase5,
             sub_window_tau=sub_window_tau,
             injection=injection,
+            with_d2=with_d2,
         )
         for rho in grid
         for rep in range(n_replicates)
@@ -1111,6 +1146,8 @@ def _aggregate_point(
         n_a_only = sum(1 for a, p in zip(a_reject, p5_reject, strict=True) if a and not p)
         n_p5_only = sum(1 for a, p in zip(a_reject, p5_reject, strict=True) if not a and p)
         n_neither = n - n_both - n_a_only - n_p5_only
+        d2_ps = [o.p5_d2_p for o in outcomes if o.p5_d2_p is not None]
+        d2_power = sum(1 for p in d2_ps if p < alpha) / n if d2_ps and len(d2_ps) == n else None
         return GridPointResult(
             rho=rho,
             n_replicates=n,
@@ -1131,6 +1168,7 @@ def _aggregate_point(
             n_test_a_only=n_a_only,
             n_phase5_only=n_p5_only,
             n_neither=n_neither,
+            phase5_d2_power=d2_power,
         )
     return GridPointResult(
         rho=rho,
@@ -1172,6 +1210,7 @@ def run_bracket_curve(
     arm: int = _ARM_CURVE,
     sub_window_tau: int | None = None,
     injection: Injection = "inter_egg_correlation",
+    with_d2: bool = False,
 ) -> BracketCurveResult:
     """Measure the §6.8.7 set-level power curve over the bracket grid.
 
@@ -1181,8 +1220,11 @@ def run_bracket_curve(
     (Test-A × Phase-5 joint verdicts) are true joint probabilities —
     the Outcome-1/Outcome-8 discrimination table at honest scale.
     ``injection`` selects the event-group generator (default (ii);
-    ``"sign_balanced"`` = (v), the §6.8(v) verdict-level control arm).
+    ``"sign_balanced"`` = (v), the §6.8(v) verdict-level control arm). ``with_d2`` also runs §6.7's
+    exploratory D⁽²⁾ test on the same draws (the (iv) battery); it needs the Phase-5 arm.
     """
+    if with_d2 and not with_phase5:
+        raise ValueError("with_d2 needs the Phase-5 arm (with_phase5=True)")
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
     require_monotone_tolerance(monotonic_tolerance, name="monotonic_tolerance")  # L7
@@ -1209,6 +1251,7 @@ def run_bracket_curve(
         with_phase5=with_phase5,
         sub_window_tau=sub_window_tau,
         injection=injection,
+        with_d2=with_d2,
     )
     outcomes = _run_replicates(specs, n_workers)
 
@@ -1255,6 +1298,7 @@ def run_bracket_curve(
             "injection": injection,
             # The tolerance that decided ``monotonic``; the 2026-08-24 curves record none.
             "monotonic_tolerance": monotonic_tolerance,
+            "with_d2": with_d2,
         },
     )
 
@@ -1299,7 +1343,8 @@ def derive_outcome8_window(
 
     The detection bound is where Phase-5 power first reaches ``target_power``; the deflation
     bound is where Test A first crosses ``deflation_visibility``; a clean window lies between
-    them. The harness is informative if Phase-5 power exceeds ``alpha`` anywhere, and (a) needs
+    them. The harness is informative if some point's Phase-5 rate is significantly above
+    ``alpha`` (:func:`power_sweep._harness_informative`; amendment 2026-09-28), and (a) needs
     it monotone by the registered §6.8.3 rule. Extracted from
     :func:`run_outcome8_verdict_discrimination` so the lock-in gate re-derives the flags from the
     recorded curve instead of reading them as stored, as it does §6.8.3's gate and §9.1's
@@ -1318,7 +1363,7 @@ def derive_outcome8_window(
         grid, phase5_powers, target=target_power
     )
     return Outcome8Window(
-        harness_informative=_harness_informative(phase5_powers, alpha),
+        harness_informative=_harness_informative(phase5_powers, alpha, n_replicates),
         phase5_monotonic=monotone_within(
             phase5_powers, tolerance=monotonic_tolerance, n=n_replicates
         ),
@@ -1492,15 +1537,21 @@ def run_outcome8_verdict_discrimination(
 class GeneratorBatteryFlags:
     """§6.8 item 3's reading of one (iii) or (iv) curve, as :func:`derive_generator_battery` makes it."""
 
-    #: Some verdict rejected above α somewhere on the grid. For (iii) it is Test A, the verdict the
-    #: separation is read against: a Test A that never sees (iii) leaves "Phase 5 null while Test A
-    #: sees it" vacuous. For (iv) it is either verdict.
+    #: The run measured something. For (iii): Test A reaches the target power somewhere on the grid,
+    #: the verdict the separation is read against, so that "Phase 5 null while Test A sees it" is
+    #: not vacuous. For (iv): some point's Test-A or Phase-5 rate is significantly above α
+    #: (:func:`power_sweep._harness_informative`). Both readings are the owner's decision on review
+    #: finding K3 (amendment 2026-09-28); "the highest power exceeds α" read a harness at its
+    #: exact null rate as live with probability 0.9989 at the registered floor.
     harness_informative: bool
     test_a_monotonic: bool
     phase5_monotonic: bool
     phase5_max_power: float
     #: (iii) only: Phase-5 joint power at most the separation bar at every grid point. ``None`` for (iv).
     separation_passed: bool | None
+    #: Some point's Phase-5 joint rate is significantly above α. For (iv) it is a reported finding:
+    #: §6.7 says purely nonlinear coupling is null in M_b by construction (review, chunk 4, K1).
+    phase5_detects: bool
 
 
 def derive_generator_battery(
@@ -1512,13 +1563,15 @@ def derive_generator_battery(
     monotonic_tolerance: float,
     n_replicates: int | None,
     phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
+    target_power: float = DEFAULT_TARGET_POWER,
 ) -> GeneratorBatteryFlags:
     """Read §6.8 item 3's requirements off a (iii) or (iv) curve: the one rule, producer and gate.
 
     Both curves must be monotone by the registered §6.8.3 rule, Test A's and Phase 5's (the
     owner's decision, 2026-09-27). For (iii), Phase 5's joint power must also stay at or below
-    ``phase5_null_bar`` at every grid point. The lock-in gate re-derives these from the recorded
-    curve, as it does §6.8(v)'s window, rather than reading the stored flags.
+    ``phase5_null_bar`` at every grid point, and Test A must reach ``target_power`` somewhere, or
+    the run is read as missing (amendment 2026-09-28). The lock-in gate re-derives these from the
+    recorded curve, as it does §6.8(v)'s window, rather than reading the stored flags.
 
     Raises
     ------
@@ -1532,9 +1585,11 @@ def derive_generator_battery(
             f"need equal, non-empty power lists; got {len(test_a_powers)} and {len(phase5_powers)}"
         )
     phase5_max = float(max(phase5_powers))
-    informative = _harness_informative(test_a_powers, alpha)
-    if generator == "iv":
-        informative = informative or _harness_informative(phase5_powers, alpha)
+    phase5_detects = _harness_informative(phase5_powers, alpha, n_replicates)
+    if generator == "iii":
+        informative = max(test_a_powers) >= target_power
+    else:
+        informative = _harness_informative(test_a_powers, alpha, n_replicates) or phase5_detects
     return GeneratorBatteryFlags(
         harness_informative=informative,
         test_a_monotonic=monotone_within(
@@ -1545,6 +1600,7 @@ def derive_generator_battery(
         ),
         phase5_max_power=phase5_max,
         separation_passed=phase5_max <= phase5_null_bar if generator == "iii" else None,
+        phase5_detects=phase5_detects,
     )
 
 
@@ -1566,6 +1622,8 @@ class GeneratorBatteryResult:
     phase5_max_power: float
     separation_passed: bool | None
     phase5_null_bar: float | None
+    #: Some point's Phase-5 joint rate is significantly above α; for (iv), a reported finding.
+    phase5_detects: bool
     config_echo: Mapping[str, Any]
 
 
@@ -1671,6 +1729,9 @@ def run_generator_battery(
         arm=_ARM_GEN_III if generator == "iii" else _ARM_GEN_IV,
         sub_window_tau=sub_window_tau,
         injection=_GENERATOR_INJECTION[generator],
+        # §6.7's D⁽²⁾ beside M_b on (iv)'s draws, so that "a null M_b primary alongside a present
+        # D⁽²⁾" is measured, not assumed (the owner's decision on review finding K1, 2026-09-28).
+        with_d2=generator == "iv",
     )
     flags = derive_generator_battery(
         generator,
@@ -1680,6 +1741,7 @@ def run_generator_battery(
         monotonic_tolerance=monotonic_tolerance,
         n_replicates=n_rep,
         phase5_null_bar=phase5_null_bar,
+        target_power=target_power,
     )
     bar = phase5_null_bar if generator == "iii" else None
     return GeneratorBatteryResult(
@@ -1691,6 +1753,7 @@ def run_generator_battery(
         phase5_max_power=flags.phase5_max_power,
         separation_passed=flags.separation_passed,
         phase5_null_bar=bar,
+        phase5_detects=flags.phase5_detects,
         config_echo={
             "generator": generator,
             "injection": _GENERATOR_INJECTION[generator],
@@ -1711,6 +1774,7 @@ def run_generator_battery(
             "chunk_size": chunk_size,
             "sub_window_tau": sub_window_tau,
             "monotonic_tolerance": monotonic_tolerance,
+            "with_d2": generator == "iv",
         },
     )
 
@@ -1868,7 +1932,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
     """One replicate returning the raw level-permutation result."""
     rep_seq = _replicate_seed_seq(spec)
     ev_seq, bl_seq, ta_seq, _ = rep_seq.spawn(4)
-    X, _ = _simulate_group(
+    X, _, _ = _simulate_group(
         rho=spec.rho,
         n_windows=spec.m_events,
         T_seconds=spec.T_seconds,
@@ -1879,7 +1943,7 @@ def _run_replicate_level(spec: _ReplicateSpec) -> LevelPermResult:
         with_triples=False,
         sub_window_tau=spec.sub_window_tau,
     )
-    Y, _ = _simulate_group(
+    Y, _, _ = _simulate_group(
         rho=0.0,
         n_windows=spec.m_events * spec.n_baseline_per_event,
         T_seconds=spec.T_seconds,
@@ -1971,6 +2035,9 @@ def run_threshold_batch(
         median_level_shares_unscaled=_unscaled_shares[0],
         n_degenerate_shares=_scaled_shares[1],
         B=B,
+        level_mmds_per_replicate=tuple(
+            tuple(float(v) for v in r.level_observed) for r in level_results
+        ),
         config_echo=_stage_echo(
             m_events=m_events,
             n_baseline_per_event=n_baseline_per_event,
@@ -2032,7 +2099,7 @@ def run_test_c_auc_floor(
         )
         rep_seq = _replicate_seed_seq(spec)
         ev_seq, bl_seq, tc_seq, _ = rep_seq.spawn(4)
-        X_raw, _ = _simulate_group(
+        X_raw, _, _ = _simulate_group(
             rho=float(rho),
             n_windows=m_events,
             T_seconds=T_seconds,
@@ -2043,7 +2110,7 @@ def run_test_c_auc_floor(
             with_triples=False,
             sub_window_tau=sub_window_tau,
         )
-        Y_raw, _ = _simulate_group(
+        Y_raw, _, _ = _simulate_group(
             rho=0.0,
             n_windows=m_events * n_baseline_per_event,
             T_seconds=T_seconds,

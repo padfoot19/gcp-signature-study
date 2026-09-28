@@ -644,9 +644,13 @@ def test_a_harness_that_never_rejects_is_not_the_reported_finding(
     _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 0.0))
     dead = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
     assert not dead.harness_informative and not dead.passed
-    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 0.06))
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 18 / 200))
     live = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
-    assert live.harness_informative  # one rate just above alpha_rejection = 0.05
+    # 18 of 200 is the first count significant against Binomial(200, 0.05) at 0.05 / 3 (K3).
+    assert live.harness_informative
+    _stub_cells(monkeypatch, dict.fromkeys(rhos, 0.0), dict.fromkeys(rhos, 17 / 200))
+    barely = ps.run_outcome8_control(rho_grid=rhos, n_simulations_per_cell=200, B=10)
+    assert not barely.harness_informative
 
 
 def test_phase5_monotonicity_is_decided_on_the_counts(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -708,13 +712,29 @@ def test_the_v_cells_share_the_ii_streams_as_disclosed(monkeypatch: pytest.Monke
     assert ii and ii == v
 
 
-def test_a_harness_is_informative_only_strictly_above_alpha() -> None:
-    """The one predicate both §6.8(v) controls read (R2): power at alpha is the null rate itself."""
+def test_a_harness_is_informative_only_significantly_above_alpha() -> None:
+    """The one predicate the §6.8(v) and (iv) controls read (R2), as decided on K3 (2026-09-28).
+
+    A point is live when its count is significant against Binomial(n, alpha), one-sided exact, at
+    0.05 over the number of points. Oracle: scipy's exact binomial, at the counts' edges. "Exceeds
+    alpha" read a harness at its exact null rate live with probability 0.9989 at 900 × 11.
+    """
+    from scipy import stats
+
     from gcpsig.controls.runners.power_sweep import _harness_informative
 
-    assert not _harness_informative([0.0, 0.05], 0.05)
-    assert _harness_informative([0.0, 0.055], 0.05)
-    assert not _harness_informative([], 0.05)
+    level = 0.05 / 7
+    assert stats.binomtest(63, 900, 0.05, alternative="greater").pvalue < level
+    assert stats.binomtest(62, 900, 0.05, alternative="greater").pvalue >= level
+    assert _harness_informative([0.0] * 6 + [63 / 900], 0.05, 900)
+    assert not _harness_informative([0.0] * 6 + [62 / 900], 0.05, 900)
+    # The Bonferroni divisor is the number of points: on 2 points, 59 of 900 is live, 58 is not.
+    assert _harness_informative([0.0, 59 / 900], 0.05, 900)
+    assert not _harness_informative([0.0, 58 / 900], 0.05, 900)
+    assert not _harness_informative([], 0.05, 900)
+    assert not _harness_informative([1.0], 0.05, None), "no count, no test"
+    with pytest.raises(ValueError):
+        _harness_informative([0.123456], 0.05, 900)
 
 
 _O8_RHOS = (0.05, 0.1, 0.2)
@@ -955,14 +975,15 @@ class TestTheOutcome8BoundaryCells:
         assert r.discrimination_passed is True
 
 
-@pytest.mark.parametrize(("rate", "expected"), [(20 / 200, False), (21 / 200, True)])
+@pytest.mark.parametrize(("rate", "expected"), [(29 / 200, False), (30 / 200, True)])
 def test_harness_informative_is_located_at_the_callers_alpha(
     monkeypatch: pytest.MonkeyPatch, rate: float, expected: bool
 ) -> None:
     """V4 (vacuity lens, 2026-09-25): the entry point passes its own ``alpha_rejection``.
 
     The fixtures sat at 0.0 and 0.06 against the default 0.05, so any threshold in [0, 0.06) at the
-    call site gave both answers. At a non-default 0.1, a rate exactly at it is the null rate.
+    call site gave both answers. At a non-default 0.1 on 3 points of 200, 30 is the first count
+    significant at 0.05 / 3 (K3, 2026-09-28); at the default 0.05, 29 would be live too.
     """
     import gcpsig.controls.runners.power_sweep as ps
 

@@ -2624,7 +2624,9 @@ commitments:
       REIMPLEMENTATION: `ThresholdBatchResult.median_level_shares_scaled` /
       `median_level_shares_unscaled` in controls/runners/event_set_calibration.py, built
       from `fast_linear_level_permutation_test`, not from `run_test_b`. That satisfies
-      §9.2(e); it does not satisfy §7.6, which is written in the present indicative
+      §9.2(e), which since 2026-09-28 names generator (ii) only (its generator-(i) half retired,
+      K7); the per-replicate rows are kept since then (level_mmds_per_replicate), where only
+      medians were. It does not satisfy §7.6, which is written in the present indicative
       ("Every Test B output reports...") and is therefore currently false of the object it
       names. This matters for the §7.6 decision itself: §7.6 records that at c = 1 the
       correlational cell's level-5 reaches 0.6146, ABOVE the directional cut, so the c = 1
@@ -5346,7 +5348,43 @@ commitments:
       own rule, and audits geometry, grid, injection, bar, c and floors. The (iv) injection is
       drawn per window. The Atlas runs follow controls/runners/ chunk 4's fixes, and the new code
       is reviewed with that chunk. A tiny smoke run found Phase 5's joint detecting (iv) (1.0 at
-      omega 0.8, N 6, T 60); docs/phase6_diagnostics.md 2026-09-27 (third entry).
+      omega 0.8, N 6, T 60); docs/phase6_diagnostics.md 2026-09-27 (third entry). Chunk 4 round 1
+      (amendment 2026-09-28, the owner's decisions): (iii) is live only if Test A reaches 0.80 on
+      its grid, and (iv) only if some point is significant against Binomial(n, alpha) at 0.05 over
+      the points (K3; "above alpha" read a dead harness live 0.9989 of the time); D2 runs on
+      (iv)'s draws, and Phase 5 detecting (iv) is reported (K1; s1-generator-iv-d2-calibration).
+
+  - id: s1-generator-iv-d2-calibration
+    study: 1
+    source: >
+      docs/pre_registration.md §6.7 (D2 "is calibrated on the §6.8 shared-volatility (iv)
+      generator"; purely nonlinear coupling "is null in the linear primary M_b by construction")
+      and §6.8 item 3 ("uses (iv) to calibrate the exploratory nonlinear-coupling
+      decomposition"), as amended by docs/amendments.md 2026-09-28
+    statement: >
+      Generator (iv) calibrates §6.7's exploratory D2 decomposition: D2's response to (iv) is
+      measured over (iv)'s magnitude beside the M_b primary's response on the same draws, so that
+      the reading "a null M_b primary alongside a present D2 indicates purely-nonlinear
+      coupling" rests on a measured M_b null. Phase 5's M_b joint detecting (iv) is reported.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.event_set_calibration.run_generator_battery
+      - gcpsig.controls.runners.event_set_calibration.run_bracket_curve
+      - gcpsig.controls.runners.event_set_calibration.derive_generator_battery
+      - gcpsig.network.phase5.run_phase5
+    exercised_by:
+      - tests/controls/runners/test_generator_battery.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+      - scripts/study1_generator_battery.py
+    note: >
+      BUILT 2026-09-28 (chunk 4 round 1, K1). The (iv) battery runs D2 with with_d2=True; the
+      set-level D2 p-value equals run_phase5's second-moment p-value on the same windows at the
+      same seed (TestTheReplicatesD2IsPhase5s). The gate reports Phase 5 detecting (iv) with D2's
+      power beside it. §6.7's sentence is amended after the registered (iv) run (the owner's
+      decision): on a small set at N 30, T 900 the M_b joint rejected (iv) at 1.00 at omega 0.4
+      while Test A read 0.15 (docs/phase6_diagnostics.md 2026-09-28). Runs owed after chunk 4.
 
   - id: s1-outcome8-positive-detection-control
     study: 1
@@ -5383,10 +5421,13 @@ commitments:
       (harness informative, (a) monotone, detection and deflation bounds, the clean window) from
       the recorded curve with derive_outcome8_window, the producer's own rule, and the stored flags
       are reports; it had read them as stored, so a dead curve stored as informative left 8
-      reachable. The set-level verdict still has no writer (chunk 4). Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
+      reachable. The set-level verdict still has no writer (chunk 4). Since 2026-09-28 (chunk 4
+      K3, the owner's decision) a harness is live only if some point's Phase-5 count is
+      significant against Binomial(n, alpha) at 0.05 over the points; "exceeds alpha" read a
+      harness at its exact null rate live with probability 0.9989 at the registered floor. Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
       per-window triad routes its visibility axis on an unregistered variance-ratio proxy (its
       whole-window Test A cannot separate the generators), and is kept as a construction check.
-      Owed: (iii) -> 6 at set scale (the K4 build). Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
+      (iii) -> 6 at set scale is the K4 build (s1-generator-iii-iv-set-level-battery), runs owed. Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
       said "Type-I <= 0.05" until the 2026-09-24 amendment, which states 0.10 at the owner's
       decision and adds its Appendix A row.
 

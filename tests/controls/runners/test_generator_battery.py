@@ -160,15 +160,29 @@ class TestDeriveGeneratorBattery:
     def test_iv_has_no_separation(self) -> None:
         assert self._derive("iv", [0.1, 0.5], [0.9, 1.0]).separation_passed is None
 
-    def test_iii_is_informative_only_through_test_a(self) -> None:
-        """A (iii) run whose Test A never sees it cannot show Phase 5 null *while* Test A sees it."""
-        assert self._derive("iii", [0.05, 0.04], [0.9, 1.0]).harness_informative is False
-        assert self._derive("iii", [0.05, 0.06], [0.0, 0.0]).harness_informative is True
+    def test_iii_is_live_only_when_test_a_reaches_the_target(self) -> None:
+        """K3 (chunk 4, 2026-09-28): "Test A sees (iii)" is Test A reaching 0.80 somewhere.
 
-    def test_iv_is_informative_through_either_verdict(self) -> None:
-        assert self._derive("iv", [0.05, 0.04], [0.05, 0.06]).harness_informative is True
-        assert self._derive("iv", [0.06, 0.04], [0.0, 0.0]).harness_informative is True
-        assert self._derive("iv", [0.05, 0.04], [0.05, 0.0]).harness_informative is False
+        A (iii) run whose Test A never sees it cannot show Phase 5 null *while* Test A sees it. "Above
+        alpha" read a blind Test A live 0.9989 of the time; a significant but weak Test A (0.50) is
+        not live either. The target is inclusive, as §6.8 item 3's "≥ 0.80".
+        """
+        assert self._derive("iii", [0.1, 720 / 900], [0.0, 0.0]).harness_informative is True
+        assert self._derive("iii", [0.1, 719 / 900], [0.0, 0.0]).harness_informative is False
+        assert self._derive("iii", [0.05, 0.5], [0.0, 0.0]).harness_informative is False
+        assert self._derive("iii", [0.05, 0.04], [0.9, 1.0]).harness_informative is False
+
+    def test_iv_is_live_through_either_verdict_significantly_above_alpha(self) -> None:
+        """K3: on 2 points of 900, 59 is the first count significant at 0.05 / 2; 58 is not."""
+        assert self._derive("iv", [0.05, 0.04], [0.05, 59 / 900]).harness_informative is True
+        assert self._derive("iv", [59 / 900, 0.04], [0.0, 0.0]).harness_informative is True
+        assert self._derive("iv", [0.05, 58 / 900], [0.05, 58 / 900]).harness_informative is False
+
+    def test_phase5_detects_is_the_significance_reading_of_phase5(self) -> None:
+        """K1: (iv)'s reported "Phase 5 detects (iv)" reads Phase 5's curve alone."""
+        assert self._derive("iv", [1.0, 1.0], [0.05, 59 / 900]).phase5_detects is True
+        assert self._derive("iv", [1.0, 1.0], [0.05, 58 / 900]).phase5_detects is False
+        assert self._derive("iii", [1.0, 1.0], [0.05, 59 / 900]).phase5_detects is True
 
     @pytest.mark.parametrize("generator", ["iii", "iv"])
     def test_each_curve_is_monotone_on_its_own(self, generator: str) -> None:
@@ -192,7 +206,8 @@ class TestDeriveGeneratorBattery:
 
 def _fake_curve(**kwargs: Any) -> BracketCurveResult:
     grid = kwargs["grid"]
-    powers = np.linspace(0.05, 1.0, len(grid))
+    n = kwargs["n_replicates"]
+    powers = [round(x * n) / n for x in np.linspace(0.05, 1.0, len(grid))]  # counts over n
     return BracketCurveResult(
         c_phi=kwargs["c_phi"],
         points=tuple(
@@ -254,6 +269,9 @@ class TestTheRunnerWiring:
         assert tuple(call["grid"]) == expected_grid
         assert result.config_echo["grid"] == list(expected_grid)
         assert result.config_echo["injection"] == injection
+        # K1 (2026-09-28): D⁽²⁾ runs beside M_b on (iv)'s draws, and only there.
+        assert call["with_d2"] is (generator == "iv")
+        assert result.config_echo["with_d2"] is (generator == "iv")
 
     def test_the_flags_are_the_derive_rules_on_the_curve(self, calls: list[dict[str, Any]]) -> None:
         result = run_generator_battery(generator="iii", c_phi=0.5)
@@ -271,12 +289,14 @@ class TestTheRunnerWiring:
             result.phase5_monotonic,
             result.phase5_max_power,
             result.separation_passed,
+            result.phase5_detects,
         ) == (
             expected.harness_informative,
             expected.test_a_monotonic,
             expected.phase5_monotonic,
             expected.phase5_max_power,
             expected.separation_passed,
+            expected.phase5_detects,
         )
         assert result.phase5_null_bar == 0.10
 
@@ -337,6 +357,69 @@ class TestWhatTheGeneratorsDo:
         assert result.curve.config_echo["injection"] == "variance_inflation"
 
 
+class TestTheReplicatesD2IsPhase5s:
+    """K1 (2026-09-28): the (iv) battery's D⁽²⁾ is §6.7's own D⁽²⁾ arm, on the replicate's windows.
+
+    Oracle: :func:`gcpsig.network.phase5.run_phase5` on the same windows, rebuilt from the
+    replicate's own seeds, at the replicate's Phase-5 seed. Its D⁽²⁾ test is the reference; so is its
+    joint, which pins that D⁽²⁾ took a seed of its own rather than the joint's.
+    """
+
+    def test_the_d2_and_joint_p_values_are_run_phase5s(self) -> None:
+        from gcpsig.controls.runners.event_set_calibration import (
+            _replicate_seed_seq,
+            _ReplicateSpec,
+            _run_replicate,
+        )
+        from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
+        from gcpsig.network.phase5 import run_phase5
+
+        spec = _ReplicateSpec(
+            master_seed=5, arm=10, rho=0.4, c_phi=0.5, replicate=0, m_events=4,
+            n_baseline_per_event=2, T_seconds=60, n_eggs=5, depth=4, B=199, chunk_size=3,
+            with_phase5=True, sub_window_tau=3, injection="shared_volatility", with_d2=True,
+        )  # fmt: skip
+        out = _run_replicate(spec)
+        ev_seq, bl_seq, _, p5_seq = _replicate_seed_seq(spec).spawn(4)
+
+        def windows(seq: np.random.SeedSequence, magnitude: float, n: int) -> list[Any]:
+            sums = np.concatenate(
+                [
+                    _generate_window_trial_sums(
+                        injection="shared_volatility",
+                        magnitude=magnitude,
+                        n_paths=1,
+                        T_seconds=60,
+                        n_eggs_per_window=5,
+                        seed_seq=child,
+                    )
+                    for child in seq.spawn(n)
+                ],
+                axis=1,
+            )
+            return _windows_from_trial_sums(sums)
+
+        ref = run_phase5(
+            windows(ev_seq, 0.4, 4),
+            windows(bl_seq, 0.0, 8),
+            B=199,
+            seed=int(p5_seq.generate_state(1, dtype=np.uint32)[0]),
+            exploratory_reason="unit test: reference for the set-level D2 arm, not a verdict",
+        )
+        assert out.p5_d2_p == pytest.approx(ref.second_moment.result.p_value, abs=1e-12)
+        assert out.p5_joint_p == pytest.approx(ref.joint_headline.p_value, abs=1e-12)
+
+    def test_only_a_d2_curve_reports_d2_power(self) -> None:
+        geo: dict[str, Any] = {
+            "c_phi": 0.5, "n_replicates": 3, "m_events": 4, "n_baseline_per_event": 2,
+            "T_seconds": 30, "n_eggs": 4, "depth": 4, "B": 19, "seed": 2,
+        }  # fmt: skip
+        iv = run_generator_battery(generator="iv", grid=(0.1, 0.8), **geo)
+        iii = run_generator_battery(generator="iii", grid=(1.05, 2.0), **geo)
+        assert all(pt.phase5_d2_power is not None for pt in iv.curve.points)
+        assert all(pt.phase5_d2_power is None for pt in iii.curve.points)
+
+
 class TestTheVerdictWriter:
     """Oracle: the gate files each generator's verdict under its own id."""
 
@@ -377,5 +460,6 @@ def _toy_result(generator: str) -> GeneratorBatteryResult:
         phase5_max_power=0.02,
         separation_passed=True if generator == "iii" else None,
         phase5_null_bar=0.10 if generator == "iii" else None,
+        phase5_detects=False,
         config_echo={"generator": generator},
     )

@@ -1148,7 +1148,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
     if event_set is not None:
         failures.extend(_event_set_linkage_failures(event_set["result"]))
-        failures.extend(_floor_failures(event_set["result"], selected_c))
+        failures.extend(_floor_failures(event_set["result"]))
     failures.extend(_outcome8_grid_failures(verdicts))
     failures.extend(_generator_grid_failures(verdicts))
     failures.extend(_replicate_floor_failures(verdicts))
@@ -1270,16 +1270,19 @@ def _rho_star_failures(result: Mapping[str, Any]) -> list[str]:
     return failures
 
 
-def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list[str]:
+def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     """Check the §9 effect-size floors, routed into the gate (amendment 2026-09-25, ninth entry).
 
     The §6.7 Phase-5 floor and the §7.2 Test-C floor were driver checkpoints the gate could not
     read, so neither's replicate floor nor its source was checked, and the eighth entry's claim
     that the gate refuses a Phase-5 floor below 400 was false (review finding S5). Each must be
     present, at the resolution rule's floor, and measured where its definition puts it (its
-    geometry is audited with every other sub-result's, in the config audit; reuse lens R4): the Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its
-    ρ* and the selected c. The Phase-5 floor's count follows the rate rule (its point is where
-    Phase-5 power crosses 0.80); both are medians, so the median rule applies to each as well.
+    geometry is audited with every other sub-result's, in the config audit; reuse lens R4): the
+    Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its ρ*. The Test-C floor's c is
+    not checked: §6.3 makes the floor c-independent and its computation never reads c, so the
+    check gated on a value that decides nothing (amendment 2026-09-28; review, chunk 4, K8). The
+    Phase-5 floor's count follows the rate rule (its point is where Phase-5 power crosses 0.80);
+    both are medians, so the median rule applies to each as well.
     """
     failures: list[str] = []
     final = result.get("final_curve")
@@ -1322,13 +1325,6 @@ def _floor_failures(result: Mapping[str, Any], selected_c: float | None) -> list
             failures.append(
                 f"{EVENT_SET_CONTROL_ID}: the Test-C floor was measured at rho={testc.get('rho')!r}, "
                 f"not the final curve's rho* ({_field(final, 'rho_star')!r})"
-            )
-        if selected_c is not None and not _values_equal(
-            testc.get("c_phi", _MISSING), float(selected_c)
-        ):
-            failures.append(
-                f"{EVENT_SET_CONTROL_ID}: the Test-C floor ran at c_phi="
-                f"{testc.get('c_phi', _MISSING)!r}, not the §9.1-selected c = {selected_c}"
             )
         aucs = testc.get("aucs")
         raw = [_number(a) for a in aucs] if isinstance(aucs, list) else []
@@ -2098,15 +2094,20 @@ def _generator_battery_flags(
     p5_powers = [v for v in phase5 if v is not None]
     if not points or not len(a_powers) == len(p5_powers) == len(points):
         return None
-    return derive_generator_battery(
-        _GENERATOR_BATTERIES[control_id][0],
-        a_powers,
-        p5_powers,
-        alpha=float(DEFAULT_ALPHA_REJECTION),
-        monotonic_tolerance=float(MONOTONE_TOLERANCE),
-        n_replicates=_count(_curve_replicates(curve)),
-        phase5_null_bar=float(GENERATOR_III_PHASE5_NULL_BAR),
-    )
+    try:
+        return derive_generator_battery(
+            _GENERATOR_BATTERIES[control_id][0],
+            a_powers,
+            p5_powers,
+            alpha=float(DEFAULT_ALPHA_REJECTION),
+            monotonic_tolerance=float(MONOTONE_TOLERANCE),
+            n_replicates=_count(_curve_replicates(curve)),
+            phase5_null_bar=float(GENERATOR_III_PHASE5_NULL_BAR),
+            target_power=float(DEFAULT_TARGET_POWER),
+        )
+    except ValueError:
+        # A power that is not a count over the recorded n: the curve is unreadable.
+        return None
 
 
 def _generator_iii_failures(
@@ -2114,8 +2115,10 @@ def _generator_iii_failures(
 ) -> tuple[str | None, str | None]:
     """Why generator (iii) demotes {1, 4, 6}, and why it demotes 6: ``(separation, monotone)``.
 
-    The separation key covers a missing verdict, an unreadable curve, a Test A that never saw (iii)
-    and a Phase 5 above the bar: each leaves "Phase 5 null while Test A sees it" unshown. The
+    The separation key covers a missing verdict, an unreadable curve, a Test A that never reached
+    the 0.80 target on (iii)'s grid (amendment 2026-09-28: it read "never rejected above α", which a
+    blind Test A almost never satisfies) and a Phase 5 above the bar: each leaves "Phase 5 null
+    while Test A sees it" unshown. The
     monotone key covers either curve stepping down past the registered allowance (amendment
     2026-09-27, third entry; §6.8 item 3).
     """
@@ -2135,8 +2138,8 @@ def _generator_iii_failures(
     separation: str | None = None
     if not flags.harness_informative:
         separation = (
-            f"{GENERATOR_III_CONTROL_ID}: Test A never rejected (iii) above alpha on the grid, so "
-            "Phase 5's null there says nothing about the separation"
+            f"{GENERATOR_III_CONTROL_ID}: Test A never reached the {DEFAULT_TARGET_POWER} target "
+            "on (iii)'s grid, so Phase 5's null there says nothing about the separation"
         )
     elif flags.separation_passed is not True:
         separation = (
@@ -2161,8 +2164,11 @@ def _generator_iii_failures(
 def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Report generator (iv)'s §6.8 item 3 findings; they demote nothing (amendment 2026-09-25).
 
-    A missing verdict, an unreadable curve, a harness that never rejected, or either curve not
-    monotone is a reported finding. The flags are re-derived from the recorded curve.
+    A missing verdict, an unreadable curve, a harness that never rejected, either curve not
+    monotone, or Phase 5's M_b joint detecting (iv) is a reported finding. The last contradicts
+    §6.7's "null in the linear primary M_b by construction", and is reported with D⁽²⁾'s power
+    beside it until the registered run settles §6.7's wording (the owner's decision on review
+    finding K1, amendment 2026-09-28). The flags are re-derived from the recorded curve.
     """
     envelope = verdicts.get(GENERATOR_IV_CONTROL_ID)
     if envelope is None:
@@ -2182,9 +2188,19 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
                 )
                 if not ok
             ]
-            if not curves:
+            parts = (
+                [f"{' and '.join(curves)} power not monotone in the magnitude"] if curves else []
+            )
+            if flags.phase5_detects:
+                points = envelope["result"]["curve"].get("points") or []
+                d2 = [_field(pt, "phase5_d2_power") for pt in points]
+                parts.append(
+                    "Phase 5's M_b joint detects (iv), which §6.7 reads as null in M_b by "
+                    f"construction (D⁽²⁾ power by magnitude: {d2!r})"
+                )
+            if not parts:
                 return []
-            finding = f"{' and '.join(curves)} power not monotone in the magnitude"
+            finding = "; ".join(parts)
     return [
         f"{SEVERITY_WARNING}: {GENERATOR_IV_CONTROL_ID} — reported finding of §6.8 item 3, "
         f"demoting nothing: {finding}"

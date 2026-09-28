@@ -1179,6 +1179,33 @@ class TestSelectionAndThreshold:
         expected = unscaled * weights / float((unscaled * weights).sum())
         np.testing.assert_allclose(batch.median_level_shares_scaled, expected, rtol=1e-9)
 
+    def test_the_per_replicate_rows_are_the_distributions_behind_the_medians(self) -> None:
+        """§9.2(e) asks for the level-share distributions; only their medians were kept (K7).
+
+        Oracle: the shares' definition, each replicate's per-level MMD² over its total (0.0 when
+        the total is ≤ 0, Test B's convention), and their median per level: the rows must
+        reproduce the reported unscaled and c-scaled medians, and there is one row per replicate.
+        """
+        c = 0.5
+        batch = run_threshold_batch(rho=0.6, c_phi=c, n_replicates=5, seed=13, n_workers=1, **_TINY)
+        rows = np.asarray(batch.level_mmds_per_replicate)
+        assert rows.shape == (5, len(batch.median_level_shares_unscaled))
+
+        def median_shares(weights: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+            weighted = rows * weights
+            totals = weighted.sum(axis=1, keepdims=True)
+            shares = np.where(totals > 0, weighted / np.where(totals > 0, totals, 1.0), 0.0)
+            return np.asarray(np.median(shares, axis=0))
+
+        depth = rows.shape[1]
+        np.testing.assert_allclose(
+            batch.median_level_shares_unscaled, median_shares(np.ones(depth)), rtol=1e-12
+        )
+        scaled = np.asarray([c ** (2 * (n + 1)) for n in range(depth)])
+        np.testing.assert_allclose(
+            batch.median_level_shares_scaled, median_shares(scaled), rtol=1e-12
+        )
+
     def test_the_reported_iqr_is_the_quartile_pair(self) -> None:
         """``mmd_iqr`` against the percentile definition, on a two-replicate batch.
 
@@ -1838,11 +1865,13 @@ class TestTheSetLevelOutcome8TwinCarriesThePerWindowGuards:
         )
         assert r.phase5_monotonic is expected
 
-    @pytest.mark.parametrize(("p5", "expected"), [([0.1, 0.1], False), ([0.1, 0.15], True)])
+    @pytest.mark.parametrize(("p5", "expected"), [([0.1, 5 / 20], False), ([0.1, 6 / 20], True)])
     def test_harness_informative_is_located_at_the_callers_alpha(
         self, monkeypatch: pytest.MonkeyPatch, p5: list[float], expected: bool
     ) -> None:
-        """V4: at a non-default alpha of 0.1, Phase-5 power exactly at it is the null rate."""
+        """V4, and K3 (chunk 4): at alpha 0.1 and 20 replicates on 2 points, 6 of 20 is the first
+        count significant against Binomial(20, 0.1) at 0.05 / 2; 5 of 20 is not (amendment
+        2026-09-28). It read "exceeds alpha", so 3 of 20 was live."""
         self._stub_curve(monkeypatch, p5, True)
         r = run_outcome8_verdict_discrimination(**self._STUBBED, n_replicates=20, alpha=0.1)
         assert r.harness_informative is expected
@@ -2041,7 +2070,7 @@ class TestChunkSizeIsAMemoryKnob:
         from gcpsig.controls.runners.event_set_calibration import _simulate_group
 
         def run(chunk_size: int) -> np.ndarray:
-            feats, _ = _simulate_group(
+            feats, _, _ = _simulate_group(
                 rho=rho,
                 seed_seq=np.random.SeedSequence(20260821),
                 chunk_size=chunk_size,
@@ -2065,7 +2094,7 @@ class TestChunkSizeIsAMemoryKnob:
         from gcpsig.controls.runners.event_set_calibration import _simulate_group
 
         def run(chunk_size: int) -> np.ndarray:
-            _, triples = _simulate_group(
+            _, triples, _ = _simulate_group(
                 rho=1e-3,
                 seed_seq=np.random.SeedSequence(4242),
                 chunk_size=chunk_size,

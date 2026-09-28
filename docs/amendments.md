@@ -6262,3 +6262,65 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 **Measurements affected:** none. No set-level (iii) or (iv) measurement existed.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-27.
+
+## 2026-09-28 — the dead-harness test reads significance, (iii)'s Test A must reach 0.80, D⁽²⁾ runs on (iv), §9.2(e)'s generator-(i) half is retired, two wordings corrected
+
+**Status of analysis at time of amendment:** none on the real archive, and no production run of the affected controls.
+- **Found by:** the `controls/runners/` chunk-4 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 1).
+- **Verification:** I re-ran its probes on a fresh `git archive 05f2c6f` before the findings went to the owner.
+- **Decided:** by the owner on 2026-09-28.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3: (iii)'s Test-A reading, D⁽²⁾ on (iv), (iv)'s unit, and the (v) paragraph's dead-harness reading.
+- The replicate-count paragraph (the Test-C floor's c).
+- §9.2 (e).
+- §10's map: the (iii) and §6.8(v) rows.
+- Appendix A: one row added, two rows qualified.
+- **No cascade into `proposal_v2.tex`.** It names no harness rule, no grid unit and no Test-C floor c, and does not list the calibration's deliverables.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K3 — the dead-harness readings could not decide.**
+- **The rule as written.** "A harness that never rejects above α" was read as "the highest power on the grid exceeds α".
+- **What that does at the registered counts.** A harness at exactly its null rate satisfies it with probability 0.9989 at 900 replicates on 11 points, and 0.9991 at 1,900.
+- **Measured.**
+  - A plausible regression, the z-score standardising each egg by its own spread, blinds Test A to (iii) while (ii) stays fully visible, so §6.8.3's gate cannot catch it.
+  - The (iii) rule still read that run as live in 2 of 3 seeds, and in one of them the gate passed Outcome 6 on a vacuous check.
+- **Decision.**
+  - **(iii):** Test A must reach the **0.80** target somewhere on its grid, or the run reads as missing and demotes {1, 4, 6}. The matched grid puts a working Test A at about 1.0 at ρ_w, so the rule costs nothing when the pipeline works, and it also catches a partly blind Test A.
+  - **(v) and (iv):** a harness is live only if some grid point's rejection count is significant against Binomial(n, α), one-sided exact, at 0.05 / (the number of grid points). A harness at its null rate then reads live at most 5% of the time. The 0.80 reading was not open for (v): a (v) curve that never reaches 0.80 is registered as a reported finding.
+  - **Chosen over:** significance for all three, which misses a partly blind (iii) Test A; matching (iii)'s curve to (ii)'s point by point, which needs a new tolerance and ties two verdicts together; and keeping the rule and disclosing it.
+
+**K1 — Phase 5's M_b joint detects generator (iv).**
+- **What §6.7 says:** purely nonlinear coupling "is null in the linear primary M_b by construction but present in D²".
+- **Measured** at N = 30 and T = 900 on a small set (20 events, 3:1, B = 199, 20 replicates):
+  - the joint rejected (iv) at 1.00 at ω = 0.4 and 0.30 at ω = 0.2, while Test A read 0.15;
+  - λ_max and the participation ratio carry it, and the off-diagonal mean stays at or below 0.15.
+  - That is Outcome 8's linear pattern, so the nonlinear reading could not be reached.
+  - D⁽²⁾ had been measured on (iv) nowhere.
+- **Decision: measure, report, then amend.**
+  - The (iv) battery now runs §6.7's own D⁽²⁾ test on the same draws.
+  - The lock-in gate reports "Phase 5 detects (iv)", with D⁽²⁾'s power beside it.
+  - §6.7's sentence is amended after the registered (iv) run shows where each responds.
+- **Chosen over:** amending §6.7 now, and reporting without measuring D⁽²⁾.
+
+**K7 — §9.2(e)'s generator-(i) half is retired.**
+- (e) asked for the §7.6 level-share distributions under generators (ii) and (i). No verdict path produced the (i) half.
+- Since the 2026-09-18 rebuild, the directional region is fixed by an identity (odd share ≥ 0.5), verified at 200/200. So (i) sets no cut.
+- (e) now names the (ii) distributions only, per replicate. The threshold stage kept only their medians; it now also keeps each replicate's per-level MMD². That is a code fix, not a rule change.
+
+**K8 — two wordings.**
+- **(iv)'s unit.** The generator's ω is the SD of log σ², so Var(σ²) = e^{ω²} − 1: 0.90 at the 0.8 anchor. Read with σ as the volatility, the literal text gave 11.9. The unit is now stated.
+- **The Test-C floor's c.** The ninth 2026-09-25 entry gated the floor "at the selected c". §6.3 makes that floor c-independent, and its computation reads no c, so the check gated on a value that decides nothing. It is dropped.
+
+**Implementation, in the commit that records this entry:**
+- `power_sweep._harness_informative` is the exact binomial with Bonferroni, and takes the replicate count.
+- `derive_generator_battery` reads (iii) at the target and (iv) at significance, and gains `phase5_detects`.
+- `run_bracket_curve` and the replicate machinery carry D⁽²⁾ when asked. The set-level D⁽²⁾ p-value equals `run_phase5`'s on the same windows, which a test checks.
+- `ThresholdBatchResult` keeps `level_mmds_per_replicate`.
+- The gate drops the Test-C c check, and reports (iv)'s Phase-5 detection.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 — **basis**. It records the K1 and K3 measurements behind these decisions.
+- `docs/phase6_diagnostics.md` 2026-09-27 (third entry) — **re-measured**. Its tiny-geometry (iv) observation, Phase 5 at 1.0 at ω = 0.8, is re-measured at the registered N = 30 and T = 900 on a small set, with the same direction.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

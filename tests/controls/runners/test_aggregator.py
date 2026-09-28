@@ -669,11 +669,13 @@ _O8_PROFILES: dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, An
     # Boundary pairs on the 900-replicate lattice, one count apart, so each registered bar the gate
     # re-derives with decides a case: no profile above sat near any of them, and moving α to 0.5,
     # the target to 0.90, the deflation bar to 0.30 or the tolerance to 0.35 passed the file
-    # (linear lens LB3, 2026-09-26). "Exceeds α" is strict; "reaches the target" and a fall of
-    # exactly the tolerance are inclusive (§6.8 item 3, §6.8(v)).
-    "peak_at_alpha": (
+    # (linear lens LB3, 2026-09-26). A live harness has some point significant against
+    # Binomial(900, 0.05) at 0.05 / 7: 63 of 900 is, 62 is not (K3, amendment 2026-09-28; it was
+    # "exceeds α", 46 against 45). "Reaches the target" and a fall of exactly the tolerance are
+    # inclusive (§6.8 item 3, §6.8(v)).
+    "peak_not_significant": (
         (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
-        (45 / 900,) * 7,
+        (62 / 900,) * 7,
         {
             "harness_informative": False,
             "phase5_monotonic": True,
@@ -682,9 +684,9 @@ _O8_PROFILES: dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, An
             "detection_found": False,
         },
     ),
-    "peak_above_alpha": (
+    "peak_significant": (
         (0.05, 0.05, 0.05, 0.05, 0.05, 0.3, 1.0),
-        (46 / 900,) * 7,
+        (63 / 900,) * 7,
         {
             "harness_informative": True,
             "phase5_monotonic": True,
@@ -872,6 +874,17 @@ _GEN_PROFILES: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...], d
             _counts(900, 36, 36, 36, 36, 81, 35, 36, 36, 36, 36, 36),
             {"informative": True, "a_mono": True, "p5_mono": False, "separation": True},
         ),
+        # Test A reaches the 0.80 target at exactly 720 of 900 (inclusive), and one short (K3).
+        "reaches_target": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 600, 700, 720, 720),
+            _counts(900, *([36] * 11)),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": True},
+        ),
+        "short_of_target": (
+            _counts(900, 45, 45, 54, 54, 90, 180, 450, 600, 700, 719, 719),
+            _counts(900, *([36] * 11)),
+            {"informative": False, "a_mono": True, "p5_mono": True, "separation": True},
+        ),
         # Both of (iii)'s rows at once: Test A steps down past the allowance and Phase 5 crosses
         # the bar.
         "all_fail": (
@@ -887,15 +900,22 @@ _GEN_PROFILES: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...], d
         ),
     },
     "iv": {
+        # Test A sees (iv) and Phase 5 stays at its null rate, as §6.7 reads M_b on (iv).
         "pass": (
             _counts(800, 40, 40, 40, 48, 80, 200, 600, 800),
-            _counts(800, 40, 40, 48, 80, 200, 600, 800, 800),
+            _counts(800, *([40] * 8)),
             {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
         ),
         "a_not_monotone": (
             _counts(800, 40, 40, 40, 48, 80, 39, 600, 800),
-            _counts(800, 40, 40, 48, 80, 200, 600, 800, 800),
+            _counts(800, *([40] * 8)),
             {"informative": True, "a_mono": False, "p5_mono": True, "separation": None},
+        ),
+        # Phase 5's joint detects (iv), as measured on 2026-09-28 (K1): a reported finding.
+        "p5_detects": (
+            _counts(800, 40, 40, 40, 48, 80, 200, 600, 800),
+            _counts(800, 40, 40, 48, 80, 200, 600, 800, 800),
+            {"informative": True, "a_mono": True, "p5_mono": True, "separation": None},
         ),
         "dead": (
             _counts(800, *([40] * 8)),
@@ -2267,6 +2287,8 @@ class TestTheGeneratorBatteries:
             ("a_not_monotone", set(), {6}),
             ("p5_not_monotone", set(), {6}),
             ("dead", {1, 4, 6}, set()),
+            ("reaches_target", set(), set()),
+            ("short_of_target", {1, 4, 6}, set()),
             ("all_fail", {1, 4, 6}, {6}),
         ],
     )
@@ -2336,7 +2358,7 @@ class TestTheGeneratorBatteries:
             for key in keys
         )
 
-    @pytest.mark.parametrize("profile", ["a_not_monotone", "dead", None])
+    @pytest.mark.parametrize("profile", ["a_not_monotone", "dead", "p5_detects", None])
     def test_iv_findings_are_reported_and_demote_nothing(
         self, verdict_dir: Path, config_path: Path, profile: str | None
     ) -> None:
@@ -2353,6 +2375,18 @@ class TestTheGeneratorBatteries:
         assert verdict.reachable_outcomes == baseline.reachable_outcomes
         assert any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(verdict))
         assert not any(GENERATOR_IV_CONTROL_ID in w for w in _warnings(baseline))
+
+    def test_phase5_detecting_iv_is_reported_with_d2_beside_it(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """K1 (2026-09-28): the gate was silent when Phase 5 detected (iv) at power 1.0."""
+        _write(
+            verdict_dir / "generator_iv.json",
+            _envelope(GENERATOR_IV_CONTROL_ID, _generator_result("iv", profile="p5_detects")),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        (finding,) = [w for w in _warnings(verdict) if GENERATOR_IV_CONTROL_ID in w]
+        assert "M_b joint detects (iv)" in finding and "D⁽²⁾ power" in finding
 
     @pytest.mark.parametrize(
         ("generator", "changes"),
@@ -2751,7 +2785,6 @@ class TestTheEventSetVerdictHoldsTogether:
             ({"phase5_floor.points.0.phase5_joint_mmd_iqr": [0.1, 5.0]}, "Phase-5 floor's median"),
             ({"phase5_floor.config_echo.seed": 3}, "phase5_floor.seed:"),
             ({"testc_floor.rho": 3.0e-4}, "Test-C floor was measured at"),
-            ({"testc_floor.c_phi": 1.0}, "Test-C floor ran at c_phi"),
             ({"testc_floor.aucs": [0.1, 0.9, 0.2, 0.8]}, "Test-C floor's median AUC"),
             ({"testc_floor.config_echo.depth": 4}, "testc_floor.depth:"),
         ],
@@ -2761,6 +2794,16 @@ class TestTheEventSetVerdictHoldsTogether:
     ) -> None:
         """They were driver checkpoints the gate could not read (S5; amendment 2026-09-25, ninth)."""
         self._refused(verdict_dir, config_path, _mutated_event_set(**changes), needle)
+
+    def test_the_test_c_floor_is_not_gated_on_c(self, verdict_dir: Path, config_path: Path) -> None:
+        """K8 (chunk 4, 2026-09-28): §6.3 makes the floor c-independent; its computation reads no c."""
+        _write(
+            verdict_dir / "event_set.json",
+            _envelope(EVENT_SET_CONTROL_ID, _mutated_event_set(**{"testc_floor.c_phi": 1.0})),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert not any("Test-C floor" in r for r in verdict.lock_in_failure_reasons)
 
     def test_the_floor_fixtures_carry_the_producers_fields(self) -> None:
         import dataclasses as dc
@@ -3199,8 +3242,8 @@ class TestTheLinearRound:
     @pytest.mark.parametrize(
         ("profile", "demoted", "needle"),
         [
-            ("peak_at_alpha", True, None),
-            ("peak_above_alpha", False, "never reaches the target"),
+            ("peak_not_significant", True, None),
+            ("peak_significant", False, "never reaches the target"),
             ("reaches_target", False, None),
             ("short_of_target", False, "never reaches the target"),
             ("falls_by_tolerance", False, None),

@@ -2899,3 +2899,55 @@ Routing at c = 0.5 (both / Test A only / Phase 5 only / neither): 4 / 56 / 42 / 
 - **The cost.** 95 core-seconds per replicate, about a third of the 313 recorded in the 2026-08-24
   entry. The code has changed since (the 2026-09 review rounds), as has the node; the cause is not
   isolated.
+
+## 2026-09-28 — the dead-harness reading cannot decide at the registered floors; Phase 5's M_b joint detects generator (iv) at N = 30, T = 900
+
+**Why.** The `controls/runners/` chunk-4 commitments lens (review record, chunk 4, round 1, findings K1 and K3) measured both. I re-ran its probes on a fresh `git archive 05f2c6f` before the findings went to the owner, and every figure below reproduced. The decisions are amendment 2026-09-28. The probes are at `/tmp/claude-1000/k4r1/probes/`: `p2_k4_numerics.py`, `p3_iii_dead_test_a.py`, `p3b_ii_under_mutant.py` and `p4_iv_phase5.py`.
+
+### 1. "Never rejects above α", read as "the highest power exceeds α" (finding K3)
+
+The probability that a harness at exactly its null rate (every point's rate ~ Binomial(n, α)/n) has some point above α, computed exactly:
+
+| n per point | points | P(read live when dead) |
+|---|---|---|
+| 900 | 11 ((iii)) | 0.9989 |
+| 800 | 8 ((iv)) | 0.9925 |
+| 1,900 | 11 | 0.9991 |
+
+A regression that the rule should catch:
+- **Setup.** The z-score standardises each egg by its own window spread. The run used M = 10 events, 3 baselines, N = 6, T = 60, depth 4, B = 99, 40 replicates, an 11-point (iii) grid s ∈ [1.02, 2.0], and seeds 1–3.
+- **Effect on (ii).** Test A still sees (ii) (0.075 / 0.73–0.80 / 0.98–1.0 / 1.0 against the control's 0.05–0.18 / 0.53–0.58 / 0.98 / 1.0), so §6.8.3's (ii) gate cannot catch it.
+- **Effect on (iii).** Test A drops to ≤ 0.10 at every point.
+- **The rule's reading.** Seeds 1 and 3 still read "live". In seed 3 the gate returned no demotion: Outcome 6 stayed reachable on a vacuous separation.
+
+**The adopted readings, and their edges.**
+- **(iii):** Test A reaches 0.80 somewhere on the grid (inclusive).
+- **(v) and (iv):** some point's count is significant against Binomial(n, α), one-sided exact, at 0.05 / (points). The smallest live counts:
+
+| grid | n | α | smallest live count |
+|---|---|---|---|
+| (v), 7 points | 900 | 0.05 | 63 (0.0700); 62 is dead |
+| (iii)-size, 11 points | 900 | 0.05 | 64 |
+| (iv), 8 points | 800 | 0.05 | 57 (0.0712) |
+
+A harness at its null rate reads live at most 5% of the time under the significance reading, by the Bonferroni bound.
+
+### 2. Phase 5's M_b joint on generator (iv) (finding K1)
+
+- **Setup.** `run_generator_battery(generator="iv")` at N = 30, T = 900 and τ_s = 3, on the registered ω grid. The set was small: M = 20 events at 3:1, B = 199, 20 replicates, depth 4 (Phase 5 does not read the signature). Seeds 1 and 2 were run; seed 1 was reproduced.
+
+| ω | 0.1 | 0.2 | 0.4 | 0.8 |
+|---|---|---|---|---|
+| Test A | 0.05 | 0.10 | 0.15 | 1.00 |
+| M_b joint | 0.05 | 0.30 | **1.00** | 1.00 |
+| off-diagonal mean, λ_max, participation ratio | 0.00, 0.00, 0.10 | 0.05, 0.15, 0.50 | 0.10, 1.00, 1.00 | 0.05, 1.00, 1.00 |
+
+- **Reading.**
+  - At ω = 0.4 Phase 5 rejects while the network path is near null. That is Outcome 8's linear pattern, so §6.7's nonlinear reading ("a null M_b primary alongside a present D²") is not reached.
+  - The spectral summaries carry the detection; the off-diagonal mean does not.
+  - The per-window battery had seen the joint flag (iv) at p ≈ 0.03 (`docs/phase5_diagnostics.md`).
+
+**What this does not establish.**
+- **Scale.** It is not the registered M = 450, B = 10,000 or 800 replicates. At 450 events the joint will detect lower ω than this.
+- **D⁽²⁾.** It says nothing about D⁽²⁾, which was measured nowhere. The (iv) battery now runs it.
+- **The mutant.** §1's mutant is one plausible regression, at a tiny geometry.
