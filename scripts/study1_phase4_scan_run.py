@@ -2,12 +2,14 @@ r"""Run §6.8.5's real-scan replicates (item 4 of 2026-09-26): emit, fit once, s
 
 The orchestration is ``gcpsig.controls.phase4_scan_run`` and is tested there; this is its command
 line, plus the provenance a cluster record needs. (a-iv)'s null replicates are 0-2 and (c) reads
-the first of them. The recall replicate (3) is refused here until its generator-(ii) plant
-magnitude is settled: the amendment names the generator and the placements, not the magnitude.
+the first of them. The recall replicate (3) carries generator (ii) in its integer form at
+10 ρ_w at both placements (``recall_overlays``); emitting it needs the main-set calendar, since the
+aligned placement is the headline events' windows.
 
 Usage::
 
     python scripts/study1_phase4_scan_run.py emit --archive-root A --replicates 0 1 2
+    python scripts/study1_phase4_scan_run.py emit --archive-root A --replicates 3 --calendar C
     python scripts/study1_phase4_scan_run.py fit --archive-root A --scan-dir S --replicates 0 1 2
     python scripts/study1_phase4_scan_run.py blocks
     python scripts/study1_phase4_scan_run.py scan --index I --archive-root A --scan-dir S \
@@ -32,14 +34,23 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from gcpsig.controls.phase4_control_run import production_plan, run_provenance
+from gcpsig.anomaly.enrichment import EventWindow
+from gcpsig.controls.phase4_control_run import (
+    load_main_set_calendar,
+    production_plan,
+    run_provenance,
+)
 from gcpsig.controls.phase4_fields import ControlGrid
 from gcpsig.controls.phase4_scan_run import (
     FIDELITY_REPLICATE_IDS,
+    RECALL_PLANT_MULTIPLE,
+    RECALL_REPLICATE,
     chunk_path,
     emit_replicate,
     fit_replicate,
     load_fit,
+    recall_overlays,
+    recall_rho,
     replicate_dir,
     replicate_seed,
     save_fit,
@@ -49,6 +60,8 @@ from gcpsig.controls.phase4_scan_run import (
 )
 
 _EMITTED = "emitted.json"
+#: Every replicate the scan runs: (a-iv)'s three nulls, then the recall replicate.
+_REPLICATES = (*FIDELITY_REPLICATE_IDS, RECALL_REPLICATE)
 
 
 def _grid() -> ControlGrid:
@@ -60,12 +73,9 @@ def _archive(root: Path, replicate: int) -> Path:
 
 
 def _replicates(values: list[int]) -> list[int]:
-    refused = sorted(set(values) - set(FIDELITY_REPLICATE_IDS))
+    refused = sorted(set(values) - set(_REPLICATES))
     if refused:
-        raise SystemExit(
-            f"FATAL: replicates {refused} are not (a-iv)'s null replicates "
-            f"{list(FIDELITY_REPLICATE_IDS)}; the recall replicate waits on its plant magnitude"
-        )
+        raise SystemExit(f"FATAL: replicates {refused} are not among {list(_REPLICATES)}")
     return sorted(set(values))
 
 
@@ -74,8 +84,8 @@ def _write_json(path: Path, doc: dict[str, Any]) -> None:
         json.dump(doc, fh, indent=1, default=str)
 
 
-def _emit_one(job: tuple[Path, int]) -> str:
-    root, replicate = job
+def _emit_one(job: tuple[Path, int, tuple[EventWindow, ...]]) -> str:
+    root, replicate, events = job
     marker = replicate_dir(root, replicate) / _EMITTED
     if marker.exists():
         return f"rep {replicate}: emitted already; skipping"
@@ -83,11 +93,24 @@ def _emit_one(job: tuple[Path, int]) -> str:
     if archive.exists():
         shutil.rmtree(archive)  # a job killed mid-emission; the marker is written last
     started, t0 = datetime.now(timezone.utc), time.perf_counter()
-    report = emit_replicate(archive, _grid(), replicate)
+    recall = replicate == RECALL_REPLICATE
+    overlays = recall_overlays(_grid(), events) if recall else ()
+    report = emit_replicate(archive, _grid(), replicate, overlays=overlays)
+    plant = (
+        {
+            "generator": "SharedCoinInterEggGenerator",
+            "rho_over_rho_w": RECALL_PLANT_MULTIPLE,
+            "rho": recall_rho(),
+            "seconds_planted": [int(sum(m.sum() for m in o.seconds.values())) for o in overlays],
+        }
+        if recall
+        else None
+    )
     _write_json(
         marker,
         {
             "replicate": replicate,
+            "plant": plant,
             "seed": replicate_seed(replicate),
             "days": report.days_processed,
             "egg_seconds": report.total_egg_seconds,
@@ -139,9 +162,14 @@ def cmd_emit(args: argparse.Namespace) -> int:
     """Emit the replicates' archives, one process each."""
     root = Path(args.archive_root)
     reps = _replicates(args.replicates)
+    events: tuple[EventWindow, ...] = ()
+    if RECALL_REPLICATE in reps:
+        if not args.calendar:
+            raise SystemExit("FATAL: the recall replicate plants at the events; pass --calendar")
+        events = tuple(load_main_set_calendar(Path(args.calendar)))
     for r in reps:
         replicate_dir(root, r).mkdir(parents=True, exist_ok=True)
-    return _side_by_side(_emit_one, [(root, r) for r in reps])
+    return _side_by_side(_emit_one, [(root, r, events) for r in reps])
 
 
 def cmd_fit(args: argparse.Namespace) -> int:
@@ -154,7 +182,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
 
 def cmd_blocks(args: argparse.Namespace) -> int:
     """Print the scan array's table: index, replicate, chunks."""
-    blocks = scan_blocks(_grid(), FIDELITY_REPLICATE_IDS)
+    blocks = scan_blocks(_grid(), _REPLICATES)
     for i, b in enumerate(blocks):
         print(f"{i:3d}  rep {b.replicate}  chunks {b.chunks[0].index}-{b.chunks[-1].index}")
     print(f"{len(blocks)} blocks, array indices 0-{len(blocks) - 1}")
@@ -163,7 +191,7 @@ def cmd_blocks(args: argparse.Namespace) -> int:
 
 def cmd_scan(args: argparse.Namespace) -> int:
     """Scan one block's chunks not yet saved, saving each as it finishes."""
-    blocks = scan_blocks(_grid(), FIDELITY_REPLICATE_IDS)
+    blocks = scan_blocks(_grid(), _REPLICATES)
     if not 0 <= args.index < len(blocks):
         raise SystemExit(f"FATAL: index {args.index} outside 0-{len(blocks) - 1}")
     block = blocks[args.index]
@@ -200,7 +228,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     """Print each replicate's progress: archive, fit, chunks."""
     root, scan_dir = Path(args.archive_root), Path(args.scan_dir)
     chunks = scan_chunks(_grid())
-    for r in FIDELITY_REPLICATE_IDS:
+    for r in _REPLICATES:
         emitted = (replicate_dir(root, r) / _EMITTED).exists()
         fitted = (replicate_dir(scan_dir, r) / "fit.pkl").exists()
         done = sum(chunk_path(scan_dir, r, c).exists() for c in chunks)
@@ -215,6 +243,7 @@ def main() -> int:
     e = sub.add_parser("emit")
     e.add_argument("--archive-root", required=True)
     e.add_argument("--replicates", type=int, nargs="+", required=True)
+    e.add_argument("--calendar", default=None, help="the main-set calendar (recall replicate)")
     e.set_defaults(fn=cmd_emit)
     f = sub.add_parser("fit")
     f.add_argument("--archive-root", required=True)

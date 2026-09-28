@@ -406,6 +406,28 @@ def run_provenance(*, started: datetime, wall_s: float, workers: int) -> dict[st
     }
 
 
+#: The main-set calendar of 2026-09-26 (444 events, 3 Include-rejected), as the sizing job wrote it
+#: (``docs/phase4_diagnostics.md`` 2026-09-26, second and third entries): the file's bytes.
+MAIN_SET_CALENDAR_SHA256: Final[str] = (
+    "0a387eb875165d83994c1035e9e40e3c72717a3abe085da030212c846d1849e3"
+)
+
+
+def load_main_set_calendar(path: Path) -> list[EventWindow]:
+    """Read the main-set calendar's accepted events, refusing any file but the pinned one.
+
+    Raises
+    ------
+    ValueError
+        If the file's sha256 is not :data:`MAIN_SET_CALENDAR_SHA256`.
+    """
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    if sha != MAIN_SET_CALENDAR_SHA256:
+        raise ValueError(f"calendar sha256 {sha} is not the pinned {MAIN_SET_CALENDAR_SHA256}")
+    events, _rejected = load_calendar(path)
+    return events
+
+
 def load_calendar(
     path: Path, *, expect_sha: str | None = None
 ) -> tuple[list[EventWindow], list[EventWindow]]:

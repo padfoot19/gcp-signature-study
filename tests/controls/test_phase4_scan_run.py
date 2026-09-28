@@ -11,6 +11,7 @@ import pickle
 from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -34,7 +35,11 @@ from gcpsig.controls.phase4_scan_run import (
     load_fit,
     load_replicate_field,
     plant_overlays,
+    planted_runs,
     planted_scores,
+    recall_from_field,
+    recall_overlays,
+    recall_rho,
     replicate_field,
     replicate_seed,
     save_chunk,
@@ -367,3 +372,60 @@ class TestFidelityRead:
         assert fidelity.q[0] == fidelity.q[2] != fidelity.q[1]
         assert diurnality == diurnality_from_field(fields[0])
         assert diurnality != diurnality_from_field(fields[1])
+
+
+class TestRecall:
+    """Oracles: planted boosts of known size, a hand-split run layout, and ρ_w at N = 30."""
+
+    grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 30)
+    events = tuple(
+        EventWindow(
+            i,
+            pd.Timestamp(datetime(2001, 3, 3 + 3 * i, 5 * (i % 4), tzinfo=UTC)),
+            pd.Timestamp(datetime(2001, 3, 3 + 3 * i, 5 * (i % 4) + 2, tzinfo=UTC)),
+        )
+        for i in range(8)
+    )
+
+    def _field(self, boost: dict[str, float]) -> Any:
+        from gcpsig.controls.runners.phase4_enrichment_control import recall_placements
+
+        rng = np.random.default_rng(3)
+        scores = rng.standard_normal(self.grid.n_windows)
+        aligned, independent = recall_placements(self.grid, self.events)
+        scores[aligned] += boost.get("aligned", 0.0)
+        scores[independent] += boost.get("independent", 0.0)
+        starts = self.grid.window_starts()[: self.grid.n_windows - 2]
+        frame = pd.DataFrame({"window_start": starts, "score": scores[: starts.size]})
+        return build_aggregate_score_field(
+            frame, start_date=self.grid.start, end_date=self.grid.end
+        )
+
+    def test_the_plant_is_ten_rho_w_at_thirty_eggs(self) -> None:
+        """Oracle: rho_w(30, 900 s) = 0.334 / (29 * sqrt(450))."""
+        assert recall_rho() == pytest.approx(10 * 0.334 / (29 * 450**0.5), rel=1e-12)
+
+    def test_the_two_plants_never_share_a_second(self) -> None:
+        aligned, independent = recall_overlays(self.grid, self.events)
+        assert aligned.generator == SharedCoinInterEggGenerator(rho=recall_rho())
+        for day in set(aligned.seconds) & set(independent.seconds):
+            assert not (aligned.seconds[day] & independent.seconds[day]).any()
+
+    def test_runs_split_where_positions_break_and_holdout_runs_come_back_empty(self) -> None:
+        starts = GRID.start + pd.to_timedelta(np.arange(0, 574) * 300, unit="s")
+        scores = pd.DataFrame({"window_start": starts, "score": np.arange(574, dtype=float)})
+        scores = scores.drop(index=[20, 21]).reset_index(drop=True)
+        field_ = build_aggregate_score_field(scores, start_date=GRID.start, end_date=GRID.end)
+        runs = planted_runs(field_, [12, 10, 11, 20, 21, 30, 31, 31])
+        assert [r.size for r in runs] == [3, 0, 2]
+        np.testing.assert_array_equal(runs[0], field_.normal_scores[[10, 11, 12]])
+        assert planted_runs(field_, []) == []
+
+    def test_equal_boosts_read_equal_and_a_one_sided_boost_does_not(self) -> None:
+        equal = recall_from_field(
+            self._field({"aligned": 1.0, "independent": 1.0}), self.grid, self.events
+        )
+        assert equal.equal and equal.aligned > 0.5 and equal.independent > 0.5
+        one_sided = recall_from_field(self._field({"aligned": 1.0}), self.grid, self.events)
+        assert not one_sided.equal and one_sided.aligned > one_sided.independent
+        assert one_sided.n_runs_aligned == one_sided.n_runs_independent == 8

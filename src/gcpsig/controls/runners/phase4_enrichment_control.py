@@ -104,6 +104,7 @@ __all__ = [
     "knn_crosscheck",
     "phase4_positive_block",
     "phase4_type_i_block",
+    "recall_placements",
     "run_phase4_enrichment_control",
     "scan_fidelity",
     "type_i_arm",
@@ -149,6 +150,7 @@ _STREAMS: Final[dict[str, int]] = {
     "aligned_central": 31,
     "independent_run": 32,
     "tod_matched": 33,
+    "recall": 34,
 }
 PLACEMENTS: Final[tuple[str, ...]] = (
     "aligned_run",
@@ -487,6 +489,35 @@ def _placement_positions(
                 taken[candidate] = True
                 break
     return np.unique(np.concatenate(placed)) if placed else np.empty(0, dtype=np.int64)
+
+
+def recall_placements(
+    grid: ControlGrid, events: Sequence[EventWindow], *, seed: int = RNG_SEED
+) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
+    """Where the scan-recall replicate plants: ``(aligned, independent)`` grid positions.
+
+    The placements (b)'s score-level blocks use, drawn once from the recall stream: every window
+    of every headline event, and each event's run moved whole to a random start clear of every
+    event window. The independent runs also keep two positions clear of every event window, since a
+    window's 900 s reach two strides past its start and the two plants must not share a second.
+
+    Raises
+    ------
+    ValueError
+        If the headline set is empty.
+    """
+    headline = _headline(events)
+    occupied = np.zeros(grid.n_windows, dtype=bool)
+    occupied[event_positions(grid, list(events))] = True
+    reach = WINDOW_SECONDS // STRIDE_SECONDS - 1
+    buffered = occupied.copy()
+    for k in range(1, reach + 1):
+        buffered[k:] |= occupied[:-k]
+        buffered[:-k] |= occupied[k:]
+    rng = _rng(seed, "recall", 0)
+    aligned = _placement_positions(grid, headline, "aligned_run", occupied, rng)
+    independent = _placement_positions(grid, headline, "independent_run", buffered, rng)
+    return aligned, independent
 
 
 def phase4_positive_block(

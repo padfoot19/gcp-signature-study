@@ -5,8 +5,8 @@ The orchestration — the task table, one task, the response fit, the compositio
 provenance a cluster record needs (commit, host, wall time, peak memory).
 
 Every subcommand reads the main-set calendar the sizing job built (``docs/phase4_diagnostics.md``
-2026-09-26, second and third entries) and refuses any other: ``CALENDAR_SHA256`` pins the file's
-bytes, which carry the registry snapshot's sha256.
+2026-09-26, second and third entries) and refuses any other: ``MAIN_SET_CALENDAR_SHA256`` pins
+the file's bytes, which carry the registry snapshot's sha256.
 
 Usage::
 
@@ -21,13 +21,13 @@ Usage::
 
 A task whose record exists is skipped, so an array can be resubmitted after a partial failure.
 ``fit-response`` writes ``DIR/response.json``; stage 2 and ``compose`` read it from there.
-``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks.
+``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks, and
+scan recall once the recall replicate has any chunk (it refuses a partial one).
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import time
 from dataclasses import asdict
@@ -39,7 +39,7 @@ from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import (
     compose,
     fit_response,
-    load_calendar,
+    load_main_set_calendar,
     plan_record,
     production_plan,
     run_provenance,
@@ -48,23 +48,25 @@ from gcpsig.controls.phase4_control_run import (
     write_record,
 )
 from gcpsig.controls.phase4_fields import StructureResponse
-from gcpsig.controls.phase4_scan_run import fidelity_and_diurnality
+from gcpsig.controls.phase4_scan_run import (
+    RECALL_REPLICATE,
+    fidelity_and_diurnality,
+    load_replicate_field,
+    recall_from_field,
+    replicate_dir,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     write_phase4_enrichment_control_verdict,
 )
 
-#: The main-set calendar of 2026-09-26 (444 events, 3 Include-rejected), as the sizing job wrote it.
-CALENDAR_SHA256 = "0a387eb875165d83994c1035e9e40e3c72717a3abe085da030212c846d1849e3"
 _RESPONSE = "response.json"
 
 
 def _calendar(path: str) -> list[EventWindow]:
-    raw = Path(path).read_bytes()
-    sha = hashlib.sha256(raw).hexdigest()
-    if sha != CALENDAR_SHA256:
-        raise SystemExit(f"FATAL: calendar sha256 {sha} is not the pinned {CALENDAR_SHA256}")
-    events, _rejected = load_calendar(Path(path))
-    return events
+    try:
+        return load_main_set_calendar(Path(path))
+    except ValueError as err:
+        raise SystemExit(f"FATAL: {err}") from err
 
 
 def _read_response(out: Path) -> StructureResponse:
@@ -140,7 +142,19 @@ def cmd_compose(args: argparse.Namespace) -> int:
         if args.scan_dir
         else (None, None)
     )
-    result = compose(out, plan, events, response=response, fidelity=fidelity, diurnality=diurnality)
+    recall = None
+    if args.scan_dir and any(replicate_dir(Path(args.scan_dir), RECALL_REPLICATE).glob("chunk_*")):
+        recall_field = load_replicate_field(Path(args.scan_dir), RECALL_REPLICATE, plan.grid)
+        recall = recall_from_field(recall_field, plan.grid, events)
+    result = compose(
+        out,
+        plan,
+        events,
+        response=response,
+        fidelity=fidelity,
+        recall=recall,
+        diurnality=diurnality,
+    )
     write_phase4_enrichment_control_verdict(result, args.verdict, notes=args.notes)
     print(f"passed={result.passed} stand_in={result.synthetic_stand_in} -> {args.verdict}")
     if result.failure_reason:

@@ -59,6 +59,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     phase4_positive_block,
     phase4_type_i_block,
     positive_control,
+    recall_placements,
     run_phase4_enrichment_control,
     scan_fidelity,
     scan_recall,
@@ -119,6 +120,7 @@ class TestRegisteredConstants:
             "null_substrate",
             *(m.label for m in STRUCTURED_MODELS),
             *control.PLACEMENTS,
+            "recall",  # the recall replicate's one placement draw
         }
         assert len(set(streams.values())) == len(streams)
 
@@ -535,6 +537,71 @@ class TestScanRecall:
             scan_recall([[1.0, 2.0]], [[1.0], [2.0]])
         with pytest.raises(ValueError):
             scan_recall([[1.0], [2.0]], [[1.0, 2.0], []])
+
+
+class TestRecallPlacements:
+    """Oracles: the headline events' own windows, and the reach of a 900-s window (two strides)."""
+
+    def test_aligned_is_every_headline_window(self) -> None:
+        aligned, _ = recall_placements(GRID, EVENTS)
+        expected = np.unique(np.concatenate([event_positions(GRID, [e]) for e in EVENTS]))
+        np.testing.assert_array_equal(aligned, expected)
+
+    def test_independent_runs_keep_clear_of_every_event_window_by_their_reach(self) -> None:
+        _, independent = recall_placements(GRID, EVENTS)
+        events = event_positions(GRID, list(EVENTS))
+        assert independent.size > 0
+        assert np.abs(independent[:, None] - events[None, :]).min() >= 3
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_the_buffer_holds_on_a_crowded_calendar(self, seed: int) -> None:
+        """Events on ~30% of a 10-day grid, so an unbuffered run would often land beside one."""
+        grid = ControlGrid(datetime(2001, 3, 1, tzinfo=UTC), 10)
+        start = pd.Timestamp(grid.start)
+        events = [
+            EventWindow(
+                i,
+                start + pd.Timedelta(minutes=240 * i),
+                start + pd.Timedelta(minutes=240 * i + 60),
+            )
+            for i in range(58)
+        ]
+        _, independent = recall_placements(grid, events, seed=seed)
+        occupied = event_positions(grid, events)
+        assert independent.size > 0
+        assert np.abs(independent[:, None] - occupied[None, :]).min() >= 3
+
+    def test_aligned_leaves_out_events_the_headline_excludes(self) -> None:
+        """A New-Year event is not in the headline set, so the aligned plant does not cover it."""
+        grid = ControlGrid(datetime(2001, 12, 20, tzinfo=UTC), 20)
+        start = pd.Timestamp(grid.start)
+        events = [
+            EventWindow(
+                1, start + pd.Timedelta(days=2, hours=3), start + pd.Timedelta(days=2, hours=4)
+            ),
+            EventWindow(
+                2, start + pd.Timedelta(days=11, hours=23), start + pd.Timedelta(days=12, hours=1)
+            ),
+            EventWindow(
+                3, start + pd.Timedelta(days=17, hours=6), start + pd.Timedelta(days=17, hours=7)
+            ),
+        ]
+        aligned, _ = recall_placements(grid, events)
+        headline = np.unique(
+            np.concatenate([event_positions(grid, [e]) for e in (events[0], events[2])])
+        )
+        np.testing.assert_array_equal(aligned, headline)
+
+    def test_independent_runs_are_the_aligned_runs_moved_whole(self) -> None:
+        aligned, independent = recall_placements(GRID, EVENTS)
+        assert independent.size == aligned.size
+
+    def test_one_draw_per_seed(self) -> None:
+        a = recall_placements(GRID, EVENTS)
+        b = recall_placements(GRID, EVENTS)
+        c = recall_placements(GRID, EVENTS, seed=RNG_SEED + 1)
+        assert all(np.array_equal(x, y) for x, y in zip(a, b, strict=True))
+        assert not np.array_equal(a[1], c[1]) and np.array_equal(a[0], c[0])
 
 
 class TestDiurnality:

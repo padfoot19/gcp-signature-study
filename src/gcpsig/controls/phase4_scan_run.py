@@ -57,19 +57,24 @@ from gcpsig.anomaly.scan import (
     run_scan,
 )
 from gcpsig.config import RNG_SEED
+from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.phase4_fields import ControlGrid, diurnal_offline_mask
 from gcpsig.controls.runners.phase4_enrichment_control import (
     FIDELITY_REPLICATES,
     DiurnalityResult,
     ScanFidelity,
+    ScanRecall,
     diurnality_from_field,
+    recall_placements,
     scan_fidelity,
+    scan_recall,
 )
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     EmittedArchive,
     PseudoArchiveEmitter,
     SecondOverlay,
+    SharedCoinInterEggGenerator,
     TrialSumGenerator,
 )
 
@@ -82,6 +87,10 @@ CHUNKS_PER_BLOCK: Final[int] = 12
 #: (a-iv)'s null replicates are 0, 1 and 2; the recall replicate is the next.
 FIDELITY_REPLICATE_IDS: Final[tuple[int, ...]] = tuple(range(FIDELITY_REPLICATES))
 RECALL_REPLICATE: Final[int] = FIDELITY_REPLICATES
+#: The recall plant's strength, a multiple of ρ_w at the replicate's 30 eggs and 900-s windows:
+#: it moves planted windows' normal scores by ≈+1.2 at the replicate's planted share, where a
+#: ρ_w plant moves them by ≈+0.02 (``docs/phase4_diagnostics.md`` 2026-09-27 and 2026-09-28).
+RECALL_PLANT_MULTIPLE: Final[float] = 10.0
 #: Seed stream of the replicates' archives, apart from the control's (1-33), the kNN archives'
 #: (40-46) and the response archives' (60-62).
 _ARCHIVE_STREAM: Final[int] = 70
@@ -440,3 +449,49 @@ def fidelity_and_diurnality(
         for r in FIDELITY_REPLICATE_IDS
     ]
     return scan_fidelity(fields, events), diurnality_from_field(fields[0])
+
+
+def recall_rho() -> float:
+    """Return the recall plant's pairwise correlation, :data:`RECALL_PLANT_MULTIPLE` × ρ_w(30, 900 s)."""
+    return RECALL_PLANT_MULTIPLE * rho_window_equivalent(N_EGGS, float(WINDOW_SECONDS))
+
+
+def recall_overlays(
+    grid: ControlGrid, events: Sequence[EventWindow], *, seed: int = RNG_SEED
+) -> tuple[SecondOverlay, ...]:
+    """Return the recall replicate's plants: generator (ii) in integer form at both placements.
+
+    :class:`~gcpsig.controls.synthetic.SharedCoinInterEggGenerator` differs from the null only in
+    its correlation, so what the scan sees in a planted window is the plant, not its marginal.
+    """
+    aligned, independent = recall_placements(grid, events, seed=seed)
+    rho = recall_rho()
+    return plant_overlays(
+        grid, [(aligned, rho), (independent, rho)], plant=SharedCoinInterEggGenerator
+    )
+
+
+def planted_runs(
+    field_: AggregateScoreField, positions: Sequence[int] | npt.NDArray[np.int64]
+) -> list[npt.NDArray[np.float64]]:
+    """Split the planted positions into contiguous runs; return each run's scored normal scores.
+
+    A run whose windows all went to the holdout comes back empty, and :func:`scan_recall` skips it.
+    """
+    pos = np.unique(np.asarray(positions, dtype=np.int64))
+    if pos.size == 0:
+        return []
+    breaks = np.flatnonzero(np.diff(pos) > 1) + 1
+    return [planted_scores(field_, run) for run in np.split(pos, breaks)]
+
+
+def recall_from_field(
+    field_: AggregateScoreField,
+    grid: ControlGrid,
+    events: Sequence[EventWindow],
+    *,
+    seed: int = RNG_SEED,
+) -> ScanRecall:
+    """Read scan recall from the recall replicate's field, at the positions it was planted."""
+    aligned, independent = recall_placements(grid, events, seed=seed)
+    return scan_recall(planted_runs(field_, aligned), planted_runs(field_, independent))
