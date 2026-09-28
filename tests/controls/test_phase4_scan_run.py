@@ -50,7 +50,11 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     diurnality_from_field,
     scan_fidelity,
 )
-from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
+from gcpsig.controls.synthetic import (
+    BinomialNullGenerator,
+    PseudoArchiveEmitter,
+    SharedCoinInterEggGenerator,
+)
 
 UTC = timezone.utc
 GRID = ControlGrid(datetime(2001, 6, 1, tzinfo=UTC), 2)
@@ -261,8 +265,9 @@ class TestPlants:
             window_seconds_mask(GRID, [position])
 
     def test_overlays_carry_their_rho_and_windows(self) -> None:
-        a, b = plant_overlays(GRID, [([5], 0.1), ([400], 0.2)])
-        assert a.generator.rho == 0.1 and b.generator.rho == 0.2  # type: ignore[attr-defined]
+        a, b = plant_overlays(GRID, [([5], 0.1), ([400], 0.2)], plant=SharedCoinInterEggGenerator)
+        assert a.generator == SharedCoinInterEggGenerator(rho=0.1)
+        assert b.generator == SharedCoinInterEggGenerator(rho=0.2)
         assert set(a.seconds) == {date(2001, 6, 1)} and set(b.seconds) == {date(2001, 6, 2)}
 
 
@@ -296,7 +301,12 @@ class TestReplicates:
     def test_overlapping_plant_groups_are_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
             emit_replicate(
-                tmp_path, GRID, 0, overlays=plant_overlays(GRID, [([5], 0.1), ([7], 0.1)])
+                tmp_path,
+                GRID,
+                0,
+                overlays=plant_overlays(
+                    GRID, [([5], 0.1), ([7], 0.1)], plant=SharedCoinInterEggGenerator
+                ),
             )
 
 

@@ -5,8 +5,9 @@ Each part reads full-archive pseudo-archives through the production scan → sco
 therefore runs in steps a cluster array can share:
 
 1. :func:`emit_replicate` — the span, 30 eggs, the diurnal network composition of §6.8.5 (c), the
-   binomial null. The recall replicate adds generator-(ii) plants: :func:`plant_overlays` turns
-   window positions into :class:`~gcpsig.controls.synthetic.SecondOverlay` s.
+   binomial null. The recall replicate adds generator-(ii) plants in their integer form:
+   :func:`plant_overlays` turns window positions into
+   :class:`~gcpsig.controls.synthetic.SecondOverlay` s.
 2. :func:`fit_replicate` — the production holdout fit, once per replicate, at the production
    defaults (holdout seed, fraction, ``k``).
 3. :func:`scan_chunk` — the production scan over one date range with that one fit.
@@ -35,7 +36,7 @@ from __future__ import annotations
 import multiprocessing as mp
 import pickle
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -67,9 +68,9 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
 from gcpsig.controls.synthetic import (
     BinomialNullGenerator,
     EmittedArchive,
-    InterEggCorrelationGenerator,
     PseudoArchiveEmitter,
     SecondOverlay,
+    TrialSumGenerator,
 )
 
 #: Eggs in a real-scan replicate: the §6.8.7 calibration network, as the sizing job used.
@@ -123,17 +124,21 @@ def window_seconds_mask(
 
 
 def plant_overlays(
-    grid: ControlGrid, groups: Sequence[tuple[Sequence[int] | npt.NDArray[np.int64], float]]
+    grid: ControlGrid,
+    groups: Sequence[tuple[Sequence[int] | npt.NDArray[np.int64], float]],
+    *,
+    plant: Callable[[float], TrialSumGenerator],
 ) -> tuple[SecondOverlay, ...]:
-    """Return one generator-(ii) overlay per ``(positions, rho)`` group, planting its windows.
+    """Return one overlay per ``(positions, rho)`` group, planting its windows whole.
 
-    Each group's windows are planted whole: every second of each is drawn from
-    :class:`~gcpsig.controls.synthetic.InterEggCorrelationGenerator` at ``rho``. Groups whose
-    windows share a second are refused by the emitter.
+    Every second of each window is drawn from ``plant(rho)``: the recall replicate's
+    :class:`~gcpsig.controls.synthetic.SharedCoinInterEggGenerator` (generator (ii) with the null's
+    integer marginal), or :class:`~gcpsig.controls.synthetic.InterEggCorrelationGenerator` for the
+    2026-09-27 measurements. Required, not defaulted: the two differ in what the scan sees, so a
+    caller names which it plants. Groups whose windows share a second are refused by the emitter.
     """
     return tuple(
-        SecondOverlay(InterEggCorrelationGenerator(rho=rho), window_seconds_mask(grid, positions))
-        for positions, rho in groups
+        SecondOverlay(plant(rho), window_seconds_mask(grid, positions)) for positions, rho in groups
     )
 
 

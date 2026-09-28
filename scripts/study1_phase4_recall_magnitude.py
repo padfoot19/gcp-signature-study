@@ -20,6 +20,10 @@ binomial, with no correlation, so a δ there would be the splice itself, not the
 the most windows because its δ is the smallest. For each group it reports the planted windows'
 mean normal score, its standard error and the count scored.
 
+``--plant integer`` plants generator (ii)'s integer form, ``SharedCoinInterEggGenerator``
+(2026-09-28, the project lead's choice for the recall plant); the default, ``gaussian``, is what
+the 2026-09-27 runs planted.
+
 ``--design crowd --multiple M`` measures the other half (2026-09-27, at the project lead's
 choice): planting at the recall replicate's own share, ~9% of windows, at one ρ = M ρ_w. Planted
 windows that land in the holdout corpus become each other's neighbours and can mask one another,
@@ -43,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -63,8 +68,18 @@ from gcpsig.controls.phase4_scan_run import (
     scan_and_save_chunks,
     scan_chunks,
 )
+from gcpsig.controls.synthetic import (
+    InterEggCorrelationGenerator,
+    SharedCoinInterEggGenerator,
+    TrialSumGenerator,
+)
 
 MEASURE_SEED = 20_260_926
+#: The plant: generator (ii) as the 2026-09-27 runs used it, or its integer form (2026-09-28).
+PLANTS: dict[str, Callable[[float], TrialSumGenerator]] = {
+    "gaussian": InterEggCorrelationGenerator,
+    "integer": SharedCoinInterEggGenerator,
+}
 GRID = ControlGrid(datetime(2001, 3, 1, tzinfo=timezone.utc), 90)
 CHUNK_DAYS = 8
 RUN = 12
@@ -118,6 +133,23 @@ def crowd_positions(multiple: float) -> list[tuple[npt.NDArray[np.int64], float]
     return out
 
 
+def run_clustered(field_: Any, positions: npt.NDArray[np.int64]) -> dict[str, float]:
+    """Each run's mean normal score, and the standard error their spread implies.
+
+    ``scan_recall`` treats planted windows as independent, but neighbouring windows share two thirds
+    of their seconds and a run shares its stretch of the archive. The spread of the run means is the
+    standard error that allows for both (runs here are equal in length).
+    """
+    runs = positions.reshape(-1, CROWD_RUN)
+    means = np.array(
+        [field_.normal_scores[r[field_.present[r]]].mean() for r in runs if field_.present[r].any()]
+    )
+    return {
+        "runs_scored": float(means.size),
+        "se_runs": float(means.std(ddof=1) / np.sqrt(means.size)),
+    }
+
+
 def main() -> int:
     """Run the measurement and write its JSON."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -125,6 +157,12 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--design", choices=("ladder", "crowd"), default="ladder")
+    ap.add_argument(
+        "--plant",
+        choices=tuple(PLANTS),
+        default="gaussian",
+        help="generator (ii) as recorded 2026-09-27 (gaussian) or its integer form (integer)",
+    )
     ap.add_argument(
         "--multiple", type=float, default=None, help="crowd: rho as a multiple of rho_w"
     )
@@ -142,10 +180,16 @@ def main() -> int:
         groups = crowd_positions(args.multiple)
         labels = ["A", "B"]
         name = f"crowd_{args.multiple:g}x.json"
+    if args.plant != "gaussian":
+        name = name.replace(".json", f"_{args.plant}.json")
     timings: dict[str, float] = {}
 
     emit_replicate(
-        work / "archive", GRID, 0, overlays=plant_overlays(GRID, groups), seed=MEASURE_SEED
+        work / "archive",
+        GRID,
+        0,
+        overlays=plant_overlays(GRID, groups, plant=PLANTS[args.plant]),
+        seed=MEASURE_SEED,
     )
     timings["emit_s"] = time.perf_counter() - t0
     fit = fit_replicate(work / "archive", GRID, work / "cache")
@@ -183,6 +227,7 @@ def main() -> int:
     rest = field_.normal_scores[field_.present & ~planted]
     doc: dict[str, Any] = {
         "design": args.design,
+        "plant": args.plant,
         "grid": {"start": GRID.start.isoformat(), "n_days": GRID.n_days},
         "n_eggs": N_EGGS,
         "rho_w": RHO_W,
@@ -197,12 +242,18 @@ def main() -> int:
         doc["run_windows"] = RUN
     else:
         a, b = rows
+        for row, (positions, _) in zip(rows, groups, strict=True):
+            row.update(run_clustered(field_, positions))
         se = float(np.hypot(a["se"], b["se"]))
+        se_runs = float(np.hypot(a["se_runs"], b["se_runs"]))
+        diff = a["mean_normal_score"] - b["mean_normal_score"]
         doc["run_windows"] = CROWD_RUN
         doc["a_minus_b"] = {
-            "difference": a["mean_normal_score"] - b["mean_normal_score"],
+            "difference": diff,
             "se": se,
-            "within_3se": abs(a["mean_normal_score"] - b["mean_normal_score"]) <= 3.0 * se,
+            "within_3se": abs(diff) <= 3.0 * se,
+            "se_runs": se_runs,
+            "within_3se_runs": abs(diff) <= 3.0 * se_runs,
         }
     doc["provenance"] = run_provenance(
         started=started, wall_s=time.perf_counter() - t0, workers=args.workers

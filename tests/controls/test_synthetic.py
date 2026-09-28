@@ -32,6 +32,7 @@ from gcpsig.controls.synthetic import (
     MeanShiftGenerator,
     PseudoArchiveEmitter,
     SecondOverlay,
+    SharedCoinInterEggGenerator,
     SharedVolatilityGenerator,
     SignBalancedInterEggGenerator,
     TemporalCorrelationGenerator,
@@ -359,6 +360,63 @@ class TestInterEggCorrelationGenerator:
             InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=5),
             InterEggCorrelationGenerator(rho=0.4).generate(100, 3, seed=6),
         )
+
+
+class TestSharedCoinInterEggGenerator:
+    """Oracles: the Binomial(200, ½) pmf for the marginal, and ρ for the pairwise correlation."""
+
+    def test_shape_dtype_and_integer_counts_in_range(self) -> None:
+        x = SharedCoinInterEggGenerator(rho=0.3).generate(5_000, 4, seed=1)
+        assert x.shape == (5_000, 4) and x.dtype == np.float32
+        assert np.array_equal(x, np.round(x)) and x.min() >= 0 and x.max() <= 200
+
+    @pytest.mark.parametrize("rho", [0.0, 0.3, 0.8])
+    def test_each_egg_is_exactly_binomial(self, rho: float) -> None:
+        """Chi-square of one egg's counts against Binomial(200, ½), tails pooled below 5 expected."""
+        from scipy.stats import binom, chisquare
+
+        n = 200_000
+        x = SharedCoinInterEggGenerator(rho=rho).generate(n, 3, seed=11)[:, 0].astype(np.int64)
+        k = np.arange(201)
+        expected = binom.pmf(k, 200, 0.5) * n
+        observed = np.bincount(x, minlength=201).astype(float)
+        keep = expected >= 5
+        obs = np.concatenate([observed[keep], [observed[~keep].sum()]])
+        exp = np.concatenate([expected[keep], [expected[~keep].sum()]])
+        assert chisquare(obs, exp * obs.sum() / exp.sum()).pvalue > 1e-3
+
+    def test_a_gaussian_marginal_fails_the_same_check(self) -> None:
+        """The check above has power: generator (ii)'s Gaussian draws, rounded, still fail it."""
+        from scipy.stats import binom, chisquare
+
+        n = 200_000
+        x = InterEggCorrelationGenerator(rho=0.3).generate(n, 3, seed=11)[:, 0]
+        counts = np.bincount(np.clip(np.floor(x), 0, 200).astype(np.int64), minlength=201)
+        expected = binom.pmf(np.arange(201), 200, 0.5) * n
+        keep = expected >= 5
+        obs = np.concatenate([counts[keep], [counts[~keep].sum()]]).astype(float)
+        exp = np.concatenate([expected[keep], [expected[~keep].sum()]])
+        assert chisquare(obs, exp * obs.sum() / exp.sum()).pvalue < 1e-6
+
+    @pytest.mark.parametrize("rho", [0.0, 0.2, 0.5, 0.8])
+    def test_pairwise_correlation_recovered(self, rho: float) -> None:
+        x = SharedCoinInterEggGenerator(rho=rho).generate(100_000, 6, seed=42).astype(np.float64)
+        assert abs(_mean_offdiag_corr(x) - rho) < 0.02
+
+    def test_no_temporal_correlation(self) -> None:
+        x = SharedCoinInterEggGenerator(rho=0.5).generate(20_000, 5, seed=3).astype(np.float64)
+        assert abs(_lag1_autocorr(x)) < 0.04
+
+    @pytest.mark.parametrize("rho", [1.0, -0.1])
+    def test_rho_out_of_range_rejected(self, rho: float) -> None:
+        with pytest.raises(ValueError):
+            SharedCoinInterEggGenerator(rho=rho)
+
+    def test_reproducible_by_seed(self) -> None:
+        gen = SharedCoinInterEggGenerator(rho=0.4)
+        np.testing.assert_array_equal(gen.generate(100, 3, seed=5), gen.generate(100, 3, seed=5))
+        np.testing.assert_array_equal(gen.generate(50, 2), gen.generate(50, 2, seed=RNG_SEED))
+        assert not np.array_equal(gen.generate(100, 3, seed=5), gen.generate(100, 3, seed=6))
 
 
 def _z_units(x: np.ndarray) -> np.ndarray:

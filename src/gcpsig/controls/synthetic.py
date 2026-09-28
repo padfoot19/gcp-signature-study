@@ -418,6 +418,57 @@ class InterEggCorrelationGenerator:
 
 
 @dataclass(frozen=True)
+class SharedCoinInterEggGenerator:
+    """Generator (ii) in integer form: equicorrelated eggs with exact Binomial(200, ½) marginals.
+
+    The binomial null counts 200 fair coin flips per egg per second. Here, each second, every coin
+    position is shared by all eggs with probability ``rho`` and flipped separately by each egg
+    otherwise. Each egg's count is then exactly Binomial(200, ½) — every flip is still a fair coin,
+    independent across positions — and every pair of eggs correlates at exactly ``rho``: the shared
+    positions contribute a covariance of ``200·rho/4 = 50·rho`` against a variance of 50. At
+    ``rho = 0`` it is the binomial null itself. Like :class:`InterEggCorrelationGenerator`, it has
+    no temporal correlation.
+
+    Why it exists: :class:`InterEggCorrelationGenerator` matches the null's mean and variance but
+    draws continuous Gaussian values, and the Phase-4 scan tells those from the null's integer
+    counts with no correlation at all (``docs/phase4_diagnostics.md`` 2026-09-27). §9's Test A and
+    Phase 5 do not (``docs/phase6_diagnostics.md`` 2026-09-28). This form differs from the null only
+    in the correlation; it is §6.8.5's scan-recall plant (the project lead's choice, 2026-09-28).
+
+    Sampling: per second, ``m ~ Binomial(200, rho)`` shared positions, their sum
+    ``C ~ Binomial(m, ½)`` common to every egg, and each egg's own ``Binomial(200 − m, ½)``. That is
+    the same distribution as flipping every coin, at a cost independent of the 200 flips.
+
+    Parameters
+    ----------
+    rho
+        Pairwise correlation between every egg pair, in ``[0, 1)``.
+    """
+
+    rho: float
+
+    def __post_init__(self) -> None:
+        """Reject ``rho`` outside ``[0, 1)``."""
+        if not 0.0 <= self.rho < 1.0:
+            raise ValueError(f"rho must lie in [0, 1); got {self.rho}")
+
+    def generate(
+        self,
+        n_seconds: int,
+        n_eggs: int,
+        *,
+        seed: int = RNG_SEED,
+    ) -> npt.NDArray[np.float32]:
+        """Draw ``(n_seconds, n_eggs)`` integer trial sums with pairwise correlation ``rho``."""
+        _validate_shape(n_seconds, n_eggs)
+        rng = np.random.default_rng(seed)
+        shared = rng.binomial(TRIAL_SIZE, self.rho, size=n_seconds)
+        common = rng.binomial(shared, 0.5)
+        own = rng.binomial((TRIAL_SIZE - shared)[:, None], 0.5, size=(n_seconds, n_eggs))
+        return (common[:, None] + own).astype(np.float32)
+
+
+@dataclass(frozen=True)
 class VarianceInflationGenerator:
     """Independent eggs with inflated per-egg variance, zero inter-egg correlation.
 
