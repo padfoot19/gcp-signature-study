@@ -263,3 +263,59 @@ def _resolve_git_commit(repo_root: Path) -> str:
     ):
         return GIT_COMMIT_UNAVAILABLE
     return completed.stdout.strip() or GIT_COMMIT_UNAVAILABLE
+
+
+def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
+    """Run git in ``cwd`` (no ``-C``: Atlas has git 1.8.3); ``None`` if it cannot run or fails."""
+    try:
+        completed = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return completed if completed.returncode == 0 else None
+
+
+def code_repository(code_root: Path = _CODE_ROOT) -> Path | None:
+    """Return the top level of the repository holding the imported code, or ``None``."""
+    completed = _git(["rev-parse", "--show-toplevel"], code_root)
+    if completed is None or not completed.stdout.strip():
+        return None
+    return Path(completed.stdout.strip()).resolve()
+
+
+def driver_repository_mismatch(driver_repo: Path, code_root: Path = _CODE_ROOT) -> str | None:
+    """Return why a driver in ``driver_repo`` must not record the imported code, or ``None``.
+
+    A driver records :func:`source_state`, the imported code's commit. Run from one checkout with
+    ``gcpsig`` imported from another (an editable install naming its own checkout), the two differ,
+    and which one ran is exactly what the record is for (review, chunk 4, I6). ``None`` also when
+    the imported code is in no repository: :func:`source_state` then reads unknown, which every
+    consumer refuses.
+    """
+    code_repo = code_repository(code_root)
+    if code_repo is None or code_repo == driver_repo.resolve():
+        return None
+    return (
+        f"this driver is in {driver_repo}, but the gcpsig it imported is in {code_repo}; its "
+        "records would name code that did not run"
+    )
+
+
+def source_state(code_root: Path = _CODE_ROOT) -> tuple[str, bool | None]:
+    """Return the commit of the code that runs, and whether its ``src/`` differs from that commit.
+
+    Resolved where the imported code lives, as :func:`write_verdict` resolves its default commit
+    (I7, 2026-09-24): a driver that asked the repository it sat in named that checkout even when
+    ``gcpsig`` was imported from another. Dirtiness counts untracked files, which ``git diff`` does
+    not see and which can shadow a tracked module (review, chunk 4, I6). The flag is ``None`` when
+    git cannot say, and the commit :data:`GIT_COMMIT_UNAVAILABLE`.
+    """
+    commit = _resolve_git_commit(code_root)
+    top = code_repository(code_root)
+    if top is None:
+        return commit, None
+    status = _git(["status", "--porcelain", "--untracked-files=all", "--", "src"], top)
+    if status is None:
+        return commit, None
+    return commit, bool(status.stdout.strip())

@@ -6396,3 +6396,48 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-28 (fourth entry) — **basis**. It records the factor-2 run, its selection and the per-level follow-up.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
+
+## 2026-09-28 (fourth entry) — count floors beside the median rule; an undefined Phase-5 floor is not a missing one; (iii) shows Phase 5 live
+
+**Status of analysis at time of amendment:** none on the real archive, and no production run of the affected controls.
+- **Found by:** the `controls/runners/` chunk-4 invariants lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 3).
+- **Verification:** I rebuilt its probes and re-ran them on a fresh archive of `77c832b` before the findings went to the owner.
+- **Decided:** by the owner on 2026-09-28.
+
+**Sections affected:**
+- `pre_registration.md` §6.8, the replicate-count paragraph: the count floors, and the undefined Phase-5 floor.
+- `pre_registration.md` §6.8 item 3: (iii)'s Phase-5 positive control.
+- `pre_registration.md` §10: the generator-(iii) row.
+- `pre_registration.md` Appendix A: the "Derived replicate floors" and "§6.8.3 generator (iii) separation bar" rows.
+- **No cascade into `proposal_v2.tex`.** It names no replicate count, no Phase-5 floor rule and no generator-(iii) battery.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I1 — the median rule at small counts.**
+- **What was registered:** "a median needs a relative standard error of at most 5%, from its own quartiles". Nothing else guarded the §9.2 threshold's or the §7.2 Test-C floor's count.
+- **Measured:** at tiny n the quartiles collapse onto the median. On draws matched to the recorded threshold spread, a 2-replicate threshold passed 16% of the time, against under 1% at 10–50 replicates. Test C's rule divides by the AUC (about 0.53), and the gate needed two AUCs.
+- **Decision:** a count floor beside the rule, each the producer's recorded default: **200** for the §9.2 threshold and **15** for the Test-C floor. The gate also checks that the Test-C floor holds as many AUCs as it records.
+- **Disclosed:** at 200 the recorded spread passes the rule about 74% of the time, so a production threshold may need more replicates. The rule, not the floor, decides that.
+- **Chosen over:** a distribution-free order-statistic interval for the median; keeping the rule and disclosing.
+
+**I2 — an undefined Phase-5 floor.**
+- **What was registered:** the ninth 2026-09-25 entry refuses a missing floor. §6.7 defines the floor at ρ*_P5, and says nothing where ρ*_P5 does not exist.
+- **Measured:** where the final curve's Phase 5 never reaches 0.80, the gate refused lock-in. One grid point stronger, it only demoted Outcomes 1, 4 and 6 through the failed Phase-5 arm. The gate was not monotone in Phase-5 power.
+- **Decision:** undefined is not missing. Where the final curve's own points never reach 0.80 in Phase 5, a floor is neither required nor audited. That curve fails the Phase-5 arm, which demotes the floor's only consumers. A floor missing where ρ*_P5 exists is still refused.
+- **Chosen over:** making any Phase-5 arm failure block lock-in; extending the grid for the floor only.
+
+**I4 — (iii)'s separation cannot tell a dead Phase 5 from a working one.**
+- **What was registered:** (iii)'s separation passes when Phase 5's joint power stays at or below 0.10 at every grid point.
+- **The defect:** a Phase 5 that never rejects has power 0 everywhere, so it passed, and read healthier than a working one at 0.167. Only the event-set verdict's Phase-5 arm caught it, from a verdict the gate does not tie to this one.
+- **Decision:** the (iii) run also measures Phase 5 on generator (ii) at ρ_w, at the same count and geometry, on its own seed arm. A run where Phase 5 does not reach **0.80** there is read as missing, and demotes {1, 4, 6}. The positive point mirrors K3's Test-A target, and costs one point beside (iii)'s eleven.
+- **Chosen over:** requiring the (iii) and event-set verdicts to share a commit; disclosure.
+
+**Implementation, in the commit that records this entry:**
+- `THRESHOLD_REPLICATE_FLOOR` and `TESTC_FLOOR_REPLICATE_FLOOR` are the producers' defaults and the gate's floors.
+- The gate re-derives an undefined ρ*_P5 from the final curve's points before exempting it, and skips only the missing floor's geometry in the config audit.
+- `run_generator_battery` runs the (iii) positive control. The gate re-derives Phase 5's liveness from the recorded point, and credits it only at the registered ρ_w, with generator (ii)'s injection and at least (iii)'s floor. It audits the point's geometry like the curve's, so a (iii) record without the point is refused, as a record missing any registered sub-result is.
+- In the same commit, from the same round and needing no decision: the §6.8(v) deflation bound is read strictly, as §6.8(v)(b)'s "at or below the 0.10 visibility bar" says (I3); checkpoint provenance is taken from the imported code, untracked files counted (I5–I7); and degenerate counts are refused at every producer (I8).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 (fifth entry) — **basis**. It records the median rule's pass rates by count, the gate at an undefined floor, and the deflation-bound cells.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

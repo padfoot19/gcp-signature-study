@@ -5336,7 +5336,9 @@ commitments:
       registered: (iii) s = 1 + (N - 1) rho over the bracket grid, (iv) omega on {0.8 * 2^-k}. Both
       power curves must be monotone. (iii)'s Phase-5 joint power must be at most 0.10 at every
       point, or {1, 4, 6} are demoted, as they are for a missing verdict or a Test A that never
-      reaches 0.80 on the grid (amendment 2026-09-28). A non-monotone (iii) curve demotes 6; (iv)
+      reaches 0.80 on the grid (amendment 2026-09-28), or a Phase 5 that does not reach 0.80 on
+      the run's generator-(ii) positive control at rho_w (amendment 2026-09-28, fourth entry). A
+      non-monotone (iii) curve demotes 6; (iv)
       demotes nothing, and its findings are reported; (iv) is live only if some point of its two
       curves is significant at 0.05 over all their points (amendment 2026-09-28, second entry).
     status: implemented
@@ -5365,6 +5367,11 @@ commitments:
       its grid, and (iv) only if some point is significant against Binomial(n, alpha) at 0.05 over
       the points (K3; "above alpha" read a dead harness live 0.9989 of the time); D2 runs on
       (iv)'s draws, and Phase 5 detecting (iv) is reported (K1; s1-generator-iv-d2-calibration).
+      Chunk 4 round 3 (amendment 2026-09-28, fourth entry, I4): a Phase 5 that never rejects passed
+      (iii)'s separation bar, so the (iii) run carries a generator-(ii) point at rho_w (seed arm
+      12, same count and geometry); the gate re-derives liveness from it via
+      aggregator._phase5_positive_power, credited only at the registered rho_w, with (ii)'s
+      injection and at least (iii)'s floor, and audits the point's geometry.
 
   - id: s1-generator-iv-d2-calibration
     study: 1
@@ -5492,7 +5499,9 @@ commitments:
       2026-09-27 (third entry: a missing (iii) verdict, a (iii) Test A that never reaches 0.80, or
       (iii) Phase-5 power above 0.10 demotes 1, 4, 6; a non-monotone (iii) curve demotes 6; (iv)
       findings are reported) and 2026-09-28 (a dead harness reads significance; the Test-C floor's
-      c is not gated);
+      c is not gated) and 2026-09-28 (fourth entry: count floors of 200 and 15 beside the median
+      rule for the §9.2 threshold and the Test-C floor; an undefined Phase-5 floor is not refused;
+      (iii) demotes 1, 4, 6 unless Phase 5 reaches 0.80 on its generator-(ii) point at rho_w);
       the Lock-in clause ("The
       first analytical run on the main set begins only after ... Phase 6 calibration (§9) has passed
       on the tuning set"). §6.8.5 and §6.8 item 3 (v)(c) name the same module.

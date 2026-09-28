@@ -3080,3 +3080,51 @@ So the factor-2 grid cannot place (i) in the band where level 1 passes and level
 - **The band's edges.** The follow-up is n = 100: a standard error of about 0.04 near 0.80. At the selected point the saturated rates sit far from 0.80 on two seeds, so the conclusion there is decided. The quarter-octave points are one seed each, and they locate the band only coarsely: level 3's 0.76 at ×2^¼ is not resolved against 0.80.
 - **A reading of "any level from 2 up" on (i)** — the reading (ii) uses — is at 0.80 already at ×2^¼. No point where level 1 reaches 0.90 fails it by a margin. What a finer grid would buy is a failing level-2 reading (0.54) and a marginal level-3 one, not a failing "min over 2..5".
 - **What §6.8.4 should do.** That is the owner's decision; this entry records the measurement only. A change to the registered grid would be a separate, dated amendment.
+
+## 2026-09-28 (fifth entry) — the median rule at small counts; the gate at an undefined Phase-5 floor; the §6.8(v) deflation bound on the bar
+
+**Why.** The `controls/runners/` chunk-4 invariants lens (review record, chunk 4, round 3) measured all three. Its probe directory did not survive a session restart, so I rebuilt each probe from its report and re-ran it on a fresh archive of `77c832b`. §1 and §2 steered the owner's decisions on I1 and I2 (amendment 2026-09-28, fourth entry). §3 made the code match §6.8(v)(b)'s text, and needed no decision.
+
+### 1. What the median rule admits at small counts (finding I1)
+
+**The rule:** the gate's `median_relative_se` ≤ 5%, with σ̂ = IQR/1.349 read from the sample's own quartiles.
+
+**Setup:** lognormal draws matched to the recorded §9.2 threshold spread (median 2.5866×10⁻⁴, IQR [1.755, 3.566]×10⁻⁴, so σ_log = 0.526), with numpy's default quartiles as the producer uses them. 20,000 samples per n, two seeds.
+
+| n | 2 | 3 | 4 | 5 | 10 | 20 | 50 | 100 | 150 | 200 | 300 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| P(passes), seed 1 | **0.163** | 0.035 | 0.016 | 0.051 | 0.007 | 0.001 | 0.001 | 0.019 | 0.228 | **0.743** | 1.000 |
+| P(passes), seed 2 | **0.160** | 0.033 | 0.016 | 0.052 | 0.007 | 0.001 | 0.001 | 0.020 | 0.224 | **0.745** | 1.000 |
+
+- **Reading.** Below about n = 6 the quartiles sit on or next to the median, so the rule reads its own noise as precision. At n = 2 it passes one threshold in six.
+- **The lens's real-run check.** 9 of 40 real 2-replicate `run_threshold_batch` calls (tiny geometry) passed through `_threshold_relative_se`; 3 of 40 at n = 3. I did not re-run this; the lognormal rows reproduce its direction.
+- **Test C.** The rule divides by the median AUC (about 0.53), not by the floor's excess over 0.5, and the gate needed only two AUCs. So a 2-AUC floor passes it too.
+- **At the default.** The recorded spread passes the rule at n = 200 about 74% of the time. That is disclosure: a production threshold may need more than 200 to resolve, and the rule, not the floor, decides that.
+
+### 2. The gate at an undefined Phase-5 floor (finding I2)
+
+`aggregate_verdicts` on the test suite's all-pass directory, with the event-set verdict's final-curve Phase-5 powers (below, at, above ρ_w) replaced. Where the curve's own ρ*_P5 does not exist, the floor is written as `None`, as the producer writes it.
+
+| Phase-5 powers | lock-in | unreachable outcomes | refusals |
+|---|---|---|---|
+| 0.3, 0.9, 1.0 | permitted | 7, 9, 10 | 0 |
+| 0.3, 0.7, 0.85 | permitted | 1, 4, 6, 7, 9, 10 | 0 |
+| 0.3, 0.7, 0.79 | **refused** | 1, 4, 6, 7, 9, 10 | **9**: "no §6.7 Phase-5 floor recorded" and eight config-audit `<absent>` keys |
+
+- **Reading.** The gate was not monotone in Phase-5 power. The Phase-5 arm already demotes {1, 4, 6} in both lower rows. Only the undefined floor added the refusal.
+
+### 3. §6.8(v)'s deflation bound on the bar (finding I3)
+
+`derive_outcome8_window` on the registered 7-point grid at 900 replicates, against the per-window twin's strict rule (`power_sweep._interp_threshold_crossing(..., strict=True)`):
+
+| cell | Test-A counts /900 | set-level (`>=`) | twin (strict) |
+|---|---|---|---|
+| first rung on the bar | 90, 81, 108, 300, 700, 900, 900 | deflation at the grid floor; not clean | 6.7×10⁻⁵; clean |
+| plateau on the bar | 60, 90, 90, 300, … | 5.0×10⁻⁵; not clean | 1.0×10⁻⁴; clean |
+| bar, then a dip | 90, 72, 270, … | at the grid floor; not clean | 5.5×10⁻⁵; clean |
+
+§6.8(v)(b) calls a rate "at or below the 0.10 visibility bar" null, so the twin is right. A rate of exactly 90/900 is ordinary on the lattice.
+
+**What this does not establish.**
+- **§1 is a lognormal model of the threshold's spread,** not the threshold. The real-run check is the lens's, at a tiny geometry, and I did not repeat it.
+- **§2 and §3 are the gate's and the rule's behaviour on constructed inputs.** They say nothing about how often a production curve lands in these cells.

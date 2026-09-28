@@ -388,9 +388,12 @@ _O8_DUAL_GRID = [_RHO_W * f for f in (1.0, 27.0)]
 _RHO_W_INDEX = next(i for i, g in enumerate(_EVENT_SET_GRID) if abs(g - _RHO_W) <= 1e-12 * _RHO_W)
 
 
-def _first_crossing(rhos: list[float], powers: list[float], target: float) -> float | None:
+def _first_crossing(
+    rhos: list[float], powers: list[float], target: float, *, strict: bool = False
+) -> float | None:
     """The first upward crossing of ``target``, linear in log10 ρ; the grid floor if the first point
-    already meets it; ``None`` if no point does.
+    already meets it; ``None`` if no point does. ``strict`` reads "above" for "at or above": the
+    §6.8(v) deflation bound, where §6.8(v)(b) calls a rate at the bar null (review, chunk 4, I3).
 
     Written here from §9.1/§9.2's definition of ρ* as the power curve's crossing, not imported:
     the gate re-derives every ρ* with the producer's ``interpolate_crossing``, and a fixture that
@@ -399,10 +402,14 @@ def _first_crossing(rhos: list[float], powers: list[float], target: float) -> fl
     Phase-5 floor's) — come from its own points through this; they were the 2026-08-24 record's
     numbers, 15-97% off the fixture's curves (linear lens LB1, 2026-09-26).
     """
-    if powers[0] >= target:
+
+    def over(power: float) -> bool:
+        return power > target if strict else power >= target
+
+    if over(powers[0]):
         return rhos[0]
     for i in range(1, len(rhos)):
-        if powers[i] >= target:
+        if over(powers[i]):
             x_lo, x_hi = math.log10(rhos[i - 1]), math.log10(rhos[i])
             frac = (target - powers[i - 1]) / (powers[i] - powers[i - 1])
             return float(10.0 ** (x_lo + frac * (x_hi - x_lo)))
@@ -751,6 +758,32 @@ _O8_PROFILES: dict[str, tuple[tuple[float, ...], tuple[float, ...], dict[str, An
             "detection_found": True,
         },
     ),
+    # Test A exactly on the bar until 27 ρ_w: "at or below the 0.10 visibility bar" is null
+    # (§6.8(v)(b)), so this is the clean window of the 89/900 case. The gate read 90/900 as visible
+    # and the window as absent, while the per-window twin read it as null (review, chunk 4, I3).
+    "deflation_at_bar": (
+        (0.05, 90 / 900, 90 / 900, 90 / 900, 90 / 900, 0.3, 1.0),
+        (0.05, 0.1, 0.3, 0.5, 0.9, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
+    # The bar at the grid's first rung, a dip, then above it: the first rung is null too.
+    "bar_at_first_rung": (
+        (90 / 900, 81 / 900, 0.12, 0.3, 700 / 900, 1.0, 1.0),
+        (100 / 900, 800 / 900, 1.0, 1.0, 1.0, 1.0, 1.0),
+        {
+            "harness_informative": True,
+            "phase5_monotonic": True,
+            "clean_window_exists": True,
+            "detection_at_grid_floor": False,
+            "detection_found": True,
+        },
+    ),
     # Test A over the bar from 0.5 ρ_w: deflation below detection, a measured absence.
     "deflation_above_bar": (
         (0.05, 91 / 900, 91 / 900, 91 / 900, 91 / 900, 0.3, 1.0),
@@ -802,7 +835,7 @@ def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> di
         _registered_curve(sub, c_phi=_SELECTED_C if name == "curve" else 1.0, n=_O8_N)
         sub["config_echo"]["grid"] = grid
     detection = _first_crossing(_O8_GRID, list(phase5), 0.8)
-    deflation = _first_crossing(_O8_GRID, list(test_a), 0.10)
+    deflation = _first_crossing(_O8_GRID, list(test_a), 0.10, strict=True)
     at_rho_w = d["curve"]["points"][_O8_GRID.index(_RHO_W)]
     d.update(
         harness_informative=flags["harness_informative"],
@@ -811,7 +844,7 @@ def _outcome8_set_result(*, profile: str = "clean", **echo_overrides: Any) -> di
         detection_at_grid_floor=flags["detection_at_grid_floor"],
         detection_rho=detection,
         deflation_rho=deflation,
-        deflation_at_grid_floor=test_a[0] >= 0.10,
+        deflation_at_grid_floor=test_a[0] > 0.10,
         routing_at_rho_w=[
             at_rho_w["n_both_reject"],
             at_rho_w["n_test_a_only"],
@@ -927,12 +960,18 @@ _GEN_PROFILES: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...], d
 
 
 def _generator_result(
-    generator: str, *, profile: str = "pass", **echo_overrides: Any
+    generator: str,
+    *,
+    profile: str = "pass",
+    positive_power: float | None = 0.9,
+    **echo_overrides: Any,
 ) -> dict[str, Any]:
     """A set-level (iii) or (iv) verdict at the registered geometry, built on the real shape.
 
     Its curve is one of :data:`_GEN_PROFILES` on the registered grid, and the stored flags are the
-    ones that curve gives, from the profile's hand-derived table; the gate re-derives them.
+    ones that curve gives, from the profile's hand-derived table; the gate re-derives them. For
+    (iii), ``positive_power`` is the Phase-5 power of its generator-(ii) positive control at ρ_w
+    (amendment 2026-09-28, fourth entry); ``None`` drops the control from the record.
     """
     d = copy.deepcopy(_real_generator(generator))
     grid, n = _GEN_GRID[generator], _GEN_N[generator]
@@ -945,7 +984,19 @@ def _generator_result(
         monotonic_tolerance=0.05,
         n_replicates=n,
         grid=grid,
+        phase5_positive_rho=_RHO_W if generator == "iii" else None,
     )
+    if generator == "iii":
+        positive = d["phase5_positive_control"]
+        if positive_power is None:
+            d["phase5_positive_control"] = None
+        else:
+            positive["points"] = [
+                {**positive["points"][0], "rho": _RHO_W, "phase5_joint_power": positive_power}
+            ]
+            _registered_curve(positive, c_phi=_SELECTED_C, n=n)
+            positive["config_echo"]["grid"] = [_RHO_W]
+        d["phase5_live"] = positive_power is not None and positive_power >= 0.8
     d["config_echo"].update(echo_overrides)
     curve = d["curve"]
     template = curve["points"][0]
@@ -2312,6 +2363,61 @@ class TestTheGeneratorBatteries:
         }
         assert by_key == {self._SEPARATION: separation, self._MONOTONE: monotone}
 
+    @pytest.mark.parametrize(
+        ("positive", "separation"),
+        [
+            (720 / 900, set()),
+            (719 / 900, {1, 4, 6}),
+            (0.0, {1, 4, 6}),
+            ("off_rho", {1, 4, 6}),
+            ("on_iii", {1, 4, 6}),
+            ("under_floor", {1, 4, 6}),
+        ],
+    )
+    def test_iii_reads_phase5_live_off_its_positive_control(
+        self, verdict_dir: Path, config_path: Path, positive: Any, separation: set[int]
+    ) -> None:
+        """I4 (amendment 2026-09-28, fourth entry): a Phase 5 that never rejects passed the bar.
+
+        Oracle: §6.8 item 3 as amended — Phase 5 reaching 0.80 on generator (ii) at ρ_w, in the
+        same run and at (iii)'s floor, shows it live; anything else is not shown live, including
+        a control recorded at another ρ, on (iii)'s own draws, or under the floor, each of which
+        could pass where the registered one fails. The "pass" profile's Phase 5 is null on (iii),
+        so 0.0 here is the dead Phase 5 itself.
+        """
+        d = _generator_result("iii", positive_power=0.9 if isinstance(positive, str) else positive)
+        control = d["phase5_positive_control"]
+        if positive == "off_rho":
+            control["points"][0]["rho"] = 3 * _RHO_W
+        elif positive == "on_iii":
+            control["config_echo"]["injection"] = "variance_inflation"
+        elif positive == "under_floor":
+            control["points"][0]["n_replicates"] = 899
+        _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert {o for o, keys in verdict.demoted_by.items() if self._SEPARATION in keys} == (
+            separation
+        )
+
+    def test_a_iii_record_without_its_positive_control_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """A record from before I4 lacks the registered sub-result: the audit refuses its geometry.
+
+        It never scores better than a failed control: the separation is demoted too.
+        """
+        d = _generator_result("iii", positive_power=None)
+        _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, d))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any("phase5_positive_control" in r for r in _refusals(verdict))
+        assert {o for o, keys in verdict.demoted_by.items() if self._SEPARATION in keys} == {
+            1,
+            4,
+            6,
+        }
+
     def test_a_missing_iii_verdict_scores_as_a_failed_separation(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
@@ -2944,12 +3050,17 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | _under("testc_floor", _GEOMETRY_KEYS - {"B"}),
     **{
         control_id: _SET_RUN_KEYS
-        | {"generator", "injection", "grid", "phase5_null_bar"}
+        | {"generator", "injection", "grid", "phase5_null_bar", "phase5_positive_rho"}
         | _under(
             "curve",
             _GEOMETRY_KEYS | {"grid", "injection", "alpha", "target_power", "monotonic_tolerance"},
         )
-        for control_id in (GENERATOR_III_CONTROL_ID, GENERATOR_IV_CONTROL_ID)
+        # (iii)'s Phase-5 positive control is audited like its curve (review, chunk 4, I4).
+        | (_under("phase5_positive_control", _GEOMETRY_KEYS) if generator == "iii" else set())
+        for control_id, generator in (
+            (GENERATOR_III_CONTROL_ID, "iii"),
+            (GENERATOR_IV_CONTROL_ID, "iv"),
+        )
     },
     OUTCOME8_SET_CONTROL_ID: _SET_RUN_KEYS
     | {"deflation_visibility", "grid", "dual_c1_grid"}
@@ -2983,6 +3094,86 @@ def test_every_registered_value_is_audited() -> None:
     §6.8.4, which read theirs from this table); this pins that each is read.
     """
     assert {cid: set(row) for cid, row in PREREGISTERED_DEFAULTS.items()} == _REGISTERED_KEYS
+
+
+class TestTheMedianCountFloors:
+    """I1 (amendment 2026-09-28, fourth entry): the median rule admitted tiny counts by chance.
+
+    Oracle: the registered count floors, 200 for the §9.2 threshold and 15 for the §7.2 Test-C
+    floor, beside the median rule. The rule reads its SE from the sample's own quartiles, which
+    collapse at tiny n: a 2-replicate threshold passed it 16% of the time. Each case below passes
+    the rule, so only the floor can refuse it.
+    """
+
+    def _gate(self, verdict_dir: Path, config_path: Path, result: dict[str, Any]) -> Any:
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        return aggregate_verdicts(verdict_dir, config_path)
+
+    @pytest.mark.parametrize(("n", "refused"), [(199, True), (200, False), (2, True)])
+    def test_the_threshold_count_floor(
+        self, verdict_dir: Path, config_path: Path, n: int, refused: bool
+    ) -> None:
+        result = _event_set_result()
+        # A spread the rule passes at any of these counts: its relative SE is 0.1% at n = 2.
+        result["threshold"].update(n_replicates=n, mmd_iqr=[2.5865e-4, 2.5867e-4])
+        verdict = self._gate(verdict_dir, config_path, result)
+        hits = [r for r in _refusals(verdict) if "§9.2 threshold ran" in r]
+        assert bool(hits) is refused, _refusals(verdict)
+        assert verdict.lock_in_permitted is not refused
+
+    @pytest.mark.parametrize(("n", "refused"), [(14, True), (15, False), (2, True)])
+    def test_the_test_c_count_floor(
+        self, verdict_dir: Path, config_path: Path, n: int, refused: bool
+    ) -> None:
+        result = _event_set_result()
+        result["testc_floor"].update(n_replicates=n, aucs=[0.534] * n)
+        verdict = self._gate(verdict_dir, config_path, result)
+        hits = [r for r in _refusals(verdict) if "Test-C floor ran" in r]
+        assert bool(hits) is refused, _refusals(verdict)
+        assert verdict.lock_in_permitted is not refused
+
+    def test_the_test_c_floor_holds_as_many_aucs_as_it_says(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The median is read over the AUCs, so a recorded 15 over 14 AUCs is a 14-AUC median."""
+        result = _event_set_result()
+        result["testc_floor"].update(n_replicates=15, aucs=[0.534] * 14)
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert any("records 14 AUCs" in r for r in _refusals(verdict)), _refusals(verdict)
+        assert not verdict.lock_in_permitted
+
+
+class TestAnUndefinedPhase5Floor:
+    """I2 (amendment 2026-09-28, fourth entry): undefined is not missing.
+
+    Oracle: §10's map and the amendment. A final curve whose Phase 5 never reaches 0.80 fails the
+    Phase-5 arm, which demotes Outcomes 1, 4 and 6, the floor's only consumers; it has no ρ*_P5, so
+    no floor exists to record. The gate refused lock-in there while a Phase 5 reaching 0.80 at one
+    more grid point only demoted: it was not monotone in Phase-5 power.
+    """
+
+    @pytest.mark.parametrize("top", [0.85, 0.79, 0.3])
+    def test_a_weaker_phase5_never_scores_worse_than_a_stronger_one(
+        self, verdict_dir: Path, config_path: Path, top: float
+    ) -> None:
+        result = _event_set_result(phase5_powers=(0.1, 0.2, top))
+        if result["final_curve"]["phase5_rho_star"] is None:
+            result["phase5_floor"] = None  # what the producer writes when ρ*_P5 does not exist
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert {1, 4, 6} <= set(verdict.unreachable_outcomes)
+
+    def test_a_floor_missing_where_phase5_crosses_is_still_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        """The exemption reads the curve's own points, not the stored ρ*_P5 or the floor's absence."""
+        result = _event_set_result(phase5_powers=(0.1, 0.2, 0.85))
+        result["phase5_floor"] = None
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert any("no §6.7 Phase-5 floor" in r for r in _refusals(verdict))
 
 
 class TestOneRuleOneSource:
@@ -3361,7 +3552,8 @@ class TestTheLinearRound:
         } == flags
         # The bounds, against this file's own crossing rule, which the fixture stores (LB5).
         assert window.detection_rho == _first_crossing(_O8_GRID, list(phase5), 0.8)
-        assert window.deflation_rho == _first_crossing(_O8_GRID, list(test_a), 0.10)
+        # Strict: §6.8(v)(b) calls a Test-A rate at the bar null (review, chunk 4, I3).
+        assert window.deflation_rho == _first_crossing(_O8_GRID, list(test_a), 0.10, strict=True)
 
     @pytest.mark.parametrize("name", ["curve", "dual_c1"])
     def test_the_outcome8_curve_points_are_the_registered_grid(

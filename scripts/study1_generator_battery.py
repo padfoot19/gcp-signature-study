@@ -13,9 +13,18 @@ What it runs
 :func:`gcpsig.controls.runners.event_set_calibration.run_generator_battery` at its registered
 defaults, once per generator, and :func:`write_generator_battery_verdict` for each. The defaults are
 M = 450 events, 10:1 baselines, N = 30, T = 900 s, τ_s = 3, depth 5 and B = 10,000, on each
-generator's registered grid at its replicate floor (900 for (iii), 800 for (iv)).
+generator's registered grid at its replicate floor (900 for (iii), 800 for (iv)). (iii) also runs
+its generator-(ii) Phase-5 positive control at ρ_w (amendment 2026-09-28, fourth entry).
 ``--c-phi`` is the §9.1-selected c; the lock-in gate refuses any other. Nothing here reads real
 GCP data.
+
+Provenance
+----------
+The commit each verdict records is the imported code's, taken when the process starts, and the
+run is refused if that tree is dirty or unknown, if this script sits in another repository, or if
+the commit or tree moves before a verdict is written. It resolved the commit at write time, after
+a multi-hour run, so a commit landing mid-run was stamped on results the old code computed, with
+no dirty check at all (review, chunk 4, I7).
 
 Timing (the lead, 2026-09-24): the runs go to Atlas after ``controls/runners/`` chunk 4's fixes,
 batched with any §9 re-runs that chunk requires.
@@ -28,13 +37,35 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import sys
 import time
 from pathlib import Path
 
+from gcpsig.controls.runners._verdict import (
+    GIT_COMMIT_UNAVAILABLE,
+    driver_repository_mismatch,
+    source_state,
+)
 from gcpsig.controls.runners.event_set_calibration import (
     run_generator_battery,
     write_generator_battery_verdict,
 )
+
+_REPO = Path(__file__).resolve().parents[1]
+
+
+def _start_state() -> tuple[str, bool | None]:
+    """Return the imported code's commit and dirty flag, or exit if they cannot vouch for a run."""
+    mismatch = driver_repository_mismatch(_REPO)
+    if mismatch is not None:
+        sys.exit(f"refused: {mismatch}")
+    commit, dirty = source_state()
+    if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
+        sys.exit(
+            f"refused: the code to run is at {commit} with src/ dirty={dirty}; a verdict must name "
+            "a clean commit"
+        )
+    return commit, dirty
 
 
 def main() -> int:
@@ -45,6 +76,7 @@ def main() -> int:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--only", choices=("iii", "iv"), default=None)
     args = parser.parse_args()
+    start = _start_state()
     args.out.mkdir(parents=True, exist_ok=True)
     generators = ("iii", "iv") if args.only is None else (args.only,)
     for generator in generators:
@@ -54,13 +86,19 @@ def main() -> int:
             c_phi=args.c_phi,
             n_workers=args.workers,
         )
+        now = source_state()
+        if now != start:
+            sys.exit(
+                f"refused: HEAD or src/ moved while generator ({generator}) ran ({start} -> {now}); "
+                "the verdict would not name the code that ran"
+            )
         path = args.out / f"generator_{generator}.json"
-        write_generator_battery_verdict(result, path)
+        write_generator_battery_verdict(result, path, git_commit=start[0])
         print(
-            f"generator ({generator}): {time.perf_counter() - t0:.0f} s -> {path}; "
+            f"generator ({generator}): {time.perf_counter() - t0:.0f} s -> {path} at {start[0]}; "
             f"informative={result.harness_informative} test_a_monotonic={result.test_a_monotonic} "
             f"phase5_monotonic={result.phase5_monotonic} phase5_max={result.phase5_max_power:.4f} "
-            f"separation={result.separation_passed}"
+            f"separation={result.separation_passed} phase5_live={result.phase5_live}"
         )
     return 0
 

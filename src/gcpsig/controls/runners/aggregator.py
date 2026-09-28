@@ -155,6 +155,8 @@ from gcpsig.controls.runners.event_set_calibration import (
     OUTCOME8_REPLICATE_FLOOR,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
+    TESTC_FLOOR_REPLICATE_FLOOR,
+    THRESHOLD_REPLICATE_FLOOR,
     GeneratorBatteryFlags,
     Outcome8Window,
     derive_generator_battery,
@@ -497,6 +499,9 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
             "injection": injection,
             "grid": grid,
             "phase5_null_bar": bar,
+            # (iii)'s Phase-5 positive control is at ρ_w; (iv) has none (review, chunk 4, I4).
+            "phase5_positive_rho": RHO_W if generator == "iii" else None,
+            **(_prefixed("phase5_positive_control", _CURVE_GEOMETRY) if generator == "iii" else {}),
             **_prefixed("curve", _CURVE_GEOMETRY),
             "curve.grid": grid,
             "curve.injection": injection,
@@ -994,6 +999,14 @@ def _audit_config_echoes(
         if control_id not in PREREGISTERED_DEFAULTS:
             continue
         expected = PREREGISTERED_DEFAULTS[control_id]
+        if (
+            control_id == EVENT_SET_CONTROL_ID
+            and envelope["result"].get("phase5_floor") is None
+            and _phase5_floor_undefined(envelope["result"])
+        ):
+            # An undefined Phase-5 floor has no geometry to audit; a missing one is refused by
+            # _floor_failures and still audited here (review, chunk 4, I2).
+            expected = {k: v for k, v in expected.items() if not k.startswith("phase5_floor.")}
         actual = _audit_config_for(control_id, envelope["result"])
         for key, expected_value in expected.items():
             actual_value = actual.get(key, _MISSING)
@@ -1270,6 +1283,27 @@ def _rho_star_failures(result: Mapping[str, Any]) -> list[str]:
     return failures
 
 
+def _phase5_floor_undefined(result: Mapping[str, Any]) -> bool:
+    """Whether the final curve's own points never reach the target in Phase 5: no ρ*_P5 exists.
+
+    Re-derived from the points by the producer's rule, as :func:`_rho_star_failures` checks the
+    stored ρ*_P5; a curve that does not record a positive ρ and a Phase-5 power at every point is
+    not read as undefined, so its missing floor is refused.
+    """
+    final = result.get("final_curve")
+    if not isinstance(final, dict):
+        return False
+    points = final.get("points") or []
+    rhos = [_number(_field(pt, "rho")) for pt in points]
+    powers = [_number(_field(pt, "phase5_joint_power")) for pt in points]
+    grid = [r for r in rhos if r is not None and r > 0]
+    values = [p for p in powers if p is not None]
+    if not points or len(grid) != len(points) or len(values) != len(points):
+        return False
+    derived, _ = interpolate_crossing(grid, values, target=float(DEFAULT_TARGET_POWER))
+    return derived is None
+
+
 def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     """Check the §9 effect-size floors, routed into the gate (amendment 2026-09-25, ninth entry).
 
@@ -1288,7 +1322,13 @@ def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     final = result.get("final_curve")
     floor = result.get("phase5_floor")
     if not isinstance(floor, dict):
-        failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
+        # Undefined is not missing (amendment 2026-09-28, fourth entry; review, chunk 4, I2): where
+        # Phase 5 never reaches the target on the final curve, ρ*_P5 does not exist and no floor
+        # can be measured. That same curve fails the Phase-5 arm, which demotes the floor's only
+        # consumers, Outcomes 1, 4 and 6; refusing lock-in as well made a weaker Phase 5 block
+        # where a slightly stronger one only demoted.
+        if not _phase5_floor_undefined(result):
+            failures.append(f"{EVENT_SET_CONTROL_ID}: no §6.7 Phase-5 floor recorded")
     else:
         n = _curve_replicates(floor)
         if _count(n) is None or n < PHASE5_FLOOR_REPLICATE_FLOOR:
@@ -1430,12 +1470,36 @@ def _replicate_floor_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[st
                 )
         threshold = result.get("threshold")
         if isinstance(threshold, dict):
+            # The count floors beside the median rule (amendment 2026-09-28, fourth entry): the
+            # rule reads its SE from the sample's own quartiles, which collapse at tiny n, and a
+            # 2-replicate threshold passed it 16% of the time (review, chunk 4, I1).
+            check(
+                EVENT_SET_CONTROL_ID,
+                "the §9.2 threshold",
+                threshold.get("n_replicates", _MISSING),
+                THRESHOLD_REPLICATE_FLOOR,
+            )
             relative = _threshold_relative_se(threshold)
             if not relative <= MEDIAN_RELATIVE_SE:
                 failures.append(
                     f"{EVENT_SET_CONTROL_ID}: the §9.2 threshold's median has a relative standard "
                     f"error of {relative:.1%} over {threshold.get('n_replicates', _MISSING)!r} "
                     f"replicates, above the resolution rule's {MEDIAN_RELATIVE_SE:.0%}"
+                )
+        testc = result.get("testc_floor")
+        if isinstance(testc, dict):
+            # The Test-C floor's median is read over its AUCs, so both the recorded count and the
+            # AUCs it holds must meet the floor (same entry).
+            n_testc = testc.get("n_replicates", _MISSING)
+            check(
+                EVENT_SET_CONTROL_ID, "the §7.2 Test-C floor", n_testc, TESTC_FLOOR_REPLICATE_FLOOR
+            )
+            aucs = testc.get("aucs")
+            if not isinstance(aucs, list) or len(aucs) != n_testc:
+                failures.append(
+                    f"{EVENT_SET_CONTROL_ID}: the §7.2 Test-C floor records "
+                    f"{len(aucs) if isinstance(aucs, list) else aucs!r} AUCs for "
+                    f"{n_testc!r} replicates"
                 )
     outcome8 = verdicts.get(OUTCOME8_SET_CONTROL_ID)
     if outcome8 is not None:
@@ -2104,10 +2168,36 @@ def _generator_battery_flags(
             n_replicates=_count(_curve_replicates(curve)),
             phase5_null_bar=float(GENERATOR_III_PHASE5_NULL_BAR),
             target_power=float(DEFAULT_TARGET_POWER),
+            phase5_positive_power=_phase5_positive_power(result.get("phase5_positive_control")),
         )
     except ValueError:
         # A power that is not a count over the recorded n: the curve is unreadable.
         return None
+
+
+def _phase5_positive_power(curve: Any) -> float | None:
+    """(iii)'s Phase-5 power on generator (ii) at ρ_w, or ``None`` unless recorded as registered.
+
+    One point, at the registered ρ_w, drawn from generator (ii), at no fewer than (iii)'s replicate
+    floor (amendment 2026-09-28, fourth entry). Anything else reads as not measured, so Phase 5 is
+    not shown live: a positive control at a larger ρ, or on (iii) itself, could pass where the
+    registered one fails.
+    """
+    if not isinstance(curve, dict):
+        return None
+    points = curve.get("points") or []
+    if len(points) != 1 or not isinstance(points[0], dict):
+        return None
+    injection = _field(_field(curve, "config_echo"), "injection")
+    n = _count(_curve_replicates(curve))
+    if (
+        not _values_equal(_field(points[0], "rho"), RHO_W)
+        or injection != "inter_egg_correlation"
+        or n is None
+        or n < GENERATOR_III_REPLICATE_FLOOR
+    ):
+        return None
+    return _number(_field(points[0], "phase5_joint_power"))
 
 
 def _generator_iii_failures(
@@ -2117,8 +2207,9 @@ def _generator_iii_failures(
 
     The separation key covers a missing verdict, an unreadable curve, a Test A that never reached
     the 0.80 target on (iii)'s grid (amendment 2026-09-28: it read "never rejected above α", which a
-    blind Test A almost never satisfies) and a Phase 5 above the bar: each leaves "Phase 5 null
-    while Test A sees it" unshown. The
+    blind Test A almost never satisfies), a Phase 5 not shown live by its generator-(ii) positive
+    control at ρ_w (amendment 2026-09-28, fourth entry) and a Phase 5 above the bar: each leaves
+    "Phase 5 null while Test A sees it" unshown. The
     monotone key covers either curve stepping down past the registered allowance (amendment
     2026-09-27, third entry; §6.8 item 3).
     """
@@ -2140,6 +2231,13 @@ def _generator_iii_failures(
         separation = (
             f"{GENERATOR_III_CONTROL_ID}: Test A never reached the {DEFAULT_TARGET_POWER} target "
             "on (iii)'s grid, so Phase 5's null there says nothing about the separation"
+        )
+    elif flags.phase5_live is not True:
+        # A Phase 5 that never rejects has power 0 on (iii) and passed the bar (review, chunk 4, I4).
+        separation = (
+            f"{GENERATOR_III_CONTROL_ID}: Phase 5 is not shown live in the same run (its "
+            f"generator-(ii) positive control at rho_w did not reach {DEFAULT_TARGET_POWER}, or is "
+            "not recorded as registered), so its null on (iii) says nothing about the separation"
         )
     elif flags.separation_passed is not True:
         separation = (
@@ -2292,8 +2390,14 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
         if not isinstance(echo, dict):
             return {}
         curve = result.get("curve")
+        positive = (
+            _sub_result_geometry("phase5_positive_control", result.get("phase5_positive_control"))
+            if control_id == GENERATOR_III_CONTROL_ID
+            else {}
+        )
         return {
             **echo,
+            **positive,
             **_sub_result_geometry("curve", curve),
             "curve.grid": _field(_field(curve, "config_echo"), "grid"),
             "curve.injection": _field(_field(curve, "config_echo"), "injection"),

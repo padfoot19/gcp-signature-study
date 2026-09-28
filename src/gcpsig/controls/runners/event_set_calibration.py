@@ -197,8 +197,8 @@ DEFAULT_DEPTH: Final[int] = 5
 #: - the set-level §6.8(v) control: also Test A against the 0.10 visibility bar (900) → 900;
 #: - the Phase-5 floor: power against the target at one point → 400.
 #:
-#: The §9.2 threshold is a median; its rule is a relative standard error of at most 5%, read
-#: from its own quartiles, so it has no fixed floor and keeps the recorded default of 200.
+#: The §9.2 threshold and the §7.2 Test-C floor are medians. Their rule is a relative standard
+#: error of at most 5%, read from their own quartiles, and each also has a count floor below.
 SELECTION_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_ALPHA_TYPE_I)
 CURVE_REPLICATE_FLOOR: Final[int] = max(
     replicates_for_cut(DEFAULT_TARGET_POWER), replicates_for_step_allowance(MONOTONE_TOLERANCE)
@@ -207,6 +207,16 @@ OUTCOME8_REPLICATE_FLOOR: Final[int] = max(
     replicates_for_cut(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY), CURVE_REPLICATE_FLOOR
 )
 PHASE5_FLOOR_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_TARGET_POWER)
+
+#: The two medians' count floors, each the producer's recorded default (amendment 2026-09-28,
+#: fourth entry; the owner's decision on review finding I1, chunk 4). The median rule reads its
+#: standard error from the sample's own quartiles, and at tiny n those collapse: on the recorded
+#: threshold spread a 2-replicate median passed the rule 16% of the time, against under 1% at 10–50
+#: replicates. The floors remove that region; above them the rule still decides precision, and at
+#: 200 the recorded spread passes it about 74% of the time (``docs/phase6_diagnostics.md``
+#: 2026-09-28, fifth entry).
+THRESHOLD_REPLICATE_FLOOR: Final[int] = 200
+TESTC_FLOOR_REPLICATE_FLOOR: Final[int] = 15
 
 
 #: The set-level §6.8(v) control's grids, as multiples of ρ_w: the detection/deflation grid, and
@@ -308,6 +318,8 @@ _ARM_O8_VERDICT: Final[int] = 7
 #: 8, 11 and 20 are taken by scripts (subpath exploration, the origin defect, splice visibility).
 _ARM_GEN_III: Final[int] = 9
 _ARM_GEN_IV: Final[int] = 10
+#: The (iii) run's generator-(ii) Phase-5 positive control at ρ_w (review, chunk 4, I4).
+_ARM_GEN_III_POSITIVE: Final[int] = 12
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
 _N_CHANNELS: Final[int] = 4
@@ -833,6 +845,7 @@ def interpolate_crossing(
     powers: Sequence[float],
     *,
     target: float,
+    strict: bool = False,
 ) -> tuple[float | None, bool]:
     """First upward crossing of ``target`` — linear in log10(ρ).
 
@@ -841,13 +854,24 @@ def interpolate_crossing(
     ``True`` when the first grid point already meets the target (then
     ``rho_star`` equals the grid floor and the true crossing lies at or
     below it — reported, not extrapolated).
+
+    ``strict`` asks for the first power *above* ``target`` rather than the first at or above it.
+    A power curve *reaches* a target, so ρ*, the Phase-5 ρ* and §6.8(v)'s detection bound use the
+    default. §6.8(v)'s deflation bound is where Test A stops being null, and §6.8(v)(b) calls a rate
+    "at or below the 0.10 visibility bar" null, so it is strict, as its per-window twin
+    (:func:`power_sweep._interp_threshold_crossing`) is. On the k/n lattice a rate of exactly 0.10
+    is ordinary, and at one the window read as absent (review, chunk 4, I3).
     """
     if len(rhos) != len(powers) or not rhos:
         raise ValueError("rhos and powers must be equal-length and non-empty")
-    if powers[0] >= target:
+
+    def crosses(power: float) -> bool:
+        return power > target if strict else power >= target
+
+    if crosses(powers[0]):
         return float(rhos[0]), True
     for i in range(1, len(rhos)):
-        if powers[i] >= target:
+        if crosses(powers[i]):
             p_lo, p_hi = powers[i - 1], powers[i]
             x_lo, x_hi = math.log10(rhos[i - 1]), math.log10(rhos[i])
             frac = 0.5 if p_hi == p_lo else (target - p_lo) / (p_hi - p_lo)
@@ -1356,8 +1380,8 @@ def derive_outcome8_window(
     """Read §6.8(v)'s window off a set-level curve: the one rule, for the producer and the gate.
 
     The detection bound is where Phase-5 power first reaches ``target_power``; the deflation
-    bound is where Test A first crosses ``deflation_visibility``; a clean window lies between
-    them. The harness is informative if some point's Phase-5 rate is significantly above
+    bound is where Test A first rises above ``deflation_visibility``, a rate at the bar being null
+    by §6.8(v)(b); a clean window lies between them. The harness is informative if some point's Phase-5 rate is significantly above
     ``alpha`` (:func:`power_sweep._harness_informative`; amendment 2026-09-28), and (a) needs
     it monotone by the registered §6.8.3 rule. Extracted from
     :func:`run_outcome8_verdict_discrimination` so the lock-in gate re-derives the flags from the
@@ -1370,8 +1394,9 @@ def derive_outcome8_window(
         If the grid and either power list differ in length, or any is empty
         (:func:`interpolate_crossing`).
     """
+    # Strict: §6.8(v)(b) calls a Test-A rate at the bar null (review, chunk 4, I3).
     deflation_rho, deflation_at_floor = interpolate_crossing(
-        grid, test_a_powers, target=deflation_visibility
+        grid, test_a_powers, target=deflation_visibility, strict=True
     )
     detection_rho, detection_at_floor = interpolate_crossing(
         grid, phase5_powers, target=target_power
@@ -1566,6 +1591,11 @@ class GeneratorBatteryFlags:
     #: Some point's Phase-5 joint rate is significantly above α. For (iv) it is a reported finding:
     #: §6.7 says purely nonlinear coupling is null in M_b by construction (review, chunk 4, K1).
     phase5_detects: bool
+    #: (iii) only: Phase 5 reaches the target power on generator (ii) at ρ_w in the same run, so its
+    #: null on (iii) is a reading of a live test. A dead Phase 5 has power 0 everywhere and passed
+    #: the separation bar, reading healthier than a working one (the owner's decision on review
+    #: finding I4, amendment 2026-09-28, fourth entry). ``None`` for (iv).
+    phase5_live: bool | None
 
 
 def derive_generator_battery(
@@ -1578,14 +1608,18 @@ def derive_generator_battery(
     n_replicates: int | None,
     phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
     target_power: float = DEFAULT_TARGET_POWER,
+    phase5_positive_power: float | None = None,
 ) -> GeneratorBatteryFlags:
     """Read §6.8 item 3's requirements off a (iii) or (iv) curve: the one rule, producer and gate.
 
     Both curves must be monotone by the registered §6.8.3 rule, Test A's and Phase 5's (the
     owner's decision, 2026-09-27). For (iii), Phase 5's joint power must also stay at or below
     ``phase5_null_bar`` at every grid point, and Test A must reach ``target_power`` somewhere, or
-    the run is read as missing (amendment 2026-09-28). The lock-in gate re-derives these from the
-    recorded curve, as it does §6.8(v)'s window, rather than reading the stored flags.
+    the run is read as missing (amendment 2026-09-28). For (iii), Phase 5 is live only if
+    ``phase5_positive_power`` — its power on generator (ii) at ρ_w in the same run — reaches
+    ``target_power``; ``None`` (not measured) reads as not live (amendment 2026-09-28, fourth
+    entry). The lock-in gate re-derives these from the recorded curves, as it does §6.8(v)'s
+    window, rather than reading the stored flags.
 
     Raises
     ------
@@ -1619,6 +1653,11 @@ def derive_generator_battery(
         phase5_max_power=phase5_max,
         separation_passed=phase5_max <= phase5_null_bar if generator == "iii" else None,
         phase5_detects=phase5_detects,
+        phase5_live=(
+            phase5_positive_power is not None and phase5_positive_power >= target_power
+            if generator == "iii"
+            else None
+        ),
     )
 
 
@@ -1629,7 +1668,8 @@ class GeneratorBatteryResult:
     ``curve`` holds, per grid point, Test A's and Phase 5's power and the (both, A-only, P5-only,
     neither) routing counts on the same draws. For (iii) the routing is §6.8(v)(c)'s (iii) → 6
     evidence: Test A sees non-relational variance and Phase 5 does not. The flags are
-    :func:`derive_generator_battery`'s; the lock-in gate re-derives them from ``curve``.
+    :func:`derive_generator_battery`'s; the lock-in gate re-derives them from ``curve`` and, for
+    (iii), from ``phase5_positive_control``.
     """
 
     generator: str
@@ -1642,6 +1682,10 @@ class GeneratorBatteryResult:
     phase5_null_bar: float | None
     #: Some point's Phase-5 joint rate is significantly above α; for (iv), a reported finding.
     phase5_detects: bool
+    #: (iii) only: generator (ii) at ρ_w, one point, in the same run and at the same count, whose
+    #: Phase-5 power shows the test live (review, chunk 4, I4). ``None`` for (iv).
+    phase5_positive_control: BracketCurveResult | None
+    phase5_live: bool | None
     config_echo: Mapping[str, Any]
 
 
@@ -1678,6 +1722,11 @@ def run_generator_battery(
     scale matching the §6.8.7 bracket's network variance, :func:`generator_iii_grid`. (iv) uses
     the log-volatility SD on :data:`GENERATOR_IV_GRID`. The defaults are the registered geometry,
     including the §5.1 sub-path construction at τ_s* = 3 s, and each generator's replicate floor.
+
+    (iii) also runs one generator-(ii) point at ρ_w, at the same count, on its own seed arm: the
+    Phase-5 positive control that shows the test live, without which a Phase 5 that never rejects
+    passes (iii)'s separation bar (amendment 2026-09-28, fourth entry). It costs one point beside
+    (iii)'s eleven.
 
     Parameters
     ----------
@@ -1751,6 +1800,34 @@ def run_generator_battery(
         # D⁽²⁾" is measured, not assumed (the owner's decision on review finding K1, 2026-09-28).
         with_d2=generator == "iv",
     )
+    # (iii)'s separation reads a Phase-5 null, so the same run shows Phase 5 live on generator (ii)
+    # at ρ_w, the event-set Phase-5 arm's point (the owner's decision on review finding I4).
+    positive: BracketCurveResult | None = None
+    positive_rho: float | None = None
+    if generator == "iii":
+        positive_rho = rho_window_equivalent(n_eggs, float(T_seconds))
+        positive = run_bracket_curve(
+            c_phi=c_phi,
+            grid=[positive_rho],
+            n_replicates=n_rep,
+            m_events=m_events,
+            n_baseline_per_event=n_baseline_per_event,
+            T_seconds=T_seconds,
+            n_eggs=n_eggs,
+            depth=depth,
+            B=B,
+            alpha=alpha,
+            target_power=target_power,
+            with_phase5=True,
+            monotonic_tolerance=monotonic_tolerance,
+            seed=master_seed,
+            n_workers=n_workers,
+            chunk_size=chunk_size,
+            arm=_ARM_GEN_III_POSITIVE,
+            sub_window_tau=sub_window_tau,
+            injection="inter_egg_correlation",
+        )
+    positive_power = positive.points[0].phase5_joint_power if positive is not None else None
     flags = derive_generator_battery(
         generator,
         [pt.test_a_power for pt in curve.points],
@@ -1760,6 +1837,7 @@ def run_generator_battery(
         n_replicates=n_rep,
         phase5_null_bar=phase5_null_bar,
         target_power=target_power,
+        phase5_positive_power=positive_power,
     )
     bar = phase5_null_bar if generator == "iii" else None
     return GeneratorBatteryResult(
@@ -1772,12 +1850,15 @@ def run_generator_battery(
         separation_passed=flags.separation_passed,
         phase5_null_bar=bar,
         phase5_detects=flags.phase5_detects,
+        phase5_positive_control=positive,
+        phase5_live=flags.phase5_live,
         config_echo={
             "generator": generator,
             "injection": _GENERATOR_INJECTION[generator],
             "c_phi": c_phi,
             "grid": list(grid_t),
             "phase5_null_bar": bar,
+            "phase5_positive_rho": positive_rho,
             "n_replicates": n_rep,
             "m_events": m_events,
             "n_baseline_per_event": n_baseline_per_event,
@@ -1855,7 +1936,15 @@ def run_c_selection(
     which is what the 2-SE tie rule wants. The Type-I constraint per c
     is evaluated on the §9.1-specified null source: the seeded
     synthetic null at the same M-event/window geometry, ρ = 0.
+
+    Raises
+    ------
+    ValueError
+        If ``n_replicates < 1`` (it surfaced as a ``ZeroDivisionError``; review, chunk 4, I8), or
+        ``c_grid`` is empty or holds a value that is not positive and finite.
     """
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
     master_seed = int(RNG_SEED if seed is None else seed)
     c_tuple = tuple(float(c) for c in c_grid)
     if not c_tuple or any(not (c > 0.0 and math.isfinite(c)) for c in c_tuple):
@@ -1991,7 +2080,7 @@ def run_threshold_batch(
     *,
     rho: float,
     c_phi: float,
-    n_replicates: int = 200,
+    n_replicates: int = THRESHOLD_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -2010,7 +2099,15 @@ def run_threshold_batch(
     The §7.6 level-share distributions are reported both at ``c_phi``
     and unscaled (c = 1), per the 2026-07-07 reporting obligation; both
     derive from the same per-level MMD²s (level n scales by c²ⁿ).
+
+    Raises
+    ------
+    ValueError
+        If ``n_replicates < 1``. It surfaced as numpy's ``AxisError``, after every earlier stage
+        of an orchestrated run had spent its compute (review, chunk 4, I8).
     """
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
     master_seed = int(RNG_SEED if seed is None else seed)
     specs = _curve_specs(
         master_seed=master_seed,
@@ -2075,7 +2172,7 @@ def run_test_c_auc_floor(
     *,
     rho: float,
     c_phi: float,
-    n_replicates: int = 15,
+    n_replicates: int = TESTC_FLOOR_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -2095,8 +2192,17 @@ def run_test_c_auc_floor(
     amendment 2026-07-11). Serial (Test C's sklearn internals are
     memory-heavy at the production geometry); the small default
     replicate count is a disclosed compromise, reported with the full
-    per-replicate AUC tuple so the spread is auditable.
+    per-replicate AUC tuple so the spread is auditable. The default is the registered count
+    floor, :data:`TESTC_FLOOR_REPLICATE_FLOOR`.
+
+    Raises
+    ------
+    ValueError
+        If ``n_replicates < 1``. It returned an empty AUC tuple with a NaN median, which a driver
+        then wrote into the verdict (review, chunk 4, I8).
     """
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
     master_seed = int(RNG_SEED if seed is None else seed)
     aucs: list[float] = []
     for rep in range(n_replicates):
@@ -2182,9 +2288,9 @@ def run_event_set_calibration(
     c_grid: Sequence[float] = DEFAULT_C_GRID,
     n_replicates_curve: int = CURVE_REPLICATE_FLOOR,
     n_replicates_selection: int = SELECTION_REPLICATE_FLOOR,
-    n_replicates_threshold: int = 200,
+    n_replicates_threshold: int = THRESHOLD_REPLICATE_FLOOR,
     n_replicates_phase5_floor: int = PHASE5_FLOOR_REPLICATE_FLOOR,
-    n_replicates_testc: int = 15,
+    n_replicates_testc: int = TESTC_FLOOR_REPLICATE_FLOOR,
     m_events: int = DEFAULT_M_EVENTS,
     n_baseline_per_event: int = DEFAULT_N_BASELINE_PER_EVENT,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -2221,10 +2327,20 @@ def run_event_set_calibration(
     RuntimeError
         If pass 1 never reaches the target power, or the §9.1 selection fails.
     ValueError
-        If ``n_replicates_testc`` is negative.
+        If ``n_replicates_testc`` is negative, or any other count is below 1. Checked before any
+        stage runs: a threshold count of 0 raised numpy's ``AxisError`` only after pass 1, the
+        selection and the final curve had spent their compute (review, chunk 4, I8).
     """
     if n_replicates_testc < 0:
         raise ValueError(f"n_replicates_testc must be >= 0; got {n_replicates_testc}")
+    for name, count in (
+        ("n_replicates_curve", n_replicates_curve),
+        ("n_replicates_selection", n_replicates_selection),
+        ("n_replicates_threshold", n_replicates_threshold),
+        ("n_replicates_phase5_floor", n_replicates_phase5_floor),
+    ):
+        if count < 1:
+            raise ValueError(f"{name} must be >= 1; got {count}")
     grid_t = (
         bracket_grid(n_eggs=n_eggs, T_w_seconds=float(T_seconds))
         if grid is None
@@ -2383,10 +2499,16 @@ def rebuild_result(cls: type[Any], data: Any) -> Any:
     are rebuilt from the field annotations; a mapping's keys, which JSON makes strings, are
     converted back to the annotated key type (``power_by_c``'s floats).
 
+    A record's keys must be exactly the class's fields, defaulted fields included. A checkpoint
+    written by older code lacked fields added since, and the rebuild filled them with their
+    defaults, so the verdict carried values the stamped commit never computed (a zero
+    ``n_degenerate_shares_unscaled`` beside per-replicate rows showing one); an unknown key was
+    dropped (review, chunk 4, I5).
+
     Raises
     ------
     ValueError
-        If a required field is missing.
+        If a record lacks a field or carries one the class does not have.
     """
     return _rebuild(cls, data)
 
@@ -2396,13 +2518,17 @@ def _rebuild(tp: Any, value: Any) -> Any:
         return None
     if isinstance(tp, type) and dataclasses.is_dataclass(tp):
         hints = typing.get_type_hints(tp)
-        kwargs = {}
-        for f in dataclasses.fields(tp):
-            if f.name in value:
-                kwargs[f.name] = _rebuild(hints[f.name], value[f.name])
-            elif f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
-                raise ValueError(f"{tp.__name__}: the record lacks {f.name!r}")
-        return tp(**kwargs)
+        names = [f.name for f in dataclasses.fields(tp)]
+        if not isinstance(value, Mapping):
+            raise ValueError(f"{tp.__name__}: the record is not a mapping: {type(value).__name__}")
+        missing = [name for name in names if name not in value]
+        unknown = sorted(str(key) for key in value if key not in names)
+        if missing or unknown:
+            raise ValueError(
+                f"{tp.__name__}: the record lacks {missing} and carries unknown {unknown}; it was "
+                "written by other code"
+            )
+        return tp(**{name: _rebuild(hints[name], value[name]) for name in names})
     origin = typing.get_origin(tp)
     args = typing.get_args(tp)
     if origin in (types.UnionType, typing.Union):

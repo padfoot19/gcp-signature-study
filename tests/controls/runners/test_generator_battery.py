@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 
 import gcpsig.controls.runners.event_set_calibration as esc
-from gcpsig.controls.anchor import bracket_grid
+from gcpsig.controls.anchor import bracket_grid, rho_window_equivalent
 from gcpsig.controls.calibration_utils import (
     MONOTONE_TOLERANCE,
     replicates_for_cut,
@@ -201,6 +201,31 @@ class TestDeriveGeneratorBattery:
         flags = self._derive(generator, rising, [0.4, 314 / 900, 0.9])
         assert (flags.test_a_monotonic, flags.phase5_monotonic) == (True, False)
 
+    def test_iii_phase5_is_live_only_when_its_positive_control_reaches_the_target(self) -> None:
+        """I4 (amendment 2026-09-28, fourth entry): a dead Phase 5 passed (iii)'s separation bar.
+
+        Oracle: the amended rule — (ii) at ρ_w reaching 0.80, inclusive; unmeasured is not live.
+        The separation flag itself does not move with it: the gate reads the two in turn.
+        """
+
+        def live(power: float | None) -> Any:
+            return derive_generator_battery(
+                "iii",
+                [0.1, 1.0],
+                [0.0, 0.0],
+                alpha=_ALPHA,
+                monotonic_tolerance=MONOTONE_TOLERANCE,
+                n_replicates=900,
+                phase5_positive_power=power,
+            )
+
+        assert live(720 / 900).phase5_live is True
+        assert live(719 / 900).phase5_live is False
+        assert live(0.0).phase5_live is False
+        assert live(None).phase5_live is False
+        assert live(None).separation_passed is True  # the dead Phase 5's reading, unchanged
+        assert self._derive("iv", [0.1, 1.0], [0.0, 0.0]).phase5_live is None
+
     def test_bad_inputs_are_refused(self) -> None:
         with pytest.raises(ValueError):
             self._derive("v", [0.1], [0.1])
@@ -261,7 +286,9 @@ class TestTheRunnerWiring:
         floor: int,
     ) -> None:
         result = run_generator_battery(generator=generator, c_phi=0.5)  # type: ignore[arg-type]
-        (call,) = calls
+        # (iii) also runs its Phase-5 positive control (below); the battery's own curve is first.
+        assert len(calls) == (2 if generator == "iii" else 1)
+        call = calls[0]
         assert call["injection"] == injection
         assert call["arm"] == arm
         assert call["n_replicates"] == floor
@@ -279,8 +306,38 @@ class TestTheRunnerWiring:
         assert call["with_d2"] is (generator == "iv")
         assert result.config_echo["with_d2"] is (generator == "iv")
 
+    def test_iii_runs_its_phase5_positive_control_on_generator_ii_at_rho_w(
+        self, calls: list[dict[str, Any]]
+    ) -> None:
+        """I4 (amendment 2026-09-28, fourth entry): the (iii) run shows Phase 5 live in itself.
+
+        Oracle: §6.8 item 3 as amended — generator (ii) at ρ_w, the event-set Phase-5 arm's point,
+        at (iii)'s count and geometry and the same c, on its own seed arm.
+        """
+        result = run_generator_battery(generator="iii", c_phi=0.5)
+        battery, positive = calls
+        rho_w = rho_window_equivalent(30, 900.0)
+        assert positive["injection"] == "inter_egg_correlation"
+        assert tuple(positive["grid"]) == (rho_w,)
+        assert positive["arm"] == 12 and positive["arm"] != battery["arm"]
+        assert positive["with_phase5"] is True
+        for key in ("n_replicates", "c_phi", "m_events", "n_baseline_per_event", "n_eggs"):
+            assert positive[key] == battery[key], key
+        for key in ("T_seconds", "depth", "B", "seed", "sub_window_tau", "alpha"):
+            assert positive[key] == battery[key], key
+        assert result.phase5_positive_control is not None
+        assert result.config_echo["phase5_positive_rho"] == rho_w
+
+    def test_iv_runs_no_positive_control(self, calls: list[dict[str, Any]]) -> None:
+        result = run_generator_battery(generator="iv", c_phi=0.5)
+        assert len(calls) == 1
+        assert result.phase5_positive_control is None
+        assert result.phase5_live is None
+        assert result.config_echo["phase5_positive_rho"] is None
+
     def test_the_flags_are_the_derive_rules_on_the_curve(self, calls: list[dict[str, Any]]) -> None:
         result = run_generator_battery(generator="iii", c_phi=0.5)
+        assert result.phase5_positive_control is not None
         expected = derive_generator_battery(
             "iii",
             [pt.test_a_power for pt in result.curve.points],
@@ -288,6 +345,7 @@ class TestTheRunnerWiring:
             alpha=_ALPHA,
             monotonic_tolerance=MONOTONE_TOLERANCE,
             n_replicates=900,
+            phase5_positive_power=result.phase5_positive_control.points[0].phase5_joint_power,
         )
         assert (
             result.harness_informative,
@@ -296,6 +354,7 @@ class TestTheRunnerWiring:
             result.phase5_max_power,
             result.separation_passed,
             result.phase5_detects,
+            result.phase5_live,
         ) == (
             expected.harness_informative,
             expected.test_a_monotonic,
@@ -303,6 +362,7 @@ class TestTheRunnerWiring:
             expected.phase5_max_power,
             expected.separation_passed,
             expected.phase5_detects,
+            expected.phase5_live,
         )
         assert result.phase5_null_bar == 0.10
 
@@ -448,6 +508,83 @@ class TestTheVerdictWriter:
             )
 
 
+def _load_generator_driver() -> Any:
+    import importlib.util
+
+    repo = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location(
+        "study1_generator_battery_i7", repo / "scripts" / "study1_generator_battery.py"
+    )
+    assert spec is not None and spec.loader is not None
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    return driver
+
+
+class TestTheDriverRecordsTheCodeThatRan:
+    """I7 (chunk 4, 2026-09-28): the driver stamped the commit at write time, after the run.
+
+    Oracle: the provenance rule the staged driver already follows (C5) — the commit is the
+    imported code's at process start, the tree must be clean and known, and a move before the
+    write refuses it. A commit landing mid-run was stamped on what the old code computed.
+    """
+
+    @pytest.fixture
+    def driver(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+        driver = _load_generator_driver()
+        driver.runs = []
+        driver.writes = []
+
+        def fake_run(**kwargs: Any) -> GeneratorBatteryResult:
+            driver.runs.append(kwargs)
+            return _toy_result(kwargs["generator"])
+
+        def fake_write(result: Any, path: Path, **kwargs: Any) -> None:
+            driver.writes.append((result.generator, kwargs.get("git_commit")))
+
+        monkeypatch.setattr(driver, "run_generator_battery", fake_run)
+        monkeypatch.setattr(driver, "write_generator_battery_verdict", fake_write)
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: None)
+        monkeypatch.setattr(
+            "sys.argv", ["driver", "--out", str(tmp_path), "--c-phi", "0.5", "--only", "iii"]
+        )
+        return driver
+
+    def test_a_clean_unmoved_run_is_stamped_with_its_start_commit(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda: ("a" * 40, False))
+        assert driver.main() == 0
+        assert driver.writes == [("iii", "a" * 40)]
+
+    @pytest.mark.parametrize("state", [("a" * 40, True), ("a" * 40, None), ("unknown", False)])
+    def test_a_dirty_or_unknown_tree_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, state: tuple[str, bool | None]
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda: state)
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+
+    def test_a_commit_landing_mid_run_refuses_the_write(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        states = iter([("a" * 40, False), ("b" * 40, False)])
+        monkeypatch.setattr(driver, "source_state", lambda: next(states))
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert len(driver.runs) == 1 and driver.writes == []
+
+    def test_a_driver_in_another_repository_is_refused(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: "elsewhere")
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == []
+
+
 def _toy_result(generator: str) -> GeneratorBatteryResult:
     curve = _fake_curve(
         grid=(1.0, 2.0),
@@ -467,5 +604,7 @@ def _toy_result(generator: str) -> GeneratorBatteryResult:
         separation_passed=True if generator == "iii" else None,
         phase5_null_bar=0.10 if generator == "iii" else None,
         phase5_detects=False,
+        phase5_positive_control=None,
+        phase5_live=True if generator == "iii" else None,
         config_echo={"generator": generator},
     )

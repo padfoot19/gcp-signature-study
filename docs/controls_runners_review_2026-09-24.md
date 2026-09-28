@@ -1478,3 +1478,34 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 - **Power:** 4 of 4 perturbations caught: C2's per-curve OR, C1's count, C5's comparison, C8's sentinel provenance.
 - **Gates:** lint and types clean. Event-set 127, aggregator 411, generator battery 31, power sweep 165, Outcome-8 67; 15 audit files.
 - **Documents:** reading copies refreshed.
+
+### Round 3 — invariants lens (at `8754912`; findings hold at `77c832b`)
+
+**Eight findings, three taken to the owner and all three E1; three of the eight were in rounds 1–2's own code.** The lens's probe directory was lost to a session restart, so I rebuilt each probe from its report and re-ran it on a fresh archive of `77c832b`: every finding reproduced. On 2026-09-28 the owner decided all three on the recommended option (amendment 2026-09-28, fourth entry).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | The median rule is the only guard on the §9.2 threshold's and the Test-C floor's counts, and at tiny n its quartiles collapse: a 2-replicate threshold passes 16% of the time (under 1% at 10–50); Test C needed two AUCs | `E1 · number · latent` [M] | **owner: count floors** of 200 and 15 beside the rule; the gate also checks the Test-C floor holds as many AUCs as it records. At 200 the recorded spread passes the rule ~74%: disclosed |
+| I2 | Phase 5 never reaching 0.80 on the final curve left ρ*_P5 undefined, and the gate refused lock-in; one grid point stronger, it only demoted {1, 4, 6}. Not monotone in Phase-5 power | `E1 · verdict · latent` [M] | **owner: undefined is not missing.** The gate re-derives ρ*_P5 from the curve's points; an undefined floor is neither required nor audited, a missing one still refused |
+| I3 | The set-level §6.8(v) deflation bound read a Test-A rate of exactly 0.10 as visible; §6.8(v)(b) calls it null, and the per-window twin agrees | `E3 · verdict · latent` [M] | `interpolate_crossing(strict=)`, strict for deflation only; the fixture's own crossing follows; two §6.8(v) profiles at the bar (the 89/91 boundary pair had skipped 90) |
+| I4 | (iii)'s separation passes a Phase 5 that never rejects (power 0 everywhere), reading it healthier than a working one | `E1 · verdict · latent` [M] (the lens's E3; the remedy amended §6.8 item 3) | **owner: a (ii) positive point at ρ_w** in the (iii) run (seed arm 12, same count and geometry); the gate credits it only at the registered ρ_w, with (ii)'s injection and at least (iii)'s floor, and audits its geometry. A record without it is refused |
+| I5 | `rebuild_result` filled defaulted fields a checkpoint lacked and dropped unknown ones; `write-verdicts` stamped the stages' commit on a result its own code assembled at another commit | `E3 · record · latent` [M], self-inflicted (K2) | a record's keys must be exactly the class's fields; the writer must run at the stages' commit, clean |
+| I6 | The staged driver read its own repository with `git diff`: with `gcpsig` imported from another checkout, a checkpoint named the wrong commit, clean; an untracked module shadowing a tracked one read clean | `E3 · record · latent` [M], self-inflicted (C5) | `_verdict.source_state` resolves at the imported code, untracked files counted; `driver_repository_mismatch` refuses a driver in another repository. Tested on real repositories |
+| I7 | The generator driver stamped the commit at write time, after a multi-hour run, with no dirty check | `E3 · record · latent` [M] | start state taken once, a dirty or unknown tree refused before any run, a move refuses the write, the start commit passed explicitly |
+| I8 | Degenerate counts: no ρ* printed "done." and exited 0; a zero count raised `ZeroDivisionError`, numpy's `AxisError` (after every earlier stage had run), or returned a NaN Test-C floor | `E3 · none · latent` [M] | `ValueError` at every producer and before any orchestrator stage; a missing ρ* exits non-zero |
+
+**Carried items disposed:**
+- `interpolate_crossing`'s `>=` is wrong only for the deflation bound (I3). It is right for ρ*, ρ*_P5, detection and (iii)'s target, which read "reaches".
+- The `power_se` floor is report-only: a saturated power reports SE 0 against the floored 0.1667 the tie rule decides on. **Carried to conformance.**
+
+**Cut by the lens:**
+- `scripts/hpc/calibration/study1_calibration.pbs` pins `--n-replicates-curve 100 --n-replicates-selection 200`, under the floors, beside "every value below is already the driver's default" (**for seams**). The same wrapper never runs `write-verdicts` or the (iii)/(iv) battery (**for commitments**, at the Atlas-runs step).
+- `network/phase5._second_moment_offdiag` returns D² = −0.0187 for an egg whose z² is constant to rounding (a network-lens item).
+- Eight config-audit `<absent>` refusals duplicated "no floor recorded" (gone with I2's fix); "run the selection stage first" printed when the selection is undefined (message text only).
+
+**Verification:**
+- **Tests:** event-set 127 → 134; aggregator 411 → 431 (the count floors, the undefined floor, (iii)'s positive control cell by cell, two §6.8(v) profiles on the bar); generator battery 31 → 40 (the liveness rule, the positive-control wiring, the driver's provenance); verdict 21 → 27 (source state on real repositories).
+- **Power:** 21 of 21 faithful reverts killed by named tests, each against an unmutated control that passed: both count floors and the AUC-count check; the undefined-floor exemption and its audit skip; the strict deflation; the liveness rule, the gate's liveness read, its ρ check, and the producer's positive run; the strict rebuild (the old loop restored) and the writer's state check; untracked-file dirtiness, the repository mismatch and the staged driver's call to it; the generator driver's move check, dirty refusal and explicit stamp; the three count refusals and the no-ρ* exit.
+- **Gates:** lint and types clean (`mypy src tests`, and the drivers with `src`). Event-set 134, aggregator 431, generator battery 40, verdict 27, Outcome-8 67; 15 audit files.
+- **Documents:** amendment 2026-09-28 (fourth entry); `phase6_diagnostics.md` 2026-09-28 (fifth entry); pre-registration §6.8, item 3, §10 and Appendix A; registry; reading copies refreshed.
+

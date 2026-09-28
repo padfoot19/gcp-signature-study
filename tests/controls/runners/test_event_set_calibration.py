@@ -541,6 +541,19 @@ class TestHelpers:
         assert at_floor
         assert rho == pytest.approx(1e-4)
 
+    def test_a_strict_crossing_reads_a_point_on_the_target_as_below_it(self) -> None:
+        """I3 (chunk 4): §6.8(v)(b) calls a Test-A rate "at or below the 0.10 bar" null.
+
+        Oracle: the per-window twin's strict rule, ``power_sweep._interp_threshold_crossing``,
+        and log-linear interpolation between the last point not above and the first above.
+        """
+        rhos, powers = [1e-4, 1e-3, 1e-2], [0.10, 0.10, 0.30]
+        assert interpolate_crossing(rhos, powers, target=0.10) == (1e-4, True)
+        rho, at_floor = interpolate_crossing(rhos, powers, target=0.10, strict=True)
+        assert not at_floor
+        assert rho == pytest.approx(1e-3)  # fraction 0 of the way from 1e-3 to 1e-2
+        assert interpolate_crossing(rhos, [0.10] * 3, target=0.10, strict=True) == (None, False)
+
 
 class TestInterpolateCrossingEdges:
     """The crossing's guard, its equality cases and the bracket it interpolates over.
@@ -2365,6 +2378,131 @@ class TestTheVerdictWriters:
 
         with pytest.raises(ValueError):
             rebuild_result(TestCFloorResult, {"rho": 0.1, "c_phi": 1.0, "n_replicates": 2})
+
+    def test_rebuild_refuses_any_key_set_but_the_classs_own(self) -> None:
+        """I5 (chunk 4): a checkpoint from older code was rebuilt with its new fields defaulted.
+
+        Oracle: a record's keys are exactly its class's fields. A threshold checkpoint written before
+        ``n_degenerate_shares_unscaled`` existed was rebuilt with 0 beside per-replicate rows showing
+        one, and stamped with a commit that never computed it; an unknown key was dropped.
+        """
+        import dataclasses
+
+        from gcpsig.controls.runners.event_set_calibration import (
+            ThresholdBatchResult,
+            rebuild_result,
+        )
+
+        threshold = self._orchestrated().threshold
+        assert threshold is not None
+        record = json.loads(json.dumps(dataclasses.asdict(threshold)))
+        assert rebuild_result(ThresholdBatchResult, record) == threshold
+        defaulted = [
+            f.name
+            for f in dataclasses.fields(ThresholdBatchResult)
+            if f.default is not dataclasses.MISSING or f.default_factory is not dataclasses.MISSING
+        ]
+        assert "n_degenerate_shares_unscaled" in defaulted
+        for name in defaulted:
+            with pytest.raises(ValueError):
+                rebuild_result(ThresholdBatchResult, {k: v for k, v in record.items() if k != name})
+        with pytest.raises(ValueError):
+            rebuild_result(ThresholdBatchResult, {**record, "from_newer_code": 1})
+
+    def test_write_verdicts_refuses_a_writer_at_other_code(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """I5 (chunk 4): the writer assembles with its own code and stamps the stages' commit.
+
+        So it must run at that commit, clean, or it vouches for code that computed nothing.
+        """
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(
+            driver, "run_c_selection", functools.partial(run_c_selection, alpha_type_i=0.6)
+        )
+        base = self._BASE(tmp_path)
+        for stage in ("all", "testc-floor"):
+            monkeypatch.setattr(sys, "argv", ["driver", "--stage", stage, *base])
+            driver.main()
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "write-verdicts", *base])
+        for writer in (("b" * 40, False), ("a" * 40, True), ("a" * 40, None)):
+            monkeypatch.setattr(driver, "_source_state", lambda w=writer: w)
+            with pytest.raises(SystemExit):
+                driver.main()
+            assert not (tmp_path / "verdicts" / "event_set.json").exists()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        driver.main()
+        assert (tmp_path / "verdicts" / "event_set.json").exists()
+
+    def test_the_driver_refuses_a_foreign_gcpsig(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """I6 (chunk 4): the driver read its own repository while another checkout's code ran.
+
+        Through the real ``_source_state``: a repository mismatch refuses before any stage, and
+        otherwise the state is the imported code's (``_verdict.source_state``).
+        """
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "source_state", lambda: ("c" * 40, False))
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: None)
+        assert driver._source_state() == ("c" * 40, False)
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: "elsewhere")
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "curve", *self._BASE(tmp_path)])
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert not (tmp_path / "curve_pass1_c1.json").exists()
+
+    def test_a_pass1_curve_without_rho_star_exits_non_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """I8 (chunk 4): a missing ρ* printed "done." and exited 0; a failed selection exits 1."""
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        # Far below the edge: three replicates all rejecting at α 0.05 is a 1-in-8,000 draw.
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (1e-9, 2e-9))
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "all", *self._BASE(tmp_path)])
+        with pytest.raises(SystemExit) as exited:
+            driver.main()
+        assert exited.value.code not in (0, None)
+        assert (
+            json.loads((tmp_path / "curve_pass1_c1.json").read_text())["result"]["rho_star"] is None
+        )
+
+    @pytest.mark.parametrize("n", [0, -1])
+    def test_a_count_below_one_is_refused_at_every_producer(
+        self, n: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """I8 (chunk 4): the same degenerate count raised four different ways, or returned NaN.
+
+        ``run_c_selection`` divided by zero, ``run_threshold_batch`` raised numpy's ``AxisError``
+        (in the orchestrator only after pass 1, the selection and the final curve had run), and
+        ``run_test_c_auc_floor`` returned an empty AUC tuple with a NaN median.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        tiny = {k: v for k, v in self._GEO.items() if k != "n_workers"}
+        with pytest.raises(ValueError):
+            esc.run_c_selection(rho_selection=0.5, n_replicates=n, **tiny)
+        with pytest.raises(ValueError):
+            esc.run_threshold_batch(rho=0.5, c_phi=1.0, n_replicates=n, **tiny)
+        with pytest.raises(ValueError):
+            esc.run_test_c_auc_floor(
+                rho=0.5, c_phi=1.0, n_replicates=n, **{k: v for k, v in tiny.items() if k != "B"}
+            )
+        calls: list[int] = []
+        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        for name in (
+            "n_replicates_curve",
+            "n_replicates_selection",
+            "n_replicates_threshold",
+            "n_replicates_phase5_floor",
+        ):
+            with pytest.raises(ValueError):
+                run_event_set_calibration(**{**self._ORCH, name: n}, **self._GEO)
+        assert calls == []
 
     @pytest.mark.parametrize(
         ("stages", "ok"),

@@ -384,6 +384,61 @@ class TestGitCommitResolution:
         assert seen == [Path(_verdict.__file__).resolve().parent]
 
 
+def _git_repo(root: Path) -> Path:
+    """A real repository at ``root`` with one committed module under ``src/``; its code root."""
+    real = shutil.which("git")
+    assert real is not None
+    code = root / "src" / "pkg"
+    code.mkdir(parents=True)
+    (code / "mod.py").write_text("x = 1\n")
+    ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "-A"], [*ident, "commit", "-q", "-m", "t"]):
+        subprocess.run([real, *args], cwd=root, capture_output=True, check=True)
+    return code
+
+
+class TestTheSourceState:
+    """I6 (chunk 4, 2026-09-28): a driver's provenance named the wrong code, or a dirty tree clean.
+
+    Oracle: real repositories built here — the commit is ``git rev-parse HEAD`` of the tree the
+    code lives in, and dirtiness is any change under ``src/`` that ``git status`` reports,
+    untracked files included (an untracked module can shadow a tracked one).
+    """
+
+    def test_a_clean_tree_reads_clean_at_its_head(self, tmp_path: Path) -> None:
+        code = _git_repo(tmp_path / "a")
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=code, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        assert _verdict.source_state(code) == (head, False)
+
+    @pytest.mark.parametrize("change", ["untracked", "tracked"])
+    def test_any_change_under_src_reads_dirty(self, tmp_path: Path, change: str) -> None:
+        code = _git_repo(tmp_path / "a")
+        if change == "untracked":
+            (code / "shadow.py").write_text("y = 2\n")
+        else:
+            (code / "mod.py").write_text("x = 2\n")
+        assert _verdict.source_state(code)[1] is True
+
+    def test_a_change_outside_src_does_not(self, tmp_path: Path) -> None:
+        code = _git_repo(tmp_path / "a")
+        (tmp_path / "a" / "notes.md").write_text("n\n")
+        assert _verdict.source_state(code)[1] is False
+
+    def test_outside_any_repository_the_state_is_unknown(self, tmp_path: Path) -> None:
+        assert _verdict.source_state(tmp_path) == (GIT_COMMIT_UNAVAILABLE, None)
+
+    def test_a_driver_in_another_repository_is_refused(self, tmp_path: Path) -> None:
+        driver_repo = tmp_path / "a"
+        _git_repo(driver_repo)
+        code = _git_repo(tmp_path / "b")
+        assert _verdict.driver_repository_mismatch(driver_repo, code) is not None
+        assert _verdict.driver_repository_mismatch(tmp_path / "b", code) is None
+        # Code in no repository reads unknown, which every consumer refuses; not a mismatch.
+        assert _verdict.driver_repository_mismatch(driver_repo, tmp_path) is None
+
+
 # ---------------------------------------------------------------------------
 # Input validation
 # ---------------------------------------------------------------------------

@@ -59,7 +59,6 @@ os.environ.setdefault("MKL_NUM_THREADS", "2")
 import argparse
 import dataclasses
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -71,7 +70,7 @@ from gcpsig.controls.anchor import (
     bracket_grid,
     rho_window_equivalent,
 )
-from gcpsig.controls.runners._verdict import _resolve_git_commit
+from gcpsig.controls.runners._verdict import driver_repository_mismatch, source_state
 from gcpsig.controls.runners.event_set_calibration import (
     _ARM_PHASE5_FLOOR,
     CURVE_REPLICATE_FLOOR,
@@ -83,6 +82,8 @@ from gcpsig.controls.runners.event_set_calibration import (
     OUTCOME8_REPLICATE_FLOOR,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
+    TESTC_FLOOR_REPLICATE_FLOOR,
+    THRESHOLD_REPLICATE_FLOOR,
     BracketCurveResult,
     Outcome8VerdictResult,
     SelectionResult,
@@ -120,15 +121,19 @@ _REPO = Path(__file__).resolve().parents[1]
 
 
 def _source_state() -> tuple[str, bool | None]:
-    """Return the commit the code runs at and whether ``src/`` differs from it (None if unknown)."""
-    commit = _resolve_git_commit(_REPO)
-    try:
-        diff = subprocess.run(
-            ["git", "diff", "--quiet", "HEAD", "--", "src"], cwd=_REPO, timeout=30, check=False
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return commit, None
-    return commit, {0: False, 1: True}.get(diff.returncode)
+    """Return the commit the imported code runs at and whether its ``src/`` differs (None if unknown).
+
+    Resolved where ``gcpsig`` was imported from, untracked files counted
+    (:func:`gcpsig.controls.runners._verdict.source_state`). It read this script's own repository
+    with ``git diff``: with ``gcpsig`` imported from another checkout, a checkpoint named a commit
+    and a clean tree while the other checkout's dirty ``src/`` ran, and an untracked module that
+    shadowed a tracked one read as clean (review, chunk 4, I6). A driver whose repository is not
+    the imported code's is refused outright.
+    """
+    mismatch = driver_repository_mismatch(_REPO)
+    if mismatch is not None:
+        sys.exit(f"refused: {mismatch}")
+    return source_state()
 
 
 def _write(
@@ -424,8 +429,15 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
     return path
 
 
-def _stage_write_verdicts(out: Path) -> None:
-    """Assemble the event-set and set-level §6.8(v) verdicts from the checkpoints and write them."""
+def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
+    """Assemble the event-set and set-level §6.8(v) verdicts from the checkpoints and write them.
+
+    The writer runs at the event-set stages' commit, clean: it assembles the verdict with its own
+    code (:func:`assemble_event_set_result`) and stamps the stages' commit on the result, so any
+    other code would be vouched for by a commit that did not compute it (review, chunk 4, I5). The
+    §6.8(v) result is only rebuilt, key for key (:func:`rebuild_result`), and keeps its own stage's
+    commit.
+    """
     sel = out / "selection.json"
     c_sel = _selected_c(sel, stage="write-verdicts")
     final_name = "curve_pass1_c1" if abs(c_sel - 1.0) <= 1e-12 else "curve_final"
@@ -438,6 +450,11 @@ def _stage_write_verdicts(out: Path) -> None:
         commit = stages_commit(docs)
     except ValueError as exc:
         sys.exit(f"write-verdicts refused: {exc}")
+    if args.source_state != (commit, False):
+        sys.exit(
+            f"write-verdicts refused: the stages ran at {commit}, clean, but this writer runs at "
+            f"{args.source_state}; run it at the stages' commit"
+        )
     pass1_doc = docs["curve_pass1_c1"]
     config = pass1_doc["config"]
     echo = {
@@ -514,12 +531,12 @@ def _parser() -> argparse.ArgumentParser:
     # and the curve's counts; each now has its own.
     parser.add_argument("--n-replicates-curve", type=int, default=CURVE_REPLICATE_FLOOR)
     parser.add_argument("--n-replicates-selection", type=int, default=SELECTION_REPLICATE_FLOOR)
-    parser.add_argument("--n-replicates-threshold", type=int, default=200)
+    parser.add_argument("--n-replicates-threshold", type=int, default=THRESHOLD_REPLICATE_FLOOR)
     parser.add_argument(
         "--n-replicates-phase5-floor", type=int, default=PHASE5_FLOOR_REPLICATE_FLOOR
     )
     parser.add_argument("--n-replicates-o8", type=int, default=OUTCOME8_REPLICATE_FLOOR)
-    parser.add_argument("--n-replicates-testc", type=int, default=15)
+    parser.add_argument("--n-replicates-testc", type=int, default=TESTC_FLOOR_REPLICATE_FLOOR)
     parser.add_argument(
         "--tau",
         type=int,
@@ -622,10 +639,14 @@ def main() -> None:
     if args.stage == "o8-verdict":
         _stage_o8_verdict(args, out, sel_path)
     if args.stage == "write-verdicts":
-        _stage_write_verdicts(out)
+        _stage_write_verdicts(out, args)
 
     if selection_failed:
         sys.exit(f"§9.1 selection failed: {_selection_failure(sel_path)}")
+    # A missing ρ* is a failed calibration like a failed selection, and exits the same way; it
+    # printed "done." with exit 0 (review, chunk 4, I8).
+    if no_rho_star and args.stage in ("curve", "all"):
+        sys.exit("pass-1 curve has no rho*: the §9.1 selection and §9.2 threshold are undefined")
     print("done.")
 
 
