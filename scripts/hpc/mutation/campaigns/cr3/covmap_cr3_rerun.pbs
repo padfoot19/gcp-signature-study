@@ -1,0 +1,27 @@
+#!/bin/bash
+# Stage 1 of 3, RE-RUN — the coverage map for the chunk-3 campaign at --timeout 14400. Run 1012846
+# measured 13 of 16 shards; one slow file in each of shards 7, 11 and 14 timed out at the default
+# 3,600 s under coverage (test_phase4_anomaly_scan, test_mutation_scoring, anomaly/test_scan), and
+# the campaign stopped before any mutant ran. The shards resume: measured files are skipped.
+# Otherwise identical to covmap_cr3.pbs:
+# one shard of every test file per subjob. Commit pinned by the bundle (a48a90e).
+#PBS -N covmap_cr3b
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -J 0-15
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-cr3; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_cr3
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/cr3_cov_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/cov"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "a48a90e5d09388ade03464fe550baff6f688bf0d" ] || { echo "FATAL: HEAD"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/covmap.py \
+  --repo "$REPO" --out "$OUT/cov" --shard "$SHARD" --of 16 --timeout 14400
+rc=$?; echo "covmap exit=$rc"; rm -rf "$SCRATCH"; exit $rc
