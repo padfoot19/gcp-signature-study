@@ -549,39 +549,70 @@ class ScanRecall:
     Attributes
     ----------
     aligned, independent
-        Mean normal score of each placement's planted windows.
+        Mean normal score of each placement's scored planted windows.
     se
-        Standard error of their difference.
+        Standard error of their difference, each placement's clustered by run.
     equal
         ``|aligned − independent| <= 3 se``.
+    n_runs_aligned, n_runs_independent
+        Runs each placement's standard error is clustered over.
     """
 
     aligned: float
     independent: float
     se: float
     equal: bool
+    n_runs_aligned: int = 0
+    n_runs_independent: int = 0
+
+
+def _clustered_mean(runs: Sequence[Sequence[float] | F64]) -> tuple[float, float, int]:
+    """Window-weighted mean over runs, its cluster-robust standard error, and the run count.
+
+    Neighbouring windows share two thirds of their seconds, and a run shares its stretch of the
+    archive, so windows are not independent; runs are. The mean is the ratio of the runs' sums to
+    their window counts, and its variance the runs' spread about it (``R / (R − 1)`` corrected).
+    With equal-length runs this is the sample SD of the run means over ``√R``.
+    """
+    arrays = [np.asarray(r, dtype=np.float64) for r in runs]
+    arrays = [a for a in arrays if a.size]
+    sums = np.array([a.sum() for a in arrays])
+    sizes = np.array([a.size for a in arrays], dtype=np.float64)
+    r = sums.size
+    mean = float(sums.sum() / sizes.sum())
+    var = r / (r - 1) * float(np.sum((sums - mean * sizes) ** 2)) / float(sizes.sum()) ** 2
+    return mean, math.sqrt(var), r
 
 
 def scan_recall(
-    aligned_scores: Sequence[float] | F64, independent_scores: Sequence[float] | F64
+    aligned_runs: Sequence[Sequence[float] | F64],
+    independent_runs: Sequence[Sequence[float] | F64],
 ) -> ScanRecall:
     """Compare the two placements' planted windows' normal scores from one real-scan replicate.
+
+    Each placement is given as its runs of contiguous planted windows (their scored normal scores).
+    The standard error is clustered by run: a per-window standard error treats overlapping windows as
+    independent and understates the true one about 1.7-fold at a 74-window run, which read "three
+    standard errors" as about 1.7 (``docs/phase4_diagnostics.md`` 2026-09-28).
 
     Raises
     ------
     ValueError
-        If either placement has fewer than two scored windows.
+        If either placement has fewer than two runs with a scored window.
     """
-    a = np.asarray(aligned_scores, dtype=np.float64)
-    b = np.asarray(independent_scores, dtype=np.float64)
-    if a.size < 2 or b.size < 2:
-        raise ValueError("each placement needs at least two scored planted windows")
-    se = math.sqrt(a.var(ddof=1) / a.size + b.var(ddof=1) / b.size)
+    for name, runs in (("aligned", aligned_runs), ("independent", independent_runs)):
+        if sum(1 for run in runs if len(run)) < 2:
+            raise ValueError(f"the {name} placement needs at least two runs with a scored window")
+    a, se_a, r_a = _clustered_mean(aligned_runs)
+    b, se_b, r_b = _clustered_mean(independent_runs)
+    se = math.hypot(se_a, se_b)
     return ScanRecall(
-        aligned=float(a.mean()),
-        independent=float(b.mean()),
+        aligned=a,
+        independent=b,
         se=se,
-        equal=bool(abs(a.mean() - b.mean()) <= 3.0 * se),
+        equal=bool(abs(a - b) <= 3.0 * se),
+        n_runs_aligned=r_a,
+        n_runs_independent=r_b,
     )
 
 

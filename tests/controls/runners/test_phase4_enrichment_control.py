@@ -480,14 +480,61 @@ class TestPositiveReader:
 
 
 class TestScanRecall:
+    def test_equal_runs_reduce_to_the_spread_of_run_means(self) -> None:
+        """Oracle: with equal-length runs the clustered SE is sd(run means, ddof 1) / sqrt(R)."""
+        rng = np.random.default_rng(0)
+        a = [rng.normal(1.0, 1, 20) for _ in range(8)]
+        b = [rng.normal(1.0, 1, 20) for _ in range(6)]
+        got = scan_recall(a, b)
+        se_a = np.std([r.mean() for r in a], ddof=1) / np.sqrt(8)
+        se_b = np.std([r.mean() for r in b], ddof=1) / np.sqrt(6)
+        assert got.se == pytest.approx(np.hypot(se_a, se_b), rel=1e-12)
+        assert got.aligned == pytest.approx(np.concatenate(a).mean(), rel=1e-12)
+        assert (got.n_runs_aligned, got.n_runs_independent) == (8, 6)
+
+    def test_unequal_runs_by_hand(self) -> None:
+        """Oracle: the cluster-robust formula on runs [1] and [3, 3], worked by hand.
+
+        Sums 1, 6; sizes 1, 2; mean 7/3; residuals 1 − 7/3 = −4/3 and 6 − 14/3 = 4/3; variance
+        2 · (16/9 + 16/9) / 9 = 64/81, SE 8/9. The other placement is two runs [2, 2], SE 0.
+        """
+        got = scan_recall([[1.0], [3.0, 3.0]], [[2.0, 2.0], [2.0, 2.0]])
+        assert got.aligned == pytest.approx(7 / 3)
+        assert got.se == pytest.approx(8 / 9)
+
+    @pytest.mark.parametrize(("in_se", "equal"), [(2.5, True), (3.5, False)])
+    def test_the_boundary_is_three_standard_errors(self, in_se: float, equal: bool) -> None:
+        """The same hand example, the other placement set ``in_se`` standard errors (8/9) away."""
+        c = 7 / 3 - in_se * 8 / 9
+        assert scan_recall([[1.0], [3.0, 3.0]], [[c, c], [c, c]]).equal is equal
+
+    def test_a_run_with_no_scored_window_is_not_counted(self) -> None:
+        """A run lost wholly to the holdout adds no cluster: same result, same run count."""
+        runs = [[1.0], [3.0, 3.0]]
+        other = [[2.0, 2.0], [2.0, 2.0]]
+        assert scan_recall([*runs, []], other) == scan_recall(runs, other)
+
+    def test_windows_correlated_within_a_run_widen_the_error(self) -> None:
+        """A run-level offset the per-window SE cannot see: the clustered SE carries it."""
+        rng = np.random.default_rng(1)
+        runs = [rng.normal(rng.normal(0, 0.5), 0.1, 50) for _ in range(20)]
+        per_window = np.concatenate(runs).std(ddof=1) / np.sqrt(1000)
+        got = scan_recall(runs, runs)
+        assert got.se / np.sqrt(2) > 3 * per_window
+
     def test_equal_within_three_standard_errors(self) -> None:
         rng = np.random.default_rng(0)
-        assert scan_recall(rng.normal(1.0, 1, 500), rng.normal(1.0, 1, 500)).equal
-        assert not scan_recall(rng.normal(1.5, 1, 500), rng.normal(1.0, 1, 500)).equal
+        same = [rng.normal(1.0, 1, 50) for _ in range(20)]
+        other = [rng.normal(1.0, 1, 50) for _ in range(20)]
+        shifted = [rng.normal(1.5, 1, 50) for _ in range(20)]
+        assert scan_recall(same, other).equal
+        assert not scan_recall(shifted, other).equal
 
-    def test_needs_two_windows_each(self) -> None:
+    def test_needs_two_scored_runs_each(self) -> None:
         with pytest.raises(ValueError):
-            scan_recall([1.0], [1.0, 2.0])
+            scan_recall([[1.0, 2.0]], [[1.0], [2.0]])
+        with pytest.raises(ValueError):
+            scan_recall([[1.0], [2.0]], [[1.0, 2.0], []])
 
 
 class TestDiurnality:
