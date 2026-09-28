@@ -1967,8 +1967,8 @@ def _event_set_phase5_failure(envelope: Mapping[str, Any] | None) -> str | None:
 def _outcome8_set_failure(envelope: Mapping[str, Any] | None) -> str | None:
     """Why the set-level §6.8(v) control demotes Outcome 8, or ``None`` if it does not.
 
-    A missing verdict, or a harness whose Phase-5 power never exceeded α on the grid, measured
-    nothing: Outcome 8 is unreachable as a confirmatory outcome and lock-in proceeds (§6.8(v);
+    A missing verdict, or a harness with no grid point's Phase-5 rate significantly above α (the
+    exact binomial reading of amendment 2026-09-28), measured nothing: Outcome 8 is unreachable as a confirmatory outcome and lock-in proceeds (§6.8(v);
     amendment 2026-09-25, sixth entry). A live harness's shortfalls are reported findings,
     surfaced by :func:`_warning_entries_for_outcome8_power_control`.
     """
@@ -1986,8 +1986,8 @@ def _outcome8_set_failure(envelope: Mapping[str, Any] | None) -> str | None:
         )
     if not window.harness_informative:
         return (
-            f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (Phase-5 power never exceeded "
-            "alpha on the grid), so the control measured nothing"
+            f"{OUTCOME8_SET_CONTROL_ID}: the harness never rejected (no grid point's Phase-5 rate is "
+            "significantly above alpha), so the control measured nothing"
         )
     return None
 
@@ -2178,7 +2178,10 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
         if flags is None:
             finding = "its curve does not record Test-A and Phase-5 power at every point"
         elif not flags.harness_informative:
-            finding = "neither Test A nor Phase 5 rejected (iv) above alpha on the grid"
+            finding = (
+                "no point of Test A's or Phase 5's curve is significantly above alpha on (iv), "
+                "so the harness measured nothing"
+            )
         else:
             curves = [
                 name

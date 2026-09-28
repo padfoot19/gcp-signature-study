@@ -2951,3 +2951,35 @@ A harness at its null rate reads live at most 5% of the time under the significa
 - **Scale.** It is not the registered M = 450, B = 10,000 or 800 replicates. At 450 events the joint will detect lower ω than this.
 - **D⁽²⁾.** It says nothing about D⁽²⁾, which was measured nowhere. The (iv) battery now runs it.
 - **The mutant.** §1's mutant is one plausible regression, at a tiny geometry.
+
+## 2026-09-28 (second entry) — (iv)'s dead-harness false-live rate over two curves; D⁽²⁾ where the M_b joint is null
+
+**Why.** The `controls/runners/` chunk-4 claims lens (review record, chunk 4, round 2) measured both. I re-ran the probes on a fresh archive of `1cdcafb`, and they reproduced. §1 steered the owner's decision on C2 (amendment 2026-09-28, second entry). §2 is recorded for §6.7's settlement after the registered (iv) run. The probes are at `/tmp/claude-1000/k4r2/probes/`: `p1_k3_numbers.py`, `p3_iv_null_fwer.py`, `p3b_iv_fwer_correlated.py` and `p8b_k1_low_omega.py`.
+
+### 1. A dead (iv) harness read live, when either curve's significance counts (finding C2)
+
+**The Bonferroni bound, per curve**, exact under the null rate: one curve of 7 points at 900 is 0.0365 ((v)); 11 points at 900 is 0.0382; 8 points at 800 is 0.0423 ((iv)'s Test A, or its Phase 5, alone).
+
+**Test A and Phase 5 together**, as (iv) was built to read (either curve significant at 0.05/8):
+- **Dependence.** Measured on the real replicate path at a tiny null (600 replicates, 2 seeds): Test A 0.033/0.042, Phase 5 0.045/0.037, both 0.000/0.007. The phi correlation between Test A's and Phase 5's rejections was −0.04/+0.14.
+- **Monte Carlo of the predicate:** 20,000 dead harnesses at 800 × 8 with bivariate-Bernoulli replicates at φ ∈ {0, 0.14, 0.5}. It read the harness live **0.0856, 0.0826 and 0.0794** of the time.
+
+Under the decided reading (Bonferroni over all 16 points) the bound is 5% by construction. The smallest live count at 800 is 59, against 57.
+
+### 2. D⁽²⁾ is present where the M_b joint is null (K1 follow-up)
+
+On K1's small set (N = 30, T = 900, M = 20 at 3:1, B = 199, 20 replicates):
+
+| seed | ω | 0.05 | 0.1 |
+|---|---|---|---|
+| 1 | D⁽²⁾ power | 0.75 | 1.00 |
+| 1 | M_b joint power | 0.05 | 0.05 |
+| 2 | D⁽²⁾ power | 0.70 | 1.00 |
+| 2 | M_b joint power | 0.15 | 0.00 |
+
+- **Reading.** At small ω, §6.7's nonlinear reading ("a null M_b primary alongside a present D²") is reached. Only at ω ≥ 0.4 does the joint fire too (K1). So §6.7's sentence fails for large ω, not for every ω.
+- **Reproduction.** K1's own figures reproduced at seed 1: Test A 0.05/0.10/0.15/1.00; joint 0.05/0.30/1.00/1.00.
+
+**What this does not establish.**
+- **Scale.** Neither is at the registered M = 450, B = 10,000 or 800 replicates. At 450 events each statistic detects lower ω than here.
+- **§1's dependence.** It was measured at a tiny geometry.

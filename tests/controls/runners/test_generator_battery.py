@@ -172,11 +172,17 @@ class TestDeriveGeneratorBattery:
         assert self._derive("iii", [0.05, 0.5], [0.0, 0.0]).harness_informative is False
         assert self._derive("iii", [0.05, 0.04], [0.9, 1.0]).harness_informative is False
 
-    def test_iv_is_live_through_either_verdict_significantly_above_alpha(self) -> None:
-        """K3: on 2 points of 900, 59 is the first count significant at 0.05 / 2; 58 is not."""
-        assert self._derive("iv", [0.05, 0.04], [0.05, 59 / 900]).harness_informative is True
-        assert self._derive("iv", [59 / 900, 0.04], [0.0, 0.0]).harness_informative is True
-        assert self._derive("iv", [0.05, 58 / 900], [0.05, 58 / 900]).harness_informative is False
+    def test_iv_is_live_through_either_curve_bonferroni_over_both(self) -> None:
+        """K3 and C2 (2026-09-28): (iv) reads both curves' points as one family.
+
+        On 2 + 2 points of 900 the level is 0.05 / 4, where 61 is the first significant count and 60
+        is not. Per curve (0.05 / 2) 59 was live, and a dead (iv) harness then read live 7.9-8.6%
+        of the time against the registered "at most 5%" (review, chunk 4, C2).
+        """
+        assert self._derive("iv", [0.05, 0.04], [0.05, 61 / 900]).harness_informative is True
+        assert self._derive("iv", [61 / 900, 0.04], [0.0, 0.0]).harness_informative is True
+        assert self._derive("iv", [0.05, 60 / 900], [0.05, 60 / 900]).harness_informative is False
+        assert self._derive("iv", [0.05, 59 / 900], [0.05, 0.0]).harness_informative is False
 
     def test_phase5_detects_is_the_significance_reading_of_phase5(self) -> None:
         """K1: (iv)'s reported "Phase 5 detects (iv)" reads Phase 5's curve alone."""

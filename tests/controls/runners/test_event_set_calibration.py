@@ -1213,6 +1213,26 @@ class TestSelectionAndThreshold:
             batch.median_level_shares_scaled, median_shares(scaled), rtol=1e-12
         )
 
+    def test_each_share_column_carries_its_own_degenerate_count(self) -> None:
+        """C1 (chunk 4): a total can change sign between the c-scaled and c = 1 columns.
+
+        Oracle: the degenerate count's definition, a replicate whose total MMD² is ≤ 0, applied to
+        the recorded rows at each column's weights. The field said the count was identical for both
+        columns; at this seed the two differ (10 against 12), so the c = 1 column had been
+        published with a count not its own.
+        """
+        c = 0.5
+        batch = run_threshold_batch(
+            rho=1e-3, c_phi=c, n_replicates=20, m_events=10, n_baseline_per_event=3,
+            T_seconds=60, n_eggs=6, depth=4, B=19, seed=2, n_workers=1,
+        )  # fmt: skip
+        rows = np.asarray(batch.level_mmds_per_replicate)
+        weights = np.asarray([c ** (2 * (n + 1)) for n in range(rows.shape[1])])
+        scaled = int(((rows * weights).sum(axis=1) <= 0).sum())
+        unscaled = int((rows.sum(axis=1) <= 0).sum())
+        assert scaled != unscaled, "fixture must separate the two columns"
+        assert (batch.n_degenerate_shares, batch.n_degenerate_shares_unscaled) == (scaled, unscaled)
+
     def test_the_reported_iqr_is_the_quartile_pair(self) -> None:
         """``mmd_iqr`` against the percentile definition, on a two-replicate batch.
 
@@ -2424,6 +2444,69 @@ class TestTheVerdictWriters:
         with pytest.raises(SystemExit):
             driver.main()
         assert not (tmp_path / "verdicts" / "event_set.json").exists()
+
+    def test_a_stage_refuses_when_the_source_moves_while_it_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """C5 (chunk 4): the commit was read at write time, after the stage had run.
+
+        A commit landing mid-stage then stamped the stage with code it never ran, clean, and the
+        writer accepted it. The process's start state is recorded, and a stage whose source moved
+        writes nothing.
+        """
+        driver = _load_driver()
+        states = iter([("a" * 40, False)] + [("b" * 40, False)] * 20)
+        monkeypatch.setattr(driver, "_source_state", lambda: next(states))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "curve", *self._BASE(tmp_path)])
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert not (tmp_path / "curve_pass1_c1.json").exists()
+
+    def test_a_skipped_phase5_floor_is_assembled_as_missing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """C8 (chunk 4): the skip sentinel carried no commit, so the writer refused it as such.
+
+        With provenance on the sentinel, the verdict is written with no Phase-5 floor, which the
+        gate refuses for what it is, as it refuses the orchestrator's verdict in the same branch.
+        """
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(
+            driver, "run_c_selection", functools.partial(run_c_selection, alpha_type_i=0.6)
+        )
+        base = self._BASE(tmp_path)
+        monkeypatch.setattr(sys, "argv", ["driver", "--stage", "all", *base])
+        driver.main()
+        final = tmp_path / (
+            "curve_final.json"
+            if (tmp_path / "curve_final.json").exists()
+            else "curve_pass1_c1.json"
+        )
+        doc = json.loads(final.read_text())
+        doc["result"]["phase5_rho_star"] = None  # Phase 5 never crosses
+        final.write_text(json.dumps(doc))
+        (tmp_path / "phase5_floor.json").unlink()
+        for stage in ("phase5-floor", "testc-floor", "write-verdicts"):
+            monkeypatch.setattr(sys, "argv", ["driver", "--stage", stage, *base])
+            driver.main()
+        envelope = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())
+        assert envelope["result"]["phase5_floor"] is None
+        from gcpsig.controls.runners import aggregator
+
+        assert any("Phase-5 floor" in f for f in aggregator._floor_failures(envelope["result"]))
+
+    @staticmethod
+    def _BASE(tmp_path: Path) -> list[str]:  # noqa: N802
+        return [
+            "--out-dir", str(tmp_path), "--seed", "3", "--workers", "1", "--b", "100",
+            "--m-events", "8", "--n-baseline", "1", "--n-eggs", "4", "--t-seconds", "60",
+            "--n-replicates-curve", "3", "--n-replicates-selection", "3",
+            "--n-replicates-threshold", "3", "--n-replicates-phase5-floor", "3",
+            "--n-replicates-testc", "2", "--c-grid", "0.5,1.0", "--tau", "3",
+        ]  # fmt: skip
 
     @pytest.mark.parametrize(
         ("writer", "control_id"),

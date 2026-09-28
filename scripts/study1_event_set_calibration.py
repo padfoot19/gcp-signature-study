@@ -25,10 +25,13 @@ values are transcribed into the docs/S1/S2 fill after review):
 8. ``write-verdicts`` — assemble the event-set verdict from stages 1–6 and
                      the set-level §6.8(v) verdict from stage 7, and write
                      both envelopes under ``--out-dir/verdicts/`` for the
-                     lock-in gate. Every stage records the commit it ran at
-                     and whether ``src/`` was dirty; the writer refuses stages
-                     from different or dirty commits and stamps the verdict
-                     with the stages' commit, not its own (review, chunk 4, K2).
+                     lock-in gate. Every stage records the commit and ``src/``
+                     state the process started at, the code it imported, and
+                     refuses to write if either changed while it ran; the writer
+                     refuses stages from different or dirty commits and stamps
+                     the verdict with the stages' commit, not its own (review,
+                     chunk 4, K2 and C5: the commit was read at write time, so a
+                     commit landing mid-stage stamped code the stage never ran).
 
 ``--stage all`` runs 1→5 in order, resuming past any stage whose
 checkpoint file already exists (delete a file to recompute it).
@@ -137,7 +140,13 @@ def _write(
     args: argparse.Namespace,
     extra: dict[str, Any] | None = None,
 ) -> None:
-    commit, dirty = _source_state()
+    commit, dirty = args.source_state
+    now = _source_state()
+    if now != args.source_state:
+        sys.exit(
+            f"[{stage}] refused: HEAD or src/ changed while the stage ran "
+            f"({args.source_state} -> {now}); the checkpoint would not name the code that ran"
+        )
     doc = {
         "stage": stage,
         "wall_seconds": round(time.time() - t0, 1),
@@ -309,10 +318,15 @@ def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) 
         # Carries `config` like every real checkpoint — the bare sentinel had none, so any
         # reader touching `["config"]` raised KeyError — and `skipped_because`, which is what
         # makes the skip re-checkable above rather than permanent.
+        # Provenance like every real checkpoint, so the verdict writer assembles the skip as a
+        # missing floor (which the gate refuses as such) instead of refusing it for "no commit"
+        # (review, chunk 4, C8).
         write_bytes_atomic(
             json.dumps(
                 {
                     "stage": "phase5-floor",
+                    "git_commit": args.source_state[0],
+                    "git_dirty": args.source_state[1],
                     "config": {"seed": args.seed, "curve": str(final_curve)},
                     "skipped_because": "phase5_rho_star is None in the final curve",
                     "result": None,
@@ -525,6 +539,8 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     """Parse arguments and run the requested calibration stage(s)."""
     args = _parser().parse_args()
+    # The code this process imported: every stage records it and refuses if it moves (C5).
+    args.source_state = _source_state()
     args.sub_window_tau = None if args.tau == 0 else args.tau
     args.c_grid_values = tuple(float(c) for c in args.c_grid.split(","))
     out = args.out_dir

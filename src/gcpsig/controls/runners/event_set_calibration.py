@@ -64,7 +64,9 @@ Both fast paths draw their permutation index streams **exactly** as
 consumption), so equality against the reference implementation is
 asserted in the test suite permutation-by-permutation, and the Phase-5
 joint replicates :func:`gcpsig.network.phase5.run_phase5`'s seed
-derivation so its p-values match the reference run exactly.
+derivation so its p-values match the reference run exactly, up to exact ties: a permutation that
+re-draws the observed partition can fall either side of ``>=`` in the two float paths, moving a
+p-value by one count at tiny sizes (review, chunk 4, C7; negligible at 450 against 4,500).
 
 Seeding scheme
 --------------
@@ -86,12 +88,14 @@ Measured on the development laptop (single core, production geometry
 M = 450, 10:1 baselines, N = 30, T = 900 s, L = 5, B = 10,000):
 generation ≈ 9 s, signatures ≈ 35 s, Test-A fast permutation ≈ 13 s,
 Phase-5 triples + joint ≈ 20–30 s → ≈ 60 s per Test-A-only replicate,
-≈ 85–95 s with the Phase-5 arm. The production stages (11-point curve
-× 100 replicates with Phase 5; selection 200 replicates × 4 c's in one
-permutation pass; Type-I 200; threshold 200) total ≈ 30–40 core-hours
-≈ 7–12 h wall at 4–6 workers on the 12-core / 7-GB development
-machine (memory, not cores, caps the worker count: each worker peaks
-≈ 350 MB — chunked generation + the 196-MB pooled Phase-5 Gram).
+≈ 85–95 s with the Phase-5 arm (313 core-seconds on Atlas, 2026-08-24; 95 on the 2026-09-28
+nodes). At today's floors the stages are two 11-point curves × 800 replicates with Phase 5 (the
+final curve re-run when the selected c is not 1), the Phase-5 floor's 400, the selection's two
+1,900-replicate arms in one pass over the 6-point c-grid, and the threshold's 200: about
+490–540 core-hours at the laptop costs above, and 580–1,900 at the Atlas ones. This said
+"≈ 30–40 core-hours" for 100-replicate curves and a 4-point grid, which the 2026-08-24 sizing had
+already measured 3.2× short (``docs/phase6_diagnostics.md``; review, chunk 4, C6). Each worker
+peaks ≈ 350 MB: chunked generation and the 196-MB pooled Phase-5 Gram.
 
 References
 ----------
@@ -986,9 +990,10 @@ class ThresholdBatchResult:
     mmd_iqr: tuple[float, float]
     median_level_shares_scaled: tuple[float, ...]
     median_level_shares_unscaled: tuple[float, ...]
-    #: Replicates contributing an all-zero share vector (total MMD² ≤ 0). Identical
-    #: for both share tuples — the c-weights are strictly positive, so scaling
-    #: cannot change the sign of a total.
+    #: Replicates contributing an all-zero c-scaled share vector (c-scaled total MMD² ≤ 0).
+    #: Per-level unbiased MMD² takes both signs, and c²ⁿ weights the levels differently, so a
+    #: total can change sign between the columns: this said the count was identical for both,
+    #: and the c = 1 column went out with a count not its own (review, chunk 4, C1).
     n_degenerate_shares: int
     B: int
     #: As :attr:`SelectionResult.config_echo` (review finding S2).
@@ -997,6 +1002,8 @@ class ThresholdBatchResult:
     #: derive (level n scales by c²ⁿ). §9.2(e) asks for the distributions; the medians alone were
     #: kept (review, chunk 4, K7; amendment 2026-09-28).
     level_mmds_per_replicate: tuple[tuple[float, ...], ...] = ()
+    #: The unscaled (c = 1) column's own degenerate count (review, chunk 4, C1).
+    n_degenerate_shares_unscaled: int = 0
 
 
 @dataclass(frozen=True)
@@ -1060,9 +1067,11 @@ class Outcome8VerdictResult:
 
     curve: BracketCurveResult
     dual_c1: BracketCurveResult | None
-    #: ``True`` iff Phase-5 joint power exceeds ``alpha`` somewhere on the grid. When it does not,
-    #: the harness never rejected, and an absent window says nothing about Outcome 8. The
-    #: per-window twin gained this in round 4 (S2) and this one did not (reuse lens R2, 2026-09-25).
+    #: ``True`` iff some grid point's Phase-5 rate is significantly above ``alpha`` (a one-sided
+    #: exact binomial, Bonferroni over the points; amendment 2026-09-28). When it is not, the
+    #: harness measured nothing, and an absent window says nothing about Outcome 8 (it read
+    #: "exceeds alpha somewhere"; review, chunk 4, C4). The per-window twin gained this in round 4
+    #: (S2) and this one did not (reuse lens R2, 2026-09-25).
     harness_informative: bool
     #: §6.8(v)(a): Phase-5 power rises monotonically in the (v) magnitude, by the registered
     #: §6.8.3 rule. ``curve.monotonic`` is Test A's, and incidental here.
@@ -1544,8 +1553,8 @@ class GeneratorBatteryFlags:
 
     #: The run measured something. For (iii): Test A reaches the target power somewhere on the grid,
     #: the verdict the separation is read against, so that "Phase 5 null while Test A sees it" is
-    #: not vacuous. For (iv): some point's Test-A or Phase-5 rate is significantly above α
-    #: (:func:`power_sweep._harness_informative`). Both readings are the owner's decision on review
+    #: not vacuous. For (iv): some point of the two curves together is significantly above α,
+    #: Bonferroni over all their points (:func:`power_sweep._harness_informative`; C2). Both readings are the owner's decision on review
     #: finding K3 (amendment 2026-09-28); "the highest power exceeds α" read a harness at its
     #: exact null rate as live with probability 0.9989 at the registered floor.
     harness_informative: bool
@@ -1594,7 +1603,11 @@ def derive_generator_battery(
     if generator == "iii":
         informative = max(test_a_powers) >= target_power
     else:
-        informative = _harness_informative(test_a_powers, alpha, n_replicates) or phase5_detects
+        # One test over both curves' points: Bonferroni over all of them, so a harness at its
+        # null rate reads live at most 5% of the time, as registered. Either curve alone at
+        # 0.05 / its points read a dead (iv) harness live 7.9-8.6% of the time (the owner's
+        # decision on review finding C2, amendment 2026-09-28, second entry).
+        informative = _harness_informative([*test_a_powers, *phase5_powers], alpha, n_replicates)
     return GeneratorBatteryFlags(
         harness_informative=informative,
         test_a_monotonic=monotone_within(
@@ -2043,6 +2056,7 @@ def run_threshold_batch(
         level_mmds_per_replicate=tuple(
             tuple(float(v) for v in r.level_observed) for r in level_results
         ),
+        n_degenerate_shares_unscaled=_unscaled_shares[1],
         config_echo=_stage_echo(
             m_events=m_events,
             n_baseline_per_event=n_baseline_per_event,

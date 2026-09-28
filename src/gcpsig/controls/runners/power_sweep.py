@@ -935,8 +935,9 @@ class Outcome8ControlResult:
         and lies strictly below where the deflation trips Test A. A zero-width window,
         both bounds at one ρ, is empty (see :func:`_interp_threshold_crossing`).
     harness_informative
-        ``True`` iff Phase-5 power on (v) exceeds ``alpha_rejection`` somewhere on the grid. When it
-        does not, the harness never rejected, and a failed control is a harness defect — a B too
+        ``True`` iff some grid point's Phase-5 rate on (v) is significantly above
+        ``alpha_rejection`` (a one-sided exact binomial, Bonferroni over the points; amendment
+        2026-09-28). When not, the harness measured nothing, and a failed control is a harness defect — a B too
         small to reach α, samples below ``run_phase5``'s floor — not the reported Outcome-8
         finding. The aggregator labelled every failure as that finding (seams lens S2,
         2026-09-24; its reading of this field is chunk 2's).
@@ -1315,9 +1316,9 @@ def run_outcome8_control(
     reasons: list[str] = []
     if not harness_informative:
         reasons.append(
-            f"uninformative harness: Phase-5 power never exceeds alpha_rejection = "
-            f"{alpha_rejection} on (v) (max {max(joint_powers):.3f}); a harness defect, not the "
-            "reported Outcome-8 finding"
+            "uninformative harness: no grid point's Phase-5 rate on (v) is significantly above "
+            f"alpha_rejection = {alpha_rejection} (max {max(joint_powers):.3f}); a harness "
+            "defect, not the reported Outcome-8 finding"
         )
     if not phase5_monotonic:
         reasons.append("Phase-5 (v) power curve not monotonic")

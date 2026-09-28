@@ -6324,3 +6324,36 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-27 (third entry) — **re-measured**. Its tiny-geometry (iv) observation, Phase 5 at 1.0 at ω = 0.8, is re-measured at the registered N = 30 and T = 900 on a small set, with the same direction.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
+
+## 2026-09-28 (second entry) — generator (iv)'s dead-harness test counts both curves; §6.8(v)'s quoted figure corrected
+
+**Status of analysis at time of amendment:** none on the real archive, and no production run of the affected controls.
+- **Found by:** the `controls/runners/` chunk-4 claims lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 2).
+- **Verification:** I re-ran its probes on a fresh archive of `1cdcafb` before the findings went to the owner.
+- **Decided:** by the owner on 2026-09-28, the first after the owner asked for the options to be laid out.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3's (v) paragraph: one figure corrected.
+- **No cascade into `proposal_v2.tex`.** It names no harness rule.
+- `proposal_study2.tex` is not affected; this is Study 1.
+- **No rule changes** beyond C2's, which makes the code match the registered bound.
+
+**C2 — (iv)'s dead-harness test.**
+- **What was registered:** the first 2026-09-28 entry said a harness at its null rate "reads live at most 5% of the time".
+- **What was built:** that bound holds per curve, but (iv) was built to read live if either its Test-A or its Phase-5 curve had a significant point. That is 16 tests at 0.05/8.
+- **Measured:** a dead (iv) harness read live 7.9–8.6% of the time, across the Test-A/Phase-5 dependence observed. A dead harness's flat curves pass the monotone rule, so a broken (iv) pipeline would then go unreported.
+- **Decision:** Bonferroni over both curves' points (0.05/16), so the registered bound is true as written. At 800 replicates the smallest live count moves from 57 to 59.
+- **Chosen over:** reading (iv)'s liveness on D⁽²⁾ alone, and amending the bound to about 10%.
+
+**C3 — §6.8(v)'s parenthetical quoted (iii)'s figure.**
+- It said the old reading "fails to satisfy only 0.1% of the time at the registered replicate count". That is (iii)'s figure, on 11 points.
+- At (v)'s own registered 900 replicates on 7 points it is **1.3%**: the old reading called a dead harness live 98.7% of the time.
+- The decision's reasoning is unchanged. The figure is corrected in §6.8(v) and in the registry.
+
+**Correction to the first 2026-09-28 entry (C7).** Its "the set-level D⁽²⁾ p-value equals `run_phase5`'s on the same windows" holds **up to exact ties**. A permutation that re-draws the observed partition can fall either side of `>=` in the two float paths, moving a p-value by one count at tiny sizes. That is negligible at 450 events against 4,500 baselines.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **basis**. It records the (iv) false-live rate and the K1 follow-up.
+- `docs/phase6_diagnostics.md` 2026-09-28 — **re-measured**. Its §1 "at most 5%" is re-measured for (iv)'s two curves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

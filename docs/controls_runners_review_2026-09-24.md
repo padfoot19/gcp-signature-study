@@ -1448,3 +1448,33 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
   - The builds (10): the dirty check, the commit-mismatch check, each floor dropped, stage provenance dropped, the verdict stamped at the writer's HEAD, mapping keys left as strings, ξ₀ = 4.3e-5, a producer default reverted, and the negative-count guard, which survived until its test was added.
 - **Gates:** see the commit.
 - **Documents:** reading copies of `pre_registration.md` and `amendments.md` refreshed (`772de13`).
+
+### Round 2 — claims lens (at `ff0ea7b`; findings hold at `1cdcafb`)
+
+**Eight findings, two taken to the owner; four of the eight were in round 1's own code or text.** I re-ran the probes on a fresh archive of `1cdcafb`, and each reproduced. On 2026-09-28 the owner decided both on the recommended option, C2 after asking for the options to be laid out (amendment 2026-09-28, second entry).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | "`n_degenerate_shares` is identical for both share tuples" is false: c²ⁿ reweights levels whose MMD² takes both signs, so a total can flip sign between columns (4 of 20 replicates in one seed). The c = 1 column went out with the c-scaled count | `E5 · number · latent` [M] | `n_degenerate_shares_unscaled` added; the comment is corrected; a test at a seed where the two counts differ (10 against 12) |
+| C2 | "A harness at its null rate reads live at most 5% of the time" is true per curve (0.042) but false for (iv)'s Test-A-or-Phase-5 reading: 7.9–8.6% | `E5 · record · latent` [M], self-inflicted (round 1) | **owner: Bonferroni over both curves** (0.05/16); the edge at 800 moves from 57 to 59. Tested at 2 + 2 points (61 live, 60 dead; per curve, 59 was live) |
+| C3 | §6.8(v)'s parenthetical quoted (iii)'s 0.1%; at (v)'s own 900 × 7 it is 1.3% | `E5 · record · actual` [M], self-inflicted | **owner: quote (v)'s own figure**, in §6.8(v) and the registry |
+| C4 | Six texts and one registry statement still described the retired "exceeds α" reading; the Outcome-8 demotion would print "never exceeded alpha" for a 0.06 curve | `E5 · record · latent` [M], self-inflicted | reworded at every site (prose only; message text is not asserted) |
+| C5 | "Every stage records the commit it ran at" was false: the commit was read at write time, so a commit landing mid-stage stamped the stage, clean, with code it never ran | `E3 · record · latent` [M], self-inflicted (K2) | the process's start state is recorded, and a stage whose HEAD or `src/` moved refuses to write. Tested with a moving source state |
+| C6 | The module's budget ("≈ 30–40 core-hours", "4 c's", 100-replicate curves) is 12–50× low at today's floors | `E5 · none · actual` [V] | restated from the current floors and measured per-replicate costs |
+| C7 | "p-values match the reference run exactly" and "the D² p-value equals `run_phase5`'s" fail on exact-tie draws, by one count at tiny sizes | `E5 · none · latent` [M] | "up to exact ties" in the module and the registry; the first 2026-09-28 entry is corrected by the second |
+| C8 | The skipped-Phase-5-floor sentinel carried no commit, so the writer refused it for "no commit" rather than assembling a missing floor | `E5 · record · latent` [M], self-inflicted | the sentinel carries the start state; the verdict is written with no floor, and the gate refuses it for that. Tested through the driver |
+
+**For the owner's §6.7 settlement:** D² is present where the M_b joint is null at small ω (0.70–1.00 against 0.00–0.15 at ω = 0.05–0.1). So §6.7's nonlinear reading is reached below ω ≈ 0.4 (`phase6_diagnostics.md` 2026-09-28, second entry).
+
+**Cut by the lens:**
+- "four tests pass `sub_window_tau=None`" is three;
+- `_audit_git_commits` checks only non-empty (overlaps C5, outside the surface);
+- the generator driver records no dirty state;
+- the gate does not audit `with_d2`;
+- the §6.8(v) "dead" fixture sits at 0.04, never in the new 0.05–significant band (for vacuity).
+
+**Verification:**
+- **Tests:** `test_event_set_calibration.py` 124 → 127 (C1, C5, C8); `test_generator_battery.py` 31 (C2's test rewritten).
+- **Power:** 4 of 4 perturbations caught: C2's per-curve OR, C1's count, C5's comparison, C8's sentinel provenance.
+- **Gates:** lint and types clean. Event-set 127, aggregator 411, generator battery 31, power sweep 165, Outcome-8 67; 15 audit files.
+- **Documents:** reading copies refreshed.

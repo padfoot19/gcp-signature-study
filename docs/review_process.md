@@ -398,7 +398,7 @@ The plan's 3,339 grew with the K4 build (amendment 2026-09-27, third entry), whi
 - §9.2(e)'s generator-(i) half is retired (K7);
 - two wordings are corrected (K8).
 
-The two missing verdict writers are built, with per-stage provenance, and the staged driver's verdict equals the orchestrator's (K2). K4, K5 and K6 are registered. The six producers default to τ_s\* = 3. Next: claims.
+The two missing verdict writers are built, with per-stage provenance, and the staged driver's verdict equals the orchestrator's (K2). K4, K5 and K6 are registered. The six producers default to τ_s\* = 3. Round 2 (claims) is done: 8 findings, 2 owner decisions (amendment 2026-09-28, second entry). (iv)'s dead-harness test is now Bonferroni over both curves, and §6.8(v)'s quoted figure is corrected. Stage provenance is now captured at process start, and a stage refuses if its source moved. Four of the eight findings were round 1's own. Next: invariants.
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

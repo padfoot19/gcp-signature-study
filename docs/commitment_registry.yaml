@@ -5331,8 +5331,9 @@ commitments:
       registered: (iii) s = 1 + (N - 1) rho over the bracket grid, (iv) omega on {0.8 * 2^-k}. Both
       power curves must be monotone. (iii)'s Phase-5 joint power must be at most 0.10 at every
       point, or {1, 4, 6} are demoted, as they are for a missing verdict or a Test A that never
-      rejects. A non-monotone (iii) curve demotes 6; (iv) demotes nothing, and its findings are
-      reported.
+      reaches 0.80 on the grid (amendment 2026-09-28). A non-monotone (iii) curve demotes 6; (iv)
+      demotes nothing, and its findings are reported; (iv) is live only if some point of its two
+      curves is significant at 0.05 over all their points (amendment 2026-09-28, second entry).
     status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_generator_battery
@@ -5387,7 +5388,8 @@ commitments:
     note: >
       BUILT 2026-09-28 (chunk 4 round 1, K1). The (iv) battery runs D2 with with_d2=True; the
       set-level D2 p-value equals run_phase5's second-moment p-value on the same windows at the
-      same seed (TestTheReplicatesD2IsPhase5s). The gate reports Phase 5 detecting (iv) with D2's
+      same seed (TestTheReplicatesD2IsPhase5s), up to exact ties: a permutation re-drawing the
+      observed partition can fall either side of >= in the two float paths (chunk 4, C7). The gate reports Phase 5 detecting (iv) with D2's
       power beside it. §6.7's sentence is amended after the registered (iv) run (the owner's
       decision): on a small set at N 30, T 900 the M_b joint rejected (iv) at 1.00 at omega 0.4
       while Test A read 0.15 (docs/phase6_diagnostics.md 2026-09-28). Runs owed after chunk 4.
@@ -5432,7 +5434,8 @@ commitments:
       demotes 8 without blocking lock-in. Since 2026-09-28 (chunk 4
       K3, the owner's decision) a harness is live only if some point's Phase-5 count is
       significant against Binomial(n, alpha) at 0.05 over the points; "exceeds alpha" read a
-      harness at its exact null rate live with probability 0.9989 at the registered floor. Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
+      harness at its exact null rate live with probability 0.987 at (v)'s registered 900
+      replicates on 7 points (0.9989 is (iii)'s 11-point figure; this quoted it, chunk 4 C3). Since the 2026-09-25 second amendment the set-level control is (c)'s evidence: the
       per-window triad routes its visibility axis on an unregistered variance-ratio proxy (its
       whole-window Test A cannot separate the generators), and is kept as a construction check.
       (iii) -> 6 at set scale is the K4 build (s1-generator-iii-iv-set-level-battery), runs owed. Both controls refuse an odd egg count (finding F2). Both use a 0.10 Test-A visibility bar (DEFAULT_OUTCOME8_DEFLATION_VISIBILITY). (b)
