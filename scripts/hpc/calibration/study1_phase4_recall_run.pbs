@@ -1,0 +1,91 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.5's scan-recall replicate (NUS Atlas, PBS Pro): replicate 3, generator (ii) in integer form
+# at 10 rho_w at both placements
+#
+# WHY: pre_registration.md §6.8 item 5 (b) as amended 2026-09-28 (fifth entry): scan recall is read
+# on one full-archive replicate carrying the integer-form plant at rho = 10 rho_w(30, 900 s) at every
+# headline window and at each run moved whole to event-free times; equality within 3 SE clustered
+# by run (docs/phase4_diagnostics.md 2026-09-27, 2026-09-28 and its second entry).
+# WHAT: scripts/study1_phase4_scan_run.py for replicate 3, in two steps chosen by STEP:
+#   STEP=emitfit (one job): emit replicate 3 over the main set with the plants (the calendar gives
+#     the aligned placement; ~1 h, ~19 GB), then fit its production scorer once (~4.7 h).
+#   STEP=scan (array -J 15-19): the replicate's five blocks of twelve 92-day chunks, as in the
+#     fidelity replicates' job (~9-10 h each).
+# Archives and chunks go where the fidelity replicates' do (rep03 beside rep00-rep02), so the
+# control's composition reads all four together.
+# MEMORY: 48 GB (one production fit peaked at 10.4 GB; scan workers 0.4-1.1 GB).
+# WALLTIME: emitfit 48 h against ~6 h, scan 72 h against ~10 h.
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=$HOME/s1_phase4_control && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4recall,OUTDIR=$OUT,ARCHIVES=/hpctmp/$USER/p4scan,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   J=$HOME/gcpsig-p4recall/scripts/hpc/calibration/study1_phase4_recall_run.pbs
+#   qsub -v STEP=emitfit,$V "$J"
+#   ... once `status` shows replicate 3 fitted ...
+#   qsub -J 15-19 -v STEP=scan,$V "$J"
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=48gb
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -N s1p4recrun
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${ARCHIVES:?ARCHIVES not set}"
+: "${STEP:?STEP not set (emitfit or scan)}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="dc5278c"
+SCRIPT=scripts/study1_phase4_scan_run.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+SCAN_DIR="$OUTDIR/scan"
+mkdir -p "$OUTDIR/logs" "$SCAN_DIR" "$ARCHIVES"
+LOG="$OUTDIR/logs/recall_${STEP}_$(printf %02d "${PBS_ARRAY_INDEX:-0}").log"
+{
+  echo "=== §6.8.5 scan-recall replicate, step $STEP, index ${PBS_ARRAY_INDEX:-none} ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+case "$STEP" in
+  emitfit)
+    "$PY" "$SCRIPT" emit --archive-root "$ARCHIVES" --replicates 3 \
+      --calendar "$OUTDIR/calendar.json" 2>&1 | tee -a "$LOG"
+    "$PY" "$SCRIPT" fit --archive-root "$ARCHIVES" --scan-dir "$SCAN_DIR" --replicates 3 \
+      2>&1 | tee -a "$LOG"
+    ;;
+  scan)
+    : "${PBS_ARRAY_INDEX:?the scan step is an array subjob}"
+    if [ "$PBS_ARRAY_INDEX" -lt 15 ] || [ "$PBS_ARRAY_INDEX" -gt 19 ]; then
+      echo "FATAL: the recall replicate's blocks are 15-19; got $PBS_ARRAY_INDEX" | tee -a "$LOG"; exit 2
+    fi
+    "$PY" "$SCRIPT" scan --index "$PBS_ARRAY_INDEX" --archive-root "$ARCHIVES" \
+      --scan-dir "$SCAN_DIR" --workers "${NCPUS:-12}" 2>&1 | tee -a "$LOG"
+    ;;
+  *)
+    echo "FATAL: STEP must be emitfit or scan; got $STEP" | tee -a "$LOG"; exit 2
+    ;;
+esac
+"$PY" "$SCRIPT" status --archive-root "$ARCHIVES" --scan-dir "$SCAN_DIR" 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
