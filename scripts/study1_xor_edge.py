@@ -3,31 +3,40 @@ r"""Measure §6.8.4's detection edge: the substrate magnitudes the registered ru
 Why this exists
 ---------------
 §6.8 item 4 (amendment 2026-09-26, fifth entry) registers §6.8.4's geometry and a magnitude
-*rule*, not the magnitudes. For each substrate, it takes the smallest point of a factor-2 grid
-whose rate, measured on synthetic data at n = 400, reaches **0.90**:
+*rule*, not the magnitudes. For each substrate, it takes the smallest point of a quarter-octave
+grid whose rate, measured on synthetic data at n = 400, reaches **0.90**:
 
-* (i) the bias offset, on {0.05·2⁻ᵏ}, reading the level-1 rate;
-* (ii) the AR coefficient, on {0.5·2⁻ᵏ}, reading the level-≥ 2 rate.
+* (i) the bias offset, on {0.05·2^(−k/4)}, reading the level-1 rate;
+* (ii) the AR coefficient, on {0.5·2^(−k/4)}, reading the level-≥ 2 rate.
 
 The runner's defaults are those grids' tops, where the check is saturated
 (``docs/phase6_diagnostics.md`` 2026-09-26, second entry). This measures the edge so the selected
 magnitudes can be registered by amendment before lock.
+
+The grid was factor-2 until amendment 2026-09-28 (third entry). Its run (Atlas ``1012849``)
+selected 0.000390625 and 0.125, where levels 2 and 3 also rejected (i) at 0.99, so the check
+could not fail a pipeline reading (i) one level too high (``docs/phase6_diagnostics.md``
+2026-09-28, fourth entry). The grid is read from the runner's ``MAGNITUDE_GRID_*`` constants, not
+from its defaults, so registering the selection cannot move it.
 
 What it runs
 ------------
 The production runner, unchanged: :func:`run_xor_ablation` at its registered defaults. That is
 N = 30 eggs, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, α = 0.05 per level
 unadjusted, and n = 400 simulations per substrate (``DEFAULT_N_SIMULATIONS``), at each grid point
-k = 0 … 12 of both grids.
+k = 0 … 48 of both grids.
 Each call runs one magnitude of each substrate. The two substrates draw independent streams (the
 runner salts each), so pairing (i)'s k-th point with (ii)'s costs nothing.
 
 Pinned choices, none of which the registered rule states:
 
-* **The grid's extent,** k = 0 … 12 on both grids. The extent is chosen to reach below each edge;
-  at N = 5 the edge sat about 100× (i) and 10× (ii) below the tops. It is fixed before the run, and
-  every point is measured, so the rule's "smallest point" is read off the whole curve, not off a
-  descent that stops early.
+* **The grid's extent,** k = 0 … 48 on both grids: the span of the factor-2 run's k = 0 … 12.
+  That run's curves reach α on (i) and (ii)'s 0.165 floor well inside it. The extent is fixed
+  before the run, and every point is measured, so the rule's "smallest point" is read off the whole
+  curve, not off a descent that stops early.
+* **The octave points reproduce the factor-2 run.** Every fourth point, k = 4j, is exactly that
+  run's k = j (a power-of-two divisor is exact in float64), at the same seed. Their rates must
+  equal ``1012849``'s: a check that the code path has not moved since.
 * **The seed.** Every grid point uses the same master seed, so the curve is measured on common
   random numbers. That seed is **not** ``RNG_SEED``: it is derived from ``RNG_SEED`` under the salt
   :data:`EDGE_SALT`. §6.8.4's verdict runs at ``RNG_SEED``. A measurement on the verdict's own draws
@@ -64,17 +73,16 @@ from gcpsig.config import RNG_SEED
 from gcpsig.controls.phase4_control_run import run_provenance
 from gcpsig.controls.runners.uniformity import _control_id_int
 from gcpsig.controls.runners.xor_ablation import (
-    DEFAULT_AR_RHO,
-    DEFAULT_MARGINAL_BIAS_P_OFFSET,
+    MAGNITUDE_GRID_STEPS_PER_OCTAVE,
+    MAGNITUDE_GRID_TOP_AR_RHO,
+    MAGNITUDE_GRID_TOP_P_OFFSET,
     run_xor_ablation,
 )
 
 #: The rule's target rate (§6.8 item 4; amendment 2026-09-26, fifth entry).
 EDGE_RATE = 0.90
-#: The grid factor the rule registers.
-GRID_FACTOR = 2.0
-#: Grid points k = 0 … K_MAX, fixed before the run.
-K_MAX = 12
+#: Grid points k = 0 … K_MAX, fixed before the run: eight octaves below each top.
+K_MAX = 12 * MAGNITUDE_GRID_STEPS_PER_OCTAVE
 #: The φ-scaling c passed to the runner; §6.8.4 names none (see the module docstring).
 C_PHI = 0.5
 #: Salt for this measurement's master seed, apart from the verdict's ``RNG_SEED``.
@@ -92,8 +100,8 @@ def grid() -> list[tuple[int, float, float]]:
     return [
         (
             k,
-            DEFAULT_MARGINAL_BIAS_P_OFFSET / GRID_FACTOR**k,
-            DEFAULT_AR_RHO / GRID_FACTOR**k,
+            MAGNITUDE_GRID_TOP_P_OFFSET / 2.0 ** (k / MAGNITUDE_GRID_STEPS_PER_OCTAVE),
+            MAGNITUDE_GRID_TOP_AR_RHO / 2.0 ** (k / MAGNITUDE_GRID_STEPS_PER_OCTAVE),
         )
         for k in range(K_MAX + 1)
     ]
@@ -144,7 +152,8 @@ def main() -> int:
         for rec in records
     ]
     summary = {
-        "what": "§6.8.4 detection edge (amendment 2026-09-26, fifth entry)",
+        "what": "§6.8.4 detection edge (amendment 2026-09-26, fifth entry; quarter-octave grid, "
+        "2026-09-28, third entry)",
         "provenance": run_provenance(
             started=started, wall_s=round(time.perf_counter() - t0, 1), workers=args.workers
         ),
@@ -153,6 +162,7 @@ def main() -> int:
         "c_phi": C_PHI,
         "n_simulations": records[0]["result"]["n_simulations"],
         "edge_rate": EDGE_RATE,
+        "grid_steps_per_octave": MAGNITUDE_GRID_STEPS_PER_OCTAVE,
         "grid": [{"k": k, "p_offset": p, "ar_rho": r} for k, p, r in grid()],
         "curve_i_level_1": curve_i,
         "curve_ii_levels_2_up": curve_ii,

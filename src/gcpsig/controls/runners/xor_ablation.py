@@ -88,12 +88,15 @@ from it.
 
 The fifth entry of 2026-09-26 also registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
 τ_s* = 3 s, B = 10,000 — which the defaults below carry and the lock-in gate audits. It also
-registers the magnitude *rule*: each substrate at the smallest point of a factor-2 grid whose
-rate reaches 0.90 at n = 400. The magnitudes that rule selects are not measured yet, so
+registers the magnitude *rule*: each substrate at the smallest point of a quarter-octave grid
+whose rate reaches 0.90 at n = 400 (the grid was factor-2 until amendment 2026-09-28, third
+entry). The magnitudes that rule selects are not registered yet, so
 :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET` and :data:`DEFAULT_AR_RHO` are the grids' tops and are
 provisional. At the grid tops the check is saturated: on the old N = 5 geometry they sat about
 100× and 10× above the edge (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), where every
-level rejects and a pipeline reading the wrong level passes too.
+level rejects and a pipeline reading the wrong level passes too. The factor-2 grid's own selection
+was saturated as well: at it, levels 2 and 3 rejected substrate (i) at 0.99
+(``docs/phase6_diagnostics.md`` 2026-09-28, fourth entry).
 
 References
 ----------
@@ -155,17 +158,26 @@ DEFAULT_N_EGGS_PER_WINDOW: Final[int] = DEFAULT_N_CAL
 DEFAULT_N_EVENT_PATHS: Final[int] = 20
 DEFAULT_N_BASELINE_PATHS: Final[int] = 20
 
-#: PROVISIONAL substrate-(i) Bernoulli-rate offset, about 1.41σ per egg-second. The fifth entry
-#: of 2026-09-26 registers the smallest point of {0.05·2⁻ᵏ} whose level-1 rate reaches 0.90 at
-#: n = 400 on the registered geometry; that run is owed, and until it lands this is the grid's
-#: top, not the registered value. At N = 5 it sat about 100× above the detection edge
-#: (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), so it could not fail.
-DEFAULT_MARGINAL_BIAS_P_OFFSET: Final[float] = 0.05
+#: The §6.8.4 magnitude grids (§6.8 item 4 and Appendix A; amendment 2026-09-26, fifth entry,
+#: quarter-octave since 2026-09-28, third entry): (i) the bias offset on
+#: {MAGNITUDE_GRID_TOP_P_OFFSET·2^(−k/4)}, (ii) the AR coefficient on
+#: {MAGNITUDE_GRID_TOP_AR_RHO·2^(−k/4)}. They are kept apart from the defaults below, which the
+#: edge run's selection replaces, so registering the selection cannot move the grid it was read
+#: from.
+MAGNITUDE_GRID_TOP_P_OFFSET: Final[float] = 0.05
+MAGNITUDE_GRID_TOP_AR_RHO: Final[float] = 0.5
+MAGNITUDE_GRID_STEPS_PER_OCTAVE: Final[int] = 4
 
-#: PROVISIONAL substrate-(ii) AR(1) lag-1 coefficient: the top of {0.5·2⁻ᵏ}, read on the
-#: level-≥2 rate, under the same rule and the same owed run. At N = 5 it sat about 10× above the
-#: edge.
-DEFAULT_AR_RHO: Final[float] = 0.5
+#: PROVISIONAL substrate-(i) Bernoulli-rate offset, about 1.41σ per egg-second: the grid's top,
+#: not the registered value. §6.8 item 4 registers the smallest grid point whose level-1 rate
+#: reaches 0.90 at n = 400 on the registered geometry; that run is owed. At N = 5 the top sat about
+#: 100× above the detection edge (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), so it
+#: could not fail.
+DEFAULT_MARGINAL_BIAS_P_OFFSET: Final[float] = MAGNITUDE_GRID_TOP_P_OFFSET
+
+#: PROVISIONAL substrate-(ii) AR(1) lag-1 coefficient: the top of its grid, read on the level-≥2
+#: rate, under the same rule and the same owed run. At N = 5 it sat about 10× above the edge.
+DEFAULT_AR_RHO: Final[float] = MAGNITUDE_GRID_TOP_AR_RHO
 
 _SUBSTRATE_INDEX_MARGINAL_BIAS: Final[int] = 0
 _SUBSTRATE_INDEX_TEMPORAL_CORR: Final[int] = 1

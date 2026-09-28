@@ -6357,3 +6357,42 @@ The same round moved §6.8.1/§6.8.2's Test-A arm onto the τ_s = 3 feature (fin
 - `docs/phase6_diagnostics.md` 2026-09-28 (second entry) — **re-measured**. Its §1 "at most 5%" is re-measured for (iv)'s two curves.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
+
+## 2026-09-28 (third entry) — §6.8.4's magnitude grid is quarter-octave
+
+**Status of analysis at time of amendment:** none on the real archive, and no §6.8.4 verdict has run.
+- **Found by:** the §6.8.4 detection-edge run (Atlas `1012849`) and a local per-level follow-up, both recorded in `docs/phase6_diagnostics.md` 2026-09-28 (fourth entry).
+- **Decided:** by the owner on 2026-09-28.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4: the magnitude grid, and what a wrong-level pipeline can fail.
+- `pre_registration.md` Appendix A: the "§6.8.4 substrate magnitudes" row.
+- **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item names no magnitude or grid.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the factor-2 grid selected.** The rule of the fifth 2026-09-26 entry selected (i) p_offset = 0.000390625 and (ii) ρ = 0.125, both at a measured rate of 1.00. That entry gave the rule's purpose: "so that a pipeline reading the wrong level can fail". At (i)'s selection, levels 2 and 3 also reject (i), at 0.99 on each of two seeds.
+- A pipeline reading (i) one level too high therefore passes.
+- On (ii), levels 2 and 4 read 1.00, so a pipeline whose level index is shifted up by one passes both substrates.
+- The only wrong-level reading the check failed was (ii) read at level 1 (0.02–0.04).
+
+**Mechanism, diagnosed before the grid moved.** The factor-2 point below measured 0.78. One factor-2 step doubles level 1's effective z, so the first point at or above 0.90 landed near z = 5. Under lead-lag, level 3 carries about 0.70 of level 1's efficiency on (i), and level 2 about 0.45, so both saturate there too. The 0.90 target is not the lever: on this grid, any target between 0.78 and 1.00 selects the same point.
+
+**Decision: a quarter-octave grid.**
+- **The grids:** (i) the bias offset on {0.05·2^(−k/4)}; (ii) the AR coefficient on {0.5·2^(−k/4)}.
+- **Unchanged:** the 0.90 target, n = 400, the geometry, α, and the pass rule.
+- **Extent:** k = 0 … 48, the same span as the factor-2 run's k = 0 … 12. Every fourth point is that run's grid, on the same salted seed, so it re-measures that run as a check.
+- **Expected,** from the follow-up (n = 100, one seed): (i) near 0.000232, where level 1 read 0.93, level 2 0.54 and level 3 0.76; (ii) near 0.074.
+- **What it buys:** a level-2 reading of (i) fails.
+- **What it does not buy:** a level-3 reading sits near the 0.80 line, and (i) read as the smallest over levels 2..L — (ii)'s reading — read 0.80. Neither is reliably caught.
+- **For a working pipeline** nothing material changes. At a true rate of 0.90–0.95, the 0.80 line is six to seven standard errors down at n = 400.
+- **Chosen over:** registering the factor-2 selection and correcting the purpose sentence; and the same with a reported per-level table.
+
+**Implementation, in the commit that records this entry:**
+- The grids' tops and step become constants of the runner, apart from its provisional defaults. Registering the selected values then cannot move the grid the edge driver measures.
+- The edge driver measures k = 0 … 48, and is resubmitted on Atlas.
+- The magnitudes stay provisional until that run lands; a further entry registers them.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 (fourth entry) — **basis**. It records the factor-2 run, its selection and the per-level follow-up.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.

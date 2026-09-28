@@ -355,6 +355,57 @@ class TestPreRegDefaults:
     # element — so those mutants cannot change the value drawn. They are equivalent.
 
 
+def _load_edge_driver() -> Any:
+    import importlib.util
+
+    repo = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location(
+        "study1_xor_edge_grid", repo / "scripts" / "study1_xor_edge.py"
+    )
+    assert spec is not None and spec.loader is not None
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    return driver
+
+
+class TestTheEdgeGrid:
+    """The edge driver measures the grid §6.8 item 4 registers, and nothing else.
+
+    Oracle: Appendix A's "§6.8.4 substrate magnitudes" row, (i) on {0.05·2^(−k/4)} and (ii) on
+    {0.5·2^(−k/4)} (amendment 2026-09-28, third entry), written here as literals. The driver
+    reads the runner's grid constants; the runner's defaults are replaced when the edge run's
+    selection is registered, and a grid read from them would then move.
+    """
+
+    def test_the_grid_is_appendix_as_quarter_octave_grid(self) -> None:
+        grid = _load_edge_driver().grid()
+        assert [k for k, _, _ in grid] == list(range(49))
+        for k, p_offset, rho in grid:
+            assert p_offset == pytest.approx(0.05 * 2.0 ** (-k / 4), rel=1e-14)
+            assert rho == pytest.approx(0.5 * 2.0 ** (-k / 4), rel=1e-14)
+
+    def test_its_octave_points_are_the_factor_2_runs_grid_exactly(self) -> None:
+        """Every fourth point is Atlas 1012849's grid point, bit for bit.
+
+        The diagnostics record reads the re-run's octave points against that run's rates on the
+        same seed (``docs/phase6_diagnostics.md`` 2026-09-28, fourth entry). That comparison
+        means something only if the magnitudes are the same floats.
+        """
+        grid = _load_edge_driver().grid()
+        for j in range(13):
+            _, p_offset, rho = grid[4 * j]
+            assert p_offset == 0.05 / 2.0**j
+            assert rho == 0.5 / 2.0**j
+
+    def test_the_selection_is_the_smallest_magnitude_reaching_the_target(self) -> None:
+        """§6.8 item 4: the smallest grid point whose rate *reaches* 0.90, so 0.90 itself counts."""
+        smallest = _load_edge_driver().smallest_reaching
+        points = [(0.4, 1.0), (0.2, 0.90), (0.1, 0.8925), (0.05, 0.3)]
+        assert smallest(points, 0.90) == 0.2
+        assert smallest(points, 0.95) == 0.4
+        assert smallest(points, 1.01) is None
+
+
 # ---------------------------------------------------------------------------
 # End-to-end small sweep (slow)
 # ---------------------------------------------------------------------------
