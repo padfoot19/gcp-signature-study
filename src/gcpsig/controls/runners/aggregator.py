@@ -148,6 +148,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     GENERATOR_III_CONTROL_ID,
     GENERATOR_III_PHASE5_NULL_BAR,
     GENERATOR_III_REPLICATE_FLOOR,
+    GENERATOR_INJECTION,
     GENERATOR_IV_CONTROL_ID,
     GENERATOR_IV_GRID,
     GENERATOR_IV_REPLICATE_FLOOR,
@@ -206,6 +207,7 @@ from gcpsig.controls.runners.xor_ablation import (
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
 #: The five control ids below are literals; each producer module is authoritative and a test pins
 #: the two. They were typed to break an import cycle through ``controls.runners.__init__``, which
@@ -481,8 +483,8 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "pass1_curve.injection": EVENT_SET_INJECTION,
         "final_curve.injection": EVENT_SET_INJECTION,
         "phase5_floor.injection": EVENT_SET_INJECTION,
-        "testc_floor.n_outer_folds": 5,
-        "testc_floor.n_inner_folds": 5,
+        "testc_floor.n_outer_folds": N_OUTER_FOLDS,
+        "testc_floor.n_inner_folds": N_INNER_FOLDS,
     },
     OUTCOME8_SET_CONTROL_ID: {
         **_EVENT_SET_RUN,
@@ -541,14 +543,14 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
             (
                 GENERATOR_III_CONTROL_ID,
                 "iii",
-                "variance_inflation",
+                GENERATOR_INJECTION["iii"],
                 GENERATOR_III_GRID,
                 float(GENERATOR_III_PHASE5_NULL_BAR),
             ),
             (
                 GENERATOR_IV_CONTROL_ID,
                 "iv",
-                "shared_volatility",
+                GENERATOR_INJECTION["iv"],
                 GENERATOR_IV_GRID_REGISTERED,
                 None,
             ),

@@ -277,16 +277,21 @@ def _patch_current() -> None:
     Explicit since 2026-08-25. The "current" arm used to leave the engine alone and pick up
     whatever ``event_set_calibration`` imported — which became the fixed construction on
     2026-08-19, making both arms identical and the comparison vacuous.
-    """
-    import gcpsig.controls.runners.event_set_calibration as esc
 
-    esc.subpath_expected_signature = current_subpath_expected_signature  # type: ignore[assignment]
+    The patch is on ``gcpsig.paths.features``, where ``stack_window_features`` looks the name
+    up: the engine reads the §5.1 feature through that bridge since 2026-09-29 (review,
+    controls/runners chunk 4, R1), and a patch on the engine's own module would reach nothing,
+    making the two arms identical again.
+    """
+    import gcpsig.paths.features as features
+
+    features.subpath_expected_signature = current_subpath_expected_signature
 
 
 def _patch_fixed() -> None:
-    import gcpsig.controls.runners.event_set_calibration as esc
+    import gcpsig.paths.features as features
 
-    esc.subpath_expected_signature = fixed_subpath_expected_signature  # type: ignore[assignment]
+    features.subpath_expected_signature = fixed_subpath_expected_signature
 
 
 def _replicate_ps(spec: _ReplicateSpec) -> dict[str, float]:

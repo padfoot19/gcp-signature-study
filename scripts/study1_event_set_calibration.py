@@ -101,6 +101,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     write_outcome8_verdict,
 )
 from gcpsig.controls.runners.power_sweep import DEFAULT_C_GRID
+from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.study2.gdelt.streaming.atomicio import write_bytes_atomic
 
@@ -546,7 +547,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out-dir", type=Path, default=Path("results/event_set_calibration"))
     parser.add_argument("--seed", type=int, default=RNG_SEED)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--b", type=int, default=10_000)
+    parser.add_argument("--b", type=int, default=B_PREREG)
     parser.add_argument("--m-events", type=int, default=DEFAULT_M_EVENTS)
     parser.add_argument("--n-baseline", type=int, default=DEFAULT_N_BASELINE_PER_EVENT)
     parser.add_argument("--n-eggs", type=int, default=DEFAULT_N_CAL)

@@ -1765,6 +1765,147 @@ class TestTheProducerDefaultsAreTheRegisteredValues:
         assert aggregator._audit_run_integrity(envelopes) == []
         assert aggregator._replicate_floor_failures(envelopes) == []
 
+    def test_the_chunk4_defaults_pass_the_config_audit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The four set-level verdicts at their producers' signature defaults, through the audit.
+
+        The chunk-3 test above covered uniformity and XOR only (review, chunk 4, R2). The replicate
+        loops, Test C and the Test-C floor's simulation are stubbed; only the echoes are audited.
+        """
+        from types import SimpleNamespace
+
+        from gcpsig.controls.runners import aggregator
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        def outcome(spec: Any) -> Any:
+            live = spec.rho > 0
+            return esc.ReplicateOutcome(
+                test_a_p=0.001 if live else 0.5,
+                test_a_mmd=1.0,
+                level_mmds=(0.2,) * spec.depth,
+                p5_joint_p=(0.001 if live else 0.5) if spec.with_phase5 else None,
+                p5_joint_mmd=1.0 if spec.with_phase5 else None,
+                p5_summary_ps=(0.001, 0.001, 0.001) if spec.with_phase5 else None,
+                p5_d2_p=0.001 if spec.with_d2 else None,
+            )
+
+        cache: dict[tuple[int, int, bool], Any] = {}
+
+        def level(spec: Any) -> Any:
+            key = (spec.B, spec.depth, spec.rho > 0)
+            if key not in cache:
+                fill = 0.0 if spec.rho > 0 else 2.0
+                cache[key] = esc.LevelPermResult(
+                    level_observed=np.ones(spec.depth),
+                    level_permuted=np.full((spec.B, spec.depth), fill),
+                    n=2,
+                    m=2,
+                    B=spec.B,
+                )
+            return cache[key]
+
+        monkeypatch.setattr(esc, "_run_replicates", lambda specs, _: [outcome(s) for s in specs])
+        monkeypatch.setattr(
+            esc, "_run_replicates_level", lambda specs, _: [level(s) for s in specs]
+        )
+        monkeypatch.setattr(
+            esc, "run_test_c_on_features", lambda *a, **k: SimpleNamespace(full_signature_auc=0.54)
+        )
+        monkeypatch.setattr(esc, "_simulate_group", lambda **kw: (np.zeros((2, 4)), None, None))
+        result = esc.run_event_set_calibration()
+        assert result.selection is not None and result.selection.selected_c is not None
+        c = result.selection.selected_c
+        produced: list[tuple[str, Any, Any]] = [
+            (EVENT_SET_CONTROL_ID, result, esc.write_event_set_verdict),
+            (
+                OUTCOME8_SET_CONTROL_ID,
+                esc.run_outcome8_verdict_discrimination(c_phi=c),
+                esc.write_outcome8_verdict,
+            ),
+            (
+                GENERATOR_III_CONTROL_ID,
+                esc.run_generator_battery(generator="iii", c_phi=c),
+                esc.write_generator_battery_verdict,
+            ),
+            (
+                GENERATOR_IV_CONTROL_ID,
+                esc.run_generator_battery(generator="iv", c_phi=c),
+                esc.write_generator_battery_verdict,
+            ),
+        ]
+        envelopes: dict[str, dict[str, Any]] = {}
+        for i, (control_id, produced_result, writer) in enumerate(produced):
+            path = tmp_path / f"verdict_{i}.json"
+            writer(produced_result, path, git_commit="abc")
+            envelopes[control_id] = json.loads(path.read_text())
+        passed, failures = aggregator._audit_config_echoes(envelopes)
+        assert failures == []
+        assert passed
+        assert aggregator._replicate_floor_failures(envelopes) == []
+
+    def test_the_chunk4_defaults_name_the_registered_constants(self) -> None:
+        """R2 and R3 (chunk 4): a literal equal to a registered constant passes every value check.
+
+        It freezes the value instead: an amended B, L* or Test-C fold count at its source would
+        have left the producers on the old value, and the gate refusing every honest verdict (or,
+        for the folds, accepting a floor measured by another estimator). Oracle: the source — no
+        default for B, depth or the folds is a literal, and the gate names no generator literally.
+        """
+        import ast
+        import inspect
+
+        from gcpsig.controls.runners import aggregator
+        from gcpsig.controls.runners import event_set_calibration as esc
+        from gcpsig.supervised import test_c
+
+        def literal_defaults(module: Any, names: set[str]) -> list[str]:
+            found: list[str] = []
+            for node in ast.walk(ast.parse(inspect.getsource(module))):
+                if not isinstance(node, ast.FunctionDef):
+                    continue
+                positional = node.args.args
+                tail = positional[len(positional) - len(node.args.defaults) :]
+                pairs = list(zip(tail, node.args.defaults, strict=True)) + list(
+                    zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
+                )
+                for arg, default in pairs:
+                    if arg.arg in names and isinstance(default, ast.Constant):
+                        found.append(f"{node.name}.{arg.arg}")
+            return found
+
+        assert literal_defaults(esc, {"B", "depth", "n_outer_folds", "n_inner_folds"}) == []
+        assert literal_defaults(test_c, {"n_outer_folds", "n_inner_folds"}) == []
+        depth = next(
+            node.value
+            for node in ast.walk(ast.parse(inspect.getsource(esc)))
+            if isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "DEFAULT_DEPTH"
+        )
+        assert isinstance(depth, ast.Name) and depth.id == "HEADLINE_DEPTH"
+        driver = Path(__file__).resolve().parents[3] / "scripts" / "study1_event_set_calibration.py"
+        assert 'add_argument("--b", type=int, default=B_PREREG)' in driver.read_text()
+        injections = {"variance_inflation", "shared_volatility", "inter_egg_correlation"}
+        gate = ast.parse(inspect.getsource(aggregator))
+        literal = [
+            node.value
+            for node in ast.walk(gate)
+            if isinstance(node, ast.Constant) and node.value in injections | {"sign_balanced"}
+        ]
+        assert literal == []
+        folds = [
+            value
+            for node in ast.walk(gate)
+            if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values, strict=True)
+            if isinstance(key, ast.Constant)
+            and key.value in {"testc_floor.n_outer_folds", "testc_floor.n_inner_folds"}
+        ]
+        # The registered row names the constants; the extraction beside it reads the echo.
+        assert sum(isinstance(v, ast.Name) for v in folds) == 2
+        assert not any(isinstance(v, ast.Constant) for v in folds)
+
 
 class TestTheTypeIRateConjunct:
     """The gate re-derives §6.8.1/§6.8.2's rate conjunct from the recorded p-values (review, chunk 3, I3).

@@ -527,6 +527,41 @@ class TestWilsonInterval:
     # of 1.0 from one of 1.1 by more than an ulp. It is a defensive clamp, not a rule.
 
 
+class TestTheFeatureIsTheSharedOne:
+    """R1 (chunk 4): the §5.1 feature behind §9 is read through the shared Window bridge.
+
+    ``_simulate_group`` composed the feature itself — ``z_score``, ``network_average``,
+    ``subpath_expected_signature`` — beside the bridge the primary analysis reads
+    (``paths.features.stack_window_features`` over ``Window.network_z_series``). The two were
+    byte-identical, and a change at the canonical site moved the primary's set-level MMD² 125-fold
+    while the calibration's did not, every test green. Oracle: level 1 of the §5.1 feature is
+    (Δt, ΔX/m, Δt, ΔX/m), so doubling the network series doubles its two value channels and leaves
+    the two time channels; the engine must follow the bridge.
+    """
+
+    def test_the_engine_follows_the_shared_bridge(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from gcpsig.controls.runners.event_set_calibration import _simulate_group
+        from gcpsig.paths.window import Window
+
+        kwargs: dict[str, Any] = {
+            "rho": 0.02,
+            "n_windows": 3,
+            "T_seconds": 60,
+            "n_eggs": 4,
+            "depth": 4,
+            "chunk_size": 2,
+            "with_triples": False,
+            "sub_window_tau": 3,
+        }
+        base, _, _ = _simulate_group(seed_seq=np.random.SeedSequence(5), **kwargs)
+        real = Window.network_z_series
+        monkeypatch.setattr(Window, "network_z_series", lambda self: 2.0 * real(self))
+        moved, _, _ = _simulate_group(seed_seq=np.random.SeedSequence(5), **kwargs)
+        np.testing.assert_allclose(moved[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
+        np.testing.assert_array_equal(moved[:, [0, 2]], base[:, [0, 2]])
+        assert not np.array_equal(moved[:, [1, 3]], base[:, [1, 3]])
+
+
 class TestHelpers:
     def test_interpolate_crossing_midpoint(self) -> None:
         rho, at_floor = interpolate_crossing([1e-4, 1e-2], [0.3, 0.9], target=0.6)

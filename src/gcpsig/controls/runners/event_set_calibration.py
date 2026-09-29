@@ -150,13 +150,13 @@ from gcpsig.controls.runners.power_sweep import (
     _windows_from_trial_sums,
 )
 from gcpsig.mmd.kernels import median_heuristic_sigma, rbf_gram
-from gcpsig.mmd.permutation import PermutationResult, _resolve_rng
+from gcpsig.mmd.permutation import B_PREREG, PermutationResult, _resolve_rng
 from gcpsig.network.phase5 import _child_seeds, _second_moment_offdiag, _standardise_pooled
 from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.signature import _level_offsets, truncated_signature
-from gcpsig.paths.transforms import network_average, z_score
-from gcpsig.supervised.test_c import run_test_c_on_features
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
+from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, truncated_signature
+from gcpsig.paths.transforms import z_score
+from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS, run_test_c_on_features
 
 #: Verdict identifier for the event-set calibration (the corrected §9.1/§9.2 machinery). The
 #: lock-in aggregator reads §9.1, §9.2 and §6.8.3 from this verdict; the legacy per-small-set
@@ -180,9 +180,11 @@ DEFAULT_M_EVENTS: Final[int] = 450
 #: §4.5 matched baselines per event.
 DEFAULT_N_BASELINE_PER_EVENT: Final[int] = 10
 
-#: Headline window duration (§6.1) and depth (§6.1).
+#: Headline window duration (§6.1) and depth (§6.1). The depth is ``paths.signature``'s registered
+#: L*, read, not re-typed: the gate audits every verdict against it, so a re-typed 5 would have
+#: refused every honest verdict after an amended L* (review, chunk 4, R2). So is B, ``B_PREREG``.
 DEFAULT_T_SECONDS: Final[int] = 900
-DEFAULT_DEPTH: Final[int] = 5
+DEFAULT_DEPTH: Final[int] = HEADLINE_DEPTH
 
 #: Replicate floors, derived by the one-tenth resolution rule from the cuts each result is judged
 #: against (amendment 2026-09-25, eighth entry; ``calibration_utils.replicates_for_cut``). The
@@ -261,7 +263,8 @@ EVENT_SET_INJECTION: Final[Injection] = "inter_egg_correlation"
 OUTCOME8_INJECTION: Final[Injection] = "sign_balanced"
 
 #: The injection each generator is drawn with (:func:`power_sweep._generate_window_trial_sums`).
-_GENERATOR_INJECTION: Final[dict[str, Injection]] = {
+#: Public: the lock-in gate's (iii)/(iv) audit rows read it, not a re-typed copy (review, chunk 4, R2).
+GENERATOR_INJECTION: Final[dict[str, Injection]] = {
     "iii": "variance_inflation",
     "iv": "shared_volatility",
 }
@@ -597,7 +600,7 @@ def _simulate_group(
     chunk_size: int,
     with_triples: bool,
     sub_window_tau: int | None = None,
-    injection: Injection = "inter_egg_correlation",
+    injection: Injection = EVENT_SET_INJECTION,
     with_d2: bool = False,
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64] | None, npt.NDArray[np.float64] | None]:
     """Simulate one group's raw signatures (and optionally M_b triples and D⁽²⁾ values).
@@ -608,9 +611,9 @@ def _simulate_group(
     (``"inter_egg_correlation"``); ``"sign_balanced"`` is generator (v)
     for the §6.8(v) Outcome-8 verdict-level control.
     With ``sub_window_tau`` set, the per-window feature is instead the
-    §5.1 sub-path expected signature
-    (:func:`gcpsig.paths.features.subpath_expected_signature`;
-    amendment 2026-07-11). Triples are the Phase-5 M_b summaries
+    §5.1 sub-path expected signature, read through the shared Window bridge
+    (:func:`gcpsig.paths.features.stack_window_features`;
+    amendment 2026-07-11; review, chunk 4, R1). Triples are the Phase-5 M_b summaries
     per window (:func:`gcpsig.network.statistics.matrix_summary_triple`
     of the per-second cross-egg correlation matrix), computed from the
     same trial sums in the same chunk pass. With ``with_d2`` set, each window's D⁽²⁾ off-diagonal
@@ -659,21 +662,36 @@ def _simulate_group(
             ],
             axis=1,
         )
+        # The §5.1 feature and D⁽²⁾ read the chunk's Windows through the shared bridge,
+        # ``stack_window_features``: the construction Test D, the null controls, the XOR ablation
+        # and Study 2 read. This built its own copy of the composition, so a change at the
+        # canonical site would have left §9's calibration on a different feature from the statistic
+        # it zones, with every test green (review, chunk 4, R1). Byte-identical, measured on 45
+        # cells and a full replicate (``docs/optimization_ledger.md``). The retired whole-window
+        # echo keeps its own path, pinned by ``TestSyntheticNetworkPathBitIdentity``.
+        windows = (
+            _windows_from_trial_sums(trial_sums)
+            if sub_window_tau is not None or d2 is not None
+            else None
+        )
+        sub_features = (
+            stack_window_features(windows, tau=sub_window_tau, depth=depth)
+            if windows is not None and sub_window_tau is not None
+            else None
+        )
         for i in range(count):
             window_ts = trial_sums[:, i, :]
-            if sub_window_tau is None:
+            if sub_features is None:
                 path = _synthetic_network_path(window_ts, T=float(T_seconds))
                 features[row + i] = truncated_signature(path, depth)
             else:
-                z = z_score(window_ts)
-                net = network_average(z, np.ones_like(z, dtype=bool))
-                features[row + i] = subpath_expected_signature(net, tau=sub_window_tau, depth=depth)
+                features[row + i] = sub_features[i]
             if triples is not None:
                 m_b = correlation_matrix(z_score(window_ts).T)
                 triples[row + i] = np.asarray(matrix_summary_triple(m_b), dtype=np.float64)
             if d2 is not None:
-                window = _windows_from_trial_sums(window_ts[:, None, :])[0]
-                d2[row + i] = _second_moment_offdiag(window)
+                assert windows is not None
+                d2[row + i] = _second_moment_offdiag(windows[i])
         row += count
     return features, triples, d2
 
@@ -1251,7 +1269,7 @@ def run_bracket_curve(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     target_power: float = DEFAULT_TARGET_POWER,
     with_phase5: bool = True,
@@ -1440,7 +1458,7 @@ def run_outcome8_verdict_discrimination(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     target_power: float = DEFAULT_TARGET_POWER,
     deflation_visibility: float = DEFAULT_OUTCOME8_DEFLATION_VISIBILITY,
@@ -1647,7 +1665,7 @@ def derive_generator_battery(
     ValueError
         On an unknown generator, or power lists that are empty or of different lengths.
     """
-    if generator not in _GENERATOR_INJECTION:
+    if generator not in GENERATOR_INJECTION:
         raise ValueError(f"generator must be 'iii' or 'iv'; got {generator!r}")
     if not test_a_powers or len(test_a_powers) != len(phase5_powers):
         raise ValueError(
@@ -1728,7 +1746,7 @@ def run_generator_battery(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     target_power: float = DEFAULT_TARGET_POWER,
     phase5_null_bar: float = GENERATOR_III_PHASE5_NULL_BAR,
@@ -1781,7 +1799,7 @@ def run_generator_battery(
     - ``docs/pre_registration.md`` §6.8 item 3; ``docs/preregistration_design_notes.md``
       2026-09-24 (the K4 reading); ``docs/amendments.md`` 2026-09-27 (third entry).
     """
-    if generator not in _GENERATOR_INJECTION:
+    if generator not in GENERATOR_INJECTION:
         raise ValueError(f"generator must be 'iii' or 'iv'; got {generator!r}")
     if n_eggs < 2:
         raise ValueError(f"n_eggs must be >= 2; got {n_eggs}")
@@ -1823,7 +1841,7 @@ def run_generator_battery(
         chunk_size=chunk_size,
         arm=_ARM_GEN_III if generator == "iii" else _ARM_GEN_IV,
         sub_window_tau=sub_window_tau,
-        injection=_GENERATOR_INJECTION[generator],
+        injection=GENERATOR_INJECTION[generator],
         # §6.7's D⁽²⁾ beside M_b on (iv)'s draws, so that "a null M_b primary alongside a present
         # D⁽²⁾" is measured, not assumed (the owner's decision on review finding K1, 2026-09-28).
         with_d2=generator == "iv",
@@ -1888,7 +1906,7 @@ def run_generator_battery(
         d2_detects=flags.d2_detects,
         config_echo={
             "generator": generator,
-            "injection": _GENERATOR_INJECTION[generator],
+            "injection": GENERATOR_INJECTION[generator],
             "c_phi": c_phi,
             "grid": list(grid_t),
             "phase5_null_bar": bar,
@@ -1954,7 +1972,7 @@ def run_c_selection(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     alpha_type_i: float = DEFAULT_ALPHA_TYPE_I,
     seed: int | None = None,
@@ -2120,7 +2138,7 @@ def run_threshold_batch(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     seed: int | None = None,
     n_workers: int = 1,
@@ -2212,8 +2230,8 @@ def run_test_c_auc_floor(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    n_outer_folds: int = 5,
-    n_inner_folds: int = 5,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
     seed: int | None = None,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     sub_window_tau: int | None = SUBPATH_TAU_HEADLINE,
@@ -2330,7 +2348,7 @@ def run_event_set_calibration(
     T_seconds: int = DEFAULT_T_SECONDS,
     n_eggs: int = DEFAULT_N_CAL,
     depth: int = DEFAULT_DEPTH,
-    B: int = 10_000,
+    B: int = B_PREREG,
     alpha: float = DEFAULT_ALPHA_REJECTION,
     alpha_type_i: float = DEFAULT_ALPHA_TYPE_I,
     target_power: float = DEFAULT_TARGET_POWER,

@@ -85,6 +85,13 @@ from gcpsig.paths.signature import (
 #: find this, conclude yes, and be wrong. Nothing here relates to φ-scaling.
 LOGISTIC_C_GRID: Final[tuple[float, ...]] = (0.01, 0.1, 1.0, 10.0, 100.0)
 
+#: The nested cross-validation's outer and inner folds, "nested 5 × 5" (Appendix A, §6.3). Named once:
+#: the §7.2 Test-C floor and the lock-in gate's audit read these, and three re-typed 5s let an
+#: amendment made here leave the floor measured by another estimator, accepted by the gate
+#: (review, controls/runners chunk 4, R3).
+N_OUTER_FOLDS: Final[int] = 5
+N_INNER_FOLDS: Final[int] = 5
+
 
 @dataclass(frozen=True)
 class TestCResult:
@@ -285,8 +292,8 @@ def run_test_c_on_features(
     depth: int,
     seed: int,
     n_channels: int = 4,
-    n_outer_folds: int = 5,
-    n_inner_folds: int = 5,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
 ) -> TestCResult:
     """Run Test C on precomputed **raw** (c = 1) §5.1 feature matrices.
 
@@ -370,8 +377,8 @@ def run_test_c(
     *,
     depth: int,
     seed: int,
-    n_outer_folds: int = 5,
-    n_inner_folds: int = 5,
+    n_outer_folds: int = N_OUTER_FOLDS,
+    n_inner_folds: int = N_INNER_FOLDS,
 ) -> TestCResult:
     """Run Test C (signature feature classification).
 

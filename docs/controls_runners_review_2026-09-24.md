@@ -1536,3 +1536,34 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 - **Gates:** ruff and `mypy src tests` clean, the drivers with `src` too. Event-set 142, aggregator 441, generator battery 42, verdict 31, Outcome-8 67, XOR 59; the 15 audit files.
 - **Documents:** amendment 2026-09-28 (sixth entry); pre-registration §6.8 item 3; registry; reading copies refreshed.
 
+### Round 5 — reuse lens (at `d0239f4`)
+
+**Three findings, 0 E1, no owner decision.** The lens examined 20 candidate duplications and 3 cleared the cost bar. None had diverged in a way that moves a recorded number; each could drift silently, shown by a change at the source that no chunk-4 test caught. The lens was stopped twice mid-run (the tool safety check, then the weekly limit) and resumed from its transcript. I re-ran its probes on a fresh archive of `d0239f4`: P1 byte-identical on 45 cells and a full replicate, P8 the oracle (False before, True rerouted), and P3 unmutated, under `B_PREREG` = 20,000 (every honest verdict refused on B) and under Test C at 10 × 10 (the floor stayed 5 × 5, accepted).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | The §5.1 feature behind §9.1, §9.2, §6.8.3, §6.8(v) and (iii)/(iv) was `_simulate_group`'s own composition, not the shared `stack_window_features` bridge — chunk 3's R1 shape at the highest stake. A change at the canonical site moved the primary's set-level MMD² ×125 and the calibration's not at all, every chunk-4 test green | `E4 · verdict · latent` [M] | rerouted through `_windows_from_trial_sums` + `stack_window_features`; D⁽²⁾ reads the same `Window`s; the whole-window echo keeps its pinned path. **Byte-identical, measured** (optimisation ledger row 17). `TestTheFeatureIsTheSharedOne` pins the bridge by the chunk-3 oracle. `scripts/study1_subpath_origin_defect.py` now patches `gcpsig.paths.features`, or its two arms would have become identical again |
+| R2 | B (`10_000`) and the depth (`5`) re-typed at six producers and the driver while the gate reads `B_PREREG` and `HEADLINE_DEPTH`; (iii)/(iv)'s injections re-typed in the gate. An amended B or L* would have refused every honest verdict after the Atlas job | `E4 · verdict · latent` [M] | the producers and the driver read the constants; `GENERATOR_INJECTION` is public and the gate reads it. Chunk 3's defaults-through-the-audit test extended to the four chunk-4 verdicts, and a static pin that no such default is a literal |
+| R3 | Test C's nested 5 × 5 had no constant: an amendment at Test C's own defaults left the §7.2 floor at 5 × 5, accepted by the gate | `E4 · number · latent` [M] | `test_c.N_OUTER_FOLDS` / `N_INNER_FOLDS`, read by Test C, the floor and the gate row |
+
+**Carried items disposed:**
+- §5.1 composition → R1.
+- Literal B defaults → R2.
+- The two crossing rules are two documented rules for two producers; the per-window twin gates nothing, and their plateau branches are unreachable (P5: 93,300 lattice cases, 0 hits). The dead branches go to the cut list.
+- Test C's folds → R3.
+- The significance reading has one copy, `power_sweep._harness_informative`, reached by the gate only through the `derive_*` rules.
+
+**Declined (17), with reasons, in the lens's report:** among them the M_b triple (pinned end to end), the private cross-package imports (imported, not copied), the drivers' two dirty policies (deliberate, S6), the Test-C quartiles (1.1×10⁻¹⁶ apart), and the seed schemes (91,215 pools, all distinct).
+
+**Cut by the lens:**
+- **Claims / linear:** `interpolate_crossing`'s `frac = 0.5` plateau branch and `_interp_threshold_crossing`'s `x_prev` branch are dead, and their docstrings describe behaviour that cannot execute.
+- **Invariants:** per-window seeds are 32-bit (a 0.28% chance per 4,950-window replicate of a duplicated window seed, by arithmetic).
+- **Seams / lock-in:** the library `write_*_verdict(git_commit=None)` stamps HEAD at write time with no dirty flag; the drivers pass their start state.
+- **Next `controls/` or `paths/` pass:** `era_uniformity.py` and `level_locus_verification.py` compose the §5.1 feature themselves (chunk 3's R1 residue, outside this surface).
+
+**Verification:**
+- **Tests:** event-set 142 → 143 (the shared-bridge oracle); aggregator 441 → 443 (the chunk-4 defaults through the audit, and the static pin that no B, depth or fold default is a literal and the gate names no generator literally).
+- **Power:** 9 of 9 faithful reverts killed by named tests against passing controls: the engine's own composition restored; all six B defaults, the depth and the driver's `--b` back to literals; a (iii) injection literal in the gate; Test C's folds, the floor's and the gate row's back to 5s; and a producer default drifting under its floor.
+- **Gates:** ruff and `mypy src tests` clean. Event-set 143, aggregator 443, generator battery 42, verdict 31, Test C 35, uniformity 76, era uniformity 17, XOR 59, Outcome-8 67, features 53; the 15 audit files.
+- **Documents:** optimisation ledger row 17. No protocol text changes.
+
