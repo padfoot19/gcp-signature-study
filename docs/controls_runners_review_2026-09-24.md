@@ -1606,3 +1606,38 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 - **Gates:** ruff and `mypy src tests` clean; calibration utils 43, power sweep 165, the event-set Wilson and crossing tests; the four audit files.
 - **Documents:** amendment 2026-09-30; `phase6_diagnostics.md` 2026-09-30; pre-registration §6.8.7, §6.8, §9.2(d), Appendix A (three rows); `test_provenance_audit.md` §12.1 (seven rows); reading copies refreshed.
 
+### Round 7 — test-vacuity lens (at `a4d4b77`)
+
+**Eight findings, 0 E1, no owner decision.** The lens ran 16 perturbations. 8 survived and map to tests that cannot fail against them; the other 8 were killed, and those flags are retracted (the lens's calibration). Each finding's repair has a named oracle. I replayed every mutant twice: against the committed tests, where it must survive (the finding holds), and against the repairs, where it must die.
+
+| # | test that could not fail | the mutant it missed | repair (oracle) |
+|---|---|---|---|
+| V1 | the §9.2 threshold's IQR test inferred its second value from the median it checked (n ≤ 2, median ≡ mean); the other checked a range | the threshold as a **mean**; the threshold at **c = 1** (261× on the tiny fixture) | `test_the_threshold_is_the_median_of_the_c_scaled_totals` (the definition, level additivity, type-7 order statistics at n = 5) |
+| V2 | every seed echo was exercised at `seed=None`, where a constant `RNG_SEED` is right | the stage echo and the curve echoes as a constant `RNG_SEED` | `test_an_explicit_seed_is_echoed_as_itself` (selection, threshold, curve, Test-C floor) |
+| V3 | the §6.7 floor's median and quartiles were checked as `q1 ≤ m ≤ q3` | mean; 10/90; type-6 quartiles | `test_a_phase5_point_records_the_median_and_type7_quartiles` (order statistics 3, 2, 4 at n = 5) |
+| V4 | "reports median AUC" at n = 2, a range check | the Test-C floor as a mean | `test_the_test_c_floor_reports_the_median_of_its_aucs` (three stubbed AUCs, median ≠ mean) |
+| V5 | the fold audit moved both folds and asserted one | the inner fold's extraction reading the outer field | `test_each_fold_is_audited_on_its_own` |
+| V6 | the static pin accepted any name for the folds | a module-local re-typed `_TESTC_FOLDS = 5` | two rows in `test_a_registered_constant_follows_its_source` (amend `test_c`'s constants at the source; the gate row and the floor's default must follow) |
+| V7 | the τ_s plumbing tests passed with τ hard-coded to 3 | `stack_window_features(..., tau=SUBPATH_TAU_HEADLINE)` | `test_tau_reaches_the_feature` (level 1's value channels scale with τ/T: exactly 5× from τ = 3 to 15 at T = 60) |
+| V8 | the generator battery's stored flags were read on a spy whose Phase-5 power is 0.02, so `phase5_live` was False either way, and (iv)'s `d2_detects` was never compared | the positive control, or D⁽²⁾'s powers, not passed to the rule | `test_the_stored_flags_read_a_live_positive_control_and_d2` |
+
+All eight are `E4 · verdict/number/record · latent` [M]. V1 and V2 carry the most: the §9.2 threshold is the absolute MMD² that zones the headline, and the seed echo is what lets the gate tell a registered run from a re-run.
+
+**Carried items disposed:**
+- **§6.8(v)'s "dead" fixture at 0.04:** not a gap. The above-α, not-significant band is exercised at the gate (`peak_not_significant`, 62/900) and at the producer; a "max > α" mutant was killed three times.
+- **The gate's quartile method:** pinned, though incidentally. A case named for the registered type-7 quartiles is added: 15 evenly spaced AUCs read 4.90% under type 7 and 5.60% under the exclusive method.
+- **My rounds 3–5 tests:** the shared-bridge oracle, the failed-calibration fixtures, the chunk-4 defaults test and the (iii) positive-control cells each killed a positive-control mutant. Their limits are V6 and V7, above.
+
+**Also:** the `[median-not-mean]` comment said the median was 0.6655; it is 0.638.
+
+**Cut by the lens:**
+- **Seams (later chunk or lock-in):** the gate never checks a Test-C floor's stored `median_auc` against its `aucs`, or the threshold's `median_mmd` against `level_mmds_per_replicate`, though both are re-derivable from the record.
+- **Harness (source side):** `_phase5_positive_power`'s `len(points) != 1` and `n is None` branches are unexercised.
+- **Vacuity, unmeasured:** the static pin's depth half would accept another name as a signature default.
+
+**Verification:**
+- **Findings verified, repairs powered:** 13 of 13. Each of the lens's 12 finding-mutants survives the committed tests of `a4d4b77` (full event-set, aggregator and generator-battery files) and is killed by its repair; the exclusive-quartile mutant is killed by the new type-7 case. Controls passed on both trees.
+- **Tests:** event-set 143 → 148, aggregator 443 → 448, generator battery 42 → 43.
+- **Gates:** ruff and `mypy src tests` clean; the three files above in full.
+- **Documents:** none of the binding documents change.
+

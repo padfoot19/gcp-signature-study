@@ -2835,3 +2835,118 @@ class TestTheVerdictWriters:
         getattr(esc, writer)(result, tmp_path / "v.json", git_commit="e" * 40)
         envelope = json.loads((tmp_path / "v.json").read_text())
         assert (envelope["control_id"], envelope["git_commit"]) == (control_id, "e" * 40)
+
+
+class TestWhatTheRecordsHold:
+    """Round 7 (vacuity), chunk 4: values the gate and the reports read, against their definitions.
+
+    Each test here replaces an assertion that could not fail: a median read at n ≤ 2 (where it is
+    the mean), a range check, or a seed echo exercised only at ``seed=None``.
+    """
+
+    def test_the_threshold_is_the_median_of_the_c_scaled_totals(self) -> None:
+        """V1: §9.2's threshold is the median set-level MMD² at (ρ*, c).
+
+        Oracle: the definition, level additivity (MMD²_c = Σ c²ⁿ·MMD²ₙ, pinned by
+        ``test_level_additivity``), and type-7 quartiles at n = 5, which are order statistics 2 and
+        4. A mean in place of the median, or the total at c = 1, passed every test.
+        """
+        c = 2.0
+        batch = run_threshold_batch(rho=0.6, c_phi=c, n_replicates=5, seed=13, n_workers=1, **_TINY)
+        rows = np.asarray(batch.level_mmds_per_replicate)
+        totals = rows @ np.asarray([c ** (2 * (n + 1)) for n in range(rows.shape[1])])
+        ordered = sorted(float(t) for t in totals)
+        assert ordered[2] != pytest.approx(float(np.mean(totals)), rel=1e-6), "fixture"
+        assert ordered[2] != pytest.approx(float(np.median(rows.sum(axis=1))), rel=1e-6), "fixture"
+        assert batch.median_mmd == pytest.approx(ordered[2], rel=1e-12)
+        assert batch.mmd_iqr == pytest.approx((ordered[1], ordered[3]), rel=1e-12)
+
+    def test_an_explicit_seed_is_echoed_as_itself(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """V2: every stage echoed ``RNG_SEED`` correctly only because tests passed ``seed=None``.
+
+        Oracle: what the echo is for. The gate audits each stage's seed against ``RNG_SEED``, so a
+        stage re-run at another seed must say so, or it could not be told from the registered run.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        other = RNG_SEED + 1
+        common = {**_TINY, "n_workers": 1}
+        selection = run_c_selection(
+            rho_selection=0.5, c_grid=[1.0], n_replicates=2, seed=other, **common
+        )
+        threshold = run_threshold_batch(rho=0.5, c_phi=1.0, n_replicates=2, seed=other, **common)
+        curve = run_bracket_curve(
+            grid=[0.5], n_replicates=2, with_phase5=False, seed=other, **common
+        )
+        monkeypatch.setattr(esc, "_simulate_group", lambda **kw: (np.zeros((8, 4)), None, None))
+        monkeypatch.setattr(
+            esc, "run_test_c_on_features", lambda *a, **k: SimpleNamespace(full_signature_auc=0.5)
+        )
+        floor = run_test_c_auc_floor(
+            rho=0.6, c_phi=1.0, n_replicates=1, m_events=8, n_baseline_per_event=1,
+            T_seconds=60, n_eggs=4, depth=4, seed=other,
+        )  # fmt: skip
+        echoed = [r.config_echo["seed"] for r in (selection, threshold, curve, floor)]
+        assert echoed == [other] * 4
+
+    def test_a_phase5_point_records_the_median_and_type7_quartiles(self) -> None:
+        """V3: the §6.7 floor's median and quartiles were checked by range only (q1 ≤ m ≤ q3).
+
+        Oracle: at n = 5 the median and type-7 quartiles (registered, amendment 2026-09-30) are
+        order statistics 3, 2 and 4 — 4, 2 and 8 of {8, 1, 16, 2, 4}. A mean (6.2), a 10/90 pair
+        or type-6 quartiles all satisfied the range check.
+        """
+        mmds = [8.0, 1.0, 16.0, 2.0, 4.0]
+        outcomes = [
+            ReplicateOutcome(
+                test_a_p=0.5, test_a_mmd=1.0, level_mmds=(0.5, 0.5), p5_joint_p=0.5,
+                p5_joint_mmd=m, p5_summary_ps=(0.5, 0.5, 0.5),
+            )
+            for m in mmds
+        ]  # fmt: skip
+        point = _aggregate_point(0.3, outcomes, alpha=0.05, with_phase5=True)
+        assert point.median_phase5_joint_mmd == 4.0
+        assert point.phase5_joint_mmd_iqr == (2.0, 8.0)
+
+    def test_the_test_c_floor_reports_the_median_of_its_aucs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """V4: at n = 2 the median is the mean, and the value was checked by range only.
+
+        Oracle: §7.2's floor is the *median* AUC; three stubbed AUCs whose median (0.6) and mean
+        (0.667) differ.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        aucs = iter([0.9, 0.5, 0.6])
+        monkeypatch.setattr(esc, "_simulate_group", lambda **kw: (np.zeros((8, 4)), None, None))
+        monkeypatch.setattr(
+            esc,
+            "run_test_c_on_features",
+            lambda *a, **k: SimpleNamespace(full_signature_auc=next(aucs)),
+        )
+        floor = run_test_c_auc_floor(
+            rho=0.6, c_phi=1.0, n_replicates=3, m_events=8, n_baseline_per_event=1,
+            T_seconds=60, n_eggs=4, depth=4, seed=17,
+        )  # fmt: skip
+        assert floor.aucs == (0.9, 0.5, 0.6)
+        assert floor.median_auc == 0.6
+
+    def test_tau_reaches_the_feature(self) -> None:
+        """V7: the τ_s plumbing tests passed with τ hard-coded to 3.
+
+        Oracle: level 1 of the mean sub-path signature is (1, (τ/T)·ΣZ, 1, (τ/T)·ΣZ) when τ divides
+        T, so on the same draws at T = 60 the value channels at τ = 15 are exactly 5× those at 3
+        and the time channels equal.
+        """
+        from gcpsig.controls.runners.event_set_calibration import _simulate_group
+
+        kw: dict[str, Any] = {
+            "rho": 0.02, "n_windows": 3, "T_seconds": 60, "n_eggs": 4, "depth": 4,
+            "chunk_size": 2, "with_triples": False,
+        }  # fmt: skip
+        f3, _, _ = _simulate_group(seed_seq=np.random.SeedSequence(5), sub_window_tau=3, **kw)
+        f15, _, _ = _simulate_group(seed_seq=np.random.SeedSequence(5), sub_window_tau=15, **kw)
+        assert np.abs(f3[:, [1, 3]]).min() > 0, "fixture: non-zero level-1 value channels"
+        np.testing.assert_allclose(f15[:, [1, 3]], 5.0 * f3[:, [1, 3]], rtol=1e-12)
+        np.testing.assert_allclose(f15[:, [0, 2]], f3[:, [0, 2]], rtol=1e-12)

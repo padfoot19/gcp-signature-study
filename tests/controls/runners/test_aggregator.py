@@ -2718,6 +2718,21 @@ class TestTheGeneratorBatteries:
             assert any(f"{key}: expected" in r for r in refusals), (key, refusals)
         assert not verdict.lock_in_permitted
 
+    @pytest.mark.parametrize("fold", ["n_outer_folds", "n_inner_folds"])
+    def test_each_fold_is_audited_on_its_own(
+        self, verdict_dir: Path, config_path: Path, fold: str
+    ) -> None:
+        """V6's sibling, V5 (chunk 4): the case below moves both folds and asserts one.
+
+        Oracle: Appendix A's nested 5 × 5, each number moved alone with the other held at 5. An
+        extraction reading the wrong field for one fold passed, and so did a floor at 5 × 2.
+        """
+        e = _event_set_result()
+        e["testc_floor"]["config_echo"][fold] = 2
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, e))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any(f"testc_floor.{fold}:" in r for r in _refusals(verdict)), _refusals(verdict)
+
     @pytest.mark.parametrize("change", ["positive_alpha", "testc_folds"])
     def test_the_echoed_alpha_and_folds_are_audited(
         self, verdict_dir: Path, config_path: Path, change: str
@@ -3673,6 +3688,29 @@ class TestOneRuleOneSource:
                 "a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['T_seconds'])",
                 (600, 600),
             ),
+            # Test C's nested folds: the gate's row and the §7.2 floor's default both follow the
+            # source. The static pin accepted any name there, and a module-local re-typed 5 passed
+            # it (vacuity lens V6, chunk 4).
+            (
+                "gcpsig.supervised.test_c",
+                "N_OUTER_FOLDS",
+                10,
+                "(a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['testc_floor.n_outer_folds'], "
+                "__import__('inspect').signature(__import__("
+                "'gcpsig.controls.runners.event_set_calibration', fromlist=['_'])"
+                ".run_test_c_auc_floor).parameters['n_outer_folds'].default)",
+                (10, 10),
+            ),
+            (
+                "gcpsig.supervised.test_c",
+                "N_INNER_FOLDS",
+                10,
+                "(a.PREREGISTERED_DEFAULTS[a.EVENT_SET_CONTROL_ID]['testc_floor.n_inner_folds'], "
+                "__import__('inspect').signature(__import__("
+                "'gcpsig.controls.runners.event_set_calibration', fromlist=['_'])"
+                ".run_test_c_auc_floor).parameters['n_inner_folds'].default)",
+                (10, 10),
+            ),
         ],
         ids=[
             "6.8.5-alpha-is-6.6-threshold",
@@ -3680,6 +3718,8 @@ class TestOneRuleOneSource:
             "6.8.1-floor",
             "6.8.7-n-cal",
             "6.8.7-t-star",
+            "7.2-outer-folds",
+            "7.2-inner-folds",
         ],
     )
     def test_a_registered_constant_follows_its_source(
@@ -4106,10 +4146,13 @@ class TestTheChunk2Campaign:
             ([0.6], True),  # one AUC has no quartiles; ``>= 2`` → ``>= 1`` raised
             ([0.6, 0.6], False),  # two agree exactly: spread 0; ``> 2``, ``>= 3`` refused it
             ([0.6] * 14 + [float("nan")], True),  # ``and`` → ``or`` read the rest
-            # Median 0.6655 passes (4.47%); the mean, dragged to 0.53 by three zeros, fails.
+            # Median 0.638 passes (4.47%); the mean, dragged to 0.53 by three zeros, fails.
             ([0.0, 0.0, 0.0] + [round(0.57 + 0.017 * i, 6) for i in range(12)], False),
+            # The registered type-7 quartiles (amendment 2026-09-30) read 4.90% and pass; the
+            # "exclusive" method would read 5.60% and refuse (vacuity lens, chunk 4, carried item).
+            ([round(0.6 + 0.0175 * i, 6) for i in range(-7, 8)], False),
         ],
-        ids=["one", "two-equal", "a-nan", "median-not-mean"],
+        ids=["one", "two-equal", "a-nan", "median-not-mean", "type-7-quartiles"],
     )
     def test_the_test_c_median_is_read_from_every_auc(
         self, verdict_dir: Path, config_path: Path, aucs: list[float], refused: bool

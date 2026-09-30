@@ -390,6 +390,31 @@ class TestTheRunnerWiring:
         )
         assert result.phase5_null_bar == 0.10
 
+    def test_the_stored_flags_read_a_live_positive_control_and_d2(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """V8 (vacuity, chunk 4): the spy's Phase-5 power is 0.02 everywhere, so ``phase5_live``
+        read False whether or not the runner passed the positive control, and (iv)'s ``d2_detects``
+        was never compared.
+
+        Oracle: the amended rules — Phase 5 reaching 0.80 on generator (ii) at ρ_w is live
+        (amendment 2026-09-28, fourth entry); D⁽²⁾ at 1.0 on every point is significant (sixth).
+        """
+
+        def spy(**kwargs: Any) -> BracketCurveResult:
+            curve = _fake_curve(**kwargs)
+            if kwargs.get("injection") == "inter_egg_correlation":  # (iii)'s positive control
+                points = tuple(replace(p, phase5_joint_power=0.9) for p in curve.points)
+                return replace(curve, points=points)
+            if kwargs.get("with_d2"):
+                points = tuple(replace(p, phase5_d2_power=1.0) for p in curve.points)
+                return replace(curve, points=points)
+            return curve
+
+        monkeypatch.setattr(esc, "run_bracket_curve", spy)
+        assert run_generator_battery(generator="iii", c_phi=0.5).phase5_live is True
+        assert run_generator_battery(generator="iv", c_phi=0.5).d2_detects is True
+
     def test_iv_records_no_bar(self, calls: list[dict[str, Any]]) -> None:
         result = run_generator_battery(generator="iv", c_phi=0.5)
         assert result.phase5_null_bar is None
