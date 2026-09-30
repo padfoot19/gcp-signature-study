@@ -352,3 +352,24 @@ class TestResolutionRule:
             (float("nan"), 1.0, 2.0, 10),
         ):
             assert median_relative_se(*bad) == math.inf, bad
+
+    def test_the_median_rule_estimates_the_medians_true_spread(self) -> None:
+        """An independent oracle: the Monte Carlo spread of the sample median (review, chunk 4, F2).
+
+        The test above recomputes the rule's own expression, so a shared misreading of the form
+        would pass it. Here the truth is the standard deviation of the median over 4,000 normal
+        samples of n = 200, where the asymptotic form is unbiased (``docs/phase6_diagnostics.md``
+        2026-09-30: est/true 0.993–0.996). Dropping √(π/2) reads 0.80 of the truth, and a
+        standard-deviation reading of the IQR (no 1.349) reads 1.35 of it.
+        """
+        from gcpsig.controls.calibration_utils import median_relative_se
+
+        rng = np.random.default_rng(20260930)
+        samples = rng.normal(1.0, 0.25, size=(4000, 200))
+        medians = np.median(samples, axis=1)
+        true = float(medians.std(ddof=1) / 1.0)
+        q1, q3 = np.percentile(samples, [25, 75], axis=1)
+        estimates = [
+            median_relative_se(m, a, b, 200) for m, a, b in zip(medians, q1, q3, strict=True)
+        ]
+        assert float(np.mean(estimates)) / true == pytest.approx(1.0, abs=0.05)

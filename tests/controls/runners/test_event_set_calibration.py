@@ -481,7 +481,7 @@ class TestWilsonInterval:
         """The free end of a clamped interval was never checked, and it is not trivial.
 
         At k = 0 the point estimate is 0 but the upper bound is not: the Wilson centre is
-        pulled toward 1/2 by the ``z²/2n`` continuity term, which is exactly the part of
+        pulled toward 1/2 by the score interval's own ``z²/2n`` term (not a continuity correction), which is exactly the part of
         the formula the clamp assertions cannot see.
         """
         z = 1.959963984540054

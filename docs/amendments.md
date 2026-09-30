@@ -6536,3 +6536,32 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. Its D⁽²⁾ powers at small ω are reports of the same kind.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-28.
+
+## 2026-09-30 — ρ* read linearly in log₁₀ ρ; the median rule's quartile method; Wilson CIs for §9.2(d)
+
+**Status of analysis at time of amendment:** none on the real archive. Every recorded ρ\* is this entry's rule's, bit for bit.
+- **Found by:** the `controls/runners/` chunk-4 conformance lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 6).
+- **Verification:** I re-ran the ρ\* comparison on the recorded curves, and rebuilt the median-rule measurement independently.
+- **Decided:** by the owner on 2026-09-30 (the two riders on my recommendation, after the owner asked for one).
+
+**Sections affected:**
+- `pre_registration.md` §6.8.7: how ρ\* is read off the curve, and ρ\*_P5 and §6.8(v)'s bounds with it.
+- `pre_registration.md` §6.8, the replicate-count paragraph: the median rule's quartile method, and its small-n behaviour.
+- `pre_registration.md` §9.2(d): the interval.
+- `pre_registration.md` Appendix A: three rows.
+- **No cascade into `proposal_v2.tex`.** It names no interpolation, quartile method or interval.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**F1 — ρ\*'s scale.** §6.8.7 said ρ\* is "the 80%-power crossing of this curve", and the ninth 2026-09-25 entry that it "is interpolated between grid points", but neither the scale nor which crossing. The code takes the first grid interval reaching 0.80 and interpolates linearly in log₁₀ ρ. Read linearly in ρ, the recorded final ρ\* would be 3.6% higher, the §9.2 threshold 7–8% higher (1.6–1.8 of its own standard errors), and §6.8(v)'s detection bound 9.2% higher, its window still absent. **Decision: register the code's rule** — the first grid interval whose upper point reaches the target, interpolated linearly in log₁₀ ρ; the grid floor if the first point reaches it; undefined if none does. ρ\*_P5 and §6.8(v)'s bounds are read the same way, the deflation bound on the first point above its bar (the fourth 2026-09-28 entry's I3). Log-dose interpolation is the conventional reading on a log-spaced grid. **Chosen over:** registering linear in ρ, which moves every recorded ρ\* and the threshold; disclosure only.
+
+**F3 — the median rule's quartiles.** The rule reads its standard error "from its own quartiles" without naming the method. At the Test-C floor's n = 15 the code's (numpy's default, Hyndman–Fan type 7) reads the median's standard error about 7% low, and the "exclusive" method about 15% higher than type 7; at n = 200 it is unbiased. **Decision: name type 7**, which the gate's `statistics.quantiles(method="inclusive")` equals, and disclose the small-n behaviour. The recorded Test-C floor reads 1.3% against the 5% bar.
+
+**§9.2(d)'s CIs.** "With CIs" named no interval. **Decision: 95% Wilson score**, the code's; it conforms exactly. Wald's interval collapses to zero width at a power of 0 or 1, and the recorded power at ρ_w is 1.00.
+
+**Implementation, in the commit that records this entry:** no code changes. `interpolate_crossing`, `median_relative_se` and `wilson_ci` gain their citations, and the conformance table (`docs/test_provenance_audit.md` §12.1) gains rows for them. The median rule gains an independent Monte Carlo test (review finding F2).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-30 — **basis**. It records the two readings of ρ\* on the recorded curves and the median rule at n = 15 and 200.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. Its ρ\* values are the registered rule's, bit for bit.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.

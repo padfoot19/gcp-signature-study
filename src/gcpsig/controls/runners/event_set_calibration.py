@@ -855,7 +855,18 @@ def _run_replicates(
 
 
 def wilson_ci(k: int, n: int, *, z: float = 1.959963984540054) -> tuple[float, float]:
-    """Wilson score interval for a binomial proportion (95% default)."""
+    """Wilson score interval for a binomial proportion (95% default).
+
+    The interval §9.2(d)'s power CIs are registered as (amendment 2026-09-30). Report only: no
+    gate reads it. Unlike the Wald interval it does not collapse to zero width at k = 0 or k = n.
+
+    References
+    ----------
+    - Wilson, E. B. (1927). Probable inference, the law of succession, and statistical
+      inference. *JASA* 22, 209–212.
+    - Brown, L. D., Cai, T. T. & DasGupta, A. (2001). Interval estimation for a binomial
+      proportion. *Statistical Science* 16, 101–133.
+    """
     if n < 1:
         raise ValueError(f"n must be ≥ 1; got {n}")
     p_hat = k / n
@@ -886,6 +897,12 @@ def interpolate_crossing(
     "at or below the 0.10 visibility bar" null, so it is strict, as its per-window twin
     (:func:`power_sweep._interp_threshold_crossing`) is. On the k/n lattice a rate of exactly 0.10
     is ordinary, and at one the window read as absent (review, chunk 4, I3).
+
+    The rule is registered in §6.8.7 and Appendix A (amendment 2026-09-30, review finding F1):
+    the first grid interval whose upper point reaches the target, interpolated linearly in log₁₀ ρ
+    — log-dose interpolation, the conventional reading on a log-spaced grid (Reed & Muench 1938,
+    *Am. J. Hygiene* 27, 493–497). Read linearly in ρ, the recorded final ρ* would be 3.6% higher
+    (``docs/phase6_diagnostics.md`` 2026-09-30).
     """
     if len(rhos) != len(powers) or not rhos:
         raise ValueError("rhos and powers must be equal-length and non-empty")

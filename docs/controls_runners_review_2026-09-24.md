@@ -1578,3 +1578,31 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 - **Gates:** ruff and `mypy src tests` clean. Event-set 143, aggregator 443, generator battery 42, verdict 31, Test C 35, uniformity 76, era uniformity 17, XOR 59, Outcome-8 67, features 53; the 15 audit files.
 - **Documents:** optimisation ledger row 17. No protocol text changes.
 
+### Round 6 — conformance lens (at `a4932c4`)
+
+**Three findings, one owner decision; no code non-conformance.** Every method checked matches its published or registered form. The yield is where the binding text left a reading open (F1), and where conforming methods were uncited or tested only by restatement (F2, F3). I re-ran F1's probe on the recorded curves; the lens's probe files were then lost to a session restart, and I rebuilt F3's measurement independently (est/true 0.930 at n = 15, 0.993–0.996 at n = 200, on two seeds).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | ρ\*'s interpolation scale, and "first crossing", were unregistered. The code reads linearly in log₁₀ ρ; every recorded ρ\* reproduces bit for bit. Linear in ρ would move the final ρ\* +3.6%, the §9.2 threshold +7–8% (1.6–1.8 of its standard errors), §6.8(v)'s detection bound +9.2% (window still absent) | `E1 · number · latent` [M] | **owner: register the code's rule** in §6.8.7 and Appendix A, for ρ\*, ρ\*_P5 and §6.8(v)'s bounds (amendment 2026-09-30). Text only |
+| F2 | Seven conforming methods lacked citations or §12.1 rows; the median rule's only test restated its formula | `E5 · none · latent` [M] | `References` on `wilson_ci`, `interpolate_crossing`, `median_relative_se` and `_harness_informative`; seven §12.1 rows (`test_provenance_audit.md`); an independent Monte Carlo test of the median rule, which kills both a dropped √(π/2) and a dropped 1.349. **Owner, on my recommendation: register Wilson for §9.2(d)'s CIs** |
+| F3 | The median rule reads the median's SE about 7% low at the Test-C floor's n = 15 (unbiased at n = 200), and its quartile method was unnamed — "exclusive" reads 15% higher | `E5 · none · latent` [M] | **owner, on my recommendation: register type-7 quartiles** and disclose the small-n behaviour (§6.8, Appendix A). The recorded Test-C floor reads 1.3% against the 5% bar |
+
+**Carried items disposed:**
+- **Wilson CI:** conforms to Wilson (1927) exactly; report only; now cited and registered.
+- **`power_se` floor:** closed. The selection's tie rule is the paired one (`_paired_tied`, 6 calls, 0 to the independent form), and the reported `√(p̂(1−p̂)/n)` is the Wald plug-in consistent with it: with one c saturated, the paired SE of the difference equals the other c's unfloored Wald SE to 2.8×10⁻¹⁷. The floored 0.1667 is the legacy sweep's, which gates nothing.
+
+**Also:** a test comment called the Wilson centre's z²/2n shift a "continuity term"; it is the score interval's own term, corrected.
+
+**Cut by the lens:**
+- **Vacuity:** the gate's quartile method is pinned only incidentally (by `[median-not-mean]`'s three zero AUCs); the median rule's edge fixture reads exactly 5.000% under both methods.
+- **Test C's review:** the headline AUC is the mean of per-fold AUCs, a documented choice.
+- **Network review:** §6.7's triple is standardised on the pooled sample (the permutation-invariant choice).
+- **Numerics:** the fast path's ‖Σx‖² − Σ‖x‖² has been measured at Phase-5 shapes, not at Test A's 1,364 dimensions.
+
+**Verification:**
+- **Tests:** calibration utils 42 → 43 (the independent median-rule oracle).
+- **Power:** 2 of 2 — √(π/2) dropped and 1.349 dropped — killed against a passing control.
+- **Gates:** ruff and `mypy src tests` clean; calibration utils 43, power sweep 165, the event-set Wilson and crossing tests; the four audit files.
+- **Documents:** amendment 2026-09-30; `phase6_diagnostics.md` 2026-09-30; pre-registration §6.8.7, §6.8, §9.2(d), Appendix A (three rows); `test_provenance_audit.md` §12.1 (seven rows); reading copies refreshed.
+

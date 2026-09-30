@@ -1610,6 +1610,13 @@ def _harness_informative(powers: Sequence[float], alpha: float, n: int | None) -
     ------
     ValueError
         If a power is not a count over ``n``.
+
+    References
+    ----------
+    - The one-sided exact binomial test (``scipy.stats.binomtest``), registered in Appendix A's
+      dead-harness row (amendment 2026-09-28).
+    - Dunn, O. J. (1961). Multiple comparisons among means. *JASA* 56, 52–64 (the Bonferroni
+      level α/m over the grid's points).
     """
     if not powers or n is None or n < 1:
         return False

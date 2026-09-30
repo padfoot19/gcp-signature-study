@@ -263,6 +263,18 @@ def median_relative_se(median: float, q1: float, q3: float, n: int) -> float:
     ``σ̂ = IQR / 1.349``, the normal approximation, which is what a record holding only the median
     and quartiles supports. Returns ``inf`` for a non-positive or non-finite median or quartile,
     or ``n < 1``, so a caller comparing with :data:`MEDIAN_RELATIVE_SE` fails closed.
+
+    The quartiles are numpy's default method, Hyndman–Fan type 7, registered with the rule
+    (amendment 2026-09-30). The form is asymptotic, 1/(2f(m)√n) with the normal density: unbiased
+    at n = 200, and about 7% low at the Test-C floor's n = 15, where type-7 quartiles shrink toward
+    the median (``docs/phase6_diagnostics.md`` 2026-09-30).
+
+    References
+    ----------
+    - McGill, R., Tukey, J. W. & Larsen, W. A. (1978). Variations of box plots. *The American
+      Statistician* 32, 12–16 (the 1.25·IQR/(1.35√n) median standard error).
+    - Hyndman, R. J. & Fan, Y. (1996). Sample quantiles in statistical packages. *The American
+      Statistician* 50, 361–365 (type 7).
     """
     values = (median, q1, q3)
     if n < 1 or not all(math.isfinite(v) for v in values) or median <= 0 or q3 < q1:

@@ -3128,3 +3128,44 @@ So the factor-2 grid cannot place (i) in the band where level 1 passes and level
 **What this does not establish.**
 - **§1 is a lognormal model of the threshold's spread,** not the threshold. The real-run check is the lens's, at a tiny geometry, and I did not repeat it.
 - **§2 and §3 are the gate's and the rule's behaviour on constructed inputs.** They say nothing about how often a production curve lands in these cells.
+
+## 2026-09-30 — ρ*'s interpolation scale on the recorded curves; the median rule at the Test-C floor's n
+
+**Why.** The `controls/runners/` chunk-4 conformance lens (review record, chunk 4, round 6) measured both, and I re-ran them after it (§1 on its probe against the recorded curves at `a4932c4`; §2 rebuilt independently, the lens's probe files having been lost to a session restart). They steered the owner's decisions on F1 and F3 (amendment 2026-09-30).
+
+### 1. ρ* read linearly in log₁₀ ρ, against linearly in ρ (finding F1)
+
+On the recorded 2026-08-24 curves (`results/study1_sec9_2026-08-24/`, 100 replicates a point), the stored values reproduce bit for bit under the code's rule, the first grid interval whose upper point reaches 0.80 interpolated linearly in log₁₀ ρ. The alternative reading moves each:
+
+| quantity | bracket (ρ), powers | stored = log-linear | linear in ρ | ratio |
+|---|---|---|---|---|
+| pass-1 ρ\* | 2.751–4.977 ×10⁻⁴, 0.23 → 0.89 | 4.5905 ×10⁻⁴ | 4.6735 ×10⁻⁴ | 1.018 |
+| final ρ\* | same bracket, 0.42 → 0.98 | 4.1136 ×10⁻⁴ | 4.2616 ×10⁻⁴ | 1.036 |
+| ρ\*_P5 | 1.521–2.751 ×10⁻⁴, 0.38 → 0.81 | 2.7135 ×10⁻⁴ | 2.7226 ×10⁻⁴ | 1.003 |
+| §6.8(v) detection bound | | 3.7733 ×10⁻³ | 4.1199 ×10⁻³ | 1.092 |
+
+- **The §9.2 threshold.** The median MMD² scales as ρ^k with k = 2.27 on the bracketing points of the final curve, so the linear-in-ρ ρ\* would put the threshold 7.3–8.3% higher (k = 2 to 2.27): 1.6–1.8 of its own median-rule standard error (4.6%).
+- **What does not move.** §6.8.3's gate reads power at ρ_w, a grid point. The §6.8(v) window stays absent (deflation 1.63 ×10⁻³ below detection either way).
+- **Bound.** On the grid's 1.809× step the two readings differ by at most 4.4% in ρ\*.
+
+### 2. The median rule's standard error at small n (finding F3)
+
+`calibration_utils.median_relative_se`, √(π/2)·(IQR/1.349)/√n / median with numpy's default (type-7) quartiles, against the Monte Carlo standard deviation of the sample median. Normal draws, 20,000 samples a cell, two seeds:
+
+| n | true relative SE | estimate (mean) | est/true |
+|---|---|---|---|
+| 15 (mean 0.54, SD 0.05: AUC-shaped) | 0.0293 / 0.0294 | 0.0273 / 0.0273 | 0.930 / 0.930 |
+| 200 (mean 1, SD 0.25) | 0.0221 / 0.0221 | 0.0220 / 0.0220 | 0.996 / 0.993 |
+
+- **At the Test-C floor's n = 15** the rule reads the median's standard error about 7% low: type-7 quartiles shrink toward the median in small samples. The lens found 5.6–12% across four shapes, and a normal median whose true relative SE is 6.4% passing the 5% rule 32.6% of the time.
+- **The quartile method matters at that n:** the "exclusive" (type-6) interquartile range is 1.15 times the type-7 one (median ratio over 4,000 samples of 15, both seeds).
+- **At the threshold's n = 200** the estimate is unbiased (the lens: 0.998 on the threshold's own fitted shape).
+- **At the recorded point** the Test-C floor reads 1.3% (1.5% exclusive), about 3.9× inside the 5% bar, so no recorded result is near the edge.
+
+### 3. The Wilson interval conforms
+
+The code's `wilson_ci` equals an independent Wilson score implementation to 3.3 ×10⁻¹⁶ over every k ≤ n ≤ 400 and the edge counts at n = 1,900 (the lens's probe). It is report-only: no gate reads a `_ci` field.
+
+**What this does not establish.**
+- **§1's threshold shift is extrapolated** from the recorded curve's MMD²–ρ scaling, not re-measured at the linear-in-ρ ρ\*; the recorded curves are at 100 replicates, below today's 800 floor.
+- **§2 is normal and lognormal-shaped draws,** not Test-C AUCs; a real AUC distribution's quartiles may shrink differently.
