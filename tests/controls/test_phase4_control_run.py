@@ -438,10 +438,32 @@ class TestLoadCalendar:
 
 class TestRunProvenance:
     def test_a_record_names_its_commit_host_timing_and_the_workers_memory(self) -> None:
-        """Oracle: the fork pool's workers have finished, so their peak is counted and positive."""
+        """Oracle: the fork pool's workers have finished, so their peak is counted and positive.
+
+        The commit is ``git rev-parse HEAD`` run independently where the code lives, or the
+        ``"unknown"`` sentinel where the code is not in a checkout. It asserted any 40-hex string,
+        so it failed in every copy without ``.git`` — the mutation harness's working copies among
+        them — and each chunk-4 campaign shard that selected it refused its whole shard
+        (``scripts/hpc/mutation/campaigns/README.md``, ``cr4``).
+        """
+        import subprocess
+
+        from gcpsig.controls import phase4_control_run
+        from gcpsig.controls.runners._verdict import GIT_COMMIT_UNAVAILABLE
+
         run_task(Task(1, "type_i", "null_substrate", 0, 2), SMALL, EVENTS, workers=2)
         started = datetime(2026, 9, 26, tzinfo=UTC)
         record = run_provenance(started=started, wall_s=1.5, workers=2)
-        assert re.fullmatch(r"[0-9a-f]{40}", record["git_head"])
+        probe = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(phase4_control_run.__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        head = probe.stdout.strip()
+        expected = head if probe.returncode == 0 and head else GIT_COMMIT_UNAVAILABLE
+        assert record["git_head"] == expected
+        assert expected == GIT_COMMIT_UNAVAILABLE or re.fullmatch(r"[0-9a-f]{40}", expected)
         assert record["started"] == "2026-09-26T00:00:00+00:00" and record["wall_s"] == 1.5
         assert record["peak_rss_self_gb"] > 0.05 and record["peak_rss_worker_gb"] > 0.05
