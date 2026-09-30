@@ -996,3 +996,108 @@ def test_result_handles_numpy_input_types() -> None:
     )
     assert (bool(mb), bool(tc), bool(overall)) == (True, False, False)
     assert len(reasons) == 1
+
+
+def _load_verdict_driver() -> Any:
+    import importlib.util
+
+    repo = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location(
+        "study1_xor_verdict_driver", repo / "scripts" / "study1_xor_verdict.py"
+    )
+    assert spec is not None and spec.loader is not None
+    driver = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(driver)
+    return driver
+
+
+class TestTheVerdictDriver:
+    """``scripts/study1_xor_verdict.py``: the §6.8.4 verdict's only caller (amendment 2026-10-01).
+
+    Oracle: the provenance rule both chunk-4 drivers follow — the commit is the imported code's at
+    process start, the tree and the driver must be clean and known, an existing verdict is refused
+    before anything runs, and a move before the write refuses it — and the registered run: the
+    runner at its defaults, with nothing but c passed.
+    """
+
+    @pytest.fixture
+    def driver(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+        driver = _load_verdict_driver()
+        driver.runs = []
+        driver.writes = []
+
+        def fake_run(**kwargs: Any) -> Any:
+            driver.runs.append(kwargs)
+            return SimpleNamespace(
+                passed=True,
+                marginal_bias_level_1_rejection_rate=0.92,
+                temporal_correlation_higher_levels_rejection_rate=0.96,
+                temporal_correlation_level_1_rejection_rate=0.05,
+            )
+
+        def fake_write(result: Any, path: Path, **kwargs: Any) -> None:
+            driver.writes.append((path.name, kwargs.get("git_commit")))
+
+        monkeypatch.setattr(driver, "run_xor_ablation", fake_run)
+        monkeypatch.setattr(driver, "write_xor_ablation_verdict", fake_write)
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: None)
+        monkeypatch.setattr("sys.argv", ["driver", "--out", str(tmp_path), "--c-phi", "0.5"])
+        return driver
+
+    def test_a_clean_run_is_the_registered_one_stamped_with_its_start_commit(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        assert driver.main() == 0
+        assert driver.runs == [{"c_phi": 0.5}]  # every registered value is the runner's default
+        assert driver.writes == [("xor_ablation.json", "a" * 40)]
+
+    @pytest.mark.parametrize("state", [("a" * 40, True), ("a" * 40, None), ("unknown", False)])
+    def test_a_dirty_or_unknown_tree_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, state: tuple[str, bool | None]
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda **_: state)
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+
+    def test_a_driver_in_another_repository_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        monkeypatch.setattr(driver, "driver_repository_mismatch", lambda _repo: "elsewhere")
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+
+    def test_an_existing_verdict_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        (tmp_path / "xor_ablation.json").write_text("{}\n")
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+
+    def test_a_commit_landing_mid_run_refuses_the_write(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        states = iter([("a" * 40, False), ("b" * 40, False)])
+        monkeypatch.setattr(driver, "source_state", lambda **_: next(states))
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert len(driver.runs) == 1 and driver.writes == []
+
+    def test_the_driver_reads_itself_for_dirt(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """S6's rule: the driver stamps what it records, so an edit to it is dirt too."""
+        seen: list[Any] = []
+
+        def state(**kwargs: Any) -> tuple[str, bool]:
+            seen.append(kwargs)
+            return ("a" * 40, False)
+
+        monkeypatch.setattr(driver, "source_state", state)
+        driver.main()
+        assert [Path(p).name for p in seen[0]["also"]] == ["study1_xor_verdict.py"]
