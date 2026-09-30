@@ -1,0 +1,61 @@
+#!/bin/bash
+# ===========================================================================
+# §6.8.4's production verdict: the XOR-ablation control at its registered values (NUS Atlas, one job)
+#
+# WHY: amendment 2026-10-01 registers §6.8.4's substrate magnitudes, (i) 2.323e-4 and (ii) 7.433e-2;
+# the lock-in gate reads one §6.8.4 verdict at them and RNG_SEED, and a failure demotes Outcomes 1,
+# 4, 6 and 12 (§10).
+# WHAT: scripts/study1_xor_verdict.py — run_xor_ablation at its registered defaults (N 30, 20 + 20,
+# T 900, L 5, tau 3, B 10,000, n = 400, alpha 0.05, 0.80) on RNG_SEED, c = 0.5 (a power of two: the
+# verdict is bit-exact across such c). The driver refuses a dirty or unknown tree, an existing
+# verdict and a mid-run commit, and stamps the start commit.
+# COST: one edge-run point took ~27 min on one core (1012970); the run is serial. The parallel
+# queue's minimum is 12 cores; the other 11 idle.
+# MEMORY: 0.69 GB peak for 24 edge-run workers together (1012970); 12 GB is ample.
+#
+# SUBMIT (clone at the pinned commit)
+#   OUT=/hpctmp/$USER/s1_xor_verdict && mkdir -p "$OUT" && cd "$OUT" && \
+#   qsub -v REPO=$HOME/gcpsig-xorverdict,OUTDIR=$OUT,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra \
+#        $HOME/gcpsig-xorverdict/scripts/hpc/calibration/study1_xor_verdict.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=12gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -N s1xorverdict
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="bb28a2a"
+SCRIPT=scripts/study1_xor_verdict.py
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export PYTHONDONTWRITEBYTECODE=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+LOG="$OUTDIR/xor_verdict.log"
+{
+  echo "=== §6.8.4 production verdict ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+"$PY" "$SCRIPT" --out "$OUTDIR/verdicts" --c-phi 0.5 2>&1 | tee -a "$LOG"
+echo "finished: $(date -Is)" | tee -a "$LOG"
