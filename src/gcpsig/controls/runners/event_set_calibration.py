@@ -2011,6 +2011,28 @@ def write_generator_battery_verdict(
     )
 
 
+def validate_c_grid(c_grid: Sequence[float]) -> tuple[float, ...]:
+    """Return ``c_grid`` as floats, or raise if the §9.1 selection could not run on it.
+
+    Non-empty, every value positive and finite, none repeated. c = 0 scores p = 1 on every draw
+    (invariants lens I4, 2026-09-24) and +inf is not finite (reuse lens cut list, 2026-09-25). A
+    repeated c ran both selection arms in full and then failed inside the tie-break; the staged
+    driver checked none of this until pass 1 had run and been written (review, chunk 4, linear,
+    carried). Whether the grid is the registered one is the lock-in gate's audit.
+
+    Raises
+    ------
+    ValueError
+        If the grid is empty, or holds a value that is not positive and finite, or a repeat.
+    """
+    c_tuple = tuple(float(c) for c in c_grid)
+    if not c_tuple or any(not (c > 0.0 and math.isfinite(c)) for c in c_tuple):
+        raise ValueError(f"c_grid must be non-empty positive finite values; got {list(c_tuple)}")
+    if len(set(c_tuple)) != len(c_tuple):
+        raise ValueError(f"c_grid must not repeat a value; got {list(c_tuple)}")
+    return c_tuple
+
+
 def run_c_selection(
     *,
     rho_selection: float,
@@ -2042,16 +2064,12 @@ def run_c_selection(
     ------
     ValueError
         If ``n_replicates < 1`` (it surfaced as a ``ZeroDivisionError``; review, chunk 4, I8), or
-        ``c_grid`` is empty or holds a value that is not positive and finite.
+        ``c_grid`` fails :func:`validate_c_grid`.
     """
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
     master_seed = int(RNG_SEED if seed is None else seed)
-    c_tuple = tuple(float(c) for c in c_grid)
-    if not c_tuple or any(not (c > 0.0 and math.isfinite(c)) for c in c_tuple):
-        # As in run_power_sweep: c = 0 scores p = 1 on every draw (invariants lens I4, 2026-09-24);
-        # +inf is not finite either (reuse lens cut list, 2026-09-25).
-        raise ValueError(f"c_grid must be non-empty positive finite values; got {list(c_tuple)}")
+    c_tuple = validate_c_grid(c_grid)
 
     power_specs = _curve_specs(
         master_seed=master_seed,
@@ -2434,10 +2452,12 @@ def run_event_set_calibration(
     Raises
     ------
     ValueError
-        If ``n_replicates_testc`` is negative, or any other count is below 1. Checked before any
-        stage runs: a threshold count of 0 raised numpy's ``AxisError`` only after pass 1, the
-        selection and the final curve had spent their compute (review, chunk 4, I8).
+        If ``n_replicates_testc`` is negative, or any other count is below 1, or ``c_grid`` fails
+        :func:`validate_c_grid`. Checked before any stage runs: a threshold count of 0 raised numpy's
+        ``AxisError`` only after pass 1, the selection and the final curve had spent their compute
+        (review, chunk 4, I8), and the grid was checked only after pass 1.
     """
+    validate_c_grid(c_grid)
     if n_replicates_testc < 0:
         raise ValueError(f"n_replicates_testc must be >= 0; got {n_replicates_testc}")
     for name, count in (

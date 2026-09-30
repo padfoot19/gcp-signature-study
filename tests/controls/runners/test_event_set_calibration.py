@@ -2701,6 +2701,32 @@ class TestTheVerdictWriters:
         assert calls == []
 
     @pytest.mark.parametrize(
+        "grid", [(), (0.5, 0.5), (0.5, math.nan), (0.0, 1.0), (1.0, math.inf), (-0.5, 1.0)]
+    )
+    def test_a_bad_c_grid_is_refused_before_any_replicate(
+        self, grid: tuple[float, ...], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Carried (chunk 4, linear): the orchestrator checked its grid only after pass 1.
+
+        A repeated c was not refused at all: both selection arms ran in full and the tie-break
+        failed. Oracle: every entry refuses before any replicate runs.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        with pytest.raises(ValueError):
+            esc.validate_c_grid(grid)
+        calls: list[int] = []
+        monkeypatch.setattr(esc, "_run_replicates_level", lambda *a, **k: calls.append(1))
+        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        tiny = {k: v for k, v in self._GEO.items() if k != "n_workers"}
+        with pytest.raises(ValueError):
+            esc.run_c_selection(rho_selection=0.5, c_grid=grid, n_replicates=3, **tiny)
+        with pytest.raises(ValueError):
+            run_event_set_calibration(**{**self._ORCH, "c_grid": grid}, **self._GEO)
+        assert calls == []
+        assert esc.validate_c_grid((0.5, 1.0)) == (0.5, 1.0)
+
+    @pytest.mark.parametrize(
         ("stages", "ok"),
         [
             ({"a": {"git_commit": "c" * 40, "git_dirty": False}}, True),
@@ -2831,6 +2857,147 @@ class TestTheVerdictWriters:
         from gcpsig.controls.runners import aggregator
 
         assert any("Phase-5 floor" in f for f in aggregator._floor_failures(envelope["result"]))
+
+    def _staged(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+        """The driver on the tiny geometry, its §6.8(v) stage on a two-point grid."""
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        driver = _load_driver()
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (0.5, 0.9))
+        monkeypatch.setattr(
+            driver, "run_c_selection", functools.partial(run_c_selection, alpha_type_i=0.6)
+        )
+        monkeypatch.setattr(
+            driver,
+            "run_outcome8_verdict_discrimination",
+            functools.partial(
+                esc.run_outcome8_verdict_discrimination, grid=[0.5, 0.9], dual_c1_grid=[0.9]
+            ),
+        )
+        return driver
+
+    def _run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *stages: str
+    ) -> None:
+        for stage in stages:
+            argv = ["driver", "--stage", stage, *self._BASE(tmp_path), "--n-replicates-o8", "3"]
+            monkeypatch.setattr(sys, "argv", argv)
+            driver.main()
+
+    def test_write_verdicts_is_re_run_to_add_the_outcome8_verdict(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LB3 (chunk 4, linear): the documented recovery raised before the §6.8(v) verdict.
+
+        The event-set verdict was written first and refused on a re-run, so running o8-verdict
+        after write-verdicts and writing again never wrote the §6.8(v) verdict, and a missing one
+        demotes Outcome 8. Oracle: the re-run keeps the identical event-set verdict byte for byte
+        and adds the §6.8(v) one; a different verdict already there is refused before either
+        target is written.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        verdicts = tmp_path / "verdicts"
+        self._run(driver, monkeypatch, tmp_path, "all", "testc-floor", "write-verdicts")
+        first = (verdicts / "event_set.json").read_bytes()
+        assert not (verdicts / "outcome8_set.json").exists()
+        self._run(driver, monkeypatch, tmp_path, "o8-verdict", "write-verdicts")
+        assert (verdicts / "event_set.json").read_bytes() == first
+        assert (verdicts / "outcome8_set.json").exists()
+        # A different verdict at either target refuses both: the old writer wrote the event-set
+        # verdict before it looked at the §6.8(v) one.
+        o8_first = (verdicts / "outcome8_set.json").read_bytes()
+        tampered = json.loads(o8_first)
+        tampered["result"]["clean_window_exists"] = not tampered["result"]["clean_window_exists"]
+        (verdicts / "outcome8_set.json").write_text(json.dumps(tampered))
+        (verdicts / "event_set.json").unlink()
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "write-verdicts")
+        assert not (verdicts / "event_set.json").exists()
+        assert json.loads((verdicts / "outcome8_set.json").read_text()) == tampered
+
+    def test_a_phase5_floor_off_another_curve_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LB4 (chunk 4, linear): a floor run before the selection read pass 1 and was kept.
+
+        With a ρ* and no selection the stage refuses, as ``threshold`` does. A floor whose recorded
+        source is not the final curve is refused on resume and by the writer. The fixture selects
+        c = 0.5, so the final curve is not pass 1.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        self._run(driver, monkeypatch, tmp_path, "curve")
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "phase5-floor")
+        assert not (tmp_path / "phase5_floor.json").exists()
+        self._run(driver, monkeypatch, tmp_path, "all", "testc-floor")
+        assert (tmp_path / "curve_final.json").exists(), "fixture: a selected c other than 1"
+        floor_path = tmp_path / "phase5_floor.json"
+        floor = json.loads(floor_path.read_text())
+        assert floor["config"]["source_curve"] == "curve_final.json"
+        floor["config"]["source_curve"] = "curve_pass1_c1.json"
+        floor_path.write_text(json.dumps(floor))
+        for stage in ("all", "write-verdicts"):
+            with pytest.raises(SystemExit):
+                self._run(driver, monkeypatch, tmp_path, stage)
+        assert not (tmp_path / "verdicts" / "event_set.json").exists()
+
+    @pytest.mark.parametrize("stage", ["selection", "threshold", "o8-verdict"])
+    def test_a_c_stage_without_rho_star_exits_non_zero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+    ) -> None:
+        """LB5 (chunk 4, linear): ``selection`` with no ρ* printed "done." and exited 0.
+
+        The other c-stages told the operator to run it. Oracle: I8's rule, a missing ρ* is a failed
+        calibration and exits non-zero, now for every stage that needs a selected c.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (1e-9, 2e-9))
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "curve")  # I8: exits, having written pass 1
+        with pytest.raises(SystemExit) as exited:
+            self._run(driver, monkeypatch, tmp_path, stage)
+        assert exited.value.code not in (0, None)
+        assert not (tmp_path / "selection.json").exists()
+
+    def test_the_verdict_echoes_the_grid_the_selection_ran_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LB7 (chunk 4, linear): the echo was pass 1's --c-grid flag, which pass 1 never reads."""
+        driver = self._staged(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["driver", "--stage", "curve", *self._BASE(tmp_path), "--c-grid", "0.5,2.0"],
+        )
+        driver.main()
+        self._run(driver, monkeypatch, tmp_path, "all", "testc-floor", "write-verdicts")
+        result = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())["result"]
+        assert result["config_echo"]["c_grid"] == result["selection"]["c_grid"] == [0.5, 1.0]
+
+    @pytest.mark.parametrize("grid", ["0.5,0.5", "0.5,nan", "0.5,-1", "0.5,"])
+    def test_a_bad_c_grid_is_refused_before_any_stage(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, grid: str
+    ) -> None:
+        """Carried (chunk 4): a bad grid was refused only after pass 1 had run and been written.
+
+        A repeated c ran both selection arms in full and failed inside the tie-break.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            sys, "argv", ["driver", "--stage", "all", *self._BASE(tmp_path), "--c-grid", grid]
+        )
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert not (tmp_path / "curve_pass1_c1.json").exists()
+
+    def test_a_stage_without_the_pass1_curve_says_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It raised a bare ``FileNotFoundError`` (chunk 4, linear, cut list)."""
+        driver = self._staged(tmp_path, monkeypatch)
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "selection")
 
     @staticmethod
     def _BASE(tmp_path: Path) -> list[str]:  # noqa: N802

@@ -16,8 +16,11 @@ values are transcribed into the docs/S1/S2 fill after review):
 5. ``phase5-floor``— batch at the Phase-5 80%-power crossing ρ*_P5 →
                      the §6.7 joint-RBF floor (median joint MMD²). ρ*_P5 is
                      the final curve's, whether run alone or under ``all``;
-                     the pass-1 curve's when the selected c is 1.0 or no c
-                     was selected. The source curve is recorded in the file.
+                     the pass-1 curve's when the selected c is 1.0, the
+                     selection failed, or pass 1 has no ρ*. With a ρ* and no
+                     selection yet, the stage refuses. The source curve is
+                     recorded in the file, and a floor off another curve is
+                     refused on resume and by the writer.
 6. ``testc-floor`` — §7.2 Test-C AUC floor at (final ρ*, selected c).
 7. ``o8-verdict``  — §6.8(v) Outcome-8 control at set scale on the
                      live verdicts at the selected c (generator (v);
@@ -37,10 +40,20 @@ values are transcribed into the docs/S1/S2 fill after review):
 checkpoint file already exists (delete a file to recompute it).
 Stages 6–8 are always explicit.
 
-Usage (production, backgrounded)::
+Usage (production, backgrounded), four commands in this order::
 
     uv run python scripts/study1_event_set_calibration.py \
         --stage all --workers 5 --out-dir results/event_set_calibration
+    uv run python scripts/study1_event_set_calibration.py \
+        --stage testc-floor --out-dir results/event_set_calibration
+    uv run python scripts/study1_event_set_calibration.py \
+        --stage o8-verdict --workers 5 --out-dir results/event_set_calibration
+    uv run python scripts/study1_event_set_calibration.py \
+        --stage write-verdicts --out-dir results/event_set_calibration
+
+``write-verdicts`` can be re-run: a verdict already written from the same stages is kept, and one
+that differs is refused, so running ``o8-verdict`` after it and writing again adds the §6.8(v)
+verdict (review, chunk 4, linear LB3). The Usage block showed ``all`` alone.
 
 Every stage is deterministic given ``--seed`` (default
 ``gcpsig.config.RNG_SEED``), independent of ``--workers``.
@@ -70,7 +83,11 @@ from gcpsig.controls.anchor import (
     bracket_grid,
     rho_window_equivalent,
 )
-from gcpsig.controls.runners._verdict import driver_repository_mismatch, source_state
+from gcpsig.controls.runners._verdict import (
+    _json_sanitise,
+    driver_repository_mismatch,
+    source_state,
+)
 from gcpsig.controls.runners.event_set_calibration import (
     _ARM_PHASE5_FLOOR,
     CURVE_REPLICATE_FLOOR,
@@ -98,6 +115,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     run_test_c_auc_floor,
     run_threshold_batch,
     stages_commit,
+    validate_c_grid,
     write_event_set_verdict,
     write_outcome8_verdict,
 )
@@ -177,7 +195,8 @@ def _write(
         "result": _jsonable(payload),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic: the six resume guards below trust mere file EXISTENCE, and the documented
+    # Atomic: the resume guards below trust file EXISTENCE (the Phase-5 floor's re-checks its skip
+    # and its source curve; review, chunk 4, linear LB4), and the documented
     # production usage is `--stage all` backgrounded with multi-hour stages. A SIGKILL, OOM
     # or walltime kill during a plain `write_text` leaves a truncated JSON that the next run
     # skips as complete, and `_read(...)["result"][...]` then raises JSONDecodeError — losing
@@ -310,6 +329,15 @@ def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) 
     if path.exists():
         existing = _read(path)
         if existing.get("skipped_because") is None:
+            # A floor measured off another curve is not this run's floor: run before the selection,
+            # the stage read pass 1, and `all` then kept it once a c other than 1 was selected
+            # (review, chunk 4, linear LB4). It recorded its source for exactly this check.
+            source = existing.get("config", {}).get("source_curve")
+            if source != final_curve.name:
+                sys.exit(
+                    f"[phase5-floor] the checkpoint was measured off {source!r}, not "
+                    f"{final_curve.name!r}; delete it to recompute"
+                )
             print("[phase5-floor] checkpoint exists, skipping")
             return path
         # A CONDITIONAL skip: re-evaluate the condition rather than trusting the file's
@@ -480,6 +508,16 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
             f"write-verdicts refused: the stages ran at {commit}, clean, but this writer runs at "
             f"{args.source_state}; run it at the stages' commit"
         )
+    floor_doc = docs.get("phase5_floor")
+    if failure is None and floor_doc is not None and floor_doc.get("skipped_because") is None:
+        # The floor records the curve it was measured off; one off another curve is refused here
+        # rather than at the gate (review, chunk 4, linear LB4).
+        source = floor_doc.get("config", {}).get("source_curve")
+        if source != f"{names[2]}.json":
+            sys.exit(
+                f"write-verdicts refused: the Phase-5 floor was measured off {source!r}, not "
+                f"{names[2]}.json; delete it and re-run the phase5-floor stage"
+            )
     pass1_doc = docs["curve_pass1_c1"]
     config = pass1_doc["config"]
     echo = {
@@ -494,7 +532,12 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
         "chunk_size": config.get("chunk_size", DEFAULT_CHUNK_SIZE),
         "sub_window_tau": config["sub_window_tau"],
         "grid": pass1_doc["result"]["config_echo"]["grid"],
-        "c_grid": config["c_grid"],
+        # The grid the selection ran on, where there is one: pass 1 never reads --c-grid, and its
+        # process's flag was echoed, so a selection on the registered grid was refused for a flag
+        # pass 1 ignored (review, chunk 4, linear LB7).
+        "c_grid": (
+            docs["selection"]["result"]["c_grid"] if "selection" in docs else config["c_grid"]
+        ),
     }
 
     def stage(name: str, cls: type[Any]) -> Any:
@@ -512,23 +555,60 @@ def _stage_write_verdicts(out: Path, args: argparse.Namespace) -> None:
         target_power=float(pass1_doc["result"]["target_power"]),
     )
     verdicts = out / "verdicts"
-    verdicts.mkdir(parents=True, exist_ok=True)
-    write_event_set_verdict(result, verdicts / "event_set.json", git_commit=commit)
-    print(f"[write-verdicts] event-set verdict at {commit}")
-    if failure is not None:
-        print(f"[write-verdicts] it records a failed calibration: {failure}")
     o8 = out / "o8_verdict.json"
+    o8_pending: tuple[Any, str] | None = None
     if o8.exists():
         o8_doc = _read(o8)
         try:
             o8_commit = stages_commit({"o8-verdict": o8_doc})
         except ValueError as exc:
             sys.exit(f"write-verdicts refused the §6.8(v) stage: {exc}")
-        o8_result = rebuild_result(Outcome8VerdictResult, o8_doc["result"])
-        write_outcome8_verdict(o8_result, verdicts / "outcome8_set.json", git_commit=o8_commit)
-        print(f"[write-verdicts] §6.8(v) verdict at {o8_commit}")
+        o8_pending = (rebuild_result(Outcome8VerdictResult, o8_doc["result"]), o8_commit)
+    # Both targets are checked before either is written. The event-set verdict was written first
+    # and refused on a re-run, so the documented recovery — run o8-verdict, then write-verdicts
+    # again — raised before the §6.8(v) verdict, and Outcome 8 was demoted for a missing file
+    # (review, chunk 4, linear LB3). A verdict already written from the same result and commit is
+    # kept; a different one is refused.
+    event_set_new = _needs_writing(verdicts / "event_set.json", result, commit)
+    o8_new = o8_pending is not None and _needs_writing(verdicts / "outcome8_set.json", *o8_pending)
+    verdicts.mkdir(parents=True, exist_ok=True)
+    if event_set_new:
+        write_event_set_verdict(result, verdicts / "event_set.json", git_commit=commit)
+        print(f"[write-verdicts] event-set verdict at {commit}")
     else:
+        print(f"[write-verdicts] event-set verdict at {commit} already written; kept")
+    if failure is not None:
+        print(f"[write-verdicts] it records a failed calibration: {failure}")
+    if o8_pending is None:
         print("[write-verdicts] no o8_verdict.json: the §6.8(v) verdict is not written")
+    elif o8_new:
+        write_outcome8_verdict(
+            o8_pending[0], verdicts / "outcome8_set.json", git_commit=o8_pending[1]
+        )
+        print(f"[write-verdicts] §6.8(v) verdict at {o8_pending[1]}")
+    else:
+        print(f"[write-verdicts] §6.8(v) verdict at {o8_pending[1]} already written; kept")
+
+
+def _needs_writing(path: Path, result: Any, commit: str) -> bool:
+    """Whether ``path`` is still to be written; exit if it holds a different verdict.
+
+    A verdict from the same result at the same commit is the one this writer would write, so it is
+    kept, timestamp and all. Anything else there is refused, not overwritten: the audit trail keeps
+    the first record of a run.
+    """
+    if not path.exists():
+        return True
+    existing = json.loads(path.read_text())
+    same = existing.get("git_commit") == commit and json.dumps(
+        existing.get("result"), sort_keys=True
+    ) == json.dumps(_json_sanitise(dataclasses.asdict(result)), sort_keys=True)
+    if not same:
+        sys.exit(
+            f"write-verdicts refused: {path} holds a different verdict; move it aside to "
+            "replace it deliberately"
+        )
+    return False
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -591,7 +671,12 @@ def main() -> None:
     # The code this process imported: every stage records it and refuses if it moves (C5).
     args.source_state = _source_state()
     args.sub_window_tau = None if args.tau == 0 else args.tau
-    args.c_grid_values = tuple(float(c) for c in args.c_grid.split(","))
+    # Checked before any stage: a repeated or non-finite c was refused only after pass 1 had run
+    # and been written (review, chunk 4, linear, carried).
+    try:
+        args.c_grid_values = validate_c_grid([float(c) for c in args.c_grid.split(",")])
+    except ValueError as exc:
+        sys.exit(f"refused: --c-grid {args.c_grid!r}: {exc}")
     out = args.out_dir
 
     print(
@@ -604,6 +689,12 @@ def main() -> None:
         curve_path = _stage_curve(args, out, c_phi=1.0, name="curve_pass1_c1")
     else:
         curve_path = out / "curve_pass1_c1.json"
+    if (
+        args.stage in ("selection", "final-curve", "threshold", "phase5-floor", "testc-floor")
+        and not curve_path.exists()
+    ):
+        # It raised a bare FileNotFoundError (review, chunk 4, linear, cut list).
+        sys.exit(f"{args.stage} stage needs the pass-1 curve; run the curve stage first")
 
     # A pass-1 curve that never reaches target power has no ρ*: the §9.1
     # selection, final curve, and §9.2 threshold are undefined — a reported
@@ -616,6 +707,13 @@ def main() -> None:
             "rho* undefined → selection/final-curve/threshold stages are skipped "
             "and reported as the §9.2 deliverable-(b) failure (see §10 contingencies)."
         )
+        # The stages that need a selected c are undefined, and say so: `selection` printed "done."
+        # with exit 0, and the others told the operator to run it (review, chunk 4, linear LB5).
+        if args.stage in ("selection", "final-curve", "threshold", "testc-floor", "o8-verdict"):
+            sys.exit(
+                f"{args.stage} stage is undefined: the pass-1 curve has no rho*, so the §9.1 "
+                "selection is undefined"
+            )
 
     if args.stage in ("selection", "all") and not no_rho_star:
         sel_path = _stage_selection(args, out, curve_path)
@@ -642,11 +740,13 @@ def main() -> None:
     # while `all` read the final curve's, so the recorded floor (2.239e-3 at 2.714e-4, from the
     # final curve) could not be re-derived by the stage's own command, which measured 3.04e-4.
     # It now resolves the curve as `all` does, and falls back to pass-1 only where `all` would.
+    # Run before the selection, it read pass 1, and `all` then kept that floor once a c other
+    # than 1 was selected; with a ρ* and no selection yet it now refuses, as `threshold` does
+    # (review, chunk 4, linear LB4).
     floor_from_final = (
         args.stage == "phase5-floor"
         and not no_rho_star
-        and sel_path.exists()
-        and _selection_failure(sel_path) is None
+        and (not sel_path.exists() or _selection_failure(sel_path) is None)
     )
     if (
         args.stage in ("final-curve", "threshold", "testc-floor")

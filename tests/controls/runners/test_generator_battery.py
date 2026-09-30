@@ -624,6 +624,27 @@ class TestTheDriverRecordsTheCodeThatRan:
             driver.main()
         assert len(driver.runs) == 1 and driver.writes == []
 
+    def test_an_existing_verdict_is_refused_before_any_run(
+        self, driver: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """LB6 (chunk 4, linear): the writer refused an existing verdict only after the battery ran.
+
+        A resubmission after a walltime kill during (iv) re-ran (iii) in full and raised before
+        (iv). Oracle: the refusal comes before any run, and ``--only`` for the generator still to
+        run goes ahead.
+        """
+        monkeypatch.setattr(driver, "source_state", lambda **_: ("a" * 40, False))
+        (tmp_path / "generator_iii.json").write_text("{}\n")
+        monkeypatch.setattr("sys.argv", ["driver", "--out", str(tmp_path), "--c-phi", "0.5"])
+        with pytest.raises(SystemExit):
+            driver.main()
+        assert driver.runs == [] and driver.writes == []
+        monkeypatch.setattr(
+            "sys.argv", ["driver", "--out", str(tmp_path), "--c-phi", "0.5", "--only", "iv"]
+        )
+        assert driver.main() == 0
+        assert [r["generator"] for r in driver.runs] == ["iv"]
+
     def test_the_driver_reads_itself_for_dirt(
         self, driver: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

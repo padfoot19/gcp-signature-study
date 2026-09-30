@@ -1685,3 +1685,42 @@ The chunk grew past two passes' budget with rounds 1–7's repairs, so the linea
 **For pass B** (the drivers, the K4 route, `test_generator_battery.py`): pass A's cut-list items there are fixed in this pass — LA3's sites, LA1's premise at the gate, the driver's 95/0/5/0 print, the generator driver's message. Still open: `--stage all` runs neither `testc-floor` nor `o8-verdict`; whether `write-verdicts` after `all` is documented to need them is unverified.
 
 **For pass C** (`test_event_set_calibration.py`): this pass's two new tests there have had one reader. The outside-`src/` test landed in `test_verdict.py`, outside pass C's surface.
+
+### Round 8, pass B — linear lens (at `398f9b8`): the drivers, the K4 route, `test_generator_battery.py`
+
+Pass B read about 2,060 lines: both drivers whole, `test_generator_battery.py` whole, and the K4 route in `aggregator.py` (the grids, the ids and demotion sets, the selected-c loop, `_generator_grid_failures` through `_warning_entries_for_generator_iv`, and the generator branch of the config audit).
+
+**Eight findings, two owner decisions. Six of the eight sit in this chunk's own code**, and LB1 is pass A's LA1 fix one step further out. I reproduced LB1 through `aggregate_verdicts` on a copy of `398f9b8`, and verified LB3–LB8 by reading the code against the lens's runs.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| LB1 | (iii)'s Phase-5 positive control, the generator-(ii) point at ρ_w whose power decides whether {1, 4, 6} are demoted, is seeded by its c like the floors in LA1, and was the one c-seeded sub-result the gate never read: at c = 3.0 in place of 0.5 the gate's own fixture still permitted lock-in. §6.8 item 3 said "the same count and geometry" and named no c | `E3 · verdict · latent` [M], self-inflicted (round 3, I4; LA1 covered two of the three single-point sub-results) | **owner: the selected c, gated** (amendment 2026-09-30, third entry). §6.8 item 3 and the Appendix A row name it; the selected-c loop reads `phase5_positive_control.c_phi` beside each set-level curve's. Chosen over c = 1 and over disclosure |
+| LB2 | Appendix A's dead-harness row, the only binding statement of (iv)'s level, still read "0.05 / (number of grid points)" — 0.05/8, live at 57 of 800 — after C2 made it 0.05/16 over both curves (live at 59). C2's cascade stopped at §6.8's (v) paragraph | `E1 · record · latent` [M], self-inflicted (round 2, C2) | **owner: complete C2's cascade** (same entry). The row names the points tested: (v)'s grid points on its Phase-5 curve, (iv)'s on both curves. No rule changes; the code has followed C2 since `1d9fb47` |
+| LB3 | `write-verdicts` wrote the event-set verdict first and refused it on a re-run, so running `o8-verdict` after it and writing again raised before the §6.8(v) verdict — and a missing one demotes Outcome 8. The Usage block showed `--stage all` alone | `E3 · verdict · latent` [M], self-inflicted (round 1, K2) | both targets are checked before either is written; a verdict already written from the same result and commit is kept, byte for byte, and a different one is refused. The Usage block lists the four commands in order |
+| LB4 | `phase5-floor` run before the selection read pass 1, and `all` kept that file once a c ≠ 1 was selected; the writer never read the `source_curve` the stage recorded. Fails closed at the gate | `E3 · record · latent` [M], L1's fix one step out; the writer self-inflicted (round 1) | with a ρ* and no selection the stage refuses, as `threshold` does; a floor off another curve is refused on resume and by the writer |
+| LB5 | `--stage selection` on a pass 1 with no ρ* printed "done." and exited 0; the other c-stages told the operator to run it | `E3 · record · latent` [M], self-inflicted (round 3, I8) | every stage that needs a selected c exits non-zero with the no-ρ* reason |
+| LB6 | The generator driver refused an existing verdict only after its battery ran: a resubmission after a walltime kill during (iv) re-ran (iii) in full, raised, and never reached (iv) | `E3 · none · latent` [M], self-inflicted (K4 build) | refused before any run; `--only` runs the generators still owed |
+| LB7 | The event-set verdict echoed pass 1's `--c-grid` flag, which pass 1 never reads, so a selection on the registered grid was refused for a flag pass 1 ignored. Fails closed | `E3 · record · latent` [M], self-inflicted (round 1) | the echo is the grid the selection ran on, where there is one |
+| LB8 | `_audit_run_integrity`'s docstring said `_floor_failures` checks each floor's c, and left (iii), (iv) and the Test-C floor out of its c bullet | `E5 · none · latent` [M] | reworded |
+
+**Carried items, each disposed of by the lens:**
+- **`--stage all` runs neither `testc-floor` nor `o8-verdict`:** documented in the module docstring ("Stages 6–8 are always explicit"); `write-verdicts` after `all` alone refuses, loudly and correctly. The recovery path's crash is LB3.
+- **`--c-grid` unvalidated:** fixed. `validate_c_grid` (non-empty, positive, finite, no repeat) is the one check, read by `run_c_selection`, by the orchestrator before pass 1, and by the driver before any stage. A repeated c had run both selection arms in full and then failed inside the tie-break.
+- **Resume on file existence:** still open; fails closed in every case the lens built, and LB4 was the one where the driver held the evidence and discarded it.
+- **`_phase5_positive_power`'s branches:** both mattered. With `or n is None` dropped, a control with no recorded count raised a `TypeError` in the gate; with `len(points) < 1`, a second point was credited. Three gate cells now pin them (no count, no points, two points: each demotes {1, 4, 6}).
+
+**Also fixed from the lens's cut list:** a stage run without the pass-1 curve raised a bare `FileNotFoundError`; the "six resume guards" comment (five trust existence).
+
+**Cut by the lens (not reported), open:**
+- Under `all`, the no-ρ* branch still measures a Phase-5 floor (400 replicates) that the writer discards.
+- The skip sentinel records `config.curve` as a full path, where real floors record `source_curve` as a name.
+- `_generator_battery_flags` maps any `ValueError` to "does not record power at every point".
+- **Invariants, for a later chunk:** `run_bracket_curve` and `run_generator_battery` accept `c_phi = 0` and run with Test A dead (the gate refuses it); NaN and negative c fail at the first replicate's seed.
+
+**Verification:**
+- **Tests:** event-set 150 → 167 (LB3, LB4, LB5 ×3, LB7, the driver's grid check ×4, the missing pass 1, `validate_c_grid` ×6); aggregator 449 → 453 (LB1's row, the three positive-control cells); generator battery 43 → 44 (LB6). LB3's test covers both directions: a different verdict at either target refuses both, which is what tells "check both, then write" from the old order.
+- **Power:** 14 of 14 faithful reverts killed against passing controls, on a scratch copy of the working tree: the positive control's c dropped from the loop; `or n is None` dropped; `len(points) < 1`; the old write block restored; the stage's old selection condition; the resume and writer source checks disabled; the no-ρ* exit removed; pass 1's `c_grid` echoed; the driver's, the duplicate and the orchestrator's grid checks removed; the pass-1 existence check removed; the generator driver's existing-verdict check removed. Two notes: removing the no-ρ* exit is caught by the `selection` cell alone, since `threshold` and `o8-verdict` already exited non-zero through `_selected_c` (the fix changes their reason); and the driver's `"0.5,"` cell survives its own revert, being a parse error the `try` already caught.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). Event-set 167, aggregator 453, generator battery 44, verdict 32, and all 15 audit files.
+- **Documents:** amendment 2026-09-30, third entry; pre-registration §6.8 item 3 and two Appendix A rows; the (iii)/(iv) registry entry. No `.tex` is touched.
+
+**For pass C** (`test_event_set_calibration.py`): this pass's seventeen new tests there, and pass A's two, have had one reader. The subprocess tests near the driver's ρ*-failure cases write checkpoints with `"config": {}` and no provenance, so they cannot reach `write-verdicts`.

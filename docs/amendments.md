@@ -6604,3 +6604,29 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. Its Phase-5 floor was drawn at c = 1.0 and its Test-C floor at c = 0.5, the selected c (read from the run's records), which is what this entry registers.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.
+
+## 2026-09-30 (third entry) — (iii)'s Phase-5 positive control is drawn at the selected c; Appendix A's (iv) dead-harness level completes C2
+
+**Status of analysis at time of amendment:** none on the real archive, and no (iii) or (iv) verdict exists yet.
+- **Found by:** the `controls/runners/` chunk-4 linear lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 8, pass B, findings LB1 and LB2).
+- **Verification:** I re-ran LB1 through the lock-in gate on a copy of `398f9b8`, and read LB2's row against the second 2026-09-28 entry.
+- **Decided:** by the owner on 2026-09-30, both on my recommendation.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 3: the positive control's c.
+- `pre_registration.md` Appendix A: the (iii) separation-bar row and the dead-harness row.
+- **No cascade into `proposal_v2.tex`.** It names neither the positive control nor a harness level.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**LB1 — the positive control's c.** The fourth 2026-09-28 entry added a generator-(ii) point at ρ_w to the (iii) run, "at the same count and geometry". Its power decides whether the (iii) run can show separation, so a Phase 5 that fails it demotes Outcomes 1, 4 and 6. Like the floors in the second entry today, the point's statistic reads no c but its replicate seeds do, and the gate did not check its c: on the gate's own passing fixture, the point at c = 3.0 in place of 0.5 still permitted lock-in. The producer draws it at the selected c. **Decision: name the c** — the §9.1-selected c, like the rest of its run — and check it. **Chosen over:** registering c = 1 for the point, as for the Phase-5 floor; and disclosure only.
+
+**LB2 — the (iv) level in Appendix A.** C2 (the second 2026-09-28 entry) made (iv)'s dead-harness test Bonferroni over both of its curves: 16 points at 0.05/16, so the smallest live count at 800 replicates is 59. Its "Sections affected" named only §6.8's (v) paragraph. Appendix A's dead-harness row, the one binding statement of (iv)'s level, still read "0.05 / (number of grid points)": 0.05/8 for (iv), live at 57, the per-curve rule C2 retired because it read a dead (iv) harness as live 7.9–8.6% of the time. The code has followed C2 since `1d9fb47`. **Decision: complete C2's cascade** — the row names the points tested, (v)'s grid points on its Phase-5 curve and (iv)'s on both curves. This changes no rule. **Chosen over:** disclosure only.
+
+**Implementation, in the commit that records this entry:**
+- The gate's selected-c loop reads (iii)'s `phase5_positive_control.c_phi` beside each set-level curve's.
+- A gate cell refuses the point at another c.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. It measured the (iv) false-live rate behind C2; this entry transcribes C2's rule into Appendix A and moves nothing. No (iii) or (iv) verdict has been produced.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.

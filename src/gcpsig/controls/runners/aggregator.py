@@ -1110,13 +1110,16 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
 
     - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
     - A real-archive §6.8.2 verdict's event dates lie inside the tuning set, in order.
-    - The Test-A controls, the set-level §6.8(v) control, and the event-set verdict's final curve
-      and §9.2 threshold ran at the §9.1-selected c.
+    - The Test-A controls, the set-level §6.8(v) and generator (iii)/(iv) controls (their curves,
+      and (iii)'s Phase-5 positive control), and the event-set verdict's final curve, §9.2
+      threshold and §7.2 Test-C floor ran at the §9.1-selected c. The Phase-5 floor's c = 1 is
+      checked in the config audit, beside pass 1's.
     - The §9.1 selection and the §9.2 threshold were measured at their curves' ρ*, and the
       event-set curves' points are the registered grid (:func:`_event_set_linkage_failures`);
       the set-level §6.8(v) curves' points are theirs (:func:`_outcome8_grid_failures`).
-    - The §9 effect-size floors are present, at their ρ and c, and meet their count and median
-      rules (:func:`_floor_failures`).
+    - The §9 effect-size floors are present, at their ρ, and meet their count and median rules
+      (:func:`_floor_failures`). This said it checked their c too, which moved out of it (review,
+      chunk 4, linear LB8).
     - Every other Monte Carlo count meets the resolution rule's floor
       (:func:`_replicate_floor_failures`).
 
@@ -1194,16 +1197,21 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                     f"{EVENT_SET_CONTROL_ID}: its {name} ran at c_phi="
                     f"{sub.get('c_phi', _MISSING)!r}, not the §9.1-selected c = {selected_c}"
                 )
+        # (iii)'s Phase-5 positive control is drawn at the selected c too: M_b reads no c, but the
+        # replicate seed does, and its power decides whether {1, 4, 6} are demoted. It was the one
+        # c-seeded sub-result the gate never read (the owner's decision on review finding LB1,
+        # chunk 4; amendment 2026-09-30, third entry). (iv) has no such point.
         for control_id in (OUTCOME8_SET_CONTROL_ID, *_GENERATOR_BATTERIES):
             envelope = verdicts.get(control_id)
-            curve = envelope["result"].get("curve") if envelope is not None else None
-            if isinstance(curve, dict) and not _values_equal(
-                curve.get("c_phi", _MISSING), float(selected_c)
-            ):
-                failures.append(
-                    f"{control_id}: its curve ran at c_phi={curve.get('c_phi', _MISSING)!r}, "
-                    f"not the §9.1-selected c = {selected_c}"
-                )
+            for name in ("curve", "phase5_positive_control"):
+                sub = envelope["result"].get(name) if envelope is not None else None
+                if isinstance(sub, dict) and not _values_equal(
+                    sub.get("c_phi", _MISSING), float(selected_c)
+                ):
+                    failures.append(
+                        f"{control_id}: its {name} ran at c_phi={sub.get('c_phi', _MISSING)!r}, "
+                        f"not the §9.1-selected c = {selected_c}"
+                    )
     event_set = verdicts.get(EVENT_SET_CONTROL_ID)
     if event_set is not None and not _event_set_calibration_failed(event_set["result"]):
         failures.extend(_event_set_linkage_failures(event_set["result"]))

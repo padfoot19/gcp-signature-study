@@ -5340,7 +5340,8 @@ commitments:
       power curves must be monotone. (iii)'s Phase-5 joint power must be at most 0.10 at every
       point, or {1, 4, 6} are demoted, as they are for a missing verdict or a Test A that never
       reaches 0.80 on the grid (amendment 2026-09-28), or a Phase 5 that does not reach 0.80 on
-      the run's generator-(ii) positive control at rho_w (amendment 2026-09-28, fourth entry). A
+      the run's generator-(ii) positive control at rho_w (amendment 2026-09-28, fourth entry),
+      drawn at the selected c and checked there (2026-09-30, third entry). A
       non-monotone (iii) curve demotes 6; (iv)
       demotes nothing, and its findings are reported; (iv) is live only if some point of its two
       curves is significant at 0.05 over all their points (amendment 2026-09-28, second entry).

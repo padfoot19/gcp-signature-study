@@ -2515,6 +2515,11 @@ class TestTheGeneratorBatteries:
             ("off_rho", {1, 4, 6}),
             ("on_iii", {1, 4, 6}),
             ("under_floor", {1, 4, 6}),
+            # Linear LB carried item (chunk 4): no recorded count raised a TypeError under a
+            # dropped ``n is None``, and a second point was credited under ``len(points) < 1``.
+            ("no_count", {1, 4, 6}),
+            ("no_points", {1, 4, 6}),
+            ("two_points", {1, 4, 6}),
         ],
     )
     def test_iii_reads_phase5_live_off_its_positive_control(
@@ -2536,6 +2541,12 @@ class TestTheGeneratorBatteries:
             control["config_echo"]["injection"] = "variance_inflation"
         elif positive == "under_floor":
             control["points"][0]["n_replicates"] = 899
+        elif positive == "no_count":
+            del control["config_echo"]["n_replicates"]
+        elif positive == "no_points":
+            control["points"] = []
+        elif positive == "two_points":
+            control["points"] = [control["points"][0], {**control["points"][0], "rho": 3 * _RHO_W}]
         _write(verdict_dir / "generator_iii.json", _envelope(GENERATOR_III_CONTROL_ID, d))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
@@ -2768,6 +2779,8 @@ class TestTheGeneratorBatteries:
             ("iv", {"config_echo.generator": "iii"}),
             ("iv", {"config_echo.c_phi": 1.0}),
             ("iii", {"curve.c_phi": 1.0}),
+            # The positive control's c seeds its draws (LB1, chunk 4, linear; 2026-09-30, third).
+            ("iii", {"phase5_positive_control.c_phi": 1.0}),
             ("iii", {"config_echo.n_replicates": 899}),
             ("iv", {"curve.points.0.n_replicates": 799}),
             ("iii", {"curve.B": 199}),

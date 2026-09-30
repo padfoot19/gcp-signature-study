@@ -81,6 +81,19 @@ def main() -> int:
     start = _start_state()
     args.out.mkdir(parents=True, exist_ok=True)
     generators = ("iii", "iv") if args.only is None else (args.only,)
+    # Checked before any battery runs: the writer refused an existing verdict only after its
+    # battery had run, so a resubmission after a walltime kill during (iv) re-ran (iii) in full,
+    # raised, and never reached (iv) (review, chunk 4, linear LB6).
+    existing = [
+        str(args.out / f"generator_{g}.json")
+        for g in generators
+        if (args.out / f"generator_{g}.json").exists()
+    ]
+    if existing:
+        sys.exit(
+            f"refused before any run: {existing} already written; move them aside, or pass "
+            "--only for the generators still to run"
+        )
     for generator in generators:
         t0 = time.perf_counter()
         result = run_generator_battery(
