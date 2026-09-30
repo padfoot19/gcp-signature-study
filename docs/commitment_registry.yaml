@@ -2069,7 +2069,8 @@ commitments:
       and the gate's audited values. The quarter-octave edge run (Atlas 1012970) located the
       brackets, and the pooled per-level runs (1014030, 1014049) selected within them; the edge
       run's single n = 400 draw had put (i) one step higher. The production §6.8.4 verdict at
-      RNG_SEED is owed at these values. History:
+      RNG_SEED ran at these values and passed, 0.9175 and 0.970 (Atlas 1014059 at 5c56720;
+      phase6_diagnostics 2026-10-01, second entry). History:
       FILED 2026-09-26 with the owner's decision on K3. The factor-2 run (Atlas 1012849)
       selected 0.000390625 and 0.125, where levels 2 and 3 also rejected (i) at 0.99; the owner
       moved the grid to quarter-octave (amendment 2026-09-28, third entry; phase6_diagnostics

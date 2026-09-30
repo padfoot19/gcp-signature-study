@@ -3313,3 +3313,30 @@ At k = 30 a level-3 reading of (i) passes, against §6.8 item 4's "sits near the
 - **A rate for the verdict.** The verdict runs once, at `RNG_SEED`, at n = 400; the rates above are its expectation, not its outcome.
 - **The rule's choice of basis.** The pooled basis was adopted after the edge run was seen (amendment 2026-10-01). It moves (i) one step toward a stricter check and leaves (ii) where it was.
 - **Pipelines outside the table.** A pipeline that reads a level other than those listed, or that mislabels the substrates, is not measured here.
+
+## 2026-10-01 (second entry) — the §6.8.4 production verdict at the registered magnitudes: pass
+
+**Why.** Amendment 2026-10-01 registered §6.8.4's substrate magnitudes; the lock-in gate reads one §6.8.4 verdict at them and at the project seed. This records that verdict.
+
+**Provenance.**
+- `scripts/study1_xor_verdict.py` (added `bb28a2a`), Atlas job `1014059` from `scripts/hpc/calibration/study1_xor_verdict.pbs` (`5c56720`), in the clone `~/gcpsig-xorverdict` at `5c56720`, clean. The driver read the imported code's commit and a clean tree at start, and again before the write; the job checked `src/` and the driver against `bb28a2a`.
+- The production `run_xor_ablation` at its registered defaults: bias offset 2.323×10⁻⁴, AR coefficient 7.433×10⁻², N = 30, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, n = 400 per substrate, α = 0.05, the 0.80 pass rule, seed `RNG_SEED` (20260506), c = 0.5.
+- `cnode-33-43-21`, 2026-10-01 01:45–02:17, 1,659 s, one process, peak 0.35 GB, exit 0.
+
+**Result: PASS.**
+
+| reading | rate (n = 400) | pooled expectation (2026-10-01) | pass line |
+|---|---|---|---|
+| (i) level 1 | **0.9175** | 0.920 | 0.80 |
+| (ii) smallest over levels 2..5 | **0.9700** | 0.960 | 0.80 |
+| (ii) level 1, reported, gating nothing | 0.0500 | 0.046 | — |
+
+Both rates sit within one standard error of the pooled estimates (0.014 and 0.009 at n = 400).
+
+**Read through the lock-in gate.** The verdict envelope names §6.8.4 and commit `5c56720`. The aggregator's config audit (`_audit_config_echoes`) passes on it with no failure, and its replicate floors raise nothing: every echoed value is the registered one, the magnitudes bit for bit. A passing §6.8.4 demotes nothing (§10).
+
+**Where the verdict is.** `/hpctmp/e1353371/s1_xor_verdict/verdicts/xor_ablation.json` on Atlas, with a scratch copy locally. It is not committed: whether verdict files are committed at lock-in is the owner's open lock-in question.
+
+**What this does not establish.**
+- **A lock-in verdict.** Nothing yet ties the verdicts lock-in reads to one commit. If the runner's code changes before lock (the chunk-4 mutation campaign, `1014025`, mutates `xor_ablation.py`'s newest lines), this verdict is re-run at the lock-in commit.
+- **Anything about real data.** Both substrates are synthetic; the check validates the level bookkeeping, not an effect.
