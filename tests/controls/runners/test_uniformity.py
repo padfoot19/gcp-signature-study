@@ -196,6 +196,16 @@ class TestTheTypeIRateConjunct:
         with pytest.raises(ValueError):
             type_i_rate_check(bad, alpha=0.05)
 
+    def test_a_p_value_exactly_at_alpha_fails(self) -> None:
+        """The conjunct passes only *above* α (cr3, ``uniformity.py:769``, ``>`` → ``>=``).
+
+        Oracle: the exact binomial tail. For n ≤ 5,000 the only cell whose tail equals 0.05
+        exactly is one replicate that rejects: P(X ≥ 1 | n = 1, p = 0.05) = 0.05.
+        """
+        check = type_i_rate_check([0.01], alpha=0.05)
+        assert check.binomial_p_value == 0.05
+        assert check.passed is False
+
 
 class TestThePhase5ArmCarriesTheRateConjunct:
     """The Phase-5 arm is K–S AND the same rate conjunct (amendment 2026-09-26, eighth entry)."""
@@ -303,6 +313,11 @@ class TestEntryValidation:
                 datetime(1998, 8, 1, tzinfo=timezone.utc),
                 datetime(1999, 12, 31, tzinfo=timezone.utc),
             ),
+            # One bad side each, refused before the Test-A arm too. With the guard's ``or`` made
+            # ``and`` they are still refused, as TypeError, by the order comparison on the next
+            # line (cr3, ``uniformity.py:417``, adjudicated equivalent).
+            (date(1998, 8, 1), datetime(1999, 12, 31)),
+            (datetime(1998, 8, 1), date(1999, 12, 31)),
         ],
     )
     def test_non_date_event_dates_are_refused_before_the_test_a_arm(
@@ -1192,3 +1207,23 @@ class TestVerdictJSON:
         loaded = json.loads(path.read_text())
         assert loaded["result"]["passed"] is False
         assert loaded["result"]["ks_p_value"] < 0.05
+
+
+class TestTheResultsAreFrozen:
+    """The §6.8.1/§6.8.2 results are immutable: frozen=True → False survived on both (cr3).
+
+    Oracle: the declared contract. A verdict's result is written once and read by the gate; a
+    mutable one could be altered between the verdict and its file.
+    """
+
+    def test_a_type_i_rate_check_is_frozen(self) -> None:
+        import dataclasses
+
+        check = type_i_rate_check(np.linspace(0.005, 0.995, 200))
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            check.passed = False  # type: ignore[misc]
+
+    def test_the_uniformity_result_is_frozen(self) -> None:
+        """Building one needs a full control run, so the declaration is read, as chunk 1 did for
+        ``PowerSweepResult``; the frozen=False mutant changes it."""
+        assert UniformityResult.__dataclass_params__.frozen is True  # type: ignore[attr-defined]

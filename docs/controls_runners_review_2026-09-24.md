@@ -1412,6 +1412,17 @@ Pass B read the two test files top to bottom (2,080 lines).
 
 **Chunk 3's eight lenses are done.** The chunk-3 mutation campaign follows. It should add the normal and Poisson mutants of `type_i_rate_check`, and not count a seeding mutant killed only by `TestPseudorandomEndToEnd` without a second seed.
 
+### Chunk 3 closed (2026-09-30): `cr3` adjudicated at HEAD
+
+`cr3` scored 87.3 % at `a48a90e` (172 of 197; `uniformity.py` 84.4 %, `xor_ablation.py` 90.9 %), after its first job (`1012846`) stopped at the coverage map and the re-run (`1012960`) completed. Both hand-written rate-conjunct mutants (the normal and Poisson approximations to the exact binomial) were killed. The 25 survivors were remapped to `a4932c4` and replayed against the modules' four exercising test files; all 25 survived there.
+
+| outcome | count |
+|---|---|
+| closed by new tests (the two frozen contracts; the binomial tail exactly at α, n = 1) | 3 |
+| equivalent or declined, each with its reason in `scripts/hpc/mutation/campaigns/README.md` | 22 |
+
+The 22: ten of the `generate_state(1)[0]` family; eight unregistered window-count defaults of the null controls; the date guard's `or` → `and` (the next line refuses the same pairs); the empty-stream guard (scipy raises the same `ValueError`); the XOR substrate seed label; and `<` → `<=` at α, unreachable at the registered B.
+
 ## Chunk 4 — `event_set_calibration` + drivers + the K4 route (about 5,400 lines)
 
 The surface and lens preconditions are listed in `docs/review_process.md` ("Chunk 4 — OPENED 2026-09-27 at `0c917df`").

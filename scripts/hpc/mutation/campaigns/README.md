@@ -167,3 +167,27 @@ pack file and the task script were md5-verified on arrival, and the output is
 | **total** | **144** |
 
 The four survivors on lines `48c0010` rewrote were excluded earlier as code changed since. **Chunk 1's campaign is adjudicated, and chunk 1 closes.**
+
+**`cr3` scored (`1012960`, finished 2026-09-28): 87.3 %, 172 of 197 decided, 25 survived.** The re-run's coverage map completed at `--timeout 14400`; the merged `baseline_tests.txt` holds 8 files and not `test_phase4_control_run.py`. Scored with the current `report.py` against the campaign's mutant list: `uniformity.py` 84.4 % (92/109), `xor_ablation.py` 90.9 % (80/88). Both hand-written rate-conjunct mutants (`uniformity.py:768:h1`, `:h2`, the normal and Poisson approximations) were killed.
+
+**The 25 survivors, adjudicated at HEAD (`a4932c4`, 2026-09-30).** Each was remapped `a48a90e` → HEAD by a line-level diff (25 of 25 mapped; `apply_mutant`'s span check passed on each) and replayed against the four files that exercise the modules — `test_uniformity`, `test_xor_ablation`, `test_aggregator`, `test_era_uniformity` — after an unmutated control (595 passed). All 25 survived there. The slow Phase-4 files, which import `uniformity` only through the aggregator, were not run; they exercise none of these lines.
+- **3 closed by new tests**, each replayed against them and killed:
+  - `uniformity.py:134` and `:730`: `frozen=True` → `False` on `UniformityResult` and `TypeIRateCheck` (frozen-contract tests, as chunk 1's);
+  - `:769`: `p > alpha` → `>=`. For n ≤ 5,000 the only binomial tail exactly equal to 0.05 is one replicate that rejects, which the test pins.
+- **22 equivalent or declined:**
+  - `uniformity.py:623` ×2, `:716` ×2; `xor_ablation.py:579` ×2, `:684` ×2, `:709` ×2: the `generate_state(1)[0]` family;
+  - `uniformity.py:234`, `:235`, `:350`, `:351`, ×2 each: the null controls' window counts, defaults nothing registers and the gate does not audit (§6.8.2 reads the tuning set's real windows); pinning them would only detect change;
+  - `uniformity.py:417`: the date guard's `or` → `and`. A pair with exactly one non-date is still refused as `TypeError`, by the order comparison on the next line, before the Test-A arm. One-sided cases were added to the test anyway; they pin the refusal, not the operator;
+  - `:762`: `arr.size == 0` → `== -1`. An empty stream then reaches `scipy.stats.binomtest`, which raises the same `ValueError` at n = 0;
+  - `xor_ablation.py:171`: the substrate seed label 1 → 2. Any label distinct from the other gives an independent stream, and distinctness is pinned;
+  - `:651`: `< alpha` → `<=`. At the registered B = 10,000, (b + 1)/10,001 never equals 0.05.
+
+| outcome at HEAD | count |
+|---|---|
+| killed by the campaign at `a48a90e` | 172 |
+| closed by new tests | 3 |
+| equivalent or declined, with a reason each | 22 |
+| **total** | **197** |
+
+**Chunk 3's campaign is adjudicated, and chunk 3 closes.**
+
