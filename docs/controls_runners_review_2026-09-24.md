@@ -1724,3 +1724,48 @@ Pass B read about 2,060 lines: both drivers whole, `test_generator_battery.py` w
 - **Documents:** amendment 2026-09-30, third entry; pre-registration §6.8 item 3 and two Appendix A rows; the (iii)/(iv) registry entry. No `.tex` is touched.
 
 **For pass C** (`test_event_set_calibration.py`): this pass's seventeen new tests there, and pass A's two, have had one reader. The subprocess tests near the driver's ρ*-failure cases write checkpoints with `"config": {}` and no provenance, so they cannot reach `write-verdicts`.
+
+### Round 8, pass C — linear lens (at `074a69e`): `test_event_set_calibration.py`
+
+Pass C read the test file whole (3,157 lines) and the driver whole, since a third of the file's tests drive it. **Eight findings, none E1, nothing for the owner; seven of the eight sit in chunk-4 code or tests, two in pass B's own round-8 tests.** None changes a reported number. Five are `record` stake: provenance or failure-record paths a revert would silently disarm, each shown by a mutant surviving all 167 tests. I replayed every finding's mutant against the committed file and the repaired one on a scratch copy (below).
+
+| # | test that could not fail, or text that is wrong | the mutant it missed | repair (oracle) |
+|---|---|---|---|
+| LC1 | the driver's failure record for a pass 1 with no ρ* had no test; S5's driver test covered the failed selection only | the no-ρ* branch of `write-verdicts` deleted: the writer falls to `_selected_c`, refuses, and the gate reads "missing" — S5's defect back | `test_the_staged_driver_writes_the_orchestrators_no_rho_star_record` (the orchestrator's record on the same arguments) |
+| LC2 | pass B's no-ρ* and missing-pass-1 refusals were pinned at `selection` only; with no selection on disk the other stages exit through `_selected_c` anyway | either tuple cut to `("selection",)`: with a stale `selection.json`, four stages run and exit 0 | both tests parametrised over every stage in their tuples, with a stale selection on disk, asserting a non-zero exit **and** that no file was written (I8/LB5's rule) |
+| LC3 | the two-commit refusal was driven with the writer at the last stage's commit, where the writer-state check refuses on its own | `stages_commit` over pass 1 alone: the writer at A stamps a Test-C floor computed at B | the writer's state parametrised over A and B (`stages_commit`'s definition) |
+| LC4 | `write-verdicts` checks the §6.8(v) stage's provenance, and no test drove it; its envelope has no dirty flag, so the gate cannot see a dirty stage | the §6.8(v) commit read raw | `test_a_dirty_outcome8_stage_is_refused_before_either_verdict` (K2/I5 for every stage) |
+| LC5 | LB3's test tampered the result, never the commit; deterministic stages re-run at a new commit differ only there | `_needs_writing` without its commit half | `test_a_verdict_stamped_at_another_commit_is_refused_not_kept` (`_needs_writing`'s own rule) |
+| LC6 | C8's test asserted the gate refuses a missing floor — true only because the tamper left the curve's points crossing; since I2 an undefined floor is accepted | — (the test held a pre-I2 rule) | the tamper is faithful (every point's Phase-5 power 0); the test asserts `_phase5_floor_undefined` and no floor failure, and keeps C8's kill |
+| LC7 | two assembly cells could not fail for the check they name: the selection without ρ* was a successful one, and the one floor cell supplied a threshold | the no-ρ* selection check deleted; the floor tuple cut to the threshold | each cell breaks one condition alone; the floor cell is split into threshold, Phase-5 floor and Test-C floor |
+| LC8 | (a) `interpolate_crossing`'s test docstrings described the fallback pass A removed; (b) a comment gave the retired "reached the target" reading of the harness; (c) a test was named for a Phase-5 floor the writer discards | — | reworded; (c) renamed `test_a_failed_selection_skips_the_c_stages_and_exits_non_zero`, its floor assertion dropped |
+
+Classes: LC1–LC5 `E4 · record · latent` [M]; LC6 and LC7 `E4 · none · latent` [M]; LC8 `E5 · none · latent` [M]. Self-inflicted: LC1, LC7 (round 4); LC2, LC5 (round 8 pass B); LC3, LC4 (round 1); LC6 (round 3's I2 left round 2's test stale); LC8 (a) pass A, (b) chunk 2's C4, (c) round 4.
+
+**Carried items, each disposed of by the lens:**
+- **The nineteen tests with one reader:** sound, but for LC2 and LC5 above. Of the grid tests' stubs, a dropped check died by an `AttributeError` on the stub's `None`, not by the spy; the stubs now fail by name (`_must_not_run`), here and in two earlier tests of the same shape.
+- **The `"config": {}` subprocess tests:** not a gap in their own subjects; the untested no-ρ* writer branch beside them is LC1, and one's name was LC8c.
+- **Round 7's repairs** in this file (V1–V4, V7): sound.
+
+**Also, from the lens's campaign cut list:** the Phase-5 floor's skip sentinel is re-checked, not permanent (`/code-review max` 2026-08-25), and made permanent it survived the file. `test_a_skipped_phase5_floor_is_recomputed_once_its_curve_crosses` pins it, so it will not reach the campaign as a survivor. Two pre-chunk-4 docstrings are corrected: `monotonic` feeds a producer report the gate re-derives, and the monotone rule decides on counts.
+
+**Cut by the lens, open:**
+- Eleven `match=` message pins in the file, all before chunk 4, against the type-not-text rule.
+- The gate's failures are prose strings, so three tests filter by substring; typed failure codes are a candidate for the lock-in step.
+- The fixture's Test-C AUCs saturate at (1.0, 1.0), so the Test-C median-rule conjunct passes trivially here; the aggregator tests own that rule.
+
+**Verification:**
+- **Tests:** event-set 167 → 180.
+- **Findings verified, repairs powered:** each of the lens's nine finding-mutants survives the committed file whole (167 passed, every one) and dies against its repair; the unmutated control passes 167. They are:
+  - the no-ρ* writer branch deleted (LC1);
+  - the no-ρ* tuple cut to `selection` (LC2: four of the five cells fail, and `selection` itself passes, being the one the mutant keeps);
+  - the missing-pass-1 tuple cut the same way (LC2, four of five);
+  - `stages_commit` over pass 1 alone (LC3, the writer-at-A cell);
+  - the §6.8(v) commit read raw (LC4);
+  - `_needs_writing`'s commit half dropped (LC5);
+  - the no-ρ*-selection check deleted and the floor tuple cut to the threshold (LC7: one and two cells);
+  - the sentinel's re-check made permanent (the added test).
+
+  C8's own revert, the sentinel without provenance, is killed by both the committed and the repaired LC6 test, so the repair kept C8's kill. The replays ran on a scratch copy with the maths libraries at one thread: a first attempt ran three whole-file replays with them uncapped, overran its timeout and returned nothing.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). Event-set 180; the other suites are untouched by this pass.
+- **Documents:** none of the binding documents change.

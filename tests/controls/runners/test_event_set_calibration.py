@@ -16,7 +16,7 @@ import inspect
 import json
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -596,8 +596,9 @@ class TestInterpolateCrossingEdges:
 
     The three cases above are the happy path and they are blind in three ways that
     matter for ρ\\*. The midpoint fixture puts the target *exactly* half way between the
-    two powers, so ``frac`` is 0.5 whatever expression computes it — including the
-    ``p_hi == p_lo`` fallback and a bracket that reads the same point twice. The
+    two powers, so ``frac`` is 0.5 whatever expression computes it, bar a bracket that reads
+    the same point twice (which divides by zero: the equal-powers fallback it once took was
+    unreachable on a real crossing and was removed in round 8 of chunk 4). The
     at-floor fixture clears the target strictly, so ``>=`` and ``>`` agree there. And
     the length/emptiness guard was never called at all.
 
@@ -643,11 +644,11 @@ class TestInterpolateCrossingEdges:
     def test_the_bracket_is_the_two_points_that_straddle_the_target(self) -> None:
         """A crossing that is *not* at the midpoint, on a grid with a third point.
 
-        Three things collapse onto 0.5 in the midpoint fixture and are separated here:
-        reading ``powers[i]`` instead of ``powers[i - 1]`` (which makes the two ends
-        equal and takes the 0.5 fallback), reading ``powers[i - 2]`` (which on a 2-point
-        grid is again the upper end, but on this one is the *last* point), and inverting
-        the ``p_hi == p_lo`` test (which takes the 0.5 fallback always).
+        Two misreadings of the bracket are separated here: reading ``powers[i]`` instead of
+        ``powers[i - 1]`` (which makes the two ends equal and now divides by zero; it took an
+        equal-powers fallback to 0.5, removed in round 8 of chunk 4 as unreachable), and
+        reading ``powers[i - 2]`` (which on a 2-point grid is again the upper end, but on this
+        one is the *last* point).
 
         The expected value is the log-linear interpolant computed by hand:
         ``frac = (0.35 - 0.20) / (0.80 - 0.20) = 0.25`` between decades -4 and -2, i.e.
@@ -785,9 +786,9 @@ class TestBracketCurve:
 class TestBracketCurveVerdictFields:
     """``monotonic`` and the replicate-count guard: two reported things nobody read.
 
-    ``monotonic`` goes straight into the §6.8.3 acceptance decision (``run_event_set_
-    calibration`` ANDs it into ``gate_power_at_rho_w_passed``) and every curve above
-    happens to be increasing, so both the comparison and its tolerance were free.
+    ``monotonic`` is ANDed into the producer's ``gate_power_at_rho_w_passed`` (a report since
+    chunk 2's R1: the lock-in gate re-derives both from the curve's points), and every curve
+    above happens to be increasing, so both the comparison and its tolerance were free.
     """
 
     def test_a_flat_curve_is_monotone_at_zero_tolerance(self) -> None:
@@ -816,12 +817,13 @@ class TestBracketCurveVerdictFields:
         assert r.monotonic
 
     def test_a_drop_of_exactly_the_tolerance_is_still_monotone(self) -> None:
-        """The tolerance is inclusive — ``nxt >= prev - tol`` — which is the §6.8.3 rule.
+        """The tolerance is inclusive — a step down of exactly the tolerance is monotone — the §6.8.3 rule.
 
         Power lives on the ``k / n_replicates`` lattice, so a drop can land exactly on
         the tolerance: four replicates give quarters, and a 0.25 → 0.00 step against a
-        tolerance of 0.25 sits on the line. Both numbers are dyadic, so ``prev - tol``
-        is exact and the comparison is not decided by rounding.
+        tolerance of 0.25 sits on the line. The curve passes its count, so ``monotone_within``
+        decides on the counts (one of four against one of four), exactly; the values are
+        dyadic too, so the float form it falls back to without a count would agree.
 
         The seed is a *fixture*, not a result: it selects a curve with the drop this test
         needs to see. It was re-tuned from 5 to 1 when the 2026-08-24 origin-restart
@@ -1085,15 +1087,14 @@ class TestSelectionAndThreshold:
         with pytest.raises(ValueError):
             run_c_selection(rho_selection=0.5, c_grid=[bad, 1.0], n_replicates=2, **_TINY)
 
-    def test_the_driver_reports_a_failed_selection_and_still_measures_the_phase5_floor(
-        self, tmp_path: Path
-    ) -> None:
+    def test_a_failed_selection_skips_the_c_stages_and_exits_non_zero(self, tmp_path: Path) -> None:
         """Seams lens S4: a failed §9.1 selection read as a missing stage in the driver.
 
-        ``--stage all`` said "run the selection stage first", exited before the Phase-5 floor (which
-        needs no c), and a selection-only run printed ``selected_c=None`` and "done." with exit 0. A
-        failed selection is now a reported finding, like a missing ρ*: the c-dependent stages are
-        skipped, the floor still runs, and the run exits non-zero.
+        ``--stage all`` said "run the selection stage first", and a selection-only run printed
+        ``selected_c=None`` and "done." with exit 0. A failed selection is now a reported finding,
+        like a missing ρ*: the c-dependent stages are skipped and the run exits non-zero. (This was
+        named for the Phase-5 floor still running; since S5 the writer discards a floor measured
+        after a failed selection, so its file was pinned for nothing — chunk 4, linear LC8.)
         """
         import json
         import subprocess
@@ -1133,7 +1134,6 @@ class TestSelectionAndThreshold:
         assert proc.returncode != 0, proc.stdout[-2000:]
         # A crash also exits non-zero; the failure must be the reported one (linear lens cut list).
         assert "Traceback" not in proc.stderr, proc.stderr[-2000:]
-        assert (out / "phase5_floor.json").exists(), proc.stdout[-2000:] + proc.stderr[-2000:]
         assert not (out / "threshold.json").exists()
         assert not (out / "curve_final.json").exists()
         # L6 (linear lens, 2026-09-25): a selection-only run exited 0 and printed "done.".
@@ -1840,7 +1840,8 @@ class TestOutcome8VerdictArm:
         assert result.detection_rho is not None
         assert result.deflation_rho is None or result.deflation_rho > result.detection_rho
         assert result.clean_window_exists is True
-        # A harness whose Phase-5 power reached the 0.3 target rejected above alpha (R2).
+        # Informative by the registered reading (K3): one point at 2 of 2 is significant against
+        # Binomial(2, 0.05) at 0.05/2. Reaching the 0.3 target is not the rule; this said it was.
         assert result.harness_informative is True
 
     def test_one_replicate_is_legal_and_zero_is_not(self) -> None:
@@ -2357,6 +2358,20 @@ class TestTheStagesEchoWhatTheyRan:
         assert esc.OUTCOME8_DUAL_C1_MULTIPLES == (1.0, 27.0)
 
 
+def _must_not_run(calls: list[int]) -> Callable[..., Any]:
+    """A stand-in for a producer that a refusal must come before: it records the call and fails.
+
+    It returned ``None``, so a dropped refusal died by an ``AttributeError`` on that ``None``, not
+    by the test's own oracle (chunk 4, linear pass C).
+    """
+
+    def ran(*_args: Any, **_kwargs: Any) -> Any:
+        calls.append(1)
+        raise AssertionError("a replicate ran before the refusal")
+
+    return ran
+
+
 def _load_driver() -> Any:
     import importlib.util
 
@@ -2442,7 +2457,7 @@ class TestTheVerdictWriters:
         from gcpsig.controls.runners import event_set_calibration as esc
 
         calls: list[int] = []
-        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        monkeypatch.setattr(esc, "run_bracket_curve", _must_not_run(calls))
         with pytest.raises(ValueError):
             run_event_set_calibration(**{**self._ORCH, "n_replicates_testc": -1}, **self._GEO)
         assert calls == []
@@ -2530,11 +2545,18 @@ class TestTheVerdictWriters:
             "no_selection_with_rho_star",
             "final_without_selected_c",
             "selected_c_without_final",
-            "floor_without_final",
+            "threshold_without_final",
+            "phase5_floor_without_final",
+            "testc_floor_without_final",
         ],
     )
     def test_assembly_refuses_stages_that_are_not_one_run(self, cell: str) -> None:
-        """S5: a failure record carries only what ran, and a success record everything."""
+        """S5: a failure record carries only what ran, and a success record everything.
+
+        Each cell breaks one condition alone (chunk 4, linear LC7): the selection without ρ* was
+        a successful one, which the successful-selection-needs-a-final-curve check refused as
+        well, and the one floor cell supplied a threshold, so neither floor was ever refused.
+        """
         import dataclasses
 
         from gcpsig.controls.runners.event_set_calibration import assemble_event_set_result
@@ -2553,17 +2575,24 @@ class TestTheVerdictWriters:
             "config_echo": good.config_echo,
         }
         changes = {
-            "selection_without_rho_star": {"pass1": no_rho, "final_curve": None},
+            "selection_without_rho_star": {
+                "pass1": no_rho,
+                "selection": failed,
+                "final_curve": None,
+            },
             "no_selection_with_rho_star": {"selection": None, "final_curve": None},
             "final_without_selected_c": {"selection": failed},
             "selected_c_without_final": {"final_curve": None},
-            "floor_without_final": {
-                "selection": failed,
-                "final_curve": None,
-                "threshold": good.threshold,
+            **{
+                f"{name}_without_final": {
+                    "selection": failed,
+                    "final_curve": None,
+                    name: getattr(good, name),
+                }
+                for name in ("threshold", "phase5_floor", "testc_floor")
             },
         }[cell]
-        assert good.threshold is not None
+        assert None not in (good.threshold, good.phase5_floor, good.testc_floor), "fixture"
         with pytest.raises(ValueError):
             assemble_event_set_result(**{**parts, **changes})
 
@@ -2689,7 +2718,7 @@ class TestTheVerdictWriters:
                 rho=0.5, c_phi=1.0, n_replicates=n, **{k: v for k, v in tiny.items() if k != "B"}
             )
         calls: list[int] = []
-        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        monkeypatch.setattr(esc, "run_bracket_curve", _must_not_run(calls))
         for name in (
             "n_replicates_curve",
             "n_replicates_selection",
@@ -2716,8 +2745,8 @@ class TestTheVerdictWriters:
         with pytest.raises(ValueError):
             esc.validate_c_grid(grid)
         calls: list[int] = []
-        monkeypatch.setattr(esc, "_run_replicates_level", lambda *a, **k: calls.append(1))
-        monkeypatch.setattr(esc, "run_bracket_curve", lambda **_: calls.append(1))
+        monkeypatch.setattr(esc, "_run_replicates_level", _must_not_run(calls))
+        monkeypatch.setattr(esc, "run_bracket_curve", _must_not_run(calls))
         tiny = {k: v for k, v in self._GEO.items() if k != "n_workers"}
         with pytest.raises(ValueError):
             esc.run_c_selection(rho_selection=0.5, c_grid=grid, n_replicates=3, **tiny)
@@ -2777,9 +2806,15 @@ class TestTheVerdictWriters:
         expected = json.loads(json.dumps(dataclasses.asdict(self._orchestrated())))
         assert envelope["result"] == expected
 
+    @pytest.mark.parametrize("writer", ["a" * 40, "b" * 40])
     def test_the_driver_refuses_stages_from_two_commits(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writer: str
     ) -> None:
+        """K2: pass 1 at A, the Test-C floor at B; neither writer may stamp the mix.
+
+        At B the writer-state check refuses on its own, so the writer runs at A too, where only
+        ``stages_commit`` over every stage refuses (chunk 4, linear LC3).
+        """
         driver = _load_driver()
         commits = iter(["a" * 40] * 50 + ["b" * 40] * 50)
         monkeypatch.setattr(driver, "_source_state", lambda: (next(commits), False))
@@ -2800,6 +2835,7 @@ class TestTheVerdictWriters:
         monkeypatch.setattr(driver, "_source_state", lambda: (next(commits), False))
         monkeypatch.setattr(sys, "argv", ["driver", "--stage", "testc-floor", *base])
         driver.main()
+        monkeypatch.setattr(driver, "_source_state", lambda: (writer, False))
         monkeypatch.setattr(sys, "argv", ["driver", "--stage", "write-verdicts", *base])
         with pytest.raises(SystemExit):
             driver.main()
@@ -2823,13 +2859,15 @@ class TestTheVerdictWriters:
             driver.main()
         assert not (tmp_path / "curve_pass1_c1.json").exists()
 
-    def test_a_skipped_phase5_floor_is_assembled_as_missing(
+    def test_a_skipped_phase5_floor_is_assembled_as_undefined(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """C8 (chunk 4): the skip sentinel carried no commit, so the writer refused it as such.
 
-        With provenance on the sentinel, the verdict is written with no Phase-5 floor, which the
-        gate refuses for what it is, as it refuses the orchestrator's verdict in the same branch.
+        With provenance on the sentinel, the verdict is written with no Phase-5 floor. Where Phase 5
+        never crosses, that floor is undefined, not missing, and the gate accepts it (I2; amendment
+        2026-09-28, fourth entry). This said the gate refuses it, which held only because the
+        tamper left the curve's points crossing (chunk 4, linear LC6); the points now agree.
         """
         driver = _load_driver()
         monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
@@ -2846,17 +2884,20 @@ class TestTheVerdictWriters:
             else "curve_pass1_c1.json"
         )
         doc = json.loads(final.read_text())
-        doc["result"]["phase5_rho_star"] = None  # Phase 5 never crosses
+        doc["result"]["phase5_rho_star"] = None  # Phase 5 never crosses, at any point
+        for point in doc["result"]["points"]:
+            point["phase5_joint_power"] = 0.0
         final.write_text(json.dumps(doc))
         (tmp_path / "phase5_floor.json").unlink()
         for stage in ("phase5-floor", "testc-floor", "write-verdicts"):
             monkeypatch.setattr(sys, "argv", ["driver", "--stage", stage, *base])
             driver.main()
-        envelope = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())
-        assert envelope["result"]["phase5_floor"] is None
+        result = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())["result"]
+        assert result["phase5_floor"] is None
         from gcpsig.controls.runners import aggregator
 
-        assert any("Phase-5 floor" in f for f in aggregator._floor_failures(envelope["result"]))
+        assert aggregator._phase5_floor_undefined(result)
+        assert aggregator._floor_failures(result) == []
 
     def _staged(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         """The driver on the tiny geometry, its §6.8(v) stage on a two-point grid."""
@@ -2942,23 +2983,41 @@ class TestTheVerdictWriters:
                 self._run(driver, monkeypatch, tmp_path, stage)
         assert not (tmp_path / "verdicts" / "event_set.json").exists()
 
-    @pytest.mark.parametrize("stage", ["selection", "threshold", "o8-verdict"])
-    def test_a_c_stage_without_rho_star_exits_non_zero(
+    #: A successful selection left from an earlier run: the case in which the refusals below
+    #: decide anything. Without it every c-stage already exits through ``_selected_c``.
+    _STALE_SELECTION: ClassVar[dict[str, Any]] = {
+        "stage": "selection",
+        "config": {},
+        "result": {
+            "selected_c": 0.5,
+            "tie_set": [0.5],
+            "selection_failed": False,
+            "selection_failure_reason": None,
+        },
+    }
+
+    @pytest.mark.parametrize(
+        "stage", ["selection", "final-curve", "threshold", "testc-floor", "o8-verdict"]
+    )
+    def test_no_c_stage_runs_on_a_pass1_without_rho_star(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
     ) -> None:
         """LB5 (chunk 4, linear): ``selection`` with no ρ* printed "done." and exited 0.
 
-        The other c-stages told the operator to run it. Oracle: I8's rule, a missing ρ* is a failed
-        calibration and exits non-zero, now for every stage that needs a selected c.
+        Oracle: I8's rule, a missing ρ* is a failed calibration and exits non-zero, for every stage
+        that needs a selected c — and nothing runs. With no selection on disk the other stages
+        exited through ``_selected_c`` anyway, so the test pinned only the exit code; a stale
+        selection is where the refusal decides (chunk 4, linear LC2).
         """
         driver = self._staged(tmp_path, monkeypatch)
         monkeypatch.setattr(driver, "bracket_grid", lambda **_: (1e-9, 2e-9))
         with pytest.raises(SystemExit):
             self._run(driver, monkeypatch, tmp_path, "curve")  # I8: exits, having written pass 1
+        (tmp_path / "selection.json").write_text(json.dumps(self._STALE_SELECTION))
         with pytest.raises(SystemExit) as exited:
             self._run(driver, monkeypatch, tmp_path, stage)
         assert exited.value.code not in (0, None)
-        assert not (tmp_path / "selection.json").exists()
+        assert {p.name for p in tmp_path.iterdir()} == {"curve_pass1_c1.json", "selection.json"}
 
     def test_the_verdict_echoes_the_grid_the_selection_ran_on(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2991,13 +3050,110 @@ class TestTheVerdictWriters:
             driver.main()
         assert not (tmp_path / "curve_pass1_c1.json").exists()
 
+    @pytest.mark.parametrize(
+        "stage", ["selection", "final-curve", "threshold", "phase5-floor", "testc-floor"]
+    )
     def test_a_stage_without_the_pass1_curve_says_so(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+    ) -> None:
+        """It raised a bare ``FileNotFoundError`` (chunk 4, linear, cut list).
+
+        With a stale selection on disk, so the other stages cannot exit through ``_selected_c``
+        instead, and nothing may run (chunk 4, linear LC2).
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        (tmp_path / "selection.json").write_text(json.dumps(self._STALE_SELECTION))
+        with pytest.raises(SystemExit) as exited:
+            self._run(driver, monkeypatch, tmp_path, stage)
+        assert exited.value.code not in (0, None)
+        assert {p.name for p in tmp_path.iterdir()} == {"selection.json"}
+
+    def test_the_staged_driver_writes_the_orchestrators_no_rho_star_record(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """It raised a bare ``FileNotFoundError`` (chunk 4, linear, cut list)."""
+        """LC1 (chunk 4, linear): the pass-1-alone failure record had no driver test.
+
+        S5 made both failure paths write their record, and only the failed selection was driven
+        through ``write-verdicts``. Without the no-ρ* branch the writer fell through to
+        ``_selected_c`` and refused, and the gate read "missing" in place of the recorded reason.
+        Oracle: the orchestrator's record on the same arguments.
+        """
+        import dataclasses
+
         driver = self._staged(tmp_path, monkeypatch)
+        monkeypatch.setattr(driver, "bracket_grid", lambda **_: (1e-9, 2e-9))
         with pytest.raises(SystemExit):
-            self._run(driver, monkeypatch, tmp_path, "selection")
+            self._run(driver, monkeypatch, tmp_path, "all")
+        self._run(driver, monkeypatch, tmp_path, "write-verdicts")
+        result = json.loads((tmp_path / "verdicts" / "event_set.json").read_text())["result"]
+        expected = run_event_set_calibration(**{**self._ORCH, "grid": [1e-9, 2e-9]}, **self._GEO)
+        assert result == json.loads(json.dumps(dataclasses.asdict(expected)))
+        assert result["selection"] is None and result["pass1_curve"]["rho_star"] is None
+
+    def test_a_dirty_outcome8_stage_is_refused_before_either_verdict(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LC4 (chunk 4, linear): K2's clean-commit rule was driven on the event-set stages only.
+
+        The §6.8(v) envelope carries no dirty flag, so a dirty stage stamped as clean is invisible
+        at the gate. Oracle: K2/I5's rule for every stage, checked before either target is written.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        self._run(driver, monkeypatch, tmp_path, "all", "testc-floor")
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, True))
+        self._run(driver, monkeypatch, tmp_path, "o8-verdict")
+        assert json.loads((tmp_path / "o8_verdict.json").read_text())["git_dirty"] is True
+        monkeypatch.setattr(driver, "_source_state", lambda: ("a" * 40, False))
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "write-verdicts")
+        assert not (tmp_path / "verdicts" / "event_set.json").exists()
+        assert not (tmp_path / "verdicts" / "outcome8_set.json").exists()
+
+    def test_a_verdict_stamped_at_another_commit_is_refused_not_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LC5 (chunk 4, linear): LB3's test tampered the result, never the commit.
+
+        Stages re-run at a new commit are deterministic, so only the commit differs. Oracle:
+        ``_needs_writing``'s own rule — kept only from the same result at the same commit.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        self._run(driver, monkeypatch, tmp_path, "all", "testc-floor", "write-verdicts")
+        path = tmp_path / "verdicts" / "event_set.json"
+        first = path.read_bytes()
+        for checkpoint in tmp_path.glob("*.json"):
+            doc = json.loads(checkpoint.read_text())
+            doc["git_commit"] = "b" * 40
+            checkpoint.write_text(json.dumps(doc))
+        monkeypatch.setattr(driver, "_source_state", lambda: ("b" * 40, False))
+        with pytest.raises(SystemExit):
+            self._run(driver, monkeypatch, tmp_path, "write-verdicts")
+        assert path.read_bytes() == first
+
+    def test_a_skipped_phase5_floor_is_recomputed_once_its_curve_crosses(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The skip is re-checked, not permanent (``/code-review max`` 2026-08-25).
+
+        No test held it conditional; made permanent, it survived the file (chunk 4, linear pass C
+        cut list). Oracle: the stage's own rule — a skip stands only while the curve has no ρ*_P5.
+        """
+        driver = self._staged(tmp_path, monkeypatch)
+        self._run(driver, monkeypatch, tmp_path, "all")
+        final = tmp_path / "curve_final.json"
+        assert final.exists(), "fixture: a selected c other than 1"
+        original = final.read_text()
+        doc = json.loads(original)
+        doc["result"]["phase5_rho_star"] = None
+        final.write_text(json.dumps(doc))
+        floor = tmp_path / "phase5_floor.json"
+        floor.unlink()
+        self._run(driver, monkeypatch, tmp_path, "phase5-floor")
+        assert json.loads(floor.read_text())["skipped_because"] is not None
+        final.write_text(original)
+        self._run(driver, monkeypatch, tmp_path, "phase5-floor")
+        recomputed = json.loads(floor.read_text())
+        assert recomputed.get("skipped_because") is None and recomputed["result"] is not None
 
     @staticmethod
     def _BASE(tmp_path: Path) -> list[str]:  # noqa: N802
