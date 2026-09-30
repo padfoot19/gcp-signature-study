@@ -452,6 +452,38 @@ class TestTheSourceState:
         outside.write_text("x\n")
         assert _verdict.source_state(code, also=(outside,))[1] is None
 
+    def test_a_built_copy_inside_the_repository_is_not_vouched_for(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """LA2 (chunk 4, linear): a non-editable install's copy read as HEAD, clean.
+
+        Oracle: a real repository whose committed ``src/`` differs from a copy of the package in
+        its gitignored ``.venv/``. Git resolves the enclosing repository from the copy and its
+        ``src/`` is clean, so only the copy's location can say it is not the tracked code. Both
+        entry points are read: the drivers' :func:`source_state` and the writer's default commit.
+        """
+        root = tmp_path / "a"
+        code = _git_repo(root)
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        (root / ".gitignore").write_text(".venv/\n")
+        copy = root / ".venv" / "lib" / "pkg"
+        copy.mkdir(parents=True)
+        (copy / "mod.py").write_text("x = 99\n")
+        assert _verdict.source_state(code) == (head, False), "fixture: the tracked src/ is clean"
+        assert _verdict.source_state(copy)[1] is None
+        monkeypatch.setattr(_verdict, "_CODE_ROOT", copy)
+        written = write_verdict(
+            _toy_result(), tmp_path / "v.json", control_id="§9.3", timestamp=_fixed_timestamp()
+        )
+        assert written.git_commit == GIT_COMMIT_UNAVAILABLE
+        monkeypatch.setattr(_verdict, "_CODE_ROOT", code)
+        written = write_verdict(
+            _toy_result(), tmp_path / "w.json", control_id="§9.3", timestamp=_fixed_timestamp()
+        )
+        assert written.git_commit == head
+
 
 class TestTheWriteIsAtomic:
     """S7 (chunk 4): a writer killed mid-write left a truncated verdict.

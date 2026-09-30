@@ -2655,7 +2655,7 @@ class TestTheGeneratorBatteries:
     def test_d2_is_reported_on_every_iv_verdict(
         self, verdict_dir: Path, config_path: Path, d2_power: float, reading: str
     ) -> None:
-        """S4 (amendment 2026-09-28, fifth entry): D⁽²⁾'s (iv) calibration was reported only
+        """S4 (amendment 2026-09-28, sixth entry): D⁽²⁾'s (iv) calibration was reported only
         beside an M_b detection, so the case §6.7 expects — M_b null — left no record.
 
         Oracle: the owner's decision — every readable (iv) verdict reports D⁽²⁾'s power by
@@ -3005,10 +3005,15 @@ class TestSelectedCAndThreshold:
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("no usable §9.2 effect-size threshold" in b for b in _blockings(verdict))
 
-    @pytest.mark.parametrize("sub", ["threshold", "final_curve"])
-    def test_the_threshold_and_final_curve_run_at_the_selected_c(
+    @pytest.mark.parametrize("sub", ["threshold", "final_curve", "testc_floor"])
+    def test_the_threshold_final_curve_and_test_c_floor_run_at_the_selected_c(
         self, verdict_dir: Path, config_path: Path, sub: str
     ) -> None:
+        """The Test-C floor's case is LA1 (chunk 4, linear; amendment 2026-09-30, second entry).
+
+        Test C reads no c, but the floor's replicate seeds do, so a floor at another c is a re-draw.
+        K8 dropped this check on the premise that the floor's computation reads no c.
+        """
         result = _mutated_event_set(**{f"{sub}.c_phi": 1.0})
         _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
@@ -3151,6 +3156,8 @@ class TestTheEventSetVerdictHoldsTogether:
             ({"phase5_floor.points.0.rho": 3.0e-4}, "Phase-5 floor was measured at"),
             ({"phase5_floor.points.0.phase5_joint_mmd_iqr": [0.1, 5.0]}, "Phase-5 floor's median"),
             ({"phase5_floor.config_echo.seed": 3}, "phase5_floor.seed:"),
+            # Its draws' c (LA1, chunk 4, linear): the selected c, where the Test-C floor's are.
+            ({"phase5_floor.c_phi": 0.5}, "phase5_floor.c_phi:"),
             ({"testc_floor.rho": 3.0e-4}, "Test-C floor was measured at"),
             ({"testc_floor.aucs": [0.1, 0.9, 0.2, 0.8]}, "Test-C floor's median AUC"),
             ({"testc_floor.config_echo.depth": 4}, "testc_floor.depth:"),
@@ -3161,16 +3168,6 @@ class TestTheEventSetVerdictHoldsTogether:
     ) -> None:
         """They were driver checkpoints the gate could not read (S5; amendment 2026-09-25, ninth)."""
         self._refused(verdict_dir, config_path, _mutated_event_set(**changes), needle)
-
-    def test_the_test_c_floor_is_not_gated_on_c(self, verdict_dir: Path, config_path: Path) -> None:
-        """K8 (chunk 4, 2026-09-28): §6.3 makes the floor c-independent; its computation reads no c."""
-        _write(
-            verdict_dir / "event_set.json",
-            _envelope(EVENT_SET_CONTROL_ID, _mutated_event_set(**{"testc_floor.c_phi": 1.0})),
-        )
-        verdict = aggregate_verdicts(verdict_dir, config_path)
-        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
-        assert not any("Test-C floor" in r for r in verdict.lock_in_failure_reasons)
 
     def test_the_floor_fixtures_carry_the_producers_fields(self) -> None:
         import dataclasses as dc
@@ -3307,7 +3304,7 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | _under("final_curve", _GEOMETRY_KEYS | {"grid"})
     | _under("selection", _GEOMETRY_KEYS | {"c_grid", "alpha", "alpha_type_i"})
     | _under("threshold", _GEOMETRY_KEYS | {"alpha"})
-    | _under("phase5_floor", _GEOMETRY_KEYS)
+    | _under("phase5_floor", _GEOMETRY_KEYS | {"c_phi"})
     | _under("testc_floor", _GEOMETRY_KEYS - {"B"})
     # The generator each curve drew from, and Test C's folds (review, chunk 4, S1 and S3).
     | {"pass1_curve.injection", "final_curve.injection", "phase5_floor.injection"}

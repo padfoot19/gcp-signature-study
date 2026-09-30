@@ -22,7 +22,10 @@ lens C3, 2026-09-24). It records, for each control / calibration step that gated
 What guards the audit trail today:
 
 1. The writer refuses to overwrite an existing file unless the caller passes
-   ``allow_overwrite=True``. That is a keyword any caller can pass; no runner CLI exists.
+   ``allow_overwrite=True``. That is a keyword any caller can pass. The two drivers that write
+   verdicts (``scripts/study1_event_set_calibration.py``, ``scripts/study1_generator_battery.py``)
+   expose no flag for it, and both refuse the ``"unknown"`` commit before running; this said no
+   runner CLI existed (review, chunk 4, linear LA6).
 2. The lock-in aggregator refuses a verdict whose commit is the ``"unknown"`` sentinel, and
    checks the verdict files' age against ``configs/registered.yaml``.
 
@@ -53,8 +56,9 @@ VERDICT_SCHEMA_VERSION: Final[str] = "1"
 #: Sentinel value written when the git commit hash cannot be resolved
 #: (e.g. git unavailable, or the runner was exercised outside a repo
 #: in a test fixture). A real OSF lock-in run must never produce this, and the lock-in
-#: aggregator refuses a verdict carrying it (``aggregator.py``). No CLI exists; this said "the
-#: CLI in the next chunk will refuse".
+#: aggregator refuses a verdict carrying it (``aggregator.py``); both verdict-writing drivers
+#: refuse it before running. This said no CLI existed, which was true until they were written
+#: (review, chunk 4, linear LA6).
 GIT_COMMIT_UNAVAILABLE: Final[str] = "unknown"
 
 #: Set of top-level keys every verdict JSON document must contain. The
@@ -120,13 +124,15 @@ def write_verdict(
         Free-text human-readable context. Optional.
     allow_overwrite
         If ``False`` (default) and ``path`` already exists, raises
-        :class:`FileExistsError`. The caller opts in explicitly; no CLI wraps it.
+        :class:`FileExistsError`. The caller opts in explicitly; neither verdict-writing driver
+        exposes it.
     git_commit
         Optional override for the project's git commit hash. If
         ``None``, the function runs ``git rev-parse HEAD`` at
         ``repo_root`` (or, without one, this module's own directory) and
-        records the output. Tests inject a deterministic value through this
-        parameter.
+        records the output; without a ``repo_root``, a built copy of this module outside the
+        repository's ``src/`` records :data:`GIT_COMMIT_UNAVAILABLE` (review, chunk 4, linear LA2).
+        Tests inject a deterministic value through this parameter.
     timestamp
         Optional override for the recorded timestamp. If ``None``,
         the current UTC time is recorded. Tests inject a fixed value
@@ -172,8 +178,9 @@ def write_verdict(
         # I7, 2026-09-24: default to the code's own location, not the output directory's. Written
         # into another repository, a verdict recorded THAT repository's HEAD; the provenance field
         # must name the code that ran, or "unknown" so the aggregator refuses it.
-        resolved_root = repo_root if repo_root is not None else _CODE_ROOT
-        git_commit = _resolve_git_commit(resolved_root)
+        git_commit = (
+            _resolve_git_commit(repo_root) if repo_root is not None else _code_commit(_CODE_ROOT)
+        )
 
     payload = VerdictPayload(
         schema_version=VERDICT_SCHEMA_VERSION,
@@ -248,7 +255,7 @@ def _resolve_git_commit(repo_root: Path) -> str:
     directory is not inside a repo (or is not a directory), or the call times out. The runner's
     public API never raises on a git failure — the verdict file is the
     audit artefact and must always be writable; the lock-in aggregator
-    refuses a verdict carrying the sentinel (no CLI exists; linear lens L8).
+    refuses a verdict carrying the sentinel (linear lens L8), as both verdict-writing drivers do.
 
     Git runs *in* ``repo_root`` (``cwd``), not with ``git -C``: Atlas's compute and login nodes
     run git 1.8.3, which predates ``-C``, so every record written there carried no commit
@@ -270,6 +277,29 @@ def _resolve_git_commit(repo_root: Path) -> str:
     ):
         return GIT_COMMIT_UNAVAILABLE
     return completed.stdout.strip() or GIT_COMMIT_UNAVAILABLE
+
+
+def _outside_tracked_src(code_root: Path, top: Path) -> bool:
+    """Whether ``code_root`` lies in repository ``top`` but outside its tracked ``src/``.
+
+    A non-editable install (``pip install .``, ``uv sync --no-editable``) puts a built copy of the
+    package under the repository's own gitignored ``.venv/``. Git still resolves the enclosing
+    repository from there, so the record named its HEAD and a clean ``src/`` for a copy that could
+    be from any commit (review, chunk 4, linear LA2).
+    """
+    try:
+        Path(code_root).resolve().relative_to(top / "src")
+    except ValueError:
+        return True
+    return False
+
+
+def _code_commit(code_root: Path) -> str:
+    """HEAD of the repository whose ``src/`` holds ``code_root``; the sentinel for a built copy."""
+    top = code_repository(code_root)
+    if top is not None and _outside_tracked_src(code_root, top):
+        return GIT_COMMIT_UNAVAILABLE
+    return _resolve_git_commit(code_root)
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str] | None:
@@ -320,12 +350,13 @@ def source_state(
     ``also`` — a driver passes itself, since it assembles and stamps what it records and an edit
     to it read clean (review, chunk 4, S6) — and counts untracked files, which ``git diff`` does
     not see and which can shadow a tracked module (I6). The flag is ``None`` when git cannot say,
-    or a path in ``also`` lies outside the repository; the commit is then
-    :data:`GIT_COMMIT_UNAVAILABLE` or the repository's.
+    when the imported code is not the repository's tracked ``src/`` (a built copy in its ignored
+    ``.venv/``; review, chunk 4, linear LA2), or when a path in ``also`` lies outside the
+    repository; the commit is then :data:`GIT_COMMIT_UNAVAILABLE` or the repository's.
     """
     commit = _resolve_git_commit(code_root)
     top = code_repository(code_root)
-    if top is None:
+    if top is None or _outside_tracked_src(code_root, top):
         return commit, None
     paths = ["src"]
     for path in also:

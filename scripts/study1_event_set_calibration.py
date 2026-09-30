@@ -80,6 +80,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_N_CAL,
     DEFAULT_T_SECONDS,
     OUTCOME8_REPLICATE_FLOOR,
+    PHASE5_FLOOR_C_PHI,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
     TESTC_FLOOR_REPLICATE_FLOOR,
@@ -345,7 +346,7 @@ def _stage_phase5_floor(args: argparse.Namespace, out: Path, final_curve: Path) 
         return path
     t0 = time.time()
     result = run_bracket_curve(
-        c_phi=1.0,
+        c_phi=PHASE5_FLOOR_C_PHI,
         grid=[float(p5_rho)],
         n_replicates=args.n_replicates_phase5_floor,
         with_phase5=True,
@@ -420,7 +421,11 @@ def _stage_o8_verdict(args: argparse.Namespace, out: Path, sel: Path) -> Path:
         f"  deflation rho (live Test-A {result.deflation_visibility} crossing) = {result.deflation_rho}"
     )
     print(f"  clean O8 window exists = {result.clean_window_exists}")
-    print(f"  routing at rho_w = {result.routing_at_rho_w}  (§9 (ii) counterpart: 95/0/5/0)")
+    # (ii)'s routing at rho_w is the §9 final curve's; this printed its 2026-07-13 value, 95/0/5/0,
+    # superseded by the 2026-08-24 re-run (review, chunk 4, linear LA4).
+    print(
+        f"  routing at rho_w = {result.routing_at_rho_w}  (compare the §9 final curve's at rho_w)"
+    )
     if result.dual_c1 is not None:
         for pt in result.dual_c1.points:
             print(

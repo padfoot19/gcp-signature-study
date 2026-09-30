@@ -156,6 +156,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     OUTCOME8_GRID_MULTIPLES,
     OUTCOME8_INJECTION,
     OUTCOME8_REPLICATE_FLOOR,
+    PHASE5_FLOOR_C_PHI,
     PHASE5_FLOOR_REPLICATE_FLOOR,
     SELECTION_REPLICATE_FLOOR,
     TESTC_FLOOR_REPLICATE_FLOOR,
@@ -483,6 +484,10 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
         "pass1_curve.injection": EVENT_SET_INJECTION,
         "final_curve.injection": EVENT_SET_INJECTION,
         "phase5_floor.injection": EVENT_SET_INJECTION,
+        # The c the Phase-5 floor is drawn at: M_b reads no c, but the replicate seed does, so a
+        # floor at another c was a re-draw the gate could not see (review, chunk 4, linear LA1;
+        # amendment 2026-09-30, second entry).
+        "phase5_floor.c_phi": PHASE5_FLOOR_C_PHI,
         "testc_floor.n_outer_folds": N_OUTER_FOLDS,
         "testc_floor.n_inner_folds": N_INNER_FOLDS,
     },
@@ -1173,9 +1178,14 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 )
         # The final curve decides §6.8.3 and the threshold is §9.2's; both are at the selected c
         # by construction in one run, and neither was checked (review findings I3, I7). A missing
-        # sub-result is BLOCKING in _check_blocking_gates, not reported twice here.
+        # sub-result is BLOCKING in _check_blocking_gates, not reported twice here. The §7.2
+        # Test-C floor is drawn there too: Test C reads no c, but every replicate's seed does, so
+        # an unchecked c re-drew the floor unseen. Its check was dropped on the premise that the
+        # floor's computation reads no c (amendment 2026-09-28, K8) and is restored (the owner's
+        # decision on review finding LA1, chunk 4; amendment 2026-09-30, second entry). A missing
+        # floor is refused in _floor_failures.
         event_set = verdicts[EVENT_SET_CONTROL_ID]["result"]
-        for name in ("final_curve", "threshold"):
+        for name in ("final_curve", "threshold", "testc_floor"):
             sub = event_set.get(name)
             if isinstance(sub, dict) and not _values_equal(
                 sub.get("c_phi", _MISSING), float(selected_c)
@@ -1362,9 +1372,9 @@ def _floor_failures(result: Mapping[str, Any]) -> list[str]:
     that the gate refuses a Phase-5 floor below 400 was false (review finding S5). Each must be
     present, at the resolution rule's floor, and measured where its definition puts it (its
     geometry is audited with every other sub-result's, in the config audit; reuse lens R4): the
-    Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its ρ*. The Test-C floor's c is
-    not checked: §6.3 makes the floor c-independent and its computation never reads c, so the
-    check gated on a value that decides nothing (amendment 2026-09-28; review, chunk 4, K8). The
+    Phase-5 floor at the final curve's ρ*_P5, the Test-C floor at its ρ*. Each floor's c is
+    checked elsewhere: the Phase-5 floor's in the config audit, beside pass 1's, and the Test-C
+    floor's in :func:`_audit_run_integrity`'s selected-c loop (review, chunk 4, linear LA1). The
     Phase-5 floor's count follows the rate rule (its point is where Phase-5 power crosses 0.80);
     both are medians, so the median rule applies to each as well.
     """
@@ -2342,7 +2352,7 @@ def _warning_entries_for_generator_iv(verdicts: Mapping[str, dict[str, Any]]) ->
     finding K1, amendment 2026-09-28). D⁽²⁾'s power by magnitude, and whether it detects (iv), is
     reported on every readable (iv) verdict: §6.7 calibrates D⁽²⁾ on (iv), and it was printed only
     beside an M_b detection, so the case §6.7 expects left no record (the owner's decision on
-    review finding S4, amendment 2026-09-28, fifth entry). The flags are re-derived from the
+    review finding S4, amendment 2026-09-28, sixth entry). The flags are re-derived from the
     recorded curve.
     """
     envelope = verdicts.get(GENERATOR_IV_CONTROL_ID)
@@ -2458,6 +2468,7 @@ def _audit_config_for(control_id: str, result: Mapping[str, Any]) -> dict[str, A
             "phase5_floor.injection": _field(
                 _field(result.get("phase5_floor"), "config_echo"), "injection"
             ),
+            "phase5_floor.c_phi": _field(result.get("phase5_floor"), "c_phi"),
             "testc_floor.n_outer_folds": _field(
                 _field(result.get("testc_floor"), "config_echo"), "n_outer_folds"
             ),

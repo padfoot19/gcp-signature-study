@@ -227,7 +227,7 @@ class TestDeriveGeneratorBattery:
         assert self._derive("iv", [0.1, 1.0], [0.0, 0.0]).phase5_live is None
 
     def test_d2_detects_is_the_harness_reading_of_d2_on_iv(self) -> None:
-        """S4 (amendment 2026-09-28, fifth entry): D⁽²⁾ on (iv) is read as the harness is.
+        """S4 (amendment 2026-09-28, sixth entry): D⁽²⁾ on (iv) is read as the harness is.
 
         Oracle: exact binomial against Binomial(900, 0.05) at 0.05 over the points; on two points
         the level is 0.025, where 59 of 900 is significant (p 0.0228) and 58 is not (p 0.0316).

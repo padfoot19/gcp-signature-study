@@ -64,8 +64,8 @@ def _start_state() -> tuple[str, bool | None]:
     commit, dirty = source_state(also=_DRIVER)
     if commit == GIT_COMMIT_UNAVAILABLE or dirty is not False:
         sys.exit(
-            f"refused: the code to run is at {commit} with src/ dirty={dirty}; a verdict must name "
-            "a clean commit"
+            f"refused: the code to run is at {commit} with src/ or this driver dirty={dirty}; a "
+            "verdict must name a clean commit"
         )
     return commit, dirty
 

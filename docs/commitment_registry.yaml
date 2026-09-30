@@ -2198,7 +2198,8 @@ commitments:
       MEASUREMENT exists (event_set_calibration.run_test_c_auc_floor, the driver's testc-floor
       stage, and in-process in run_event_set_calibration since chunk 4 K2) and is audited by
       aggregator._floor_failures (2026-09-25, ninth entry); absent are the label-permutation p and
-      the zoning consumer. The floor is c-independent (§6.3), so its c is not gated (2026-09-28).
+      the zoning consumer. Its c is gated at the selected c: Test C reads no c, but each replicate's
+      seed does (2026-09-30, second entry, LA1; the 2026-09-28 entry had dropped the check).
 
       This blocks the §7.2 combination, not merely Test C: `combination.py::zone_of` takes a
       p-value its own docstring names as "Test C's label-permutation p on the nested-CV AUC",
@@ -3245,7 +3246,9 @@ commitments:
       (ii) floor 2.239e-3 (at rho*_P5 = 2.714e-4 of the final curve; §6.7 as amended 2026-09-25,
       third entry; this read 2.82e-3, chunk 4 K8) nor the (v) threshold 3.82e-3 is a pinned
       constant, while the
-      comparable §6.8.7 anchors are (controls/anchor.py).
+      comparable §6.8.7 anchors are (controls/anchor.py). The floor's batch is drawn at c = 1
+      (event_set_calibration.PHASE5_FLOOR_C_PHI), registered in §6.8 and audited at lock-in since
+      2026-09-30, second entry (LA1): M_b reads no c, but each replicate's seed does.
 
       Distinct from s1-combination-rule, whose statement is explicitly the {A, B, C} +
       Test-D Phase-3 combination — the combination §7.2 says this zone does NOT feed.

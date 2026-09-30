@@ -3169,3 +3169,26 @@ The code's `wilson_ci` equals an independent Wilson score implementation to 3.3 
 **What this does not establish.**
 - **§1's threshold shift is extrapolated** from the recorded curve's MMD²–ρ scaling, not re-measured at the linear-in-ρ ρ\*; the recorded curves are at 100 replicates, below today's 800 floor.
 - **§2 is normal and lognormal-shaped draws,** not Test-C AUCs; a real AUC distribution's quartiles may shrink differently.
+
+## 2026-09-30 (second entry) — the Test-C floor's draws follow the c it is passed; the recorded floors' c
+
+**Why.** The `controls/runners/` chunk-4 linear lens (review record, chunk 4, round 8, pass A, finding LA1) found that the lock-in gate checked neither §9 floor's c, after the 2026-09-28 amendment (K8) dropped the Test-C floor's c check because its computation "reads no c". I re-ran the lens's probe at two seeds. It steered the owner's decision on LA1 (amendment 2026-09-30, second entry).
+
+### 1. The Test-C floor at c = 0.5 and c = 1
+
+`run_test_c_auc_floor` as of `1adcb06` (run on the working tree, whose edits change only a comment in that function): tiny geometry (ρ = 0.05, M = 10, 2:1 baselines, T = 60 s, N = 4, L = 4, chunk 50), 3 replicates, nested 5 × 5 folds.
+
+| seed | c | AUCs | median |
+|---|---|---|---|
+| 7 | 0.5 | (0.55, 0.575, 0.55) | 0.55 |
+| 7 | 1.0 | (0.225, 0.525, 0.7) | 0.525 |
+| 11 | 0.5 | (0.55, 0.925, 0.775) | 0.775 |
+| 11 | 1.0 | (0.525, 0.8, 0.35) | 0.525 |
+
+Each row reproduces exactly on a second call at the same (seed, c). The classifier reads no c: the difference is the draws, because each replicate's seed carries `round(c · 1e6)` (the module's seeding scheme). So a floor recorded at any c was a legitimate draw the gate could not tell from the registered one.
+
+### 2. The recorded floors' c
+
+From the 2026-08-24 records (`results/study1_sec9_2026-08-24/`): the Phase-5 floor was drawn at c = 1.0 at ρ\*_P5 = 2.7135 ×10⁻⁴, and the Test-C floor at c = 0.5, the selected c, at ρ\* = 4.1136 ×10⁻⁴ (median 0.5396). Both sit where the amendment now requires them, so neither recorded value moves.
+
+**What this does not establish.** How far the floor moves between two c's at the production geometry. The tiny cells above spread widely because 3 replicates at M = 10 have little resolution; at the registered 15 replicates the median's spread is what §6.8's median rule bounds (5% relative standard error), and the recorded floor reads 1.3% (this file, 2026-09-30).

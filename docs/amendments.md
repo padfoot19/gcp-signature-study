@@ -6565,3 +6565,42 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. Its ρ\* values are the registered rule's, bit for bit.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.
+
+## 2026-09-30 (second entry) — the §9 floors are drawn at a c the gate checks: the Test-C floor at the selected c, the Phase-5 floor at c = 1
+
+**Status of analysis at time of amendment:** none on the real archive. Both recorded floors already sit at the c this entry registers.
+- **Found by:** the `controls/runners/` chunk-4 linear lens (`docs/controls_runners_review_2026-09-24.md`, chunk 4, round 8, pass A, finding LA1).
+- **Verification:** I re-ran the lens's probe at two seeds (`docs/phase6_diagnostics.md` 2026-09-30, second entry).
+- **Decided:** by the owner on 2026-09-30, choosing that the text follow the code over re-seeding the Test-C floor at c = 1 and over disclosure alone.
+
+**Sections affected:**
+- `pre_registration.md` §6.3: the Test-C floor's c.
+- `pre_registration.md` §6.8, the replicate-count paragraph: where each floor is measured.
+- `pre_registration.md` Appendix A: the two floor rows.
+- **No cascade into `proposal_v2.tex`.** It says nothing of either floor's c.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** The first 2026-09-28 entry dropped the lock-in gate's check of the Test-C floor's c (K8), because §6.3 makes the floor c-independent and "its computation reads no c". The AUC reads no c, but the draws do: every replicate's seed carries its c. At one seed the floor at c = 0.5 and at c = 1 are different draws — (0.55, 0.575, 0.55) against (0.225, 0.525, 0.7) on a tiny geometry — and each reproduces exactly. The Phase-5 floor's c was never checked either. M_b reads no c, and its batch has always been drawn at c = 1. So a floor drawn at any c passed the gate as the registered one, and c became a seed channel past the seed audit.
+
+**Decision: the text follows the code.**
+- §6.3 says the Test-C floor is c-independent in distribution, but drawn at the §9.1-selected c, as ρ\*_P5's crossing is (§6.7).
+- §6.8 says each floor is measured at its point *and* at its c: the Test-C floor at the selected c, the Phase-5 floor at c = 1.
+- The lock-in gate checks both.
+
+**Chosen over:**
+- Re-seeding the Test-C floor at c = 1, as the §9.2 threshold's draws are. That makes §6.3's wording true as written, and the recorded provisional floor becomes a re-draw.
+- Disclosing the unchecked c alone.
+
+**Implementation, in the commit that records this entry:**
+- The Phase-5 floor's c is named once, `event_set_calibration.PHASE5_FLOOR_C_PHI = 1.0`. The orchestrator, the driver and the gate's config audit (`phase5_floor.c_phi`) all read it.
+- The gate's selected-c loop, which checks the final curve and the threshold, checks the Test-C floor again.
+- Tests:
+  - the gate refuses each floor at another c;
+  - the orchestrator and driver draw each floor at its c;
+  - the Test-C floor's draws follow the c they are passed, and one c twice reproduces them.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-30 (second entry) — **basis**. It records the floor's draws at two c's, and the recorded floors' c.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. Its Phase-5 floor was drawn at c = 1.0 and its Test-C floor at c = 0.5, the selected c (read from the run's records), which is what this entry registers.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.

@@ -1568,7 +1568,7 @@ The surface and lens preconditions are listed in `docs/review_process.md` ("Chun
 
 **Cut by the lens:**
 - **Claims / linear:** `interpolate_crossing`'s `frac = 0.5` plateau branch and `_interp_threshold_crossing`'s `x_prev` branch are dead, and their docstrings describe behaviour that cannot execute.
-- **Invariants:** per-window seeds are 32-bit (a 0.28% chance per 4,950-window replicate of a duplicated window seed, by arithmetic).
+- **Invariants:** per-window seeds are 32-bit (a 0.28% chance per 4,950-window replicate of a duplicated window seed, by arithmetic). *Corrected in round 8, pass A: the arithmetic assumed independent seeds. Sibling seeds within a group did not collide in 1,048,576 spawned (128 expected under independence), so only event-against-baseline coincidences occur — 6 in the 8,800 replicates of the registered pass-1 curve, against about 4 expected — and those windows are uncorrelated for ρ > 0. No code note is needed.*
 - **Seams / lock-in:** the library `write_*_verdict(git_commit=None)` stamps HEAD at write time with no dirty flag; the drivers pass their start state.
 - **Next `controls/` or `paths/` pass:** `era_uniformity.py` and `level_locus_verification.py` compose the §5.1 feature themselves (chunk 3's R1 residue, outside this surface).
 
@@ -1641,3 +1641,47 @@ All eight are `E4 · verdict/number/record · latent` [M]. V1 and V2 carry the m
 - **Gates:** ruff and `mypy src tests` clean; the three files above in full.
 - **Documents:** none of the binding documents change.
 
+### Round 8, pass A — linear lens (at `1adcb06`): `event_set_calibration.py`, `_verdict.py`
+
+The chunk grew past two passes' budget with rounds 1–7's repairs, so the linear round runs in three: pass A reads the module (2,723 lines) and `_verdict.py` (339), pass B the drivers, the K4 route and `test_generator_battery.py`, and pass C `test_event_set_calibration.py`.
+
+**Seven findings, one owner decision. Five of the seven sit in this chunk's own repairs** (rounds 1–4 and the K4 build). I recovered the lens's report from its task output and re-ran LA1's probe at two seeds on the working tree (`phase6_diagnostics.md` 2026-09-30, second entry). I checked LA3 against the amendment headings, which found a fourth wrong site.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| LA1 | **Neither §9 floor's c was checked.** K8 (round 1) dropped the Test-C floor's c check because "its computation reads no c". The AUC reads no c, but each replicate's seed carries `round(c · 1e6)`: at seed 7 the floor at c = 0.5 and c = 1 draws (0.55, 0.575, 0.55) and (0.225, 0.525, 0.7), each reproducing exactly. The Phase-5 floor, drawn at c = 1, was never checked. On the gate's own passing fixture, a Test-C floor at c = 3.0 and a Phase-5 floor at c = 0.123457 were both accepted | `E1 · number · latent` [M], self-inflicted (round 1, K8) | **owner: the text follows the code** (amendment 2026-09-30, second entry). §6.3 says the floor is c-independent in distribution but drawn at the selected c; §6.8 and Appendix A name each floor's c. The Phase-5 floor's c is `PHASE5_FLOOR_C_PHI = 1.0`, read by the orchestrator, the driver and the config audit. The Test-C floor rejoins the gate's selected-c loop. Both recorded floors already sit there (c = 1.0 and 0.5), so no recorded value moves. Chosen over re-seeding the Test-C floor at c = 1 |
+| LA2 | **`source_state` vouched for a built copy.** A non-editable install puts the package in the repository's own ignored `.venv/`. Git resolves the enclosing repository from there, so the record read HEAD with a clean `src/` for a copy from any commit, and `driver_repository_mismatch` saw one repository. `write_verdict`'s default commit had the same hole, and the Phase-4 control driver writes through that default | `E3 · record · latent` [M], self-inflicted (round 3, I6) | `_outside_tracked_src` in both paths: `source_state` reads dirty `None` (both drivers refuse), and the writer's default records the `"unknown"` sentinel (the gate refuses). Unchanged for an editable install |
+| LA3 | S4's amendment was cited as "2026-09-28, fifth entry"; it is the sixth. Another session's §6.8.5 entry landed fourteen minutes before round 4's commit, which wrote "sixth" in the pre-registration and "fifth" in the code | `E5 · record · latent` [M], self-inflicted (round 4) | corrected at four sites: the lens's three and `test_aggregator.py:2658`, which verification found |
+| LA4 | The §6.8(v) docstrings quoted the 2026-07-13 ρ\*_P5 (2.90 ×10⁻⁴, which lies above both sub-ρ_w rungs it was said to bracket) and (ii)'s 95/0/5/0 routing, and said "No gate", false since the sixth 2026-09-25 entry made a dead harness demote Outcome 8 | `E5 · none · latent` [M] | the 2026-08-24 value is quoted, the routing is named without a superseded figure (the driver's print too), and the gate's reading is stated |
+| LA5 | The module's compute budget priced only the §9 stages. The §6.8(v) control and the (iii)/(iv) batteries — the Atlas runs owed after this chunk — add 600–670 core-hours at laptop costs, about 2,200 at Atlas's | `E5 · none · actual` [M], self-inflicted (round 2, C6) | priced; (iv)'s D⁽²⁾ and the Test-C floor are marked untimed |
+| LA6 | `_verdict.py` said no runner CLI existed at four sites (both drivers write verdicts and refuse the sentinel); `stages_commit` said only `src/` was checked (the driver too, since S6) | `E5 · none · latent` [M] | reworded; the generator driver's "src/ dirty=" message too |
+| LA7 | `phase5_null_bar` was "ignored for (iv)" but is validated, recorded and audited for it; three generator lists named only (ii) and (v); a comment said D⁽²⁾ reads the shared feature bridge | `E5 · none · latent` [M], self-inflicted (K4 build, K1, R1) | reworded |
+
+**Carried items, each disposed of by the lens:**
+- **`interpolate_crossing`'s `frac = 0.5` branch:** dead (0 hits in 775,300 cases; `crosses(p_hi)` and not `crosses(p_lo)` imply `p_hi ≠ p_lo`). Removed, with the reason in a comment. **Dependents checked:** `run_bracket_curve`, `derive_outcome8_window` and the gate's two calls; no test exercised equal adjacent powers. The per-window twin in `power_sweep` is outside this surface.
+- **32-bit per-window seeds:** round 5's cut-list arithmetic was wrong, corrected above; no code note.
+- **The library writers' `git_commit=None`:** disclosed, and no chunk-4 production caller uses it. LA2 now makes it refuse a built copy. Making `git_commit` required on the three chunk-4 writers was offered and not done.
+
+**Cut by the lens (not reported):**
+- `run_bracket_curve` and the §6.8(v) runner accept a grid point ρ ≤ 0; a leading 0 fails only after the curve has run. No caller: the driver has no `--grid`, and the registered grids are positive.
+- `_run_replicate_level` ignores `spec.injection` and `with_d2`; the literal defaults in `_curve_specs` and `_ReplicateSpec` are never read on a live path.
+- `_rebuild` accepts `None` for fields that are not Optional; `derive_generator_battery` does not check the length of `phase5_d2_powers`.
+- `stages_commit({})` raises the right type with a misleading message; the orchestrator validates `c_grid` only after pass 1 (the open `--c-grid` item's shape).
+
+**Verification:**
+- **Tests:** event-set 148 → 150 (the Test-C floor's draws follow c, and the orchestrator draws each floor at its c); aggregator 448 → 449 (K8's "not gated" test is replaced by a Test-C row in the selected-c test and a `phase5_floor.c_phi` row in the floor-routing test); verdict 31 → 32 (a built copy in the ignored `.venv/`, through `source_state` and the writer's default). The driver's Phase-5-floor stage test also reads the floor's c.
+- **Power:** 10 of 10 faithful reverts killed against passing controls, on a scratch copy of the working tree:
+  - the Test-C floor dropped from the selected-c loop;
+  - `phase5_floor.c_phi` dropped from the audit's expected map, and from its extraction;
+  - the orchestrator drawing the Phase-5 floor at the selected c, and the Test-C floor at 1;
+  - the driver drawing the Phase-5 floor at 0.5;
+  - the Test-C seed ignoring c, and its record ignoring c;
+  - `source_state` without the `src/` check, and the writer's default without it.
+
+  The extraction revert survived my first `-k` selection, which held no test of the clean fixture; on the whole file it fails 61 tests.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). Event-set 150, aggregator 449, generator battery 43, verdict 32, and all 15 audit files.
+- **Documents:** amendment 2026-09-30, second entry; `phase6_diagnostics.md` 2026-09-30, second entry; pre-registration §6.3, §6.8 and two Appendix A rows; two registry notes. No `.tex` is touched: the proposal names neither floor's c.
+
+**For pass B** (the drivers, the K4 route, `test_generator_battery.py`): pass A's cut-list items there are fixed in this pass — LA3's sites, LA1's premise at the gate, the driver's 95/0/5/0 print, the generator driver's message. Still open: `--stage all` runs neither `testc-floor` nor `o8-verdict`; whether `write-verdicts` after `all` is documented to need them is unverified.
+
+**For pass C** (`test_event_set_calibration.py`): this pass's two new tests there have had one reader. The outside-`src/` test landed in `test_verdict.py`, outside pass C's surface.

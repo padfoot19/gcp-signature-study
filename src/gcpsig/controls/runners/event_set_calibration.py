@@ -94,7 +94,12 @@ final curve re-run when the selected c is not 1), the Phase-5 floor's 400, the s
 1,900-replicate arms in one pass over the 6-point c-grid, and the threshold's 200: about
 490–540 core-hours at the laptop costs above, and 580–1,900 at the Atlas ones. This said
 "≈ 30–40 core-hours" for 100-replicate curves and a 4-point grid, which the 2026-08-24 sizing had
-already measured 3.2× short (``docs/phase6_diagnostics.md``; review, chunk 4, C6). Each worker
+already measured 3.2× short (``docs/phase6_diagnostics.md``; review, chunk 4, C6). The module's
+other producers run Phase 5 on every replicate too: the set-level §6.8(v) control's 9 points × 900
+(8,100), generator (iii)'s 11 points and its (ii) positive control × 900 (10,800), and generator
+(iv)'s 8 points × 800 (6,400) — another 600–670 core-hours at the laptop costs and about 2,200 at
+Atlas's 313 s, before (iv)'s D⁽²⁾ and the Test-C floor's 15 nested-CV fits, neither of which has
+been timed. The budget priced the §9 stages alone (review, chunk 4, linear LA5). Each worker
 peaks ≈ 350 MB: chunked generation and the 196-MB pooled Phase-5 Gram.
 
 References
@@ -209,6 +214,13 @@ OUTCOME8_REPLICATE_FLOOR: Final[int] = max(
     replicates_for_cut(DEFAULT_OUTCOME8_DEFLATION_VISIBILITY), CURVE_REPLICATE_FLOOR
 )
 PHASE5_FLOOR_REPLICATE_FLOOR: Final[int] = replicates_for_cut(DEFAULT_TARGET_POWER)
+
+#: The c the §6.7 Phase-5 floor batch draws at. M_b reads no c, but every replicate's seed includes
+#: its c (the seeding scheme above), so the floor is a Monte Carlo draw at this c, and the lock-in
+#: gate checks it. The §7.2 Test-C floor draws at the §9.1-selected c, for the same reason. Neither
+#: floor's c was checked, so any c re-drew a floor unseen (the owner's decision on review finding
+#: LA1, chunk 4; amendment 2026-09-30, second entry).
+PHASE5_FLOOR_C_PHI: Final[float] = 1.0
 
 #: The two medians' count floors, each the producer's recorded default (amendment 2026-09-28,
 #: fourth entry; the owner's decision on review finding I1, chunk 4). The median rule reads its
@@ -609,7 +621,9 @@ def _simulate_group(
     injection kind), the §5.1 network path per window, raw truncated
     signatures (c = 1). The default is generator (ii)
     (``"inter_egg_correlation"``); ``"sign_balanced"`` is generator (v)
-    for the §6.8(v) Outcome-8 verdict-level control.
+    for the §6.8(v) Outcome-8 verdict-level control, and
+    ``"variance_inflation"`` and ``"shared_volatility"`` are generators (iii)
+    and (iv) for their set-level batteries (:data:`GENERATOR_INJECTION`).
     With ``sub_window_tau`` set, the per-window feature is instead the
     §5.1 sub-path expected signature, read through the shared Window bridge
     (:func:`gcpsig.paths.features.stack_window_features`;
@@ -662,9 +676,11 @@ def _simulate_group(
             ],
             axis=1,
         )
-        # The §5.1 feature and D⁽²⁾ read the chunk's Windows through the shared bridge,
+        # The §5.1 feature reads the chunk's Windows through the shared bridge,
         # ``stack_window_features``: the construction Test D, the null controls, the XOR ablation
-        # and Study 2 read. This built its own copy of the composition, so a change at the
+        # and Study 2 read. (D⁽²⁾ reads the same Windows through §6.7's own
+        # ``_second_moment_offdiag``, not the bridge; this said both used it — review, chunk 4,
+        # linear LA7.) This built its own copy of the composition, so a change at the
         # canonical site would have left §9's calibration on a different feature from the statistic
         # it zones, with every test green (review, chunk 4, R1). Byte-identical, measured on 45
         # cells and a full replicate (``docs/optimization_ledger.md``). The retired whole-window
@@ -736,7 +752,8 @@ class _ReplicateSpec:
     #: comparison across τ at equal (arm, ρ, c, replicate)).
     sub_window_tau: int | None = None
     #: Event-group generator. Default (ii); ``"sign_balanced"`` = (v) for
-    #: the §6.8(v) verdict-level control. Like ``sub_window_tau``, not
+    #: the §6.8(v) verdict-level control; (iii) and (iv) as in
+    #: :data:`GENERATOR_INJECTION`. Like ``sub_window_tau``, not
     #: part of the seeding entropy — injection arms take distinct ``arm``
     #: slots, and the default keeps every existing arm byte-identical.
     injection: Injection = "inter_egg_correlation"
@@ -916,7 +933,9 @@ def interpolate_crossing(
         if crosses(powers[i]):
             p_lo, p_hi = powers[i - 1], powers[i]
             x_lo, x_hi = math.log10(rhos[i - 1]), math.log10(rhos[i])
-            frac = 0.5 if p_hi == p_lo else (target - p_lo) / (p_hi - p_lo)
+            # crosses(p_hi) and not crosses(p_lo) imply p_hi != p_lo, so the division is safe; a
+            # branch for equal powers here could not be reached (review, chunk 4, linear, carried).
+            frac = (target - p_lo) / (p_hi - p_lo)
             return float(10.0 ** (x_lo + frac * (x_hi - x_lo))), False
     return None, False
 
@@ -1077,6 +1096,8 @@ class TestCFloorResult:
     """§7.2 Test-C AUC floor at the §9.2 injection."""
 
     rho: float
+    #: The c the replicates were drawn at: the §9.1-selected c. Test C reads no c, but the seed
+    #: does (review, chunk 4, linear LA1; amendment 2026-09-30, second entry).
     c_phi: float
     n_replicates: int
     aucs: tuple[float, ...]
@@ -1133,9 +1154,11 @@ class Outcome8VerdictResult:
     empty window is a **reported finding**, not a calibration failure,
     per the amendment's non-blocking clause). ``routing_at_rho_w`` is
     the (both, A-only, P5-only, neither) joint-verdict count at
-    ρ_w(N_cal, T) — the point whose generator-(ii) counterpart the §9
-    re-run measured at 95/0/5/0 — so the 1-vs-8 discrimination is a
-    same-engine, same-geometry, same-B contrast of the two tables.
+    ρ_w(N_cal, T), the point at which the §9 final curve records generator
+    (ii)'s routing, so the 1-vs-8 discrimination is a same-engine,
+    same-geometry, same-B contrast of the two tables. (This quoted (ii)'s
+    2026-07-13 routing, 95/0/5/0, which the 2026-08-24 re-run superseded;
+    review, chunk 4, linear LA4.)
     """
 
     curve: BracketCurveResult
@@ -1307,7 +1330,8 @@ def run_bracket_curve(
     (Test-A × Phase-5 joint verdicts) are true joint probabilities —
     the Outcome-1/Outcome-8 discrimination table at honest scale.
     ``injection`` selects the event-group generator (default (ii);
-    ``"sign_balanced"`` = (v), the §6.8(v) verdict-level control arm). ``with_d2`` also runs §6.7's
+    ``"sign_balanced"`` = (v), the §6.8(v) verdict-level control arm; (iii) and (iv) as in
+    :data:`GENERATOR_INJECTION`, for their batteries). ``with_d2`` also runs §6.7's
     exploratory D⁽²⁾ test on the same draws (the (iv) battery); it needs the Phase-5 arm.
     """
     if with_d2 and not with_phase5:
@@ -1500,7 +1524,9 @@ def run_outcome8_verdict_discrimination(
 
     Default grid: ρ_w(N_cal, T) × (1/5, 1/2, 1, 3, 9, 27, 81). The two
     sub-ρ_w rungs bracket the §9-measured Phase-5 crossing on (ii)
-    (ρ*_P5 = 2.90×10⁻⁴ ≈ ρ_w/1.9); the supra-ρ_w rungs span the
+    (ρ*_P5 = 2.714×10⁻⁴, just under ρ_w/2, in the 2026-08-24 re-run, §6.7;
+    this quoted the 2026-07-13 value, 2.90×10⁻⁴, which lies above both
+    rungs — review, chunk 4, linear LA4); the supra-ρ_w rungs span the
     predicted deflation onset (Test A sees (v)'s aggregate variance
     deficit −ρ near (N−1)·ρ*_A ≈ 1.3×10⁻²) with one rung above it.
     **Measured (2026-07-18 production run, B = 10,000 —
@@ -1522,8 +1548,12 @@ def run_outcome8_verdict_discrimination(
     The inner curve's ``rho_star``/``monotonic`` fields keep their
     §6.8.7 Test-A semantics and are incidental here; the Outcome-8
     bounds are this wrapper's ``detection_rho``/``deflation_rho``.
-    No gate: shortfalls set ``clean_window_exists`` False and are
-    reported findings per the 2026-06-24 amendment.
+    It never blocks lock-in. A harness none of whose grid points has a
+    Phase-5 rate significantly above α demotes Outcome 8 (amendment
+    2026-09-25, sixth entry); a live harness's shortfalls set
+    ``clean_window_exists`` False and are reported findings per the
+    2026-06-24 amendment. (This said "No gate", false since the sixth
+    entry; review, chunk 4, linear LA4.)
 
     References
     ----------
@@ -1647,7 +1677,7 @@ class GeneratorBatteryFlags:
     phase5_live: bool | None
     #: (iv) only: some point's D⁽²⁾ rate is significantly above α, by the harness's own reading.
     #: §6.7 calibrates D⁽²⁾ on (iv), and the gate reports it on every (iv) verdict (the owner's
-    #: decision on review finding S4, amendment 2026-09-28, fifth entry). ``None`` for (iii), or
+    #: decision on review finding S4, amendment 2026-09-28, sixth entry). ``None`` for (iii), or
     #: when D⁽²⁾ is not recorded at every point.
     d2_detects: bool | None
 
@@ -1803,7 +1833,9 @@ def run_generator_battery(
     n_replicates
         Replicates per grid point. Default: the generator's floor, 900 for (iii) and 800 for (iv).
     phase5_null_bar
-        (iii)'s separation bar; ignored for (iv).
+        (iii)'s separation bar. (iv)'s verdict does not read it, but it is validated and recorded
+        for both generators and audited at lock-in; this said "ignored for (iv)" (review, chunk 4,
+        linear LA7).
 
     Raises
     ------
@@ -2316,10 +2348,13 @@ def run_test_c_auc_floor(
             sub_window_tau=sub_window_tau,
         )
         tc_seed = int(tc_seq.generate_state(1, dtype=np.uint32)[0])
-        # No c_phi: Test C uses the raw §5.1 feature vectors (amendment 2026-08-21).
-        # The §9.2 AUC floor is therefore c-independent, which is not a change of value
-        # — φ-scaling was provably inert here, absorbed by the per-fold StandardScaler —
-        # but is now a change of *record*: the floor is no longer reported "at c = 0.5".
+        # No c_phi: Test C uses the raw §5.1 feature vectors (amendment 2026-08-21) — φ-scaling
+        # was provably inert here, absorbed by the per-fold StandardScaler. The AUC reads no c,
+        # but the draws above do, through the replicate seed, so the floor is a Monte Carlo draw
+        # at the selected c, recorded in ``c_phi`` and checked at lock-in. This said the floor was
+        # c-independent and "no longer reported at c = 0.5", and the gate dropped its c check on
+        # that premise (the owner's decision on review finding LA1, chunk 4; amendment 2026-09-30,
+        # second entry).
         result = run_test_c_on_features(
             X_raw,
             Y_raw,
@@ -2490,7 +2525,7 @@ def run_event_set_calibration(
     phase5_floor: BracketCurveResult | None = None
     if with_phase5 and final_curve.phase5_rho_star is not None:
         phase5_floor = run_bracket_curve(
-            c_phi=1.0,
+            c_phi=PHASE5_FLOOR_C_PHI,
             grid=[final_curve.phase5_rho_star],
             n_replicates=n_replicates_phase5_floor,
             alpha=alpha,
@@ -2650,7 +2685,8 @@ def stages_commit(stages: Mapping[str, Mapping[str, Any]]) -> str:
     A verdict records the commit of the code that ran it, and the gate audits that commit. An
     assembled verdict written at the writer's HEAD would vouch for code that computed nothing:
     the recorded 2026-08-24 run spanned three jobs (review, chunk 4, K2). So each stage records its
-    own commit and whether ``src/`` was dirty, and the stages must agree.
+    own commit and whether ``src/`` or the driver that ran it was dirty (review, chunk 4, S6; this
+    said ``src/`` alone, linear LA6), and the stages must agree.
 
     Raises
     ------

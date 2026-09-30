@@ -34,6 +34,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_N_CAL,
     DEFAULT_T_SECONDS,
+    PHASE5_FLOOR_C_PHI,
     LevelPermResult,
     ReplicateOutcome,
     _aggregate_point,
@@ -1181,6 +1182,8 @@ class TestSelectionAndThreshold:
         assert floor["config"]["source_curve"] == "curve_final.json"
         assert floor["config"]["source_phase5_rho_star"] == 0.6
         assert floor["result"]["config_echo"]["grid"] == [0.6]
+        # Drawn at c = 1, not the selection's 0.5 (LA1, chunk 4, linear): the seed reads c.
+        assert floor["result"]["c_phi"] == PHASE5_FLOOR_C_PHI
 
     def test_threshold_batch_reports_shares_both_ways(self) -> None:
         batch = run_threshold_batch(
@@ -1541,6 +1544,28 @@ class TestTestCFloor:
         implicit = run_test_c_auc_floor(**self.FLOOR_KW)
         assert implicit == run_test_c_auc_floor(seed=RNG_SEED, **self.FLOOR_KW)
         assert implicit != run_test_c_auc_floor(seed=RNG_SEED + 1, **self.FLOOR_KW)
+
+    def test_the_c_seeds_the_draws_and_is_recorded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """LA1 (chunk 4, linear; amendment 2026-09-30, second entry): Test C reads no c; the seed does.
+
+        Oracle: the replicate seed carries ``round(c · 1e6)`` (the module's seeding scheme), so one
+        seed at c = 0.5 and c = 1 simulates different windows, and one c twice the same ones. Test C
+        is stubbed to return a sum of its inputs, so the check reads the draws, not a classifier
+        whose AUC could tie. The record names the c the draws were seeded at, which the lock-in gate
+        checks against the §9.1-selected c.
+        """
+        from gcpsig.controls.runners import event_set_calibration as esc
+
+        monkeypatch.setattr(
+            esc,
+            "run_test_c_on_features",
+            lambda X, Y, **_: SimpleNamespace(full_signature_auc=float(X.sum() + Y.sum())),
+        )
+        kw = {k: v for k, v in self.FLOOR_KW.items() if k != "c_phi"}
+        half, again, one = (run_test_c_auc_floor(c_phi=c, seed=5, **kw) for c in (0.5, 0.5, 1.0))
+        assert half.aucs == again.aucs
+        assert half.aucs != one.aucs
+        assert (half.c_phi, one.c_phi) == (0.5, 1.0)
 
 
 class TestLevelPermResultApi:
@@ -2384,6 +2409,19 @@ class TestTheVerdictWriters:
         assert [
             f for f in aggregator._event_set_linkage_failures(loaded) if "registered" not in f
         ] == []
+
+    def test_each_floor_is_drawn_at_its_registered_c(self) -> None:
+        """LA1 (chunk 4, linear; amendment 2026-09-30, second entry): each floor's seed reads a c.
+
+        Oracle: §6.8 draws the Test-C floor at the §9.1-selected c and the Phase-5 floor at c = 1
+        (:data:`PHASE5_FLOOR_C_PHI`), and the lock-in gate checks each record against its own. The
+        fixture selects c = 0.5, so the two differ and a floor drawn at the other's c is seen.
+        """
+        result = self._orchestrated()
+        assert result.selection is not None and result.selection.selected_c == 0.5, "fixture"
+        assert result.testc_floor is not None and result.testc_floor.c_phi == 0.5
+        assert result.phase5_floor is not None
+        assert result.phase5_floor.c_phi == PHASE5_FLOOR_C_PHI == 1.0
 
     def test_a_result_survives_the_json_round_trip(self) -> None:
         import dataclasses
