@@ -583,8 +583,8 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     },
     XOR_ABLATION_CONTROL_ID: {
         "alpha": float(XOR_DEFAULT_ALPHA),
-        # PROVISIONAL: the grids' tops, until the detection-edge run registers the magnitudes
-        # (amendment 2026-09-26, fifth entry). Replace these with the registered values then.
+        # The registered magnitudes, the grid points the §6.8 item 4 rule selected (amendment
+        # 2026-10-01). They were the grids' tops until then, a check that could not fail.
         "marginal_bias_p_offset": float(DEFAULT_MARGINAL_BIAS_P_OFFSET),
         "ar_rho": float(DEFAULT_AR_RHO),
         "rejection_rate_threshold": float(DEFAULT_REJECTION_RATE_THRESHOLD),

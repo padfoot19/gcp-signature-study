@@ -4,7 +4,9 @@ Why this exists
 ---------------
 §6.8 item 4 (amendment 2026-09-26, fifth entry) registers §6.8.4's geometry and a magnitude
 *rule*, not the magnitudes. For each substrate, it takes the smallest point of a quarter-octave
-grid whose rate, measured on synthetic data at n = 400, reaches **0.90**:
+grid whose rate on synthetic data reaches **0.90**. When this ran the rate was one n = 400 draw;
+since amendment 2026-10-01 it is estimated from 2,400 simulations, and this run's curve locates
+the bracket:
 
 * (i) the bias offset, on {0.05·2^(−k/4)}, reading the level-1 rate;
 * (ii) the AR coefficient, on {0.5·2^(−k/4)}, reading the level-≥ 2 rate.

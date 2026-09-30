@@ -89,14 +89,15 @@ from it.
 The fifth entry of 2026-09-26 also registers the geometry — N_cal = 30 eggs, 20 + 20 windows, T* = 900 s, L* = 5,
 τ_s* = 3 s, B = 10,000 — which the defaults below carry and the lock-in gate audits. It also
 registers the magnitude *rule*: each substrate at the smallest point of a quarter-octave grid
-whose rate reaches 0.90 at n = 400 (the grid was factor-2 until amendment 2026-09-28, third
-entry). The magnitudes that rule selects are not registered yet, so
-:data:`DEFAULT_MARGINAL_BIAS_P_OFFSET` and :data:`DEFAULT_AR_RHO` are the grids' tops and are
-provisional. At the grid tops the check is saturated: on the old N = 5 geometry they sat about
-100× and 10× above the edge (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), where every
-level rejects and a pipeline reading the wrong level passes too. The factor-2 grid's own selection
-was saturated as well: at it, levels 2 and 3 rejected substrate (i) at 0.99
-(``docs/phase6_diagnostics.md`` 2026-09-28, fourth entry).
+whose rate reaches 0.90 (the grid was factor-2 until amendment 2026-09-28, third entry), the rate
+estimated from 2,400 simulations over six seeds apart from the edge run's and the verdict's (the
+basis since amendment 2026-10-01; it was one n = 400 run, whose draw put substrate (i) one step
+above its edge). :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET` and :data:`DEFAULT_AR_RHO` are the
+registered values the rule selected, grid points k = 31 and k = 11 (``docs/phase6_diagnostics.md``
+2026-10-01). They were the grids' tops until then, where the check was saturated: every level
+rejected, and a pipeline reading the wrong level passed too (2026-09-26, second entry). The
+factor-2 grid's own selection was saturated as well: at it, levels 2 and 3 rejected substrate (i)
+at 0.99 (2026-09-28, fourth entry).
 
 References
 ----------
@@ -168,16 +169,26 @@ MAGNITUDE_GRID_TOP_P_OFFSET: Final[float] = 0.05
 MAGNITUDE_GRID_TOP_AR_RHO: Final[float] = 0.5
 MAGNITUDE_GRID_STEPS_PER_OCTAVE: Final[int] = 4
 
-#: PROVISIONAL substrate-(i) Bernoulli-rate offset, about 1.41σ per egg-second: the grid's top,
-#: not the registered value. §6.8 item 4 registers the smallest grid point whose level-1 rate
-#: reaches 0.90 at n = 400 on the registered geometry; that run is owed. At N = 5 the top sat about
-#: 100× above the detection edge (``docs/phase6_diagnostics.md`` 2026-09-26, second entry), so it
-#: could not fail.
-DEFAULT_MARGINAL_BIAS_P_OFFSET: Final[float] = MAGNITUDE_GRID_TOP_P_OFFSET
+#: The grid points the rule selected (§6.8 item 4 and Appendix A; amendment 2026-10-01): the
+#: smallest whose rate, estimated from 2,400 simulations, reaches 0.90 — (i) 0.920 at k = 31 with
+#: 0.802 one step down; (ii) 0.960 at k = 11 with 0.885 one step down (``docs/phase6_diagnostics.md``
+#: 2026-10-01). Stored as grid indices, so the values are the grid's own floats, bit for bit.
+REGISTERED_K_P_OFFSET: Final[int] = 31
+REGISTERED_K_AR_RHO: Final[int] = 11
 
-#: PROVISIONAL substrate-(ii) AR(1) lag-1 coefficient: the top of its grid, read on the level-≥2
-#: rate, under the same rule and the same owed run. At N = 5 it sat about 10× above the edge.
-DEFAULT_AR_RHO: Final[float] = MAGNITUDE_GRID_TOP_AR_RHO
+#: The registered substrate-(i) Bernoulli-rate offset, 2.323×10⁻⁴: level 1 detects it at 0.920,
+#: and a pipeline reading level 2 detects it at 0.560 and level 3 at 0.770, both under the 0.80
+#: pass line (2026-10-01). It was the grid's top, 0.05, until then, where every level rejected.
+DEFAULT_MARGINAL_BIAS_P_OFFSET: Final[float] = MAGNITUDE_GRID_TOP_P_OFFSET / 2.0 ** (
+    REGISTERED_K_P_OFFSET / MAGNITUDE_GRID_STEPS_PER_OCTAVE
+)
+
+#: The registered substrate-(ii) AR(1) lag-1 coefficient, 7.433×10⁻²: the smallest over levels 2..5
+#: detects it at 0.960, and a pipeline reading level 1 at 0.046 (2026-10-01). It was the grid's
+#: top, 0.5, until then.
+DEFAULT_AR_RHO: Final[float] = MAGNITUDE_GRID_TOP_AR_RHO / 2.0 ** (
+    REGISTERED_K_AR_RHO / MAGNITUDE_GRID_STEPS_PER_OCTAVE
+)
 
 _SUBSTRATE_INDEX_MARGINAL_BIAS: Final[int] = 0
 _SUBSTRATE_INDEX_TEMPORAL_CORR: Final[int] = 1
@@ -283,11 +294,11 @@ def run_xor_ablation(
         Per-substrate Test B invocation count.
     marginal_bias_p_offset
         Bernoulli-rate offset for substrate (i). Default
-        :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET`, provisional until the
-        detection-edge run registers it.
+        :data:`DEFAULT_MARGINAL_BIAS_P_OFFSET`, the registered value
+        (amendment 2026-10-01).
     ar_rho
         Lag-1 autocorrelation for substrate (ii). Default
-        :data:`DEFAULT_AR_RHO`, provisional on the same terms.
+        :data:`DEFAULT_AR_RHO`, the registered value (same entry).
     alpha
         Per-simulation rejection threshold against Test B's
         unadjusted per-level p-values.

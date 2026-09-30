@@ -3192,3 +3192,124 @@ Each row reproduces exactly on a second call at the same (seed, c). The classifi
 From the 2026-08-24 records (`results/study1_sec9_2026-08-24/`): the Phase-5 floor was drawn at c = 1.0 at ρ\*_P5 = 2.7135 ×10⁻⁴, and the Test-C floor at c = 0.5, the selected c, at ρ\* = 4.1136 ×10⁻⁴ (median 0.5396). Both sit where the amendment now requires them, so neither recorded value moves.
 
 **What this does not establish.** How far the floor moves between two c's at the production geometry. The tiny cells above spread widely because 3 replicates at M = 10 have little resolution; at the registered 15 replicates the median's spread is what §6.8's median rule bounds (5% relative standard error), and the recorded floor reads 1.3% (this file, 2026-09-30).
+
+## 2026-10-01 — §6.8.4's detection edge on the quarter-octave grid, and the pooled per-level rates that selected within it
+
+**Why.** Amendment 2026-09-28 (third entry) moved §6.8.4's magnitude grid to quarter-octave and resubmitted the edge run; this entry records that run (Atlas `1012970`), and the two per-level runs (`1014030`, `1014049`) that followed when its selection landed one step above the value the amendment expected. They steered the owner's decision to re-base the selection on a pooled estimate (amendment 2026-10-01).
+
+### 1. The edge run (Atlas `1012970`)
+
+**Provenance.**
+- `scripts/study1_xor_edge.py` in the clone `~/gcpsig-xoredge` at `77c832b`, whose `src/` and driver equal `e97a9b5` (the job checks both). `src/` there also equals `c9b41f2` for the runner and every module it imports.
+- The production `run_xor_ablation` at its registered geometry: N = 30, 20 + 20 windows, T = 900 s, L = 5, τ_s = 3 s, B = 10,000, α = 0.05 per level unadjusted, n = 400 per substrate per point, c = 0.5. Master seed 2415238380 (`RNG_SEED` under the salt "§6.8.4 detection edge"), the same at every point.
+- k = 0 … 48 of both grids, one point per worker task. **The job ran on 24 cores, not the committed script's 25:** queued from 2026-09-28 10:43, it could not start, since no parallel-queue node had more than 24 free cores, and was resized by `qalter` on 2026-09-30 (the owner's decision). The worker count sets only the number of waves; each point's draws are its own. It ran 20:43–22:11 on `cnode-33-43-21`, exit 0, peak 0.69 GB.
+
+**Reproduction.** Every fourth point is the factor-2 run's grid on the same seed. All 13 reproduce `1012849` exactly, every field of every point record but the index and the wall time.
+
+**The curves near each edge** (the full 49-point table is in the run's `xor_edge.json`; both curves are monotone):
+
+| substrate | k | magnitude | rate, n = 400 |
+|---|---|---|---|
+| (i) level 1 | 29 | 3.285×10⁻⁴ | 0.9975 |
+| | 30 | 2.762×10⁻⁴ | 0.9775 |
+| | 31 | 2.323×10⁻⁴ | 0.8950 |
+| | 32 | 1.953×10⁻⁴ | 0.7800 |
+| (ii) min over levels 2..5 | 10 | 8.839×10⁻² | 0.9975 |
+| | 11 | 7.433×10⁻² | 0.9650 |
+| | 12 | 6.250×10⁻² | 0.8925 |
+| | 13 | 5.256×10⁻² | 0.7675 |
+
+(ii)'s rate falls to a floor of 0.165, not α, as on the factor-2 grid; its level-1 rate stays at 0.0325–0.0400 at every point.
+
+**What the rule, as then registered, selected:** (i) 2.762×10⁻⁴ (k = 30) and (ii) 7.433×10⁻² (k = 11). The amendment had expected (i) near 2.32×10⁻⁴ (k = 31).
+
+### 2. The pooled per-level rates (Atlas `1014030`, `1014049`)
+
+**Setup.** The 2026-09-28 follow-up's spy (fourth entry, §2) at the verdict's n = 400: the production runner, with every Test-B call's unadjusted per-level p-values recorded, the first n calls substrate (i) and the next n (ii). The probe asserts, on every run, that its level-1 count on (i) and its min-over-2..5 count on (ii) equal the runner's own rates; all 18 runs passed. Seeds 21–26, apart from the edge run's and the verdict's. Clone and interpreter as in §1, 12 cores per job, BLAS at one thread.
+- `1014030` (2026-09-30 22:31–23:04): the pairs (i) k = 30 : (ii) k = 11, and (i) k = 31 : (ii) k = 12.
+- `1014049` (2026-10-01): (i) k = 32 : (ii) k = 13, to bracket (i) on the same basis.
+
+The probe's source, deployed at `/hpctmp/e1353371/s1_xor_levels/xor_levels_probe.py` (md5 `6f90c6dd…`), in full:
+
+```python
+"""Per-level rejection rates of §6.8.4's two substrates at one magnitude pair (measurement probe).
+
+The 2026-09-28 follow-up's spy (docs/phase6_diagnostics.md 2026-09-28, fourth entry, §2) at the
+verdict's n = 400: the production run_xor_ablation at its registered defaults, with every Test-B
+call's unadjusted per-level p-values recorded. The first n calls are substrate (i), the next n (ii).
+"""
+import argparse, json, time
+from unittest import mock
+from gcpsig.controls.runners import xor_ablation as x
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--p", type=float, required=True)
+ap.add_argument("--rho", type=float, required=True)
+ap.add_argument("--seed", type=int, required=True)
+ap.add_argument("--n", type=int, default=400)
+ap.add_argument("--out", required=True)
+a = ap.parse_args()
+calls = []
+real = x.run_test_b_on_features
+def spy(ev, bl, **k):
+    r = real(ev, bl, **k)
+    calls.append({int(l): float(p) for l, p in dict(r.level_p_values_unadjusted).items()})
+    return r
+t0 = time.time()
+with mock.patch.object(x, "run_test_b_on_features", side_effect=spy):
+    res = x.run_xor_ablation(c_phi=0.5, n_simulations=a.n, marginal_bias_p_offset=a.p, ar_rho=a.rho, seed=a.seed)
+assert len(calls) == 2 * a.n, len(calls)
+def counts(rows):
+    levels = sorted(rows[0])
+    per = {l: sum(r[l] < 0.05 for r in rows) for l in levels}
+    per["min_2_to_L"] = sum(min(r[l] for l in levels if l >= 2) < 0.05 for r in rows)
+    return per
+out = {"p_offset": a.p, "ar_rho": a.rho, "seed": a.seed, "n": a.n,
+       "i_counts": counts(calls[:a.n]), "ii_counts": counts(calls[a.n:]),
+       "runner_i_rate": res.marginal_bias_level_1_rejection_rate,
+       "runner_ii_rate": res.temporal_correlation_higher_levels_rejection_rate,
+       "wall_s": round(time.time() - t0, 1)}
+assert out["i_counts"][1] == round(out["runner_i_rate"] * a.n), "spy L1 on (i) must equal the runner's rate"
+assert out["ii_counts"]["min_2_to_L"] == round(out["runner_ii_rate"] * a.n), "spy min on (ii) must equal the runner's"
+open(a.out, "w").write(json.dumps(out, indent=1))
+print(json.dumps(out))
+```
+
+**Rates of p < 0.05, pooled over the six seeds (n = 2,400 per substrate; standard errors 0.003–0.010):**
+
+| (i) : (ii) | substrate | L1 | L2 | L3 | L4 | L5 | min L2–5 |
+|---|---|---|---|---|---|---|---|
+| k = 30 : 11 | (i) | 0.976 | 0.761 | 0.895 | 0.337 | 0.567 | 0.924 |
+| | (ii) | 0.046 | 0.949 | 0.171 | 0.894 | 0.207 | 0.960 |
+| k = 31 : 12 | (i) | 0.920 | 0.560 | 0.770 | 0.215 | 0.420 | 0.817 |
+| | (ii) | 0.045 | 0.859 | 0.118 | 0.769 | 0.143 | 0.885 |
+| k = 32 : 13 | (i) | 0.802 | 0.381 | 0.618 | 0.155 | 0.318 | 0.678 |
+| | (ii) | 0.045 | 0.723 | 0.086 | 0.619 | 0.104 | 0.773 |
+
+Per seed, (i)'s level-1 rate at k = 31 ran 0.905–0.935, and (ii)'s min-over-2..5 at k = 12 ran 0.845–0.923.
+
+### 3. Reading
+
+- **(i)'s edge is at k = 31.** Its pooled level-1 rate there is 0.920 (0.9204 ± 0.0055), and one step down, at k = 32, it is 0.802 (0.8021 ± 0.0081) — the bracket on one basis. The edge run's single draw read k = 31 at 0.8950, 358 of 400; at a true 0.920 a draw of 359 or fewer has probability **0.059** (exact binomial). The rule stepped up one point on that draw.
+- **(ii)'s edge is at k = 11**, on either basis: 0.960 there, 0.885 one step down. A fresh n = 400 draw at k = 12 would reach 0.90 with probability about **0.20**, so the single-draw rule was draw-sensitive on (ii) too.
+- **What a wrong-level pipeline does**, per n = 400 verdict (exact binomial at the pooled rate, against the 0.80 pass line):
+
+| pipeline reads | at k = 30 : 11 | P(passes) | at k = 31 : 11 | P(passes) |
+|---|---|---|---|---|
+| (i) at level 1 (correct) | 0.976 | ≈ 1 | 0.920 | ≈ 1 |
+| (i) at level 2 | 0.761 | 0.036 | 0.560 | ≈ 0 |
+| (i) at level 3 | 0.895 | ≈ 1 | 0.770 | 0.082 |
+| (i) smallest over levels 2..5 | 0.924 | ≈ 1 | 0.817 | 0.829 |
+| (ii) smallest over levels 2..5 (correct) | 0.960 | ≈ 1 | 0.960 | ≈ 1 |
+| (ii) at level 1 | 0.046 | ≈ 0 | 0.046 | ≈ 0 |
+
+At k = 30 a level-3 reading of (i) passes, against §6.8 item 4's "sits near the 0.80 line", which was written for k = 31. At k = 31 the item's three statements hold as written.
+
+### 4. What this does and does not establish
+
+**It establishes** where each edge lies to within one grid step, on 2,400 simulations, and what each wrong-level reading does there.
+
+**It does not establish:**
+- **A rate for the verdict.** The verdict runs once, at `RNG_SEED`, at n = 400; the rates above are its expectation, not its outcome.
+- **The rule's choice of basis.** The pooled basis was adopted after the edge run was seen (amendment 2026-10-01). It moves (i) one step toward a stricter check and leaves (ii) where it was.
+- **Pipelines outside the table.** A pipeline that reads a level other than those listed, or that mislabels the substrates, is not measured here.

@@ -221,9 +221,9 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
 
     They were read from ``PREREGISTERED_DEFAULTS``, the table under test, so any edit to it passed
     (linear lens LB2). α 0.05, the 0.80 rejection threshold, and the geometry — N_cal = 30 eggs,
-    20 + 20 windows, τ_s = 3 — are registered (§6.8 item 4, amendment 2026-09-26, fifth entry).
-    The 0.05 bias offset and AR ρ 0.5 are the provisional grid tops that entry's edge run will
-    replace (change detectors until then).
+    20 + 20 windows, τ_s = 3 — are registered (§6.8 item 4, amendment 2026-09-26, fifth entry),
+    and so are the magnitudes the edge rule selected, grid points k = 31 and k = 11 (amendment
+    2026-10-01). They were the provisional grid tops, 0.05 and 0.5, until then.
     """
     config_echo: dict[str, Any] = {
         "c_phi": 1.5,
@@ -234,8 +234,8 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "n_event_paths": 20,
         "n_baseline_paths": 20,
         "n_eggs_per_window": 30,
-        "marginal_bias_p_offset": 0.05,
-        "ar_rho": 0.5,
+        "marginal_bias_p_offset": 0.00023226701464896897,
+        "ar_rho": 0.07432544468767006,
         "alpha": 0.05,
         "rejection_rate_threshold": 0.80,
         "seed": 20_260_506,
@@ -251,8 +251,8 @@ def _xor_ablation_result(*, passed: bool = True, **config_overrides: Any) -> dic
         "passed": passed,
         "n_simulations": _XOR_N,
         "alpha": 0.05,
-        "marginal_bias_p_offset": 0.05,
-        "ar_rho": 0.5,
+        "marginal_bias_p_offset": 0.00023226701464896897,
+        "ar_rho": 0.07432544468767006,
         "criterion": {},
         "config_echo": config_echo,
     }

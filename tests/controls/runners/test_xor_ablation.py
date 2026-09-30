@@ -276,13 +276,21 @@ class TestPreRegDefaults:
         # The runner's defaults are documented in the docstring and
         # in phase6_diagnostics.md; pin them here so the lock-in
         # audit step can rely on them being stable. The 0.80 threshold is
-        # registered (§6.8 item 4); the two magnitudes are the provisional grid
-        # tops until the detection-edge run registers them (amendment 2026-09-26,
-        # fifth entry) — change detectors until then.
+        # registered (§6.8 item 4).
         assert CONTROL_ID == "§6.8.4"
         assert DEFAULT_REJECTION_RATE_THRESHOLD == 0.80
-        assert DEFAULT_MARGINAL_BIAS_P_OFFSET == 0.05
-        assert DEFAULT_AR_RHO == 0.5
+
+    def test_the_magnitudes_are_the_registered_grid_points(self) -> None:
+        """Amendment 2026-10-01: the values §6.8 item 4 and Appendix A register.
+
+        Oracle: the amendment's two numbers, written out, and the grid they were read from —
+        k = 31 of {0.05·2^(−k/4)} and k = 11 of {0.5·2^(−k/4)}, computed as the edge driver
+        computes them, so a registered value off the grid (or a transposed k) fails.
+        """
+        assert DEFAULT_MARGINAL_BIAS_P_OFFSET == 0.00023226701464896897
+        assert DEFAULT_AR_RHO == 0.07432544468767006
+        assert DEFAULT_MARGINAL_BIAS_P_OFFSET == 0.05 / 2.0 ** (31 / 4)
+        assert DEFAULT_AR_RHO == 0.5 / 2.0 ** (11 / 4)
 
     def test_the_signature_defaults_are_pinned_too(self) -> None:
         """The module constants were pinned; the defaults in the signature were not.

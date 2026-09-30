@@ -2045,14 +2045,28 @@ commitments:
     statement: >
       The §6.8.4 substrate magnitudes are measured at the registered geometry: the bias offset
       on {0.05·2^(-k/4)} reading the level-1 rate, and the AR coefficient on {0.5·2^(-k/4)}
-      reading the level->=2 rate, each at the smallest grid point whose rate at n = 400 reaches
-      0.90; the two values are registered before lock and become the runner's defaults and the
-      gate's audited values.
-    status: absent
-    symbols: []
-    exercised_by: []
-    wired_into: []
+      reading the level->=2 rate, each at the smallest grid point whose rate, estimated from
+      2,400 simulations over six seeds apart from the edge run's and the verdict's, reaches 0.90
+      (the pooled basis since 2026-10-01); the two values are registered before lock and become
+      the runner's defaults and the gate's audited values.
+    status: implemented
+    symbols:
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_MARGINAL_BIAS_P_OFFSET
+      - gcpsig.controls.runners.xor_ablation.DEFAULT_AR_RHO
+      - gcpsig.controls.runners.xor_ablation.REGISTERED_K_P_OFFSET
+      - gcpsig.controls.runners.xor_ablation.REGISTERED_K_AR_RHO
+    exercised_by:
+      - tests/controls/runners/test_xor_ablation.py
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
     note: >
+      REGISTERED 2026-10-01 (amendment 2026-10-01; phase6_diagnostics 2026-10-01): (i) the bias
+      offset 2.323e-4 (k = 31) and (ii) the AR coefficient 7.433e-2 (k = 11), the runner's defaults
+      and the gate's audited values. The quarter-octave edge run (Atlas 1012970) located the
+      brackets, and the pooled per-level runs (1014030, 1014049) selected within them; the edge
+      run's single n = 400 draw had put (i) one step higher. The production §6.8.4 verdict at
+      RNG_SEED is owed at these values. History:
       FILED 2026-09-26 with the owner's decision on K3. The factor-2 run (Atlas 1012849)
       selected 0.000390625 and 0.125, where levels 2 and 3 also rejected (i) at 0.99; the owner
       moved the grid to quarter-octave (amendment 2026-09-28, third entry; phase6_diagnostics

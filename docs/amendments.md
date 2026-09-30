@@ -6630,3 +6630,38 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-09-28 (third entry) — **unaffected**. It measured the (iv) false-live rate behind C2; this entry transcribes C2's rule into Appendix A and moves nothing. No (iii) or (iv) verdict has been produced.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-09-30.
+
+## 2026-10-01 — §6.8.4's magnitudes are registered: selected on a 2,400-simulation estimate, (i) 2.323×10⁻⁴ and (ii) 7.433×10⁻²
+
+**Status of analysis at time of amendment:** none on the real archive, and no §6.8.4 verdict has run.
+- **Found by:** the quarter-octave edge run (Atlas `1012970`), whose selection for substrate (i) landed one grid step above the value the third 2026-09-28 entry expected, and two per-level runs that followed (`1014030`, `1014049`). All three are recorded in `docs/phase6_diagnostics.md` 2026-10-01.
+- **Decided:** by the owner on 2026-10-01, after the options were laid out with the measurements. The owner's reason: this is a calibration run on synthetic data, not the verdict, so the more precise estimate should decide.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 4: how the magnitude rule's rate is estimated, the registered values, and the measured rates behind its three statements about wrong-level readings.
+- `pre_registration.md` Appendix A: the "§6.8.4 substrate magnitudes" row, which read "value owed".
+- **No cascade into `proposal_v2.tex`.** Its "XOR-ablation test" item names no magnitude, count or target.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**What the rule, as registered, selected.** The rule takes, for each substrate, the smallest quarter-octave grid point whose rate reaches 0.90. Its rate was the edge run's single n = 400 draw. That draw selected (i) 2.762×10⁻⁴ (k = 30) and (ii) 7.433×10⁻² (k = 11). The pooled 2,400-simulation estimate puts (i)'s level-1 rate at 0.920 at k = 31, where the edge run read 0.8950 (358 of 400); a draw that low has probability 0.059 at a true 0.920. The rule stepped up one point on it. At k = 30 a pipeline reading (i) at level 3 passes the check (0.895 pooled), against §6.8 item 4's "sits near the 0.80 line", which was written for k = 31. (ii)'s single-draw selection was draw-sensitive too: at k = 12 (true 0.885) a fresh draw reaches 0.90 about 20% of the time.
+
+**Decision: the rate is estimated from 2,400 simulations.**
+- **The rule:** for each substrate, the smallest quarter-octave grid point whose rate reaches 0.90, the rate estimated from 400 simulations on each of six seeds (21–26), apart from the edge run's and the verdict's. The n = 400 edge run over the whole grid locates the bracket, and both points of each bracket are measured on the pooled basis.
+- **The registered values:** (i) the bias offset **2.323×10⁻⁴** (k = 31; 0.920, with 0.802 at k = 32); (ii) the AR coefficient **7.433×10⁻²** (k = 11; 0.960, with 0.885 at k = 12).
+- **What they buy, per n = 400 verdict:** a correct pipeline passes both substrates with probability ≈ 1. A pipeline reading (ii) at level 1 (0.046) or (i) at level 2 (0.560) fails. One reading (i) at level 3 (0.770) passes 8% of the time, and one reading (i) as the smallest over levels 2..L (0.817) passes 83% of the time: the item's statements, as written, hold at these values.
+- **Disclosed:** the basis was chosen after the edge run's selection was seen. It moves (i) one step toward a stricter check and leaves (ii) where it was, and the verdict runs on `RNG_SEED`, on draws neither run used.
+- **Chosen over:** registering the single-draw selection and correcting the level-3 sentence; registering it and disclosing only.
+
+**Implementation, in the commit that records this entry:**
+- `xor_ablation.REGISTERED_K_P_OFFSET = 31` and `REGISTERED_K_AR_RHO = 11`, and the runner's `DEFAULT_MARGINAL_BIAS_P_OFFSET` and `DEFAULT_AR_RHO` computed from them by the grid's own formula, equal to the edge run's floats bit for bit. They were the grids' tops (0.05, 0.5).
+- The lock-in gate audits the registered values, through the same constants.
+- Tests pin the two values literally and against the grid formula.
+- The registry entry `s1-xor-ablation-magnitudes` becomes implemented.
+- The production §6.8.4 verdict at `RNG_SEED` is owed at these values.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-01 — **basis**. It records the edge run, the pooled per-level rates at both brackets, and the draw probabilities.
+- `docs/phase6_diagnostics.md` 2026-09-28 (fourth entry) — **unaffected**. Its factor-2 run and its n = 100 per-level follow-up stand; the pooled rates refine the follow-up's quarter-octave rows (at k = 30, level 2 0.761 against 0.75) without contradicting them.
+- `docs/phase6_diagnostics.md` 2026-09-26 (second entry) — **unaffected**. It measured the old N = 5 geometry's grid tops, which this entry replaces as defaults.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
