@@ -8,10 +8,13 @@ the identical per-block choice stream and computes each permutation's
 per-level MMD² directly with :func:`gcpsig.mmd.linear_mmd_squared` —
 mirroring the draw-by-draw ethos of
 ``tests/controls/runners/test_event_set_calibration.py``. Scenario-level
-behaviour (the check firing on planted era imbalance, the block null's
-regime-2 exactness) is a *measured validation*, recorded in
-``docs/phase6_diagnostics.md`` from the validation script — not asserted
-at unit-test sizes where power is meaningless.
+behaviour is asserted at unit-test size on seeds chosen for margin: the check
+failing an era-imbalanced epoch and passing matched ones
+(``TestEraCheckVerdict``), and the block null staying uniform where the pooled
+one does not (``TestBlockRestrictedNullUnderBetweenBlockHeterogeneity``). Their
+rates at the validation geometry are measured, in ``docs/phase6_diagnostics.md``
+(this said scenario behaviour was "not asserted at unit-test sizes"; review,
+chunk 5, linear L7).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from gcpsig.controls.runners.era_uniformity import (
     ERA_CHECK_REPLICATE_FLOOR,
     MIN_EPOCH_EVENTS,
     MIN_PERMUTATION_GROUP,
+    MIN_SET_BASELINES,
     EpochReplicate,
     EraCheckResult,
     MergedEpoch,
@@ -373,7 +377,7 @@ class _FakeTestA:
         return _R()
 
 
-def _tiny_replicates(n: int, depth: int = 5) -> list[EpochReplicate]:
+def _tiny_replicates(n: int, depth: int = 5, window_seconds: int = 900) -> list[EpochReplicate]:
     """Feature-shaped placeholders at ``depth``'s dimension; only a spy ever scores them.
 
     2 events against 8 baselines: 45 distinct labelings, exactly the group floor.
@@ -384,6 +388,7 @@ def _tiny_replicates(n: int, depth: int = 5) -> list[EpochReplicate]:
             event_features=np.full((2, dim), float(i)),
             baseline_features=np.zeros((8, dim)),
             sub_window_tau=3,
+            window_seconds=window_seconds,
         )
         for i in range(n)
     ]
@@ -450,7 +455,11 @@ class TestEraCheckRule:
         p = [0.1 + 0.9 * (i + 0.5) / n for i in range(n)]
         for alpha, passes in ((0.05, False), (0.01, True)):
             monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(p))
-            result = _run({"e": _tiny_replicates(n)}, c_phi=0.5, alpha=alpha)
+            # 0.01 is off the registered 0.05, so it needs a reason (linear L1).
+            reason = None if alpha == 0.05 else "alpha probe"
+            result = _run(
+                {"e": _tiny_replicates(n)}, c_phi=0.5, alpha=alpha, exploratory_reason=reason
+            )
             assert 0.01 < result.epochs[0].ks.p_value < 0.05
             assert result.epochs[0].type_i.passed
             assert result.passed is passes
@@ -486,7 +495,7 @@ class TestEraCheckWiring:
         fake = _FakeTestA([0.5] * 3)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         result = _run(
-            {"a": _tiny_replicates(3, depth=4)},
+            {"a": _tiny_replicates(3, depth=4, window_seconds=30)},
             c_phi=2.0,
             depth=4,
             T_seconds=30,
@@ -668,7 +677,12 @@ class TestEraCheckInputsRefusedBeforeScoring:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         bad = [
             *_tiny_replicates(2),
-            EpochReplicate(event_features=event, baseline_features=baseline, sub_window_tau=3),
+            EpochReplicate(
+                event_features=event,
+                baseline_features=baseline,
+                sub_window_tau=3,
+                window_seconds=900,
+            ),
         ]
         with pytest.raises(ValueError):
             _run({"a": _tiny_replicates(3), "b": bad}, c_phi=0.5, exploratory_reason="t")
@@ -820,6 +834,7 @@ def _rep(n_event: int, n_baseline: int, *, tau: int = 3) -> EpochReplicate:
         event_features=np.zeros((n_event, 1364)),
         baseline_features=np.zeros((n_baseline, 1364)),
         sub_window_tau=tau,
+        window_seconds=900,
     )
 
 
@@ -1122,3 +1137,91 @@ class TestThePermutationGroupFloor:
     def test_without_baselines_the_event_count_rule_alone_applies(self) -> None:
         plan = merge_small_epochs([("a", 5), ("b", 2), ("c", 1)])
         assert [(m.members, m.n_events) for m in plan] == [(("a",), 5), (("b", "c"), 3)]
+
+
+class TestEraCheckRegisteredConfiguration:
+    """Review L1 and L2 (chunk 5, linear): α, L, T and the seed were unguarded, and the windows'
+    length was never checked. α alone flipped the verdict with ``meets_floors`` true, and 30-s
+    windows passed where 900-s ones failed while the echo read T = 900."""
+
+    @pytest.fixture
+    def spy(self, monkeypatch: pytest.MonkeyPatch) -> _FakeTestA:
+        fake = _FakeTestA([(i % 200 + 0.5) / 200 for i in range(400)])
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        return fake
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"alpha": 0.01}, {"depth": 4}, {"T_seconds": 300}, {"seed": 20260507}],
+        ids=["alpha", "depth", "T", "seed"],
+    )
+    def test_an_unregistered_setting_needs_a_reason(
+        self, spy: _FakeTestA, change: dict[str, Any]
+    ) -> None:
+        with pytest.raises(ProtocolViolationError):
+            _run({"a": _tiny_replicates(200)}, c_phi=0.5, **change)
+        assert spy.calls == []
+
+    def test_the_registered_call_is_registered(self, spy: _FakeTestA) -> None:
+        r = _run({"a": _tiny_replicates(200)}, c_phi=0.5)
+        assert r.registered is True and r.meets_floors is True
+
+    @pytest.mark.parametrize(
+        "change",
+        [{"alpha": 0.01}, {"seed": 20260507}, {"c_phi": 0.75}, {"B": B_PREREG - 1}],
+        ids=["alpha", "seed", "c-off-grid", "B"],
+    )
+    def test_with_a_reason_it_runs_but_is_not_registered(
+        self, spy: _FakeTestA, change: dict[str, Any]
+    ) -> None:
+        kw: dict[str, Any] = {"c_phi": 0.5, **change}
+        r = _run({"a": _tiny_replicates(200)}, exploratory_reason="probe", **kw)
+        assert r.registered is False
+
+    def test_a_reason_alone_leaves_a_registered_run_registered(self, spy: _FakeTestA) -> None:
+        r = _run({"a": _tiny_replicates(200)}, c_phi=0.5, exploratory_reason="probe")
+        assert r.registered is True
+
+    def test_windows_of_another_length_are_refused(self, spy: _FakeTestA) -> None:
+        with pytest.raises(ValueError):
+            _run({"a": _tiny_replicates(200, window_seconds=30)}, c_phi=0.5)
+        assert spy.calls == []
+
+    def test_synthetic_replicates_record_their_window_length(self) -> None:
+        reps = synthetic_epoch_replicates(
+            era_scales=(1.0,),
+            n_replicates=1,
+            m_events=4,
+            n_baseline_per_event=2,
+            T_seconds=30,
+            n_eggs=4,
+            depth=4,
+            seed=1,
+        )
+        assert reps["epoch_0"][0].window_seconds == 30
+
+
+class TestTheTwoBaselineMergeCell:
+    """Review L5 (chunk 5, linear; amendment 2026-10-01, seventh entry): a set with one matched
+    baseline is too small to test however many events it has, so its epoch merges."""
+
+    def test_the_constant(self) -> None:
+        assert MIN_SET_BASELINES == 2
+
+    def test_a_one_baseline_epoch_merges_though_its_group_passes(self) -> None:
+        assert permutation_group_size(44, 1) == 45
+        plan = merge_small_epochs(
+            [("a", 44), ("b", 5)],
+            smallest_baselines=lambda m: 1 if m == ("a",) else 10,
+        )
+        assert [(m.members, m.n_events) for m in plan] == [(("a", "b"), 49)]
+
+    def test_two_baselines_stand_alone(self) -> None:
+        plan = merge_small_epochs(
+            [("a", 44), ("b", 5)], smallest_baselines=lambda m: 2 if m == ("a",) else 10
+        )
+        assert [(m.members, m.n_events) for m in plan] == [(("a",), 44), (("b",), 5)]
+
+    def test_one_epoch_with_one_baseline_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 44)], smallest_baselines=lambda m: 1)

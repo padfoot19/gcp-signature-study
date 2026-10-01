@@ -2098,3 +2098,34 @@ None of the six changes a recorded number or verdict. Three are this chunk's own
   - `proposal_v2.tex` §7.4, with the PDF rebuilt (36 pages, no `??` or `[?]`).
   - `phase6_diagnostics.md` 2026-10-01 (fifth entry).
   - Reading copies refreshed.
+
+### Round 8, pass B — linear lens (at `fd626ae`): `era_uniformity` and its test
+
+**Seven findings: 1 E1, 1 E2, 1 E3, 2 E4, 2 E5; two owner decisions** (amendment 2026-10-01, seventh entry). The lens read all 2,061 lines in order: 555 source lines were written in rounds 2–6, 382 date from `b088939`. Every finding is the chunk's own except L6 (carried from `b088939`). None changes a number recorded from a run. L1 and L2 could flip the era check's verdict, and so the match every headline test runs under; they are latent, as no real run exists.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | α, L and the seed needed no reason off their registered values. α alone flipped the verdict (0.05 → adopt; 0.01 → pass) with `meets_floors` True and `exploratory_reason` None. Round 4 guarded c and left its sibling α | `E3 · verdict · latent` [M] | without a reason, α ≠ 0.05, L ≠ 5, T ≠ 900 s or a seed ≠ `RNG_SEED` are refused (`ProtocolViolationError`). A new `registered` flag reads False for any reason-carrying run off a registered value |
+| L2 | `T_seconds` changed nothing and the windows' length was never checked. On the same imbalance, 30-s windows passed (K–S p 0.57) where 900-s failed (1.4e-24), and the echo read T = 900 for both | `E2 · verdict · latent` [M] | `EpochReplicate.window_seconds`; the check refuses windows of another length; T joins L1's registered values |
+| L3 | "0.61 at 10" against 1 − 0.908¹⁰ = 0.619 and the cited table's 0.621 | `E5 · number · actual` [M] | **owner: leave it**, a rounding-level slip that nothing reads. Recorded in the seventh entry as not changed |
+| L4 | `run_era_check`'s contract and References predated round 6's group floor | `E4 · record · actual` [M] | contract, Raises and References updated |
+| L5 | `merge_small_epochs` could return an epoch the check refuses: 44 events against one baseline has 45 labelings, so it was not merged, yet Test A needs two windows a side | `E1 · none · latent` [M] | **owner: add the 2-baseline cell.** `MIN_SET_BASELINES = 2`; §7.8-D2, Appendix A and proposal §4 amended |
+| L6 | the harness's "≈ Σw_e² under independent assignment" is Σ v_e·w_e (event × baseline weights), equal only when v = w | `E4 · none · actual` [M] | corrected |
+| L7 | the test module said scenario behaviour was "not asserted at unit-test sizes"; two classes assert it | `E5 · record · actual` [M] | corrected |
+
+**Cut by the lens:**
+- At n = m, Test A's statistic is symmetric, so a set has half as many distinct values. The oracle at G = 35 (4 v 4) still reads nominal, 0.092. The fourth diagnostics entry is inconsistent on halving ("3 distinct" against "G = 6").
+- The harness's K–S at n = 1, `alpha`'s two meanings, `_ERA_CHECK_SALT`: no stake.
+- Late refusals for infinite scales; `event_era_weights=()` becoming uniform; the plan not checked to be a partition: each is visible in the echo or fails loudly.
+
+**Verification:**
+- **Tests:** `test_era_uniformity` 100 → 116: four unregistered settings refused, `registered` both ways, a reason alone leaving a registered run registered, windows of another length, synthetic window length, and the 2-baseline merge cells.
+- **Power:** 8 faithful reverts, 8 killed. The removed guard; `registered` ignoring α, the seed or c; the window check removed; synthetic windows fixed at 900; the merge cell removed or set to 1.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). `test_era_uniformity`, `test_uniformity`; the registry; dataclass equality; rosters; permutation-floor wiring; both cascade gates; Appendix A.
+- **Documents:**
+  - Amendment 2026-10-01, seventh entry.
+  - `pre_registration.md` §7.8-D2 and Appendix A.
+  - `proposal_v2.tex` §4, with the PDF rebuilt (36 pages, no `??` or `[?]`).
+  - The registry; reading copies refreshed.
+
+**All eight lenses have now read chunk 5.** The surface ends at 4,604 lines. What remains: the chunk-5 mutation campaign (cr5) on Atlas, its adjudication at HEAD, and §7.6's reconciliation, which the chunk held open until all eight lenses had read it.

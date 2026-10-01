@@ -6887,3 +6887,30 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **unaffected**. Its π̂ quantiles are the plug-in values the reworded §7.6 now quotes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (seventh entry) — an epoch whose pseudo-event sets reach one matched baseline also merges
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 linear lens, pass B (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 8, finding L5).
+- **Verification:** I re-ran the lens's probe: `merge_small_epochs` returned a 44-event epoch whose sets reach one baseline unmerged, and `run_era_check` refused it.
+- **Decided:** by the owner on 2026-10-01.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2 (mitigation (i)'s merge rule) and Appendix A's era-check row.
+- **Cascade into `proposal_v2.tex`:** §4, the egg-roster paragraph's merge rule. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**L5 — a set Test A cannot score was not "too small".** The fourth and fifth entries define an epoch as too small when it has fewer than 2 events, or a pseudo-event set with fewer than 45 labelings. A set of 44 or more events against a single matched baseline has C(45, 44) = 45 labelings, so it is neither. Test A's unbiased MMD² needs two windows a side, so the check refuses such a set and returns no verdict. That is the outcome the merge rule exists to prevent. It is reachable only if the unbuilt producer admits sets with one matched baseline (the open zero-match rule recorded in `s1-era-uniformity-check`).
+
+**Decision:** an epoch is also too small when one of its pseudo-event sets has **fewer than 2 matched baselines**. It merges by the same direction rule, and the rule is re-applied until every epoch can be tested. Every plan the merge rule returns can then be scored. **Chosen over:** leaving the two cells, with the check refusing such a set loudly.
+
+**Not changed, also by the owner:** the fourth entry's "0.38 at 5 epochs, 0.61 at 10 and 0.85 at 20" quotes a per-epoch failure of 0.092. The measured table it cites gives 0.384, 0.621 and 0.856 (finding L3 of the same pass). The owner judged it a rounding-level slip that nothing reads, and it stands as written.
+
+**In the same commit, from the same pass, adding nothing to the protocol:**
+- L1: without an `exploratory_reason`, `run_era_check` refuses an α, L, T or seed other than the registered one. With a reason it runs and its new `registered` flag reads False. α alone had flipped the verdict while `meets_floors` read True.
+- L2: `EpochReplicate.window_seconds`. The check refuses windows of another length. 30-s windows had passed where 900-s ones failed, with the echo reading T = 900.
+- L4, L6, L7: a contract, a harness docstring and a test docstring.
+
+**Measurements affected:** none. No recorded measurement was taken under a merge rule; the fourth-entry diagnostics measured per-epoch failure at fixed sets, which this entry leaves as they were.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

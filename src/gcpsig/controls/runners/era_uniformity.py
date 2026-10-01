@@ -100,7 +100,12 @@ from gcpsig.controls.runners.uniformity import (
 from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
-from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, require_prereg_c
+from gcpsig.paths.signature import (
+    HEADLINE_DEPTH,
+    LOCKED_PHI_C_GRID,
+    _level_offsets,
+    require_prereg_c,
+)
 from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
@@ -266,8 +271,8 @@ class EraUniformityResult:
     ``ks_pooled`` / ``ks_block`` are the K-S uniformity verdicts of the two
     null schemes' p-value streams; ``type_i_*`` the empirical rejection rates
     at ``alpha`` (with Wilson CIs); ``mean_era_match_share`` the D2 audit
-    averaged over replicates (1.0 = era-local blocks, ≈ Σw_e² under
-    independent assignment). Interpretation is scenario-relative — see the
+    averaged over replicates (1.0 = era-local blocks; ≈ Σ_e v_e·w_e, event weights v times baseline
+    weights w, under independent assignment — this said Σw_e², true only when v = w; linear L6). Interpretation is scenario-relative — see the
     module docstring's three regimes.
     """
 
@@ -487,6 +492,12 @@ _ERA_CHECK_SALT: Final[int] = 7821
 #: amended 2026-10-01, fourth entry).
 MIN_EPOCH_EVENTS: Final[int] = 2
 
+#: The fewest matched baselines a pseudo-event set may carry, for the same reason: two windows a
+#: side. A 44-event set against one baseline has C(45, 44) = 45 labelings and passed the group
+#: floor, so it was not merged, yet Test A cannot score it (the owner's decision on review finding
+#: L5, chunk 5; amendment 2026-10-01, seventh entry).
+MIN_SET_BASELINES: Final[int] = 2
+
 #: The fewest distinct labelings, ``C(n_events + n_baselines, n_events)``, a pseudo-event set's
 #: permutation group may have. The K–S conjunct assumes continuous p-values, and a small group
 #: makes them discrete: a calibrated Test A failed the per-epoch rule 60 times in 60 at 6
@@ -524,7 +535,8 @@ def merge_small_epochs(
 
     An epoch is too small when it has fewer than :data:`MIN_EPOCH_EVENTS` registered events
     (amendment 2026-10-01, fourth entry; review finding I6), or when one of its pseudo-event sets
-    has fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings (fifth entry; finding F1). A
+    has fewer than :data:`MIN_SET_BASELINES` matched baselines (seventh entry; finding L5) or
+    fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings (fifth entry; finding F1). A
     too-small epoch merges into the preceding epoch, the first epoch into the following one, and
     the rule is re-applied to the merged epochs until every epoch can be tested. It is applied
     from metadata alone, before any value is read, and each pseudo-event set then has its
@@ -578,6 +590,8 @@ def merge_small_epochs(
             raise TypeError(f"smallest_baselines{tuple(members)} must be an integer; got {n_b!r}")
         if n_b < 0:
             raise ValueError(f"smallest_baselines{tuple(members)} is negative, {n_b}")
+        if n_b < MIN_SET_BASELINES:
+            return False
         return permutation_group_size(n_events, int(n_b)) >= MIN_PERMUTATION_GROUP
 
     groups: list[tuple[list[str], int]] = [([label], int(count)) for label, count in event_counts]
@@ -618,6 +632,10 @@ class EpochReplicate:
     event_features: npt.NDArray[np.float64]
     baseline_features: npt.NDArray[np.float64]
     sub_window_tau: int
+    #: The windows' length in seconds. A 30-s or 300-s stack has the same feature dimension as a
+    #: 900-s one, and on the same imbalance a 30-s stack passed where a 900-s one failed; the
+    #: check echoed T = 900 for either (review, chunk 5, linear L2).
+    window_seconds: int
 
 
 @dataclass(frozen=True)
@@ -643,8 +661,14 @@ class EraCheckResult:
     replicates and B was at least 10,000. A run below either, admitted by an
     ``exploratory_reason``, returns the same decision fields as the registered check, and nothing
     downstream gates on the difference (§10: lock-in is not involved), so the result carries it
-    (review, chunk 5, invariants I5). Only a result with ``meets_floors`` true is the check §7.8-D2
-    commits to. It does not vouch for c or α, which are the caller's.
+    (review, chunk 5, invariants I5).
+
+    ``registered`` is whether the whole configuration was the registered one: both floors met, and
+    α = 0.05, L = 5, T = 900 s, the seed ``RNG_SEED`` and a c on the §9.1 grid. Without an
+    ``exploratory_reason`` each of those is refused if off its registered value; with one, the
+    run proceeds and this reads False (α, depth, T and the seed were unguarded, and α alone flipped
+    the verdict with ``meets_floors`` true; review, chunk 5, linear L1). Only a result with
+    ``registered`` true is the check §7.8-D2 commits to.
     """
 
     epochs: tuple[EpochVerdict, ...]
@@ -652,6 +676,7 @@ class EraCheckResult:
     failing_epochs: tuple[str, ...]
     adopt_era_augmented_match: bool
     meets_floors: bool
+    registered: bool
     config_echo: Mapping[str, Any]
 
 
@@ -695,9 +720,11 @@ def run_era_check(
     replicates_by_epoch
         The pseudo-event replicates of each epoch the check tests (:class:`EpochReplicate`), keyed
         by :attr:`MergedEpoch.label`. Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR`
-        replicates; every replicate needs τ_s = 3, exactly its epoch's ``n_events`` finite event
-        windows, and between 2 and 10 × ``n_events`` finite baseline windows (§4.5's shortfall is
-        allowed), at ``depth``'s feature dimension.
+        replicates; every replicate needs τ_s = 3, windows of ``T_seconds``, exactly its epoch's
+        ``n_events`` finite event windows, and between 2 and 10 × ``n_events`` finite baseline
+        windows (§4.5's shortfall is allowed), at ``depth``'s feature dimension, with at least
+        :data:`MIN_PERMUTATION_GROUP` distinct labelings (amendment 2026-10-01, fifth entry; this
+        contract omitted the group floor; linear L4).
     plan
         The epochs the check tests, from :func:`merge_small_epochs`, in chronological order.
     c_phi
@@ -705,38 +732,40 @@ def run_era_check(
         ``exploratory_reason`` is given, and is always positive and finite: at c = 0 every
         p-value is 1 and the check adopts the match from no information (seams S4).
     depth, T_seconds, B
-        Test A's configuration; the defaults are the headline (L = 5, T = 900 s, B = 10,000).
+        Test A's configuration; the registered values are the defaults (L = 5, T = 900 s,
+        B = 10,000). ``T_seconds`` must equal every replicate's ``window_seconds``.
     alpha
-        The K–S level, in (0, 1); the rate conjunct uses its own registered α.
+        The K–S level, in (0, 1); registered 0.05. The rate conjunct uses its own registered α.
     seed
-        The master seed; ``None`` is ``RNG_SEED``.
+        The master seed; ``None`` is ``RNG_SEED``, the registered seed.
     exploratory_reason
-        Required to run below the replicate floor or the B floor, or at a c off the §9.1 grid;
-        recorded in the echo.
+        Required to run below the replicate floor or the B floor, at a c off the §9.1 grid, or at
+        an α, L, T or seed other than the registered one; recorded in the echo.
 
     Returns
     -------
     EraCheckResult
-        Per-epoch verdicts, the overall verdict, whether the era-augmented match is adopted, and
-        whether both floors were met.
+        Per-epoch verdicts, the overall verdict, whether the era-augmented match is adopted,
+        whether both floors were met, and whether the whole configuration was registered.
 
     Raises
     ------
     ProtocolViolationError
-        If an epoch is below the replicate floor, or ``B`` below the B floor, without an
-        ``exploratory_reason``.
+        Without an ``exploratory_reason``: if an epoch is below the replicate floor, ``B`` below
+        the B floor, or α, L, T or the seed off its registered value.
     ValueError
         If the plan repeats a label; the epochs given are not exactly the plan's (so an empty plan
-        is refused); a plan epoch is below :data:`MIN_EPOCH_EVENTS` (through the two-row minimum); an epoch has no replicates; ``alpha`` is not in
-        (0, 1); ``c_phi`` is not positive and finite, or off the §9.1 grid without a reason; or a
-        replicate breaks the shape, count, finiteness or τ_s contract above.
+        is refused); a plan epoch is below :data:`MIN_EPOCH_EVENTS` (through the two-row
+        minimum); an epoch has no replicates; ``alpha`` is not in (0, 1); ``c_phi`` is not
+        positive and finite, or off the §9.1 grid without a reason; or a replicate breaks the
+        shape, count, finiteness, τ_s, window-length or group-floor contract above.
     TypeError
         If ``exploratory_reason`` or an epoch label is not a string.
 
     References
     ----------
-    - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second and fourth
-      entries); §4.5 (10 matched baselines per event).
+    - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second, fourth, fifth
+      and seventh entries); §4.5 (10 matched baselines per event).
     - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
     """
     context = "§7.8-D2 era check (Test A)"
@@ -747,6 +776,20 @@ def run_era_check(
         raise ValueError(f"c_phi must be positive and finite; got {c_phi}")
     if exploratory_reason is None:
         require_prereg_c(c_phi, context=context)
+        off = [
+            f"{name} = {value!r} (registered {want!r})"
+            for name, value, want in (
+                ("alpha", alpha, DEFAULT_KS_ALPHA),
+                ("depth", depth, HEADLINE_DEPTH),
+                ("T_seconds", T_seconds, DEFAULT_T_SECONDS),
+                ("seed", RNG_SEED if seed is None else seed, RNG_SEED),
+            )
+            if value != want
+        ]
+        if off:
+            raise ProtocolViolationError(
+                f"{context}: {', '.join(off)}; pass exploratory_reason to run it anyway"
+            )
     if not replicates_by_epoch:
         raise ValueError("replicates_by_epoch is empty: the check needs at least one epoch")
     for epoch in replicates_by_epoch:
@@ -776,6 +819,11 @@ def run_era_check(
             )
         for r, rep in enumerate(replicates_by_epoch[epoch]):
             where = f"epoch {epoch!r}, replicate {r}"
+            if rep.window_seconds != T_seconds:
+                raise ValueError(
+                    f"{where}: windows of {rep.window_seconds} s, but the check reads T_seconds = "
+                    f"{T_seconds}"
+                )
             if rep.sub_window_tau != SUBPATH_TAU_HEADLINE:
                 raise ValueError(
                     f"{where}: features at tau_s = {rep.sub_window_tau}; the check reads Test A "
@@ -840,12 +888,21 @@ def run_era_check(
     meets_floors = B >= B_PREREG and all(
         len(replicates_by_epoch[e]) >= ERA_CHECK_REPLICATE_FLOOR for e in epochs
     )
+    registered = (
+        meets_floors
+        and alpha == DEFAULT_KS_ALPHA
+        and depth == HEADLINE_DEPTH
+        and T_seconds == DEFAULT_T_SECONDS
+        and master_seed == RNG_SEED
+        and float(c_phi) in LOCKED_PHI_C_GRID
+    )
     return EraCheckResult(
         epochs=tuple(verdicts),
         passed=not failing,
         failing_epochs=failing,
         adopt_era_augmented_match=bool(failing),
         meets_floors=meets_floors,
+        registered=registered,
         config_echo={
             "c_phi": c_phi,
             "depth": depth,
@@ -931,6 +988,7 @@ def synthetic_epoch_replicates(
                         eras=baseline_eras, spec=spec, seed_seq=bl_seq
                     ),
                     sub_window_tau=sub_window_tau,
+                    window_seconds=T_seconds,
                 )
             )
         out[f"epoch_{era}"] = reps
