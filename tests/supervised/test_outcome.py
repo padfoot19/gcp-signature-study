@@ -212,6 +212,7 @@ class TestTheLocusIsRead:
             depth=5,
             T_seconds=300,
             c_phi=0.5,
+            tau=3,
             B=1,
             seed=0,
             exploratory_reason=SUB_FLOOR_TEST,

@@ -48,6 +48,7 @@ def _result(
     total: float = 1.0,
     depth: int = 5,
     c_phi: float = 0.5,
+    sub_window_tau: int | None = 3,
 ) -> TestBResult:
     shares = dict.fromkeys(range(1, depth + 1), 0.0)
     shares[2] = l2
@@ -76,6 +77,7 @@ def _result(
         c_phi=c_phi,
         n_event_paths=2,
         n_baseline_paths=2,
+        sub_window_tau=sub_window_tau,
     )
 
 
@@ -179,6 +181,20 @@ class TestRefusals:
         with pytest.raises(ValueError):
             classify_level_locus(_result(l2=0.46, l5=0.05, c_phi=1.0))
 
+    @pytest.mark.parametrize("tau", [15, None])
+    def test_rejects_a_sub_path_scale_the_cuts_are_not_defined_at(self, tau: int | None) -> None:
+        """K5 (chunk 5; amendment 2026-10-01, second entry): §7.6 reads the headline τ_s = 3 only.
+
+        Oracle: the persistence conjunct is defined on 3-second sub-paths and every cut was
+        measured at τ_s = 3. A τ_s = 15 result read "directional" with no refusal; one whose τ_s
+        was never named cannot be told from it.
+        """
+        with pytest.raises(ValueError):
+            classify_level_locus(_result(l2=0.46, l5=0.05, sub_window_tau=tau))
+        for predicate in (in_correlation_region, in_directional_region):
+            with pytest.raises(ValueError):
+                predicate(_result(l2=0.46, l5=0.05, sub_window_tau=tau))
+
     def test_rejects_a_result_without_a_sign_flip_split(self) -> None:
         with pytest.raises(ValueError):
             classify_level_locus(_result(l2=0.46, l5=0.05, odd=float("nan")))
@@ -233,6 +249,7 @@ class TestThroughTheRealEntryPoint:
             depth=5,
             T_seconds=300,
             c_phi=0.5,
+            tau=3,
             B=1,
             seed=0,
             exploratory_reason=SUB_FLOOR_TEST,
@@ -259,6 +276,7 @@ class TestThroughTheRealEntryPoint:
             depth=5,
             T_seconds=300,
             c_phi=0.5,
+            tau=3,
             B=1,
             seed=0,
             exploratory_reason=SUB_FLOOR_TEST,
@@ -277,6 +295,7 @@ class TestThroughTheRealEntryPoint:
             depth=5,
             T_seconds=300,
             c_phi=0.5,
+            tau=3,
             B=1,
             seed=0,
             exploratory_reason=SUB_FLOOR_TEST,
@@ -294,6 +313,7 @@ class TestThroughTheRealEntryPoint:
             depth=5,
             T_seconds=300,
             c_phi=0.5,
+            tau=3,
             B=1,
             seed=0,
             exploratory_reason=SUB_FLOOR_TEST,

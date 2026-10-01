@@ -435,7 +435,9 @@ None of the eight files touches what `cr4b` mutates; a chunk-5 fix that did woul
 | `review-test-vacuity` | yes | 1,141 test lines |
 | `review-linear` | yes | last; one pass (2,717 lines, inside the budget) |
 
-**Carried in:** the §5.1 composition above. Next: round 1, commitments.
+**Carried in:** the §5.1 composition above.
+
+**Progress (2026-10-01):** round 1 (commitments) is done: 8 findings, 5 owner decisions (amendment 2026-10-01, second entry). §7.8-D2's era check is pre-committed with a mechanical response; §7.6 is read at c = 0.5 and τ_s = 3 whatever c §9.1 locks; a ρ\* specificity count is disclosed and the conditional rate is owed as a measurement; §7.8-C2's lag reading is a reported label with a verdict slot. Next: round 2, claims.
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`
 455, `inventory` 334, `final_report` 228, `covmap` 196, `report` 120) + `scripts/hpc/mutation/` 584

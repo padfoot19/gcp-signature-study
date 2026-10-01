@@ -215,7 +215,9 @@ def locus_for(test_b: TestBResult | None, *, test_a_rejected: bool) -> LevelLocu
     Parameters
     ----------
     test_b
-        The headline Test-B result (L = 5, T = 900 s, the locked c), or ``None`` if not run.
+        The Test-B decomposition §7.6 reads: L = 5, T = 900 s, τ_s = 3 and c = 0.5 whatever c
+        §9.1 locks for Test A (amendment 2026-10-01, second entry), or ``None`` if not run. It
+        said "the locked c"; :func:`classify_level_locus` refuses any other c or τ_s.
     test_a_rejected
         Whether Test A rejected — §7.1's clean-rejection or marginal zone as §7.2 combines them.
 

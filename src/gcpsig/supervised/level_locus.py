@@ -69,12 +69,20 @@ import math
 from enum import Enum
 from typing import Final
 
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.test_b import TestBResult
 
 #: The depth §7.6 reads — the L = 5 headline (§6.1); the level-5 conjunct needs level 5.
 LEVEL_LOCUS_DEPTH: Final[int] = 5
-#: The φ scaling the correlation cuts were derived at (§9.1 selection, provisional pre-lock).
+#: The φ scaling §7.6 reads at, fixed: its cuts were derived and its two argued thresholds
+#: verified at c = 0.5, and §7.6 is read there whatever c §9.1 locks for Test A (the owner's
+#: decision on review finding K3, ``controls/runners/`` chunk 5; amendment 2026-10-01, second
+#: entry). It was "the calibrated c", which the exact-M re-run could move, while the cuts could not.
 LEVEL_LOCUS_C: Final[float] = 0.5
+#: The sub-path scale §7.6 reads: the headline τ_s = 3. The persistence conjunct is defined on
+#: 3-second sub-paths and every cut was measured there; a τ_s = 15 result is refused (K5, same
+#: entry). §7.8-A6's robustness rung is read per level, not as a §7.6 locus.
+LEVEL_LOCUS_TAU: Final[int] = SUBPATH_TAU_HEADLINE
 #: Correlation region, level-2 share lower bound (§7.6, re-derived 2026-08-24).
 CORRELATION_LEVEL2_MIN: Final[float] = 0.25
 #: Correlation region, level-5 share upper bound (§7.6, re-derived 2026-08-24; retained 2026-09-01).
@@ -104,7 +112,13 @@ def _require_readable(result: TestBResult) -> None:
         )
     if result.c_phi != LEVEL_LOCUS_C:
         raise ValueError(
-            f"§7.6's cuts are defined at the locked c = {LEVEL_LOCUS_C}; got c_phi={result.c_phi}"
+            f"§7.6 is read at c = {LEVEL_LOCUS_C}, where its cuts were derived; got "
+            f"c_phi={result.c_phi}"
+        )
+    if result.sub_window_tau != LEVEL_LOCUS_TAU:
+        raise ValueError(
+            f"§7.6 is read at the headline τ_s = {LEVEL_LOCUS_TAU}; got "
+            f"sub_window_tau={result.sub_window_tau} (pass Test B its tau)"
         )
     if math.isnan(result.odd_share) or math.isnan(result.persistence_share):
         raise ValueError(

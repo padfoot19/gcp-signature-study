@@ -1773,3 +1773,35 @@ Classes: LC1–LC5 `E4 · record · latent` [M]; LC6 and LC7 `E4 · none · late
 ## Chunk 5 — the §7.6 / §7.8 verifications + `era_uniformity` (2,717 lines)
 
 Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `1014108`) runs. The surface, its stake and the lens preconditions are in `docs/review_process.md`, "Chunk 5 — OPENED".
+
+### Round 1 — commitments lens (at `5414dfa`)
+
+**Eight findings: 2 E1, 3 E2, 3 E5; five owner decisions** (amendment 2026-10-01, second entry). I checked each against the binding text, the code and the recorded verdicts before it went to the owner. The lens confirmed what the chunk rests on: all three verifications ran the code that was pre-committed (each PBS job refuses a `src/` other than its pinned SHA), every cell, size, seed and criterion matches its design-note table, and each recorded PASS follows from the criteria as implemented.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| K1 | §7.8-D2's mitigation (i), the era-uniformity check, had no pass criterion, consequence or timing; run before registration it reads main-set values (§3.3), and its "optional tightening" after registration would be a rule chosen after seeing main-set data | `E1 · verdict · latent` [V] | **owner: pre-commit (i), with (ii) mechanical.** After registration and before the headline run, epochs frozen from metadata; per epoch, the §6.8.2 shuffled-event construction on non-event windows, K–S at 0.05 plus the rate conjunct, ≥ 200 replicates; any failure adds the epoch to the §4.5 match. §7.8-D2, §10 and proposal §4. Two specifics filled in by transcription and disclosed in the amendment: Test A's statistic, and the epoch-augmented match as (ii)'s mechanical form |
+| K2 | none of D2's three mitigations had a registry entry, and (i)'s "check runner" cannot take real windows | `E2 · record · latent` [M] | registered: `s1-era-uniformity-check`, `s1-era-augmented-matching` (deferred), `s1-era-block-restricted-null` (implemented, unwired; it accepts any B, recorded for an electing amendment) |
+| K3 | §7.6's cuts were derived and both its thresholds verified at c = 0.5, while the text read them "at the calibrated c"; an exact-M re-run could move the selection to a c where §7.6 has no cuts | `E1 · verdict · latent` [V] | **owner: §7.6 is read at c = 0.5 whatever c §9.1 locks**, with the c = 0.5 shares reported beside the locked-c and c = 1 columns. §7.6, Appendix A, proposal §7.4. Open, not decided: whether the three verifications re-run at the exact M |
+| K4 | the persistence verification, on the adopted rule, recorded generator (ii) at ρ\* as directional on 4 of 198 (2.0%) and the sign-mixed push on 2 of 157; §7.6 said "at most 1 in 200 of any direction-free injection" | `E5 · record · actual` [M] | **owner: disclose, and measure the rate conditional on a Test-A rejection at ρ\* as a reported number.** Disclosed in §7.6; `s1-level-locus-conditional-specificity` (absent); the Atlas run is owed |
+| K5 | §7.6 did not refuse a τ_s = 15 decomposition (a probe read one "directional"), and Test B recorded no τ_s | `E2 · verdict · latent` [M] | **owner: τ_s = 3 only**; §7.8-A6's rung is read per level. `TestBResult.sub_window_tau` records the τ_s the caller names; `level_locus` refuses anything else; the two verifications that did not name it now do |
+| K6 | `s1-test-b-dual-c-level-shares` was `absent`, with a note saying `TestBResult` carries one share dict, false since the commit that filed it | `E5 · record · actual` [M] | corrected to implemented-unwired |
+| K7 | §7.6's reporting obligations (π beside a "neither", the profile beside a directional read) were unregistered and carried by nothing | `E2 · record · latent` [V] | registered `s1-level-locus-reporting` (absent; owed with the Phase-3 report) |
+| K8 | §7.8-C2's lag reading had no status: not an outcome, not exploratory, no verdict slot | `E5 · record · latent` [A] | **owner: a confirmatory reported label**, with a `lag-reading` verdict slot (`VERDICT_PIN_CEILING` 31 → 32, argued) |
+
+**§7.6 stays unreconciled** until all eight lenses have read it, the rule §6.7 set ("marking a section reconciled off ONE reading is the failure s1-phase5-joint-rbf-es-floor documents").
+
+**Cut by the lens:**
+- **Claims:** `era_uniformity.py:16–18` says the runner consumes real windows (false); `controls/runners/__init__.py:23–24` calls `era_uniformity` a §6.8.x runner (it is §7.8-D2); `level_locus_verification`'s "everything fixed in this commit" against its `locus` field, which now reads the adopted rule.
+- **Invariants:** at HEAD, `level_locus_verification`'s criterion-3 region is the 2026-08-24 one while `locus` reads the adopted rule (12 of 12 disagree at a 0.1σ mixed push); `lag_structure_verification.summarise_cell` hard-codes `>= 0.5` rather than `PERSISTENCE_SHARE_MAX`; the misread criterion sits exactly on `0.01·200`.
+- **Seams:** the lag readout is silently empty unless the caller passes `tau`.
+- **Reuse:** the §5.1 composition in `level_locus_verification.window_features` and `era_uniformity._era_window_features` (carried in); `retired_region_2026_08_24` and a local `correlation_region` re-implement the predicate; `rho_star = 4.11e-4` typed in `level_locus_persistence_verification.py:164`.
+- **Conformance:** the block-restricted null's group and its Phipson–Smyth p have no References; the pooled K–S against D2's per-epoch reading; the harness's pooled arm is the fast path, not `run_test_a_on_features`.
+- **Vacuity:** whether `TestPlanPins` compare against independent tables or the module's own constants; no test pins the era harness's pooled p against Test A's; a K–S at n = 1 blessed by `test_a_single_era_and_a_single_replicate_are_legal`.
+- **Linear:** `era_uniformity`'s default `B = 2_000`; `_draw_eras`' weight normalisation.
+
+**Verification:**
+- **Tests:** §7.6 23 → 25 (τ_s 15 and unnamed refused, through both predicates); Test B 56 → 58 (the named τ_s recorded and changing nothing else; the whole-window path records none); the outcome test and §7.6's real-Test-B tests now pass Test B its τ_s.
+- **Power:** 3 of 3 faithful reverts killed against passing controls: the τ_s refusal dropped; τ_s not recorded; a verification omitting `tau`.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites, the supervised suites, XOR 68, features 53, and the audit files (registry 84 with 0 violations, both cascade gates, Appendix A).
+- **Documents:** amendment 2026-10-01, second entry; pre-registration §7.6, §7.8 (A6, C2, D2), §10 and two Appendix A rows; `proposal_v2.tex` §4 and §7.4 with the PDF rebuilt (36 pages, no `??` or `[?]`); the registry (seven entries and the slot); reading copies refreshed.

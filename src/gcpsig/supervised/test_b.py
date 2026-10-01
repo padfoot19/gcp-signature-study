@@ -191,6 +191,12 @@ class TestBResult:
         Number of event paths consumed.
     n_baseline_paths
         Number of baseline paths consumed.
+    sub_window_tau
+        The sub-path scale τ_s the features were built at, as the caller named it
+        (:func:`run_test_b_on_features`'s ``tau``); ``None`` when it was not named, and on the
+        whole-window path. §7.6 reads only the headline τ_s = 3, where its cuts were measured, and
+        refuses anything else (the owner's decision on review finding K5, ``controls/runners/``
+        chunk 5; amendment 2026-10-01, second entry). The features do not record their own τ_s.
     """
 
     level_mmd_squared: dict[int, float]
@@ -215,6 +221,7 @@ class TestBResult:
     c_phi: float
     n_event_paths: int
     n_baseline_paths: int
+    sub_window_tau: int | None = None
 
     __test__ = False
 
@@ -390,9 +397,10 @@ def run_test_b_on_features(
     (asserted in the test suite). ``T_seconds`` is metadata and is not
     validated against the locked set.
 
-    ``tau`` is the sub-path scale τ_s the features were built at. Given, the result carries the
-    per-lag second-moment excesses (:attr:`TestBResult.lag_excess` and the two fields after
-    it); omitted, those are empty. There is no default scale because the features do not
+    ``tau`` is the sub-path scale τ_s the features were built at. Given, the result records it
+    (:attr:`TestBResult.sub_window_tau`) and carries the per-lag second-moment excesses
+    (:attr:`TestBResult.lag_excess` and the two fields after it); omitted, those are empty and
+    §7.6 refuses to read the result. There is no default scale because the features do not
     record their own τ_s, and the readout for the wrong one returns a biased projection with no
     error. A τ_s whose moments the depth cannot resolve — the τ_s = 15 robustness rung —
     raises ``ValueError`` from :func:`gcpsig.paths.features.lag_moment_readout` rather than
@@ -427,6 +435,7 @@ def run_test_b_on_features(
         odd_masks=_odd_masks_for(n_channels=n_channels, depth=depth),
         persistence_words=_persistence_words_for(n_channels=n_channels),
         lag_readout=_lag_readout_for(n_channels=n_channels, depth=depth, tau=tau),
+        sub_window_tau=tau,
     )
 
 
@@ -497,6 +506,7 @@ def _test_b_from_levels(
     odd_masks: Sequence[npt.NDArray[np.bool_]] | None,
     persistence_words: tuple[int, int] | None,
     lag_readout: Sequence[npt.NDArray[np.float64]] | None,
+    sub_window_tau: int | None = None,
 ) -> TestBResult:
     """Test B core: φ-scaled per-level feature matrices → decomposed MMD.
 
@@ -674,4 +684,5 @@ def _test_b_from_levels(
         c_phi=c_phi,
         n_event_paths=n_e,
         n_baseline_paths=n_b,
+        sub_window_tau=sub_window_tau,
     )

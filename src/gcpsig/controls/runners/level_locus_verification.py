@@ -325,6 +325,9 @@ def measure_replicate(
         B=B_SHARES,
         seed=int(test_seq.generate_state(1, dtype=np.uint32)[0]),
         exploratory_reason=EXPLORATORY_REASON,
+        # §7.6 reads only τ_s = 3 results, and the result records the τ_s it is given (K5,
+        # chunk 5); the shares, odd share and persistence share do not depend on it.
+        tau=SUBPATH_TAU_HEADLINE,
     )
     depth = LEVEL_LOCUS_DEPTH
     shares = res.level_share

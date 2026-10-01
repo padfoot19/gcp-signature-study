@@ -492,7 +492,12 @@ E1_SURFACE_CEILING: Final[int] = 33
 #:
 #: **Lowered 32 → 31 on 2026-09-25**: amendment 2026-09-25 (fifth entry) retired §9.3, and the
 #: ``gate-block-length`` slot went with its aggregator row and runner.
-VERDICT_PIN_CEILING: Final[int] = 31
+#:
+#: **Raised 31 → 32 on 2026-10-01**, the protocol growing again: amendment 2026-10-01 (second
+#: entry) made §7.8-C2's lag reading a confirmatory reported label, ``lag-reading``, where it had
+#: no status (the owner's decision on the chunk-5 commitments lens's K8). The registry's
+#: ``verdict_surface`` block carries the argument.
+VERDICT_PIN_CEILING: Final[int] = 32
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

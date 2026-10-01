@@ -6665,3 +6665,38 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-09-26 (second entry) — **unaffected**. It measured the old N = 5 geometry's grid tops, which this entry replaces as defaults.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (second entry) — §7.8-D2's era check is pre-committed; §7.6 is read at c = 0.5 and τ_s = 3; a ρ\* specificity record disclosed; §7.8-C2's lag reading is a reported label
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 1, findings K1, K3, K4, K5 and K8).
+- **Verification:** I checked each against the binding text, the code and the recorded verdicts before it went to the owner.
+- **Decided:** by the owner on 2026-10-01, all five.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2 (mitigations (i) and (ii)) and §10 (a bullet for the era check).
+- `pre_registration.md` §7.6 (the read point; the persistence verification's ρ\* counts), §7.8-A6 (its τ_s = 15 reading) and §7.8-C2 (the lag reading's status).
+- `pre_registration.md` Appendix A: the directional-locus and correlation-locus rows.
+- **Cascade into `proposal_v2.tex`:** §4 (the egg-roster paragraph names the era check and its response) and §7.4 (the correlation cut is no longer "at the selected c", the read point is named, and the lag reading is reported as a label). The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K1 — §7.8-D2's era-uniformity check had no criterion, consequence or timing.** D2 offered "measurement + optional tightening when the archive returns". Run before registration, mitigation (i) would read main-set values, against §3.3; an optional tightening after registration would be a rule chosen after seeing main-set data. **Decision: pre-commit (i), with (ii) as its mechanical response.** After OSF registration and before the first headline run, roster-epoch boundaries are frozen from egg metadata alone; within each epoch the §6.8.2 shuffled-event construction is applied to main-set-era non-event windows, and Test A's pooled-permutation p-values must pass the §6.8.1/§6.8.2 rule (K–S at α = 0.05 and the binomial Type-I rate conjunct) at no fewer than 200 replicates per epoch. Any epoch failing adds the frozen epoch to the §4.5 match before the headline run; §10 says so. **Two specifics, filled in by transcription and open to the owner:** the check's statistic is Test A's (the headline test), and the mechanical form of (ii) is the epoch-augmented §4.5 match — the form validated synthetically (Type-I 0.41 → 0.04: `docs/phase6_diagnostics.md` 2026-07-10, its §7.8-D2 era-uniformity subsection, dated the 18th) — not its within-epoch-block alternative. **Chosen over:** adopting (ii) unconditionally now; making (i) report-only.
+
+**K3 — §7.6's cuts lived at c = 0.5 while the text read them "at the calibrated c".** Every cut was derived at c = 0.5 and both argued thresholds were verified there, and the code refuses any other c; but c = 0.5 passed §9.1's Type-I at exactly 0.0500, so the exact-M re-run could move the selection to a c where §7.6 has no cuts, surfacing as an error at the first main-set rejection. **Decision: §7.6 is read at c = 0.5 whatever c §9.1 locks for Test A.** When the locked c is not 0.5, the c = 0.5 shares are reported beside the locked-c and c = 1 columns. **Chosen over:** a lock-in gate refusing a c other than 0.5 until §7.6 is re-derived; pre-committing a re-derivation procedure only. The three verifications ran at M = 450; whether they are re-run at the exact M is not decided here.
+
+**K5 — §7.6 did not refuse a τ_s = 15 decomposition.** The persistence conjunct is defined on 3-second sub-paths and every cut was measured at τ_s = 3, but Test B recorded no τ_s and the classifier read a τ_s = 15 result as "directional" without complaint. **Decision: §7.6 is read at the headline τ_s = 3 only;** §7.8-A6's τ_s = 15 robustness is read per level, as power, not as a §7.6 locus. **Chosen over:** extending §7.6 to τ_s = 15 by re-deriving and verifying its cuts there.
+
+**K4 — a specificity count on record contradicted a universal sentence.** §7.6 said that in the pre-adoption verification (1008732[]) "at most 1 replicate in 200 (0.5%) of any direction-free injection read directional". The persistence verification (1008810[]), which ran the adopted combined rule, recorded generator (ii) at ρ\* = 4.11×10⁻⁴ as directional on 4 of 198 live replicates (2.0%; 95% Clopper–Pearson 0.55–5.1%) and the sign-mixed push at the matching size on 2 of 157, in report-only cells weaker than the verification gated, and no document mentioned them. **Decision: disclose, and measure the rate conditional on a Test-A rejection at ρ\* as a reported number, gating nothing.** The sentence is scoped to its verification. **Chosen over:** disclosure alone; a gate at ≤ 1% with a consequence still to be defined.
+
+**K8 — §7.8-C2's lag reading had no status.** It moves no outcome and no region, was not marked exploratory, and had no verdict-surface slot, though the Outcome-8 direction label, which also moves no outcome, has one. **Decision: a confirmatory reported label** from {flat, decaying, unresolved}, with a verdict-surface slot (`VERDICT_PIN_CEILING` 31 → 32, argued in the registry). **Chosen over:** marking it exploratory in the §12.1 ledger.
+
+**Implementation, in the commit that records this entry:**
+- `TestBResult.sub_window_tau` records the τ_s the caller names (`run_test_b_on_features`'s `tau`; `None` otherwise and on the whole-window path), and `level_locus` refuses any result not at τ_s = 3 (`LEVEL_LOCUS_TAU`), beside its existing c = 0.5 refusal. The two verifications that did not name `tau` now do; their shares, odd and persistence shares are unchanged by it.
+- Registry: `s1-era-uniformity-check` and `s1-era-augmented-matching` (deferred), `s1-era-block-restricted-null` (implemented, unwired), `s1-level-locus-conditional-specificity` and `s1-level-locus-reporting` (absent); `s1-test-b-dual-c-level-shares` corrected to implemented-unwired (K6, filed `absent` in the commit that built it); `s1-level-locus-rule` restated at c = 0.5 and τ_s = 3; the `lag-reading` verdict slot.
+- Owed: the conditional-specificity run (K4), on Atlas.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. Its verification verdicts stand; the persistence verification's two report-only counts are now disclosed in §7.6.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **basis**. Its §7.8-D2 era-uniformity subsection (dated the 18th) measured the era harness: the planted imbalance, and the era-augmented match that is now (i)'s mechanical response. Its other measurements are unaffected.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

@@ -736,6 +736,41 @@ def _published_unbiased_linear_mmd2(
     )
 
 
+class TestTheResultRecordsItsSubPathScale:
+    """K5 (``controls/runners/`` chunk 5; amendment 2026-10-01, second entry).
+
+    §7.6 reads only the headline τ_s = 3, and the features do not carry their own τ_s, so the
+    result records the τ_s the caller names. Oracle: the argument itself, and ``None`` where none
+    was named or the whole-window path ran; the decomposition is unchanged by naming it.
+    """
+
+    def test_the_named_scale_is_recorded_and_changes_nothing_else(self) -> None:
+        rng = np.random.default_rng(31)
+        X, Y = _subpath_rows(rng, 8, shift=0.05), _subpath_rows(rng, 8)
+        common: dict[str, Any] = {
+            "depth": 5, "T_seconds": 900, "c_phi": 0.5, "B": 50, "seed": 2,
+            "exploratory_reason": "unit test — the recorded sub-path scale",
+        }  # fmt: skip
+        named = run_test_b_on_features(X, Y, tau=3, **common)
+        unnamed = run_test_b_on_features(X, Y, **common)
+        assert (named.sub_window_tau, unnamed.sub_window_tau) == (3, None)
+        assert named.level_share == unnamed.level_share
+        assert (named.odd_share, named.persistence_share) == (
+            unnamed.odd_share,
+            unnamed.persistence_share,
+        )
+
+    def test_the_whole_window_path_records_none(self) -> None:
+        paths = make_paths_from_generator(
+            BinomialNullGenerator(), n_paths=4, n_seconds=40, n_eggs=3, seed=1
+        )
+        res = run_test_b(
+            paths[:2], paths[2:], depth=4, T_seconds=900, c_phi=1.0, B=20, seed=1,
+            exploratory_reason="unit test — the whole-window path",
+        )  # fmt: skip
+        assert res.sub_window_tau is None
+
+
 def _subpath_rows(
     rng: np.random.Generator, n: int, *, scale: float = 1.0, shift: float = 0.0
 ) -> npt.NDArray[np.float64]:

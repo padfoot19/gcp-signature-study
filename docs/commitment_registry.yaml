@@ -382,6 +382,9 @@ coverage:
       - {id: outcome8-direction,       source: "7.4", alphabet: 3, pinned: false}
       # --- §7.6 / §7.7 interpretation.
       - {id: level-locus,              source: "7.6", alphabet: 3, pinned: false}
+      # §7.8-C2's lag reading: a confirmatory reported label from {flat, decaying, unresolved}
+      # (amendment 2026-10-01, second entry; the owner's decision on review finding K8).
+      - {id: lag-reading,              source: "7.8", alphabet: 3, pinned: false}
       - {id: attribution-rule,         source: "7.7", alphabet: 5, pinned: false}
       # --- phase gates that emit a verdict of their own.
       - {id: phase4-enrichment,        source: "6.6", alphabet: 2, pinned: false}
@@ -435,7 +438,12 @@ coverage:
     # gate-block-length removed: amendment 2026-09-25 (fifth entry) retired §9.3, and its
     # aggregator row, its runner and the §9.3-fed descriptive-only zone were removed together
     # (the Phase-4 runner and aggregator commits of the same day). Nothing reports it any more.
-    remaining: 31
+    # ------------------------------------------------------------ raised 31 -> 32, 2026-10-01
+    # The protocol grew: amendment 2026-10-01 (second entry) made §7.8-C2's lag reading a
+    # confirmatory reported label on the verdict surface, where it had no status at all (owner's
+    # decision on the chunk-5 commitments lens's K8). A wrong label there is now a reported
+    # wrong answer, so the slot is counted.
+    remaining: 32
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2638,27 +2646,29 @@ commitments:
     statement: >
       Every Test B output reports the level shares MMD2_(n) / MMD2_{<=5} at BOTH the locked
       c and c = 1, so the c-sensitivity of the decomposition stays visible against a
-      scaling-free baseline.
-    status: absent
-    symbols: []
-    exercised_by: []
+      scaling-free baseline; when the locked c is not 0.5, the c = 0.5 shares §7.6 reads are
+      reported beside them (amendment 2026-10-01, second entry).
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_b.TestBResult.level_share
+      - gcpsig.supervised.test_b.TestBResult.level_share_unscaled
+      - gcpsig.supervised.test_b.TestBResult.odd_share_unscaled
+      - gcpsig.supervised.test_b.run_test_b_on_features
+    exercised_by:
+      - tests/supervised/test_test_b.py
     wired_into: []
     note: >
-      NOT previously registered; found 2026-09-01. `TestBResult` carries ONE `level_share`
-      dict and one `c_phi`, so a Test B output reports one c. The 2026-07-07 amendment
-      named the target explicitly — "Wiring the unscaled-share column into the Test B
-      result object is a §9-time reporting task" — and §9 has run (2026-08-24), so the
-      task is due. What EXISTS is the §9.2 deliverable (e) twin, discharged on a
-      REIMPLEMENTATION: `ThresholdBatchResult.median_level_shares_scaled` /
-      `median_level_shares_unscaled` in controls/runners/event_set_calibration.py, built
-      from `fast_linear_level_permutation_test`, not from `run_test_b`. That satisfies
-      §9.2(e), which since 2026-09-28 names generator (ii) only (its generator-(i) half retired,
-      K7); the per-replicate rows are kept since then (level_mmds_per_replicate), where only
-      medians were. It does not satisfy §7.6, which is written in the present indicative
-      ("Every Test B output reports...") and is therefore currently false of the object it
-      names. This matters for the §7.6 decision itself: §7.6 records that at c = 1 the
-      correlational cell's level-5 reaches 0.6146, ABOVE the directional cut, so the c = 1
-      column is the disclosure that keeps a c-artifact from reading as a mechanism.
+      CORRECTED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K6). Filed `absent` on
+      2026-09-01 in commit 99e812e with a note reading "TestBResult carries ONE level_share
+      dict", while the same commit added TestBResult.level_share_unscaled, recovered exactly
+      from the observed statistic by the c^{2n} law with no second permutation pass, and its
+      message said the obligation "is implemented". The entry was false from its first commit.
+      What is built: every TestBResult carries both columns (and odd_share_unscaled), pinned by
+      tests/supervised/test_test_b.py against a direct c = 1 run. What is NOT built is the
+      Phase-3 report that prints them beside the §7.6 reading, nor the c = 0.5 column a locked c
+      other than 0.5 would need: the same unwired layer as s1-lag-structure-reading and
+      s1-level-locus-reporting. The §9.2(e) twin in event_set_calibration.py remains a separate
+      reimplementation.
 
   - id: s1-level-locus-rule
     study: 1
@@ -2668,8 +2678,9 @@ commitments:
       region re-based on the sign-flip parity) and 2026-09-18 second entry (the correlation
       region's timescale conjunct)
     statement: >
-      When Test A rejects, Test B's decomposition at L = 5 and the locked c routes to exactly one of
-      three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
+      When Test A rejects, Test B's decomposition at L = 5, c = 0.5 and the headline tau_s = 3 -
+      whatever c §9.1 locks for Test A (amendment 2026-10-01, second entry) - routes to exactly one
+      of three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
       share < 0.5 - the excess fresh each second), directional (sign-breaking "odd" share >= 0.5),
       or neither - including when both regions hold.
     status: implemented
@@ -2677,6 +2688,9 @@ commitments:
       - gcpsig.supervised.level_locus.classify_level_locus
       - gcpsig.supervised.level_locus.in_correlation_region
       - gcpsig.supervised.level_locus.in_directional_region
+      - gcpsig.supervised.level_locus.LEVEL_LOCUS_C
+      - gcpsig.supervised.level_locus.LEVEL_LOCUS_TAU
+      - gcpsig.supervised.test_b.TestBResult.sub_window_tau
       - gcpsig.supervised.test_b.TestBResult.odd_share
       - gcpsig.supervised.test_b.TestBResult.persistence_share
       - gcpsig.paths.features.sign_flip_odd_mask
@@ -2746,6 +2760,137 @@ commitments:
       Phase-3 reporting; the §7.4/§7.7 assembly above it is itself unwired. The reading moves no
       §7.4 outcome and no §7.6 region, so wiring it will change what is reported, not what is
       concluded.
+
+  - id: s1-level-locus-reporting
+    study: 1
+    source: >
+      docs/pre_registration.md §7.6 — the persistence paragraph (profiles the conjunct removes
+      "read 'neither dominant' with π reported") and the asymmetric-confidence paragraph ("a
+      borderline directional read is reported with the full level profile, not forced"), as
+      amended by docs/amendments.md 2026-09-18 (both entries)
+    statement: >
+      A §7.6 reading is reported with the quantities it was read from: the full level profile,
+      the sign-breaking (odd) share and the persistence share. A "neither" reading carries the
+      persistence share; a directional reading carries the full level profile rather than the
+      label alone.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K7). The quantities exist
+      on TestBResult (level_share, odd_share, persistence_share); the obligation is to REPORT
+      them with the reading, and nothing does: gcpsig.supervised.outcome carries `locus` alone
+      on OutcomeInputs and BaseOutcomeResult, and no Phase-3 reporting layer exists. §7.6 does
+      not define "borderline"; reporting the profile with every reading discharges it without a
+      new threshold. Owed with the Phase-3 report (s1-test-a-reporting-grid).
+
+  - id: s1-level-locus-conditional-specificity
+    study: 1
+    source: >
+      docs/pre_registration.md §7.6 (the directional region's verification paragraph, as amended
+      by docs/amendments.md 2026-10-01, second entry: "the rate conditional on a rejection at
+      ρ* is owed as a reported measurement, gating nothing")
+    statement: >
+      The rate at which the adopted §7.6 rule reads a direction-free injection as directional,
+      among the replicates where Test A rejects, is measured for generator (ii) at the §9.2
+      operating point ρ* and for the sign-mixed push at the matching size, at the production
+      geometry, and reported. It gates nothing.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K4; the owner's decision).
+      The persistence verification (Atlas 1008810[], code e120f59, the adopted combined rule)
+      recorded generator (ii) at rho* = 4.11e-4 as directional on 4 of 198 live replicates
+      (2.0%; 95% Clopper-Pearson 0.55-5.1%) and the sign-mixed push at the matching size on 2 of
+      157, against §7.6's "at most 1 replicate in 200 of any direction-free injection" from the
+      pre-adoption verification (1008732[]), which gated only rho_w and 5 rho_w. Those counts
+      read every live replicate, and that run recorded no Test-A result, so the conditional rate
+      needs a new run: Test A at the selected c with B = 10,000 beside Test B's §7.6 reading at
+      c = 0.5 and tau_s = 3.
+
+  - id: s1-era-uniformity-check
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 (item D2, mitigation (i), as pre-committed by
+      docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet); §4.5's
+      exchangeability-scope sentence
+    statement: >
+      After OSF registration and before the first headline run, roster-epoch boundaries are
+      frozen from egg up/down metadata alone; within each epoch the §6.8.2 shuffled-event
+      construction is applied to main-set-era non-event windows, and Test A's pooled-permutation
+      p-values pass the §6.8.1/§6.8.2 rule (K-S against U(0, 1) at alpha = 0.05 and the binomial
+      Type-I rate conjunct) at no fewer than 200 replicates per epoch; each event's matched
+      baseline pool is audited for era imbalance and reported. Any epoch failing adopts the
+      era-augmented match (s1-era-augmented-matching) before the headline run.
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2); it had no entry of
+      any kind, and D2 stated no criterion, consequence or timing until the owner's decision.
+      ARCHIVE-GATED, and post-registration by design (§3.3 confines pre-registration work to
+      Phases 1, 2, 6 and the tuning set). What exists is the SYNTHETIC harness,
+      gcpsig.controls.runners.era_uniformity.run_era_uniformity_check, validated 2026-07-18
+      (docs/phase6_diagnostics.md 2026-07-10, its §7.8-D2 era subsection dated the 18th; pooled Type-I 0.41 under planted imbalance, 0.04 era-matched).
+      It cannot take the real run: every window it scores is drawn from BinomialNullGenerator or
+      VarianceInflationGenerator, and no parameter accepts windows, features or epoch tags, so
+      its docstring's "on real data the same runner consumes real windows" describes code that
+      does not exist. era_imbalance_audit is tag-agnostic and reusable. The harness scores Test
+      A's linear arm through the fast path and K-S-tests the pooled stream, where the committed
+      check is per epoch with the rate conjunct.
+
+  - id: s1-era-augmented-matching
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 (item D2, mitigation (ii), the pre-committed response to a
+      failed check (i), docs/amendments.md 2026-10-01, second entry) and §10 (the D2 bullet)
+    statement: >
+      If the era-uniformity check fails in any epoch, the roster epoch frozen from egg up/down
+      metadata (before any RNG value is read) is added to the §4.5 match before the headline run,
+      mechanically, as the pre-committed response.
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2). Conditional on
+      s1-era-uniformity-check failing, and metadata-gated. Nothing in Study 1 builds epochs: the
+      only epoch code is Study 2's gcpsig.study2.gdelt.sweep.roster (s2-07b, s2-07c), whose
+      epochs_from_metadata takes egg records only and whose FROZEN_ROSTER_EPOCHS ships empty. It
+      is the load-bearing D2 mitigation on the synthetic record: under planted era imbalance the
+      (iii) block null fails as the pooled one does (Type-I 0.40 / 0.41) and the era-augmented
+      match closes both to 0.04 (docs/phase6_diagnostics.md 2026-07-10, its §7.8-D2 era subsection). The within-epoch-block
+      permutation alternative is not the mechanical response. §4.5 itself is
+      s1-baseline-matching (absent).
+
+  - id: s1-era-block-restricted-null
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 (item D2, mitigation (iii): within-matched-block
+      permutation "is available as an alternative primary null"; "building the (iii) null does
+      not elect it — election would be an amendment")
+    statement: >
+      A within-matched-block permutation null — the event/baseline label permuted only inside
+      each event's own matched set — is available as an alternative primary null. It is not
+      elected; electing it is an amendment.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.era_uniformity.block_restricted_level_permutation_test
+    exercised_by:
+      - tests/controls/runners/test_era_uniformity.py
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K2). Built 2026-07-18 and
+      checked draw by draw against a brute-force reference. Unwired by design: nothing elects
+      it. Two things an electing amendment would owe, recorded so they are not rediscovered: it
+      does not call require_prereg_permutations, so it accepts any B >= 1 (probe: B = 7
+      accepted), and it computes the set-level linear statistic only — no Test-B per-level FWER
+      pass, no RBF arm, no Phase-5 matrix statistic — so "alternative primary null" would need
+      each of those built on it.
 
   - id: s1-base-outcome-assembly
     study: 1
