@@ -2713,8 +2713,11 @@ commitments:
       still unwired - no runner composes the assembly, because no Phase-3 test has been run. What
       also calls it is the pre-committed verifications
       (controls/runners/level_locus_verification.py, Atlas array 1008732[], and
-      level_locus_persistence_verification.py, array 1008810[]), so both adopted rules were
-      measured as implemented rather than as copies of their thresholds. Wiring it into the
+      level_locus_persistence_verification.py, array 1008810[]). The directional verification's
+      criteria 1 and 2 read classify_level_locus, so the directional rule was measured as
+      implemented; its criterion 3 and the persistence verification's criteria read the regions'
+      conditions directly, with the adopted predicates recorded beside them (this said both rules
+      were measured as implemented; chunk 5, claims C3). Wiring it into the
       aggregator was said to be owed; that was wrong: the §7.4 assembly is
       gcpsig.supervised.outcome, which calls classify_level_locus (seams lens, 2026-09-25, S6).
       What is owed is the assembly consuming the lock-in gate's demotions:
@@ -2811,6 +2814,55 @@ commitments:
       needs a new run: Test A at the selected c with B = 10,000 beside Test B's §7.6 reading at
       c = 0.5 and tau_s = 3.
 
+  - id: s1-level-locus-random-sign-push
+    study: 1
+    source: >
+      docs/pre_registration.md §7.6 (the directional region's identity paragraph, as reworded by
+      docs/amendments.md 2026-10-01, third entry: "the directional rate under independent random
+      signs is owed as a reported measurement, gating nothing")
+    statement: >
+      The rate at which the adopted §7.6 rule reads a sign-mixed push as directional, when each
+      event window's sign is an independent fair coin rather than an exactly balanced split, is
+      measured at the netvar-matched size and at the production geometry, and reported. It gates
+      nothing.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, claims lens, C2; the owner's decision "reword +
+      measure random signs"). The verification's sign-mixed cell (1008732[]) split its events
+      exactly half up, half down; under the unbiased estimator that makes the odd part's
+      expectation -||a||^2/(n-1), so its odd shares sat at -0.305 to -0.072 and the cell tested
+      the most favourable case. With independent signs the expectation is exactly zero and the
+      share straddles it; the lens estimated P(directional) near 0.4% at production [A], unmeasured.
+      Owed in the same follow-up Atlas run as s1-level-locus-conditional-specificity.
+
+  - id: s1-lag-reading-removed-population
+    study: 1
+    source: >
+      docs/amendments.md 2026-09-19 (second entry), as corrected by 2026-10-01 (third entry): the
+      lag reading's rates "among the replicates the conjunct actually removes"
+    statement: >
+      The §7.8-C2 lag reading's rates among the replicates the §7.6 persistence conjunct actually
+      removes (the 2026-08-24 correlation region holds and persistence share >= 0.5) are measured on
+      the seven push-like cells of the lag verification, at the production geometry, and reported.
+      It gates nothing.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED 2026-10-01 (controls/runners/ chunk 5, claims lens, C1; the owner's decision "restate +
+      measure"). The lag verification (1009207[]) counted persistence share >= 0.5 over every
+      replicate (lag_structure_verification.summarise_cell, n_persistent) and recorded only the
+      adopted region's verdict, which is False whenever the share is >= 0.5, so the base region
+      cannot be rebuilt from its records. Its "DECAYING once in 1,094" included 400 consistent
+      pushes the conjunct never removes; the removed population is at most 694, with 0 or 1
+      DECAYING. Needs the record to carry the base flag (retired_region_2026_08_24 or the level
+      shares) and a re-run of the seven cells. Owed in the same follow-up Atlas run as
+      s1-level-locus-conditional-specificity.
+
   - id: s1-era-uniformity-check
     study: 1
     source: >
@@ -2825,23 +2877,38 @@ commitments:
       Type-I rate conjunct) at no fewer than 200 replicates per epoch; each event's matched
       baseline pool is audited for era imbalance and reported. Any epoch failing adopts the
       era-augmented match (s1-era-augmented-matching) before the headline run.
-    status: deferred
-    symbols: []
-    exercised_by: []
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.era_uniformity.run_era_check
+      - gcpsig.controls.runners.era_uniformity.EpochReplicate
+      - gcpsig.controls.runners.era_uniformity.EraCheckResult
+      - gcpsig.controls.runners.era_uniformity.ERA_CHECK_REPLICATE_FLOOR
+    exercised_by:
+      - tests/controls/runners/test_era_uniformity.py
     wired_into: []
     note: >
       FILED 2026-10-01 (controls/runners/ chunk 5, commitments lens, K1/K2); it had no entry of
       any kind, and D2 stated no criterion, consequence or timing until the owner's decision.
       ARCHIVE-GATED, and post-registration by design (§3.3 confines pre-registration work to
-      Phases 1, 2, 6 and the tuning set). What exists is the SYNTHETIC harness,
-      gcpsig.controls.runners.era_uniformity.run_era_uniformity_check, validated 2026-07-18
-      (docs/phase6_diagnostics.md 2026-07-10, its §7.8-D2 era subsection dated the 18th; pooled Type-I 0.41 under planted imbalance, 0.04 era-matched).
-      It cannot take the real run: every window it scores is drawn from BinomialNullGenerator or
-      VarianceInflationGenerator, and no parameter accepts windows, features or epoch tags, so
-      its docstring's "on real data the same runner consumes real windows" describes code that
-      does not exist. era_imbalance_audit is tag-agnostic and reusable. The harness scores Test
-      A's linear arm through the fast path and K-S-tests the pooled stream, where the committed
-      check is per epoch with the rate conjunct.
+      Phases 1, 2, 6 and the tuning set). BUILT 2026-10-01 (chunk 5, claims lens, C4; the
+      owner's decision "rewrite + build runner now"): run_era_check takes each epoch's
+      pseudo-event replicates as matched (event, baseline) feature stacks, scores every one
+      through Test A's production feature entry (run_test_a_on_features, linear kernel, the
+      given c, B = 10,000), applies the §6.8.1/§6.8.2 rule per epoch (K-S at 0.05 and
+      type_i_rate_check), refuses fewer than 200 replicates in any epoch or B below the floor
+      without a reason, and returns adopt_era_augmented_match when any epoch fails. UNWIRED
+      because nothing can build its real input yet: the replicates come from §6.8.2's
+      shuffled-event construction on each epoch's non-event windows, matched by §4.5, and both
+      are absent (s1-shuffled-event-control, s1-baseline-matching), as is the metadata-only
+      epoch freezing. Retire to `implemented` when a real-archive driver composes those with
+      this. Exercised on synthetic epochs (synthetic_epoch_replicates): matched epochs pass and
+      an epoch whose baselines come from another era's law fails on both conjuncts. The older
+      SYNTHETIC harness, run_era_uniformity_check, validated 2026-07-18
+      (docs/phase6_diagnostics.md 2026-07-10, its §7.8-D2 era subsection dated the 18th; pooled
+      Type-I 0.41 under planted imbalance, 0.04 era-matched), remains the scenario study: it
+      draws its own windows and K-S-tests the pooled stream, so it cannot take the real run,
+      and its docstring no longer says it can. era_imbalance_audit is tag-agnostic and
+      reusable for the per-event audit D2 also commits to; no runner reports it per epoch yet.
 
   - id: s1-era-augmented-matching
     study: 1

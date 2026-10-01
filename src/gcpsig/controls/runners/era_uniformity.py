@@ -1,28 +1,37 @@
-r"""§7.8-D2 era-uniformity check harness (mitigation (i)) + block-restricted null (iii).
+r"""§7.8-D2's era-uniformity check (mitigation (i)), its synthetic harness, and the (iii) null.
 
 ``docs/pre_registration.md`` §7.8-D2 discloses that the §4.5 baseline match fixes
 season / time-of-day / day-of-week / egg-count but **not acquisition era**, so a
 residual era imbalance between the event set and the matched baseline pool would
-bias the pooled permutation null. Its mitigations are disclosure-now /
-measure-when-the-archive-returns. This module is the **measurement harness built
-ahead of the archive** so that archive-return day is measurement, not
-development:
+bias the pooled permutation null. Amendment 2026-10-01 (second entry) pre-committed
+mitigation (i) as a check run after OSF registration and before the first headline
+run, with (ii), the era-augmented §4.5 match, as its mechanical response. (This said
+the mitigations were "disclosure-now / measure-when-the-archive-returns", true until
+that amendment; review, chunk 5, claims C4.)
 
-* :func:`run_era_uniformity_check` — the D2-(i) check: null windows whose law
-  drifts across eras (per-era variance scales, the minimal drift model), with a
-  configurable event/baseline era-assignment scheme; each replicate runs the
-  set-level Test A under **both** null schemes — the locked pooled/free
-  permutation and the D2-(iii) within-matched-block permutation — and the
-  p-value streams are K-S-tested for uniformity. On real data the same runner
-  consumes real windows with epoch tags frozen from egg up/down **metadata
-  only** (the D2 metadata-before-values line); that run is archive-gated.
+* :func:`run_era_check` — the pre-committed check's verdict: per roster epoch, Test A's
+  null p-values through its production feature entry, the §6.8.1/§6.8.2 rule (K–S at
+  0.05 and the binomial rate conjunct), at least 200 replicates per epoch, and
+  ``adopt_era_augmented_match`` when any epoch fails. It takes each epoch's replicates as
+  input. On real data they come from §6.8.2's shuffled-event construction on the epoch's
+  non-event windows, matched by §4.5, with epochs frozen from egg up/down metadata only;
+  none of that is built, so the real run waits on it as well as on the archive.
+  :func:`synthetic_epoch_replicates` builds synthetic epochs for its tests.
+* :func:`run_era_uniformity_check` — the 2026-07-18 **scenario harness**: null windows
+  whose law drifts across eras (per-era variance scales, the minimal drift model), with a
+  configurable event/baseline era-assignment scheme; each replicate runs the set-level
+  Test A statistic under **both** null schemes — the locked pooled/free permutation and
+  the D2-(iii) within-matched-block permutation — and the pooled p-value streams are
+  K-S-tested. It draws its own windows and takes none, so it cannot run the real check.
+  (This said that "on real data the same runner consumes real windows"; it never could.)
 * :func:`block_restricted_level_permutation_test` — the D2-(iii) alternative
   null: the event/baseline label is permuted only **inside each event's own
   matched block** (one event label per block), so exchangeability is localised
   to the block. Same sufficient-sums fast path and
   :class:`~gcpsig.controls.runners.event_set_calibration.LevelPermResult`
-  contract as the free test; exactness against a brute-force reference is
-  asserted in the test suite draw-by-draw.
+  contract as the free test; the test suite checks it against a brute-force
+  reference draw by draw, to 1e-12 absolute (measured 1.3e-15 — the two agree to
+  ULP, not bit for bit; this said "exactness", review chunk 5, claims C8).
 * :func:`era_imbalance_audit` — the D2-(i) matched-baseline-pool audit: the
   per-event share of baselines sharing the event's era (real-data version
   consumes archive-derived epoch tags; the function is tag-agnostic).
@@ -51,9 +60,9 @@ promised and the *machinery* its mitigations name — nothing more.
 
 References
 ----------
-- ``docs/pre_registration.md`` §7.8-D2 (the disclosure and its mitigations),
-  §4.5 (baseline matching), §6.8.2 (the shuffled-event uniformity precedent),
-  §6.1 (Phipson–Smyth p-values).
+- ``docs/pre_registration.md`` §7.8-D2 (the disclosure and its mitigations) and §10,
+  as amended 2026-10-01 (second and third entries); §4.5 (baseline matching), §6.8.2
+  (the shuffled-event uniformity precedent), §6.1 (Phipson–Smyth p-values).
 - ``docs/phase6_diagnostics.md`` (dated validation entry).
 - Phipson & Smyth (2010), https://doi.org/10.2202/1544-6115.1585.
 """
@@ -63,7 +72,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -71,16 +80,25 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
 from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_T_SECONDS,
     LevelPermResult,
     _level_mmd_from_sums,
     _level_sums,
     fast_linear_level_permutation_test,
     wilson_ci,
 )
+from gcpsig.controls.runners.uniformity import (
+    DEFAULT_KS_ALPHA,
+    NULL_CONTROL_REPLICATE_FLOOR,
+    TypeIRateCheck,
+    type_i_rate_check,
+)
 from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
-from gcpsig.paths.features import subpath_expected_signature
-from gcpsig.paths.signature import _level_offsets
+from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
 from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
 _N_CHANNELS = 4
@@ -342,9 +360,10 @@ def run_era_uniformity_check(
     ``alpha`` for the empirical Type-I rate.
 
     The default geometry is the *validation* geometry (light enough to run
-    beside a production calibration); the archive-day real-data run replaces
-    the synthetic draw with real windows + metadata-frozen epoch tags at the
-    production geometry.
+    beside a production calibration). The real-data check is
+    :func:`run_era_check`, not this: this draws its own windows (this said the
+    archive-day run "replaces the synthetic draw with real windows"; review,
+    chunk 5, claims C4).
     """
     n_eras = len(era_scales)
     if n_eras < 1:
@@ -417,3 +436,257 @@ def run_era_uniformity_check(
             "seed": master_seed,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# D2-(i): the pre-committed per-epoch verdict (amendment 2026-10-01, second entry)
+# ---------------------------------------------------------------------------
+
+#: The check's floor: no fewer than 200 replicates per epoch, §6.8.1/§6.8.2's null-control floor
+#: (§7.8-D2 as amended 2026-10-01, second entry).
+ERA_CHECK_REPLICATE_FLOOR: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
+
+#: Seeds the per-replicate Test-A permutations apart from every other stream that starts at
+#: ``RNG_SEED``.
+_ERA_CHECK_SALT: Final[int] = 7821
+
+
+@dataclass(frozen=True, eq=False)
+class EpochReplicate:
+    """One pseudo-event set and its matched baselines, drawn inside one roster epoch.
+
+    ``eq=False``: the fields are arrays, so a generated ``__eq__`` would raise on their ambiguous
+    truth value (``tests/audit/test_numpy_dataclass_equality.py``).
+
+    Raw (c = 1) §5.1 sub-path features at τ_s = 3 s, as Test A's feature entry takes them, one row
+    per window. The caller builds them. On real data that is §6.8.2's shuffled-event construction
+    on the epoch's non-event windows, matched by §4.5 — neither is built yet (registry
+    ``s1-shuffled-event-control`` and ``s1-baseline-matching``, both absent), so the real run waits
+    on them as well as on the archive. In tests it is :func:`synthetic_epoch_replicates`.
+    """
+
+    event_features: npt.NDArray[np.float64]
+    baseline_features: npt.NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class EpochVerdict:
+    """One epoch's verdict: Test A's null p-values against §6.8.1/§6.8.2's two-part rule."""
+
+    epoch: str
+    p_values: tuple[float, ...]
+    ks: KSResult
+    type_i: TypeIRateCheck
+    passed: bool
+
+
+@dataclass(frozen=True)
+class EraCheckResult:
+    """§7.8-D2 mitigation (i)'s verdict over every epoch.
+
+    ``adopt_era_augmented_match`` is the pre-committed response: when any epoch fails, the frozen
+    roster epoch joins the §4.5 match before the headline run (§10; amendment 2026-10-01, second
+    entry). No outcome is demoted, and lock-in is not involved.
+    """
+
+    epochs: tuple[EpochVerdict, ...]
+    passed: bool
+    failing_epochs: tuple[str, ...]
+    adopt_era_augmented_match: bool
+    config_echo: Mapping[str, Any]
+
+
+def run_era_check(
+    replicates_by_epoch: Mapping[str, Sequence[EpochReplicate]],
+    *,
+    c_phi: float,
+    depth: int = HEADLINE_DEPTH,
+    T_seconds: int = DEFAULT_T_SECONDS,
+    B: int = B_PREREG,
+    alpha: float = DEFAULT_KS_ALPHA,
+    seed: int | None = None,
+    exploratory_reason: str | None = None,
+) -> EraCheckResult:
+    """§7.8-D2 mitigation (i): per epoch, Test A's null p-values must look uniform.
+
+    For each roster epoch, every replicate's pseudo-event set is scored by Test A's production
+    feature entry (:func:`gcpsig.supervised.test_a.run_test_a_on_features`, linear kernel, the
+    given c, B = 10,000 by default), and the epoch's p-value stream is tested by §6.8.1/§6.8.2's
+    rule: one-sample K–S against U(0, 1) at ``alpha`` and the binomial Type-I rate conjunct
+    (:func:`gcpsig.controls.runners.uniformity.type_i_rate_check`). The check passes only if
+    every epoch does. Epochs are processed in sorted order, so the result does not depend on the
+    mapping's order.
+
+    Parameters
+    ----------
+    replicates_by_epoch
+        The pseudo-event replicates of each roster epoch (:class:`EpochReplicate`), keyed by the
+        epoch's label. Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR`.
+    c_phi
+        The c §9.1 locked for Test A.
+    depth, T_seconds, B
+        Test A's configuration; the defaults are the headline (L = 5, T = 900 s, B = 10,000).
+    alpha
+        The K–S level; the rate conjunct uses its own registered α.
+    seed
+        The master seed; ``None`` is ``RNG_SEED``.
+    exploratory_reason
+        Required to run below the replicate floor or the B floor; recorded in the echo.
+
+    Returns
+    -------
+    EraCheckResult
+        Per-epoch verdicts, the overall verdict, and whether the era-augmented match is adopted.
+
+    Raises
+    ------
+    ProtocolViolationError
+        If an epoch is below the replicate floor, or ``B`` below the B floor, without an
+        ``exploratory_reason``. Both are refused before any replicate is scored.
+    ValueError
+        If no epoch is given, or an epoch has no replicates.
+    TypeError
+        If ``exploratory_reason`` is not a string.
+
+    References
+    ----------
+    - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second entry).
+    - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
+    """
+    require_prereg_permutations(
+        B, context="§7.8-D2 era check (Test A)", exploratory_reason=exploratory_reason
+    )
+    if not replicates_by_epoch:
+        raise ValueError("replicates_by_epoch is empty: the check needs at least one epoch")
+    epochs = sorted(replicates_by_epoch)
+    for epoch in epochs:
+        n = len(replicates_by_epoch[epoch])
+        if n == 0:
+            raise ValueError(f"epoch {epoch!r} has no replicates")
+        if n < ERA_CHECK_REPLICATE_FLOOR and exploratory_reason is None:
+            raise ProtocolViolationError(
+                f"epoch {epoch!r} has {n} replicates, below the registered floor of "
+                f"{ERA_CHECK_REPLICATE_FLOOR}; pass exploratory_reason to run it anyway"
+            )
+    master_seed = int(RNG_SEED if seed is None else seed)
+    verdicts: list[EpochVerdict] = []
+    for index, epoch in enumerate(epochs):
+        replicates = replicates_by_epoch[epoch]
+        seeds = np.random.SeedSequence([master_seed, _ERA_CHECK_SALT, index]).spawn(len(replicates))
+        p_values = tuple(
+            float(
+                run_test_a_on_features(
+                    rep.event_features,
+                    rep.baseline_features,
+                    depth=depth,
+                    T_seconds=T_seconds,
+                    c_phi=c_phi,
+                    kernel="linear",
+                    B=B,
+                    seed=int(seeds[r].generate_state(1, dtype=np.uint32)[0]),
+                    exploratory_reason=exploratory_reason,
+                ).p_value
+            )
+            for r, rep in enumerate(replicates)
+        )
+        ks = ks_uniformity_test(p_values, alpha=alpha)
+        rate = type_i_rate_check(p_values)
+        verdicts.append(
+            EpochVerdict(
+                epoch=epoch,
+                p_values=p_values,
+                ks=ks,
+                type_i=rate,
+                passed=bool(ks.passed and rate.passed),
+            )
+        )
+    failing = tuple(v.epoch for v in verdicts if not v.passed)
+    return EraCheckResult(
+        epochs=tuple(verdicts),
+        passed=not failing,
+        failing_epochs=failing,
+        adopt_era_augmented_match=bool(failing),
+        config_echo={
+            "c_phi": c_phi,
+            "depth": depth,
+            "T_seconds": T_seconds,
+            "B": B,
+            "alpha": alpha,
+            "seed": master_seed,
+            "n_replicates_by_epoch": {e: len(replicates_by_epoch[e]) for e in epochs},
+            "exploratory_reason": exploratory_reason,
+        },
+    )
+
+
+def synthetic_epoch_replicates(
+    *,
+    era_scales: Sequence[float],
+    n_replicates: int,
+    baseline_era_weights: Sequence[float] | None = None,
+    m_events: int = 40,
+    n_baseline_per_event: int = 5,
+    T_seconds: int = 300,
+    n_eggs: int = 10,
+    depth: int = HEADLINE_DEPTH,
+    sub_window_tau: int = SUBPATH_TAU_HEADLINE,
+    seed: int | None = None,
+) -> dict[str, list[EpochReplicate]]:
+    """Null pseudo-event replicates per synthetic epoch, for testing :func:`run_era_check`.
+
+    Epoch ``e``'s pseudo-events are null windows at ``era_scales[e]``'s per-egg variance scale.
+    With ``baseline_era_weights`` ``None`` the baselines come from the same epoch — the matched
+    regime, where the null holds within each epoch; otherwise each baseline's era is drawn from the
+    weights — a planted era imbalance inside the epoch's sets, the regime the check must fail.
+    """
+    n_eras = len(era_scales)
+    if n_eras < 1 or any(s <= 0.0 for s in era_scales):
+        raise ValueError(f"era_scales must be non-empty and positive; got {list(era_scales)}")
+    if baseline_era_weights is not None and len(baseline_era_weights) != n_eras:
+        raise ValueError("baseline_era_weights must match len(era_scales)")
+    if n_replicates < 1:
+        raise ValueError(f"n_replicates must be >= 1; got {n_replicates}")
+    master_seed = int(RNG_SEED if seed is None else seed)
+    spec = _EraReplicateSpec(
+        master_seed=master_seed,
+        replicate=0,
+        m_events=m_events,
+        n_baseline_per_event=n_baseline_per_event,
+        T_seconds=T_seconds,
+        n_eggs=n_eggs,
+        depth=depth,
+        sub_window_tau=sub_window_tau,
+        c_phi=1.0,
+        B=1,
+        era_scales=tuple(float(x) for x in era_scales),
+        event_era_weights=(1.0,) * n_eras,
+        baseline_era_weights=tuple(float(w) for w in (baseline_era_weights or (1.0,) * n_eras)),
+        era_local_blocks=baseline_era_weights is None,
+    )
+    out: dict[str, list[EpochReplicate]] = {}
+    m, k = m_events, n_baseline_per_event
+    for era in range(n_eras):
+        reps: list[EpochReplicate] = []
+        for r in range(n_replicates):
+            assign_seq, ev_seq, bl_seq = np.random.SeedSequence(
+                [master_seed, _ERA_CHECK_SALT, era, r]
+            ).spawn(3)
+            event_eras = np.full(m, era, dtype=np.int64)
+            if baseline_era_weights is None:
+                baseline_eras = np.full(m * k, era, dtype=np.int64)
+            else:
+                baseline_eras = _draw_eras(
+                    np.random.default_rng(assign_seq), m * k, spec.baseline_era_weights
+                )
+            reps.append(
+                EpochReplicate(
+                    event_features=_era_window_features(
+                        eras=event_eras, spec=spec, seed_seq=ev_seq
+                    ),
+                    baseline_features=_era_window_features(
+                        eras=baseline_eras, spec=spec, seed_seq=bl_seq
+                    ),
+                )
+            )
+        out[f"epoch_{era}"] = reps
+    return out

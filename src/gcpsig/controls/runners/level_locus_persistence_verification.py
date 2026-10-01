@@ -7,9 +7,11 @@ correlation region — the Outcome 4 / Outcome 1 locus — additionally require
 ``persistence_share < 0.5``: the part of the level-2 second-moment excess that is fresh each
 second must be the majority. The project lead fixed that meaning of the label (the 1-second
 timescale); the threshold follows from "majority", not from this run. This run **checks** the
-conjunct, as implemented in :func:`gcpsig.supervised.level_locus.in_correlation_region`, through
-the real Test-B entry point at the production geometry, and records what the 2026-08-24 region
-would have read on every replicate. It adopts nothing.
+conjunct through the real Test-B entry point at the production geometry: its criteria read the
+persistence share on the 2026-08-24 correlation region directly, and the adopted predicate,
+:func:`gcpsig.supervised.level_locus.in_correlation_region`, is recorded beside them, not read by
+them (this said the run checked the conjunct "as implemented in" that predicate; review, chunk 5,
+claims C3). It adopts nothing.
 
 It is independent of the directional proposal pre-committed in 5c82b21: every criterion below
 reads the correlation region only, conditional on the 2026-08-24 correlation region holding, so
@@ -30,7 +32,8 @@ The cells
 *Persistent* — the conjunct must remove the label — **gated for exclusion**:
 
 - ``mixed_push_netvar_matched`` — half the event windows shifted up by 0.0229σ per egg, half down
-  (π = 0.668): the disguise that prompted the amendment;
+  (π = 2/3; this said 0.668, from a variance model 25× too large, claims C7): the disguise that
+  prompted the amendment;
 - ``temporal_ar_0.02`` — within-egg AR(1) (π = 1);
 - ``coherence_rho_w_factor_ar_0.9`` — inter-egg correlation whose shared factor persists (π = 0.643).
 

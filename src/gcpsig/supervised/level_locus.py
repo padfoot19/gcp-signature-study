@@ -12,8 +12,10 @@ predicates, :func:`in_correlation_region` and :func:`in_directional_region`. The
 assembly, :mod:`gcpsig.supervised.outcome`, calls :func:`classify_level_locus` (registry:
 ``s1-level-locus-rule``, implemented). This said the assembly lived in the lock-in aggregator and
 had never read a level-locus verdict; all three parts were false (review, seams lens,
-2026-09-25). The verifications call it too, so both rules were measured as implemented rather
-than as copies of their thresholds.
+2026-09-25). The directional verification's criteria 1 and 2 read :func:`classify_level_locus`,
+so the directional rule was measured as implemented; its criterion 3, and the persistence
+verification's criteria, read the regions' conditions directly, with the adopted predicates
+recorded beside them (this said both rules were measured as implemented; review, chunk 5, C3).
 
 The directional region: the sign-breaking share
 -----------------------------------------------

@@ -296,8 +296,9 @@ def cmd_profiles(args: argparse.Namespace) -> dict[str, Any]:
     for label, rho in (("rho_star", RHO_STAR), ("rho_w", rho_w), ("5rho_w", 5 * rho_w)):
         jobs[f"coh_{label}"] = ("gauss", float(np.sqrt(1 + (N_EGGS - 1) * rho)), 0.0)
     for d in list(push_grid.values()) + list(mixed_equiv_refs):
-        # generator (i) is binomial: p = 0.5 + δ√50/200 lowers the trial variance to 1 − δ²/8
-        v, m = 1 - d**2 / 8, float(np.sqrt(N_EGGS) * d)
+        # generator (i) is binomial: p = 0.5 + δ√50/200 lowers the trial variance to 1 − δ²/200
+        # (200·(¼ − Δp²) over 50). This said 1 − δ²/8, 25× too large (review, chunk 5, claims C7).
+        v, m = 1 - d**2 / 200, float(np.sqrt(N_EGGS) * d)
         jobs[f"push+_{d!r}"] = ("gauss", float(np.sqrt(v)), m)
         jobs[f"push-_{d!r}"] = ("gauss", float(np.sqrt(v)), -m)
     # The other direction-free generators the verification uses, and its mixtures: coherence at
@@ -647,7 +648,7 @@ def _moment_effects() -> dict[str, tuple[tuple[float, float, float], list[Job]]]
 
     def push_moments(d: float) -> tuple[float, float, float]:
         m2 = N_EGGS * d * d
-        return m2 - d * d / 8, m2, m2  # variance excess (binomial loss), gamma1, gamma2
+        return m2 - d * d / 200, m2, m2  # variance excess (binomial loss), gamma1, gamma2
 
     def add(name: str, moments: tuple[float, float, float], jobs: list[Job]) -> None:
         effects[name] = (moments, jobs)
@@ -657,9 +658,9 @@ def _moment_effects() -> dict[str, tuple[tuple[float, float, float], list[Job]]]
         add(f"coherence_{label}", (a, 0.0, 0.0), [("gauss", float(np.sqrt(1 + a)), 0.0)])
     add("variance_inflation_1.03", (0.03, 0.0, 0.0), [("gauss", float(np.sqrt(1.03)), 0.0)])
     for name, d in (("mixed_push_netvar_matched", d_nv), ("mixed_push_rho_star_equivalent", d_eq)):
-        s, m = float(np.sqrt(1 - d * d / 8)), float(np.sqrt(N_EGGS) * d)
+        s, m = float(np.sqrt(1 - d * d / 200)), float(np.sqrt(N_EGGS) * d)
         add(name, push_moments(d), [("gauss", s, m), ("gauss", s, -m)])
-    s, m = float(np.sqrt(1 - d_nv * d_nv / 8)), float(np.sqrt(N_EGGS) * d_nv)
+    s, m = float(np.sqrt(1 - d_nv * d_nv / 200)), float(np.sqrt(N_EGGS) * d_nv)
     add("consistent_push_netvar_matched", push_moments(d_nv), [("gauss", s, m)])
     for phi in (0.02, 0.2):
         add(f"temporal_ar_{phi}", (0.0, phi, phi * phi), [("ar", phi, 0.0)])

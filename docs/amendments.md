@@ -4298,6 +4298,14 @@ size from GCP scale to 1σ. The threshold follows from what "directional dominan
 sign-breaking part is the **majority**. It was not selected from the verification, which could only
 have refused it.
 
+> **Correction (2026-10-01, third entry).** "A shift whose sign varies evenly across events" is not
+> one of the effects with expected MMD² of exactly zero on the sign-flipping coordinates. That holds
+> when each event's sign is an independent fair coin. For an exactly balanced half-up, half-down set
+> the unbiased estimator's sign-flipping part has expectation −‖a‖²/(n − 1), where a is one window's
+> displacement on those coordinates, so the verification's sign-mixed cell (odd share median −0.164)
+> tested the most favourable sign-mixed case. §7.6 is reworded; the random-sign rate is owed as a
+> reported measurement.
+
 **Scope.** L = 5 and c = 0.5, where §7.6 already is; the implementation refuses any other depth or c.
 The **correlation region is untouched** by this entry. Because the two regions now read different
 quantities, they are no longer disjoint by construction, so a profile both claim is reported as
@@ -4652,6 +4660,9 @@ itself.
   worst **2/200 — exactly the bound**. That cell is coherence at ρ_w with a factor AR(0.2), where 0.2
   misreads were predicted; the pass is recorded as sitting on its boundary. None of that cell's
   replicates is one the reading applies to: the conjunct keeps all 200 in the correlation locus.
+  *(Corrected 2026-10-01, third entry: the run recorded no base region, so "keeps all 200 in the
+  correlation locus" was not established. What was: every replicate's persistence share is below 0.5,
+  so the conjunct removes none of them, and the reading is never applied to them.)*
 - **Resolution ≥ 50%.** At worst 71%. The netvar-matched pushes read FLAT in 73% and 74%, and
   within-egg AR 0.02 read DECAYING in 89% (predicted 75% and 90%).
 - **Fresh stays unlabelled.** 0 of 800.
@@ -4659,6 +4670,16 @@ itself.
 
 Among the replicates the conjunct actually removes, the push-like cells were read DECAYING once in
 1,094, and within-egg temporal correlation was read FLAT in 0 of 200.
+
+> **Correction (2026-10-01, third entry).** The count was not taken among the replicates the
+> conjunct removes, which are those in the 2026-08-24 correlation region with persistence share
+> ≥ 0.5. It was taken over every replicate with persistence share ≥ 0.5, and the run recorded no
+> base region. Of the 1,094, 400 are the consistent pushes (netvar-matched and 0.1σ). They read
+> directional, and the directional verification (1008732[]) found the same two cells outside that
+> region in all 200 of its replicates each, so the conjunct does not remove them. The removed
+> population is therefore at most 694, with 0 or 1 read DECAYING; the records cannot say which. The exact rate is owed as a reported measurement: the seven push-like cells re-run with
+> the base flag recorded. The verification's gated criteria do not read this count, and its PASS
+> stands.
 
 **What it cannot do — stated with the reading, not after it.**
 
@@ -6698,5 +6719,43 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 **Measurements affected:**
 - `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. Its verification verdicts stand; the persistence verification's two report-only counts are now disclosed in §7.6.
 - `docs/phase6_diagnostics.md` 2026-07-10 — **basis**. Its §7.8-D2 era-uniformity subsection (dated the 18th) measured the era harness: the planted imbalance, and the era-augmented match that is now (i)'s mechanical response. Its other measurements are unaffected.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (third entry) — a balanced sign-mixed push is not zero-mean on the odd coordinates; the lag reading's "removed" count was not; §7.8-D2's check gets its runner
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 claims lens (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 2, findings C1, C2, C4 and C7).
+- **Verification:** I re-ran each probe the lens reported and read the recorded verdicts before the three binding findings went to the owner.
+- **Decided:** by the owner on 2026-10-01: C1, C2 and C4. C7 corrects a number in recorded measurements and no protocol text.
+
+**Sections affected:**
+- `pre_registration.md` §7.6: the directional region's identity paragraph and the asymmetric-confidence note (C2).
+- `pre_registration.md` §7.8-C2: the sentence on an even split (C2), and §7.8-D2's harness-status sentence (C4).
+- **Cascade into `proposal_v2.tex`:** §7.4, the sign-breaking item (C2). The PDF is rebuilt in the same commit. §4's egg-roster paragraph states the check's rule and claims no runner, so it is unchanged.
+- Correction pointers in the 2026-09-18 and 2026-09-19 (second) entries above.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**C2 — "a shift whose sign varies evenly across events" has expected MMD² of exactly zero on the sign-flipping coordinates.** That holds when each event's sign is an independent fair coin: the windows are then identically distributed and symmetric under negation. For an exactly balanced half-up, half-down set they are independent but not identically distributed, and the unbiased estimator's within-set term gives the odd part an expectation of −‖a‖²/(n − 1), where a is one window's displacement on the odd coordinates. The verification's sign-mixed cell (1008732[]) was that balanced set: its odd shares ran −0.305 to −0.072, median −0.164, against a predicted −0.159. The bias moves the read away from the directional region, so the cell tested the most favourable sign-mixed construction. With independent signs the share straddles zero; the lens estimated a directional rate near 0.4% at production, analytically and unmeasured. **Decision: reword, and measure the random-sign rate as a reported number, gating nothing,** in the follow-up Atlas run owed under K4 (`s1-level-locus-random-sign-push`). **Chosen over:** rewording only; disclosing in the diagnostics only.
+
+**C1 — the lag verification's "among the replicates the conjunct actually removes … DECAYING once in 1,094".** The run counted every replicate with persistence share ≥ 0.5. The conjunct removes only those also inside the 2026-08-24 correlation region, and the run did not record that region. Its only region field is the adopted predicate, which is false whenever the share is ≥ 0.5. Of the 1,094, 400 are the two consistent pushes. They read directional, and the directional verification found both cells outside the base region in all 200 of its replicates each. The removed population is at most 694, with 0 or 1 read DECAYING. The same entry's "keeps all 200 in the correlation locus" for factor AR 0.2 at ρ_w rested only on share < 0.5, which establishes that the conjunct removes none of them and nothing more. The gated criteria read every replicate, so the PASS stands. **Decision: restate the sentence as what was counted, and measure the rate among the removed replicates as a reported number.** The seven push-like cells are to be re-run with the base flag recorded, in the same follow-up run (`s1-lag-reading-removed-population`). **Chosen over:** restating only; dropping the sentence.
+
+**C4 — §7.8-D2's "mitigation (i)'s check runner … built and synthetically validated".** Two claims were false: that one, and the module's "on real data the same runner consumes real windows". What was built on 2026-07-18 is a scenario harness. It draws its own synthetic windows and accepts none, runs one K–S over a pooled stream with no rate conjunct, and defaults to 100 replicates. It cannot run the check that the second entry of today pre-committed. **Decision: rewrite the text to what exists, and build the check's runner now,** inside chunk 5, so the remaining lenses review it. **Chosen over:** rewriting now and building later; rewriting only.
+
+**C7 — the sign-mixed push's π, 0.668, recorded as exact.** The value came from `scripts/study1_level_locus_parity.py`, which modelled generator (i)'s trial variance as 1 − δ²/8. The generator's own variance is 1 − δ²/200, so the binomial loss was 25× too large. A window-long push has π = 2/3 exactly; under the generator it is 0.66670. No criterion reads it. The script is corrected; its recorded outputs are not regenerated.
+
+**Implementation, in the commit that records this entry:**
+- `gcpsig.controls.runners.era_uniformity.run_era_check` is the check's verdict runner. It takes each roster epoch's pseudo-event replicates (`EpochReplicate`: matched event and baseline feature stacks) and scores every one through Test A's production feature entry: linear kernel, the given c, B = 10,000. Each epoch gets the §6.8.1/§6.8.2 rule, K–S at 0.05 and `type_i_rate_check`. The runner refuses fewer than 200 replicates in any epoch, or B below the floor, without a reason, before anything is scored. It returns `adopt_era_augmented_match` when any epoch fails.
+- The runner is tested on synthetic epochs (`synthetic_epoch_replicates`). Matched epochs pass. An epoch whose baselines come from another era's law fails on both conjuncts.
+- The registry entry `s1-era-uniformity-check` moves to implemented-unwired. Its real input needs the §6.8.2 construction, the §4.5 match and the metadata epoch freezing, all absent.
+- New registry entries `s1-level-locus-random-sign-push` and `s1-lag-reading-removed-population`, both absent.
+- Owed: one follow-up Atlas run carrying K4's conditional rate, C2's random-sign rate and C1's removed-population rate. All three are reported and gate nothing.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-17 — **unmeasured**. Its push model carried the 1 − δ²/8 variance (C7). The expected-share profile and the threshold it reproduced were not regenerated under 1 − δ²/200; the entry's own validation matched the production medians to within 0.002. Its sign-mixed level-1 share of −0.071 is the balanced-split bias (C2), predicted −0.067, so that number is explained, not changed.
+- `docs/phase6_diagnostics.md` 2026-09-17 (second entry) — **unmeasured**. The push π is re-derived (2/3, 0.66670 under the generator), but the predicted P(π̂ ≥ 0.5) beside it, computed under the same model, was not recomputed.
+- `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. The verification's verdicts stand; the sign-mixed cell's negative odd shares are now explained as the balanced split (C2).
+- `docs/phase6_diagnostics.md` 2026-09-19 — **unmeasured**. The rate among the removed replicates that it claimed is owed (C1). Its counts stand as counts of persistence share ≥ 0.5, and its PASS stands.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 era subsection, dated the 18th, measured the scenario harness, which this entry renames and does not change.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

@@ -1747,6 +1747,14 @@ within 0.002 in every strong cell (0.5σ: [.002, .019, .099, .288, .592] against
 [.002, .019, .098, .287, .594]; 1σ level 5 0.855 against 0.856; 5·ρ_w level 2 0.450 against 0.450),
 and the §9.2 clean-rejection threshold, 2.59 × 10⁻⁴, as 2.586 × 10⁻⁴.
 
+> **Correction (2026-10-01).** Generator (i)'s trial variance is 1 − δ²/200, not 1 − δ²/8: with
+> p = 0.5 + δ√50/200 a trial's variance is 200(¼ − Δp²) = 50(1 − δ²/200) (`MeanShiftGenerator`'s own
+> docstring; measured per egg 0.99425 at δ = 1). The model above, and every push value in this entry
+> and the next computed from it, carried a binomial loss 25× too large. `scripts/study1_level_locus_parity.py`
+> now uses δ²/200; the recorded outputs were not regenerated. The difference is largest at 1σ
+> (variance 0.875 against 0.995), where the validation above still matched the production medians to
+> within 0.002, and negligible at the netvar-matched 0.0229σ (π 0.66759 against 0.66670). (review, `controls/runners/` chunk 5, claims C7; amendment 2026-10-01, third entry).
+
 "Odd share" is the fraction of the expected MMD² on sign-flipping coordinates.
 
 | push per egg | z per 900-s window | E[MMD²] ÷ at ρ* | shares L1…L5 (c = 0.5) | odd share c = 0.5 / c = 1 | §7.6 as written |
@@ -1834,6 +1842,12 @@ windows; 20 replicates each):
 check (level-1 MMD within valence categories); it does not gate the §7.6 label. *Correction recorded:*
 in the discussion that led here, this was first described as limited to effects ~6× the GCP's — that
 figure sized the push by mean z, which is not the unit the GCP's Z₀ is in.
+
+> **Note (2026-10-01).** The sign-mixed push's negative level-1 share, −0.071, is the estimator, not
+> noise. Its event set is split exactly half up, half down, so the windows are not identically
+> distributed, and the unbiased MMD²'s sign-flipping part has expectation −‖a‖²/(n − 1), where a is
+> one window's displacement on those coordinates. Level 1 is all sign-flipping; the predicted share
+> is −0.067. (review, `controls/runners/` chunk 5, claims C2; amendment 2026-10-01, third entry).
 
 ### 6. Where the two separate: persistence, inside level 2
 
@@ -1924,6 +1938,12 @@ exactly.
 | coherence ρ_w + sign-mixed push, m² = a | 0.500 | 0.500 | correlation | 0.4992 |
 | coherence ρ_w + sign-mixed push, m² = 2a | 0.571 | 0.571 | correlation | 0.9999 |
 
+> **Correction (2026-10-01).** The three push rows' π, "exact" and simulated, are 0.668 only under the
+> previous entry's 1 − δ²/8 variance model, which is 25× too large (that entry's correction). A
+> window-long push of either sign has π = 2/3 exactly with no variance loss; under the generator's
+> 1 − δ²/200 it is 0.66670. The predicted P(π̂ ≥ 0.5) beside them was computed under the same model and
+> was not recomputed. (review, `controls/runners/` chunk 5, claims C7; amendment 2026-10-01, third entry).
+
 (a = (N−1)ρ_w = 0.01574, the per-second netvar excess of coherence at ρ_w; m² the push's. "Simulated" is
 the population feature displacement by common random numbers; the common-factor rows draw the factor
 independently, so their simulated values carry Monte Carlo error of a few hundredths.)
@@ -2003,6 +2023,13 @@ Sensitivity ≥ 95%: met at 100% in all five gated push cells. Specificity ≤ 1
 at ρ_w, **1 replicate in 200 (0.5%)**, where the odd share is noisiest because the signal is weakest;
 every other direction-free cell is 0. Non-interference ≤ 1%: the tie-break fired in **0** replicates of
 either coherence cell. Completeness: 200/200 with 0 degenerate everywhere.
+
+> **Note (2026-10-01).** The sign-mixed push's odd share, −0.305 to −0.072 with all 200 negative, is
+> the balanced split under the unbiased estimator: its sign-flipping part has expectation
+> −‖a‖²/(n − 1), predicted to give a share near −0.159 at this geometry. So the cell tested the most
+> favourable sign-mixed case; a push whose sign is an independent fair coin per event has expected
+> odd part exactly zero and a share that straddles zero. Its directional rate is owed as a reported
+> measurement. (review, `controls/runners/` chunk 5, claims C2; amendment 2026-10-01, third entry).
 
 ### Reported, not gated
 
@@ -2265,8 +2292,10 @@ Under the prediction, two or more happens about 2% of the time. So the Gaussian 
 understates this cell's misread rate; its contrast has a median z of −0.28, almost nothing to read.
 
 Two things bound the consequence:
-- **The reading is never applied to this cell.** The persistence conjunct keeps all 200 of its
-  replicates in the correlation locus (persistence share < 0.5), so §7.8-C2 never reads them.
+- **The reading is never applied to this cell.** Every one of its 200 replicates has persistence
+  share < 0.5, so the conjunct removes none of them, and §7.8-C2 never reads them. *(This said the
+  conjunct "keeps all 200 in the correlation locus"; the run recorded no base region, so that was not
+  established. Corrected 2026-10-01.)*
 - **The criterion held as written.** It was pre-committed as ≤ 1% over all replicates, and it held.
 
 The pass is recorded as sitting on its boundary, not as a margin. That is the treatment the §9.1
@@ -2289,6 +2318,18 @@ removes from the correlation locus (persistence share ≥ 0.5):
 
 Within that population the push-like cells were read DECAYING once in 1,094 removed replicates. Within-egg
 temporal correlation was read FLAT in none of its 200.
+
+> **Correction (2026-10-01).** The column headed "removed by the conjunct" counts every replicate with
+> persistence share ≥ 0.5 (`summarise_cell`'s `n_persistent`). The conjunct removes only those also in
+> the 2026-08-24 correlation region, and this run recorded no base region. The consistent pushes
+> (netvar-matched and 0.1σ, 400 of the 1,094) read directional and lay outside that region in all 200
+> replicates of each in the directional verification (1008732[]), so they are not removed. The
+> removed push-like population is at most 694, with 0 or 1 read DECAYING, and the records cannot say
+> which: the mixed push at the ρ* size had 185 with share ≥ 0.5 here, while the persistence
+> verification at the same size found the base region in 149 of 200. The exact rate is owed: the
+> seven push-like cells re-run with the base flag recorded, reported, gating nothing. The gated
+> criteria read every replicate, not this column, and the PASS stands (review, `controls/runners/`
+> chunk 5, claims C1; amendment 2026-10-01, third entry).
 
 ### Reported, not gated
 

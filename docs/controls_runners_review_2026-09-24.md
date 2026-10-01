@@ -1805,3 +1805,47 @@ Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `101410
 - **Power:** 3 of 3 faithful reverts killed against passing controls: the τ_s refusal dropped; τ_s not recorded; a verification omitting `tau`.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites, the supervised suites, XOR 68, features 53, and the audit files (registry 84 with 0 violations, both cascade gates, Appendix A).
 - **Documents:** amendment 2026-10-01, second entry; pre-registration §7.6, §7.8 (A6, C2, D2), §10 and two Appendix A rows; `proposal_v2.tex` §4 and §7.4 with the PDF rebuilt (36 pages, no `??` or `[?]`); the registry (seven entries and the slot); reading copies refreshed.
+
+### Round 2 — claims lens (at `1666ba8`)
+
+**Eight findings: 0 E1, 4 E4, 4 E5; three owner decisions** (amendment 2026-10-01, third entry). I re-ran every probe the lens reported and read the recorded verdicts behind each number. Two of the eight are partly round 1's own: its amendment pre-committed the era check but left D2's harness-status sentence and the module's "disclosure-now" line standing (C4), and its τ_s edit to `level_locus_verification` left that module's "fixed in this commit" unscoped (C5).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| C1 | amendment 2026-09-19 (second): "among the replicates the conjunct actually removes … DECAYING once in 1,094". The run counted persistence share ≥ 0.5 over every replicate and recorded no base region; 400 of the 1,094 are consistent pushes outside the base region in all 200 of 1008732[]'s replicates each, so the removed population is ≤ 694 with 0 or 1 DECAYING | `E5 · number · actual` [M] | **owner: restate, and measure** the rate among the removed replicates (seven push-like cells re-run with the base flag) as a reported number. Corrections in the amendment, the diagnostics (2026-09-19) and the design note; `s1-lag-reading-removed-population` (absent). The gated PASS reads every replicate and stands |
+| C2 | §7.6: "a shift whose sign varies evenly across events puts expected MMD² of exactly zero on the sign-flipping coordinates". True for independent fair-coin signs; for the plan's exactly balanced split the unbiased estimator gives −‖a‖²/(n − 1) (recorded odd share −0.305 to −0.072, median −0.164; predicted −0.159) | `E5 · record · actual` [M] | **owner: reword, and measure the random-sign rate** as a reported number. §7.6 (two places), §7.8-C2, proposal §7.4 (PDF rebuilt), the module, the design note, two diagnostics notes; `s1-level-locus-random-sign-push` (absent) |
+| C3 | the persistence verification "checks the conjunct, as implemented in `in_correlation_region`": its criteria read π̂ ≥ 0.5 on the 2026-08-24 base directly; inverting the adopted predicate moves no field the verdict reads | `E4 · verdict · latent` [M] | scoped in the module, `level_locus.py` and the registry note; the criteria as pre-committed are defined on π̂ directly, so the code matches them |
+| C4 | §7.8-D2: "mitigation (i)'s check runner … built and synthetically validated", and the module's "the same runner consumes real windows": the harness draws its own windows, takes none, runs one pooled K–S with no rate conjunct, and defaults to 100 replicates | `E5 · record · latent` [M] | **owner: rewrite, and build the runner now.** `run_era_check` built (below); D2's sentence and both docstrings rewritten; `s1-era-uniformity-check` → implemented-unwired |
+| C5 | `level_locus_verification`: "everything below … is fixed in this commit". True of the pinned run (`5c82b21`); at HEAD `locus` reads the adopted rule while criterion 3 reads the 2026-08-24 region | `E4 · verdict · latent` [M] | a *Status* paragraph naming the pinned run, and that an exact-M re-run needs its own plan. A code fix would delete what `test_the_record_carries_the_verdict_of_the_rule_under_test` defends |
+| C6 | `runners/__init__`: the four chunk-5 modules are "the §6.8.x verification runners" under "the lock-in gate over all of their verdicts"; a test said "Phase 6 gates the real-data analysis on [the era rate]" | `E4 · record · latent` [M] | both rewritten: §7.6, §7.8-C2 and §7.8-D2, and the gate reads none of them |
+| C7 | the sign-mixed push's "π exact 0.668": the parity script modelled generator (i)'s variance as 1 − δ²/8, 25× the generator's 1 − δ²/200; π is 2/3 (0.66670 under the generator) | `E5 · number · actual` [M] | the script, the module, the design note and two diagnostics notes; recorded outputs not regenerated (disclosed `unmeasured`) |
+| C8 | `test_era_uniformity`: "exact-equality check" of the block-restricted null against brute force; the test used `np.allclose` (rtol 1e-5) and the paths agree to 1.3e-15, not bit for bit | `E4 · record · latent` [M] | `assert_allclose(rtol=0, atol=1e-12)`; both docstrings say what is asserted |
+
+**The runner built for C4.** `run_era_check(replicates_by_epoch, *, c_phi, …)`. It takes, per roster epoch, pseudo-event replicates as matched (event, baseline) feature stacks (`EpochReplicate`) and scores each through `run_test_a_on_features`: linear kernel, the given c, B = 10,000. Per epoch it applies `ks_uniformity_test` at 0.05 and `type_i_rate_check`. It refuses, before anything is scored, an epoch below 200 replicates or B below the floor without a reason (`ProtocolViolationError`), and a non-string reason (`TypeError`). It returns `adopt_era_augmented_match` when any epoch fails. Epochs are processed in sorted order, and each replicate gets its own permutation seed. Real input needs the §6.8.2 construction, the §4.5 match and the metadata-only epoch freezing, all absent, so it is unwired. `synthetic_epoch_replicates` builds synthetic epochs for tests. Fixtures were chosen from a probe at 8 events, 2 baselines each, T = 30, 4 eggs, depth 4, B = 99, 40 replicates, scales (1.6, 1.0):
+- matched seeds 2–5 all pass;
+- seed 3 has K–S 0.91 and 0.78, with no rejection;
+- imbalanced seeds 1–2 fail epoch 0 (K–S p 0, 25 and 27 rejections of 40), and epoch 1 passes.
+
+**A defect of this round's own, caught before commit:** `EpochReplicate` first carried a generated `__eq__` over array fields. `tests/audit/test_numpy_dataclass_equality.py` refused it, and it is now `eq=False`.
+
+**Cut by the lens:**
+- **Claims:** `lag_structure_verification.py:65–67` says the 2026-09-18 third entry predicts "every reading in every cell", but `push_0.1` is estimated, not in its §4. `era_uniformity`'s "≈ Σw_e² under independent assignment" is false when event and baseline weights differ (recorded 0.248 against Σw_e² = 1). The lag reading's "UNRESOLVED when either quantity is inside its 95% interval": the γ̂₁ test is one-sided. `test_event_set_calibration.py:3` makes C8's "exact-equality" claim, unchecked.
+- **Invariants:** `lag.summarise_cell`'s literal `>= 0.5`; C5's criterion-3 region against `locus`.
+- **Seams:** the lag record cannot rebuild base (C1's code half; the follow-up run needs the field).
+- **Reuse:** `retired_region_2026_08_24`'s directional literals 0.45/0.10; the local region predicates (C3); geometry constants typed rather than read from `event_set_calibration`.
+- **Conformance:** the diagnostics' expected-share formula assumes identically distributed windows (C2's root); the scenario harness's pooled arm is the fast path at one c.
+- **Vacuity:** `test_era_uniformity`'s "every perturbation of `n_workers <= 1` changes only how long the control takes" (the `>=` mutant raises at `n_workers = 0`); the persistence test pins `correlation_region` on one record (C3).
+- **Linear:** the scenario harness's `B = 2_000` and `n_replicates = 100` defaults; `_draw_eras`' normalisation.
+
+**Verification:**
+- **Tests:** `test_era_uniformity` 17 → 34. The two regimes, each conjunct failing an epoch alone, α reaching the K–S, the registered and a non-default configuration reaching Test A through a spy, both floors refused before scoring and accepted at exactly 200, a flag refused as a reason, order independence, the seed, and the generator's two regimes.
+- **Power:** 16 of 16 faithful reverts killed (no rate conjunct; no K–S; floor at ≤; floor removed; RBF; B fixed at the default; α dropped; one seed for all replicates; seed ignored; adoption inverted; B floor removed; unsorted epochs; event and baseline swapped; reason dropped; imbalance ignored; and C8's 5×10⁻⁶ relative error in the block null). C8's mutant **survives** HEAD's test (17 passed) and dies under the new tolerance.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_level_locus`, `test_lag_structure`; the audit files (registry 84, both cascade gates, Appendix A, dataclass equality, permutation-floor wiring, calibration guards, frozen artifacts, rosters, operator scripts).
+- **Documents:**
+  - Amendment 2026-10-01, third entry, with correction pointers in the 2026-09-18 and 2026-09-19 (second) entries.
+  - `pre_registration.md` §7.6, §7.8-C2 and §7.8-D2.
+  - `proposal_v2.tex` §7.4, PDF rebuilt (36 pages, no `??` or `[?]`).
+  - `phase6_diagnostics.md` 2026-09-17 (two notes), 2026-09-17 (second), 2026-09-18 and 2026-09-19.
+  - The design notes.
+  - The registry: `s1-era-uniformity-check` and two new absent entries.
+  - Reading copies refreshed.

@@ -1,7 +1,9 @@
 """Tests for the §7.8-D2 era-uniformity harness.
 
-The load-bearing test is the **exact-equality** check of the
-block-restricted fast path against a brute-force reference that redraws
+The load-bearing test is the check of the block-restricted fast path
+against a brute-force reference, to 1e-12 absolute (measured 1.3e-15; the
+two paths agree to ULP, not bit for bit — this said "exact-equality",
+review chunk 5, claims C8), that redraws
 the identical per-block choice stream and computes each permutation's
 per-level MMD² directly with :func:`gcpsig.mmd.linear_mmd_squared` —
 mirroring the draw-by-draw ethos of
@@ -14,15 +16,25 @@ at unit-test sizes where power is meaningless.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 import numpy as np
 import pytest
 
+import gcpsig.controls.runners.era_uniformity as era_mod
 from gcpsig.controls.runners.era_uniformity import (
+    ERA_CHECK_REPLICATE_FLOOR,
+    EpochReplicate,
+    EraCheckResult,
     block_restricted_level_permutation_test,
     era_imbalance_audit,
+    run_era_check,
     run_era_uniformity_check,
+    synthetic_epoch_replicates,
 )
+from gcpsig.controls.runners.uniformity import NULL_CONTROL_REPLICATE_FLOOR
 from gcpsig.mmd import linear_mmd_squared
+from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError
 
 _RNG = np.random.default_rng(20260718)
 
@@ -56,11 +68,17 @@ class TestBlockRestrictedPermutation:
                 )
             return out
 
-        assert np.allclose(fast.level_observed, _ref_levels(block_starts))
+        # 1e-12 absolute: the paths agree to 1.3e-15 and not bit for bit, so an exact assertion
+        # would fail; np.allclose's default rtol of 1e-5 passed a relative error of 5e-6 (C8).
+        np.testing.assert_allclose(
+            fast.level_observed, _ref_levels(block_starts), rtol=0, atol=1e-12
+        )
         ref_rng = np.random.default_rng(seed)
         for b in range(B):
             choices = ref_rng.integers(0, k + 1, size=M)
-            assert np.allclose(fast.level_permuted[b], _ref_levels(block_starts + choices))
+            np.testing.assert_allclose(
+                fast.level_permuted[b], _ref_levels(block_starts + choices), rtol=0, atol=1e-12
+            )
 
     def test_input_validation(self) -> None:
         X = _RNG.normal(size=(4, 6))
@@ -210,8 +228,9 @@ class TestTypeIRateCounting:
     The runner returns both the p-values and the rate computed from them, but nothing
     tied the two together — so the counting rule could double-count, invert, or become
     inclusive at ``alpha`` while every existing assertion (p-values in range, worker
-    invariance, era-match share) held. The rate is the control's output: Phase 6 gates
-    the real-data analysis on it.
+    invariance, era-match share) held. The rate is the harness's output; nothing gates on
+    this synthetic harness (it said "Phase 6 gates the real-data analysis on it"; review,
+    chunk 5, claims C6).
     """
 
     def test_the_rate_follows_the_returned_p_values(self) -> None:
@@ -265,3 +284,255 @@ class TestTypeIRateCounting:
     # serial execution over a process pool and the runner is worker-invariant by design —
     # the test above asserts it — so every perturbation of the threshold changes only how
     # long the control takes, never what it reports. They are equivalent mutants.
+
+
+# ---------------------------------------------------------------------------
+# The pre-committed per-epoch check (amendment 2026-10-01, second entry; review chunk 5, C4)
+# ---------------------------------------------------------------------------
+
+
+def _epoch_reps(
+    era_scales: tuple[float, ...],
+    n_replicates: int,
+    seed: int,
+    baseline_era_weights: tuple[float, ...] | None = None,
+    m_events: int = 8,
+) -> dict[str, list[EpochReplicate]]:
+    """Replicates at a geometry that runs 40 per epoch in about a second (depth 4, the least)."""
+    return synthetic_epoch_replicates(
+        era_scales=era_scales,
+        n_replicates=n_replicates,
+        baseline_era_weights=baseline_era_weights,
+        m_events=m_events,
+        n_baseline_per_event=2,
+        T_seconds=30,
+        n_eggs=4,
+        depth=4,
+        seed=seed,
+    )
+
+
+def _check(reps: Mapping[str, Sequence[EpochReplicate]], seed: int) -> EraCheckResult:
+    """The real check at the same geometry; B = 99 is below the floor, so it carries a reason."""
+    return run_era_check(
+        reps, c_phi=0.5, depth=4, T_seconds=30, B=99, seed=seed, exploratory_reason="unit test"
+    )
+
+
+class _FakeTestA:
+    """Stands in for Test A: records each call and returns the next scripted p-value."""
+
+    def __init__(self, p_values: list[float]) -> None:
+        self.p_values = list(p_values)
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, event: np.ndarray, baseline: np.ndarray, **kwargs: object) -> object:
+        self.calls.append({"event": event, "baseline": baseline, **kwargs})
+
+        class _R:
+            p_value = self.p_values[len(self.calls) - 1]
+
+        return _R()
+
+
+def _tiny_replicates(n: int) -> list[EpochReplicate]:
+    """Feature-shaped placeholders; only a spy ever scores them."""
+    return [
+        EpochReplicate(
+            event_features=np.full((2, 340), float(i)), baseline_features=np.zeros((4, 340))
+        )
+        for i in range(n)
+    ]
+
+
+class TestEraCheckVerdict:
+    """The check's verdict on the two regimes it exists to separate, at seeds with margin.
+
+    Oracle: §7.8-D2's premise. Within an epoch whose baselines share the events' era the null
+    holds, so Test A's p-values are uniform; an epoch whose baselines come from another era's law
+    is the imbalance the check must catch. The matched case is one seed with margin (K–S 0.91 and
+    0.78, no rejection in 40), not a size claim — the check's own size is the two-part rule's.
+    """
+
+    def test_matched_epochs_pass(self) -> None:
+        result = _check(_epoch_reps((1.6, 1.0), n_replicates=40, seed=3), seed=3)
+        assert [v.epoch for v in result.epochs] == ["epoch_0", "epoch_1"]
+        assert all(v.passed for v in result.epochs)
+        assert result.passed and result.failing_epochs == ()
+        assert result.adopt_era_augmented_match is False
+
+    def test_an_era_imbalanced_epoch_fails_and_the_match_is_adopted(self) -> None:
+        """Epoch 0's events are at scale 1.6, its baselines all from epoch 1's law (1.0)."""
+        reps = _epoch_reps((1.6, 1.0), n_replicates=40, seed=1, baseline_era_weights=(0.0, 1.0))
+        result = _check(reps, seed=1)
+        bad, good = result.epochs
+        assert bad.epoch == "epoch_0" and not bad.passed
+        assert not bad.ks.passed and not bad.type_i.passed, "both conjuncts fire at this size"
+        assert bad.type_i.count >= 20
+        assert good.passed, "epoch 1 is matched under these weights"
+        assert result.failing_epochs == ("epoch_0",)
+        assert result.passed is False and result.adopt_era_augmented_match is True
+
+
+class TestEraCheckRule:
+    """Each conjunct of the per-epoch rule can fail an epoch on its own (oracle: §6.8.1/§6.8.2)."""
+
+    def test_a_ks_failure_alone_fails_the_epoch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """All p-values in [0.5, 1): the K–S fails, and none is below 0.05."""
+        n = NULL_CONTROL_REPLICATE_FLOOR
+        fake = _FakeTestA([0.5 + 0.5 * (i + 0.5) / n for i in range(n)])
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5)
+        (v,) = result.epochs
+        assert not v.ks.passed and v.type_i.passed
+        assert not v.passed and result.adopt_era_augmented_match
+
+    def test_a_rate_failure_alone_fails_the_epoch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Uniform quantiles with six moved below 0.05: 16 of 200, the rate's failing count."""
+        n = NULL_CONTROL_REPLICATE_FLOOR
+        p = [(i + 0.5) / n for i in range(n)]
+        p[100:106] = [0.01, 0.015, 0.02, 0.025, 0.03, 0.035]
+        fake = _FakeTestA(p)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5)
+        (v,) = result.epochs
+        assert v.ks.passed and v.type_i.count == 16 and not v.type_i.passed
+        assert not v.passed and result.adopt_era_augmented_match
+
+    def test_alpha_reaches_the_ks(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """U(0.1, 1) quantiles: the K-S p is 0.028, so it fails at 0.05 and passes at 0.01."""
+        n = NULL_CONTROL_REPLICATE_FLOOR
+        p = [0.1 + 0.9 * (i + 0.5) / n for i in range(n)]
+        for alpha, passes in ((0.05, False), (0.01, True)):
+            monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(p))
+            result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5, alpha=alpha)
+            assert 0.01 < result.epochs[0].ks.p_value < 0.05
+            assert result.epochs[0].type_i.passed
+            assert result.passed is passes
+            assert result.config_echo["alpha"] == alpha
+
+
+class TestEraCheckWiring:
+    """What reaches Test A, read off a spy at the production entry point."""
+
+    def test_test_a_is_called_as_registered(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        n = NULL_CONTROL_REPLICATE_FLOOR
+        reps = _tiny_replicates(n)
+        fake = _FakeTestA([0.5] * n)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check({"e": reps}, c_phi=0.75)
+        assert len(fake.calls) == n
+        for rep, call in zip(reps, fake.calls, strict=True):
+            assert call["event"] is rep.event_features
+            assert call["baseline"] is rep.baseline_features
+            assert call["kernel"] == "linear"
+            assert call["c_phi"] == 0.75
+            assert call["B"] == B_PREREG == 10_000
+            assert call["depth"] == 5 and call["T_seconds"] == 900
+            assert call["exploratory_reason"] is None
+        seeds = [call["seed"] for call in fake.calls]
+        assert len(set(seeds)) == n, "every replicate draws its own permutations"
+        assert result.epochs[0].p_values == (0.5,) * n
+
+    def test_a_non_default_configuration_reaches_test_a(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The defaults above equal the registered values, so a mutant that ignores them passes."""
+        fake = _FakeTestA([0.5] * 3)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check(
+            {"a": _tiny_replicates(3)},
+            c_phi=2.0,
+            depth=4,
+            T_seconds=30,
+            B=99,
+            exploratory_reason="why",
+        )
+        for call in fake.calls:
+            assert (call["depth"], call["T_seconds"], call["B"]) == (4, 30, 99)
+            assert call["exploratory_reason"] == "why"
+        assert {k: result.config_echo[k] for k in ("c_phi", "depth", "T_seconds", "B")} == {
+            "c_phi": 2.0,
+            "depth": 4,
+            "T_seconds": 30,
+            "B": 99,
+        }
+
+    def test_the_floor_is_the_null_controls_floor(self) -> None:
+        assert ERA_CHECK_REPLICATE_FLOOR == NULL_CONTROL_REPLICATE_FLOOR == 200
+
+
+class TestEraCheckFloors:
+    """Both registered floors, refused through the runner before anything is scored."""
+
+    def test_one_replicate_short_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _FakeTestA([0.5] * 400)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        reps = {"a": _tiny_replicates(200), "b": _tiny_replicates(199)}
+        with pytest.raises(ProtocolViolationError):
+            run_era_check(reps, c_phi=0.5)
+        assert fake.calls == [], "refused before epoch 'a' was scored"
+
+    def test_exactly_the_floor_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _FakeTestA([0.5] * 200)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5)
+        assert result.config_echo["n_replicates_by_epoch"] == {"a": 200}
+
+    def test_a_reason_admits_a_short_epoch(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _FakeTestA([0.5] * 3)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        result = run_era_check({"a": _tiny_replicates(3)}, c_phi=0.5, exploratory_reason="why")
+        assert result.config_echo["exploratory_reason"] == "why"
+        assert fake.calls[0]["exploratory_reason"] == "why"
+
+    def test_b_below_the_floor_is_refused_before_scoring(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fake = _FakeTestA([0.5] * 200)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        with pytest.raises(ProtocolViolationError):
+            run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1)
+        assert fake.calls == []
+
+    def test_a_flag_is_not_a_reason(self) -> None:
+        with pytest.raises(TypeError):
+            run_era_check({"a": _tiny_replicates(1)}, c_phi=0.5, exploratory_reason=True)  # type: ignore[arg-type]
+
+    def test_no_epoch_and_an_empty_epoch_are_refused(self) -> None:
+        with pytest.raises(ValueError):
+            run_era_check({}, c_phi=0.5, exploratory_reason="t")
+        with pytest.raises(ValueError):
+            run_era_check({"a": _tiny_replicates(2), "b": []}, c_phi=0.5, exploratory_reason="t")
+
+
+class TestEraCheckDeterminism:
+    def test_the_mapping_order_does_not_matter(self) -> None:
+        reps = _epoch_reps((1.6, 1.0), n_replicates=6, seed=5)
+        forward = _check(reps, seed=7)
+        backward = _check(dict(reversed(list(reps.items()))), seed=7)
+        assert list(reps) != list(dict(reversed(list(reps.items())))), "the orders must differ"
+        assert forward == backward
+
+    def test_the_seed_is_the_one_used(self) -> None:
+        reps = _epoch_reps((1.0,), n_replicates=6, seed=5)
+        a, b, c = _check(reps, seed=7), _check(reps, seed=7), _check(reps, seed=8)
+        assert a == b
+        assert a.epochs[0].p_values != c.epochs[0].p_values
+
+    def test_matched_replicates_share_one_era_and_imbalanced_ones_do_not(self) -> None:
+        """The generator's two regimes, read off the windows' variance (scales 4.0 and 1.0).
+
+        Feature 9 is the word (2, 2), the data channel's level-2 diagonal: half the squared
+        increment, so its mean scales with the variance. Feature 4, the time channel's, does not.
+        Measured: baselines over events 1.21 matched, 0.32 with the baselines from scale 1.0.
+        """
+        (m0,) = _epoch_reps((4.0, 1.0), n_replicates=1, seed=2, m_events=20)["epoch_0"]
+        (x0,) = _epoch_reps(
+            (4.0, 1.0), n_replicates=1, seed=2, baseline_era_weights=(0.0, 1.0), m_events=20
+        )["epoch_0"]
+        assert np.array_equal(m0.event_features, x0.event_features)
+        ratio_matched = m0.baseline_features[:, 9].mean() / m0.event_features[:, 9].mean()
+        ratio_mixed = x0.baseline_features[:, 9].mean() / x0.event_features[:, 9].mean()
+        assert 0.5 < ratio_matched < 2.0
+        assert ratio_mixed < 0.5

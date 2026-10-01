@@ -456,7 +456,11 @@ has no preferred direction — then every sign-flipping ("odd") coordinate has e
 event windows *and* the baselines, and so contributes **exactly zero** to the expected linear-kernel
 MMD², at every size. Inter-egg correlation, variance inflation, temporal correlation, and a shift
 whose sign varies evenly across events are all of this kind. Only a direction-preferring effect can
-put expected MMD² on the odd coordinates. The rule reads
+put expected MMD² on the odd coordinates. *(Corrected 2026-10-01, amendment 2026-10-01, third entry:
+the shift qualifies when each event's sign is an independent fair coin. An exactly balanced
+half-up, half-down set is not identically distributed, and the unbiased estimator's odd part then has
+expectation −‖a‖²/(n − 1); the verification's sign-mixed cell was that case. Review, chunk 5,
+claims C2.)* The rule reads
 
     odd_share = Σ_n MMD²_(n),odd / MMD²_{≤5}
 
@@ -667,13 +671,17 @@ label, replicate index). B = 100, which moves nothing read here.
 | `coherence_rho_w`, `coherence_5rho_w` | generator (ii) | 0 | retain, gated |
 | `variance_inflation_1.03` | generator (iii) | 0 | retain, gated |
 | `coherence_5rho_w_factor_ar_0.2` | (ii) with AR(0.2) shared factor | 0.233 | retain, gated |
-| `mixed_push_netvar_matched` | half +0.0229σ, half −0.0229σ | 0.668 | exclude, gated |
+| `mixed_push_netvar_matched` | half +0.0229σ, half −0.0229σ | 0.668 (2/3; see below) | exclude, gated |
 | `temporal_ar_0.02` | within-egg AR(1) | 1 | exclude, gated |
 | `coherence_rho_w_factor_ar_0.9` | (ii) with AR(0.9) shared factor | 0.643 | exclude, gated |
 | `coherence_rho_star` | generator (ii) at ρ* | 0 | reported |
 | `coherence_rho_w_factor_ar_0.2`, `_0.5` | persistent factor at the weak anchor | 0.233, 0.463 | reported |
 | `coherence_rho_w_plus_mixed_push_{half,equal,double}` | blends at push:coherence netvar 1:2, 1:1, 2:1 | 0.40, 0.50, 0.57 | reported |
-| `mixed_push_rho_star_equivalent` | the mixed push only just detectable (0.01275σ) | 0.668 | reported |
+| `mixed_push_rho_star_equivalent` | the mixed push only just detectable (0.01275σ) | 0.668 (2/3; see below) | reported |
+
+*(Corrected 2026-10-01: the push π is 2/3, 0.66670 under the generator's 1 − δ²/200 trial variance;
+0.668 came from a 1 − δ²/8 model, 25× too large (`docs/phase6_diagnostics.md` 2026-09-17 correction;
+review, chunk 5, claims C7). No criterion reads it.)*
 
 Reported cells are those where finite-sample noise at a weak anchor, or the boundary itself, decides —
 no pass criterion scores them fairly. The retention cell for a persistent factor is placed at 5·ρ_w,
@@ -822,7 +830,11 @@ Test B still reports the per-lag excesses and their covariance, and the per-cate
 the only disambiguator. The failure is recorded in the diagnostics.
 
 **Every replicate also records** the persistence share, the odd share and the correlation region, so the
-report can give the reading's rates among the replicates the conjunct actually removes.
+report can give the reading's rates among the replicates the conjunct actually removes. *(Corrected
+2026-10-01: the records carry the adopted region's verdict but no 2026-08-24 base flag or level shares,
+so the conjunct's removals cannot be rebuilt from them; the reported rates counted persistence share
+≥ 0.5 over every replicate. The exact rate is owed from a re-run with the base flag. Review, chunk 5,
+claims C1; amendment 2026-10-01, third entry.)*
 
 **Provenance.** Measurements: `docs/phase6_diagnostics.md` 2026-09-18, third entry;
 `scripts/study1_level_locus_parity.py lag`. Request: the project lead, 2026-09-18. Before this commit the

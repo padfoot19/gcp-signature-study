@@ -14,6 +14,13 @@ verdict, and only if the verdict passes.
 Everything below — the cells, their sizes, the replicate count, the seed and the pass criteria
 — is fixed in this commit, before the first replicate runs.
 
+*Status.* That is true of the pinned run (``5c82b21``, Atlas array 1008732[]; its job refused any
+other ``src/``). The module has since moved under it: each record's ``locus`` reads the adopted
+combined rule (the persistence conjunct and the τ_s = 3 refusal), while criterion 3 still reads
+the 2026-08-24 correlation region. A re-run at HEAD — the exact-M re-run amendment 2026-10-01
+(second entry) leaves open — would not measure this plan and needs a pre-committed plan of its own
+(review, ``controls/runners/`` chunk 5, claims C5).
+
 The cells
 ---------
 *Directional* — a consistent network mean shift, generator (i), from GCP scale to the retired
@@ -32,7 +39,11 @@ odd share is exactly zero — **gated for specificity**:
 - ``coherence_rho_w``, ``coherence_5rho_w`` — generator (ii) at the §6.8.7 anchor and five
   times it; also **gated for non-interference** (the tie-break must not bind on them).
 - ``mixed_push_netvar_matched`` — half the event windows pushed up by the netvar-matched δ,
-  half down: the valence-mixed push.
+  half down: the valence-mixed push. Its split is exactly balanced, and for a balanced set the
+  unbiased estimator's odd part has expectation −‖a‖²/(n − 1), not zero (recorded median odd share
+  −0.164): the cell tested the most favourable sign-mixed case. Zero holds when each event's sign
+  is an independent fair coin; that case's directional rate is owed as a reported measurement
+  (review, chunk 5, claims C2; amendment 2026-10-01, third entry).
 - ``variance_inflation_1.03`` — generator (iii), 3.65× the expected signal of coherence at ρ_w.
 - ``temporal_ar_0.02`` — per-egg AR(1) with lag-1 correlation 0.02, 1.9× that signal.
 

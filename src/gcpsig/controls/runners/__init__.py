@@ -20,9 +20,13 @@ The runners (this listed four as the chunk "will hold"; claims lens C6, 2026-09-
 * :mod:`phase4_anomaly_scan` — the Phase-4 run: the scan, then the §6.6 event-aggregated test,
   and its verdict writer. (``block_length``, §9.3's block-bootstrap block length, was removed
   with §9.3's retirement by amendment 2026-09-25, fifth entry.)
-* :mod:`era_uniformity`, :mod:`lag_structure_verification`, :mod:`level_locus_verification`,
-  :mod:`level_locus_persistence_verification` — the §6.8.x verification runners.
-* :mod:`aggregator` — the lock-in gate over all of their verdicts; :mod:`_verdict` — the envelope.
+* :mod:`level_locus_verification`, :mod:`level_locus_persistence_verification`,
+  :mod:`lag_structure_verification` — the pre-committed verifications of §7.6's directional rule,
+  its persistence conjunct and §7.8-C2's lag reading; :mod:`era_uniformity` — the §7.8-D2 era
+  harness. The lock-in gate reads none of them (review, chunk 5, claims C6; this called them the
+  "§6.8.x verification runners").
+* :mod:`aggregator` — the lock-in gate over the §6.8 and §9 verdicts; :mod:`_verdict` — the
+  envelope.
 
 References
 ----------
