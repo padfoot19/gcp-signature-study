@@ -3526,3 +3526,33 @@ Near the edge (`p01b_threshold.py`, md5 `ca6cb7b6…`):
 - **How many real epochs fall below the floor.** That needs the producer and the archive's match counts.
 - **The floor's behaviour at a production epoch's feature dimension and window length.** The real-path runs are at depth 4, T = 30, 4 eggs.
 - **That 45 is a sharp edge.** It is the smallest value measured at nominal on both the oracle and the real path, with the real path's 60-epoch rows carrying an SE of about 0.035.
+
+## 2026-10-01 (fifth entry) — anti-persistence under §7.6 and the lag reading; the lag reading's γ̂₁ gate is one-sided
+
+**Why.** The `controls/runners/` chunk-5 linear lens (round 8, pass A, L3) found that §7.8-C2 called the lag reading's 1.96 "two-sided", while its bullets, and the code, gate γ̂₁ one-sided. Reading the row literally would build |γ̂₁|. The owner asked what anti-persistence should be read as. This entry is the measurement that answered, and it steered the decision (amendment 2026-10-01, sixth entry).
+
+**Run** (`k5r8own/anti_persistence.py`, md5 `e95246f1…`):
+- Within-egg AR(φ) event windows (`TemporalCorrelationGenerator`) against Binomial-null baselines, 40 events against 80 baselines, T = 900, N = 30.
+- The real Test B: c = 0.5, τ_s = 3, B = 100. Six replicates per φ.
+
+| φ | level-2 share | π̂ | odd share | level-share region | §7.6 locus | γ̂₁ | γ̂₂ | lag reading |
+|---|---|---|---|---|---|---|---|---|
+| −0.2 | 0.51–0.55 | 0.91–1.00 | ≈ 0 | 6/6 | neither 6/6 | −0.199 to −0.212 | +0.018 to +0.060 | unresolved 6/6 |
+| −0.5 | 0.55–0.56 | 0.96–1.00 | ≈ 0 | 6/6 | neither 6/6 | −0.496 to −0.520 | +0.230 to +0.278 | unresolved 6/6 |
+| +0.2 | 0.40–0.44 | 0.92–0.99 | ≈ 0 | 6/6 | neither 6/6 | +0.192 to +0.204 | +0.023 to +0.055 | decaying 6/6 |
+
+**Read.**
+- Anti-persistence is a third persistent mechanism. π reads |p|, so the conjunct removes it from the correlation locus just as it removes a push or positive AR.
+- Under the one-sided gate it reads UNRESOLVED, although γ̂₁ is resolved far below zero.
+- Its contrast d = γ̂₂ − γ̂₁/2 is positive (+0.12 to +0.16 at φ = −0.2). So a two-sided |γ̂₁| gate would read it FLAT, a window-long push, which is wrong. The conformance lens (round 6, F6) killed that mutant through `test_no_resolved_lag_one_excess_is_unresolved`.
+- The owner kept the three labels: a γ̂₁ resolved below zero reads UNRESOLVED and is reported with its z.
+
+**The fresh-cell labelled rate** (the linear lens's measurement, not re-run here):
+- The one-sided gate caps it at P(Z > 1.96) = 0.025 with correct standard errors.
+- Measured 0.0033 against a predicted 0.0028.
+- A two-sided reading of γ̂₁ gives 0.0054.
+- The lag verification's criterion-3 bound of 0.05 therefore fails only when the standard errors are under-reported by about 2×. It is pre-committed, disclosed and not re-cut.
+
+**What this does not establish.**
+- A rate at production geometry: 40 against 80 windows, six replicates per φ.
+- That anti-persistence occurs in the archive. It is more plausibly a hardware artifact than the hypothesised effect, and the §6.9 battery, not this reading, is where such a mechanism is assessed.

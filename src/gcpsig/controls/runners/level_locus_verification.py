@@ -16,13 +16,17 @@ Everything below — the cells, their sizes, the replicate count, the seed and t
 
 *Status.* That is true of the pinned run (``5c82b21``, Atlas array 1008732[]; its job refused any
 other ``src/``). The module has since moved under it: each record's ``locus`` reads the adopted
-rule, whose correlation label also needs the persistence conjunct and which refuses τ_s ≠ 3.
-Since amendment 2026-10-01 (fourth entry) the adopted tie-break reads the 2026-08-24 level-share
-region, as criterion 3 does, so the adopted rule's directional reads are exactly this plan's; until
-then a persistent profile the conjunct removed could read directional where this plan read
-neither (review, chunk 5, invariants I2). A re-run at HEAD — the exact-M re-run amendment
-2026-10-01 (second entry) leaves open — would still not measure this plan, since its correlation
-label differs, and needs a pre-committed plan of its own (claims C5).
+rule, whose correlation label also needs the persistence conjunct and which refuses τ_s ≠ 3. Since
+amendment 2026-10-01 (fourth entry) the adopted tie-break reads the 2026-08-24 level-share region,
+as criterion 3 does, so the adopted rule's directional reads are exactly this plan's; until then a
+persistent profile the conjunct removed could read directional where this plan read neither
+(review, chunk 5, invariants I2). No criterion reads the correlation label: criteria 1 and 2 count
+directional reads, criterion 3 the two region fields, criterion 4 the total. So a re-run at HEAD at
+this plan's geometry reproduces this plan's verdict; only the reported ``locus`` correlation and
+neither columns can change (1 record in 28 at 8 v 12 windows). This said such a re-run "would still
+not measure this plan, since its correlation label differs" (review, chunk 5, linear L2; claims C5
+before it). An exact-M re-run is a new plan regardless, because ``N_EVENT`` and ``N_BASELINE`` are
+this plan's constants.
 
 The cells
 ---------
@@ -36,8 +40,9 @@ rule's own calibration points:
   statistic), ``push_0.1``, ``push_0.3`` (where the population odd share is lowest, 0.59),
   ``push_0.5`` and ``push_1.0`` (the retired rule's cells) — **gated for sensitivity**.
 
-*Direction-free* — effects whose law is unchanged by negating the z-series, so their expected
-odd share is exactly zero — **gated for specificity**:
+*Direction-free* — effects whose law is unchanged by negating the z-series, so the odd part of
+expected MMD² is zero for identically distributed windows (the balanced mixed push below is the
+exception; linear L4) — **gated for specificity**:
 
 - ``coherence_rho_w``, ``coherence_5rho_w`` — generator (ii) at the §6.8.7 anchor and five
   times it; also **gated for non-interference** (the tie-break must not bind on them).
@@ -98,8 +103,6 @@ from gcpsig.controls.runners.power_sweep import (
 from gcpsig.controls.synthetic import TemporalCorrelationGenerator
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.supervised.level_locus import (
-    CORRELATION_LEVEL2_MIN,
-    CORRELATION_LEVEL5_MAX,
     LEVEL_LOCUS_C,
     LEVEL_LOCUS_DEPTH,
     LevelLocus,
@@ -352,11 +355,24 @@ def window_features(trial_sums: npt.NDArray[np.floating]) -> npt.NDArray[np.floa
     )
 
 
+#: The 2026-08-24 correlation cuts, frozen. The live ``CORRELATION_LEVEL2_MIN`` /
+#: ``CORRELATION_LEVEL5_MAX`` are §9-calibrated and may be re-set at lock, and the persistence
+#: verification's pre-committed base region is the 2026-08-24 one: reading the live constants
+#: here would have moved its base, coverage and removed counts under a re-cut with its own suite
+#: green (review, chunk 5, linear L1). ``in_level_share_region`` follows the live cuts, as the
+#: adopted tie-break should.
+_RETIRED_CORRELATION_LEVEL2_MIN: Final[float] = 0.25
+_RETIRED_CORRELATION_LEVEL5_MAX: Final[float] = 0.15
+
+
 def retired_region_2026_08_24(level_share: Mapping[int, float], total: float) -> str:
-    """§7.6 as written since 2026-08-24 — what the unamended protocol would have read."""
+    """§7.6 as written on 2026-08-24, with its cuts frozen — what that protocol would have read."""
     if total <= 0.0:
         return "neither"
-    if level_share[2] >= CORRELATION_LEVEL2_MIN and level_share[5] <= CORRELATION_LEVEL5_MAX:
+    if (
+        level_share[2] >= _RETIRED_CORRELATION_LEVEL2_MIN
+        and level_share[5] <= _RETIRED_CORRELATION_LEVEL5_MAX
+    ):
         return "correlation"
     if level_share[5] >= 0.45 and level_share[2] <= 0.10:
         return "directional"

@@ -187,8 +187,9 @@ class TestMeasureReplicate:
     ) -> None:
         """Criterion 3 reads these two fields, which nothing pinned (review, chunk 5, vacuity V1).
 
-        The one real record above sits in neither region, so its assertions held for any
-        threshold up to 0.81 and for ``correlation_region = False``. Here Test B's result is forced
+        The one real record above sits in the directional region only (odd share 0.81), so its
+        assertions held for any directional threshold up to 0.81 and for
+        ``correlation_region = False`` (this said "neither region"; linear L6). Here Test B's result is forced
         into the level-share region with odd share 0.6 and π 0.9: the record must say both, the
         retired rule must read correlation, and the adopted locus must abstain.
         """
@@ -241,6 +242,16 @@ class TestRetiredRegion:
 
     def test_a_non_positive_total_is_neither(self) -> None:
         assert v.retired_region_2026_08_24(self._shares(0.46, 0.05), 0.0) == "neither"
+
+    def test_a_recalibrated_live_cut_does_not_move_the_retired_rule(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """§9 may re-set the live cuts; the 2026-08-24 rule must not follow (linear L1)."""
+        # raising=False: the module no longer imports the live cuts; a revert that read them
+        # through its own namespace would read these.
+        monkeypatch.setattr(v, "CORRELATION_LEVEL2_MIN", 0.30, raising=False)
+        monkeypatch.setattr(v, "CORRELATION_LEVEL5_MAX", 0.05, raising=False)
+        assert v.retired_region_2026_08_24(self._shares(0.27, 0.10), 1.0) == "correlation"
 
 
 class TestSeed:

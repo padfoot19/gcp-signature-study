@@ -24,8 +24,9 @@ reaches it only when the shift is enormous — about 0.37σ per egg, some 60σ p
 roughly 180× the GCP's reported per-event effect — because below that the shift's energy sits at
 levels 1 and 3, not 5 (``docs/phase6_diagnostics.md`` 2026-09-17). The rebuilt region reads
 :attr:`TestBResult.odd_share`, the fraction of the detected difference carried by the coordinates
-that flip sign when the network z-series is negated. Direction-free effects give it expectation
-exactly 0 at every size (:func:`gcpsig.paths.features.sign_flip_odd_mask`); a consistent shift
+that flip sign when the network z-series is negated. Direction-free effects with identically distributed windows give
+its numerator expectation exactly 0 at every size (:func:`gcpsig.paths.features.sign_flip_odd_mask`;
+an exactly balanced sign-mixed set gives slightly less, review chunk 5, L4); a consistent shift
 gives 0.59–1.00 at every size from GCP scale to 1σ per egg. The threshold is fixed by what
 "directional dominant" means — the sign-breaking part is the **majority** of the detected
 difference, ``odd_share ≥ 0.5`` — not selected from a calibration run. Verified before adoption:
@@ -41,8 +42,9 @@ evenly across events, within-egg temporal correlation, or inter-egg correlation 
 factor persists. All read "correlation" under the 2026-08-24 rule (``docs/phase6_diagnostics.md``
 2026-09-17, both entries). The proposed conjunct reads :attr:`TestBResult.persistence_share`,
 the fraction of the level-2 second-moment excess carried by cross-second products rather than by
-the squared steps — exactly 0 in expectation for a fresh-each-second effect, 2/3 for a
-window-long shift of either sign, 1 for within-egg temporal correlation — and keeps the label
+the squared steps — in the population 0 for a fresh-each-second effect, 2/3 for a
+window-long shift of either sign, 1 for within-egg temporal correlation, the plug-in being
+positive (median 0.12 at ρ_w; review, chunk 5, L5) — and keeps the label
 only when the fresh-each-second part is the **majority**: ``persistence_share < 0.5``. The
 project lead chose this meaning of the label on 2026-09-17, knowing it also moves within-egg
 temporal structure and inter-egg correlation whose shared factor has lag-1 autocorrelation above

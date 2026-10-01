@@ -2,13 +2,16 @@
 
 What is being verified
 ----------------------
-``docs/preregistration_design_notes.md`` 2026-09-18 (second entry) proposes that §7.8-C2 read
-the lag structure of a detected difference's persistent part:
-:func:`gcpsig.supervised.lag_structure.classify_lag_structure` returns ``FLAT`` when at least
-half the lag-1 second-moment excess survives one more second, ``DECAYING`` when less does, and
-``UNRESOLVED`` when either quantity is inside its 95% interval. It exists to separate the two
-mechanisms §7.6's persistence conjunct removes from the correlation locus but cannot tell apart
-— a window-long push of either sign (flat) and temporal correlation on the one-second scale
+``docs/preregistration_design_notes.md`` 2026-09-18 (second entry) proposes that §7.8-C2 read the
+lag structure of a detected difference's persistent part:
+:func:`gcpsig.supervised.lag_structure.classify_lag_structure` returns ``FLAT`` when at least half
+the lag-1 second-moment excess survives one more second, ``DECAYING`` when less does, and
+``UNRESOLVED`` unless the lag-1 excess γ̂₁ is resolved above zero (one-sided, z = 1.96) and the
+contrast d is resolved (two-sided). A γ̂₁ resolved below zero, anti-persistence, therefore reads
+``UNRESOLVED`` and is reported with its z (this said "when either quantity is inside its 95%
+interval"; review, chunk 5, linear L3; amendment 2026-10-01, sixth entry). It exists to separate
+the two mechanisms §7.6's persistence conjunct removes from the correlation locus but cannot tell
+apart — a window-long push of either sign (flat) and temporal correlation on the one-second scale
 (decaying). The threshold follows from "halves within a second", not from this run. This run
 **checks** the reading, as implemented, through the real Test-B entry point at the production
 geometry. It adopts nothing.
@@ -54,7 +57,11 @@ Every replicate is read; the reading does not depend on the MMD total.
 2. **Resolution** — every resolution-gated cell: its expected reading in at least
    :data:`RESOLUTION_MIN` of its replicates.
 3. **Fresh stays unlabelled** — every fresh cell: ``FLAT`` or ``DECAYING`` in at most
-   :data:`FRESH_MAX_LABELLED` of its replicates — the two-sided resolution level itself.
+   :data:`FRESH_MAX_LABELLED` of its replicates. The one-sided γ̂₁ gate caps a fresh cell's
+   labelled rate at 0.025 with correct standard errors (predicted 0.0028, measured 0.0033), so
+   this 5% bound guards against standard errors under-reported by about 2×, not the resolution
+   level (this called it "the two-sided resolution level itself"; linear L3). It is
+   pre-committed: disclosed, not re-cut.
 4. **Completeness** — every gated cell: exactly :data:`N_SIM` replicates.
 
 If any fails, the reading is not adopted; §7.8-C2 keeps its disclosed limitation and reports the

@@ -122,8 +122,10 @@ class TestBResult:
     odd_share
         ``Σ_n MMD²_(n), odd / total_mmd_squared`` at the run's ``c_phi`` — the
         fraction of the detected difference that breaks the sign symmetry of
-        the network path. Its expectation is exactly ``0`` for any effect with
-        no preferred direction, whatever its size, and it tends to ``1`` for a
+        the network path. Its numerator has expectation exactly ``0``, whatever its
+        size, for any effect with no preferred direction and identically distributed windows (an
+        exactly balanced sign-mixed set gives −‖a‖²/(n − 1); amendment 2026-10-01, third
+        entry; review, chunk 5, L4), and it tends to ``1`` for a
         small consistent-direction shift. The quantity the rebuilt §7.6
         directional region reads (``docs/preregistration_design_notes.md``
         2026-09-17). ``0.0`` when ``total_mmd_squared`` is non-positive, as for
@@ -143,9 +145,11 @@ class TestBResult:
         seconds. In z units (c = 1). ``nan`` off the §5.1 lift.
     persistence_share
         ``|p̂| / (|p̂| + |q̂|)``: the fraction of the level-2 second-moment excess that
-        persists across seconds. Exactly ``0`` in expectation for any effect that is fresh each
-        second (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of
-        either sign, ``1`` for within-egg temporal correlation. Read by the §7.6
+        persists across seconds. In the population ``0`` for any effect that is fresh each second
+        (inter-egg correlation, variance inflation), ``2/3`` for a window-long shift of either
+        sign, ``1`` for within-egg temporal correlation. The plug-in is non-negative and almost
+        surely positive: recorded medians 0.12 at ρ_w, 0.17 at ρ*, 0.95 for within-egg AR 0.02
+        (this said "exactly 0 in expectation"; amendment 2026-10-01, sixth entry). Read by the §7.6
         correlation conjunct (``docs/amendments.md`` 2026-09-18, second entry). Plug-in means of the observed samples, no permutation pass; ``0.0`` when both
         parts are exactly zero; ``nan`` off the §5.1 lift.
     lag_excess
@@ -167,8 +171,9 @@ class TestBResult:
         per-window product moves together. Shape ``(0, 0)`` under the same condition as
         ``lag_excess`` is empty.
     lag_decay_ratio
-        ``γ̂_2 / γ̂_1`` — how much of the lag-1 excess is still there one second later. Exactly
-        ``1`` in expectation for an effect constant across the sub-path (a window-long push, of
+        ``γ̂_2 / γ̂_1`` — how much of the lag-1 excess is still there one second later. ``1`` in
+        the population for an effect constant across the sub-path (a ratio of two estimates has
+        no finite expectation; this said "exactly 1 in expectation"; review, chunk 5, L5) (a window-long push, of
         one sign or of mixed sign) and ``φ`` for temporal correlation decaying by ``φ`` per
         second, which is the separation §7.8-C2's persistence reading could not make on its own
         (``docs/preregistration_design_notes.md`` 2026-09-18, second entry). Reported for

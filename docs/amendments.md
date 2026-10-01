@@ -6852,3 +6852,38 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **unaffected**. Its per-epoch failure of 0.092 and the adoption rates by epoch count were measured on the B = 10,000 lattice at large groups, which the floor leaves as they were.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (sixth entry) — §7.8-C2's γ̂₁ gate is one-sided and anti-persistence reads unresolved; §7.6's π values are population values
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 linear lens, pass A (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 8, findings L3 and L5).
+- **Verification:** I checked the bullets, the code and the recorded verdicts. I measured anti-persistence myself (`docs/phase6_diagnostics.md` 2026-10-01, fifth entry).
+- **Decided:** by the owner on 2026-10-01. On L3 the owner first asked what anti-persistence should be read as, and decided once that was measured.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-C2: the sentence on the 1.96.
+- `pre_registration.md` §7.6: the persistence share's values.
+- `pre_registration.md` Appendix A: the lag-reading row.
+- **Cascade into `proposal_v2.tex`:** §7.4, the lag-reading sentence. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**L3 — "The 1.96 is α = 0.05, two-sided".** The bullets read FLAT and DECAYING only when γ̂₁ > 1.96·SE(γ̂₁). That is one-sided, at 2.5%, and the code does exactly that. Only the contrast is two-sided. Appendix A's row, "z = 1.96 on γ̂₁ and on the contrast, two-sided α = 0.05", would build a |γ̂₁| gate if read literally. Anti-persistent within-egg structure, with γ̂₁ resolved below zero, is removed from the correlation locus like a push, since π reads |p|. The one-sided gate reads it UNRESOLVED (12 of 12 measured at φ = −0.2 and −0.5). A two-sided gate would read it FLAT, as a push, because its contrast is positive.
+
+**Decision: UNRESOLVED, reported.** The three labels stay. The sentence and the row now state the one-sided gate. A γ̂₁ resolved below zero reads UNRESOLVED and is reported with its z, as anti-persistence; Test B already reports γ̂₁ and its SE. No rule changes and no verification is owed. **Chosen over:**
+- a fourth label, ANTI-PERSISTENT, which would need a pre-committed verification before adoption;
+- rewording only.
+
+**L5 — "π … is exactly 0 in expectation".** 0, 2/3 and 1 are population values. The conjunct reads the plug-in π̂ from the observed means, which is non-negative and almost surely positive: recorded medians are 0.12 at ρ_w and 0.17 at ρ\*, and 0.95 for within-egg AR 0.02. The conjunct's predicted rates already use that sampling distribution. **Decision: reword as population values and state the plug-in's behaviour.** The same fix goes into the two docstrings that repeat the claim. **Chosen over:** leaving it.
+
+**In the same commit, from the same pass, adding nothing to the protocol:**
+- L1: the retired 2026-08-24 rule's correlation cuts frozen, so a §9 re-cut cannot move the persistence verification's base region.
+- L2: the directional verification's *Status* sentence corrected. A re-run at HEAD reproduces that plan's verdict.
+- L4: four docstrings that still said the balanced sign-mixed push has odd MMD² exactly zero.
+- L6: a test docstring.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-01 (fifth entry) — **basis**.
+- `docs/phase6_diagnostics.md` 2026-09-19 — **unaffected**. The lag verification ran the one-sided gate that the text now states. Its verdict and rates stand.
+- `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **unaffected**. Its π̂ quantiles are the plug-in values the reworded §7.6 now quotes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

@@ -291,10 +291,14 @@ def sign_flip_odd_mask(
     exactly where this mask is ``True``. The consequence §7.6 uses (amendment 2026-09-17):
     if the law of the network z-series is unchanged by negation — any effect with no
     preferred direction, such as inter-egg correlation, variance inflation, temporal
-    correlation, or a push whose sign varies evenly across events — then every ``True``
-    coordinate has expectation zero in event and baseline windows alike, and so contributes
-    **exactly zero** to the expected linear-kernel MMD². Only a direction-preferring effect
-    can put expected MMD² on these coordinates.
+    correlation, or a push whose sign is an independent fair coin for each event — then every
+    ``True`` coordinate has expectation zero in event and baseline windows alike, and so
+    contributes **exactly zero** to the expected linear-kernel MMD² of identically distributed
+    windows. An exactly balanced half-up, half-down set is not identically distributed: the
+    unbiased estimator's odd part then has expectation −‖a‖²/(n − 1) (this said "a push whose
+    sign varies evenly across events"; amendment 2026-10-01, third entry; review, chunk 5,
+    linear L4). Only a direction-preferring effect can put positive expected MMD² on these
+    coordinates.
 
     Parameters
     ----------

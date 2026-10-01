@@ -2064,3 +2064,37 @@ S3 is carried in from the pinned lag run.
 - **Power:** the lens's 22 survivors, plus the two dispatch mutants and G1, replayed against the repaired suites: **24 of 25 killed**. The survivor, "always dispatch to persistence", is equivalent: since round 5 both modules draw the lag plan's push cells through the same `trial_sums_for`.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385); the four chunk-5 suites; the registry and dataclass-equality audits.
 - **Documents:** none binding.
+
+### Round 8, pass A — linear lens (at `b2d0191`): the three verifications and their tests
+
+**Six findings: 0 E1, 3 E4, 3 E5; two owner decisions** (amendment 2026-10-01, sixth entry). The lens read all 2,348 lines in order. It dumped every cell of each pinned plan at the pin and at HEAD:
+- every field any criterion reads is unchanged;
+- only the ungated `locus` moves (1 record of 28 directional, 2 persistence), plus the lag record's added key.
+
+None of the six changes a recorded number or verdict. Three are this chunk's own: L2 (round 3), L4 (round 2's cascade) and L6 (round 7).
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | `retired_region_2026_08_24` read the **live** §7.6 correlation cuts, which §9 may re-set, so the persistence plan's pre-committed "2026-08-24" base region would move under a re-cut with its own suite green (only the directional suite noticed). Round 5 declined to freeze it as "frozen by definition", true of the directional half only | `E4 · number · latent` [M] | the cuts are frozen as `_RETIRED_CORRELATION_*` (0.25/0.15). A test sets the live constants to 0.30/0.05 and asserts the retired rule does not follow; the revert fails it. `in_level_share_region` still follows the live cuts |
+| L2 | the *Status* paragraph said a HEAD re-run "would still not measure this plan, since its correlation label differs". No criterion reads the correlation label; a HEAD re-run reproduces the verdict (768-point grid and 28 records: 0 criterion-read fields differ) | `E5 · record · latent` [M] | reworded. An exact-M re-run is a new plan regardless, because `N_EVENT` is a plan constant |
+| L3 | the lag module and §7.8-C2 call the 1.96 "two-sided", but the γ̂₁ gate is one-sided (2.5%); Appendix A's row read literally builds \|γ̂₁\| | `E4 · none · latent` [M] | **owner, after asking what anti-persistence should read as** (measured: π reads \|p\|, so anti-persistent AR is removed like a push, and a two-sided gate would read it FLAT): **UNRESOLVED, reported with its z.** §7.8-C2, the Appendix A row, proposal §7.4 and the module reworded; criterion 3's 5% recast as an SE-miscalibration guard, disclosed and not re-cut |
+| L4 | four docstrings still said a direction-free effect, the balanced split included, has odd share or odd MMD² exactly zero (`level_locus_verification`'s cell header, `paths/features.py`, `test_b.py`, `level_locus.py`) | `E5 · record · actual` [M] | each now says identically distributed windows, with the balanced split excepted |
+| L5 | §7.6: π "computed from the … mean difference … is exactly 0 in expectation". The plug-in is non-negative and almost surely positive (medians 0.12 at ρ_w, 0.17 at ρ\*) | `E5 · record · actual` [M] | **owner: population v plug-in.** §7.6 and two docstrings; `lag_decay_ratio`'s "exactly 1 in expectation" (a ratio, with no finite expectation) is fixed too |
+| L6 | round 7's V1 docstring said its reference record "sits in neither region"; it is directional | `E4 · none · actual` [M] | corrected |
+
+**Cut by the lens:**
+- The verification JSONL records carry no code SHA. A mixed directory changes no verdict at HEAD; this belongs to the scripts drivers.
+- Three harmless range assertions.
+- `lag.summarise_cell`'s `n_persistent` is not the removed population. The owed run must compute it.
+- Trivial: `source_cell`'s docstring omits its duplicate-label `KeyError`.
+
+**Verification:**
+- **Tests:** directional 39 → 40 (L1).
+- **Power:** the L1 revert (the live cuts read again) fails the new test (exit 1; control exit 0).
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The three verification suites, `test_level_locus`, `test_test_b`, `test_lag_structure`, `test_features`; the registry; both cascade gates; Appendix A.
+- **Documents:**
+  - Amendment 2026-10-01, sixth entry.
+  - `pre_registration.md` §7.6, §7.8-C2 and Appendix A.
+  - `proposal_v2.tex` §7.4, with the PDF rebuilt (36 pages, no `??` or `[?]`).
+  - `phase6_diagnostics.md` 2026-10-01 (fifth entry).
+  - Reading copies refreshed.
