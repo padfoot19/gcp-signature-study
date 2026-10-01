@@ -31,6 +31,7 @@ selection had a directory appended.
 | `cr3` — `controls/runners/` chunk 3 (`uniformity.py`, `xor_ablation.py`, 197 mutants) | `a48a90e` | covmap, merge + baseline, mutants (16 shards, 24 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 | `cr4` — `controls/runners/` chunk 4 (`event_set_calibration.py` whole, and the lines of five modules no earlier campaign mutated; 1,067 mutants) | `c9b41f2` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 32 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 | `cr4b` — `cr4` re-run, regenerated at the fix (1,079 mutants: `cr4`'s scope plus the §6.8.4 magnitude lines registered 2026-10-01) | `818059d` | as `cr4` | lifted (`=0`) |
+| `cr5` — `controls/runners/` chunk 5 (the four §7.6/§7.8 modules whole, and `uniformity.py`'s lines since `a48a90e`; 795 mutants) | `240a324` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 32 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
@@ -198,3 +199,25 @@ The four survivors on lines `48c0010` rewrote were excluded earlier as code chan
 **`1014025` refused 15 of 16 shards (2026-10-01); re-run as `cr4b`.** The coverage map, merge and selection baseline completed (1,816 passed, 2 xfailed, 25 test paths). In the mutant stage, 15 shards' unmutated controls then failed on one test, `tests/controls/test_phase4_control_run.py::TestRunProvenance::test_a_record_names_its_commit_host_timing_and_the_workers_memory`, which asserted a 40-hex `git_head` and so failed in `run_slice`'s working copies, which carry no `.git`. The baseline passed because it runs in the clone, which has one: the hazard `cr3`'s entry named. Each such shard refused, as the gate is built to, and no kill was manufactured. Shard 3's first selection did not include the test, so it ran its 67 mutants; any of them whose selection included the test could have been scored `killed` by the environment, so its results are not scored. The test now compares `git_head` with an independent `git rev-parse HEAD` where the code lives, or the `"unknown"` sentinel outside a checkout (`818059d`), verified failing before and passing after in a copy without `.git`. Before `cr4b` was submitted, the whole 25-file selection union was run locally in a copy without `.git`, at `818059d`, with BLAS at one thread: every file passed (the Phase-4 file 34 of 34). The first run's directory is `/hpctmp/$USER/mutation_cr4`, kept.
 
 **`cr4b` (`1014108`, submitted 2026-10-01).** Regenerated at `818059d` under `cr4`'s scope rule (bases unchanged), so it also mutates the §6.8.4 magnitude lines registered in `6a4734a`: 1,079 mutants (`event_set_calibration.py` 816, `aggregator.py` 129, `calibration_utils.py` 56, `power_sweep.py` 32, `_verdict.py` 30, `xor_ablation.py` 16), all apply- and compile-checked against an archive of `818059d`. The clone is `~/gcpsig-mut-cr4b`, a local clone of `~/gcpsig-mut-cr4` advanced from a bundle (`c9b41f2..main` at `818059d`), clean; the packer is still `~/hpc-packers/a48a90e/`. Bundle, mutant list and stage scripts md5-verified on arrival (`~/mutxfer_cr4b/transfer.md5`); the self-check passed on the login node. 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr4b/logs`.
+
+**`cr5` (`1014587`, submitted 2026-10-01).** The chunk-5 campaign, generated at `240a324`, the commit that closed chunk 5's eighth lens. It covers 795 mutants:
+- `era_uniformity.py` whole (380);
+- `level_locus_verification.py` whole (190);
+- `level_locus_persistence_verification.py` whole (136);
+- `lag_structure_verification.py` whole (87);
+- the lines of `uniformity.py` added since `cr3`'s `a48a90e` (2: `null_stream_rule`, round 5). A mutant is kept when any line of its span is an added line of `git diff -U0 a48a90e 240a324`.
+
+`supervised/level_locus.py` and `supervised/test_b.py`, which chunk 5 also changed, are not `controls/runners/` and are left to a `supervised/` campaign.
+
+All 795 mutants were apply- and compile-checked with `run_slice.apply_mutant` against an archive of `240a324`, every file restored byte-identical after.
+
+**Before submission, the selection-union hazard `cr4` hit was checked.** Every test file under `tests/controls`, `tests/supervised`, `tests/audit` and `tests/paths` (54 files, a superset of any selection these mutants can make) passed in a copy of `240a324` without `.git`, with BLAS at one thread: 2,759 passed, one skipped (`test_cross_library.py`, its optional library absent).
+
+**Setup on Atlas:**
+- The clone is `~/gcpsig-mut-cr5`: a local clone of `~/gcpsig-mut-cr4b` advanced from a bundle (`818059d..main` at `240a324`), clean, with no `.venv`.
+- The packer is still `~/hpc-packers/a48a90e/`, md5-identical to `240a324`'s `pack_parallel.sh` and `campaign_parallel.pbs`.
+- The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_cr5/transfer.md5`).
+- The harness self-check passed on the login node: unmutated → survived, wrong value → killed.
+- 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr5/logs`.
+
+It runs beside `cr4b` (`1014108`); their mutated files are disjoint.

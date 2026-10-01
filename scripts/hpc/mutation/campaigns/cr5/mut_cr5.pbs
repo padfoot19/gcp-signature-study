@@ -1,0 +1,26 @@
+#!/bin/bash
+# Stage 3 of 3 — one shard of the controls/runners/ chunk-5 mutants (the four modules
+# level_locus_verification, level_locus_persistence_verification, lag_structure_verification and
+# era_uniformity whole, and the lines of uniformity.py that cr3 did not mutate: 795 mutants), each
+# against its FULL covering set (cap lifted). --timeout 7200, as cr2-cr4b.
+#PBS -N mut_cr5
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=48:00:00
+#PBS -j oe
+#PBS -J 0-15
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-cr5; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_cr5
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/cr5_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/results"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1 GCPSIG_MAX_COVERING_TESTS=0
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "240a32447881dba1714135d53c1090e5de90aa75" ] || { echo "FATAL: HEAD"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/run_slice.py \
+  --repo "$REPO" --mutants "$OUT/shards/shard_${SHARD}.jsonl" --covmap "$OUT/cov/covmap.json" \
+  --out "$OUT/results/shard_${SHARD}.jsonl" --timeout 7200 --workdir "$SCRATCH/work"
+rc=$?; echo "run_slice exit=$rc"; rm -rf "$SCRATCH"; exit $rc
