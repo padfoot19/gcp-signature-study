@@ -16,10 +16,11 @@ Cover:
 - ``synthetic_stand_in`` flows through (top-level field + ``config_echo``).
 - Refuse-overwrite discipline propagated from ``write_verdict``.
 - The ``config_echo`` audit table, enumerated explicitly, with values from the pre-registration.
-- The runner's hardcoded defaults match their canonical sources.
+- The runner's signature defaults are the production values.
 - Determinism: two calls with the same inputs produce equal verdicts.
-- Lock-in aggregator integration on the verdicts the runner writes: at the registered values
-  neither zone draws a Phase-4 finding; an override and a synthetic stand-in are refused.
+- Lock-in aggregator integration on the verdicts the runner writes: a dry run at the registered
+  values draws no Phase-4 finding in either zone; an override and a real (non-stand-in) verdict are
+  refused (amendment 2026-10-02: a real verdict is a main-set run before lock-in).
 - Real-archive integration ``@pytest.mark.integration`` + ``@pytest.mark.xfail``.
 """
 
@@ -52,7 +53,6 @@ from gcpsig.controls.runners import (
     run_phase4_anomaly_scan,
     write_phase4_anomaly_scan_verdict,
 )
-from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     ARMS,
     VERDICT_ZONE_SEVERITY,
@@ -510,8 +510,9 @@ class TestSyntheticStandInFlow:
 
     def test_false_value_is_preserved(self, tmp_path: Path) -> None:
         # Synthetic archive with synthetic_stand_in=False is a weird state (a real archive would
-        # normally back this), but the runner doesn't *enforce* the relationship — the lock-in
-        # audit downstream is responsible. The flag itself flows through unchanged.
+        # normally back this), but nothing enforces the relationship: the runner records the flag
+        # it is given, and the lock-in gate reads that flag alone — it cannot see which archive ran.
+        # The flag itself flows through unchanged.
         result = _run_with_synthetic_archive(tmp_path, synthetic_stand_in=False)
         assert result.synthetic_stand_in is False
         assert result.config_echo["synthetic_stand_in"] is False
@@ -597,22 +598,17 @@ class TestConfigEchoAuditTable:
 
 
 # ---------------------------------------------------------------------------
-# Hardcoded defaults against their sources
+# Signature defaults against their sources
 # ---------------------------------------------------------------------------
 
 
 class TestPreregConstantsInSync:
-    """The runner retypes some constants to avoid a circular import; each must match its source.
+    """The runner's defaults are the library's production values.
 
-    The runner's comment has cited this class since chunk 6; until 2026-09-25 it did not exist.
+    The runner re-typed five library constants until 2026-10-02, for an import cycle that had not
+    existed since ``e404ddb``; it imports them now, and the test that pinned the copies went with
+    them (review, chunk 6, C5).
     """
-
-    def test_redeclared_constants_match_the_library(self) -> None:
-        assert runner._DEFAULT_HOLDOUT_FRACTION == anomaly.HOLDOUT_FRACTION
-        assert runner._DEFAULT_K_NEIGHBORS == anomaly.K_NEIGHBORS
-        assert runner._ZERO_TOLERANCE == anomaly.ZERO_TOLERANCE
-        assert runner._SUBSPACE_THRESHOLD == anomaly.SUBSPACE_THRESHOLD
-        assert runner._SVD_RCOND_FACTOR == anomaly.SVD_RCOND_FACTOR
 
     def test_signature_defaults_are_the_production_values(self) -> None:
         params = inspect.signature(run_phase4_anomaly_scan).parameters
@@ -779,7 +775,8 @@ def test_real_archive_phase4_runner(tmp_path: Path) -> None:
     """End-to-end real-archive runner test.
 
     Asserts the runner produces a structurally valid verdict against a one-month subset of the
-    real archive, with one stand-in event. Production scale is the §6.8 item 5 control's run.
+    real archive, with one stand-in event. The production-scale run is post-lock and has no driver
+    yet (``s1-phase4-run-driver``); §6.8 item 5's real-scan parts call the scan, not this runner.
     """
     archive_dir = Path(__file__).resolve().parents[3] / "data" / "processed"
     start = datetime(2010, 3, 1, tzinfo=timezone.utc)

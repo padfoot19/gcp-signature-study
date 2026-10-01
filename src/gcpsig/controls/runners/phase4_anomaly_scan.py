@@ -1,9 +1,11 @@
 r"""Phase 6 sibling runner for the §6.6 anomaly scan: scan, then the event-aggregated test.
 
 Wires the Phase 4 library into a single end-to-end pipeline producing a verdict file with the
-established envelope shape (:mod:`gcpsig.controls.runners._verdict`) and the
-``synthetic_stand_in`` discipline established by
-:func:`gcpsig.controls.runners.run_shuffled_event_control`.
+established envelope shape (:mod:`gcpsig.controls.runners._verdict`) and a ``synthetic_stand_in``
+flag. The lock-in gate reads the flag the other way round from the §6.8 controls': a §6.8.2 verdict
+must be real to lock, while a real Phase-4 verdict is a main-set run, which the Lock-in clause
+allows only after lock-in, so the gate refuses one and admits only a declared dry run (amendment
+2026-10-02).
 
 Pipeline (executed by :func:`run_phase4_anomaly_scan`)
 ------------------------------------------------------
@@ -38,8 +40,9 @@ so an override would mis-standardise it silently.
 
 Production-defaults discipline (per ``phase6_diagnostics.md`` 2026-05-14)
 ------------------------------------------------------------------------
-Every runner kwarg has a pre-reg-locked default. Production calls pass only ``archive_dir``, the
-date range, ``events``, ``holdout_cache_dir`` and ``synthetic_stand_in``. Any other override
+Every runner kwarg but the inputs has a pre-reg-locked default. Production calls pass only
+``archive_dir``, the date range, ``events``, ``rejected_events``, ``holdout_cache_dir`` and
+``synthetic_stand_in``. Any other override
 surfaces in ``config_echo``, and the lock-in aggregator refuses it on a dry run's verdict: its
 ``PREREGISTERED_DEFAULTS`` row holds every audited constant of the echo (added 2026-09-25 — the
 docstring said from chunk 6 that the aggregator consumed this table, and it had no row). The real
@@ -49,48 +52,52 @@ run's verdict comes after lock-in, and the gate refuses one present at lock-in (
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth and seventh entries), §6.8 item 5,
-  Appendix A.
+- ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth and seventh entries, 2026-09-26,
+  second entry, and 2026-10-02), §6.8 item 5, Appendix A, the Lock-in clause.
 - ``docs/phase4_diagnostics.md`` chunk-6 entry (the runner's design), 2026-09-25 (second entry: the
   aggregate built and verified).
-- ``docs/phase6_diagnostics.md`` 2026-05-14 (``synthetic_stand_in`` discipline and lock-in audit).
+- ``docs/phase6_diagnostics.md`` 2026-05-14 (the ``synthetic_stand_in`` discipline, which Phase 4
+  reads inverted since amendment 2026-10-02).
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
-import numpy as np
-
+# The scan module itself, not its functions: the runner calls ``fit_holdout_scorer`` and
+# ``run_scan`` through it, so a test can substitute the scan and run the §6.6 test for real.
+from gcpsig.anomaly import scan as scan_module
+from gcpsig.anomaly.enrichment import (
+    AGGREGATE_P_THRESHOLD,
+    NEW_YEAR_EXCLUSION_DATES,
+    PEACE_DAY_EXCLUSION_DATES,
+    SEASONAL_HARMONICS,
+    STRUCTURE_MAX_LAG_DAYS,
+    STRUCTURE_Q_BAND,
+    TROPICAL_YEAR_DAYS,
+    WINDOW_LAG_CORRELATIONS,
+    AggregateEnrichment,
+    EventWindow,
+    aggregate_enrichment,
+    aggregate_event_arms,
+    build_aggregate_score_field,
+    cross_day_structure,
+    seasonal_amplitude,
+)
+from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
+from gcpsig.anomaly.score import K_NEIGHBORS
+from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 
-if TYPE_CHECKING:
-    # Type-checking-only imports of the Phase 4 library. These would form a circular import at
-    # runtime because ``gcpsig.anomaly.enrichment`` imports
-    # :func:`gcpsig.controls.runners._verdict.write_verdict`, which triggers
-    # ``gcpsig.controls.runners.__init__`` to run, which eagerly imports this runner — and at that
-    # point ``enrichment`` is still mid-load. Runtime imports are deferred to the function bodies
-    # below; see the chunk-6 diagnostics' "Circular-import resolution" paragraph.
-    from collections.abc import Sequence
-    from datetime import datetime
-
-    from gcpsig.anomaly.enrichment import AggregateEnrichment, EventWindow
-
-
-# Pre-reg-locked kwarg defaults, hardcoded here to break the circular import described above. Each
-# value's canonical source is named in the comment; ``TestPreregConstantsInSync`` pins each
-# redeclaration against its source so drift surfaces as a test failure.
-_DEFAULT_HOLDOUT_FRACTION: Final[float] = 0.10  # gcpsig.anomaly.HOLDOUT_FRACTION
-_DEFAULT_K_NEIGHBORS: Final[int] = 50  # gcpsig.anomaly.K_NEIGHBORS
-
-# Audit-table constants that are not runner kwargs, hardcoded for the same reason. The ``np.finfo``
-# call avoids hardcoding a literal for the float64 machine epsilon.
-_ZERO_TOLERANCE: Final[float] = 1e-15  # gcpsig.anomaly.ZERO_TOLERANCE
-_SUBSPACE_THRESHOLD: Final[float] = 1e-3  # gcpsig.anomaly.SUBSPACE_THRESHOLD
-_SVD_RCOND_FACTOR: Final[float] = float(np.finfo(np.float64).eps)  # SVD_RCOND_FACTOR
+# The Phase 4 library is imported at module level. Until 2026-10-02 it was imported inside the
+# functions, with five of its constants re-typed here, to break an import cycle through an eagerly
+# importing ``controls.runners.__init__``; the package has imported lazily since ``e404ddb``, so the
+# cycle did not exist (review, controls/runners chunk 6, C5).
 
 #: Verdict-file control identifier for the Phase 4 anomaly scan.
 #:
@@ -175,14 +182,15 @@ def run_phase4_anomaly_scan(
     rejected_events: Sequence[EventWindow],
     holdout_cache_dir: Path | str,
     synthetic_stand_in: bool,
-    holdout_fraction: float = _DEFAULT_HOLDOUT_FRACTION,
-    k_neighbors: int = _DEFAULT_K_NEIGHBORS,
+    holdout_fraction: float = HOLDOUT_FRACTION,
+    k_neighbors: int = K_NEIGHBORS,
     seed: int = RNG_SEED,
 ) -> Phase4AnomalyScanResult:
     r"""Run the Phase 4 scan and the §6.6 event-aggregated test end-to-end.
 
-    See the module docstring for the pipeline. ``synthetic_stand_in`` is the only kwarg without a
-    default: production calls pass ``False``; tests and dry runs pass ``True``.
+    See the module docstring for the pipeline. Besides the inputs (the archive, the span, the two event
+    lists and the holdout cache), ``synthetic_stand_in`` is the only kwarg without a default: the
+    post-lock run passes ``False``; tests and dry runs pass ``True``.
 
     Parameters
     ----------
@@ -224,22 +232,6 @@ def run_phase4_anomaly_scan(
         a sensitivity arm that holds events — has no event with a scored window at its own times,
         or if a kwarg violates the Phase 4 library's validation.
     """
-    # Runtime imports of the Phase 4 library. See the TYPE_CHECKING block for the rationale.
-    from gcpsig.anomaly.enrichment import (
-        STRUCTURE_Q_BAND,
-        aggregate_enrichment,
-        aggregate_event_arms,
-        build_aggregate_score_field,
-        cross_day_structure,
-        seasonal_amplitude,
-    )
-    from gcpsig.anomaly.scan import (
-        STRIDE_SECONDS,
-        WINDOW_SECONDS,
-        fit_holdout_scorer,
-        run_scan,
-    )
-
     shared = {e.event_id for e in events} & {e.event_id for e in rejected_events}
     if shared:
         raise ValueError(
@@ -254,7 +246,7 @@ def run_phase4_anomaly_scan(
             f"a directory containing {{YYYY}}.parquet files"
         )
 
-    fit = fit_holdout_scorer(
+    fit = scan_module.fit_holdout_scorer(
         archive_path,
         start_date,
         end_date,
@@ -265,7 +257,7 @@ def run_phase4_anomaly_scan(
         holdout_fraction=holdout_fraction,
         k_neighbors=k_neighbors,
     )
-    scan = run_scan(
+    scan = scan_module.run_scan(
         archive_path,
         start_date,
         end_date,
@@ -398,21 +390,8 @@ def _build_config_echo(
     and the audit table of locked constants: the scan's (zero tolerance, subspace threshold, SVD
     rcond, kNN count, window, stride, holdout fraction) and the §6.6 aggregate's (p-threshold,
     harmonics, year length, lag correlations, both exclusion date lists), and Outcome 5's lags and
-    band. The aggregate's constants
-    are read from their one source at runtime rather than retyped.
+    band, each read from its one source.
     """
-    from gcpsig.anomaly.enrichment import (
-        AGGREGATE_P_THRESHOLD,
-        NEW_YEAR_EXCLUSION_DATES,
-        PEACE_DAY_EXCLUSION_DATES,
-        SEASONAL_HARMONICS,
-        STRUCTURE_MAX_LAG_DAYS,
-        STRUCTURE_Q_BAND,
-        TROPICAL_YEAR_DAYS,
-        WINDOW_LAG_CORRELATIONS,
-    )
-    from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
-
     return {
         # Inputs and execution metadata.
         "archive_dir": archive_dir,
@@ -425,9 +404,9 @@ def _build_config_echo(
         "n_scored": int(n_scored),
         "n_skipped": int(n_skipped),
         # The scan's locked constants.
-        "zero_tolerance": float(_ZERO_TOLERANCE),
-        "subspace_threshold": float(_SUBSPACE_THRESHOLD),
-        "svd_rcond_factor": float(_SVD_RCOND_FACTOR),
+        "zero_tolerance": float(ZERO_TOLERANCE),
+        "subspace_threshold": float(SUBSPACE_THRESHOLD),
+        "svd_rcond_factor": float(SVD_RCOND_FACTOR),
         "k_neighbors": int(k_neighbors),
         "window_seconds": int(WINDOW_SECONDS),
         "stride_seconds": int(STRIDE_SECONDS),

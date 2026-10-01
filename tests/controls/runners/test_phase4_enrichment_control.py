@@ -10,6 +10,7 @@ small; production counts are the module's constants, pinned against the amendmen
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import os
@@ -786,6 +787,38 @@ class TestComposition:
         result = _compose(**over)
         assert result.synthetic_stand_in is True
         assert result.config_echo["synthetic_stand_in"] is True
+
+    @pytest.mark.parametrize(
+        "over",
+        [
+            {
+                "arms": [
+                    type_i_arm(a.label, [0.005] * 200 + [0.5] * 9_700, alpha=0.001) for a in _arms()
+                ]
+            },
+            {
+                "arms": [
+                    type_i_arm(a.label, [0.005] * 200 + [0.5] * 9_700, size=1e-30) for a in _arms()
+                ]
+            },
+            {
+                "knn": [
+                    knn_crosscheck(m.label, [0.005] * 30 + [0.5] * 970, alpha=0.001)
+                    for m in STRUCTURED_MODELS
+                ]
+            },
+            {"fidelity": dataclasses.replace(_FIDELITY, band=60.0)},
+        ],
+        ids=["arms_at_alpha_0_001", "arms_at_size_1e-30", "knn_at_alpha_0_001", "fidelity_band_60"],
+    )
+    def test_a_part_read_off_the_registered_rule_is_refused(self, over: dict[str, Any]) -> None:
+        """The echo states the registered α, size and band; a part read otherwise cannot hide in it.
+
+        Twice-nominal arms read at α = 0.001, or at a size of 1e-30, composed into a verdict that
+        said 0.01 and 0.005 / 8, and the gate kept Outcomes 1, 4, 5 and 13 (review, chunk 6, C2).
+        """
+        with pytest.raises(ValueError):
+            _compose(**over)
 
     def test_the_echoed_count_is_the_smallest_arm(self) -> None:
         arms = _arms()

@@ -1028,10 +1028,7 @@ def _phase4_enrichment_result(
     a reported finding (review finding K5, 2026-09-25). The field names are the dataclasses'.
     """
     return {
-        "type_i": {
-            "passed": type_i_passed,
-            "null_substrate_type_i": 0.01 if type_i_passed else 0.42,
-        },
+        "type_i": {"passed": type_i_passed},
         "positive": {"discrimination_passed": discrimination_passed},
         "diurnality": {},
         "passed": type_i_passed and discrimination_passed,

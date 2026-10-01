@@ -1,8 +1,9 @@
 r"""§6.8.5 Phase-4 enrichment control, for the §6.6 event-aggregated test.
 
 Re-specified for the aggregate test (amendment 2026-09-25, fifth entry) and split by the
-2026-09-26 entry, because a full-archive replicate through the real scan costs 24–58 core-hours
-and (a) needs 9,900 (``docs/phase4_diagnostics.md`` 2026-09-26). The control has three parts.
+2026-09-26 entry, because a replicate of the whole main set through the real scan costs about 560
+core-hours and (a) needs 9,900 (``docs/phase4_diagnostics.md`` 2026-09-26, third entry, which
+corrected the 24–58 the split was first argued on). The control has three parts.
 
 **(a) Null path (Type-I)** — all against the registered calendar's headline events:
 
@@ -16,7 +17,7 @@ and (a) needs 9,900 (``docs/phase4_diagnostics.md`` 2026-09-26). The control has
 - **(a-iii) kNN cross-check**: every structured model read on 1,000 kNN archives, failing at 22
   or more headline rejections (:func:`knn_crosscheck`). The archives are produced outside this
   module.
-- **(a-iv) scan fidelity**: three full-archive synthetic-null replicates through the real scan,
+- **(a-iv) scan fidelity**: three synthetic-null replicates of the whole main set through the real scan,
   whose pooled day-lag Box–Pierce Q must lie below 38.94 (:func:`scan_fidelity`).
 
 **(b) Positive control**, a reported finding: effects planted in score units at event windows
@@ -30,17 +31,23 @@ scan replicate (:class:`ScanRecall`). :func:`phase4_positive_block` computes a b
 :func:`compose_phase4_enrichment_control` assembles the verdict the lock-in aggregator reads:
 ``type_i.passed``, ``positive.discrimination_passed`` and the echo's seed, α, replicate count and
 ``synthetic_stand_in``. A part that has not run leaves its verdict ``None`` — "not recorded", which
-the gate demotes exactly as it demotes a failure — and marks the whole verdict a synthetic stand-in,
-which the gate refuses. A failed part makes (a) ``False`` whatever else is missing.
+the gate demotes exactly as it demotes a failure. If the missing part is a real-scan one (every kNN
+check, the scan fidelity, scan recall or (c)), it also marks the verdict a synthetic stand-in, which
+the gate refuses. A failed part makes (a) ``False`` whatever else is missing. Composition refuses an
+arm read at another α or size, and a fidelity check against another band, so the verdict's echo and
+criterion describe what was read.
 :func:`run_phase4_enrichment_control` runs the score-level parts in one process, for tests and small
 grids.
 
 References
 ----------
-- ``docs/pre_registration.md`` §6.8 item 5 as amended 2026-09-26; §6.6; §10.
-- ``docs/amendments.md`` 2026-07-08, 2026-09-25 (fifth entry), 2026-09-26.
+- ``docs/pre_registration.md`` §6.8 item 5 as amended 2026-09-26, 2026-09-28 (fifth entry) and
+  2026-10-02; §6.6; §10.
+- ``docs/amendments.md`` 2026-07-08, 2026-09-25 (fifth entry), 2026-09-26, 2026-09-28 (fifth
+  entry: the recall plant and its clustered equality), 2026-10-02 ((a)'s exact binomial).
 - ``docs/phase4_diagnostics.md`` 2026-09-20 (the placements and the kNN archives), 2026-09-26 (the
-  split, the fidelity band).
+  split, the fidelity band; third entry, the cost), 2026-09-28 (second entry, the clustered SE),
+  2026-10-02 ((a)'s pass rule).
 """
 
 from __future__ import annotations
@@ -125,8 +132,9 @@ _ALPHA_TYPE_I: Final[float] = AGGREGATE_P_THRESHOLD
 TYPE_I_REPLICATES: Final[int] = replicates_for_cut(AGGREGATE_P_THRESHOLD)
 #: (a-i) and the seven (a-ii) models are eight arms. Each fails when its count of p < 0.01 is
 #: significant under a one-sided exact binomial at ``TYPE_I_FAMILY_SIZE / TYPE_I_ARMS``, so a
-#: calibrated control fails (a) with probability at most 0.005, the family-wise size (a-iii) holds
-#: over its seven models (amendment 2026-10-02).
+#: calibrated control fails (a-i)/(a-ii) with probability at most 0.005, the family-wise size (a-iii)
+#: holds over its seven models (amendment 2026-10-02). (a) as a whole, with (a-iii) and (a-iv), fails
+#: a calibrated control with probability about 0.017 (review, chunk 6, C3).
 TYPE_I_ARMS: Final[int] = 1 + len(STRUCTURED_MODELS)
 TYPE_I_FAMILY_SIZE: Final[float] = 0.005
 TYPE_I_ARM_SIZE: Final[float] = TYPE_I_FAMILY_SIZE / TYPE_I_ARMS
@@ -144,16 +152,20 @@ FIDELITY_SINGLE_BAND: Final[float] = STRUCTURE_Q_BAND
 POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERANCE)
 TARGET_POWER: Final[float] = 0.80
 #: (b)'s magnitude grids, in score-SD units, spanning null to saturation on the registered calendar.
-#: An effect over every window of a run of n windows moves its z by about δ·n/√(3n), so T moves by
-#: about 58δ for 409 events of ~24 windows. An effect in the central window alone is diluted by the
-#: whole run's standard deviation — T moves by about 2.4·g for the same events, g the planted window's
-#: normal-score shift, which saturates near +4 — so its grid runs to saturation. Whether it reaches
+#: An effect over every window of a run of n windows moves its z by about δ·n/√(3n). On the pinned
+#: calendar's 410 headline events (median 74 windows, mean 177) T moves by about 124δ, so the run
+#: grid's steps shift T by about 1.2, 2.5, 5.0 and 9.9: its rise is resolved between 0.01 and 0.04,
+#: and 0.08 sits at saturation. An effect in the central window alone is diluted by the whole run's
+#: standard deviation — T moves by about 1.7·g for the same events, g the planted window's
+#: normal-score shift, which saturates near +4 — so its grid runs to saturation. (This read 58δ and
+#: 2.4·g, for "409 events of ~24 windows", which the calendar does not have; review, chunk 6, C6.) Whether it reaches
 #: the target on long events is the reported finding the placement exists to show
 #: (``docs/phase4_diagnostics.md`` 2026-09-20: the `full` rule's power depends on the placement).
 RUN_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.01, 0.02, 0.04, 0.08)
 CENTRAL_MAGNITUDES: Final[tuple[float, ...]] = (0.0, 0.5, 1.0, 2.0, 4.0)
 
-#: Random streams: replicate r of stream s draws from ``default_rng([seed, s, r])``.
+#: Random streams: replicate r of stream s draws from ``default_rng([seed, s, r])``; (b)'s
+#: score-level blocks add the magnitude, ``default_rng([seed, s, round(magnitude·1e6), r])``.
 _STREAMS: Final[dict[str, int]] = {
     "null_substrate": 1,
     **{m.label: 10 + i for i, m in enumerate(STRUCTURED_MODELS)},
@@ -356,13 +368,17 @@ def type_i_arm(
 
 @dataclass(frozen=True)
 class KnnCrossCheck:
-    """One structured model's kNN-archive cross-check: fails at ``fail_at`` headline rejections."""
+    """One structured model's kNN-archive cross-check: fails at ``fail_at`` headline rejections.
+
+    ``alpha`` is the level its p-values were counted below.
+    """
 
     label: str
     n_reps: int
     n_rejected: int
     fail_at: int
     passed: bool
+    alpha: float = _ALPHA_TYPE_I
 
 
 def knn_crosscheck(
@@ -393,6 +409,7 @@ def knn_crosscheck(
         n_rejected=n_rejected,
         fail_at=KNN_CROSSCHECK_FAIL_AT,
         passed=n_rejected < KNN_CROSSCHECK_FAIL_AT,
+        alpha=float(alpha),
     )
 
 
@@ -545,10 +562,12 @@ def recall_placements(
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
     """Where the scan-recall replicate plants: ``(aligned, independent)`` grid positions.
 
-    The placements (b)'s score-level blocks use, drawn once from the recall stream: every window
-    of every headline event, and each event's run moved whole to a random start clear of every
-    event window. The independent runs also keep two positions clear of every event window, since a
-    window's 900 s reach two strides past its start and the two plants must not share a second.
+    Drawn once from the recall stream: every window of every headline event, and each event's run
+    moved whole to a random start clear of every event window. The independent runs also keep two
+    positions clear of every event window, since a window's 900 s reach two strides past its start
+    and the two plants must not share a second. (b)'s score-level blocks add the plant to the planted
+    windows' scores alone (``scores[where] += magnitude``), so their independent runs are kept clear
+    of the event windows only, without this buffer.
 
     Raises
     ------
@@ -673,7 +692,7 @@ def scan_recall(
     Each placement is given as its runs of contiguous planted windows (their scored normal scores).
     The standard error is clustered by run: a per-window standard error treats overlapping windows as
     independent and understates the true one about 1.7-fold at a 74-window run, which read "three
-    standard errors" as about 1.7 (``docs/phase4_diagnostics.md`` 2026-09-28).
+    standard errors" as about 1.7 (``docs/phase4_diagnostics.md`` 2026-09-28, second entry).
 
     Raises
     ------
@@ -904,7 +923,28 @@ def compose_phase4_enrichment_control(
     seed: int = RNG_SEED,
     alpha: float = _ALPHA_TYPE_I,
 ) -> Phase4EnrichmentControlResult:
-    """Assemble the verdict from the parts that have run."""
+    """Assemble the verdict from the parts that have run.
+
+    Raises
+    ------
+    ValueError
+        If a Type-I arm was read at another α or binomial size, a kNN check at another α, or the
+        scan fidelity against another band than the verdict records. The echo and the criterion
+        state the registered values, and the gate audits the echo, so a part read otherwise would
+        pass under a description of a test it did not run: arms read at α = 0.001 with twice the
+        nominal Type-I passed (review, chunk 6, C2).
+    """
+    off = sorted(
+        [a.label for a in arms if a.alpha != alpha or a.size != TYPE_I_ARM_SIZE]
+        + [k.label for k in knn if k.alpha != alpha]
+    )
+    if off:
+        raise ValueError(
+            f"parts {off} were read at another alpha or size than the verdict records "
+            f"(alpha {alpha}, arm size {TYPE_I_ARM_SIZE})"
+        )
+    if fidelity is not None and fidelity.band != FIDELITY_BAND:
+        raise ValueError(f"scan fidelity read against band {fidelity.band}, not {FIDELITY_BAND}")
     type_i = _type_i_result(arms, knn, fidelity, alpha)
     stand_in = not knn or fidelity is None or positive.recall is None or diurnality is None
     reasons: list[str] = []

@@ -3315,7 +3315,7 @@ Gating K–S at 0.05 on each of the eight arms would fail a calibrated control w
 
 - **The literal reading is unusable.** A control at exactly nominal size fails (a) 98.7% of the time, and a failed (a) demotes Outcomes 1, 4, 5 and 13. The rule had to be read some other way, and the code's way was recorded nowhere.
 - **The code's reason for not gating K–S was false at production scale.** The over-rejection is real only on short grids (D = 30 and 120, the test fixtures' scale). On the main set's lattice the K–S is calibrated. So K–S is reported, not gated, for a different reason: the decision reads only the 0.01 tail, and a gated K–S would add family-wise false failure (0.337 at 0.05 per arm) for non-uniformity the decision never reads.
-- **The adopted rule's family-wise size is 0.005,** the size (a-iii) already holds over its seven models. It is also slightly more permissive than the code's 3-SE rule (it passes a 1.3×-nominal arm with probability 0.64 against 0.50). That is the cost of a false-failure rate cut from 0.010 to 0.0028, disclosed in the amendment.
+- **The adopted rule's family-wise size is 0.005,** the size (a-iii) already holds over its seven models. It is also slightly more permissive than the code's 3-SE rule (it passes a 1.3×-nominal arm with probability 0.64 against 0.50). That is the cost of cutting the eight arms' false-failure rate from 0.010 to 0.0028, disclosed in the amendment. *(Added 2026-10-02, review C3: with (a-iii) and (a-iv), (a) as a whole fails a calibrated control with probability about 0.017.)*
 
 ### What this does not establish
 
