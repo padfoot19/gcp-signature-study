@@ -2029,3 +2029,38 @@ S3 is carried in from the pinned lag run.
   - `phase6_diagnostics.md` 2026-10-01 (fourth entry).
   - `test_provenance_audit.md` §12.1, three rows.
   - The registry; reading copies refreshed.
+
+### Round 7 — test-vacuity lens (at `61e20e9`)
+
+**Seven findings, all `E4 · none · latent` [M]; no owner decisions.** The lens examined about 345 assertion sites in 179 test functions and ran 53 perturbations at HEAD, plus replays at earlier commits to date each mask. 9 of its 23 candidates survived perturbation (39%). Two of the seven are this chunk's own:
+- V5: round 6's 45-labeling floor refused round 3's and round 4's malformed fixtures first, so each named guard could be deleted with the suite green. The replay at `71fe394` kills all four mutants; at `61e20e9` all four survive.
+- V6: round 2's empty-epoch test was born masked.
+
+| # | test | what could not fail it | repair |
+|---|---|---|---|
+| V1 | directional `test_a_record_is_deterministic_and_internally_consistent` | its one record sits in neither region, so `correlation_region = False`, a locus-derived `directional_region`, the adopted predicate in place of the level-share one, or a constant `retired_region` all passed; criterion 3 reads those two fields | a forged Test-B result in both regions (shares 0.3/0.1, odd 0.6, π 0.9): both fields true, retired correlation, locus neither |
+| V2 | directional non-interference and specificity boundaries | the fixture sets both region fields together, and every boundary runs with 0 degenerate replicates, so "both" counted as either, or, and, and `n` for `n_live`, all passed | 50 correlation-only + 50 directional-only passes; specificity and non-interference each fail at 2 in 180 live |
+| V3 | persistence `removed` (the field criteria 1 and 2 read) | its one record has π̂ = 0.065, so `removed` reading the odd share, `False`, threshold 0.9, or `>` all passed | π forced to 0.5 and 0.5 − 2⁻²⁰ through the real entry, base on |
+| V4 | persistence retention and coverage boundaries | probed only where base = live = n | retention fails at 2 removed in base 100; coverage passes at base 90 of 180 live |
+| V5 | era malformed-replicate cases and the repeated-plan case | round 6's group floor (2 + 4 = 15 labelings) refused every fixture first | fixtures at 2 + 8 (exactly the floor); a 44-event, 1-baseline case (C(45, 44) = 45), the one geometry where only the two-row minimum refuses; repeat at 2 + 8. "one-event" stays masked by the floor: one event admits at most 11 labelings, so the event side of the two-row minimum is dominated |
+| V6 | era empty-epoch case | the K–S's own empty-stream refusal caught it, after scoring the other epoch | a spy, `calls == []` |
+| V7 | the era comment "every perturbation of `n_workers <= 1` … equivalent" | false: `>= 1` and `== 1` send 0 workers to the process pool, which raises | `n_workers=0` equals `n_workers=1`; comment narrowed to the truly equivalent mutants |
+
+**Cut items taken in the same commit:**
+- `c` now provably reaches the harness's pooled p (G1).
+- The lag dispatch test now covers persistence-only generators (factor AR, blend). Since round 5 its two labels went through the shared `trial_sums_for`.
+- The flag-is-not-a-reason test now asserts no scoring happened.
+
+**Retracted by perturbation (the tests fail correctly):** the three `TestPlanPins`; the K–S-at-n = 1 legality test; the one-seed verdict fixture; the C3 wiring; the spy tests; the production-geometry test; the tie-break test; the unpooled covariance; the shared-rule wiring.
+
+**Cut for later lenses:**
+- The harness reports a K–S at n = 1 with no floor flag (claims/linear).
+- `FRESH_MAX_LABELLED` = 0.05 against a predicted 0.0028 is a pre-committed criterion: disclose, never re-cut.
+- In the cr5 campaign the event side of the two-row minimum should be scored as equivalent.
+- Three harmless range assertions.
+
+**Verification:**
+- **Tests:** directional 35 → 39; persistence 29 → 33; lag 28 → 30; era 98 → 100 (one malformed case moved to its own test).
+- **Power:** the lens's 22 survivors, plus the two dispatch mutants and G1, replayed against the repaired suites: **24 of 25 killed**. The survivor, "always dispatch to persistence", is equivalent: since round 5 both modules draw the lag plan's push cells through the same `trial_sums_for`.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385); the four chunk-5 suites; the registry and dataclass-equality audits.
+- **Documents:** none binding.

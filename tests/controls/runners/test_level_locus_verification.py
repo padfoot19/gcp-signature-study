@@ -14,6 +14,7 @@ Two kinds of test, labelled as such:
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import subprocess
@@ -26,6 +27,7 @@ import pytest
 from gcpsig.controls.runners import level_locus_verification as v
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
 from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.test_b import run_test_b_on_features
 
 # ------------------------------------------------------------------------------ plan pins
 
@@ -180,6 +182,34 @@ class TestMeasureReplicate:
         monkeypatch.setattr(v, "classify_level_locus", lambda _result: LevelLocus.CORRELATION)
         assert v.measure_replicate(cell, 0, n_event=8, n_baseline=12)["locus"] == "correlation"
 
+    def test_a_profile_in_both_regions_is_recorded_as_both(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Criterion 3 reads these two fields, which nothing pinned (review, chunk 5, vacuity V1).
+
+        The one real record above sits in neither region, so its assertions held for any
+        threshold up to 0.81 and for ``correlation_region = False``. Here Test B's result is forced
+        into the level-share region with odd share 0.6 and π 0.9: the record must say both, the
+        retired rule must read correlation, and the adopted locus must abstain.
+        """
+        real = run_test_b_on_features
+        shares = {1: 0.2, 2: 0.3, 3: 0.2, 4: 0.2, 5: 0.1}
+
+        def forged(*args: Any, **kwargs: Any) -> Any:
+            return dataclasses.replace(
+                real(*args, **kwargs),
+                total_mmd_squared=1.0,
+                level_share=shares,
+                odd_share=0.6,
+                persistence_share=0.9,
+            )
+
+        monkeypatch.setattr(v, "run_test_b_on_features", forged)
+        cell = next(c for c in v.verification_plan() if c.label == "coherence_rho_w")
+        r = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        assert r["correlation_region"] is True and r["directional_region"] is True
+        assert r["retired_region"] == "correlation" and r["locus"] == "neither"
+
     def test_different_replicates_draw_differently(self) -> None:
         cell = v.verification_plan()[2]
         a = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
@@ -303,6 +333,31 @@ class TestEvaluate:
         records = _all_passing()
         records["coherence_rho_w"] = _records("coherence_rho_w", both=n_both)
         assert v.evaluate(records).passed is passes
+
+    def test_non_interference_counts_only_replicates_in_both_regions(self) -> None:
+        """50 correlation-only and 50 directional-only replicates are not 'both' (vacuity V2).
+
+        ``_records(both=k)`` sets the two fields together, so a count of either one alone, or of
+        either-or, read the same as the conjunction the criterion means.
+        """
+        records = _all_passing()
+        cell = records["coherence_rho_w"]
+        for r in cell[:50]:
+            r["correlation_region"] = True
+        for r in cell[50:100]:
+            r["directional_region"] = True
+        assert v.evaluate(records).passed
+
+    def test_specificity_counts_against_live_replicates(self) -> None:
+        """2 directional in 180 live fails (2 > 1.8); against all 200 it would pass (vacuity V2)."""
+        records = _all_passing()
+        records["temporal_ar_0.02"] = _records("temporal_ar_0.02", directional=2, degenerate=20)
+        assert not v.evaluate(records).passed
+
+    def test_non_interference_counts_against_live_replicates(self) -> None:
+        records = _all_passing()
+        records["coherence_rho_w"] = _records("coherence_rho_w", both=2, degenerate=20)
+        assert not v.evaluate(records).passed
 
     def test_non_interference_is_read_only_on_the_coherence_cells(self) -> None:
         records = _all_passing()

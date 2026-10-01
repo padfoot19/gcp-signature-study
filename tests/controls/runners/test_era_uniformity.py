@@ -286,10 +286,22 @@ class TestTypeIRateCounting:
         b = run_era_uniformity_check(n_workers=1, **{**_TINY, "seed": 12})  # type: ignore[arg-type]
         assert a.p_pooled != b.p_pooled, "two different seeds must not produce one result"
 
-    # Left alive knowingly: the three mutants on ``if n_workers <= 1``. That branch picks
-    # serial execution over a process pool and the runner is worker-invariant by design —
-    # the test above asserts it — so every perturbation of the threshold changes only how
-    # long the control takes, never what it reports. They are equivalent mutants.
+    def test_zero_workers_runs_serially(self) -> None:
+        """``n_workers <= 1`` is serial, so 0 is legal; ``>= 1`` or ``== 1`` would hand 0 to the
+        process pool, which raises (review, chunk 5, vacuity V7)."""
+        serial = run_era_uniformity_check(n_workers=1, **_TINY)  # type: ignore[arg-type]
+        assert run_era_uniformity_check(n_workers=0, **_TINY) == serial  # type: ignore[arg-type]
+
+    def test_c_reaches_the_pooled_arm(self) -> None:
+        """The pooled p is read at the caller's c (vacuity cut G1: no test saw it)."""
+        a = run_era_uniformity_check(n_workers=1, **_TINY)  # type: ignore[arg-type]
+        b = run_era_uniformity_check(n_workers=1, **{**_TINY, "c_phi": 2.0})  # type: ignore[arg-type]
+        assert a.p_pooled != b.p_pooled
+
+    # Left alive knowingly: ``n_workers < 1`` and ``n_workers <= 2`` on the serial branch. The
+    # runner is worker-invariant by design (the test above), so those change only how long the
+    # control takes. ``>= 1`` and ``== 1`` are not equivalent: they send 0 to the process pool,
+    # which raises (this said all three mutants were equivalent; vacuity V7).
 
 
 # ---------------------------------------------------------------------------
@@ -528,15 +540,23 @@ class TestEraCheckFloors:
             _run({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1)
         assert fake.calls == []
 
-    def test_a_flag_is_not_a_reason(self) -> None:
+    def test_a_flag_is_not_a_reason(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _FakeTestA([0.5] * 4)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         with pytest.raises(TypeError):
             _run({"a": _tiny_replicates(1)}, c_phi=0.5, exploratory_reason=True)
+        assert fake.calls == [], "refused by the runner, not by Test A"
 
-    def test_no_epoch_and_an_empty_epoch_are_refused(self) -> None:
+    def test_no_epoch_and_an_empty_epoch_are_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Before scoring: without its guard the empty epoch was caught only by the K-S test's
+        own empty-stream refusal, after epoch a had been scored (vacuity V6)."""
+        fake = _FakeTestA([0.5] * 4)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         with pytest.raises(ValueError):
             _run({}, c_phi=0.5, exploratory_reason="t")
         with pytest.raises(ValueError):
             _run({"a": _tiny_replicates(2), "b": []}, c_phi=0.5, exploratory_reason="t")
+        assert fake.calls == []
 
 
 class TestEraCheckDeterminism:
@@ -632,15 +652,14 @@ class TestEraCheckInputsRefusedBeforeScoring:
     @pytest.mark.parametrize(
         "event, baseline",
         [
-            (np.zeros((1, 1364)), np.zeros((4, 1364))),
-            (np.zeros((2, 1364)), np.zeros((1, 1364))),
-            (np.zeros((2, 340)), np.zeros((4, 340))),
-            (np.zeros((2, 1364)), np.zeros((4, 340))),
-            (np.zeros(1364), np.zeros((4, 1364))),
-            (np.full((2, 1364), np.nan), np.zeros((4, 1364))),
-            (np.zeros((2, 1364)), np.full((4, 1364), np.inf)),
+            (np.zeros((1, 1364)), np.zeros((8, 1364))),
+            (np.zeros((2, 340)), np.zeros((8, 340))),
+            (np.zeros((2, 1364)), np.zeros((8, 340))),
+            (np.zeros(1364), np.zeros((8, 1364))),
+            (np.full((2, 1364), np.nan), np.zeros((8, 1364))),
+            (np.zeros((2, 1364)), np.full((8, 1364), np.inf)),
         ],
-        ids=["one-event", "one-baseline", "wrong-dim", "mixed-dim", "1-d", "nan", "inf"],
+        ids=["one-event", "wrong-dim", "mixed-dim", "1-d", "nan", "inf"],
     )
     def test_a_malformed_replicate(
         self, monkeypatch: pytest.MonkeyPatch, event: np.ndarray, baseline: np.ndarray
@@ -653,6 +672,26 @@ class TestEraCheckInputsRefusedBeforeScoring:
         ]
         with pytest.raises(ValueError):
             _run({"a": _tiny_replicates(3), "b": bad}, c_phi=0.5, exploratory_reason="t")
+        assert fake.calls == []
+
+    # The malformed sets above sit at 2 + 8 baselines, exactly the 45-labeling group floor: at
+    # 2 + 4 the floor refused every one of them first, so each named guard could be deleted with
+    # the test still green (review, chunk 5, vacuity V5). "one-event" stays masked by the floor
+    # (one event admits at most 11 labelings); the event side of the two-row minimum is dominated.
+
+    def test_one_baseline_where_the_group_floor_cannot_see_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """44 events against 1 baseline: C(45, 44) = 45 passes the floor; only the two-row
+        minimum refuses it (vacuity V5)."""
+        fake = _FakeTestA([0.5] * 10)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        reps = [_rep(44, 8), _rep(44, 1)]
+        plan = (MergedEpoch(("a",), 2), MergedEpoch(("b",), 44))
+        with pytest.raises(ValueError):
+            run_era_check(
+                {"a": _tiny_replicates(3), "b": reps}, plan=plan, c_phi=0.5, exploratory_reason="t"
+            )
         assert fake.calls == []
 
     @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0])
@@ -857,8 +896,9 @@ class TestEraCheckProducerContract:
     def test_a_plan_that_skipped_the_merge_or_repeats_is_refused(self, spy: _FakeTestA) -> None:
         with pytest.raises(ValueError):
             self._call({"a": [_rep(2, 4)]}, (MergedEpoch(("a",), 1),))
+        # At the group floor, so only the repeat guard can refuse it (vacuity V5).
         with pytest.raises(ValueError):
-            self._call({"a": [_rep(2, 4)]}, (MergedEpoch(("a",), 2), MergedEpoch(("a",), 2)))
+            self._call({"a": [_rep(2, 8)]}, (MergedEpoch(("a",), 2), MergedEpoch(("a",), 2)))
         with pytest.raises(ValueError):
             self._call({"a": [_rep(2, 4)]}, ())
         assert spy.calls == []

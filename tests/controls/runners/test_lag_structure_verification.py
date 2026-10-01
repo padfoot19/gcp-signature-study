@@ -96,7 +96,18 @@ class TestTheCellsAreTheEarlierVerificationsCells:
         with pytest.raises(KeyError):
             v.source_cell(v.Cell("no_such_cell", "persistence", v.Expect.FLAT))
 
-    @pytest.mark.parametrize("label", ["push_netvar_matched", "temporal_ar_0.02"])
+    # Since round 5 (reuse R2) push and temporal AR are drawn by the shared ``trial_sums_for``
+    # whichever module dispatches, so those two labels could not tell a wrong dispatch apart.
+    # The factor-AR and blend cells are the persistence module's own (vacuity cut, round 7).
+    @pytest.mark.parametrize(
+        "label",
+        [
+            "push_netvar_matched",
+            "temporal_ar_0.02",
+            "coherence_rho_w_factor_ar_0.2",
+            "coherence_rho_w_plus_mixed_push_equal",
+        ],
+    )
     def test_the_draw_is_the_source_runners_own(self, label: str) -> None:
         cell = next(c for c in v.verification_plan() if c.label == label)
         src = v.source_cell(cell)

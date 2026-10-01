@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import os
 import subprocess
@@ -22,6 +23,7 @@ import pytest
 from gcpsig.controls.runners import level_locus_persistence_verification as v
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
 from gcpsig.supervised.level_locus import LevelLocus
+from gcpsig.supervised.test_b import run_test_b_on_features
 
 RHO_W = 0.334 / (29 * math.sqrt(450))
 
@@ -185,6 +187,26 @@ class TestMeasureReplicate:
         assert inside["base_correlation_region"] is True
         assert inside["removed"] == (inside["persistence_share"] >= 0.5)
 
+    @pytest.mark.parametrize(("pi", "removed"), [(0.5, True), (0.5 - 2.0**-20, False)])
+    def test_removed_reads_the_persistence_share_at_its_bound(
+        self, monkeypatch: pytest.MonkeyPatch, pi: float, removed: bool
+    ) -> None:
+        """``removed`` is what criteria 1 and 2 read, and was never observed True (vacuity V3).
+
+        The one real record above has π̂ = 0.065, so its assertions held for any threshold above
+        that. Here the base region is forced on and π is set at the bound, through the real entry.
+        """
+        real = run_test_b_on_features
+
+        def forged(*args: Any, **kwargs: Any) -> Any:
+            return dataclasses.replace(real(*args, **kwargs), persistence_share=pi, odd_share=0.0)
+
+        monkeypatch.setattr(v, "run_test_b_on_features", forged)
+        monkeypatch.setattr(v, "retired_region_2026_08_24", lambda _s, _t: "correlation")
+        cell = next(c for c in v.verification_plan() if c.label == "coherence_5rho_w")
+        record = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+        assert record["removed"] is removed
+
     def test_the_seed_does_not_depend_on_the_hash_salt(self) -> None:
         code = (
             "from gcpsig.controls.runners import level_locus_persistence_verification as v;"
@@ -254,6 +276,20 @@ class TestEvaluate:
         records = _all_passing()
         records["temporal_ar_0.02"] = _records("temporal_ar_0.02", removed=removed)
         assert v.evaluate(records).passed is passes
+
+    def test_retention_counts_against_the_base_region(self) -> None:
+        """2 removed of 100 base fails (2 > 1); against 200 live it would pass (vacuity V4)."""
+        records = _all_passing()
+        label = "coherence_5rho_w_factor_ar_0.2"
+        records[label] = _records(label, base=100, removed=2)
+        assert not v.evaluate(records).passed
+
+    def test_coverage_counts_against_live_replicates(self) -> None:
+        """Base 90 of 180 live is exactly half and passes; against 200 it would fail (V4)."""
+        records = _all_passing()
+        label = "variance_inflation_1.03"
+        records[label] = _records(label, base=90, degenerate=20)
+        assert v.evaluate(records).passed
 
     def test_rates_are_conditional_on_the_base_region(self) -> None:
         records = _all_passing()
