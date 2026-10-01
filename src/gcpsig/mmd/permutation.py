@@ -294,6 +294,16 @@ def permutation_test(
     near saturation: Phase 5 runs window counts in the tens to hundreds, so ``C(n + m, n)``
     exceeds ``B`` by hundreds of orders of magnitude.
 
+    **One consumer reaches small groups: §7.8-D2's era check**, whose smallest epochs can carry
+    two pseudo-events and few matched baselines. There a calibrated Test A failed the per-epoch
+    K–S rule 60 times in 60 at ``C(n + m, n) = 6``, and float rounding of a re-drawn observed
+    partition lost its tie in 89 of 200 replicates at 2 + 2 windows, against Phipson & Smyth's
+    count of it (review, ``controls/runners/`` chunk 5, conformance F1 and F2). The check
+    therefore refuses a set with fewer than 45 labelings, and its producer merges epochs until
+    none remains (amendment 2026-10-01, fifth entry). At that floor the rule held its nominal size
+    on the real path, with the float ties in place (``docs/phase6_diagnostics.md`` 2026-10-01,
+    fourth entry). The tie rounding itself is left to an ``mmd/`` round.
+
     *(This paragraph also cited §9's event-set calibration, at n = 450 against m = 4,500,
     until 2026-09-01. That geometry is real but it is not a geometry of **this** function:
     `controls.runners.event_set_calibration` declares `permutation_test` "infeasible" at that

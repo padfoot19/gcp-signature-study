@@ -3441,3 +3441,88 @@ The five moved reads all had the base region holding, π 0.54–0.81 and odd sha
 **What this does not establish.**
 - A production rate for the random-sign push. Its 3–26% here are at 10 against 20 windows, and the owed run (`s1-level-locus-random-sign-push`) is what measures it.
 - That the move costs no directional sensitivity. Under the round-3 rule, a base-region mixture with π ≥ 0.5 abstains instead of reading directional. The directional verification's gated cells all lay outside the base region (`docs/phase6_diagnostics.md` 2026-09-18), so its 200/200 stand, but its mixture cells were reported, not gated.
+
+## 2026-10-01 (fourth entry) — the era check at small permutation groups; float ties at tiny groups; the block-restricted null against the pooled one
+
+**Why.** The `controls/runners/` chunk-5 conformance lens (review round 6) found that the era check's K–S conjunct, which assumes continuous p-values, fails a calibrated Test A whose permutation group is small (F1). The owner set a group floor on this evidence (amendment 2026-10-01, fifth entry). The same round measured two neighbouring properties (F2, F3). I re-ran every measurement below, except where marked as the lens's.
+
+### 1. Per-epoch failure by permutation-group size (F1)
+
+G = C(n_events + n_baselines, n_events), the number of distinct labelings of a pseudo-event set (halved when the two sides are equal).
+
+**Oracle** (`k5r6/probes/p01_ks_small_group_oracle.py`, md5 `ec79e90b…`):
+- A calibrated Monte Carlo permutation test over G equally likely values, B = 10,000, 200 replicates per epoch, 2,000 epochs per row, read by `null_stream_rule`.
+- Against it, randomised p-values (Habiger & Peña 2011), which are exactly uniform under the null.
+
+| case | G | failure, ours | K–S alone | randomised p |
+|---|---|---|---|---|
+| lattice, G large | — | 0.0885 | 0.0430 | 0.0860 |
+| 2 events, 2 baselines | 3 distinct | 1.0000 | 1.0000 | 0.0955 |
+| 2, 3 | 10 | 0.9225 | 0.9225 | 0.0830 |
+| 2, 4 | 15 | 0.4035 | 0.4035 | 0.0895 |
+| 2, 6 | 28 | 0.1230 | 0.1215 | 0.0840 |
+| 2, 10 | 66 | 0.0845 | 0.0635 | 0.0935 |
+| 2, 20 | 231 | 0.0830 | 0.0555 | 0.0910 |
+
+Near the edge (`p01b_threshold.py`, md5 `ca6cb7b6…`):
+
+| G | 28 | 35 | 35 | 36 | 45 | 55 | 56 | 66 | 84 |
+|---|---|---|---|---|---|---|---|---|---|
+| failure | 0.135 | 0.095 | 0.103 | 0.092 | 0.083 | 0.064 | 0.063 | 0.073 | 0.072 |
+
+**The real path** (`k5r6own/f1_real_path.py`, md5 `3b614e95…`):
+- Exactly-null synthetic epochs (every scale 1.0), 2 events, 200 replicates per epoch, 60 epochs per row.
+- Run through `run_era_check` at round 5's code, with Test A's feature entry, c = 0.5, depth 4, T = 30, 4 eggs.
+- B = 999: the lattice is finer than every G here, and float ties are included.
+- SE about 0.035 per row.
+
+| baselines | 2 | 4 | 6 | 8 | 10 | 20 |
+|---|---|---|---|---|---|---|
+| G | 6 | 15 | 28 | 45 | 66 | 231 |
+| epochs failing | 60/60 | 9/60 | 3/60 | 5/60 | 2/60 | 8/60 |
+
+**At the registered B = 10,000** (`p02d_registered_b.py`, md5 `8fe550da…`): three exactly-null epochs of 2 events and 2 baselines, 200 replicates each, with `meets_floors` true. All three failed (K–S p 8e-8 to 2e-6), and the run adopted the match.
+
+**Read.**
+- The real path fails far more often than the rule's nominal ~0.09 only at G ≤ 15. From G = 28 it is at nominal within its noise.
+- The oracle, a calibrated test with the continuous assumption broken by G alone, reaches nominal at G ≈ 36–45.
+- 45 is the smallest G at which both are at nominal. It became the floor.
+- A full §4.5 match gives G ≥ 231 even for a 2-event epoch, so the floor binds only on small epochs with matching shortfalls.
+
+**Caveats.**
+- The real path is at a tiny geometry, 60 epochs per row.
+- The oracle's model, G equally likely values, is an idealisation. The real statistic's values are not equally likely, which is why the real path is milder at G = 15 (0.15 against 0.40).
+- How often a real epoch lies below the floor depends on the unbuilt producer: whether its baselines are matched within the epoch or across the archive.
+
+### 2. Float ties at tiny groups (F2, the lens's measurement, re-run)
+
+`p04_float_ties_small_group.py` (md5 `44d9e830…`): 2 events against 2 baselines, null, B = 999, 200 replicates. Each is compared with a tolerant count of ties, scipy's 100 × eps relative tolerance.
+
+| count | replicates below 0.30 | min p | p < 0.05 | K–S p |
+|---|---|---|---|---|
+| Phipson & Smyth as coded | 26 | 0.036 | 1 | 3.9e-6 |
+| tolerant | 0 | 0.303 | 0 | 3.9e-21 |
+
+- **89 of 200 replicates count the tie differently.** A re-drawn observed partition, or its label-swapped complement, equals the observed statistic in ℝ but not always in float.
+- At the registered geometries the chance of re-drawing the observed partition is negligible.
+- At the new floor (G ≥ 45) the real path above includes this effect and held its size. No code change; it is recorded in `permutation_test`'s Notes and left to an `mmd/` round.
+
+### 3. The block-restricted null against the pooled one (F3)
+
+`p05_block_null_exactness.py` (md5 `32372f95…`), at 1,000 replicates: 20 blocks of 4 + 1, toy 6-dimensional features, each block's members i.i.d. N(μ_i, s_i² I), B = 499.
+
+| scenario | block Type-I | block K–S p | pooled Type-I | pooled mean p |
+|---|---|---|---|---|
+| homogeneous | 0.046 | 0.956 | 0.045 | 0.501 |
+| block means N(0, 3²) | 0.053 | 0.657 | 0.000 | 0.986 |
+| block scales 0.3–3 | 0.045 | 0.452 | 0.043 | 0.495 |
+
+- The block null is exact under between-block heterogeneity, while the pooled null's p-values pile toward 1.
+- The 2026-07-18 validation (in the 2026-07-10 entry) never separated the two; its era-local regime gave 0.030 against 0.030.
+- Pinned at 150 replicates, B = 99, by `TestBlockRestrictedNullUnderBetweenBlockHeterogeneity`: block K–S p 0.38, mean 0.52; pooled mean 0.98.
+
+### What this does not establish
+
+- **How many real epochs fall below the floor.** That needs the producer and the archive's match counts.
+- **The floor's behaviour at a production epoch's feature dimension and window length.** The real-path runs are at depth 4, T = 30, 4 eggs.
+- **That 45 is a sharp edge.** It is the smallest value measured at nominal on both the oracle and the real path, with the real path's 60-epoch rows carrying an SE of about 0.035.

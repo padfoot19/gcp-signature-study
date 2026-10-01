@@ -71,7 +71,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final
@@ -132,6 +132,18 @@ def block_restricted_level_permutation_test(
     only **within** blocks (D2-(iii)) — the scheme is insensitive to arbitrary
     between-block (e.g. era) heterogeneity, at the price of a weaker null
     group (``(k+1)^M`` labelings instead of ``C(M(k+1), M)``).
+
+    Measured (review, chunk 5, conformance F3): with block means drawn N(0, 3²), 20 blocks of
+    4 + 1, it holds Type-I at 0.053 where the pooled permutation's p-values pile toward 1
+    (mean 0.986); homogeneous, the two agree (0.046, 0.045).
+
+    References
+    ----------
+    - Good, P. (2005). *Permutation, Parametric and Bootstrap Tests of Hypotheses*, 3rd ed.
+      Springer: permutation within exchangeability blocks.
+    - Winkler, A. M., Webster, M. A., Vidaurre, D., Nichols, T. E. & Smith, S. M. (2015).
+      Multi-level block permutation. *NeuroImage* 123, 253–268.
+    - Phipson, B. & Smyth, G. K. (2010), https://doi.org/10.2202/1544-6115.1585: the p-value.
     """
     if B < 1:
         raise ValueError(f"B must be ≥ 1; got B={B}")
@@ -475,6 +487,20 @@ _ERA_CHECK_SALT: Final[int] = 7821
 #: amended 2026-10-01, fourth entry).
 MIN_EPOCH_EVENTS: Final[int] = 2
 
+#: The fewest distinct labelings, ``C(n_events + n_baselines, n_events)``, a pseudo-event set's
+#: permutation group may have. The K–S conjunct assumes continuous p-values, and a small group
+#: makes them discrete: a calibrated Test A failed the per-epoch rule 60 times in 60 at 6
+#: labelings and 9 in 60 at 15, while from 28 it held the rule's nominal ~0.09 on the real path;
+#: the continuous-p oracle reaches nominal at 36–45. 45 is where both agree (the owner's decision
+#: on review finding F1, ``controls/runners/`` chunk 5; amendment 2026-10-01, fifth entry;
+#: ``docs/phase6_diagnostics.md`` 2026-10-01, fourth entry).
+MIN_PERMUTATION_GROUP: Final[int] = 45
+
+
+def permutation_group_size(n_events: int, n_baselines: int) -> int:
+    """Distinct labelings of a pseudo-event set: ``C(n_events + n_baselines, n_events)``."""
+    return math.comb(n_events + n_baselines, n_events)
+
 
 @dataclass(frozen=True)
 class MergedEpoch:
@@ -489,19 +515,29 @@ class MergedEpoch:
         return "+".join(self.members)
 
 
-def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedEpoch, ...]:
+def merge_small_epochs(
+    event_counts: Sequence[tuple[str, int]],
+    *,
+    smallest_baselines: Callable[[tuple[str, ...]], int] | None = None,
+) -> tuple[MergedEpoch, ...]:
     """§7.8-D2's merge rule: an epoch too small to test joins its neighbour.
 
-    An epoch with fewer than :data:`MIN_EPOCH_EVENTS` registered events merges into the preceding
-    epoch — the first epoch into the following one. It is applied to the frozen epochs from
-    metadata alone, before any value is read, and each pseudo-event set then has its (merged)
-    epoch's registered event count (the owner's decision on review finding I6, ``controls/runners/``
-    chunk 5; amendment 2026-10-01, fourth entry).
+    An epoch is too small when it has fewer than :data:`MIN_EPOCH_EVENTS` registered events
+    (amendment 2026-10-01, fourth entry; review finding I6), or when one of its pseudo-event sets
+    has fewer than :data:`MIN_PERMUTATION_GROUP` distinct labelings (fifth entry; finding F1). A
+    too-small epoch merges into the preceding epoch, the first epoch into the following one, and
+    the rule is re-applied to the merged epochs until every epoch can be tested. It is applied
+    from metadata alone, before any value is read, and each pseudo-event set then has its
+    (merged) epoch's registered event count.
 
     Parameters
     ----------
     event_counts
         The roster epochs in chronological order, each with its registered event count.
+    smallest_baselines
+        For a candidate epoch (its member labels), the fewest §4.5-matched baselines among its
+        pseudo-event sets. The producer computes it from metadata: the sets' dates and the match
+        criteria read no value. ``None`` applies the event-count rule alone.
 
     Returns
     -------
@@ -512,10 +548,10 @@ def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedE
     ------
     ValueError
         If no epoch is given, a label repeats or contains ``+`` (the join character, so a merged
-        label could equal another epoch's; review, chunk 5, seams S2), a count is negative, or all
-        the epochs together carry fewer than :data:`MIN_EPOCH_EVENTS` events.
+        label could equal another epoch's; review, chunk 5, seams S2), a count or a baseline count
+        is negative, or the epochs merged into one still cannot be tested.
     TypeError
-        If a label is not a string or a count not an integer.
+        If a label is not a string, or a count or a baseline count not an integer.
     """
     if not event_counts:
         raise ValueError("event_counts is empty: there is no epoch to merge")
@@ -531,20 +567,33 @@ def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedE
             raise ValueError(f"epoch {label!r} has a negative event count, {count}")
     if len(set(labels)) != len(labels):
         raise ValueError(f"epoch labels repeat: {labels}")
-    groups: list[tuple[list[str], int]] = []
-    for label, count in event_counts:
-        if count < MIN_EPOCH_EVENTS and groups:
-            members, total = groups[-1]
-            groups[-1] = ([*members, label], total + int(count))
-        else:
-            groups.append(([label], int(count)))
-    if groups[0][1] < MIN_EPOCH_EVENTS:
+
+    def testable(members: list[str], n_events: int) -> bool:
+        if n_events < MIN_EPOCH_EVENTS:
+            return False
+        if smallest_baselines is None:
+            return True
+        n_b = smallest_baselines(tuple(members))
+        if isinstance(n_b, bool) or not isinstance(n_b, (int, np.integer)):
+            raise TypeError(f"smallest_baselines{tuple(members)} must be an integer; got {n_b!r}")
+        if n_b < 0:
+            raise ValueError(f"smallest_baselines{tuple(members)} is negative, {n_b}")
+        return permutation_group_size(n_events, int(n_b)) >= MIN_PERMUTATION_GROUP
+
+    groups: list[tuple[list[str], int]] = [([label], int(count)) for label, count in event_counts]
+    while True:
+        small = next((i for i, (m, n) in enumerate(groups) if not testable(m, n)), None)
+        if small is None:
+            break
         if len(groups) == 1:
+            members, n = groups[0]
             raise ValueError(
-                f"all epochs together carry {groups[0][1]} events, fewer than {MIN_EPOCH_EVENTS}"
+                f"the epochs merged into one ({'+'.join(members)}, {n} events) still cannot be "
+                "tested"
             )
-        (first, n_first), (second, n_second) = groups[0], groups[1]
-        groups[:2] = [([*first, *second], n_first + n_second)]
+        target = small + 1 if small == 0 else small - 1
+        lo, hi = sorted((small, target))
+        groups[lo : hi + 1] = [(groups[lo][0] + groups[hi][0], groups[lo][1] + groups[hi][1])]
     return tuple(MergedEpoch(members=tuple(m), n_events=n) for m, n in groups)
 
 
@@ -750,6 +799,12 @@ def run_era_check(
                 raise ValueError(
                     f"{where}: {n_bl} baselines, more than §4.5's "
                     f"{DEFAULT_N_BASELINE_PER_EVENT} per event"
+                )
+            if permutation_group_size(n_ev, n_bl) < MIN_PERMUTATION_GROUP:
+                raise ValueError(
+                    f"{where}: {permutation_group_size(n_ev, n_bl)} distinct labelings, fewer than "
+                    f"{MIN_PERMUTATION_GROUP}; the K-S conjunct fails a calibrated test there. "
+                    "Merge the epoch (merge_small_epochs, smallest_baselines)"
                 )
     master_seed = int(RNG_SEED if seed is None else seed)
     verdicts: list[EpochVerdict] = []

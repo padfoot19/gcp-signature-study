@@ -1136,6 +1136,28 @@ class TestLagReadout:
         np.testing.assert_allclose(res.lag_excess_covariance, cov, rtol=1e-9, atol=1e-14)
         assert res.lag_decay_ratio == pytest.approx(diff[2] / diff[1], rel=1e-9)
 
+    def test_the_covariance_is_the_unpooled_two_sample_form(self) -> None:
+        """Unequal sizes and spreads separate it from the pooled form (review, chunk 5, F4).
+
+        Oracle: Welch (1947) / James (1954), ``Cov_e/n_e + Cov_b/n_b``. The pooled
+        ``S_p (1/n_e + 1/n_b)`` (Hotelling 1931) equals it when ``n_e == n_b``, the only geometry
+        the test above uses, so a pooled covariance passed every test. Here the two differ by
+        more than 20% in every lag's SE.
+        """
+        rng = np.random.default_rng(20261001)
+        ev_series = [1.5 * rng.standard_normal(300) + (0.4 if i % 2 else -0.4) for i in range(20)]
+        bl_series = [rng.standard_normal(300) for _ in range(80)]
+        ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])
+        bl = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in bl_series])
+        res = self._run(ev, bl)
+        ev_m = np.array([_lag_moments(z) for z in ev_series])
+        bl_m = np.array([_lag_moments(z) for z in bl_series])
+        welch = np.cov(ev_m, rowvar=False) / 20 + np.cov(bl_m, rowvar=False) / 80
+        pooled = (19 * np.cov(ev_m, rowvar=False) + 79 * np.cov(bl_m, rowvar=False)) / 98
+        pooled = pooled * (1 / 20 + 1 / 80)
+        assert np.all(np.abs(np.sqrt(np.diag(pooled) / np.diag(welch)) - 1) > 0.2)
+        np.testing.assert_allclose(res.lag_excess_covariance, welch, rtol=1e-9, atol=1e-14)
+
     def test_the_readout_does_not_depend_on_c(self) -> None:
         ev_series, bl_series = self._sets(np.random.default_rng(1))
         ev = np.vstack([subpath_expected_signature(z, tau=3, depth=5) for z in ev_series])

@@ -160,7 +160,9 @@ class TestBResult:
     lag_excess_covariance
         ``(τ_s, τ_s)`` sampling covariance of the ``lag_excess`` vector — the two-sample
         ``Cov_event/n_e + Cov_baseline/n_b`` of the per-window readouts, plug-in, no permutation
-        pass. The full matrix rather than per-lag errors because the reading of these excesses
+        pass: the unpooled (Welch 1947; James 1954) form, not the pooled
+        ``S_p (1/n_e + 1/n_b)``, which differs whenever the sizes and spreads do (review,
+        ``controls/runners/`` chunk 5, F4). The full matrix rather than per-lag errors because the reading of these excesses
         is a *contrast* between lags, whose error depends on their covariance: under a push every
         per-window product moves together. Shape ``(0, 0)`` under the same condition as
         ``lag_excess`` is empty.

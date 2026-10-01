@@ -2894,8 +2894,10 @@ commitments:
       p-values pass the §6.8.1/§6.8.2 rule (K-S against U(0, 1) at alpha = 0.05 and the binomial
       Type-I rate conjunct) at no fewer than 200 replicates per epoch, unadjusted across epochs;
       each pseudo-event set has its epoch's registered event count, and an epoch with fewer than
-      2 registered events merges into the preceding epoch (the first into the following one),
-      decided from metadata at the freeze (amendment 2026-10-01, fourth entry); each event's
+      2 registered events, or a pseudo-event set with fewer than 45 distinct labelings, merges
+      into the preceding epoch (the first into the following one), re-applied until every epoch
+      can be tested, decided from metadata at the freeze (amendment 2026-10-01, fourth and
+      fifth entries); each event's
       matched baseline pool is audited for era imbalance and reported. Any epoch failing adopts
       the era-augmented match (s1-era-augmented-matching) before the headline run.
     status: implemented_unwired
@@ -2904,6 +2906,8 @@ commitments:
       - gcpsig.controls.runners.era_uniformity.merge_small_epochs
       - gcpsig.controls.runners.era_uniformity.MergedEpoch
       - gcpsig.controls.runners.era_uniformity.MIN_EPOCH_EVENTS
+      - gcpsig.controls.runners.era_uniformity.MIN_PERMUTATION_GROUP
+      - gcpsig.controls.runners.era_uniformity.permutation_group_size
       - gcpsig.controls.runners.era_uniformity.EpochReplicate
       - gcpsig.controls.runners.era_uniformity.EraCheckResult
       - gcpsig.controls.runners.era_uniformity.ERA_CHECK_REPLICATE_FLOOR
@@ -2949,6 +2953,11 @@ commitments:
       match needs a rule (redraw its date, or shrink the set) before s1-shuffled-event-control is
       built; the check refuses a short set until then. era_imbalance_audit takes int tags, the
       check string labels; the per-epoch audit runner, when built, maps one to the other.
+      ROUND 6 (conformance, 2026-10-01): the K-S conjunct assumes continuous p-values, and a
+      small permutation group breaks it (a calibrated Test A failed 60/60 epochs at 6 labelings,
+      F1). By the owner's decision run_era_check refuses a set below MIN_PERMUTATION_GROUP = 45,
+      and merge_small_epochs takes the producer's smallest_baselines(members) and merges to a
+      fixpoint; the producer that computes it from the §4.5 match is unbuilt like the rest.
 
   - id: s1-era-augmented-matching
     study: 1

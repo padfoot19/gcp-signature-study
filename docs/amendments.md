@@ -6817,3 +6817,38 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 era subsection, dated the 18th, measured the scenario harness, which this entry does not change.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (fifth entry) — the era check refuses a pseudo-event set with fewer than 45 labelings, and such an epoch merges
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 conformance lens (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 6, finding F1).
+- **Verification:** I re-ran the lens's oracle and its registered-B run, and measured the real path at six group sizes myself (`docs/phase6_diagnostics.md` 2026-10-01, fourth entry).
+- **Decided:** by the owner on 2026-10-01.
+
+**Sections affected:**
+- `pre_registration.md` §7.8-D2 (mitigation (i)'s merge rule) and Appendix A's era-check row.
+- **Cascade into `proposal_v2.tex`:** §4, where the egg-roster paragraph names the merge rule. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**F1 — the K–S conjunct fails a calibrated test whose permutation group is small.** The era check reads each epoch's Test-A p-values with §6.8.1/§6.8.2's rule, whose K–S assumes continuous p-values. A pseudo-event set of n events against m baselines has only C(n + m, n) distinct labelings, so its p-values take few values. Results on exactly-null epochs:
+- On the real path, a calibrated Test A failed the epoch rule 60 times in 60 at 6 labelings (2 events, 2 baselines) and 9 in 60 at 15. It held the rule's nominal ~0.09 from 28.
+- At the registered B = 10,000, with `meets_floors` true, three null 2 + 2 epochs all failed and adopted the match.
+- The continuous-p oracle reaches nominal at 36–45.
+- A full §4.5 match gives 231 labelings even for a 2-event epoch, so the defect binds only on small epochs with matching shortfalls.
+
+**Decision: merge on group size.** An epoch is also too small to test when one of its pseudo-event sets has fewer than **45** distinct labelings, C(n_events + n_baselines, n_events). Such an epoch merges by the same direction rule as the event-count floor: into the preceding epoch, the first into the following one. The rule is re-applied until every epoch can be tested. It is decided from metadata before any value is read, since the sets' dates and the §4.5 match criteria read no RNG value. The check refuses a set below the floor. 45 is the smallest group at which both the oracle and the real path are at nominal. **Chosen over:**
+- randomised p-values in the K–S conjunct, which would change the shared §6.8.1/§6.8.2 rule at all three sites and need exact tie handling;
+- disclosure alone.
+
+**Implementation, in the commit that records this entry:**
+- `era_uniformity.MIN_PERMUTATION_GROUP = 45` and `permutation_group_size`.
+- `run_era_check` refuses a set below the floor before anything is scored.
+- `merge_small_epochs` takes the producer's `smallest_baselines(members)` and merges to a fixpoint; without it, the event-count rule alone applies, as before.
+- `permutation_test`'s Notes record the era check as the one consumer that reaches small groups, and the float-tie rounding measured there (F2), which is left to an `mmd/` round.
+- In the same commit, from the same round, adding nothing to the protocol: a `References` block and a separating property test for the block-restricted null (F3), a test separating the lag covariance's unpooled form from the pooled one (F4), and §12.1 rows for both and for the Clopper–Pearson interval §7.6 quotes (F8).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-01 (fourth entry) — **basis**. It holds the measurements behind F1.
+- `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **unaffected**. Its per-epoch failure of 0.092 and the adoption rates by epoch count were measured on the B = 10,000 lattice at large groups, which the floor leaves as they were.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

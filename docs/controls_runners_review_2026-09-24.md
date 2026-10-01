@@ -1986,3 +1986,46 @@ S3 is carried in from the pinned lag run.
   - **M1 survives the directional suite, by design.** The fix makes a `network_z_series` change *reach* the verifications, which the doubling test proves. Pinning the feature's value is `paths/`'s job.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_uniformity`, `test_xor_ablation`, `test_aggregator`, `test_level_locus`; the audit files.
 - **Documents:** the registry (`s1-null-control-ks-criterion`). No binding text changed.
+
+### Round 6 — conformance lens (at `71fe394`)
+
+**Four defects: 1 E1, 1 E3, 1 E4, 1 E5. Four conformance confirmations, each separated from a named alternative. One owner decision** (amendment 2026-10-01, fifth entry). No code departed from a registered method. I re-ran the lens's oracle, its registered-B run, its tie probe and its block-null probe, and measured F1's real path at six group sizes myself.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | the era check's K–S assumes continuous p-values. At a small permutation group a calibrated Test A fails it almost always: 60/60 epochs on the real path at 6 labelings, 9/60 at 15; nominal from 28. Three of three at the registered B = 10,000 with `meets_floors` true. Partly self-inflicted: the merge threshold (round 3) and the 2-baseline floor (round 4) admitted such sets | `E1 · verdict · latent` [M] | **owner: merge on group size.** A set needs ≥ 45 labelings, C(n_events + n_baselines, n_events); `run_era_check` refuses fewer, and `merge_small_epochs` takes the producer's `smallest_baselines` and merges to a fixpoint. §7.8-D2, Appendix A, proposal §4; diagnostics 2026-10-01 (fourth entry) |
+| F2 | Phipson & Smyth's tie count breaks in float64 at tiny groups: a re-drawn observed partition lost its tie in 89 of 200 replicates at 2 + 2 windows | `E3 · none · latent` [M] | no code change. Immaterial at registered geometries, and F1's floor was measured with it in place. Recorded in `permutation_test`'s Notes, which also corrects "nowhere near saturation", false for the era check; left to an `mmd/` round |
+| F3 | the D2-(iii) block-restricted null is correct but uncited, and its only test restates the scheme | `E5 · none · latent` [M] | `References` (Good 2005; Winkler et al. 2015; Phipson & Smyth); a property test separating it from the pooled null under between-block mean offsets; a §12.1 row |
+| F4 | the lag covariance is the unpooled (Welch/James) form, but at the only tested geometry (30 v 30) it equals the pooled one, so a pooled mutant passed every suite | `E4 · none · latent` [M] | a 20 v 80 test with unequal spreads (SE ratio 0.59–0.71) in `test_test_b`; a citation on the field; a §12.1 row |
+| F5–F8 | conform: the era check's 0.092 does not depend on the B = 10,000 lattice; the γ̂₁ gate is one-sided and pinned; the plan constants and population shares match their closed forms; §7.6's quoted interval is Clopper–Pearson's | — | F8 added as a §12.1 row |
+
+**Negatives run down:**
+- Replicates sharing a finite window pool do not inflate the K–S size.
+- The sufficient-sums precision at 1,364 dimensions on the block null is within 9e-11 relative.
+- `MeanShiftGenerator`, `VarianceInflationGenerator` and `factor_ar_trial_sums` are as documented.
+- The persistence share's factor of 2 and the sign-flip mask are pinned.
+
+**Cut by the lens:**
+- **Claims:**
+  - π "exactly 0 in expectation" and "1 for within-egg temporal correlation" are population values; the plug-in π̂ is never 0.
+  - §7.8-C2's "the 1.96 is α = 0.05, two-sided", against a one-sided γ̂₁ gate.
+  - The lag docstring's "either quantity inside its 95% interval" (carried from round 2).
+- **Vacuity:** the lag verification's `FRESH_MAX_LABELLED = 0.05` against a predicted 0.0028.
+- **`mmd/`:** F2's tie rounding; exact enumeration when C(n + m, n) ≤ B.
+- **Commitments, at producer build:** whether the era check's baselines are matched within the epoch or across the archive decides how often F1's floor binds.
+
+**Verification:**
+- **Tests:**
+  - `test_era_uniformity` 88 → 98: the floor, its edge at 36/45, every merge cell including the fixpoint, a bad baseline count, and the block null against the pooled one. The spy placeholders moved to 2 + 8, exactly the floor.
+  - `test_test_b` 58 → 59: the unpooled covariance.
+- **Power:** 10 faithful reverts.
+  - 9 were killed on the first pass.
+  - The survivor, the negative-baseline guard, exposed a test that could not see it: with one epoch both paths raise. With two, an unguarded negative count merges silently. The test now uses two epochs, and the mutant dies.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_test_b`, `test_lag_structure`, `test_permutation`; the audit files (registry 84, both cascade gates, Appendix A).
+- **Documents:**
+  - Amendment 2026-10-01, fifth entry.
+  - `pre_registration.md` §7.8-D2 and Appendix A.
+  - `proposal_v2.tex` §4, with the PDF rebuilt (36 pages, no `??` or `[?]`).
+  - `phase6_diagnostics.md` 2026-10-01 (fourth entry).
+  - `test_provenance_audit.md` §12.1, three rows.
+  - The registry; reading copies refreshed.

@@ -26,12 +26,14 @@ import gcpsig.controls.runners.era_uniformity as era_mod
 from gcpsig.controls.runners.era_uniformity import (
     ERA_CHECK_REPLICATE_FLOOR,
     MIN_EPOCH_EVENTS,
+    MIN_PERMUTATION_GROUP,
     EpochReplicate,
     EraCheckResult,
     MergedEpoch,
     block_restricted_level_permutation_test,
     era_imbalance_audit,
     merge_small_epochs,
+    permutation_group_size,
     run_era_check,
     run_era_uniformity_check,
     synthetic_epoch_replicates,
@@ -360,12 +362,15 @@ class _FakeTestA:
 
 
 def _tiny_replicates(n: int, depth: int = 5) -> list[EpochReplicate]:
-    """Feature-shaped placeholders at ``depth``'s dimension; only a spy ever scores them."""
+    """Feature-shaped placeholders at ``depth``'s dimension; only a spy ever scores them.
+
+    2 events against 8 baselines: 45 distinct labelings, exactly the group floor.
+    """
     dim = sum(4**k for k in range(1, depth + 1))
     return [
         EpochReplicate(
             event_features=np.full((2, dim), float(i)),
-            baseline_features=np.zeros((4, dim)),
+            baseline_features=np.zeros((8, dim)),
             sub_window_tau=3,
         )
         for i in range(n)
@@ -831,7 +836,7 @@ class TestEraCheckProducerContract:
     def test_baselines_up_to_ten_per_event_and_no_more(self, spy: _FakeTestA) -> None:
         plan = (MergedEpoch(("a",), 3),)
         assert self._call({"a": [_rep(3, 30)]}, plan).epochs[0].epoch == "a"
-        assert self._call({"a": [_rep(3, 2)]}, plan).epochs[0].epoch == "a"  # §4.5 shortfall
+        assert self._call({"a": [_rep(3, 9)]}, plan).epochs[0].epoch == "a"  # §4.5 shortfall
         n_calls = len(spy.calls)
         with pytest.raises(ValueError):
             self._call({"a": [_rep(3, 31)]}, plan)
@@ -966,3 +971,114 @@ class TestEraFeaturesAndRuleHaveOneSource:
         r = _run({"a": _tiny_replicates(n)}, c_phi=0.5)
         assert r.failing_epochs == ("a",) and r.adopt_era_augmented_match
         assert seen == [r.epochs[0].p_values]
+
+
+class TestBlockRestrictedNullUnderBetweenBlockHeterogeneity:
+    """Review F3 (chunk 5): the property that makes the block null D2-(iii)'s mitigation.
+
+    Oracle: restricted permutation within exchangeability blocks (Good 2005; Winkler et al.
+    2015) is exact whatever the blocks' laws. Every member of block i is i.i.d. N(μ_i, I) with
+    μ_i drawn N(0, 3²), so exchangeability holds within blocks and fails between them: the block
+    null must stay uniform, and the free permutation must not (its p-values pile toward 1). The
+    draw-by-draw test above restates the code's own scheme; this one separates the two nulls.
+    """
+
+    def test_the_block_null_stays_uniform_where_the_pooled_one_does_not(self) -> None:
+        from scipy import stats
+
+        from gcpsig.controls.runners.event_set_calibration import (
+            fast_linear_level_permutation_test,
+        )
+
+        rng = np.random.default_rng(20261001)
+        n_blocks, k, dim, offsets = 20, 4, 6, [(0, 3), (3, 6)]
+        block_p, pooled_p = [], []
+        for _ in range(150):
+            mu = rng.normal(0.0, 3.0, size=(n_blocks, dim))
+            X = mu + rng.standard_normal((n_blocks, dim))
+            Y = np.repeat(mu, k, axis=0) + rng.standard_normal((n_blocks * k, dim))
+            seed = int(rng.integers(2**31))
+            block_p.append(
+                block_restricted_level_permutation_test(
+                    X, Y, offsets=offsets, B=99, seed=seed
+                ).p_value_at_c(1.0)
+            )
+            pooled_p.append(
+                fast_linear_level_permutation_test(
+                    X, Y, offsets=offsets, B=99, seed=seed
+                ).p_value_at_c(1.0)
+            )
+        assert stats.kstest(block_p, "uniform").pvalue > 0.05
+        assert 0.4 < float(np.mean(block_p)) < 0.6
+        assert float(np.mean(pooled_p)) > 0.9
+
+
+class TestThePermutationGroupFloor:
+    """Review F1 (chunk 5; amendment 2026-10-01, fifth entry), cell by cell.
+
+    Oracle: the rule as decided — a pseudo-event set needs at least 45 distinct labelings,
+    C(n_events + n_baselines, n_events); an epoch whose sets fall short merges, by the same
+    direction rule as the event-count floor, until every epoch can be tested.
+    """
+
+    def test_the_floor_and_the_count(self) -> None:
+        assert MIN_PERMUTATION_GROUP == 45
+        assert permutation_group_size(2, 8) == 45
+        assert permutation_group_size(2, 7) == 36
+        assert permutation_group_size(2, 20) == 231
+
+    def test_the_check_refuses_a_set_below_the_floor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        fake = _FakeTestA([0.5] * 10)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        plan = (MergedEpoch(("a",), 2),)
+        with pytest.raises(ValueError):
+            run_era_check({"a": [_rep(2, 7)]}, plan=plan, c_phi=0.5, exploratory_reason="t")
+        assert fake.calls == []
+        r = run_era_check({"a": [_rep(2, 8)]}, plan=plan, c_phi=0.5, exploratory_reason="t")
+        assert r.epochs[0].epoch == "a" and len(fake.calls) == 1
+
+    @staticmethod
+    def _merge(
+        counts: list[tuple[str, int]], baselines: dict[tuple[str, ...], int]
+    ) -> list[tuple[tuple[str, ...], int]]:
+        plan = merge_small_epochs(counts, smallest_baselines=lambda m: baselines.get(m, 100))
+        return [(m.members, m.n_events) for m in plan]
+
+    def test_a_short_matched_epoch_merges_into_the_preceding_one(self) -> None:
+        # b has enough events but its sets reach 3 baselines: C(5, 2) = 10 labelings.
+        got = self._merge([("a", 5), ("b", 2), ("c", 4)], {("b",): 3})
+        assert got == [(("a", "b"), 7), (("c",), 4)]
+
+    def test_a_short_matched_first_epoch_merges_into_the_following_one(self) -> None:
+        got = self._merge([("a", 2), ("b", 5)], {("a",): 7})
+        assert got == [(("a", "b"), 7)]
+
+    def test_the_rule_reapplies_until_every_epoch_can_be_tested(self) -> None:
+        """A merged epoch whose sets still fall short merges again."""
+        got = self._merge(
+            [("a", 4), ("b", 2), ("c", 4)], {("b",): 2, ("a", "b"): 1, ("a", "b", "c"): 3}
+        )
+        assert got == [(("a", "b", "c"), 10)]
+
+    def test_exactly_the_floor_stands_alone(self) -> None:
+        assert self._merge([("a", 5), ("b", 2)], {("b",): 8}) == [(("a",), 5), (("b",), 2)]
+
+    def test_one_epoch_that_still_cannot_be_tested_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            self._merge([("a", 2), ("b", 2)], {("a",): 1, ("b",): 1, ("a", "b"): 2})
+
+    def test_a_bad_baseline_count_is_refused(self) -> None:
+        # Two epochs: without the guard a negative count makes C(...) zero and the epoch merges
+        # silently; one epoch alone would raise either way.
+        with pytest.raises(ValueError):
+            merge_small_epochs(
+                [("a", 5), ("b", 3)], smallest_baselines=lambda m: -1 if m == ("b",) else 10
+            )
+        with pytest.raises(TypeError):
+            merge_small_epochs([("a", 3)], smallest_baselines=lambda m: 4.0)  # type: ignore[arg-type,return-value]
+        with pytest.raises(TypeError):
+            merge_small_epochs([("a", 3)], smallest_baselines=lambda m: True)
+
+    def test_without_baselines_the_event_count_rule_alone_applies(self) -> None:
+        plan = merge_small_epochs([("a", 5), ("b", 2), ("c", 1)])
+        assert [(m.members, m.n_events) for m in plan] == [(("a",), 5), (("b", "c"), 3)]
