@@ -67,6 +67,30 @@ class KSResult:
     passed: bool
 
 
+def validate_p_values(
+    p_values: Sequence[float] | npt.NDArray[np.floating],
+) -> npt.NDArray[np.float64]:
+    """Return ``p_values`` as a 1-D float array, refusing what no p-value can be.
+
+    Raises
+    ------
+    ValueError
+        If ``p_values`` is not one-dimensional, is empty, contains non-finite entries (a JSON
+        ``null`` reads as NaN), or has any value outside ``[0, 1]``. The §6.8.5 kNN reader
+        accepted all of these and read a model of NaNs as clean (review, chunk 6, I6).
+    """
+    arr = np.asarray(p_values, dtype=np.float64)
+    if arr.ndim != 1:
+        raise ValueError(f"p_values must be 1-D; got shape {arr.shape}")
+    if arr.size == 0:
+        raise ValueError("p_values is empty")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("p_values contains non-finite entries")
+    if np.any((arr < 0.0) | (arr > 1.0)):
+        raise ValueError("p_values must lie in [0, 1]")
+    return arr
+
+
 def ks_uniformity_test(
     p_values: Sequence[float] | npt.NDArray[np.floating],
     *,
@@ -99,16 +123,7 @@ def ks_uniformity_test(
     pre-registration's acceptance rule is ``p_value > 0.05``; rejection
     here means the permutation-test calibration is broken.
     """
-    arr = np.asarray(p_values, dtype=np.float64)
-    if arr.ndim != 1:
-        raise ValueError(f"p_values must be 1-D; got shape {arr.shape}")
-    if arr.size == 0:
-        raise ValueError("p_values is empty")
-    if not np.all(np.isfinite(arr)):
-        raise ValueError("p_values contains non-finite entries")
-    if np.any((arr < 0.0) | (arr > 1.0)):
-        raise ValueError("p_values must lie in [0, 1]")
-
+    arr = validate_p_values(p_values)
     result = stats.kstest(arr, "uniform")
     statistic = float(result.statistic)
     p_value = float(result.pvalue)

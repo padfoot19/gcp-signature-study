@@ -1044,6 +1044,8 @@ def _phase4_enrichment_result(
             "n_reps": _P4C_N,
             "grid_start": "2000-01-01T00:00:00+00:00",
             "grid_days": 5_479,
+            # The registered calendar, typed from amendment 2026-10-02 (third entry).
+            "calendar_sha256": "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51",
         },
     }
 
@@ -2023,6 +2025,24 @@ class TestRefusalMainSetBeforeLock:
         assert self._phase4_refusals(verdict)
         assert not any(PHASE4_ANOMALY_SCAN_CONTROL_ID in f for f in verdict.config_audit_failures)
 
+    @pytest.mark.parametrize("top_level", ["False", False, None])
+    def test_both_copies_of_the_flag_must_declare_a_stand_in(
+        self, verdict_dir: Path, config_path: Path, top_level: Any
+    ) -> None:
+        """The echo alone admitted a verdict whose top level read "False" (review, chunk 6, I2)."""
+        result = _phase4_scan_result(stand_in=True)
+        if top_level is None:
+            del result["synthetic_stand_in"]
+        else:
+            result["synthetic_stand_in"] = top_level
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert self._phase4_refusals(verdict)
+
     def test_a_declared_stand_in_draws_no_phase4_finding(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
@@ -2075,6 +2095,33 @@ class TestRunIntegrity:
         """
         result = _phase4_enrichment_result()
         result["config_echo"].update(echo)
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        named = [r for r in _refusals(verdict) if PHASE4_ENRICHMENT_CONTROL_ID in r]
+        assert bool(named) is refused, named
+        assert verdict.lock_in_permitted is not refused
+
+    @pytest.mark.parametrize(
+        ("digest", "refused"),
+        [
+            ("e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51", False),
+            ("0" * 64, True),
+            (None, True),
+        ],
+        ids=["registered", "another_calendar", "missing"],
+    )
+    def test_the_phase4_control_reads_the_registered_calendar(
+        self, verdict_dir: Path, config_path: Path, digest: str | None, refused: bool
+    ) -> None:
+        """Amendment 2026-10-02 (third entry); a control on 1 event was admitted (review, I1)."""
+        result = _phase4_enrichment_result()
+        if digest is None:
+            del result["config_echo"]["calendar_sha256"]
+        else:
+            result["config_echo"]["calendar_sha256"] = digest
         _write(
             verdict_dir / "phase4_enrichment_control.json",
             _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),

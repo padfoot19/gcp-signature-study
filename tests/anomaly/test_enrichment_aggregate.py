@@ -44,7 +44,9 @@ from gcpsig.anomaly.enrichment import (
     _shift_p_value,
     aggregate_enrichment,
     aggregate_event_arms,
+    aggregate_span_days,
     build_aggregate_score_field,
+    has_scored_event,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
 
@@ -612,3 +614,49 @@ class TestGuards:
         """The mirror of the M = 0 guard."""
         field = _field(_scores(3, np.random.default_rng(23)), 3)
         assert aggregate_enrichment(field, [_event(1, START + timedelta(days=1), 1)]).n_events == 1
+
+
+class TestSpanAndScoredEventHelpers:
+    """The two predicates the Phase-4 runner applies before the scan and before an arm.
+
+    Each is the aggregate's own rule, so each is checked against the aggregate itself.
+    """
+
+    def test_the_main_set_is_5479_days(self) -> None:
+        start = datetime(2000, 1, 1, tzinfo=UTC)
+        assert aggregate_span_days(start, datetime(2015, 1, 1, tzinfo=UTC)) == 5_479
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            (START + timedelta(hours=1), START + timedelta(days=5, hours=1)),
+            (START, START + timedelta(days=1)),
+            (START, START + timedelta(days=4, hours=6)),
+            (START.replace(tzinfo=None), START + timedelta(days=4)),
+            (START, (START + timedelta(days=4)).replace(tzinfo=None)),
+        ],
+        ids=["not_midnight", "one_day", "partial_day", "naive_start", "naive_end"],
+    )
+    def test_a_span_the_aggregate_refuses_is_refused_alike(
+        self, start: datetime, end: datetime
+    ) -> None:
+        with pytest.raises(ValueError):
+            aggregate_span_days(start, end)
+        with pytest.raises(ValueError):
+            build_aggregate_score_field(
+                _scores(5, np.random.default_rng(3)), start_date=start, end_date=end
+            )
+
+    @pytest.mark.parametrize("scored", [True, False])
+    def test_a_scored_event_is_what_the_aggregate_needs(self, scored: bool) -> None:
+        """``has_scored_event`` is False exactly when ``aggregate_enrichment`` cannot define T."""
+        event = _event(1, START + timedelta(days=1, hours=3), 2.0)
+        first = (event.start.value - pd.Timestamp(START).value) // STRIDE_NS - 3
+        gaps = [] if scored else [(int(first), int(first) + 40)]
+        field = _field(_scores(4, np.random.default_rng(8), gaps=gaps), 4)
+        assert has_scored_event(field, [event]) is scored
+        if scored:
+            aggregate_enrichment(field, [event])
+        else:
+            with pytest.raises(ValueError):
+                aggregate_enrichment(field, [event])

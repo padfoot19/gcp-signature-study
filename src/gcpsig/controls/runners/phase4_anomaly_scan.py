@@ -84,8 +84,10 @@ from gcpsig.anomaly.enrichment import (
     EventWindow,
     aggregate_enrichment,
     aggregate_event_arms,
+    aggregate_span_days,
     build_aggregate_score_field,
     cross_day_structure,
+    has_scored_event,
     seasonal_amplitude,
 )
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
@@ -136,8 +138,9 @@ class Phase4AnomalyScanResult:
         ``"not_enriched"``.
     aggregate
         :class:`~gcpsig.anomaly.enrichment.AggregateEnrichment` for each of :data:`ARMS`. The
-        Peace-Day arm is ``None`` when it holds no event — every headline event touches
-        20-22 September — since an arm that decides nothing must not stop the headline's verdict.
+        Peace-Day arm is ``None`` when none of its events has a scored window at its own times —
+        every headline event touches 20-22 September, or none of the rest was scored — since an arm
+        that decides nothing must not stop the headline's verdict.
     synthetic_stand_in
         ``True`` if the runner consumed a synthetic pseudo-archive; ``False`` for the real GCP
         archive. The real run is the first main-set analysis, which the Lock-in clause allows only
@@ -156,7 +159,8 @@ class Phase4AnomalyScanResult:
         too short to read the lags.
     event_independent_anomalies
         Outcome 5's criterion — ``structure_q`` above the band and the headline not enriched — the
-        outcome assembly's ``phase4_event_independent_anomalies``. ``None`` when ``structure_q`` is.
+        outcome assembly's ``phase4_event_independent_anomalies``. ``False`` whenever the headline is
+        enriched; otherwise ``None`` when ``structure_q`` is.
     seasonal_amplitude
         Half the range of the harmonic the de-seasonalisation removed; reported, and not counted
         by Outcome 5.
@@ -224,20 +228,33 @@ def run_phase4_anomaly_scan(
 
     Raises
     ------
+    TypeError
+        If ``synthetic_stand_in`` is not a ``bool``: it is the lock-in gate's only evidence that a
+        verdict is a dry run, and the string ``"False"`` echoed ``True`` (review, chunk 6, I2).
     FileNotFoundError
         If ``archive_dir`` does not exist.
     ValueError
         If ``events`` and ``rejected_events`` share an event id, if the span is not a UTC-midnight
-        start of two or more whole days, if the headline set — or
-        a sensitivity arm that holds events — has no event with a scored window at its own times,
-        or if a kwarg violates the Phase 4 library's validation.
+        start of two or more whole days, or if the headline set is empty — all before the fit and
+        the scan (review, chunk 6, I5); if the headline has no event with a scored window at its
+        own times; or if a kwarg violates the Phase 4 library's validation.
     """
+    if type(synthetic_stand_in) is not bool:
+        raise TypeError(
+            f"synthetic_stand_in must be a bool; got {type(synthetic_stand_in).__name__} "
+            f"{synthetic_stand_in!r}"
+        )
     shared = {e.event_id for e in events} & {e.event_id for e in rejected_events}
     if shared:
         raise ValueError(
             f"events and rejected_events share event ids {sorted(shared)[:5]}; an event is either "
             "accepted or rejected by the Include column"
         )
+
+    aggregate_span_days(start_date, end_date)
+    arms = aggregate_event_arms(events)
+    if not arms.headline:
+        raise ValueError("the headline set is empty: every event touches 29 December - 4 January")
 
     archive_path = Path(archive_dir)
     if not archive_path.is_dir():
@@ -267,17 +284,17 @@ def run_phase4_anomaly_scan(
         stride_seconds=STRIDE_SECONDS,
     )
     score_field = build_aggregate_score_field(scan.scores, start_date=start_date, end_date=end_date)
-    arms = aggregate_event_arms(events)
-    # The headline is computed first, so a headline with no event raises before anything else. The
-    # all-events arm contains it, so only the Peace-Day arm can be empty while the headline is not;
-    # an arm that decides nothing must not be able to block the verdict, so it is reported absent.
+    # The headline is computed first, so a headline with no scored event raises before anything
+    # else. The all-events arm contains it, so only the Peace-Day arm can lack a scored event while
+    # the headline has one; an arm that decides nothing must not be able to block the verdict, so it
+    # is reported absent. It raised when its events existed but none was scored (review, chunk 6, I4).
     headline = aggregate_enrichment(score_field, arms.headline)
     aggregate: dict[str, AggregateEnrichment | None] = {
         "headline": headline,
         "all_events": aggregate_enrichment(score_field, arms.all_events),
         "headline_minus_peace_day": (
             aggregate_enrichment(score_field, arms.headline_minus_peace_day)
-            if arms.headline_minus_peace_day
+            if has_scored_event(score_field, arms.headline_minus_peace_day)
             else None
         ),
         # (iii): the headline rule on the unfiltered registry. It contains the headline, so it is
@@ -288,8 +305,12 @@ def run_phase4_anomaly_scan(
     }
     zone = "enriched" if headline.significant else "not_enriched"
     structure_q = cross_day_structure(score_field)
+    # Outcome 5 is "Q above the band and the headline not enriched": an enriched headline decides
+    # it False whatever Q is, so it reads "unread" only when it is not decided (review, chunk 6, I8).
     event_independent = (
-        None if structure_q is None else structure_q > STRUCTURE_Q_BAND and zone == "not_enriched"
+        False
+        if zone == "enriched"
+        else (None if structure_q is None else structure_q > STRUCTURE_Q_BAND)
     )
 
     config_echo = _build_config_echo(

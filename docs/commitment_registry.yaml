@@ -6103,7 +6103,10 @@ commitments:
       "enrichment is null" is read as each null placement's rejection rate <= alpha + 3 SE at its
       replicate count; (b)'s magnitude grids (RUN_MAGNITUDES, CENTRAL_MAGNITUDES) and 0.80 target
       live only in the code and the Atlas records' plan (K8); (c) reads replicate 0 of the three.
-      No §6.8.5 verdict has been composed. Earlier history follows.
+      No §6.8.5 verdict has been composed. Round 3 (amendments.md 2026-10-02, third entry): the
+      verdict echoes its calendar's digest and the gate refuses any but the registered one
+      (s1-phase4-calendar); (b)'s recall rule reads equal placements unequal 0.53% of the time on
+      that calendar, disclosed. Earlier history follows.
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no
       production caller of run_phase4_enrichment_control or its writer, and synthetic_stand_in is
       True by default (the aggregator refuses that at lock-in). DIVERGENCE (chunk-2 K5): the
@@ -6255,3 +6258,33 @@ commitments:
       1998-08-01..2016-01-01, or over 2015 alone, passed. The lock-in gate now refuses any real
       Phase-4 verdict (K2), so the span audit belongs to the post-lock assembly that reads it
       (s1-phase4-run-driver).
+  - id: s1-phase4-calendar
+    study: 1
+    source: >
+      docs/pre_registration.md §6.6 (the event set, re-derived from the Phase-1 registry) and §6.8
+      item 5 (a) ("all against the real event calendar"), as amended by docs/amendments.md
+      2026-10-02 (third entry); Appendix A's "Phase-4 calendar" row
+    statement: >
+      Phase 4's calendar is the 444 accepted main-set events of the 2026-09-26 registry snapshot,
+      events_digest e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51. The §6.8.5
+      control is read on it and the post-lock run reads it; the lock-in gate refuses a §6.8.5
+      verdict on any other calendar, or with none recorded. A registry that differs at run time
+      needs an amendment and a re-run of (a).
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.aggregator.PHASE4_CALENDAR_SHA256
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+      - gcpsig.controls.runners.phase4_enrichment_control.events_digest
+      - gcpsig.controls.runners.phase4_enrichment_control.compose_phase4_enrichment_control
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_phase4_enrichment_control.py
+      - tests/controls/test_phase4_control_run.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-10-02 (the owner's decision on chunk-6 invariants finding I1). A
+      complete, passing control composed on 1 or 35 events was admitted like the real 410. The
+      production driver already loaded only the pinned calendar file
+      (phase4_control_run.MAIN_SET_CALENDAR_SHA256), and all 64 stage-1 records on Atlas carry the
+      registered digest. Unwired as the gate is (s1-lock-in-gate). The post-lock run's half — its
+      events must be this calendar — is owed with s1-phase4-run-driver.

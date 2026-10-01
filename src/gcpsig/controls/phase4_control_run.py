@@ -60,6 +60,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     ScanFidelity,
     ScanRecall,
     compose_phase4_enrichment_control,
+    events_digest,
     knn_crosscheck,
     phase4_positive_block,
     phase4_type_i_block,
@@ -229,12 +230,6 @@ def plan_record(plan: RunPlan) -> dict[str, Any]:
     return json.loads(json.dumps(record))  # type: ignore[no-any-return]
 
 
-def events_digest(events: Sequence[EventWindow]) -> str:
-    """Return the sha256 of the event windows in the order given, as a record carries it."""
-    rows = [[e.event_id, e.start.isoformat(), e.end.isoformat()] for e in events]
-    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
-
-
 def write_record(record: Mapping[str, Any], out_dir: Path) -> Path:
     """Write a task record as ``<name>.json``, refusing to overwrite one already there.
 
@@ -384,6 +379,7 @@ def compose(
         diurnality=diurnality,
         grid=plan.grid,
         n_headline_events=len(headline),
+        events_sha256=events_digest(events),
         seed=plan.seed,
     )
 

@@ -6972,3 +6972,27 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-09-26 (third entry) — **basis** for C7's figure.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-02 (third entry) — Phase 4's calendar is registered; scan recall's false-inequality rate disclosed
+
+**Status of analysis at time of amendment:** none on the real archive. The §6.8.5 stage-1 records on Atlas were all read on the calendar registered here.
+- **Found by:** the `controls/runners/` chunk-6 invariants lens (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 3, findings I1 and I3).
+- **Verification:** I re-ran the lens's probes. A complete, passing §6.8.5 control composed with 1, 35 or 410 headline events drew no finding at the gate. The recall null was extended from 4,000 to 8,000 replicates (`docs/phase4_diagnostics.md` 2026-10-02, second entry). All 64 stage-1 records carry the registered digest.
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `pre_registration.md` §6.6 (the event set: the registered calendar), §6.8 item 5 ((a)'s calendar; (b)'s recall rule, disclosed) and Appendix A (a "Phase-4 calendar" row).
+- **No cascade into `proposal_v2.tex`:** its Phase-4 paragraph names neither the registry snapshot nor the recall rule.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I1 — the gate did not know which calendar (a) was read on.** §6.8 item 5 reads (a) "against the real event calendar", and §6.6 re-derives the event list from the Phase-1 registry, but nothing fixed which calendar that is, and the gate checked only the grid. A complete control composed on 1 event or 35 was admitted like the real 410, keeping Outcomes 1, 4, 5 and 13. The production driver loads only the calendar file pinned to the 2026-09-26 snapshot, so the gap was off its path. **Decision: the calendar is registered** — the 444 accepted main-set events of the 2026-09-26 snapshot, whose `events_digest` is `e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51`. The control and the post-lock run both read it. A §6.8.5 verdict echoes its calendar's digest and the gate refuses any other, or none. A registry that differs at run time needs an amendment and a re-run of (a). **Chosen over:** comparing the control's digest with the run's at the post-lock assembly, which no code yet does; and disclosing the limit.
+
+**I3 — scan recall's equality rule, read on the registered calendar.** "Equal when they differ by at most three standard errors clustered by run" reads as a 3σ rule, false inequality 0.27%. On the registered calendar one run holds 17% of each placement, leaving about 28 effective clusters, and on 8,000 null replicates with equal recall by construction the rule reads them unequal **0.53%** of the time (Wilson [0.39%, 0.71%]). **Decision: the rule stands, and the rate is disclosed** in §6.8 item 5: a false "unequal" is a (b) shortfall, a reported finding that gates nothing. **Chosen over:** reading the difference against t with effective clusters − 1 degrees of freedom (3.30; measured at 0.19%); and a wild cluster bootstrap (unmeasured).
+
+**In the same commit, adding nothing to the protocol:** the round's other fixes. The Phase-4 runner refuses a `synthetic_stand_in` that is not a bool (the string "False" had echoed `True`), and the gate admits a dry run only when both copies of the flag say so (I2). It applies the aggregate's span rule and requires a non-empty headline before the fit and the scan, about 560 core-hours at production (I5), and reports a Peace-Day arm with no scored event as absent rather than losing the headline's verdict (I4). Outcome 5 reads `False` whenever the headline is enriched (I8). The kNN reader refuses values no p-value can be, and `binomial_fail_at` refuses a size or α outside (0, 1) (I6). `positive_control`'s docstring no longer claims a refusal it does not make (I7).
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-02 (second entry) — **basis**. It holds the recall null behind I3 and the records' calendar check behind I1.
+- `docs/phase4_diagnostics.md` 2026-09-28 (second entry) — **unaffected**. Its clustered SE at the replicate's share stands; this entry adds the rule's false-inequality rate on the full calendar.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

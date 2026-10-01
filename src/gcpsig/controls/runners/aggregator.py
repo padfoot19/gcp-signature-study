@@ -261,6 +261,14 @@ TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
 #: verdict's grid must be its whole days, 5,479 of them from 2000-01-01.
 MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))
 
+#: Phase 4's registered calendar (amendment 2026-10-02, third entry): ``events_digest`` of the 444
+#: accepted main-set events of the 2026-09-26 registry snapshot, read from the calendar file
+#: ``phase4_control_run.MAIN_SET_CALENDAR_SHA256`` pins. Every stage-1 record on Atlas carries it
+#: (64 of 64, read 2026-10-02). A §6.8.5 verdict read on any other calendar is refused.
+PHASE4_CALENDAR_SHA256: Final[str] = (
+    "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
+)
+
 #: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A), read from the
 #: producer's defaults. They were literals pinned to those defaults by a test, beside a comment
 #: claiming the audit table re-types none (linear lens L6, 2026-09-26); the test now pins the
@@ -1116,8 +1124,16 @@ def _audit_main_set_before_lock(verdicts: Mapping[str, dict[str, Any]]) -> list[
     envelope = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
     if envelope is None:
         return []
-    config_echo = envelope["result"].get("config_echo")
-    if isinstance(config_echo, dict) and config_echo.get("synthetic_stand_in") is True:
+    result = envelope["result"]
+    config_echo = result.get("config_echo")
+    # Both copies of the flag must say True: the echo alone admitted a verdict whose top level read
+    # the string "False" (review, chunk 6, I2). The flag is self-declared; nothing in a verdict or
+    # its archive can tie it to the archive that ran, and that limit is disclosed.
+    if (
+        result.get("synthetic_stand_in") is True
+        and isinstance(config_echo, dict)
+        and config_echo.get("synthetic_stand_in") is True
+    ):
         return []
     return [
         f"{PHASE4_ANOMALY_SCAN_CONTROL_ID}: a verdict that is not a declared synthetic stand-in "
@@ -1162,13 +1178,31 @@ def _phase4_control_span_failures(envelope: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def _phase4_control_calendar_failures(envelope: dict[str, Any] | None) -> list[str]:
+    """Report a §6.8.5 verdict not read on :data:`PHASE4_CALENDAR_SHA256`, as a bare entry.
+
+    A missing digest is refused like a wrong one: the gate cannot tell which calendar ran.
+    """
+    if envelope is None:
+        return []
+    echo = envelope["result"].get("config_echo")
+    digest = echo.get("calendar_sha256") if isinstance(echo, dict) else None
+    if digest != PHASE4_CALENDAR_SHA256:
+        return [
+            f"{PHASE4_ENRICHMENT_CONTROL_ID}: read on calendar {digest!r}, not the registered "
+            f"{PHASE4_CALENDAR_SHA256}"
+        ]
+    return []
+
+
 def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Refuse control verdicts that could not have been the registered measurement.
 
     - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
     - A real-archive §6.8.2 verdict's event dates lie inside the tuning set, in order.
     - A §6.8.5 verdict's grid is the main set's whole days (amendment 2026-10-02: a 60-day grid
-      passed; review, controls/runners chunk 6, K4).
+      passed; review, controls/runners chunk 6, K4), and its calendar the registered one (third
+      entry: a control read on 1 event was admitted; review, chunk 6, I1).
     - The Test-A controls, the set-level §6.8(v) and generator (iii)/(iv) controls (their curves,
       and (iii)'s Phase-5 positive control), and the event-set verdict's final curve, §9.2
       threshold and §7.2 Test-C floor ran at the §9.1-selected c. The Phase-5 floor's c = 1 is
@@ -1221,6 +1255,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"set {TUNING_SET[0]}..{TUNING_SET[1]}"
             )
     failures.extend(_phase4_control_span_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
+    failures.extend(_phase4_control_calendar_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
     selected_c = _selected_c(verdicts)
     if selected_c is not None:
         for control_id in (

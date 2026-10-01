@@ -128,6 +128,7 @@ __all__ = [
     "VerdictZone",
     "aggregate_enrichment",
     "aggregate_event_arms",
+    "aggregate_span_days",
     "bootstrap_enrichment_null",
     "box_pierce",
     "build_aggregate_score_field",
@@ -139,6 +140,7 @@ __all__ = [
     "daily_means",
     "event_odds_ratio",
     "from_event_registry",
+    "has_scored_event",
     "seasonal_amplitude",
     "select_top_k",
     "write_enrichment_verdict",
@@ -1426,6 +1428,33 @@ def _utc_midnight(value: datetime, name: str) -> pd.Timestamp:
     return ts
 
 
+def aggregate_span_days(start_date: datetime, end_date: datetime) -> int:
+    """Return the whole UTC days of a span the §6.6 aggregate accepts, refusing any other span.
+
+    The rule :func:`build_aggregate_score_field` applies, factored out so a caller can apply it
+    before an expensive scan: the Phase-4 runner refused a bad span only after the fit and the
+    scan, about 560 core-hours in at production (review, controls/runners chunk 6, I5).
+
+    Raises
+    ------
+    ValueError
+        If either end is naive, ``start_date`` is not a UTC midnight, or the span is not two or
+        more whole days.
+    """
+    start = _utc_midnight(start_date, "start_date")
+    end_ts = pd.Timestamp(end_date)
+    if end_ts.tzinfo is None:
+        raise ValueError(f"end_date must be tz-aware; got naive {end_ts.isoformat()}")
+    span_ns = end_ts.tz_convert("UTC").value - start.value
+    day_ns = _SECONDS_PER_DAY * _NS_PER_SECOND
+    if span_ns % day_ns or span_ns // day_ns < 2:
+        raise ValueError(
+            f"the span must be two or more whole days; got {span_ns / day_ns:g} days "
+            f"from {start.isoformat()}"
+        )
+    return int(span_ns // day_ns)
+
+
 def _harmonic_design(days: npt.NDArray[np.int64]) -> npt.NDArray[np.float64]:
     phase = (days + 0.5) / TROPICAL_YEAR_DAYS
     cols: list[npt.NDArray[np.float64]] = [np.ones(days.size)]
@@ -1493,17 +1522,7 @@ def build_aggregate_score_field(
       2026-09-20, 2026-09-23 and 2026-09-25.
     """
     start = _utc_midnight(start_date, "start_date")
-    end_ts = pd.Timestamp(end_date)
-    if end_ts.tzinfo is None:
-        raise ValueError(f"end_date must be tz-aware; got naive {end_ts.isoformat()}")
-    span_ns = end_ts.tz_convert("UTC").value - start.value
-    day_ns = _SECONDS_PER_DAY * _NS_PER_SECOND
-    if span_ns % day_ns or span_ns // day_ns < 2:
-        raise ValueError(
-            f"the span must be two or more whole days; got {span_ns / day_ns:g} days "
-            f"from {start.isoformat()}"
-        )
-    n_days = span_ns // day_ns
+    n_days = aggregate_span_days(start_date, end_date)
     n_grid = n_days * WINDOWS_PER_DAY
 
     ranked = run_rank(scores)
@@ -1605,6 +1624,19 @@ def _event_grid_indices(
     if not parts:
         return np.empty(0, dtype=np.int64)
     return np.unique(np.concatenate(parts))
+
+
+def has_scored_event(field: AggregateScoreField, events: Sequence[EventWindow]) -> bool:
+    """Report whether any event has a scored window at its own times.
+
+    Exactly the condition :func:`aggregate_enrichment` needs to define ``T`` at the observed
+    position, so a caller can tell an arm it may skip from one it may not without catching the
+    aggregate's ``ValueError`` (review, controls/runners chunk 6, I4).
+    """
+    return any(
+        bool(field.present[_event_grid_indices(windows, field)].any())
+        for windows in _group_event_windows(events).values()
+    )
 
 
 def _shift_p_value(observed: float, null: npt.NDArray[np.float64]) -> float:

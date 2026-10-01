@@ -3321,3 +3321,28 @@ Gating K–S at 0.05 on each of the eight arms would fail a calibrated control w
 
 - **That the score-level replicates are exactly exchangeable.** The calibrated size assumes each replicate's p is uniform on the D-point lattice: no ties, and no shift without a statistic. The 2026-09-25 (second entry) gapped-grid run measured Type-I 0.0090 on 1,000 replicates of the production construction, consistent with it, but this entry draws from the idealised lattice.
 - **The power of the adopted rule against a specific inflated construction.** The pass probabilities above are against rates, not against any structured model. Whether a real structure inflates Type-I to 1.2–1.3× and passes is what (a-iii)'s kNN cross-check exists to catch.
+
+## 2026-10-02 (second entry) — scan recall's "three clustered SEs" reads equal placements unequal 0.53% of the time on the registered calendar; the stage-1 records carry the registered calendar
+
+**Why.** The `controls/runners/` chunk-6 invariants lens (findings I3 and I1). §6.8 item 5 (b) calls the two scan recalls equal "when they differ by at most three standard errors clustered by run", which reads as a 3σ rule with a false-inequality rate of 0.0027. The lens measured about twice that. Separately, the owner registered Phase 4's calendar (amendment 2026-10-02, third entry), which needed a check that the records already written were read on it.
+
+**Construction (I3).** The placements are `recall_placements(production_plan().grid, calendar)` on the pinned main-set calendar (file sha `MAIN_SET_CALENDAR_SHA256`, rebuilt read-only from the 2026-09-26 registry snapshot). Each replicate draws a stationary score field with the scan's window overlap (`null_substrate_scores`) and the production keep mask, from `default_rng([20261002, r])`. The runs are split by contiguity, as `phase4_scan_run.planted_runs` splits them. Both placements carry the same plant, so it cancels and the two recalls are equal by construction. `scan_recall` reads each replicate; the z of the difference over its clustered SE is kept and read against 3.0 and against t quantiles. 8,000 replicates (the lens ran the first 4,000; the verification extended the same stream to 8,000, `k6v3/recall_null_t.py`).
+
+**Results (I3):**
+- Placements: aligned 424 runs, 72,205 windows; independent 437 runs, 72,684 windows. The largest run is 12,230 windows, 17% of each placement. Kish effective clusters: 28.5 and 28.9.
+- SD of z: 1.037 (1.000 if the SE were exact); |z| > 2 in 0.0527 (nominal 0.0455).
+
+| reading of z | unequal | rate | Wilson 95% |
+|---|---|---|---|
+| **3.0 (the registered rule)** | 42 / 8,000 | **0.0053** | [0.0039, 0.0071] |
+| t₂₇ at the same tail, 3.303 | 15 / 8,000 | 0.0019 | [0.0011, 0.0031] |
+| t₂₈, 3.291 | 17 / 8,000 | 0.0021 | [0.0013, 0.0034] |
+
+**What it means (I3).** The run-clustered SE is roughly right in scale but carries about 28 effective clusters, because one run dominates each placement, so its z has t-like tails. At the registered rule, equal placements read unequal about twice as often as a 3σ rule promises. A false "unequal" writes a (b) shortfall, which is a reported finding and gates nothing. **The owner kept the rule and disclosed the rate** (amendment 2026-10-02, third entry), over a t reference at effective clusters − 1 (measured above at 0.19%) and a wild cluster bootstrap (unmeasured).
+
+**The calendar (I1).** `events_digest` of the pinned calendar's 444 accepted main-set events is `e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51`. All 64 stage-1 records on Atlas (`~/s1_phase4_control/records`, read 2026-10-02) carry exactly that `events_sha256`. Registering it moves no record.
+
+### What this does not establish
+
+- **The rate under run-level heterogeneity.** The construction is the favourable case: every run sees the plant alike. If runs differ in how visible the plant is to the scan (season, the network's composition at their hours), the real replicate's false-inequality rate could be higher; the recall replicate itself will show the spread. The lens checked one source of such heterogeneity and found it matched: the share of planted seconds with 20 active eggs is 0.4948 aligned against 0.5065 independent.
+- **Power against a true recall deficit.** Only the null was run.

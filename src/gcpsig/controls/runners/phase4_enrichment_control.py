@@ -52,6 +52,8 @@ References
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -82,6 +84,7 @@ from gcpsig.controls.calibration_utils import (
     ks_uniformity_test,
     replicates_for_cut,
     replicates_for_step_allowance,
+    validate_p_values,
 )
 from gcpsig.controls.phase4_fields import (
     STRUCTURED_MODELS,
@@ -112,6 +115,7 @@ __all__ = [
     "binomial_fail_at",
     "compose_phase4_enrichment_control",
     "diurnality_from_field",
+    "events_digest",
     "knn_crosscheck",
     "phase4_positive_block",
     "phase4_type_i_block",
@@ -184,6 +188,17 @@ PLACEMENTS: Final[tuple[str, ...]] = (
 _MODELS_BY_LABEL: Final[dict[str, StructureModel]] = {m.label: m for m in STRUCTURED_MODELS}
 
 
+def events_digest(events: Sequence[EventWindow]) -> str:
+    """Return the sha256 of the event windows in the order given, as a record carries it.
+
+    The calendar's identity: every stage-1 record carries it as ``events_sha256``, and a composed
+    verdict as ``calendar_sha256``, which the lock-in gate checks against the registered calendar
+    (amendment 2026-10-02, third entry). Moved here from ``phase4_control_run``.
+    """
+    rows = [[e.event_id, e.start.isoformat(), e.end.isoformat()] for e in events]
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
 def _rng(seed: int, stream: str, replicate: int) -> np.random.Generator:
     return np.random.default_rng([seed, _STREAMS[stream], replicate])
 
@@ -214,15 +229,27 @@ def _null_rate_tolerance(alpha: float, n_reps: int) -> float:
 def binomial_fail_at(n_reps: int, alpha: float, size: float) -> int:
     """Return the smallest ``c`` with ``P(X >= c) <= size`` for ``X ~ Binomial(n_reps, alpha)``.
 
-    A one-sided exact binomial test at ``size`` rejects a count of ``c`` or more. It always exists:
-    ``P(X >= n_reps + 1) = 0``, so an arm too small for any count to be significant reads
-    ``n_reps + 1`` and cannot fail.
+    A one-sided exact binomial test at ``size`` rejects a count of ``c`` or more. On the domain
+    below it always exists: ``P(X >= n_reps + 1) = 0``, so an arm too small for any count to be
+    significant reads ``n_reps + 1`` and cannot fail.
+
+    Raises
+    ------
+    ValueError
+        Unless ``n_reps >= 1`` and ``alpha`` and ``size`` lie strictly inside (0, 1). Outside it the
+        search returned 1, the strictest count, for a NaN or negative size, and 678 at 9,900 for a
+        size of 0, where the tail underflows (review, chunk 6, I6).
 
     References
     ----------
     - The one-sided exact binomial test (``scipy.stats.binom.sf``, the tail ``scipy.stats.binomtest``
       reports with ``alternative="greater"``), as §6.8.1/§6.8.2's rate conjunct and (a-iii) use it.
     """
+    if n_reps < 1 or not 0.0 < alpha < 1.0 or not 0.0 < size < 1.0:
+        raise ValueError(
+            f"binomial_fail_at needs n_reps >= 1 and alpha, size in (0, 1); got {n_reps}, "
+            f"{alpha}, {size}"
+        )
     tail = stats.binom.sf(np.arange(n_reps + 1), n_reps, alpha)  # tail[k] = P(X >= k + 1)
     return int(np.argmax(tail <= size)) + 1
 
@@ -342,11 +369,9 @@ def type_i_arm(
     Raises
     ------
     ValueError
-        If ``p_values`` is empty.
+        If ``p_values`` is empty, or holds a value no p-value can be (non-finite, outside [0, 1]).
     """
-    p = np.asarray(p_values, dtype=np.float64)
-    if p.size == 0:
-        raise ValueError(f"arm {label!r} has no replicates")
+    p = validate_p_values(p_values)
     n_rejected = int((p < alpha).sum())
     fail_at = binomial_fail_at(int(p.size), alpha, size)
     return TypeIArm(
@@ -397,7 +422,7 @@ def knn_crosscheck(
     """
     if label not in _MODELS_BY_LABEL:
         raise ValueError(f"{label!r} is not a structured model")
-    p = np.asarray(p_values, dtype=np.float64)
+    p = validate_p_values(p_values)
     if p.size != KNN_CROSSCHECK_REPLICATES:
         raise ValueError(
             f"the cross-check reads {KNN_CROSSCHECK_REPLICATES} archives per model; got {p.size}"
@@ -761,7 +786,14 @@ def positive_control(
     Raises
     ------
     ValueError
-        If a placement or its top magnitude is missing, or the counts differ.
+        If a placement has no curve, or the counts differ.
+
+    Notes
+    -----
+    Each curve is read at the largest magnitude it holds, and ToD at the one magnitude it holds. A
+    curve missing the registered top point, or ToD read below it, is not refused here (this said it
+    was); production's ``phase4_control_run.compose`` builds every curve from the plan, with ToD at
+    the plan's top run magnitude (review, chunk 6, I7).
     """
     for name in ("aligned_run", "aligned_central", "independent_run"):
         if not p_values.get(name):
@@ -920,10 +952,16 @@ def compose_phase4_enrichment_control(
     diurnality: DiurnalityResult | None = None,
     grid: ControlGrid,
     n_headline_events: int,
+    events_sha256: str,
     seed: int = RNG_SEED,
     alpha: float = _ALPHA_TYPE_I,
 ) -> Phase4EnrichmentControlResult:
     """Assemble the verdict from the parts that have run.
+
+    ``events_sha256`` is :func:`events_digest` of the accepted events the parts read, echoed as
+    ``calendar_sha256``: the gate refuses a verdict read on any calendar but the registered one
+    (amendment 2026-10-02, third entry). A control composed on 1 or 35 events was admitted like
+    the real 410 (review, chunk 6, I1).
 
     Raises
     ------
@@ -985,6 +1023,7 @@ def compose_phase4_enrichment_control(
         "grid_start": grid.start.isoformat(),
         "grid_days": int(grid.n_days),
         "n_headline_events": int(n_headline_events),
+        "calendar_sha256": str(events_sha256),
         "type_i_family_size": TYPE_I_FAMILY_SIZE,
         "type_i_arms": TYPE_I_ARMS,
         "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
@@ -1066,6 +1105,7 @@ def run_phase4_enrichment_control(
         fidelity=fidelity,
         diurnality=diurnality,
         grid=grid,
+        events_sha256=events_digest(events),
         n_headline_events=len({e.event_id for e in _headline(events)}),
         seed=seed,
     )

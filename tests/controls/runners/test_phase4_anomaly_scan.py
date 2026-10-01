@@ -466,6 +466,50 @@ class TestOutcomeFiveCriterion:
         assert shared_run.structure_q is None
         assert shared_run.event_independent_anomalies is None
 
+    def test_an_enriched_headline_decides_it_false_even_with_q_unread(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Outcome 5 needs the headline not enriched, so an enriched one decides it whatever Q is.
+
+        150 days, one event a day, scores on the first 8 days only (so Q cannot be read) and an
+        effect planted in the 8 events there. Those 8 sit at hours 0-7 and every other event at
+        12-23, so no shift moves an event onto a planted window. It read ``None`` (review, chunk 6,
+        I8).
+        """
+        days = 150
+
+        def hour(d: int) -> int:
+            return d if d < 8 else 12 + d % 12
+
+        events = [
+            EventWindow(
+                400 + d,
+                pd.Timestamp(_LONG_START) + pd.Timedelta(days=d, hours=hour(d)),
+                pd.Timestamp(_LONG_START) + pd.Timedelta(days=d, hours=hour(d), minutes=30),
+            )
+            for d in range(days)
+        ]
+        starts = pd.date_range(_LONG_START, periods=days * _WINDOWS_PER_DAY, freq="300s")
+        scores = np.random.default_rng(5).standard_normal(starts.size)
+        for ew in events[:8]:
+            scores[(starts < ew.end) & (starts + pd.Timedelta(seconds=900) > ew.start)] += 6.0
+        first_days = starts < pd.Timestamp(_LONG_START) + pd.Timedelta(days=8)
+        substitute_scan["scores"] = pd.DataFrame(
+            {"window_start": starts[first_days], "score": scores[first_days]}
+        )
+        result = run_phase4_anomaly_scan(
+            archive_dir=tmp_path,
+            start_date=_LONG_START,
+            end_date=_LONG_START + timedelta(days=days),
+            events=events,
+            rejected_events=(),
+            holdout_cache_dir=tmp_path / "cache",
+            synthetic_stand_in=True,
+        )
+        assert result.verdict_zone == "enriched"
+        assert result.structure_q is None
+        assert result.event_independent_anomalies is False
+
 
 class TestEmptyArms:
     def test_headline_with_no_event_raises(
@@ -487,6 +531,62 @@ class TestEmptyArms:
         assert headline is not None and headline.n_events == len(_PEACE_DAY)
         assert result.verdict_zone == "enriched"
 
+    def test_a_peace_day_arm_with_no_scored_event_is_reported_absent(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """The arm holds an event, but none of its windows was scored: it reads ``None``.
+
+        It raised and took the headline's verdict with it (review, chunk 6, I4).
+        """
+        lone = _ORDINARY[0]
+        scores = _long_scores(_PEACE_DAY)
+        starts = scores["window_start"]
+        unscored = (starts < lone.end) & (starts + pd.Timedelta(seconds=900) > lone.start)
+        substitute_scan["scores"] = scores[~unscored].reset_index(drop=True)
+        result = _run_long(tmp_path, (*_PEACE_DAY, lone))
+        assert result.aggregate["headline_minus_peace_day"] is None
+        assert result.verdict_zone == "enriched"
+
+    @pytest.mark.parametrize(
+        ("start", "days", "events"),
+        [
+            (_LONG_START + timedelta(hours=1), _LONG_DAYS, _ORDINARY),
+            (_LONG_START, 1, _ORDINARY),
+            (_LONG_START.replace(tzinfo=None), _LONG_DAYS, _ORDINARY),
+            (_LONG_START, _LONG_DAYS, _NEW_YEAR),
+            (_LONG_START, _LONG_DAYS, ()),
+        ],
+        ids=["not_a_utc_midnight", "one_day", "naive", "headline_all_new_year", "no_events"],
+    )
+    def test_a_refusable_input_is_refused_before_the_scan(
+        self,
+        substitute_scan: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        start: datetime,
+        days: int,
+        events: Sequence[EventWindow],
+    ) -> None:
+        """Each is knowable from the arguments; at production the fit and scan cost ~560 core-hours.
+
+        They were refused only after both had run (review, chunk 6, I5).
+        """
+
+        def fit_must_not_run(*args: Any, **kwargs: Any) -> None:
+            raise AssertionError("the fit ran")
+
+        monkeypatch.setattr(scan_module, "fit_holdout_scorer", fit_must_not_run)
+        with pytest.raises(ValueError):
+            run_phase4_anomaly_scan(
+                archive_dir=tmp_path,
+                start_date=start,
+                end_date=start + timedelta(days=days),
+                events=events,
+                rejected_events=(),
+                holdout_cache_dir=tmp_path / "cache",
+                synthetic_stand_in=True,
+            )
+
     def test_absent_arm_survives_the_verdict_file(
         self, substitute_scan: dict[str, Any], tmp_path: Path
     ) -> None:
@@ -507,6 +607,15 @@ class TestSyntheticStandInFlow:
     ) -> None:
         assert shared_run.synthetic_stand_in is True
         assert shared_run.config_echo["synthetic_stand_in"] is True
+
+    @pytest.mark.parametrize("flag", ["False", "True", 0, 1, None])
+    def test_a_flag_that_is_not_a_bool_is_refused(
+        self, substitute_scan: dict[str, Any], tmp_path: Path, flag: Any
+    ) -> None:
+        """The gate's only evidence of a dry run: ``"False"`` echoed ``True`` (review, chunk 6, I2)."""
+        substitute_scan["scores"] = _long_scores(())
+        with pytest.raises(TypeError):
+            _run_long(tmp_path, _ORDINARY, synthetic_stand_in=flag)
 
     def test_false_value_is_preserved(self, tmp_path: Path) -> None:
         # Synthetic archive with synthetic_stand_in=False is a weird state (a real archive would

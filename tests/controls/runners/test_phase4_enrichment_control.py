@@ -61,6 +61,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     compose_phase4_enrichment_control,
     diurnality_from_field,
     event_positions,
+    events_digest,
     knn_crosscheck,
     phase4_positive_block,
     phase4_type_i_block,
@@ -271,6 +272,26 @@ class TestTypeIArmReader:
         assert binomial_fail_at(n, 0.5, 0.5**n) == fail_at
         assert binomial_fail_at(n, 0.5, 0.5**n * 0.999) == fail_at + 1
 
+    @pytest.mark.parametrize(
+        ("n_reps", "alpha", "size"),
+        [
+            (0, 0.01, TYPE_I_ARM_SIZE),
+            (9_900, 0.0, TYPE_I_ARM_SIZE),
+            (9_900, 1.0, TYPE_I_ARM_SIZE),
+            (9_900, float("nan"), TYPE_I_ARM_SIZE),
+            (9_900, 0.01, 0.0),
+            (9_900, 0.01, 1.0),
+            (9_900, 0.01, -1.0),
+            (9_900, 0.01, float("nan")),
+        ],
+    )
+    def test_a_count_off_the_domain_is_refused(
+        self, n_reps: int, alpha: float, size: float
+    ) -> None:
+        """A NaN or negative size returned 1, the strictest count; size 0 returned 678 (I6)."""
+        with pytest.raises(ValueError):
+            binomial_fail_at(n_reps, alpha, size)
+
     def test_an_arm_too_small_for_significance_cannot_fail(self) -> None:
         """P(X >= 1) = 0.01 at one replicate exceeds the size, so no count is significant."""
         assert binomial_fail_at(1, 0.01, TYPE_I_ARM_SIZE) == 2
@@ -295,6 +316,22 @@ class TestTypeIArmReader:
 
 
 class TestKnnCrossCheck:
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [float("nan")] * 1_000,
+            json.loads(json.dumps([None] * 1_000)),
+            [2.0] * 1_000,
+            [-1.0] * 1_000,
+            [0.5] * 999 + [float("inf")],
+        ],
+        ids=["nan", "json_null", "above_one", "negative", "one_infinite"],
+    )
+    def test_a_value_no_p_value_can_be_is_refused(self, values: list[Any]) -> None:
+        """A model of NaNs, or of JSON nulls, read as clean: 0 rejections (review, chunk 6, I6)."""
+        with pytest.raises(ValueError):
+            knn_crosscheck("era_1", values)
+
     def test_twenty_two_fail_twenty_one_pass(self) -> None:
         p = [0.001] * 21 + [0.5] * 979
         assert knn_crosscheck("era_1", p).passed
@@ -727,6 +764,7 @@ def _compose(**over: Any) -> Any:
         "diurnality": _DIURNAL,
         "grid": GRID,
         "n_headline_events": 35,
+        "events_sha256": events_digest(EVENTS),
         **over,
     }
     return compose_phase4_enrichment_control(**kwargs)
@@ -830,6 +868,15 @@ class TestComposition:
 #: 2026-10-02). Composition only echoes the grid, so the gate tests can use it at no cost.
 _MAIN_SET_GRID = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
 
+#: The registered calendar's digest, typed from amendment 2026-10-02 (third entry): the 444
+#: accepted main-set events of the 2026-09-26 snapshot. The only calendar the gate admits.
+_REGISTERED_CALENDAR = "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
+
+
+def _registered(**over: Any) -> Any:
+    """A composition on the main set's grid and the registered calendar."""
+    return _compose(grid=_MAIN_SET_GRID, events_sha256=_REGISTERED_CALENDAR, **over)
+
 
 class TestTheGateReadsIt:
     """The composed verdict, written by the writer, read by the real lock-in aggregator."""
@@ -852,7 +899,7 @@ class TestTheGateReadsIt:
     def test_a_complete_passing_control_draws_nothing_on_its_own_account(
         self, tmp_path: Path
     ) -> None:
-        verdict = self._gate(tmp_path, _compose(grid=_MAIN_SET_GRID))
+        verdict = self._gate(tmp_path, _registered())
         assert self._named(verdict) == [], self._named(verdict)
         assert not any(CONTROL_ID in f for f in verdict.config_audit_failures)
 
@@ -868,17 +915,32 @@ class TestTheGateReadsIt:
     )
     def test_a_grid_off_the_main_set_is_refused(self, tmp_path: Path, grid: ControlGrid) -> None:
         """§2.2 and §6.6 read the main set (amendment 2026-10-02; review chunk 6, K4)."""
-        verdict = self._gate(tmp_path, _compose(grid=grid))
+        verdict = self._gate(tmp_path, _compose(grid=grid, events_sha256=_REGISTERED_CALENDAR))
         assert not verdict.lock_in_permitted
         assert any(r.startswith("REFUSAL") for r in self._named(verdict)), self._named(verdict)
 
+    @pytest.mark.parametrize("n_events", [1, 35])
+    def test_a_control_read_on_another_calendar_is_refused(
+        self, tmp_path: Path, n_events: int
+    ) -> None:
+        """A passing control read on 1 or 35 events was admitted like the real 410 (I1)."""
+        other = events_digest(list(EVENTS)[:n_events])
+        verdict = self._gate(
+            tmp_path, _compose(grid=_MAIN_SET_GRID, n_headline_events=n_events, events_sha256=other)
+        )
+        assert not verdict.lock_in_permitted
+        assert any(r.startswith("REFUSAL") for r in self._named(verdict)), self._named(verdict)
+
+    def test_the_echo_names_the_calendar_read(self) -> None:
+        assert _compose().config_echo["calendar_sha256"] == events_digest(EVENTS)
+
     def test_a_failed_a_demotes(self, tmp_path: Path) -> None:
-        verdict = self._gate(tmp_path, _compose(knn=_knn(failing="era_1"), grid=_MAIN_SET_GRID))
+        verdict = self._gate(tmp_path, _registered(knn=_knn(failing="era_1")))
         reasons = verdict.unreachable_outcomes.get(5, [])
         assert any(CONTROL_ID in r and "failed" in r for r in reasons), reasons
 
     def test_a_stand_in_is_refused(self, tmp_path: Path) -> None:
-        verdict = self._gate(tmp_path, _compose(fidelity=None, grid=_MAIN_SET_GRID))
+        verdict = self._gate(tmp_path, _registered(fidelity=None))
         assert not verdict.lock_in_permitted
         assert any(
             r.startswith("REFUSAL") and CONTROL_ID in r and "synthetic-stand-in" in r

@@ -23,7 +23,6 @@ from gcpsig.controls.phase4_control_run import (
     RunPlan,
     Task,
     compose,
-    events_digest,
     fit_response,
     load_calendar,
     plan_record,
@@ -36,6 +35,7 @@ from gcpsig.controls.phase4_control_run import (
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import RESPONSE_LEVELS, knn_archive_p
 from gcpsig.controls.runners.phase4_enrichment_control import (
+    events_digest,
     phase4_positive_block,
     phase4_type_i_block,
     type_i_arm,
@@ -255,6 +255,9 @@ class TestCompose:
         _minimal(tmp_path, (*EVENTS, new_year))
         result = compose(tmp_path, SMALL, [*EVENTS, new_year])
         assert result.config_echo["n_headline_events"] == len(EVENTS)
+        # The calendar the records were run on — every accepted event, the New-Year one included —
+        # which the gate checks (amendment 2026-10-02, third entry).
+        assert result.config_echo["calendar_sha256"] == events_digest([*EVENTS, new_year])
 
     def test_nothing_recorded_is_an_error(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
