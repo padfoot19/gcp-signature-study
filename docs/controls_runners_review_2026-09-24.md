@@ -1769,3 +1769,7 @@ Classes: LC1–LC5 `E4 · record · latent` [M]; LC6 and LC7 `E4 · none · late
   C8's own revert, the sentinel without provenance, is killed by both the committed and the repaired LC6 test, so the repair kept C8's kill. The replays ran on a scratch copy with the maths libraries at one thread: a first attempt ran three whole-file replays with them uncapped, overran its timeout and returned nothing.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385). Event-set 180; the other suites are untouched by this pass.
 - **Documents:** none of the binding documents change.
+
+## Chunk 5 — the §7.6 / §7.8 verifications + `era_uniformity` (2,717 lines)
+
+Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `1014108`) runs. The surface, its stake and the lens preconditions are in `docs/review_process.md`, "Chunk 5 — OPENED".
