@@ -52,9 +52,16 @@ in the three persistent ones.
 
 Where the regions meet
 ----------------------
-A profile both regions claim is reported as **neither**: abstaining cannot put a single label on
-a profile that singles out neither mechanism, and it can only remove a correlational label, the
-safe direction for the branch that carries the study's expected outcome.
+A profile in the directional region and in the **level-share** correlation region
+(:func:`in_level_share_region`, the 2026-08-24 cuts without the persistence conjunct) is reported
+as **neither**: abstaining cannot put a single label on a profile that singles out neither
+mechanism, and it can only remove a label. The tie-break reads the level-share region, not the
+adopted correlation region (amendment 2026-10-01, fourth entry; the owner's decision on review
+finding I2, ``controls/runners/`` chunk 5). It read the adopted one, so a persistent profile the
+conjunct had removed from the correlation locus, with odd share ≥ 0.5, read *directional* where
+both verified rules read neither: a random-sign push at 0.1σ, 10 against 20 windows, read
+directional 8 times in 100 against 3. Now each label is exactly the verified rule's: directional is
+the 5c82b21 rule, and correlation is the e120f59 conjunct inside it.
 
 References
 ----------
@@ -128,10 +135,12 @@ def _require_readable(result: TestBResult) -> None:
         )
 
 
-def in_correlation_region(result: TestBResult) -> bool:
-    """Return whether ``result`` lies in the proposed §7.6 correlation region.
+def in_level_share_region(result: TestBResult) -> bool:
+    """Return whether ``result`` meets the correlation region's level-share cuts alone.
 
-    Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5, with a positive total.
+    Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15, with a positive total: the 2026-08-24 correlation
+    region, before the persistence conjunct. §7.6's tie-break reads it (amendment 2026-10-01,
+    fourth entry).
 
     Raises
     ------
@@ -143,8 +152,20 @@ def in_correlation_region(result: TestBResult) -> bool:
         result.total_mmd_squared > 0.0
         and result.level_share[2] >= CORRELATION_LEVEL2_MIN
         and result.level_share[5] <= CORRELATION_LEVEL5_MAX
-        and result.persistence_share < PERSISTENCE_SHARE_MAX
     )
+
+
+def in_correlation_region(result: TestBResult) -> bool:
+    """Return whether ``result`` lies in the adopted §7.6 correlation region.
+
+    Level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5, with a positive total.
+
+    Raises
+    ------
+    ValueError
+        As :func:`classify_level_locus`.
+    """
+    return in_level_share_region(result) and result.persistence_share < PERSISTENCE_SHARE_MAX
 
 
 def in_directional_region(result: TestBResult) -> bool:
@@ -176,7 +197,8 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     -------
     LevelLocus
         ``NEITHER`` when the observed total MMD² is not positive (no share is defined), when
-        neither region holds, or when both do.
+        neither region holds, or when the directional region and the level-share region
+        (:func:`in_level_share_region`) both do — whatever the persistence share.
 
     Raises
     ------
@@ -184,11 +206,10 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
         If ``result`` is not at depth 5 and c = 0.5 — the only point the cuts are defined at — or
         carries no sign-flip or persistence split (features that are not the §5.1 lift).
     """
-    correlation = in_correlation_region(result)
     directional = in_directional_region(result)
-    if correlation and directional:
+    if directional and in_level_share_region(result):
         return LevelLocus.NEITHER
-    if correlation:
+    if in_correlation_region(result):
         return LevelLocus.CORRELATION
     if directional:
         return LevelLocus.DIRECTIONAL

@@ -275,8 +275,17 @@ def evaluate(
     records_by_label: Mapping[str, Sequence[Mapping[str, Any]]],
     plan: Sequence[Cell] | None = None,
 ) -> VerificationVerdict:
-    """Apply the four pass criteria to the replicates of every planned cell."""
+    """Apply the four pass criteria to the replicates of every planned cell.
+
+    Raises
+    ------
+    ValueError
+        If the plan gates no cell: with nothing gated no criterion can fail, and an empty or
+        report-only plan read PASS (review, ``controls/runners/`` chunk 5, invariants I8).
+    """
     cells = verification_plan() if plan is None else tuple(plan)
+    if not any(cell.gated for cell in cells):
+        raise ValueError("the plan gates no cell, so it has no verdict to give")
     failures: list[str] = []
     summaries = []
     for cell in cells:

@@ -69,6 +69,7 @@ References
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -147,6 +148,11 @@ def block_restricted_level_permutation_test(
         raise ValueError("each block needs at least one baseline")
     if not offsets or offsets[-1][1] != dim:
         raise ValueError(f"offsets {offsets!r} do not tile feature dim {dim}")
+    if not (np.all(np.isfinite(X)) and np.all(np.isfinite(Y))):
+        # A NaN made every statistic NaN and the p-value 1/(B + 1), the smallest attainable, from
+        # data that carries no information; Test A's permutation_test refuses it (review, chunk 5,
+        # invariants I7).
+        raise ValueError("X and Y must be finite")
 
     # Stack block-major: block i occupies rows [i*(k+1), (i+1)*(k+1)), member 0
     # being the observed event window.
@@ -376,6 +382,10 @@ def run_era_uniformity_check(
         raise ValueError("era weight vectors must match len(era_scales)")
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be ≥ 1; got {n_replicates}")
+    if not 0.0 < alpha < 1.0:
+        # At α ≤ 0 nothing was counted as a rejection and the Type-I rate read 0.0, perfect
+        # calibration (review, chunk 5, invariants I4).
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
 
     master_seed = int(RNG_SEED if seed is None else seed)
     specs = [
@@ -450,6 +460,80 @@ ERA_CHECK_REPLICATE_FLOOR: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
 #: ``RNG_SEED``.
 _ERA_CHECK_SALT: Final[int] = 7821
 
+#: The fewest registered events an epoch may carry and be tested on its own: Test A's unbiased
+#: MMD² needs two windows a side. A smaller epoch merges (:func:`merge_small_epochs`; §7.8-D2 as
+#: amended 2026-10-01, fourth entry).
+MIN_EPOCH_EVENTS: Final[int] = 2
+
+
+@dataclass(frozen=True)
+class MergedEpoch:
+    """An epoch the check tests: one roster epoch, or consecutive ones merged."""
+
+    members: tuple[str, ...]
+    n_events: int
+
+    @property
+    def label(self) -> str:
+        """The members' labels joined by ``+``, the key :func:`run_era_check` takes."""
+        return "+".join(self.members)
+
+
+def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedEpoch, ...]:
+    """§7.8-D2's merge rule: an epoch too small to test joins its neighbour.
+
+    An epoch with fewer than :data:`MIN_EPOCH_EVENTS` registered events merges into the preceding
+    epoch — the first epoch into the following one. It is applied to the frozen epochs from
+    metadata alone, before any value is read, and each pseudo-event set then has its (merged)
+    epoch's registered event count (the owner's decision on review finding I6, ``controls/runners/``
+    chunk 5; amendment 2026-10-01, fourth entry).
+
+    Parameters
+    ----------
+    event_counts
+        The roster epochs in chronological order, each with its registered event count.
+
+    Returns
+    -------
+    tuple of MergedEpoch
+        The epochs the check tests, in chronological order.
+
+    Raises
+    ------
+    ValueError
+        If no epoch is given, a label repeats, a count is negative, or all the epochs together
+        carry fewer than :data:`MIN_EPOCH_EVENTS` events.
+    TypeError
+        If a label is not a string or a count not an integer.
+    """
+    if not event_counts:
+        raise ValueError("event_counts is empty: there is no epoch to merge")
+    labels = [label for label, _ in event_counts]
+    for label, count in event_counts:
+        if not isinstance(label, str):
+            raise TypeError(f"epoch labels must be strings; got {label!r}")
+        if isinstance(count, bool) or not isinstance(count, (int, np.integer)):
+            raise TypeError(f"epoch {label!r}: the event count must be an integer; got {count!r}")
+        if count < 0:
+            raise ValueError(f"epoch {label!r} has a negative event count, {count}")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"epoch labels repeat: {labels}")
+    groups: list[tuple[list[str], int]] = []
+    for label, count in event_counts:
+        if count < MIN_EPOCH_EVENTS and groups:
+            members, total = groups[-1]
+            groups[-1] = ([*members, label], total + int(count))
+        else:
+            groups.append(([label], int(count)))
+    if groups[0][1] < MIN_EPOCH_EVENTS:
+        if len(groups) == 1:
+            raise ValueError(
+                f"all epochs together carry {groups[0][1]} events, fewer than {MIN_EPOCH_EVENTS}"
+            )
+        (first, n_first), (second, n_second) = groups[0], groups[1]
+        groups[:2] = [([*first, *second], n_first + n_second)]
+    return tuple(MergedEpoch(members=tuple(m), n_events=n) for m, n in groups)
+
 
 @dataclass(frozen=True, eq=False)
 class EpochReplicate:
@@ -487,12 +571,20 @@ class EraCheckResult:
     ``adopt_era_augmented_match`` is the pre-committed response: when any epoch fails, the frozen
     roster epoch joins the §4.5 match before the headline run (§10; amendment 2026-10-01, second
     entry). No outcome is demoted, and lock-in is not involved.
+
+    ``meets_floors`` is whether every epoch had at least :data:`ERA_CHECK_REPLICATE_FLOOR`
+    replicates and B was at least 10,000. A run below either, admitted by an
+    ``exploratory_reason``, returns the same decision fields as the registered check, and nothing
+    downstream gates on the difference (§10: lock-in is not involved), so the result carries it
+    (review, chunk 5, invariants I5). Only a result with ``meets_floors`` true is the check §7.8-D2
+    commits to. It does not vouch for c or α, which are the caller's.
     """
 
     epochs: tuple[EpochVerdict, ...]
     passed: bool
     failing_epochs: tuple[str, ...]
     adopt_era_augmented_match: bool
+    meets_floors: bool
     config_echo: Mapping[str, Any]
 
 
@@ -514,20 +606,33 @@ def run_era_check(
     given c, B = 10,000 by default), and the epoch's p-value stream is tested by §6.8.1/§6.8.2's
     rule: one-sample K–S against U(0, 1) at ``alpha`` and the binomial Type-I rate conjunct
     (:func:`gcpsig.controls.runners.uniformity.type_i_rate_check`). The check passes only if
-    every epoch does. Epochs are processed in sorted order, so the result does not depend on the
-    mapping's order.
+    every epoch does. Each epoch's permutation seeds derive from the master seed and that epoch's
+    own label, so its verdict does not depend on which other epochs are present or on the
+    mapping's order (they derived from its sorted position; review, chunk 5, invariants I3).
+    Epochs are reported in sorted order. Every input is validated before any replicate is scored.
+
+    Each epoch is read at the per-arm levels, **unadjusted across epochs** (the owner's decision on
+    review finding I1; amendment 2026-10-01, fourth entry). A calibrated epoch fails with
+    probability about 0.092, so a clean archive adopts the era-augmented match with probability
+    about 1 − 0.908^E: 0.38 at 5 epochs, 0.61 at 10, 0.85 at 20. A false adoption tightens the
+    match and costs matched-pool size, not validity; a Bonferroni level across 10 epochs would
+    catch one epoch at twice nominal Type-I with probability 0.45 rather than 0.87
+    (``docs/phase6_diagnostics.md`` 2026-10-01).
 
     Parameters
     ----------
     replicates_by_epoch
-        The pseudo-event replicates of each roster epoch (:class:`EpochReplicate`), keyed by the
-        epoch's label. Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR`.
+        The pseudo-event replicates of each epoch the check tests (:class:`EpochReplicate`), keyed
+        by the epoch's string label (:attr:`MergedEpoch.label` after :func:`merge_small_epochs`).
+        Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR` replicates, and every
+        replicate at least two finite event and two finite baseline windows at ``depth``'s
+        feature dimension.
     c_phi
         The c §9.1 locked for Test A.
     depth, T_seconds, B
         Test A's configuration; the defaults are the headline (L = 5, T = 900 s, B = 10,000).
     alpha
-        The K–S level; the rate conjunct uses its own registered α.
+        The K–S level, in (0, 1); the rate conjunct uses its own registered α.
     seed
         The master seed; ``None`` is ``RNG_SEED``.
     exploratory_reason
@@ -536,17 +641,19 @@ def run_era_check(
     Returns
     -------
     EraCheckResult
-        Per-epoch verdicts, the overall verdict, and whether the era-augmented match is adopted.
+        Per-epoch verdicts, the overall verdict, whether the era-augmented match is adopted, and
+        whether both floors were met.
 
     Raises
     ------
     ProtocolViolationError
         If an epoch is below the replicate floor, or ``B`` below the B floor, without an
-        ``exploratory_reason``. Both are refused before any replicate is scored.
+        ``exploratory_reason``.
     ValueError
-        If no epoch is given, or an epoch has no replicates.
+        If no epoch is given, an epoch has no replicates, ``alpha`` is not in (0, 1), or a
+        replicate is not two 2-D finite stacks of at least two rows at ``depth``'s dimension.
     TypeError
-        If ``exploratory_reason`` is not a string.
+        If ``exploratory_reason`` or an epoch label is not a string.
 
     References
     ----------
@@ -556,9 +663,15 @@ def run_era_check(
     require_prereg_permutations(
         B, context="§7.8-D2 era check (Test A)", exploratory_reason=exploratory_reason
     )
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
     if not replicates_by_epoch:
         raise ValueError("replicates_by_epoch is empty: the check needs at least one epoch")
+    for epoch in replicates_by_epoch:
+        if not isinstance(epoch, str):
+            raise TypeError(f"epoch labels must be strings; got {epoch!r}")
     epochs = sorted(replicates_by_epoch)
+    dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
     for epoch in epochs:
         n = len(replicates_by_epoch[epoch])
         if n == 0:
@@ -568,11 +681,23 @@ def run_era_check(
                 f"epoch {epoch!r} has {n} replicates, below the registered floor of "
                 f"{ERA_CHECK_REPLICATE_FLOOR}; pass exploratory_reason to run it anyway"
             )
+        for r, rep in enumerate(replicates_by_epoch[epoch]):
+            for side, arr in (("event", rep.event_features), ("baseline", rep.baseline_features)):
+                a = np.asarray(arr)
+                if a.ndim != 2 or a.shape[0] < 2 or a.shape[1] != dim:
+                    raise ValueError(
+                        f"epoch {epoch!r}, replicate {r}: {side} features must be (n >= 2, {dim}) "
+                        f"at depth {depth}; got shape {a.shape}"
+                    )
+                if not np.all(np.isfinite(a)):
+                    raise ValueError(f"epoch {epoch!r}, replicate {r}: non-finite {side} feature")
     master_seed = int(RNG_SEED if seed is None else seed)
     verdicts: list[EpochVerdict] = []
-    for index, epoch in enumerate(epochs):
+    for epoch in epochs:
         replicates = replicates_by_epoch[epoch]
-        seeds = np.random.SeedSequence([master_seed, _ERA_CHECK_SALT, index]).spawn(len(replicates))
+        # The label enters through blake2b, never hash(), which Python salts per process.
+        key = int.from_bytes(hashlib.blake2b(epoch.encode(), digest_size=4).digest(), "big")
+        seeds = np.random.SeedSequence([master_seed, _ERA_CHECK_SALT, key]).spawn(len(replicates))
         p_values = tuple(
             float(
                 run_test_a_on_features(
@@ -601,11 +726,15 @@ def run_era_check(
             )
         )
     failing = tuple(v.epoch for v in verdicts if not v.passed)
+    meets_floors = B >= B_PREREG and all(
+        len(replicates_by_epoch[e]) >= ERA_CHECK_REPLICATE_FLOOR for e in epochs
+    )
     return EraCheckResult(
         epochs=tuple(verdicts),
         passed=not failing,
         failing_epochs=failing,
         adopt_era_augmented_match=bool(failing),
+        meets_floors=meets_floors,
         config_echo={
             "c_phi": c_phi,
             "depth": depth,

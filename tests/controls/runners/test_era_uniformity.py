@@ -24,10 +24,13 @@ import pytest
 import gcpsig.controls.runners.era_uniformity as era_mod
 from gcpsig.controls.runners.era_uniformity import (
     ERA_CHECK_REPLICATE_FLOOR,
+    MIN_EPOCH_EVENTS,
     EpochReplicate,
     EraCheckResult,
+    MergedEpoch,
     block_restricted_level_permutation_test,
     era_imbalance_audit,
+    merge_small_epochs,
     run_era_check,
     run_era_uniformity_check,
     synthetic_epoch_replicates,
@@ -335,11 +338,12 @@ class _FakeTestA:
         return _R()
 
 
-def _tiny_replicates(n: int) -> list[EpochReplicate]:
-    """Feature-shaped placeholders; only a spy ever scores them."""
+def _tiny_replicates(n: int, depth: int = 5) -> list[EpochReplicate]:
+    """Feature-shaped placeholders at ``depth``'s dimension; only a spy ever scores them."""
+    dim = sum(4**k for k in range(1, depth + 1))
     return [
         EpochReplicate(
-            event_features=np.full((2, 340), float(i)), baseline_features=np.zeros((4, 340))
+            event_features=np.full((2, dim), float(i)), baseline_features=np.zeros((4, dim))
         )
         for i in range(n)
     ]
@@ -350,8 +354,9 @@ class TestEraCheckVerdict:
 
     Oracle: §7.8-D2's premise. Within an epoch whose baselines share the events' era the null
     holds, so Test A's p-values are uniform; an epoch whose baselines come from another era's law
-    is the imbalance the check must catch. The matched case is one seed with margin (K–S 0.91 and
-    0.78, no rejection in 40), not a size claim — the check's own size is the two-part rule's.
+    is the imbalance the check must catch. The matched case is one seed with margin (K–S 0.94 and
+    0.83, no rejection in 40; seeds keyed on epoch labels since invariants I3), not a size claim —
+    the check's own size is the two-part rule's.
     """
 
     def test_matched_epochs_pass(self) -> None:
@@ -441,7 +446,7 @@ class TestEraCheckWiring:
         fake = _FakeTestA([0.5] * 3)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         result = run_era_check(
-            {"a": _tiny_replicates(3)},
+            {"a": _tiny_replicates(3, depth=4)},
             c_phi=2.0,
             depth=4,
             T_seconds=30,
@@ -536,3 +541,197 @@ class TestEraCheckDeterminism:
         ratio_mixed = x0.baseline_features[:, 9].mean() / x0.event_features[:, 9].mean()
         assert 0.5 < ratio_matched < 2.0
         assert ratio_mixed < 0.5
+
+
+class TestEraCheckEpochIndependence:
+    """Review I3: an epoch's verdict is a function of its own replicates and the master seed."""
+
+    def test_another_epochs_presence_does_not_change_an_epochs_draws(self) -> None:
+        reps = _epoch_reps((1.0, 1.0), n_replicates=6, seed=11)
+        alone = _check({"b": reps["epoch_1"]}, seed=3)
+        both = _check({"a": reps["epoch_0"], "b": reps["epoch_1"]}, seed=3)
+        renamed = _check({"zz": reps["epoch_0"], "b": reps["epoch_1"]}, seed=3)
+        (b_alone,) = alone.epochs
+        assert both.epochs[1].epoch == "b" and renamed.epochs[0].epoch == "b"
+        assert b_alone.p_values == both.epochs[1].p_values == renamed.epochs[0].p_values
+
+    @pytest.mark.parametrize("labels", [("a", 9), (9, 10)], ids=["mixed", "all-int"])
+    def test_a_label_that_is_not_a_string_is_refused_before_scoring(
+        self, monkeypatch: pytest.MonkeyPatch, labels: tuple[object, object]
+    ) -> None:
+        """All-integer labels sort without complaint, so only the label check refuses them."""
+        fake = _FakeTestA([0.5] * 4)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        with pytest.raises(TypeError):
+            run_era_check(
+                {label: _tiny_replicates(2) for label in labels},  # type: ignore[misc]
+                c_phi=0.5,
+                exploratory_reason="t",
+            )
+        assert fake.calls == []
+
+
+class TestEraCheckInputsRefusedBeforeScoring:
+    """Reviews I4 and I6: every malformed input is refused before Test A runs at all.
+
+    The malformed replicate sits in the second epoch, so a refusal that came only from Test A
+    would arrive after the first epoch had been scored.
+    """
+
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0, float("nan")])
+    def test_alpha_outside_the_unit_interval(
+        self, monkeypatch: pytest.MonkeyPatch, alpha: float
+    ) -> None:
+        fake = _FakeTestA([0.5] * 400)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        with pytest.raises(ValueError):
+            run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha)
+        assert fake.calls == []
+
+    @pytest.mark.parametrize(
+        "event, baseline",
+        [
+            (np.zeros((1, 1364)), np.zeros((4, 1364))),
+            (np.zeros((2, 1364)), np.zeros((1, 1364))),
+            (np.zeros((2, 340)), np.zeros((4, 340))),
+            (np.zeros((2, 1364)), np.zeros((4, 340))),
+            (np.zeros(1364), np.zeros((4, 1364))),
+            (np.full((2, 1364), np.nan), np.zeros((4, 1364))),
+            (np.zeros((2, 1364)), np.full((4, 1364), np.inf)),
+        ],
+        ids=["one-event", "one-baseline", "wrong-dim", "mixed-dim", "1-d", "nan", "inf"],
+    )
+    def test_a_malformed_replicate(
+        self, monkeypatch: pytest.MonkeyPatch, event: np.ndarray, baseline: np.ndarray
+    ) -> None:
+        fake = _FakeTestA([0.5] * 10)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        bad = [
+            *_tiny_replicates(2),
+            EpochReplicate(event_features=event, baseline_features=baseline),
+        ]
+        with pytest.raises(ValueError):
+            run_era_check({"a": _tiny_replicates(3), "b": bad}, c_phi=0.5, exploratory_reason="t")
+        assert fake.calls == []
+
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0])
+    def test_the_scenario_harness_refuses_alpha_too(self, alpha: float) -> None:
+        with pytest.raises(ValueError):
+            run_era_uniformity_check(**{**_TINY, "alpha": alpha})  # type: ignore[arg-type]
+
+
+class TestEraCheckMeetsFloors:
+    """Review I5: a sub-floor run says so in its result, not only in the echo.
+
+    The spy returns uniform quantiles, which pass both conjuncts, so ``passed`` reads True and
+    only ``meets_floors`` tells the runs apart.
+    """
+
+    @staticmethod
+    def _uniform(n: int) -> list[float]:
+        return [(i + 0.5) / n for i in range(n)]
+
+    def test_the_registered_floors_are_met(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        assert run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5).meets_floors is True
+
+    def test_one_replicate_short_with_a_reason_does_not(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200) + self._uniform(199))
+        )
+        r = run_era_check(
+            {"a": _tiny_replicates(200), "b": _tiny_replicates(199)},
+            c_phi=0.5,
+            exploratory_reason="t",
+        )
+        assert r.passed is True and r.meets_floors is False
+
+    def test_b_one_short_with_a_reason_does_not(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        r = run_era_check(
+            {"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1, exploratory_reason="t"
+        )
+        assert r.passed is True and r.meets_floors is False
+
+    def test_a_reason_alone_does_not_unmeet_them(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
+        r = run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, exploratory_reason="t")
+        assert r.meets_floors is True
+
+
+class TestMergeSmallEpochs:
+    """§7.8-D2's merge rule (review I6; amendment 2026-10-01, fourth entry), cell by cell.
+
+    Oracle: the rule as written — an epoch with fewer than two registered events merges into the
+    preceding epoch, the first into the following one.
+    """
+
+    @staticmethod
+    def _groups(counts: list[tuple[str, int]]) -> list[tuple[tuple[str, ...], int]]:
+        return [(m.members, m.n_events) for m in merge_small_epochs(counts)]
+
+    def test_the_threshold_is_two(self) -> None:
+        assert MIN_EPOCH_EVENTS == 2
+
+    def test_no_small_epoch_changes_nothing(self) -> None:
+        assert self._groups([("a", 2), ("b", 5)]) == [(("a",), 2), (("b",), 5)]
+
+    def test_exactly_two_events_stands_alone_in_any_position(self) -> None:
+        """The boundary from the side that is kept: two events is enough, first or not."""
+        assert self._groups([("a", 5), ("b", 2), ("c", 3)]) == [
+            (("a",), 5),
+            (("b",), 2),
+            (("c",), 3),
+        ]
+
+    def test_a_small_epoch_merges_into_the_preceding_one(self) -> None:
+        assert self._groups([("a", 5), ("b", 1), ("c", 4)]) == [(("a", "b"), 6), (("c",), 4)]
+        assert self._groups([("a", 5), ("b", 0)]) == [(("a", "b"), 5)]
+
+    def test_consecutive_small_epochs_all_merge_backwards(self) -> None:
+        assert self._groups([("a", 5), ("b", 1), ("c", 1)]) == [(("a", "b", "c"), 7)]
+
+    def test_a_small_first_epoch_merges_into_the_following_one(self) -> None:
+        assert self._groups([("a", 1), ("b", 5), ("c", 3)]) == [(("a", "b"), 6), (("c",), 3)]
+
+    def test_two_small_epochs_at_the_start_make_one(self) -> None:
+        assert self._groups([("a", 1), ("b", 1), ("c", 3)]) == [(("a", "b"), 2), (("c",), 3)]
+
+    def test_too_few_events_in_all_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 1)])
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 0), ("b", 1)])
+        assert self._groups([("a", 2)]) == [(("a",), 2)]
+
+    def test_malformed_input_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            merge_small_epochs([])
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 3), ("a", 4)])
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 3), ("b", -1)])
+        with pytest.raises(TypeError):
+            merge_small_epochs([(9, 3)])  # type: ignore[list-item]
+        with pytest.raises(TypeError):
+            merge_small_epochs([("a", 3.0)])  # type: ignore[list-item]
+        with pytest.raises(TypeError):
+            merge_small_epochs([("a", True)])
+
+    def test_the_label_is_the_members_joined(self) -> None:
+        assert MergedEpoch(members=("a", "b"), n_events=3).label == "a+b"
+        assert MergedEpoch(members=("a",), n_events=3).label == "a"
+
+
+class TestBlockRestrictedRefusesNonFinite:
+    """Review I7: a NaN returned p = 1/(B + 1), the smallest attainable, from no information."""
+
+    @pytest.mark.parametrize("where", ["X", "Y"])
+    @pytest.mark.parametrize("value", [np.nan, np.inf])
+    def test_a_non_finite_coordinate(self, where: str, value: float) -> None:
+        X, Y = _RNG.normal(size=(4, 6)), _RNG.normal(size=(8, 6))
+        (X if where == "X" else Y)[0, 0] = value
+        with pytest.raises(ValueError):
+            block_restricted_level_permutation_test(X, Y, offsets=[(0, 6)], B=9)

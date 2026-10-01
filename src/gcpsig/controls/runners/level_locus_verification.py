@@ -16,10 +16,13 @@ Everything below — the cells, their sizes, the replicate count, the seed and t
 
 *Status.* That is true of the pinned run (``5c82b21``, Atlas array 1008732[]; its job refused any
 other ``src/``). The module has since moved under it: each record's ``locus`` reads the adopted
-combined rule (the persistence conjunct and the τ_s = 3 refusal), while criterion 3 still reads
-the 2026-08-24 correlation region. A re-run at HEAD — the exact-M re-run amendment 2026-10-01
-(second entry) leaves open — would not measure this plan and needs a pre-committed plan of its own
-(review, ``controls/runners/`` chunk 5, claims C5).
+rule, whose correlation label also needs the persistence conjunct and which refuses τ_s ≠ 3.
+Since amendment 2026-10-01 (fourth entry) the adopted tie-break reads the 2026-08-24 level-share
+region, as criterion 3 does, so the adopted rule's directional reads are exactly this plan's; until
+then a persistent profile the conjunct removed could read directional where this plan read
+neither (review, chunk 5, invariants I2). A re-run at HEAD — the exact-M re-run amendment
+2026-10-01 (second entry) leaves open — would still not measure this plan, since its correlation
+label differs, and needs a pre-committed plan of its own (claims C5).
 
 The cells
 ---------
@@ -95,11 +98,12 @@ from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.level_locus import (
     CORRELATION_LEVEL2_MIN,
     CORRELATION_LEVEL5_MAX,
-    DIRECTIONAL_ODD_SHARE_MIN,
     LEVEL_LOCUS_C,
     LEVEL_LOCUS_DEPTH,
     LevelLocus,
     classify_level_locus,
+    in_directional_region,
+    in_level_share_region,
 )
 from gcpsig.supervised.test_b import run_test_b_on_features
 
@@ -342,12 +346,10 @@ def measure_replicate(
     )
     depth = LEVEL_LOCUS_DEPTH
     shares = res.level_share
-    correlation_region = (
-        res.total_mmd_squared > 0.0
-        and shares[2] >= CORRELATION_LEVEL2_MIN
-        and shares[5] <= CORRELATION_LEVEL5_MAX
-    )
-    directional_region = res.total_mmd_squared > 0.0 and res.odd_share >= DIRECTIONAL_ODD_SHARE_MIN
+    # The 2026-08-24 region, which the adopted tie-break reads (amendment 2026-10-01, fourth entry).
+    # These were local copies of the two predicates; the values are unchanged (reuse cut, chunk 5).
+    correlation_region = in_level_share_region(res)
+    directional_region = in_directional_region(res)
     return {
         "cell": cell.label,
         "replicate": replicate,
@@ -407,8 +409,17 @@ def evaluate(
     records_by_label: Mapping[str, Sequence[Mapping[str, Any]]],
     plan: Sequence[Cell] | None = None,
 ) -> VerificationVerdict:
-    """Apply the four pass criteria to the replicates of every planned cell."""
+    """Apply the four pass criteria to the replicates of every planned cell.
+
+    Raises
+    ------
+    ValueError
+        If the plan gates no cell: with nothing gated no criterion can fail, and an empty or
+        report-only plan read PASS (review, ``controls/runners/`` chunk 5, invariants I8).
+    """
     cells = verification_plan() if plan is None else tuple(plan)
+    if not any(cell.gated for cell in cells):
+        raise ValueError("the plan gates no cell, so it has no verdict to give")
     failures: list[str] = []
     summaries = []
     for cell in cells:

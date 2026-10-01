@@ -4401,6 +4401,13 @@ replicates of every direction-free cell of array 1008732[], so shrinking the cor
 no replicate into the directional reading. The combined rule's directional specificity is the
 measured **1/200 at generator (ii) at ρ_w and 0/200 elsewhere** — inside the 1% criterion.
 
+> **Correction (2026-10-01, fourth entry).** The discharge holds for the cells it read, where the
+> tie-break never fired. It does not hold in general. A persistent profile inside the level-share
+> cuts with odd share ≥ 0.5 read *directional* under the combined rule, where both verified rules read
+> neither. A random-sign push at 0.1σ, at small geometry, read directional 8 times in 100 against 3.
+> The tie-break now reads the level-share cuts, so the combined rule's directional reads are the
+> directional verification's rule exactly. No replicate of this verification's 2,800 changes locus.
+
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance.
 
 ---
@@ -6757,5 +6764,56 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. The verification's verdicts stand; the sign-mixed cell's negative odd shares are now explained as the balanced split (C2).
 - `docs/phase6_diagnostics.md` 2026-09-19 — **unmeasured**. The rate among the removed replicates that it claimed is owed (C1). Its counts stand as counts of persistence share ≥ 0.5, and its PASS stands.
 - `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 era subsection, dated the 18th, measured the scenario harness, which this entry renames and does not change.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-01 (fourth entry) — §7.6's tie-break reads the level-share cuts; the era check is read per epoch, unadjusted, and small epochs merge
+
+**Status of analysis at time of amendment:** none on the real archive.
+- **Found by:** the `controls/runners/` chunk-5 invariants lens (`docs/controls_runners_review_2026-09-24.md`, chunk 5, round 3, findings I1, I2 and I6).
+- **Verification:** I re-ran each probe the lens reported, and recounted I2's effect on the production records of the persistence verification (`docs/phase6_diagnostics.md` 2026-10-01, third entry).
+- **Decided:** by the owner on 2026-10-01, all three.
+
+**Sections affected:**
+- `pre_registration.md` §7.6: the tie-break ("a profile both regions claim reads neither").
+- `pre_registration.md` §7.8-D2: mitigation (i)'s set size, small-epoch merge and multiplicity.
+- `pre_registration.md` Appendix A: the directional-locus row, and a new row for the era check.
+- **Cascade into `proposal_v2.tex`:** §7.4 (the tie-break sentence) and §4 (the egg-roster paragraph's era check). The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**I2 — the tie-break read the correlation region after the persistence conjunct.** The rule was "a profile both regions claim reads neither". After the conjunct, a profile with level shares inside the 2026-08-24 cuts, persistence share ≥ 0.5 and odd share ≥ 0.5 was no longer claimed by the correlation region, so it read *directional* (Outcome 12). Both verified rules read it as neither.
+- Measured at small geometry (10 against 20 windows): a push whose sign is an independent coin per event, at 0.1σ, read directional 8 times in 100 against 3 under the verified rule. Within-egg AR(1) at φ = 0.02 had one such read in 80.
+- The adoption amendment (2026-09-18, second entry) had discharged this interaction on the directional verification's direction-free cells. The interaction cannot fire there: the balanced mixed push's odd share never rose above −0.07 (third entry above).
+
+**Decision: the tie-break reads the directional region and the correlation region's level-share cuts, whatever the persistence share.**
+- Directional reads are now exactly the rule the directional verification checked (5c82b21, 1008732[]). The correlation label is now exactly the persistence conjunct inside it (e120f59, 1008810[]).
+- Recounted on the persistence verification's 2,800 production replicates, no locus changes. Its disclosed counts (4 of 198, 2 of 157) stand.
+- Cost: a base-region mixture with π ≥ 0.5 now abstains instead of reading directional. Every gated directional cell lay outside the base region, so no verified sensitivity changes.
+- **Chosen over:** keeping the composed rule, correcting the prose, and splitting the owed runs' directional counts.
+
+**I1 — the era check's multiplicity across epochs.** Each epoch is read by §6.8.1/§6.8.2's two conjuncts at 0.05, and any failure adopts (ii). A calibrated epoch fails with probability 0.092, so a clean archive adopts (ii) with probability 0.38 at 5 epochs, 0.61 at 10 and 0.85 at 20. Neither the epoch count nor a multiplicity rule was fixed. A Bonferroni level across 10 epochs would cut detection of one epoch at twice nominal Type-I from 0.87 to 0.45. **Decision: keep the per-epoch levels, unadjusted, and disclose the adoption rate in §7.8-D2.** A false adoption tightens the §4.5 match and costs matched-pool size, not validity. **Chosen over:** a family-wise level across epochs; adopting (ii) unconditionally (which would revisit K1).
+
+**I6 (protocol part) — an epoch too small to test.** §7.8-D2 fixed neither the pseudo-event set's size within an epoch nor what happens to an epoch with too few events for Test A, which needs two windows a side. Such an epoch gave no verdict, so the mechanical response could not be decided. **Decision:**
+- Each pseudo-event set has its epoch's registered event count.
+- An epoch with fewer than 2 registered events merges into the preceding epoch, and the first epoch into the following one.
+- The merge is decided from metadata at the freeze, before any value is read.
+
+**Chosen over:** skipping and disclosing such an epoch; deferring the rule to the freeze.
+
+**Implementation, in the commit that records this entry:**
+- **The tie-break.** `gcpsig.supervised.level_locus.in_level_share_region` is the level-share cuts alone. `classify_level_locus` reads neither when that region and the directional region both hold.
+- **The directional verification's record.** Its region fields now call the shared predicates; their values are unchanged.
+- **The era check.** `merge_small_epochs` and `MergedEpoch` implement the merge rule, and `MIN_EPOCH_EVENTS = 2`. `run_era_check`'s docstring states the unadjusted reading. The same commit carries the round's robustness fixes:
+  - epoch seeds keyed on the epoch's label;
+  - α, labels, replicate shapes and finiteness checked before any scoring;
+  - `meets_floors` on the result;
+  - the block-restricted null refuses non-finite input;
+  - the three verifications' `evaluate` refuses a plan that gates nothing.
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-09-18 — **unaffected**. Its directional reads are the rule as now adopted: every gated directional cell lay outside the level-share region.
+- `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **re-measured**. All 2,800 replicates were recounted under the new tie-break from the recorded fields, and none changes locus.
+- `docs/phase6_diagnostics.md` 2026-10-01 (third entry) — **basis**. It holds the measurements behind I1 and I2.
+- `docs/phase6_diagnostics.md` 2026-07-10 — **unaffected**. Its §7.8-D2 era subsection, dated the 18th, measured the scenario harness, which this entry does not change.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.

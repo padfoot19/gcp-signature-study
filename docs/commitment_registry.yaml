@@ -2682,10 +2682,12 @@ commitments:
       whatever c §9.1 locks for Test A (amendment 2026-10-01, second entry) - routes to exactly one
       of three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
       share < 0.5 - the excess fresh each second), directional (sign-breaking "odd" share >= 0.5),
-      or neither - including when both regions hold.
+      or neither - including when the directional region and the correlation region's level-share
+      cuts both hold, whatever the persistence share (amendment 2026-10-01, fourth entry).
     status: implemented
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
+      - gcpsig.supervised.level_locus.in_level_share_region
       - gcpsig.supervised.level_locus.in_correlation_region
       - gcpsig.supervised.level_locus.in_directional_region
       - gcpsig.supervised.level_locus.LEVEL_LOCUS_C
@@ -2874,12 +2876,18 @@ commitments:
       frozen from egg up/down metadata alone; within each epoch the §6.8.2 shuffled-event
       construction is applied to main-set-era non-event windows, and Test A's pooled-permutation
       p-values pass the §6.8.1/§6.8.2 rule (K-S against U(0, 1) at alpha = 0.05 and the binomial
-      Type-I rate conjunct) at no fewer than 200 replicates per epoch; each event's matched
-      baseline pool is audited for era imbalance and reported. Any epoch failing adopts the
-      era-augmented match (s1-era-augmented-matching) before the headline run.
+      Type-I rate conjunct) at no fewer than 200 replicates per epoch, unadjusted across epochs;
+      each pseudo-event set has its epoch's registered event count, and an epoch with fewer than
+      2 registered events merges into the preceding epoch (the first into the following one),
+      decided from metadata at the freeze (amendment 2026-10-01, fourth entry); each event's
+      matched baseline pool is audited for era imbalance and reported. Any epoch failing adopts
+      the era-augmented match (s1-era-augmented-matching) before the headline run.
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.era_uniformity.run_era_check
+      - gcpsig.controls.runners.era_uniformity.merge_small_epochs
+      - gcpsig.controls.runners.era_uniformity.MergedEpoch
+      - gcpsig.controls.runners.era_uniformity.MIN_EPOCH_EVENTS
       - gcpsig.controls.runners.era_uniformity.EpochReplicate
       - gcpsig.controls.runners.era_uniformity.EraCheckResult
       - gcpsig.controls.runners.era_uniformity.ERA_CHECK_REPLICATE_FLOOR
@@ -2909,6 +2917,11 @@ commitments:
       draws its own windows and K-S-tests the pooled stream, so it cannot take the real run,
       and its docstring no longer says it can. era_imbalance_audit is tag-agnostic and
       reusable for the per-event audit D2 also commits to; no runner reports it per epoch yet.
+      ROUND 3 (invariants, 2026-10-01): epoch seeds keyed on the epoch's label, not its sorted
+      position (I3); alpha, labels, shapes and finiteness refused before any scoring (I4, I6);
+      `meets_floors` on the result (I5); merge_small_epochs built from the owner's I6 decision,
+      unwired like the rest (the epoch freezer that would call it is absent). The per-epoch level
+      stays unadjusted across epochs by the owner's I1 decision, disclosed in §7.8-D2.
 
   - id: s1-era-augmented-matching
     study: 1

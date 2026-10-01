@@ -6,7 +6,10 @@ Oracle: the decision table in ``docs/preregistration_design_notes.md`` 2026-09-1
     correlation  := level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15 ∧ persistence share < 0.5
                     (c = 0.5, L = 5)
     directional  := odd_share ≥ 0.5
-    both         → neither;  correlation only → correlation;  directional only → directional
+    level-share  := level-2 share ≥ 0.25 ∧ level-5 share ≤ 0.15   (the 2026-08-24 region)
+    directional ∧ level-share → neither, whatever the persistence share (amendment 2026-10-01,
+                                fourth entry: the tie-break read the adopted correlation region)
+    correlation only → correlation;  directional only → directional
     total MMD² ≤ 0 → neither
 
 Boundaries are probed with exactly-representable offsets (``2**-20``), not ``1e-9``, per
@@ -31,6 +34,7 @@ from gcpsig.supervised.level_locus import (
     classify_level_locus,
     in_correlation_region,
     in_directional_region,
+    in_level_share_region,
 )
 from gcpsig.supervised.test_b import TestBResult, run_test_b_on_features
 
@@ -121,6 +125,33 @@ class TestDecisionTable:
 
     def test_a_profile_both_regions_claim_is_neither(self) -> None:
         assert classify_level_locus(_result(l2=0.27, l5=0.06, odd=0.52)) is LevelLocus.NEITHER
+
+    def test_the_tie_break_reads_the_level_share_region_not_the_adopted_one(self) -> None:
+        """A persistent profile the conjunct removed still abstains when it is also directional.
+
+        Review I2 (chunk 5): the tie-break read the adopted correlation region, so this profile —
+        level shares in the 2026-08-24 region, π ≥ 0.5, odd ≥ 0.5 — read DIRECTIONAL, where both
+        verified rules read neither. The measured case: within-egg AR 0.02, shares
+        [0.633, 0.252, 0.118, 0.003, −0.006], odd 0.882, π 0.879.
+        """
+        persistent = _result(l2=0.252, l5=-0.006, odd=0.882, persistence=0.879)
+        assert not in_correlation_region(persistent) and in_directional_region(persistent)
+        assert in_level_share_region(persistent)
+        assert classify_level_locus(persistent) is LevelLocus.NEITHER
+        # The same odd share outside the level-share region is directional.
+        assert (
+            classify_level_locus(_result(l2=0.24, l5=-0.006, odd=0.882, persistence=0.879))
+            is LevelLocus.DIRECTIONAL
+        )
+
+    def test_the_level_share_region_is_the_correlation_region_without_the_conjunct(self) -> None:
+        for persistence in (0.0, 0.49, 0.5, 1.0):
+            r = _result(l2=0.3, l5=0.1, persistence=persistence)
+            assert in_level_share_region(r)
+            assert in_correlation_region(r) is (persistence < PERSISTENCE_SHARE_MAX)
+        assert not in_level_share_region(_result(l2=0.25 - EPS, l5=0.1))
+        assert not in_level_share_region(_result(l2=0.3, l5=0.15 + EPS))
+        assert not in_level_share_region(_result(l2=0.3, l5=0.1, total=0.0))
 
     def test_a_profile_neither_region_claims_is_neither(self) -> None:
         assert classify_level_locus(_result(l2=0.20, l5=0.30, odd=0.30)) is LevelLocus.NEITHER

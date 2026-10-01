@@ -1849,3 +1849,47 @@ Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `101410
   - The design notes.
   - The registry: `s1-era-uniformity-check` and two new absent entries.
   - Reading copies refreshed.
+
+### Round 3 — invariants lens (at `638d315`)
+
+**Eight findings: 2 E1, 6 E3; three owner decisions** (amendment 2026-10-01, fourth entry). The lens ran 87 degenerate or boundary inputs through the public entry points, at tiny geometry. I re-ran every probe, plus the two real-path measurements. Four of the eight are defects in round 2's `run_era_check` (I3–I6). I1 follows from round 1's K1 decision, with the code matching the decision. I2, I7 and I8 predate the chunk's rounds.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| I1 | the era check tests each epoch at 0.05 on both conjuncts and adopts (ii) if any fails. A calibrated epoch fails with probability 0.092, so a clean archive adopts with probability 0.38 at 5 epochs, 0.61 at 10 and 0.85 at 20. No epoch count or multiplicity rule was fixed | `E1 · number · latent` [M] | **owner: keep per-epoch, disclose.** Measured first: Bonferroni across 10 epochs cuts detection of one epoch at 2× nominal Type-I from 0.87 to 0.45, and a false adoption costs matched-pool size, not validity. §7.8-D2, Appendix A, proposal §4; `docs/phase6_diagnostics.md` 2026-10-01 (third entry) |
+| I2 | §7.6's tie-break read the correlation region *after* the persistence conjunct, so a level-share profile with π ≥ 0.5 and odd ≥ 0.5 read directional, where both verified rules read neither. A random-sign push at 0.1σ read directional 8 times in 100 against 3; the adoption amendment's discharge counted cells where the interaction cannot fire | `E3 · verdict · latent` [M] | **owner: the tie-break reads the level-share cuts.** `in_level_share_region`. Each label is now exactly a verified rule. Recounted on the persistence verification's 2,800 production replicates (pulled read-only from Atlas): 0 move, so K4's disclosed counts stand. §7.6, Appendix A, proposal §7.4, and a correction pointer in 2026-09-18 (second) |
+| I3 | `run_era_check` seeded each epoch by its *sorted position*. Another epoch's presence or label re-drew it (`{b}` passes, `{a, b}` fails b), and `{9: …}` vs `{"9": …}` flipped adoption | `E3 · verdict · latent` [M] | seeds keyed on `blake2b(label)` as the siblings do; non-string labels refused |
+| I4 | α was unvalidated: α ≤ 0 turned the K–S conjunct off and passed a stream it rejects at 9×10⁻⁴⁷; the scenario harness read α ≤ 0 as Type-I 0.0 | `E3 · verdict · latent` [M] | α ∉ (0, 1) refused in both, before scoring, as `run_pseudorandom_control` does |
+| I5 | a one-replicate exploratory run returned the same decision fields as a registered pass, and no gate reads the difference (§10: lock-in is not involved) | `E3 · verdict · latent` [M] | `EraCheckResult.meets_floors` |
+| I6 | malformed replicates (1 window a side, wrong or mixed dimension, NaN) surfaced only from Test A, after every earlier epoch had been scored. The protocol also gave no rule for an epoch too small to test | `E3` + `E1 · none · latent` [M] | every replicate validated before scoring. **Owner (E1 part): merge small epochs** — set size is the epoch's event count; fewer than 2 events merges into the preceding epoch (the first into the following). `merge_small_epochs`, `MIN_EPOCH_EVENTS` |
+| I7 | the block-restricted null returned p = 1/(B + 1), the smallest attainable, on a NaN coordinate; Test A's `permutation_test` refuses it | `E3 · none · latent` [M] | non-finite input refused |
+| I8 | each verification's `evaluate` returned PASS on an empty or report-only plan | `E3 · verdict · latent` [M] | a plan gating no cell is refused; no caller passes `plan=` (checked) |
+
+**Negatives the lens ran down:**
+- Round 1's "the misread criterion sits exactly on `0.01·200`" is not a defect: 2/200 passes and 3 fails, as "no misreading above 1%" requires.
+- The lag `>= 0.5` literal behaves exactly like `PERSISTENCE_SHARE_MAX` today (a reuse item, not an invariant).
+- Round 1's criterion-3 item reproduced. I2's fix closes it: the adopted tie-break now reads the same level-share region criterion 3 does.
+
+**Cut by the lens:**
+- **Seams:** `c_phi` is not checked against the §9.1 lock (c = −0.5 is bit-identical to +0.5). `phi_weight` raises `OverflowError` at c = 1e200 but `ValueError` at inf. `exploratory_reason=""` is accepted codebase-wide. `fast_linear_level_permutation_test` (chunk 4) also returns 1/(B + 1) on NaN.
+- **Reuse:** `alpha` is the K–S level in `run_era_check` but the rate threshold in the scenario harness; `_ERA_CHECK_SALT` is shared by the data generator and the check's seeds (no stream overlap found); the lag literal.
+- **Claims:** §7.6's "they read neither dominant" for persistent profiles, closed by I2.
+- **Linear:** `T_seconds = −5` accepted into the echo; the harness accepts an infinite era scale; the refusal type for a below-floor epoch beside an empty one depends on label order.
+
+**Verification:**
+- **Tests:**
+  - `test_era_uniformity` 34 → 69: epoch independence, labels, α, malformed replicates in a later epoch with 0 Test-A calls, `meets_floors`, every cell of the merge rule, and the block null on NaN/inf.
+  - `test_level_locus` 25 → 27: the measured persistent profile reads neither, and the level-share region is the correlation region without the conjunct.
+  - Each verification's suite +3: an empty plan and a report-only plan are refused; one gated cell is read.
+- **Power:** 22 faithful reverts.
+  - 21 were killed on the first pass.
+  - The survivor, `<` → `<=` in the merge rule, exposed a real gap: no test put an epoch of exactly 2 events after the first. The case was added, and the mutant now dies.
+  - The label check's mutant dies only because the test now also uses all-integer labels: with mixed labels, `sorted()` raised `TypeError` first, so the check could not be seen. I added that case before running.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_level_locus`, `test_outcome`, `test_lag_structure`, `test_test_b`; the audit files.
+- **Documents:**
+  - Amendment 2026-10-01, fourth entry, with a correction pointer in 2026-09-18 (second).
+  - `pre_registration.md` §7.6, §7.8-D2 and Appendix A (one row amended, one added).
+  - `proposal_v2.tex` §4 and §7.4, with the PDF rebuilt (36 pages, no `??` or `[?]`).
+  - `phase6_diagnostics.md` 2026-10-01 (third entry).
+  - The registry (`s1-level-locus-rule`, `s1-era-uniformity-check`).
+  - Reading copies refreshed.

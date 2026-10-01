@@ -297,3 +297,21 @@ class TestEvaluate:
             "coherence_rho_w_plus_mixed_push_equal", removed=100
         )
         assert v.evaluate(records).passed
+
+
+class TestEvaluateRefusesAPlanThatGatesNothing:
+    """Review I8 (chunk 5): an empty or report-only plan read PASS, since no criterion could fail."""
+
+    def test_an_empty_plan(self) -> None:
+        with pytest.raises(ValueError):
+            v.evaluate({}, plan=[])
+
+    def test_a_report_only_plan(self) -> None:
+        report_only = [c for c in v.verification_plan() if not c.gated]
+        assert report_only, "the plan must carry report-only cells for this test to mean anything"
+        with pytest.raises(ValueError):
+            v.evaluate({}, plan=report_only)
+
+    def test_one_gated_cell_is_enough_to_be_read(self) -> None:
+        gated = [c for c in v.verification_plan() if c.gated][:1]
+        assert v.evaluate({}, plan=gated).passed is False

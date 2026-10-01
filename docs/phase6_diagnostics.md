@@ -3381,3 +3381,63 @@ Both rates sit within one standard error of the pooled estimates (0.014 and 0.00
 **What this does not establish.**
 - **A lock-in verdict.** Nothing yet ties the verdicts lock-in reads to one commit. If the runner's code changes before lock (the chunk-4 mutation campaign, `1014025`, mutates `xor_ablation.py`'s newest lines), this verdict is re-run at the lock-in commit.
 - **Anything about real data.** Both substrates are synthetic; the check validates the level bookkeeping, not an effect.
+
+## 2026-10-01 (third entry) — the era check across epochs, and the §7.6 tie-break after the persistence conjunct
+
+**Why.** The `controls/runners/` chunk-5 invariants lens (review round 3) reported two measured behaviours, and the owner decided both on this evidence (amendment 2026-10-01, fourth entry):
+- I1: the pre-committed era check's adoption rate on a clean archive, as the number of epochs grows;
+- I2: a direction-free persistent profile reading *directional* under the adopted §7.6 rule.
+
+I re-ran each measurement below myself, except where marked as the lens's.
+
+### 1. The era check across epochs (I1)
+
+**Oracle** (`k5r3/probes/p02_multiplicity_oracle.py`, md5 `9dc0d495…`). An exactly calibrated Test A gives p ~ U(0, 1), discretised as at B = 10,000; 200 per epoch; 20,000 epochs; seed 20261001. Each epoch is read by the two functions `run_era_check` composes (`ks_uniformity_test` at 0.05, `type_i_rate_check`). Per-epoch failure is **0.0924** (SE 0.0020): the K–S alone fails 0.0508, the rate conjunct alone 0.0464. The adoption probability when every epoch is exactly null is 1 − 0.9076^E:
+
+| epochs E | 1 | 2 | 5 | 8 | 10 | 15 | 20 | 30 | 50 |
+|---|---|---|---|---|---|---|---|---|---|
+| P(adopt) | 0.092 | 0.176 | 0.384 | 0.540 | 0.621 | 0.766 | 0.856 | 0.945 | 0.992 |
+
+**The real path** (`p02b_multiplicity_real.py`, md5 `cdf57200…`). 30 matched synthetic epochs (`synthetic_epoch_replicates`, every scale 1.0, so every epoch is exactly null), 200 replicates each, B = 499, through `run_era_check`. Geometry: 8 events, 2 baselines each, T = 30, 4 eggs, depth 4.
+- At seed 101 on the round-3 code: 1 of 30 epochs failed, on the rate conjunct (17 of 200, binomial p 0.024), so the run adopts. The pooled rejection fraction was 0.0485.
+- The lens's three seeds at `638d315`: all three adopted, 3 of 90 epochs failing.
+
+**What a family-wise level costs** (`k5r3own/i1_power.py`, md5 `932bc29c…`). Test A's p-values lie in [0, 0.05) with probability τ, otherwise in [0.05, 1), the shape of the 2026-09-26 fourth entry's model; τ = 0.05 is calibrated. 4,000 epochs per τ; per-epoch failure:
+
+| scheme | τ = 0.05 | 0.075 | 0.10 | 0.15 | 0.20 |
+|---|---|---|---|---|---|
+| unadjusted (each conjunct at 0.05) | 0.090 | 0.468 | 0.866 | 0.999 | 1.000 |
+| Bonferroni, family 0.05, E = 5 | 0.006 | 0.129 | 0.547 | 0.987 | 1.000 |
+| Bonferroni, family 0.05, E = 10 | 0.004 | 0.080 | 0.449 | 0.979 | 1.000 |
+
+**Read.**
+- At realistic epoch counts the unadjusted rule adopts the era-augmented match on a clean archive more often than not.
+- A family-wise level would halve detection of one epoch at twice nominal Type-I.
+- The owner kept the per-epoch rule and disclosed it. A false adoption tightens the §4.5 match and costs matched-pool size, not validity.
+
+**Caveats.** The τ model is one shape of miscalibration, chosen because it is where Test A rejects; a miscalibration spread over the whole p-range is not measured here. The real-path run is at a tiny geometry and one seed.
+
+### 2. The §7.6 tie-break after the persistence conjunct (I2)
+
+**The defect.** `classify_level_locus` read "both regions" after the persistence conjunct. A profile in the 2026-08-24 level-share region with persistence share ≥ 0.5 and odd share ≥ 0.5 therefore read *directional*, where both verified rules read *neither*.
+
+**The lens's single replicate** (`p08b_one.py`), re-run: within-egg AR(1) with φ = 0.02, replicate 4, 10 event windows against 20 baselines, through the real Test B (c = 0.5, τ_s = 3, T = 900, N = 30). Shares [0.633, 0.252, 0.118, 0.003, −0.006], odd share 0.882, π 0.879. The same result with π set to 0.49 reads neither.
+
+**A random-sign push at 0.1σ** (`p08c_random_sign.py`, md5 `2653c087…`): 100 replicates, 10 against 20 windows, each window's sign an independent coin.
+
+| rule | directional reads |
+|---|---|
+| tie-break on the adopted region (`638d315`) | 8 of 100 |
+| tie-break on the level-share region (round 3) | 3 of 100 |
+| the verified 5c82b21 rule | 3 of 100 |
+
+The five moved reads all had the base region holding, π 0.54–0.81 and odd share 0.505–0.65. The lens also measured 18 against 13 at 0.05σ, and 26 against 23 at 0.0229σ.
+
+**At production, from the records** of the persistence verification (Atlas array 1008810[], `~/s1_level_locus_persistence_verification/*.jsonl`):
+- 14 cells, 2,800 replicates; md5 of the 14 files concatenated in name order `b68afa05…`.
+- Each record was recounted under the round-3 rule, after checking that its recorded `base_correlation_region` and `directional_region` equal the cuts applied to its recorded shares.
+- **0 of 2,800 replicates change locus.** The four directional reads of generator (ii) at ρ\* and the two of the mixed push at the ρ\* size all lie outside the base region, so amendment 2026-10-01 (second entry)'s disclosed counts, 4 of 198 and 2 of 157, are unchanged.
+
+**What this does not establish.**
+- A production rate for the random-sign push. Its 3–26% here are at 10 against 20 windows, and the owed run (`s1-level-locus-random-sign-push`) is what measures it.
+- That the move costs no directional sensitivity. Under the round-3 rule, a base-region mixture with π ≥ 0.5 abstains instead of reading directional. The directional verification's gated cells all lay outside the base region (`docs/phase6_diagnostics.md` 2026-09-18), so its 200/200 stand, but its mixture cells were reported, not gated.
