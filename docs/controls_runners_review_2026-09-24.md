@@ -2129,3 +2129,7 @@ None of the six changes a recorded number or verdict. Three are this chunk's own
   - The registry; reading copies refreshed.
 
 **All eight lenses have now read chunk 5.** The surface ends at 4,604 lines. What remains: the chunk-5 mutation campaign (cr5) on Atlas, its adjudication at HEAD, and §7.6's reconciliation, which the chunk held open until all eight lenses had read it.
+
+## Chunk 6 — the Phase-4 controls (3,042 lines)
+
+Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's `cr5` (`1014587`) run. The surface, its stake and the lens preconditions are in `docs/review_process.md`, "Chunk 6 — OPENED".
