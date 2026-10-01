@@ -769,6 +769,35 @@ def type_i_rate_check(
     return TypeIRateCheck(count=count, n=int(arr.size), binomial_p_value=p, passed=p > alpha)
 
 
+@dataclass(frozen=True)
+class NullStreamVerdict:
+    """§6.8.1/§6.8.2's two-part rule read on one null p-value stream."""
+
+    ks: KSResult
+    rate: TypeIRateCheck
+    passed: bool
+
+
+def null_stream_rule(p_values: npt.ArrayLike, *, alpha: float) -> NullStreamVerdict:
+    """§6.8.1/§6.8.2's rule: the K–S against U(0, 1) at ``alpha`` and the Type-I rate conjunct.
+
+    The one place the rule is composed. §6.8.1/§6.8.2's Test-A and Phase-5 M_b arms read it, and so
+    does §7.8-D2's era check, which applies "the §6.8.1/§6.8.2 rule" by reference. An amendment
+    that changes the rule therefore changes all three, and its "Sections affected" must name
+    §7.8-D2. It was composed at each site, so a conjunct added at one would have left the others
+    behind with no test failing (review, ``controls/runners/`` chunk 5, reuse R3).
+
+    Raises
+    ------
+    ValueError
+        As :func:`type_i_rate_check`.
+    """
+    arr = np.asarray(p_values, dtype=np.float64)
+    ks = ks_uniformity_test(arr, alpha=alpha)
+    rate = type_i_rate_check(arr)
+    return NullStreamVerdict(ks=ks, rate=rate, passed=bool(ks.passed and rate.passed))
+
+
 def _ks_verdict(
     *,
     control_id: str,
@@ -787,9 +816,10 @@ def _ks_verdict(
     verdict, and D⁽²⁾'s is reported as ``phase5_d2_passed`` (amendment 2026-09-26, fifth entry).
     When absent, the Phase-5 fields record "not run" (empty arrays, ``nan`` K-S, both ``False``).
     """
-    ks: KSResult = ks_uniformity_test(p_values, alpha=alpha)
-    rate = type_i_rate_check(p_values)
-    test_a_passed = bool(ks.passed and rate.passed)
+    test_a = null_stream_rule(p_values, alpha=alpha)
+    ks: KSResult = test_a.ks
+    rate = test_a.rate
+    test_a_passed = test_a.passed
     n = int(p_values.size)
     B = int(config_echo["B"])  # noqa: N806
 
@@ -797,12 +827,12 @@ def _ks_verdict(
     if phase5_joint_p_values is not None and phase5_d2_p_values is not None:
         joint_arr = np.asarray(phase5_joint_p_values, dtype=np.float64)
         d2_arr = np.asarray(phase5_d2_p_values, dtype=np.float64)
-        joint_ks: KSResult = ks_uniformity_test(joint_arr, alpha=alpha)
+        # The same rule as the Test-A arm (amendment 2026-09-26, eighth entry).
+        joint = null_stream_rule(joint_arr, alpha=alpha)
+        joint_ks: KSResult = joint.ks
         d2_ks: KSResult = ks_uniformity_test(d2_arr, alpha=alpha)
-        joint_check = type_i_rate_check(joint_arr)
-        joint_rate: TypeIRateCheck | None = joint_check
-        # The same rate conjunct as the Test-A arm (amendment 2026-09-26, eighth entry).
-        phase5_passed = bool(joint_ks.passed and joint_check.passed)
+        joint_rate: TypeIRateCheck | None = joint.rate
+        phase5_passed = joint.passed
         phase5_d2_passed = bool(d2_ks.passed)
         phase5_joint_stat, phase5_joint_p = float(joint_ks.statistic), float(joint_ks.p_value)
         phase5_d2_stat, phase5_d2_p = float(d2_ks.statistic), float(d2_ks.p_value)

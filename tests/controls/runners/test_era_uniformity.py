@@ -916,3 +916,53 @@ class TestEraCheckProducerContract:
                 B=99,
                 exploratory_reason="t",
             )
+
+
+class TestEraFeaturesAndRuleHaveOneSource:
+    """Review R1 and R3 (chunk 5): the era check's feature and its rule are the shared ones."""
+
+    def test_doubling_network_z_series_doubles_level_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle as in ``test_uniformity``: level 1's value channels are linear in the series."""
+        from gcpsig.paths.window import Window
+
+        def draw() -> np.ndarray:
+            reps = synthetic_epoch_replicates(
+                era_scales=(1.0,),
+                n_replicates=1,
+                m_events=2,
+                n_baseline_per_event=1,
+                T_seconds=30,
+                n_eggs=3,
+                depth=4,
+                seed=3,
+            )
+            return reps["epoch_0"][0].event_features
+
+        base = draw()
+        real = Window.network_z_series
+        monkeypatch.setattr(Window, "network_z_series", lambda self: 2.0 * real(self))
+        doubled = draw()
+        np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
+        assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
+
+    def test_each_epoch_is_read_by_the_shared_rule(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A rule that fails every stream fails every epoch, and sees each epoch's p-values."""
+        from gcpsig.controls.runners import uniformity
+
+        seen: list[tuple[float, ...]] = []
+
+        def failing_rule(p: Any, *, alpha: float) -> uniformity.NullStreamVerdict:
+            seen.append(tuple(p))
+            real = uniformity.null_stream_rule(p, alpha=alpha)
+            return uniformity.NullStreamVerdict(ks=real.ks, rate=real.rate, passed=False)
+
+        monkeypatch.setattr(era_mod, "null_stream_rule", failing_rule)
+        n = NULL_CONTROL_REPLICATE_FLOOR
+        monkeypatch.setattr(
+            era_mod, "run_test_a_on_features", _FakeTestA([(i + 0.5) / n for i in range(n)])
+        )
+        r = _run({"a": _tiny_replicates(n)}, c_phi=0.5)
+        assert r.failing_epochs == ("a",) and r.adopt_era_augmented_match
+        assert seen == [r.epochs[0].p_values]

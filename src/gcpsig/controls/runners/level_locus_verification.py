@@ -91,10 +91,12 @@ import numpy as np
 import numpy.typing as npt
 
 from gcpsig.controls.anchor import GCP_ANCHOR_Z0, rho_window_equivalent
-from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
+from gcpsig.controls.runners.power_sweep import (
+    _generate_window_trial_sums,
+    _windows_from_trial_sums,
+)
 from gcpsig.controls.synthetic import TemporalCorrelationGenerator
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.transforms import network_average, z_score
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.supervised.level_locus import (
     CORRELATION_LEVEL2_MIN,
     CORRELATION_LEVEL5_MAX,
@@ -216,60 +218,98 @@ def replicate_seed_sequence(cell: Cell, replicate: int) -> np.random.SeedSequenc
     return np.random.SeedSequence([SEED, label, replicate])
 
 
-def event_trial_sums(
-    cell: Cell, *, n_windows: int, seed_seq: np.random.SeedSequence
+#: The generators :func:`trial_sums_for` draws. The persistence verification draws its cells of
+#: these kinds through it too, where it had its own byte-identical copies (review, chunk 5, R2).
+BASE_GENERATORS: Final[frozenset[str]] = frozenset(
+    {"push", "mixed_push", "coherence", "variance_inflation", "temporal_ar"}
+)
+
+
+def trial_sums_for(
+    generator: str,
+    *,
+    n_windows: int,
+    seed_seq: np.random.SeedSequence,
+    delta: float = 0.0,
+    rho: float = 0.0,
+    scale: float = 1.0,
+    phi: float = 0.0,
 ) -> npt.NDArray[np.float32]:
-    """Draw ``(T, n_windows, N)`` event-window trial sums for ``cell``."""
+    """Draw ``(T, n_windows, N)`` trial sums from one base generator at this family's geometry.
+
+    Raises
+    ------
+    ValueError
+        If ``generator`` is not in :data:`BASE_GENERATORS`.
+    """
     shape_kwargs = {"T_seconds": T_SECONDS, "n_eggs_per_window": N_EGGS}
-    if cell.generator == "push":
+    if generator == "push":
         return _generate_window_trial_sums(
             injection="mean_shift",
-            magnitude=cell.delta,
+            magnitude=delta,
             n_paths=n_windows,
             seed_seq=seed_seq,
             **shape_kwargs,
         )
-    if cell.generator == "mixed_push":
+    if generator == "mixed_push":
         up_seq, down_seq = seed_seq.spawn(2)
         n_up = n_windows // 2
         up = _generate_window_trial_sums(
             injection="mean_shift",
-            magnitude=cell.delta,
+            magnitude=delta,
             n_paths=n_up,
             seed_seq=up_seq,
             **shape_kwargs,
         )
         down = _generate_window_trial_sums(
             injection="mean_shift",
-            magnitude=-cell.delta,
+            magnitude=-delta,
             n_paths=n_windows - n_up,
             seed_seq=down_seq,
             **shape_kwargs,
         )
         return np.concatenate([up, down], axis=1)
-    if cell.generator == "coherence":
+    if generator == "coherence":
         return _generate_window_trial_sums(
             injection="inter_egg_correlation",
-            magnitude=cell.rho,
+            magnitude=rho,
             n_paths=n_windows,
             seed_seq=seed_seq,
             **shape_kwargs,
         )
-    if cell.generator == "variance_inflation":
+    if generator == "variance_inflation":
         return _generate_window_trial_sums(
             injection="variance_inflation",
-            magnitude=cell.scale,
+            magnitude=scale,
             n_paths=n_windows,
             seed_seq=seed_seq,
             **shape_kwargs,
         )
-    if cell.generator == "temporal_ar":
-        gen = TemporalCorrelationGenerator(rho=cell.phi)
+    if generator == "temporal_ar":
+        gen = TemporalCorrelationGenerator(rho=phi)
         blocks = [
             gen.generate(T_SECONDS, N_EGGS, seed=int(s.generate_state(1, dtype=np.uint32)[0]))
             for s in seed_seq.spawn(n_windows)
         ]
         return np.stack(blocks, axis=1)
+    raise ValueError(f"unknown base generator {generator!r}")
+
+
+def event_trial_sums(
+    cell: Cell, *, n_windows: int, seed_seq: np.random.SeedSequence
+) -> npt.NDArray[np.float32]:
+    """Draw ``(T, n_windows, N)`` event-window trial sums for ``cell``."""
+    if cell.generator in BASE_GENERATORS:
+        return trial_sums_for(
+            cell.generator,
+            n_windows=n_windows,
+            seed_seq=seed_seq,
+            delta=cell.delta,
+            rho=cell.rho,
+            scale=cell.scale,
+            phi=cell.phi,
+        )
+    shape_kwargs = {"T_seconds": T_SECONDS, "n_eggs_per_window": N_EGGS}
     if cell.generator == "coherence_plus_push":
         sums = _generate_window_trial_sums(
             injection="inter_egg_correlation",
@@ -298,18 +338,17 @@ def baseline_trial_sums(
 
 
 def window_features(trial_sums: npt.NDArray[np.floating]) -> npt.NDArray[np.float64]:
-    """§5.1 features, one row per window: z-score, network average, sub-path signature."""
-    n_windows = trial_sums.shape[1]
-    mask = np.ones((trial_sums.shape[0], trial_sums.shape[2]), dtype=bool)
-    return np.vstack(
-        [
-            subpath_expected_signature(
-                network_average(z_score(trial_sums[:, i, :]), mask),
-                tau=SUBPATH_TAU_HEADLINE,
-                depth=LEVEL_LOCUS_DEPTH,
-            )[None, :]
-            for i in range(n_windows)
-        ]
+    """§5.1 features, one row per ``(T, n_windows, N)`` window, through the shared bridge.
+
+    :func:`gcpsig.controls.runners.power_sweep._windows_from_trial_sums` then
+    :func:`gcpsig.paths.features.stack_window_features`, the path the primary reads. This composed
+    the steps itself (z-score, network average, sub-path signature): byte-identical, but a change
+    to ``Window.network_z_series`` would have left this copy, and every re-run of the three
+    verifications, on the old feature with no test failing (review, chunk 5, reuse R1; chunk 3's
+    R1 and chunk 4's R1 moved the other synthetic controls). Every recorded draw is unchanged.
+    """
+    return stack_window_features(
+        _windows_from_trial_sums(trial_sums), tau=SUBPATH_TAU_HEADLINE, depth=LEVEL_LOCUS_DEPTH
     )
 
 

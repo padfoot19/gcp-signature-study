@@ -1945,3 +1945,44 @@ S3 is carried in from the pinned lag run.
   - The τ_s refusal and the plan-order rule each needed a test added before running (synthetic τ_s; a plan out of label order). Without them, those reverts would have survived.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_level_locus`; the audit files (registry 84, with the ceiling at 33; dataclass equality; rosters; permutation-floor wiring; calibration guards; both cascade gates; Appendix A).
 - **Documents:** the registry (the slot and ceiling, `s1-era-uniformity-check`, `s1-lag-reading-removed-population`); `audit/commitments.py`'s ceiling note. No binding text changed.
+
+### Round 5 — reuse lens (at `ad26e89`)
+
+**Three findings, all `E4 · verdict · latent` [M]; no owner decisions.** The lens examined 28 candidate duplications and cleared 3 on cost. None has diverged in a way that moves a recorded number. For each of the three, a measured change at the source failed no chunk-5 test. I re-ran its probes; all reproduced.
+
+| # | finding | disposition |
+|---|---|---|
+| R1 | two copies of §5.1's feature (`level_locus_verification.window_features`, `era_uniformity._era_window_features`) beside the shared bridge every other synthetic control was moved onto (chunk 3's R1, chunk 4's R1). Byte-identical today. A change to `Window.network_z_series` (per-egg standardisation, M1) failed `test_xor_ablation` but left all four chunk-5 suites green. Partly self-inflicted: round 2 wired the era check's fixture onto the copy | both bodies rerouted through `_windows_from_trial_sums` → `stack_window_features`; chunk 3's oracle test (doubling `network_z_series` doubles level 1's value channels) added for each |
+| R2 | the family's geometry had two owners. Persistence drew its events at its own N, T but its baselines and the mixed push's δ at the directional module's: edited to (20, 300), events were (300, ·, 20) against baselines (900, ·, 30) and δ stayed at the old netvar match, with no error. `lag.N_EGGS` was read nowhere yet pinned by a test. Nothing tied the family to production geometry: at `DEFAULT_M_EVENTS = 437` (the exact-M landing) all three suites stayed green | persistence aliases the directional `N_EGGS`/`T_SECONDS`, and its four shared generator branches delegate to the new `level_locus_verification.trial_sums_for`; `lag.N_EGGS` deleted and `T_SECONDS` aliased; a test ties all three plans to `event_set_calibration`'s geometry. If it fails, K3's open exact-M question has landed, and the docstring says so |
+| R3 | §6.8.1/§6.8.2's two-part rule was composed at three sites (both `_ks_verdict` arms and `run_era_check`). A third conjunct at one (M2) left the era check passing a stream the arm failed, with both suites green. Self-inflicted: round 2 | `uniformity.null_stream_rule` is the one source, and all three sites read it, with wiring tests at both modules. Registered under `s1-null-control-ks-criterion`. **Note:** an amendment to the rule now reaches §7.8-D2 mechanically (D2 applies "the §6.8.1/§6.8.2 rule" by reference), so its "Sections affected" must name §7.8-D2 |
+
+**Declined (25), the carried items among them:**
+- `retired_region_2026_08_24`'s literals: a retired rule, frozen by definition.
+- The persistence verification's local `removed`: it is the pre-committed criterion's own definition.
+- The lag `>= 0.5` literal: it feeds only the reported `n_persistent`.
+- `rho_star = 4.11e-4`: a plan constant, with no locked ρ\* in src before lock.
+- `alpha`'s two meanings: naming, not a copy.
+- `_ERA_CHECK_SALT`: 116,000 streams built, and the check and the synthetic epochs share none. Harness replicate 7821 equals synthetic epoch 0, replicate 0, through numpy's zero-extension, but neither feeds a reported number.
+- The `blake2b` idiom: each copy belongs to a pinned plan's seeds.
+- The dimension sums: drift fails loudly.
+- `DEFAULT_N_BASELINE_PER_EVENT`: already one source.
+
+**Cut by the lens:**
+- **Claims:** `retired_region_2026_08_24` is named for a date but reads the live cuts; `truncated_signature_dim`'s "one home"; `alpha`'s two meanings.
+- **`supervised/` invariants:** `run_test_b_on_features` takes `T_seconds` unchecked.
+- **Commitments, at build:** the removed population should read `in_level_share_region ∧ π ≥ PERSISTENCE_SHARE_MAX`.
+- **`controls/` outside the surface:** `genuineness_control._features` composes §5.1 itself.
+- **Vacuity:** the lag pin on `N_EGGS`, resolved by R2.
+
+**Verification:**
+- **Pinned runs:** 47 whole-record digests were taken before and after the refactor and are all equal. They cover every cell of the three plans at production T and N with 4 + 8 windows, the synthetic epochs, and two harness outcomes. As a power check on that comparison, a 1e-7 rescale in `window_features` moved 44 of the 47; the other 3 are the era records, which do not call it.
+- **Tests:**
+  - `test_level_locus_verification` 32 → 35 (two geometry tests, the bridge oracle).
+  - `test_era_uniformity` 86 → 88 (the bridge oracle, the shared-rule wiring).
+  - `test_uniformity` 81 → 82 (both arms read the shared rule).
+  - The lag pin drops `N_EGGS`.
+- **Power:** 9 mutants.
+  - Killed: the directional copy restored; the era copy restored; persistence owning its own N; the exact-M landing; each of the three sites composing its own rule. M1 is killed in the era suite.
+  - **M1 survives the directional suite, by design.** The fix makes a `network_z_series` change *reach* the verifications, which the doubling test proves. Pinning the feature's value is `paths/`'s job.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_uniformity`, `test_xor_ablation`, `test_aggregator`, `test_level_locus`; the audit files.
+- **Documents:** the registry (`s1-null-control-ks-criterion`). No binding text changed.

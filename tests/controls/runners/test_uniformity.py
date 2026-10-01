@@ -1227,3 +1227,34 @@ class TestTheResultsAreFrozen:
         """Building one needs a full control run, so the declaration is read, as chunk 1 did for
         ``PowerSweepResult``; the frozen=False mutant changes it."""
         assert UniformityResult.__dataclass_params__.frozen is True  # type: ignore[attr-defined]
+
+
+class TestBothArmsReadTheSharedRule:
+    """Review R3 (chunk 5): §6.8.1/§6.8.2's rule has one source, which §7.8-D2 also reads.
+
+    It was composed at each site, so a conjunct added at one would have left the others behind.
+    A rule that fails every stream must fail both the Test-A arm and the Phase-5 M_b arm.
+    """
+
+    def test_a_failing_rule_fails_both_arms(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        real_rule = uniformity_module.null_stream_rule
+
+        def failing_rule(p: Any, *, alpha: float) -> Any:
+            real = real_rule(p, alpha=alpha)
+            return uniformity_module.NullStreamVerdict(ks=real.ks, rate=real.rate, passed=False)
+
+        n = 200
+        p_values = np.linspace(1.0 / (n + 1), n / (n + 1), n)
+        kw: dict[str, Any] = {
+            "control_id": PSEUDORANDOM_CONTROL_ID,
+            "alpha": 0.05,
+            "config_echo": {"B": 10_000},
+            "rule": "constructed",
+            "phase5_joint_p_values": p_values,
+            "phase5_d2_p_values": p_values,
+        }
+        ok = _ks_verdict(p_values=p_values, **kw)
+        assert ok.passed is True and ok.phase5_passed is True
+        monkeypatch.setattr(uniformity_module, "null_stream_rule", failing_rule)
+        failed = _ks_verdict(p_values=p_values, **kw)
+        assert failed.passed is False and failed.phase5_passed is False

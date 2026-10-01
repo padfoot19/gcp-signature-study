@@ -1923,6 +1923,7 @@ commitments:
       - gcpsig.controls.runners.uniformity.TYPE_I_RATE_LEVEL
       - gcpsig.controls.runners.uniformity.TYPE_I_RATE_ALPHA
       - gcpsig.controls.runners.uniformity.type_i_rate_check
+      - gcpsig.controls.runners.uniformity.null_stream_rule
       - gcpsig.controls.runners.aggregator._null_control_rate_failure
       - gcpsig.controls.calibration_utils.ks_uniformity_test
     exercised_by:
@@ -1939,6 +1940,9 @@ commitments:
       the binomial 86% (docs/phase6_diagnostics.md 2026-09-26, fourth entry); the conjunct is
       re-derived at the gate from the recorded p-values. Round 3 also refused alpha outside
       (0, 1) and N < 2 at entry (I5, I6).
+      ONE SOURCE (2026-10-01, chunk 5, reuse R3): the two-part rule is composed once, in
+      null_stream_rule, which both §6.8.1/§6.8.2 arms and §7.8-D2's era check read; it had been
+      composed at each site. An amendment to the rule reaches all three and must name §7.8-D2.
 
   - id: s1-null-control-phase5-arm
     study: 1

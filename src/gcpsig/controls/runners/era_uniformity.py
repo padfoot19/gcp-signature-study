@@ -90,17 +90,17 @@ from gcpsig.controls.runners.event_set_calibration import (
     fast_linear_level_permutation_test,
     wilson_ci,
 )
+from gcpsig.controls.runners.power_sweep import _windows_from_trial_sums
 from gcpsig.controls.runners.uniformity import (
     DEFAULT_KS_ALPHA,
     NULL_CONTROL_REPLICATE_FLOOR,
     TypeIRateCheck,
-    type_i_rate_check,
+    null_stream_rule,
 )
 from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
-from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
+from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, require_prereg_c
-from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_a import run_test_a_on_features
 
 #: Signature channel count of the §5.1 4-channel lead-lag path.
@@ -286,24 +286,32 @@ def _era_window_features(
     spec: _EraReplicateSpec,
     seed_seq: np.random.SeedSequence,
 ) -> npt.NDArray[np.float64]:
-    """Null windows whose per-era law is variance-scaled; §5.1 sub-path features."""
+    """Null windows whose per-era law is variance-scaled; §5.1 sub-path features.
+
+    The features go through the shared bridge (``_windows_from_trial_sums`` then
+    ``stack_window_features``), not a copy of its steps (review, chunk 5, reuse R1). Every drawn
+    value is unchanged.
+    """
     sig_dim = sum(_N_CHANNELS**n for n in range(1, spec.depth + 1))
-    features = np.empty((eras.shape[0], sig_dim), dtype=np.float64)
     seeds = seed_seq.spawn(eras.shape[0])
+    blocks = []
     for i, era in enumerate(eras.tolist()):
         scale = spec.era_scales[era]
         gen: BinomialNullGenerator | VarianceInflationGenerator = (
             BinomialNullGenerator() if scale == 1.0 else VarianceInflationGenerator(scale)
         )
-        trial_sums = gen.generate(
-            n_seconds=spec.T_seconds,
-            n_eggs=spec.n_eggs,
-            seed=int(seeds[i].generate_state(1, dtype=np.uint32)[0]),
+        blocks.append(
+            gen.generate(
+                n_seconds=spec.T_seconds,
+                n_eggs=spec.n_eggs,
+                seed=int(seeds[i].generate_state(1, dtype=np.uint32)[0]),
+            )
         )
-        z = z_score(trial_sums)
-        net = network_average(z, np.ones_like(z, dtype=bool))
-        features[i] = subpath_expected_signature(net, tau=spec.sub_window_tau, depth=spec.depth)
-    return features
+    if not blocks:
+        return np.empty((0, sig_dim), dtype=np.float64)
+    windows = _windows_from_trial_sums(np.stack(blocks, axis=1))
+    features = stack_window_features(windows, tau=spec.sub_window_tau, depth=spec.depth)
+    return np.asarray(features, dtype=np.float64)
 
 
 def _era_replicate(spec: _EraReplicateSpec) -> EraReplicateOutcome:
@@ -766,15 +774,11 @@ def run_era_check(
             )
             for r, rep in enumerate(replicates)
         )
-        ks = ks_uniformity_test(p_values, alpha=alpha)
-        rate = type_i_rate_check(p_values)
+        # §6.8.1/§6.8.2's rule, from its one source (review, chunk 5, reuse R3).
+        rule = null_stream_rule(p_values, alpha=alpha)
         verdicts.append(
             EpochVerdict(
-                epoch=epoch,
-                p_values=p_values,
-                ks=ks,
-                type_i=rate,
-                passed=bool(ks.passed and rate.passed),
+                epoch=epoch, p_values=p_values, ks=rule.ks, type_i=rule.rate, passed=rule.passed
             )
         )
     failing = tuple(v.epoch for v in verdicts if not v.passed)

@@ -347,3 +347,59 @@ class TestEvaluateRefusesAPlanThatGatesNothing:
     def test_one_gated_cell_is_enough_to_be_read(self) -> None:
         gated = [c for c in v.verification_plan() if c.gated][:1]
         assert v.evaluate({}, plan=gated).passed is False
+
+
+class TestTheFamilyRunsAtProductionGeometry:
+    """Review R2 (chunk 5): the three verifications claim production geometry; this ties them to it.
+
+    Oracle: ``event_set_calibration``'s §6.8.7 geometry, the one the headline calibrations read.
+    If this fails because production geometry moved (the exact-M re-run, which K3 left open), the
+    verifications no longer ran at it, and §7.6's "verified at the production geometry" needs
+    that question decided or a disclosure. Change the expectation only with that record.
+    """
+
+    def test_every_plan_is_at_the_calibrations_geometry(self) -> None:
+        from gcpsig.controls.runners import event_set_calibration as esc
+        from gcpsig.controls.runners import lag_structure_verification as lag
+        from gcpsig.controls.runners import level_locus_persistence_verification as per
+
+        assert v.N_EGGS == esc.DEFAULT_N_CAL
+        for module in (v, per, lag):
+            assert module.T_SECONDS == esc.DEFAULT_T_SECONDS, module.__name__
+            assert module.N_EVENT == esc.DEFAULT_M_EVENTS, module.__name__
+            assert module.N_BASELINE == esc.DEFAULT_M_EVENTS * esc.DEFAULT_N_BASELINE_PER_EVENT
+
+    def test_the_persistence_plan_draws_at_the_directional_geometry(self) -> None:
+        """One owner: events, baselines and the mixed push's δ all read the directional plan's."""
+        from gcpsig.controls.runners import level_locus_persistence_verification as per
+
+        assert (per.N_EGGS, per.T_SECONDS) == (v.N_EGGS, v.T_SECONDS)
+        cell = next(c for c in per.verification_plan() if c.generator == "factor_ar")
+        events = per.event_trial_sums(cell, n_windows=2, seed_seq=np.random.SeedSequence(1))
+        baselines = v.baseline_trial_sums(n_windows=2, seed_seq=np.random.SeedSequence(2))
+        assert events.shape == baselines.shape == (v.T_SECONDS, 2, v.N_EGGS)
+
+
+class TestTheFeatureIsReadThroughTheBridge:
+    """Review R1 (chunk 5): §5.1 steps 1–2 reach the verifications through ``network_z_series``.
+
+    ``window_features`` composed the steps itself: byte-identical, but a change to
+    ``Window.network_z_series`` would have left every re-run of the three verifications on the old
+    feature, with no test failing. Oracle (chunk 3's, ``test_uniformity``): level 1's value
+    channels are the mean sub-path increment, linear in the series, so doubling the series
+    doubles them.
+    """
+
+    def test_doubling_network_z_series_doubles_level_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gcpsig.paths.window import Window
+
+        cell = next(c for c in v.verification_plan() if c.label == "push_0.1")
+        ts = v.event_trial_sums(cell, n_windows=2, seed_seq=np.random.SeedSequence(3))
+        base = v.window_features(ts)
+        real = Window.network_z_series
+        monkeypatch.setattr(Window, "network_z_series", lambda self: 2.0 * real(self))
+        doubled = v.window_features(ts)
+        np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
+        assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])

@@ -30,9 +30,8 @@ from gcpsig.supervised.lag_structure import LagStructure
 
 class TestPlanPins:
     def test_geometry_seed_and_criteria(self) -> None:
-        assert (v.SEED, v.N_EGGS, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM, v.B_SHARES) == (
+        assert (v.SEED, v.T_SECONDS, v.N_EVENT, v.N_BASELINE, v.N_SIM, v.B_SHARES) == (
             2026091805,
-            30,
             900,
             450,
             4500,

@@ -80,13 +80,16 @@ import numpy.typing as npt
 from gcpsig.acquisition._gcp_format import TRIAL_THEORETICAL_MEAN, TRIAL_THEORETICAL_VARIANCE
 from gcpsig.controls.anchor import rho_window_equivalent
 from gcpsig.controls.runners.level_locus_verification import (
+    BASE_GENERATORS,
     baseline_trial_sums,
     delta_netvar_matched,
     retired_region_2026_08_24,
+    trial_sums_for,
     window_features,
 )
+from gcpsig.controls.runners.level_locus_verification import N_EGGS as _DIRECTIONAL_N_EGGS
+from gcpsig.controls.runners.level_locus_verification import T_SECONDS as _DIRECTIONAL_T_SECONDS
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
-from gcpsig.controls.synthetic import TemporalCorrelationGenerator
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.supervised.level_locus import (
     LEVEL_LOCUS_C,
@@ -100,8 +103,11 @@ from gcpsig.supervised.test_b import run_test_b_on_features
 
 #: Seed of the verification. Fixed here, before any replicate; distinct from 5c82b21's 2026091703.
 SEED: Final[int] = 2026091704
-N_EGGS: Final[int] = 30
-T_SECONDS: Final[int] = 900
+#: The family's geometry has one owner, the directional verification: the events, the
+#: baselines (``baseline_trial_sums``) and the mixed push's δ (``delta_netvar_matched``) all
+#: read it, so a re-plan cannot draw them at two geometries (review, chunk 5, reuse R2).
+N_EGGS: Final[int] = _DIRECTIONAL_N_EGGS
+T_SECONDS: Final[int] = _DIRECTIONAL_T_SECONDS
 N_EVENT: Final[int] = 450
 N_BASELINE: Final[int] = 4500
 N_SIM: Final[int] = 200
@@ -238,43 +244,23 @@ def _split_signs(n_windows: int) -> npt.NDArray[np.float64]:
 def event_trial_sums(
     cell: Cell, *, n_windows: int, seed_seq: np.random.SeedSequence
 ) -> npt.NDArray[np.float32]:
-    """Draw ``(T, n_windows, N)`` event-window trial sums for ``cell``."""
+    """Draw ``(T, n_windows, N)`` event-window trial sums for ``cell``.
+
+    Coherence, variance inflation, the mixed push and within-egg AR come from the directional
+    verification's :func:`trial_sums_for`, where this module had byte-identical copies of them
+    (review, chunk 5, reuse R2); the recorded draws are unchanged.
+    """
     shape = {"n_paths": n_windows, "T_seconds": T_SECONDS, "n_eggs_per_window": N_EGGS}
-    if cell.generator == "coherence":
-        return _generate_window_trial_sums(
-            injection="inter_egg_correlation", magnitude=cell.rho, seed_seq=seed_seq, **shape
+    if cell.generator in BASE_GENERATORS:
+        return trial_sums_for(
+            cell.generator,
+            n_windows=n_windows,
+            seed_seq=seed_seq,
+            delta=cell.delta,
+            rho=cell.rho,
+            scale=cell.scale,
+            phi=cell.phi,
         )
-    if cell.generator == "variance_inflation":
-        return _generate_window_trial_sums(
-            injection="variance_inflation", magnitude=cell.scale, seed_seq=seed_seq, **shape
-        )
-    if cell.generator == "mixed_push":
-        up_seq, down_seq = seed_seq.spawn(2)
-        n_up = n_windows // 2
-        up = _generate_window_trial_sums(
-            injection="mean_shift",
-            magnitude=cell.delta,
-            n_paths=n_up,
-            T_seconds=T_SECONDS,
-            n_eggs_per_window=N_EGGS,
-            seed_seq=up_seq,
-        )
-        down = _generate_window_trial_sums(
-            injection="mean_shift",
-            magnitude=-cell.delta,
-            n_paths=n_windows - n_up,
-            T_seconds=T_SECONDS,
-            n_eggs_per_window=N_EGGS,
-            seed_seq=down_seq,
-        )
-        return np.concatenate([up, down], axis=1)
-    if cell.generator == "temporal_ar":
-        gen = TemporalCorrelationGenerator(rho=cell.phi)
-        blocks = [
-            gen.generate(T_SECONDS, N_EGGS, seed=int(s.generate_state(1, dtype=np.uint32)[0]))
-            for s in seed_seq.spawn(n_windows)
-        ]
-        return np.stack(blocks, axis=1)
     if cell.generator == "factor_ar":
         return factor_ar_trial_sums(
             rho=cell.rho, phi=cell.phi, n_windows=n_windows, seed_seq=seed_seq

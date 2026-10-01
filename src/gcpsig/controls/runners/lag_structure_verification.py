@@ -98,8 +98,10 @@ from gcpsig.supervised.test_b import run_test_b_on_features
 
 #: Seed of the verification. Fixed here, before any replicate; distinct from 2026091703/04.
 SEED: Final[int] = 2026091805
-N_EGGS: Final[int] = 30
-T_SECONDS: Final[int] = 900
+#: Test B's metadata. The events and baselines are drawn by the two §7.6 modules at the
+#: directional verification's geometry; this module had its own N_EGGS (read nowhere) and
+#: T_SECONDS, which a re-plan could edit without moving a single draw (review, chunk 5, R2).
+T_SECONDS: Final[int] = directional.T_SECONDS
 N_EVENT: Final[int] = 450
 N_BASELINE: Final[int] = 4500
 N_SIM: Final[int] = 200
