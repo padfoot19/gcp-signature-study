@@ -2144,13 +2144,10 @@ commitments:
     source: >
       pre_registration.md §7.4 outcome 13; docs/amendments.md 2026-08-16
     statement: >
-      Outcome 13 — label-free enrichment without supervised rejection: the Phase-4 anomaly
-      ranking meets the §6.6 enrichment criterion (block-bootstrap p < 0.01 and
-      event-hit odds ≥ 10× the chance odds at k = 500 — amendment 2026-09-19; it was a
-      precision multiplier that could not bind) while the Phase-3 network-path test is in
-      the null or indeterminate zone (§7.1). Carries a pre-committed reading, a
-      pre-committed time-of-day-preserving diagnostic, and an escalation branch to a
-      reported anomaly.
+      Outcome 13 — label-free enrichment without supervised rejection: the §6.6 headline is
+      enriched (p < 0.01 under the exact whole-day-shift null) while the Phase-3 network-path test
+      is in the null or indeterminate zone (§7.1). Carries a pre-committed reading, a pre-committed
+      week-shift-null diagnostic, and an escalation branch to a reported anomaly.
     status: absent
     symbols:
       - gcpsig.supervised.outcome.BaseOutcome.LABEL_FREE_ENRICHMENT
@@ -2159,6 +2156,14 @@ commitments:
       - tests/supervised/test_outcome.py
     wired_into: []
     note: >
+      OPEN E1, recorded by the owner's choice (amendments.md 2026-10-02; chunk-6 commitments lens,
+      finding K7): the main set's 5,479 days are 782 weeks and 5 days, so a circular whole-week
+      shift does not keep weekday across the wrap (the one measurement script,
+      study1_phase4_targeted_power.py, trimmed to 5,474 days); and "survive" has no stated level.
+      To be decided with a measurement of the wrap choices when the diagnostic is built, and in any
+      case before lock-in. The statement read "block-bootstrap p < 0.01 and event-hit odds >= 10x
+      ... at k = 500" and a "time-of-day-preserving diagnostic" until 2026-10-02, though both were
+      replaced on 2026-09-25 (fifth entry).
       CORRECTED 2026-09-25 (chunk-2 commitments lens): the §7.4/§7.7 base-outcome assembly
       routes Outcome 13 since a350f70 (2026-09-18), so the note below is no longer true of the
       assembly. It stays true of the lock-in aggregator, which enumerated outcomes 1-12 until the
@@ -4113,7 +4118,7 @@ commitments:
       Outcome 5 holds when the §6.6 headline is not enriched and the Box-Pierce Q of the scan's
       de-seasonalised daily mean normal scores over day lags 1-7 exceeds 18.42; the fitted seasonal
       amplitude is reported and not counted.
-    status: implemented
+    status: implemented_unwired
     symbols:
       - gcpsig.anomaly.enrichment.cross_day_structure
       - gcpsig.anomaly.enrichment.box_pierce
@@ -4126,6 +4131,9 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
+      run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
+      wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
       FILED AND BUILT 2026-09-26. Until then Outcome 5 was an unproduced boolean
       (OutcomeInputs.phase4_event_independent_anomalies): the top-500 reading was always true, and
       the aggregate test produces no list of periods. The Phase-4 run now reports structure_q and
@@ -4148,7 +4156,7 @@ commitments:
       Phase 4's headline event set drops the events the registry's Include column rejects, and
       sensitivity arm (iii) — the headline rule with the Include column ignored — restores them,
       reported and deciding nothing. Phase 1's reproduction honours the column.
-    status: implemented
+    status: implemented_unwired
     symbols:
       - gcpsig.anomaly.enrichment.from_event_registry
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
@@ -4159,6 +4167,9 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
+      run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
+      wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
       DECIDED 2026-09-26 (docs/amendments.md, second entry), on counts the reachable registry gave
       the same day (docs/phase4_diagnostics.md 2026-09-26, second entry): 447 main-set events, 3
       rejected — #66 (a New-Year half-hour), #81 (2001-09-11, Not Prespec), #116 (2002-09-11,
@@ -5817,6 +5828,12 @@ commitments:
       - tests/controls/runners/test_aggregator.py
     wired_into: []
     note: >
+      PHASE 4 (amendments.md 2026-10-02, the owner on chunk-6 K2): a Phase-4 verdict present at
+      lock-in that is not a declared synthetic stand-in is refused (_audit_main_set_before_lock):
+      the run analyses the main set, which the Lock-in clause allows only after lock-in. Until then
+      the gate demanded the real verdict and refused the dry run. A stand-in's constants are still
+      audited, as a dry run of the runner. A §6.8.5 verdict off the main set's grid is refused
+      (s1-phase4-control-span).
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). UNWIRED TWICE OVER:
       nothing outside tests calls aggregate_verdicts (no CLI; controls/__init__ and
       runners/__init__ only re-export it), and none of the verdict writers it reads has a
@@ -5980,11 +5997,12 @@ commitments:
       standard deviation, T = sum z_e / sqrt(M); an event with no scored window at a position
       dropped there, M counting the rest; the p-value from all D - 1 whole-day circular calendar
       shifts, enumerated exactly (which satisfies B >= 10,000), over the shifts with a statistic;
-      decision p < 0.01 with no effect-size conjunct. Headline event set: every event whose run
-      touches 29 Dec - 4 Jan excluded. Sensitivity arms, deciding nothing: all events; the headline
-      set also excluding runs touching 20-22 Sep. The 10% variance-norm holdout is fit-only and never
-      scored, so it is absent from the aggregate.
-    status: implemented
+      decision p < 0.01 with no effect-size conjunct. Headline event set: the main-set events the
+      Include column does not reject, minus every event whose run touches 29 Dec - 4 Jan.
+      Sensitivity arms, deciding nothing: all events; the headline set also excluding runs touching
+      20-22 Sep; the headline rule with the Include column ignored. The 10% variance-norm holdout is
+      fit-only and never scored, so it is absent from the aggregate.
+    status: implemented_unwired
     symbols:
       - gcpsig.anomaly.enrichment.build_aggregate_score_field
       - gcpsig.anomaly.enrichment.aggregate_event_arms
@@ -5996,6 +6014,9 @@ commitments:
     wired_into:
       - src/gcpsig/controls/runners/phase4_anomaly_scan.py
     note: >
+      UNWIRED (chunk-6 commitments lens, 2026-10-02, finding K3): composed into
+      run_phase4_anomaly_scan, which nothing calls — no src/ or scripts/ caller and no PBS job; its
+      wired_into is true at its grain but is no production path. See s1-phase4-run-driver.
       BUILT 2026-09-25 in gcpsig.anomaly.enrichment, the single sanctioned unblinder
       (tests/anomaly/test_blinding_boundary.py), so the blinding boundary does not move. Tested
       against a brute-force transcription of §6.6 (agreement to 1e-12), 22 of 22 mutants killed;
@@ -6003,7 +6024,7 @@ commitments:
       (scripts/study1_phase4_aggregate_conformance.py); calibrated on production's gapped grid,
       Type-I 0.0090 at alpha 0.01 over 1,000 replicates (scripts/study1_phase4_gapped_grid.py) —
       docs/phase4_diagnostics.md 2026-09-25 (second entry). WIRED 2026-09-25: the Phase-4 run
-      (run_phase4_anomaly_scan) scans, then runs the headline and both sensitivity arms and writes
+      (run_phase4_anomaly_scan) scans, then runs the headline and the three sensitivity arms and writes
       their verdict; the headline alone sets the zone, which tests planting an effect in the
       New-Year and Peace-Day events pin, and the aggregate is shown to score exactly the windows the
       scan emitted. The §9.3 block-length precondition is gone from the run, and the lock-in
@@ -6019,27 +6040,70 @@ commitments:
     source: >
       docs/pre_registration.md §6.8 item 5 (the Phase-4 enrichment control), added by
       docs/amendments.md 2026-07-08; its outcome list extended to Outcome 4 (2026-09-18, third
-      entry) and Outcome 13 (2026-09-25, fourth entry); its positive-arm criterion 2026-09-19;
-      re-specified for the aggregate test 2026-09-25 (fifth entry); (a) split 2026-09-26
+      entry) and Outcome 13 (2026-09-25, fourth entry), Outcome 3 removed (2026-09-26, fourth
+      entry); its positive-arm criterion 2026-09-19; re-specified for the aggregate test 2026-09-25
+      (fifth entry); (a) split 2026-09-26; the scan-recall plant and its clustered equality
+      2026-09-28 (fifth entry); (a)'s Type-I rule and the main-set span 2026-10-02; §10's map
     statement: >
-      (a) the §6.6 aggregate p is uniform with Type-I at or below 0.01 at 9,900 score-level
-      replicates on the scan's exact geometry, for a null-substrate field (a-i) and each of seven
-      structured models (a-ii); each structured model also passes a kNN-archive cross-check, fewer
-      than 22 headline rejections in 1,000 (a-iii); and three full-archive synthetic-null
-      replicates through the real scan give a pooled day-lag Box-Pierce Q below 38.94 (a-iv). A
-      failure of any part makes Outcomes 1, 4, 5 and 13 unreachable as confirmatory outcomes
-      (§10's map). (b) an event-aligned placement detects at p < 0.01 and an event-independent one
-      does not, at score level, with scan-recall equality read on one full-archive replicate
-      through the real scan; a shortfall is a reported finding. (c) the score field's diurnal
-      structure is measured on (a-iv)'s replicates and reported.
-    status: implemented_unwired
+      (a) on the scan's exact geometry over the main set's grid (2000-01-01, 5,479 days) and against
+      the headline calendar: in (a-i), a null-substrate field, and each of seven structured models
+      (a-ii), 9,900 score-level replicates, an arm failing when its count of p < 0.01 is
+      significant under a one-sided exact binomial at 0.005 / 8 (133 or more), K-S reported; each
+      structured model fewer than 22 headline rejections in 1,000 fresh kNN archives (a-iii); three
+      synthetic-null replicates of the whole main set with diurnal network composition, through the
+      real scan, with pooled day-lag Box-Pierce Q below 38.94 (a-iv). A failed part, or a missing
+      verdict, makes Outcomes 1, 4, 5 and 13 unreachable as confirmatory outcomes (§10's map).
+      (b) score-level power-vs-magnitude curves for planting across each headline run and in its
+      central window (p < 0.01 detects) against event-independent and ToD-matched placements
+      (null); scan recall read on one further replicate of the whole main set carrying generator
+      (ii) in integer form at rho = 10 rho_w(30, 900 s) at every headline window and at each run
+      moved whole two positions clear of every event window, equal within three standard errors
+      clustered over runs of contiguous planted windows; a shortfall is a reported finding. (c) the
+      score field's diurnal structure measured on (a-iv)'s replicates and reported.
+    status: implemented
     symbols:
       - gcpsig.controls.runners.phase4_enrichment_control.run_phase4_enrichment_control
       - gcpsig.controls.runners.phase4_enrichment_control.Phase4EnrichmentControlResult
+      - gcpsig.controls.runners.phase4_enrichment_control.compose_phase4_enrichment_control
+      - gcpsig.controls.runners.phase4_enrichment_control.phase4_type_i_block
+      - gcpsig.controls.runners.phase4_enrichment_control.type_i_arm
+      - gcpsig.controls.runners.phase4_enrichment_control.knn_crosscheck
+      - gcpsig.controls.runners.phase4_enrichment_control.phase4_positive_block
+      - gcpsig.controls.runners.phase4_enrichment_control.positive_control
+      - gcpsig.controls.runners.phase4_enrichment_control.scan_fidelity
+      - gcpsig.controls.runners.phase4_enrichment_control.recall_placements
+      - gcpsig.controls.runners.phase4_enrichment_control.scan_recall
+      - gcpsig.controls.runners.phase4_enrichment_control.diurnality_from_field
+      - gcpsig.controls.runners.phase4_enrichment_control.write_phase4_enrichment_control_verdict
     exercised_by:
       - tests/controls/runners/test_phase4_enrichment_control.py
-    wired_into: []
+      - tests/controls/test_phase4_control_run.py
+      - tests/controls/test_phase4_scan_run.py
+    wired_into:
+      - src/gcpsig/controls/phase4_control_run.py
+      - src/gcpsig/controls/phase4_scan_run.py
+      - scripts/study1_phase4_control_run.py
     note: >
+      WIRED (corrected by the controls/runners/ chunk-6 commitments lens, 2026-10-02, finding K5):
+      this entry read implemented_unwired with wired_into [] and "no production caller", but
+      scripts/study1_phase4_control_run.py composes the verdict (phase4_control_run.compose ->
+      compose_phase4_enrichment_control -> write_phase4_enrichment_control_verdict); the
+      score-level blocks and the kNN cross-check run through phase4_control_run.run_task, and the
+      real-scan parts through phase4_scan_run (scan_fidelity, diurnality_from_field,
+      recall_placements, scan_recall); the PBS jobs scripts/hpc/calibration/
+      study1_phase4_control_run.pbs and study1_phase4_scan_run.pbs drive both. The "still owed"
+      items below are built: the response regression at production scale
+      (phase4_control_run.fit_response), the emitter's diurnal network composition
+      (phase4_fields.diurnal_offline_mask) and the Atlas drivers. run_phase4_enrichment_control
+      itself has no production caller (the one-process form, for tests and small grids). DECIDED
+      2026-10-02 (amendments.md, the owner on chunk-6 K1): (a)'s arms read by a one-sided exact
+      binomial at 0.005 / 8 (type_i_arm, binomial_fail_at), K-S reported; until then an arm passed
+      at rate <= 0.01 + 3 binomial SE, which nothing recorded. The lock-in gate refuses a verdict
+      whose grid is not the main set (K4; s1-phase4-control-span). DISCLOSED, gating nothing: (b)'s
+      "enrichment is null" is read as each null placement's rejection rate <= alpha + 3 SE at its
+      replicate count; (b)'s magnitude grids (RUN_MAGNITUDES, CENTRAL_MAGNITUDES) and 0.80 target
+      live only in the code and the Atlas records' plan (K8); (c) reads replicate 0 of the three.
+      No §6.8.5 verdict has been composed. Earlier history follows.
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no
       production caller of run_phase4_enrichment_control or its writer, and synthetic_stand_in is
       True by default (the aggregator refuses that at lock-in). DIVERGENCE (chunk-2 K5): the
@@ -6068,3 +6132,126 @@ commitments:
       (second order because the label-free score is near sign-blind). Still owed: the response
       regression run at production scale; an emitter option for diurnal network composition; the
       Atlas drivers for the score-level arms, (a-iii), (a-iv) and the recall replicate.
+  - id: s1-phase4-run-driver
+    study: 1
+    source: >
+      docs/pre_registration.md §6.6 (the Phase-4 run and its verdict), §2.2, and the Lock-in
+      clause ("The first analytical run on the main set ... begins only after this document is
+      OSF-registered"); docs/amendments.md 2026-10-02 (K2: the real verdict is read after lock-in)
+    statement: >
+      After lock-in, the §6.6 Phase-4 run executes on the real main-set archive and writes the
+      verdict the outcome assembly reads: the scan (fit once, scored at production scale), the
+      headline aggregate and its three sensitivity arms, Outcome 5's Q and the seasonal amplitude;
+      the assembly audits the verdict's registered constants and its span (s1-phase4-run-span).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K3).
+      run_phase4_anomaly_scan and write_phase4_anomaly_scan_verdict have no caller in src/ or
+      scripts/ beyond runners/__init__'s re-export, and no PBS job runs them. The runner fits and
+      scans in one process (fit_holdout_scorer, then run_scan over the whole span); a full-archive
+      scan was priced at about 560 core-hours a replicate (docs/phase4_diagnostics.md 2026-09-26,
+      third entry: "the scan must run as date-range blocks on one fitted scorer"), and the chunked
+      path built for that (phase4_scan_run: scan_chunks, replicate_field) produces a field but no
+      §6.6 verdict. A post-lock driver is legitimately not yet needed; what was missing is the
+      record. The entries composed into the runner (s1-phase4-aggregate-enrichment,
+      s1-outcome-5-criterion, s1-phase4-event-set-curation) are reachable only through it. The
+      lock-in gate audits a stand-in's constants as a dry run and refuses a real verdict
+      (s1-lock-in-gate), so the real verdict's registered-values audit moves here.
+  - id: s1-phase4-scan-construction
+    study: 1
+    source: >
+      docs/pre_registration.md §6.6 steps 1-2 and the paragraphs after them (window 900 s, stride
+      300 s over the main set, the §5.1 sub-path feature at L = 5, tau_s* = 3 s, SigMahaKNN with
+      k = 50, the variance norm on a uniform 10% holdout, no phi-scaling, labels merged only after
+      the ranking), the holdout-scope sentence as amended 2026-09-25 (seventh entry); §3.2;
+      Appendix A's "Anomaly scan window", "Anomaly scan stride" and "Anomaly scan k-NN" rows
+    statement: >
+      The Phase-4 scan scores every 900-s window of the main set at a 300-s stride by the
+      variance-norm-weighted k = 50 nearest-neighbour distance of its §5.1 sub-path expected
+      signature (L = 5, tau_s* = 3 s), unscaled; the variance norm is fit on a uniform 10% holdout
+      that is never scored; event labels enter only after the ranking.
+    status: implemented
+    symbols:
+      - gcpsig.anomaly.scan.fit_holdout_scorer
+      - gcpsig.anomaly.scan.run_scan
+      - gcpsig.anomaly.scan.WINDOW_SECONDS
+      - gcpsig.anomaly.scan.STRIDE_SECONDS
+      - gcpsig.anomaly.scan.HOLDOUT_FRACTION
+      - gcpsig.anomaly.score.K_NEIGHBORS
+    exercised_by:
+      - tests/anomaly/test_scan.py
+      - tests/anomaly/test_blinding_boundary.py
+      - tests/controls/runners/test_phase4_anomaly_scan.py
+    wired_into:
+      - src/gcpsig/controls/phase4_scan_run.py
+      - src/gcpsig/controls/runners/phase4_anomaly_scan.py
+    note: >
+      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6): no registry
+      entry named gcpsig.anomaly.scan. The scan is reachable in production through the §6.8.5
+      real-scan replicates (phase4_scan_run.fit_replicate / scan_chunk); the Phase-4 run that would
+      score the real archive is s1-phase4-run-driver (absent). The constants are audited at
+      lock-in, on a dry run's verdict, through the Phase-4 row of aggregator.PREREGISTERED_DEFAULTS;
+      the structural blinding through tests/anomaly/test_blinding_boundary.py.
+  - id: s1-phase4-pseudorandom-arms
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 5 (a-iv) ("the pseudorandom stream, when wired, is read by
+      the same check against its single-replicate band, 18.42") and (c) ("pseudorandom when
+      wired"), as amended 2026-09-26
+    statement: >
+      When the GCP pseudorandom stream is wired, it is pushed through the real scan and its single
+      replicate's day-lag Box-Pierce Q is read against 18.42, and (c)'s diurnality is measured on
+      it.
+    status: deferred
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K6). Conditional
+      on a substrate that cannot be acquired (s1-pseudorandom-archive-substrate, which covers
+      §6.8.1 only). FIDELITY_SINGLE_BAND is defined in phase4_enrichment_control and read by
+      nothing; scan_fidelity refuses any count but three. Deferred until the substrate exists.
+  - id: s1-phase4-control-span
+    study: 1
+    source: >
+      docs/pre_registration.md §6.8 item 5 (a-i) ("on the production grid — the main set (§4.3)
+      at the 300-s stride"), §2.2, §4.3; docs/amendments.md 2026-10-02 (K4)
+    statement: >
+      The lock-in gate refuses a §6.8.5 verdict whose grid is not the main set's whole days:
+      2000-01-01, 5,479 days.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.controls.runners.aggregator.MAIN_SET
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_phase4_enrichment_control.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-10-02 (the owner's decision on chunk-6 K4). A §6.8.5 echo on a 60-day
+      grid passed the config and run-integrity audits until then. Unwired as the gate is
+      (s1-lock-in-gate). The control's own production grid is phase4_control_run.MAIN_SET_START /
+      MAIN_SET_DAYS.
+  - id: s1-phase4-run-span
+    study: 1
+    source: >
+      docs/pre_registration.md §2.2 ("shifted rigidly by whole days across the main set"), §6.6
+      (the scan, its normal scores and the null over the main set, as amended 2026-10-02), §4.3
+      (the replication set "held out completely until main analysis is complete and frozen");
+      docs/amendments.md 2026-10-02 (K4)
+    statement: >
+      The Phase-4 run reads the main set (2000-01-01 to 2014-12-31, D = 5,479), and its verdict is
+      refused off it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the controls/runners/ chunk-6 commitments lens (2026-10-02, finding K4).
+      run_phase4_anomaly_scan takes any span, and no audit reads a Phase-4 verdict's span: one over
+      1998-08-01..2016-01-01, or over 2015 alone, passed. The lock-in gate now refuses any real
+      Phase-4 verdict (K2), so the span audit belongs to the post-lock assembly that reads it
+      (s1-phase4-run-driver).

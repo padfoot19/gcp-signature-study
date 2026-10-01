@@ -8,9 +8,11 @@ and (a) needs 9,900 (``docs/phase4_diagnostics.md`` 2026-09-26). The control has
 
 - **(a-i) null substrate** and **(a-ii) seven structured models**: score-level fields on the scan's
   exact geometry (:mod:`gcpsig.controls.phase4_fields`) pushed through the production aggregate,
-  9,900 replicates each. Each must hold Type-I at or below 0.01 within three binomial standard
-  errors. :func:`phase4_type_i_block` computes a replicate block's p-values so an Atlas array can
-  share the work; :func:`type_i_arm` reads an arm's p-values.
+  9,900 replicates each. An arm fails when its count of p < 0.01 is significant under a one-sided
+  exact binomial at a per-arm size of 0.005 / 8, so the eight arms' family-wise size is 0.005, as
+  (a-iii)'s is over its seven (amendment 2026-10-02). :func:`phase4_type_i_block` computes a
+  replicate block's p-values so an Atlas array can share the work; :func:`type_i_arm` reads an
+  arm's p-values.
 - **(a-iii) kNN cross-check**: every structured model read on 1,000 kNN archives, failing at 22
   or more headline rejections (:func:`knn_crosscheck`). The archives are produced outside this
   module.
@@ -52,6 +54,7 @@ from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
+from scipy import stats
 
 from gcpsig.anomaly.enrichment import (
     AGGREGATE_P_THRESHOLD,
@@ -99,6 +102,7 @@ __all__ = [
     "ScanRecall",
     "TypeIArm",
     "TypeIResult",
+    "binomial_fail_at",
     "compose_phase4_enrichment_control",
     "diurnality_from_field",
     "knn_crosscheck",
@@ -119,6 +123,13 @@ _ALPHA_TYPE_I: Final[float] = AGGREGATE_P_THRESHOLD
 
 #: (a-i) and each (a-ii) model: the resolution rule's floor for a rate against 0.01 (9,900).
 TYPE_I_REPLICATES: Final[int] = replicates_for_cut(AGGREGATE_P_THRESHOLD)
+#: (a-i) and the seven (a-ii) models are eight arms. Each fails when its count of p < 0.01 is
+#: significant under a one-sided exact binomial at ``TYPE_I_FAMILY_SIZE / TYPE_I_ARMS``, so a
+#: calibrated control fails (a) with probability at most 0.005, the family-wise size (a-iii) holds
+#: over its seven models (amendment 2026-10-02).
+TYPE_I_ARMS: Final[int] = 1 + len(STRUCTURED_MODELS)
+TYPE_I_FAMILY_SIZE: Final[float] = 0.005
+TYPE_I_ARM_SIZE: Final[float] = TYPE_I_FAMILY_SIZE / TYPE_I_ARMS
 #: (a-iii): kNN archives per structured model, and the headline rejections at which a model fails —
 #: one-sided binomial size 0.00065 per model, 0.005 over the seven (amendment 2026-09-26).
 KNN_CROSSCHECK_REPLICATES: Final[int] = 1_000
@@ -179,9 +190,29 @@ def _headline_p(grid: ControlGrid, scores: F64, keep: npt.NDArray[np.bool_], eve
     return float(aggregate_enrichment(field_, events).p_value)
 
 
-def _type_i_tolerance(alpha: float, n_reps: int) -> float:
-    """Monte Carlo upper tolerance on an empirical Type-I rate: ``alpha + 3 SE``."""
+def _null_rate_tolerance(alpha: float, n_reps: int) -> float:
+    """(b)'s reading of a null placement's rejection rate: ``alpha + 3 SE``, reported only.
+
+    (a) no longer reads this: its arms take a one-sided exact binomial (:func:`binomial_fail_at`,
+    amendment 2026-10-02).
+    """
     return alpha + 3.0 * math.sqrt(alpha * (1.0 - alpha) / max(1, n_reps))
+
+
+def binomial_fail_at(n_reps: int, alpha: float, size: float) -> int:
+    """Return the smallest ``c`` with ``P(X >= c) <= size`` for ``X ~ Binomial(n_reps, alpha)``.
+
+    A one-sided exact binomial test at ``size`` rejects a count of ``c`` or more. It always exists:
+    ``P(X >= n_reps + 1) = 0``, so an arm too small for any count to be significant reads
+    ``n_reps + 1`` and cannot fail.
+
+    References
+    ----------
+    - The one-sided exact binomial test (``scipy.stats.binom.sf``, the tail ``scipy.stats.binomtest``
+      reports with ``alternative="greater"``), as §6.8.1/§6.8.2's rate conjunct and (a-iii) use it.
+    """
+    tail = stats.binom.sf(np.arange(n_reps + 1), n_reps, alpha)  # tail[k] = P(X >= k + 1)
+    return int(np.argmax(tail <= size)) + 1
 
 
 # ------------------------------------------------------------------------------------ (a-i/ii)
@@ -199,20 +230,28 @@ class TypeIArm:
         Replicates read, and those whose headline p fell below ``alpha``.
     rate
         ``n_rejected / n_reps``.
-    tolerance
-        ``alpha + 3 SE`` at ``n_reps``: the rate passes at or below it.
+    size
+        The arm's one-sided binomial size, :data:`TYPE_I_ARM_SIZE`.
+    fail_at
+        The count at which the arm fails: :func:`binomial_fail_at` at ``n_reps``, ``alpha`` and
+        ``size``. At 9,900 replicates it is 133.
+    binomial_p
+        ``P(X >= n_rejected)`` under ``Binomial(n_reps, alpha)``, reported.
     ks_p
-        K–S p of the p-values against Uniform(0, 1), reported. The shift p is discrete and
-        super-uniform, so this over-rejects on the lattice and does not gate.
+        K–S p of the p-values against Uniform(0, 1), reported and not gated: the decision reads
+        only the 0.01 tail (amendment 2026-10-02). On the main set's 5,479-day lattice the K–S is
+        calibrated, 0.057 at 0.05; it over-rejects only on short grids.
     passed
-        ``rate <= tolerance``.
+        ``n_rejected < fail_at``, equivalently ``binomial_p > size``.
     """
 
     label: str
     n_reps: int
     n_rejected: int
     rate: float
-    tolerance: float
+    size: float
+    fail_at: int
+    binomial_p: float
     ks_p: float
     alpha: float
     passed: bool
@@ -275,9 +314,18 @@ def phase4_type_i_block(
 
 
 def type_i_arm(
-    label: str, p_values: Sequence[float] | F64, *, alpha: float = _ALPHA_TYPE_I
+    label: str,
+    p_values: Sequence[float] | F64,
+    *,
+    alpha: float = _ALPHA_TYPE_I,
+    size: float = TYPE_I_ARM_SIZE,
 ) -> TypeIArm:
-    """Read one arm's p-values: the rejection rate against ``alpha + 3 SE``.
+    """Read one arm's p-values: its rejection count against a one-sided exact binomial at ``size``.
+
+    The rule is amendment 2026-10-02's, the owner's decision on review finding K1. Until then the
+    arm passed at a rate within ``alpha + 3 SE``, 0.0130 at 9,900 replicates, which no amendment
+    recorded; read literally, "Type-I ≤ 0.01" fails a calibrated control on the eight arms with
+    probability 0.987.
 
     Raises
     ------
@@ -288,17 +336,18 @@ def type_i_arm(
     if p.size == 0:
         raise ValueError(f"arm {label!r} has no replicates")
     n_rejected = int((p < alpha).sum())
-    rate = n_rejected / p.size
-    tolerance = _type_i_tolerance(alpha, p.size)
+    fail_at = binomial_fail_at(int(p.size), alpha, size)
     return TypeIArm(
         label=label,
         n_reps=int(p.size),
         n_rejected=n_rejected,
-        rate=rate,
-        tolerance=tolerance,
+        rate=n_rejected / p.size,
+        size=float(size),
+        fail_at=fail_at,
+        binomial_p=float(stats.binom.sf(n_rejected - 1, p.size, alpha)),
         ks_p=float(ks_uniformity_test(p).p_value),
         alpha=float(alpha),
-        passed=bool(rate <= tolerance),
+        passed=n_rejected < fail_at,
     )
 
 
@@ -716,7 +765,7 @@ def positive_control(
     )
     tod = p_values.get("tod_matched")
     tod_rate = None if not tod else float(np.mean(np.asarray(next(iter(tod.values()))) < alpha))
-    tolerance = _type_i_tolerance(alpha, n)
+    tolerance = _null_rate_tolerance(alpha, n)
     shortfalls = [
         run[max(run)] < target_power,
         central[max(central)] < target_power,
@@ -861,7 +910,10 @@ def compose_phase4_enrichment_control(
     reasons: list[str] = []
     for a in arms:
         if not a.passed:
-            reasons.append(f"(a) {a.label}: Type-I {a.rate:.4f} above {a.tolerance:.4f}")
+            reasons.append(
+                f"(a) {a.label}: {a.n_rejected} of {a.n_reps} below alpha, failing at {a.fail_at} "
+                f"(one-sided binomial p {a.binomial_p:.2g} <= {a.size:.3g})"
+            )
     for k in knn:
         if not k.passed:
             reasons.append(f"(a-iii) {k.label}: {k.n_rejected} of {k.n_reps} rejected")
@@ -872,9 +924,10 @@ def compose_phase4_enrichment_control(
     if type_i.passed is None:
         reasons.append("(a) incomplete: a part has not run")
     criterion: dict[str, Any] = {
-        "name": "§6.8.5 Phase-4 enrichment control (amendment 2026-09-26)",
+        "name": "§6.8.5 Phase-4 enrichment control (amendments 2026-09-26, 2026-10-02)",
         "type_i": (
-            "(a-i) and each (a-ii) model: rate(p < alpha) <= alpha + 3 SE at 9,900 replicates; "
+            "(a-i) and each (a-ii) model at 9,900 replicates: count(p < alpha) not significant "
+            f"under a one-sided exact binomial at {TYPE_I_FAMILY_SIZE} / {TYPE_I_ARMS}; "
             f"(a-iii) fewer than {KNN_CROSSCHECK_FAIL_AT} of {KNN_CROSSCHECK_REPLICATES} per model; "
             f"(a-iv) pooled day-lag Box-Pierce Q over {FIDELITY_REPLICATES} scans < {FIDELITY_BAND}"
         ),
@@ -892,6 +945,8 @@ def compose_phase4_enrichment_control(
         "grid_start": grid.start.isoformat(),
         "grid_days": int(grid.n_days),
         "n_headline_events": int(n_headline_events),
+        "type_i_family_size": TYPE_I_FAMILY_SIZE,
+        "type_i_arms": TYPE_I_ARMS,
         "knn_crosscheck_fail_at": KNN_CROSSCHECK_FAIL_AT,
         "fidelity_band": FIDELITY_BAND,
         "positive_n_reps": int(positive.n_reps),

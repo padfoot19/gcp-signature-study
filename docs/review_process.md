@@ -463,7 +463,9 @@ Neither file is in `cr4b`'s or `cr5`'s scope, and no campaign has mutated either
 | `review-test-vacuity` | yes | 1,603 test lines |
 | `review-linear` | yes | last; one pass (3,042 lines, inside the budget) |
 
-**Carried in:** from chunk 2's round 5, `phase4_anomaly_scan`'s severity map (its item 10). The rebuild retired `_BOOTSTRAP_P_THRESHOLD`, and the map now sends both zones to `None`. Chunk 2's other Phase-4 cut, the module docstring's `PREREGISTERED_DEFAULTS` claim, was fixed on 2026-09-25. Next: round 1, commitments.
+**Carried in:** from chunk 2's round 5, `phase4_anomaly_scan`'s severity map (its item 10). The rebuild retired `_BOOTSTRAP_P_THRESHOLD`, and the map now sends both zones to `None`. Chunk 2's other Phase-4 cut, the module docstring's `PREREGISTERED_DEFAULTS` claim, was fixed on 2026-09-25.
+
+**Progress (2026-10-02):** round 1 (commitments) is done: 8 findings, 3 owner decisions and one E1 recorded open (amendment 2026-10-02). §6.8.5 (a)'s eight Type-I arms are read by a one-sided exact binomial at 0.005 / 8 (family-wise 0.005, as (a-iii)), K–S reported: "≤ 0.01" read literally fails a calibrated control 98.7% of the time, and the code's 3-SE rule was recorded nowhere. The lock-in gate refuses a real Phase-4 verdict, which would be a main-set run before lock-in; it had demanded one. Phase 4 reads the main set, in eight phrases of the pre-registration and two sections of the proposal, and the gate refuses a §6.8.5 grid off it. Outcome 13's week-shift diagnostic stays open until it is built. The registry records the Phase-4 run as composed into a runner nothing calls, and the §6.8.5 control as wired. No Atlas record moves. Next: round 2, claims.
 
 **OPEN: `scripts/mutation/` (+ `scripts/hpc/mutation/`) — at `271d543`, preconditions computed before
 spending.** 3,317 lines: `scripts/mutation/*.py` 2,733 (`adversarial_bugs` 808, `run_slice` 592, `generate`

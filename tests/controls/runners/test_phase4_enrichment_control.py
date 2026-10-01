@@ -11,6 +11,7 @@ small; production counts are the module's constants, pinned against the amendmen
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -45,12 +46,16 @@ from gcpsig.controls.runners import phase4_enrichment_control as control
 from gcpsig.controls.runners.aggregator import aggregate_verdicts
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CONTROL_ID,
+    TYPE_I_ARM_SIZE,
+    TYPE_I_ARMS,
+    TYPE_I_FAMILY_SIZE,
     DiurnalityResult,
     KnnCrossCheck,
     PositiveControlResult,
     ScanFidelity,
     ScanRecall,
     TypeIArm,
+    binomial_fail_at,
     central_position,
     compose_phase4_enrichment_control,
     diurnality_from_field,
@@ -216,18 +221,67 @@ class TestTypeIBlocks:
             phase4_type_i_block(grid, new_year, arm="null_substrate", first=0, count=1)
 
 
+def _upper_tail(n: int, p: float, k: int) -> float:
+    """P(X >= k) for X ~ Binomial(n, p), summed term by term in log space — no scipy."""
+    log_q = math.log1p(-p)
+
+    def term(j: int) -> float:
+        return math.exp(
+            math.lgamma(n + 1)
+            - math.lgamma(j + 1)
+            - math.lgamma(n - j + 1)
+            + j * math.log(p)
+            + (n - j) * log_q
+        )
+
+    return math.fsum(term(j) for j in range(k, n + 1))
+
+
 class TestTypeIArmReader:
-    def test_tolerance_is_alpha_plus_three_standard_errors(self) -> None:
-        arm = type_i_arm("null_substrate", [0.5] * 9_900)
-        assert arm.tolerance == pytest.approx(0.01 + 3 * (0.01 * 0.99 / 9_900) ** 0.5)
+    def test_the_family_is_eight_arms_at_size_0_005(self) -> None:
+        """Amendment 2026-10-02: (a-i) and seven (a-ii) models, family-wise size 0.005."""
+        assert TYPE_I_ARMS == 8
+        assert TYPE_I_FAMILY_SIZE == 0.005
+        assert TYPE_I_ARM_SIZE * TYPE_I_ARMS == pytest.approx(0.005, rel=1e-12)
+
+    def test_an_arm_of_9900_fails_at_133(self) -> None:
+        """The exact boundary, from a binomial tail summed here rather than by scipy.
+
+        P(X >= 133) = 6.1e-4 is at most 0.005 / 8 = 6.25e-4, and P(X >= 132) = 8.4e-4 is not. The
+        retired rule, rate <= 0.01 + 3 SE, failed at 129.
+        """
+        assert _upper_tail(9_900, 0.01, 133) <= 0.005 / 8 < _upper_tail(9_900, 0.01, 132)
+        assert binomial_fail_at(9_900, 0.01, 0.005 / 8) == 133
+        at = type_i_arm("null_substrate", [0.001] * 132 + [0.5] * (9_900 - 132))
+        over = type_i_arm("null_substrate", [0.001] * 133 + [0.5] * (9_900 - 133))
+        assert (at.fail_at, at.passed, over.passed) == (133, True, False)
+        assert over.binomial_p == pytest.approx(_upper_tail(9_900, 0.01, 133), rel=1e-9)
+
+    def test_pass_is_binomial_p_above_the_size(self) -> None:
+        for count in range(0, 12):
+            arm = type_i_arm("x", [0.001] * count + [0.5] * (300 - count))
+            assert arm.passed == (arm.binomial_p > TYPE_I_ARM_SIZE)
+            assert arm.passed == (count < arm.fail_at)
+        assert type_i_arm("x", [0.001] * 11 + [0.5] * 289).passed is False
+
+    @pytest.mark.parametrize(("n", "fail_at"), [(2, 2), (3, 3)])
+    def test_a_tail_exactly_at_the_size_is_significant(self, n: int, fail_at: int) -> None:
+        """P(X >= c) <= size, not <: a fair coin's all-heads tail is exactly 2^-n."""
+        assert binomial_fail_at(n, 0.5, 0.5**n) == fail_at
+        assert binomial_fail_at(n, 0.5, 0.5**n * 0.999) == fail_at + 1
+
+    def test_an_arm_too_small_for_significance_cannot_fail(self) -> None:
+        """P(X >= 1) = 0.01 at one replicate exceeds the size, so no count is significant."""
+        assert binomial_fail_at(1, 0.01, TYPE_I_ARM_SIZE) == 2
+        assert type_i_arm("x", [0.0]).passed
 
     def test_rejections_count_p_strictly_below_alpha(self) -> None:
         arm = type_i_arm("null_substrate", [0.01] * 50 + [0.009] * 2 + [0.5] * 48)
         assert arm.n_rejected == 2
 
     def test_inflation_fails_and_calibration_passes(self) -> None:
-        tol = type_i_arm("x", [0.5] * 100).tolerance
-        at = int(np.floor(tol * 100))
+        at = binomial_fail_at(100, 0.01, TYPE_I_ARM_SIZE) - 1
+        assert _upper_tail(100, 0.01, at + 1) <= TYPE_I_ARM_SIZE < _upper_tail(100, 0.01, at)
         assert type_i_arm("x", [0.0] * at + [0.5] * (100 - at)).passed
         assert not type_i_arm("x", [0.0] * (at + 1) + [0.5] * (99 - at)).passed
 
@@ -739,6 +793,11 @@ class TestComposition:
         assert _compose(arms=arms).config_echo["n_reps"] == 500
 
 
+#: The main set's grid (§4.3), typed from the protocol: the only grid the gate admits (amendment
+#: 2026-10-02). Composition only echoes the grid, so the gate tests can use it at no cost.
+_MAIN_SET_GRID = ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_479)
+
+
 class TestTheGateReadsIt:
     """The composed verdict, written by the writer, read by the real lock-in aggregator."""
 
@@ -760,17 +819,33 @@ class TestTheGateReadsIt:
     def test_a_complete_passing_control_draws_nothing_on_its_own_account(
         self, tmp_path: Path
     ) -> None:
-        verdict = self._gate(tmp_path, _compose())
+        verdict = self._gate(tmp_path, _compose(grid=_MAIN_SET_GRID))
         assert self._named(verdict) == [], self._named(verdict)
         assert not any(CONTROL_ID in f for f in verdict.config_audit_failures)
 
+    @pytest.mark.parametrize(
+        "grid",
+        [
+            GRID,
+            ControlGrid(datetime(2000, 1, 1, tzinfo=UTC), 5_478),
+            ControlGrid(datetime(2000, 1, 2, tzinfo=UTC), 5_479),
+            ControlGrid(datetime(1998, 8, 1, tzinfo=UTC), 6_362),
+        ],
+        ids=["150_days_in_2001", "one_day_short", "a_day_late", "the_whole_archive"],
+    )
+    def test_a_grid_off_the_main_set_is_refused(self, tmp_path: Path, grid: ControlGrid) -> None:
+        """§2.2 and §6.6 read the main set (amendment 2026-10-02; review chunk 6, K4)."""
+        verdict = self._gate(tmp_path, _compose(grid=grid))
+        assert not verdict.lock_in_permitted
+        assert any(r.startswith("REFUSAL") for r in self._named(verdict)), self._named(verdict)
+
     def test_a_failed_a_demotes(self, tmp_path: Path) -> None:
-        verdict = self._gate(tmp_path, _compose(knn=_knn(failing="era_1")))
+        verdict = self._gate(tmp_path, _compose(knn=_knn(failing="era_1"), grid=_MAIN_SET_GRID))
         reasons = verdict.unreachable_outcomes.get(5, [])
         assert any(CONTROL_ID in r and "failed" in r for r in reasons), reasons
 
     def test_a_stand_in_is_refused(self, tmp_path: Path) -> None:
-        verdict = self._gate(tmp_path, _compose(fidelity=None))
+        verdict = self._gate(tmp_path, _compose(fidelity=None, grid=_MAIN_SET_GRID))
         assert not verdict.lock_in_permitted
         assert any(
             r.startswith("REFUSAL") and CONTROL_ID in r and "synthetic-stand-in" in r

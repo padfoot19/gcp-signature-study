@@ -56,7 +56,9 @@ outcome WARNING entries the operator must reckon with.
      :data:`gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`, or is not a non-empty string;
    - any verdict's audited config values deviate from the runner's
      pre-registered ``DEFAULT_*`` (see :data:`PREREGISTERED_DEFAULTS`);
-   - a §6.8.1, §6.8.2 or Phase-4 verdict lacks ``synthetic_stand_in: false``;
+   - a §6.8.1, §6.8.2 or §6.8.5 verdict lacks ``synthetic_stand_in: false``;
+   - a Phase-4 verdict is not a declared stand-in: the real Phase-4 run analyses the main set,
+     which the Lock-in clause allows only after lock-in (amendment 2026-10-02);
    - a verdict's ``control_id`` is unknown;
    - §6.8.1/§6.8.2 ran fewer than 200 replicates; §6.8.2's event dates leave the tuning set or
      run backwards; a Test-A control, the set-level §6.8(v) control, or the event-set verdict's
@@ -254,6 +256,10 @@ MIN_NULL_CONTROL_REPLICATES: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
 
 #: The tuning set (§4.3, Appendix A). A real-archive §6.8.2 verdict's event dates must lie in it.
 TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
+
+#: The main set (§4.3), the span Phase 4 reads (§2.2, §6.6; amendment 2026-10-02): a §6.8.5
+#: verdict's grid must be its whole days, 5,479 of them from 2000-01-01.
+MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))
 
 #: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A), read from the
 #: producer's defaults. They were literals pinned to those defaults by a test, beside a comment
@@ -931,6 +937,7 @@ def aggregate_verdicts(verdict_dir: Path, config_path: Path) -> LockInVerdict:
 
     stand_in_failures = _audit_synthetic_stand_in(verdicts)
     findings.extend(_prefix(stand_in_failures, SEVERITY_REFUSAL))
+    findings.extend(_prefix(_audit_main_set_before_lock(verdicts), SEVERITY_REFUSAL))
 
     findings.extend(_prefix(_audit_unknown_control_ids(verdicts), SEVERITY_REFUSAL))
     findings.extend(_prefix(_audit_run_integrity(verdicts), SEVERITY_REFUSAL))
@@ -1059,7 +1066,7 @@ def _audit_config_echoes(
 
 
 def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
-    """Refuse a §6.8.1, §6.8.2 or Phase-4 verdict that lacks a real-substrate marker.
+    """Refuse a §6.8.1, §6.8.2 or §6.8.5 verdict that lacks a real-substrate marker.
 
     Each runner's :data:`gcpsig.controls.synthetic` and real paths produce structurally identical
     verdict envelopes; only the ``synthetic_stand_in`` flag distinguishes them. The lock-in audit
@@ -1067,12 +1074,16 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
     ``synthetic_stand_in=False``. §6.8.1's substrate is the GCP pseudorandom dataset, which cannot
     currently be acquired; a synthetic §6.8.1 does not certify lock-in while that question is open
     (amendment 2026-09-25, fourth entry). It was accepted until then (review finding K7).
+
+    The Phase-4 run is not among them: it is the main-set analysis, refused at lock-in by
+    :func:`_audit_main_set_before_lock`. Until amendment 2026-10-02 this audit demanded its real
+    verdict, so a main-set run made before lock-in passed and a dry run was refused (review,
+    controls/runners chunk 6, K2).
     """
     failures: list[str] = []
     for control_id in (
         PSEUDORANDOM_CONTROL_ID,
         SHUFFLED_EVENT_CONTROL_ID,
-        PHASE4_ANOMALY_SCAN_CONTROL_ID,
         PHASE4_ENRICHMENT_CONTROL_ID,
     ):
         envelope = verdicts.get(control_id)
@@ -1086,10 +1097,33 @@ def _audit_synthetic_stand_in(verdicts: Mapping[str, dict[str, Any]]) -> list[st
                 f"{control_id} synthetic-stand-in audit: verdict "
                 "config_echo does not declare synthetic_stand_in=False; the control has not "
                 "been run on its real substrate (the GCP pseudorandom dataset for §6.8.1, the "
-                "tuning-set archive for §6.8.2, the real scan for Phase 4; see "
+                "tuning-set archive for §6.8.2, the real scan for §6.8.5; see "
                 "docs/phase6_diagnostics.md 2026-05-14)"
             )
     return failures
+
+
+def _audit_main_set_before_lock(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Refuse a Phase-4 verdict that is not a declared synthetic stand-in.
+
+    The Lock-in clause: "The first analytical run on the main set ... begins only after this
+    document is OSF-registered". The Phase-4 run scores the main set and reads its events, so a
+    real one present at lock-in is a main-set analysis made before it. A declared stand-in
+    (``synthetic_stand_in: true``) is a dry run of the runner; :func:`_audit_config_echoes` checks
+    its constants. A verdict that does not declare itself a stand-in is read as real (amendment
+    2026-10-02, the owner's decision on review finding K2).
+    """
+    envelope = verdicts.get(PHASE4_ANOMALY_SCAN_CONTROL_ID)
+    if envelope is None:
+        return []
+    config_echo = envelope["result"].get("config_echo")
+    if isinstance(config_echo, dict) and config_echo.get("synthetic_stand_in") is True:
+        return []
+    return [
+        f"{PHASE4_ANOMALY_SCAN_CONTROL_ID}: a verdict that is not a declared synthetic stand-in "
+        "is present at lock-in. The Phase-4 run analyses the main set, which the Lock-in clause "
+        "allows only after lock-in."
+    ]
 
 
 def _audit_unknown_control_ids(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
@@ -1105,11 +1139,36 @@ def _audit_unknown_control_ids(verdicts: Mapping[str, dict[str, Any]]) -> list[s
     ]
 
 
+def _phase4_control_span_failures(envelope: dict[str, Any] | None) -> list[str]:
+    """Report a §6.8.5 verdict whose grid is not the main set's whole days, as a bare entry."""
+    if envelope is None:
+        return []
+    echo = envelope["result"].get("config_echo")
+    start = echo.get("grid_start") if isinstance(echo, dict) else None
+    days = echo.get("grid_days") if isinstance(echo, dict) else None
+    expected_start = datetime(
+        MAIN_SET[0].year, MAIN_SET[0].month, MAIN_SET[0].day, tzinfo=timezone.utc
+    )
+    expected_days = (MAIN_SET[1] - MAIN_SET[0]).days + 1
+    try:
+        read_start = datetime.fromisoformat(start) if isinstance(start, str) else None
+    except ValueError:
+        read_start = None
+    if read_start != expected_start or type(days) is not int or days != expected_days:
+        return [
+            f"{PHASE4_ENRICHMENT_CONTROL_ID}: grid {start!r} for {days!r} days is not the main "
+            f"set, {expected_start.isoformat()} for {expected_days} days"
+        ]
+    return []
+
+
 def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Refuse control verdicts that could not have been the registered measurement.
 
     - §6.8.1 and §6.8.2 need at least :data:`MIN_NULL_CONTROL_REPLICATES` replicates.
     - A real-archive §6.8.2 verdict's event dates lie inside the tuning set, in order.
+    - A §6.8.5 verdict's grid is the main set's whole days (amendment 2026-10-02: a 60-day grid
+      passed; review, controls/runners chunk 6, K4).
     - The Test-A controls, the set-level §6.8(v) and generator (iii)/(iv) controls (their curves,
       and (iii)'s Phase-5 positive control), and the event-set verdict's final curve, §9.2
       threshold and §7.2 Test-C floor ran at the §9.1-selected c. The Phase-5 floor's c = 1 is
@@ -1161,6 +1220,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
                 f"{SHUFFLED_EVENT_CONTROL_ID}: event dates {span[0]}..{span[1]} leave the tuning "
                 f"set {TUNING_SET[0]}..{TUNING_SET[1]}"
             )
+    failures.extend(_phase4_control_span_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
     selected_c = _selected_c(verdicts)
     if selected_c is not None:
         for control_id in (

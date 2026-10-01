@@ -6914,3 +6914,34 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 **Measurements affected:** none. No recorded measurement was taken under a merge rule; the fourth-entry diagnostics measured per-epoch failure at fixed sets, which this entry leaves as they were.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-01.
+
+## 2026-10-02 — §6.8.5 (a)'s Type-I arms read by an exact binomial; Phase 4 reads the main set; the lock-in gate refuses a real Phase-4 verdict
+
+**Status of analysis at time of amendment:** none on the real archive. Another session's §6.8.5 production arrays have written score-level and kNN-archive records on Atlas; no §6.8.5 verdict and no Phase-4 verdict has been composed.
+- **Found by:** the `controls/runners/` chunk-6 commitments lens (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 1, findings K1, K2, K4 and K7).
+- **Verification:** I re-ran the lens's probes. The binomial arithmetic and the K–S rates on the shift-null lattice reproduce (`docs/phase4_diagnostics.md` 2026-10-02). The lock-in gate admitted a real Phase-4 verdict and refused a stand-in. A §6.8.5 echo on a 60-day grid passed every audit.
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `pre_registration.md` §6.6 (the scan's span and the normal scores' span), §6.8 item 5 ((a)'s Type-I criterion, and the span of (a-i), (a-iv) and the recall replicate), the "Replicate counts" paragraph ((a-iv)'s span), §7.4 Outcome 13 (its comparison-set sentence) and Appendix A (two rows added, the scan-fidelity row's span).
+- **Cascade into `proposal_v2.tex`:** §5.1 (the Phase-4 paragraph: "the full 17-year archive", "cover the full archive", "across the whole archive") and §7.2 (Outcome 13: "across the whole archive"). The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**K1 — "Type-I ≤ nominal at 0.01" could not be read literally, and the code read it a way nothing recorded.** §6.8 item 5 required each of (a)'s eight score-level arms — (a-i) and the seven (a-ii) models, 9,900 replicates each — "uniform on [0, 1] with Type-I ≤ nominal at 0.01"; the 2026-09-26 entry added "within the resolution rule", which fixes a replicate count but no pass rule. On the main set's lattice a calibrated arm's size is 54/5,479 = 0.00986, so the literal reading fails one of the eight arms with probability 0.987. The code passed an arm at a rate within 0.01 + 3 binomial standard errors (0.0130), a rule that came in with the module on 2026-07-08 (`b3921ac`) and was recorded in no amendment, diagnostics entry or registry note. It reported K–S without gating it, on the ground that it over-rejects on the lattice; measured, that is true at D = 30 or 120 and false at D = 5,479 (0.052–0.057 at 0.05).
+
+**Decision:** an arm fails when its count of p < 0.01 is significant under a **one-sided exact binomial at 0.005 / 8**. The eight arms' family-wise size is then 0.005, the size (a-iii) holds over its seven models. At 9,900 replicates an arm fails at **133** rejections or more. A calibrated control fails (a) with probability 0.0028. **K–S is reported and does not gate:** the decision reads only the 0.01 tail. **Disclosed:** the rule passes an arm whose true rate is 1.2× nominal with probability 0.90 and 1.3× with 0.64; (a-iii)'s kNN cross-check is the arm that tests for inflation. **Chosen over:** registering the code's 3-SE rule (family false failure 0.010, a normal approximation); gating a Bonferroni-sized K–S beside the binomial (family false failure about 0.05, for non-uniformity the decision never reads); and the literal reading.
+
+**K4 — Phase 4 reads the main set.** §2.2, §6.6's null ("all D − 1 shifts for a main set of D days") and the built control all read the main set. But §6.6 said the windows "cover the full archive", with normal scores "over the whole archive", and §6.8 item 5 said "the archive span" and "full-archive replicates". §4.3 holds the replication set out "completely until main analysis is complete and frozen". **Decision:** each phrase now reads the main set. The lock-in gate refuses a §6.8.5 verdict whose grid is not the main set's whole days (2000-01-01, 5,479 days); a 60-day grid had passed every audit. The Phase-4 run's own span is audited where its verdict is read, after lock-in (K2). **Not changed:** §1's research question keeps "the full archive" as a description of the study, not of a test's span.
+
+**K2 — the lock-in gate inverted the Lock-in clause for Phase 4.** "The first analytical run on the main set ... begins only after this document is OSF-registered". The Phase-4 run scores the main set and reads its events. The gate refused a Phase-4 verdict unless it declared `synthetic_stand_in: false`, with a message asking for "the real scan for Phase 4", and it admitted a real one without a finding (since `c71ffff`, 2026-09-26, which added the run's registered-values audit). **Decision:** a Phase-4 verdict present at lock-in that is not a declared stand-in is refused, because the main set would have been analysed early. A declared stand-in's constants are still audited, as a dry run of the runner. Auditing the real verdict's constants and span is owed by the post-lock outcome assembly (`docs/commitment_registry.yaml`, `s1-phase4-run-driver`, `s1-phase4-run-span`). **The protocol text is unchanged:** the Lock-in clause already says this, and the gate now does.
+
+**Not decided, by the owner's choice (K7):** Outcome 13's pre-committed week-shift diagnostic does not say how a circular whole-week shift treats the main set's 5,479 days, which are 782 weeks and 5 days, so weekday is not kept across the wrap; nor what "survive" means. It is recorded open in `s1-outcome-13-label-free-enrichment`, to be decided with a measurement when the diagnostic is built, and before lock-in.
+
+**In the same commit, adding nothing to the protocol:** the registry corrections of findings K3, K5, K6, K7 and K8 — the Phase-4 run's entries recorded as composed into a runner nothing calls, the §6.8.5 entry recorded as wired, and entries filed for the scan's construction, the pseudorandom arms, the run's driver and its span.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-02 — **basis**. It holds the binomial arithmetic and the K–S rates behind K1.
+- `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. Its gapped-grid Type-I, 0.0090 on 1,000 replicates, was read against no pass rule.
+- `docs/phase4_diagnostics.md` 2026-09-26 (fifth entry) — **unaffected**. The stage-1 records hold p-values on the main-set grid; the arms are read at composition, under this entry's rule.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

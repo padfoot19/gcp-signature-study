@@ -3282,3 +3282,42 @@ SEs**. Planted share 9.14%.
 - **This job's speed.** The fit ran at 0.135 s per holdout window here, against 0.69–2.35 s in the
   earlier measurement jobs on other nodes. The earlier slowness was the nodes or their I/O, not the
   code.
+
+## 2026-10-02 — §6.8.5 (a)'s Type-I reading: "≤ 0.01" read literally fails a calibrated control, and the shift-null K–S is calibrated on the main set's lattice
+
+**Why.** The `controls/runners/` chunk-6 commitments lens (finding K1) found that §6.8 item 5 (a) required each of its eight score-level arms "uniform on [0, 1] with Type-I ≤ nominal at 0.01". The code passed an arm at a rate within 0.01 + 3 binomial standard errors (0.0130 at 9,900 replicates), which no amendment recorded. It also reported the K–S p without gating it, on the ground that the shift p "is discrete and super-uniform, so this over-rejects on the lattice". The measurements below decided the owner's choice (amendment 2026-10-02).
+
+**Construction.** Under an exactly exchangeable shift null on D days, an arm's p is uniform on {1/D, …, 1}, so its size at 0.01 is #{k : k/D < 0.01}/D. On the main set (D = 5,479) that is **54/5,479 = 0.009856**. Each arm reads n = 9,900 replicates (the resolution rule's floor for a rate against 0.01). The pass and fail probabilities are exact binomial sums, and the family reads eight independent arms. The K–S rates draw each replicate's p uniformly from the lattice and apply `ks_uniformity_test` at 0.05.
+
+**Results — the pass rules at n = 9,900** (exact binomial arithmetic; reproduced in the review's verification, `v_k1.py`, and the lens's `probe_type_i_family.py`):
+
+| rule | largest passing count | P(fail \| calibrated), one arm | family of 8 | P(pass \| 0.012) | P(pass \| 0.013) | P(pass \| 0.015) |
+|---|---|---|---|---|---|---|
+| literal: rate ≤ 0.01 | 99 | 0.416 | **0.987** | 0.035 | 0.004 | 0.000 |
+| the code's: rate ≤ 0.01 + 3 SE | 128 | 0.0013 | 0.010 | 0.816 | 0.499 | 0.047 |
+| exact binomial, one-sided at 0.05 per arm | 116 | 0.030 | 0.215 | 0.422 | 0.139 | 0.003 |
+| exact binomial, one-sided at 0.05 / 8 | 125 | 0.0031 | 0.025 | 0.735 | 0.393 | 0.026 |
+| **exact binomial, one-sided at 0.005 / 8 (adopted)** | **132** | **0.00036** | **0.0028** | 0.896 | 0.637 | 0.091 |
+
+The adopted rule's boundary: P(X ≥ 133) = 6.12 × 10⁻⁴ ≤ 0.005 / 8 = 6.25 × 10⁻⁴ < P(X ≥ 132) = 8.41 × 10⁻⁴.
+
+**Results — K–S at 0.05 on the exact shift-null lattice, n = 9,900:**
+
+| D | rejection rate | draws |
+|---|---|---|
+| 30 | 1.000 | 400 (lens) |
+| 120 | 0.505 / 0.577 | 400 (lens) / 300 (verification, `default_rng(1)`) |
+| **5,479 (the main set)** | **0.052 / 0.057** | 400 (lens) / 300 (verification) |
+
+Gating K–S at 0.05 on each of the eight arms would fail a calibrated control with probability 1 − 0.95⁸ = 0.337.
+
+### What it means
+
+- **The literal reading is unusable.** A control at exactly nominal size fails (a) 98.7% of the time, and a failed (a) demotes Outcomes 1, 4, 5 and 13. The rule had to be read some other way, and the code's way was recorded nowhere.
+- **The code's reason for not gating K–S was false at production scale.** The over-rejection is real only on short grids (D = 30 and 120, the test fixtures' scale). On the main set's lattice the K–S is calibrated. So K–S is reported, not gated, for a different reason: the decision reads only the 0.01 tail, and a gated K–S would add family-wise false failure (0.337 at 0.05 per arm) for non-uniformity the decision never reads.
+- **The adopted rule's family-wise size is 0.005,** the size (a-iii) already holds over its seven models. It is also slightly more permissive than the code's 3-SE rule (it passes a 1.3×-nominal arm with probability 0.64 against 0.50). That is the cost of a false-failure rate cut from 0.010 to 0.0028, disclosed in the amendment.
+
+### What this does not establish
+
+- **That the score-level replicates are exactly exchangeable.** The calibrated size assumes each replicate's p is uniform on the D-point lattice: no ties, and no shift without a statistic. The 2026-09-25 (second entry) gapped-grid run measured Type-I 0.0090 on 1,000 replicates of the production construction, consistent with it, but this entry draws from the idealised lattice.
+- **The power of the adopted rule against a specific inflated construction.** The pass probabilities above are against rates, not against any structured model. Whether a real structure inflates Type-I to 1.2–1.3× and passes is what (a-iii)'s kNN cross-check exists to catch.

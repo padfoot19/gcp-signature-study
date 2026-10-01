@@ -705,16 +705,17 @@ class TestAggregatorIntegration:
         assert AGGREGATOR_CONTROL_ID == PHASE4_ANOMALY_SCAN_CONTROL_ID
 
     @pytest.mark.parametrize(("planted", "zone"), [(True, "enriched"), (False, "not_enriched")])
-    def test_a_registered_run_draws_no_phase4_finding(
+    def test_a_registered_dry_run_draws_no_phase4_finding(
         self, substitute_scan: dict[str, Any], tmp_path: Path, planted: bool, zone: str
     ) -> None:
-        """At the production defaults on a real substrate, neither zone draws any Phase-4 finding.
+        """At the production defaults, a dry run's verdict in either zone draws no Phase-4 finding.
 
         The echo the runner writes passes the aggregator's registered values key for key — so the
-        audit table and the runner cannot drift apart without this failing.
+        audit table and the runner cannot drift apart without this failing. A dry run is the only
+        Phase-4 verdict lock-in admits (amendment 2026-10-02); this read a real one until then.
         """
         substitute_scan["scores"] = _long_scores(_ORDINARY if planted else ())
-        result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=False)
+        result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=True)
         assert result.verdict_zone == zone
         verdict = _aggregate_one(result, tmp_path)
         assert not any(
@@ -735,19 +736,25 @@ class TestAggregatorIntegration:
         )
 
     @pytest.mark.parametrize("synthetic_stand_in", [True, False])
-    def test_synthetic_stand_in_is_refused(
+    def test_a_real_verdict_is_refused_at_lock_in_and_a_dry_run_is_not(
         self, substitute_scan: dict[str, Any], tmp_path: Path, synthetic_stand_in: bool
     ) -> None:
+        """The Lock-in clause: the main set is analysed only after lock-in (review chunk 6, K2).
+
+        Until amendment 2026-10-02 the gate refused the dry run and admitted the real run. Both
+        echoes pass the registered-values audit, so the real run's refusal is the main-set audit's.
+        """
         substitute_scan["scores"] = _long_scores(())
         result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=synthetic_stand_in)
         verdict = _aggregate_one(result, tmp_path)
-        refused = any(
-            r.startswith(f"{SEVERITY_REFUSAL}:")
-            and PHASE4_ANOMALY_SCAN_CONTROL_ID in r
-            and "synthetic-stand-in" in r
-            for r in verdict.lock_in_failure_reasons
-        )
-        assert refused is synthetic_stand_in
+        assert not any(PHASE4_ANOMALY_SCAN_CONTROL_ID in f for f in verdict.config_audit_failures)
+        findings = _phase4_findings(verdict)
+        if synthetic_stand_in:
+            assert findings == []
+        else:
+            assert findings
+            assert all(r.startswith(f"{SEVERITY_REFUSAL}:") for r in findings)
+            assert not verdict.lock_in_permitted
 
 
 # ---------------------------------------------------------------------------

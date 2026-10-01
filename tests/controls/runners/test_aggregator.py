@@ -1038,21 +1038,28 @@ def _phase4_enrichment_result(
         "failure_reason": None,
         "synthetic_stand_in": synthetic_stand_in,
         "criterion": {"name": "§6.8.5 Phase-4 enrichment control"},
-        # The producer echoes these; the gate audits seed and α (review finding I2) and the count.
+        # The producer echoes these; the gate audits seed and α (review finding I2), the count, and
+        # the grid against the main set (amendment 2026-10-02), typed here from §4.3.
         "config_echo": {
             "synthetic_stand_in": synthetic_stand_in,
             "seed": RNG_SEED,
             "alpha": 0.01,
             "n_reps": _P4C_N,
+            "grid_start": "2000-01-01T00:00:00+00:00",
+            "grid_days": 5_479,
         },
     }
 
 
-def _phase4_scan_result(zone: str = "enriched", **echo_overrides: Any) -> dict[str, Any]:
-    """A minimal real-substrate Phase-4 run result in ``zone``: the §6.6 aggregate's verdict.
+def _phase4_scan_result(
+    zone: str = "enriched", *, stand_in: bool = True, **echo_overrides: Any
+) -> dict[str, Any]:
+    """A minimal Phase-4 run result in ``zone``: the §6.6 aggregate's verdict.
 
-    The echo's values are typed from the pre-registration (§6.6 as amended 2026-09-25, Appendix A),
-    not read from ``PREREGISTERED_DEFAULTS``, so the config audit is checked against the protocol.
+    A dry run's by default, the only Phase-4 verdict lock-in admits (amendment 2026-10-02); it was
+    a real run's until then. The echo's values are typed from the pre-registration (§6.6 as amended
+    2026-09-25, Appendix A), not read from ``PREREGISTERED_DEFAULTS``, so the config audit is
+    checked against the protocol.
     """
     significant = zone == "enriched"
     arm = {
@@ -1065,7 +1072,7 @@ def _phase4_scan_result(zone: str = "enriched", **echo_overrides: Any) -> dict[s
         "n_shifts_without_events": 0,
     }
     echo: dict[str, Any] = {
-        "synthetic_stand_in": False,
+        "synthetic_stand_in": stand_in,
         "seed": RNG_SEED,
         "zero_tolerance": 1e-15,
         "subspace_threshold": 1e-3,
@@ -1087,7 +1094,7 @@ def _phase4_scan_result(zone: str = "enriched", **echo_overrides: Any) -> dict[s
     return {
         "verdict_zone": zone,
         "aggregate": {"headline": arm, "all_events": arm, "headline_minus_peace_day": arm},
-        "synthetic_stand_in": False,
+        "synthetic_stand_in": stand_in,
         "config_echo": echo,
         "passed": significant,
         "severity": None,
@@ -1390,7 +1397,8 @@ class TestAllPass:
     def test_outcome_5_reachable_with_phase4_enriched_verdict(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
-        """Adding a Phase-4 enriched verdict does not demote Outcome 5.
+        """Adding a Phase-4 enriched verdict (a dry run's: lock-in refuses a real one) does not demote
+        Outcome 5.
 
         Outcome 5 (Event-independent anomaly structure) is the Phase-4 outcome under the amended
         §7.4. One gate demotes it — §6.8.5(a) (§10's map; §9.3 and the descriptive-only zone did
@@ -1992,12 +2000,93 @@ class TestRefusalSyntheticStandIn:
         assert any("synthetic-stand-in" in r for r in _refusals(verdict))
 
 
+class TestRefusalMainSetBeforeLock:
+    """A real Phase-4 verdict at lock-in is a main-set run made before it (amendment 2026-10-02).
+
+    The gate demanded the real verdict until then: it admitted a main-set analysis the Lock-in
+    clause forbids and refused the dry run (review, controls/runners chunk 6, K2).
+    """
+
+    def _phase4_refusals(self, verdict: LockInVerdict) -> list[str]:
+        return [r for r in _refusals(verdict) if PHASE4_ANOMALY_SCAN_CONTROL_ID in r]
+
+    @pytest.mark.parametrize("flag", [False, None])
+    def test_a_verdict_not_declared_a_stand_in_refuses(
+        self, verdict_dir: Path, config_path: Path, flag: bool | None
+    ) -> None:
+        result = _phase4_scan_result(stand_in=False)
+        if flag is None:
+            del result["config_echo"]["synthetic_stand_in"]
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert self._phase4_refusals(verdict)
+        assert not any(PHASE4_ANOMALY_SCAN_CONTROL_ID in f for f in verdict.config_audit_failures)
+
+    def test_a_declared_stand_in_draws_no_phase4_finding(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, _phase4_scan_result(stand_in=True)),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert verdict.lock_in_permitted, verdict.lock_in_failure_reasons
+        assert not any(PHASE4_ANOMALY_SCAN_CONTROL_ID in r for r in verdict.lock_in_failure_reasons)
+
+
 # ---------------------------------------------------------------------------
 # Refusals added 2026-09-25 (chunk-2 round 1): what the registered measurement requires
 # ---------------------------------------------------------------------------
 
 
 class TestRunIntegrity:
+    @pytest.mark.parametrize(
+        ("echo", "refused"),
+        [
+            ({}, False),
+            ({"grid_days": 60}, True),
+            ({"grid_days": 5_478}, True),
+            ({"grid_start": "2000-01-02T00:00:00+00:00"}, True),
+            ({"grid_start": "1998-08-01T00:00:00+00:00", "grid_days": 6_362}, True),
+            ({"grid_start": "2000-01-01"}, True),
+            ({"grid_start": "not a date"}, True),
+            ({"grid_days": 5_479.0}, True),
+            ({"grid_start": None}, True),
+        ],
+        ids=[
+            "the_main_set",
+            "sixty_days",
+            "one_day_short",
+            "a_day_late",
+            "the_whole_archive",
+            "no_time_zone",
+            "unreadable_start",
+            "float_days",
+            "no_start",
+        ],
+    )
+    def test_the_phase4_control_reads_the_main_set(
+        self, verdict_dir: Path, config_path: Path, echo: dict[str, Any], refused: bool
+    ) -> None:
+        """§6.8.5's grid is the main set's 5,479 days (amendment 2026-10-02; review chunk 6, K4).
+
+        A 60-day grid passed every audit until then.
+        """
+        result = _phase4_enrichment_result()
+        result["config_echo"].update(echo)
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        named = [r for r in _refusals(verdict) if PHASE4_ENRICHMENT_CONTROL_ID in r]
+        assert bool(named) is refused, named
+        assert verdict.lock_in_permitted is not refused
+
     def test_an_unknown_control_id_refuses(self, verdict_dir: Path, config_path: Path) -> None:
         """Unknown ids were kept and skipped, so a failed verdict under one passed (review K6)."""
         _write(verdict_dir / "mystery.json", _envelope("§6.8.7 (a driver checkpoint)", {}))

@@ -40,9 +40,12 @@ Production-defaults discipline (per ``phase6_diagnostics.md`` 2026-05-14)
 ------------------------------------------------------------------------
 Every runner kwarg has a pre-reg-locked default. Production calls pass only ``archive_dir``, the
 date range, ``events``, ``holdout_cache_dir`` and ``synthetic_stand_in``. Any other override
-surfaces in ``config_echo``, and the lock-in aggregator refuses it: its ``PREREGISTERED_DEFAULTS``
-row holds every audited constant of the echo (added 2026-09-25 — the docstring said from chunk 6
-that the aggregator consumed this table, and it had no row).
+surfaces in ``config_echo``, and the lock-in aggregator refuses it on a dry run's verdict: its
+``PREREGISTERED_DEFAULTS`` row holds every audited constant of the echo (added 2026-09-25 — the
+docstring said from chunk 6 that the aggregator consumed this table, and it had no row). The real
+run's verdict comes after lock-in, and the gate refuses one present at lock-in (amendment
+2026-10-02); auditing it, its span included, is owed by the post-lock outcome assembly
+(``docs/commitment_registry.yaml``, ``s1-phase4-run-driver`` and ``s1-phase4-run-span``).
 
 References
 ----------
@@ -130,7 +133,9 @@ class Phase4AnomalyScanResult:
         20-22 September — since an arm that decides nothing must not stop the headline's verdict.
     synthetic_stand_in
         ``True`` if the runner consumed a synthetic pseudo-archive; ``False`` for the real GCP
-        archive. Production lock-in requires ``False``.
+        archive. The real run is the first main-set analysis, which the Lock-in clause allows only
+        after lock-in, so the lock-in gate refuses a verdict that is not a declared stand-in and
+        audits a stand-in's constants as a dry run of the runner (amendment 2026-10-02).
     config_echo
         The consumed runner arguments, the pipeline's counts, and the audit table of locked
         constants — the scan's and the aggregate's.
