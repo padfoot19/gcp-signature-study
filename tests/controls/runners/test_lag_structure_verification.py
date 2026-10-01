@@ -260,3 +260,19 @@ class TestEvaluateRefusesAPlanThatGatesNothing:
     def test_one_gated_cell_is_enough_to_be_read(self) -> None:
         gated = [c for c in v.verification_plan() if c.gated][:1]
         assert v.evaluate({}, plan=gated).passed is False
+
+
+class TestTheRecordCarriesTheLevelShareRegion:
+    """Review S3 (chunk 5): the conjunct's removals must be computable from the records.
+
+    A replicate is removed iff the level-share region holds and π ≥ 0.5; ``correlation_region``
+    is false for every π ≥ 0.5 replicate, so without this field the owed run could not count the
+    population §7.8-C2's reading applies to.
+    """
+
+    def test_the_field_is_the_shared_predicate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        cell = next(c for c in v.verification_plan() if c.label.startswith("coherence"))
+        for value in (True, False):
+            monkeypatch.setattr(v, "in_level_share_region", lambda _r, value=value: value)
+            record = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
+            assert record["level_share_region"] is value

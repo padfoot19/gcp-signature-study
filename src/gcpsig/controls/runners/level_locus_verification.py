@@ -348,6 +348,9 @@ def measure_replicate(
     shares = res.level_share
     # The 2026-08-24 region, which the adopted tie-break reads (amendment 2026-10-01, fourth entry).
     # These were local copies of the two predicates; the values are unchanged (reuse cut, chunk 5).
+    # The record key stays ``correlation_region`` because evaluate() reads it on the recorded run
+    # (1008732[]); it is the level-share region, which the other two verifications record as
+    # ``base_correlation_region`` / ``level_share_region`` (review, chunk 5, seams S3).
     correlation_region = in_level_share_region(res)
     directional_region = in_directional_region(res)
     return {

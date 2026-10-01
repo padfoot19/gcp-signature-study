@@ -1893,3 +1893,55 @@ Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `101410
   - `phase6_diagnostics.md` 2026-10-01 (third entry).
   - The registry (`s1-level-locus-rule`, `s1-era-uniformity-check`).
   - Reading copies refreshed.
+
+### Round 4 — seams lens (at `31c2817`)
+
+**Five findings: 0 E1, 2 E2, 1 E3, 2 E5; no owner decisions.** None contradicts binding text. S1 and S2 make the runner enforce what §7.8-D2, §4.5 and §5.1 already say, and S5 is a registry omission. I re-ran every probe; all reproduced.
+
+Four of the five are self-inflicted:
+- S1, S2 and S4 are seams in round 2's `run_era_check`, which round 3's merge rule and `meets_floors` did not close.
+- S5 is a slot round 1 should have added.
+
+S3 is carried in from the pinned lag run.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| S1 | `run_era_check` could not tell τ_s = 3 features from whole-window or τ_s = 15 ones: same dimension, nothing carried τ_s. On the same windows τ_s = 3 failed (K–S p 1.6e-36) and whole-window passed (0.42), and the echo was identical | `E2 · verdict · latent` [M] | `EpochReplicate.sub_window_tau` (required); the check refuses anything but the headline 3, as §7.6 does since K5; echoed |
+| S2 | the merge plan never reached the check. Set size, baselines per event and label identity were unenforced: a 2-event set passed where the registered 10 failed, raw roster labels were accepted in place of merged ones, and `"a+b"` could collide with a merged label | `E2 · verdict · latent` [M] | `run_era_check(…, plan=…)`: the epochs must be exactly the plan's; each set must have its epoch's registered event count and at most 10 baselines per event (§4.5's shortfall allowed); results follow the plan's chronological order; `merge_small_epochs` refuses `+` in roster labels |
+| S3 | the lag record could not rebuild the base region the owed run (`s1-lag-reading-removed-population`) needs, and its `correlation_region` key names a different predicate from the directional record's | `E5 · number · latent` [M] | the lag record gains `level_share_region`. The directional record's key stays, since `evaluate` reads it on the recorded run, and is documented. P5's negative: HEAD redraws each pinned run's replicates byte for byte, so one added field re-runs 1009207[] exactly |
+| S4 | c = 0 made every p 1 and adopted the match from no information; an off-grid c ran unremarked; `require_prereg_c` asks this consumer to call it | `E3 · verdict · latent` [M] | c must be positive and finite always, and on the §9.1 grid unless a reason is given |
+| S5 | the verdict surface counted §7.8-C2's lag label but not §7.8-D2's era check, pre-committed in the same entry, whose verdict selects the match every headline test runs under | `E5 · record · latent` [V] | slot `era-check` (alphabet 2); `VERDICT_PIN_CEILING` and `remaining` 32 → 33, argued in the registry and in code as an omission, not growth |
+
+**Left open, recorded in `s1-era-uniformity-check`:** §4.5 excludes an event with zero matches, while §7.8-D2 fixes each pseudo-event set at its epoch's registered count. A pseudo-event with no match therefore needs a rule (redraw its date, or shrink the set) before the §6.8.2 producer is built. Until then the check refuses a short set. This is an E1 for that build. It needs no decision now, because nothing produces such a set.
+
+**Cut by the lens:**
+- **`supervised/` round:**
+  - `outcome.py:280`'s Outcome-12 basis string omits the tie-break and the conjunct (claims).
+  - `classify_lag_structure` reads τ_s = 4 (invariants).
+  - `classify_level_locus` does not check `T_seconds`.
+- **`paths/`:** `phi_weight`'s `OverflowError` against `ValueError`.
+- **Linear / scripts:** the verification JSONL records carry no code SHA, so a driver `run` at HEAD into an old directory would mix `locus` semantics (1 of 28 records).
+- **Commitments, at build time:** whether the augmented §4.5 match stratifies by roster or merged epochs; `era_imbalance_audit` has no per-epoch runner.
+- **`audit/` round:** four other §10 gates are absent from the verdict surface (Test B's FWER switch, §7.7's joint false-positive rate, §6.9.3 κ, §11 auxiliary data).
+
+**Verification:**
+- **Tests:**
+  - `test_era_uniformity` 69 → 86:
+    - τ_s 2, 15 and 300 refused, and τ_s echoed;
+    - set size above and below the registered count refused;
+    - baselines accepted up to 10 per event and refused above;
+    - the epochs must be exactly the plan's;
+    - a repeated plan label refused;
+    - a degenerate c refused even with a reason, and an off-grid c only with one;
+    - every grid c accepted;
+    - `+` refused;
+    - plan order kept;
+    - synthetic replicates record their τ_s.
+  - Every earlier test now runs through a plan.
+  - `test_lag_structure_verification` 27 → 28: the new field is the shared predicate.
+- **Power:** 16 faithful reverts.
+  - 14 were killed.
+  - Two survived: the empty-plan guard and the plan-minimum guard. Neither could fire on its own: the first is caught by the plan-match check, the second by the two-row minimum. **Both guards were removed**, with a comment saying where the refusal now comes from, rather than kept as decoration.
+  - The τ_s refusal and the plan-order rule each needed a test added before running (synthetic τ_s; a plan out of label order). Without them, those reverts would have survived.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385). The four chunk-5 suites; `test_level_locus`; the audit files (registry 84, with the ceiling at 33; dataclass equality; rosters; permutation-floor wiring; calibration guards; both cascade gates; Appendix A).
+- **Documents:** the registry (the slot and ceiling, `s1-era-uniformity-check`, `s1-lag-reading-removed-population`); `audit/commitments.py`'s ceiling note. No binding text changed.

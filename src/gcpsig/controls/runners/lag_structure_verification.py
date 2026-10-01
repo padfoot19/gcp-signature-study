@@ -88,7 +88,12 @@ from gcpsig.supervised.lag_structure import (
     classify_lag_structure,
     lag_contrast,
 )
-from gcpsig.supervised.level_locus import LEVEL_LOCUS_C, LEVEL_LOCUS_DEPTH, in_correlation_region
+from gcpsig.supervised.level_locus import (
+    LEVEL_LOCUS_C,
+    LEVEL_LOCUS_DEPTH,
+    in_correlation_region,
+    in_level_share_region,
+)
 from gcpsig.supervised.test_b import run_test_b_on_features
 
 #: Seed of the verification. Fixed here, before any replicate; distinct from 2026091703/04.
@@ -234,6 +239,11 @@ def measure_replicate(
         "persistence_share": res.persistence_share,
         "odd_share": res.odd_share,
         "correlation_region": in_correlation_region(res),
+        # The 2026-08-24 level-share region. The conjunct removes a replicate iff this holds and
+        # the persistence share is >= 0.5; ``correlation_region`` above is false either way, so
+        # the removed population could not be rebuilt from these records (review, chunk 5, C1
+        # and seams S3). Added after the pinned run (9eede70, 1009207[]); its records lack it.
+        "level_share_region": in_level_share_region(res),
     }
 
 

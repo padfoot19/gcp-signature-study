@@ -410,6 +410,11 @@ coverage:
       - {id: control-synthetic-injection, source: "6.8", alphabet: 2, pinned: false}
       - {id: gate-phi-selection,       source: "9.1", alphabet: 2, pinned: false}
       - {id: gate-effect-size,         source: "9.2", alphabet: 2, pinned: false}
+      # --- a pre-headline selection: §7.8-D2's era check, whose verdict chooses the §4.5 match
+      # every headline test runs under (amendment 2026-10-01, second entry). It neither blocks
+      # lock-in nor demotes, but a false pass leaves the pooled null era-biased for all of them
+      # at once (Type-I 0.41 under planted imbalance), as a wrong gate-phi-selection would.
+      - {id: era-check,                source: "7.8", alphabet: 2, pinned: false}
       # --- §6.9 primary battery. Alphabet 3 (consistent / not supported / underpowered);
       # §6.9.9 is two-tier but still 3-valued.
       - {id: battery-device-family,    source: "6.9.1", alphabet: 3, pinned: false}
@@ -443,7 +448,12 @@ coverage:
     # confirmatory reported label on the verdict surface, where it had no status at all (owner's
     # decision on the chunk-5 commitments lens's K8). A wrong label there is now a reported
     # wrong answer, so the slot is counted.
-    remaining: 32
+    # ------------------------------------------------------------ raised 32 -> 33, 2026-10-01
+    # The same entry pre-committed §7.8-D2's era check with a mechanical response, and the slot
+    # was not added with it: the surface counted C2's label and missed D2's verdict, which
+    # selects the match every headline test runs under. Found by the chunk-5 seams lens (S5);
+    # no new protocol, an omission in this list.
+    remaining: 33
   note: >
     A registry that implied completeness it does not have would be worse than none. The
     `not_audited` list is the honest scope statement; closing it means reading the binding
@@ -2863,7 +2873,9 @@ commitments:
       pushes the conjunct never removes; the removed population is at most 694, with 0 or 1
       DECAYING. Needs the record to carry the base flag (retired_region_2026_08_24 or the level
       shares) and a re-run of the seven cells. Owed in the same follow-up Atlas run as
-      s1-level-locus-conditional-specificity.
+      s1-level-locus-conditional-specificity. The record now carries `level_share_region`
+      (chunk 5, seams S3), so removed = level_share_region and persistence_share >= 0.5 is
+      computable from every new record; the pinned run's records still lack it.
 
   - id: s1-era-uniformity-check
     study: 1
@@ -2922,6 +2934,17 @@ commitments:
       `meets_floors` on the result (I5); merge_small_epochs built from the owner's I6 decision,
       unwired like the rest (the epoch freezer that would call it is absent). The per-epoch level
       stays unadjusted across epochs by the owner's I1 decision, disclosed in §7.8-D2.
+      ROUND 4 (seams, 2026-10-01): run_era_check takes the merge plan and refuses epochs that are
+      not exactly the plan's, a set whose event count differs from its epoch's registered count
+      (a 2-event set passed where 10 failed, S2), more than 10 baselines per event, features not
+      at tau_s = 3 (EpochReplicate.sub_window_tau; whole-window features gave the opposite
+      verdict, S1), and a c that is not positive and finite, or off the §9.1 grid without a
+      reason (c = 0 adopted the match from no information, S4); merge_small_epochs refuses '+'
+      in roster labels. OPEN for the producer's build: §4.5 excludes an event with zero matches,
+      while §7.8-D2 fixes each set at its epoch's registered count, so a pseudo-event with no
+      match needs a rule (redraw its date, or shrink the set) before s1-shuffled-event-control is
+      built; the check refuses a short set until then. era_imbalance_audit takes int tags, the
+      check string labels; the per-epoch audit runner, when built, maps one to the other.
 
   - id: s1-era-augmented-matching
     study: 1

@@ -497,7 +497,11 @@ E1_SURFACE_CEILING: Final[int] = 33
 #: entry) made §7.8-C2's lag reading a confirmatory reported label, ``lag-reading``, where it had
 #: no status (the owner's decision on the chunk-5 commitments lens's K8). The registry's
 #: ``verdict_surface`` block carries the argument.
-VERDICT_PIN_CEILING: Final[int] = 32
+#:
+#: **Raised 32 → 33 on 2026-10-01**, an omission rather than growth: the same entry pre-committed
+#: §7.8-D2's era check, whose verdict selects the §4.5 match every headline test runs under, and
+#: its slot, ``era-check``, was not added (the chunk-5 seams lens, S5).
+VERDICT_PIN_CEILING: Final[int] = 33
 
 
 def check_section_scope(path: Path | None = None, prereg: Path | None = None) -> list[str]:

@@ -17,6 +17,7 @@ at unit-test sizes where power is meaningless.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pytest
@@ -315,10 +316,30 @@ def _epoch_reps(
     )
 
 
+def _plan(reps: Mapping[str, Sequence[EpochReplicate]]) -> tuple[MergedEpoch, ...]:
+    """One plan epoch per key, registering its first replicate's event count (2 if empty)."""
+    return tuple(
+        MergedEpoch(members=(k,), n_events=len(v[0].event_features) if v else 2)
+        for k, v in reps.items()
+    )
+
+
+def _run(reps: Mapping[str, Sequence[EpochReplicate]], **kwargs: Any) -> EraCheckResult:
+    """``run_era_check`` with the plan its keys and set sizes imply."""
+    return run_era_check(reps, plan=_plan(reps), **kwargs)
+
+
 def _check(reps: Mapping[str, Sequence[EpochReplicate]], seed: int) -> EraCheckResult:
     """The real check at the same geometry; B = 99 is below the floor, so it carries a reason."""
     return run_era_check(
-        reps, c_phi=0.5, depth=4, T_seconds=30, B=99, seed=seed, exploratory_reason="unit test"
+        reps,
+        plan=_plan(reps),
+        c_phi=0.5,
+        depth=4,
+        T_seconds=30,
+        B=99,
+        seed=seed,
+        exploratory_reason="unit test",
     )
 
 
@@ -343,7 +364,9 @@ def _tiny_replicates(n: int, depth: int = 5) -> list[EpochReplicate]:
     dim = sum(4**k for k in range(1, depth + 1))
     return [
         EpochReplicate(
-            event_features=np.full((2, dim), float(i)), baseline_features=np.zeros((4, dim))
+            event_features=np.full((2, dim), float(i)),
+            baseline_features=np.zeros((4, dim)),
+            sub_window_tau=3,
         )
         for i in range(n)
     ]
@@ -387,7 +410,7 @@ class TestEraCheckRule:
         n = NULL_CONTROL_REPLICATE_FLOOR
         fake = _FakeTestA([0.5 + 0.5 * (i + 0.5) / n for i in range(n)])
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5)
+        result = _run({"e": _tiny_replicates(n)}, c_phi=0.5)
         (v,) = result.epochs
         assert not v.ks.passed and v.type_i.passed
         assert not v.passed and result.adopt_era_augmented_match
@@ -399,7 +422,7 @@ class TestEraCheckRule:
         p[100:106] = [0.01, 0.015, 0.02, 0.025, 0.03, 0.035]
         fake = _FakeTestA(p)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5)
+        result = _run({"e": _tiny_replicates(n)}, c_phi=0.5)
         (v,) = result.epochs
         assert v.ks.passed and v.type_i.count == 16 and not v.type_i.passed
         assert not v.passed and result.adopt_era_augmented_match
@@ -410,7 +433,7 @@ class TestEraCheckRule:
         p = [0.1 + 0.9 * (i + 0.5) / n for i in range(n)]
         for alpha, passes in ((0.05, False), (0.01, True)):
             monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(p))
-            result = run_era_check({"e": _tiny_replicates(n)}, c_phi=0.5, alpha=alpha)
+            result = _run({"e": _tiny_replicates(n)}, c_phi=0.5, alpha=alpha)
             assert 0.01 < result.epochs[0].ks.p_value < 0.05
             assert result.epochs[0].type_i.passed
             assert result.passed is passes
@@ -425,13 +448,13 @@ class TestEraCheckWiring:
         reps = _tiny_replicates(n)
         fake = _FakeTestA([0.5] * n)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check({"e": reps}, c_phi=0.75)
+        result = _run({"e": reps}, c_phi=1.5)
         assert len(fake.calls) == n
         for rep, call in zip(reps, fake.calls, strict=True):
             assert call["event"] is rep.event_features
             assert call["baseline"] is rep.baseline_features
             assert call["kernel"] == "linear"
-            assert call["c_phi"] == 0.75
+            assert call["c_phi"] == 1.5
             assert call["B"] == B_PREREG == 10_000
             assert call["depth"] == 5 and call["T_seconds"] == 900
             assert call["exploratory_reason"] is None
@@ -445,7 +468,7 @@ class TestEraCheckWiring:
         """The defaults above equal the registered values, so a mutant that ignores them passes."""
         fake = _FakeTestA([0.5] * 3)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check(
+        result = _run(
             {"a": _tiny_replicates(3, depth=4)},
             c_phi=2.0,
             depth=4,
@@ -475,19 +498,19 @@ class TestEraCheckFloors:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         reps = {"a": _tiny_replicates(200), "b": _tiny_replicates(199)}
         with pytest.raises(ProtocolViolationError):
-            run_era_check(reps, c_phi=0.5)
+            _run(reps, c_phi=0.5)
         assert fake.calls == [], "refused before epoch 'a' was scored"
 
     def test_exactly_the_floor_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 200)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5)
+        result = _run({"a": _tiny_replicates(200)}, c_phi=0.5)
         assert result.config_echo["n_replicates_by_epoch"] == {"a": 200}
 
     def test_a_reason_admits_a_short_epoch(self, monkeypatch: pytest.MonkeyPatch) -> None:
         fake = _FakeTestA([0.5] * 3)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
-        result = run_era_check({"a": _tiny_replicates(3)}, c_phi=0.5, exploratory_reason="why")
+        result = _run({"a": _tiny_replicates(3)}, c_phi=0.5, exploratory_reason="why")
         assert result.config_echo["exploratory_reason"] == "why"
         assert fake.calls[0]["exploratory_reason"] == "why"
 
@@ -497,27 +520,38 @@ class TestEraCheckFloors:
         fake = _FakeTestA([0.5] * 200)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         with pytest.raises(ProtocolViolationError):
-            run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1)
+            _run({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1)
         assert fake.calls == []
 
     def test_a_flag_is_not_a_reason(self) -> None:
         with pytest.raises(TypeError):
-            run_era_check({"a": _tiny_replicates(1)}, c_phi=0.5, exploratory_reason=True)  # type: ignore[arg-type]
+            _run({"a": _tiny_replicates(1)}, c_phi=0.5, exploratory_reason=True)
 
     def test_no_epoch_and_an_empty_epoch_are_refused(self) -> None:
         with pytest.raises(ValueError):
-            run_era_check({}, c_phi=0.5, exploratory_reason="t")
+            _run({}, c_phi=0.5, exploratory_reason="t")
         with pytest.raises(ValueError):
-            run_era_check({"a": _tiny_replicates(2), "b": []}, c_phi=0.5, exploratory_reason="t")
+            _run({"a": _tiny_replicates(2), "b": []}, c_phi=0.5, exploratory_reason="t")
 
 
 class TestEraCheckDeterminism:
     def test_the_mapping_order_does_not_matter(self) -> None:
+        """Given one plan, the mapping's order changes nothing; results follow the plan's order."""
         reps = _epoch_reps((1.6, 1.0), n_replicates=6, seed=5)
-        forward = _check(reps, seed=7)
-        backward = _check(dict(reversed(list(reps.items()))), seed=7)
+        plan = _plan(reps)
+        kw: dict[str, Any] = {
+            "c_phi": 0.5,
+            "depth": 4,
+            "T_seconds": 30,
+            "B": 99,
+            "seed": 7,
+            "exploratory_reason": "unit test",
+        }
+        forward = run_era_check(reps, plan=plan, **kw)
+        backward = run_era_check(dict(reversed(list(reps.items()))), plan=plan, **kw)
         assert list(reps) != list(dict(reversed(list(reps.items())))), "the orders must differ"
         assert forward == backward
+        assert [v.epoch for v in forward.epochs] == [m.label for m in plan]
 
     def test_the_seed_is_the_one_used(self) -> None:
         reps = _epoch_reps((1.0,), n_replicates=6, seed=5)
@@ -552,8 +586,9 @@ class TestEraCheckEpochIndependence:
         both = _check({"a": reps["epoch_0"], "b": reps["epoch_1"]}, seed=3)
         renamed = _check({"zz": reps["epoch_0"], "b": reps["epoch_1"]}, seed=3)
         (b_alone,) = alone.epochs
-        assert both.epochs[1].epoch == "b" and renamed.epochs[0].epoch == "b"
-        assert b_alone.p_values == both.epochs[1].p_values == renamed.epochs[0].p_values
+        b_both = next(v for v in both.epochs if v.epoch == "b")
+        b_renamed = next(v for v in renamed.epochs if v.epoch == "b")
+        assert b_alone.p_values == b_both.p_values == b_renamed.p_values
 
     @pytest.mark.parametrize("labels", [("a", 9), (9, 10)], ids=["mixed", "all-int"])
     def test_a_label_that_is_not_a_string_is_refused_before_scoring(
@@ -565,6 +600,7 @@ class TestEraCheckEpochIndependence:
         with pytest.raises(TypeError):
             run_era_check(
                 {label: _tiny_replicates(2) for label in labels},  # type: ignore[misc]
+                plan=tuple(MergedEpoch(members=(str(x),), n_events=2) for x in labels),
                 c_phi=0.5,
                 exploratory_reason="t",
             )
@@ -585,7 +621,7 @@ class TestEraCheckInputsRefusedBeforeScoring:
         fake = _FakeTestA([0.5] * 400)
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         with pytest.raises(ValueError):
-            run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha)
+            _run({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha)
         assert fake.calls == []
 
     @pytest.mark.parametrize(
@@ -608,10 +644,10 @@ class TestEraCheckInputsRefusedBeforeScoring:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
         bad = [
             *_tiny_replicates(2),
-            EpochReplicate(event_features=event, baseline_features=baseline),
+            EpochReplicate(event_features=event, baseline_features=baseline, sub_window_tau=3),
         ]
         with pytest.raises(ValueError):
-            run_era_check({"a": _tiny_replicates(3), "b": bad}, c_phi=0.5, exploratory_reason="t")
+            _run({"a": _tiny_replicates(3), "b": bad}, c_phi=0.5, exploratory_reason="t")
         assert fake.calls == []
 
     @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0])
@@ -633,7 +669,7 @@ class TestEraCheckMeetsFloors:
 
     def test_the_registered_floors_are_met(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
-        assert run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5).meets_floors is True
+        assert _run({"a": _tiny_replicates(200)}, c_phi=0.5).meets_floors is True
 
     def test_one_replicate_short_with_a_reason_does_not(
         self, monkeypatch: pytest.MonkeyPatch
@@ -641,7 +677,7 @@ class TestEraCheckMeetsFloors:
         monkeypatch.setattr(
             era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200) + self._uniform(199))
         )
-        r = run_era_check(
+        r = _run(
             {"a": _tiny_replicates(200), "b": _tiny_replicates(199)},
             c_phi=0.5,
             exploratory_reason="t",
@@ -650,14 +686,12 @@ class TestEraCheckMeetsFloors:
 
     def test_b_one_short_with_a_reason_does_not(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
-        r = run_era_check(
-            {"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1, exploratory_reason="t"
-        )
+        r = _run({"a": _tiny_replicates(200)}, c_phi=0.5, B=B_PREREG - 1, exploratory_reason="t")
         assert r.passed is True and r.meets_floors is False
 
     def test_a_reason_alone_does_not_unmeet_them(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA(self._uniform(200)))
-        r = run_era_check({"a": _tiny_replicates(200)}, c_phi=0.5, exploratory_reason="t")
+        r = _run({"a": _tiny_replicates(200)}, c_phi=0.5, exploratory_reason="t")
         assert r.meets_floors is True
 
 
@@ -735,3 +769,150 @@ class TestBlockRestrictedRefusesNonFinite:
         (X if where == "X" else Y)[0, 0] = value
         with pytest.raises(ValueError):
             block_restricted_level_permutation_test(X, Y, offsets=[(0, 6)], B=9)
+
+
+def _rep(n_event: int, n_baseline: int, *, tau: int = 3) -> EpochReplicate:
+    return EpochReplicate(
+        event_features=np.zeros((n_event, 1364)),
+        baseline_features=np.zeros((n_baseline, 1364)),
+        sub_window_tau=tau,
+    )
+
+
+class TestEraCheckProducerContract:
+    """Review S1, S2, S4 (chunk 5, seams): what the check now refuses of its producer.
+
+    Each case is refused before Test A runs. The oracles: §7.8-D2 (Test A at the headline
+    τ_s = 3; each set has its epoch's registered event count), §4.5 (10 matched baselines per
+    event, a shortfall flagged, not refused), and the §9.1 grid for c.
+    """
+
+    @pytest.fixture
+    def spy(self, monkeypatch: pytest.MonkeyPatch) -> _FakeTestA:
+        fake = _FakeTestA([0.5] * 400)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        return fake
+
+    @staticmethod
+    def _call(
+        reps: Mapping[str, Sequence[EpochReplicate]], plan: Sequence[MergedEpoch], **kw: Any
+    ) -> EraCheckResult:
+        return run_era_check(
+            reps,
+            plan=plan,
+            c_phi=kw.pop("c_phi", 0.5),
+            exploratory_reason=kw.pop("exploratory_reason", "t"),
+            **kw,
+        )
+
+    @pytest.mark.parametrize("tau", [15, 300, 2])
+    def test_features_off_the_headline_tau_are_refused(self, spy: _FakeTestA, tau: int) -> None:
+        """Whole-window features share the dimension and gave the opposite verdict (S1)."""
+        plan = (MergedEpoch(("a",), 3),)
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(3, 30), _rep(3, 30, tau=tau)]}, plan)
+        assert spy.calls == []
+
+    def test_the_tau_is_echoed(self, spy: _FakeTestA) -> None:
+        r = self._call({"a": [_rep(3, 30)]}, (MergedEpoch(("a",), 3),))
+        assert r.config_echo["sub_window_tau"] == 3
+        assert r.config_echo["plan"] == [[["a"], 3]]
+
+    def test_a_set_smaller_than_its_epochs_registered_count_is_refused(
+        self, spy: _FakeTestA
+    ) -> None:
+        """A 2-event set passed where the registered 10 failed, on the same windows (S2)."""
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(2, 20)]}, (MergedEpoch(("a",), 10),))
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(11, 20)]}, (MergedEpoch(("a",), 10),))
+        assert spy.calls == []
+
+    def test_baselines_up_to_ten_per_event_and_no_more(self, spy: _FakeTestA) -> None:
+        plan = (MergedEpoch(("a",), 3),)
+        assert self._call({"a": [_rep(3, 30)]}, plan).epochs[0].epoch == "a"
+        assert self._call({"a": [_rep(3, 2)]}, plan).epochs[0].epoch == "a"  # §4.5 shortfall
+        n_calls = len(spy.calls)
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(3, 31)]}, plan)
+        assert len(spy.calls) == n_calls
+
+    def test_the_epochs_must_be_exactly_the_plans(self, spy: _FakeTestA) -> None:
+        """Raw roster labels in place of merged ones, a missing epoch, or an extra one."""
+        plan = merge_small_epochs([("e1", 1), ("e2", 40), ("e3", 7)])
+        assert [m.label for m in plan] == ["e1+e2", "e3"]
+        raw = {"e1": [_rep(2, 4)], "e2": [_rep(2, 4)], "e3": [_rep(7, 4)]}
+        for reps in (raw, {"e1+e2": [_rep(41, 4)]}, {**raw, "e1+e2": [_rep(41, 4)]}):
+            with pytest.raises(ValueError):
+                self._call(reps, plan)
+        assert spy.calls == []
+        ok = self._call({"e1+e2": [_rep(41, 4)], "e3": [_rep(7, 4)]}, plan)
+        assert [v.epoch for v in ok.epochs] == ["e1+e2", "e3"]
+
+    def test_a_plan_that_skipped_the_merge_or_repeats_is_refused(self, spy: _FakeTestA) -> None:
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(2, 4)]}, (MergedEpoch(("a",), 1),))
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(2, 4)]}, (MergedEpoch(("a",), 2), MergedEpoch(("a",), 2)))
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(2, 4)]}, ())
+        assert spy.calls == []
+
+    @pytest.mark.parametrize("c", [0.0, -0.5, float("inf"), float("nan")])
+    def test_a_degenerate_c_is_refused_even_with_a_reason(self, spy: _FakeTestA, c: float) -> None:
+        """At c = 0 every p is 1, and the check adopted the match from no information (S4)."""
+        with pytest.raises(ValueError):
+            self._call({"a": [_rep(3, 30)]}, (MergedEpoch(("a",), 3),), c_phi=c)
+        assert spy.calls == []
+
+    def test_an_off_grid_c_needs_a_reason(self, spy: _FakeTestA) -> None:
+        plan = (MergedEpoch(("a",), 3),)
+        reps = {"a": [_rep(3, 30)] * ERA_CHECK_REPLICATE_FLOOR}
+        with pytest.raises(ValueError):
+            run_era_check(reps, plan=plan, c_phi=0.75)
+        assert spy.calls == []
+        assert self._call(reps, plan, c_phi=0.75).config_echo["c_phi"] == 0.75
+
+    def test_every_grid_c_is_accepted_without_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = (MergedEpoch(("a",), 3),)
+        reps = {"a": [_rep(3, 30)] * ERA_CHECK_REPLICATE_FLOOR}
+        for c in (0.25, 0.5, 1.0, 1.5, 2.0, 3.0):
+            monkeypatch.setattr(era_mod, "run_test_a_on_features", _FakeTestA([0.5] * 200))
+            assert run_era_check(reps, plan=plan, c_phi=c).config_echo["c_phi"] == c
+
+    def test_a_plus_in_a_roster_label_is_refused_by_the_merge(self) -> None:
+        """``"a+b"`` alone would collide with the merge of ``a`` and ``b`` (S2)."""
+        with pytest.raises(ValueError):
+            merge_small_epochs([("a", 1), ("b", 5), ("a+b", 3)])
+
+    def test_results_follow_the_plans_chronological_order(self, spy: _FakeTestA) -> None:
+        """The plan is chronological, and labels need not sort that way."""
+        plan = (MergedEpoch(("late",), 3), MergedEpoch(("early",), 3))
+        r = self._call({"early": [_rep(3, 30)], "late": [_rep(3, 30)]}, plan)
+        assert [v.epoch for v in r.epochs] == ["late", "early"]
+
+    def test_synthetic_replicates_record_the_tau_they_were_built_at(self) -> None:
+        reps = synthetic_epoch_replicates(
+            era_scales=(1.0,),
+            n_replicates=1,
+            m_events=4,
+            n_baseline_per_event=2,
+            T_seconds=30,
+            n_eggs=4,
+            depth=4,
+            sub_window_tau=15,
+            seed=1,
+        )
+        assert reps["epoch_0"][0].sub_window_tau == 15
+        with pytest.raises(ValueError):
+            run_era_check(
+                reps,
+                plan=(MergedEpoch(("epoch_0",), 4),),
+                c_phi=0.5,
+                depth=4,
+                T_seconds=30,
+                B=99,
+                exploratory_reason="t",
+            )

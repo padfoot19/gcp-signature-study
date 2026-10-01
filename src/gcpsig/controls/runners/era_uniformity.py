@@ -70,6 +70,7 @@ References
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -81,6 +82,7 @@ import numpy.typing as npt
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
 from gcpsig.controls.runners.event_set_calibration import (
+    DEFAULT_N_BASELINE_PER_EVENT,
     DEFAULT_T_SECONDS,
     LevelPermResult,
     _level_mmd_from_sums,
@@ -97,7 +99,7 @@ from gcpsig.controls.runners.uniformity import (
 from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
 from gcpsig.mmd.permutation import B_PREREG, ProtocolViolationError, require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, subpath_expected_signature
-from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets
+from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, require_prereg_c
 from gcpsig.paths.transforms import network_average, z_score
 from gcpsig.supervised.test_a import run_test_a_on_features
 
@@ -501,8 +503,9 @@ def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedE
     Raises
     ------
     ValueError
-        If no epoch is given, a label repeats, a count is negative, or all the epochs together
-        carry fewer than :data:`MIN_EPOCH_EVENTS` events.
+        If no epoch is given, a label repeats or contains ``+`` (the join character, so a merged
+        label could equal another epoch's; review, chunk 5, seams S2), a count is negative, or all
+        the epochs together carry fewer than :data:`MIN_EPOCH_EVENTS` events.
     TypeError
         If a label is not a string or a count not an integer.
     """
@@ -512,6 +515,8 @@ def merge_small_epochs(event_counts: Sequence[tuple[str, int]]) -> tuple[MergedE
     for label, count in event_counts:
         if not isinstance(label, str):
             raise TypeError(f"epoch labels must be strings; got {label!r}")
+        if "+" in label:
+            raise ValueError(f"epoch label {label!r} contains '+', the merged-label separator")
         if isinstance(count, bool) or not isinstance(count, (int, np.integer)):
             raise TypeError(f"epoch {label!r}: the event count must be an integer; got {count!r}")
         if count < 0:
@@ -542,15 +547,20 @@ class EpochReplicate:
     ``eq=False``: the fields are arrays, so a generated ``__eq__`` would raise on their ambiguous
     truth value (``tests/audit/test_numpy_dataclass_equality.py``).
 
-    Raw (c = 1) §5.1 sub-path features at τ_s = 3 s, as Test A's feature entry takes them, one row
-    per window. The caller builds them. On real data that is §6.8.2's shuffled-event construction
-    on the epoch's non-event windows, matched by §4.5 — neither is built yet (registry
+    Raw (c = 1) §5.1 sub-path features, as Test A's feature entry takes them, one row per window:
+    the epoch's registered event count of pseudo-event windows, and up to §4.5's 10 matched
+    baselines each. ``sub_window_tau`` is the τ_s the producer built them at, which
+    :func:`run_era_check` requires to be the headline 3 s: a whole-window or τ_s = 15 stack has the
+    same dimension, and on the same windows gave the opposite verdict (review, chunk 5, seams S1).
+    The caller builds them. On real data that is §6.8.2's shuffled-event construction on the
+    epoch's non-event windows, matched by §4.5 — neither is built yet (registry
     ``s1-shuffled-event-control`` and ``s1-baseline-matching``, both absent), so the real run waits
     on them as well as on the archive. In tests it is :func:`synthetic_epoch_replicates`.
     """
 
     event_features: npt.NDArray[np.float64]
     baseline_features: npt.NDArray[np.float64]
+    sub_window_tau: int
 
 
 @dataclass(frozen=True)
@@ -591,6 +601,7 @@ class EraCheckResult:
 def run_era_check(
     replicates_by_epoch: Mapping[str, Sequence[EpochReplicate]],
     *,
+    plan: Sequence[MergedEpoch],
     c_phi: float,
     depth: int = HEADLINE_DEPTH,
     T_seconds: int = DEFAULT_T_SECONDS,
@@ -609,7 +620,10 @@ def run_era_check(
     every epoch does. Each epoch's permutation seeds derive from the master seed and that epoch's
     own label, so its verdict does not depend on which other epochs are present or on the
     mapping's order (they derived from its sorted position; review, chunk 5, invariants I3).
-    Epochs are reported in sorted order. Every input is validated before any replicate is scored.
+    Epochs are reported in the plan's chronological order. Every input is validated against the
+    plan before any replicate is scored: the epochs must be exactly the plan's, and each set must
+    have its epoch's registered event count — on the same windows a 2-event set passed where the
+    registered 10 failed (review, chunk 5, seams S2).
 
     Each epoch is read at the per-arm levels, **unadjusted across epochs** (the owner's decision on
     review finding I1; amendment 2026-10-01, fourth entry). A calibrated epoch fails with
@@ -623,12 +637,16 @@ def run_era_check(
     ----------
     replicates_by_epoch
         The pseudo-event replicates of each epoch the check tests (:class:`EpochReplicate`), keyed
-        by the epoch's string label (:attr:`MergedEpoch.label` after :func:`merge_small_epochs`).
-        Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR` replicates, and every
-        replicate at least two finite event and two finite baseline windows at ``depth``'s
-        feature dimension.
+        by :attr:`MergedEpoch.label`. Each epoch needs at least :data:`ERA_CHECK_REPLICATE_FLOOR`
+        replicates; every replicate needs τ_s = 3, exactly its epoch's ``n_events`` finite event
+        windows, and between 2 and 10 × ``n_events`` finite baseline windows (§4.5's shortfall is
+        allowed), at ``depth``'s feature dimension.
+    plan
+        The epochs the check tests, from :func:`merge_small_epochs`, in chronological order.
     c_phi
-        The c §9.1 locked for Test A.
+        The c §9.1 locked for Test A, which must be on the §9.1 grid unless an
+        ``exploratory_reason`` is given, and is always positive and finite: at c = 0 every
+        p-value is 1 and the check adopts the match from no information (seams S4).
     depth, T_seconds, B
         Test A's configuration; the defaults are the headline (L = 5, T = 900 s, B = 10,000).
     alpha
@@ -636,7 +654,8 @@ def run_era_check(
     seed
         The master seed; ``None`` is ``RNG_SEED``.
     exploratory_reason
-        Required to run below the replicate floor or the B floor; recorded in the echo.
+        Required to run below the replicate floor or the B floor, or at a c off the §9.1 grid;
+        recorded in the echo.
 
     Returns
     -------
@@ -650,27 +669,44 @@ def run_era_check(
         If an epoch is below the replicate floor, or ``B`` below the B floor, without an
         ``exploratory_reason``.
     ValueError
-        If no epoch is given, an epoch has no replicates, ``alpha`` is not in (0, 1), or a
-        replicate is not two 2-D finite stacks of at least two rows at ``depth``'s dimension.
+        If the plan repeats a label; the epochs given are not exactly the plan's (so an empty plan
+        is refused); a plan epoch is below :data:`MIN_EPOCH_EVENTS` (through the two-row minimum); an epoch has no replicates; ``alpha`` is not in
+        (0, 1); ``c_phi`` is not positive and finite, or off the §9.1 grid without a reason; or a
+        replicate breaks the shape, count, finiteness or τ_s contract above.
     TypeError
         If ``exploratory_reason`` or an epoch label is not a string.
 
     References
     ----------
-    - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second entry).
+    - ``docs/pre_registration.md`` §7.8-D2 and §10, as amended 2026-10-01 (second and fourth
+      entries); §4.5 (10 matched baselines per event).
     - Kolmogorov (1933), Smirnov (1948): the one-sample K–S test.
     """
-    require_prereg_permutations(
-        B, context="§7.8-D2 era check (Test A)", exploratory_reason=exploratory_reason
-    )
+    context = "§7.8-D2 era check (Test A)"
+    require_prereg_permutations(B, context=context, exploratory_reason=exploratory_reason)
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
+    if not (math.isfinite(c_phi) and c_phi > 0.0):
+        raise ValueError(f"c_phi must be positive and finite; got {c_phi}")
+    if exploratory_reason is None:
+        require_prereg_c(c_phi, context=context)
     if not replicates_by_epoch:
         raise ValueError("replicates_by_epoch is empty: the check needs at least one epoch")
     for epoch in replicates_by_epoch:
         if not isinstance(epoch, str):
             raise TypeError(f"epoch labels must be strings; got {epoch!r}")
-    epochs = sorted(replicates_by_epoch)
+    epochs = [m.label for m in plan]
+    if len(set(epochs)) != len(epochs):
+        raise ValueError(f"the plan repeats a label: {epochs}")
+    # An empty plan, or a plan epoch below MIN_EPOCH_EVENTS, needs no guard of its own: the first
+    # cannot match a non-empty mapping, and the second's replicates must have exactly that many
+    # event rows, which the two-row minimum below refuses (both guards existed and could not be
+    # told apart from their absence; round-4 power check).
+    if set(epochs) != set(replicates_by_epoch):
+        raise ValueError(
+            f"the epochs given, {sorted(replicates_by_epoch)}, are not the plan's, {epochs}"
+        )
+    n_events = {m.label: m.n_events for m in plan}
     dim = sum(_N_CHANNELS**n for n in range(1, depth + 1))
     for epoch in epochs:
         n = len(replicates_by_epoch[epoch])
@@ -682,15 +718,31 @@ def run_era_check(
                 f"{ERA_CHECK_REPLICATE_FLOOR}; pass exploratory_reason to run it anyway"
             )
         for r, rep in enumerate(replicates_by_epoch[epoch]):
+            where = f"epoch {epoch!r}, replicate {r}"
+            if rep.sub_window_tau != SUBPATH_TAU_HEADLINE:
+                raise ValueError(
+                    f"{where}: features at tau_s = {rep.sub_window_tau}; the check reads Test A "
+                    f"at the headline tau_s = {SUBPATH_TAU_HEADLINE}"
+                )
             for side, arr in (("event", rep.event_features), ("baseline", rep.baseline_features)):
                 a = np.asarray(arr)
                 if a.ndim != 2 or a.shape[0] < 2 or a.shape[1] != dim:
                     raise ValueError(
-                        f"epoch {epoch!r}, replicate {r}: {side} features must be (n >= 2, {dim}) "
-                        f"at depth {depth}; got shape {a.shape}"
+                        f"{where}: {side} features must be (n >= 2, {dim}) at depth {depth}; "
+                        f"got shape {a.shape}"
                     )
                 if not np.all(np.isfinite(a)):
-                    raise ValueError(f"epoch {epoch!r}, replicate {r}: non-finite {side} feature")
+                    raise ValueError(f"{where}: non-finite {side} feature")
+            n_ev, n_bl = len(rep.event_features), len(rep.baseline_features)
+            if n_ev != n_events[epoch]:
+                raise ValueError(
+                    f"{where}: {n_ev} pseudo-events, but the epoch registers {n_events[epoch]}"
+                )
+            if n_bl > DEFAULT_N_BASELINE_PER_EVENT * n_ev:
+                raise ValueError(
+                    f"{where}: {n_bl} baselines, more than §4.5's "
+                    f"{DEFAULT_N_BASELINE_PER_EVENT} per event"
+                )
     master_seed = int(RNG_SEED if seed is None else seed)
     verdicts: list[EpochVerdict] = []
     for epoch in epochs:
@@ -742,6 +794,8 @@ def run_era_check(
             "B": B,
             "alpha": alpha,
             "seed": master_seed,
+            "sub_window_tau": SUBPATH_TAU_HEADLINE,
+            "plan": [[list(m.members), m.n_events] for m in plan],
             "n_replicates_by_epoch": {e: len(replicates_by_epoch[e]) for e in epochs},
             "exploratory_reason": exploratory_reason,
         },
@@ -767,6 +821,8 @@ def synthetic_epoch_replicates(
     With ``baseline_era_weights`` ``None`` the baselines come from the same epoch — the matched
     regime, where the null holds within each epoch; otherwise each baseline's era is drawn from the
     weights — a planted era imbalance inside the epoch's sets, the regime the check must fail.
+    Each epoch registers ``m_events`` events, so its :class:`MergedEpoch` for
+    :func:`run_era_check` is ``MergedEpoch(("epoch_<e>",), m_events)``.
     """
     n_eras = len(era_scales)
     if n_eras < 1 or any(s <= 0.0 for s in era_scales):
@@ -815,6 +871,7 @@ def synthetic_epoch_replicates(
                     baseline_features=_era_window_features(
                         eras=baseline_eras, spec=spec, seed_seq=bl_seq
                     ),
+                    sub_window_tau=sub_window_tau,
                 )
             )
         out[f"epoch_{era}"] = reps
