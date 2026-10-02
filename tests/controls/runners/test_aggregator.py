@@ -1067,7 +1067,7 @@ def _phase4_enrichment_result(
         "positive": {"discrimination_passed": discrimination_passed, "recall": {"equal": True}},
         "diurnality": {},
         "part_commits": dict.fromkeys(
-            ("type_i", "knn", "positive", "fidelity", "recall", "diurnality"), commit
+            ("type_i", "response", "knn", "positive", "fidelity", "recall", "diurnality"), commit
         ),
         "passed": type_i_passed and discrimination_passed,
         "failure_reason": None,
@@ -2202,11 +2202,12 @@ class TestPhase4ControlRecords:
         "edit",
         [
             lambda r: r["part_commits"].pop("knn"),
+            lambda r: r["part_commits"].pop("response"),
             lambda r: r.pop("part_commits"),
             lambda r: r["part_commits"].update(fidelity={"commit": "not-a-sha", "source": "log"}),
             lambda r: r["part_commits"].update(recall={"commit": "64b64ad", "source": "memory"}),
         ],
-        ids=["a_part_unnamed", "none_named", "not_a_sha", "unknown_source"],
+        ids=["a_part_unnamed", "the_response_unnamed", "none_named", "not_a_sha", "unknown_source"],
     )
     def test_a_part_without_its_computing_commit_is_refused(
         self, verdict_dir: Path, config_path: Path, edit: Any
@@ -2216,6 +2217,26 @@ class TestPhase4ControlRecords:
         verdict = self._gate(verdict_dir, config_path, result)
         assert self._refused(verdict)
         assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize("tod_matched_rate", [0.0, None])
+    def test_the_tod_placement_alone_needs_the_response_named(
+        self, verdict_dir: Path, config_path: Path, tod_matched_rate: float | None
+    ) -> None:
+        """With the null arm only, the ToD placement is the one part that read the fitted
+        response (amendment 2026-10-02, sixth entry): with it, leaving the response unnamed adds
+        one refusal; without it, naming the response is the one refusal (named, not composed)."""
+        refusals = {}
+        for named in (True, False):
+            result = _phase4_enrichment_result()
+            result["type_i"]["arms"] = result["type_i"]["arms"][:1]
+            result["positive"]["tod_matched_rate"] = tod_matched_rate
+            if not named:
+                del result["part_commits"]["response"]
+            refusals[named] = self._refused(self._gate(verdict_dir, config_path, result))
+        if tod_matched_rate is None:
+            assert len(refusals[False]) == len(refusals[True]) - 1
+        else:
+            assert len(refusals[False]) == len(refusals[True]) + 1
 
     @pytest.mark.parametrize(
         ("key", "value"),

@@ -2291,7 +2291,7 @@ Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's
 | F1 | `_clustered_mean` is the CR1 cluster-robust SE of a weighted mean, pinned against CR0 and CR2 by the tests, but uncited | `E5 · record · actual` [M] | References (Liang & Zeger 1986; Cameron & Miller 2015; Cochran 1977); §12.1 row |
 | F2 | round 3's "Chosen over" compared the recall rule with t₂₇, which over-corrects (0.12–0.15%); the literature's CR2 + Satterthwaite df ≈ 56 sits at the nominal (0.24%; 0.20% on the re-run) | `E5 · record · actual` [M] (self-inflicted, round 3) | **owner: annotate the record**; the rule and its 0.53% stand; `docs/phase4_diagnostics.md` 2026-10-02, third entry |
 | F3 | recall's clusters are contiguous runs, not events, and strict independence needs a three-position gap | `E3 · none · unreachable` [M] | the docstring states the condition; on the registered placements no two runs lie within two positions, and event clusters change nothing |
-| F4 | the fidelity / Outcome-5 bands were measured on a 1998-08-04 grid, and round 1's K4 amendment did not list that measurement | `E5 · record · actual` [M] (self-inflicted, round 1) | **owner: cascade and restate the basis** — K4's Measurements affected gains it as re-measured; §6.8 item 5 says the bands equal χ²₂₁'s and χ²₇'s 99th percentiles; re-measured on 4,000 main-set fields, they stand |
+| F4 | the fidelity / Outcome-5 bands were measured on a 1998-08-04 grid, and round 1's K4 amendment did not list that measurement | `E5 · record · actual` [M] (self-inflicted, round 1) | **owner: cascade and restate the basis** — K4's Measurements affected gains it as re-measured; §6.8 item 5 says the bands equal χ²₂₁'s and χ²₇'s 99th percentiles (corrected in round 8, L5: they agree within Monte Carlo error, and §6.8 item 5 states the pooled band's only); re-measured on 4,000 main-set fields, they stand |
 | F5 | (b)'s "α + 3 SE" is a Wald rule of exact size 0.0035 at 800 replicates, 2.6× what "3 SE" names | `E5 · record · latent` [M] | **owner: keep it and disclose** — the exact size in the registry's K8 note and the docstring |
 | F6 | `binomial_fail_at` is the exact one-sided binomial (0 differences in 307 cells) | — | §12.1 row |
 | F7 | the normal scores are Hazen's plotting position, pinned against Blom, Tukey and van der Waerden, uncited | `E5 · record · actual` [M] | References (Hazen 1914; Beasley et al. 2009); §12.1 row |
@@ -2364,3 +2364,70 @@ Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's
 - **Power:** the lens's 21 surviving mutants were replayed against the repaired tests on a scratch copy: **21 of 21 killed**. They are M1–M4b, M7–M12, M15/M15b, M16–M21 and M25; each was run against its repair's tests after an unmutated control.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84; both cascade gates.
 - **Documents:** none binding.
+
+### Round 8, pass A — linear lens (at `30a34b8`): the two source modules and the chunk's own hunks outside them
+
+The chunk is 3,887 lines, over the round budget, so the linear round runs in two passes:
+- **Pass A** read both source modules, about 520 lines this chunk's rounds added in other files (the gate's Phase-4 audits, the driver's commit attestation, the script, `enrichment.py`'s helpers), and the five 2026-10-02 amendment entries.
+- **Pass B** (the two test files) follows as a separate agent.
+
+**Seven findings: 1 E2, 2 E3, 4 E5; two owner decisions** (amendment 2026-10-02, sixth entry). Five are this chunk's own: round 4 ×3 (L2, L3, L4), round 5 (L1) and round 6 (L5); L6 is rounds 1, 3 and 4 together. I re-ran the lens's probes on its copy, which is byte-identical to HEAD's `src/`, and each reproduced. The lens also confirmed that HEAD's block functions reproduce `64b64ad`'s output byte for byte on a 40-day grid (sha256 `a2ae4425…` from both trees). None of the fixes touches a block function, so no Atlas record moves.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| L1 | The runner's documented event recipe left out the registry's window overrides. Without them event #351 (11 headline windows) is a parse error and drops out: 443 events, digest `aa3f5592…` against the registered `e34d7c83…`. A real run on that calendar reached the ~560-core-hour fit, since nothing compared it | `E3 · number · latent` [M] (self-inflicted, round 5) | the docstring names `load_main_set_calendar` and the builder; a real run (`synthetic_stand_in=False`) is refused before the fit unless it reads the main set and the registered calendar. The two non-stand-in tests move both pins onto their fixture; the real-archive one-month test is a dry run. `s1-phase4-run-span` absent → implemented_unwired |
+| L2 | The driver's documented `compose` usage omitted round 4's `--record-logs`, `--fidelity-commit` and `--recall-commit`; followed, it fails on the Atlas records | `E5 · record · actual` [M] (round 4) | usage names all three and when each is required |
+| L3 | `_part_commit` read the current writer's `"unknown"` sentinel as a commit, so log attestation could never rescue that record | `E3 · none · latent` [M] (round 4) | the sentinel names no commit and is read from its log, as a null one is |
+| L4 | **For the owner.** The fitted structure response (all seven structured arms and the ToD placement) had a computing commit no verdict named. Compose never read the statistics record's commit, and `fit-response` writes no log and recorded a null `git_head` | `E2 · record · latent` [M] (round 4's fix, one step short) | **owner: re-fit at compose** — composition re-fits the response from stage 1's statistics, refuses a stage-2 record or a supplied response that differs, and names the statistics' commit as a `response` part, which the gate requires wherever a structured arm or the ToD placement is composed |
+| L5 | **For the owner.** Round 6's "equal χ²₂₁'s and χ²₇'s 99th percentiles" is false to the stated precision (38.94 against 38.932; 18.42 against 18.475; sizes 0.0100 and 0.0102 under χ²). §6.8 item 5 states only the pooled band's. "The sizing script" was ambiguous | `E5 · record · actual` [M] (self-inflicted, round 6) | **owner: correct in place** — "agree within Monte Carlo error", with sizes, in the amendment's first-entry annotation and fifth entry, §6.8 item 5, the diagnostics entry, §12.1's row, the progress line and round 6's row; the fidelity sizing script named |
+| L6 | The gate's refusal list omitted four §6.8.5 refusals rounds 1, 3 and 4 added, and its re-derivation sentence omitted §6.8.5 (a) | `E5 · record · actual` [M] (rounds 1, 3, 4) | both lists, and `_audit_run_integrity`'s docstring, name them |
+| L7 | `discrimination_passed` is also `None` when the ToD placement has not run; the writer cited a §9.3 writer that does not exist; the References named the retired 2026-05-16 runner entry as current | `E5 · record · actual` [M] (carried from round 2) | each corrected |
+
+**Checked and clean** (the lens's list, each verified rather than assumed):
+- every binomial, Wald, kNN and whole-(a) figure;
+- the calendar rebuilt read-only, against both pins;
+- the autocorrelation conventions: Pearson-on-pairs against Box–Pierce, each fitting its use;
+- recall's "clustered by run";
+- `N_EGGS`' citation;
+- `run_phase4_enrichment_control` against `compose` (no deletion proposed);
+- Outcome 13 still open.
+
+**Cut to pass B:**
+- the non-stand-in tests (taken);
+- no test of the runner's recipe against the pin (L1's tests now pin both pins' owners);
+- the `"unknown"` cell (taken);
+- the ToD-absent `None` branch;
+- the autocorrelation convention's pin;
+- round 7's carried items.
+
+**Below the bar, recorded:**
+- `_phase4_control_record_failures` raises `AttributeError` on a non-mapping `type_i`; it fails closed.
+- Two Raises sections are incomplete.
+- `central_position`'s half-to-even rounding.
+- A NaN magnitude at `count = 0`.
+- `tod_amplitude`'s "normal score" wording (1e-4).
+- "The same windows in number" holds only between `independent_run` and `tod_matched`.
+- The 5-day seasonal artefact.
+- `rejected_events`' docstring.
+- (b)'s non-diurnal placements raise rather than being absent.
+
+**Verification:**
+- **Tests:**
+  - `phase4_anomaly_scan` 53 → 61 (one xfail);
+  - enrichment control 143 → 148;
+  - `phase4_control_run` 46 → 52;
+  - aggregator 500 → 503;
+  - `test_outcome` 47.
+- **Power:** 13 of 13 faithful reverts killed:
+  - each guard of L1 alone;
+  - an exclusive main-set end;
+  - the guard on every run;
+  - L3's sentinel;
+  - L4's re-fit run only on a supplied response;
+  - the supplied response unchecked;
+  - the stage-2 check dropped;
+  - the `response` part dropped from the composer;
+  - `present_parts` ignoring the ToD placement or the response;
+  - the gate reading no ToD rate.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84; both cascade gates.
+- **Documents:** amendment 2026-10-02, sixth entry; the fifth entry and the first's annotation corrected in place (L5); §6.8 item 5; `docs/phase4_diagnostics.md` 2026-10-02 (third entry) corrected; the registry (two notes; `s1-phase4-run-span` and `s1-phase4-calendar` gain the runner); reading copies refreshed.

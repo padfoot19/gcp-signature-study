@@ -3370,7 +3370,7 @@ SD of z: 1.030 under CR1 (1.032 predicted analytically: CR1 is 1.7% low in SE fr
 - the 5 harmonic coefficients cost no degrees of freedom: against χ²₂, which Box & Pierce's m − p − q rule would give if misapplied, KS p ≈ 0;
 - Ljung–Box differs from Box–Pierce by 0.11% at this D.
 
-The registered bands, 18.42 and 38.94, were measured on the sizing script's 1998-08-04, 5,478-day grid (2026-09-26, first entry). Re-measured here on the main set, they stand within the Monte Carlo error of a 2,000-field basis (pooled band SD 0.70, 95% range [37.51, 40.28]), and they equal χ²₇'s and χ²₂₁'s 99th percentiles.
+The registered bands, 18.42 and 38.94, were measured on `scripts/study1_phase4_fidelity_sizing.py`'s 1998-08-04, 5,478-day grid (2026-09-26, first entry). Re-measured here on the main set, they stand within the Monte Carlo error of a 2,000-field basis (pooled band SD 0.70, 95% range [37.51, 40.28]), and they agree with χ²₇'s (18.48) and χ²₂₁'s (38.93) 99th percentiles within that error: under χ² their sizes are 0.0102 and 0.0100. *(Corrected 2026-10-02, review, chunk 6, round 8, L5: this said they "equal" the percentiles.)*
 
 ### What this does not establish
 

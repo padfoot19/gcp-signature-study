@@ -59,6 +59,11 @@ outcome WARNING entries the operator must reckon with.
    - a §6.8.1, §6.8.2 or §6.8.5 verdict lacks ``synthetic_stand_in: false``;
    - a Phase-4 verdict is not a declared stand-in: the real Phase-4 run analyses the main set,
      which the Lock-in clause allows only after lock-in (amendment 2026-10-02);
+   - a §6.8.5 verdict's grid is not the main set's whole days, or its calendar is not the
+     registered one (amendment 2026-10-02, first and third entries);
+   - a §6.8.5 verdict's ``type_i.passed`` disagrees with its recorded counts under the registered
+     rule, or a composed part, the fitted response among them, names no computing commit
+     (amendment 2026-10-02, fourth and sixth entries);
    - a verdict's ``control_id`` is unknown;
    - §6.8.1/§6.8.2 ran fewer than 200 replicates; §6.8.2's event dates leave the tuning set or
      run backwards; a Test-A control, the set-level §6.8(v) control, or the event-set verdict's
@@ -78,8 +83,9 @@ outcome WARNING entries the operator must reckon with.
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
    (:data:`_OUTCOMES_DEPENDING_ON`). A missing verdict never scores better than a failed one.
-   Decisions are re-derived from each verdict's recorded curves where it records them (§6.8.3,
-   the Phase-5 arm, §9.1, and the set-level §6.8(v) flags); a stored flag is a report.
+   Decisions are re-derived from each verdict's recorded curves or counts where it records them
+   (§6.8.3, the Phase-5 arm, §9.1, the set-level §6.8(v) flags, and §6.8.5 (a)); a stored flag is
+   a report.
 
 Outcome reachability follows the named-outcome table in
 ``docs/pre_registration.md`` §7.4, all thirteen outcomes.
@@ -1289,6 +1295,7 @@ def _phase4_control_record_failures(envelope: dict[str, Any] | None) -> list[str
     parts = present_parts(
         arms=type_i.get("arms") or [],
         knn=type_i.get("knn_crosscheck") or [],
+        tod_matched_rate=positive.get("tod_matched_rate"),
         fidelity=type_i.get("fidelity"),
         recall=positive.get("recall"),
         diurnality=result.get("diurnality"),
@@ -1320,6 +1327,9 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
       chunk 4, linear LB8).
     - Every other Monte Carlo count meets the resolution rule's floor
       (:func:`_replicate_floor_failures`).
+    - A §6.8.5 verdict's ``type_i.passed`` is what its recorded counts give under the registered
+      rule, and each composed part names its computing commit
+      (:func:`_phase4_control_record_failures`; amendment 2026-10-02, fourth and sixth entries).
 
     Each was accepted until 2026-09-25 (review findings K7, I1, I3, I7; amendment 2026-09-25,
     fourth and eighth entries).

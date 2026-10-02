@@ -49,7 +49,11 @@ from gcpsig.controls.phase4_knn_archives import (
     knn_archive_p,
     response_statistics,
 )
-from gcpsig.controls.runners._verdict import _CODE_ROOT, _resolve_git_commit
+from gcpsig.controls.runners._verdict import (
+    _CODE_ROOT,
+    GIT_COMMIT_UNAVAILABLE,
+    _resolve_git_commit,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CENTRAL_MAGNITUDES,
     KNN_CROSSCHECK_REPLICATES,
@@ -319,6 +323,10 @@ def _part_commit(
 ) -> dict[str, str]:
     """Return the one computing commit of a part's records, from their provenance or their logs.
 
+    A record names no commit when its ``git_head`` is null (Atlas's git 1.8.3 at ``64b64ad``) or
+    :data:`~gcpsig.controls.runners._verdict.GIT_COMMIT_UNAVAILABLE`, which the current writer
+    records where git cannot run; either is read from its log (review, chunk 6, round 8, L3).
+
     Raises
     ------
     ValueError
@@ -328,7 +336,7 @@ def _part_commit(
     for r in records:
         head = (r.get("provenance") or {}).get("git_head")
         name = Task(**r["task"]).name
-        if head:
+        if head and head != GIT_COMMIT_UNAVAILABLE:
             commits.add(head)
             sources.add("record")
         elif name in attested:
@@ -398,8 +406,11 @@ def compose(
     (:func:`attest_commits_from_logs`); the real-scan parts carry none, so ``scan_commits`` names
     them — ``"fidelity"`` (which (c)'s diurnality shares) and ``"recall"`` — from their jobs' logs.
 
-    With ``response`` given, every stage-2 record must have been run with it, so the structured
-    arms and the ToD-matched placement all read the one fitted response.
+    The structured arms and the ToD-matched placement (stage 2) read the fitted response. It is
+    re-fitted here from stage 1's statistics (:func:`fit_response`), and every stage-2 record, and
+    ``response`` if given, must carry exactly that fit: ``fit-response`` runs on the login node and
+    writes no log, so the recomputation is its witness, and the statistics' record names its
+    commit as the verdict's ``response`` part (amendment 2026-10-02, sixth entry).
 
     A part is included only if every one of its replicates is recorded; a part partly run is an
     error, a part not run is simply absent — and the composition then reads it as not recorded.
@@ -408,13 +419,18 @@ def compose(
     ------
     ValueError
         If a part is recorded incompletely, a record was run under another plan, event calendar
-        or response, or no arm or placement is recorded at all; if a record names no commit and
-        none is attested, a part mixes commits, or a real-scan part has no commit named.
+        or response, or no arm or placement is recorded at all; if stage 2 is recorded without
+        stage 1's response statistics, or ``response`` is not their fit; if a record names no
+        commit and none is attested, a part mixes commits, or a real-scan part has no commit named.
     """
     records = _records(out_dir, plan, events)
-    if response is not None:
-        for r in records:
-            if r["task"]["stage"] == 2 and r.get("response") != asdict(response):
+    stage_2 = [r for r in records if r["task"]["stage"] == 2]
+    if stage_2 or response is not None:
+        fitted = asdict(fit_response(out_dir, plan))
+        if response is not None and asdict(response) != fitted:
+            raise ValueError("the response given is not the fit of stage 1's statistics")
+        for r in stage_2:
+            if r.get("response") != fitted:
                 raise ValueError(f"{Task(**r['task']).name} was run with another response")
 
     def of(kind: str, label: str) -> list[dict[str, Any]]:
@@ -454,6 +470,10 @@ def compose(
     }
     if knn:
         part_commits["knn"] = _part_commit(of_kind("knn"), "the kNN cross-checks", attested)
+    if stage_2:
+        part_commits["response"] = _part_commit(
+            of_kind("response"), "the response statistics", attested
+        )
     # A composed scan part with no commit named is refused by the composer (``commit_failures``).
     for part, given in (("fidelity", fidelity), ("recall", recall), ("diurnality", diurnality)):
         key = "fidelity" if part == "diurnality" else part

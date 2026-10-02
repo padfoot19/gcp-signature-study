@@ -821,7 +821,7 @@ class PositiveControlResult:
     discrimination_passed
         ``True`` iff both aligned placements reach :data:`TARGET_POWER` at their top magnitude, the
         independent and ToD-matched placements stay within ``α + 3 SE`` there, and recall is equal;
-        ``None`` if recall has not run and nothing else failed.
+        ``None`` if recall or the ToD-matched placement has not run and nothing else failed.
     """
 
     power_aligned_run: Mapping[float, float]
@@ -1018,12 +1018,21 @@ def present_parts(
     *,
     arms: Sequence[Any],
     knn: Sequence[Any],
+    tod_matched_rate: Any,
     fidelity: Any,
     recall: Any,
     diurnality: Any,
 ) -> list[str]:
-    """Return the composed parts a verdict must name a computing commit for, in a fixed order."""
+    """Return the composed parts a verdict must name a computing commit for, in a fixed order.
+
+    ``arms`` are :class:`TypeIArm` or their recorded mappings. ``response`` is the fitted
+    structure response, present when a structured arm or the ToD-matched placement read it
+    (amendment 2026-10-02, sixth entry).
+    """
+    labels = [a.get("label") if isinstance(a, Mapping) else getattr(a, "label", None) for a in arms]
+    structured = any(label != "null_substrate" for label in labels)
     parts = ["type_i"] if arms else []
+    parts += ["response"] if structured or tod_matched_rate is not None else []
     parts += ["knn"] if knn else []
     parts += ["positive"]
     parts += ["fidelity"] if fidelity is not None else []
@@ -1106,7 +1115,12 @@ def compose_phase4_enrichment_control(
     if fidelity is not None and fidelity.band != FIDELITY_BAND:
         raise ValueError(f"scan fidelity read against band {fidelity.band}, not {FIDELITY_BAND}")
     parts = present_parts(
-        arms=arms, knn=knn, fidelity=fidelity, recall=positive.recall, diurnality=diurnality
+        arms=arms,
+        knn=knn,
+        tod_matched_rate=positive.tod_matched_rate,
+        fidelity=fidelity,
+        recall=positive.recall,
+        diurnality=diurnality,
     )
     bad = commit_failures(part_commits, parts)
     if bad:
@@ -1243,7 +1257,12 @@ def run_phase4_enrichment_control(
         part_commits={
             p: {"commit": commit, "source": "process"}
             for p in present_parts(
-                arms=arms, knn=knn, fidelity=fidelity, recall=positive.recall, diurnality=diurnality
+                arms=arms,
+                knn=knn,
+                tod_matched_rate=positive.tod_matched_rate,
+                fidelity=fidelity,
+                recall=positive.recall,
+                diurnality=diurnality,
             )
         },
         n_headline_events=len({e.event_id for e in _headline(events)}),

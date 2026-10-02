@@ -35,7 +35,12 @@ from gcpsig.controls.phase4_control_run import (
     write_record,
 )
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
-from gcpsig.controls.phase4_knn_archives import RESPONSE_LEVELS, knn_archive_p
+from gcpsig.controls.phase4_knn_archives import (
+    RESPONSE_LEVELS,
+    ResponseStatistics,
+    fit_structure_response,
+    knn_archive_p,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import (
     ScanRecall,
     events_digest,
@@ -255,6 +260,18 @@ class TestComputingCommits:
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 
+    def test_the_unavailable_sentinel_is_read_from_the_log(self, tmp_path: Path) -> None:
+        """The current writer records ``"unknown"`` where git cannot run; it names no commit, so
+        the log's attestation applies (review, chunk 6, round 8, L3)."""
+        _minimal(tmp_path)
+        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head="unknown"))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+        result = compose(
+            tmp_path, SMALL, EVENTS, attested={"type_i_null_substrate_00002": "64b64ad"}
+        )
+        assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
+
     def test_a_part_mixing_commits_is_refused(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
         _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head="8a813c4"))
@@ -410,17 +427,79 @@ class TestCompose:
 
     def test_a_stage_two_record_run_with_another_response_is_an_error(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
-        structured = _record("type_i", "weekly_1", 0, [0.5, 0.4, 0.3, 0.2])
-        structured["response"] = asdict(RESPONSE)
-        _write(tmp_path, structured)
-        assert [
-            a.label for a in compose(tmp_path, SMALL, EVENTS, response=RESPONSE).type_i.arms
-        ] == [
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(fitted)))
+        assert [a.label for a in compose(tmp_path, SMALL, EVENTS, response=fitted).type_i.arms] == [
             "null_substrate",
             "weekly_1",
         ]
         with pytest.raises(ValueError):
-            compose(tmp_path, SMALL, EVENTS, response=replace(RESPONSE, lag=0.06))
+            compose(tmp_path, SMALL, EVENTS, response=replace(fitted, lag=0.06))
+
+
+def _response_record(out: Path, git_head: str | None = "64b64ad") -> StructureResponse:
+    """Write stage 1's response statistics and return their fit, computed independently here."""
+    kinds = ("variance", "mean", "lag")
+    jobs = [["response", "designed", k, 0] for k in kinds]
+    values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+    _write(out, _record("response", "designed", 0, values, jobs, git_head=git_head))
+    by_kind = {
+        k: [
+            ResponseStatistics(kind=v["kind"], moments=tuple(v["moments"]), cross=tuple(v["cross"]))
+        ]
+        for k, v in zip(kinds, values, strict=True)
+    }
+    return fit_structure_response(by_kind)
+
+
+def _structured(response: dict[str, float] | None) -> dict[str, Any]:
+    record = _record("type_i", "weekly_1", 0, [0.5, 0.4, 0.3, 0.2])
+    record["response"] = response
+    return record
+
+
+class TestTheResponseIsReFitted:
+    """The structured arms and the ToD placement read a response fitted on the login node, which
+    writes no log: composition re-fits it from stage 1's statistics and names their commit
+    (amendment 2026-10-02, sixth entry; review, chunk 6, round 8, L4)."""
+
+    def test_stage_two_names_the_statistics_commit(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path, git_head=None)
+        _write(tmp_path, _structured(asdict(fitted)))
+        result = compose(tmp_path, SMALL, EVENTS, attested={"response_designed_00000": "64b64ad"})
+        assert result.part_commits["response"] == {"commit": "64b64ad", "source": "log"}
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_stage_two_record_off_the_refit_is_refused_with_no_response_given(
+        self, tmp_path: Path
+    ) -> None:
+        """The check had run only when the caller passed a response; the driver passed none
+        whenever ``response.json`` was absent."""
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path)
+        _write(tmp_path, _structured(asdict(replace(fitted, lag=fitted.lag + 2.0**-20))))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_response_given_off_the_refit_is_refused(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        fitted = _response_record(tmp_path)
+        compose(tmp_path, SMALL, EVENTS, response=fitted)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, response=replace(fitted, mean_sq=0.0))
+
+    def test_stage_two_without_the_statistics_is_refused(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        _write(tmp_path, _structured(asdict(RESPONSE)))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_stage_one_alone_names_no_response(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        _response_record(tmp_path)
+        assert "response" not in compose(tmp_path, SMALL, EVENTS).part_commits
 
     def test_knn_blocks_compose_into_the_model_s_cross_check(self, tmp_path: Path) -> None:
         """Oracle: 25 of 1,000 archives below 0.01, split over two blocks — at or over 22 fails."""

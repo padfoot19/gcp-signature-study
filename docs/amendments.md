@@ -6943,7 +6943,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-10-02 — **basis**. It holds the binomial arithmetic and the K–S rates behind K1.
 - `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. Its gapped-grid Type-I, 0.0090 on 1,000 replicates, was read against no pass rule.
 - `docs/phase4_diagnostics.md` 2026-09-26 (fifth entry) — **unaffected**. The stage-1 records hold p-values on the main-set grid; the arms are read at composition, under this entry's rule.
-- `docs/phase4_diagnostics.md` 2026-09-26 — **re-measured**. *(Added 2026-10-02, fifth entry: this list omitted it.)* Its bands, 38.94 and 18.42, were measured on the sizing script's 1998-08-04, 5,478-day grid; this entry makes (a-i)'s field the main set's. Re-measured there (2026-10-02, third entry), both stand within their Monte Carlo error and equal χ²₂₁'s and χ²₇'s 99th percentiles.
+- `docs/phase4_diagnostics.md` 2026-09-26 — **re-measured**. *(Added 2026-10-02, fifth entry: this list omitted it.)* Its bands, 38.94 and 18.42, were measured on `scripts/study1_phase4_fidelity_sizing.py`'s 1998-08-04, 5,478-day grid; this entry makes (a-i)'s field the main set's. Re-measured there (2026-10-02, third entry), both stand within their Monte Carlo error, and they agree with χ²₂₁'s (38.93) and χ²₇'s (18.48) 99th percentiles within it: under χ² their sizes are 0.0100 and 0.0102. *(Corrected 2026-10-02, review, chunk 6, round 8, L5: this said the bands "equal" the percentiles, and named "the sizing script", which this chunk's records also call `study1_phase4_control_sizing.py`, whose grid is the main set.)*
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
 
@@ -7034,13 +7034,13 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **Sections affected:**
 - `amendments.md` 2026-10-02 (first entry): its Measurements affected gains the bands' measurement; (third entry): its "Chosen over" annotated. Neither changes a rule.
-- `pre_registration.md` §6.8 item 5: (a-iv)'s band sentence annotated with its χ² equivalence and its re-measured basis.
+- `pre_registration.md` §6.8 item 5: (a-iv)'s band sentence annotated with its χ² agreement and its re-measured basis.
 - **No cascade into `proposal_v2.tex`:** it names neither the recall rule nor the fidelity bands.
 - `proposal_study2.tex` is not affected; this is Study 1.
 
 **F2 — the recall rule's comparator.** The third entry chose "three SEs clustered by run" over a t reference at 27 degrees of freedom (0.19%). That comparator over-corrects: it applies one placement's effective-cluster count to a z pooling two independently clustered variances. The literature's form, CR2 with Satterthwaite degrees of freedom (≈ 56, critical 3.139), reads equal placements unequal 0.24% (40,000 replicates), at the nominal 0.27%. **Decision:** annotate the record; the rule and its disclosed 0.53% stand.
 
-**F4 — the fidelity bands' basis.** The first entry of this date made (a-i)'s field the main set's, but did not list the measurement of the bands 38.94 and 18.42, taken on a 1998-08-04, 5,478-day grid. **Decision:** the measurement joins that entry's Measurements affected as re-measured; on 4,000 main-set fields both bands stand within their Monte Carlo error, and they equal χ²₂₁'s and χ²₇'s 99th percentiles, which §6.8 item 5 now says.
+**F4 — the fidelity bands' basis.** The first entry of this date made (a-i)'s field the main set's, but did not list the measurement of the bands 38.94 and 18.42, taken on a 1998-08-04, 5,478-day grid (`scripts/study1_phase4_fidelity_sizing.py`). **Decision:** the measurement joins that entry's Measurements affected as re-measured; on 4,000 main-set fields both bands stand within their Monte Carlo error, and they agree with χ²₂₁'s (38.93) and χ²₇'s (18.48) 99th percentiles within it (sizes 0.0100 and 0.0102 under χ²). §6.8 item 5 now says so of the pooled band. *(Corrected 2026-10-02 by the owner's decision (review, chunk 6, round 8, L5): this said the bands "equal" both percentiles, which they do not to the precision stated, and that §6.8 item 5 says so of both, where it states the pooled band's only. No number moves.)*
 
 **F5 — (b)'s null reading.** "Rate ≤ α + 3 SE" is a Wald rule: at 800 replicates and α = 0.01 it fails at 17, an exact size of 0.0035 per placement and 0.0071 over the two null placements, 2.6 times the 0.00135 "3 SE" names (an exact binomial at that size would fail at 19). **Decision:** keep it, and disclose the exact size in the registry and the code; (b) is a reported finding and gates nothing. **Chosen over:** switching (b) to the exact binomial (a) and (a-iii) use.
 
@@ -7048,5 +7048,40 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **basis**. It holds the recall simulation and the main-set Box–Pierce null.
 - `docs/phase4_diagnostics.md` 2026-10-02 (second entry) — **unaffected**. Its 0.53% stands; the comparator it was set beside is annotated.
 - `docs/phase4_diagnostics.md` 2026-09-26 — **re-measured**, as above.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-02 (sixth entry) — the fitted structure response is re-fitted at composition, and its statistics name their commit
+
+**Status of analysis at time of amendment:** none on the real archive. No §6.8.5 verdict has been composed. Stage 1's response record and `response.json` on Atlas were written at `64b64ad` with null `git_head`s, and `fit-response` writes no PBS log.
+- **Found by:** the `controls/runners/` chunk-6 linear lens, pass A (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 8, finding L4).
+- **Verification:** I re-ran the lens's probe. Composition named computing commits for the type-I arms, the kNN checks, (b) and the three scan parts, and read provenance only from type-I, positive and kNN records. It never read the response record's commit or `response.json`'s, and `fit-response` prints no `wrote` line for the log attestation to read. The stage-2 arms consume the response.
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 (the parts' computing commits).
+- **No cascade into `proposal_v2.tex`:** its Phase-6 list names neither the Phase-4 enrichment control's structure response nor how its parts' provenance is recorded.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**L4 — the response had no computing commit.** (a-ii)'s seven structured arms and (b)'s ToD-matched placement read a second-order structure response. It is fitted once from stage 1's designed-archive statistics by `fit-response`, run on the login node. The fourth entry has each part name the commit of the code that computed it, but the response is not a part. Composition never read the statistics record's commit, and the fit writes no log and recorded a null `git_head` at `64b64ad`. So nothing witnessed the code that set the structured arms' structure: S3's own case, one step upstream.
+
+**Decision:**
+- Composition re-fits the response from stage 1's statistics. It refuses a stage-2 record, or a supplied response, that differs from the re-fit. The fit is deterministic and its code is unchanged since `64b64ad`, so the recomputation is its witness.
+- The verdict names the statistics' computing commit as a `response` part, present whenever a structured arm or the ToD-matched placement is composed. The gate refuses a verdict that does not name it.
+- No block output changes and no record is re-run.
+
+**Chosen over:** recording the fit's commit in `response.json`, with an operator-declared commit for the `64b64ad` fit (a declaration, not a witness); and disclosing the gap.
+
+**Cost, accepted:** a later change to the fit's arithmetic that moves its output bits makes composition refuse until the response is re-fitted and stage 2 re-run.
+
+**In the same commit, adding nothing to the protocol:**
+- **L1:** a real Phase-4 run (`synthetic_stand_in=False`) is refused before the fit unless it reads the main set and the registered calendar (the first and third entries).
+  - The runner's documented event recipe left out the registry's window overrides. Without them, event #351 (eleven headline windows) is a parse error and drops out, and the digest differs.
+  - Nothing compared the calendar before the ~560-core-hour fit.
+- **L3:** a record whose `git_head` is the current writer's `"unknown"` sentinel names no commit, and is read from its log as a null one is.
+- **L5 (owner's decision):** the fifth entry's χ² wording is corrected in place. The bands agree with χ²₂₁'s and χ²₇'s 99th percentiles within Monte Carlo error; they do not equal them.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **unaffected**. Its measurements stand; one sentence of its reading is corrected (L5).
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

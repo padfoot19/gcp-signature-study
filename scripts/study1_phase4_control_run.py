@@ -17,10 +17,15 @@ Usage::
     python scripts/study1_phase4_control_run.py task --stage 2 --index I \
         --calendar C --out DIR --workers 12
     python scripts/study1_phase4_control_run.py compose --calendar C --out DIR --verdict V \
-        [--scan-dir S]
+        --record-logs LOGS [--scan-dir S --fidelity-commit F [--recall-commit R]]
 
 A task whose record exists is skipped, so an array can be resubmitted after a partial failure.
-``fit-response`` writes ``DIR/response.json``; stage 2 and ``compose`` read it from there.
+``fit-response`` writes ``DIR/response.json``; stage 2 reads it from there, and ``compose``
+re-fits it from stage 1's statistics and refuses a file that differs (amendment 2026-10-02, sixth
+entry). Each composed part names its computing commit (fourth entry): ``--record-logs`` is the
+task jobs' PBS log directory, required while any record's ``git_head`` is null, as all of stage 1's
+are; ``--fidelity-commit`` and ``--recall-commit`` are the scan jobs' HEADs, required with
+``--scan-dir`` for each part it composes (review, chunk 6, round 8, L2).
 ``compose --scan-dir`` adds (a-iv) and (c) from ``scripts/study1_phase4_scan_run.py``'s chunks, and
 scan recall once the recall replicate has any chunk (it refuses a partial one).
 """

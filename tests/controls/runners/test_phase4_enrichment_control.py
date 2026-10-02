@@ -821,6 +821,11 @@ def _positive(passed: bool = True) -> PositiveControlResult:
     return positive_control(_curves(**over), recall=_EQUAL)
 
 
+#: Every part a full composition names, the fitted response among them (amendment 2026-10-02,
+#: sixth entry): each refusal cell below differs from it in one way only.
+_PARTS = ("type_i", "response", "knn", "positive", "fidelity", "recall", "diurnality")
+
+
 def _positive_at_the_floor() -> PositiveControlResult:
     hit, miss = [0.001] * 800, [0.5] * 800
     curves = {
@@ -853,6 +858,7 @@ def _compose(**over: Any) -> Any:
             for p in present_parts(
                 arms=kwargs["arms"],
                 knn=kwargs["knn"],
+                tod_matched_rate=kwargs["positive"].tod_matched_rate,
                 fidelity=kwargs["fidelity"],
                 recall=kwargs["positive"].recall,
                 diurnality=kwargs["diurnality"],
@@ -952,45 +958,52 @@ class TestComposition:
     def test_each_composed_part_names_its_computing_commit(self) -> None:
         """Amendment 2026-10-02, fourth entry: the writer's commit vouched for parts it never ran."""
         result = _compose()
-        assert set(result.part_commits) == {
-            "type_i",
-            "knn",
-            "positive",
-            "fidelity",
-            "recall",
-            "diurnality",
-        }
+        assert set(result.part_commits) == set(_PARTS)
         assert result.part_commits["knn"] == {"commit": "64b64ad", "source": "log"}
+
+    @pytest.mark.parametrize(
+        ("labels", "tod_matched_rate", "named"),
+        [
+            (["null_substrate", "weekly_1"], None, True),
+            (["null_substrate"], 0.0, True),
+            (["null_substrate"], None, False),
+            ([], None, False),
+        ],
+        ids=["a_structured_arm", "the_tod_placement", "the_null_arm_only", "no_arm"],
+    )
+    def test_the_response_is_a_part_where_it_was_read(
+        self, labels: list[str], tod_matched_rate: float | None, named: bool
+    ) -> None:
+        """The structured arms and the ToD placement read the fitted response; nothing else does
+        (amendment 2026-10-02, sixth entry). Recorded mappings read as the arms do."""
+        built = [type_i_arm(label, [0.5] * 10) for label in labels]
+        for arms in (built, [{"label": x} for x in labels]):
+            parts = present_parts(
+                arms=arms,
+                knn=[],
+                tod_matched_rate=tod_matched_rate,
+                fidelity=None,
+                recall=None,
+                diurnality=None,
+            )
+            assert ("response" in parts) is named
 
     @pytest.mark.parametrize(
         "part_commits",
         [
             {},
             {"type_i": {"commit": "64b64ad", "source": "log"}},
-            {
-                p: {"commit": "64b64ad", "source": "log"}
-                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality", "extra")
-            },
-            {
-                p: {"commit": "HEAD", "source": "log"}
-                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
-            },
-            {
-                p: {"commit": "64b64ad", "source": "guess"}
-                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
-            },
-            {
-                p: {"commit": "abc123", "source": "log"}
-                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
-            },
-            {
-                p: {"commit": "a" * 41, "source": "log"}
-                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
-            },
+            {p: {"commit": "64b64ad", "source": "log"} for p in _PARTS if p != "response"},
+            {p: {"commit": "64b64ad", "source": "log"} for p in (*_PARTS, "extra")},
+            {p: {"commit": "HEAD", "source": "log"} for p in _PARTS},
+            {p: {"commit": "64b64ad", "source": "guess"} for p in _PARTS},
+            {p: {"commit": "abc123", "source": "log"} for p in _PARTS},
+            {p: {"commit": "a" * 41, "source": "log"} for p in _PARTS},
         ],
         ids=[
             "none",
             "one_part_only",
+            "the_response_unnamed",
             "a_part_not_composed",
             "not_a_sha",
             "unknown_source",

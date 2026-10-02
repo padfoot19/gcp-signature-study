@@ -53,6 +53,7 @@ from gcpsig.controls.runners import (
     run_phase4_anomaly_scan,
     write_phase4_anomaly_scan_verdict,
 )
+from gcpsig.controls.runners import phase4_anomaly_scan as runner
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     ARMS,
     VERDICT_ZONE_SEVERITY,
@@ -471,8 +472,6 @@ class TestOutcomeFiveCriterion:
     ) -> None:
         """§7.4 Outcome 5: Q above 18.42 with the headline not enriched. The fixtures sat at Q =
         4.7 and 776, so any band between passed (round 7, V3)."""
-        from gcpsig.controls.runners import phase4_anomaly_scan as runner
-
         monkeypatch.setattr(runner, "cross_day_structure", lambda field: q)
         substitute_scan["scores"] = _long_scores(())
         result = _run_long(tmp_path, _ORDINARY)
@@ -649,14 +648,103 @@ class TestSyntheticStandInFlow:
         with pytest.raises(TypeError):
             _run_long(tmp_path, _ORDINARY, synthetic_stand_in=flag)
 
-    def test_false_value_is_preserved(self, tmp_path: Path) -> None:
-        # Synthetic archive with synthetic_stand_in=False is a weird state (a real archive would
-        # normally back this), but nothing enforces the relationship: the runner records the flag
-        # it is given, and the lock-in gate reads that flag alone — it cannot see which archive ran.
-        # The flag itself flows through unchanged.
+    def test_false_value_is_preserved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A real run must read the main set and the registered calendar (round 8, L1), so both pins
+        # are moved onto the fixture's. The runner still cannot see which archive ran: it records
+        # the flag it is given, and the lock-in gate reads that flag alone.
+        start, end = _default_date_range()
+        monkeypatch.setattr(runner, "MAIN_SET", (start.date(), (end - timedelta(days=1)).date()))
+        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_EVENTS))
         result = _run_with_synthetic_archive(tmp_path, synthetic_stand_in=False)
         assert result.synthetic_stand_in is False
         assert result.config_echo["synthetic_stand_in"] is False
+
+
+class _ReachedError(Exception):
+    """Raised by a fit stub: the run got past every entry check."""
+
+
+class TestARealRunReadsTheRegisteredInputs:
+    """A real run reads the main set and the registered calendar, refused before the fit otherwise.
+
+    The runner's documented recipe built a calendar one event short of the registered one (#351, a
+    parse error without the registry's window overrides), and a real run on it reached the fit
+    (review, chunk 6, round 8, L1). Each cell of (span, calendar) is run; a dry run reads anything.
+    """
+
+    _MAIN_START: ClassVar[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    _MAIN_END: ClassVar[datetime] = datetime(2015, 1, 1, tzinfo=timezone.utc)
+
+    @pytest.fixture(autouse=True)
+    def _fit_stub(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def reached(*args: Any, **kwargs: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(scan_module, "fit_holdout_scorer", reached)
+
+    def _run(
+        self, tmp_path: Path, start: datetime, end: datetime, *, stand_in: bool = False
+    ) -> None:
+        run_phase4_anomaly_scan(
+            archive_dir=tmp_path,
+            start_date=start,
+            end_date=end,
+            events=_ORDINARY,
+            rejected_events=(),
+            holdout_cache_dir=tmp_path / "cache",
+            synthetic_stand_in=stand_in,
+        )
+
+    def test_the_main_set_and_the_registered_calendar_reach_the_fit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
+        with pytest.raises(_ReachedError):
+            self._run(tmp_path, self._MAIN_START, self._MAIN_END)
+
+    def test_another_calendar_on_the_main_set_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError):
+            self._run(tmp_path, self._MAIN_START, self._MAIN_END)
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            (
+                datetime(2000, 1, 1, tzinfo=timezone.utc),
+                datetime(2014, 12, 31, tzinfo=timezone.utc),
+            ),
+            (datetime(2000, 1, 2, tzinfo=timezone.utc), datetime(2015, 1, 1, tzinfo=timezone.utc)),
+            (
+                datetime(1999, 12, 31, tzinfo=timezone.utc),
+                datetime(2015, 1, 1, tzinfo=timezone.utc),
+            ),
+            (_LONG_START, _LONG_START + timedelta(days=_LONG_DAYS)),
+        ],
+        ids=["a_day_short", "a_day_late", "a_day_early", "the_dry_run_span"],
+    )
+    def test_the_registered_calendar_off_the_main_set_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: datetime, end: datetime
+    ) -> None:
+        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
+        with pytest.raises(ValueError):
+            self._run(tmp_path, start, end)
+
+    def test_a_dry_run_reads_any_span_and_calendar(self, tmp_path: Path) -> None:
+        with pytest.raises(_ReachedError):
+            self._run(
+                tmp_path, _LONG_START, _LONG_START + timedelta(days=_LONG_DAYS), stand_in=True
+            )
+
+    def test_the_pins_are_the_registered_ones(self) -> None:
+        """One owner each: §4.3's split in config and the calendar in the control module."""
+        from gcpsig import config
+        from gcpsig.controls.runners import phase4_enrichment_control
+
+        assert runner.MAIN_SET == config.MAIN_SET
+        assert runner.PHASE4_CALENDAR_SHA256 == phase4_enrichment_control.PHASE4_CALENDAR_SHA256
+        assert phase4_enrichment_control.PHASE4_CALENDAR_SHA256 not in inspect.getsource(runner)
 
 
 # ---------------------------------------------------------------------------
@@ -874,13 +962,24 @@ class TestAggregatorIntegration:
 
     @pytest.mark.parametrize("synthetic_stand_in", [True, False])
     def test_a_real_verdict_is_refused_at_lock_in_and_a_dry_run_is_not(
-        self, substitute_scan: dict[str, Any], tmp_path: Path, synthetic_stand_in: bool
+        self,
+        substitute_scan: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        synthetic_stand_in: bool,
     ) -> None:
         """The Lock-in clause: the main set is analysed only after lock-in (review chunk 6, K2).
 
         Until amendment 2026-10-02 the gate refused the dry run and admitted the real run. Both
         echoes pass the registered-values audit, so the real run's refusal is the main-set audit's.
+        The runner's pins move onto the 400-day fixture, which a real run must read (round 8, L1).
         """
+        monkeypatch.setattr(
+            runner,
+            "MAIN_SET",
+            (_LONG_START.date(), (_LONG_START + timedelta(days=_LONG_DAYS - 1)).date()),
+        )
+        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
         substitute_scan["scores"] = _long_scores(())
         result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=synthetic_stand_in)
         verdict = _aggregate_one(result, tmp_path)
@@ -916,8 +1015,10 @@ def test_real_archive_phase4_runner(tmp_path: Path) -> None:
     """End-to-end real-archive runner test.
 
     Asserts the runner produces a structurally valid verdict against a one-month subset of the
-    real archive, with one stand-in event. The production-scale run is post-lock and has no driver
-    yet (``s1-phase4-run-driver``); §6.8 item 5's real-scan parts call the scan, not this runner.
+    real archive, with one stand-in event. That is a dry run: a real run reads the main set and the
+    registered calendar, and the runner refuses this span and event (round 8, L1). The
+    production-scale run is post-lock and has no driver yet (``s1-phase4-run-driver``); §6.8 item
+    5's real-scan parts call the scan, not this runner.
     """
     archive_dir = Path(__file__).resolve().parents[3] / "data" / "processed"
     start = datetime(2010, 3, 1, tzinfo=timezone.utc)
@@ -929,9 +1030,9 @@ def test_real_archive_phase4_runner(tmp_path: Path) -> None:
         events=[EventWindow(1, _ts("2010-03-15 12:00"), _ts("2010-03-15 14:00"))],
         rejected_events=(),
         holdout_cache_dir=tmp_path / "cache",
-        synthetic_stand_in=False,
+        synthetic_stand_in=True,
     )
     assert isinstance(result, Phase4AnomalyScanResult)
-    assert result.synthetic_stand_in is False
-    assert result.config_echo["synthetic_stand_in"] is False
+    assert result.synthetic_stand_in is True
+    assert result.config_echo["synthetic_stand_in"] is True
     assert result.verdict_zone in VERDICT_ZONE_SEVERITY

@@ -47,15 +47,17 @@ surfaces in ``config_echo``, and the lock-in aggregator refuses it on a dry run'
 ``PREREGISTERED_DEFAULTS`` row holds every audited constant of the echo (added 2026-09-25 — the
 docstring said from chunk 6 that the aggregator consumed this table, and it had no row). The real
 run's verdict comes after lock-in, and the gate refuses one present at lock-in (amendment
-2026-10-02); auditing it, its span included, is owed by the post-lock outcome assembly
-(``docs/commitment_registry.yaml``, ``s1-phase4-run-driver`` and ``s1-phase4-run-span``).
+2026-10-02). A real run (``synthetic_stand_in=False``) is refused before the fit unless it reads
+Phase 4's registered inputs, the main set and the registered calendar; auditing its verdict's echo
+is owed by the post-lock outcome assembly (``docs/commitment_registry.yaml``,
+``s1-phase4-run-driver``).
 
 References
 ----------
 - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth and seventh entries, 2026-09-26,
   second entry, and 2026-10-02), §6.8 item 5, Appendix A, the Lock-in clause.
-- ``docs/phase4_diagnostics.md`` chunk-6 entry (the runner's design), 2026-09-25 (second entry: the
-  aggregate built and verified).
+- ``docs/phase4_diagnostics.md`` 2026-09-25 (second entry: the aggregate built and verified). Its
+  2026-05-16 entry designed the top-``k`` runner retired that day.
 - ``docs/phase6_diagnostics.md`` 2026-05-14 (the ``synthetic_stand_in`` discipline, which Phase 4
   reads inverted since amendment 2026-10-02).
 """
@@ -64,7 +66,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Final
 
@@ -93,8 +95,12 @@ from gcpsig.anomaly.enrichment import (
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
+from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    PHASE4_CALENDAR_SHA256 as PHASE4_CALENDAR_SHA256,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 
 # The Phase 4 library is imported at module level. Until 2026-10-02 it was imported inside the
@@ -204,18 +210,23 @@ def run_phase4_anomaly_scan(
         pseudo-archive).
     start_date, end_date
         The scan's span, half-open. The §6.6 test needs a UTC-midnight start and two or more whole
-        days, since its null shifts the calendar by whole days.
+        days, since its null shifts the calendar by whole days. A real run reads the main set
+        (§4.3; amendment 2026-10-02): ``MAIN_SET``'s first day to the day after its last.
     events
         One :class:`EventWindow` per registered window of every main-set event the registry's
         Include column does not reject: Phase 4's registered calendar (amendment 2026-10-02,
-        third entry), i.e. :func:`gcpsig.anomaly.from_event_registry` with
-        ``include_excluded=False`` filtered by
-        :func:`~gcpsig.controls.runners.phase4_enrichment_control.main_set_events`. The unfiltered
-        recipe this named reads 497 events, 53 of them outside or straddling the main set (review,
-        chunk 6, R1). The runner forms the headline set and its sensitivity arms itself.
+        third entry), whose digest is ``PHASE4_CALENDAR_SHA256``. Read it as the ``events`` of
+        the main-set calendar file through
+        :func:`gcpsig.controls.phase4_control_run.load_main_set_calendar`, which checks the file's
+        bytes and this digest. The file is built by ``scripts/study1_phase4_control_sizing.py
+        calendar``, which applies the registry's window overrides before
+        :func:`gcpsig.anomaly.from_event_registry`; without them event #351, eleven headline
+        windows, is a parse error and drops out, and the digest differs (review, chunk 6, round 8,
+        L1). The runner forms the headline set and its sensitivity arms itself.
     rejected_events
         The windows of the events the Include column rejects, for sensitivity arm (iii) — the
-        headline rule with the Include column ignored (§6.6, amendment 2026-09-26, second entry).
+        headline rule with the Include column ignored (§6.6, amendment 2026-09-26, second entry):
+        the same file's ``rejected`` list (:func:`gcpsig.controls.phase4_control_run.load_calendar`).
         Required, with no default, so no caller can drop the arm silently; pass ``()`` only when
         the registry rejects none.
     holdout_cache_dir
@@ -239,9 +250,11 @@ def run_phase4_anomaly_scan(
         If ``archive_dir`` does not exist.
     ValueError
         If ``events`` and ``rejected_events`` share an event id, if the span is not a UTC-midnight
-        start of two or more whole days, or if the headline set is empty — all before the fit and
-        the scan (review, chunk 6, I5); if the headline has no event with a scored window at its
-        own times; or if a kwarg violates the Phase 4 library's validation.
+        start of two or more whole days, if a real run's span is not the main set or its events
+        are not the registered calendar (review, chunk 6, round 8, L1), or if the headline set is
+        empty — all before the fit and the scan (review, chunk 6, I5); if the headline has no event
+        with a scored window at its own times; or if a kwarg violates the Phase 4 library's
+        validation.
     """
     if type(synthetic_stand_in) is not bool:
         raise TypeError(
@@ -256,6 +269,22 @@ def run_phase4_anomaly_scan(
         )
 
     aggregate_span_days(start_date, end_date)
+    # A real run reads Phase 4's registered inputs, checked before the ~560-core-hour fit: the
+    # documented recipe had read a calendar one event short, and nothing compared it (round 8, L1).
+    if not synthetic_stand_in:
+        main_start = datetime.combine(MAIN_SET[0], time(), tzinfo=timezone.utc)
+        main_end = datetime.combine(MAIN_SET[1] + timedelta(days=1), time(), tzinfo=timezone.utc)
+        if (start_date, end_date) != (main_start, main_end):
+            raise ValueError(
+                f"a real Phase-4 run reads the main set [{main_start}, {main_end}); "
+                f"got [{start_date}, {end_date})"
+            )
+        digest = events_digest(events)
+        if digest != PHASE4_CALENDAR_SHA256:
+            raise ValueError(
+                f"a real Phase-4 run reads the registered calendar {PHASE4_CALENDAR_SHA256}; "
+                f"its events are {digest}"
+            )
     arms = aggregate_event_arms(events)
     if not arms.headline:
         raise ValueError("the headline set is empty: every event touches 29 December - 4 January")
@@ -360,7 +389,7 @@ def write_phase4_anomaly_scan_verdict(
     :func:`gcpsig.controls.runners._verdict.write_verdict` with
     ``control_id = :data:`CONTROL_ID`` (= ``"phase4_anomaly_scan"``).
     Mirrors :func:`gcpsig.anomaly.write_enrichment_verdict` and the
-    §6.8 / §9.3 verdict writers.
+    §6.8 verdict writers.
 
     Parameters
     ----------
