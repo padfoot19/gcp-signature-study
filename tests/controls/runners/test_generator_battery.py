@@ -41,7 +41,9 @@ from gcpsig.controls.runners.event_set_calibration import (
     derive_generator_battery,
     generator_iii_grid,
     run_generator_battery,
+    write_event_set_verdict,
     write_generator_battery_verdict,
+    write_outcome8_verdict,
 )
 from gcpsig.controls.runners.power_sweep import _generate_window_trial_sums
 from gcpsig.controls.synthetic import InterEggCorrelationGenerator, VarianceInflationGenerator
@@ -549,6 +551,23 @@ class TestTheVerdictWriter:
         path = tmp_path / "v.json"
         write_generator_battery_verdict(result, path, git_commit="0" * 40)
         assert json.loads(path.read_text())["control_id"] == control_id
+
+    @pytest.mark.parametrize(
+        "writer", [write_generator_battery_verdict, write_event_set_verdict, write_outcome8_verdict]
+    )
+    def test_a_set_level_writer_refuses_to_overwrite_by_default(
+        self, tmp_path: Path, writer: Any
+    ) -> None:
+        """A verdict file's change is a deliberate act: the second write, with no flag, is refused.
+
+        Each writer defaults ``allow_overwrite`` to False and no test called one without passing
+        it, so a True default survived the chunk-4 campaign (cr4b, 2026-10-02). The writers do not
+        type-check their result, so the toy battery result stands in for all three.
+        """
+        path = tmp_path / "v.json"
+        writer(_toy_result("iii"), path, git_commit="0" * 40)
+        with pytest.raises(FileExistsError):
+            writer(_toy_result("iii"), path, git_commit="0" * 40)
 
     def test_an_unknown_generator_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):

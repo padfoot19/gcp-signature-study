@@ -200,6 +200,48 @@ The four survivors on lines `48c0010` rewrote were excluded earlier as code chan
 
 **`cr4b` (`1014108`, submitted 2026-10-01).** Regenerated at `818059d` under `cr4`'s scope rule (bases unchanged), so it also mutates the §6.8.4 magnitude lines registered in `6a4734a`: 1,079 mutants (`event_set_calibration.py` 816, `aggregator.py` 129, `calibration_utils.py` 56, `power_sweep.py` 32, `_verdict.py` 30, `xor_ablation.py` 16), all apply- and compile-checked against an archive of `818059d`. The clone is `~/gcpsig-mut-cr4b`, a local clone of `~/gcpsig-mut-cr4` advanced from a bundle (`c9b41f2..main` at `818059d`), clean; the packer is still `~/hpc-packers/a48a90e/`. Bundle, mutant list and stage scripts md5-verified on arrival (`~/mutxfer_cr4b/transfer.md5`); the self-check passed on the login node. 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr4b/logs`.
 
+**`cr4b` scored (`1014108`, finished 2026-10-02): 84.5 %, 907 of 1,073 decided, 166 survived.** All 16 shards wrote, 1,079 records for 1,079 mutants; the merged `baseline_tests.txt` holds 25 files, `test_phase4_control_run.py` among them (the test fixed in `818059d` passed). Scored with the current `report.py` against the campaign's mutant list. By module: `power_sweep.py` 68.8 % (22/32), `event_set_calibration.py` 83.3 % (679/815), `_verdict.py` 83.3 % (25/30), `aggregator.py` 90.6 % (115/127), `calibration_utils.py` 94.3 % (50/53), `xor_ablation.py` 100 % (16/16). Five errors (a module-level mutant breaking a test file's import) and one mutant no test reaches.
+
+**The 172 undecided, adjudicated at HEAD (2026-10-02).** Each was remapped `818059d` → HEAD by a line-level diff (172 of 172 on unchanged lines; `apply_mutant`'s span check passed on each).
+- **Pass 1**, each module's own test file at `ee7137c`, four copies: 3 killed (the `calibration_utils` import errors, now caught by its own tests), 2 still break their module's import (detected), 167 survived (the 166 survivors and the unreached one).
+- **Pass 2**, at `568eb22`, each survivor against the covering files of `cr4b`'s coverage map that changed since `818059d` (only those can decide it differently): 153 run, none killed; 14 had no changed covering file, so the campaign's result stands.
+- **54 closed by new tests**, each replayed against them and killed:
+  - the 13 result records' `frozen=True` (a frozen-contract test);
+  - `_aggregate_point`'s summaries (9): the median Test-A MMD, the share medians and their degenerate count, the summary-power order, D⁽²⁾'s count, its strict `<`, and its all-or-none rule, from four hand-built replicates;
+  - the three set-level writers' `allow_overwrite=False` default;
+  - §6.8.3's gate in `assemble_event_set_result` (4): the target itself passes, just below fails, a non-monotone curve fails;
+  - entry boundaries (11), shown without running a replicate by a spy on the replicate runner: one replicate and two eggs admitted, zero and odd refused, across the Outcome-8 twin, the battery, the selection, the threshold and the orchestrator; and the Outcome-8 dual grid out of order, which the main curve had run before;
+  - the orchestrator with Phase 5 never crossing (no floor stage) and one Test-C replicate (3, with the selection's binomial SEs, 2);
+  - `_rebuild`'s `strict=True` on a fixed pair;
+  - the gate's `_phase5_floor_undefined` on malformed curves (5) and `_d2_powers`' bound (1);
+  - `_harness_informative` at zero replicates; `replicates_for_step_allowance`'s tolerance check.
+- **113 equivalent or declined, with a reason each:**
+  - worker count and serial/pool routing (18): per-replicate seeds, and 1-against-2-worker equality is pinned;
+  - spec fields that only key the seed or add outputs nothing reads (14): `c_phi=1.0` in the selection and threshold specs, `with_phase5` / `with_triples` / `B=1` where the stage reads neither;
+  - an index or axis on a 1-D, one-element or symmetric object (12);
+  - exact grid-point lookup tolerances (9);
+  - message prose, with `passed` computed separately, and an exact-binomial level no tail equals (9);
+  - `SeedSequence` prefix determinism (8);
+  - redundant guards whose curve refuses first, before any replicate (6, among them the Outcome-8 replicate guard pass 3 found redundant);
+  - JSON formatting and the git timeout (5);
+  - chunk sizes, which bound memory only (4);
+  - `run_bracket_curve` defaults every caller passes (4);
+  - the final curve at c = 1, which is pass 1's own call (4);
+  - a one-level permutation p invariant to c, and D⁽²⁾ set on both arms together (3);
+  - `strict=True` on equal-length zips (3);
+  - the remaining 14 singletons and pairs: arm slots moved to unused values (distinctness is the contract, pinned); a default the assembler always passes; `n = 1` below every count floor beside the median rule; a warning emitted either way; unscaled weights of 1; the retired whole-window path with D⁽²⁾; a clamp that never binds; a fixed pair of one type; a length mismatch raising inside a guarded `try`; and `_check_blocking_gates`' `and` → `or`, which a probe showed changes no lock-in decision, only adding a message to records the gate already refuses.
+
+| outcome at HEAD | count |
+|---|---|
+| killed by the campaign at `818059d` | 907 |
+| killed at HEAD by pass 1 (former import errors) | 3 |
+| still breaking their module's import (detected) | 2 |
+| closed by new tests | 54 |
+| equivalent or declined, with a reason each | 113 |
+| **total** | **1,079** |
+
+The one mutant no test reached at `818059d` is reached at HEAD by `test_aggregator.py` and is among the 113. **Chunk 4's campaign is adjudicated, and chunk 4 closes.**
+
 **`cr5` (`1014587`, submitted 2026-10-01).** The chunk-5 campaign, generated at `240a324`, the commit that closed chunk 5's eighth lens. It covers 795 mutants:
 - `era_uniformity.py` whole (380);
 - `level_locus_verification.py` whole (190);

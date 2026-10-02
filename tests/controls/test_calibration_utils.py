@@ -335,6 +335,11 @@ class TestResolutionRule:
         assert two_se_of_a_step(n - 1) > 0.05
         with pytest.raises(ValueError):
             replicates_for_step_allowance(0.0)
+        # A negative or non-finite allowance is refused by the tolerance's own check; the
+        # chunk-4 campaign's drop of that call survived (cr4b).
+        for bad in (-0.05, float("nan"), float("inf")):
+            with pytest.raises(ValueError):
+                replicates_for_step_allowance(bad)
 
     def test_the_median_rule_reads_the_recorded_threshold_as_4_6_percent(self) -> None:
         """The 2026-08-24 §9.2 threshold: median 2.5866e-4, IQR [1.755e-4, 3.566e-4], n = 200."""

@@ -48,6 +48,7 @@ from gcpsig.controls.runners.event_set_calibration import (
     run_bracket_curve,
     run_c_selection,
     run_event_set_calibration,
+    run_generator_battery,
     run_outcome8_verdict_discrimination,
     run_test_c_auc_floor,
     run_threshold_batch,
@@ -2409,6 +2410,69 @@ class TestTheVerdictWriters:
     def _orchestrated(self) -> Any:
         return run_event_set_calibration(**self._ORCH, **self._GEO)
 
+    def test_a_phase5_that_never_crosses_draws_no_floor_and_one_testc_replicate_runs(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No ρ*_P5 means no Phase-5 floor stage; a Test-C floor of one replicate is still drawn.
+
+        The fixture's Phase 5 does cross, so its ρ*_P5 is removed from the curves the orchestrator
+        reads; the floor stage is the only run at the floor's arm. ``n_replicates_testc = 1`` sits
+        on the stage's boundary. Both cells survived the chunk-4 campaign (cr4b).
+        """
+        import dataclasses
+
+        import gcpsig.controls.runners.event_set_calibration as esc
+
+        real = esc.run_bracket_curve
+        arms: list[int] = []
+
+        def no_phase5_crossing(**kw: Any) -> Any:
+            arms.append(kw.get("arm", 1))
+            return dataclasses.replace(real(**kw), phase5_rho_star=None)
+
+        monkeypatch.setattr(esc, "run_bracket_curve", no_phase5_crossing)
+        result = run_event_set_calibration(**{**self._ORCH, "n_replicates_testc": 1}, **self._GEO)
+        assert result.phase5_floor is None
+        assert esc._ARM_PHASE5_FLOOR not in arms
+        assert result.testc_floor is not None and result.testc_floor.n_replicates == 1
+
+    def test_the_selection_records_each_powers_binomial_standard_error(self) -> None:
+        selection = self._orchestrated().selection
+        n = self._ORCH["n_replicates_selection"]
+        for c, p in selection.power_by_c.items():
+            assert selection.power_se_by_c[c] == pytest.approx(math.sqrt(p * (1 - p) / n))
+
+    @pytest.mark.parametrize(
+        ("power", "monotonic", "gate"),
+        [(0.80, True, True), (0.79, True, False), (0.85, False, False)],
+        ids=["at_the_target", "just_below", "not_monotone"],
+    )
+    def test_the_6_8_3_gate_reads_power_at_rho_w_against_the_target(
+        self, power: float, monotonic: bool, gate: bool
+    ) -> None:
+        """§6.8.3: power at ρ_w at least the target and the curve monotone. The target itself
+        passes; the campaign's ``>=`` → ``>`` and ``and`` → ``or`` survived (cr4b)."""
+        import dataclasses
+
+        from gcpsig.controls.runners.event_set_calibration import assemble_event_set_result
+
+        good = self._orchestrated()
+        echo = good.config_echo
+        rho_w = rho_window_equivalent(int(echo["n_eggs"]), float(echo["T_seconds"]))
+        point = dataclasses.replace(good.final_curve.points[0], rho=rho_w, test_a_power=power)
+        final = dataclasses.replace(good.final_curve, points=(point,), monotonic=monotonic)
+        result = assemble_event_set_result(
+            pass1=good.pass1_curve,
+            selection=good.selection,
+            final_curve=final,
+            threshold=None,
+            phase5_floor=None,
+            testc_floor=None,
+            config_echo=echo,
+        )
+        assert result.power_at_rho_w == power
+        assert result.gate_power_at_rho_w_passed is gate
+
     def test_the_orchestrator_measures_both_floors_and_the_gate_accepts_them(self) -> None:
         import dataclasses
 
@@ -3311,3 +3375,174 @@ class TestWhatTheRecordsHold:
         assert np.abs(f3[:, [1, 3]]).min() > 0, "fixture: non-zero level-1 value channels"
         np.testing.assert_allclose(f15[:, [1, 3]], 5.0 * f3[:, [1, 3]], rtol=1e-12)
         np.testing.assert_allclose(f15[:, [0, 2]], f3[:, [0, 2]], rtol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# The chunk-4 campaign's survivors, closed (cr4b, adjudicated at HEAD 2026-10-02)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LevelPermResult",
+        "ReplicateOutcome",
+        "_ReplicateSpec",
+        "GridPointResult",
+        "BracketCurveResult",
+        "SelectionResult",
+        "ThresholdBatchResult",
+        "TestCFloorResult",
+        "EventSetCalibrationResult",
+        "Outcome8VerdictResult",
+        "Outcome8Window",
+        "GeneratorBatteryFlags",
+        "GeneratorBatteryResult",
+    ],
+)
+def test_every_result_record_is_frozen(name: str) -> None:
+    """The records cross processes and are rebuilt from verdict JSON as values; none may be mutated
+    after it is built. Each ``frozen=True`` survived the campaign: nothing assigned to one."""
+    import dataclasses
+
+    import gcpsig.controls.runners.event_set_calibration as esc
+
+    cls: Any = getattr(esc, name)
+    assert cls.__dataclass_params__.frozen is True
+    assert dataclasses.is_dataclass(cls)
+
+
+def _hand_outcome(
+    test_a_p: float, test_a_mmd: float, levels: tuple[float, ...], p5: float, summary: Any, d2: Any
+) -> ReplicateOutcome:
+    return ReplicateOutcome(
+        test_a_p=test_a_p,
+        test_a_mmd=test_a_mmd,
+        level_mmds=levels,
+        p5_joint_p=p5,
+        p5_joint_mmd=1.0,
+        p5_summary_ps=summary,
+        p5_d2_p=d2,
+    )
+
+
+#: Four replicates whose every summary is worked out by hand below.
+_FOUR = (
+    _hand_outcome(0.01, 1.0, (1.0, 1.0, 2.0), 0.01, (0.01, 0.5, 0.5), 0.01),
+    _hand_outcome(0.20, 2.0, (2.0, 1.0, 1.0), 0.01, (0.01, 0.01, 0.5), 0.05),
+    _hand_outcome(0.03, 10.0, (1.0, 2.0, 1.0), 0.60, (0.5, 0.5, 0.01), 0.01),
+    _hand_outcome(0.50, 3.0, (0.0, 0.0, 0.0), 0.60, (0.5, 0.5, 0.5), 0.60),
+)
+
+
+class TestAggregatePointByHand:
+    """One grid point's summaries, read off four hand-built replicates at alpha = 0.05.
+
+    Test A rejects replicates 0 and 2, Phase 5's joint test 0 and 1: one of each routing cell.
+    The median Test-A MMD is 2.5 (a mean would read 4.0). Shares per row are (.25, .25, .5),
+    (.5, .25, .25), (.25, .5, .25) and zeros for the degenerate last row: medians 0.25 each, one
+    degenerate. The summary columns reject 2, 1 and 1 of 4. D⁽²⁾ rejects two of four strictly
+    below alpha; the second replicate sits exactly on it.
+    """
+
+    def test_with_phase5(self) -> None:
+        pt = _aggregate_point(0.1, _FOUR, alpha=0.05, with_phase5=True)
+        assert pt.test_a_power == 0.5
+        assert pt.median_test_a_mmd == 2.5
+        assert pt.median_level_shares == (0.25, 0.25, 0.25)
+        assert pt.n_degenerate_shares == 1
+        assert pt.phase5_summary_powers == (0.5, 0.25, 0.25)
+        assert (pt.n_both_reject, pt.n_test_a_only, pt.n_phase5_only, pt.n_neither) == (1, 1, 1, 1)
+        assert pt.phase5_d2_power == 0.5
+
+    def test_without_phase5(self) -> None:
+        pt = _aggregate_point(0.1, _FOUR, alpha=0.05, with_phase5=False)
+        assert pt.median_test_a_mmd == 2.5
+        assert pt.median_level_shares == (0.25, 0.25, 0.25)
+        assert pt.n_degenerate_shares == 1
+
+    def test_d2_unrecorded_somewhere_reads_none(self) -> None:
+        import dataclasses
+
+        partial = (*_FOUR[:3], dataclasses.replace(_FOUR[3], p5_d2_p=None))
+        assert _aggregate_point(0.1, partial, alpha=0.05, with_phase5=True).phase5_d2_power is None
+
+
+class _ReachedError(Exception):
+    """Raised by the spied replicate runner: the entry's guards admitted the call."""
+
+
+class TestEntryBoundaries:
+    """Each entry's smallest admitted input reaches the replicates, and the next one down is
+    refused before them. The campaign's guard mutants survived because no test sat on a boundary.
+    """
+
+    @pytest.fixture
+    def spy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import gcpsig.controls.runners.event_set_calibration as esc
+
+        def reached(*args: Any, **kwargs: Any) -> Any:
+            raise _ReachedError
+
+        monkeypatch.setattr(esc, "_run_replicates", reached)
+        monkeypatch.setattr(esc, "_run_replicates_level", reached)
+
+    def _o8(self, **kw: Any) -> Any:
+        args = {"c_phi": 0.5, "grid": [1e-4, 0.8], "dual_c1_grid": [], "n_replicates": 2, **_TINY}
+        return run_outcome8_verdict_discrimination(**{**args, **kw})
+
+    @pytest.mark.usefixtures("spy")
+    def test_outcome8_admits_one_replicate_and_two_eggs(self) -> None:
+        with pytest.raises(_ReachedError):
+            self._o8(n_replicates=1)
+        with pytest.raises(_ReachedError):
+            self._o8(n_eggs=2)
+        for bad in ({"n_replicates": 0}, {"n_eggs": 1}, {"n_eggs": 3}, {"n_eggs": 0}):
+            with pytest.raises(ValueError):
+                self._o8(**bad)
+
+    @pytest.mark.usefixtures("spy")
+    def test_outcome8_refuses_a_dual_grid_out_of_order_before_the_main_curve(self) -> None:
+        """The main curve ran before the dual grid was looked at, had its own check gone."""
+        with pytest.raises(ValueError):
+            self._o8(dual_c1_grid=[0.8, 1e-4])
+
+    @pytest.mark.usefixtures("spy")
+    def test_the_battery_admits_one_replicate_and_two_eggs(self) -> None:
+        kw = {"generator": "iv", "c_phi": 0.5, **_TINY}
+        with pytest.raises(_ReachedError):
+            run_generator_battery(n_replicates=1, **kw)
+        with pytest.raises(_ReachedError):
+            run_generator_battery(n_replicates=2, **{**kw, "n_eggs": 2})
+        for bad in ({"n_replicates": 0}, {"n_replicates": 2, "n_eggs": 1}):
+            with pytest.raises(ValueError):
+                run_generator_battery(**{**kw, **bad})
+
+    @pytest.mark.usefixtures("spy")
+    def test_selection_threshold_and_orchestrator_admit_one_replicate(self) -> None:
+        with pytest.raises(_ReachedError):
+            run_c_selection(rho_selection=0.5, c_grid=(0.5, 1.0), n_replicates=1, **_TINY)
+        with pytest.raises(_ReachedError):
+            run_threshold_batch(rho=0.5, c_phi=0.5, n_replicates=1, **_TINY)
+        with pytest.raises(ValueError):
+            run_threshold_batch(rho=0.5, c_phi=0.5, n_replicates=0, **_TINY)
+        with pytest.raises(_ReachedError):
+            run_event_set_calibration(
+                grid=[0.5, 0.9], c_grid=(0.5, 1.0), n_replicates_curve=1, n_replicates_selection=1,
+                n_replicates_threshold=1, n_replicates_phase5_floor=1, n_replicates_testc=1,
+                **_TINY,
+            )  # fmt: skip
+
+
+def test_a_rebuilt_pair_of_the_wrong_length_is_refused() -> None:
+    """A two-tuple field rebuilt from three values was truncated silently without ``strict``."""
+    from gcpsig.controls.runners.event_set_calibration import GridPointResult, rebuild_result
+
+    pt = _aggregate_point(0.1, _FOUR, alpha=0.05, with_phase5=False)
+    import dataclasses
+
+    record = json.loads(json.dumps(dataclasses.asdict(pt)))
+    assert rebuild_result(GridPointResult, record) == pt
+    record["test_a_power_ci"] = [0.1, 0.2, 0.3]
+    with pytest.raises(ValueError):
+        rebuild_result(GridPointResult, record)

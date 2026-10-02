@@ -1770,6 +1770,10 @@ Classes: LC1–LC5 `E4 · record · latent` [M]; LC6 and LC7 `E4 · none · late
 - **Gates:** ruff and format clean; `mypy src tests` clean (385). Event-set 180; the other suites are untouched by this pass.
 - **Documents:** none of the binding documents change.
 
+### Chunk 4 closed (2026-10-02)
+
+`cr4b` (`1014108`) scored 84.5 % (907 of 1,073 decided). Its 172 undecided were replayed at HEAD in two passes (own test file, then the changed covering files), leaving 167; 54 are closed by new tests, each replayed and killed, and 113 are equivalent or declined with a reason each. The groups, reasons and table are in `scripts/hpc/mutation/campaigns/README.md`. The closing tests are in `test_event_set_calibration.py` (frozen records, `_aggregate_point` by hand, entry boundaries through a replicate spy, `_rebuild`'s pairs, the orchestrator's no-crossing and one-replicate cells, the §6.8.3 gate's boundary, the selection's SEs), `test_generator_battery.py` (the writers' overwrite default), `test_aggregator.py` (malformed curves), `test_power_sweep.py` and `test_calibration_utils.py`. **Chunk 4 is closed.**
+
 ## Chunk 5 — the §7.6 / §7.8 verifications + `era_uniformity` (2,717 lines)
 
 Opened 2026-10-01 at `bb99764`, while chunk 4's re-run campaign (`cr4b`, `1014108`) runs. The surface, its stake and the lens preconditions are in `docs/review_process.md`, "Chunk 5 — OPENED".

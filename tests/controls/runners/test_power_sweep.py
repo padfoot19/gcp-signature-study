@@ -1542,3 +1542,13 @@ def test_the_c_grid_is_echoed_in_sorted_order() -> None:
         alpha_rejection=0.5, alpha_type_i=0.9,
     )  # fmt: skip
     assert r.config_echo["c_grid"] == [1.0, 2.0]
+
+
+def test_a_harness_with_no_replicates_is_not_shown_live() -> None:
+    """Without replicates there is no count to test: not live, and not an error. ``n < 1`` read
+    ``n < 0`` survived the chunk-4 campaign (cr4b); at n = 0 the binomial test itself raises."""
+    from gcpsig.controls.runners.power_sweep import _harness_informative
+
+    assert _harness_informative([0.5, 1.0], 0.05, 0) is False
+    assert _harness_informative([0.5, 1.0], 0.05, None) is False
+    assert _harness_informative([1.0], 0.05, 900) is True

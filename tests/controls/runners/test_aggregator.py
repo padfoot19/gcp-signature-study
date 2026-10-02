@@ -5073,3 +5073,49 @@ class TestValuesEqualTypeMismatch:
         assert _values_equal([1.0, 2.0], (1.0, 2.0)) is True
         assert _values_equal("linear", "linear") is True
         assert _values_equal([1.0, 2.0, 3.0], (1.0, 2.0)) is False
+
+
+def _p5_curve(rhos: list[Any], powers: list[Any]) -> dict[str, Any]:
+    """A result whose final curve records these rhos and Phase-5 powers."""
+    return {
+        "final_curve": {
+            "points": [
+                {"rho": r, "phase5_joint_power": p} for r, p in zip(rhos, powers, strict=True)
+            ]
+        }
+    }
+
+
+class TestTheCampaignsReadersOnMalformedRecords:
+    """The gate's curve readers on records that do not hold what a curve must (cr4b, 2026-10-02).
+
+    Each branch returning "not undefined" or "not recorded" survived the chunk-4 campaign: no test
+    gave a reader a malformed record.
+    """
+
+    @pytest.mark.parametrize(
+        ("result", "undefined"),
+        [
+            ({"final_curve": None}, False),
+            ({"final_curve": {"points": []}}, False),
+            (_p5_curve([0.0, 0.5], [0.1, 0.2]), False),  # a non-positive rho
+            (_p5_curve([0.1, 0.5], [0.1, None]), False),  # a point without its power
+            (_p5_curve([0.1, 0.5], [0.1, 0.2]), True),  # never reaches 0.80
+            (_p5_curve([0.1, 0.5], [0.1, 0.9]), False),  # crosses
+        ],
+        ids=["no_final_curve", "no_points", "rho_zero", "power_missing", "never", "crosses"],
+    )
+    def test_the_phase5_floor_is_undefined_only_on_a_well_formed_curve_that_never_crosses(
+        self, result: dict[str, Any], undefined: bool
+    ) -> None:
+        from gcpsig.controls.runners import aggregator as agg
+
+        assert agg._phase5_floor_undefined(result) is undefined
+
+    def test_a_d2_power_above_one_is_not_a_power(self) -> None:
+        from gcpsig.controls.runners import aggregator as agg
+
+        curve = {"points": [{"phase5_d2_power": 0.5}, {"phase5_d2_power": 1.05}]}
+        assert agg._d2_powers(curve) is None
+        curve["points"][1]["phase5_d2_power"] = 1.0
+        assert agg._d2_powers(curve) == [0.5, 1.0]
