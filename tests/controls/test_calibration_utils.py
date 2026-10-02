@@ -335,8 +335,9 @@ class TestResolutionRule:
         assert two_se_of_a_step(n - 1) > 0.05
         with pytest.raises(ValueError):
             replicates_for_step_allowance(0.0)
-        # A negative or non-finite allowance is refused by the tolerance's own check; the
-        # chunk-4 campaign's drop of that call survived (cr4b).
+        # A negative allowance is refused by the tolerance's own check, whose drop survived the
+        # chunk-4 campaign (cr4b); only -0.05 witnesses it, since ``Fraction`` refuses nan and inf
+        # before the check runs (chunk 6, round 8, LB8).
         for bad in (-0.05, float("nan"), float("inf")):
             with pytest.raises(ValueError):
                 replicates_for_step_allowance(bad)

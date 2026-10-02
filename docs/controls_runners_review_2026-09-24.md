@@ -2431,3 +2431,62 @@ The chunk is 3,887 lines, over the round budget, so the linear round runs in two
   - the gate reading no ToD rate.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84; both cascade gates.
 - **Documents:** amendment 2026-10-02, sixth entry; the fifth entry and the first's annotation corrected in place (L5); §6.8 item 5; `docs/phase4_diagnostics.md` 2026-10-02 (third entry) corrected; the registry (two notes; `s1-phase4-run-span` and `s1-phase4-calendar` gain the runner); reading copies refreshed.
+
+### Round 8, pass B — linear lens (at `d055b59`): the two test files and the chunk's test hunks elsewhere
+
+**Eight findings: 2 E3, 6 E4; two owner decisions** (amendment 2026-10-02, seventh entry). Five were this chunk's own:
+- pass A ×4: LB1, LB2, LB5, LB6;
+- round 7: B4 in LB3;
+- round 3: I2 in LB4.
+
+LB2 is a defect in pass A's own repair. I re-ran the lens's probes: the 200-fit kernel comparison, the end-to-end compose and the rejected-events probe all reproduced. The lens's six scratch tests became the repairs below.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| LB1 | A real run checked its accepted events against the register, but not its Include-rejected ones. `rejected_events=()` reached the fit, and arm (iii) reported 410 events, a copy of the headline, instead of 412. The echoed `rejected_sha256` had no reader | `E3 · report · latent` [M] (pass A, carrying round 4's S1 scope) | **owner: pin and register.** `PHASE4_REJECTED_SHA256` (#66, #81, #116; `ffef930b…`) sits beside the calendar pin, and a real run is refused unless both match. Appendix A's calendar row names the three |
+| LB2 | **For the owner.** Composition compared its re-fit with stage 2's response bit for bit, but the fit's last bit follows the BLAS kernel: one ULP in 169 of 200 fits between two kernels. Records made under one kernel were refused under another | `E3 · verdict · latent` [M] (pass A, L4) | **owner: tolerance 1e-12** of the re-fit's largest coefficient (`RESPONSE_REFIT_RTOL`), measured in `docs/phase4_diagnostics.md` 2026-10-02 (fourth entry). The cross-kernel compose now composes |
+| LB3 | None of the three §6.8.5 block readers had its headline filter pinned: every fixture's events were all headline events, so reading every event passed. That would move the (a) arms' p, (b)'s curves and the reported `headline_p` | `E4 · number · latent` [M] (round 7's B4 for `headline_p`) | `TestTheBlocksReadTheHeadline` on a grid holding New-Year events. Each reader equals itself on the headline alone, and removing the filter changes it |
+| LB4 | "Both copies of the stand-in flag" varied only the top level, so a gate reading that copy alone passed | `E4 · verdict · unreachable` [M] (round 3) | the mirror cells: top level True, echo `"False"`, `False` or missing |
+| LB5 | The `response` part test had every record at `64b64ad`, so a part read from every record passed | `E4 · record · latent` [M] (pass A) | the statistics are attested at a commit no other record carries |
+| LB6 | The runner's main-set pin was tested only by value | `E4 · none · latent` [M] (pass A) | `is`; the rejected pin joins the source check |
+| LB7 | "Moved whole" and "keep their shape" asserted the aligned placement's size, which counts an overlap once. That is false on the registered calendar (72,205 against 72,684). They are the only witnesses that moved runs do not overlap (M6) | `E4 · none · latent` [M] (carried) | restated as the headline runs' sizes summed and renamed, not deleted (`Dependents checked:` in the lens's report) |
+| LB8 | Three assertions held by construction: `TestEndToEnd`'s `passed in (None, False)`; the four-day test's p ≥ 1/4; and the step allowance's nan/inf cells, which `Fraction` refuses before the check | `E4 · none · latent` [M] | `is None` with every arm passing; the four-day test is kept (it pins the shift count, and its docstring states the construction); the allowance comment is corrected |
+
+**Checked and clean:**
+- the ToD-absent `None` branch;
+- the Pearson-on-pairs lag reading;
+- `TestARealRunReadsTheRegisteredInputs`' ordering witness;
+- the `"unknown"` cell;
+- the rest of `TestTheResponseIsReFitted`;
+- `_long_scores`' stated p-values;
+- every binomial oracle;
+- the gate tests' mirrors.
+
+**For the cr6 campaign, score as equivalent:**
+- `tod_amplitude` on normal scores (1e-16 on fully scored fixtures; about 1e-4 in production);
+- fidelity's `<` → `<=`, and Outcome 5's `>` → `>=` (Q is continuous);
+- the type-I block's `count < 0` conjunct.
+
+`planted_runs`' `> 2` is no longer equivalent: V8 kills it.
+
+**Verification:**
+- **Tests:**
+  - `phase4_anomaly_scan` 61 → 63 (one xfail);
+  - enrichment control 148 → 151;
+  - `phase4_control_run` 52 → 59;
+  - aggregator 503 → 506;
+  - `calibration_utils` 43.
+- **Power: 14 of 14 killed.**
+  - The lens's surviving mutants: M6, M7, M9, M10, M11, M12b, M13, M14.
+  - Six faithful reverts of this round's fixes: the rejected check dropped; exact equality; the tolerance at 1e-6; the type check dropped; the scale read off the smallest coefficient; the key check dropped.
+  - A `bool` exclusion I first wrote could not fire alone (a `True` coefficient fails the tolerance anyway), so it was removed, and its cell became a string coefficient that only the type check refuses.
+- **Gates:** ruff and format clean; `mypy src tests` clean; registry 84; Appendix A; both cascade gates.
+- **Documents:**
+  - amendment 2026-10-02, seventh entry, with a pointer from the sixth;
+  - §6.8 item 5;
+  - Appendix A's calendar row;
+  - `docs/phase4_diagnostics.md` 2026-10-02 (fourth entry);
+  - the registry (calendar statement and symbols, two notes);
+  - reading copies refreshed.
+
+**All eight lenses have read chunk 6.** Next: the cr6 mutation campaign on Atlas, with the selection union checked without `.git` first. Chunk 6 closes when cr6 is scored and adjudicated at HEAD.

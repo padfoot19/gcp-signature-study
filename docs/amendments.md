@@ -7066,7 +7066,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 **L4 — the response had no computing commit.** (a-ii)'s seven structured arms and (b)'s ToD-matched placement read a second-order structure response. It is fitted once from stage 1's designed-archive statistics by `fit-response`, run on the login node. The fourth entry has each part name the commit of the code that computed it, but the response is not a part. Composition never read the statistics record's commit, and the fit writes no log and recorded a null `git_head` at `64b64ad`. So nothing witnessed the code that set the structured arms' structure: S3's own case, one step upstream.
 
 **Decision:**
-- Composition re-fits the response from stage 1's statistics. It refuses a stage-2 record, or a supplied response, that differs from the re-fit. The fit is deterministic and its code is unchanged since `64b64ad`, so the recomputation is its witness.
+- Composition re-fits the response from stage 1's statistics. It refuses a stage-2 record, or a supplied response, that differs from the re-fit. The fit is deterministic and its code is unchanged since `64b64ad`, so the recomputation is its witness. *(Seventh entry, the same day: "differs" reads beyond 1e-12 of the re-fit's largest coefficient, since the fit's last bit follows the host's BLAS kernel.)*
 - The verdict names the statistics' computing commit as a `response` part, present whenever a structured arm or the ToD-matched placement is composed. The gate refuses a verdict that does not name it.
 - No block output changes and no record is re-run.
 
@@ -7083,5 +7083,45 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **Measurements affected:**
 - `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **unaffected**. Its measurements stand; one sentence of its reading is corrected (L5).
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-02 (seventh entry) — the response re-fit is compared to 1e-12, not bit for bit; the Include-rejected events are registered beside the calendar
+
+**Status of analysis at time of amendment:** none on the real archive. No §6.8.5 verdict has been composed, and no real Phase-4 run has been made.
+- **Found by:** the `controls/runners/` chunk-6 linear lens, pass B (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 8, findings LB1 and LB2).
+- **Verification:** I re-ran the lens's probes. The 200-fit kernel comparison (`docs/phase4_diagnostics.md` 2026-10-02, fourth entry) and the end-to-end compose both reproduced. The calendar was rebuilt read-only from the 2026-09-26 snapshot (sha `0a387eb8…`, the pinned bytes); its rejected list is #66, #81 and #116, digest `ffef930b…4680`, and a real run passing `()` or one of the three reached the fit.
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 (the sixth entry's annotation) and Appendix A's "Phase-4 calendar" row.
+- `amendments.md` 2026-10-02 (sixth entry): a pointer to this entry.
+- **No cascade into `proposal_v2.tex`:** it names neither the Phase-4 control's structure response nor the run's Include-rejected events.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**LB2 — exact equality made the verdict composable on one kernel only.** The sixth entry's re-fit is compared with each stage-2 record's response. `fit_structure_response` solves a 3×3 system through OpenBLAS, whose kernel follows the host CPU. Two kernels gave fits differing by one ULP in 169 of 200 statistic sets, at most 1.4e-16 of the largest coefficient. Records made under one kernel composed under it and were refused under another. `fit-response` runs on the login node; composition may not, and Atlas's compute nodes do not report their CPU. It failed closed, but the §6.8.5 verdict could have become uncomposable, and the sixth entry's cure (re-fit, re-run stage 2) would not help.
+
+**Decision:** a stage-2 response, or a supplied one, matches the re-fit when every coefficient lies within 1e-12 of the re-fit's largest coefficient (`RESPONSE_REFIT_RTOL`). That is about 7,000 times the measured spread, and far below the smallest change the tests refuse (2¹⁴ ULPs, at least 1.8e-12). The witness still refuses any response the composing code would not fit.
+
+**Chosen over:**
+- keeping exact equality and pinning the fitting host's kernel, which ties composition to the login node;
+- disclosing the hazard.
+
+**LB1 — the run's Include-rejected events had no pin.** Round 8's L1 refuses a real run whose accepted events are not the registered calendar. Sensitivity arm (iii) reads the events the Include column rejects, and nothing checked them. `rejected_events=()` reached the fit, and arm (iii) then reported 410 events, a copy of the headline, instead of 412. The three are named in binding text (2026-09-26, second entry) and fixed by the pinned calendar file's bytes, but the registered table stated only the accepted digest.
+
+**Decision:** the rejected list's digest is pinned beside the calendar's (`PHASE4_REJECTED_SHA256`), and a real run is refused unless both match. Appendix A's "Phase-4 calendar" row names the three and their digest. No new decision is made: the events were already binding.
+
+**Chosen over:** pinning in code only.
+
+**In the same commit, adding nothing to the protocol** (test-side, from the same lens):
+- **LB3:** tests that the §6.8.5 blocks and the fidelity scan read the headline on a grid holding New-Year events. Every fixture's events had been all headline events.
+- **LB4:** the stand-in flag's echo copy is tested on its own.
+- **LB5:** the `response` part is tested at a commit no other record carries.
+- **LB6:** the runner's main set is pinned by identity.
+- **LB7:** two size tests are restated to what they can claim on an overlapping calendar.
+- **LB8:** three by-construction assertions are made exact or annotated.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-02 (fourth entry) — **basis**. It holds the kernel comparison that sets the tolerance.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

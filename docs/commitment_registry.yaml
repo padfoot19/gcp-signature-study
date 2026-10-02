@@ -6121,7 +6121,10 @@ commitments:
       entry; L4): composition re-fits the structure response from stage 1's statistics and refuses
       a stage-2 record or a supplied response that differs (fit-response writes no log, so the
       recomputation is its witness), and the verdict names the statistics' commit as its
-      `response` part. Earlier history follows.
+      `response` part. Round 8B (seventh entry; LB2): that comparison reads within 1e-12 of the
+      re-fit's largest coefficient (phase4_control_run.RESPONSE_REFIT_RTOL), since the fit's last
+      bit follows the host's BLAS kernel (one ULP in 169 of 200 fits between two kernels;
+      docs/phase4_diagnostics.md 2026-10-02, fourth entry). Earlier history follows.
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no
       production caller of run_phase4_enrichment_control or its writer, and synthetic_stand_in is
       True by default (the aggregator refuses that at lock-in). DIVERGENCE (chunk-2 K5): the
@@ -6290,14 +6293,17 @@ commitments:
       Phase 4's calendar is the 444 accepted main-set events of the 2026-09-26 registry snapshot,
       events_digest e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51. The §6.8.5
       control is read on it and the post-lock run reads it; the lock-in gate refuses a §6.8.5
-      verdict on any other calendar, or with none recorded. A registry that differs at run time
-      needs an amendment and a re-run of (a).
+      verdict on any other calendar, or with none recorded. The run's sensitivity arm (iii) reads
+      the three events the snapshot's Include column rejects (#66, #81, #116), events_digest
+      ffef930b90fae78d6396c0139b2d37679e8a96ba92aa20d8b0096ebc47ad4680 (seventh entry). A registry
+      that differs at run time needs an amendment and a re-run of (a).
     status: implemented_unwired
     symbols:
       - gcpsig.controls.runners.aggregator.PHASE4_CALENDAR_SHA256
       - gcpsig.controls.runners.aggregator.aggregate_verdicts
       - gcpsig.controls.runners.phase4_enrichment_control.events_digest
       - gcpsig.controls.runners.phase4_enrichment_control.compose_phase4_enrichment_control
+      - gcpsig.controls.runners.phase4_enrichment_control.PHASE4_REJECTED_SHA256
       - gcpsig.controls.runners.phase4_anomaly_scan.run_phase4_anomaly_scan
     exercised_by:
       - tests/controls/runners/test_aggregator.py
@@ -6307,7 +6313,8 @@ commitments:
     wired_into: []
     note: >
       RUN HALF (chunk-6 linear L1, 2026-10-02): a real run is refused before the fit unless its
-      events are this calendar. The runner had documented a recipe without the registry's window
+      events are this calendar, and (LB1, seventh entry) its rejected events the three
+      registered: passing none had reported arm (iii) as a copy of the headline. The runner had documented a recipe without the registry's window
       overrides, which drops event #351 and gives digest aa3f5592…, and nothing compared it.
       FILED AND BUILT 2026-10-02 (the owner's decision on chunk-6 invariants finding I1). A
       complete, passing control composed on 1 or 35 events was admitted like the real 410. The

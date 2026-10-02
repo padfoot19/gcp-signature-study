@@ -651,12 +651,13 @@ class TestSyntheticStandInFlow:
     def test_false_value_is_preserved(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # A real run must read the main set and the registered calendar (round 8, L1), so both pins
-        # are moved onto the fixture's. The runner still cannot see which archive ran: it records
-        # the flag it is given, and the lock-in gate reads that flag alone.
+        # A real run must read the main set and the registered accepted and rejected events (round
+        # 8, L1 and LB1), so the pins move onto the fixture's. The runner still cannot see which
+        # archive ran: it records the flag it is given, and the lock-in gate reads that flag alone.
         start, end = _default_date_range()
         monkeypatch.setattr(runner, "MAIN_SET", (start.date(), (end - timedelta(days=1)).date()))
         monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_EVENTS))
+        monkeypatch.setattr(runner, "PHASE4_REJECTED_SHA256", events_digest(()))
         result = _run_with_synthetic_archive(tmp_path, synthetic_stand_in=False)
         assert result.synthetic_stand_in is False
         assert result.config_echo["synthetic_stand_in"] is False
@@ -671,11 +672,20 @@ class TestARealRunReadsTheRegisteredInputs:
 
     The runner's documented recipe built a calendar one event short of the registered one (#351, a
     parse error without the registry's window overrides), and a real run on it reached the fit
-    (review, chunk 6, round 8, L1). Each cell of (span, calendar) is run; a dry run reads anything.
+    (review, chunk 6, round 8, L1); so did one passing none of the Include-rejected events, which
+    reported arm (iii) as a copy of the headline (LB1). Each cell of (span, accepted, rejected) is
+    run with the other two registered; a dry run reads anything.
     """
 
     _MAIN_START: ClassVar[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
     _MAIN_END: ClassVar[datetime] = datetime(2015, 1, 1, tzinfo=timezone.utc)
+    _REJECTED: ClassVar[tuple[EventWindow, ...]] = (_slot_event(400, "2000-05-05", 20),)
+
+    @pytest.fixture
+    def registered(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The fixture's accepted and rejected events stand in for the registered calendar."""
+        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
+        monkeypatch.setattr(runner, "PHASE4_REJECTED_SHA256", events_digest(self._REJECTED))
 
     @pytest.fixture(autouse=True)
     def _fit_stub(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -685,28 +695,46 @@ class TestARealRunReadsTheRegisteredInputs:
         monkeypatch.setattr(scan_module, "fit_holdout_scorer", reached)
 
     def _run(
-        self, tmp_path: Path, start: datetime, end: datetime, *, stand_in: bool = False
+        self,
+        tmp_path: Path,
+        start: datetime,
+        end: datetime,
+        *,
+        stand_in: bool = False,
+        events: Sequence[EventWindow] = _ORDINARY,
+        rejected: Sequence[EventWindow] | None = None,
     ) -> None:
         run_phase4_anomaly_scan(
             archive_dir=tmp_path,
             start_date=start,
             end_date=end,
-            events=_ORDINARY,
-            rejected_events=(),
+            events=events,
+            rejected_events=self._REJECTED if rejected is None else rejected,
             holdout_cache_dir=tmp_path / "cache",
             synthetic_stand_in=stand_in,
         )
 
-    def test_the_main_set_and_the_registered_calendar_reach_the_fit(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
+    @pytest.mark.usefixtures("registered")
+    def test_the_main_set_and_the_registered_calendar_reach_the_fit(self, tmp_path: Path) -> None:
         with pytest.raises(_ReachedError):
             self._run(tmp_path, self._MAIN_START, self._MAIN_END)
 
+    @pytest.mark.usefixtures("registered")
     def test_another_calendar_on_the_main_set_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError):
-            self._run(tmp_path, self._MAIN_START, self._MAIN_END)
+            self._run(tmp_path, self._MAIN_START, self._MAIN_END, events=_ORDINARY[:-1])
+
+    @pytest.mark.usefixtures("registered")
+    @pytest.mark.parametrize(
+        "rejected",
+        [(), (_slot_event(401, "2000-05-05", 21),)],
+        ids=["none_passed", "another_event"],
+    )
+    def test_other_rejected_events_on_the_main_set_are_refused(
+        self, tmp_path: Path, rejected: tuple[EventWindow, ...]
+    ) -> None:
+        with pytest.raises(ValueError):
+            self._run(tmp_path, self._MAIN_START, self._MAIN_END, rejected=rejected)
 
     @pytest.mark.parametrize(
         ("start", "end"),
@@ -724,27 +752,37 @@ class TestARealRunReadsTheRegisteredInputs:
         ],
         ids=["a_day_short", "a_day_late", "a_day_early", "the_dry_run_span"],
     )
+    @pytest.mark.usefixtures("registered")
     def test_the_registered_calendar_off_the_main_set_is_refused(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: datetime, end: datetime
+        self, tmp_path: Path, start: datetime, end: datetime
     ) -> None:
-        monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
         with pytest.raises(ValueError):
             self._run(tmp_path, start, end)
 
     def test_a_dry_run_reads_any_span_and_calendar(self, tmp_path: Path) -> None:
         with pytest.raises(_ReachedError):
             self._run(
-                tmp_path, _LONG_START, _LONG_START + timedelta(days=_LONG_DAYS), stand_in=True
+                tmp_path,
+                _LONG_START,
+                _LONG_START + timedelta(days=_LONG_DAYS),
+                stand_in=True,
+                rejected=(),
             )
 
     def test_the_pins_are_the_registered_ones(self) -> None:
-        """One owner each: §4.3's split in config and the calendar in the control module."""
-        from gcpsig import config
-        from gcpsig.controls.runners import phase4_enrichment_control
+        """One owner each: §4.3's split in config and the calendar in the control module.
 
-        assert runner.MAIN_SET == config.MAIN_SET
-        assert runner.PHASE4_CALENDAR_SHA256 == phase4_enrichment_control.PHASE4_CALENDAR_SHA256
-        assert phase4_enrichment_control.PHASE4_CALENDAR_SHA256 not in inspect.getsource(runner)
+        ``is`` for the split, since a tuple of ``date`` calls is not interned, so a re-typed copy
+        fails it; the source for the digests, which are (round 8, LB6).
+        """
+        from gcpsig import config
+        from gcpsig.controls.runners import phase4_enrichment_control as control
+
+        assert runner.MAIN_SET is config.MAIN_SET
+        source = inspect.getsource(runner)
+        for pin in ("PHASE4_CALENDAR_SHA256", "PHASE4_REJECTED_SHA256"):
+            assert getattr(runner, pin) == getattr(control, pin)
+            assert getattr(control, pin) not in source
 
 
 # ---------------------------------------------------------------------------
@@ -980,6 +1018,7 @@ class TestAggregatorIntegration:
             (_LONG_START.date(), (_LONG_START + timedelta(days=_LONG_DAYS - 1)).date()),
         )
         monkeypatch.setattr(runner, "PHASE4_CALENDAR_SHA256", events_digest(_ORDINARY))
+        monkeypatch.setattr(runner, "PHASE4_REJECTED_SHA256", events_digest(()))
         substitute_scan["scores"] = _long_scores(())
         result = _run_long(tmp_path / "run", _ORDINARY, synthetic_stand_in=synthetic_stand_in)
         verdict = _aggregate_one(result, tmp_path)

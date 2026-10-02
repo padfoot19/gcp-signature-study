@@ -282,6 +282,14 @@ PHASE4_CALENDAR_SHA256: Final[str] = (
     "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
 )
 
+#: The three main-set events the same snapshot's Include column rejects — #66, #81 and #116
+#: (amendment 2026-09-26, second entry) — as :func:`events_digest` of their windows: sensitivity
+#: arm (iii) reads them. A real run passing none of them reported arm (iii) as a copy of the
+#: headline (amendment 2026-10-02, seventh entry; review, chunk 6, round 8, LB1).
+PHASE4_REJECTED_SHA256: Final[str] = (
+    "ffef930b90fae78d6396c0139b2d37679e8a96ba92aa20d8b0096ebc47ad4680"
+)
+
 
 def main_set_events(windows: Sequence[EventWindow]) -> list[EventWindow]:
     """Return the windows of the events wholly inside the main set (§4.3), grouped by event.

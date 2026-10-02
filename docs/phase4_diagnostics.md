@@ -3376,3 +3376,34 @@ The registered bands, 18.42 and 38.94, were measured on `scripts/study1_phase4_f
 
 - **Run-level heterogeneity.** Both recall constructions plant every run alike; the real scan's runs may differ in how visible a plant is, which would lower the effective degrees of freedom further. The recall replicate itself will show it.
 - **Box–Pierce on the real archive.** Days with outages carry fewer windows and noisier means; heteroscedastic days can inflate Q through variance alone. Outcome 5's text counts clustered outages deliberately, so this was not pursued.
+
+## 2026-10-02 (fourth entry) — the structure response's re-fit moves by one ULP between BLAS kernels; the composition's comparison reads it to 1e-12
+
+**Why.** The `controls/runners/` chunk-6 linear lens, pass B (finding LB2). Amendment 2026-10-02 (sixth entry) has composition re-fit the structure response from stage 1's statistics and refuse a stage-2 record whose response differs. As built, it compared by exact float equality. `fit_structure_response` solves a 3×3 system per kind through `np.linalg.solve`, that is OpenBLAS's LAPACK, whose kernel follows the host CPU. `fit-response` runs on the login node; composition may run elsewhere. This entry measures the spread that sets the tolerance (amendment 2026-10-02, seventh entry).
+
+**Measurement.**
+- **Machine:** an Intel i7-9750H, with `OPENBLAS_CORETYPE` forced to Sandybridge, Haswell, Nehalem and Prescott and then left at its default. SkylakeX (AVX-512) does not run on this CPU.
+- **Statistics:** 200 synthetic sets, one designed archive per kind with 280,000 windows each, true quadratic plus N(0, 0.05) noise.
+- **Probe:** `k6r8b/probes/p11_refit_rate.py`, kept at `k6r8bv/`. It writes each fit's six coefficients in hex.
+
+| pair | fits differing | max relative difference | max \|difference\| / largest coefficient |
+|---|---|---|---|
+| Sandybridge vs each of the other four | 169 / 200 | 1.76e-16 | 1.39e-16 |
+| Haswell, Nehalem, Prescott, default (any pair) | 0 / 200 | 0 | 0 |
+
+**End to end** (`k6r8b/probes/p10_refit_across_kernels.py`): stage-1 statistics and a stage-2 record carrying the Sandybridge fit, then composed through the real `compose`.
+- Under exact equality the record composed on the Sandybridge kernel and was refused on the default one ("type_i_weekly_1_00000 was run with another response").
+- At the adopted tolerance it composes on both.
+
+**What it means.** The re-fit is deterministic per kernel, not across hosts. Two kernels differ by one ULP of a coefficient, in most fits. Exact equality therefore made the §6.8.5 verdict composable only under the fitting host's kernel, and the cure the sixth entry named (re-fit, re-run stage 2) would not help when composition ran elsewhere again.
+
+**The tolerance.** `RESPONSE_REFIT_RTOL = 1e-12` of the re-fit's largest coefficient.
+- It is about 7,000 times the measured spread.
+- It is far below the smallest change the tests treat as a different response: a 2⁻²⁰ shift of a coefficient near 0.1, about 1e-5 of it, and 2¹⁴ ULPs of the largest coefficient, at least 1.8e-12 of it.
+- A change to the fit's design, weighting or solver moves the coefficients by amounts the data set, not rounding. That was argued, not measured here; the measured bound is the tests' smallest refused change, above.
+
+### What this does not establish
+
+- **AVX-512 kernels.** SkylakeX and later kernels could not be run here, and Atlas's compute nodes do not report their CPU model. The tolerance covers them by argument only: a 3×3 solve whose relative spread is 1.8e-16 on four kernels has about four orders of headroom.
+- **The real statistics' conditioning.** The probe's synthetic designed archives approximate the production ones, which have about 280k windows per level. A worse-conditioned system would widen the spread; the production fit's coefficients will be read when composition runs.
+- **Other platforms' NumPy builds** (MKL, Accelerate). Only this OpenBLAS build was measured.

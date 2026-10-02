@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import math
 import re
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -452,7 +453,7 @@ def _response_record(out: Path, git_head: str | None = "64b64ad") -> StructureRe
     return fit_structure_response(by_kind)
 
 
-def _structured(response: dict[str, float] | None) -> dict[str, Any]:
+def _structured(response: Any) -> dict[str, Any]:
     record = _record("type_i", "weekly_1", 0, [0.5, 0.4, 0.3, 0.2])
     record["response"] = response
     return record
@@ -464,11 +465,50 @@ class TestTheResponseIsReFitted:
     (amendment 2026-10-02, sixth entry; review, chunk 6, round 8, L4)."""
 
     def test_stage_two_names_the_statistics_commit(self, tmp_path: Path) -> None:
+        """The statistics are attested at a commit no other record carries, so a part read from
+        every record, or from the statistics and stage 2, is told apart (round 8, LB5)."""
         _minimal(tmp_path)
         fitted = _response_record(tmp_path, git_head=None)
         _write(tmp_path, _structured(asdict(fitted)))
-        result = compose(tmp_path, SMALL, EVENTS, attested={"response_designed_00000": "64b64ad"})
-        assert result.part_commits["response"] == {"commit": "64b64ad", "source": "log"}
+        result = compose(tmp_path, SMALL, EVENTS, attested={"response_designed_00000": "8a813c4"})
+        assert result.part_commits["response"] == {"commit": "8a813c4", "source": "log"}
+        assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "record"}
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    @pytest.mark.parametrize(("ulps", "composes"), [(1, True), (2**12, True), (2**14, False)])
+    def test_a_response_off_the_refit_by_a_kernel_s_last_bits_composes(
+        self, tmp_path: Path, ulps: int, composes: bool
+    ) -> None:
+        """The fit's last bit follows the host's BLAS kernel (amendment 2026-10-02, seventh entry):
+        within 1e-12 of the largest coefficient composes, beyond it is refused. The coefficient is
+        moved by whole ULPs: 2^12 of them is at most 9.1e-13 of it, 2^14 at least 1.8e-12."""
+        _minimal(tmp_path)
+        fitted = asdict(_response_record(tmp_path))
+        key = max(fitted, key=lambda k: abs(fitted[k]))
+        ulp = math.ulp(fitted[key])
+        assert (ulps * ulp <= 1e-12 * abs(fitted[key])) is composes
+        moved = {**fitted, key: fitted[key] + ulps * ulp}
+        _write(tmp_path, _structured(moved))
+        if composes:
+            assert "response" in compose(tmp_path, SMALL, EVENTS).part_commits
+        else:
+            with pytest.raises(ValueError):
+                compose(tmp_path, SMALL, EVENTS)
+
+    @pytest.mark.parametrize(
+        "response",
+        [None, {"lag": 0.1}, "0.1", {"variance": "0.1"}],
+        ids=["absent", "keys_missing", "not_a_mapping", "a_string_coefficient"],
+    )
+    def test_a_malformed_stage_two_response_is_refused(self, tmp_path: Path, response: Any) -> None:
+        """Each refused as a ValueError by the comparison's own checks, not a TypeError from the
+        arithmetic: a string coefficient is caught only by the type check."""
+        _minimal(tmp_path)
+        fitted = asdict(_response_record(tmp_path))
+        if isinstance(response, dict) and "variance" in response:
+            response = {**fitted, **response}
+        _write(tmp_path, _structured(response))
         with pytest.raises(ValueError):
             compose(tmp_path, SMALL, EVENTS)
 

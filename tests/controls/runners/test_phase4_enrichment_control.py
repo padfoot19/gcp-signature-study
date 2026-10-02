@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -514,7 +515,12 @@ class TestPlacements:
         assert central_position(GRID, windows) == round(((s + t) // 2 - 450) / 300)
 
     @pytest.mark.parametrize("placement", ["independent_run", "tod_matched"])
-    def test_moved_runs_keep_their_shape_and_avoid_every_event(self, placement: str) -> None:
+    def test_every_run_is_placed_clear_of_the_others_and_of_every_event(
+        self, placement: str
+    ) -> None:
+        """Moved runs number the headline runs' sizes summed: none dropped, none overlapping
+        another. It asserted the aligned placement's size, which counts an overlap once and is
+        72,205 against 72,684 on the registered calendar (round 8, LB7; shape is V6's test)."""
         headline = EVENTS
         occupied = np.zeros(GRID.n_windows, dtype=bool)
         occupied[event_positions(GRID, list(EVENTS))] = True
@@ -524,7 +530,7 @@ class TestPlacements:
         moved = control._placement_positions(
             GRID, headline, placement, occupied, np.random.default_rng(0)
         )
-        assert moved.size == aligned.size
+        assert moved.size == _headline_run_sizes(EVENTS)
         assert not occupied[moved].any()
         if placement == "tod_matched":
             aligned_tod = sorted(set((aligned % WINDOWS_PER_DAY).tolist()))
@@ -750,9 +756,11 @@ class TestRecallPlacements:
         )
         np.testing.assert_array_equal(aligned, headline)
 
-    def test_independent_runs_are_the_aligned_runs_moved_whole(self) -> None:
-        aligned, independent = recall_placements(GRID, EVENTS)
-        assert independent.size == aligned.size
+    def test_every_headline_run_is_placed_for_recall(self) -> None:
+        """Renamed from "the aligned runs moved whole", whose size equality is false on the
+        registered calendar (round 8, LB7); the shape is V6's test."""
+        _, independent = recall_placements(GRID, EVENTS)
+        assert independent.size == _headline_run_sizes(EVENTS)
 
     def test_one_draw_per_seed(self) -> None:
         a = recall_placements(GRID, EVENTS)
@@ -819,6 +827,16 @@ _DIURNAL = DiurnalityResult(acf_at_period=0.01, tod_amplitude=0.02)
 def _positive(passed: bool = True) -> PositiveControlResult:
     over = {} if passed else {"aligned_central": {0.0: [0.5] * 100, 4.0: [0.5] * 100}}
     return positive_control(_curves(**over), recall=_EQUAL)
+
+
+def _headline_run_sizes(events: Sequence[EventWindow]) -> int:
+    """The headline events' run sizes summed, each run counted whole (overlaps counted twice)."""
+    from gcpsig.anomaly.enrichment import aggregate_event_arms
+
+    runs: dict[int, list[EventWindow]] = {}
+    for e in aggregate_event_arms(events).headline:
+        runs.setdefault(e.event_id, []).append(e)
+    return sum(event_positions(GRID, run).size for run in runs.values())
 
 
 #: Every part a full composition names, the fitted response among them (amendment 2026-10-02,
@@ -1169,6 +1187,77 @@ def test_fidelity_reads_the_pooled_q(
     assert scan_fidelity(fields, EVENTS).passed is passed
 
 
+#: A grid holding New-Year events, so the headline is not every event, as on the registered
+#: calendar (444 accepted, 410 headline). Every other fixture's events are all headline events,
+#: so a block reading every event passed (round 8, LB3).
+_NY_GRID = ControlGrid(datetime(2001, 11, 1, tzinfo=UTC), 150)
+_NY_EVENTS = [
+    EventWindow(
+        i,
+        pd.Timestamp(_NY_GRID.start) + pd.Timedelta(days=7 * i, hours=i % 20),
+        pd.Timestamp(_NY_GRID.start) + pd.Timedelta(days=7 * i, hours=i % 20, minutes=60),
+    )
+    for i in range(1, 20)
+] + [
+    EventWindow(
+        90 + d,
+        pd.Timestamp(f"2002-01-0{d} 08:00", tz="UTC"),
+        pd.Timestamp(f"2002-01-0{d} 14:00", tz="UTC"),
+    )
+    for d in (1, 2, 3)
+]
+
+
+class TestTheBlocksReadTheHeadline:
+    """Each §6.8.5 reader computes on the headline, not every event: the result equals the
+    reader's on the headline alone, and the filter removed changes it (the fixture can see it)."""
+
+    @staticmethod
+    def _every_event(monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(control, "_headline", lambda events: tuple(events))
+
+    def test_the_type_i_block(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from gcpsig.anomaly.enrichment import aggregate_event_arms
+
+        headline = list(aggregate_event_arms(_NY_EVENTS).headline)
+        assert len(headline) < len(_NY_EVENTS)
+        kw: dict[str, Any] = {"arm": "null_substrate", "first": 0, "count": 4}
+        got = phase4_type_i_block(_NY_GRID, _NY_EVENTS, **kw)
+        np.testing.assert_array_equal(got, phase4_type_i_block(_NY_GRID, headline, **kw))
+        self._every_event(monkeypatch)
+        assert not np.array_equal(got, phase4_type_i_block(_NY_GRID, _NY_EVENTS, **kw))
+
+    def test_the_aligned_positive_block(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from gcpsig.anomaly.enrichment import aggregate_event_arms
+
+        headline = list(aggregate_event_arms(_NY_EVENTS).headline)
+        kw: dict[str, Any] = {"placement": "aligned_run", "magnitude": 0.05, "first": 0, "count": 4}
+        got = phase4_positive_block(_NY_GRID, _NY_EVENTS, **kw)
+        np.testing.assert_array_equal(got, phase4_positive_block(_NY_GRID, headline, **kw))
+        self._every_event(monkeypatch)
+        assert not np.array_equal(got, phase4_positive_block(_NY_GRID, _NY_EVENTS, **kw))
+
+    def test_the_fidelity_scans_headline_p(self) -> None:
+        from gcpsig.anomaly.enrichment import aggregate_enrichment, aggregate_event_arms
+
+        fields = []
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            scores = null_substrate_scores(_NY_GRID.n_windows, rng)
+            keep = production_keep_mask(_NY_GRID.n_windows, rng)
+            fields.append(
+                build_aggregate_score_field(
+                    score_frame(_NY_GRID, scores, keep),
+                    start_date=_NY_GRID.start,
+                    end_date=_NY_GRID.end,
+                )
+            )
+        got = scan_fidelity(fields, _NY_EVENTS).headline_p
+        headline = aggregate_event_arms(_NY_EVENTS).headline
+        assert got == tuple(aggregate_enrichment(f, headline).p_value for f in fields)
+        assert got != tuple(aggregate_enrichment(f, _NY_EVENTS).p_value for f in fields)
+
+
 class TestEndToEnd:
     def test_the_score_level_parts_run_and_compose_as_a_stand_in(self) -> None:
         result = run_phase4_enrichment_control(
@@ -1186,7 +1275,10 @@ class TestEndToEnd:
             *(m.label for m in STRUCTURED_MODELS),
         ]
         assert all(a.n_reps == 3 for a in result.type_i.arms)
-        assert result.type_i.passed in (None, False)
+        # No kNN check and no fidelity scan: (a) cannot be decided, and every arm passes at 0 of 3
+        # (round 8, LB8: "in (None, False)" was forced by the missing parts).
+        assert result.type_i.passed is None
+        assert all(a.passed for a in result.type_i.arms)
         assert result.synthetic_stand_in is True
         assert result.positive.power_aligned_run[0.5] == 1.0
         assert result.config_echo["n_headline_events"] == 35

@@ -101,6 +101,9 @@ from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.phase4_enrichment_control import (
     PHASE4_CALENDAR_SHA256 as PHASE4_CALENDAR_SHA256,
 )
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    PHASE4_REJECTED_SHA256 as PHASE4_REJECTED_SHA256,
+)
 from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 
 # The Phase 4 library is imported at module level. Until 2026-10-02 it was imported inside the
@@ -226,9 +229,10 @@ def run_phase4_anomaly_scan(
     rejected_events
         The windows of the events the Include column rejects, for sensitivity arm (iii) — the
         headline rule with the Include column ignored (§6.6, amendment 2026-09-26, second entry):
-        the same file's ``rejected`` list (:func:`gcpsig.controls.phase4_control_run.load_calendar`).
-        Required, with no default, so no caller can drop the arm silently; pass ``()`` only when
-        the registry rejects none.
+        the same file's ``rejected`` list (:func:`gcpsig.controls.phase4_control_run.load_calendar`),
+        whose digest a real run must match (``PHASE4_REJECTED_SHA256``: #66, #81 and #116).
+        Required, with no default, so no caller can drop the arm silently; a dry run may pass
+        ``()``.
     holdout_cache_dir
         Directory for the holdout cache. Created if absent.
     synthetic_stand_in
@@ -250,8 +254,9 @@ def run_phase4_anomaly_scan(
         If ``archive_dir`` does not exist.
     ValueError
         If ``events`` and ``rejected_events`` share an event id, if the span is not a UTC-midnight
-        start of two or more whole days, if a real run's span is not the main set or its events
-        are not the registered calendar (review, chunk 6, round 8, L1), or if the headline set is
+        start of two or more whole days, if a real run's span is not the main set or its accepted
+        or rejected events are not the registered ones (review, chunk 6, round 8, L1 and LB1), or
+        if the headline set is
         empty — all before the fit and the scan (review, chunk 6, I5); if the headline has no event
         with a scored window at its own times; or if a kwarg violates the Phase 4 library's
         validation.
@@ -284,6 +289,12 @@ def run_phase4_anomaly_scan(
             raise ValueError(
                 f"a real Phase-4 run reads the registered calendar {PHASE4_CALENDAR_SHA256}; "
                 f"its events are {digest}"
+            )
+        rejected = events_digest(rejected_events)
+        if rejected != PHASE4_REJECTED_SHA256:
+            raise ValueError(
+                f"a real Phase-4 run reads the registered rejected events "
+                f"{PHASE4_REJECTED_SHA256} for arm (iii); they are {rejected}"
             )
     arms = aggregate_event_arms(events)
     if not arms.headline:

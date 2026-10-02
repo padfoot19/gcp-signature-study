@@ -19,8 +19,10 @@ the driver script stays a thin command line and the logic is tested here:
 References
 ----------
 - ``docs/pre_registration.md`` §6.8 item 5, as amended 2026-09-26.
-- ``docs/amendments.md`` 2026-09-26.
-- ``docs/phase4_diagnostics.md`` 2026-09-26 (third entry: the costs that set the task sizes).
+- ``docs/amendments.md`` 2026-09-26; 2026-10-02 (fourth entry: the parts' computing commits; sixth
+  and seventh: the response re-fitted at composition, to a tolerance).
+- ``docs/phase4_diagnostics.md`` 2026-09-26 (third entry: the costs that set the task sizes);
+  2026-10-02 (fourth entry: the re-fit's spread across BLAS kernels, which sets the tolerance).
 """
 
 from __future__ import annotations
@@ -349,6 +351,27 @@ def _part_commit(
     return {"commit": commits.pop(), "source": "log" if "log" in sources else "record"}
 
 
+#: How far a stage-2 record's response may sit from the composing re-fit, as a fraction of the
+#: re-fit's largest coefficient. The fit's last bit follows the host's BLAS kernel (one ULP in 169
+#: of 200 fits between two kernels, 1.4e-16 of the largest coefficient at most), so exact equality
+#: refused composition on any host but the fitting one; any change to the fit's arithmetic moves it
+#: by far more (amendment 2026-10-02, seventh entry; ``docs/phase4_diagnostics.md`` 2026-10-02,
+#: fourth entry).
+RESPONSE_REFIT_RTOL: Final[float] = 1e-12
+
+
+def _matches_fit(response: Any, fitted: Mapping[str, float]) -> bool:
+    """Whether a recorded response is the re-fit's, coefficient by coefficient, to the tolerance."""
+    if not isinstance(response, Mapping) or set(response) != set(fitted):
+        return False
+    scale = max(abs(v) for v in fitted.values())
+    return all(
+        isinstance(response[k], (int, float))
+        and abs(response[k] - v) <= RESPONSE_REFIT_RTOL * scale
+        for k, v in fitted.items()
+    )
+
+
 def _contiguous(records: list[dict[str, Any]], expect: int, what: str) -> list[Any]:
     """Concatenate records' values in replicate order, requiring replicates 0 .. expect-1."""
     records = sorted(records, key=lambda r: int(r["task"]["first"]))
@@ -408,9 +431,10 @@ def compose(
 
     The structured arms and the ToD-matched placement (stage 2) read the fitted response. It is
     re-fitted here from stage 1's statistics (:func:`fit_response`), and every stage-2 record, and
-    ``response`` if given, must carry exactly that fit: ``fit-response`` runs on the login node and
-    writes no log, so the recomputation is its witness, and the statistics' record names its
-    commit as the verdict's ``response`` part (amendment 2026-10-02, sixth entry).
+    ``response`` if given, must carry that fit to within :data:`RESPONSE_REFIT_RTOL`:
+    ``fit-response`` runs on the login node and writes no log, so the recomputation is its witness,
+    and the statistics' record names its commit as the verdict's ``response`` part (amendment
+    2026-10-02, sixth and seventh entries).
 
     A part is included only if every one of its replicates is recorded; a part partly run is an
     error, a part not run is simply absent — and the composition then reads it as not recorded.
@@ -427,10 +451,10 @@ def compose(
     stage_2 = [r for r in records if r["task"]["stage"] == 2]
     if stage_2 or response is not None:
         fitted = asdict(fit_response(out_dir, plan))
-        if response is not None and asdict(response) != fitted:
+        if response is not None and not _matches_fit(asdict(response), fitted):
             raise ValueError("the response given is not the fit of stage 1's statistics")
         for r in stage_2:
-            if r.get("response") != fitted:
+            if not _matches_fit(r.get("response"), fitted):
                 raise ValueError(f"{Task(**r['task']).name} was run with another response")
 
     def of(kind: str, label: str) -> list[dict[str, Any]]:

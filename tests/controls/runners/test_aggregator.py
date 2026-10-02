@@ -2087,6 +2087,25 @@ class TestRefusalMainSetBeforeLock:
         assert not verdict.lock_in_permitted
         assert self._phase4_refusals(verdict)
 
+    @pytest.mark.parametrize("echo", ["False", False, None])
+    def test_the_echo_copy_must_declare_a_stand_in_too(
+        self, verdict_dir: Path, config_path: Path, echo: Any
+    ) -> None:
+        """The mirror: the top level declares a stand-in and the echo does not. A gate reading
+        the top-level copy alone passed the whole file (round 8, LB4)."""
+        result = _phase4_scan_result(stand_in=True)
+        if echo is None:
+            del result["config_echo"]["synthetic_stand_in"]
+        else:
+            result["config_echo"]["synthetic_stand_in"] = echo
+        _write(
+            verdict_dir / "phase4_anomaly_scan.json",
+            _envelope(PHASE4_ANOMALY_SCAN_CONTROL_ID, result),
+        )
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert not verdict.lock_in_permitted
+        assert self._phase4_refusals(verdict)
+
     def test_a_declared_stand_in_draws_no_phase4_finding(
         self, verdict_dir: Path, config_path: Path
     ) -> None:
