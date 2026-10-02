@@ -19,6 +19,7 @@ References
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Final
 
 #: Pinned seed for all randomness in the pipeline.
@@ -29,3 +30,9 @@ from typing import Final
 #: numerical magnitude. At OSF lock-in the same integer is recorded in
 #: ``docs/pre_registration.md`` and treated as immutable thereafter.
 RNG_SEED: Final[int] = 20_260_506
+
+#: The sample splits of §4.3, first and last day inclusive, one owner for every module that reads
+#: them. The main set was typed three times (the lock-in gate, the Phase-4 control's plan and its
+#: calendar builder), with no test tying the copies (review, controls/runners chunk 6, R1).
+TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
+MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))

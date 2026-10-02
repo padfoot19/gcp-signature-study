@@ -67,9 +67,7 @@ class KSResult:
     passed: bool
 
 
-def validate_p_values(
-    p_values: Sequence[float] | npt.NDArray[np.floating],
-) -> npt.NDArray[np.float64]:
+def validate_p_values(p_values: npt.ArrayLike) -> npt.NDArray[np.float64]:
     """Return ``p_values`` as a 1-D float array, refusing what no p-value can be.
 
     Raises

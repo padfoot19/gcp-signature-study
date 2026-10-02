@@ -385,6 +385,49 @@ class TestBoxPierce:
             box_pierce(series)
 
 
+class TestRuleConstantsFollowTheirRules:
+    """Each constant a rule reads is the one the rule names (review, chunk 6, R3-R5)."""
+
+    def test_the_knn_fail_at_is_the_arms_binomial_rule_at_its_own_size(self) -> None:
+        """22 is (a)'s exact-binomial rule at 1,000 archives and 0.005 over the seven models."""
+        assert control.KNN_CROSSCHECK_FAIL_AT == 22
+        assert control.KNN_CROSSCHECK_FAIL_AT == binomial_fail_at(
+            1_000, AGGREGATE_P_THRESHOLD, 0.005 / len(STRUCTURED_MODELS)
+        )
+
+    def test_the_knn_fail_at_follows_an_amended_threshold(self) -> None:
+        """Amend §6.6's threshold to 0.02 in a fresh interpreter: the rule then gives 36. The
+        literal 22 stayed put while the arms moved, and failed a calibrated kNN check with
+        probability 0.95 over the seven models (review, chunk 6, R3)."""
+        code = (
+            "import gcpsig.anomaly.enrichment as e; e.AGGREGATE_P_THRESHOLD = 0.02; "
+            "from gcpsig.controls.runners import phase4_enrichment_control as c; "
+            "print(c.KNN_CROSSCHECK_FAIL_AT)"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=1800
+        )
+        assert int(out.stdout.strip()) == 36
+
+    def test_the_null_rate_reading_uses_its_named_multiple(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert control._null_rate_tolerance(0.01, 100) == pytest.approx(
+            0.01 + 3.0 * math.sqrt(0.01 * 0.99 / 100)
+        )
+        monkeypatch.setattr(control, "NULL_RATE_SE_MULTIPLE", 0.0)
+        assert control._null_rate_tolerance(0.01, 100) == 0.01
+
+    def test_recall_equality_reads_its_named_multiple(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        runs_a = [[1.0, 1.2], [0.8, 1.0], [1.1, 0.9]]
+        runs_b = [[v + 0.15 for v in r] for r in runs_a]
+        assert scan_recall(runs_a, runs_b).equal
+        monkeypatch.setattr(control, "RECALL_SE_MULTIPLE", 0.5)
+        assert not scan_recall(runs_a, runs_b).equal
+
+
 class TestScanFidelity:
     def _fields(self, drift_sd: float = 0.0) -> list[Any]:
         """Three null fields, optionally with a day-level AR(1) at 0.8.
@@ -414,6 +457,15 @@ class TestScanFidelity:
         field = _field(scores, keep)
         values = np.where(field.present, field.values, np.nan).reshape(GRID.n_days, WINDOWS_PER_DAY)
         np.testing.assert_allclose(daily_means(field), np.nanmean(values, axis=1), rtol=1e-12)
+
+    def test_the_q_reads_the_named_day_lags(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """(a-iv)'s day lags are FIDELITY_MAX_LAG_DAYS; the check read box_pierce's default and the
+        constant had no reader (review, chunk 6, R4)."""
+        fields = self._fields()
+        monkeypatch.setattr(control, "FIDELITY_MAX_LAG_DAYS", 3)
+        q = scan_fidelity(fields, EVENTS).q
+        assert q == tuple(box_pierce(daily_means(f), max_lag=3) for f in fields)
+        assert q != tuple(box_pierce(daily_means(f)) for f in fields)
 
     def test_a_null_scan_passes_and_reports_its_overlap(self) -> None:
         result = scan_fidelity(self._fields(), EVENTS)

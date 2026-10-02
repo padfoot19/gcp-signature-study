@@ -87,7 +87,7 @@ import numpy.typing as npt
 from scipy import stats
 
 from gcpsig.config import RNG_SEED
-from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test
+from gcpsig.controls.calibration_utils import KSResult, ks_uniformity_test, validate_p_values
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
 from gcpsig.controls.runners.event_set_calibration import DEFAULT_T_SECONDS
 from gcpsig.controls.runners.power_sweep import (
@@ -756,13 +756,12 @@ def type_i_rate_check(
     Raises
     ------
     ValueError
-        If the stream is empty or not one-dimensional, or carries a non-finite value.
+        If the stream is empty or not one-dimensional, or carries a value no p-value can be
+        (non-finite, outside [0, 1]) — the shared check (``validate_p_values``), which this kept
+        a copy of without the range: a stream of 2.0s passed here, and the lock-in gate re-derives
+        the rate conjunct through this function (review, controls/runners chunk 6, R2).
     """
-    arr = np.asarray(p_values, dtype=np.float64)
-    if arr.ndim != 1 or arr.size == 0:
-        raise ValueError(f"p_values must be a non-empty 1-D stream; got shape {arr.shape}")
-    if not np.all(np.isfinite(arr)):
-        raise ValueError("p_values carry a non-finite value")
+    arr = validate_p_values(p_values)
     count = int(np.sum(arr < TYPE_I_RATE_LEVEL))
     result = stats.binomtest(count, int(arr.size), TYPE_I_RATE_LEVEL, alternative="greater")
     p = float(result.pvalue)

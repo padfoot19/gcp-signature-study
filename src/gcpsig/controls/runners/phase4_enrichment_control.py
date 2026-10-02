@@ -63,6 +63,7 @@ from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
+import pandas as pd
 from scipy import stats
 
 from gcpsig.anomaly.enrichment import (
@@ -78,7 +79,7 @@ from gcpsig.anomaly.enrichment import (
     daily_means,
 )
 from gcpsig.anomaly.scan import STRIDE_SECONDS, WINDOW_SECONDS
-from gcpsig.config import RNG_SEED
+from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls.calibration_utils import (
     MONOTONE_TOLERANCE,
     ks_uniformity_test,
@@ -118,6 +119,7 @@ __all__ = [
     "diurnality_from_field",
     "events_digest",
     "knn_crosscheck",
+    "main_set_events",
     "phase4_positive_block",
     "phase4_type_i_block",
     "present_parts",
@@ -144,16 +146,20 @@ TYPE_I_REPLICATES: Final[int] = replicates_for_cut(AGGREGATE_P_THRESHOLD)
 TYPE_I_ARMS: Final[int] = 1 + len(STRUCTURED_MODELS)
 TYPE_I_FAMILY_SIZE: Final[float] = 0.005
 TYPE_I_ARM_SIZE: Final[float] = TYPE_I_FAMILY_SIZE / TYPE_I_ARMS
-#: (a-iii): kNN archives per structured model, and the headline rejections at which a model fails —
-#: one-sided binomial size 0.00065 per model, 0.005 over the seven (amendment 2026-09-26).
+#: (a-iii): kNN archives per structured model. The headline rejections at which a model fails,
+#: :data:`KNN_CROSSCHECK_FAIL_AT`, is derived below from (a)'s binomial rule.
 KNN_CROSSCHECK_REPLICATES: Final[int] = 1_000
-KNN_CROSSCHECK_FAIL_AT: Final[int] = 22
 #: (a-iv): real-scan replicates, the day lags read, and the pooled and single-replicate 99th
 #: percentiles of Q on (a-i)'s field (``docs/phase4_diagnostics.md`` 2026-09-26).
 FIDELITY_REPLICATES: Final[int] = 3
 FIDELITY_MAX_LAG_DAYS: Final[int] = STRUCTURE_MAX_LAG_DAYS
 FIDELITY_BAND: Final[float] = 38.94
 FIDELITY_SINGLE_BAND: Final[float] = STRUCTURE_Q_BAND
+#: (b)'s reading of a null placement, and scan recall's equality: each within this many standard
+#: errors (amendments 2026-09-26, 2026-09-28 fifth entry). Named so the verdict's criterion text
+#: follows the rule it describes (review, chunk 6, R5).
+NULL_RATE_SE_MULTIPLE: Final[float] = 3.0
+RECALL_SE_MULTIPLE: Final[float] = 3.0
 #: (b): replicates per curve point, the power-curve floor (800), and the detection target.
 POSITIVE_REPLICATES: Final[int] = replicates_for_step_allowance(MONOTONE_TOLERANCE)
 TARGET_POWER: Final[float] = 0.80
@@ -225,7 +231,7 @@ def _null_rate_tolerance(alpha: float, n_reps: int) -> float:
     (a) no longer reads this: its arms take a one-sided exact binomial (:func:`binomial_fail_at`,
     amendment 2026-10-02).
     """
-    return alpha + 3.0 * math.sqrt(alpha * (1.0 - alpha) / max(1, n_reps))
+    return alpha + NULL_RATE_SE_MULTIPLE * math.sqrt(alpha * (1.0 - alpha) / max(1, n_reps))
 
 
 def binomial_fail_at(n_reps: int, alpha: float, size: float) -> int:
@@ -254,6 +260,44 @@ def binomial_fail_at(n_reps: int, alpha: float, size: float) -> int:
         )
     tail = stats.binom.sf(np.arange(n_reps + 1), n_reps, alpha)  # tail[k] = P(X >= k + 1)
     return int(np.argmax(tail <= size)) + 1
+
+
+#: (a-iii)'s fail-at: (a)'s binomial rule at 1,000 archives and the size (a-iii) holds per model,
+#: 0.005 over the seven — 22 at the registered values, the 22 amendment 2026-09-26 registers. It
+#: was a literal beside an arm rule that derives: a §6.6 threshold amendment to 0.02 moved the
+#: arms and left 22 where the rule gives 36, failing a calibrated kNN check with probability 0.95
+#: over the seven models (review, chunk 6, R3).
+KNN_CROSSCHECK_FAIL_AT: Final[int] = binomial_fail_at(
+    KNN_CROSSCHECK_REPLICATES, _ALPHA_TYPE_I, TYPE_I_FAMILY_SIZE / len(STRUCTURED_MODELS)
+)
+
+#: Phase 4's registered calendar (amendment 2026-10-02, third entry): :func:`events_digest` of the
+#: 444 accepted main-set events of the 2026-09-26 registry snapshot. One owner, beside the digest:
+#: the lock-in gate checks a §6.8.5 verdict against it, and the driver's calendar loader refuses a
+#: file whose events are not it (review, chunk 6, R1).
+PHASE4_CALENDAR_SHA256: Final[str] = (
+    "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
+)
+
+
+def main_set_events(windows: Sequence[EventWindow]) -> list[EventWindow]:
+    """Return the windows of the events wholly inside the main set (§4.3), grouped by event.
+
+    An event is in the main set iff every one of its windows lies within the main set's span,
+    ``[first day 00:00 UTC, last day + 1 00:00 UTC)``; an event straddling either end is out.
+    Windows come out grouped by event, events in first-appearance order: the order the calendar
+    file was written in, whose bytes ``phase4_control_run`` pins. It lived only as a private
+    function of the calendar builder, while the runner documented a recipe without it (review,
+    chunk 6, R1).
+    """
+    start = pd.Timestamp(MAIN_SET[0].isoformat(), tz="UTC")
+    end = pd.Timestamp(MAIN_SET[1].isoformat(), tz="UTC") + pd.Timedelta(days=1)
+    by_id: dict[int, list[EventWindow]] = {}
+    for w in windows:
+        by_id.setdefault(w.event_id, []).append(w)
+    return [
+        w for ws in by_id.values() if all(start <= w.start and w.end <= end for w in ws) for w in ws
+    ]
 
 
 # ------------------------------------------------------------------------------------ (a-i/ii)
@@ -493,7 +537,7 @@ def scan_fidelity(
             f"the band pools {FIDELITY_REPLICATES} replicates; got {len(fields)} scan fields"
         )
     headline = _headline(events)
-    q = tuple(box_pierce(daily_means(f)) for f in fields)
+    q = tuple(box_pierce(daily_means(f), max_lag=FIDELITY_MAX_LAG_DAYS) for f in fields)
     pooled = float(sum(q))
     return ScanFidelity(
         q=q,
@@ -736,7 +780,7 @@ def scan_recall(
         aligned=a,
         independent=b,
         se=se,
-        equal=bool(abs(a - b) <= 3.0 * se),
+        equal=bool(abs(a - b) <= RECALL_SE_MULTIPLE * se),
         n_runs_aligned=r_a,
         n_runs_independent=r_b,
     )
@@ -1070,14 +1114,16 @@ def compose_phase4_enrichment_control(
     criterion: dict[str, Any] = {
         "name": "§6.8.5 Phase-4 enrichment control (amendments 2026-09-26, 2026-10-02)",
         "type_i": (
-            "(a-i) and each (a-ii) model at 9,900 replicates: count(p < alpha) not significant "
+            f"(a-i) and each (a-ii) model at {TYPE_I_REPLICATES:,} replicates: count(p < alpha) "
+            "not significant "
             f"under a one-sided exact binomial at {TYPE_I_FAMILY_SIZE} / {TYPE_I_ARMS}; "
             f"(a-iii) fewer than {KNN_CROSSCHECK_FAIL_AT} of {KNN_CROSSCHECK_REPLICATES} per model; "
             f"(a-iv) pooled day-lag Box-Pierce Q over {FIDELITY_REPLICATES} scans < {FIDELITY_BAND}"
         ),
         "positive": (
             f"both aligned placements >= {TARGET_POWER} at their top magnitude; independent and "
-            "ToD-matched within alpha + 3 SE; scan recall equal within 3 SE (reported)"
+            f"ToD-matched within alpha + {NULL_RATE_SE_MULTIPLE:g} SE; scan recall equal within "
+            f"{RECALL_SE_MULTIPLE:g} SE (reported)"
         ),
         "diurnality": "reported, not gating",
     }

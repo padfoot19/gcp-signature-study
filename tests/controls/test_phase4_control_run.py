@@ -517,6 +517,73 @@ class TestLoadCalendar:
             load_calendar(path, expect_sha="def")
 
 
+class TestOneOwnerForTheMainSetAndTheCalendar:
+    """§4.3's main set and Phase 4's calendar have one owner each (review, chunk 6, R1).
+
+    The main set was typed three times and the calendar pinned twice, with no test tying them, so
+    a one-sided edit ran the whole control before the gate refused it at lock-in.
+    """
+
+    def test_the_plan_is_the_main_set_the_gate_admits(self) -> None:
+        from gcpsig import config
+        from gcpsig.controls.runners import aggregator
+
+        grid = production_plan().grid
+        assert aggregator.MAIN_SET is config.MAIN_SET
+        assert grid.start.date() == config.MAIN_SET[0]
+        assert grid.n_days == (config.MAIN_SET[1] - config.MAIN_SET[0]).days + 1 == 5_479
+        echo = {"grid_start": grid.start.isoformat(), "grid_days": grid.n_days}
+        assert aggregator._phase4_control_span_failures({"result": {"config_echo": echo}}) == []
+
+    def test_the_gate_reads_the_controls_calendar_pin(self) -> None:
+        from gcpsig.controls.runners import aggregator, phase4_enrichment_control
+
+        assert aggregator.PHASE4_CALENDAR_SHA256 is phase4_enrichment_control.PHASE4_CALENDAR_SHA256
+
+    def test_a_pinned_file_whose_events_are_not_the_registered_calendar_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Were the file pin moved alone, the loader would read another calendar; it refuses."""
+        import hashlib
+
+        import gcpsig.controls.phase4_control_run as run
+
+        path = tmp_path / "calendar.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "registry_html_sha256": "abc",
+                    "events": [[1, "2001-03-04T06:00:00+00:00", "2001-03-04T07:00:00+00:00"]],
+                    "rejected": [],
+                }
+            )
+        )
+        monkeypatch.setattr(
+            run, "MAIN_SET_CALENDAR_SHA256", hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+        with pytest.raises(ValueError):
+            run.load_main_set_calendar(path)
+
+    def test_main_set_events_keeps_whole_events_inside_the_span(self) -> None:
+        from gcpsig.controls.runners.phase4_enrichment_control import main_set_events
+
+        def ew(eid: int, start: str, end: str) -> EventWindow:
+            return EventWindow(eid, pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC"))
+
+        windows = [
+            ew(1, "2005-06-01 10:00", "2005-06-01 11:00"),
+            ew(2, "1999-12-31 23:00", "2000-01-01 01:00"),  # straddles the start
+            ew(3, "2014-12-31 23:00", "2015-01-01 00:00"),  # ends on the span's end: inside
+            ew(1, "2005-06-02 10:00", "2005-06-02 11:00"),  # event 1's second window
+            ew(4, "2014-12-31 23:30", "2015-01-01 00:30"),  # straddles the end
+            ew(5, "2010-01-01 00:00", "2010-01-01 01:00"),
+            ew(5, "2015-03-01 00:00", "2015-03-01 01:00"),  # one window out takes the event out
+        ]
+        kept = main_set_events(windows)
+        # Grouped by event, in first-appearance order: the order the calendar file is written in.
+        assert [(w.event_id, w.start.day) for w in kept] == [(1, 1), (1, 2), (3, 31)]
+
+
 class TestRunProvenance:
     def test_a_record_names_its_commit_host_timing_and_the_workers_memory(self) -> None:
         """Oracle: the fork pool's workers have finished, so their peak is counted and positive.

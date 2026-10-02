@@ -46,22 +46,18 @@ from typing import Any
 import pandas as pd
 
 from gcpsig.anomaly.enrichment import EventWindow, from_event_registry
+from gcpsig.controls.phase4_control_run import MAIN_SET_DAYS, MAIN_SET_START
+from gcpsig.controls.runners.phase4_enrichment_control import main_set_events
 
 REGISTRY_SHA256 = "ee5479c1b987e26d1a62d50e45c2c20dc5461f9fda32bf9a17cc15a240817820"
-MAIN_START = datetime(2000, 1, 1, tzinfo=timezone.utc)
-MAIN_DAYS = 5_479
+#: The main set (§4.3), from its one owner through the control's plan (review, chunk 6, R1).
+MAIN_START = MAIN_SET_START
+MAIN_DAYS = MAIN_SET_DAYS
 N_EGGS = 30
 
 
 def _main_set(windows: list[EventWindow]) -> list[EventWindow]:
-    end = pd.Timestamp(MAIN_START + timedelta(days=MAIN_DAYS))
-    start = pd.Timestamp(MAIN_START)
-    by_id: dict[int, list[EventWindow]] = {}
-    for w in windows:
-        by_id.setdefault(w.event_id, []).append(w)
-    return [
-        w for ws in by_id.values() if all(start <= w.start and w.end <= end for w in ws) for w in ws
-    ]
+    return main_set_events(windows)
 
 
 def cmd_calendar(args: argparse.Namespace) -> int:

@@ -40,7 +40,7 @@ from typing import Any, Final
 import pandas as pd
 
 from gcpsig.anomaly.enrichment import EventWindow, aggregate_event_arms
-from gcpsig.config import RNG_SEED
+from gcpsig.config import MAIN_SET, RNG_SEED
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import (
     RESPONSE_KINDS,
@@ -53,6 +53,7 @@ from gcpsig.controls.runners._verdict import _CODE_ROOT, _resolve_git_commit
 from gcpsig.controls.runners.phase4_enrichment_control import (
     CENTRAL_MAGNITUDES,
     KNN_CROSSCHECK_REPLICATES,
+    PHASE4_CALENDAR_SHA256,
     POSITIVE_REPLICATES,
     RUN_MAGNITUDES,
     TYPE_I_REPLICATES,
@@ -69,9 +70,12 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     type_i_arm,
 )
 
-#: The main set: 2000-01-01 to 2014-12-31 (§4.3), the span every production task runs on.
-MAIN_SET_START: Final[datetime] = datetime(2000, 1, 1, tzinfo=timezone.utc)
-MAIN_SET_DAYS: Final[int] = 5_479
+#: The main set (§4.3), the span every production task runs on, read from its one owner
+#: (``gcpsig.config.MAIN_SET``): 2000-01-01 for 5,479 days.
+MAIN_SET_START: Final[datetime] = datetime(
+    MAIN_SET[0].year, MAIN_SET[0].month, MAIN_SET[0].day, tzinfo=timezone.utc
+)
+MAIN_SET_DAYS: Final[int] = (MAIN_SET[1] - MAIN_SET[0]).days + 1
 #: Designed archives per response kind. Each gives about 280k windows per level, so the level means
 #: carry a standard error near 0.003 and four archives pool to about 0.0016.
 RESPONSE_ARCHIVES: Final[int] = 4
@@ -498,15 +502,26 @@ MAIN_SET_CALENDAR_SHA256: Final[str] = (
 def load_main_set_calendar(path: Path) -> list[EventWindow]:
     """Read the main-set calendar's accepted events, refusing any file but the pinned one.
 
+    The file's bytes are pinned (:data:`MAIN_SET_CALENDAR_SHA256`), and its accepted events must be
+    Phase 4's registered calendar (``PHASE4_CALENDAR_SHA256``), the digest the lock-in gate checks:
+    a one-sided edit of either pin now fails here, at task start, rather than at lock-in after the
+    whole control has run (review, controls/runners chunk 6, R1).
+
     Raises
     ------
     ValueError
-        If the file's sha256 is not :data:`MAIN_SET_CALENDAR_SHA256`.
+        If the file's sha256 is not :data:`MAIN_SET_CALENDAR_SHA256`, or its accepted events'
+        digest is not the registered calendar's.
     """
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     if sha != MAIN_SET_CALENDAR_SHA256:
         raise ValueError(f"calendar sha256 {sha} is not the pinned {MAIN_SET_CALENDAR_SHA256}")
     events, _rejected = load_calendar(path)
+    digest = events_digest(events)
+    if digest != PHASE4_CALENDAR_SHA256:
+        raise ValueError(
+            f"calendar events {digest} are not the registered {PHASE4_CALENDAR_SHA256}"
+        )
     return events
 
 

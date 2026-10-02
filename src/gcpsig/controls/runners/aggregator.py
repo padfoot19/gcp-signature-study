@@ -127,7 +127,9 @@ from gcpsig.anomaly.enrichment import (
 from gcpsig.anomaly.scan import HOLDOUT_FRACTION, STRIDE_SECONDS, WINDOW_SECONDS
 from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
+from gcpsig.config import MAIN_SET as MAIN_SET
 from gcpsig.config import RNG_SEED
+from gcpsig.config import TUNING_SET as TUNING_SET
 from gcpsig.controls.anchor import bracket_grid, rho_window_equivalent
 from gcpsig.controls.calibration_utils import (
     MEDIAN_RELATIVE_SE,
@@ -183,6 +185,9 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     binomial_fail_at,
     commit_failures,
     present_parts,
+)
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    PHASE4_CALENDAR_SHA256 as PHASE4_CALENDAR_SHA256,
 )
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
@@ -268,20 +273,10 @@ OUTCOME8_SET_CONTROL_ID: Final[str] = "§6.8(v) (event-set)"
 #: lens R7, 2026-09-25).
 MIN_NULL_CONTROL_REPLICATES: Final[int] = NULL_CONTROL_REPLICATE_FLOOR
 
-#: The tuning set (§4.3, Appendix A). A real-archive §6.8.2 verdict's event dates must lie in it.
-TUNING_SET: Final[tuple[date, date]] = (date(1998, 8, 1), date(1999, 12, 31))
-
-#: The main set (§4.3), the span Phase 4 reads (§2.2, §6.6; amendment 2026-10-02): a §6.8.5
-#: verdict's grid must be its whole days, 5,479 of them from 2000-01-01.
-MAIN_SET: Final[tuple[date, date]] = (date(2000, 1, 1), date(2014, 12, 31))
-
-#: Phase 4's registered calendar (amendment 2026-10-02, third entry): ``events_digest`` of the 444
-#: accepted main-set events of the 2026-09-26 registry snapshot, read from the calendar file
-#: ``phase4_control_run.MAIN_SET_CALENDAR_SHA256`` pins. Every stage-1 record on Atlas carries it
-#: (64 of 64, read 2026-10-02). A §6.8.5 verdict read on any other calendar is refused.
-PHASE4_CALENDAR_SHA256: Final[str] = (
-    "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51"
-)
+# §4.3's TUNING_SET (a real-archive §6.8.2 verdict's event dates must lie in it) and MAIN_SET (a
+# §6.8.5 verdict's grid must be its whole days) are read from ``gcpsig.config``, and Phase 4's
+# registered calendar ``PHASE4_CALENDAR_SHA256`` from the control module; each was typed here as
+# a second or third copy (review, controls/runners chunk 6, R1). The names stay importable here.
 
 #: §6.8.7's calibration egg count N_cal and the headline window T* (Appendix A), read from the
 #: producer's defaults. They were literals pinned to those defaults by a test, beside a comment

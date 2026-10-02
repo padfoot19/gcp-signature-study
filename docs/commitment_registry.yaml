@@ -6298,3 +6298,7 @@ commitments:
       registered digest. Unwired as the gate is (s1-lock-in-gate). The post-lock run's half — its
       events must be this calendar — is owed with s1-phase4-run-driver; since round 4 (S1) the
       Phase-4 run echoes calendar_sha256 and rejected_sha256 for that check to read.
+      ONE OWNER (chunk-6 reuse lens, R1): the digest lives beside events_digest in
+      phase4_enrichment_control (aggregator re-exports it), §4.3's MAIN_SET in gcpsig.config, and
+      main_set_events is the membership rule; phase4_control_run.load_main_set_calendar refuses a
+      file whose events are not the registered calendar, so a one-sided edit fails at task start.

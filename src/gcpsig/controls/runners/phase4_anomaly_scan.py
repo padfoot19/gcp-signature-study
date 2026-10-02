@@ -206,10 +206,13 @@ def run_phase4_anomaly_scan(
         The scan's span, half-open. The §6.6 test needs a UTC-midnight start and two or more whole
         days, since its null shifts the calendar by whole days.
     events
-        One :class:`EventWindow` per registered window of every event the registry's Include column
-        does not reject — :func:`gcpsig.anomaly.from_event_registry` with
-        ``include_excluded=False``. The runner forms the headline set and its sensitivity arms
-        itself.
+        One :class:`EventWindow` per registered window of every main-set event the registry's
+        Include column does not reject: Phase 4's registered calendar (amendment 2026-10-02,
+        third entry), i.e. :func:`gcpsig.anomaly.from_event_registry` with
+        ``include_excluded=False`` filtered by
+        :func:`~gcpsig.controls.runners.phase4_enrichment_control.main_set_events`. The unfiltered
+        recipe this named reads 497 events, 53 of them outside or straddling the main set (review,
+        chunk 6, R1). The runner forms the headline set and its sensitivity arms itself.
     rejected_events
         The windows of the events the Include column rejects, for sensitivity arm (iii) — the
         headline rule with the Include column ignored (§6.6, amendment 2026-09-26, second entry).

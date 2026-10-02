@@ -191,8 +191,10 @@ class TestTheTypeIRateConjunct:
         assert result.criterion["phase5"]["joint_type_i_rate"]["passed"] is False
         assert result.criterion["phase5"]["joint_type_i_rate"]["alpha"] == 0.05
 
-    @pytest.mark.parametrize("bad", [[], [[0.5]], [0.5, float("nan")]])
+    @pytest.mark.parametrize("bad", [[], [[0.5]], [0.5, float("nan")], [2.0] * 200, [0.5, -0.1]])
     def test_an_unreadable_stream_raises(self, bad: Any) -> None:
+        """Values no p-value can be are refused, as the K–S refuses them: a stream of 2.0s passed
+        this conjunct, the one the lock-in gate re-derives (review, chunk 6, R2)."""
         with pytest.raises(ValueError):
             type_i_rate_check(bad, alpha=0.05)
 

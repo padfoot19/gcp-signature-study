@@ -2257,3 +2257,27 @@ Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's
 - **Power:** 19 of 19 faithful reverts killed. Four survived a first pass and were closed: a hex commit of the wrong length (two cases added); a null `git_head` (the test's other record had tripped the mixing check first); a log naming no HEAD (the revert still raised `ValueError` by unpacking, now explicit); and the driver's own refusal of an unnamed scan part, which could not fire alone — the composer refuses it — and was removed.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84 (unchanged census); both cascade gates; Appendix A 6; lazy rosters 37; blinding boundary 3; `test_verdict` 32.
 - **Documents:** amendment 2026-10-02, fourth entry; pre-registration §6.8 item 5, the replicate-count paragraph and Appendix A's floors row; the registry (four notes and one statement); no proposal cascade; reading copies refreshed.
+
+### Round 5 — reuse lens (at `edf0e69`)
+
+**Five findings: 4 E3, 1 E5; no owner decisions.** The lens was cut off by a usage limit and resumed; HEAD moved to `7dbcae4` (the cr4b adjudication, tests and docs only) during the round, and the findings hold there. 31 candidates were examined and 26 declined with a reason each. I re-ran the measurable ones before fixing: the fail-at rule, the 2.0 stream, the unread lag constant, and a rebuilt calendar against both pins.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| R1 | Phase 4's registered inputs had three owners and no test tying them: the main set typed in the gate, the control's plan and its calendar builder; the calendar pinned as file bytes in the driver and as an events digest in the gate; the membership rule only a private function of the builder. A one-sided edit ran the whole control (~6,900 core-hours) before the gate refused it at lock-in | `E3 · verdict · latent` [M] (gate copies self-inflicted, rounds 1 and 3) | §4.3's `MAIN_SET` and `TUNING_SET` move to `gcpsig.config`; `PHASE4_CALENDAR_SHA256` and `main_set_events` join `events_digest` in the control module; the plan, the gate and the builder read them (the gate re-exports); `load_main_set_calendar` also refuses a file whose events are not the registered calendar. A rebuilt calendar still matches both pins (`0a387eb8…`, `e34d7c83…`) |
+| R2 | `type_i_rate_check` kept a copy of the p-value checks without the [0, 1] range; a stream of 2.0s passed, and the gate re-derives §6.8.1/§6.8.2's rate conjunct through it | `E3 · verdict · unreachable` [M] (round 3 left the copy) | it calls `validate_p_values` |
+| R3 | (a-iii)'s fail-at 22 was a literal beside an arm rule that derives; under a §6.6 threshold of 0.02 the arms moved and 22 stayed where the rule gives 36, failing a calibrated kNN check with probability 0.95 over seven | `E3 · verdict · latent` [M] | `KNN_CROSSCHECK_FAIL_AT = binomial_fail_at(1,000, α, 0.005 / 7)`, 22 at the registered values; the criterion's "9,900" reads `TYPE_I_REPLICATES` |
+| R4 | `FIDELITY_MAX_LAG_DAYS` named (a-iv)'s lags and nothing read it | `E3 · verdict · latent` [M] | `scan_fidelity` passes it to `box_pierce` |
+| R5 | the criterion typed (b)'s "alpha + 3 SE" and recall's "3 SE" beside two literal 3.0s | `E5 · report · latent` [V] | `NULL_RATE_SE_MULTIPLE` and `RECALL_SE_MULTIPLE`, read by the code and the criterion |
+
+**From the cut list, also fixed:** the runner's documented event recipe read the unfiltered registry (497 events, 53 outside or straddling the main set); it now names the registered calendar and `main_set_events`.
+
+**Declined, with the lens's reasons recorded in its report:** the two `load_calendar`s (the builder's serves only its one-shot command); two `WINDOWS_PER_DAY`s (both 86,400 / stride); `event_positions` against `_event_grid_indices` (they differ only on sub-second ends, which the registered calendar has none of); `ControlGrid`'s offset rule (every grid passes the aggregate's span rule before a number is read); the four separately registered binomial-type rules; the gate's re-derivation (intended, reading the producer's constants); `run_phase4_enrichment_control` against `compose` (identical but for the commit source; cut to vacuity and linear); seed streams (99,023 keys, no collision); and twelve smaller items.
+
+**Cut by the lens:** to claims and linear, `phase4_scan_run.N_EGGS`' "§6.8.7 calibration network" comment; to vacuity and linear, `run_phase4_enrichment_control`'s duplication of `compose`.
+
+**Verification:**
+- **Tests:** `phase4_control_run` 41 → 45 (the plan is the gate's main set; the gate reads the control's pin; a pinned file with other events is refused; `main_set_events`' boundaries and order); enrichment control 126 → 131 (the fail-at is the rule, and follows an amended threshold in a fresh interpreter; both multiples; the named lags); `test_uniformity` 82 → 84 (2.0 and negative streams refused). Aggregator 497, era 116, the audit gates green.
+- **Power:** 10 of 10 faithful reverts killed: the gate's own main set, the gate's own calendar pin, the loader skipping the digest, an exclusive span end, one window deciding membership, the rate check without its range, the literal 22, the default lags, and each multiple as a literal.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84 (unchanged census).
+- **Documents:** the registry's calendar note names the owners; no protocol text changes (22 is unchanged at the registered values).
