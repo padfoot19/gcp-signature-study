@@ -32,6 +32,7 @@ selection had a directory appended.
 | `cr4` — `controls/runners/` chunk 4 (`event_set_calibration.py` whole, and the lines of five modules no earlier campaign mutated; 1,067 mutants) | `c9b41f2` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 32 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
 | `cr4b` — `cr4` re-run, regenerated at the fix (1,079 mutants: `cr4`'s scope plus the §6.8.4 magnitude lines registered 2026-10-01) | `818059d` | as `cr4` | lifted (`=0`) |
 | `cr5` — `controls/runners/` chunk 5 (the four §7.6/§7.8 modules whole, and `uniformity.py`'s lines since `a48a90e`; 795 mutants) | `240a324` | covmap (`--timeout 14400`), merge + baseline, mutants (16 shards, 32 GB for 16 cores, `--timeout 7200`) | lifted (`=0`) |
+| `cr6` — `controls/runners/` chunk 6 (the two Phase-4 runner modules whole; the lines added to `aggregator.py` and `calibration_utils.py` since `818059d`, and to `phase4_control_run.py` and `phase4_scan_run.py` since `60d1e06`; 579 mutants) | `159eaa4` | as `cr5` | lifted (`=0`) |
 
 Not retained anywhere: `l2/` chunk 1's scripts (its record states the cap was lifted, and
 every covering set there was 7, so the cap could not bite), and every campaign run on the
@@ -263,3 +264,30 @@ All 795 mutants were apply- and compile-checked with `run_slice.apply_mutant` ag
 - 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr5/logs`.
 
 It runs beside `cr4b` (`1014108`); their mutated files are disjoint.
+
+**`cr5` scored (`1014587`, finished 2026-10-02): 80.5 %, 627 of 779 decided, 152 survived.**
+- All 16 covmap and mutant shards exited 0, writing 795 records for 795 mutants.
+- The merged `baseline_tests.txt` holds 13 files, `test_phase4_control_run.py` not among them; the baseline passed (1,290 passed, 1 xfailed).
+- Scored with the current `report.py` against the campaign's mutant list: 627 killed, 152 survived, 7 `unrun`, 5 errors, 2 timeouts, 2 with no covering test (both in `era_uniformity.py`).
+- By module: `lag_structure_verification.py` 73.8 % (62/84), `era_uniformity.py` 79.3 % (291/367), `level_locus_persistence_verification.py` 80.9 % (110/136), `level_locus_verification.py` 85.8 % (163/190).
+- **Adjudication at HEAD is owed**; chunk 5 closes when it is done.
+
+**`cr6` (`1015051`, submitted 2026-10-02).** The chunk-6 campaign, generated at `159eaa4`, the commit that closed chunk 6's eighth lens. It covers 579 mutants:
+- `phase4_enrichment_control.py` whole (382);
+- `phase4_anomaly_scan.py` whole (23);
+- the lines added to `aggregator.py` since `cr4b`'s `818059d` (98);
+- the lines added to `calibration_utils.py` since `818059d` (11);
+- the lines this chunk's rounds added to `phase4_control_run.py` (61) and `phase4_scan_run.py` (4) since it opened at `60d1e06`. No campaign had mutated either module.
+
+`uniformity.py`'s six lines since `cr5`'s `240a324` are an import and a call, and yield no mutant. `anomaly/enrichment.py`, `supervised/outcome.py` and `config.py`, which chunk 6 also changed, are left to their own surfaces' campaigns, as `cr5` left `supervised/`. A mutant is kept when any line of its span is an added line of `git diff -U0 <base> 159eaa4`. All 579 were apply- and compile-checked with `run_slice.apply_mutant` against an archive of `159eaa4`, every file restored byte-identical after.
+
+**Before submission, the selection union was run without `.git`.** The run covered every test file under `tests/controls`, `tests/supervised`, `tests/audit` and `tests/paths`, plus the files elsewhere that import `gcpsig.controls`: 61 files, a superset of any selection these mutants can make. It ran in a copy of `159eaa4` without `.git`, with BLAS at one thread. Result: 3,186 passed, xfails only, and one skip (`test_cross_library.py`, its optional library absent).
+
+**Setup on Atlas:**
+- The clone is `~/gcpsig-mut-cr6`: a local clone of `~/gcpsig-mut-cr5` advanced from a bundle (`240a324..main` at `159eaa4`), clean, with no `.venv`.
+- The packer is still `~/hpc-packers/a48a90e/`, md5-identical to `159eaa4`'s `pack_parallel.sh` and `campaign_parallel.pbs`.
+- The bundle, mutant list and stage scripts were md5-verified on arrival (`~/mutxfer_cr6/transfer.md5`).
+- The harness self-check passed on the login node: unmutated → survived, wrong value → killed.
+- 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr6/logs`.
+
+When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal scores; fidelity's `<` → `<=` and Outcome 5's `>` → `>=` (Q is continuous); and the type-I block's `count < 0` conjunct.

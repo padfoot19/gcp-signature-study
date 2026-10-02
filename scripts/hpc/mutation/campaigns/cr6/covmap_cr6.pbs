@@ -1,0 +1,25 @@
+#!/bin/bash
+# Stage 1 of 3 — the exact line->test coverage map for the controls/runners/ chunk-6 campaign,
+# one shard of every test file per subjob. Commit pinned by the bundle (159eaa4).
+# --timeout 14400 from the start: cr3's first run (1012846) stopped when one slow file in each of
+# three shards overran the default 3,600 s under coverage, and its re-run (1012960) used 14,400.
+#PBS -N covmap_cr6
+#PBS -P gcp_gdelt_probe
+#PBS -q serial
+#PBS -l select=1:ncpus=1:mem=6gb
+#PBS -l walltime=24:00:00
+#PBS -j oe
+#PBS -J 0-15
+set -uo pipefail
+REPO=$HOME/gcpsig-mut-cr6; ENV=$HOME/gcpsig-mut-env; OUT=/hpctmp/$USER/mutation_cr6
+SHARD=$PBS_ARRAY_INDEX; SCRATCH=/hpctmp/$USER/mutscratch/cr6_cov_$SHARD
+rm -rf "$SCRATCH"; mkdir -p "$SCRATCH/tmp" "$OUT/cov"
+export TMPDIR=$SCRATCH/tmp PYTHONPATH=$REPO/src PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PY_COLORS=0
+cd "$REPO" || exit 1
+echo "node: $(hostname)  shard: $SHARD  HEAD: $(git log --oneline -1)"
+[ "$(git rev-parse HEAD)" = "159eaa4c85c4512cf5f44d561e040a7f790be02e" ] || { echo "FATAL: HEAD"; exit 1; }
+$ENV/bin/python -c "import gcpsig,sys; p=gcpsig.__file__; print('gcpsig from',p); sys.exit(0 if p.startswith('$REPO/src') else 1)" || exit 1
+/usr/bin/time -f "wall %e s peak %M kB" $ENV/bin/python scripts/mutation/covmap.py \
+  --repo "$REPO" --out "$OUT/cov" --shard "$SHARD" --of 16 --timeout 14400
+rc=$?; echo "covmap exit=$rc"; rm -rf "$SCRATCH"; exit $rc
