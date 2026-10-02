@@ -29,6 +29,7 @@ import hashlib
 import json
 import multiprocessing as mp
 import os
+import re
 import resource
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -276,6 +277,66 @@ def _records(
     return out
 
 
+_LOG_HEAD = re.compile(r"^\s*HEAD\s*:\s*([0-9a-f]{7,40})\s*$")
+_LOG_WROTE = re.compile(r"^wrote\s+\S*?([^/\s]+)\.json\s*$")
+
+
+def attest_commits_from_logs(log_dir: Path) -> dict[str, str]:
+    """Map each record a job wrote to the commit its PBS log names, as ``{record name: sha}``.
+
+    The task PBS logs print ``HEAD    : <sha>`` and ``wrote <path>/<name>.json``. Atlas's git 1.8.3
+    left every stage-1 record's ``git_head`` null (``docs/phase4_diagnostics.md`` 2026-09-26, fifth
+    entry), so for those records the log is the only witness of the code that ran.
+
+    Raises
+    ------
+    ValueError
+        If a log that wrote a record names no commit, or two logs attest different commits for one
+        record.
+    """
+    out: dict[str, str] = {}
+    for path in sorted(p for p in log_dir.iterdir() if p.is_file()):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        heads = {m.group(1) for line in lines if (m := _LOG_HEAD.match(line))}
+        wrote = [m.group(1) for line in lines if (m := _LOG_WROTE.match(line))]
+        if not wrote:
+            continue
+        if len(heads) != 1:
+            raise ValueError(f"{path.name} wrote records but names {len(heads)} commits")
+        head = next(iter(heads))
+        for name in wrote:
+            if out.setdefault(name, head) != head:
+                raise ValueError(f"{name} is attested at {out[name]} and at {head}")
+    return out
+
+
+def _part_commit(
+    records: list[dict[str, Any]], what: str, attested: Mapping[str, str]
+) -> dict[str, str]:
+    """Return the one computing commit of a part's records, from their provenance or their logs.
+
+    Raises
+    ------
+    ValueError
+        If a record names no commit and none is attested for it, or the part mixes commits.
+    """
+    commits, sources = set(), set()
+    for r in records:
+        head = (r.get("provenance") or {}).get("git_head")
+        name = Task(**r["task"]).name
+        if head:
+            commits.add(head)
+            sources.add("record")
+        elif name in attested:
+            commits.add(attested[name])
+            sources.add("log")
+        else:
+            raise ValueError(f"{name} names no commit and none is attested for it")
+    if len(commits) != 1:
+        raise ValueError(f"{what} mixes commits {sorted(commits)}")
+    return {"commit": commits.pop(), "source": "log" if "log" in sources else "record"}
+
+
 def _contiguous(records: list[dict[str, Any]], expect: int, what: str) -> list[Any]:
     """Concatenate records' values in replicate order, requiring replicates 0 .. expect-1."""
     records = sorted(records, key=lambda r: int(r["task"]["first"]))
@@ -323,8 +384,15 @@ def compose(
     fidelity: ScanFidelity | None = None,
     recall: ScanRecall | None = None,
     diurnality: DiurnalityResult | None = None,
+    attested: Mapping[str, str] | None = None,
+    scan_commits: Mapping[str, str] | None = None,
 ) -> Phase4EnrichmentControlResult:
     """Assemble the verdict from the task records in ``out_dir`` and any real-scan parts.
+
+    Each part names its computing commit (amendment 2026-10-02, fourth entry): a record's own
+    ``git_head``, or failing that the commit ``attested`` for it from its job's log
+    (:func:`attest_commits_from_logs`); the real-scan parts carry none, so ``scan_commits`` names
+    them — ``"fidelity"`` (which (c)'s diurnality shares) and ``"recall"`` — from their jobs' logs.
 
     With ``response`` given, every stage-2 record must have been run with it, so the structured
     arms and the ToD-matched placement all read the one fitted response.
@@ -336,7 +404,8 @@ def compose(
     ------
     ValueError
         If a part is recorded incompletely, a record was run under another plan, event calendar
-        or response, or no arm or placement is recorded at all.
+        or response, or no arm or placement is recorded at all; if a record names no commit and
+        none is attested, a part mixes commits, or a real-scan part has no commit named.
     """
     records = _records(out_dir, plan, events)
     if response is not None:
@@ -346,6 +415,9 @@ def compose(
 
     def of(kind: str, label: str) -> list[dict[str, Any]]:
         return [r for r in records if r["task"]["kind"] == kind and r["task"]["label"] == label]
+
+    def of_kind(kind: str) -> list[dict[str, Any]]:
+        return [r for r in records if r["task"]["kind"] == kind]
 
     arms = []
     for label in ("null_substrate", *(m.label for m in STRUCTURED_MODELS)):
@@ -370,6 +442,19 @@ def compose(
         curves[placement] = curve
     if not arms or not curves:
         raise ValueError("no type-I arm or no positive placement is recorded")
+    attested = attested or {}
+    scan_commits = scan_commits or {}
+    part_commits = {
+        "type_i": _part_commit(of_kind("type_i"), "the type-I arms", attested),
+        "positive": _part_commit(of_kind("positive"), "the positive placements", attested),
+    }
+    if knn:
+        part_commits["knn"] = _part_commit(of_kind("knn"), "the kNN cross-checks", attested)
+    # A composed scan part with no commit named is refused by the composer (``commit_failures``).
+    for part, given in (("fidelity", fidelity), ("recall", recall), ("diurnality", diurnality)):
+        key = "fidelity" if part == "diurnality" else part
+        if given is not None and key in scan_commits:
+            part_commits[part] = {"commit": scan_commits[key], "source": "log"}
     headline = {e.event_id for e in aggregate_event_arms(events).headline}
     return compose_phase4_enrichment_control(
         arms=arms,
@@ -380,6 +465,7 @@ def compose(
         grid=plan.grid,
         n_headline_events=len(headline),
         events_sha256=events_digest(events),
+        part_commits=part_commits,
         seed=plan.seed,
     )
 

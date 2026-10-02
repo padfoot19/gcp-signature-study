@@ -22,6 +22,7 @@ from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import (
     RunPlan,
     Task,
+    attest_commits_from_logs,
     compose,
     fit_response,
     load_calendar,
@@ -35,6 +36,7 @@ from gcpsig.controls.phase4_control_run import (
 from gcpsig.controls.phase4_fields import STRUCTURED_MODELS, ControlGrid, StructureResponse
 from gcpsig.controls.phase4_knn_archives import RESPONSE_LEVELS, knn_archive_p
 from gcpsig.controls.runners.phase4_enrichment_control import (
+    ScanRecall,
     events_digest,
     phase4_positive_block,
     phase4_type_i_block,
@@ -175,6 +177,7 @@ def _record(
     values: list[Any],
     jobs: list[Any] | None = None,
     events: tuple[EventWindow, ...] = EVENTS,
+    git_head: str | None = "64b64ad",
 ) -> dict[str, Any]:
     stage = 2 if (kind == "type_i" and label != "null_substrate") or label == "tod_matched" else 1
     return {
@@ -191,6 +194,7 @@ def _record(
         "values": values,
         "plan": plan_record(SMALL),
         "events_sha256": events_digest(events),
+        "provenance": {"git_head": git_head},
     }
 
 
@@ -213,6 +217,78 @@ def _minimal(out: Path, events: tuple[EventWindow, ...] = EVENTS) -> None:
     _write(out, _positive("aligned_run", (0.0, 0.5), 0.001, events))
     _write(out, _positive("aligned_central", (0.0, 4.0), 0.001, events))
     _write(out, _positive("independent_run", (0.0, 0.5), 0.6, events))
+
+
+class TestComputingCommits:
+    """Each part names the commit that computed it (amendment 2026-10-02, fourth entry; S3)."""
+
+    def test_a_part_names_its_records_commit(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        result = compose(tmp_path, SMALL, EVENTS)
+        assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "record"}
+        assert set(result.part_commits) == {"type_i", "positive"}
+
+    def test_a_null_git_head_is_refused_unless_attested(self, tmp_path: Path) -> None:
+        """Atlas's git 1.8.3 left stage 1's git_head null; only the job's log names the commit."""
+        _minimal(tmp_path)
+        for first, values in ((0, [0.5, 0.4]), (2, [0.3, 0.9])):
+            _write(tmp_path, _record("type_i", "null_substrate", first, values, git_head=None))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+        result = compose(
+            tmp_path,
+            SMALL,
+            EVENTS,
+            attested={
+                "type_i_null_substrate_00000": "64b64ad",
+                "type_i_null_substrate_00002": "64b64ad",
+            },
+        )
+        assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
+
+    def test_a_part_mixing_commits_is_refused(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head="8a813c4"))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
+
+    def test_a_scan_part_without_its_commit_is_refused(self, tmp_path: Path) -> None:
+        _minimal(tmp_path)
+        recall = ScanRecall(aligned=1.0, independent=1.0, se=0.1, equal=True)
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS, recall=recall)
+        result = compose(tmp_path, SMALL, EVENTS, recall=recall, scan_commits={"recall": "dc5278c"})
+        assert result.part_commits["recall"] == {"commit": "dc5278c", "source": "log"}
+
+    def test_logs_attest_the_records_they_wrote(self, tmp_path: Path) -> None:
+        """The task log's format: a ``HEAD    :`` line and a ``wrote <path>`` line per record."""
+        (tmp_path / "s1p4run.o1.0").write_text(
+            "=== §6.8.5 control, stage 1, index 0 ===\n"
+            "  HEAD    : 64b64ad52a5cb95f5daf30ed715009e215588f18\n"
+            "response_designed_00000: 12 values in 4256 s\n"
+            "wrote /home/u/records/response_designed_00000.json\n"
+            "wrote /home/u/records/type_i_null_substrate_00000.json\n"
+        )
+        (tmp_path / "s1p4run.o1.1").write_text(
+            "  HEAD    : 64b64ad52a5cb95f5daf30ed715009e215588f18\n"
+        )
+        assert attest_commits_from_logs(tmp_path) == {
+            "response_designed_00000": "64b64ad52a5cb95f5daf30ed715009e215588f18",
+            "type_i_null_substrate_00000": "64b64ad52a5cb95f5daf30ed715009e215588f18",
+        }
+
+    def test_logs_attesting_two_commits_for_one_record_are_refused(self, tmp_path: Path) -> None:
+        for i, head in enumerate(("64b64ad", "8a813c4")):
+            (tmp_path / f"log{i}").write_text(
+                f"  HEAD    : {head}\nwrote /r/type_i_null_substrate_00000.json\n"
+            )
+        with pytest.raises(ValueError):
+            attest_commits_from_logs(tmp_path)
+
+    def test_a_log_that_wrote_records_without_a_head_is_refused(self, tmp_path: Path) -> None:
+        (tmp_path / "log").write_text("wrote /r/type_i_null_substrate_00000.json\n")
+        with pytest.raises(ValueError):
+            attest_commits_from_logs(tmp_path)
 
 
 class TestCompose:
@@ -314,7 +390,9 @@ class TestCompose:
         _minimal(tmp_path)
         (tmp_path / "type_i_null_substrate_00000.json").unlink()
         (tmp_path / "type_i_null_substrate_00002.json").unlink()
-        write_record(run_task(Task(1, "type_i", "null_substrate", 0, 4), SMALL, EVENTS), tmp_path)
+        record = run_task(Task(1, "type_i", "null_substrate", 0, 4), SMALL, EVENTS)
+        record["provenance"] = {"git_head": "64b64ad"}
+        write_record(record, tmp_path)
         expected = type_i_arm(
             "null_substrate",
             phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=4),

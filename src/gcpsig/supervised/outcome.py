@@ -135,6 +135,28 @@ class OutcomeInputs:
     #: Outcome 2 as §7.4 writes it.
     phase1_integrity_reproduced: bool
 
+    def __post_init__(self) -> None:
+        """Refuse a boolean input that is not a ``bool``.
+
+        These arrive from verdict JSON, where the types are not checked: the Phase-4 run reports
+        Outcome 5's input as ``None`` when it cannot read it, and ``None`` read as falsy turned an
+        unread criterion into Outcome 2 (review, controls/runners chunk 6, S5).
+
+        Raises
+        ------
+        TypeError
+            If ``phase4_enrichment``, ``phase4_event_independent_anomalies`` or
+            ``phase1_integrity_reproduced`` is not a ``bool``.
+        """
+        for name in (
+            "phase4_enrichment",
+            "phase4_event_independent_anomalies",
+            "phase1_integrity_reproduced",
+        ):
+            value = getattr(self, name)
+            if type(value) is not bool:
+                raise TypeError(f"{name} must be a bool; got {value!r}")
+
 
 @dataclass(frozen=True)
 class BaseOutcomeResult:

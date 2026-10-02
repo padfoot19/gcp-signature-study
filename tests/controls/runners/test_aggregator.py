@@ -1026,11 +1026,49 @@ def _phase4_enrichment_result(
 
     It had only an overall ``passed``, so it could not tell (a), which demotes, from (b), which is
     a reported finding (review finding K5, 2026-09-25). The field names are the dataclasses'.
+
+    Since 2026-10-02 (fourth entry) the gate re-derives (a) from the recorded counts and needs each
+    part's computing commit, so the fixture carries the eight arms, the seven kNN checks and the
+    fidelity check, at counts typed from the registered rule: an arm passes below 133 of 9,900
+    (one-sided exact binomial at 0.005 / 8), a kNN check below 22 of 1,000, the pooled Q below
+    38.94. A failed (a) is the null arm at 200 rejections.
     """
+    models = [
+        "era_1",
+        "seasonal_december_1",
+        "seasonal_march_1",
+        "newyear_1",
+        "weekly_1",
+        "diurnal_1",
+        "all_1",
+    ]
+    arms = [
+        {
+            "label": label,
+            "n_reps": _P4C_N,
+            "n_rejected": 200 if (label == "null_substrate" and not type_i_passed) else 99,
+            "fail_at": 133,
+            "passed": not (label == "null_substrate" and not type_i_passed),
+        }
+        for label in ("null_substrate", *models)
+    ]
+    knn = [
+        {"label": m, "n_reps": 1_000, "n_rejected": 10, "fail_at": 22, "passed": True}
+        for m in models
+    ]
+    commit = {"commit": "64b64ad", "source": "log"}
     return {
-        "type_i": {"passed": type_i_passed},
-        "positive": {"discrimination_passed": discrimination_passed},
+        "type_i": {
+            "arms": arms,
+            "knn_crosscheck": knn,
+            "fidelity": {"q": [7.0, 6.0, 8.0], "pooled_q": 21.0, "band": 38.94, "passed": True},
+            "passed": type_i_passed,
+        },
+        "positive": {"discrimination_passed": discrimination_passed, "recall": {"equal": True}},
         "diurnality": {},
+        "part_commits": dict.fromkeys(
+            ("type_i", "knn", "positive", "fidelity", "recall", "diurnality"), commit
+        ),
         "passed": type_i_passed and discrimination_passed,
         "failure_reason": None,
         "synthetic_stand_in": synthetic_stand_in,
@@ -1046,6 +1084,12 @@ def _phase4_enrichment_result(
             "grid_days": 5_479,
             # The registered calendar, typed from amendment 2026-10-02 (third entry).
             "calendar_sha256": "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51",
+            # Registered values the gate audits since the fourth entry (Appendix A).
+            "type_i_family_size": 0.005,
+            "type_i_arms": 8,
+            "knn_crosscheck_fail_at": 22,
+            "fidelity_band": 38.94,
+            "positive_n_reps": 800,
         },
     }
 
@@ -2058,6 +2102,129 @@ class TestRefusalMainSetBeforeLock:
 # ---------------------------------------------------------------------------
 # Refusals added 2026-09-25 (chunk-2 round 1): what the registered measurement requires
 # ---------------------------------------------------------------------------
+
+
+class TestPhase4ControlRecords:
+    """§6.8.5 read from its record, not its producer's flags (amendment 2026-10-02, fourth entry).
+
+    The gate read ``type_i.passed`` and the writer's commit; a verdict composed under other rule
+    constants, or by code nothing named, kept Outcomes 1, 4, 5 and 13 (review, chunk 6, S2, S3).
+    """
+
+    def _gate(self, verdict_dir: Path, config_path: Path, result: dict[str, Any]) -> Any:
+        _write(
+            verdict_dir / "phase4_enrichment_control.json",
+            _envelope(PHASE4_ENRICHMENT_CONTROL_ID, result),
+        )
+        return aggregate_verdicts(verdict_dir, config_path)
+
+    def _refused(self, verdict: Any) -> list[str]:
+        return [r for r in _refusals(verdict) if PHASE4_ENRICHMENT_CONTROL_ID in r]
+
+    def test_the_fixture_is_admitted(self, verdict_dir: Path, config_path: Path) -> None:
+        """The mirror for every case below."""
+        verdict = self._gate(verdict_dir, config_path, _phase4_enrichment_result())
+        assert self._refused(verdict) == []
+        assert verdict.reachable_outcomes.get(5) is True
+
+    @pytest.mark.parametrize(
+        ("where", "edit"),
+        [
+            (
+                "an arm at the binomial bound",
+                lambda r: r["type_i"]["arms"][3].update(n_rejected=133),
+            ),
+            ("a kNN check at 22", lambda r: r["type_i"]["knn_crosscheck"][0].update(n_rejected=22)),
+            (
+                "the pooled Q at the band",
+                lambda r: r["type_i"]["fidelity"].update(q=[13.0, 12.0, 13.94], pooled_q=38.94),
+            ),
+        ],
+    )
+    def test_a_failing_count_under_a_passing_flag_is_refused_and_demotes(
+        self, verdict_dir: Path, config_path: Path, where: str, edit: Any
+    ) -> None:
+        """Each count sits exactly on its registered bound, so a looser rule would admit it."""
+        result = _phase4_enrichment_result()
+        edit(result)
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert self._refused(verdict), where
+        assert 5 in verdict.unreachable_outcomes
+
+    @pytest.mark.parametrize(
+        ("where", "edit"),
+        [
+            ("one arm short of eight", lambda r: r["type_i"]["arms"].pop()),
+            ("one kNN model short of seven", lambda r: r["type_i"]["knn_crosscheck"].pop()),
+            ("no fidelity check", lambda r: r["type_i"].update(fidelity=None)),
+        ],
+    )
+    def test_an_incomplete_record_under_a_passing_flag_is_refused(
+        self, verdict_dir: Path, config_path: Path, where: str, edit: Any
+    ) -> None:
+        result = _phase4_enrichment_result()
+        edit(result)
+        if result["type_i"]["fidelity"] is None:
+            del result["part_commits"]["fidelity"]
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert self._refused(verdict), where
+
+    def test_a_passing_record_under_a_failing_flag_is_refused(
+        self, verdict_dir: Path, config_path: Path
+    ) -> None:
+        result = _phase4_enrichment_result()
+        result["type_i"]["passed"] = False
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert self._refused(verdict)
+        assert 5 in verdict.unreachable_outcomes
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda r: r["part_commits"].pop("knn"),
+            lambda r: r.pop("part_commits"),
+            lambda r: r["part_commits"].update(fidelity={"commit": "not-a-sha", "source": "log"}),
+            lambda r: r["part_commits"].update(recall={"commit": "64b64ad", "source": "memory"}),
+        ],
+        ids=["a_part_unnamed", "none_named", "not_a_sha", "unknown_source"],
+    )
+    def test_a_part_without_its_computing_commit_is_refused(
+        self, verdict_dir: Path, config_path: Path, edit: Any
+    ) -> None:
+        result = _phase4_enrichment_result()
+        edit(result)
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert self._refused(verdict)
+        assert not verdict.lock_in_permitted
+
+    @pytest.mark.parametrize(
+        ("key", "value"),
+        [
+            ("type_i_family_size", 1e-12),
+            ("type_i_arms", 7),
+            ("knn_crosscheck_fail_at", 1_001),
+            ("fidelity_band", 1e9),
+        ],
+    )
+    def test_a_rule_constant_off_the_register_is_refused(
+        self, verdict_dir: Path, config_path: Path, key: str, value: float
+    ) -> None:
+        result = _phase4_enrichment_result()
+        result["config_echo"][key] = value
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert any(
+            PHASE4_ENRICHMENT_CONTROL_ID in f and key in f for f in verdict.config_audit_failures
+        )
+
+    @pytest.mark.parametrize(("n", "refused"), [(799, True), (800, False), (3, True)])
+    def test_b_needs_the_power_curve_floor(
+        self, verdict_dir: Path, config_path: Path, n: int, refused: bool
+    ) -> None:
+        """§6.8.5 (b) at the power-curve floor, 800 (amendment 2026-10-02, fourth entry; S4)."""
+        result = _phase4_enrichment_result()
+        result["config_echo"]["positive_n_reps"] = n
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert bool(self._refused(verdict)) is refused
 
 
 class TestRunIntegrity:
@@ -3479,7 +3646,14 @@ _REGISTERED_KEYS: dict[str, set[str]] = {
     | {"deflation_visibility", "grid", "dual_c1_grid", "injection"}
     | _under("curve", _GEOMETRY_KEYS | {"grid", "alpha", "target_power", "injection"})
     | _under("dual_c1", _GEOMETRY_KEYS | {"grid", "c_phi", "alpha", "target_power", "injection"}),
-    PHASE4_ENRICHMENT_CONTROL_ID: {"seed", "alpha"},
+    PHASE4_ENRICHMENT_CONTROL_ID: {
+        "seed",
+        "alpha",
+        "type_i_family_size",
+        "type_i_arms",
+        "knn_crosscheck_fail_at",
+        "fidelity_band",
+    },
     PSEUDORANDOM_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
     SHUFFLED_EVENT_CONTROL_ID: _HEADLINE_KEYS | {"alpha", "sub_window_tau"},
     XOR_ABLATION_CONTROL_ID: _HEADLINE_KEYS
@@ -3886,7 +4060,8 @@ class TestOneRuleOneSource:
                 "AGGREGATE_P_THRESHOLD",
                 0.005,
                 "tuple(len(a._replicate_floor_failures({a.PHASE4_ENRICHMENT_CONTROL_ID: "
-                "{'result': {'config_echo': {'n_reps': n}}}})) for n in (19_899, 19_900))",
+                "{'result': {'config_echo': {'n_reps': n, 'positive_n_reps': 800}}}})) "
+                "for n in (19_899, 19_900))",
                 (1, 0),
             ),
             (

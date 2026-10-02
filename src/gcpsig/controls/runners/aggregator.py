@@ -136,6 +136,7 @@ from gcpsig.controls.calibration_utils import (
     monotone_within,
     replicates_for_cut,
 )
+from gcpsig.controls.phase4_fields import STRUCTURED_MODELS
 from gcpsig.controls.runners._verdict import (
     GIT_COMMIT_UNAVAILABLE,
     REQUIRED_VERDICT_FIELDS,
@@ -169,6 +170,19 @@ from gcpsig.controls.runners.event_set_calibration import (
     derive_outcome8_window,
     generator_iii_grid,
     interpolate_crossing,
+)
+from gcpsig.controls.runners.phase4_enrichment_control import (
+    FIDELITY_BAND,
+    FIDELITY_REPLICATES,
+    KNN_CROSSCHECK_FAIL_AT,
+    KNN_CROSSCHECK_REPLICATES,
+    POSITIVE_REPLICATES,
+    TYPE_I_ARM_SIZE,
+    TYPE_I_ARMS,
+    TYPE_I_FAMILY_SIZE,
+    binomial_fail_at,
+    commit_failures,
+    present_parts,
 )
 from gcpsig.controls.runners.power_sweep import (
     CONTROL_ID as POWER_SWEEP_CONTROL_ID,
@@ -577,9 +591,17 @@ PREREGISTERED_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     },
     # §6.8.5: the one demoting control with no row, so a verdict re-run at another seed or α
     # until (a) passed cleared the demotion of five outcomes (review finding I2, 2026-09-25).
+    # The four rule constants (a) is read by joined it on 2026-10-02 (review, chunk 6, S2): the echo
+    # stated them and nothing read them, so a verdict composed under another kNN fail-at, family
+    # size or fidelity band kept Outcomes 1, 4, 5 and 13. (a) itself is re-derived from the
+    # recorded counts (:func:`_rederive_phase4_type_i`).
     PHASE4_ENRICHMENT_CONTROL_ID: {
         "seed": int(RNG_SEED),
         "alpha": float(PHASE4_ENRICHMENT_TYPE_I),
+        "type_i_family_size": float(TYPE_I_FAMILY_SIZE),
+        "type_i_arms": int(TYPE_I_ARMS),
+        "knn_crosscheck_fail_at": int(KNN_CROSSCHECK_FAIL_AT),
+        "fidelity_band": float(FIDELITY_BAND),
     },
     # §6.8.1/§6.8.2 run §6.1's Test A, so they are audited at τ_s*: a whole-window verdict passed
     # this row while calibrating a feature the primary analysis does not use (chunk-3 finding K1,
@@ -1195,6 +1217,94 @@ def _phase4_control_calendar_failures(envelope: dict[str, Any] | None) -> list[s
     return []
 
 
+def _rederive_phase4_type_i(result: Mapping[str, Any]) -> bool | None:
+    """Re-derive §6.8.5 (a) from the counts the verdict records.
+
+    ``False`` on a failed or unreadable part, ``None`` while a part is missing, ``True`` only when
+    every part is present and passes. The rule is the registered one, read here rather than from the producer's ``passed``: each of
+    the eight arms passes below :func:`binomial_fail_at` at 0.01 and 0.005 / 8, each of the seven
+    kNN checks below 22 of 1,000, and the fidelity check's three Q sum below 38.94 (amendments
+    2026-09-26, 2026-10-02; review, controls/runners chunk 6, S2). The raw p-values are not
+    recorded, so each count is still the producer's.
+    """
+    type_i = result.get("type_i")
+    if not isinstance(type_i, Mapping):
+        return None
+    arms = type_i.get("arms") or []
+    knn = type_i.get("knn_crosscheck") or []
+    fidelity = type_i.get("fidelity")
+    failed = False
+    arm_labels: set[Any] = set()
+    for arm in arms:
+        n, k = (arm.get("n_reps"), arm.get("n_rejected")) if isinstance(arm, Mapping) else (0, 0)
+        if type(n) is not int or type(k) is not int or n < 1 or not 0 <= k <= n:
+            return False
+        arm_labels.add(arm.get("label"))
+        failed |= k >= binomial_fail_at(n, PHASE4_ENRICHMENT_TYPE_I, TYPE_I_ARM_SIZE)
+    knn_labels: set[Any] = set()
+    for check in knn:
+        n, k = (
+            (check.get("n_reps"), check.get("n_rejected")) if isinstance(check, Mapping) else (0, 0)
+        )
+        if n != KNN_CROSSCHECK_REPLICATES or type(k) is not int or not 0 <= k <= n:
+            return False
+        knn_labels.add(check.get("label"))
+        failed |= k >= KNN_CROSSCHECK_FAIL_AT
+    if fidelity is not None:
+        q = fidelity.get("q") if isinstance(fidelity, Mapping) else None
+        pooled = fidelity.get("pooled_q") if isinstance(fidelity, Mapping) else None
+        if (
+            not isinstance(q, list)
+            or len(q) != FIDELITY_REPLICATES
+            or not all(isinstance(v, int | float) and math.isfinite(v) for v in q)
+            or not isinstance(pooled, int | float)
+            or not math.isclose(math.fsum(q), pooled, rel_tol=1e-9, abs_tol=1e-9)
+        ):
+            return False
+        failed |= not pooled < FIDELITY_BAND
+    if failed:
+        return False
+    models = {m.label for m in STRUCTURED_MODELS}
+    complete = (
+        arm_labels == {"null_substrate", *models} and knn_labels == models and fidelity is not None
+    )
+    return True if complete else None
+
+
+def _phase4_control_record_failures(envelope: dict[str, Any] | None) -> list[str]:
+    """Report a §6.8.5 verdict whose (a) contradicts its counts, or whose parts name no commit.
+
+    Bare entries; the caller prefixes ``REFUSAL``. Amendment 2026-10-02, fourth entry (review,
+    chunk 6, S2 and S3): the gate read the producer's ``type_i.passed`` and the writer's commit,
+    and so certified rules and code it never saw.
+    """
+    if envelope is None:
+        return []
+    result = envelope["result"]
+    out = []
+    producer = (result.get("type_i") or {}).get("passed", _MISSING)
+    derived = _rederive_phase4_type_i(result)
+    if producer is not derived:
+        out.append(
+            f"{PHASE4_ENRICHMENT_CONTROL_ID}: type_i.passed={producer!r}, but its recorded counts "
+            f"read {derived!r} under the registered rule"
+        )
+    type_i = result.get("type_i") if isinstance(result.get("type_i"), Mapping) else {}
+    positive = result.get("positive") if isinstance(result.get("positive"), Mapping) else {}
+    parts = present_parts(
+        arms=type_i.get("arms") or [],
+        knn=type_i.get("knn_crosscheck") or [],
+        fidelity=type_i.get("fidelity"),
+        recall=positive.get("recall"),
+        diurnality=result.get("diurnality"),
+    )
+    out += [
+        f"{PHASE4_ENRICHMENT_CONTROL_ID}: {why}"
+        for why in commit_failures(result.get("part_commits", _MISSING), parts)
+    ]
+    return out
+
+
 def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Refuse control verdicts that could not have been the registered measurement.
 
@@ -1256,6 +1366,7 @@ def _audit_run_integrity(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
             )
     failures.extend(_phase4_control_span_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
     failures.extend(_phase4_control_calendar_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
+    failures.extend(_phase4_control_record_failures(verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)))
     selected_c = _selected_c(verdicts)
     if selected_c is not None:
         for control_id in (
@@ -1715,6 +1826,14 @@ def _replicate_floor_failures(verdicts: Mapping[str, dict[str, Any]]) -> list[st
             echo.get("n_reps", _MISSING) if isinstance(echo, dict) else _MISSING,
             PHASE4_ENRICHMENT_REPLICATE_FLOOR,
         )
+        # (b)'s power-vs-magnitude curves: the power-curve floor (amendment 2026-10-02, fourth
+        # entry). A 3-replicate (b) had been admitted and its reported finding silenced (S4).
+        check(
+            PHASE4_ENRICHMENT_CONTROL_ID,
+            "(b)'s curve points",
+            echo.get("positive_n_reps", _MISSING) if isinstance(echo, dict) else _MISSING,
+            POSITIVE_REPLICATES,
+        )
     return failures
 
 
@@ -2088,6 +2207,19 @@ def _collect_pass_through_failures(
 
     phase4_control = verdicts.get(PHASE4_ENRICHMENT_CONTROL_ID)
     type_i_key = PHASE4_ENRICHMENT_CONTROL_ID + ".type_i"
+    if phase4_control is not None:
+        # The worse of the producer's (a) and the gate's re-derivation demotes; a disagreement
+        # is also refused, in the run-integrity audit (review, chunk 6, S2).
+        # A missing or malformed producer field reads as not recorded: never better than a failure.
+        producer = (phase4_control["result"].get("type_i") or {}).get("passed")
+        producer = producer if isinstance(producer, bool) else None
+        derived = _rederive_phase4_type_i(phase4_control["result"])
+        rank = {False: 0, None: 1, True: 2}
+        worse = min((producer, derived), key=lambda v: rank[v])
+        phase4_control = {
+            **phase4_control,
+            "result": {**phase4_control["result"], "type_i": {"passed": worse}},
+        }
     if phase4_control is None:
         failures[type_i_key] = (
             f"{PHASE4_ENRICHMENT_CONTROL_ID} verdict missing: §6.8.5(a)'s Type-I is unmeasured, so "

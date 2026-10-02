@@ -66,6 +66,7 @@ from gcpsig.controls.runners.phase4_enrichment_control import (
     phase4_positive_block,
     phase4_type_i_block,
     positive_control,
+    present_parts,
     recall_placements,
     run_phase4_enrichment_control,
     scan_fidelity,
@@ -767,6 +768,17 @@ def _compose(**over: Any) -> Any:
         "events_sha256": events_digest(EVENTS),
         **over,
     }
+    if "part_commits" not in over:
+        kwargs["part_commits"] = {
+            p: {"commit": "64b64ad", "source": "log"}
+            for p in present_parts(
+                arms=kwargs["arms"],
+                knn=kwargs["knn"],
+                fidelity=kwargs["fidelity"],
+                recall=kwargs["positive"].recall,
+                diurnality=kwargs["diurnality"],
+            )
+        }
     return compose_phase4_enrichment_control(**kwargs)
 
 
@@ -858,6 +870,61 @@ class TestComposition:
         with pytest.raises(ValueError):
             _compose(**over)
 
+    def test_each_composed_part_names_its_computing_commit(self) -> None:
+        """Amendment 2026-10-02, fourth entry: the writer's commit vouched for parts it never ran."""
+        result = _compose()
+        assert set(result.part_commits) == {
+            "type_i",
+            "knn",
+            "positive",
+            "fidelity",
+            "recall",
+            "diurnality",
+        }
+        assert result.part_commits["knn"] == {"commit": "64b64ad", "source": "log"}
+
+    @pytest.mark.parametrize(
+        "part_commits",
+        [
+            {},
+            {"type_i": {"commit": "64b64ad", "source": "log"}},
+            {
+                p: {"commit": "64b64ad", "source": "log"}
+                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality", "extra")
+            },
+            {
+                p: {"commit": "HEAD", "source": "log"}
+                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
+            },
+            {
+                p: {"commit": "64b64ad", "source": "guess"}
+                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
+            },
+            {
+                p: {"commit": "abc123", "source": "log"}
+                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
+            },
+            {
+                p: {"commit": "a" * 41, "source": "log"}
+                for p in ("type_i", "knn", "positive", "fidelity", "recall", "diurnality")
+            },
+        ],
+        ids=[
+            "none",
+            "one_part_only",
+            "a_part_not_composed",
+            "not_a_sha",
+            "unknown_source",
+            "hex_too_short",
+            "hex_too_long",
+        ],
+    )
+    def test_composition_refuses_commits_that_do_not_match_its_parts(
+        self, part_commits: dict[str, Any]
+    ) -> None:
+        with pytest.raises(ValueError):
+            _compose(part_commits=part_commits)
+
     def test_the_echoed_count_is_the_smallest_arm(self) -> None:
         arms = _arms()
         arms[3] = type_i_arm(arms[3].label, [0.5] * 500)
@@ -874,7 +941,15 @@ _REGISTERED_CALENDAR = "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e
 
 
 def _registered(**over: Any) -> Any:
-    """A composition on the main set's grid and the registered calendar."""
+    """A composition on the main set's grid and the registered calendar, (b) at its 800 floor."""
+    hit, miss = [0.001] * 800, [0.5] * 800
+    curves = {
+        "aligned_run": {0.0: miss, 0.08: hit},
+        "aligned_central": {0.0: miss, 4.0: hit},
+        "independent_run": {0.0: miss, 0.08: miss},
+        "tod_matched": {0.08: miss},
+    }
+    over.setdefault("positive", positive_control(curves, recall=_EQUAL))
     return _compose(grid=_MAIN_SET_GRID, events_sha256=_REGISTERED_CALENDAR, **over)
 
 
@@ -931,6 +1006,12 @@ class TestTheGateReadsIt:
         assert not verdict.lock_in_permitted
         assert any(r.startswith("REFUSAL") for r in self._named(verdict)), self._named(verdict)
 
+    def test_b_below_its_floor_is_refused(self, tmp_path: Path) -> None:
+        """(b) at 100 replicates a point, under the 800 floor (amendment 2026-10-02, fourth)."""
+        verdict = self._gate(tmp_path, _registered(positive=_positive()))
+        assert not verdict.lock_in_permitted
+        assert any(r.startswith("REFUSAL") for r in self._named(verdict)), self._named(verdict)
+
     def test_the_echo_names_the_calendar_read(self) -> None:
         assert _compose().config_echo["calendar_sha256"] == events_digest(EVENTS)
 
@@ -964,6 +1045,7 @@ class TestEndToEnd:
             GRID,
             EVENTS,
             response=RESPONSE,
+            commit="64b64ad",
             n_type_i=3,
             n_positive=3,
             run_magnitudes=(0.0, 0.5),

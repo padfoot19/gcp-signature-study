@@ -113,12 +113,14 @@ __all__ = [
     "TypeIArm",
     "TypeIResult",
     "binomial_fail_at",
+    "commit_failures",
     "compose_phase4_enrichment_control",
     "diurnality_from_field",
     "events_digest",
     "knn_crosscheck",
     "phase4_positive_block",
     "phase4_type_i_block",
+    "present_parts",
     "recall_placements",
     "run_phase4_enrichment_control",
     "scan_fidelity",
@@ -941,6 +943,58 @@ class Phase4EnrichmentControlResult:
     synthetic_stand_in: bool
     criterion: Mapping[str, Any]
     config_echo: Mapping[str, Any] = field(default_factory=dict)
+    part_commits: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+
+
+#: Where a part's computing commit was read: the record's own provenance, the PBS log of the job
+#: that wrote it (Atlas's git 1.8.3 left stage 1's ``git_head`` null), or the composing process
+#: itself (:func:`run_phase4_enrichment_control`).
+COMMIT_SOURCES: Final[frozenset[str]] = frozenset({"record", "log", "process"})
+
+
+def present_parts(
+    *,
+    arms: Sequence[Any],
+    knn: Sequence[Any],
+    fidelity: Any,
+    recall: Any,
+    diurnality: Any,
+) -> list[str]:
+    """Return the composed parts a verdict must name a computing commit for, in a fixed order."""
+    parts = ["type_i"] if arms else []
+    parts += ["knn"] if knn else []
+    parts += ["positive"]
+    parts += ["fidelity"] if fidelity is not None else []
+    parts += ["recall"] if recall is not None else []
+    parts += ["diurnality"] if diurnality is not None else []
+    return parts
+
+
+def commit_failures(part_commits: Any, parts: Sequence[str]) -> list[str]:
+    """Return why ``part_commits`` does not name one computing commit for each of ``parts``.
+
+    A commit is 7 to 40 lowercase hex digits; its source is one of :data:`COMMIT_SOURCES`. A part
+    named but not composed is refused as well, so the map describes exactly what was composed.
+    """
+    if not isinstance(part_commits, Mapping):
+        return [f"part_commits is {type(part_commits).__name__}, not a mapping"]
+    out = [f"{p}: no computing commit" for p in parts if p not in part_commits]
+    out += [f"{p}: named but not composed" for p in part_commits if p not in parts]
+    for p in parts:
+        entry = part_commits.get(p)
+        if entry is None:
+            continue
+        commit = entry.get("commit") if isinstance(entry, Mapping) else None
+        source = entry.get("source") if isinstance(entry, Mapping) else None
+        if not (
+            isinstance(commit, str)
+            and 7 <= len(commit) <= 40
+            and all(c in "0123456789abcdef" for c in commit)
+        ):
+            out.append(f"{p}: commit {commit!r} is not a git sha")
+        if source not in COMMIT_SOURCES:
+            out.append(f"{p}: source {source!r} is not one of {sorted(COMMIT_SOURCES)}")
+    return out
 
 
 def compose_phase4_enrichment_control(
@@ -953,10 +1007,15 @@ def compose_phase4_enrichment_control(
     grid: ControlGrid,
     n_headline_events: int,
     events_sha256: str,
+    part_commits: Mapping[str, Mapping[str, str]],
     seed: int = RNG_SEED,
     alpha: float = _ALPHA_TYPE_I,
 ) -> Phase4EnrichmentControlResult:
     """Assemble the verdict from the parts that have run.
+
+    ``part_commits`` names, for each composed part, the commit of the code that computed it and
+    where that was read (:data:`COMMIT_SOURCES`). The parts run at their own pins, so the writer's
+    commit vouches for none of them (amendment 2026-10-02, fourth entry; review, chunk 6, S3).
 
     ``events_sha256`` is :func:`events_digest` of the accepted events the parts read, echoed as
     ``calendar_sha256``: the gate refuses a verdict read on any calendar but the registered one
@@ -966,7 +1025,8 @@ def compose_phase4_enrichment_control(
     Raises
     ------
     ValueError
-        If a Type-I arm was read at another α or binomial size, a kNN check at another α, or the
+        If ``part_commits`` does not name one computing commit for exactly the composed parts; or
+        if a Type-I arm was read at another α or binomial size, a kNN check at another α, or the
         scan fidelity against another band than the verdict records. The echo and the criterion
         state the registered values, and the gate audits the echo, so a part read otherwise would
         pass under a description of a test it did not run: arms read at α = 0.001 with twice the
@@ -983,6 +1043,12 @@ def compose_phase4_enrichment_control(
         )
     if fidelity is not None and fidelity.band != FIDELITY_BAND:
         raise ValueError(f"scan fidelity read against band {fidelity.band}, not {FIDELITY_BAND}")
+    parts = present_parts(
+        arms=arms, knn=knn, fidelity=fidelity, recall=positive.recall, diurnality=diurnality
+    )
+    bad = commit_failures(part_commits, parts)
+    if bad:
+        raise ValueError("computing commits: " + "; ".join(bad))
     type_i = _type_i_result(arms, knn, fidelity, alpha)
     stand_in = not knn or fidelity is None or positive.recall is None or diurnality is None
     reasons: list[str] = []
@@ -1041,6 +1107,7 @@ def compose_phase4_enrichment_control(
         synthetic_stand_in=bool(stand_in),
         criterion=criterion,
         config_echo=config_echo,
+        part_commits={p: dict(part_commits[p]) for p in parts},
     )
 
 
@@ -1058,10 +1125,13 @@ def run_phase4_enrichment_control(
     recall: ScanRecall | None = None,
     diurnality: DiurnalityResult | None = None,
     seed: int = RNG_SEED,
+    commit: str,
 ) -> Phase4EnrichmentControlResult:
     """Run the score-level parts in one process and compose with any real-scan parts supplied.
 
     At production scale the blocks run as an Atlas array instead; this is the same arithmetic.
+    ``commit`` is the commit of the code running here, named for every part as its computing
+    commit with source ``"process"``: supplied parts are taken to have run at it too.
     """
     arms = [
         type_i_arm(
@@ -1106,6 +1176,12 @@ def run_phase4_enrichment_control(
         diurnality=diurnality,
         grid=grid,
         events_sha256=events_digest(events),
+        part_commits={
+            p: {"commit": commit, "source": "process"}
+            for p in present_parts(
+                arms=arms, knn=knn, fidelity=fidelity, recall=positive.recall, diurnality=diurnality
+            )
+        },
         n_headline_events=len({e.event_id for e in _headline(events)}),
         seed=seed,
     )

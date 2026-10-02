@@ -6996,3 +6996,30 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-09-28 (second entry) — **unaffected**. Its clustered SE at the replicate's share stands; this entry adds the rule's false-inequality rate on the full calendar.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-02 (fourth entry) — the §6.8.5 verdict names each part's computing commit; (b) needs the power-curve floor; the gate reads (a) from the record
+
+**Status of analysis at time of amendment:** none on the real archive. No §6.8.5 verdict has been composed. Every stage-1 record on Atlas carries a null `git_head` and is attested by its job's log.
+- **Found by:** the `controls/runners/` chunk-6 seams lens (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 4, findings S2, S3 and S4).
+- **Verification:** I re-ran the lens's probes. A verdict composed from records at two commits named only its writer's; verdicts composed under a kNN fail-at of 1,001, a family size of 10⁻¹², a fidelity band of 10⁹, or (b) at 3 replicates, all kept Outcomes 1, 4, 5 and 13. All 64 stage-1 records read `git_head: null`; their job logs attest every one of them, all at `64b64ad` (66 writes, one commit).
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `pre_registration.md` §6.8 item 5 (how the gate reads (a), and the parts' computing commits), the "Replicate counts" paragraph and Appendix A's "Derived replicate floors" row ((b) at 800).
+- **No cascade into `proposal_v2.tex`:** its Phase-6 list names neither how the gate reads the Phase-4 enrichment control nor that control's replicate floors.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**S3 — the verdict vouched for code that computed none of it.** The §6.8.5 parts run at their own pins (the score-level and kNN tasks, the fidelity scan, the recall scan), and the verdict is composed afterwards at whatever HEAD the composer has. It named only that commit, where the gate's rule is that every verdict names the commit of the code that ran it; chunk 4 refused the same shape for the event-set verdict (its K2). No number is wrong today, since the computing code was identical across the pins when checked, but a later change to a block function would be vouched for by code that computed nothing. **Decision:** each part names its computing commit in the verdict (`part_commits`), with where it was read: the record's own, or, for a record whose `git_head` is null, the commit its job's log names (Atlas's git 1.8.3 left all 64 stage-1 records null, and their logs name `64b64ad`). Composition refuses a record with neither, a part whose records mix commits, and a composed part with no commit named; the gate refuses a verdict whose parts do not each name one. No record is re-run. **Chosen over:** also recording a hash of the computing modules in each record, which needs new record fields and a re-run or grandfathering of stage 1; and disclosing the limit.
+
+**S4 — (b)'s curves had no floor at the gate.** The eighth 2026-09-25 entry asks every Monte Carlo quantity a gate reads to meet its floor and has the gate refuse below it; power curves need 800. The gate reads (b) for its reported finding but checked only (a)'s count, so a 3-replicate, 2-point (b) was admitted and its finding silenced. **Decision:** §6.8.5 (b) joins the registered floors at 800 a curve point, and the gate refuses a verdict below it. The producer already sizes (b) at 800, so production is unaffected. **Chosen over:** a warning only; and narrowing the gate's docstring.
+
+**In the same commit, adding nothing to the protocol:**
+- **S2:** the gate re-derives (a) from the recorded counts — eight arms below the exact-binomial bound, seven kNN checks below 22 of 1,000, the three Q summing below 38.94 — demotes on the worse of that and the producer's flag, and refuses a verdict whose flag disagrees with its counts. Its audit row gains the four rule constants the echo states: the family size, the arm count, the kNN fail-at and the fidelity band. Verdicts composed under other values had kept four outcomes.
+- **S1:** the Phase-4 run echoes the digests of the accepted and the Include-rejected events it read; passing every event as accepted had given a byte-identical echo and a different zone. Checking the first against the registered calendar is owed by the post-lock assembly (`s1-phase4-run-driver`).
+- **S5:** the outcome assembly refuses a boolean input that is not a `bool`; Outcome 5's unread `None` had read as `False` and given Outcome 2.
+- **S6:** a fidelity or recall field whose last day holds no scored window is refused; chunks scanned on a span a day shorter keep the same chunk indices and had been accepted.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-09-26 (fifth entry) — **unaffected**. It recorded that the stage-1 records carry no commit; their values stand, and their commit is now attested from the logs it names as their provenance.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

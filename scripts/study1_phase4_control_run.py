@@ -37,6 +37,7 @@ from typing import Any
 
 from gcpsig.anomaly.enrichment import EventWindow
 from gcpsig.controls.phase4_control_run import (
+    attest_commits_from_logs,
     compose,
     fit_response,
     load_main_set_calendar,
@@ -146,6 +147,14 @@ def cmd_compose(args: argparse.Namespace) -> int:
     if args.scan_dir and any(replicate_dir(Path(args.scan_dir), RECALL_REPLICATE).glob("chunk_*")):
         recall_field = load_replicate_field(Path(args.scan_dir), RECALL_REPLICATE, plan.grid)
         recall = recall_from_field(recall_field, plan.grid, events)
+    # Each part names the commit that computed it (amendment 2026-10-02, fourth entry). Records
+    # whose git_head is null take it from their job's log; the scan parts from their jobs' logs.
+    attested = attest_commits_from_logs(Path(args.record_logs)) if args.record_logs else {}
+    scan_commits = {
+        part: sha
+        for part, sha in (("fidelity", args.fidelity_commit), ("recall", args.recall_commit))
+        if sha
+    }
     result = compose(
         out,
         plan,
@@ -154,6 +163,8 @@ def cmd_compose(args: argparse.Namespace) -> int:
         fidelity=fidelity,
         recall=recall,
         diurnality=diurnality,
+        attested=attested,
+        scan_commits=scan_commits,
     )
     write_phase4_enrichment_control_verdict(result, args.verdict, notes=args.notes)
     print(f"passed={result.passed} stand_in={result.synthetic_stand_in} -> {args.verdict}")
@@ -186,6 +197,13 @@ def main() -> int:
     c.add_argument("--verdict", required=True)
     c.add_argument("--notes", default="")
     c.add_argument("--scan-dir", default=None)
+    c.add_argument(
+        "--record-logs",
+        default=None,
+        help="the task jobs' PBS logs: attest each null-git_head record's commit from its log",
+    )
+    c.add_argument("--fidelity-commit", default=None, help="the fidelity scan job's HEAD")
+    c.add_argument("--recall-commit", default=None, help="the recall scan job's HEAD")
     c.set_defaults(fn=cmd_compose)
     args = ap.parse_args()
     return int(args.fn(args))

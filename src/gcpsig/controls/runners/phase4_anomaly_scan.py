@@ -95,6 +95,7 @@ from gcpsig.anomaly.score import K_NEIGHBORS
 from gcpsig.anomaly.variance_norm import SUBSPACE_THRESHOLD, SVD_RCOND_FACTOR, ZERO_TOLERANCE
 from gcpsig.config import RNG_SEED
 from gcpsig.controls.runners._verdict import VerdictPayload, write_verdict
+from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 
 # The Phase 4 library is imported at module level. Until 2026-10-02 it was imported inside the
 # functions, with five of its constants re-typed here, to break an import cycle through an eagerly
@@ -324,6 +325,8 @@ def run_phase4_anomaly_scan(
         holdout_size=len(fit.holdout_window_starts),
         n_scored=len(scan.scores),
         n_skipped=scan.n_skipped_windows,
+        calendar_sha256=events_digest(events),
+        rejected_sha256=events_digest(rejected_events),
     )
     return Phase4AnomalyScanResult(
         verdict_zone=zone,
@@ -404,8 +407,17 @@ def _build_config_echo(
     holdout_size: int,
     n_scored: int,
     n_skipped: int,
+    calendar_sha256: str,
+    rejected_sha256: str,
 ) -> dict[str, Any]:
     """Assemble the runner's ``config_echo`` dict.
+
+    ``calendar_sha256`` and ``rejected_sha256`` are ``events_digest`` of the accepted and the
+    Include-rejected events the run read. The run reads the registered calendar (amendment
+    2026-10-02, third entry), and the split decides the headline: every event passed as accepted
+    gave a byte-identical echo and a different zone (review, chunk 6, S1). The post-lock assembly
+    checks the first against the register; the dry-run audit cannot, since a dry run reads
+    synthetic events.
 
     The consumed runner arguments, the pipeline's counts (holdout size, scored and skipped windows),
     and the audit table of locked constants: the scan's (zero tolerance, subspace threshold, SVD
@@ -424,6 +436,9 @@ def _build_config_echo(
         "holdout_size": int(holdout_size),
         "n_scored": int(n_scored),
         "n_skipped": int(n_skipped),
+        # The calendar the run read (S1).
+        "calendar_sha256": calendar_sha256,
+        "rejected_sha256": rejected_sha256,
         # The scan's locked constants.
         "zero_tolerance": float(ZERO_TOLERANCE),
         "subspace_threshold": float(SUBSPACE_THRESHOLD),

@@ -147,6 +147,17 @@ class TestChunkedScan:
         with pytest.raises(ValueError):
             replicate_field({0: first, 1: first}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
 
+    def test_chunks_that_stop_short_of_the_grid_are_refused(
+        self, chunked: dict[int, pd.DataFrame]
+    ) -> None:
+        """A scan on a span a day shorter keeps the chunk indices and was accepted (review, S6).
+
+        Here the last chunk (the grid's last day) holds no scored window.
+        """
+        first, second = chunked[0], chunked[1]
+        with pytest.raises(ValueError):
+            replicate_field({0: first, 1: second.iloc[:0]}, SCAN_GRID, chunk_days=SCAN_CHUNK_DAYS)
+
     def test_a_replicate_s_field_is_read_back_from_its_chunk_files(
         self,
         scanned: tuple[Path, HoldoutFit, pd.DataFrame],

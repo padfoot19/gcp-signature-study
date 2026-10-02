@@ -327,14 +327,22 @@ def replicate_field(
     ------
     ValueError
         If a chunk is missing or unplanned — a field from part of the span would rank its windows
-        among the wrong set — or, through the field's own checks, if a window repeats.
+        among the wrong set — or the last day holds no scored window (chunks scanned on a shorter
+        span have the same indices: one day shorter was accepted; review, chunk 6, S6); or,
+        through the field's own checks, if a window repeats.
     """
     planned = {c.index for c in scan_chunks(grid, chunk_days=chunk_days)}
     if set(frames) != planned:
         missing, extra = sorted(planned - set(frames)), sorted(set(frames) - planned)
         raise ValueError(f"chunks missing {missing[:5]} or unplanned {extra[:5]}")
     scores = pd.concat([frames[i] for i in sorted(frames)], ignore_index=True)
-    return build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
+    field = build_aggregate_score_field(scores, start_date=grid.start, end_date=grid.end)
+    if not field.present.reshape(field.n_days, -1)[-1].any():
+        raise ValueError(
+            f"no scored window on the grid's last day ({grid.end.date()}): the chunks were "
+            "scanned on a shorter span"
+        )
+    return field
 
 
 def save_chunk(result: ScanResult, path: Path) -> None:

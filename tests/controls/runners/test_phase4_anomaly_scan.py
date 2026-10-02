@@ -60,6 +60,7 @@ from gcpsig.controls.runners.phase4_anomaly_scan import (
 from gcpsig.controls.runners.phase4_anomaly_scan import (
     CONTROL_ID as PHASE4_ANOMALY_SCAN_CONTROL_ID,
 )
+from gcpsig.controls.runners.phase4_enrichment_control import events_digest
 from gcpsig.controls.synthetic import BinomialNullGenerator, PseudoArchiveEmitter
 
 # ---------------------------------------------------------------------------
@@ -607,6 +608,18 @@ class TestSyntheticStandInFlow:
     ) -> None:
         assert shared_run.synthetic_stand_in is True
         assert shared_run.config_echo["synthetic_stand_in"] is True
+
+    def test_the_echo_names_the_calendar_and_the_split(
+        self, substitute_scan: dict[str, Any], tmp_path: Path
+    ) -> None:
+        """Every event passed as accepted gave a byte-identical echo and another zone (S1)."""
+        substitute_scan["scores"] = _long_scores(())
+        rejected = _PEACE_DAY[:1]
+        split = _run_long(tmp_path / "split", _ORDINARY, rejected=rejected)
+        merged = _run_long(tmp_path / "merged", (*_ORDINARY, *rejected))
+        assert split.config_echo["calendar_sha256"] == events_digest(_ORDINARY)
+        assert split.config_echo["rejected_sha256"] == events_digest(rejected)
+        assert merged.config_echo["calendar_sha256"] != split.config_echo["calendar_sha256"]
 
     @pytest.mark.parametrize("flag", ["False", "True", 0, 1, None])
     def test_a_flag_that_is_not_a_bool_is_refused(

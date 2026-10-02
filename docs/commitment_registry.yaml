@@ -5828,6 +5828,10 @@ commitments:
       - tests/controls/runners/test_aggregator.py
     wired_into: []
     note: >
+      §6.8.5 READ FROM ITS RECORD (amendments.md 2026-10-02, fourth entry; chunk-6 S2-S4): (a) is
+      re-derived from the recorded counts (_rederive_phase4_type_i), the worse of that and the
+      producer's flag demotes, a disagreement is refused, and the four rule constants are audited;
+      each part must name its computing commit; (b) needs 800 a curve point.
       PHASE 4 (amendments.md 2026-10-02, the owner on chunk-6 K2): a Phase-4 verdict present at
       lock-in that is not a declared synthetic stand-in is refused (_audit_main_set_before_lock):
       the run analyses the main set, which the Lock-in clause allows only after lock-in. Until then
@@ -6106,7 +6110,11 @@ commitments:
       No §6.8.5 verdict has been composed. Round 3 (amendments.md 2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one
       (s1-phase4-calendar); (b)'s recall rule reads equal placements unequal 0.53% of the time on
-      that calendar, disclosed. Earlier history follows.
+      that calendar, disclosed. Round 4 (amendments.md 2026-10-02, fourth entry): the verdict
+      names each part's computing commit (part_commits; a record's own git_head, or the commit its
+      PBS log names — phase4_control_run.attest_commits_from_logs; all 64 stage-1 records attest
+      to 64b64ad), the gate re-derives (a) from the recorded counts and audits the four rule
+      constants, and (b) needs 800 a curve point. Earlier history follows.
       FILED by the controls/runners/ chunk-2 commitments lens (2026-09-25). Unwired: no
       production caller of run_phase4_enrichment_control or its writer, and synthetic_stand_in is
       True by default (the aggregator refuses that at lock-in). DIVERGENCE (chunk-2 K5): the
@@ -6145,7 +6153,8 @@ commitments:
       After lock-in, the §6.6 Phase-4 run executes on the real main-set archive and writes the
       verdict the outcome assembly reads: the scan (fit once, scored at production scale), the
       headline aggregate and its three sensitivity arms, Outcome 5's Q and the seasonal amplitude;
-      the assembly audits the verdict's registered constants and its span (s1-phase4-run-span).
+      the assembly audits the verdict's registered constants, its span (s1-phase4-run-span) and
+      its calendar, the echoed calendar_sha256 against the registered digest (s1-phase4-calendar).
     status: absent
     symbols: []
     exercised_by: []
@@ -6287,4 +6296,5 @@ commitments:
       production driver already loaded only the pinned calendar file
       (phase4_control_run.MAIN_SET_CALENDAR_SHA256), and all 64 stage-1 records on Atlas carry the
       registered digest. Unwired as the gate is (s1-lock-in-gate). The post-lock run's half — its
-      events must be this calendar — is owed with s1-phase4-run-driver.
+      events must be this calendar — is owed with s1-phase4-run-driver; since round 4 (S1) the
+      Phase-4 run echoes calendar_sha256 and rejected_sha256 for that check to read.

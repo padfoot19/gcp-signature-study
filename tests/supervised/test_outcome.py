@@ -37,6 +37,18 @@ from gcpsig.supervised.test_b import run_test_b_on_features
 from .conftest import SUB_FLOOR_TEST
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["phase4_enrichment", "phase4_event_independent_anomalies", "phase1_integrity_reproduced"],
+)
+@pytest.mark.parametrize("value", [None, 0, 1, "False"])
+def test_a_boolean_input_that_is_not_a_bool_is_refused(field: str, value: object) -> None:
+    """The Phase-4 run reports Outcome 5's input as None when unread, and None read as falsy gave
+    Outcome 2 (review, controls/runners chunk 6, S5)."""
+    with pytest.raises(TypeError):
+        _inputs(**{field: value})
+
+
 def _inputs(**overrides: object) -> OutcomeInputs:
     """A full Outcome-1 pattern, with fields overridden per test."""
     base = {
