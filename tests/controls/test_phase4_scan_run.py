@@ -429,6 +429,9 @@ class TestRecall:
         field_ = build_aggregate_score_field(scores, start_date=GRID.start, end_date=GRID.end)
         runs = planted_runs(field_, [12, 10, 11, 20, 21, 30, 31, 31])
         assert [r.size for r in runs] == [3, 0, 2]
+        # Contiguous means adjacent: windows two positions apart are two runs (round 7, V8).
+        assert [r.size for r in planted_runs(field_, [10, 12])] == [1, 1]
+        assert [r.size for r in planted_runs(field_, [10, 11])] == [2]
         np.testing.assert_array_equal(runs[0], field_.normal_scores[[10, 11, 12]])
         assert planted_runs(field_, []) == []
 

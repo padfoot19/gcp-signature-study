@@ -17,7 +17,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +204,8 @@ class TestTypeIBlocks:
             {"arm": "era_1"},  # no response
             {"arm": "null_substrate", "first": -1},
             {"arm": "null_substrate", "count": -1},
+            # The block's own guard, not numpy's: no replicate is drawn at count 0 (round 7, B1).
+            {"arm": "null_substrate", "first": -1, "count": 0},
         ],
     )
     def test_guards(self, kwargs: dict[str, Any]) -> None:
@@ -474,6 +476,13 @@ class TestScanFidelity:
         assert all(abs(r - 2 / 3) < 0.03 for r in result.lag1)
         assert all(abs(r - 1 / 3) < 0.03 for r in result.lag2)
         assert all(0 < p <= 1 for p in result.headline_p)
+        # Each replicate's own §6.6 p, read independently here (round 7, B4).
+        from gcpsig.anomaly.enrichment import aggregate_enrichment, aggregate_event_arms
+
+        headline = aggregate_event_arms(EVENTS).headline
+        assert result.headline_p == tuple(
+            aggregate_enrichment(f, headline).p_value for f in self._fields()
+        )
 
     def test_a_drifting_scan_fails(self) -> None:
         """Purpose: persistent cross-day structure is what the check exists to refuse."""
@@ -556,6 +565,10 @@ class TestPositiveBlocks:
             {"placement": "tod_matched"},  # no diurnal response
             {"placement": "aligned_run", "magnitude": -0.1},
             {"placement": "aligned_run", "first": -1},
+            # The block's own guards, not numpy's seeding: a magnitude that rounds to seed key 0,
+            # and a negative start with nothing to draw (round 7, B1).
+            {"placement": "aligned_run", "magnitude": -(2.0**-30)},
+            {"placement": "aligned_run", "first": -1, "count": 0},
         ],
     )
     def test_guards(self, kwargs: dict[str, Any]) -> None:
@@ -808,10 +821,24 @@ def _positive(passed: bool = True) -> PositiveControlResult:
     return positive_control(_curves(**over), recall=_EQUAL)
 
 
+def _positive_at_the_floor() -> PositiveControlResult:
+    hit, miss = [0.001] * 800, [0.5] * 800
+    curves = {
+        "aligned_run": {0.0: miss, 0.08: hit},
+        "aligned_central": {0.0: miss, 4.0: hit},
+        "independent_run": {0.0: miss, 0.08: miss},
+        "tod_matched": {0.08: miss},
+    }
+    return positive_control(curves, recall=_EQUAL)
+
+
 def _compose(**over: Any) -> Any:
     kwargs: dict[str, Any] = {
         "arms": _arms(),
-        "positive": _positive(),
+        # (b) at its 800 floor, so a gate test built on this composition is refused only for
+        # what it tests; at 100 replicates every such verdict was refused for the floor first
+        # (round 7, V2).
+        "positive": _positive_at_the_floor(),
         "knn": _knn(),
         "fidelity": _FIDELITY,
         "diurnality": _DIURNAL,
@@ -994,14 +1021,6 @@ _REGISTERED_CALENDAR = "e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e
 
 def _registered(**over: Any) -> Any:
     """A composition on the main set's grid and the registered calendar, (b) at its 800 floor."""
-    hit, miss = [0.001] * 800, [0.5] * 800
-    curves = {
-        "aligned_run": {0.0: miss, 0.08: hit},
-        "aligned_central": {0.0: miss, 4.0: hit},
-        "independent_run": {0.0: miss, 0.08: miss},
-        "tod_matched": {0.08: miss},
-    }
-    over.setdefault("positive", positive_control(curves, recall=_EQUAL))
     return _compose(grid=_MAIN_SET_GRID, events_sha256=_REGISTERED_CALENDAR, **over)
 
 
@@ -1091,6 +1110,52 @@ class TestTheGateReadsIt:
         assert payload["result"]["positive"]["power_aligned_run"] == {"0.0": 0.0, "0.08": 1.0}
 
 
+@pytest.mark.parametrize("placement", ["independent_run", "tod_matched"])
+@pytest.mark.parametrize(("k", "passed"), [(16, True), (17, False)])
+def test_a_null_placement_is_read_at_alpha_plus_three_se(
+    placement: str, k: int, passed: bool
+) -> None:
+    """At 800 replicates and α = 0.01 the Wald rule is 0.01 + 3·√(0.0099/800) = 0.02055: 16 of 800
+    passes, 17 fails (amendment 2026-10-02, fifth entry). The reader's fixtures sat at 0 and 5 of
+    100, so any tolerance in [0, 0.05) passed (round 7, V5)."""
+    hit, miss = [0.001] * 800, [0.5] * 800
+    null = [0.001] * k + [0.5] * (800 - k)
+    curves = {
+        "aligned_run": {0.0: miss, 0.08: hit},
+        "aligned_central": {0.0: miss, 4.0: hit},
+        "independent_run": {0.0: miss, 0.08: null if placement == "independent_run" else miss},
+        "tod_matched": {0.08: null if placement == "tod_matched" else miss},
+    }
+    assert positive_control(curves, recall=_EQUAL).discrimination_passed is passed
+
+
+@pytest.mark.parametrize("placement", ["independent_run", "tod_matched"])
+def test_a_two_window_event_is_moved_with_its_gap(placement: str) -> None:
+    """A run is moved whole: its positions relative to its first are the event's own. The tests
+    compared only total sizes, which a placement collapsing every run to one block also matches
+    (round 7, V6). Event 7 is the fixture's only multi-window event."""
+    seven = [e for e in EVENTS if e.event_id == 7]
+    own = event_positions(GRID, seven)
+    occupied = np.zeros(GRID.n_windows, dtype=bool)
+    occupied[event_positions(GRID, list(EVENTS))] = True
+    moved = control._placement_positions(GRID, seven, placement, occupied, np.random.default_rng(0))
+    np.testing.assert_array_equal(moved - moved[0], own - own[0])
+
+
+@pytest.mark.parametrize(
+    ("qs", "passed"), [((15.0, 15.0, 15.0), False), ((13.0, 12.0, 13.9375), True)]
+)
+def test_fidelity_reads_the_pooled_q(
+    monkeypatch: pytest.MonkeyPatch, qs: tuple[float, ...], passed: bool
+) -> None:
+    """(a-iv) reads the sum of the three Q against 38.94: each replicate below the band, the sum
+    above it, fails (round 7, B2)."""
+    it = iter(qs)
+    monkeypatch.setattr(control, "box_pierce", lambda *a, **k: next(it))
+    fields = TestScanFidelity()._fields()
+    assert scan_fidelity(fields, EVENTS).passed is passed
+
+
 class TestEndToEnd:
     def test_the_score_level_parts_run_and_compose_as_a_stand_in(self) -> None:
         result = run_phase4_enrichment_control(
@@ -1112,4 +1177,37 @@ class TestEndToEnd:
         assert result.synthetic_stand_in is True
         assert result.positive.power_aligned_run[0.5] == 1.0
         assert result.config_echo["n_headline_events"] == 35
-        assert (GRID.end - GRID.start) == timedelta(days=150)
+        assert result.config_echo["grid_days"] == 150
+        assert result.config_echo["grid_start"] == "2001-03-01T00:00:00+00:00"
+        assert result.config_echo["calendar_sha256"] == events_digest(EVENTS)
+
+    def test_the_headline_count_and_the_calendar_are_the_events_read(self) -> None:
+        """A New-Year event is in the calendar's digest and out of the headline count (round 7,
+        B3: on the main fixture every event is in the headline, so the two could be swapped)."""
+        start = datetime(2001, 11, 1, tzinfo=UTC)
+        events = [
+            EventWindow(
+                i,
+                pd.Timestamp(start) + pd.Timedelta(days=7 * i, hours=i % 20),
+                pd.Timestamp(start) + pd.Timedelta(days=7 * i, hours=i % 20, minutes=30),
+            )
+            for i in range(1, 8)
+        ] + [
+            EventWindow(
+                99,
+                pd.Timestamp("2002-01-01 10:00", tz="UTC"),
+                pd.Timestamp("2002-01-01 11:00", tz="UTC"),
+            )
+        ]
+        result = run_phase4_enrichment_control(
+            ControlGrid(start, 150),
+            events,
+            response=RESPONSE,
+            commit="64b64ad",
+            n_type_i=2,
+            n_positive=2,
+            run_magnitudes=(0.0, 0.5),
+            central_magnitudes=(0.0, 4.0),
+        )
+        assert result.config_echo["n_headline_events"] == 7
+        assert result.config_echo["calendar_sha256"] == events_digest(events)

@@ -2307,3 +2307,60 @@ Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's
 - **Tests:** no behaviour changed; enrichment control 131 and `test_enrichment_aggregate` 43 green.
 - **Gates:** both cascade gates, the registry and Appendix A (188 together); ruff clean.
 - **Documents:** amendment 2026-10-02, fifth entry, and annotations of the first and third; §6.8 item 5 annotated; `docs/phase4_diagnostics.md` 2026-10-02, third entry; five §12.1 rows; the registry's K8 note; reading copies refreshed.
+
+### Round 7 — test-vacuity lens (at `5c9f913`)
+
+**Eight findings and four more below the cap, all E4 and latent; no owner decisions; every repair test-side, so no Atlas record moves.** The lens examined about 465 assertion sites in about 240 test functions and ran 34 perturbations, with replays at round 3's `568eb22` to date the masks. 12 of its 22 candidates survived perturbation (55%). Stakes: 3 verdict, 1 record, 3 report, 5 none. Four are this chunk's own (round 4 ×3, round 5 ×1), and V5 is partly round 5's:
+- V1, V2 and V4 come from round 4. Its re-derivation was pinned only on the lax side. Its 800 floor refused every `_compose`-built gate test before the audit each one named. Its null-head closure was masked by the empty-set mixing check.
+- V7 is round 5's: an `is` on an interned 64-hex literal.
+
+| # | test | what could not fail it | repair |
+|---|---|---|---|
+| V1 | the gate's re-derivation of (a) (`TestPhase4ControlRecords`) | each count was tested on its bound (133, 22, 38.94) and admitted only far below it (99, 10, 21.0), so a gate stricter than the rule passed. That includes one refusing a calibrated control (fail at 100 of 9,900) | 132 of 9,900, 21 of 1,000 and a pooled Q of 38.9375 are each admitted with Outcome 5 reachable |
+| V2 | `TestTheGateReadsIt`'s grid and calendar cells | `_compose`'s default (b) had 100 replicates, under round 4's 800 floor, so the floor refused first. A composer echoing the main set whatever grid it ran passed every test | `_compose`'s default (b) is now the 800-replicate curves (cut item 1, taken), so the span or calendar audit is the only refusal |
+| V3 | Outcome 5's band in the runner (`TestOutcomeFiveCriterion`) | the fixtures sit at Q = 4.7 and 776, so any band between passed | Q substituted at 18.4375 and 18.375 through the real runner, one on each side of 18.42 |
+| V4 | `_part_commit`'s "names no commit" refusal | round 4's closure nulled both records' heads, so the empty commit set tripped the mixing check instead | one null head beside a named one |
+| V5 | (b)'s null reading, α + 3 SE | the null rates used were 0 and 5 of 100, so any tolerance in [0, 0.05) passed, including α alone and an SE frozen at n = 100 | 16 of 800 passes and 17 fails, on each null placement |
+| V6 | "moved whole" / "keep their shape" | sizes only; event 7 (28 windows over 410 positions) collapsing to one block passed | the moved run minus its first position equals the event's own, on both placements |
+| V7 | the gate reads the control's calendar pin | `is` holds for two separately typed copies (CPython interns name-character strings; testing_instructions §2.2a) | `==` plus the literal absent from the aggregator's source |
+| V8 | `planted_runs`' break rule | any threshold up to 7 survived the whole file | positions `[10, 12]` are two runs; `[10, 11]` is one |
+
+**Below the cap:**
+- **B1.** numpy's `ValueError` stood in for both blocks' range guards. The fix adds cells where numpy raises nothing: `count = 0` with `first = −1`, and a magnitude rounding to seed key 0.
+- **B2.** Fidelity's pooling was unexercised: `max(q) < band` passed. The fix substitutes Q of 15 × 3 (fails) and 13 / 12 / 13.9375 (passes).
+- **B3.** `TestEndToEnd` asserted `GRID.end − GRID.start`, a test constant, and its headline count sat on a fixture whose every event is in the headline. The fix asserts the echo, and adds a run with a New-Year event that is in the digest and out of the headline count.
+- **B4.** `headline_p` had only a range assertion. It is now each field's own `aggregate_enrichment` p.
+
+**Retracted by perturbation (the tests fail correctly):**
+- `aggregator.MAIN_SET is config.MAIN_SET`: a tuple of `date` calls is not interned.
+- The null-rate multiple test.
+- The bands as literals.
+- The 5-of-100 boundary arm.
+- CR1 against CR0 and CR2.
+- The accepted-and-rejected event refusal.
+- Magnitude in the seed key.
+- The three cr4b tests (selection SE, one-replicate battery, step allowance).
+
+**Cut for the linear lens:**
+- Amendment 2026-10-02 (fifth entry) and §6.8 item 5 say the bands "equal" χ²₂₁'s and χ²₇'s 99th percentiles. The percentiles are 38.932 and 18.475, against 38.94 and 18.42 (round 6's wording, mine).
+- `test_independent_runs_are_the_aligned_runs_moved_whole` asserts only equal sizes, which is false on the registered calendar (72,205 against 72,684); V6 now carries the shape.
+- `test_four_days_cannot_reach_significance` holds by construction.
+- The step allowance's nan/inf cases are refused by `Fraction` before the tolerance check.
+- The dry-run gate tests run on a 400-day grid off the main set (for when `s1-phase4-run-span` is built).
+- `lag1`, `lag2` and `headline_p` are reported values read only by tolerances.
+- `TestEndToEnd`'s `passed in (None, False)` is forced by `knn=()`.
+
+**For the cr6 campaign:**
+- `phase4_type_i_block`'s `count < 0` conjunct is equivalent: `np.empty(−1)` raises the same type.
+- `planted_runs`' `> 2` was equivalent on production placements and is now killed (V8).
+
+**Verification:**
+- **Tests:**
+  - aggregator 497 → 500;
+  - enrichment control 131 → 143;
+  - `phase4_control_run` 45 → 46;
+  - `phase4_anomaly_scan` 51 → 53 (one xfail);
+  - `phase4_scan_run` 28 (two assertions added).
+- **Power:** the lens's 21 surviving mutants were replayed against the repaired tests on a scratch copy: **21 of 21 killed**. They are M1–M4b, M7–M12, M15/M15b, M16–M21 and M25; each was run against its repair's tests after an unmutated control.
+- **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84; both cascade gates.
+- **Documents:** none binding.

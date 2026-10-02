@@ -2128,6 +2128,26 @@ class TestPhase4ControlRecords:
         assert verdict.reachable_outcomes.get(5) is True
 
     @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda r: r["type_i"]["arms"][3].update(n_rejected=132),
+            lambda r: r["type_i"]["knn_crosscheck"][0].update(n_rejected=21),
+            lambda r: r["type_i"]["fidelity"].update(q=[13.0, 12.0, 13.9375], pooled_q=38.9375),
+        ],
+        ids=["arm_at_132", "knn_at_21", "pooled_q_below_the_band"],
+    )
+    def test_a_count_just_inside_its_bound_is_admitted(
+        self, verdict_dir: Path, config_path: Path, edit: Any
+    ) -> None:
+        """The registered rule admits 132 of 9,900, 21 of 1,000 and a pooled Q below 38.94: the
+        fixture sat far inside each bound, so a stricter gate passed every test (round 7, V1)."""
+        result = _phase4_enrichment_result()
+        edit(result)
+        verdict = self._gate(verdict_dir, config_path, result)
+        assert self._refused(verdict) == []
+        assert verdict.reachable_outcomes.get(5) is True
+
+    @pytest.mark.parametrize(
         ("where", "edit"),
         [
             (

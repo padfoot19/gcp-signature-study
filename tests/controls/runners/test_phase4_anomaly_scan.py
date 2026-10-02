@@ -460,6 +460,25 @@ class TestOutcomeFiveCriterion:
         assert result.seasonal_amplitude == pytest.approx(0.2, abs=0.03)
         assert result.structure_q is not None and result.structure_q < 18.42
 
+    @pytest.mark.parametrize(("q", "outcome5"), [(18.4375, True), (18.375, False)])
+    def test_q_is_read_against_the_single_replicate_band(
+        self,
+        substitute_scan: dict[str, Any],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        q: float,
+        outcome5: bool,
+    ) -> None:
+        """§7.4 Outcome 5: Q above 18.42 with the headline not enriched. The fixtures sat at Q =
+        4.7 and 776, so any band between passed (round 7, V3)."""
+        from gcpsig.controls.runners import phase4_anomaly_scan as runner
+
+        monkeypatch.setattr(runner, "cross_day_structure", lambda field: q)
+        substitute_scan["scores"] = _long_scores(())
+        result = _run_long(tmp_path, _ORDINARY)
+        assert result.verdict_zone == "not_enriched"
+        assert result.event_independent_anomalies is outcome5
+
     def test_a_span_too_short_for_the_lags_is_unknown_not_no(
         self, shared_run: Phase4AnomalyScanResult
     ) -> None:

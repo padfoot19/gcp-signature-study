@@ -7,6 +7,7 @@ cover every replicate once); and hand-built records whose composition is known.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from dataclasses import asdict, replace
@@ -245,6 +246,14 @@ class TestComputingCommits:
             },
         )
         assert result.part_commits["type_i"] == {"commit": "64b64ad", "source": "log"}
+
+    def test_one_unattested_null_head_beside_a_named_one_is_refused(self, tmp_path: Path) -> None:
+        """The part's other record names a commit, so only the null-head refusal can fire (round 7,
+        V4: with both heads null the empty commit set tripped the mixing check instead)."""
+        _minimal(tmp_path)
+        _write(tmp_path, _record("type_i", "null_substrate", 2, [0.3, 0.9], git_head=None))
+        with pytest.raises(ValueError):
+            compose(tmp_path, SMALL, EVENTS)
 
     def test_a_part_mixing_commits_is_refused(self, tmp_path: Path) -> None:
         _minimal(tmp_path)
@@ -538,7 +547,10 @@ class TestOneOwnerForTheMainSetAndTheCalendar:
     def test_the_gate_reads_the_controls_calendar_pin(self) -> None:
         from gcpsig.controls.runners import aggregator, phase4_enrichment_control
 
-        assert aggregator.PHASE4_CALENDAR_SHA256 is phase4_enrichment_control.PHASE4_CALENDAR_SHA256
+        # The source, not identity: CPython interns a 64-hex literal, so two copies are also ``is``
+        # (round 7, V7; testing_instructions §2.2a).
+        assert aggregator.PHASE4_CALENDAR_SHA256 == phase4_enrichment_control.PHASE4_CALENDAR_SHA256
+        assert phase4_enrichment_control.PHASE4_CALENDAR_SHA256 not in inspect.getsource(aggregator)
 
     def test_a_pinned_file_whose_events_are_not_the_registered_calendar_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
