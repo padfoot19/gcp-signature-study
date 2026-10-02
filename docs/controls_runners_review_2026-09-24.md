@@ -2281,3 +2281,29 @@ Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's
 - **Power:** 10 of 10 faithful reverts killed: the gate's own main set, the gate's own calendar pin, the loader skipping the digest, an exclusive span end, one window deciding membership, the rate check without its range, the literal 22, the default lags, and each multiple as a literal.
 - **Gates:** ruff and format clean; `mypy src tests` clean (385); registry 84 (unchanged census).
 - **Documents:** the registry's calendar note names the owners; no protocol text changes (22 is unchanged at the registered values).
+
+### Round 6 — conformance lens (at `984ff45`)
+
+**Eight rows, no code disagreeing with its method or with binding text; seven classed findings (6 E5, 1 E3), three records corrected by the owner's decision** (amendment 2026-10-02, fifth entry). The lens quoted the literature from memory (no paper is on disk), marked [A], and measured every separation. I re-ran the recall simulation (10,000 replicates), the Box–Pierce null (1,000 main-set fields) and (b)'s exact size before anything went to the owner.
+
+| # | finding | class | disposition |
+|---|---|---|---|
+| F1 | `_clustered_mean` is the CR1 cluster-robust SE of a weighted mean, pinned against CR0 and CR2 by the tests, but uncited | `E5 · record · actual` [M] | References (Liang & Zeger 1986; Cameron & Miller 2015; Cochran 1977); §12.1 row |
+| F2 | round 3's "Chosen over" compared the recall rule with t₂₇, which over-corrects (0.12–0.15%); the literature's CR2 + Satterthwaite df ≈ 56 sits at the nominal (0.24%; 0.20% on the re-run) | `E5 · record · actual` [M] (self-inflicted, round 3) | **owner: annotate the record**; the rule and its 0.53% stand; `docs/phase4_diagnostics.md` 2026-10-02, third entry |
+| F3 | recall's clusters are contiguous runs, not events, and strict independence needs a three-position gap | `E3 · none · unreachable` [M] | the docstring states the condition; on the registered placements no two runs lie within two positions, and event clusters change nothing |
+| F4 | the fidelity / Outcome-5 bands were measured on a 1998-08-04 grid, and round 1's K4 amendment did not list that measurement | `E5 · record · actual` [M] (self-inflicted, round 1) | **owner: cascade and restate the basis** — K4's Measurements affected gains it as re-measured; §6.8 item 5 says the bands equal χ²₂₁'s and χ²₇'s 99th percentiles; re-measured on 4,000 main-set fields, they stand |
+| F5 | (b)'s "α + 3 SE" is a Wald rule of exact size 0.0035 at 800 replicates, 2.6× what "3 SE" names | `E5 · record · latent` [M] | **owner: keep it and disclose** — the exact size in the registry's K8 note and the docstring |
+| F6 | `binomial_fail_at` is the exact one-sided binomial (0 differences in 307 cells) | — | §12.1 row |
+| F7 | the normal scores are Hazen's plotting position, pinned against Blom, Tukey and van der Waerden, uncited | `E5 · record · actual` [M] | References (Hazen 1914; Beasley et al. 2009); §12.1 row |
+| F8 | the harmonic is OLS on day means, as §6.6 says, pinned against the window-weighted form | `E5 · record · actual` [M] | §12.1 row |
+
+**Cut by the lens:**
+- **Vacuity:** `planted_runs`' break rule (`diff > 2` survives all 28 tests); the null-rate test restates α + 3 SE without a size oracle; the bands are asserted as literals with no tie to χ²; no test checks recall's z calibration on a dominated-cluster layout; only the hand test separates CR1 from CR2.
+- **Linear:** `_lag_correlation` and `box_pierce` use two autocorrelation conventions (both reported, immaterial at production n); the sizing script's grid; `ScanRecall.se`'s "clustered by run" against the amendment's "runs of contiguous planted windows".
+- **Not examined:** the aggregate's per-event SD premise (its check is (a-iv)'s reported lag correlations); the papers behind the aggregate route; Box–Pierce's robustness to outage-heavy days on the real archive.
+
+**Verification:**
+- **Re-runs:** recall CR1 at 3.0, 0.46% [0.35, 0.61]; CR2 at 3.139, 0.20% [0.13, 0.31]; t₂₇, 0.12% (10,000). Box–Pierce mean 6.98, KS against χ²₇ p 0.50 and against χ²₂ p ≈ 0 (1,000). (b): fails at 17, size 0.0035; the exact rule at 0.00135 fails at 19.
+- **Tests:** no behaviour changed; enrichment control 131 and `test_enrichment_aggregate` 43 green.
+- **Gates:** both cascade gates, the registry and Appendix A (188 together); ruff clean.
+- **Documents:** amendment 2026-10-02, fifth entry, and annotations of the first and third; §6.8 item 5 annotated; `docs/phase4_diagnostics.md` 2026-10-02, third entry; five §12.1 rows; the registry's K8 note; reading copies refreshed.

@@ -1520,6 +1520,13 @@ def build_aggregate_score_field(
     - ``docs/pre_registration.md`` §6.6 (as amended 2026-09-25, fifth entry).
     - ``docs/phase4_diagnostics.md`` 2026-09-19 (second entry: the harmonic de-seasonalisation),
       2026-09-20, 2026-09-23 and 2026-09-25.
+    - Hazen, A. (1914). Storage to be provided in impounding reservoirs for municipal water supply.
+      *Transactions of the ASCE* 77, 1539–1640 — the plotting position (r − ½)/n behind the normal
+      scores Φ⁻¹((n − r + ½)/n); Beasley, T. M., Erickson, S. & Allison, D. B. (2009). Rank-based
+      inverse normal transformations are increasingly used, but are they merited? *Behavior
+      Genetics* 39, 580–595, for the family (Blom, Tukey, van der Waerden, rankit) it belongs to.
+      The de-seasonalisation is ordinary least squares on day means with an annual and a
+      semiannual harmonic (``docs/test_provenance_audit.md`` §12.1).
     """
     start = _utc_midnight(start_date, "start_date")
     n_days = aggregate_span_days(start_date, end_date)

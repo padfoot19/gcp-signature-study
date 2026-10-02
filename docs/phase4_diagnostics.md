@@ -3346,3 +3346,33 @@ Gating K–S at 0.05 on each of the eight arms would fail a calibrated control w
 
 - **The rate under run-level heterogeneity.** The construction is the favourable case: every run sees the plant alike. If runs differ in how visible the plant is to the scan (season, the network's composition at their hours), the real replicate's false-inequality rate could be higher; the recall replicate itself will show the spread. The lens checked one source of such heterogeneity and found it matched: the share of planted seconds with 20 active eggs is 0.4948 aligned against 0.5065 independent.
 - **Power against a true recall deficit.** Only the null was run.
+
+## 2026-10-02 (third entry) — scan recall's estimator against the small-cluster literature; Box–Pierce's null on the main set
+
+**Why.** The `controls/runners/` chunk-6 conformance lens (findings F1–F4). The recall rule and the (a-iv) / Outcome-5 bands were checked against their methods' literature. Neither number moves; two records change (amendment 2026-10-02, fifth entry).
+
+**Scan recall (F1, F2).** On the registered placements (aligned 424 runs, independent 437, the largest run 12,230 windows, 17% of each) under (a-i)'s overlap null, both placements carrying the same plant, the difference's z was read four ways. The lens ran 40,000 replicates (`k6r6/probes/p3b_mc.py`); the verification re-ran 10,000 of them.
+
+| reading | lens, 40,000 | verification, 10,000 |
+|---|---|---|
+| CR1 (the code), \|z\| > 3.0 | 0.46% [0.39, 0.53] | 0.46% [0.35, 0.61] |
+| CR1, \|z\| > 3.303 (t₂₇, round 3's comparator) | 0.15% | 0.12% [0.07, 0.21] |
+| CR1, \|z\| > 3.110 (t at the difference's Satterthwaite df ≈ 70) | 0.30% | 0.26% [0.18, 0.38] |
+| **CR2 (Bell–McCaffrey), \|z\| > 3.139 (t₅₆.₁)** | **0.24%** [0.20, 0.30] | **0.20%** [0.13, 0.31] |
+
+SD of z: 1.030 under CR1 (1.032 predicted analytically: CR1 is 1.7% low in SE from the 17% run's leverage), 1.016 under CR2. The code's z equals a hand-written CR1 to 12 digits.
+
+- **What it means.** The estimator is the standard CR1, and the disclosed 0.53% (the 8,000-replicate I3 measurement) is consistent with the 0.46% here. Round 3's record compared it with t₂₇, which applies one placement's Kish count to a z that pools two independently clustered variances and so over-corrects (0.12–0.15%). The small-cluster literature's own form, CR2 with Satterthwaite degrees of freedom, sits at the nominal 0.27% (0.20–0.24%). The rule stands by the owner's decision; the record is annotated.
+- **Clusters (F3).** Clustering by event instead of by contiguous run (11 events are split, one into 11 pieces) changes the Kish count 28.48 → 28.36 and the rate not at all (0.46% both ways). Strict independence of the runs needs a gap of three positions; no two runs on either registered placement lie closer.
+
+**Box–Pierce's null on the main set (F4).** (a-i)'s field on the main set's 5,479 days (production keep mask), through the de-seasonalisation, the daily means and `box_pierce`, 4,000 fields (`k6r6/probes/p5_boxpierce.py`; a 1,000-field verification run agrees within its Monte Carlo error):
+- mean Q 6.889 (χ²₇: 7); 99th percentile 18.13 (χ²₇: 18.48); P(Q > 18.42) = 0.0090; pooled-of-three 99th 38.53 (χ²₂₁: 38.93);
+- the 5 harmonic coefficients cost no degrees of freedom: against χ²₂, which Box & Pierce's m − p − q rule would give if misapplied, KS p ≈ 0;
+- Ljung–Box differs from Box–Pierce by 0.11% at this D.
+
+The registered bands, 18.42 and 38.94, were measured on the sizing script's 1998-08-04, 5,478-day grid (2026-09-26, first entry). Re-measured here on the main set, they stand within the Monte Carlo error of a 2,000-field basis (pooled band SD 0.70, 95% range [37.51, 40.28]), and they equal χ²₇'s and χ²₂₁'s 99th percentiles.
+
+### What this does not establish
+
+- **Run-level heterogeneity.** Both recall constructions plant every run alike; the real scan's runs may differ in how visible a plant is, which would lower the effective degrees of freedom further. The recall replicate itself will show it.
+- **Box–Pierce on the real archive.** Days with outages carry fewer windows and noisier means; heteroscedastic days can inflate Q through variance alone. Outcome 5's text counts clustered outages deliberately, so this was not pursued.

@@ -228,8 +228,11 @@ def _headline_p(grid: ControlGrid, scores: F64, keep: npt.NDArray[np.bool_], eve
 def _null_rate_tolerance(alpha: float, n_reps: int) -> float:
     """(b)'s reading of a null placement's rejection rate: ``alpha + 3 SE``, reported only.
 
-    (a) no longer reads this: its arms take a one-sided exact binomial (:func:`binomial_fail_at`,
-    amendment 2026-10-02).
+    A Wald rule, so its size is not the 0.00135 "3 SE" names: at 800 replicates and α = 0.01 it
+    fails at 17 rejections, an exact size of 0.0035 per placement and 0.0071 over the two null
+    placements (an exact one-sided binomial at 0.00135 would fail at 19). Disclosed, and kept by the
+    owner's choice (amendment 2026-10-02, fifth entry): (b) gates nothing. (a) no longer reads this:
+    its arms take a one-sided exact binomial (:func:`binomial_fail_at`, amendment 2026-10-02).
     """
     return alpha + NULL_RATE_SE_MULTIPLE * math.sqrt(alpha * (1.0 - alpha) / max(1, n_reps))
 
@@ -740,9 +743,24 @@ def _clustered_mean(runs: Sequence[Sequence[float] | F64]) -> tuple[float, float
     """Window-weighted mean over runs, its cluster-robust standard error, and the run count.
 
     Neighbouring windows share two thirds of their seconds, and a run shares its stretch of the
-    archive, so windows are not independent; runs are. The mean is the ratio of the runs' sums to
-    their window counts, and its variance the runs' spread about it (``R / (R − 1)`` corrected).
-    With equal-length runs this is the sample SD of the run means over ``√R``.
+    archive, so windows are not independent; runs are, provided no two runs lie within two
+    positions of each other (a window's 900 s reach two strides): on the registered placements no
+    two do. The mean is the ratio of the runs' sums to their window counts, and its variance the
+    runs' spread about it (``R / (R − 1)`` corrected): the CR1 cluster-robust variance of a
+    weighted mean, which is Cochran's ratio-estimator variance without the finite-population
+    factor. With equal-length runs this is the sample SD of the run means over ``√R``.
+
+    On the registered placements one run holds 17% of each placement, so CR1 reads the SE about
+    1.7% low and the difference's z has t-like tails; the three-SE rule's false-inequality rate is
+    disclosed (``docs/phase4_diagnostics.md`` 2026-10-02, second and third entries).
+
+    References
+    ----------
+    - Liang, K.-Y. & Zeger, S. L. (1986). Longitudinal data analysis using generalized linear
+      models. *Biometrika* 73, 13–22.
+    - Cameron, A. C. & Miller, D. L. (2015). A practitioner's guide to cluster-robust inference.
+      *Journal of Human Resources* 50, 317–372 (§VI.A: the G/(G − 1) factor).
+    - Cochran, W. G. (1977). *Sampling Techniques*, 3rd ed., ch. 6 (the ratio estimator).
     """
     arrays = [np.asarray(r, dtype=np.float64) for r in runs]
     arrays = [a for a in arrays if a.size]

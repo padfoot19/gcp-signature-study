@@ -6943,6 +6943,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-10-02 — **basis**. It holds the binomial arithmetic and the K–S rates behind K1.
 - `docs/phase4_diagnostics.md` 2026-09-25 (second entry) — **unaffected**. Its gapped-grid Type-I, 0.0090 on 1,000 replicates, was read against no pass rule.
 - `docs/phase4_diagnostics.md` 2026-09-26 (fifth entry) — **unaffected**. The stage-1 records hold p-values on the main-set grid; the arms are read at composition, under this entry's rule.
+- `docs/phase4_diagnostics.md` 2026-09-26 — **re-measured**. *(Added 2026-10-02, fifth entry: this list omitted it.)* Its bands, 38.94 and 18.42, were measured on the sizing script's 1998-08-04, 5,478-day grid; this entry makes (a-i)'s field the main set's. Re-measured there (2026-10-02, third entry), both stand within their Monte Carlo error and equal χ²₂₁'s and χ²₇'s 99th percentiles.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
 
@@ -6987,7 +6988,7 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **I1 — the gate did not know which calendar (a) was read on.** §6.8 item 5 reads (a) "against the real event calendar", and §6.6 re-derives the event list from the Phase-1 registry, but nothing fixed which calendar that is, and the gate checked only the grid. A complete control composed on 1 event or 35 was admitted like the real 410, keeping Outcomes 1, 4, 5 and 13. The production driver loads only the calendar file pinned to the 2026-09-26 snapshot, so the gap was off its path. **Decision: the calendar is registered** — the 444 accepted main-set events of the 2026-09-26 snapshot, whose `events_digest` is `e34d7c83bf993c08def790bc25970c2d6f99867150f6fd78addd6d7e0b899a51`. The control and the post-lock run both read it. A §6.8.5 verdict echoes its calendar's digest and the gate refuses any other, or none. A registry that differs at run time needs an amendment and a re-run of (a). **Chosen over:** comparing the control's digest with the run's at the post-lock assembly, which no code yet does; and disclosing the limit.
 
-**I3 — scan recall's equality rule, read on the registered calendar.** "Equal when they differ by at most three standard errors clustered by run" reads as a 3σ rule, false inequality 0.27%. On the registered calendar one run holds 17% of each placement, leaving about 28 effective clusters, and on 8,000 null replicates with equal recall by construction the rule reads them unequal **0.53%** of the time (Wilson [0.39%, 0.71%]). **Decision: the rule stands, and the rate is disclosed** in §6.8 item 5: a false "unequal" is a (b) shortfall, a reported finding that gates nothing. **Chosen over:** reading the difference against t with effective clusters − 1 degrees of freedom (3.30; measured at 0.19%); and a wild cluster bootstrap (unmeasured).
+**I3 — scan recall's equality rule, read on the registered calendar.** "Equal when they differ by at most three standard errors clustered by run" reads as a 3σ rule, false inequality 0.27%. On the registered calendar one run holds 17% of each placement, leaving about 28 effective clusters, and on 8,000 null replicates with equal recall by construction the rule reads them unequal **0.53%** of the time (Wilson [0.39%, 0.71%]). **Decision: the rule stands, and the rate is disclosed** in §6.8 item 5: a false "unequal" is a (b) shortfall, a reported finding that gates nothing. **Chosen over:** reading the difference against t with effective clusters − 1 degrees of freedom (3.30; measured at 0.19%); and a wild cluster bootstrap (unmeasured). *(Annotated 2026-10-02, fifth entry: t₂₇ applies one placement's effective-cluster count to a z that pools two independently clustered variances, so it over-corrects. The small-cluster literature's own form — the CR2 variance with Satterthwaite degrees of freedom, about 56 here, critical value 3.139 — reads equal placements unequal 0.24% on 40,000 replicates (0.20% on a 10,000 re-run), at the nominal 0.27%. The rule and its disclosed rate stand.)*
 
 **In the same commit, adding nothing to the protocol:** the round's other fixes. The Phase-4 runner refuses a `synthetic_stand_in` that is not a bool (the string "False" had echoed `True`), and the gate admits a dry run only when both copies of the flag say so (I2). It applies the aggregate's span rule and requires a non-empty headline before the fit and the scan, about 560 core-hours at production (I5), and reports a Peace-Day arm with no scored event as absent rather than losing the headline's verdict (I4). Outcome 5 reads `False` whenever the headline is enriched (I8). The kNN reader refuses values no p-value can be, and `binomial_fail_at` refuses a size or α outside (0, 1) (I6). `positive_control`'s docstring no longer claims a refusal it does not make (I7).
 
@@ -7021,5 +7022,31 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 
 **Measurements affected:**
 - `docs/phase4_diagnostics.md` 2026-09-26 (fifth entry) — **unaffected**. It recorded that the stage-1 records carry no commit; their values stand, and their commit is now attested from the logs it names as their provenance.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-02 (fifth entry) — three records corrected: the recall rule's comparator, the fidelity bands' basis, and (b)'s null size
+
+**Status of analysis at time of amendment:** none on the real archive. No rule and no registered number changes.
+- **Found by:** the `controls/runners/` chunk-6 conformance lens (`docs/controls_runners_review_2026-09-24.md`, chunk 6, round 6, findings F2, F4 and F5).
+- **Verification:** I re-ran the lens's recall simulation on 10,000 replicates and its Box–Pierce null on 1,000 main-set fields, and recomputed (b)'s exact size (`docs/phase4_diagnostics.md` 2026-10-02, third entry).
+- **Decided:** by the owner on 2026-10-02.
+
+**Sections affected:**
+- `amendments.md` 2026-10-02 (first entry): its Measurements affected gains the bands' measurement; (third entry): its "Chosen over" annotated. Neither changes a rule.
+- `pre_registration.md` §6.8 item 5: (a-iv)'s band sentence annotated with its χ² equivalence and its re-measured basis.
+- **No cascade into `proposal_v2.tex`:** it names neither the recall rule nor the fidelity bands.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**F2 — the recall rule's comparator.** The third entry chose "three SEs clustered by run" over a t reference at 27 degrees of freedom (0.19%). That comparator over-corrects: it applies one placement's effective-cluster count to a z pooling two independently clustered variances. The literature's form, CR2 with Satterthwaite degrees of freedom (≈ 56, critical 3.139), reads equal placements unequal 0.24% (40,000 replicates), at the nominal 0.27%. **Decision:** annotate the record; the rule and its disclosed 0.53% stand.
+
+**F4 — the fidelity bands' basis.** The first entry of this date made (a-i)'s field the main set's, but did not list the measurement of the bands 38.94 and 18.42, taken on a 1998-08-04, 5,478-day grid. **Decision:** the measurement joins that entry's Measurements affected as re-measured; on 4,000 main-set fields both bands stand within their Monte Carlo error, and they equal χ²₂₁'s and χ²₇'s 99th percentiles, which §6.8 item 5 now says.
+
+**F5 — (b)'s null reading.** "Rate ≤ α + 3 SE" is a Wald rule: at 800 replicates and α = 0.01 it fails at 17, an exact size of 0.0035 per placement and 0.0071 over the two null placements, 2.6 times the 0.00135 "3 SE" names (an exact binomial at that size would fail at 19). **Decision:** keep it, and disclose the exact size in the registry and the code; (b) is a reported finding and gates nothing. **Chosen over:** switching (b) to the exact binomial (a) and (a-iii) use.
+
+**Measurements affected:**
+- `docs/phase4_diagnostics.md` 2026-10-02 (third entry) — **basis**. It holds the recall simulation and the main-set Box–Pierce null.
+- `docs/phase4_diagnostics.md` 2026-10-02 (second entry) — **unaffected**. Its 0.53% stands; the comparator it was set beside is annotated.
+- `docs/phase4_diagnostics.md` 2026-09-26 — **re-measured**, as above.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.

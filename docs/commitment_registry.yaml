@@ -6105,7 +6105,9 @@ commitments:
       at rate <= 0.01 + 3 binomial SE, which nothing recorded. The lock-in gate refuses a verdict
       whose grid is not the main set (K4; s1-phase4-control-span). DISCLOSED, gating nothing: (b)'s
       "enrichment is null" is read as each null placement's rejection rate <= alpha + 3 SE at its
-      replicate count; (b)'s magnitude grids (RUN_MAGNITUDES, CENTRAL_MAGNITUDES) and 0.80 target
+      replicate count; a Wald rule whose exact size at 800 replicates is 0.0035 per placement and
+      0.0071 over the two (it fails at 17; an exact binomial at 0.00135 would fail at 19), kept
+      and disclosed by the owner (amendments.md 2026-10-02, fifth entry); (b)'s magnitude grids (RUN_MAGNITUDES, CENTRAL_MAGNITUDES) and 0.80 target
       live only in the code and the Atlas records' plan (K8); (c) reads replicate 0 of the three.
       No §6.8.5 verdict has been composed. Round 3 (amendments.md 2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one
