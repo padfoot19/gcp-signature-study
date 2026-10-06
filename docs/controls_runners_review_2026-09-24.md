@@ -2134,6 +2134,22 @@ None of the six changes a recorded number or verdict. Three are this chunk's own
 
 **All eight lenses have now read chunk 5.** The surface ends at 4,604 lines. What remains: the chunk-5 mutation campaign (cr5) on Atlas, its adjudication at HEAD, and §7.6's reconciliation, which the chunk held open until all eight lenses had read it.
 
+### Chunk 5 closed (2026-10-06)
+
+`cr5` (`1014587`) scored 80.5 % (627 of 779 decided). Its 168 undecided were replayed at the working tree against each module's own test file, under a memory cap:
+- 6 former environment failures are killed at HEAD, and 2 hang the suite (detected);
+- 4 sat on the `run_era_uniformity_check` defaults that now read `HEADLINE_DEPTH` and `SUBPATH_TAU_HEADLINE`, the registered constants their literals had re-typed;
+- 74 are closed by new tests, each replayed and killed;
+- 82 are equivalent or declined, with a reason each.
+
+The closing tests:
+- the three verification harnesses' reported numbers, which no test had read (lag SEs and correlation, levels 1–5, `summarise_cell` by hand, a summary per planned cell);
+- the factor-AR draw against its documented construction;
+- the result records' `frozen=True`;
+- the era module's guards, each made to fire alone. A zero scale had been refused only by the generator downstream, and α = 1.0 only by the registered-configuration audit.
+
+The groups, reasons and table are in `scripts/hpc/mutation/campaigns/README.md`. **Chunk 5 is closed.** §7.6's reconciliation follows.
+
 ## Chunk 6 — the Phase-4 controls (3,042 lines)
 
 Opened 2026-10-01 at `c49043d`, while chunk 4's `cr4b` (`1014108`) and chunk 5's `cr5` (`1014587`) run. The surface, its stake and the lens preconditions are in `docs/review_process.md`, "Chunk 6 — OPENED".
@@ -2490,3 +2506,30 @@ LB2 is a defect in pass A's own repair. I re-ran the lens's probes: the 200-fit 
   - reading copies refreshed.
 
 **All eight lenses have read chunk 6.** Next: the cr6 mutation campaign on Atlas, with the selection union checked without `.git` first. Chunk 6 closes when cr6 is scored and adjudicated at HEAD.
+
+### Chunk 6 closed (2026-10-06)
+
+`cr6` (`1015051`) scored 74.1 % (413 of 557 decided). 19 mutants break a module-level constant or guard so a test file cannot load (detected), and 3 sat on lines no test reached. The modules are unchanged since `159eaa4` and no test file changed before the closing tests, so each of the 147 survivors and unreached mutants was replayed against the closing tests alone: 67 are closed, each killed, and 80 are equivalent or declined with a reason each.
+
+The closing tests:
+- the gate's re-derivation of (a): seventeen malformed cells, each read as failed, with a valid-edge mirror;
+- the demotion an incomplete record implies;
+- the result records' `frozen=True`;
+- positions and the central window at the grid's edges;
+- an asymmetric run's shape and time of day (event 7 is symmetric, so a mirrored run passed);
+- recall's two-position buffer and the positive block's event mask, both captured;
+- only the ToD placement reading the diurnal structure;
+- power exactly at 0.80;
+- the ToD amplitude by hand;
+- a 40-hex commit;
+- the writer's overwrite default;
+- the re-fit tolerance and its scale.
+
+The groups, reasons and table are in `scripts/hpc/mutation/campaigns/README.md`. **Chunk 6 is closed.** §6.6's reconciliation follows.
+
+## `controls/runners/` closed (2026-10-06)
+
+All six chunks are closed. Each had all eight lenses, the linear one in two or three passes where a chunk outgrew the round budget, and a mutation campaign adjudicated at HEAD (`cr1`–`cr6`, `cr4` re-run as `cr4b`). That is 52 lens passes and 363 numbered findings (56, 61, 57, 68, 56 and 65 by chunk), not counting those past a lens's cap. The owner's decisions are recorded as amendments from 2026-09-25 to 2026-10-02.
+
+The surface was 8,588 lines in 13 modules when it was planned; it is 14,594 now. Its rounds also reached the drivers and the gate code they compose with (`phase4_control_run.py`, `phase4_scan_run.py`, `aggregator.py`'s audits), and those hunks were mutated in their chunk's campaign.
+

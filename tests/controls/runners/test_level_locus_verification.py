@@ -469,3 +469,73 @@ class TestTheFeatureIsReadThroughTheBridge:
         doubled = v.window_features(ts)
         np.testing.assert_allclose(doubled[:, [1, 3]], 2.0 * base[:, [1, 3]], rtol=1e-12)
         assert not np.allclose(doubled[:, [1, 3]], base[:, [1, 3]])
+
+
+class TestTheCampaignsSurvivorsAtHead:
+    """Closures for cr5's survivors in this module (``scripts/hpc/mutation/campaigns/README.md``)."""
+
+    @pytest.mark.parametrize("cls", [v.Cell, v.VerificationVerdict])
+    def test_every_record_is_frozen(self, cls: Any) -> None:
+        assert cls.__dataclass_params__.frozen
+
+    def test_the_within_egg_ar_draw_is_windows_by_eggs(self) -> None:
+        """``(T, n_windows, N)``, with a window count other than N: stacked on the wrong axis the
+        two counts swap (cr5, ``level_locus_verification.py:297``)."""
+        assert v.N_EGGS != 3
+        sums = v.trial_sums_for(
+            "temporal_ar", n_windows=3, seed_seq=np.random.SeedSequence(1), phi=0.5
+        )
+        assert sums.shape == (v.T_SECONDS, 3, v.N_EGGS)
+
+    def test_the_record_lists_levels_one_to_five(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Oracle: level n's entries are the Test-B result's own, for n = 1..5 (L = 5, §5.1)."""
+        seen: list[Any] = []
+
+        def capture(*args: Any, **kwargs: Any) -> Any:
+            res = run_test_b_on_features(*args, **kwargs)
+            seen.append(res)
+            return res
+
+        monkeypatch.setattr(v, "run_test_b_on_features", capture)
+        record = v.measure_replicate(v.verification_plan()[0], 0, n_event=8, n_baseline=12)
+        res = seen[0]
+        levels = (1, 2, 3, 4, 5)
+        from gcpsig.supervised.level_locus import LEVEL_LOCUS_DEPTH
+
+        assert LEVEL_LOCUS_DEPTH == len(levels)
+        assert record["level_mmd_squared"] == [res.level_mmd_squared[n] for n in levels]
+        assert record["level_mmd_squared_odd"] == [res.level_mmd_squared_odd[n] for n in levels]
+        assert record["level_share"] == [res.level_share[n] for n in levels]
+        assert record["level_share_unscaled"] == [res.level_share_unscaled[n] for n in levels]
+
+    def test_a_cell_summary_by_hand(self) -> None:
+        """A zero total is degenerate (only a positive one is live); the median level share is
+        taken per level over the live records: (0.3, 0.2, 0.1, 0.2, 0.2), where the mean's second
+        entry is 0.1667 and a per-record median has three entries."""
+
+        def rec(total: float, share: list[float], locus: str, retired: str) -> dict[str, Any]:
+            return {
+                "total": total,
+                "level_share": share,
+                "odd_share": 0.5,
+                "locus": locus,
+                "retired_region": retired,
+                "correlation_region": False,
+                "directional_region": False,
+            }
+
+        records = [
+            rec(1.0, [0.1, 0.2, 0.3, 0.2, 0.2], "correlation", "correlation"),
+            rec(1.0, [0.3, 0.2, 0.1, 0.2, 0.2], "directional", "neither"),
+            rec(1.0, [0.5, 0.1, 0.1, 0.1, 0.2], "neither", "neither"),
+            rec(0.0, [0.9, 0.0, 0.0, 0.0, 0.1], "correlation", "correlation"),
+        ]
+        s = v.summarise_cell(v.verification_plan()[0], records)
+        assert (s["n"], s["n_degenerate"]) == (4, 1)
+        assert s["locus"] == {"correlation": 1, "directional": 1, "neither": 1}
+        assert s["retired_region"] == {"correlation": 1, "directional": 0, "neither": 2}
+        assert s["median_level_share"] == pytest.approx([0.3, 0.2, 0.1, 0.2, 0.2])
+
+    def test_the_verdict_summarises_every_planned_cell(self) -> None:
+        verdict = v.evaluate(_all_passing())
+        assert [s["label"] for s in verdict.summaries] == [c.label for c in v.verification_plan()]

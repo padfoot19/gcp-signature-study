@@ -1316,3 +1316,210 @@ class TestEndToEnd:
         )
         assert result.config_echo["n_headline_events"] == 7
         assert result.config_echo["calendar_sha256"] == events_digest(events)
+
+
+class TestTheCampaignsSurvivorsAtHead:
+    """Closures for cr6's survivors in this module (``scripts/hpc/mutation/campaigns/README.md``)."""
+
+    @pytest.mark.parametrize(
+        "cls",
+        [
+            TypeIArm,
+            KnnCrossCheck,
+            ScanFidelity,
+            ScanRecall,
+            PositiveControlResult,
+            DiurnalityResult,
+            control.TypeIResult,
+            control.Phase4EnrichmentControlResult,
+        ],
+    )
+    def test_every_record_is_frozen(self, cls: Any) -> None:
+        assert cls.__dataclass_params__.frozen
+
+    def test_recall_reads_three_standard_errors(self) -> None:
+        """§6.8 item 5 (b): equal when they differ by at most three SEs clustered by run."""
+        assert control.RECALL_SE_MULTIPLE == 3.0
+
+    def test_the_null_rate_tolerance_at_one_replicate(self) -> None:
+        """The SE's denominator is the replicate count itself, one included."""
+        assert control._null_rate_tolerance(0.01, 1) == pytest.approx(
+            0.01 + 3.0 * math.sqrt(0.01 * 0.99), rel=1e-15
+        )
+
+    def test_an_arm_s_rate_is_its_share_rejected(self) -> None:
+        assert type_i_arm("null_substrate", [0.001] * 3 + [0.5] * 97).rate == pytest.approx(0.03)
+
+    def test_an_event_starting_on_the_main_set_s_first_second_is_in_it(self) -> None:
+        first = EventWindow(
+            1,
+            pd.Timestamp("2000-01-01 00:00", tz="UTC"),
+            pd.Timestamp("2000-01-01 01:00", tz="UTC"),
+        )
+        before = EventWindow(
+            2,
+            pd.Timestamp("1999-12-31 23:59", tz="UTC"),
+            pd.Timestamp("2000-01-01 01:00", tz="UTC"),
+        )
+        assert control.main_set_events([first, before]) == [first]
+
+    @pytest.mark.parametrize("block", ["type_i", "positive"])
+    def test_an_empty_replicate_range_is_an_empty_block(self, block: str) -> None:
+        """Count 0 is a range, not an error: the guard refuses negatives only."""
+        if block == "type_i":
+            got = phase4_type_i_block(GRID, EVENTS, arm="null_substrate", first=0, count=0)
+        else:
+            got = phase4_positive_block(
+                GRID, EVENTS, placement="aligned_run", magnitude=0.0, first=0, count=0
+            )
+        assert got.shape == (0,)
+
+    def test_positions_at_the_grid_s_edges_are_the_aggregates(self) -> None:
+        """Oracle: the aggregate's overlap rule, at the first and last minutes of the grid,
+        where the clips to the grid bite."""
+        field = _field(np.zeros(GRID.n_windows))
+        start = pd.Timestamp(GRID.start)
+        end = start + pd.Timedelta(days=GRID.n_days)
+        for windows in (
+            [EventWindow(90, start, start + pd.Timedelta(minutes=10))],
+            [EventWindow(91, end - pd.Timedelta(minutes=10), end)],
+            # Straddling the end: only here does the clip to the last window bind (cr6, ``:580``).
+            [EventWindow(92, end - pd.Timedelta(minutes=10), end + pd.Timedelta(minutes=10))],
+        ):
+            got = event_positions(GRID, windows)
+            np.testing.assert_array_equal(got, _event_grid_indices(windows, field))
+            assert got.min() >= 0 and got.max() <= GRID.n_windows - 1
+
+    def test_the_central_window_is_clipped_to_the_grid_s_start(self) -> None:
+        """An event in the grid's first minute centres before window 0. (The clip at the last
+        window never binds for an event inside the grid: its centre rounds to N - 2 at most.)"""
+        start = pd.Timestamp(GRID.start)
+        assert (
+            central_position(GRID, [EventWindow(90, start, start + pd.Timedelta(seconds=60))]) == 0
+        )
+
+    @pytest.mark.parametrize("placement", ["independent_run", "tod_matched"])
+    def test_an_asymmetric_run_keeps_its_shape_and_time_of_day(self, placement: str) -> None:
+        """A run whose gaps are not symmetric: a mirrored run passed V6's event 7, which is
+        (cr6, ``phase4_enrichment_control.py:625-634``). ToD-matched also keeps each window's
+        time of day."""
+        start = pd.Timestamp(GRID.start)
+        run = [
+            EventWindow(90, start + pd.Timedelta(days=60, hours=10), start + pd.Timedelta(days=60, hours=10, minutes=30)),
+            EventWindow(90, start + pd.Timedelta(days=61, hours=10), start + pd.Timedelta(days=61, hours=13)),
+        ]  # fmt: skip
+        own = event_positions(GRID, run)
+        occupied = np.zeros(GRID.n_windows, dtype=bool)
+        occupied[event_positions(GRID, list(EVENTS))] = True
+        occupied[own] = True
+        moved = control._placement_positions(
+            GRID, run, placement, occupied, np.random.default_rng(0)
+        )
+        np.testing.assert_array_equal(moved - moved[0], own - own[0])
+        if placement == "tod_matched":
+            np.testing.assert_array_equal(moved % WINDOWS_PER_DAY, own % WINDOWS_PER_DAY)
+
+    def test_a_run_with_nowhere_to_go_is_dropped(self) -> None:
+        occupied = np.ones(GRID.n_windows, dtype=bool)
+        moved = control._placement_positions(
+            GRID, list(EVENTS), "independent_run", occupied, np.random.default_rng(0)
+        )
+        assert moved.shape == (0,) and moved.dtype == np.int64
+
+    def test_recall_keeps_two_positions_clear_of_every_event_window(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: the event mask dilated by two positions each way, by brute force; a 900-s
+        window reaches two 300-s strides past its start (cr6, ``:662-664``)."""
+        seen: dict[str, Any] = {}
+        real = control._placement_positions
+
+        def capture(grid: Any, headline: Any, placement: str, occupied: Any, rng: Any) -> Any:
+            seen[placement] = occupied.copy()
+            return real(grid, headline, placement, occupied, rng)
+
+        monkeypatch.setattr(control, "_placement_positions", capture)
+        recall_placements(GRID, EVENTS)
+        events = event_positions(GRID, list(EVENTS))
+        want = np.zeros(GRID.n_windows, dtype=bool)
+        for p in events:
+            want[max(0, p - 2) : p + 3] = True
+        np.testing.assert_array_equal(seen["independent_run"], want)
+        np.testing.assert_array_equal(np.flatnonzero(seen["aligned_run"]), events)
+
+    def test_the_positive_block_keeps_moved_runs_off_every_event(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mask a placement must avoid is every event window (cr6, ``:706``)."""
+        seen: list[Any] = []
+        real = control._placement_positions
+
+        def capture(grid: Any, headline: Any, placement: str, occupied: Any, rng: Any) -> Any:
+            seen.append(occupied.copy())
+            return real(grid, headline, placement, occupied, rng)
+
+        monkeypatch.setattr(control, "_placement_positions", capture)
+        phase4_positive_block(
+            GRID, EVENTS, placement="independent_run", magnitude=0.0, first=0, count=1
+        )
+        np.testing.assert_array_equal(np.flatnonzero(seen[0]), event_positions(GRID, list(EVENTS)))
+
+    def test_only_the_tod_placement_reads_the_diurnal_structure(self) -> None:
+        """(cr6, ``:716``): the aligned placement is unchanged by a response it does not read; the
+        ToD-matched one carries whichever response it is given."""
+        kw: dict[str, Any] = {"magnitude": 0.0, "first": 0, "count": 2}
+        np.testing.assert_array_equal(
+            phase4_positive_block(GRID, EVENTS, placement="aligned_run", **kw),
+            phase4_positive_block(
+                GRID, EVENTS, placement="aligned_run", diurnal_response=RESPONSE, **kw
+            ),
+        )
+        strong = dataclasses.replace(RESPONSE, variance=RESPONSE.variance * 50)
+        assert not np.array_equal(
+            phase4_positive_block(
+                GRID, EVENTS, placement="tod_matched", diurnal_response=RESPONSE, **kw
+            ),
+            phase4_positive_block(
+                GRID, EVENTS, placement="tod_matched", diurnal_response=strong, **kw
+            ),
+        )
+
+    def test_power_exactly_at_the_target_reaches_it(self) -> None:
+        """640 of 800 hits is 0.80: reaching the target means at least it (cr6, ``:893-894``)."""
+        at, miss = [0.001] * 640 + [0.5] * 160, [0.5] * 800
+        curves = {
+            "aligned_run": {0.0: miss, 0.08: at},
+            "aligned_central": {0.0: miss, 4.0: at},
+            "independent_run": {0.0: miss, 0.08: miss},
+            "tod_matched": {0.08: miss},
+        }
+        assert control.TARGET_POWER == 0.80
+        assert positive_control(curves, recall=_EQUAL).discrimination_passed is True
+
+    def test_the_tod_amplitude_is_half_the_range_of_the_mean_by_time_of_day(self) -> None:
+        """Even windows of the day 1.0, odd ones 1.001, and day 0's window 0 is 301.0: the mean
+        there is 3.0 and its median 1.0, so the amplitude is (3 - 1) / 2 = 1 (cr6, ``:943-946``).
+        The odd windows keep the field from being constant, which the period correlation needs."""
+        base = _field(np.zeros(GRID.n_windows))
+        values = 1.0 + 0.001 * (np.arange(GRID.n_windows) % 2)
+        values[0] = 301.0
+        field = dataclasses.replace(
+            base, values=values, present=np.ones(GRID.n_windows, dtype=bool)
+        )
+        assert diurnality_from_field(field).tod_amplitude == 1.0
+
+    def test_a_full_forty_hex_commit_is_a_commit(self) -> None:
+        """The Atlas logs attest 40-hex heads; the length rule's upper end admits them."""
+        full = "64b64ad52a5cb95f5daf30ed715009e215588f18"
+        result = _compose(part_commits={p: {"commit": full, "source": "log"} for p in _PARTS})
+        assert result.part_commits["type_i"]["commit"] == full
+
+    def test_the_writer_refuses_to_overwrite_by_default(self, tmp_path: Path) -> None:
+        path = tmp_path / "p4c.json"
+        write_phase4_enrichment_control_verdict(
+            _compose(), path, timestamp=_FIXED, git_commit="deadbeef" * 5
+        )
+        with pytest.raises(FileExistsError):
+            write_phase4_enrichment_control_verdict(
+                _compose(), path, timestamp=_FIXED, git_commit="deadbeef" * 5
+            )

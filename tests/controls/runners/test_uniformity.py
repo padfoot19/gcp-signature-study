@@ -1260,3 +1260,11 @@ class TestBothArmsReadTheSharedRule:
         monkeypatch.setattr(uniformity_module, "null_stream_rule", failing_rule)
         failed = _ks_verdict(p_values=p_values, **kw)
         assert failed.passed is False and failed.phase5_passed is False
+
+
+def test_the_null_stream_verdict_is_frozen() -> None:
+    """A verdict a caller could rewrite after the rule ran is not a record (cr5,
+    ``uniformity.py:771``)."""
+    from gcpsig.controls.runners.uniformity import NullStreamVerdict
+
+    assert NullStreamVerdict.__dataclass_params__.frozen  # type: ignore[attr-defined]

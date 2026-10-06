@@ -351,3 +351,77 @@ class TestEvaluateRefusesAPlanThatGatesNothing:
     def test_one_gated_cell_is_enough_to_be_read(self) -> None:
         gated = [c for c in v.verification_plan() if c.gated][:1]
         assert v.evaluate({}, plan=gated).passed is False
+
+
+class TestTheCampaignsSurvivorsAtHead:
+    """Closures for cr5's survivors in this module (``scripts/hpc/mutation/campaigns/README.md``)."""
+
+    @pytest.mark.parametrize("cls", [v.Cell, v.VerificationVerdict])
+    def test_every_record_is_frozen(self, cls: Any) -> None:
+        assert cls.__dataclass_params__.frozen
+
+    def test_the_factor_ar_draw_is_its_documented_construction(self) -> None:
+        """Oracle: the docstring's construction, written out here with each window's own stream
+        drawn in the order the pinned run drew it (the shocks, then the eggs' noise). The sign
+        flips and the g[0] variants the campaign left alive are equal in law, so only the draw
+        itself can tell them apart (cr5, ``level_locus_persistence_verification.py:227-233``)."""
+        rho, phi, n = 0.3, 0.6, 2
+        got = v.factor_ar_trial_sums(
+            rho=rho, phi=phi, n_windows=n, seed_seq=np.random.SeedSequence(5)
+        )
+        assert got.shape == (v.T_SECONDS, n, v.N_EGGS)
+        for w, child in enumerate(np.random.SeedSequence(5).spawn(n)):
+            rng = np.random.default_rng(child)
+            shocks = rng.standard_normal(v.T_SECONDS)
+            g = [shocks[0]]
+            for t in range(1, v.T_SECONDS):
+                g.append(phi * g[-1] + math.sqrt(1.0 - phi * phi) * shocks[t])
+            eps = rng.standard_normal((v.T_SECONDS, v.N_EGGS))
+            z = math.sqrt(rho) * np.asarray(g)[:, None] + math.sqrt(1.0 - rho) * eps
+            np.testing.assert_array_equal(
+                got[:, w, :], (100.0 + math.sqrt(50.0) * z).astype(np.float32)
+            )
+
+    def test_the_record_reads_the_result(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Oracle: the Test-B result the record came from — levels 1..5 of its shares, and live
+        exactly when its total is positive."""
+        seen: list[Any] = []
+
+        def capture(*args: Any, **kwargs: Any) -> Any:
+            res = run_test_b_on_features(*args, **kwargs)
+            seen.append(res)
+            return res
+
+        monkeypatch.setattr(v, "run_test_b_on_features", capture)
+        record = v.measure_replicate(v.verification_plan()[0], 0, n_event=8, n_baseline=12)
+        res = seen[0]
+        assert record["level_share"] == [res.level_share[n] for n in (1, 2, 3, 4, 5)]
+        assert record["live"] is (res.total_mmd_squared > 0.0)
+
+    def test_a_cell_summary_by_hand(self) -> None:
+        """Counts over the live records only: the dead one's locus and region are not counted."""
+
+        def rec(live: bool, locus: str, retired: str) -> dict[str, Any]:
+            return {
+                "live": live,
+                "base_correlation_region": False,
+                "removed": False,
+                "persistence_share": 0.5,
+                "locus": locus,
+                "retired_region": retired,
+            }
+
+        records = [
+            rec(True, "correlation", "correlation"),
+            rec(True, "directional", "neither"),
+            rec(True, "neither", "neither"),
+            rec(False, "correlation", "correlation"),
+        ]
+        s = v.summarise_cell(v.verification_plan()[0], records)
+        assert (s["n"], s["n_degenerate"]) == (4, 1)
+        assert s["locus"] == {"correlation": 1, "directional": 1, "neither": 1}
+        assert s["retired_region"] == {"correlation": 1, "directional": 0, "neither": 2}
+
+    def test_the_verdict_summarises_every_planned_cell(self) -> None:
+        verdict = v.evaluate(_all_passing())
+        assert [s["label"] for s in verdict.summaries] == [c.label for c in v.verification_plan()]

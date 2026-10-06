@@ -28,7 +28,8 @@
 {\small Regenerated 2026-09-13, after \texttt{l2/} closed; \textbf{corrected 2026-09-23} (the
 \texttt{scripts/} node, and \texttt{acquisition/}'s progress); \textbf{regenerated 2026-09-24},
 after \texttt{scripts/mutation/} closed, and again the same day after the \texttt{scripts/hpc/}
-drivers closed. \textbf{A snapshot, not a
+drivers closed; \textbf{regenerated 2026-10-06}, after \texttt{controls/runners/} closed (its
+node and the \texttt{controls/} line count only; other nodes are as of 2026-09-24). \textbf{A snapshot, not a
 live record.} Source: \texttt{docs/review\_coverage.tex} --- rebuild it, do not hand-edit the
 PDF. \textbf{Status comes from each branch's file \emph{tree}, never its name:} the 2026-08-24
 revision called \texttt{sweep/} unreviewed because
@@ -69,7 +70,9 @@ revision called \texttt{sweep/} unreviewed because
       [\D{supervised/}{2,043 --- Tests A--D and the decision surface}]
       [\D{paths/}{1,683 --- 2026-08-25, 15 findings; \textbf{no write-up}, stakes unclassifiable}]
       [\D{mmd/}{858 --- 2 rounds, 40 findings; 124/125 mutants killed}]
-      [\C{controls/}{2,135 --- carried only; gates Phases 3--5}]
+      [\C{controls/}{4,420 --- carried; gates Phases 3--5. The Phase-4 drivers' chunk-6 hunks were reviewed with \texttt{runners/}}
+        [\D{runners/}{14,594 --- \textbf{ALL 6 CHUNKS DONE} 2026-10-06: 52 lens passes, 363 findings, 6 adjudicated mutation campaigns}]
+      ]
       [\D{acquisition/}{4,671 --- \textbf{ALL 3 CHUNKS DONE} 2026-09-10, 24 lenses + 3 mutation campaigns, 167 findings, \textbf{13 registered commitments} from zero}]
       [\D{network/}{850 --- 2026-09-08, 8 lenses + mutation, 55 findings, \textbf{3 E1}; \S6.7 reconciled}]
       [\D{alternatives/}{1,269 --- 2 rounds, 22 findings, \textbf{6 E1}; \textbf{2 moved a verdict}, 3 a number}]
@@ -336,12 +339,20 @@ Python shim refuses whatever it does not stub. Several defects would have made a
 success over no new data: July's staging roots adopted (a re-fetch fetches nothing and reads
 DONE), a pull whose ledger skips every partition, and a deployed copy of each operator script
 that no repair reached. Write-up: \texttt{docs/hpc\_drivers\_review\_2026-09-24.md}.\\[6pt]
+\textbf{\texttt{controls/runners/} is done --- 2026-10-06.} The verdict runners and the lock-in gate
+that Phases 3--5 wait on: six chunks, each read by all eight lenses (the linear lens in two or three
+passes where a chunk outgrew its budget) and closed by a mutation campaign adjudicated at HEAD
+(\texttt{cr1}--\texttt{cr6}). \textbf{363 numbered findings}; the owner's decisions are the
+amendments of 2026-09-25 to 2026-10-02. The surface grew from 8,588 planned lines to 14,594 as the
+rounds built what the protocol had promised and nothing had implemented --- the era check's runner,
+the \S6.8.5 composition's provenance, the gate's re-derivations. Write-up:
+\texttt{docs/controls\_runners\_review\_2026-09-24.md}.\\[6pt]
 \textbf{Next:} adjudicate the two \texttt{acquisition/} campaigns when they land, scored with the
 current \texttt{report.py}, and close \texttt{acquisition/}. Then the rest of \texttt{scripts/} this
 tree used to show as done (the 25 drivers added since 2026-08-25, the rest of \texttt{hpc/},
 \texttt{diagnostics/}, \texttt{prepare\_review\_branch.py}), \texttt{clustering/} (1,605), Study-2
-\texttt{anomaly/} (1,181) and \texttt{controls/runners/} (8,588, five chunks; it gates
-Phases 3--5).\\[6pt]
+\texttt{anomaly/} (1,181), the rest of \texttt{controls/}, and the \S7.6 and \S6.6
+reconciliations the last two \texttt{runners/} chunks unblocked.\\[6pt]
 \textbf{Or keep reconciling.} \S6.9 was the single largest block on the list and is now
 done --- 10 sections, 9 registry entries, 3 E1. Appendix A followed on 2026-09-08: 72 rows
 diffed against the sections they cite, 71 agreeing and the 72nd finding an amendment cascade

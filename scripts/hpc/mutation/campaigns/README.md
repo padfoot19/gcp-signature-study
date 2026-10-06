@@ -291,3 +291,82 @@ It runs beside `cr4b` (`1014108`); their mutated files are disjoint.
 - 16 cores, 32 GB, 120 h, logs under `/hpctmp/$USER/mutation_cr6/logs`.
 
 When scoring, score as equivalent what round 8 named: `tod_amplitude` on normal scores; fidelity's `<` → `<=` and Outcome 5's `>` → `>=` (Q is continuous); and the type-I block's `count < 0` conjunct.
+
+**`cr5` adjudicated at HEAD (2026-10-06).** All 168 undecided mutants (152 survived, 7 unrun, 5 errors, 2 timeouts, 2 unreached) were replayed against their module's own test file at the working tree that adds the closing tests. Each pytest ran under a 3 GB address-space cap and a 600-s timeout, so a runaway mutant failed fast rather than being OOM-killed with the copy left mutated, as two were in a first attempt.
+- **Remapping.** The four chunk-5 modules are unchanged since `240a324`. `uniformity.py`'s two mutants moved one line and were remapped by a line diff. The four on `run_era_uniformity_check`'s `depth`/`sub_window_tau` defaults sit on lines this adjudication changed: the defaults now read `HEADLINE_DEPTH` and `SUBPATH_TAU_HEADLINE`, the literals they re-typed, so those mutants no longer exist.
+- **Decided at HEAD:** the campaign's unrun and error mutants were environment failures, mostly out of memory with 16 shards on 32 GB. Six are killed. Two (`era_uniformity.py:610`) hang the suite, which never completes: detected.
+- **74 closed by new tests**, each replayed and killed:
+  - every result record's `frozen=True` (14, in the five modules);
+  - the three verification harnesses' reported numbers, which no test had read: the lag SEs and lag-1/lag-2 correlation against the Test-B result's own covariance (captured); levels 1–5 of the level and share lists; `summarise_cell` by hand (live strictly above zero, the persistent share at 0.5 inclusive, the NaN-skipping median, z = contrast / SE, the per-level median share); and each verdict summarising every planned cell;
+  - the factor-AR generator against its documented construction, draw for draw (the sign flips and `g[0]` variants are equal in law);
+  - the within-egg AR draw's `(T, windows, eggs)` axis order;
+  - the era module: the audit's row check against a pool as wide as the event count; a zero-baseline epoch merging rather than raising; the era check's α range with a reason, where the registered-configuration audit had refused α = 1.0 first; the synthetic epochs refusing an empty or zero scale and no replicate *before any window is drawn* (a zero scale had been refused later, by the generator, masking the guard); the seed they are given; a unit-scale era drawing the binomial null; and the harness's mean era-match share.
+- **82 equivalent or declined, with a reason each:**
+  - seed keys and stream derivation (26: `generate_state(n)[0]` prefixes, digest sizes and salts; distinctness is pinned, and the pinned runs' redraw is re-derived from their records);
+  - the exploratory scenario harness's geometry, `B`, replicate, `alpha` and worker defaults (13; none registered, each recorded run states its geometry);
+  - the empty-eras path (8: an empty set ends in the MMD's n ≥ 2 refusal whatever its width);
+  - the synthetic-epoch test helper's defaults and the spec fields it never reads (16);
+  - message prose (5);
+  - the rest (14): an index on a 1-D or square array, or a one-element list; NumPy reading `reshape(-2)` as `-1`; a strict comparison at an exact zero of a continuous total; `B_SHARES`, which moves no recorded quantity (its own comment); a default every caller passes; and worker routing (one and two workers give equal results, pinned).
+
+| `cr5` outcome at HEAD | count |
+|---|---|
+| killed by the campaign at `240a324` | 627 |
+| decided at HEAD (former unrun or error) | 6 |
+| detected: the suite hangs | 2 |
+| removed by the one-owner change | 4 |
+| closed by new tests | 74 |
+| equivalent or declined, with a reason each | 82 |
+| **total** | **795** |
+
+**Chunk 5's campaign is adjudicated, and chunk 5 closes.**
+
+**`cr6` scored (`1015051`, finished 2026-10-03): 74.1 %, 413 of 557 decided, 144 survived.**
+- All 16 covmap and mutant shards exited 0. The merged `baseline_tests.txt` holds `test_phase4_control_run.py`, which is in scope and passed the no-`.git` union first; the baseline passed (1,485 passed, 1 xfailed).
+- Scored with the current `report.py` against the campaign's mutant list (md5 `c78da96a…`, as transferred). 19 are collection or import errors, each a mutant that breaks a module-level constant or guard so the test file cannot load: detected. 3 sit on lines no test reached (the gate's re-derivation's `return False` branches).
+- By module: `phase4_enrichment_control.py` 71.2 % (264/371), `aggregator.py` 71.6 % (68/95), `phase4_anomaly_scan.py` 78.3 % (18/23), `phase4_control_run.py` 93.2 % (55/59).
+
+**`cr6` adjudicated at HEAD (2026-10-06).** The modules are unchanged since `159eaa4`, and no test file changed between `159eaa4` and HEAD. Every survivor had passed its full covering set, so only the closing tests can decide it differently, and each of the 147 survivors and unreached mutants was replayed against them alone (same cap and timeout).
+- **67 closed by new tests**, each replayed and killed:
+  - the gate's re-derivation of (a): seventeen malformed cells, each reading as failed and never as passed or an exception, with a mirror of valid edges (an arm of one replicate, zero rejections);
+  - the incomplete-record test asserting the demotion its rank implies;
+  - every result record's `frozen=True` (9);
+  - recall's three SEs;
+  - the null-rate tolerance at one replicate;
+  - an arm's rate;
+  - an event starting on the main set's first second;
+  - an empty replicate range as an empty block;
+  - positions at the grid's edges, including an event straddling its end, against the aggregate's rule;
+  - the central window clipped at the grid's start;
+  - an asymmetric multi-window run keeping its shape and time of day (event 7 is symmetric, so a mirrored run passed);
+  - a run with nowhere to go dropped;
+  - recall's two-position buffer against a brute-force dilation (captured);
+  - the positive block's event mask (captured);
+  - only the ToD placement reading the diurnal structure;
+  - power exactly at 0.80 reaching the target;
+  - the ToD amplitude on a hand-built field (mean, not median; half the range);
+  - a full 40-hex commit;
+  - the writer refusing to overwrite by default;
+  - the re-fit tolerance pinned at the amendment's 1e-12, and a fit whose largest coefficient is negative.
+- **80 equivalent or declined, with a reason each:**
+  - seed-stream keys (10; distinctness pinned, values re-derived from the Atlas records by sha);
+  - strict against non-strict on a continuous or off-lattice quantity (8);
+  - `failure_reason` prose and message slices (10; nothing reads `failure_reason`, and `passed` is computed apart);
+  - placement draws shifted by one position or draw, the same in law (6), and the draw cap (2);
+  - (b)'s magnitude grids (8; code-only, recorded in the Atlas run's plan, which composition refuses to mix);
+  - non-record stand-ins that any wrong count reads as failed (7);
+  - a rank that keeps the order, or ties two demoting values (4);
+  - field defaults always set, and min's default over arms composition requires (6);
+  - clips that never bind for an event inside the grid (3);
+  - `run_phase4_enrichment_control`, which has no production caller while the production path is pinned (4);
+  - the rest (12): NumPy reading `reshape(-2)` as `-1`; an empty or one-window run (none exists); `count < -1` against `np.empty(-1)`'s own refusal; `binomial_fail_at`'s unreachable tail element; `max(0, n)` for n ≥ 1; the default `"record"` source; a sub-second midpoint convention; `isclose`'s tolerance on a sum of three; the buffer from k = 2, which covers the positions one away of runs at least three long.
+
+| `cr6` outcome at HEAD | count |
+|---|---|
+| killed by the campaign at `159eaa4` | 413 |
+| detected: a collection or import error | 19 |
+| closed by new tests | 67 |
+| equivalent or declined, with a reason each | 80 |
+| **total** | **579** |
+
+**Chunk 6's campaign is adjudicated, and chunk 6 closes.** With it every chunk of `controls/runners/` is closed.

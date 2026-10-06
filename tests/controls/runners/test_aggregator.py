@@ -2207,6 +2207,77 @@ class TestPhase4ControlRecords:
             del result["part_commits"]["fidelity"]
         verdict = self._gate(verdict_dir, config_path, result)
         assert self._refused(verdict), where
+        # A part missing reads (a) as unknown, which demotes like a failure: never better than
+        # one (cr6, ``aggregator.py:2222``, where a rank tying unknown with passed kept Outcome 5).
+        assert 5 in verdict.unreachable_outcomes, where
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda r: r["type_i"]["arms"].__setitem__(3, "not a record"),
+            lambda r: r["type_i"]["arms"][3].update(n_reps=9_900.0),
+            lambda r: r["type_i"]["arms"][3].update(n_rejected=99.0),
+            lambda r: r["type_i"]["arms"][3].update(n_reps=0, n_rejected=0),
+            lambda r: r["type_i"]["arms"][3].update(n_rejected=-1),
+            lambda r: r["type_i"]["arms"][3].update(n_rejected=9_901),
+            lambda r: r["type_i"]["knn_crosscheck"].__setitem__(2, "not a record"),
+            lambda r: r["type_i"]["knn_crosscheck"][2].update(n_reps=999),
+            lambda r: r["type_i"]["knn_crosscheck"][2].update(n_rejected=10.0),
+            lambda r: r["type_i"]["knn_crosscheck"][2].update(n_rejected=-1),
+            lambda r: r["type_i"].update(fidelity="not a record"),
+            lambda r: r["type_i"]["fidelity"].update(q=(7.0, 6.0, 8.0)),
+            lambda r: r["type_i"]["fidelity"].update(q=[7.0, 6.0], pooled_q=13.0),
+            lambda r: r["type_i"]["fidelity"].update(q=[7.0, "6", 8.0]),
+            lambda r: r["type_i"]["fidelity"].update(q=[7.0, float("nan"), 8.0]),
+            lambda r: r["type_i"]["fidelity"].update(pooled_q="21"),
+            lambda r: r["type_i"]["fidelity"].update(pooled_q=22.0),
+        ],
+        ids=[
+            "arm_not_a_record",
+            "arm_n_a_float",
+            "arm_k_a_float",
+            "arm_n_zero",
+            "arm_k_negative",
+            "arm_k_above_n",
+            "knn_not_a_record",
+            "knn_n_not_1000",
+            "knn_k_a_float",
+            "knn_k_negative",
+            "fidelity_not_a_record",
+            "fidelity_q_not_a_list",
+            "fidelity_two_q",
+            "fidelity_q_a_string",
+            "fidelity_q_nan",
+            "fidelity_pooled_a_string",
+            "fidelity_pooled_not_the_sum",
+        ],
+    )
+    def test_a_malformed_record_re_derives_as_failed(self, edit: Any) -> None:
+        """Each malformed cell alone reads (a) as failed, never as passed or an exception; the
+        guard branches had no test reaching them (cr6, ``aggregator.py:1240-1264``)."""
+        from gcpsig.controls.runners import aggregator as agg
+
+        result = _phase4_enrichment_result()
+        edit(result)
+        assert agg._rederive_phase4_type_i(result) is False
+
+    @pytest.mark.parametrize(
+        "edit",
+        [
+            lambda r: None,
+            lambda r: r["type_i"]["arms"][3].update(n_reps=1, n_rejected=0),
+            lambda r: r["type_i"]["arms"][3].update(n_rejected=0),
+            lambda r: r["type_i"]["knn_crosscheck"][2].update(n_rejected=0),
+        ],
+        ids=["the_fixture", "an_arm_of_one", "an_arm_at_zero", "a_knn_check_at_zero"],
+    )
+    def test_the_edges_of_a_valid_record_re_derive_as_passed(self, edit: Any) -> None:
+        """The mirror: one replicate, and no rejection, are counts the rule reads."""
+        from gcpsig.controls.runners import aggregator as agg
+
+        result = _phase4_enrichment_result()
+        edit(result)
+        assert agg._rederive_phase4_type_i(result) is True
 
     def test_a_passing_record_under_a_failing_flag_is_refused(
         self, verdict_dir: Path, config_path: Path

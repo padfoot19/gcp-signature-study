@@ -286,3 +286,58 @@ class TestTheRecordCarriesTheLevelShareRegion:
             monkeypatch.setattr(v, "in_level_share_region", lambda _r, value=value: value)
             record = v.measure_replicate(cell, 0, n_event=8, n_baseline=12)
             assert record["level_share_region"] is value
+
+
+class TestTheCampaignsSurvivorsAtHead:
+    """Closures for cr5's survivors in this module (``scripts/hpc/mutation/campaigns/README.md``).
+
+    The gated criteria read only the reading counts; these are the reported numbers of the pinned
+    run's records and summaries, which no test had read.
+    """
+
+    @pytest.mark.parametrize("cls", [v.Cell, v.VerificationVerdict])
+    def test_every_record_is_frozen(self, cls: Any) -> None:
+        assert cls.__dataclass_params__.frozen
+
+    def test_the_lag_spread_is_the_result_s_covariance(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Oracle: each lag's SE is the root of its variance, and the lag-1/lag-2 correlation is
+        their covariance over the product of the SEs, read off the Test-B result the record
+        came from."""
+        from gcpsig.supervised.test_b import run_test_b_on_features as real
+
+        seen: list[Any] = []
+
+        def capture(*args: Any, **kwargs: Any) -> Any:
+            res = real(*args, **kwargs)
+            seen.append(res)
+            return res
+
+        monkeypatch.setattr(v, "run_test_b_on_features", capture)
+        record = v.measure_replicate(v.verification_plan()[0], 0, n_event=8, n_baseline=12)
+        cov = np.asarray(seen[0].lag_excess_covariance, dtype=np.float64)
+        sd = np.sqrt(np.diag(cov))
+        np.testing.assert_allclose(record["lag_se"], sd, rtol=1e-12)
+        assert record["lag12_corr"] == pytest.approx((cov / np.outer(sd, sd))[1, 2], rel=1e-12)
+
+    def test_a_cell_summary_by_hand(self) -> None:
+        """Four records: the persistent ones are those at a share of 0.5 or more (0.5 counts);
+        the decay ratio's median skips the NaN (3.0, against a mean of 4.67); z is contrast over
+        SE, (1, 2, 3, 2), whose 5/50/95% quantiles are 1.15, 2 and 2.85."""
+        records = [
+            {"reading": "flat", "persistence_share": 0.5, "lag_decay_ratio": 1.0, "contrast": 1.0, "contrast_se": 1.0},
+            {"reading": "decaying", "persistence_share": 0.49, "lag_decay_ratio": float("nan"), "contrast": 2.0, "contrast_se": 1.0},
+            {"reading": "flat", "persistence_share": 0.9, "lag_decay_ratio": 3.0, "contrast": 3.0, "contrast_se": 1.0},
+            {"reading": "unresolved", "persistence_share": 0.2, "lag_decay_ratio": 10.0, "contrast": 4.0, "contrast_se": 2.0},
+        ]  # fmt: skip
+        s = v.summarise_cell(v.verification_plan()[0], records)
+        assert s["n"] == 4 and s["n_persistent"] == 2
+        assert s["reading"] == {"flat": 2, "decaying": 1, "unresolved": 1}
+        assert s["reading_when_persistent"] == {"flat": 2, "decaying": 0, "unresolved": 0}
+        assert s["lag_decay_ratio_median"] == 3.0
+        assert s["contrast_z_quantiles"] == pytest.approx({"0.05": 1.15, "0.5": 2.0, "0.95": 2.85})
+
+    def test_the_verdict_summarises_every_planned_cell(self) -> None:
+        verdict = v.evaluate(_all_passing())
+        assert [s["label"] for s in verdict.summaries] == [c.label for c in v.verification_plan()]

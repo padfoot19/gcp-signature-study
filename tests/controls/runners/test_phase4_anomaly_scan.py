@@ -1075,3 +1075,9 @@ def test_real_archive_phase4_runner(tmp_path: Path) -> None:
     assert result.synthetic_stand_in is True
     assert result.config_echo["synthetic_stand_in"] is True
     assert result.verdict_zone in VERDICT_ZONE_SEVERITY
+
+
+def test_the_result_is_frozen() -> None:
+    """A verdict a caller could rewrite after the run is not a record (cr6,
+    ``phase4_anomaly_scan.py:137``)."""
+    assert Phase4AnomalyScanResult.__dataclass_params__.frozen  # type: ignore[attr-defined]

@@ -438,11 +438,17 @@ class TestCompose:
             compose(tmp_path, SMALL, EVENTS, response=replace(fitted, lag=0.06))
 
 
-def _response_record(out: Path, git_head: str | None = "64b64ad") -> StructureResponse:
-    """Write stage 1's response statistics and return their fit, computed independently here."""
+def _response_record(
+    out: Path, git_head: str | None = "64b64ad", *, b: float = 0.1
+) -> StructureResponse:
+    """Write stage 1's response statistics and return their fit.
+
+    The record is parsed here, not through ``fit_response``; the fit is
+    ``fit_structure_response``'s, which ``TestFitResponse`` pins against known quadratics.
+    """
     kinds = ("variance", "mean", "lag")
     jobs = [["response", "designed", k, 0] for k in kinds]
-    values = [_stats(k, 0.1, 0.01, seed=i) for i, k in enumerate(kinds)]
+    values = [_stats(k, b, 0.01, seed=i) for i, k in enumerate(kinds)]
     _write(out, _record("response", "designed", 0, values, jobs, git_head=git_head))
     by_kind = {
         k: [
@@ -495,6 +501,24 @@ class TestTheResponseIsReFitted:
         else:
             with pytest.raises(ValueError):
                 compose(tmp_path, SMALL, EVENTS)
+
+    def test_the_tolerance_is_the_registered_one(self) -> None:
+        """Amendment 2026-10-02, seventh entry: 1e-12 of the re-fit's largest coefficient."""
+        from gcpsig.controls.phase4_control_run import RESPONSE_REFIT_RTOL
+
+        assert RESPONSE_REFIT_RTOL == 1e-12
+
+    def test_the_scale_is_the_largest_coefficient_in_magnitude(self, tmp_path: Path) -> None:
+        """A fit whose largest coefficient is negative: read by value, the scale shrank to the
+        largest positive one, and a kernel's last bits were refused (cr6,
+        ``phase4_control_run.py:367``)."""
+        _minimal(tmp_path)
+        fitted = asdict(_response_record(tmp_path, b=-0.5))
+        key = max(fitted, key=lambda k: abs(fitted[k]))
+        assert fitted[key] < 0 and abs(fitted[key]) > 10 * max(fitted.values())
+        moved = {**fitted, key: fitted[key] + 2**12 * math.ulp(fitted[key])}
+        _write(tmp_path, _structured(moved))
+        assert "response" in compose(tmp_path, SMALL, EVENTS).part_commits
 
     @pytest.mark.parametrize(
         "response",

@@ -166,6 +166,16 @@ class TestEraImbalanceAudit:
         with pytest.raises(ValueError, match="row mismatch"):
             era_imbalance_audit(np.zeros(3, dtype=np.int64), np.zeros((2, 4), dtype=np.int64))
 
+    def test_the_rows_are_compared_not_the_pool_width(self) -> None:
+        """A pool as wide as the event count: comparing the width passed a row mismatch and
+        refused a valid audit (cr5, ``era_uniformity.py:225``)."""
+        with pytest.raises(ValueError):
+            era_imbalance_audit(np.zeros(3, dtype=np.int64), np.zeros((2, 3), dtype=np.int64))
+        shares, _ = era_imbalance_audit(
+            np.zeros(2, dtype=np.int64), np.zeros((2, 3), dtype=np.int64)
+        )
+        assert shares.tolist() == [1.0, 1.0]
+
     def test_each_rank_condition_is_checked_independently(self) -> None:
         """``ndim`` is a two-way ``or``; under ``and`` neither clause can fire alone.
 
@@ -708,6 +718,19 @@ class TestEraCheckInputsRefusedBeforeScoring:
             )
         assert fake.calls == []
 
+    @pytest.mark.parametrize("alpha", [0.0, 1.0])
+    def test_alpha_outside_the_unit_interval_with_a_reason(
+        self, monkeypatch: pytest.MonkeyPatch, alpha: float
+    ) -> None:
+        """With a reason the registered-configuration audit is lifted, so only the range guard
+        can refuse: without one, alpha = 1.0 was refused as off the registered 0.05 first, and a
+        bound of 1.1 passed (cr5, ``era_uniformity.py:773``)."""
+        fake = _FakeTestA([0.5] * 400)
+        monkeypatch.setattr(era_mod, "run_test_a_on_features", fake)
+        with pytest.raises(ValueError):
+            _run({"a": _tiny_replicates(200)}, c_phi=0.5, alpha=alpha, exploratory_reason="t")
+        assert fake.calls == []
+
     @pytest.mark.parametrize("alpha", [0.0, -1.0, 1.0])
     def test_the_scenario_harness_refuses_alpha_too(self, alpha: float) -> None:
         with pytest.raises(ValueError):
@@ -1134,6 +1157,11 @@ class TestThePermutationGroupFloor:
         with pytest.raises(TypeError):
             merge_small_epochs([("a", 3)], smallest_baselines=lambda m: True)
 
+    def test_a_zero_baseline_count_merges_rather_than_raising(self) -> None:
+        """Zero baselines is untestable, not malformed: the epoch merges (cr5,
+        ``era_uniformity.py:591``, where ``<= 0`` refused it)."""
+        assert self._merge([("a", 5), ("b", 3)], {("b",): 0}) == [(("a", "b"), 8)]
+
     def test_without_baselines_the_event_count_rule_alone_applies(self) -> None:
         plan = merge_small_epochs([("a", 5), ("b", 2), ("c", 1)])
         assert [(m.members, m.n_events) for m in plan] == [(("a",), 5), (("b", "c"), 3)]
@@ -1225,3 +1253,126 @@ class TestTheTwoBaselineMergeCell:
     def test_one_epoch_with_one_baseline_is_refused(self) -> None:
         with pytest.raises(ValueError):
             merge_small_epochs([("a", 44)], smallest_baselines=lambda m: 1)
+
+
+class TestTheCampaignsSurvivorsAtHead:
+    """Closures for cr5's survivors in this module (``scripts/hpc/mutation/campaigns/README.md``)."""
+
+    @pytest.mark.parametrize(
+        "cls",
+        [
+            era_mod._EraReplicateSpec,
+            era_mod.EraReplicateOutcome,
+            era_mod.EraUniformityResult,
+            MergedEpoch,
+            EpochReplicate,
+            era_mod.EpochVerdict,
+            EraCheckResult,
+        ],
+    )
+    def test_every_record_is_frozen(self, cls: Any) -> None:
+        """A result record a caller could rewrite after the check is not a record."""
+        assert cls.__dataclass_params__.frozen
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"era_scales": ()}, {"era_scales": (1.0, 0.0)}, {"n_replicates": 0}],
+        ids=["no_era", "a_zero_scale", "no_replicate"],
+    )
+    def test_the_synthetic_epochs_refuse_bad_inputs(
+        self, kwargs: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refused before any window is drawn: a zero scale was otherwise refused only later, by
+        the variance-inflation generator, which masked the guard (cr5, ``era_uniformity.py:944``)."""
+
+        class _DrawnError(Exception):
+            pass
+
+        def drawn(**_: Any) -> Any:
+            raise _DrawnError
+
+        monkeypatch.setattr(era_mod, "_era_window_features", drawn)
+        base: dict[str, Any] = {
+            "era_scales": (1.0,),
+            "n_replicates": 1,
+            "m_events": 2,
+            "n_baseline_per_event": 1,
+            "T_seconds": 30,
+            "n_eggs": 3,
+            "depth": 4,
+            "seed": 3,
+        }
+        with pytest.raises(ValueError):
+            synthetic_epoch_replicates(**{**base, **kwargs})
+
+    def test_the_synthetic_epochs_read_the_seed_they_are_given(self) -> None:
+        def draw(seed: int) -> np.ndarray:
+            reps = synthetic_epoch_replicates(
+                era_scales=(1.0,),
+                n_replicates=1,
+                m_events=2,
+                n_baseline_per_event=1,
+                T_seconds=30,
+                n_eggs=3,
+                depth=4,
+                seed=seed,
+            )
+            return reps["epoch_0"][0].event_features
+
+        np.testing.assert_array_equal(draw(3), draw(3))
+        assert not np.array_equal(draw(3), draw(4))
+
+    def test_a_unit_scale_era_is_the_binomial_null(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Era scale 1.0 draws the binomial null (integer trial sums); any other scale the
+        variance-inflation generator, which at 1.0 gives continuous values instead (cr5,
+        ``era_uniformity.py:318``, where the null branch moved to scale 1.1)."""
+        used: list[str] = []
+        from gcpsig.controls.synthetic import BinomialNullGenerator, VarianceInflationGenerator
+
+        def null() -> Any:
+            used.append("null")
+            return BinomialNullGenerator()
+
+        def inflated(scale: float) -> Any:
+            used.append(f"inflated {scale}")
+            return VarianceInflationGenerator(scale)
+
+        monkeypatch.setattr(era_mod, "BinomialNullGenerator", null)
+        monkeypatch.setattr(era_mod, "VarianceInflationGenerator", inflated)
+        synthetic_epoch_replicates(
+            era_scales=(1.0, 1.1),
+            n_replicates=1,
+            m_events=2,
+            n_baseline_per_event=1,
+            T_seconds=30,
+            n_eggs=3,
+            depth=4,
+            seed=3,
+        )
+        # Two eras, each 2 event and 2 baseline windows.
+        assert used == ["null"] * 4 + ["inflated 1.1"] * 4
+
+    def test_the_harness_reports_the_mean_era_match_share(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Shares 0.1, 0.2, 0.9: mean 0.4, median 0.2 (cr5, ``era_uniformity.py:457``)."""
+        shares = iter((0.1, 0.2, 0.9))
+
+        def outcome(spec: Any) -> Any:
+            return era_mod.EraReplicateOutcome(
+                p_pooled=0.5, p_block=0.5, mean_era_match_share=next(shares)
+            )
+
+        monkeypatch.setattr(era_mod, "_era_replicate", outcome)
+        r = run_era_uniformity_check(n_workers=1, **{**_TINY, "n_replicates": 3})  # type: ignore[arg-type]
+        assert r.mean_era_match_share == pytest.approx(0.4, abs=1e-15)
+
+    def test_the_harness_defaults_are_the_registered_depth_and_tau(self) -> None:
+        import inspect
+
+        from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
+        from gcpsig.paths.signature import HEADLINE_DEPTH
+
+        params = inspect.signature(run_era_uniformity_check).parameters
+        assert params["depth"].default == HEADLINE_DEPTH == 5
+        assert params["sub_window_tau"].default == SUBPATH_TAU_HEADLINE == 3
