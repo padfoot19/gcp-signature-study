@@ -195,7 +195,26 @@ coverage:
                  # The last three are `absent` and two are OPEN §6.7 decisions deferred to §9.
                  # That is what `reconciled` means: the commitments are MAPPED, and an honest
                  # annotated absence is a mapping. It does not mean the section is discharged.
-                 "6.7"]
+                 "6.7",
+                 # Reconciled 2026-10-06, clause by clause against supervised/level_locus.py,
+                 # test_b.py, outcome.py and the §9.2(e) stage, after controls/runners/ chunk 5's
+                 # eight lenses had read §7.6 from its verifications' side. Two E1s, both decided
+                 # by the owner (amendments.md 2026-10-06): §9.2(e) read at the selected c while
+                 # §7.6 reads c = 0.5 (R1), and cuts called "§9-calibrated" with no rule (R2; now
+                 # fixed, with a lock check). Its separable commitments and where each landed:
+                 #   read only after Test A rejects                     s1-level-locus-rule (locus_for)
+                 #   three readings, cuts, both -> neither              s1-level-locus-rule
+                 #   read at c = 0.5, tau_s = 3, L = 5; others refused  s1-level-locus-rule
+                 #   odd share and persistence share as defined        s1-level-locus-rule
+                 #   cuts fixed; >= 80% of §9.2(e) in region at lock   s1-level-locus-lock-check
+                 #   shares at the locked c and c = 1 (+ c = 0.5)       s1-test-b-dual-c-level-shares
+                 #   neither / borderline reported with the profile     s1-level-locus-reporting (absent)
+                 #   conditional specificity at rho*                    s1-level-locus-conditional-specificity (absent)
+                 #   random-sign push rate                              s1-level-locus-random-sign-push (absent)
+                 #   loci routed to Outcomes 1/4/6/12; neither refused  s1-base-outcome-assembly
+                 # The three `absent` ones are owed with the Phase-3 report and one follow-up
+                 # Atlas run, all reported and gating nothing.
+                 "7.6"]
     unreconciled:
       # NOT "these carry no rule" — §2 and §12 are in `carries_commitments` below. The label
       # says only why they are UNRECONCILED. Corrected 2026-09-08: it read "any commitment they
@@ -215,8 +234,8 @@ coverage:
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
         ["5.2", "5.3"]
-      "inference criteria not covered by the 2026-07-29 decision-rule pass":
-        ["7.1", "7.5", "7.6", "7.8"]
+      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06)":
+        ["7.1", "7.5", "7.8"]
       "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
         ["8"]
       "calibration rules beyond §9.1/§9.2":
@@ -282,7 +301,9 @@ coverage:
         ["6.1", "6.2", "6.4", "6.5", "6.6", "6.8", "6.8.7",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
-         "7.1", "7.5", "7.6", "7.8",
+         "7.1", "7.5", "7.8",
+         # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
+         # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
          "8",
          "9.3", "9.4",
          # ---- added 2026-09-01 after the no_rules audit; see the note below ----
@@ -343,7 +364,8 @@ coverage:
       # 35 -> 34 on 2026-09-08: Appendix A reconciled. This is the direction the ratchet is
       # for — the first move that is WORK since 43 -> 33, the two before it having been
       # corrections to a bad count and a bad denominator.
-      remaining: 33
+      # 33 -> 32 on 2026-10-06: §7.6 reconciled (two E1s, decided).
+      remaining: 32
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -2702,7 +2724,9 @@ commitments:
       of three readings: correlation (level-2 share >= 0.25, level-5 share <= 0.15 and persistence
       share < 0.5 - the excess fresh each second), directional (sign-breaking "odd" share >= 0.5),
       or neither - including when the directional region and the correlation region's level-share
-      cuts both hold, whatever the persistence share (amendment 2026-10-01, fourth entry).
+      cuts both hold, whatever the persistence share (amendment 2026-10-01, fourth entry). The
+      level-share cuts are fixed, not recalibrated at lock (amendment 2026-10-06; their lock check
+      is s1-level-locus-lock-check).
     status: implemented
     symbols:
       - gcpsig.supervised.level_locus.classify_level_locus
@@ -2744,6 +2768,40 @@ commitments:
       What is owed is the assembly consuming the lock-in gate's demotions:
       s1-lock-in-exploratory-join.
 
+  - id: s1-level-locus-lock-check
+    study: 1
+    source: >
+      docs/pre_registration.md §7.6 (the cuts paragraph), §9.2 (deliverable (e)) and §10 (the
+      lock-in table), as amended by docs/amendments.md 2026-10-06
+    statement: >
+      §7.6's level-share cuts are fixed at level-2 >= 0.25 and level-5 <= 0.15. At lock, at least
+      80% of §9.2(e)'s generator-(ii) replicates at rho*, read at c = 0.5 whatever c §9.1 selects,
+      lie in the level-share region; the lock-in gate re-derives the count from the per-replicate
+      level MMD^2 and blocks lock-in below it, or when the record is missing or malformed. A
+      failure is resolved by a dated amendment, never a silent re-cut.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.level_locus.LEVEL_SHARE_LOCK_MIN_RATE
+      - gcpsig.supervised.level_locus.level_share_region_rate
+      - gcpsig.supervised.level_locus.CORRELATION_LEVEL2_MIN
+      - gcpsig.supervised.level_locus.CORRELATION_LEVEL5_MAX
+      - gcpsig.controls.runners.event_set_calibration.ThresholdBatchResult.level_mmds_per_replicate
+      - gcpsig.controls.runners.event_set_calibration.ThresholdBatchResult.median_level_shares_c05
+      - gcpsig.controls.runners.aggregator.aggregate_verdicts
+    exercised_by:
+      - tests/supervised/test_level_locus.py
+      - tests/controls/runners/test_aggregator.py
+      - tests/controls/runners/test_event_set_calibration.py
+    wired_into: []
+    note: >
+      FILED AND BUILT 2026-10-06 by the §7.6 reconciliation (findings R1, R2; the owner's
+      decisions). The cuts had been "§9-calibrated (anchor-gated), not fixed" since 2026-07-14,
+      with §9.2(e) their input and no rule for how (e) would set them, while (e) was computed at
+      the selected c and §7.6 read at c = 0.5. The 80% floor was measured on existing
+      production-geometry records (docs/phase6_diagnostics.md 2026-10-06): 94.4% at rho* (187 of
+      198), 98.0% at rho_w; a false failure at most 4e-6 at the rate's lower 95% bound; the
+      pre-amendment cuts read 61.8% and fail. Unwired as the gate is (s1-lock-in-gate): the lock
+      run that produces (e) is owed.
   - id: s1-lag-structure-reading
     study: 1
     source: >
@@ -5570,7 +5628,8 @@ commitments:
       The §7.1 clean-rejection threshold is the median set-level MMD^2_{<=5} (L = 5, T = 900 s,
       linear kernel, the §9.1-selected c) across calibration replicates of the §6.8.7 synthetic
       main-set replication at rho*; delivered with the bracket power curve, rho*, power at xi0 and
-      rho_w with CIs, and the §7.6 level-share distributions at the selected c and at c = 1.
+      rho_w with CIs, and the §7.6 level-share distributions per replicate at the selected c, at
+      c = 1 and at c = 0.5, where §7.6 is read whatever c is selected (amendment 2026-10-06).
     status: implemented
     symbols:
       - gcpsig.controls.runners.event_set_calibration.run_threshold_batch

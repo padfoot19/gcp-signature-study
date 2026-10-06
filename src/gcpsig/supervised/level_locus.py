@@ -77,6 +77,7 @@ References
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from enum import Enum
 from typing import Final
 
@@ -94,10 +95,18 @@ LEVEL_LOCUS_C: Final[float] = 0.5
 #: 3-second sub-paths and every cut was measured there; a τ_s = 15 result is refused (K5, same
 #: entry). §7.8-A6's robustness rung is read per level, not as a §7.6 locus.
 LEVEL_LOCUS_TAU: Final[int] = SUBPATH_TAU_HEADLINE
-#: Correlation region, level-2 share lower bound (§7.6, re-derived 2026-08-24).
+#: Correlation region, level-2 share lower bound (§7.6, re-derived 2026-08-24). Fixed, not
+#: recalibrated at lock (amendment 2026-10-06): no rule said how §9.2(e) would set it.
 CORRELATION_LEVEL2_MIN: Final[float] = 0.25
-#: Correlation region, level-5 share upper bound (§7.6, re-derived 2026-08-24; retained 2026-09-01).
+#: Correlation region, level-5 share upper bound (§7.6, re-derived 2026-08-24; retained 2026-09-01;
+#: fixed 2026-10-06, as the level-2 cut).
 CORRELATION_LEVEL5_MAX: Final[float] = 0.15
+#: §7.6's lock check (amendment 2026-10-06): at lock, at least this fraction of §9.2(e)'s
+#: generator-(ii) replicates at ρ*, read at c = 0.5, must lie in the level-share region, or the
+#: lock-in gate refuses. Measured: 94.4% at ρ* (187 of 198), 98.0% at ρ_w; a false failure is at
+#: most 4e-6 at the rate's lower 95% bound, and the pre-amendment cuts, set on the level-5 median,
+#: read 61.8% and fail with probability 1 − 2e-8 (``docs/phase6_diagnostics.md`` 2026-10-06).
+LEVEL_SHARE_LOCK_MIN_RATE: Final[float] = 0.80
 #: Correlation region, persistence share strict upper bound — fixed by argument (amendment
 #: 2026-09-18, second entry): the fresh-each-second part must be the majority of the level-2 excess.
 PERSISTENCE_SHARE_MAX: Final[float] = 0.5
@@ -171,7 +180,7 @@ def in_correlation_region(result: TestBResult) -> bool:
 
 
 def in_directional_region(result: TestBResult) -> bool:
-    """Return whether ``result`` lies in the proposed §7.6 directional region.
+    """Return whether ``result`` lies in the §7.6 directional region (adopted 2026-09-18).
 
     Odd share ≥ 0.5, with a positive total.
 
@@ -193,7 +202,8 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     Parameters
     ----------
     result
-        A Test-B result at the headline depth and the locked c, on the §5.1 feature map.
+        A Test-B result at the headline depth, c = 0.5 and τ_s = 3, on the §5.1 feature map
+        (§7.6 is read there whatever c §9.1 locks; this said "the locked c").
 
     Returns
     -------
@@ -205,8 +215,8 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     Raises
     ------
     ValueError
-        If ``result`` is not at depth 5 and c = 0.5 — the only point the cuts are defined at — or
-        carries no sign-flip or persistence split (features that are not the §5.1 lift).
+        If ``result`` is not at depth 5, c = 0.5 and τ_s = 3 — the only point the cuts are defined
+        at — or carries no sign-flip or persistence split (features that are not the §5.1 lift).
     """
     directional = in_directional_region(result)
     if directional and in_level_share_region(result):
@@ -216,3 +226,42 @@ def classify_level_locus(result: TestBResult) -> LevelLocus:
     if directional:
         return LevelLocus.DIRECTIONAL
     return LevelLocus.NEITHER
+
+
+def level_share_region_rate(level_mmds_unscaled: Sequence[Sequence[float]]) -> tuple[int, int]:
+    """Count the replicates whose c = 0.5 shares lie in the level-share region: ``(k, n)``.
+
+    §7.6's lock check (amendment 2026-10-06) reads §9.2(e) through this. Each row is one replicate's
+    per-level MMD² at c = 1, levels 1..5; level n's MMD² at c = 0.5 is that times 0.5^(2n), exactly
+    (the φ-scaling multiplies level n's coordinates by c^n). A replicate is in the region on the
+    same terms as :func:`in_level_share_region`: a positive total, a level-2 share of at least
+    :data:`CORRELATION_LEVEL2_MIN` and a level-5 share of at most :data:`CORRELATION_LEVEL5_MAX`.
+
+    Raises
+    ------
+    ValueError
+        If there is no row, a row is not five finite numbers, or a value is not a number.
+    """
+    if not level_mmds_unscaled:
+        raise ValueError("no replicate: §7.6's lock check reads §9.2(e)'s per-replicate shares")
+    weights = [LEVEL_LOCUS_C ** (2 * n) for n in range(1, LEVEL_LOCUS_DEPTH + 1)]
+    k = 0
+    for row in level_mmds_unscaled:
+        values = list(row)
+        if len(values) != LEVEL_LOCUS_DEPTH or not all(
+            isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
+            for v in values
+        ):
+            raise ValueError(
+                f"a replicate is not {LEVEL_LOCUS_DEPTH} finite level MMD² values: {row!r}"
+            )
+        # Not strict: the length is the guard above's to refuse, so it is the only refusal.
+        scaled = [v * w for v, w in zip(values, weights, strict=False)]
+        total = math.fsum(scaled)
+        if (
+            total > 0.0
+            and scaled[1] / total >= CORRELATION_LEVEL2_MIN
+            and scaled[4] / total <= CORRELATION_LEVEL5_MAX
+        ):
+            k += 1
+    return k, len(level_mmds_unscaled)

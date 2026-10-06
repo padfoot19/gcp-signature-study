@@ -1265,6 +1265,27 @@ class TestSelectionAndThreshold:
             batch.median_level_shares_scaled, median_shares(scaled), rtol=1e-12
         )
 
+    def test_the_c05_column_is_at_c_05_whatever_c_runs(self) -> None:
+        """§7.6 is read, and its cuts were set, at c = 0.5 whatever c §9.1 selects (amendment
+        2026-10-06): a threshold run at c = 1 still reports the c = 0.5 shares.
+
+        Oracle: the shares' definition at weights 0.5^(2n), on the recorded rows, with the degenerate
+        count (total ≤ 0) of that column.
+        """
+        batch = run_threshold_batch(
+            rho=0.6, c_phi=1.0, n_replicates=5, seed=13, n_workers=1, **_TINY
+        )
+        rows = np.asarray(batch.level_mmds_per_replicate)
+        depth = rows.shape[1]
+        weighted = rows * np.asarray([0.5 ** (2 * (n + 1)) for n in range(depth)])
+        totals = weighted.sum(axis=1, keepdims=True)
+        shares = np.where(totals > 0, weighted / np.where(totals > 0, totals, 1.0), 0.0)
+        np.testing.assert_allclose(
+            batch.median_level_shares_c05, np.median(shares, axis=0), rtol=1e-12
+        )
+        assert batch.n_degenerate_shares_c05 == int((totals[:, 0] <= 0).sum())
+        assert batch.median_level_shares_c05 != batch.median_level_shares_scaled
+
     def test_each_share_column_carries_its_own_degenerate_count(self) -> None:
         """C1 (chunk 4): a total can change sign between the c-scaled and c = 1 columns.
 

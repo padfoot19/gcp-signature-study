@@ -585,6 +585,8 @@ def _event_set_result(
         mmd_iqr=[1.755e-4, 3.566e-4],
         rho=rho_star,
         config_echo=_registered_echo(200, alpha=0.05),
+        # §9.2(e) per replicate, the input §7.6's lock check reads (amendment 2026-10-06).
+        level_mmds_per_replicate=[list(_IN_REGION_ROW)] * 200,
     )
     d["gate_power_at_rho_w_passed"] = gate
     # The producer writes the final curve's power at its ρ_w point; this was 1.0 or 0.4 by ``gate``
@@ -593,6 +595,12 @@ def _event_set_result(
     if not threshold:
         d["threshold"] = None
     return d
+
+
+#: One replicate's per-level MMD² at c = 1 whose c = 0.5 shares are the recorded §9.2(e) profile:
+#: weighting level n by 0.5^(2n) gives shares (0, 0.485, 0.082, 0.392, 0.041), inside the level-share
+#: region (level 2 ≥ 0.25, level 5 ≤ 0.15). At c = 1 the same row reads level 2 = 0.05.
+_IN_REGION_ROW: tuple[float, ...] = (0.0, 7.5e-6, 5.1e-6, 97.0e-6, 41.0e-6)
 
 
 #: Set-level §6.8(v) curves on the registered 7-point grid, {0.2, 0.5, 1, 3, 9, 27, 81}·ρ_w, as
@@ -3448,6 +3456,41 @@ class TestSelectedCAndThreshold:
         _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
         verdict = aggregate_verdicts(verdict_dir, config_path)
         assert any("no usable §9.2 effect-size threshold" in b for b in _blockings(verdict))
+
+    @pytest.mark.parametrize(("in_region", "blocks"), [(160, False), (159, True)])
+    def test_the_level_share_lock_check_reads_eighty_percent(
+        self, verdict_dir: Path, config_path: Path, in_region: int, blocks: bool
+    ) -> None:
+        """§7.6's lock check (amendment 2026-10-06): at least 80% of §9.2(e)'s 200 replicates in
+        the level-share region at c = 0.5, re-derived from the per-replicate level MMD². The other
+        rows put all their weight at level 5, outside the region."""
+        result = _event_set_result()
+        out = [0.0, 0.0, 0.0, 0.0, 1.0e-4]
+        rows = [list(_IN_REGION_ROW)] * in_region + [out] * (200 - in_region)
+        result["threshold"]["level_mmds_per_replicate"] = rows
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("§7.6's lock check" in b for b in _blockings(verdict)) is blocks
+        assert verdict.lock_in_permitted is not blocks
+
+    @pytest.mark.parametrize(
+        "rows",
+        [None, [], [[1.0e-6] * 4] * 200, [[0.0, 7.5e-6, float("nan"), 97.0e-6, 41.0e-6]] * 200],
+        ids=["missing", "empty", "four_levels", "a_nan"],
+    )
+    def test_an_unreadable_lock_check_blocks(
+        self, verdict_dir: Path, config_path: Path, rows: Any
+    ) -> None:
+        """A record without §9.2(e)'s per-replicate rows cannot pass the check it must carry."""
+        result = _event_set_result()
+        if rows is None:
+            del result["threshold"]["level_mmds_per_replicate"]
+        else:
+            result["threshold"]["level_mmds_per_replicate"] = rows
+        _write(verdict_dir / "event_set.json", _envelope(EVENT_SET_CONTROL_ID, result))
+        verdict = aggregate_verdicts(verdict_dir, config_path)
+        assert any("§7.6's lock check" in b for b in _blockings(verdict))
+        assert not verdict.lock_in_permitted
 
     @pytest.mark.parametrize("sub", ["threshold", "final_curve", "testc_floor"])
     def test_the_threshold_final_curve_and_test_c_floor_run_at_the_selected_c(

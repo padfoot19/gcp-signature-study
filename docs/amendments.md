@@ -7125,3 +7125,46 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 - `docs/phase4_diagnostics.md` 2026-10-02 (fourth entry) — **basis**. It holds the kernel comparison that sets the tolerance.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-02.
+
+## 2026-10-06 — §7.6's level-share cuts are fixed and checked at lock; §9.2(e) reads c = 0.5
+
+**Status of analysis at time of amendment:** none on the real archive. The §9 lock run has not been made; the provisional §9.2 run (2026-08-24) selected c = 0.5.
+- **Found by:** the §7.6 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), clause by clause against the code, findings R1 and R2.
+- **Verification:** I read §9.2(e)'s implementation (`event_set_calibration.run_threshold_batch` at `c_phi = selection.selected_c`) and measured the lock check on existing production-geometry records (`docs/phase6_diagnostics.md` 2026-10-06).
+- **Decided:** by the owner on 2026-10-06.
+
+**Sections affected:**
+- `pre_registration.md` §7.6 (the cuts paragraph), §9.2 (deliverable (e)), §10 (a row of the lock-in table) and Appendix A (the correlation-locus row, and a §7.6 lock-check row).
+- **Cascade into `proposal_v2.tex`:** §7.4 (the correlation cut was "\S9-calibrated … not fixed in advance"). The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**R1 — §9.2(e) was read at the selected c, and §7.6 at c = 0.5.** The 2026-10-01 second entry fixed §7.6's read point at c = 0.5 whatever c §9.1 selects, because its cuts were derived and its thresholds verified there. Its cascade stopped short of §9.2(e), "the input that sets the §7.6 level-2 / level-5 cuts", which the threshold stage computes at the selected c. They coincide while c = 0.5 is selected. A lock run selecting c = 1 would have reported a median level-2 share of 0.05 (the recorded c = 1 column) against the 0.47 §7.6 reads.
+
+**Decision:** (e) also delivers the shares at c = 0.5 whatever c is selected. They are recovered exactly from the per-level MMD² the stage records per replicate, as the c = 1 column already is, so no new run is needed.
+
+**R2 — the cuts had no calibration rule.** §7.6 called the level-share cuts "§9-calibrated (anchor-gated), not fixed", with §9.2(e) their input. Every other anchor-gated value has a rule (the threshold is the median MMD² at ρ*; the AUC floor the AUC at the 80%-power injection). These had none: 0.25 / 0.15 were chosen by judgment from the 2026-08-24 re-run for headroom over the medians (0.47 / 0.04), and both pre-adoption verifications ran at exactly those values. At lock, nothing said what a moved (e) would do to them.
+
+**Decision:** the cuts are fixed at level-2 ≥ 0.25 ∧ level-5 ≤ 0.15, no longer recalibrated.
+- **The check.** At lock, at least 80% of §9.2(e)'s generator-(ii) replicates at ρ*, read at c = 0.5, must lie in the level-share region. The lock-in gate re-derives the count from the per-replicate level MMD², and refuses below 80% or when the record is missing or malformed.
+- **On failure.** Lock is before any real data, so the remedy is a dated amendment that diagnoses the mechanism before any cut moves, never a silent re-cut.
+- **Why 80%.** Measured on existing production-geometry records:
+  - 94.4% at ρ* (187 of 198) and 98.0% at ρ_w;
+  - a false failure at most 4×10⁻⁶ at the ρ* rate's lower 95% bound;
+  - the pre-amendment cuts read 61.8% and fail with probability 1 − 2×10⁻⁸, and (e) read at c = 1 reads 0%;
+  - a median-only check would have passed the pre-amendment cuts in 99.96% of resamples, though their level-5 bound sat on the median.
+
+**Chosen over:**
+- for R1, annotating the mismatch until a lock run selected another c;
+- for R2, a mechanical rule moving the cuts with (e), away from the values the verifications ran at, and keeping "§9-calibrated" with any re-cut left to a later amendment.
+
+**In the same commit, adding nothing to the protocol:**
+- §7.6's rule docstrings now name c = 0.5 and τ_s = 3 where they said "the locked c", and the directional region as adopted rather than proposed.
+- §7.6 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase6_diagnostics.md` 2026-10-06 — **basis**. It measures the check.
+- `docs/phase6_diagnostics.md` 2026-09-01 — **basis**. Its 400 per-replicate share vectors at ρ_w and 5·ρ_w are the check's ρ_w rates and its median bootstrap.
+- `docs/phase6_diagnostics.md` 2026-09-18 (second entry) — **basis**. Its persistence verification's count at ρ* (187 of 198) is the check's operating point.
+- `docs/phase6_diagnostics.md` 2026-08-24 — **unaffected**. The cuts it derived are the values now fixed.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-06.

@@ -161,6 +161,7 @@ from gcpsig.network.statistics import correlation_matrix, matrix_summary_triple
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.signature import HEADLINE_DEPTH, _level_offsets, truncated_signature
 from gcpsig.paths.transforms import z_score
+from gcpsig.supervised.level_locus import LEVEL_LOCUS_C
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS, run_test_c_on_features
 
 #: Verdict identifier for the event-set calibration (the corrected §9.1/§9.2 machinery). The
@@ -1089,6 +1090,13 @@ class ThresholdBatchResult:
     level_mmds_per_replicate: tuple[tuple[float, ...], ...] = ()
     #: The unscaled (c = 1) column's own degenerate count (review, chunk 4, C1).
     n_degenerate_shares_unscaled: int = 0
+    #: The c = 0.5 column §7.6 reads and its cuts were set at, whatever c §9.1 selects (amendment
+    #: 2026-10-06): recovered exactly from :attr:`level_mmds_per_replicate`. It was the selected c
+    #: only, which a selection of c = 1 would have read as a median level-2 share of 0.05 against
+    #: the 0.47 §7.6 reads (``docs/phase6_diagnostics.md`` 2026-09-01, the tail run's c = 1 column).
+    median_level_shares_c05: tuple[float, ...] = ()
+    #: The c = 0.5 column's own degenerate count.
+    n_degenerate_shares_c05: int = 0
 
 
 @dataclass(frozen=True)
@@ -2215,9 +2223,10 @@ def run_threshold_batch(
 ) -> ThresholdBatchResult:
     """§9.2 threshold batch: median set-level MMD² at (ρ, c) + level shares.
 
-    The §7.6 level-share distributions are reported both at ``c_phi``
-    and unscaled (c = 1), per the 2026-07-07 reporting obligation; both
-    derive from the same per-level MMD²s (level n scales by c²ⁿ).
+    The §7.6 level-share distributions are reported at ``c_phi``, unscaled (c = 1), per the
+    2026-07-07 reporting obligation, and at c = 0.5, where §7.6 is read and its lock check runs
+    (amendment 2026-10-06); all three derive from the same per-level MMD²s (level n scales by c²ⁿ),
+    which are kept per replicate.
 
     Raises
     ------
@@ -2256,6 +2265,11 @@ def run_threshold_batch(
         [r.level_observed * w_unscaled for r in level_results], dtype=np.float64
     )
     _unscaled_shares = _median_shares(unscaled_rows)
+    c05_rows = np.asarray(
+        [r.level_observed * _c_weights(LEVEL_LOCUS_C, depth) for r in level_results],
+        dtype=np.float64,
+    )
+    _c05_shares = _median_shares(c05_rows)
     q25, q75 = (float(v) for v in np.percentile(mmds, [25.0, 75.0]))
     return ThresholdBatchResult(
         rho=float(rho),
@@ -2273,6 +2287,8 @@ def run_threshold_batch(
             tuple(float(v) for v in r.level_observed) for r in level_results
         ),
         n_degenerate_shares_unscaled=_unscaled_shares[1],
+        median_level_shares_c05=_c05_shares[0],
+        n_degenerate_shares_c05=_c05_shares[1],
         config_echo=_stage_echo(
             m_events=m_events,
             n_baseline_per_event=n_baseline_per_event,

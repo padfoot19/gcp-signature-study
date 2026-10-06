@@ -78,7 +78,9 @@ outcome WARNING entries the operator must reckon with.
 2. **Lock-in-blocking gates** — the Phase-3 calibrations: §6.8.1's and §6.8.2's Test-A arm
    (missing or failed), and the event-set verdict (missing; a failed §9.1 selection, a selected
    c off the registered grid, or a selection its own record does not re-derive; no usable §9.2
-   threshold; or §6.8.3's set-level power gate, recomputed from the final curve, not passed).
+   threshold; §6.8.3's set-level power gate, recomputed from the final curve, not passed; or
+   §7.6's lock check, re-derived from §9.2(e)'s per-replicate level MMD², below 80% or
+   unreadable — amendment 2026-10-06).
 
 3. **Pass-through gates** — lock-in may still be permitted, but the §7.4 outcomes that depend
    on a failed or missing control are unreachable as confirmatory outcomes, by §10's map
@@ -235,6 +237,7 @@ from gcpsig.controls.runners.xor_ablation import (
 from gcpsig.mmd.permutation import B_PREREG
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE
 from gcpsig.paths.signature import HEADLINE_DEPTH
+from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE, level_share_region_rate
 from gcpsig.supervised.test_c import N_INNER_FOLDS, N_OUTER_FOLDS
 
 #: The five control ids below are literals; each producer module is authoritative and a test pins
@@ -2017,6 +2020,33 @@ def _null_control_rate_failure(
     )
 
 
+def _level_share_lock_failure(threshold: Mapping[str, Any]) -> str | None:
+    """§7.6's lock check, re-derived from §9.2(e): ``None`` when it passes.
+
+    The level-share cuts are fixed (amendment 2026-10-06), and at lock at least
+    :data:`~gcpsig.supervised.level_locus.LEVEL_SHARE_LOCK_MIN_RATE` of the threshold stage's
+    generator-(ii) replicates at ρ*, read at c = 0.5, must lie in the level-share region. The count
+    is read from the per-replicate level MMD² the stage records, by the rule's own function, so no
+    stored share or flag is trusted; a record without them cannot pass.
+    """
+    rows = threshold.get("level_mmds_per_replicate", _MISSING)
+    try:
+        k, n = level_share_region_rate(rows if isinstance(rows, list | tuple) else [])
+    except ValueError as exc:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: §7.6's lock check cannot be read from §9.2(e) "
+            f"(level_mmds_per_replicate: {exc})"
+        )
+    if k < LEVEL_SHARE_LOCK_MIN_RATE * n:
+        return (
+            f"{EVENT_SET_CONTROL_ID}: §7.6's lock check failed — {k} of {n} generator-(ii) "
+            f"replicates at rho* lie in the level-share region at c = 0.5, below "
+            f"{LEVEL_SHARE_LOCK_MIN_RATE:.0%}; the cuts are not re-set by this, an amendment "
+            "diagnoses the mechanism first (amendment 2026-10-06)"
+        )
+    return None
+
+
 def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
     """Return content-gate failure reasons; empty iff all gates passed.
 
@@ -2098,6 +2128,10 @@ def _check_blocking_gates(verdicts: Mapping[str, dict[str, Any]]) -> list[str]:
         test_a = _event_set_test_a_failure(result)
         if test_a is not None:
             failures.append(test_a)
+        if isinstance(threshold, dict):
+            lock = _level_share_lock_failure(threshold)
+            if lock is not None:
+                failures.append(lock)
         rederived = _event_set_selection_failure(selection)
         if rederived is not None:
             failures.append(rederived)

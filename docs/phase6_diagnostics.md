@@ -3556,3 +3556,34 @@ Near the edge (`p01b_threshold.py`, md5 `ca6cb7b6…`):
 **What this does not establish.**
 - A rate at production geometry: 40 against 80 windows, six replicates per φ.
 - That anti-persistence occurs in the archive. It is more plausibly a hardware artifact than the hypothesised effect, and the §6.9 battery, not this reading, is where such a mechanism is assessed.
+
+## 2026-10-06 — §7.6's level-share cuts at lock: the check that replaces their recalibration
+
+**Why.** The §7.6 reconciliation (2026-10-06). §7.6 called its level-share cuts "§9-calibrated (anchor-gated), not fixed", and §9.2(e) "the input that sets" them. Unlike every other anchor-gated value, they had no rule saying how (e) becomes a cut: the current 0.25 / 0.15 were chosen by judgment from the 2026-08-24 re-run, for headroom over the medians, and both pre-adoption verifications (1008732[], 1008810[]) ran at exactly those values. The owner fixed the cuts and replaced recalibration with a stated check at lock (amendment 2026-10-06). This entry measures the candidate checks.
+
+**Data.** No new run; three existing records, all at the production geometry (450 events, 4,500 baselines), c = 0.5, τ_s = 3:
+- `results/level_share_tail_2026-08-31/level_share_tail.json` (Atlas 994645): 400 per-replicate share vectors each for generator (ii) at ρ_w and 5·ρ_w, at c = 0.5 and c = 1;
+- `results/level_locus_verification_2026-09-18/persistence_verdict.json` (Atlas 1008810[]): the level-share region's count per cell, including generator (ii) at ρ* = 4.11×10⁻⁴, the point §9.2(e) is computed at;
+- the directional verification (1008732[]): median profiles of the direction-free cells.
+
+**In-region rates (level 2 ≥ 0.25 ∧ level 5 ≤ 0.15, positive total), generator (ii):**
+
+| cell | in region |
+|---|---|
+| ρ* | 187 of 198 live (94.4%; 95% Clopper–Pearson 90.3–97.2%) |
+| ρ_w | 392 / 400 (98.0%); 199 / 200 and 198 / 200 in the two verifications |
+| 5·ρ_w | 400 / 400 |
+| ρ_w read at c = 1 | 0 / 400 (median level-2 share 0.047) |
+| ρ_w under the pre-amendment cuts (level 2 ≥ 0.15 ∧ level 5 ≤ 0.05) | 247 / 400 (61.8%) |
+
+**A median-only check is too weak.** The median profile of a 200-replicate lock run, by bootstrap from the 400 at ρ_w (20,000 resamples), sits at level 2 0.455–0.476 (SD 0.006) and level 5 at most 0.052 (SD 0.002). "Median inside the region" therefore passes in 100% of resamples at c = 0.5 and 0% at c = 1. But it also passes the pre-amendment cuts in 99.96% of resamples, though their level-5 bound sat on the level-5 median (0.043–0.050 against ≤ 0.05): the defect the 2026-08-24 re-derivation existed to fix.
+
+**The adopted check: at least 80% of §9.2(e)'s 200 replicates at ρ* in the region (160 of 200).**
+- A false failure at the measured 94.4% has probability 4×10⁻¹³, and at the rate's lower 95% bound (90.3%) 3.6×10⁻⁶.
+- The pre-amendment cuts (61.8%) pass with probability 2×10⁻⁸, and (e) read at c = 1 cannot pass.
+- At 85% the false failure rises to 0.65% at the lower bound; at 90% to 39%.
+
+**What this does not establish.**
+- The in-region rate at ρ* under the *lock* run's construction, which is the point of the check; the 94.4% is the 2026-09-18 construction's.
+- Per-replicate shares at ρ*: the persistence verdict records counts, so the median bootstrap is at ρ_w, where the spread is smaller than at ρ*. The rate floor, not the median, carries the check, and its binomial risk above uses the ρ* rate itself.
+- Anything about the persistence conjunct or the directional cut: the check reads the level-share region only, the part of §7.6 that was calibrated.

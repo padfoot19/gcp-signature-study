@@ -19,6 +19,7 @@ Boundaries are probed with exactly-representable offsets (``2**-20``), not ``1e-
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -351,3 +352,65 @@ class TestThroughTheRealEntryPoint:
         )
         forged = dataclasses.replace(res, odd_share=0.9)
         assert classify_level_locus(forged) is LevelLocus.NEITHER
+
+
+class TestTheLockCheck:
+    """§7.6's lock check (amendment 2026-10-06): the in-region count of §9.2(e)'s replicates."""
+
+    def test_the_floor_is_the_registered_eighty_percent(self) -> None:
+        from gcpsig.supervised.level_locus import LEVEL_SHARE_LOCK_MIN_RATE
+
+        assert LEVEL_SHARE_LOCK_MIN_RATE == 0.80
+
+    def test_a_replicate_is_read_at_c_05(self) -> None:
+        """Oracle: weighting level n by 0.5^(2n). This row's shares are (0, 0.485, 0.082, 0.392,
+        0.041) at c = 0.5, inside the region, and level 2 = 0.05 at c = 1, outside it."""
+        from gcpsig.supervised.level_locus import level_share_region_rate
+
+        assert level_share_region_rate([[0.0, 7.5e-6, 5.1e-6, 97.0e-6, 41.0e-6]]) == (1, 1)
+
+    @pytest.mark.parametrize(
+        ("row", "inside"),
+        [
+            # Scaled (0.5, 0.25, 0.25, 0, 0): level 2 exactly 0.25 is inside.
+            ([2.0, 4.0, 16.0, 0.0, 0.0], True),
+            # Level 2 just under 0.25.
+            ([2.0, 3.99, 16.0, 0.0, 0.0], False),
+            # Scaled (0, 0.625, 0.25, 0, 0.125): level 5 at 0.125 is inside the 0.15 cut, so a
+            # tighter cut is told apart.
+            ([0.0, 10.0, 16.0, 0.0, 128.0], True),
+            # Scaled (0, 0.5, 0, 0, 0.125): level 2 is 0.8, level 5 is 0.2, outside on level 5 alone.
+            ([0.0, 8.0, 0.0, 0.0, 128.0], False),
+            # A total at or below zero defines no share.
+            ([0.0, -1.0e-6, 0.0, 0.0, 0.0], False),
+            ([0.0, 0.0, 0.0, 0.0, 0.0], False),
+        ],
+        ids=[
+            "level2_at_the_cut",
+            "level2_under",
+            "level5_inside",
+            "level5_over",
+            "negative_total",
+            "zero_total",
+        ],
+    )
+    def test_the_region_by_hand(self, row: list[float], inside: bool) -> None:
+        from gcpsig.supervised.level_locus import level_share_region_rate
+
+        assert level_share_region_rate([row]) == (int(inside), 1)
+
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [],
+            [[1.0, 1.0, 1.0, 1.0]],
+            [[1.0, 1.0, float("inf"), 1.0, 1.0]],
+            [[1.0, True, 1.0, 1.0, 1.0]],
+        ],
+        ids=["empty", "four_levels", "infinite", "a_bool"],
+    )
+    def test_unreadable_rows_are_refused(self, rows: list[list[Any]]) -> None:
+        from gcpsig.supervised.level_locus import level_share_region_rate
+
+        with pytest.raises(ValueError):
+            level_share_region_rate(rows)

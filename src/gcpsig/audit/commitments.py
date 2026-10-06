@@ -453,7 +453,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: amendment cascade that had stopped three sections short (`docs/amendments.md` 2026-09-08).
 #: That is the first move in this direction that is *work* since 43 → 33: the two in between
 #: were corrections to a bad count and then to a bad denominator.
-E1_SURFACE_CEILING: Final[int] = 33
+#:
+#: **Lowered 33 → 32 on 2026-10-06** by reconciling §7.6 clause by clause, once
+#: ``controls/runners/`` chunk 5 had closed: two E1s, both decided by the owner — §9.2(e) read at
+#: the selected c while §7.6 reads c = 0.5, and level-share cuts called "§9-calibrated" with no
+#: rule for how (``docs/amendments.md`` 2026-10-06).
+E1_SURFACE_CEILING: Final[int] = 32
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:
