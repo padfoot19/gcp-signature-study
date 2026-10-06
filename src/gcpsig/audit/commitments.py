@@ -458,7 +458,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: ``controls/runners/`` chunk 5 had closed: two E1s, both decided by the owner — §9.2(e) read at
 #: the selected c while §7.6 reads c = 0.5, and level-share cuts called "§9-calibrated" with no
 #: rule for how (``docs/amendments.md`` 2026-10-06).
-E1_SURFACE_CEILING: Final[int] = 32
+#:
+#: **Lowered 32 → 31 on 2026-10-07** by reconciling §6.6 clause by clause, once
+#: ``controls/runners/`` chunk 6 had closed: no E1, one untested disclosure (the scan's
+#: 44-dimension span) and stale docstrings in ``anomaly/scan.py``.
+E1_SURFACE_CEILING: Final[int] = 31
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

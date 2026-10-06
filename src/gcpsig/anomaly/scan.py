@@ -11,8 +11,8 @@ Two public entry points
 - :func:`fit_holdout_scorer` — draws the 10 % holdout (deterministic
   given ``(start_date, end_date, seed, window_seconds, stride_seconds,
   holdout_fraction)`` and cached to disk under a content-addressed
-  key), computes the truncated signatures of the holdout windows, fits
-  the variance-norm SVD, and returns a
+  key), computes the §5.1 sub-path expected signature of each holdout
+  window, fits the variance-norm SVD, and returns a
   :class:`gcpsig.anomaly.KNNAnomalyScorer` paired with a manifest of
   the holdout windows actually used.
 - :func:`run_scan` — walks the full window index, skips the holdout
@@ -45,8 +45,9 @@ Decisions locked in chunk 3
   corpus is methodologically defensible. Active-egg stratification
   is queued as a §8 supplementary robustness analysis. See
   ``docs/phase4_diagnostics.md`` chunk-3 entry for the full argument.
-- No φ-scaling, reaffirming chunk 1. Signatures fed to the scorer
-  are raw ``S^{≤5}``.
+- No φ-scaling, reaffirming chunk 1. Features fed to the scorer
+  are the raw (c = 1) §5.1 sub-path expected signature at L = 5,
+  τ_s = 3 s.
 - Archive-shape-agnostic. The driver reads only ``{YYYY}.parquet``
   files via :func:`gcpsig.paths.window.build_window`; synthetic data
   from :class:`gcpsig.controls.synthetic.PseudoArchiveEmitter` and
@@ -267,8 +268,8 @@ def fit_holdout_scorer(
        ``round(holdout_fraction · n_windows)`` indices (with a floor
        of ``1`` so a non-empty date range always produces a non-empty
        holdout), sort them, and write to cache.
-    4. Compute the truncated ``S^{≤5}`` signature of each holdout
-       window's network path. Windows with zero active eggs are
+    4. Compute the §5.1 sub-path expected signature (L = 5,
+       τ_s = 3 s) of each holdout window's network z-series. Windows with zero active eggs are
        silently skipped (no contribution to the fit).
     5. Stack into a corpus matrix, fit :func:`fit_variance_norm`,
        wrap in :class:`KNNAnomalyScorer`.
@@ -394,9 +395,10 @@ def run_scan(
 
     1. Slice the parquet at the window's bounds via
        :func:`build_window`.
-    2. Compute the lead-lag network path
-       (:meth:`Window.network_path`).
-    3. Compute the truncated signature ``S^{≤5}``.
+    2. Take the network z-series
+       (:meth:`Window.network_z_series`).
+    3. Compute its §5.1 sub-path expected signature (L = 5,
+       τ_s = 3 s).
     4. Score against the fitted ``scorer``.
 
     No intermediate ``(n_windows, signature_dim)`` matrix is ever

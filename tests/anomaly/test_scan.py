@@ -345,6 +345,30 @@ class TestHoldoutCacheIntegration:
 
 
 # ---------------------------------------------------------------------------
+# Feature span: what the scan can see (§6.6 disclosure)
+# ---------------------------------------------------------------------------
+
+
+class TestTheScanFeatureSpan:
+    """§6.6 discloses that the scan sees 44 dimensions (amendment 2026-09-18, fourth entry).
+
+    Each §5.1 coordinate is a polynomial in a 3-second sub-path's three one-second steps,
+    homogeneous of its word's degree, so the 1,364 coordinates at L = 5 span 3 + 6 + 10 + 14 + 11
+    = 44 dimensions (``docs/phase4_diagnostics.md`` 2026-09-18), and the variance norm keeps every
+    one and drops only exact nulls. Nothing read that off the fitted scan, so a change to the
+    scan's feature call or to the truncation would have changed what the scan sees silently. On
+    this holdout the smallest kept singular value is 5.4e-3 of the largest and the largest dropped
+    one 3.1e-16, against a threshold of 1364 · eps = 3.0e-13: the count is 44 under any truncation
+    between those, and moves under one that drops a real direction or keeps a null one.
+    """
+
+    def test_the_fit_keeps_all_44_dimensions(self, synthetic_null_holdout_fit: HoldoutFit) -> None:
+        state = synthetic_null_holdout_fit.scorer.state
+        assert state.centred_corpus.shape == (173, 1364)
+        assert state.numerical_rank == 3 + 6 + 10 + 14 + 11
+
+
+# ---------------------------------------------------------------------------
 # Streaming memory bound
 # ---------------------------------------------------------------------------
 
