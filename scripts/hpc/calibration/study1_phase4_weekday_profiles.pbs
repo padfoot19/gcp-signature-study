@@ -1,0 +1,79 @@
+#!/bin/bash
+# ===========================================================================
+# The §6.6 headline's Type-I under two weekday profiles (a-ii) does not model (NUS Atlas, PBS array)
+#
+# WHY: the §6.8.5 verdict (docs/phase4_diagnostics.md 2026-10-07) found weekly_1 calibrated at 0.01
+# and hot above it; a first-order proxy put the registered calendar at the edge of its shift
+# distribution for a low Tuesday and a high Friday. The project lead asked (2026-10-07) for both to be
+# measured. A measurement only: the registered control and every cut are unchanged.
+# WHAT: index 0 = tuesday_low, 1 = friday_high; each runs 9,900 replicates of weekly_1's production
+# replicate with the day profile swapped (scripts/study1_phase4_weekday_profiles.py, whose docstring
+# fixes the reading rule). Each first runs the weekend control on 12 replicates against the
+# production weekly_1 record and stops (exit 4) unless it reproduces them bit for bit.
+# COST: ~8 core-s a replicate (the laptop control and stage 2's weekly_1) -> ~22 core-h a profile,
+# ~2 h at 12 workers. MEMORY: stage 2's light arms held ~4 GB at 12 workers, so 16 GB.
+# WALLTIME: 12 h against ~2 h; a walltime kill loses the whole profile.
+#
+# SUBMIT (the clone is at the pinned commit; the response and the record are stage 1-2's)
+#   OUT=$HOME/s1_phase4_weekday_profiles && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
+#   V=REPO=$HOME/gcpsig-p4compose,OUTDIR=$OUT,CTL=$HOME/s1_phase4_control,CAL_VENV=$HOME/gcpsig-mm,EXTRA_PYTHONPATH=$HOME/p4ctl-extra
+#   qsub -J 0-1 -v $V $HOME/gcpsig-p4compose/scripts/hpc/calibration/study1_phase4_weekday_profiles.pbs
+# ===========================================================================
+#PBS -P gcp_gdelt_probe
+#PBS -q parallel
+#PBS -l select=1:ncpus=12:mem=16gb
+#PBS -l walltime=12:00:00
+#PBS -j oe
+#PBS -N s1p4wday
+set -euo pipefail
+: "${REPO:?REPO not set (pass via qsub -v)}"
+: "${OUTDIR:?OUTDIR not set}"
+: "${CTL:?CTL not set (the §6.8.5 control directory)}"
+: "${PBS_ARRAY_INDEX:?not an array subjob}"
+CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
+PRECOMMIT_SHA="123a0d8"
+SCRIPT=scripts/study1_phase4_weekday_profiles.py
+PROFILES=(tuesday_low friday_high)
+PROFILE="${PROFILES[$PBS_ARRAY_INDEX]}"
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+# EXTRA_PYTHONPATH: pure-Python packages the micromamba env lacks, pinned to uv.lock and installed with
+# `pip install --no-deps --only-binary=:all: --target` — Atlas's glibc 2.17 cannot `uv sync` this lock.
+export PYTHONPATH="$REPO/src"
+if [ -n "${EXTRA_PYTHONPATH:-}" ]; then export PYTHONPATH="$PYTHONPATH:$EXTRA_PYTHONPATH"; fi
+cd "$REPO"
+PY="$CAL_VENV/bin/python"
+mkdir -p "$OUTDIR/logs"
+LOG="$OUTDIR/logs/${PROFILE}.log"
+{
+  echo "=== §6.6 headline under weekday profile $PROFILE, index $PBS_ARRAY_INDEX ==="
+  echo "  node    : $(hostname)"
+  echo "  started : $(date -Is)"
+  echo "  job     : ${PBS_JOBID:-none}"
+  echo "  HEAD    : $(git rev-parse HEAD)"
+  echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
+} | tee -a "$LOG"
+if ! git merge-base --is-ancestor "$PRECOMMIT_SHA" HEAD; then
+  echo "FATAL: HEAD does not contain $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! git diff --quiet "$PRECOMMIT_SHA" HEAD -- src "$SCRIPT" || ! git diff --quiet HEAD -- src "$SCRIPT"; then
+  echo "FATAL: src/ or $SCRIPT differs from $PRECOMMIT_SHA" | tee -a "$LOG"; exit 3
+fi
+if ! "$PY" -c "import os, gcpsig; assert os.path.realpath(gcpsig.__file__).startswith(os.path.realpath('$REPO/src'))"; then
+  echo "FATAL: gcpsig does not resolve to this clone" | tee -a "$LOG"; exit 3
+fi
+COMMON=(--calendar "$CTL/calendar.json" --response "$CTL/records/response.json" --workers "${NCPUS:-12}")
+# The control runs every time (~10 s): its file is written before its check, so a file left by a
+# failed control must not let a resubmission skip it. Under pipefail, its exit 4 stops the job here.
+rm -f "$OUTDIR/control_${PROFILE}.json"
+"$PY" "$SCRIPT" run --profile weekend --first 0 --count 12 "${COMMON[@]}" \
+  --out "$OUTDIR/control_${PROFILE}.json" \
+  --check-record "$CTL/records/type_i_weekly_1_00000.json" 2>&1 | tee -a "$LOG"
+if [ -e "$OUTDIR/${PROFILE}.json" ]; then
+  echo "${PROFILE}: recorded already; skipping" | tee -a "$LOG"
+else
+  "$PY" "$SCRIPT" run --profile "$PROFILE" --first 0 --count 9900 "${COMMON[@]}" \
+    --out "$OUTDIR/${PROFILE}.json" 2>&1 | tee -a "$LOG"
+fi
+echo "finished: $(date -Is)" | tee -a "$LOG"
