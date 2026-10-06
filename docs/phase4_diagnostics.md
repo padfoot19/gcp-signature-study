@@ -3468,3 +3468,155 @@ independent one.
   (1016961[], blocks 15–19) were submitted 2026-10-06. The control is read at composition, when every
   part is in.
 - **Why one kNN task took 23 h.** The per-model medians span 10–15 h; the tail was not examined.
+
+## 2026-10-07 — the §6.8.5 control composed at production scale: it passes every part; the weekly arm's p-values are uniform in the 0.01 tail and not in the body
+
+**Why this was opened.** This is the §6.8.5 verdict: the control that keeps Outcomes 1, 4, 5 and 13
+reachable as confirmatory outcomes (§10's map). It is recorded with the reading of one thing the
+verdict reports and does not gate: three structured arms' K–S p, which is near zero.
+
+### Provenance
+
+- **Stage 2:** arrays **1016959[]** (indices 0–5, 48 GB) and **1016960[]** (6–7, 192 GB), clone
+  `~/gcpsig-p4run` at `64b64ad`, 2026-10-06, all exit 0. `all_1` peaked at 130 GB of 192.
+- **Recall scan:** array **1016961[]**, blocks 15–19, clone `~/gcpsig-p4recall` at `9857518`, all exit
+  0, no window skipped.
+- **Composition:** `scripts/study1_phase4_control_run.py compose --record-logs ~/s1_phase4_control/logs
+  --scan-dir ~/s1_phase4_control/scan --fidelity-commit 6744972 --recall-commit 9857518` (full shas
+  in the run), from a clone `~/gcpsig-p4compose` at **`497d36e`**, on the login node `atlas9-c01`,
+  2026-10-07 07:29–07:30 +08, 33 s, 0.66 GB. Every record's commit is read from its job's log, and
+  the fidelity and recall commits from their blocks' provenance (15 blocks at `6744972`, 5 at
+  `9857518`).
+- **The verdict:** `~/s1_phase4_control/verdict/phase4_enrichment_control_verdict.json`, md5
+  `597e34da0c10c511bfaf35fa79bd1388`, copied with the 84 records to
+  `results/phase4_enrichment_control_2026-10-07/` (not committed; whether verdicts are committed is a
+  lock-in question).
+- **The lock-in gate's reading of it,** at `497d36e` on the laptop: the span, calendar, record and
+  commit audits return no failure, (a) re-derives from the recorded counts as passed, and the config
+  echo matches `PREREGISTERED_DEFAULTS`.
+- **The weekly reading:** `scripts/study1_phase4_weekly_alignment.py --calendar C --records DIR`, on
+  the laptop.
+
+### What it measured
+
+**The verdict: `passed = True`, `synthetic_stand_in = False`, no failure reason.**
+
+| part | commit (from logs) |
+|---|---|
+| type-I arms, positive placements, kNN cross-check, response | `64b64ad` |
+| fidelity, diurnality | `6744972` |
+| recall | `9857518` |
+
+**(a-i) and (a-ii)**, 9,900 replicates each; an arm fails at 133 rejections:
+
+| arm | p < 0.01 | rate | binomial p | K–S p |
+|---|---|---|---|---|
+| null substrate | 89 | 0.0090 | 0.856 | 0.986 |
+| era | 114 | 0.0115 | 0.074 | 0.045 |
+| seasonal, December | 92 | 0.0093 | 0.774 | 0.288 |
+| seasonal, March | 111 | 0.0112 | 0.124 | 0.153 |
+| New Year | 48 | 0.0048 | 1.000 | 4e-88 |
+| weekly | 77 | 0.0078 | 0.991 | 0 |
+| diurnal | 95 | 0.0096 | 0.671 | 0.242 |
+| all, with bursts | 98 | 0.0099 | 0.554 | 1e-35 |
+
+**(a-iii)**, headline rejections in 1,000 kNN archives (fail at 22): era 18, December 12, March 13,
+New Year 1, weekly 9, diurnal 11, all 10.
+
+**(a-iv)**: Q = 10.44, 2.09, 2.36; **pooled 14.89**, against the band of 38.94. Lag-1 correlation
+0.593 in each replicate (modelled 2/3), lag-2 0.265 (modelled 1/3). Headline p 0.992, 0.238, 0.658.
+
+**(b)**, 800 replicates per placement and magnitude:
+
+| magnitude | aligned, central window | magnitude | aligned, whole run | independent, whole run |
+|---|---|---|---|---|
+| 0 | 0.010 | 0 | 0.010 | 0.005 |
+| 0.5 | 0.064 | 0.01 | 0.121 | 0.005 |
+| 1.0 | 0.249 | 0.02 | 0.480 | 0.010 |
+| 2.0 | 0.824 | 0.04 | 0.989 | 0.009 |
+| 4.0 | 1.000 | 0.08 | 1.000 | 0.003 |
+
+ToD-matched: 0.0025. **Scan recall:** aligned +1.1571 over 424 runs, independent +1.1507 over 437
+runs; the difference, 0.0064, is 0.94 of the run-clustered SE (0.0069). Equal.
+
+**(c)**, reported: ACF at 24 h 0.0013; time-of-day amplitude 0.038 normal-score units.
+
+**Costs:** stage 2, 128.5 core-hours reserved (124.0 CPU-hours used); the recall scan, 317.1
+reserved (166.5 used), blocks 3.3–8.0 h, 27 GB at most.
+
+**The p-value shapes** from the records (the fraction of each arm's 9,900 p below each level):
+
+| arm | 0.01 | 0.05 | 0.10 | 0.25 | 0.50 | mean p |
+|---|---|---|---|---|---|---|
+| null substrate | 0.0090 | 0.0509 | 0.1000 | 0.248 | 0.502 | 0.500 |
+| New Year | 0.0048 | 0.0270 | 0.0586 | 0.175 | 0.401 | 0.571 |
+| **weekly** | 0.0078 | **0.0599** | **0.1390** | **0.388** | **0.714** | 0.363 |
+| **all, with bursts** | 0.0099 | 0.0551 | 0.1161 | 0.295 | 0.559 | 0.458 |
+
+The other four arms are within binomial error of uniform at every level.
+
+**Where the weekday mix goes.** The whole-day shift null keeps time of day and not day of week. For
+a weekday profile in the scores, the script ranks the registered calendar's own weekday mix among
+all 5,478 shifts, using a first-order proxy for the §6.6 statistic (each event's mean profile value
+over its windows, weighted by √n). That rank is where the test's p goes as the profile grows. The
+410 headline events begin on Mon–Sun 45, 50, 50, 58, **82**, 61, 64 times.
+
+| profile | raised | lowered |
+|---|---|---|
+| **weekend vs weekday (the modelled shape)** | **0.269** | **0.734** |
+| Monday alone | 0.684 | 0.319 |
+| Tuesday alone | 0.991 | **0.012** |
+| Wednesday alone | 0.598 | 0.409 |
+| Thursday alone | 0.545 | 0.458 |
+| Friday alone | **0.076** | 0.929 |
+| Saturday alone | **0.085** | 0.917 |
+| Sunday alone | 0.700 | 0.303 |
+
+### What it means
+
+- **The §6.8.5 control passes, on the production construction, at production scale.** No part of
+  (a) fails, so Outcomes 1, 4, 5 and 13 stay reachable as confirmatory outcomes. (b) has no shortfall:
+  both aligned placements reach full power at their top magnitude; the independent and ToD-matched
+  placements stay at or below α; scan recall is equal.
+- **Recall agrees with its measurement.** +1.157 and +1.151 against +1.133 and +1.182 at the same
+  share on the same plant (2026-09-28, second entry). Production's clustered SE puts three SEs at
+  0.021, tighter than the ≈ 0.03 estimated there.
+- **The weekly arm's p is calibrated where the decision reads it and not elsewhere.** At 0.01 the arm
+  sits at 0.0078. Above that it runs hot: 0.060 at 0.05 (4.5 binomial SEs above) and 0.139 at 0.10.
+  `all_1`, which carries the same weekly structure, does the same more weakly. Phase 4 decides only
+  at p < 0.01 (§6.6), and the K–S is reported, not gated (amendment 2026-10-02). So no decision moves.
+  A p-value between 0.01 and 0.5 from the real archive, though, is not evidence of enrichment if the
+  archive carries a weekly profile. New Year's non-uniformity runs the other way (conservative
+  throughout), as its exclusion from the headline predicts.
+- **The mechanism is the weekday mix, and on this calendar it protects the 0.01 tail against the
+  modelled shape only.** Under a weekend-vs-weekday profile of either sign and any size, p tends to
+  0.27 or 0.73, never to 0.01; `weekly_1`'s mean p of 0.363 is part of the way to 0.27. Other shapes
+  rank the calendar near the edge. A Tuesday that scores low sends the proxy's p to 0.012; a raised
+  Friday or Saturday, to 0.08. Such a profile, if strong enough, would inflate the 0.01 tail.
+  (a-ii)'s "weekly structure" is the adoption measurement's weekend shape (`phase4_fields`:
+  weekends +1.0, weekdays −0.4, in units of the amplitude), and nothing in the protocol fixes the
+  shape. The 2026-10-02 statement that the K–S is calibrated on the main set's lattice still holds for
+  the null substrate (0.986). A field with cross-day structure is not shift-invariant, which is
+  what (a-ii) exists to probe.
+- **The real scan's window overlap is weaker than the score model's.** Lag-1 is 0.593 against 2/3,
+  lag-2 0.265 against 1/3, identically in all three replicates. The kNN score answers the shared
+  blocks less than linearly. §6.6's per-event SD uses the modelled values. That only changes how
+  events are weighted: an event's SD is overstated by 3.6% (a 3-window run) to 5.1% (long runs), and
+  the shift null stays exact (2026-09-26, §2).
+
+### What this does not establish
+
+- **Anything about the real archive.** This is the control. The real-archive Phase 4 has not run.
+- **The 0.01 rate under a weekly profile of another shape.** The table above is a first-order proxy.
+  It ignores the scored-window mask, the harmonic fit, the per-event lag terms and the kNN score's
+  non-linear response. It gives the direction and the limit, not the rate at any amplitude. A
+  score-level arm carrying a Tuesday-low (or Friday-high) profile, at 9,900 replicates for about 20
+  core-hours like `weekly_1`'s, would measure the rate.
+- **Whether the real archive has a weekday profile, or of what shape.** §7.4 Outcome 13's
+  pre-committed diagnostic (the week-shift null) is the protocol's answer to weekly structure behind
+  a label-free enrichment. It applies to Outcome 13 only.
+- **Scan recall on more than one replicate.** One replicate, by design.
+- **The pseudorandom stream.** (a-iv) on GCP's pseudorandom data is read when that stream is wired.
+- **Durability of the scan chunks.** The 7.3 GB of fidelity and recall chunks the verdict reads are on
+  `/hpctmp`, which is purgeable. The records and the verdict are also in home and on the laptop; the
+  chunks are not.

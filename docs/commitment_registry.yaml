@@ -6195,7 +6195,13 @@ commitments:
       0.0071 over the two (it fails at 17; an exact binomial at 0.00135 would fail at 19), kept
       and disclosed by the owner (amendments.md 2026-10-02, fifth entry); (b)'s magnitude grids (RUN_MAGNITUDES, CENTRAL_MAGNITUDES) and 0.80 target
       live only in the code and the Atlas records' plan (K8); (c) reads replicate 0 of the three.
-      No §6.8.5 verdict has been composed. Round 3 (amendments.md 2026-10-02, third entry): the
+      COMPOSED 2026-10-07 (docs/phase4_diagnostics.md 2026-10-07): the production verdict passed
+      every part, composed at 497d36e from stage 1 and 2 at 64b64ad, the fidelity scans at
+      6744972 and the recall replicate at 9857518, each commit attested from its jobs' logs; the
+      gate's §6.8.5 audits read it without failure. The verdict file is not committed (a lock-in
+      question). Disclosed with it: the weekly arm's p is calibrated at 0.01 and hot above it
+      (0.060 at 0.05), the whole-day shift null not keeping day of week. Round 3 (amendments.md
+      2026-10-02, third entry): the
       verdict echoes its calendar's digest and the gate refuses any but the registered one
       (s1-phase4-calendar); (b)'s recall rule reads equal placements unequal 0.53% of the time on
       that calendar, disclosed. Round 4 (amendments.md 2026-10-02, fourth entry): the verdict
