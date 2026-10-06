@@ -3407,3 +3407,64 @@ The registered bands, 18.42 and 38.94, were measured on `scripts/study1_phase4_f
 - **AVX-512 kernels.** SkylakeX and later kernels could not be run here, and Atlas's compute nodes do not report their CPU model. The tolerance covers them by argument only: a 3×3 solve whose relative spread is 1.8e-16 on four kernels has about four orders of headroom.
 - **The real statistics' conditioning.** The probe's synthetic designed archives approximate the production ones, which have about 280k windows per level. A worse-conditioned system would widen the spread; the production fit's coefficients will be read when composition runs.
 - **Other platforms' NumPy builds** (MKL, Accelerate). Only this OpenBLAS build was measured.
+
+## 2026-10-06 — §6.8.5 stage 1, the fidelity scans and the recall replicate's fit are complete; the structure response is fitted
+
+**Why this was opened.** Stage 2 reads the structure response fitted from stage 1's designed archives,
+so the fit is a measurement that steers it. This entry also records what the rest of the production
+run cost, beside the third to fifth 2026-09-26 entries' estimates.
+
+### Provenance
+
+- **Stage 1:** Atlas array **1012468[]**, 75 tasks, clone `~/gcpsig-p4run` at `64b64ad` (guard
+  `8a813c4`), finished by 2026-10-02. All 75 records are in `~/s1_phase4_control/records/`. They
+  carry `git_head: null` (git 1.8.3); their logs attest `64b64ad` (amendment 2026-10-02, fourth entry).
+- **The response:** `scripts/study1_phase4_control_run.py fit-response`, run on the login node
+  `atlas9-c01` from the same clone, 2026-10-06 20:08 +08. It writes `records/response.json`.
+- **Fidelity scans:** array **1012811[]**, 15 blocks, clone `~/gcpsig-p4scan` at `6744972`, 2026-10-02.
+- **Recall replicate, emit and fit:** job **1013278**, clone `~/gcpsig-p4recall` at `9857518` (guard
+  `dc5278c`), 2026-10-03 05:33–12:34, exit 0.
+
+### What it measured
+
+**The structure response** (stage 2's input):
+
+| term | variance | variance² | mean | mean² | lag | lag² |
+|---|---|---|---|---|---|---|
+| coefficient | 0.16394 | 0.00233 | 0.00087 | 0.00787 | 0.00070 | 0.00469 |
+
+The kNN score answers a variance change linearly and strongly, and mean and lag shifts almost only
+through their squares, as a sign-blind score should. Current main's `fit_response` re-fits these
+from the same record on another machine (the laptop) to the bit: the largest difference is 0, against
+`RESPONSE_REFIT_RTOL` × the largest coefficient = 1.6e-13 (2026-10-02, fourth entry).
+
+**Costs:**
+
+| part | measured | estimate |
+|---|---|---|
+| kNN tasks (70 × 100 archives) | 8.3–23.0 h each, median 12.4 h; **10,846 core-hours** | ≈10.6 h each, ≈8,300 core-hours (2026-09-26, fifth entry) |
+| kNN worker memory | 1.12 GB at most | ≈1 GB |
+| median kNN task by model | era 10.3, Dec. seasonal 11.1, Mar. seasonal 12.2, all 12.6, diurnal 12.6, weekly 13.6, New Year 14.5 h | — |
+| fidelity scan blocks (15) | 3.1–13.9 h each, median 8.0 h; no window skipped | ≈9 h |
+| recall replicate emit | 5,185 s for 5,479 days | — |
+| recall replicate fit | 157,795 holdout windows; job 7.0 h, 25.3 GB | ≈4.7 h (the fidelity fits) |
+
+The recall replicate planted 21,915,900 seconds at the aligned placement and 22,067,400 at the
+independent one.
+
+### What it means
+
+- **Stage 2 can run, and its records will compose.** The response it reads re-fits exactly under
+  current main, which is what composition checks.
+- **The slowest kNN task took 23.0 h of a 24 h walltime.** Every task finished, but the margin was
+  under an hour. Any re-run of stage 1 should ask for more walltime: it is near-free, and a walltime
+  kill loses the whole task.
+- **(a-iii) cost 30% more than estimated.** The models differ: New Year and weekly archives run
+  longest.
+
+### What this does not establish
+
+- **Any part of the verdict.** Stage 2 (arrays 1016959[] and 1016960[]) and the recall scan
+  (1016961[], blocks 15–19) were submitted 2026-10-06. The control is read at composition, when every
+  part is in.
+- **Why one kNN task took 23 h.** The per-model medians span 10–15 h; the tail was not examined.
