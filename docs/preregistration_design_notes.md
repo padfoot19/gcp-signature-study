@@ -1099,9 +1099,11 @@ Whether any physical route delivers that is a question for §6.9's review. The p
 
 ## 2026-10-07 — Phase 4's combined design (`full` + `central`) and its weekday remedy: the measurement plan
 
-**Status: DRAFT, awaiting the owner's approval. Nothing runs until it is approved; nothing in the
-protocol moves.** Once approved, this entry is committed with the code that implements it, before any
-production replicate, as the 2026-09-21 and 2026-09-23 plans were.
+**Status: APPROVED by the owner on 2026-10-07, as drafted: D1 the exact min-p, D2 (b) each
+registered window's central 900 s, D2′ an unscored central window drops the event. Nothing in the
+protocol moves.** Committed with M1–M2's code (`scripts/study1_phase4_combined_design.py`) before any
+production replicate; M3's code (`scripts/study1_phase4_combined_power.py`) follows before its own run.
+*(It read "DRAFT, awaiting the owner's approval" in `fb48b7b`.)*
 
 **What prompted it.** Two findings of 2026-10-07 (`docs/phase4_diagnostics.md`):
 - *Second entry:* §6.6's whole-day-shift null is protected against the modelled weekend shape only. A
@@ -1212,7 +1214,8 @@ replicates 0–24 reproduce 1010189's `dsh` · `excl` p-values for `full` and `c
 - **M1:** local, minutes.
 - **M2:** about 13 s per replicate for two fields and twelve statistics (production's aggregate takes
   4.0 s per evaluation; `all_1`'s field 8.5 s). So 17 × 9,900 replicates is roughly 600–800 core-hours,
-  to be sized on the cluster before submission.
+  to be sized on the cluster before submission. *(Sized on the laptop at approval: about 10 s per
+  replicate at three workers, so about 500 core-hours.)*
 - **M3:** job 1010189's power tasks cost about 430 core-hours per 200 replicates, so 400 replicates are
   about 900–1,000.
 - **Total before adoption:** about 2,000 core-hours.
