@@ -387,6 +387,20 @@ coverage:
                  #   §6.9.3 kappa < 0.6 -> one recode, then demote       s1-battery-event-category
                  #   an auxiliary dataset missing or failing -> demote   s1-auxiliary-dataset-contingency (absent)
                  "10",
+                 # Reconciled 2026-10-08 against the code, the seeds in src/gcpsig and the auxiliary
+                 # tree. Two E1s, decided by the owner (amendments.md 2026-10-08): "all randomness
+                 # flows through RNG_SEED" was literally false of the dated measurements' seeds (S1),
+                 # and the protocol registered the GPW raster under a name no file carried (S2).
+                 # Three E4s, the unregistered commitments below. Its separable commitments:
+                 #   open repository; just reproduce-all                s1-reproduction-release (absent)
+                 #   RNG_SEED for the pipeline, audited by the gate      s1-rng-seed-scope
+                 #   the lock-in commit hash at the top                  s1-calibration-lock-record (absent)
+                 #   Z = 7.31 reproduced, else a Phase-1 hold            s1-phase1-integrity-gate,
+                 #                                                       s1-phase1-reproduction-tolerance (absent)
+                 #   auxiliary data captured, hashed, frozen             s1-auxiliary-data-freeze (absent; raster done)
+                 #   §6.9.8's origin coding exploratory, not locked      s1-battery-local-time-and-distance
+                 #   a dataset missing or failing -> §10                 s1-auxiliary-dataset-contingency (absent)
+                 "11",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -437,8 +451,8 @@ coverage:
         ["8"]
       "calibration rules beyond §9.1/§9.2":
         ["9.3", "9.4"]
-      "process sections — contingencies, reproducibility, amendment procedure (§10 left 2026-10-08)":
-        ["11", "12.1", "13"]
+      "process sections — contingencies, reproducibility, amendment procedure (§10 and §11 left 2026-10-08)":
+        ["12.1", "13"]
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
       "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
         ["Lock-in clause"]
@@ -516,7 +530,7 @@ coverage:
          "3.3",          # what may run before OSF registration
          "3.4",          # the exploratory-labelling obligation
          # "10" left this list 2026-10-08: reconciled, no E1.
-         "11",           # RNG_SEED single-source, the Phase-1 Z = 7.31 gate, SHA-256 freezing
+         # "11" left this list 2026-10-08: two E1s, decided (amendments.md 2026-10-08).
          "12", "12.1",   # the confirmatory/exploratory definition; "no ledger entry gates
                          # any §7.4 outcome"
          "13",           # amendments are not retroactive
@@ -578,7 +592,8 @@ coverage:
       # 24 -> 23 the same day: §7.5 reconciled (no E1).
       # 23 -> 22 the same day: §7.8 reconciled (one E1, decided).
       # 22 -> 21 on 2026-10-08: §10 reconciled (no E1).
-      remaining: 21
+      # 21 -> 20 the same day: §11 reconciled (two E1s, decided).
+      remaining: 20
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -4285,6 +4300,76 @@ commitments:
       established. Pinned now by two tests: one characterising the attenuation as ~c, and
       test_equal_coupling_with_unequal_coverage_does_not_separate as xfail(strict=True), so it
       flips to a failure the moment the estimator changes and to a pass the moment it is fixed.
+
+  - id: s1-rng-seed-scope
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the reproducibility seed), as amended by docs/amendments.md
+      2026-10-08 (S1); Appendix A's "Reproducibility seed" row
+    statement: >
+      Every test, control and calibration whose result the lock-in gate or a §7.4 outcome reads
+      draws its randomness from gcpsig.config.RNG_SEED, and the lock-in gate audits the seed each
+      verdict echoes. A dated measurement recorded in docs/*_diagnostics.md carries its own seed,
+      fixed in code before any replicate and recorded with the result.
+    status: implemented
+    symbols:
+      - gcpsig.config.RNG_SEED
+    exercised_by:
+      - tests/controls/runners/test_aggregator.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      FILED by the §11 reconciliation (2026-10-08). The gate audits "seed": RNG_SEED in every
+      headline verdict's echo (aggregator._HEADLINE_RUN, review finding K7: a failing control had
+      been re-runnable at another seed until it passed). Every seed in src/gcpsig outside Study 2
+      is a parameter or derived from one, except three verification runners
+      (level_locus_verification, level_locus_persistence_verification, lag_structure_verification),
+      whose dated seeds the amendment names as the measurement exception, as are the scripts'.
+
+  - id: s1-reproduction-release
+    study: 1
+    source: >
+      docs/pre_registration.md §11 (the open repository, the single reproduction command, the
+      lock-in commit hash at the top of the document)
+    statement: >
+      All code, configurations and intermediate results are released as an open-source repository
+      under a permissive licence; one command (just reproduce-all) regenerates every figure and
+      table of the final paper from the raw archive; the git commit hash at OSF lock-in is recorded
+      at the top of the pre-registration.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §11 reconciliation (2026-10-08). Lock-time and publication-time by design: the
+      justfile is absent pre-lock (CLAUDE.md's "Common recipes" status), the repository URL is
+      "<URL TBD>", and the lock-in hash shares s1-calibration-lock-record's lock-in commit. A curated
+      Study-1 public subset exists outside this repository and is not the release.
+
+  - id: s1-auxiliary-data-freeze
+    study: 1
+    source: >
+      docs/pre_registration.md §11 ("Auxiliary-data integrity": each locked auxiliary dataset
+      captured at registration, hashed and frozen), as amended 2026-06-15 and 2026-10-08 (S2: the
+      raster's registered name); §6.9.2
+    statement: >
+      Each locked auxiliary dataset (egg-host metadata, the GPW v4.11 2015 population raster, the
+      event categories, the device-family map, the event-category rubric) is captured, hashed and
+      frozen, never re-fetched, with its retrieval URL, version or DOI, access date and SHA-256
+      recorded; the analysis reads only the frozen copies.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §11 reconciliation (2026-10-08). The raster is frozen: provenance in
+      docs/auxiliary/gpw_v4_2015_unwpp_provenance.md, SHA-256 c5cfb61d...5ec96, re-verified
+      2026-10-08 by scripts/verify_gpw_raster.py (exit 0). Registered under SEDAC's own filename
+      since that day's amendment, which found the protocol naming a file that did not exist. The
+      egghosts parse and the event categories are archive-gated, the device-family map is not
+      present, and the rubric is a tracked DRAFT, not wired. Nothing reads any of them yet, so
+      "reads only the frozen copies" has no consumer to hold to it; a failing dataset routes to
+      s1-auxiliary-dataset-contingency.
 
   - id: s1-phase1-integrity-gate
     study: 1

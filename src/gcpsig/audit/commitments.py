@@ -499,7 +499,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #:
 #: **Lowered 22 → 21 on 2026-10-08** by reconciling §10, the contingencies: no E1; its lock-in table
 #: matches the gate row for row, and three contingencies with no entry are registered absent.
-E1_SURFACE_CEILING: Final[int] = 21
+#:
+#: **Lowered 21 → 20 the same day** by reconciling §11, reproducibility: two E1s, decided by the
+#: owner — "all randomness flows through RNG_SEED" was false of the dated measurements' seeds, and
+#: the GPW raster was registered under a name no file carried (``docs/amendments.md`` 2026-10-08).
+E1_SURFACE_CEILING: Final[int] = 20
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

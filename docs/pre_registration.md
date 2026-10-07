@@ -450,7 +450,7 @@ The *direction* of any disparity (which family carries larger MMD²) is reported
 
 **XOR channels probed.** Channels (b) mask-source-dependence and (c) within-egg temporal structure — EMI coupling into analog circuitry can break mask independence and inject within-egg structure detectable as trial-sum variance shift.
 
-**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1). Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
+**Auxiliary data.** Egg coordinates from `egghosts_locked.csv` (§6.9.1). Population count from the Gridded Population of the World v4.11 UN WPP-adjusted raster (CIESIN/SEDAC; DOI 10.7927/H4PN93PB), year-2015 snapshot at 2.5 arc-minute resolution, frozen as `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` (SHA-256 pinned in `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`) *(amendment 2026-10-08: this read "captured at lock-in into `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`", a name no file carries; the raster is frozen under SEDAC's own name)*. Per-egg regressor: **log₁₀(total population within 100 km of egg coordinates)**, computed deterministically from the locked raster. Rank-order of egg-site population is stable across the archive period, so a fixed snapshot suffices; per-year population is a documented robustness option, not the primary. Provenance and integrity per §11.
 
 **Per-egg effect statistic.** For each egg, the event-vs-baseline difference in mean squared z-score (the egg's contribution to network variance, the quantity central to the Bancel–Nelson framing and sensitive to XOR-surviving channel (c)):
 
@@ -966,7 +966,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 
 - All code, configurations, and intermediate results released as an open-source repository at `<URL TBD>` under a permissive licence.
 - A single command (`just reproduce-all`) regenerates every figure and table in the final paper from the raw GCP archive. Compute is provisioned for accuracy and bounded only by available institutional compute; reproduction is not tied to any particular machine (amended 2026-07-22, see `amendments.md`).
-- The reproducibility seed `gcpsig.config.RNG_SEED` is fixed and committed; all randomness flows through it.
+- The reproducibility seed `gcpsig.config.RNG_SEED` is fixed and committed. Every test, control and calibration whose result the lock-in gate or a §7.4 outcome reads draws its randomness from it, and the lock-in gate audits the seed each verdict echoes. A dated measurement recorded in `docs/*_diagnostics.md` (a verification or a design measurement) carries its own seed, fixed in code before any replicate and recorded with the result. *(Amendment 2026-10-08: this read "all randomness flows through it", which the dated measurements' own fixed seeds made literally false; the owner's decision on the §11 reconciliation.)*
 - The git commit hash at the moment of OSF lock-in is recorded at the top of this document.
 - Phase 1 data integrity check: the published Stouffer Z = 7.31 must be reproduced from the cleaned archive within rounding tolerance; failure to reproduce triggers a Phase 1 hold and an amendment.
 
@@ -975,7 +975,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 | Dataset | File | Source (recorded at lock-in) | Integrity |
 |---|---|---|---|
 | Egg-host metadata | `data/auxiliary/egghosts_locked.csv` | GCP egghosts table; retrieval URL + date recorded | SHA-256 committed |
-| Population count | `data/auxiliary/gpw_v4_2015_count_2pt5min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
+| Population count | `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` | CIESIN/SEDAC GPW v4.11 UN WPP-adjusted, 2015, 2.5 arc-min; DOI 10.7927/H4PN93PB recorded | SHA-256 committed |
 | Event categories | `data/auxiliary/event_category_locked.csv` | double-coded from registry (§6.9.3); raters + date recorded | SHA-256 committed; κ reported |
 | Device-family map | `configs/device_family_mapping.yaml` | fixed enumeration mapping (§6.9.1) | committed at lock-in *(pre-lock: not yet present — status below)* |
 | Event-category rubric | `configs/event_category_rubric.md` | fixed coding rubric (§6.9.3) | committed at lock-in *(pre-lock: in preparation — status below)* |
@@ -991,7 +991,7 @@ A primary test below 80% power on its injection is demoted to exploratory (§10)
 - `configs/event_category_rubric.md` — **in preparation** (a DRAFT is being written for review — see the design notes and the §6.9.3/§9.4 coding protocol; not yet wired into any run).
 - `data/auxiliary/event_category_locked.csv` — **not yet present** (produced by the §6.9.3 double-coding before main-set unblinding).
 - `configs/registered.yaml` — **correctly absent**: it is the lock-time calibration artifact written by §9 and committed at OSF lock, not a pre-lock file.
-- `data/auxiliary/gpw_v4_2015_count_2pt5min.tif` — frozen (provenance `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned; the 2026-06-15 amendment).
+- `data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif` — frozen (provenance `docs/auxiliary/gpw_v4_2015_unwpp_provenance.md`, SHA-256-pinned; the 2026-06-15 amendment; re-verified 2026-10-08 by `scripts/verify_gpw_raster.py`). *(Amendment 2026-10-08: this and the table above named `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`, which no file carries.)*
 - `configs/event_window_overrides.json` — **present** and committed (the §5.2 registry-parse override table).
 
 ---
@@ -1132,7 +1132,7 @@ Amendments are not retroactive: any analysis run before the amendment is reporte
 | Min eggs per family per event | — | 4 _(provisional; §9.4)_ | §6.9.1 |
 | Min events per family | — | 30 _(provisional; §9.4)_ | §6.9.1 |
 | Egg-host locked file | — | `data/auxiliary/egghosts_locked.csv` | §6.9.1, §11 |
-| Population raster | — | GPW v4.11 UN WPP-adjusted population count, 2015, 2.5 arc-min (`data/auxiliary/gpw_v4_2015_count_2pt5min.tif`) | §6.9.2 |
+| Population raster | — | GPW v4.11 UN WPP-adjusted population count, 2015, 2.5 arc-min (`data/auxiliary/gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif`) | §6.9.2 |
 | Population radius — primary | R | 100 km | §6.9.2 |
 | Population radius — robustness | — | {50, 200} km | §6.9.2 |
 | Population transform | — | log₁₀ | §6.9.2 |

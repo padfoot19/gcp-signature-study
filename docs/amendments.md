@@ -7393,3 +7393,44 @@ A7 already discloses that an effect carried by a minority of events is harder to
 **Measurements affected:** none. No construction changes.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-08 — §11's seed rule is scoped to the pipeline, and the GPW raster is registered under the name it is frozen under
+
+**Status of analysis at time of amendment:** none on the real archive. No code changes.
+- **Found by:** the §11 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), against the code and the auxiliary-data tree.
+- **Verification:**
+  - every seed in `src/gcpsig` outside Study 2;
+  - the raster on disk, whose SHA-256 is `c5cfb61d…5ec96` and matches the provenance record's pin;
+  - `scripts/verify_gpw_raster.py`, which exits 0 on it.
+- **Decided:** by the owner on 2026-10-08.
+
+**Sections affected:**
+- `pre_registration.md` §11 (the seed bullet, and the auxiliary-data table and build-status line), §6.9.2 (the auxiliary-data paragraph) and Appendix A (the "Population raster" row).
+- **No cascade into `proposal_v2.tex`:** it names neither the seed rule nor the raster's file.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**S1 — "all randomness flows through" `RNG_SEED`.** Everything the lock-in gate or a §7.4 outcome reads draws from `RNG_SEED`, and the gate audits the seed each verdict echoes. That audit is why a failing control cannot be re-run at another seed until it passes. Dated measurements carry their own fixed seeds:
+- three verification runners in `src/` (2026091703, 2026091704 and 2026091805, each fixed "before any replicate");
+- every measurement script, among them the 2026-10-07 Test D measurement's 2026100701.
+
+They are fixed in code, committed and recorded with their results, so they reproduce. But "all randomness" was literally false of them.
+
+**Decision (S1):** §11 scopes the rule to the pipeline. Every test, control and calibration whose result the lock-in gate or a §7.4 outcome reads draws from `RNG_SEED`. A dated measurement carries its own seed, fixed in code before any replicate and recorded with the result. CLAUDE.md's instruction says the same.
+
+**Chosen over (S1):**
+- re-deriving every measurement seed from `RNG_SEED`, under which no recorded measurement would reproduce bit for bit until re-run;
+- leaving the wording and noting the exception only in the registry.
+
+**S2 — the GPW raster's registered name.** §11's table, its build-status line, §6.9.2 and Appendix A named `data/auxiliary/gpw_v4_2015_count_2pt5min.tif`, and the status line called it "frozen". No file carries that name. The frozen download sits under SEDAC's own name, `gpw_v4_population_count_adjusted_to_2015_unwpp_country_totals_rev11_2015_2pt5_min.tif`, and its hash matches the pin. The 2026-06-15 amendment had said "captured at lock-in into" the short path, and no capture step existed. Nothing reads the raster yet; §6.9.2 is unbuilt.
+
+**Decision (S2):** the raster is registered under the name it is frozen under, and nothing is renamed at lock-in.
+
+**Chosen over (S2):** keeping the short path as the lock-in capture target and correcting only §11's status line.
+
+**In the same commit, adding nothing to the protocol:**
+- Three §11 commitments with no entry are registered: the seed rule (built, and audited by the gate), the release and single-command reproduction (lock-time), and the auxiliary-data freeze (the raster done, the rest archive-gated).
+- §11 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes, and no recorded measurement's seed moves.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-08.
