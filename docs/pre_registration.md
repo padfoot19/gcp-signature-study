@@ -576,7 +576,11 @@ second — i.e. **systematically away from declaring a null**, which is the dire
 flatters the hypothesis. That interval is not yet implemented (`supervised/test_d.py`'s
 `_decision_zone` returns `clean_null` for every p ≥ 0.20, with no CI consulted, so the
 Inconclusive cell is currently unreachable), and this convention is written now so it is built
-correctly rather than corrected later. Building it is a `supervised/` matter and is out of scope
+correctly rather than corrected later. *(Annotated 2026-10-07, fifth entry: Test D compares
+§7.1's p bands and consults no CI by design since the 2026-10-07 third entry; the interval's
+consumer is §7.1's zoning of Tests A and B and Phase 5's joint-RBF, and it is still unbuilt. The
+§7.1 and `proposal_v2.tex` rows quoted above now read each test's effect measure against its own
+null value; for an MMD², which this convention covers, that value is still zero.)* Building it is a `supervised/` matter and is out of scope
 here.)* *(Amended 2026-09-02: "restricted to each stratum" did not say which arm, and the implementation restricted events only, contrasting every stratum against the whole baseline pool. That makes this section's own premise (a) false — the weekend stratum was compared against a pool roughly five-sevenths weekday — and it discarded §4.5's per-event matching at the API boundary. Measured on a substrate with a weekday/weekend difference in both arms and no event effect at all, over 5 trials against a true contrast of zero: pooled −0.0158, stratified +0.0016.)* Stratification scheme (seven-way by weekday, or weekday/weekend binary) and any adjustment for event-category composition may be chosen during analysis and are reported; no pre-committed sharp null. The weekday/weekend contrast is the headline descriptive comparison.
 
 **Reporting.** Per-stratum effect sizes with CIs; the weekday/weekend contrast; the event-category composition of each stratum (to expose the §6.9.3 confound); narrative interpretation. No verdict enters the §7.7 signature mapping.
@@ -665,10 +669,12 @@ For each individual test, the result is classified into one of four zones:
 | **Clean rejection** | p < 0.005 **and** effect size exceeds the synthetic-injection threshold calibrated per §9.2 |
 | **Marginal** | 0.005 ≤ p < 0.05, **or** p < 0.005 with effect size below the calibrated threshold |
 | **Indeterminate** | 0.05 ≤ p < 0.20 |
-| **Clean null** | p ≥ 0.20 **and** effect-size 95% bootstrap CI contains zero |
-| **Inconclusive (power/estimation tension)** | p ≥ 0.20 **and** effect-size 95% bootstrap CI **excludes** zero |
+| **Clean null** | p ≥ 0.20 **and** the effect measure's 95% CI contains its null value |
+| **Inconclusive (power/estimation tension)** | p ≥ 0.20 **and** the effect measure's 95% CI **excludes** its null value |
 
-The last row is the reconciliation cell: a weak permutation p (from the permutation null) alongside an effect-size CI excluding zero (from the event-bootstrap) is a genuine power/estimation tension. It is reported **descriptively** and, for the §7.2 combination, is treated as **indeterminate** (it is neither a clean null nor a rejection), carrying the tension flag through. (This is a combination-*treatment* rule, not a reclassification of the p-value: the gap cell lives in the p ≥ 0.20 band but is treated as indeterminate for §7.2 precisely because it is neither a clean null nor a rejection.)
+Each test is read against its own effect measure's null value. For an MMD² — Tests A and B, and Phase 5's joint-RBF — the interval is the event bootstrap of the §6.9.5 bootstrap convention and the null value is 0. For Test C the interval is the AUC 95% CI §6.3 reports, and the null value is 0.5, §6.3's chance level. *(Amendment 2026-10-07, fifth entry: both rows read "effect-size 95% bootstrap CI contains [excludes] zero" for every test. Test C is zoned on AUC, whose null value is 0.5, so read literally its clean null was unreachable and every Test C null at p ≥ 0.20 reported as the tension cell; the §7.2 verdict was unaffected, since class Z takes the indeterminate and clean-null zones alike. The owner's decision on the §7.1 reconciliation.)*
+
+The last row is the reconciliation cell: a weak permutation p (from the permutation null) alongside an effect CI excluding its null value (from the event bootstrap, or Test C's AUC interval) is a genuine power/estimation tension. It is reported **descriptively** and, for the §7.2 combination, is treated as **indeterminate** (it is neither a clean null nor a rejection), carrying the tension flag through. (This is a combination-*treatment* rule, not a reclassification of the p-value: the gap cell lives in the p ≥ 0.20 band but is treated as indeterminate for §7.2 precisely because it is neither a clean null nor a rejection.)
 
 ### 7.2 Combination rules across Phase 3 tests
 

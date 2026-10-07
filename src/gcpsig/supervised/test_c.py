@@ -1,17 +1,21 @@
 """Test C — signature feature classification.
 
-Implements ``docs/pre_registration.md`` §6.3: φ-weighted truncated
-signatures are used as features for L2-regularised logistic regression
+Implements ``docs/pre_registration.md`` §6.3: the raw §5.1 feature vectors
+are used as features for L2-regularised logistic regression
 under nested 5 × 5 cross-validation; performance is reported as AUC
 with a 95 % CI for the full-signature run and a per-level AUC vector
 indexed by ``n ∈ {1, …, depth}``.
 
 Pipeline (per pre-registration §6.3)
 ------------------------------------
-1. For each path compute the **raw** truncated signature ``S^{≤L}`` — the
-   §5.1 feature vector. No φ-scaling: §6.3 uses "the §5.1 feature vectors",
-   and §5.1 defines that vector without φ, which is a §6.1 / Test A
-   construction. Removed 2026-08-21; see ``docs/amendments.md``.
+1. For each window take its **raw** §5.1 feature vector, the sub-path
+   expected signature (amendment 2026-07-11; :func:`run_test_c_on_features`).
+   No φ-scaling: §6.3 uses "the §5.1 feature vectors", and §5.1 defines that
+   vector without φ, which is a §6.1 / Test A construction. Removed
+   2026-08-21; see ``docs/amendments.md``. The path-based :func:`run_test_c`
+   takes whole-window signatures instead, §5.1's descriptive ``m = 1`` echo.
+   This docstring said "φ-weighted" here and in its first line until the §7.1
+   reconciliation (2026-10-07).
 2. Stack into a feature matrix ``X ∈ R^{N × D}`` with labels
    ``y ∈ {0, 1}^N`` (1 = event, 0 = baseline).
 3. Run **nested cross-validation**:

@@ -85,34 +85,34 @@ def test_zone_boundaries_are_half_open_upward_at_the_literal_values(
 ) -> None:
     """A p exactly on a boundary takes the *upper* zone (§7.1's half-open intervals)."""
     assert (
-        zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False) is expected
+        zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_null=False) is expected
     )
 
 
 def test_zone_boundaries_match_section_7_1() -> None:
     hi, lo = True, False
     assert (
-        zone_of(0.001, effect_exceeds_threshold=hi, effect_ci_excludes_zero=lo)
+        zone_of(0.001, effect_exceeds_threshold=hi, effect_ci_excludes_null=lo)
         is Zone.CLEAN_REJECTION
     )
     # p < 0.005 but effect below the §9.2 threshold is MARGINAL, not a rejection.
-    assert zone_of(0.001, effect_exceeds_threshold=lo, effect_ci_excludes_zero=lo) is Zone.MARGINAL
+    assert zone_of(0.001, effect_exceeds_threshold=lo, effect_ci_excludes_null=lo) is Zone.MARGINAL
     assert (
-        zone_of(P_CLEAN, effect_exceeds_threshold=hi, effect_ci_excludes_zero=lo) is Zone.MARGINAL
+        zone_of(P_CLEAN, effect_exceeds_threshold=hi, effect_ci_excludes_null=lo) is Zone.MARGINAL
     )
-    assert zone_of(0.03, effect_exceeds_threshold=hi, effect_ci_excludes_zero=lo) is Zone.MARGINAL
+    assert zone_of(0.03, effect_exceeds_threshold=hi, effect_ci_excludes_null=lo) is Zone.MARGINAL
     assert (
-        zone_of(P_MARGINAL, effect_exceeds_threshold=hi, effect_ci_excludes_zero=lo)
+        zone_of(P_MARGINAL, effect_exceeds_threshold=hi, effect_ci_excludes_null=lo)
         is Zone.INDETERMINATE
     )
     assert (
-        zone_of(0.1, effect_exceeds_threshold=hi, effect_ci_excludes_zero=lo) is Zone.INDETERMINATE
+        zone_of(0.1, effect_exceeds_threshold=hi, effect_ci_excludes_null=lo) is Zone.INDETERMINATE
     )
     assert (
-        zone_of(P_INDETERMINATE, effect_exceeds_threshold=lo, effect_ci_excludes_zero=lo)
+        zone_of(P_INDETERMINATE, effect_exceeds_threshold=lo, effect_ci_excludes_null=lo)
         is Zone.CLEAN_NULL
     )
-    assert zone_of(0.9, effect_exceeds_threshold=lo, effect_ci_excludes_zero=lo) is Zone.CLEAN_NULL
+    assert zone_of(0.9, effect_exceeds_threshold=lo, effect_ci_excludes_null=lo) is Zone.CLEAN_NULL
 
 
 def test_the_gap_cell_is_its_own_zone_but_combines_as_indeterminate() -> None:
@@ -121,7 +121,7 @@ def test_the_gap_cell_is_its_own_zone_but_combines_as_indeterminate() -> None:
     It must keep its own identity for reporting (it is a genuine power/estimation tension)
     while combining as indeterminate — a treatment rule, not a reclassification of the p.
     """
-    gap = zone_of(0.5, effect_exceeds_threshold=False, effect_ci_excludes_zero=True)
+    gap = zone_of(0.5, effect_exceeds_threshold=False, effect_ci_excludes_null=True)
     assert gap is Zone.POWER_ESTIMATION_TENSION
     assert zone_for_combination(gap) is Zone.INDETERMINATE
 

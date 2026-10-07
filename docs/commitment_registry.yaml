@@ -328,6 +328,18 @@ coverage:
                  # reasons were the two decision D4 had retracted, its cascade having stopped short
                  # of §6.5. The critique's prose lives in the proposal's §5.2.
                  "6.5",
+                 # Reconciled 2026-10-07 against supervised/combination.py, test_c.py and §6.9.5's
+                 # bootstrap convention. One E1, decided by the owner (amendments.md 2026-10-07,
+                 # fifth entry): the p >= 0.20 split read "CI contains zero" for every test, and Test
+                 # C's AUC has null value 0.5, so its clean null was unreachable. One E4: the effect
+                 # inputs zone_of takes had no entry. Its separable commitments:
+                 #   the five rows and their p cut-offs                 s1-combination-rule (zone_of)
+                 #   the effect conjunct at p < 0.005, per test floor   s1-zone-effect-inputs (absent);
+                 #                                                      floors: s1-effect-size-threshold,
+                 #                                                      s1-phase5-joint-rbf-es-floor (absent)
+                 #   the CI split at p >= 0.20, each test's null value  s1-zone-effect-inputs (absent)
+                 #   the tension cell: reported, indeterminate for §7.2 s1-combination-rule (zone_for_combination)
+                 "7.1",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -372,8 +384,8 @@ coverage:
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
         ["5.2", "5.3"]
-      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06)":
-        ["7.1", "7.5", "7.8"]
+      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06, §7.1 2026-10-07)":
+        ["7.5", "7.8"]
       "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
         ["8"]
       "calibration rules beyond §9.1/§9.2":
@@ -443,7 +455,8 @@ coverage:
         # entry). See `section_scope.reconciled` for all seven.
         ["4.1", "4.2", "4.4",
          "5.2", "5.3",
-         "7.1", "7.5", "7.8",
+         # "7.1" left this list 2026-10-07: one E1, decided (amendments.md 2026-10-07, fifth entry).
+         "7.5", "7.8",
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
          # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
          "8",
@@ -514,7 +527,8 @@ coverage:
       # 28 -> 27 the same day: §6.4 reconciled (two E1s, decided).
       # 27 -> 26 the same day: §6.2 reconciled (no E1).
       # 26 -> 25 the same day: §6.5 reconciled (one finding, decided).
-      remaining: 25
+      # 25 -> 24 the same day: §7.1 reconciled (one E1, decided).
+      remaining: 24
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -1578,6 +1592,32 @@ commitments:
       bands read the combination rule's cut-offs (P_CLEAN, P_MARGINAL, P_INDETERMINATE), which
       were literals here. Power check: dropping the centre anchor at the call site, the
       odd-length rounding, and the < at two band cut-offs are each killed.
+
+  - id: s1-zone-effect-inputs
+    study: 1
+    source: >
+      docs/pre_registration.md §7.1 (the effect-size conjunct of a clean rejection and the p >= 0.20
+      split), as amended by docs/amendments.md 2026-10-07 (fifth entry); §7.2's zone-mapping table;
+      §6.9.5's bootstrap convention
+    statement: >
+      Each zoned test supplies §7.1's two effect inputs. In the p < 0.005 band: whether its effect
+      measure exceeds its §9.2-calibrated floor (Tests A and B: total MMD^2 against the §9.2
+      threshold; Test C: AUC against the §9.2 AUC floor; Phase 5's joint-RBF: its MMD^2 against its
+      floor). In the p >= 0.20 band: whether the effect measure's 95% CI excludes its null value
+      (an MMD^2's event-bootstrap CI under the §6.9.5 convention against 0; Test C's reported AUC CI
+      against 0.5).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §7.1 reconciliation (2026-10-07). combination.zone_of takes both inputs as
+      booleans, and nothing computes them: the comparison of each effect with its floor belongs to
+      the Phase-3 run (s1-test-a-reporting-grid, absent), and the MMD^2 event bootstrap is
+      unbuilt, as §6.9.5's convention has said since 2026-09-07. Test C's interval exists
+      (test_c.py, chance_consistent), so only its wiring is owed. Until the bootstrap exists no
+      MMD^2 test can be zoned at p >= 0.20, and the outcome assembly reads Test A's zone there
+      (Outcomes 2 and 8).
 
   - id: s1-combination-rule
     study: 1

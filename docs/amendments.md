@@ -7316,3 +7316,39 @@ The pre-registration wins where it and the proposal conflict, so the binding tex
 **Measurements affected:** none. No construction changes, and no dated diagnostics entry bears on the rationale.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-07 (fifth entry) — §7.1 reads each test's effect measure against its own null value
+
+**Status of analysis at time of amendment:** none on the real archive. No verdict changes.
+- **Found by:** the §7.1 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), reading §7.1's p ≥ 0.20 split against §6.3 and §7.2.
+- **Verification:** `supervised/combination.py` (`zone_of`, which takes the CI as a boolean), `supervised/test_c.py` (its AUC interval and `chance_consistent`), and the §6.9.5 bootstrap convention.
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §7.1 (the clean-null and tension rows and the paragraph after them), and a dated note in §6.9.5's bootstrap convention, which quotes those rows.
+- **Cascade into `proposal_v2.tex`:** §7.3, the same two rows and the sentences after them. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** §7.1 split p ≥ 0.20 on whether "the effect-size 95% bootstrap CI contains zero".
+- **For the MMD² tests that reads correctly.** Tests A and B and Phase 5's joint-RBF have a null value of 0.
+- **For Test C it does not.** §7.2 zones Test C on AUC, whose null value is 0.5. §6.3 already defines Test C's chance level as "95% CI of AUC contains 0.5", and Test C reports that interval (a per-fold t-interval) and the check (`chance_consistent`).
+- **The consequence.** Read literally, an AUC interval near 0.5 never contains zero, so Test C's clean null was unreachable and every Test C null at p ≥ 0.20 would report as the power/estimation-tension cell. The §7.2 verdict was unaffected, since class Z takes the indeterminate and clean-null zones alike; the report would have misled.
+
+**Decision:** the split reads each test's effect measure against its own null value:
+- for an MMD², the event bootstrap of the §6.9.5 convention, against 0;
+- for Test C, the AUC interval §6.3 reports, against 0.5.
+
+**Chosen over:**
+- an event bootstrap of AUC − 0.5 for Test C, which re-runs the nested 5 × 5 CV at every replicate;
+- leaving "contains zero" for every test.
+
+**In the same commit, adding nothing to the protocol:**
+- `zone_of`'s CI argument is renamed `effect_ci_excludes_null`, and documents each test's interval and null value.
+- The §7.1 interval for the MMD² tests, and the comparison of each effect against its §9.2 threshold, are registered as absent (`s1-zone-effect-inputs`). Neither is built, and neither had an entry.
+- §6.9.5's note that Test D returned a clean null without a CI is annotated: Test D compares p bands by design since the third entry.
+- `test_c.py`'s docstring said its features were φ-weighted and whole-window. They are the raw §5.1 sub-path features.
+- §7.1 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes; no dated diagnostics entry reads a §7.1 zone at p ≥ 0.20.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

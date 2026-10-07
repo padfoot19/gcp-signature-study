@@ -94,7 +94,7 @@ class FinalStatus(str, Enum):
 
 
 def zone_of(
-    p_value: float, *, effect_exceeds_threshold: bool, effect_ci_excludes_zero: bool
+    p_value: float, *, effect_exceeds_threshold: bool, effect_ci_excludes_null: bool
 ) -> Zone:
     """Classify one test into a §7.1 zone.
 
@@ -107,9 +107,13 @@ def zone_of(
     effect_exceeds_threshold
         Whether the effect measure exceeds its §9.2-calibrated threshold. Only consulted in
         the ``p < 0.005`` band, where it separates a clean rejection from a marginal one.
-    effect_ci_excludes_zero
-        Whether the effect-size 95 % bootstrap CI excludes zero. Only consulted in the
-        ``p ≥ 0.20`` band, where it separates a clean null from the gap cell.
+    effect_ci_excludes_null
+        Whether the effect measure's 95 % CI excludes its null value. Only consulted in the
+        ``p ≥ 0.20`` band, where it separates a clean null from the gap cell. For an MMD² (Tests
+        A and B, Phase 5's joint-RBF) the interval is the event bootstrap of the §6.9.5
+        convention and the null value 0; for Test C it is the AUC interval §6.3 reports and the
+        null value 0.5, the test's ``not chance_consistent`` (amendment 2026-10-07, fifth entry:
+        this read "excludes zero" for every test, which an AUC near 0.5 always does).
     """
     if p_value < P_CLEAN:
         return Zone.CLEAN_REJECTION if effect_exceeds_threshold else Zone.MARGINAL
@@ -117,7 +121,7 @@ def zone_of(
         return Zone.MARGINAL
     if p_value < P_INDETERMINATE:
         return Zone.INDETERMINATE
-    return Zone.POWER_ESTIMATION_TENSION if effect_ci_excludes_zero else Zone.CLEAN_NULL
+    return Zone.POWER_ESTIMATION_TENSION if effect_ci_excludes_null else Zone.CLEAN_NULL
 
 
 def zone_for_combination(zone: Zone) -> Zone:

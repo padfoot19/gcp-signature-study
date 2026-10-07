@@ -484,7 +484,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: **Lowered 26 → 25 the same day** by reconciling §6.5, Test E's removal: its stated reasons were the
 #: two decision D4 had retracted (``docs/amendments.md`` 2026-10-07, fourth entry). With it, the
 #: last of the §6 test specifications is reconciled.
-E1_SURFACE_CEILING: Final[int] = 25
+#:
+#: **Lowered 25 → 24 the same day** by reconciling §7.1, the decision zones: one E1, decided by the
+#: owner — the p ≥ 0.20 split read "CI contains zero" for Test C's AUC, whose null value is 0.5
+#: (``docs/amendments.md`` 2026-10-07, fifth entry).
+E1_SURFACE_CEILING: Final[int] = 24
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

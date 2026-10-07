@@ -519,7 +519,7 @@ class TestThePValueBands:
 
         # The effect-size conjunct and the CI split are §7.2's, read on the unperturbed Test A;
         # fixed here at the settings under which a zone is its p range.
-        combined = zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False)
+        combined = zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_null=False)
         assert combined is Zone(zone)
         assert _p_value_band(p_value) == band
 
