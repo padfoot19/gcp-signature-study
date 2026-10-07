@@ -473,7 +473,11 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #:
 #: **Lowered 29 → 28 the same day** by reconciling §6.1, Test A: no E1; its module's docstrings had
 #: described the whole-window echo as Test A's pipeline.
-E1_SURFACE_CEILING: Final[int] = 28
+#:
+#: **Lowered 28 → 27 the same day** by reconciling §6.4, Test D: two E1s, decided by the owner —
+#: the criterion compares §7.1's p bands, and duration changes keep the window's centre
+#: (``docs/amendments.md`` 2026-10-07, third entry).
+E1_SURFACE_CEILING: Final[int] = 27
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

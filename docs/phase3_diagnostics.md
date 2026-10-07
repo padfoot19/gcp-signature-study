@@ -1239,3 +1239,69 @@ check whether it still has the digits it needs.
 Conditioning of the *leading eigenvector* in `leading_eigenvector_participation` — that is
 ill-posed when the top two eigenvalues are near-degenerate, which is a property of the
 quantity rather than of its formulation, and is not a cancellation question. Unmeasured.
+
+## 2026-10-07 — Test D's "same decision zone": the p-value bands and the full §7.1 zones differ only at the lengthened windows
+
+All synthetic plus two recorded artifacts. Code: `scripts/study1_test_d_band_reading.py` (seed
+2026100701). Local workstation, 16 s. It decided §6.4's reading (amendment 2026-10-07, third entry).
+
+**The question.** §6.4 calls Test A window-robust "if the p-value remains in the same decision zone
+(§7.1) under all 12 perturbations". §7.1's zones are not p-only: a clean rejection needs p < 0.005
+and an effect above the §9.2 threshold, and p ≥ 0.20 splits on the effect's bootstrap CI. Test D
+compared p bands under the zone names, calling the effect size deferred. Which reading is §6.4's?
+
+**Method.** Under the null the unbiased linear MMD² is approximately
+`(1/n + 1/m) · Σ λ_k (Z_k² − 1)`, with `λ_k` the eigenvalues of the φ-weighted (c = 0.5) feature
+covariance. Those were estimated from 1,200 null windows drawn by the production generator at
+production geometry (N = 30, T = 900 s, τ_s = 3, L = 5), and the quadratic form was sampled
+200,000 times at n = 450 and m = 4,500. The feature's covariance has rank **44**, as the §5.1 span
+requires (`docs/phase4_diagnostics.md` 2026-09-18). The effects at ρ_w are the 400 per-replicate
+set-level MMD² at c = 0.5 of the 2026-08-31 tail run (`results/level_share_tail_2026-08-31`). The
+threshold is the 2026-08-24 record's, 2.5866×10⁻⁴ at ρ\* = 4.11×10⁻⁴
+(`results/study1_sec9_2026-08-24/threshold.json`).
+
+| quantity | value |
+|---|---|
+| Test A's p = 0.05 cut (null 95th percentile) | 1.108×10⁻⁴ |
+| Test A's p = 0.005 cut (null 99.5th percentile) | 2.460×10⁻⁴ |
+| §9.2 threshold | 2.587×10⁻⁴ |
+| power at ρ_w at α = 0.05, implied | 0.99 (recorded: 1.00) |
+| at ρ_w: p leaves the < 0.005 band | 0.1275 |
+| at ρ_w: the effect falls below the threshold | 0.1425 |
+| at ρ_w: the full zone leaves clean rejection | 0.1425 |
+
+**1. At T = 900 the two readings are nearly one rule.** The threshold sits on the p = 0.005 cut.
+That is structural rather than a coincidence: the threshold is the median effect at ρ\*, the
+80%-power crossing, and the median of an 80%-power alternative lands near the null's 99.4th
+percentile. At ρ_w the readings disagree on 1.5% of replicates, those with p under 0.005 and the
+effect below the threshold, and agree on every other. This covers the eight start shifts, which
+keep T.
+
+**2. The duration perturbations move the p cut, and the threshold stays.** The feature is a mean
+over T′/3 sub-paths, so the null quantiles scale as 900/T′:
+
+| perturbation | p = 0.005 cut | against the threshold |
+|---|---|---|
+| ×0.5 (450 s) | 4.92×10⁻⁴ | above: p < 0.005 already implies the effect clears it |
+| ×0.75 (675 s) | 3.28×10⁻⁴ | above: the same |
+| ×1.25 (1125 s) | 1.97×10⁻⁴ | below: p < 0.005 can sit beside an effect under it |
+| ×1.5 (1350 s) | 1.64×10⁻⁴ | below: the same |
+
+So the readings differ only at the two lengthenings. There, the full zone applies a threshold
+calibrated at 900 s to a longer window. For an effect uniform over the event, whose expected MMD²
+does not depend on T, it flags about 14% of draws at ρ_w as fragile with no window sensitivity
+behind it. For an effect concentrated in the registered window, lengthening dilutes the expected
+MMD² by 1/s², a smooth decline rather than the "sharp sensitivity" §6.4 names.
+
+**The decision.** The owner chose the bands (amendment 2026-10-07, third entry): Test D compares
+§7.1's p bands, and the effect-size conjunct and CI split stay with the unperturbed Test A in §7.2.
+
+**Honest caveats (what this does not establish).**
+- The null is a Gaussian quadratic-form approximation from 1,200 windows, not a permutation null.
+  Its checks: power at ρ_w of 0.99 against the recorded 1.00, and a 95th percentile within about
+  15% of where the ρ\* replicates cross α = 0.05 (normal approximation from the recorded IQR).
+- The perturbations are modelled by the 900/T′ rescaling, not run; real archive windows add
+  roster changes the rescaling does not see.
+- The ρ_w effects are one recorded run's 400 replicates at one magnitude.
+- The p = 0.005 cut at T = 900 uses n = 450 against m = 4,500, the nominal main set; the exact M
+  moves it slightly.

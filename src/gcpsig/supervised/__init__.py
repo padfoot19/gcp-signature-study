@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     )
     from gcpsig.supervised.test_d import (
         PERTURBATION_LABELS,
-        DecisionZone,
+        PValueBand,
         TestDResult,
         run_test_d,
     )
@@ -84,7 +84,7 @@ if TYPE_CHECKING:
 #: package: importing ``pkg.leaf`` must not drag in every sibling of ``leaf``.
 _EXPORTS: dict[str, tuple[str, str]] = {
     "Corroboration": ("combination", "Corroboration"),
-    "DecisionZone": ("test_d", "DecisionZone"),
+    "PValueBand": ("test_d", "PValueBand"),
     "FinalStatus": ("combination", "FinalStatus"),
     "KernelName": ("test_a", "KernelName"),
     "LOCKED_WINDOW_SIZES_SECONDS": ("test_a", "LOCKED_WINDOW_SIZES_SECONDS"),
@@ -131,9 +131,9 @@ __all__ = [
     "LOGISTIC_C_GRID",
     "PERTURBATION_LABELS",
     "Corroboration",
-    "DecisionZone",
     "FinalStatus",
     "KernelName",
+    "PValueBand",
     "TestAResult",
     "TestBResult",
     "TestCResult",

@@ -503,6 +503,42 @@ class TestWithDurationScale:
         with pytest.raises(ValueError, match="parquet-backed"):
             w.with_duration_scale(0.5)
 
+    @pytest.mark.parametrize(
+        ("scale", "new_duration", "offset"),
+        # T = 120: the start moves by ⌊T/2⌋ − ⌊T′/2⌋, so the centre stays at second 60; 0.625
+        # gives T′ = 75, odd, whose extra second falls after the centre (37 before, 38 after).
+        [(0.5, 60, 30), (0.75, 90, 15), (0.625, 75, 23), (1.25, 150, -15), (1.5, 180, -30)],
+    )
+    def test_a_centred_scale_keeps_the_centre(
+        self, two_day_null_archive_dir: Path, scale: float, new_duration: int, offset: int
+    ) -> None:
+        """§6.4's duration perturbations keep the window's centre (amendment 2026-10-07, third).
+
+        Oracle: the centred window is the archive slice starting ``offset`` seconds from the
+        original start, read off a window wide enough to hold both.
+        """
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        wide = build_window(two_day_null_archive_dir, t_start - timedelta(seconds=60), 240)
+        w = w0.with_duration_scale(scale, anchor="centre")
+        assert w.duration_seconds == new_duration
+        assert w.t_start == t_start + timedelta(seconds=offset)
+        assert offset + new_duration // 2 == 120 // 2
+        np.testing.assert_array_equal(
+            w.trial_sums, wide.trial_sums[60 + offset : 60 + offset + new_duration]
+        )
+
+    def test_the_default_anchor_is_the_start(self, two_day_null_archive_dir: Path) -> None:
+        t_start = datetime(2020, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+        w0 = build_window(two_day_null_archive_dir, t_start, 120)
+        assert w0.with_duration_scale(1.5).t_start == t_start
+        assert w0.with_duration_scale(1.5, anchor="start").t_start == t_start
+
+    def test_rejects_an_unknown_anchor(self, null_archive_dir: Path) -> None:
+        w0 = build_window(null_archive_dir, datetime(2020, 1, 1, 12, tzinfo=timezone.utc), 120)
+        with pytest.raises(ValueError):
+            w0.with_duration_scale(0.5, anchor="end")  # type: ignore[arg-type]
+
 
 class TestNetworkZSeries:
     """§5.1 steps 1-2 exposed for the sub-path feature map (2026-07-11)."""

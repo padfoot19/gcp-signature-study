@@ -22,7 +22,7 @@ Cover:
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -149,7 +149,7 @@ class TestApi:
         assert res.B == 100
         assert res.n_event_windows == 4
         assert set(res.perturbation_results.keys()) == set(PERTURBATION_LABELS)
-        assert set(res.decision_zone_consistency.keys()) == set(PERTURBATION_LABELS)
+        assert set(res.band_consistency.keys()) == set(PERTURBATION_LABELS)
         assert len(PERTURBATION_LABELS) == 12
 
     def test_unperturbed_records_locked_t(self, tmp_path: Path) -> None:
@@ -303,15 +303,15 @@ class TestRobustnessUnderSignal:
         )
         # δ = 0.5σ, n = 12 events × 12 baselines, B = 200 →
         # unperturbed clean-rejects.
-        assert res.decision_zone_unperturbed == "clean_rejection", (
+        assert res.band_unperturbed == "p<0.005", (
             f"unperturbed p={res.unperturbed_result.p_value:.4f} did not "
-            "land in clean_rejection — adjust test parameters or seed"
+            "land below 0.005 — adjust test parameters or seed"
         )
         # Uniform signal: every perturbation should also clean-reject
         # (signal is everywhere in time; window translation / duration
         # scaling preserves it).
         assert res.is_robust, (
-            f"non-robust under uniform signal; consistency={res.decision_zone_consistency}; "
+            f"non-robust under uniform signal; consistency={res.band_consistency}; "
             f"per-perturbation p={ {k: v.p_value for k, v in res.perturbation_results.items()} }"
         )
 
@@ -344,10 +344,9 @@ class TestRobustnessUnderNull:
             exploratory_reason=SUB_FLOOR_TEST,
             seed=32,
         )
-        # Under the null we expect indeterminate or clean_null.
-        # Marginal is possible by chance at this scale; clean_rejection
-        # would indicate a calibration bug.
-        assert res.decision_zone_unperturbed != "clean_rejection", (
+        # Under the null we expect p >= 0.05. Below 0.05 is possible by chance at this scale;
+        # below 0.005 would indicate a calibration bug.
+        assert res.band_unperturbed != "p<0.005", (
             f"unperturbed clean-rejected under null: p={res.unperturbed_result.p_value:.4f}"
         )
 
@@ -420,81 +419,109 @@ class TestFragilityDetection:
             exploratory_reason=SUB_FLOOR_TEST,
             seed=42,
         )
-        # Unperturbed: signal in window → expect rejection (clean
-        # or marginal).
-        assert res.decision_zone_unperturbed in ("clean_rejection", "marginal"), (
-            f"unperturbed should reject; got zone={res.decision_zone_unperturbed}, "
+        # Unperturbed: signal in window → expect rejection (p < 0.05).
+        assert res.band_unperturbed in ("p<0.005", "0.005<=p<0.05"), (
+            f"unperturbed should reject; got band={res.band_unperturbed}, "
             f"p={res.unperturbed_result.p_value:.4f}"
         )
         # Fragility: at least one of the far-shift perturbations
         # must land in a different zone.
         far_shifts = ["start-1800s", "start-900s", "start+900s", "start+1800s"]
-        far_shift_zone_changes = [
-            label for label in far_shifts if not res.decision_zone_consistency[label]
-        ]
+        far_shift_zone_changes = [label for label in far_shifts if not res.band_consistency[label]]
         assert far_shift_zone_changes, (
-            "no far-shift perturbation broke the decision zone — fragility "
+            "no far-shift perturbation left the p-value band — fragility "
             f"not detected; per-perturbation p="
             f"{ {k: v.p_value for k, v in res.perturbation_results.items()} }"
         )
         # And the headline robustness flag should be False.
         assert not res.is_robust, (
             "is_robust should be False under narrow signal injection; "
-            f"consistency={res.decision_zone_consistency}"
+            f"consistency={res.band_consistency}"
         )
 
 
+class TestTheDurationPerturbationsAreCentred:
+    """§6.4's duration changes keep each window's centre (amendment 2026-10-07, third entry).
+
+    Kept at the start, a ×1.5 at T = 900 also moved the centre by 225 s, a start shift §6.4 tests
+    on its own. Read through ``_apply_perturbation``, the call ``run_test_d`` makes for every
+    perturbation.
+    """
+
+    @pytest.mark.parametrize(
+        "label", ["duration*0.5", "duration*0.75", "duration*1.25", "duration*1.5"]
+    )
+    def test_every_duration_perturbation_keeps_the_centre(self, tmp_path: Path, label: str) -> None:
+        from gcpsig.supervised.test_d import _PERTURBATIONS, _apply_perturbation
+
+        archive = _emit(tmp_path / "a", generator=BinomialNullGenerator(), seed=5, n_days=3)
+        events = _windows(archive, hour=12, duration_seconds=900, n_days=2)
+        kind, magnitude = _PERTURBATIONS[label]
+        perturbed = _apply_perturbation(events, kind, magnitude)
+        for before, after in zip(events, perturbed, strict=True):
+            assert after.duration_seconds == round(900 * magnitude)
+            centre_before = before.t_start + timedelta(seconds=900 // 2)
+            centre_after = after.t_start + timedelta(seconds=after.duration_seconds // 2)
+            assert centre_after == centre_before
+
+    def test_a_start_shift_is_not_centred(self, tmp_path: Path) -> None:
+        from gcpsig.supervised.test_d import _apply_perturbation
+
+        archive = _emit(tmp_path / "a", generator=BinomialNullGenerator(), seed=5, n_days=3)
+        events = _windows(archive, hour=12, duration_seconds=900, n_days=2)
+        (shifted, _) = _apply_perturbation(events, "start_offset", 300.0)
+        assert shifted.t_start == events[0].t_start + timedelta(seconds=300)
+        assert shifted.duration_seconds == 900
+
+
 #: §7.1 (``docs/pre_registration.md``): "Clean rejection | p < 0.005", "Marginal |
-#: 0.005 <= p < 0.05", "Indeterminate | 0.05 <= p < 0.20", "Clean null | p >= 0.20".
-#: Half-open upward, so a p sitting exactly on a boundary takes the upper zone.
-_SECTION_7_1_ZONES = [
-    (0.0, "clean_rejection"),
-    (0.0049, "clean_rejection"),
-    (0.005, "marginal"),
-    (0.03, "marginal"),
-    (0.0499, "marginal"),
-    (0.05, "indeterminate"),
-    (0.19, "indeterminate"),
-    (0.1999, "indeterminate"),
-    (0.20, "clean_null"),
-    (0.21, "clean_null"),
-    (1.0, "clean_null"),
+#: 0.005 <= p < 0.05", "Indeterminate | 0.05 <= p < 0.20", "Clean null | p >= 0.20", each p range
+#: written out as the band §6.4 compares (amendment 2026-10-07, third entry) beside the zone whose
+#: p range it is. Half-open upward, so a p sitting exactly on a boundary takes the upper band.
+_SECTION_7_1_BANDS = [
+    (0.0, "p<0.005", "clean_rejection"),
+    (0.0049, "p<0.005", "clean_rejection"),
+    (0.005, "0.005<=p<0.05", "marginal"),
+    (0.03, "0.005<=p<0.05", "marginal"),
+    (0.0499, "0.005<=p<0.05", "marginal"),
+    (0.05, "0.05<=p<0.20", "indeterminate"),
+    (0.19, "0.05<=p<0.20", "indeterminate"),
+    (0.1999, "0.05<=p<0.20", "indeterminate"),
+    (0.20, "p>=0.20", "clean_null"),
+    (0.21, "p>=0.20", "clean_null"),
+    (1.0, "p>=0.20", "clean_null"),
 ]
 
 
-class TestDecisionZoneBoundaries:
-    """Test D's private transcription of the §7.1 zone table, against §7.2's.
+class TestThePValueBands:
+    """§6.4 compares §7.1's p-value bands (amendment 2026-10-07, third entry), at §7.2's cut-offs.
 
-    ``_decision_zone`` re-implements the §7.1 boundaries with inline literals while
-    ``supervised.combination.zone_of`` implements the same table from named
-    constants. Test D's whole verdict is "does the perturbed p land in the same
-    zone as the unperturbed one", so a boundary that has drifted between the two
-    transcriptions moves ``is_robust`` without moving anything else — and no test
-    called ``_decision_zone`` at all.
-
-    Asserting agreement with ``zone_of`` is stronger than re-listing the numbers:
-    it is a consistency identity between the two places the project reads §7.1,
-    and it survives a legitimate amendment to the boundaries provided both are
-    amended together.
+    The bands were a private transcription of §7.1 in inline literals beside
+    ``supervised.combination.zone_of``'s named constants, under §7.1's zone names. Test D's whole
+    verdict is "does the perturbed p land in the same band as the unperturbed one", so a boundary
+    drifting between the two would move ``is_robust`` and nothing else. The band function now
+    reads the combination rule's constants; these cells pin §7.1's numbers through it, and that
+    each band is the p range of the §7.2 zone it sits under.
     """
 
-    @pytest.mark.parametrize(("p_value", "zone"), _SECTION_7_1_ZONES)
-    def test_literal_section_7_1_boundaries(self, p_value: float, zone: str) -> None:
-        from gcpsig.supervised.test_d import _decision_zone
+    @pytest.mark.parametrize(("p_value", "band", "zone"), _SECTION_7_1_BANDS)
+    def test_literal_section_7_1_boundaries(self, p_value: float, band: str, zone: str) -> None:
+        from gcpsig.supervised.test_d import _p_value_band
 
-        assert _decision_zone(p_value) == zone
+        assert _p_value_band(p_value) == band
 
-    @pytest.mark.parametrize(("p_value", "zone"), _SECTION_7_1_ZONES)
-    def test_agrees_with_the_section_7_2_transcription(self, p_value: float, zone: str) -> None:
+    @pytest.mark.parametrize(("p_value", "band", "zone"), _SECTION_7_1_BANDS)
+    def test_a_band_is_the_p_range_of_its_section_7_2_zone(
+        self, p_value: float, band: str, zone: str
+    ) -> None:
         from gcpsig.supervised.combination import Zone, zone_of
-        from gcpsig.supervised.test_d import _decision_zone
+        from gcpsig.supervised.test_d import _p_value_band
 
-        # Test D classifies by p alone (see the DecisionZone note): the effect-size
-        # qualifiers are deferred to §9.2, so the comparison fixes them to the
-        # settings under which the two tables coincide.
+        # The effect-size conjunct and the CI split are §7.2's, read on the unperturbed Test A;
+        # fixed here at the settings under which a zone is its p range.
         combined = zone_of(p_value, effect_exceeds_threshold=True, effect_ci_excludes_zero=False)
         assert combined is Zone(zone)
-        assert _decision_zone(p_value) == combined.value
+        assert _p_value_band(p_value) == band
 
 
 # ---------------------------------------------------------------------------

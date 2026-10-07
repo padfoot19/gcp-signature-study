@@ -7244,3 +7244,44 @@ replicate 3 in `scripts/study1_phase4_scan_run.py` (`1cdcafb`).
 **Measurements affected:** none. No construction changes, and no dated diagnostics entry records the legacy sweep as a pipeline-functionality gate. The C1 measurement this rests on is in the review record, not a diagnostics file.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-07 (third entry) — Test D compares §7.1's p-value bands, and its duration changes keep the window's centre
+
+**Status of analysis at time of amendment:** none on the real archive. Test D has never run on real data, and nothing calls it in production.
+- **Found by:** the §6.4 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), clause by clause against `supervised/test_d.py`, findings D1 and D2.
+- **Verification:** I read Test D and `Window.with_duration_scale`, and measured the two readings of D1 (`docs/phase3_diagnostics.md` 2026-10-07).
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §6.4 (the duration list and the window-robustness criterion) and Appendix A (the "Test D duration perturbations" row).
+- **Cascade into `proposal_v2.tex`:** §5.1, the Test D item of its Phase 3 paragraph, which states the same verdict rule and perturbation set. The PDF is rebuilt in the same commit.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**D1 — "the same decision zone" read the effect size, or did not.** §6.4 called the result robust "if the p-value remains in the same decision zone (§7.1) under all 12 perturbations". §7.1's zones also read the effect size: clean rejection needs p < 0.005 and an effect above the §9.2 threshold, and p ≥ 0.20 splits on the effect's bootstrap CI. Test D compared p bands under the zone names, and its docstring called the effect size deferred until §9.2 was calibrated, "the same simplification Test A makes". Test A makes no zone.
+- **Measured.** At T = 900 the §9.2 threshold, 2.59×10⁻⁴, sits on Test A's p = 0.005 cut, 2.46×10⁻⁴. The threshold is the median effect at the 80%-power point, which lands near the null's 99.4th percentile. At ρ_w the two readings disagree on 1.5% of replicates.
+- **At the shortened windows** (×0.5, ×0.75) the p cut rises above the threshold, and the readings are identical.
+- **At the lengthened windows** (×1.25, ×1.5) the p cut falls to 1.97×10⁻⁴ and 1.64×10⁻⁴. The threshold, calibrated at 900 s, stays put. There the full zone flags about 14% of uniform effects at ρ_w as fragile, with no window sensitivity behind it.
+
+**Decision (D1):** Test D compares §7.1's p-value bands: p < 0.005, 0.005 ≤ p < 0.05, 0.05 ≤ p < 0.20, p ≥ 0.20. The effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. Test D reads the combination rule's cut-offs rather than its own literals.
+
+**Chosen over (D1):**
+- the full §7.1 zones at the one T = 900 threshold;
+- the full zones with §9.2 calibrated at each perturbed length, which needs four more threshold batches at production geometry and an event bootstrap at each perturbation.
+
+**D2 — the duration changes named no anchor.** §5.3 centres every window on the registered midpoint. Test D's duration change kept the window's start, so each also moved the centre by (scale − 1)·T/2: at T = 900, −225, −112.5, +112.5 and +225 s. A start shift is something §6.4 tests on its own.
+
+**Decision (D2):** each duration change keeps the window's centre. The perturbed window of T′ seconds starts ⌊T/2⌋ − ⌊T′/2⌋ seconds after the unperturbed one, so a window of odd length has its extra second after the centre.
+
+**Chosen over (D2):** keeping the start, and stating that each duration change also shifts the centre.
+
+**In the same commit, adding nothing further to the protocol:**
+- Test D's result fields and labels name bands, not zones.
+- `Window.with_duration_scale` takes an anchor, defaulting to the start it always kept.
+- Test D is registered (`s1-test-d-window-robustness`); it had no entry.
+- §6.4 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:**
+- `docs/phase3_diagnostics.md` 2026-10-07 — **basis**. It measures D1's two readings.
+- `docs/phase3_diagnostics.md` 2026-05-09 — **unaffected**. Its Test D chunk built the perturbation set and the zone helper; its synthetic tests, re-run here, pass under the bands and the centred durations.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

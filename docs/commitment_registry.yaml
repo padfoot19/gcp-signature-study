@@ -295,6 +295,18 @@ coverage:
                  #   headline L = 5, T = 900, linear; all 24 cells      s1-test-a-reporting-grid (absent)
                  # The absence is the Phase-3 run itself, which is post-lock.
                  "6.1",
+                 # Reconciled 2026-10-07, clause by clause against supervised/test_d.py and
+                 # Window.with_duration_scale. Two E1s, decided by the owner (amendments.md
+                 # 2026-10-07, third entry): D1, whether "the same decision zone" reads the effect
+                 # size, settled as the p bands after a measurement; D2, the duration anchor, settled
+                 # as the centre. One E4: Test D had no entry. Its separable commitments:
+                 #   Test A at L = 5, linear, B, the locked c           s1-test-d-window-robustness
+                 #   the 8 start shifts and 4 centred duration changes  s1-test-d-window-robustness
+                 #   baselines re-matched per perturbed window          s1-test-d-window-robustness
+                 #   MMD^2 and p reported against the perturbation      s1-test-d-window-robustness
+                 #   robust iff the p band holds under all 12           s1-test-d-window-robustness
+                 #   the gate's consumer                                s1-combination-rule
+                 "6.4",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -332,8 +344,8 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7 and §6.1 left 2026-10-07)":
-        ["6.2", "6.4", "6.5"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7, §6.1 and §6.4 left 2026-10-07)":
+        ["6.2", "6.5"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -404,9 +416,9 @@ coverage:
         # that opens many to score high".
         # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
         # E1, decided (amendments.md 2026-10-07). "6.8.7" left it the same day: one E1, decided
-        # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1. See
-        # `section_scope.reconciled` for all four.
-        ["6.2", "6.4", "6.5",
+        # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1, and "6.4"
+        # with two E1s decided (third entry). See `section_scope.reconciled` for all five.
+        ["6.2", "6.5",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
@@ -477,7 +489,8 @@ coverage:
       # 31 -> 30 the same day: §6.8 reconciled (one E1, decided).
       # 30 -> 29 the same day: §6.8.7 reconciled (one E1, decided).
       # 29 -> 28 the same day: §6.1 reconciled (no E1).
-      remaining: 28
+      # 28 -> 27 the same day: §6.4 reconciled (two E1s, decided).
+      remaining: 27
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -1481,6 +1494,41 @@ commitments:
 
   # ---------------------------------------------------------------- Study 1 spot entries
 # ------------------- Study 1 inference machinery, from the 2026-07-29 pre-reg sweep
+
+  - id: s1-test-d-window-robustness
+    study: 1
+    source: >
+      docs/pre_registration.md §6.4 (Test D) and Appendix A's two Test D rows, as amended by
+      docs/amendments.md 2026-06-15 (twelve perturbations) and 2026-10-07 (third entry: the
+      p-value bands; the durations about the window's centre)
+    statement: >
+      Test A is re-run at L = 5 with the linear kernel under twelve perturbations of every event
+      window: start shifts of +-1, +-5, +-15 and +-30 minutes, and duration changes of +-25% and
+      +-50% about the window's centre (the perturbed window starts floor(T/2) - floor(T'/2) seconds
+      later), each with freshly matched baselines. The result is window-robust if the p-value stays
+      in the same §7.1 p-value band (p < 0.005, < 0.05, < 0.20, >= 0.20) under all twelve; the
+      effect-size conjunct and the CI split are read on the unperturbed Test A in §7.2. MMD^2 and
+      p are reported as functions of the perturbation.
+    status: implemented_unwired
+    symbols:
+      - gcpsig.supervised.test_d.run_test_d
+      - gcpsig.supervised.test_d.PERTURBATION_LABELS
+      - gcpsig.supervised.test_d.PValueBand
+      - gcpsig.paths.window.Window.with_duration_scale
+    exercised_by:
+      - tests/supervised/test_test_d.py
+      - tests/paths/test_window.py
+    wired_into: []
+    note: >
+      FILED by the §6.4 reconciliation (2026-10-07): Test D had no entry; only the combination rule
+      that consumes its gate did. UNWIRED: nothing calls run_test_d in production, since the
+      Phase-3 run is post-lock (s1-test-a-reporting-grid). The run's depth is the caller's, and
+      §6.4's L = 5 binds that caller. Two E1s, decided by the owner (amendments.md 2026-10-07,
+      third entry): D1, which zone the criterion compares, settled as the p bands by a measurement
+      (docs/phase3_diagnostics.md 2026-10-07); D2, the duration anchor, settled as the centre. The
+      bands read the combination rule's cut-offs (P_CLEAN, P_MARGINAL, P_INDETERMINATE), which
+      were literals here. Power check: dropping the centre anchor at the call site, the
+      odd-length rounding, and the < at two band cut-offs are each killed.
 
   - id: s1-combination-rule
     study: 1

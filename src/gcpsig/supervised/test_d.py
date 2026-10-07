@@ -2,9 +2,9 @@
 
 Implements ``docs/pre_registration.md`` §6.4: Test A is re-run under
 12 systematic boundary perturbations of the registered event windows
-(8 start-time shifts and 4 duration scales), and the result is
-classified as **window-robust** if every perturbation lands in the
-same §7.1 decision zone as the unperturbed run.
+(8 start-time shifts and 4 duration scales about the window's centre),
+and the result is classified as **window-robust** if every perturbation's
+p-value lands in the same §7.1 p-value band as the unperturbed run's.
 
 Pipeline (per pre-registration §6.4):
 
@@ -14,8 +14,8 @@ Pipeline (per pre-registration §6.4):
 2. For each of the 12 pre-registered perturbations:
 
    - Apply :meth:`gcpsig.paths.window.Window.with_start_offset` or
-     :meth:`gcpsig.paths.window.Window.with_duration_scale` to each
-     event window.
+     :meth:`gcpsig.paths.window.Window.with_duration_scale` (``anchor="centre"``)
+     to each event window.
    - Call ``baseline_windows_factory(perturbed_event)`` to obtain
      **freshly matched** baselines for the perturbed window. The
      pre-reg's §4.5 matching criteria (time-of-day, day-of-week,
@@ -24,14 +24,16 @@ Pipeline (per pre-registration §6.4):
    - Run Test A on the resulting paths via the locked depth and
      ``c_phi``, with kernel = ``"linear"`` per §6.4.
 
-3. Classify each result into a §7.1 decision zone (clean rejection /
-   marginal / indeterminate / clean null) using the p-value alone.
-   Effect-size-based zone refinement (§7.1's "p < 0.005 AND ES >
-   threshold" condition) requires the §9.2 tuning-set calibration
-   and is not yet wired in; this is the same simplification Test A
-   makes today.
-4. Mark each perturbation as **consistent** if its zone equals the
-   unperturbed zone; the run is **robust** if all 12 are consistent.
+3. Place each result's p-value in its §7.1 band: p < 0.005, 0.005 ≤ p < 0.05,
+   0.05 ≤ p < 0.20, p ≥ 0.20, read from the combination rule's own cut-offs.
+   §7.1's effect-size conjunct and its CI split are read on the unperturbed Test A
+   in §7.2, not here (amendment 2026-10-07, third entry). This classified by the same
+   bands under §7.1's zone names, calling the effect size deferred until §9.2 was
+   calibrated and "the same simplification Test A makes"; Test A makes no zone. At
+   T = 900 the §9.2 threshold sits on the p = 0.005 cut, and at the lengthened
+   windows it is uncalibrated (``docs/phase3_diagnostics.md`` 2026-10-07).
+4. Mark each perturbation as **consistent** if its band equals the
+   unperturbed band; the run is **robust** if all 12 are consistent.
 
 Pre-registration perturbation count
 -----------------------------------
@@ -46,8 +48,8 @@ References
 ----------
 - ``docs/pre_registration.md`` §6.4 (Test D specification),
   §7.1 (decision zones).
-- ``docs/phase3_diagnostics.md`` (perturbation count, decision-zone
-  effect-size deferral).
+- ``docs/phase3_diagnostics.md`` (perturbation count); its 2026-10-07 entry (why bands, not
+  the full §7.1 zones).
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ from typing import Final, Literal
 from gcpsig.mmd.permutation import require_prereg_permutations
 from gcpsig.paths.features import SUBPATH_TAU_HEADLINE, stack_window_features
 from gcpsig.paths.window import Window
+from gcpsig.supervised.combination import P_CLEAN, P_INDETERMINATE, P_MARGINAL
 from gcpsig.supervised.test_a import (
     KernelName,
     TestAResult,
@@ -66,36 +69,27 @@ from gcpsig.supervised.test_a import (
     run_test_a_on_features,
 )
 
-#: Decision-zone labels from ``docs/pre_registration.md`` §7.1.
-#:
-#: Effect-size-based qualification of "clean rejection" (the §7.1
-#: rule "p < 0.005 AND effect size > threshold") is deferred until
-#: the §9.2 effect-size threshold has been calibrated on the tuning
-#: set. Until then, classification is by p-value only — the same
-#: simplification Test A makes.
-DecisionZone = Literal[
-    "clean_rejection",
-    "marginal",
-    "indeterminate",
-    "clean_null",
-]
+#: The four §7.1 p-value bands §6.4 compares (amendment 2026-10-07, third entry). They are §7.1's
+#: zones without the effect-size conjunct and the CI split, which §7.2 reads on the unperturbed
+#: Test A. The labels were §7.1's zone names, which read as though the effect size had been
+#: applied.
+PValueBand = Literal["p<0.005", "0.005<=p<0.05", "0.05<=p<0.20", "p>=0.20"]
 
 
-def _decision_zone(p_value: float) -> DecisionZone:
-    """Map a permutation p-value to the §7.1 decision zone label.
+def _p_value_band(p_value: float) -> PValueBand:
+    """Place a permutation p-value in its §7.1 band, at the combination rule's cut-offs.
 
-    Boundaries are taken literally from the pre-registration. ``p``
-    falling exactly on a boundary takes the **upper** zone, matching
-    the pre-reg's half-open interval convention (e.g. "0.005 ≤ p <
-    0.05" puts p = 0.005 in *marginal*, not *clean rejection*).
+    The cut-offs are :mod:`gcpsig.supervised.combination`'s, so the bands and §7.2's zones cannot
+    drift apart; they were literals here. A p-value exactly on a cut-off takes the **upper** band,
+    the pre-registration's half-open convention ("0.005 ≤ p < 0.05").
     """
-    if p_value < 0.005:
-        return "clean_rejection"
-    if p_value < 0.05:
-        return "marginal"
-    if p_value < 0.20:
-        return "indeterminate"
-    return "clean_null"
+    if p_value < P_CLEAN:
+        return "p<0.005"
+    if p_value < P_MARGINAL:
+        return "0.005<=p<0.05"
+    if p_value < P_INDETERMINATE:
+        return "0.05<=p<0.20"
+    return "p>=0.20"
 
 
 #: Twelve pre-registered perturbations from ``docs/pre_registration.md``
@@ -144,13 +138,13 @@ class TestDResult:
         actual window duration used (which differs from the
         unperturbed ``T_seconds`` for ``duration_scale``
         perturbations).
-    decision_zone_unperturbed
-        §7.1 zone label for the unperturbed result.
-    decision_zone_consistency
-        ``{label: bool}`` — ``True`` iff that perturbation's zone
-        equals ``decision_zone_unperturbed``.
+    band_unperturbed
+        §7.1 p-value band of the unperturbed result.
+    band_consistency
+        ``{label: bool}`` — ``True`` iff that perturbation's band
+        equals ``band_unperturbed``.
     is_robust
-        ``True`` iff every entry in :attr:`decision_zone_consistency`
+        ``True`` iff every entry in :attr:`band_consistency`
         is ``True``. The pre-reg's §6.4 robustness criterion.
     depth
         Truncation depth ``L``.
@@ -164,8 +158,8 @@ class TestDResult:
 
     unperturbed_result: TestAResult
     perturbation_results: dict[str, TestAResult]
-    decision_zone_unperturbed: DecisionZone
-    decision_zone_consistency: dict[str, bool]
+    band_unperturbed: PValueBand
+    band_consistency: dict[str, bool]
     is_robust: bool
     depth: int
     c_phi: float
@@ -180,10 +174,15 @@ def _apply_perturbation(
     kind: Literal["start_offset", "duration_scale"],
     magnitude: float,
 ) -> list[Window]:
-    """Apply one perturbation to every event window."""
+    """Apply one perturbation to every event window.
+
+    A duration change keeps each window's centre, where §5.3 put it (amendment 2026-10-07, third
+    entry): kept at the start, a ×1.5 also moved the centre by T/4, a start shift §6.4 tests on its
+    own.
+    """
     if kind == "start_offset":
         return [w.with_start_offset(int(magnitude)) for w in event_windows]
-    return [w.with_duration_scale(float(magnitude)) for w in event_windows]
+    return [w.with_duration_scale(float(magnitude), anchor="centre") for w in event_windows]
 
 
 def _run_one_test_a(
@@ -383,9 +382,9 @@ def run_test_d(
             exploratory_reason=exploratory_reason,
         )
 
-    zone_unperturbed = _decision_zone(unperturbed_result.p_value)
+    band_unperturbed = _p_value_band(unperturbed_result.p_value)
     consistency: dict[str, bool] = {
-        label: _decision_zone(res.p_value) == zone_unperturbed
+        label: _p_value_band(res.p_value) == band_unperturbed
         for label, res in perturbation_results.items()
     }
     is_robust = all(consistency.values())
@@ -393,8 +392,8 @@ def run_test_d(
     return TestDResult(
         unperturbed_result=unperturbed_result,
         perturbation_results=perturbation_results,
-        decision_zone_unperturbed=zone_unperturbed,
-        decision_zone_consistency=consistency,
+        band_unperturbed=band_unperturbed,
+        band_consistency=consistency,
         is_robust=is_robust,
         depth=depth,
         c_phi=c_phi,

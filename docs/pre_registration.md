@@ -229,11 +229,11 @@ For the §7.1/§7.2 zoning, Test C additionally reports a **label-permutation p-
 For each event, Test A is re-run at the same depth L = 5 and kernel (linear) under systematic boundary perturbations:
 
 - Start time shifts: ±1, ±5, ±15, ±30 minutes.
-- Duration changes: ±25%, ±50%.
+- Duration changes: ±25%, ±50%, each about the window's centre, where §5.3 places it: the perturbed window of T′ seconds starts ⌊T/2⌋ − ⌊T′/2⌋ seconds after the unperturbed one, so a window of odd length has its extra second after the centre. *(Amendment 2026-10-07, third entry: no anchor was named, and the code kept the start, so each duration change also moved the window's centre by (scale − 1)·T/2, a start shift the list above already tests; the owner's decision on finding D2 of §6.4's reconciliation.)*
 
 The MMD² statistic and p-value are plotted as functions of perturbation. A genuine signal produces a smooth, slowly-varying curve centred on the registered window; sharp sensitivity is flagged as window-fragility.
 
-**Window-robustness criterion:** the Test A result is robust if the p-value remains in the same decision zone (§7.1) under all 12 perturbations.
+**Window-robustness criterion:** the Test A result is robust if the p-value remains in the same §7.1 p-value band — p < 0.005, 0.005 ≤ p < 0.05, 0.05 ≤ p < 0.20, p ≥ 0.20 — under all 12 perturbations. §7.1's effect-size conjunct and its CI split are read on the unperturbed Test A in §7.2, not on the perturbations. *(Amendment 2026-10-07, third entry: this read "the same decision zone (§7.1)", whose zones also read the effect size. At T = 900 the §9.2 threshold sits on the p = 0.005 cut, so the readings nearly coincide; they differ only at the two lengthened windows, where the threshold, calibrated at 900 s, would flag about 14% of uniform effects at ρ_w as fragile (`docs/phase3_diagnostics.md` 2026-10-07). The owner's decision on finding D1 of §6.4's reconciliation.)*
 
 ### 6.5 Test E — Experimenter-selection replication *(removed by amendment — see §13)*
 
@@ -1050,7 +1050,7 @@ Amendments are not retroactive: any analysis run before the amendment is reporte
 | MMD kernel — robustness | — | RBF (median heuristic σ) | §6.1 |
 | Cross-validation (Test C) | — | nested 5 × 5 | §6.3 |
 | Test D start-time perturbations | — | ±1, ±5, ±15, ±30 min | §6.4 |
-| Test D duration perturbations | — | ±25%, ±50% | §6.4 |
+| Test D duration perturbations | — | ±25%, ±50%, about the window's centre _(the anchor added 2026-10-07, third entry)_ | §6.4 |
 | Anomaly scan window | — | 900 s | §6.6 |
 | Anomaly scan stride | — | 300 s | §6.6 |
 | Anomaly scan k-NN | k | 50 | §6.6 |

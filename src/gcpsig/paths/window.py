@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -414,18 +415,26 @@ class Window:
         new_start = self.t_start + timedelta(seconds=int(offset_seconds))
         return build_window(self.parquet_dir, new_start, self.duration_seconds)
 
-    def with_duration_scale(self, scale: float) -> Window:
+    def with_duration_scale(
+        self, scale: float, *, anchor: Literal["start", "centre"] = "start"
+    ) -> Window:
         """Return a new window with duration scaled by ``scale``.
 
-        ``t_start`` is preserved; the window's end time changes.
-        The new duration is ``int(round(self.duration_seconds * scale))``
-        and must be strictly positive.
+        The new duration ``T′`` is ``round(self.duration_seconds * scale)`` and must be strictly
+        positive. With ``anchor="start"`` ``t_start`` is preserved and the end moves. With
+        ``anchor="centre"`` the window keeps its centre: it starts ``⌊T/2⌋ − ⌊T′/2⌋`` seconds
+        later than ``self``, so a window of odd length has its extra second after the centre.
+        §6.4's duration perturbations use ``"centre"`` (amendment 2026-10-07, third entry): §5.3
+        centres every window on the registered midpoint, and a start-anchored ×1.5 also moved
+        the centre by ``T/4``, a start shift §6.4 tests separately.
 
         Parameters
         ----------
         scale
             Positive multiplicative factor. ``scale = 1.0``
             returns a fresh slice equivalent to ``self``.
+        anchor
+            ``"start"`` (the default) or ``"centre"``.
 
         Returns
         -------
@@ -453,7 +462,14 @@ class Window:
                 f"scaled duration rounds to {new_duration} seconds, which is non-positive; "
                 f"original duration={self.duration_seconds}, scale={scale}"
             )
-        return build_window(self.parquet_dir, self.t_start, new_duration)
+        if anchor == "start":
+            new_start = self.t_start
+        elif anchor == "centre":
+            offset = self.duration_seconds // 2 - new_duration // 2
+            new_start = self.t_start + timedelta(seconds=offset)
+        else:
+            raise ValueError(f"anchor must be 'start' or 'centre'; got {anchor!r}")
+        return build_window(self.parquet_dir, new_start, new_duration)
 
 
 def build_window(
