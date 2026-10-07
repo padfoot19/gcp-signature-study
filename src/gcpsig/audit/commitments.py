@@ -491,7 +491,12 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #:
 #: **Lowered 24 → 23 the same day** by reconciling §7.5, mixed and unanticipated patterns: no E1;
 #: the one routing to §7.5 now carries the label the report must use.
-E1_SURFACE_CEILING: Final[int] = 23
+#:
+#: **Lowered 23 → 22 the same day** by reconciling §7.8, the signal-shape assumptions: one E1,
+#: decided by the owner — C1 flagged heteroscedasticity with no criterion and cited a §8 item that
+#: does not exist (``docs/amendments.md`` 2026-10-07, sixth entry). With it, every §7 section is
+#: reconciled.
+E1_SURFACE_CEILING: Final[int] = 22
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:

@@ -41,7 +41,10 @@ contrast ``d = γ̂_2 − γ̂_1/2`` has a standard error from
 - ``DECAYING`` when ``γ̂_1`` is positive and resolved and ``d`` is resolved below 0;
 - ``UNRESOLVED`` otherwise — no resolved lag-1 excess, or ``d`` within its interval of 0.
 
-"Resolved" is a two-sided 95% interval excluding 0 (``z = 1.96``). A reading that can say "not
+"Resolved" is ``z = 1.96`` either way: one-sided at 2.5% for ``γ̂_1``, which must be resolved
+*above* zero, and two-sided at 5% for the contrast (amendment 2026-10-01, sixth entry; this read
+"a two-sided 95% interval" for both, the wording that amendment corrected in §7.8). A ``γ̂_1``
+resolved below zero, anti-persistence, reads ``UNRESOLVED``. A reading that can say "not
 resolved" is the honest form for a quantity whose precision grows with the effect: a point cut on
 the ratio ``γ̂_2/γ̂_1`` reads a push whose lag-1 excess is three standard errors as decaying about
 one time in six, where this reading does so about one time in 650 — and says ``UNRESOLVED``
@@ -83,7 +86,8 @@ from gcpsig.supervised.test_b import TestBResult
 #: The persistent part is flat when at least this fraction of the lag-1 excess survives one more
 #: second (``γ_2 ≥ LAG_DECAY_THRESHOLD · γ_1``) — fixed by argument: "halves within a second".
 LAG_DECAY_THRESHOLD: Final[float] = 0.5
-#: Two-sided 95% resolution for both the lag-1 excess and the contrast.
+#: The resolution z for both: one-sided at 2.5% for the lag-1 excess, two-sided at 5% for the
+#: contrast (amendment 2026-10-01, sixth entry).
 LAG_RESOLUTION_Z: Final[float] = 1.96
 
 

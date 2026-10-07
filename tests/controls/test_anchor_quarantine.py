@@ -189,3 +189,29 @@ class TestAnchorQuarantine:
             f"Update _ANCHOR_MODULE in this file to match the anchors' new "
             f"location."
         )
+
+    def test_the_anchors_are_defined_in_the_quarantined_module(self) -> None:
+        """The quarantine guards a module, so the anchors must be defined there, not merely exist.
+
+        Moving ``GCP_ANCHOR_Z0`` to, say, ``gcpsig.config`` would leave the module and its
+        positive control in place, and the walk above would keep passing while the constant
+        reached the inference path unguarded. Each anchor named in §7.8-D3 is pinned to the module
+        that defines it (§7.8 reconciliation, 2026-10-07).
+        """
+        from gcpsig.controls.anchor import (
+            GCP_ANCHOR_XI0,
+            GCP_ANCHOR_Z0,
+            bracket_grid,
+            rho_window_equivalent,
+        )
+
+        for function in (bracket_grid, rho_window_equivalent):
+            assert function.__module__ == _ANCHOR_MODULE
+        tree = ast.parse((_module_to_path(_ANCHOR_MODULE) or Path()).read_text(encoding="utf-8"))
+        assigned = {
+            node.target.id
+            for node in tree.body
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+        }
+        assert {"GCP_ANCHOR_Z0", "GCP_ANCHOR_XI0"} <= assigned
+        assert (GCP_ANCHOR_Z0, GCP_ANCHOR_XI0) == (0.334, 4.26e-5)  # §6.8.7's values

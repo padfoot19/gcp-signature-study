@@ -7352,3 +7352,44 @@ The pre-registration wins where it and the proposal conflict, so the binding tex
 **Measurements affected:** none. No construction changes; no dated diagnostics entry reads a §7.1 zone at p ≥ 0.20.
 
 **Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.
+
+## 2026-10-07 (sixth entry) — §7.8-C1's per-event distribution is read descriptively, with no heteroscedasticity flag
+
+**Status of analysis at time of amendment:** none on the real archive. No code changes.
+- **Found by:** the §7.8 reconciliation (`docs/commitment_registry.yaml`, `coverage.section_scope`), reading C1 against §8 and against §7.8's own supplementary list.
+- **Verification:** §8's fixed robustness set, which lists depth, window, kernel, out-of-bound and active-egg-count robustness; nothing in `src/` builds a per-event distribution or a heteroscedasticity flag.
+- **Decided:** by the owner on 2026-10-07.
+
+**Sections affected:**
+- `pre_registration.md` §7.8: item C1's mitigation, and the event-origin supplementary's cross-reference.
+- **No cascade into `proposal_v2.tex`:** it states neither C1's flag nor either cross-reference.
+- `proposal_study2.tex` is not affected; this is Study 1.
+
+**The finding.** C1 read: "the per-event ranked effect-size distribution is reported (§8); a rejection driven by a handful of events with near-zero median effect is flagged as heteroscedastic and interpreted accordingly". It had three problems:
+- **The cross-reference is wrong.** §8 holds no per-event distribution. It lives only in §7.8's supplementary list, declared exploratory, descriptive and gating nothing. The event-origin stratification cited §8 the same way, and §8 holds no such stratification either.
+- **The flag has no criterion.** "Flagged" reads as a classification on a primary result, but "a handful" and "near-zero" have no numbers. Nothing could compute the flag without choosing a criterion after seeing the data.
+- **Nothing builds or registers it.**
+
+A7 already discloses that an effect carried by a minority of events is harder to detect, and §6.8.6's leave-out profile reports per-subset effect sizes for a detected effect.
+
+**Decision:**
+- C1's mitigation is the per-event ranked effect-size figure in §7.8's supplementary list, read descriptively. A rejection it shows to be carried by a few events is read as such, and that reading is labelled exploratory.
+- No flag is computed.
+- Both cross-references now point to the supplementary list rather than §8.
+
+**Chosen over:**
+- pre-registering a flag criterion, which needs a measurement before lock and would become a reported label;
+- moving the per-event distribution and the event-origin stratification into §8's fixed set.
+
+**In the same commit, adding nothing to the protocol:**
+- `supervised/lag_structure.py` called the lag reading's resolution "two-sided 95%" for both quantities. Since the 2026-10-01 sixth entry, γ̂₁'s gate is one-sided at 2.5% and the contrast's two-sided at 5%; the code always read them that way.
+- Four §7.8 commitments with no entry are registered:
+  - the anchor quarantine, D3, built and CI-tested;
+  - the goal-oriented reporting consequence, D4, a write-up obligation;
+  - the five supplementary analyses, none built;
+  - the τ_s = 15 rung's per-level reading, A6, owed with the Phase-3 run.
+- §7.8 is reconciled (`commitment_registry.yaml`).
+
+**Measurements affected:** none. No construction changes.
+
+**Status:** DRAFT — not yet OSF-locked; recorded for provenance. Decided by the protocol owner on 2026-10-07.

@@ -350,6 +350,26 @@ coverage:
                  #   decisions and post-hoc discussion kept distinct    s1-mixed-unanticipated-reporting
                  #                                                      (write-up; with §3.4 and §12)
                  "7.5",
+                 # Reconciled 2026-10-07, item by item: the A/B/C/D items are mostly disclosures, and
+                 # their mitigations and rules were mapped and the built ones checked. One E1,
+                 # decided by the owner (amendments.md 2026-10-07, sixth entry): C1 flagged
+                 # heteroscedasticity with no criterion and cited a §8 item that does not exist. One
+                 # E5: the lag reading's docstring. Four E4s, the unregistered commitments below:
+                 #   A1/A2/A5/A6 mitigations: the T and L grids          s1-test-a-reporting-grid (absent)
+                 #   A5: RBF arm; AR(lag) arm measured 2026-07-13        s1-test-a-rbf-robustness-arm; a record
+                 #   A6: the tau_s = 15 rung read per level              s1-tau15-rung-reading (absent)
+                 #   A7: per-subset profile of a detected effect         §6.8.6 (reconciled)
+                 #   B1: participation ratio; 1/IPR exploratory          s1-phase5-primary-object,
+                 #                                                       s1-phase5-exploratory-arm
+                 #   C2: the lag reading, FLAT / DECAYING / UNRESOLVED   s1-lag-structure-reading
+                 #   D1: multi-depth reporting                           s1-test-a-reporting-grid (absent)
+                 #   D2: era check (i); (ii) on failure; (iii) on hand   s1-era-uniformity-check,
+                 #                                                       s1-era-augmented-matching,
+                 #                                                       s1-era-block-restricted-null
+                 #   D3: anchor quarantine, CI-enforced                  s1-anchor-quarantine
+                 #   D4: positive outcomes reported with GO               s1-go-scope-reporting (absent)
+                 #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (absent)
+                 "7.8",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -394,8 +414,8 @@ coverage:
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
         ["5.2", "5.3"]
-      "inference criteria not covered by the 2026-07-29 decision-rule pass (§7.6 left 2026-10-06, §7.1 and §7.5 2026-10-07)":
-        ["7.8"]
+      # "inference criteria not covered by the 2026-07-29 decision-rule pass" emptied 2026-10-07:
+      # §7.6 left it 2026-10-06, and §7.1, §7.5 and §7.8 on 2026-10-07.
       "supplementary and robustness reporting — the §8 fixed set; one arm (out-of-bound) is registered, the other four are not":
         ["8"]
       "calibration rules beyond §9.1/§9.2":
@@ -466,8 +486,7 @@ coverage:
         ["4.1", "4.2", "4.4",
          "5.2", "5.3",
          # "7.1" left this list 2026-10-07: one E1, decided (amendments.md 2026-10-07, fifth entry).
-         # "7.5" left it the same day, no E1.
-         "7.8",
+         # "7.5" left it the same day, no E1, and "7.8" with one E1 decided (sixth entry).
          # "7.6" left this list 2026-10-06: reconciled clause by clause, two E1s decided
          # (amendments.md 2026-10-06). See its comment in `section_scope.reconciled`.
          "8",
@@ -540,7 +559,8 @@ coverage:
       # 26 -> 25 the same day: §6.5 reconciled (one finding, decided).
       # 25 -> 24 the same day: §7.1 reconciled (one E1, decided).
       # 24 -> 23 the same day: §7.5 reconciled (no E1).
-      remaining: 23
+      # 23 -> 22 the same day: §7.8 reconciled (one E1, decided).
+      remaining: 22
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -3087,6 +3107,88 @@ commitments:
       198), 98.0% at rho_w; a false failure at most 4e-6 at the rate's lower 95% bound; the
       pre-amendment cuts read 61.8% and fail. Unwired as the gate is (s1-lock-in-gate): the lock
       run that produces (e) is owed.
+  - id: s1-anchor-quarantine
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 item D3 ("no module outside the controls/ calibration subtree
+      imports them, directly or transitively — enforced by a structural CI test")
+    statement: >
+      The GCP-literature anchors (Z0, xi0, rho_w, the bracket grid) reach the real-data analysis
+      only through the calibration outputs frozen at lock-in: no module outside
+      src/gcpsig/controls/ imports gcpsig.controls.anchor, directly or transitively.
+    status: implemented
+    symbols:
+      - gcpsig.controls.anchor.GCP_ANCHOR_Z0
+      - gcpsig.controls.anchor.GCP_ANCHOR_XI0
+      - gcpsig.controls.anchor.bracket_grid
+    exercised_by:
+      - tests/controls/test_anchor_quarantine.py
+    wired_into:
+      - src/gcpsig/controls/runners/aggregator.py
+    note: >
+      FILED by the §7.8 reconciliation (2026-10-07): D3 names a CI test and the test exists and
+      passes, but no entry registered the quarantine. The test walks the transitive gcpsig import
+      graph from every module outside controls/, carries a positive control (some controls/
+      module does import the anchor) and a sentinel that the anchor module exists. It inspects the
+      static import graph, as the §3.2 blinding boundary does, and stops an accidental leak, not
+      a determined bypass.
+
+  - id: s1-go-scope-reporting
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 item D4 ("Binding reporting consequence"), added 2026-08-16
+    statement: >
+      Any positive outcome is reported as consistent with the target hypothesis and with a
+      goal-oriented alternative, the limit stated in the same paragraph as the claim; "survives
+      the battery" is not written as excluding the goal-oriented alternative.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §7.8 reconciliation (2026-10-07). A write-up obligation on the final report, with
+      nothing to build before it. Carried with §3.4's exploratory labelling and §12 when the
+      report is written.
+
+  - id: s1-section-7-8-supplementaries
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 ("Supplementary analyses (all exploratory; descriptive; do not
+      gate any §7.4 outcome)"), C1 as amended 2026-10-07 (sixth entry); §12.1 (the
+      multiple-comparison ledger)
+    statement: >
+      Five exploratory analyses are reported beside the primaries, each gating nothing: the
+      lagged-kernel Phase 5 at lags {-300, -150, -60, -15, 0, 15, 60, 150, 300} s (A1); the
+      sliding 120 s sub-window scan against matched maxima (A2); per-category and valence-split
+      level-1 MMD (C2); the per-event ranked effect-size figure, read descriptively with no flag
+      (C1); and the localised- versus diffuse-origin stratification (B1).
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §7.8 reconciliation (2026-10-07). None is built, and none had an entry. They are
+      §12.1 ledger entries and promote to confirmatory only by amendment. C1's heteroscedasticity
+      flag was withdrawn the same day (sixth entry); the figure is read descriptively.
+
+  - id: s1-tau15-rung-reading
+    study: 1
+    source: >
+      docs/pre_registration.md §7.8 item A6 (the tau_s = 15 s robustness rung read at the level
+      decomposition) and §5.1 (the rung), as amended 2026-10-01 (second entry: not as a §7.6 locus)
+    statement: >
+      The tau_s = 15 s robustness rung is read at Test B's level decomposition, per level as power,
+      with the pooled Test-A near-null disclosed as predicted dilution; it is not read as a §7.6
+      locus, which is read at tau_s = 3 only, and no lag readout exists for it.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §7.8 reconciliation (2026-10-07). paths.features.SUBPATH_TAU_ROBUSTNESS = 15 is
+      the rung; Test B refuses a lag readout at it (§6.2), and §7.6 refuses to read it. The
+      reading itself belongs to the Phase-3 run (s1-test-a-reporting-grid), which is post-lock.
+
   - id: s1-lag-structure-reading
     study: 1
     source: >
