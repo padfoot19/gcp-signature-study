@@ -307,6 +307,21 @@ coverage:
                  #   robust iff the p band holds under all 12           s1-test-d-window-robustness
                  #   the gate's consumer                                s1-combination-rule
                  "6.4",
+                 # Reconciled 2026-10-07, clause by clause against supervised/test_b.py, with the
+                 # identities checked on random features: the level sum equals Test A's statistic,
+                 # each adjusted p is the max-statistic's, and the lag readout is reported at
+                 # tau_s = 3 and refused at 15. No E1. One E5: test_b.py's pipeline described the
+                 # whole-window path entry as Test B. One E4: §10's Bonferroni fallback and its §9
+                 # trigger had no entry. Its separable commitments:
+                 #   additive per-level MMD^2, linear kernel            s1-level-decomposition-fwer
+                 #   each level's permutation p                         s1-level-decomposition-fwer
+                 #   max-statistic FWER across levels                   s1-level-decomposition-fwer;
+                 #                                                      §10's fallback s1-test-b-fwer-fallback (absent)
+                 #   shares at the headline L = 5, T = 900              s1-level-decomposition-fwer,
+                 #                                                      s1-test-b-dual-c-level-shares
+                 #   lag excesses 0-2 with covariance at tau_s = 3      s1-lag-structure-reading
+                 # The headline report is the Phase-3 run (s1-test-a-reporting-grid, absent).
+                 "6.2",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -344,8 +359,8 @@ coverage:
       # opposite of the machine-checked list beside it.
       "background, motivation and threat-model prose, and the scoping sections around it":
         ["1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3", "3.4"]
-      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7, §6.1 and §6.4 left 2026-10-07)":
-        ["6.2", "6.5"]
+      "test specifications — the surface the 2026-07-29 sweep explicitly did NOT reconcile section-by-section; each pins constants that may or may not have named counterparts in code (§6.7 left this group 2026-09-08, reconciled by the `network/` round; §6.6, §6.8, §6.8.7, §6.1, §6.4 and §6.2 left 2026-10-07)":
+        ["6.5"]
       "event registry, inclusion rules and window grid":
         ["4.1", "4.2", "4.4"]
       "variables — the remainder of §5 beyond the path construction":
@@ -417,8 +432,9 @@ coverage:
         # "6.6" left this list 2026-10-07: reconciled, no E1. "6.8" left it the same day: one
         # E1, decided (amendments.md 2026-10-07). "6.8.7" left it the same day: one E1, decided
         # (amendments.md 2026-10-07, second entry). "6.1" left it the same day, no E1, and "6.4"
-        # with two E1s decided (third entry). See `section_scope.reconciled` for all five.
-        ["6.2", "6.5",
+        # with two E1s decided (third entry), and "6.2" with none. See `section_scope.reconciled`
+        # for all six.
+        ["6.5",
          "4.1", "4.2", "4.4",
          "5.2", "5.3",
          "7.1", "7.5", "7.8",
@@ -490,7 +506,8 @@ coverage:
       # 30 -> 29 the same day: §6.8.7 reconciled (one E1, decided).
       # 29 -> 28 the same day: §6.1 reconciled (no E1).
       # 28 -> 27 the same day: §6.4 reconciled (two E1s, decided).
-      remaining: 27
+      # 27 -> 26 the same day: §6.2 reconciled (no E1).
+      remaining: 26
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -2837,6 +2854,30 @@ commitments:
       independence assumption Bonferroni does not have. The trigger is now a measurable §9
       condition. §10 has also moved out of `e1_surface.no_rules` — being there is what let it
       go unswept.
+
+  - id: s1-test-b-fwer-fallback
+    study: 1
+    source: >
+      docs/pre_registration.md §10 ("Test B's max-statistic FWER is dominated by one level
+      (measurable at §9)"), as amended 2026-09-01; §6.2 and §2.3 (the max-statistic it replaces)
+    statement: >
+      At the §9 calibration, under an injection whose mechanism sits at level n, if level n's
+      FWER-adjusted Test-B p cannot reach alpha although its unadjusted p does, Test B's
+      family-wise control switches from the max-statistic permutation to Bonferroni on the
+      per-level unadjusted p-values. Both are pre-specified, so the switch needs no amendment.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §6.2 reconciliation (2026-10-07). It was recorded only inside
+      s1-level-decomposition-fwer's note. Nothing measures the trigger: the §9 stages record
+      Test A's per-level statistics, not Test B's adjusted and unadjusted p-values under
+      level-n injections. Nothing implements the switch either; Bonferroni appears in test_b.py
+      only as a docstring line. The risk is real by construction: Test B's max is over raw
+      per-level MMD^2, which c^(2n) weights and the levels' own scales put on different scales,
+      so the level with the widest null sets the max distribution. Owed with the §9 lock run;
+      §10 is not yet reconciled.
 
   - id: s1-test-b-dual-c-level-shares
     study: 1

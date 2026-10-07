@@ -14,12 +14,12 @@ levels (Bonferroni is the documented fallback per §10).
 
 Pipeline:
 
-1. For each path, decompose its φ-weighted truncated signature
-   into per-level slices via
-   :func:`gcpsig.paths.signature.signature_levels` plus the
-   level-``n`` scale factor ``c^n`` from
-   ``docs/pre_registration.md`` §6.1.
-2. Stack each level's per-path features into matrices ``E_n``
+1. For each window, take its §5.1 feature, the sub-path expected
+   signature (amendment 2026-07-11), and split it into per-level
+   blocks with level ``n`` weighted by ``c^n``
+   (:func:`gcpsig.paths.features.phi_weight_levels`);
+   :func:`run_test_b_on_features` is this entry.
+2. Stack each level's per-window blocks into matrices ``E_n``
    (events) and ``B_n`` (baselines).
 3. Compute the **observed** per-level MMD²_(n) via the unbiased
    linear-kernel estimator on ``(E_n, B_n)``.
@@ -35,6 +35,12 @@ Pipeline:
 Linear kernel only — the additive level decomposition is a
 property of the linear inner product on the truncated
 signature; it does not hold for the RBF kernel.
+
+The path-based :func:`run_test_b` builds each window's **whole-window** signature instead,
+§5.1's descriptive ``m = 1`` echo since the 2026-07-11 amendment. It is called by §6.8.4's
+whole-window branch, whose verdict the lock-in gate refuses (it audits τ_s = 3), and by the
+whole-window arm of ``scripts/study1_xor_ablation_subpath_reverification.py``. This docstring
+described it as Test B's pipeline until the §6.2 reconciliation (2026-10-07).
 
 References
 ----------
@@ -299,7 +305,10 @@ def run_test_b(
     seed: int | None = None,
     exploratory_reason: str | None = None,
 ) -> TestBResult:
-    """Run Test B (level-decomposed MMD with max-statistic FWER).
+    """Run Test B on whole-window paths: §5.1's descriptive ``m = 1`` echo, not the headline.
+
+    §6.2's Test B reads the sub-path expected signature (amendment 2026-07-11), which
+    :func:`run_test_b_on_features` takes.
 
     Parameters
     ----------
