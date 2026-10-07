@@ -370,6 +370,23 @@ coverage:
                  #   D4: positive outcomes reported with GO               s1-go-scope-reporting (absent)
                  #   the five supplementaries, C1's figure among them    s1-section-7-8-supplementaries (absent)
                  "7.8",
+                 # Reconciled 2026-10-08: the lock-in table was checked row by row against the
+                 # aggregator during §6.8's reconciliation, and again here with the §7.6 lock-check
+                 # row; the era check is absent from the gate, as "lock-in is not involved" requires.
+                 # No E1. Three E4s, the unregistered contingencies. Its separable commitments:
+                 #   Phase-3 calibration failure blocks lock-in          s1-lock-in-gate
+                 #   other §6.8 failures demote by the table             s1-lock-in-gate and each control's entry
+                 #   a demoted outcome reported exploratory, naming it   s1-lock-in-exploratory-join (absent)
+                 #   each demotion recorded in amendments.md; any other
+                 #     calibration failure amended before a main run     s1-calibration-failure-record (absent)
+                 #   D2's era check fails -> (ii), lock-in uninvolved    s1-era-uniformity-check, s1-era-augmented-matching
+                 #   Phase 4's null fails -> 1, 4, 5, 13 demoted         s1-phase4-enrichment-control, s1-lock-in-gate
+                 #   Test B's max-statistic dominated -> Bonferroni      s1-test-b-fwer-fallback (absent)
+                 #   a battery test under its §9.4 power -> exploratory  s1-battery-* (each)
+                 #   joint FP > 0.10 -> §7.7 Bonferroni                  s1-battery-joint-fp-fallback (absent)
+                 #   §6.9.3 kappa < 0.6 -> one recode, then demote       s1-battery-event-category
+                 #   an auxiliary dataset missing or failing -> demote   s1-auxiliary-dataset-contingency (absent)
+                 "10",
                  # Reconciled 2026-10-07, clause by clause against anomaly/scan.py,
                  # variance_norm.py, enrichment.py and the Phase-4 runner, after
                  # controls/runners/ chunk 6's eight lenses had read §6.6 from the runner's side.
@@ -420,8 +437,8 @@ coverage:
         ["8"]
       "calibration rules beyond §9.1/§9.2":
         ["9.3", "9.4"]
-      "process sections — contingencies, reproducibility, amendment procedure":
-        ["10", "11", "12.1", "13"]
+      "process sections — contingencies, reproducibility, amendment procedure (§10 left 2026-10-08)":
+        ["11", "12.1", "13"]
       # Added 2026-09-08, when the classification universe was widened past numbered headings.
       "unnumbered sections — outside the universe until 2026-09-08, so never reconciled":
         ["Lock-in clause"]
@@ -498,7 +515,7 @@ coverage:
          "3.2",          # structural blinding, enforced by a CI test (CLAUDE.md do-not list)
          "3.3",          # what may run before OSF registration
          "3.4",          # the exploratory-labelling obligation
-         "10",           # contingencies that SWITCH decision rules
+         # "10" left this list 2026-10-08: reconciled, no E1.
          "11",           # RNG_SEED single-source, the Phase-1 Z = 7.31 gate, SHA-256 freezing
          "12", "12.1",   # the confirmatory/exploratory definition; "no ledger entry gates
                          # any §7.4 outcome"
@@ -560,7 +577,8 @@ coverage:
       # 25 -> 24 the same day: §7.1 reconciled (one E1, decided).
       # 24 -> 23 the same day: §7.5 reconciled (no E1).
       # 23 -> 22 the same day: §7.8 reconciled (one E1, decided).
-      remaining: 22
+      # 22 -> 21 on 2026-10-08: §10 reconciled (no E1).
+      remaining: 21
 
   # ------------------------------------------------------------- the VERDICT surface
   # The denominator for the `verdict` stake class (docs/finding_taxonomy.md, "A second
@@ -6543,6 +6561,67 @@ commitments:
       gcpsig.supervised.outcome.assemble_base_outcome returns Outcome 8 on the Outcome-8 pattern
       with no field that can say "exploratory" while the gate reports 8 unreachable. The join is
       owed where the lock-in composer or the assembly is built.
+
+  - id: s1-calibration-failure-record
+    study: 1
+    source: >
+      docs/pre_registration.md §10 (each bullet's "The demotion is recorded in docs/amendments.md",
+      and "Any other calibration failure discovered during tuning triggers a formal amendment to
+      this document, dated and justified, before any main-set analysis runs")
+    statement: >
+      Each demotion a calibration failure causes at lock-in (a §6.8 control's, a §9.4 battery
+      test's, §6.9.3's after its one recode) is recorded in docs/amendments.md, and a calibration
+      failure no §10 bullet provides for is resolved by a dated amendment before any main-set run.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §10 reconciliation (2026-10-08). A lock-time process obligation. The gate
+      reports demotions typed (LockInVerdict.demoted_by), and nothing turns them into amendment
+      entries; the lock-in composer that would (s1-calibration-lock-record) is unbuilt. The
+      reporting side, an outcome demoted to exploratory and naming its control, is
+      s1-lock-in-exploratory-join.
+
+  - id: s1-battery-joint-fp-fallback
+    study: 1
+    source: >
+      docs/pre_registration.md §10 ("The §7.7 joint false-positive rate exceeds 0.10 (§9.4)"),
+      §9.4 (the joint false-positive rate under synthetic null, target <= 0.10) and §7.7 (the
+      conditional Bonferroni divisor)
+    statement: >
+      §9.4 measures the joint false-positive rate of the primary battery and the §7.7 attribution
+      rules under synthetic null. If it exceeds 0.10, the §7.7 Bonferroni fallback is adopted at
+      §7.7's conditional divisor (alpha/4 = 0.0125 per primary test, alpha/5 = 0.010 for a base
+      Outcome 8), its joint rate re-estimated, and the adopted scheme locked.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §10 reconciliation (2026-10-08). The battery's primary tests are mostly unbuilt
+      (s1-battery-*), and nothing measures the joint rate or applies the fallback.
+      s1-battery-mask-family-pairwise's note records the divisor's move from alpha/4 to alpha/5
+      for a base Outcome 8. §9.4 is not yet reconciled.
+
+  - id: s1-auxiliary-dataset-contingency
+    study: 1
+    source: >
+      docs/pre_registration.md §10 ("A locked auxiliary dataset (§11) cannot be obtained or fails
+      integrity verification"); §11 (the SHA-256 freezing of locked auxiliary datasets)
+    statement: >
+      A test whose locked auxiliary dataset cannot be obtained or fails its §11 integrity
+      verification is demoted to exploratory or omitted, the dependency recorded, and no outcome
+      requiring it is asserted.
+    status: absent
+    symbols: []
+    exercised_by: []
+    wired_into: []
+    note: >
+      FILED by the §10 reconciliation (2026-10-08). The auxiliary datasets are the battery's (the
+      GPW raster for §6.9.2, the event-category coding for §6.9.3), and the battery is mostly
+      unbuilt; nothing checks a dataset's hash at load and routes a failure. §11 is not yet
+      reconciled.
 
   - id: s1-synthetic-injection-power-gate
     study: 1

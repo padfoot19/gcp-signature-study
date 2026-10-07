@@ -496,7 +496,10 @@ def _cited_prereg_sections(text: str) -> frozenset[str]:
 #: decided by the owner — C1 flagged heteroscedasticity with no criterion and cited a §8 item that
 #: does not exist (``docs/amendments.md`` 2026-10-07, sixth entry). With it, every §7 section is
 #: reconciled.
-E1_SURFACE_CEILING: Final[int] = 22
+#:
+#: **Lowered 22 → 21 on 2026-10-08** by reconciling §10, the contingencies: no E1; its lock-in table
+#: matches the gate row for row, and three contingencies with no entry are registered absent.
+E1_SURFACE_CEILING: Final[int] = 21
 
 #: The VERDICT surface: how many reported-verdict slots are not yet pinned.
 #:
