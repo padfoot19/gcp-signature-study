@@ -15,7 +15,11 @@
 # a mismatch; every task re-checks the engine against production on its first two replicates.
 # COST: ~10 s a replicate (laptop, 3 workers) -> ~28 core-h an arm, ~2.3 h at 12 workers.
 # MEMORY: ~0.6 GB a worker, so 48 GB; index 7 (`all_1`) holds ~11 GB a worker (2026-09-26, fourth
-# entry) and is submitted on its own at 192 GB. WALLTIME 24 h.
+# entry; 130 GB at 12 workers in 1016960) and is submitted on its own. At 192 GB it sat queued for 12 h
+# (1017624, 2026-10-07): par12 nodes have 359 GB and other jobs hold nearly all of it, so no node had
+# more than ~65 GB free. It is submitted at WORKERS=4 and 64 GB instead (~13 s a replicate, so ~9 h).
+# WORKERS (default NCPUS) changes only how many processes share the replicates, not what any computes.
+# WALLTIME 24 h; 48 h for `all_1`.
 #
 # SUBMIT (the clone is at the pinned commit)
 #   OUT=$HOME/s1_phase4_combined_design && mkdir -p "$OUT/logs" && cd "$OUT/logs" && \
@@ -23,7 +27,7 @@
 #   J=$HOME/gcpsig-p4comb/scripts/hpc/calibration/study1_phase4_combined_design.pbs
 #   qsub -J 0-6 -v $V "$J"
 #   qsub -J 8-16 -v $V "$J"
-#   qsub -l select=1:ncpus=12:mem=192gb -v INDEX=7,$V "$J"        # all_1, a plain job
+#   qsub -l select=1:ncpus=12:mem=64gb -l walltime=48:00:00 -v INDEX=7,WORKERS=4,$V "$J"   # all_1, a plain job
 # COUNT (default 9900) exists for local smoke tests only.
 # ===========================================================================
 #PBS -P gcp_gdelt_probe
@@ -40,6 +44,7 @@ set -euo pipefail
 IDX="${PBS_ARRAY_INDEX:-${INDEX:-}}"
 : "${IDX:?neither an array subjob nor INDEX set}"
 COUNT="${COUNT:-9900}"
+WORKERS="${WORKERS:-${NCPUS:-12}}"
 CAL_VENV="${CAL_VENV:-$HOME/gcpsig-mm}"
 PRECOMMIT_SHA="6f1a0da"
 SCRIPT=scripts/study1_phase4_combined_design.py
@@ -63,6 +68,7 @@ LOG="$OUTDIR/logs/${ARM}.log"
   echo "  node    : $(hostname)"
   echo "  started : $(date -Is)"
   echo "  job     : ${PBS_JOBID:-none}"
+  echo "  workers : $WORKERS"
   echo "  HEAD    : $(git rev-parse HEAD)"
   echo "  python  : $("$PY" -c 'import sys, numpy, scipy; print(sys.version.split()[0], "numpy", numpy.__version__, "scipy", scipy.__version__)')"
 } | tee -a "$LOG"
@@ -89,6 +95,6 @@ elif [ "$IDX" -eq 9 ]; then
   CONTROL=(--control "$WDAY/friday_high.json")
 fi
 "$PY" "$SCRIPT" run --arm "$ARM" --calendar "$CTL/calendar.json" \
-  --response "$CTL/records/response.json" --first 0 --count "$COUNT" --workers "${NCPUS:-12}" \
+  --response "$CTL/records/response.json" --first 0 --count "$COUNT" --workers "$WORKERS" \
   --out "$OUTDIR/${ARM}.json" ${CONTROL[@]+"${CONTROL[@]}"} 2>&1 | tee -a "$LOG"
 echo "finished: $(date -Is)" | tee -a "$LOG"
